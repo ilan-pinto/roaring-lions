@@ -1,6 +1,7 @@
 // The issue-status flip at a promotion (the lead's rule of 27 Nov 2026, relayed by the factory manager).
 //
-//   status:in-progress  on every issue being worked, and on every issue whose PR is merged to dev but not yet on main;
+//   status:in-progress  on every issue being worked;
+//   status:in-dev       once its PR is merged to dev, not yet on main (tools/factory/dev-status.mjs, the lead, 2 Dec);
 //   status:done         plus closing the issue, only once its change reaches MAIN. A merge into dev closes nothing.
 //
 // This is the second half, run on every push to main (`.github/workflows/factory-promote-status.yml`):
@@ -10,7 +11,7 @@
 //   2. from each PR's BODY, the issues it closes: a closing keyword and the issue, `Closes GH-1822` (the PR template's
 //      line) or `Fixes #1822`. A title mention is NOT used: titles also name parents ("R4-F1 of GH-559"), and closing a
 //      parent epic because a child shipped would be wrong;
-//   3. each such issue not already done gets status:done, loses status:in-progress, is closed as completed, and gets one
+//   3. each such issue not already done gets status:done, loses status:in-progress and status:in-dev, is closed as completed, and gets one
 //      comment naming the PR and the commit that reached main.
 //
 // A PR that reached main but closes no issue is LISTED in the run summary, never guessed at, so a missed flip is visible;
@@ -29,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 
 export const IN_PROGRESS = 'status:in-progress';
 export const DONE = 'status:done';
+export const IN_DEV = 'status:in-dev';
 
 /** The PR numbers named in commit subjects: `(PR n)`, `(#n)` at the end, or `Merge pull request #n`. Sorted, unique. Pure. */
 export function prNumbersOf(subjects) {
@@ -92,9 +94,10 @@ export function planFlip(prs, issues) {
     else if (issue.labels.includes(DONE) && issue.state === 'closed') skipped.push({ issue: n, why: 'already done' });
     // Only an issue the factory marked in progress is flipped (steward review of PR 1865): a PR body edited after the merge
     // can then name only an issue that was already in work. `status:done` but still open is a partial earlier run, finished.
-    else if (!issue.labels.includes(IN_PROGRESS) && !issue.labels.includes(DONE))
-      skipped.push({ issue: n, why: `not ${IN_PROGRESS} (flip by hand if it should be done)` });
-    else flip.push({ issue: n, prs: from, close: issue.state !== 'closed', removeInProgress: issue.labels.includes(IN_PROGRESS) });
+    // An issue merged to dev carries status:in-dev in place of status:in-progress (dev-status.mjs); either marks it as in work.
+    else if (!issue.labels.includes(IN_PROGRESS) && !issue.labels.includes(IN_DEV) && !issue.labels.includes(DONE))
+      skipped.push({ issue: n, why: `not ${IN_PROGRESS} or ${IN_DEV} (flip by hand if it should be done)` });
+    else flip.push({ issue: n, prs: from, close: issue.state !== 'closed', removeInProgress: issue.labels.includes(IN_PROGRESS), removeInDev: issue.labels.includes(IN_DEV) });
   }
   return { flip, unlinked: unlinked.sort((a, b) => a.pr - b.pr), skipped };
 }
@@ -209,6 +212,7 @@ async function main(argv) {
     try {
       await github('POST', `/repos/${repo}/issues/${f.issue}/labels`, token, { labels: [DONE] });
       if (f.removeInProgress) await github('DELETE', `/repos/${repo}/issues/${f.issue}/labels/${encodeURIComponent(IN_PROGRESS)}`, token);
+      if (f.removeInDev) await github('DELETE', `/repos/${repo}/issues/${f.issue}/labels/${encodeURIComponent(IN_DEV)}`, token);
       const marker = markerOf(range.after);
       const comments = (await github('GET', `/repos/${repo}/issues/${f.issue}/comments?per_page=100`, token)) ?? [];
       if (!comments.some((c) => String(c.body ?? '').includes(marker))) {

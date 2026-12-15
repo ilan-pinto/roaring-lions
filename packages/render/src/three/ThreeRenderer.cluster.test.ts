@@ -17,7 +17,7 @@ import type { ShellModel } from './units/shells';
 import type { MissileModel } from './units/missiles';
 import type { EmitterSpec } from '../vfx/emitters';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../project';
-import { BOMBLET_CRATER_RADIUS_TILES, BOMBLET_SCORCH_RADIUS_TILES, CLUSTER_BURST_LIFT_PX } from './units/cluster-burst';
+import { BOMBLET_SCORCH_RADIUS_TILES, CLUSTER_BURST_LIFT_PX } from './units/cluster-burst';
 import clusterAirburst from '../../../../data/vfx/cluster_airburst.json';
 import shellImpact from '../../../../data/vfx/shell_impact.json';
 
@@ -168,16 +168,21 @@ describe('a cluster round (GH-709 E3)', () => {
     expect(craters).toHaveLength(12);
     expect(scorches).toHaveLength(12);
     subs.forEach((e, k) => {
-      for (const [mark, r] of [[craters[k], BOMBLET_CRATER_RADIUS_TILES], [scorches[k], BOMBLET_SCORCH_RADIUS_TILES]] as const) {
+      for (const mark of [craters[k], scorches[k]]) {
         expect(mark.x).toBeCloseTo(fx.toNumber(e.x), 9);
         expect(mark.z).toBeCloseTo(fx.toNumber(e.y), 9);
-        expect(mark.halfLength).toBe(r);
       }
+      expect(scorches[k].halfLength).toBe(BOMBLET_SCORCH_RADIUS_TILES);
+      // GH-1892: the crater is the grenade class's, 0.30 +- 20%, a bomblet falling near vertical (aspect at most
+      // 1 + jitter): 0.24 / sqrt(1.06) to 0.36 * sqrt(1.06) along its length.
+      expect(craters[k].halfLength).toBeGreaterThan(0.233);
+      expect(craters[k].halfLength).toBeLessThan(0.371);
     });
-    // The size and darkness choice itself (lead, 22 Oct): about a quarter tile, and a
-    // scorch over it that outsizes it, so the dark tone and not the pale lip dominates.
-    expect(BOMBLET_CRATER_RADIUS_TILES).toBe(0.25);
-    expect(BOMBLET_SCORCH_RADIUS_TILES).toBeGreaterThan(BOMBLET_CRATER_RADIUS_TILES * 1.5);
+    // The size and darkness choice itself (lead, 22 Oct): a scorch over the crater that outsizes
+    // it 1.5x (on the class mean, GH-1892), so the dark tone and not the pale lip dominates.
+    expect(BOMBLET_SCORCH_RADIUS_TILES).toBeGreaterThanOrEqual(0.3 * 1.5);
+    // GH-1892: each crater has its blanket, laid first.
+    expect(stampSpy.mock.calls.filter((c) => c[0].kind === 'ejecta')).toHaveLength(12);
     // Each bomblet lays exactly its pair, and nothing else in the run stamps a crater or scorch
     // (the decal blend multiplies, so the pair's order has no visual consequence).
     const kinds = stampSpy.mock.calls.map((c) => c[0].kind).filter((k) => k === 'crater' || k === 'scorch');
@@ -186,13 +191,14 @@ describe('a cluster round (GH-709 E3)', () => {
     const xs = craters.map((s) => s.x);
     const zs = craters.map((s) => s.z);
     expect(Math.max(...xs) - Math.min(...xs) + Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(1);
-    // And the pool holds twelve distinct slots: each slot's vertex centroid differs.
+    // And the pool holds distinct slots: each slot's vertex centroid differs (GH-1892: an ejecta blanket
+    // under each crater, so 36 marks, three to a bomblet's centre: a bomblet falls near vertical, with no fan to move it).
     const pool = (r as unknown as { decalsPersistent: { liveCount: number; mesh: { geometry: { getAttribute(n: string): { array: Float32Array } } } } }).decalsPersistent;
-    expect(pool.liveCount).toBe(24);
+    expect(pool.liveCount).toBe(36);
     const pos = pool.mesh.geometry.getAttribute('position').array;
     const perSlot = pos.length / 3 / 1024;
     const centres = new Set<string>();
-    for (let slot = 0; slot < 24; slot++) {
+    for (let slot = 0; slot < 36; slot++) {
       let sx = 0;
       let sz = 0;
       for (let v = 0; v < perSlot; v++) {
@@ -230,7 +236,8 @@ describe('a cluster round (GH-709 E3)', () => {
     r.onEvents(fireEvents);
     expect(priv(r).shells[0].cluster).toBeUndefined();
     flyOut(r);
-    expect(priv(r).decalsPersistent.liveCount).toBe(2);
+    // crater, its ejecta blanket (GH-1892) and the scorch
+    expect(priv(r).decalsPersistent.liveCount).toBe(3);
     r.dispose();
   });
 
@@ -256,7 +263,8 @@ describe('a cluster round (GH-709 E3)', () => {
       }
     }
     expect(shellsAfterBurst).toBe(0);
-    expect(p.decalsPersistent.liveCount).toBe(24);
+    // twelve crater, ejecta (GH-1892) and scorch sets
+    expect(p.decalsPersistent.liveCount).toBe(36);
     const bursts = spy.mock.calls.filter((c) => c[0] === 'cluster_airburst');
     expect(bursts).toHaveLength(1);
     const cx = subs.reduce((a, e) => a + fx.toNumber(e.x), 0) / 12;

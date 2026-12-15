@@ -7,8 +7,6 @@ import { describe, it, expect } from 'vitest';
 import { ADVISOR_SCOPES, MAX_CALLSIGN_CHARS, SNAPSHOT_MAX_COMPRESSED_BYTES } from '@lions/net';
 import { handleMatch, MATCH_BODY_MAX_BYTES } from './routes';
 import { signTicket } from './ticket';
-import { KIT_BRANCHES, KIT_TRACKS } from './kit-tracks';
-import { STORE_SPECIALS } from './store-specials';
 import { SHIPPED_MAP_IDS } from './map-ids';
 import { MAX_FIELD_CHARS, ROUND_TICKS_RANGE, ROUND_WALL_MS_RANGE } from './room-fields';
 import type { Env, RateLimiter } from '../d1';
@@ -19,21 +17,7 @@ const enc = new TextEncoder();
 const bytes = (v: unknown): number => enc.encode(JSON.stringify(v)).length;
 
 /** The cap's literal and the measurement it was set from (kept in step with routes.ts). */
-const CAP_LITERAL = 4096;
-
-/** Every KDF type's every track at its maximum tier, from the real table. */
-function fullTiers(): Record<string, Record<string, number>> {
-  const out: Record<string, Record<string, number>> = {};
-  for (const [id, tracks] of Object.entries(KIT_TRACKS)) out[id] = { ...tracks };
-  return out;
-}
-
-/** GH-1384: a pick on every branched track, from the real table (2, as wide as 1). Sent beside the full tiers, so every one is kept. */
-function fullPicks(): Record<string, Record<string, 1 | 2>> {
-  const out: Record<string, Record<string, 1 | 2>> = {};
-  for (const [id, tracks] of Object.entries(KIT_BRANCHES)) out[id] = Object.fromEntries(tracks.map((t) => [t, 2 as const]));
-  return out;
-}
+const CAP_LITERAL = 1536;
 
 /** The three legitimate bodies at their longest, UTF-8 worst case on every free-text field. */
 function legitimateBodies(): { create: object; join: object } {
@@ -43,14 +27,11 @@ function legitimateBodies(): { create: object; join: object } {
   const build = wide(MAX_FIELD_CHARS, '€');
   const callsign = wide(MAX_CALLSIGN_CHARS, '😀');        // 4 bytes a code point; survives NFKC
   const pace = { kind: 'paced', roundTicks: ROUND_TICKS_RANGE.max, roundWallMs: ROUND_WALL_MS_RANGE.max };
-  const tiers = fullTiers();
-  // GH-1102: every Store special owned, from the real table.
-  const specials = [...STORE_SPECIALS];
-  // GH-1384: and a branch pick on every branched track (an open build's claim; a closed build sends none).
-  const picks = fullPicks();
+  // GH-2045: no kit claim travels any more (it was 2,724 bytes with a full brigade claim), so the longest legitimate body is the
+  // free-text fields at their widest and nothing else.
   return {
-    create: { player, callsign, map: longestMap, build, mode: 'versus', matchup: 'mirror', kind: 'human', pace, kit: 'brigade', tiers, picks, specials },
-    join: { player, callsign, build, kind: 'human', tiers, picks, specials },
+    create: { player, callsign, map: longestMap, build, mode: 'versus', matchup: 'mirror', kind: 'human', pace },
+    join: { player, callsign, build, kind: 'human' },
   };
 }
 
@@ -157,15 +138,15 @@ describe('the /api/match body cap', () => {
     expect(MATCH_BODY_MAX_BYTES).toBeLessThanOrEqual(max * 3);
   });
 
-  it('the full-brigade create body and the full join body are accepted', async () => {
+  it('the longest legitimate create body and join body are accepted, and read in full', async () => {
     const { create, join } = legitimateBodies();
     const { env, created } = fakeRooms();
     const res = await handleMatch(postRaw(`${ORIGIN}/api/match`, JSON.stringify(create)), env, NOW);
     expect(res.status).toBe(201);
-    const room = created[0] as { tiers: Record<string, Record<string, number>>; kit: string; specials: string[] };
-    expect(room.kit).toBe('brigade');
-    expect(room.tiers).toEqual(fullTiers());   // the whole claim survived, so the body really was read
-    expect(room.specials).toEqual([...STORE_SPECIALS]);
+    const room = created[0] as { player: string; kit?: unknown; tiers?: unknown; specials?: unknown };
+    expect(room.player).toBe((create as { player: string }).player);   // the body really was read
+    // GH-2045: and no kit rule or claim is forwarded to the room, whatever the body said.
+    expect(Object.keys(room).filter((k) => ['kit', 'tiers', 'picks', 'specials'].includes(k))).toEqual([]);
     const f = await withRoom();
     const j = await handleMatch(postRaw(`${ORIGIN}/api/match/${CODE}/join`, JSON.stringify(join)), f.env, NOW);
     expect(j.status).toBe(200);

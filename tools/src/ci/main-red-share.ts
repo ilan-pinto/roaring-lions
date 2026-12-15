@@ -11,7 +11,7 @@
 // The window is the runs CREATED in the last N days. Pushes to main only (`event=push`): a pull request's red run is not main's.
 //
 // This is a REPORT. It writes nothing, gates nothing, and the rule that a red main blocks merges is not here (that is the lead's call,
-// GH-1378). Exit codes: 0 the line was printed; 2 usage, or `gh` failed (the reason is on stderr).
+// GH-1378). Exit codes: 0 the line was printed; 2 usage, or `gh` failed after its retries (ghWithRetry; the reason is on stderr).
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -69,9 +69,52 @@ export function ledgerLine(r: RedShare, nowMs: number, days: number): string {
   return `${head} ${r.red} of ${r.red + r.green} finished \`ci\` runs red (${pct}%; target under ${RED_SHARE_TARGET * 100}%, ${verdict}).`;
 }
 
-function gh(args: readonly string[]): string {
+/** Each `gh` call's deadline: a stalled connection fails within the retries, never by waiting out the weekly report's 15-minute job. */
+export const GH_CALL_TIMEOUT_MS = 60_000;
+
+function ghOnce(args: readonly string[]): string {
   // A page of 100 full run objects is several MB; the `--jq` below trims it, and the buffer is sized for a page that is not trimmed.
-  return execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+  return execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, timeout: GH_CALL_TIMEOUT_MS });
+}
+
+/** What `gh api` puts on stderr for a passing outage: a 5xx ("gh: Server Error (HTTP 502)") or a connection that dropped or stalled. */
+const TRANSIENT_GH = /\(HTTP 5\d\d\)|error connecting to|connection reset|connection refused|i\/o timeout|TLS handshake timeout|context deadline exceeded|unexpected EOF/i;
+
+/** True for a failure worth another try: a 5xx, a dropped connection, or a call past GH_CALL_TIMEOUT_MS. Never a 4xx, bad auth or a missing `gh`. */
+export function isTransientGhFailure(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) return false;
+  const { code, stderr } = e as { code?: unknown; stderr?: unknown };
+  if (code === 'ETIMEDOUT') return true;
+  return typeof stderr === 'string' && TRANSIENT_GH.test(stderr);
+}
+
+/** `sleep` with no event loop to wait on: `gh` runs synchronously here. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export interface GhRetryOptions {
+  readonly tries?: number;
+  readonly backoffMs?: number;
+  readonly exec?: (args: readonly string[]) => string;
+  readonly sleep?: (ms: number) => void;
+}
+
+/**
+ * `gh` with the weekly report's policy (GH-1409; its first run died on ONE 502): up to `tries` calls, waiting `backoffMs * attempt` after a
+ * transient failure (isTransientGhFailure); any other failure throws at once, and the last transient one throws with its try count.
+ * Worst case with the defaults: three 60 s deadlines and 5 s + 10 s of waits, about 3.3 min a call.
+ */
+export function ghWithRetry(args: readonly string[], { tries = 3, backoffMs = 5000, exec = ghOnce, sleep = sleepSync }: GhRetryOptions = {}): string {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return exec(args);
+    } catch (e) {
+      if (!isTransientGhFailure(e)) throw e;
+      if (attempt >= tries) throw new Error(`${e instanceof Error ? e.message : String(e)} (after ${attempt} tries)`, { cause: e });
+      sleep(backoffMs * attempt);
+    }
+  }
 }
 
 /** GitHub answers at most this many results for a filtered query (`branch`, `event`, `created` are filters), however many pages are asked for. */
@@ -89,7 +132,7 @@ export function utcDays(sinceMs: number, untilMs: number): string[] {
  * a filtered query returns at most 1,000 results (`FILTERED_QUERY_CAP`) and more pages cannot reach past it, so a wide window in one query
  * would silently count only its newest runs. A day whose `total_count` is over the cap throws, so a share is never computed from part of a day.
  */
-export function fetchRuns(repo: string, sinceMs: number, untilMs: number, run: (args: readonly string[]) => string = gh): WorkflowRun[] {
+export function fetchRuns(repo: string, sinceMs: number, untilMs: number, run: (args: readonly string[]) => string = ghWithRetry): WorkflowRun[] {
   const out: WorkflowRun[] = [];
   const seen = new Set<number>();
   for (const day of utcDays(sinceMs, untilMs)) {

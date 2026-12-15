@@ -6,11 +6,12 @@
  * The guest mark is one fixed glyph in the same roundel. It is never derived from anything on the device (A1-10): it
  * takes no argument that could carry a telemetry id, a device id or a name.
  */
-import { defaultAvatar, LAST_RESORT_AVATAR, type AvatarView } from '@lions/data';
+import { defaultAvatar, isShelfPreset, LAST_RESORT_AVATAR, type AvatarView } from '@lions/data';
 
-/** The crests are static files (`assets/ui/avatars/crests/`, served from the site root like `/brand/`): no bundle weight. */
+/** The crests are static files (`assets/ui/avatars/crests/`, served from the site root like `/brand/`): no bundle weight. A shelf crest (GH-1416 C3a) is one
+ *  too, in its own directory beside them, so the twelve free crests and their pins stay as they are. */
 export function crestSrc(id: string): string {
-  return `/ui/avatars/crests/${id}.svg`;
+  return isShelfPreset(id) ? `/ui/avatars/shelf/${id}.svg` : `/ui/avatars/crests/${id}.svg`;
 }
 
 export type AvatarSize = 'chip' | 'head' | 'tile';
@@ -51,6 +52,8 @@ export function avatarElement(view: AvatarView, publicId: string, size: AvatarSi
   const el = document.createElement('span');
   el.className = `rl-avatar rl-avatar--${size}`;
   el.setAttribute('aria-hidden', 'true');
+  // GH-1416 C3a: the frame token `resolveAvatar` gave a member who owns it. Absent for everyone else: nothing is drawn.
+  if (view.frame !== undefined) el.dataset.frame = view.frame;
   const img = document.createElement('img');
   img.className = 'rl-avatar__img';
   img.alt = '';

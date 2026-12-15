@@ -50,38 +50,43 @@ describe('report-only posture cells (GH-1761)', () => {
     expect(v.line).toMatch(/passes on 8 seeds; .* judged at 30 \(report only\)/);
   });
 
-  // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2; the lead, "Accept it"): four plans now lose one or two pinned Standard seeds, so Standard reads 29/30 (28/30) against the posture
-  // ladder's 8/8 at Easier and Harder: the monotone check (Easier >= Standard >= Harder) reads Standard < Harder across two sample sizes. Five cells, literals, judged at the CI ladder's 8 seeds.
-  const S5B_CELLS: readonly (readonly [string, string])[] = [
-    ['bir_tarsha_2_foothold', 'easier'],
-    ['bir_tarsha_2_foothold', 'easier+relief'],
-    ['bir_tarsha_4_clearance', 'easier'],
-    ['mina_sahil_3_clearance', 'easier'],
-    ['mina_sahil_3_clearance', 'easier+relief'],
+  // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2), re-read on origin/dev of 15 Dec 2026: six cells, literals, judged at the CI ladder's 8 seeds. `mina_sahil_1_buildup` loses a pinned Standard
+  // seed (29/30 against the ladder's 8/8 at Easier and Harder); `bir_tarsha_3_clearance` and `beit_sahwan_4_subterranean` each lose one Easier seed while Standard wins 30/30.
+  const S5B_CELLS: readonly (readonly [string, string, 'monotone' | 'all-seeds', string])[] = [
+    ['mina_sahil_1_buildup', 'easier', 'monotone', 'win rate is not monotone: Easier 8/8, Standard 29/30, Harder 8/8'],
+    ['mina_sahil_1_buildup', 'easier+relief', 'monotone', 'win rate is not monotone: Easier 8/8, Standard 29/30, Harder 8/8'],
+    ['bir_tarsha_3_clearance', 'easier', 'all-seeds', 'the plan does not win on every easier seed'],
+    ['bir_tarsha_3_clearance', 'easier', 'monotone', 'win rate is not monotone: Easier 7/8, Standard 30/30, Harder 8/8'],
+    ['beit_sahwan_4_subterranean', 'easier', 'all-seeds', 'the plan does not win on every easier seed'],
+    ['beit_sahwan_4_subterranean', 'easier', 'monotone', 'win rate is not monotone: Easier 7/8, Standard 30/30, Harder 8/8'],
   ];
-  it('GH-1360 S5b: the five monotone cells Standard\'s allowance moves are report-only, naming GH-1360 and the lead\'s "Accept it"', () => {
-    for (const [plan, variant] of S5B_CELLS) {
-      const v = postureVerdict(cell(plan, variant, 'monotone', `${plan} [${variant}]: FAILED — win rate is not monotone: Easier 8/8, Standard 29/30, Harder 8/8`, 8));
-      expect(v.red, `${plan} [${variant}]`).toBe(false);
+  it('GH-1360 S5b: the six cells the re-read adds are report-only, naming GH-1360 and that the lead has yet to rule on them', () => {
+    for (const [plan, variant, check, why] of S5B_CELLS) {
+      const v = postureVerdict(cell(plan, variant, check, `${plan} [${variant}]: FAILED — ${why}`, 8));
+      expect(v.red, `${plan} [${variant}] ${check}`).toBe(false);
       expect(v.line).toContain('report-only (GH-1360');
-      expect(v.line).toContain('Accept it');
-      expect(v.line).toContain('recorded Easier 8/8, Standard 29/30, Harder 8/8');
+      expect(v.line).toContain('pending the lead');
     }
   });
-  it('GH-1360 S5b: their neighbours stay red (the other reading, the other check, another plan), and a pass at 8 seeds is judged stale', () => {
+  it('GH-1360 S5b: their neighbours stay red (the other reading, the other check, another plan, and the five cells of the first reading), and a pass at 8 seeds is judged stale', () => {
     for (const [plan, variant, check] of [
-      ['bir_tarsha_2_foothold', 'harder', 'all-seeds'],
-      ['bir_tarsha_2_foothold', 'easier', 'all-seeds'],
-      ['bir_tarsha_4_clearance', 'harder', 'monotone'],
-      ['mina_sahil_3_clearance', 'harder', 'monotone'],
+      ['mina_sahil_1_buildup', 'harder', 'monotone'],
+      ['mina_sahil_1_buildup', 'easier', 'all-seeds'],
+      ['bir_tarsha_3_clearance', 'harder', 'all-seeds'],
+      ['bir_tarsha_3_clearance', 'easier+relief', 'all-seeds'],
+      ['beit_sahwan_4_subterranean', 'easier+relief', 'monotone'],
+      // the first reading's cells: they pass on today's dev, so their entries are gone and a failure there is red again
+      ['bir_tarsha_2_foothold', 'easier', 'monotone'],
+      ['bir_tarsha_4_clearance', 'easier', 'monotone'],
+      ['mina_sahil_3_clearance', 'easier+relief', 'monotone'],
       ['jurf_nadi_2_foothold', 'harder', 'all-seeds'],
     ] as const) {
       const f = `${plan} [${variant}]: FAILED — x`;
       expect(postureVerdict(cell(plan, variant, check, f, 8)).red, `${plan} [${variant}] ${check}`).toBe(true);
     }
-    for (const [plan, variant] of S5B_CELLS) {
-      const v = postureVerdict(cell(plan, variant, 'monotone', undefined, 8));
-      expect(v.red, `${plan} [${variant}] a pass at its measured depth`).toBe(true);
+    for (const [plan, variant, check] of S5B_CELLS) {
+      const v = postureVerdict(cell(plan, variant, check, undefined, 8));
+      expect(v.red, `${plan} [${variant}] ${check}: a pass at its measured depth`).toBe(true);
       expect(v.line).toMatch(/stale exemption/);
     }
   });

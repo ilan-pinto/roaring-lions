@@ -1,0 +1,9 @@
+{
+  "id": "crest_front_sur",
+  "kind": "crest",
+  "label": "shelf.item.crest_front_sur.name",
+  "blurb": "shelf.item.crest_front_sur.blurb",
+  "art": [
+    "front-sur"
+  ]
+}

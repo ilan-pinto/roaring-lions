@@ -579,7 +579,7 @@ export const SPECS: Readonly<Record<string, () => LargeMapSpec>> = {
       { name: 'centre', zone: 'centre_ford' },
     ],
   }),
-  // GH-1802 (M2 of GH-974). The Long Crest, STAGED (docs/campaign/staged_maps/long_crest): one highland crest between the seats
+  // GH-1802 (M2 of GH-974). The Long Crest, OFFERED since GH-2003 (read from the data registry like any shipped map; mirror only): one highland crest between the seats
   // with three wheeled doors (the saddle village and two notches), so the cut has three crossings. `saddle_gate` stands beside
   // `centre` on the seam, so both are alone. The hamlets are income zones (farm_*), so the 92% scoring cap binds them.
   long_crest: () => ({
@@ -592,7 +592,6 @@ export const SPECS: Readonly<Record<string, () => LargeMapSpec>> = {
     triangles: { window: 48, control: 'milh_flats' },
     coverShare: [0.1, 0.14],
     lone: ['centre', 'saddle_gate'],
-    unoffered: true,
     crossings: [
       { name: 'saddle', marker: 'saddle_gate', radius: 6 },
       { name: 'notch_0', marker: 'notch_0' },
@@ -631,7 +630,7 @@ export async function verifyVersusVisibility(json: MapJson, rules: VersusRulesJs
 }
 
 /** The maps a large-map spec reads from docs/campaign/staged_maps instead of the data registry: authored, measured, NOT offered. */
-const STAGED_IDS: ReadonlySet<string> = new Set(['milh_flats_l_redo', 'rujm_sawda_redo', 'wadi_tarfan_l_redo', 'long_crest', 'market_town']);
+const STAGED_IDS: ReadonlySet<string> = new Set(['milh_flats_l_redo', 'rujm_sawda_redo', 'wadi_tarfan_l_redo', 'market_town']);
 
 /** A STAGED large map (see STAGED_IDS): its map and rules as the generator wrote them, read from disk, never from `@lions/data`. */
 export function staged(id: string): { json: MapJson; rules: VersusRulesJson; spec: LargeMapSpec } {

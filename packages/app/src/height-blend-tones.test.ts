@@ -3,7 +3,7 @@
  * opt-out are pinned here.
  *  - `highland` and `arid` carry `heightBlend`, resolved from the same palette KEYS the render side's table names
  *    (`HEIGHT_BLEND_THEMES`, read as the independent oracle for the keys; the hexes come from the palette, not retyped), with the
- *    design's amplitudes as literals; arid has no joint and no `aJ`; `green` and `wetland` carry none (decision 1);
+ *    design's amplitudes as literals (tuned 4 Dec 2026, GH-1226: highland aR 0.90 and aH 0.25, arid rock karst.1 and the 8 to 26 degree slope band); arid has no joint and no `aJ`; `green` and `wetland` carry none (decision 1);
  *  - `ground_blend: false` is on Rujm Sawda and on no other shipped map, `parseMap` reads it, and `terrainTonesFor` hands that map its
  *    theme without the blend (every other field of the bundle untouched), while every other map gets its theme by identity.
  *
@@ -19,28 +19,46 @@ import { TERRAIN_THEMES, terrainTonesFor } from './terrain-themes';
 const MAP_IDS = Object.keys(maps) as MapId[];
 
 describe('GH-1226 S5: the theme tones', () => {
-  it('highland: karst.1 rock at 0.75, terracotta.1 joints at 0.6 and hollows at 0.45, chips softened 40%', () => {
+  it('highland: karst.1 rock at 0.90, terracotta.1 joints at 0.6 and hollows at 0.25, chips softened 40%, and NO band of its own (the default 10 to 22)', () => {
     const t = TERRAIN_THEMES.highland.heightBlend;
     const k = HEIGHT_BLEND_THEMES.highland;
     expect(t).toEqual({
       rock: paletteColor(k.rock.key),
       joint: paletteColor(k.joint?.key ?? 'missing'),
       hollow: paletteColor(k.hollow.key),
-      aR: 0.75,
+      aR: 0.9,
       aJ: 0.6,
-      aH: 0.45,
+      aH: 0.25,
       kH: 0.4,
     });
+    expect(t).not.toHaveProperty('slope');
     expect([k.rock.key, k.joint?.key, k.hollow.key]).toEqual(['karst.1', 'terracotta.1', 'terracotta.1']);
   });
 
-  it('arid: karst.0 rock at 0.7, loess (limestone.4) hollows at 0.6, no joint and no aJ', () => {
+  it('arid: karst.1 rock at 0.7 (was karst.0), loess (limestone.4) hollows at 0.6, no joint and no aJ, the 8 to 26 degree slope band', () => {
     const t = TERRAIN_THEMES.arid.heightBlend;
     const k = HEIGHT_BLEND_THEMES.arid;
-    expect(t).toEqual({ rock: paletteColor(k.rock.key), hollow: paletteColor(k.hollow.key), aR: 0.7, aH: 0.6, kH: 0.5 });
+    expect(t).toEqual({ rock: paletteColor(k.rock.key), hollow: paletteColor(k.hollow.key), aR: 0.7, aH: 0.6, kH: 0.5, slope: { loDeg: 8, hiDeg: 26 } });
     expect(t).not.toHaveProperty('joint');
     expect(t).not.toHaveProperty('aJ');
-    expect([k.rock.key, k.hollow.key]).toEqual(['karst.0', 'limestone.4']);
+    expect([k.rock.key, k.hollow.key]).toEqual(['karst.1', 'limestone.4']);
+  });
+
+  it('the app and render tables agree on the band, and ONLY arid carries one: no other theme (highland included) gets 8 to 26', () => {
+    expect(HEIGHT_BLEND_THEMES.arid.slope).toEqual(TERRAIN_THEMES.arid.heightBlend?.slope);
+    const withBand = (Object.keys(TERRAIN_THEMES) as Array<keyof typeof TERRAIN_THEMES>).filter((id) => TERRAIN_THEMES[id].heightBlend?.slope !== undefined);
+    expect(withBand).toEqual(['arid']);
+    const withRenderBand = Object.entries(HEIGHT_BLEND_THEMES).filter(([, th]) => th.slope !== undefined).map(([id]) => id);
+    expect(withRenderBand).toEqual(['arid']);
+    // The highland theme draws the default band: nothing in its record names 8 or 26.
+    expect(JSON.stringify(TERRAIN_THEMES.highland.heightBlend)).not.toMatch(/loDeg|hiDeg/);
+    // A map reaches its band through its theme: every shipped arid map with the blend has 8 to 26, every highland one has none.
+    for (const id of MAP_IDS) {
+      const pm = parseMap(maps[id]);
+      const hb = terrainTonesFor(pm).heightBlend;
+      if (hb === undefined) continue;
+      expect(hb.slope, `${id} (${pm.terrain})`).toEqual(pm.terrain === 'arid' ? { loDeg: 8, hiDeg: 26 } : undefined);
+    }
   });
 
   it('green and wetland carry no blend (decision 1)', () => {

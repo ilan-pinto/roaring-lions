@@ -24,7 +24,7 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { GlbFile } from './mesh_gait';
+import { readGlb, type GlbFile } from './mesh_gait';
 import { figureBuilds, infantryTeams, readRoleMeshes, readTexture, triAreaM2, triLab, trianglesOf } from './mesh_figures';
 import { handsSource } from './mesh_hand_gates';
 
@@ -96,5 +96,28 @@ describe('the cloth reading can fail (constructed input)', () => {
     const r = warmFaces(squad, 'f1');
     expect(r.faces).toBeGreaterThan(100 * CEILING.demo_squad.demo_a.faces);
     expect(r.cm2).toBeGreaterThan(100 * CEILING.demo_squad.demo_a.cm2);
+  });
+});
+
+/**
+ * GH-1905 (the review, 30 Nov 2026): inf_grenadier's leader, `gre1`, carries the shipped kdf_carbine part, which is
+ * the Rifle Squad's own carbine crop (`export_kdf_carbine_part.py`). The team carries no `rl_hands` (it is not a
+ * hands-pass team), so the rows above never read it. Read on the re-import's bytes: 95 warm faces of 380, 1,226.6 cm2
+ * (the carbine's olive patches, its Meshy bake; the file before GH-1905 read 0, its weapon black). A ratchet, not a
+ * pass: the next change to the carbine's texels or UVs moves it.
+ * Falsified: the Rifle Squad's f1 (318 warm faces) read against this ceiling, below.
+ */
+const GRENADIER_LEADER = { faces: 95, cm2: 1227 };
+describe("inf_grenadier's leader's carbine (GH-1905)", () => {
+  const glb = readGlb(`${MESHES}inf_grenadier.glb`);
+  it(`gre1: warm faces on his carbine at or under ${GRENADIER_LEADER.faces} faces / ${GRENADIER_LEADER.cm2} cm2`, () => {
+    const r = warmFaces(glb, 'gre1');
+    expect(r.all, 'gre1: carbine triangles read').toBe(380);
+    expect(r.faces, `gre1: ${r.faces} warm faces (${r.cm2.toFixed(1)} cm2)`).toBeLessThanOrEqual(GRENADIER_LEADER.faces);
+    expect(r.cm2, `gre1: ${r.cm2.toFixed(1)} cm2 of warm faces`).toBeLessThanOrEqual(GRENADIER_LEADER.cm2);
+  });
+  it("the Rifle Squad's f1 read against the leader's ceiling is red", () => {
+    const squad = skinned.find(([t]) => t === 'inf_squad')![1];
+    expect(warmFaces(squad, 'f1').faces).toBeGreaterThan(GRENADIER_LEADER.faces);
   });
 });

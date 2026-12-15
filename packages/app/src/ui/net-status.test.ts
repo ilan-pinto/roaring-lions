@@ -14,7 +14,11 @@ describe('netStatusText', () => {
     expect(netStatusText({ kind: 'closed', reason: 'void' }, nameOf)).toBe('Match void');
     expect(netStatusText({ kind: 'closed', reason: 'expired' }, nameOf)).toBe('The room expired');
     expect(netStatusText({ kind: 'closed', reason: 'replaced' }, nameOf)).toBe('This seat was opened in another tab');
-    expect(netStatusText({ kind: 'closed', reason: 'build_mismatch' }, nameOf)).toBe('Match closed');
+    expect(netStatusText({ kind: 'closed', reason: 'build_mismatch' }, nameOf)).toBe('The two seats run different versions of the game');
+    // GH-2061: every ending the room can name reads as a sentence, never the generic fallback.
+    expect(netStatusText({ kind: 'closed', reason: 'forfeit' }, nameOf)).toBe('The match ended: a seat disconnected');
+    expect(netStatusText({ kind: 'closed', reason: 'surrender' }, nameOf)).toBe('The match ended: a seat surrendered');
+    expect(netStatusText({ kind: 'closed', reason: 'bad_ticket' }, nameOf)).toBe('The link to the room for this seat is no longer valid');
   });
   it('a room that closed itself after the result is neutral: no error, nobody left (L-1)', () => {
     expect(netStatusText({ kind: 'closed', reason: 'over' }, nameOf)).toBe('The match has ended');
@@ -74,9 +78,38 @@ describe('the forfeit countdown', () => {
   });
 });
 
+// GH-2061 (B5): the seat whose OWN link is down cannot hear the room, so it counts the room's 60 s from its own drop.
+describe('the seat that lost its own connection', () => {
+  const now = 5_000_000;
+  const s = { kind: 'stalled', reason: 'connecting', seat: null } as const;
+  it('counts down to the room\'s forfeit limit from its own drop', () => {
+    expect(netStatusText(s, nameOf, now + 5_000, '', null, now)).toBe('Connection lost: reconnecting. You forfeit the match in 0:55 unless you are back');
+    expect(netStatusText(s, nameOf, now + 30_000, '', null, now)).toBe('Connection lost: reconnecting. You forfeit the match in 0:30 unless you are back');
+    expect(netStatusText(s, nameOf, now + 59_500, '', null, now)).toBe('Connection lost: reconnecting. You forfeit the match in 0:01 unless you are back');
+  });
+  it('past the limit it says the match is probably lost and how to leave, never a clock stuck at 0:00', () => {
+    const line = netStatusText(s, nameOf, now + 61_000, '', null, now);
+    expect(line).toBe('Connection lost for over a minute. The match has probably been forfeited. Still reconnecting; open the menu to leave.');
+    expect(netStatusText(s, nameOf, now + 60_000, '', null, now)).toBe(line);
+  });
+  it('a room with no forfeit (no lostSince) keeps the plain line, and the other seat\'s clock still outranks', () => {
+    expect(netStatusText(s, nameOf, now + 5_000)).toBe('Waiting for me: connection lost');
+    expect(netStatusText(s, nameOf, now, '', { seat: 1, untilMs: now + 42_000 }, now)).toBe('Waiting for seat-1 — 0:42 until you win by forfeit');
+  });
+});
+
 describe('NetStatusLine', () => {
   afterEach(() => {
     document.body.replaceChildren();
+  });
+  it('GH-2061: paints the cut seat\'s own countdown from the drop it is given, and clears when the link is back', () => {
+    const line = new NetStatusLine(document.body, nameOf);
+    const el = document.querySelector('.rl-net-status') as HTMLElement;
+    const s = { kind: 'stalled', reason: 'connecting', seat: null } as const;
+    line.paint(s, 1_000_000 + 12_000, null, 1_000_000);
+    expect(el.textContent).toBe('Connection lost: reconnecting. You forfeit the match in 0:48 unless you are back');
+    line.paint({ kind: 'live', behind: 0 }, 1_000_000 + 13_000, null, null);
+    expect(el.hidden).toBe(true);
   });
   it('repaints a pause as its clock runs down, and hides when the room resumes', () => {
     const line = new NetStatusLine(document.body, (seat) => (seat === 1 ? 'B' : 'A'));

@@ -11,14 +11,15 @@
 export { WsTransport, PAUSES_PER_SEAT } from '@lions/net';
 export { JoinNeedsConfirmation, connectMatch, inviteAdvisor, openRoom } from './net/connect';
 export { nameFrom } from './net/seat-label';
-export { desyncReportDraft, withoutReplay } from './net/desync-report';
+export { desyncFeedback, desyncNote, desyncReporter, desyncReportDraft } from './net/desync-report';
 export { logRejoin, netReport } from './net/net-report';
 export { SnapshotProducer } from './net/snapshot-producer';
 export { seatShouldProduceSnapshots } from './net/snapshot-gate';
 export { settleRejoin } from './net/snapshot-rejoin';
 export { campOf, factionsBySide, versusUnitTypes } from './net/versus-force';
-export { ownedStoreSpecials } from './net/versus-specials';
 export { buildMatchWorld, matchTick } from './net/match-world';
+// GH-2062: the match's own command log, for the replay viewer.
+export { LiveRecording } from './net/live-recording';
 // B6-6: the room's own content digest (it hashes every map, so it loads with the kit, never on the entry chunk).
 export { shippedContentDigest } from './net/content-digest';
 export { SPECTATOR_SHOWN, spectatorSink } from './net/spectator';

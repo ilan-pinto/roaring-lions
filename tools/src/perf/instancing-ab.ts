@@ -21,6 +21,9 @@
  * instance, which reads 152,290 changed pixels, mean 0.72 (1296000 px at 1x).
  * `--rounds=<n> --frames=<n>` also TIMES the two arms ABBA in this page.
  *
+ * GH-2030 `--toggle=buildings`: the arms are the clone-built buildings (houses, sheds, concrete, pump houses) as instances against
+ * `debugBuildingInstancing(false)`, the clones; the walls stay instanced in both. Same bound as the walls (`--max-mean`).
+ *
  * GH-974 `--toggle=lod1`: the arms are the compound wall's LOD1 twin ("on": `wall_lod1` below zoom 2.0)
  * against full art at every zoom ("off": `debugStructureLod1(false)`), same build, same tick. The pixel
  * diff is then EXPECTED to be non-zero (the twin is a different mesh) and is reported, never failed; the
@@ -36,6 +39,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
 import { computeDiff } from '../golden-diff/diff';
+import { gpuLaunchArgs } from '../ui-review/gpu';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { INSTANCING_DEFAULT_PORT, instancingPortRefusal } from './instancing-port';
@@ -61,15 +65,19 @@ const rounds = Number(arg('rounds', '0'));
 const frames = Number(arg('frames', '30'));
 const dpr = Number(arg('dpr', '1'));
 const maxMean = Number(arg('max-mean', '0.01'));
-const toggle = arg('toggle', 'instancing') as 'instancing' | 'lod1';
-if (toggle !== 'instancing' && toggle !== 'lod1') throw new Error(`--toggle=${toggle}: instancing or lod1`);
+const toggle = arg('toggle', 'instancing') as 'instancing' | 'lod1' | 'buildings';
+if (toggle !== 'instancing' && toggle !== 'lod1' && toggle !== 'buildings') throw new Error(`--toggle=${toggle}: instancing, lod1 or buildings`);
+// GH-2030: `--gpu=swiftshader` takes the equal-pixels check on the CI rasteriser (the timing arm still wants Metal); `--chromium=<path>` is a browser the installed Playwright was not bundled with.
+const gpuArg = arg('gpu', 'metal');
+const chromiumPath = arg('chromium', '');
 const quality = arg('quality', 'high') as 'high' | 'medium' | 'low';
 mkdirSync(out, { recursive: true });
 
 const stop = devServerStopper(await ensureDevServer(port, root, 'instancing-ab'), 'instancing-ab');
 const browser = await chromium.launch({
   headless: true,
-  args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--use-gl=angle', '--enable-gpu-rasterization', '--disable-gpu-sandbox'],
+  args: gpuLaunchArgs(gpuArg === 'swiftshader' ? 'swiftshader' : 'metal'),
+  ...(chromiumPath === '' ? {} : { executablePath: chromiumPath }),
 });
 let failed = false;
 try {
@@ -85,7 +93,7 @@ try {
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
     return ext && gl ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'unknown';
   });
-  if (/swiftshader|llvmpipe|software/i.test(gpu) || gpu === 'unknown') {
+  if ((gpuArg !== 'swiftshader' && /swiftshader|llvmpipe|software/i.test(gpu)) || gpu === 'unknown') {
     console.error(`instancing-ab: refusing "${gpu}" (need hardware Metal)`);
     process.exitCode = 2;
   } else {
@@ -114,6 +122,7 @@ try {
             const L = (window as any).__lions;
             const r = L.renderer;
             if (which === 'lod1') r.debugStructureLod1(enabled);
+            else if (which === 'buildings') r.debugBuildingInstancing(enabled);
             else r.debugPerTileInstancing(enabled);
             const at = /^@(-?[\d.]+):(-?[\d.]+)$/.exec(marker);
             if (at) {
@@ -142,7 +151,7 @@ try {
         `[instancing-ab] ${v.marker} z${v.zoom}: instanced vs clones  changed ${d.changedPixels}/${d.totalPixels} px  meanAbsChannelDelta ${d.meanAbsChannelDelta.toFixed(5)}  max ${d.maxAbsChannelDelta}  pixelmatch ${d.diffPixels}` +
           `   | control (instanced twice) changed ${control.changedPixels}  mean ${control.meanAbsChannelDelta.toFixed(5)}`
       );
-      if (toggle === 'instancing' && d.meanAbsChannelDelta > maxMean) failed = true;
+      if (toggle !== 'lod1' && d.meanAbsChannelDelta > maxMean) failed = true;
     }
     if (rounds > 0) {
       for (const v of views) {
@@ -162,8 +171,9 @@ try {
             } else if (!L.goto(marker)) throw new Error(`marker ${marker} not on this map`);
             r.camera.zoom = zoom;
             const info = r.renderer.info;
-            const arm = (enabled: boolean): { med: number; calls: number; tris: number } => {
+            const arm = (enabled: boolean): { med: number; p95: number; calls: number; tris: number } => {
               if (which === 'lod1') r.debugStructureLod1(enabled);
+              else if (which === 'buildings') r.debugBuildingInstancing(enabled);
               else r.debugPerTileInstancing(enabled);
               for (let i = 0; i < 20; i++) r.frame(1, 16);
               info.autoReset = false;
@@ -181,23 +191,27 @@ try {
                 w.push(performance.now() - t0);
               }
               w.sort((a, b) => a - b);
-              return { med: w[Math.floor(nFrames / 2)], calls, tris };
+              // GH-2037 A/B: each round's p95 too, so a spike the median hides still shows (the median over rounds is printed).
+              return { med: w[Math.floor(nFrames / 2)], p95: w[Math.min(nFrames - 1, Math.floor(nFrames * 0.95))], calls, tris };
             };
             const on: number[] = [];
             const off: number[] = [];
+            const onP95: number[] = [];
+            const offP95: number[] = [];
             let callsOn = 0, callsOff = 0, trisOn = 0, trisOff = 0;
             for (let k = 0; k < nRounds; k++) {
               // ABBA: the order flips each round so a drift lands on both arms.
               const order = k % 2 === 0 ? [true, false] : [false, true];
               for (const e of order) {
                 const a = arm(e);
-                if (e) { on.push(a.med); callsOn = a.calls; trisOn = a.tris; } else { off.push(a.med); callsOff = a.calls; trisOff = a.tris; }
+                if (e) { on.push(a.med); onP95.push(a.p95); callsOn = a.calls; trisOn = a.tris; } else { off.push(a.med); offP95.push(a.p95); callsOff = a.calls; trisOff = a.tris; }
               }
               await new Promise((res) => setTimeout(res, 0));
             }
             if (which === 'lod1') r.debugStructureLod1(true);
+            else if (which === 'buildings') r.debugBuildingInstancing(true);
             else r.debugPerTileInstancing(true);
-            return { on, off, callsOn, callsOff, trisOn, trisOff };
+            return { on, off, onP95, offP95, callsOn, callsOff, trisOn, trisOff };
           },
           [v.marker, v.zoom, rounds, frames, toggle] as const
         );
@@ -206,7 +220,7 @@ try {
         console.log(
           `[instancing-ab] TIME(${toggle}) ${v.marker} z${v.zoom}: ${toggle === 'lod1' ? 'full art' : 'clones'} ${med(t.off).toFixed(2)} ms  ${toggle === 'lod1' ? 'lod1 twin' : 'instanced'} ${med(t.on).toFixed(2)} ms  ` +
             `saved paired-median ${med(diffs).toFixed(2)} ms (mean ${(diffs.reduce((x, y) => x + y, 0) / diffs.length).toFixed(2)}, instanced faster in ${diffs.filter((x) => x > 0).length}/${diffs.length} rounds)  ` +
-            `calls ${t.callsOff} -> ${t.callsOn}  tris ${(t.trisOff / 1000).toFixed(0)}k -> ${(t.trisOn / 1000).toFixed(0)}k  loadavg ${os.loadavg().map((x) => x.toFixed(1)).join('/')}  rounds ${rounds}x${frames}`
+            `p95 ${med(t.offP95).toFixed(2)} -> ${med(t.onP95).toFixed(2)} ms  calls ${t.callsOff} -> ${t.callsOn}  tris ${(t.trisOff / 1000).toFixed(0)}k -> ${(t.trisOn / 1000).toFixed(0)}k  loadavg ${os.loadavg().map((x) => x.toFixed(1)).join('/')}  rounds ${rounds}x${frames}`
         );
       }
     }

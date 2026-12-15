@@ -2,7 +2,7 @@
   "unit": "inf_grenadier",
   "variant": "lead",
   "source": "assets/meshes/inf_grenadier.glb",
-  "source_sha256": "ffd7b1076e5d0c74591599102ab468b1f583e7754ba021463e37e0334bbcd135",
+  "source_sha256": "2e07cd10a1a823b33ff7066fefd47d7cda0aa6006a4aa35326e8462a44c8dc3f",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,8 +11,8 @@
     0.88
   ],
   "ndc_box": [
-    0.3123,
-    0.6877,
+    0.3119,
+    0.6881,
     0.06,
     0.94
   ],

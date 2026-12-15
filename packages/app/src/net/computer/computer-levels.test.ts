@@ -43,20 +43,28 @@ describe('absent a level, the computer seat is today\'s, byte for byte', () => {
     expect(versusForceOf('kdf', {})).toBe(VERSUS_KDF);
   });
 
-  it.each([['mirror', REQ], ['computer on Sarim', REQ_SARIM], ['computer on KDF v a Sarim human', REQ_KDF_BOT]] as const)('the config names no withhold, and "hard" (which leaves nothing home) mints the identical config: %s', (_, req) => {
+  it.each([['mirror', REQ], ['computer on Sarim', REQ_SARIM], ['computer on KDF v a Sarim human', REQ_KDF_BOT]] as const)('the config names no withhold, and "hard" (which leaves nothing home) mints the identical config but for its name on the computer seat (GH-2202): %s', (_, req) => {
     const none = offlineConfig(req);
     expect(none.seats.some((s) => 'withhold' in s)).toBe(false);
     expect(withholdOf(computerLevelOf('hard'), 'kdf')).toEqual({});
     expect(withholdOf(computerLevelOf('hard'), 'sarim')).toEqual({});
-    expect(JSON.stringify(offlineConfig({ ...req, level: 'hard' }))).toBe(JSON.stringify(none));
+    const hard = offlineConfig({ ...req, level: 'hard' });
+    // GH-2202: the one difference is the level's name on the computer seat, so a replay of a Hard match says it was Hard.
+    expect(hard.seats[1].level).toBe('hard');
+    expect(none.seats.some((s) => 'level' in s)).toBe(false);
+    const seat1: Record<string, unknown> = { ...hard.seats[1] };
+    delete seat1.level;
+    expect(JSON.stringify({ ...hard, seats: [hard.seats[0], seat1] })).toBe(JSON.stringify(none));
   });
 
-  it('the world and its play are identical: the same hash at spawn and after the first decisions', () => {
+  it('the world is identical at spawn, and the play is the same until a level behaves differently (GH-2059)', () => {
     const a = buildMatchWorld(offlineConfig(REQ));
     const b = buildMatchWorld(offlineConfig({ ...REQ, level: 'hard' }));
     expect(b.sim.hash()).toBe(a.sim.hash());
     expect(typesOn(a, 1)).toEqual(VERSUS_KDF.map(([id]) => id));
-    expect(playedHash({ ...REQ, level: 'hard' }, 260)).toBe(playedHash(REQ, 260));
+    // Hard now scouts, retreats and takes the weakest contact first: its play departs from the no-level commander's after its first decisions.
+    // Absent a level, the play is what it always was (`commanderOptionsOf(undefined)` is `{}`, pinned in computer-seat.test.ts).
+    expect(playedHash({ ...REQ, level: 'hard' }, 260)).not.toBe(playedHash(REQ, 260));
   }, 120_000);
 
   it('the same on the Sarim cell: hard spawns the identical world, the whole Sarim force on the computer side', () => {

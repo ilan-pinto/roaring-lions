@@ -1,0 +1,9 @@
+{
+  "id": "banner_dawn_parade",
+  "kind": "banner",
+  "label": "shelf.item.banner_dawn_parade.name",
+  "blurb": "shelf.item.banner_dawn_parade.blurb",
+  "art": [
+    "menu_dawn_parade"
+  ]
+}

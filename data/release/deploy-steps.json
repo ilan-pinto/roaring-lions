@@ -1,3 +1,14 @@
 {
-  "steps": []
+  "steps": [
+    {
+      "id": "gh1416-d1-0006",
+      "issue": "GH-1416",
+      "text": "Apply migration 0006 (`packages/worker/migrations-accounts/0006_cosmetics.sql`, two ADD COLUMNs: `wallet.cosmetics` and `profile.frame`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys. Nothing writes either column yet and the shelf stays closed."
+    },
+    {
+      "id": "gh1416-d1-0007",
+      "issue": "GH-1416",
+      "text": "Apply migration 0007 (`packages/worker/migrations-accounts/0007_badge.sql`, one ADD COLUMN: `profile.badge`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0006. Nothing writes it yet and the shelf stays closed."
+    }
+  ]
 }

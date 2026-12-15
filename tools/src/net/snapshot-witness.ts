@@ -57,7 +57,7 @@
 import { fileURLToPath } from 'node:url';
 import { fx, Sim, type MissionRuntime } from '@lions/sim';
 import { WOUND_ADMITTED } from '../../../packages/sim/src/tuning';
-import { doctrines, type MapId } from '@lions/data';
+import type { MapId } from '@lions/data';
 import { VERSUS_FAIR_MAPS, matchDigest, validateConfig, type Faction } from '@lions/net';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { runtimeRowsOf } from '../../../packages/sim/src/runtime-snapshot-schema';
@@ -66,6 +66,7 @@ import { VW_TICKS, versusWorksAdvance, versusWorksDrive, versusWorksWorld } from
 import { WORKS_ORDER, padFor } from '../backtest/versus-works';
 import { GATE_WORLD_TICKS, gateWorld as simGateWorld } from '../../../packages/sim/src/gate-world.test-helper';
 import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../packages/sim/src/civ-fire-world.test-helper';
+import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -203,7 +204,7 @@ export function economyWorld(map: MapId, arr: Arrangement, seed: number, tunnels
     if (!rt.setRally(0, fx.from(ax), fx.from(ay), side)) throw new Error(`snapshot witness: ${map} side ${side} refused a rally on its own anchor`);
   }
   const { sideOfEnd } = layoutOf(arr);
-  const menus = [doctrines[m.factions[0]].menu, doctrines[m.factions[1]].menu] as const;
+  const menus = [m.doctrineBySide[0].menu, m.doctrineBySide[1].menu] as const;
   const mixes = [forceMixOf(m.factions[0]), forceMixOf(m.factions[1])] as const;
   const plan = tunnels === undefined ? null : new TunnelPlan(m, tunnels);
   // The squad that lost a man stays home (out of the attack-move): it must be alive to take him back.
@@ -418,6 +419,16 @@ export function gateWorld(): SnapWorld {
  */
 export function civFireWorld(): SnapWorld {
   const w = simCivFireWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
+ * The aircraft-only world (GH-1896): side 0's ground units fall at tick 100 (its clock starts), it fields one at 700 (the clock stops), that one
+ * falls at 900 (a fresh clock) and the grace runs out at 2,100. The only world in which `airOnlySince` moves (the rule is on in every versus room,
+ * but no witness match ever leaves a side with aircraft alone). The world is the sim package's own (`air-only-world.test-helper.ts`, which
+ * `AIR_ONLY_WORLD_PIN` and `air-only-rule.test.ts` also run).
+ */
+export function airOnlyWorld(): SnapWorld {
+  const w = simAirOnlyWorld();
   return simWorld(w.sim, w.drive);
 }
 /**
@@ -669,6 +680,14 @@ export function worldSpecs(): WorldSpec[] {
       if (!it.civFireLive) return 'the fires-on-civilians world stopped flagging a shooter: civFireLive is false at its end';
       return null;
     },
+  });
+  out.push({
+    id: `aircraft-only end rule (${AIR_ONLY_WORLD_TICKS})`,
+    // Before the fall (0, 99), the clock just started (101), mid-grace (400), the ground unit refielded (702), the second clock (902), and
+    // mid-grace again (1500, 2150, past the loss). The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 99, 101, 400, 702, 902, 1500, 2150], horizon: 150, tailFrom: 200, end: AIR_ONLY_WORLD_TICKS },
+    build: airOnlyWorld,
+    exercised: (a) => (a.sim.airOnlyLost(0) ? null : 'the aircraft-only world stopped losing: side 0 is not lost by the rule at its end'),
   });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });
   out.push({
@@ -993,6 +1012,13 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'the compound gate (GH-1438 E1): set once, by addStructure, when a structure of a gate type is raised, so it holds its build value at every cut ' +
       '(the gate world raises its gate before tick 0; stGateState, stGateTimer and stGateHold DO move there). Its RESTORE is proved by the poisoned fork like ' +
       'every state row. Covered by a world that raises its first gate mid-match'
+  ),
+  ...rows(
+    'barrierWheel barrierLive',
+    'wheeled barriers (GH-66 S1): the column is set, and the gate with it, by addStructure when a structure of a wheeled barrier type is raised, and no type is shipped that is wheeled ' +
+      '(the Jersey barrier is staged until its art lands), so both hold their build values (0, false) at every cut of every witness world. Their RESTORE is proved by the poisoned fork like ' +
+      'every state row, and by the sim package\'s `barrier.test.ts` (a collapsed wheeled barrier restores to the same hash and the same column, and a column the fold would hide is refused). ' +
+      'Covered by a world that raises a wheeled barrier, which waits on the first shipped wheeled type (S5)'
   ),
   ...rows(
     'apsStockLive',

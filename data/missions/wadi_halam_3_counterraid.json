@@ -7,21 +7,21 @@
   "time_limit_s": 720,
   "start_layout": "assembly",
   "start_front": "E",
-  "briefing": "The pasture is ours; now we raid back. Intel puts the local commander at the north hide — Jubran Hallaq's man on this ground, riding a technical he will not hesitate to run in if he has to. A second position dug in to the south covers the cattle track. Kill the commander, get eyes on the southern hide, and hold the bunds for five minutes. What is left of the local cell will not wait for him to fall — they come back at the bunds a truck or two at a time, every half minute or so, for as long as you sit on them. Catching the commander himself is a mobility problem, not a firepower one. Hallaq has been running drones up this corridor by the crate, so expect swarms with the counter-raid. A laser carrier burns them down standing still; smoke or a wall in its way and it is blind.",
+  "briefing": "Jubran Hallaq's man on this ground is at the north hide, with a technical he will run if he has to, and a second hide to the south covers the cattle track. Four herders are out on that track with their animals. Kill the commander, walk the herders to the refuge, and hold the bunds while what is left of his cell comes back at the pump house a truck at a time. Catching him is a mobility problem, not a firepower one. Hallaq has been running drones up this corridor by the crate, and swarms ride in with the counter-raid. A laser carrier burns them down standing still; smoke or a wall in its way and it is blind.",
   "briefing_sections": [
-    {"id": "situation", "text": "The pasture is ours; now we raid back. Intel puts the local commander at the north hide — Jubran Hallaq's man on this ground, riding a technical he will not hesitate to run in if he has to. A second position dug in to the south covers the cattle track."},
-    {"id": "mission", "text": "Kill the commander, get eyes on the southern hide, and hold the bunds for five minutes."},
-    {"id": "notes", "text": "What is left of the local cell will not wait for him to fall — they come back at the bunds a truck or two at a time, every half minute or so, for as long as you sit on them. Catching the commander himself is a mobility problem, not a firepower one. Hallaq has been running drones up this corridor by the crate, so expect swarms with the counter-raid. A laser carrier burns them down standing still; smoke or a wall in its way and it is blind."}
+    {"id": "situation", "text": "Jubran Hallaq's man on this ground is at the north hide, with a technical he will run if he has to, and a second hide to the south covers the cattle track. Four herders are out on that track with their animals."},
+    {"id": "mission", "text": "Kill the commander, walk the herders to the refuge, and hold the bunds while what is left of his cell comes back at the pump house a truck at a time. Catching him is a mobility problem, not a firepower one."},
+    {"id": "notes", "text": "Hallaq has been running drones up this corridor by the crate, and swarms ride in with the counter-raid. A laser carrier burns them down standing still; smoke or a wall in its way and it is blind."}
   ],
   "briefing_image": "ui/plates/units/scout_shachaf.jpg",
   "debrief": {
     "victory": {
       "speaker": "idit",
-      "text": "One commander, one hide and a track full of people. Two of those we were asked for."
+      "text": "One commander off the board, the bunds still ours and the herders behind the refuge line. The cattle track is closed to him."
     },
     "defeat": {
       "speaker": "shai",
-      "text": "He is east with his cell and the bunds are theirs again. We spent the one quiet week Naharin gave us on it."
+      "text": "The cattle track is still his road. We spent the one quiet week Naharin gave us on it."
     }
   },
   "map": {
@@ -143,7 +143,7 @@
       "target": "refuge",
       "count": 3,
       "seconds": 300,
-      "text": "Get three herders off the cattle track to the refuge",
+      "text": "Get three herders off the cattle track to the refuge inside five minutes",
       "say": { "speaker": "net", "text": "Herd and herders are off the track and inside the refuge line." },
       "say_on_fail": { "speaker": "shai", "text": "The track is shut with them still on it. We chose to raid this ground; they only live on it." }
     }

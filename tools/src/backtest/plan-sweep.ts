@@ -15,7 +15,7 @@
 // ladder and run beside it; `drainPlanSweeps()` at the end prints one line per winning plan, with
 // seed 424242 taken from this process's own runs.
 //
-// A miss (a defeat, or a run STUCK at the 20-minute cap) sets exit 1 (bar the four plans and the one gate that carry an allowance, GH-1360 S5b, `sweep-rate-bound.ts`), and so does a gate that does
+// A miss (a defeat, or a run STUCK at the 20-minute cap) sets exit 1 (bar the two plans that carry a pinned set of lost seeds, GH-1360 S5b, `sweep-rate-bound.ts`), and so does a gate that does
 // not open on time, or opens early, on any seed's own ladder.
 //
 // `PT_PLAN_SWEEP=0` turns the whole sweep off (seed 424242 alone, as before #539).
@@ -50,7 +50,7 @@ import {
 } from './posture-ladder';
 import { challengeMissionIds } from '@lions/data';
 import { challengeLine, challengePlanVerdict, GATED_CHALLENGE_PLANS, isChallengePlan, tallyChallenge } from './challenge-reading';
-import { gateVerdict, sweepVerdict } from './sweep-rate-bound';
+import { sweepVerdict } from './sweep-rate-bound';
 
 /** True inside a seed's child process. */
 export const PLAN_CHILD = process.env.PT_PLAN_CHILD === '1';
@@ -280,7 +280,7 @@ export async function drainPlanSweeps(
         missedSeeds.push(seed);
       } else slowest = Math.max(slowest, r.minutes);
     }
-    // GH-1360 S5b: four plans are held to a PINNED SET of lost seeds (sweep-rate-bound.ts), every other plan to every seed.
+    // GH-1360 S5b: two plans are held to a PINNED SET of lost seeds (sweep-rate-bound.ts), every other plan to every seed.
     const verdict = sweepVerdict(label, missedSeeds, seeds);
     if (missed.length === 0) held++;
     if (!verdict.ok) process.exitCode = 1;
@@ -295,18 +295,14 @@ export async function drainPlanSweeps(
   for (const g of gates424242) {
     let open = 0;
     let closed = 0;
-    const late: number[] = [];
     for (const seed of seeds) {
       const rec = seed === seeds[0] ? g : replies.get(seed)?.gates.find((x) => x.gate === g.gate);
       if (rec?.open) open++;
-      else late.push(seed);
       if (rec?.closed) closed++;
     }
     console.log(`gate ${g.gate} across seeds: OPEN on time on ${open}/${seeds.length}, CLOSED until then on ${closed}/${seeds.length}`);
-    // GH-1360 S5b: `apc_kipod` opens one mission late on its pinned seed (sweep-rate-bound.ts); every other gate, on every seed.
-    const gv = gateVerdict(g.gate, late, closed, seeds);
-    if (!gv.ok) {
-      console.error(gv.failure);
+    if (open !== seeds.length || closed !== seeds.length) {
+      console.error(`gate ${g.gate}: FAILED — does not open where it is pinned on every seed`);
       process.exitCode = 1;
     }
   }

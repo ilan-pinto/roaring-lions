@@ -14,6 +14,7 @@ import { NOT_ON_LINE, TICKS_PER_SECOND, fx, conductAtLeast, isBoughtOnly, starsE
 import type { KitLevel } from '@lions/data';
 import { gateSentence } from '../gate-sentence';
 import { t } from '../i18n/t';
+import type { IconBranch } from './kit-sign';
 import type { RoleBucket } from './role';
 
 /** A type the player may build, as the dock needs it. Assembled in `main.ts`,
@@ -48,6 +49,8 @@ export interface DockUnit {
   blurb?: string;
   /** The type's kit level this mission (plan 2b) -- main.ts's kitLevelOf, the same read the chips and the card make. Absent or 0: no sign. */
   kit?: KitLevel;
+  /** GH-1384: the branches the kit's sign splits its corner star for (`KitSummary.branches`); absent or empty draws today's star. */
+  kitBranches?: readonly IconBranch[];
   /** The campaign gate, structured -- the same `kdfUnlockGate(u)` `main.ts` already
    *  hands `MissionRuntime`'s own `unitInfo`. `lockLabel`/`tileState` read this
    *  directly through `gateSentence` rather than parsing the runtime's own

@@ -433,7 +433,7 @@ export class ReinforcementDock {
     }
 
     // R-8: the stylesheet hides the sign on a locked tile.
-    el.insertAdjacentHTML('beforeend', kitIconSignHtml(unit.kit ?? 0));
+    el.insertAdjacentHTML('beforeend', kitIconSignHtml(unit.kit ?? 0, unit.kitBranches));
 
     const cost = document.createElement('span');
     cost.className = 'rl-tile__cost';

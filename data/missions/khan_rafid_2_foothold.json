@@ -12,11 +12,11 @@
     "requires": ["roster.surviving_units", "intel.marked_positions"],
     "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "civ.settlements_evacuated"]
   },
-  "briefing": "The ward is nine tiles by seven with four gates and a low wall, and it stands on a mound inside a ring road. The wall stops men and not bullets, and nothing on the mound hides from the road: a cell in the souk can fire into that compound over the wall, you can fire back, and only one of you is billed for it. There is nothing in that ward worth taking and you are going to hold it for four minutes anyway. The clock is cumulative and it stops the moment anything hostile is standing inside the wall with you. Six people in three groups: two groups north of the ward in the Old Town and one on the plain south of the ring road. Four have to be inside that wall in five minutes; the wall will hold all six. Rifles and the Eitan's fifty are free inside the compound. The Namer's cannon is not: it is billed for every ten seconds it fires in there, and this mission is lost under forty-five. So the infantry and the Eitan clear the ward and the Namer holds the ring road outside it. At a hundred and twenty a minute the camp buys you three rifle sections or one more gun you may not use inside the wire. He will walk into that compound the moment it is yours, because it is the one place you will not shoot.",
+  "briefing": "The ward is nine tiles by seven on a mound inside the ring road, its low wall stopping men and not bullets. Six people in three groups are outside it, two in the Old Town to the north and one on the plain to the south. Hold the ward and bring the people in; the clock adds up, and stops while anything hostile stands inside the wall. The cannon is billed for every ten seconds it fires inside, and under forty-five Conduct it is over. He will walk into that compound the moment it is yours, because it is the one place you will not shoot.",
   "briefing_sections": [
-    {"id": "situation", "text": "The ward is nine tiles by seven with four gates and a low wall, and it stands on a mound inside a ring road. The wall stops men and not bullets, and nothing on the mound hides from the road: a cell in the souk can fire into that compound over the wall, you can fire back, and only one of you is billed for it."},
-    {"id": "mission", "text": "There is nothing in that ward worth taking and you are going to hold it for four minutes anyway. The clock is cumulative and it stops the moment anything hostile is standing inside the wall with you."},
-    {"id": "execution", "text": "Six people in three groups: two groups north of the ward in the Old Town and one on the plain south of the ring road. Four have to be inside that wall in five minutes; the wall will hold all six. Rifles and the Eitan's fifty are free inside the compound. The Namer's cannon is not: it is billed for every ten seconds it fires in there, and this mission is lost under forty-five. So the infantry and the Eitan clear the ward and the Namer holds the ring road outside it. At a hundred and twenty a minute the camp buys you three rifle sections or one more gun you may not use inside the wire."},
+    {"id": "situation", "text": "The ward is nine tiles by seven on a mound inside the ring road, its low wall stopping men and not bullets. Six people in three groups are outside it, two in the Old Town to the north and one on the plain to the south."},
+    {"id": "mission", "text": "Hold the ward and bring the people in; the clock adds up, and stops while anything hostile stands inside the wall."},
+    {"id": "execution", "text": "The cannon is billed for every ten seconds it fires inside, and under forty-five Conduct it is over."},
     {"id": "notes", "text": "He will walk into that compound the moment it is yours, because it is the one place you will not shoot."}
   ],
   "briefing_image": "ui/plates/units/apc_eitan.jpg",
@@ -47,11 +47,11 @@
       "text": "Hold the ward for four minutes",
       "say": { "speaker": "net", "text": "Ward held, four minutes. Nothing came out of that compound that we did not carry out of it." } },
     { "id": "get_four_in", "type": "evacuate_before", "primary": true, "target": "ward", "count": 4, "seconds": 300,
-      "text": "Get four families into the ward inside five minutes",
+      "text": "Get four people into the ward inside five minutes",
       "say": { "speaker": "idit", "text": "Four inside the wall. There is room in there for the other two and eighty seconds of clock; that is your decision, not mine." },
       "say_on_fail": { "speaker": "shai", "text": "Five minutes. We held the compound and put nobody in it, which is the one way this was always going to be lost." } },
     { "id": "take_the_market", "type": "capture", "primary": false, "target": "market", "seconds": 15,
-      "text": "Take the market and hold it for 15 seconds",
+      "text": "Take the market and hold it for fifteen seconds",
       "say": { "speaker": "net", "text": "Market square is ours. The ring road is cut east of the ward." } },
     { "id": "kill_the_west_lane", "type": "eliminate_hvt", "primary": false, "target": "kr_lane_west",
       "text": "Kill the rocket team in the west lane",
@@ -88,28 +88,28 @@
         "units": [{ "unit": "rpg_team", "count": 1, "from": "kr_west_edge" }, { "unit": "moto_rpg", "count": 1, "from": "kr_west_edge" }] },
       { "at_seconds": 330, "to": "ward_gate",
         "units": [{ "unit": "militia_cell", "count": 2, "from": "north_road" }],
-        "say": { "speaker": "idit", "text": "Two more at the north gate, and the families are still walking to it. He is not aiming at them; he is aiming at the gate, and they are in it." } }
+        "say": { "speaker": "idit", "text": "Two more at the north gate, and people are still walking to it. He is not aiming at them; he is aiming at the gate, and they are in it." } }
     ]
   },
   "triggers": [
     { "id": "they_walk_into_the_ward",
-      "label": "Enemy pushes into the ward",
+      "label": "Cells walk into the ward",
       "on": { "kind": "zone_entered", "zone": "ward" },
       "do": { "kind": "commit", "group": "ward_push", "to": "civ_refuge" },
       "say": { "speaker": "idit", "text": "They are walking into the ward. Not round it and not at the gates — into it, because it is the one piece of ground on this map where your guns are the ones that cost you." } },
     { "id": "the_block_pulls_back_into_the_souk",
-      "label": "Block pulls back into the souk",
+      "label": "The cells pull back into the souk",
       "on": { "kind": "casualties_pct", "value": 40 },
       "do": { "kind": "withdraw_to", "group": "ward_party", "to": "souk_alley" },
       "say": { "speaker": "net", "text": "The party forward of the compound has gone back into the souk. They are not finished; they are shortening." } },
     { "id": "a_charge_squad_comes_for_the_gate",
-      "label": "Charge squad comes for the gate",
+      "label": "A charge squad leaves the souk for the gate",
       "on": { "kind": "timer_s", "value": 200 },
       "do": { "kind": "spawn", "units": [{ "unit": "charge_squad", "count": 1, "marker": "souk_alley" }] },
-      "say": { "speaker": "shai", "text": "One charge squad, out of the souk, coming at the gate. That is the only thing on this map that can kill a family inside the wall, and it does not care which side of it he dies on." } }
+      "say": { "speaker": "shai", "text": "One charge squad, out of the souk, coming at the gate. That is the only thing on this map that can reach anyone inside the wall, and it does not care which side of it he dies on." } }
   ],
   "debrief": {
     "victory": { "speaker": "idit", "text": "Four inside the wall and the wall held. That is the first compound in this district we have stood in without taking it apart." },
-    "defeat": { "speaker": "shai", "text": "We held a compound for four minutes and put nobody in it. The clock was never on the ground; it was on the families, and it always was." }
+    "defeat": { "speaker": "shai", "text": "Not today. The ward stays a compound on a mound, and the next time we go in, he knows how." }
   }
 }

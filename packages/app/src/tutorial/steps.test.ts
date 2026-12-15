@@ -61,6 +61,8 @@ describe('shipped tutorial steps', () => {
           if (p.kind === 'production') {
             expect([p.bought, p.rally, p.edge].filter((v) => v !== undefined), where).toHaveLength(1);
           }
+          // GH-1408: `enemies` is the field predicate's whole meaning; without it the reducer matches nothing.
+          if (p.kind === 'field') expect(p.enemies, where).toBeDefined();
           // An id only means something on the two events that carry an
           // authored one; on any other kind it would silently match nothing.
           if (p.kind === 'mission' && p.id !== undefined) expect(['trigger', 'objective'], where).toContain(p.event);
@@ -78,7 +80,7 @@ describe('shipped tutorial steps', () => {
     // author believed they had constrained the gate and they had not. The schema
     // cannot catch this without per-kind subschemas; this can.
     const allowed: Record<string, string[]> = {
-      intent: ['kind', 'intent', 'verb', 'via', 'action', 'append'],
+      intent: ['kind', 'intent', 'verb', 'via', 'unit', 'action', 'append'],
       sim: ['kind', 'event', 'side', 'by_unit', 'loaded'],
       mission: ['kind', 'event', 'id'],
       elapsed_s: ['kind', 'seconds'],
@@ -87,6 +89,7 @@ describe('shipped tutorial steps', () => {
       hover: ['kind', 'target', 'projection'],
       camera: ['kind', 'tiles'],
       production: ['kind', 'bought', 'rally', 'edge'],
+      field: ['kind', 'enemies', 'spawned'],
     };
     for (const t of all) {
       for (const s of t.steps) {
@@ -158,7 +161,10 @@ describe('shipped tutorial steps', () => {
 
   it('beat 5 asks for all four panel states, and never for "cannot penetrate"', () => {
     const beat = tutorials.beit_sahwan_0.steps.find((s) => s.id === 'read_before_you_fire') as StepJson;
-    expect((beat.await.of ?? []).map((p) => p.projection).sort()).toEqual(['cover', 'moving', 'out_of_reach', 'unidentified']);
+    // GH-1408: each reading is a hover OR the field being cleared, so the four
+    // projections are read through the any_of that wraps each.
+    const readings = (beat.await.of ?? []).map((c) => predicates(c).find((p) => p.kind === 'hover')?.projection);
+    expect(readings.sort()).toEqual(['cover', 'moving', 'out_of_reach', 'unidentified']);
     expect(stepText('beit_sahwan_0', beat).teach).not.toMatch(/penetrat/i);
   });
 

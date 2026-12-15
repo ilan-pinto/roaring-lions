@@ -6,7 +6,6 @@
 // Nothing here reads the wallet, the DOM, or a clock.
 import { applyUpgrades, readPath, type BranchPicks, type UpgradableUnit, type UpgradeTracks } from '@lions/data';
 import {
-  isBoughtOnly,
   loanedPlacements,
   loanedReinforcements,
   resolveUpgrades,
@@ -67,8 +66,6 @@ export interface AddsInput {
   readonly versusMenu: ReadonlySet<string>;
   /** The generated threat table (WP2), injected. */
   readonly threats: Readonly<Record<string, readonly string[]>>;
-  /** Why a Store special is refused in a versus room, or null (R0.8). Never a copied list. */
-  readonly refusal: (id: string) => string | null;
 }
 
 export interface CompareRow {
@@ -88,9 +85,7 @@ export type WhereLine =
   | { kind: 'fieldedAs'; base: string; mission: string }
   | { kind: 'loaned'; n: number }
   | { kind: 'versus' }
-  | { kind: 'brigadeRoom' }
-  | { kind: 'campaignOnly' }
-  | { kind: 'coinsSinglePlayer' };
+  | { kind: 'campaignOnly' };
 
 export interface UnitAdds {
   readonly role: { role: string; bucket: string };
@@ -273,13 +268,9 @@ export function unitAdds(input: AddsInput): UnitAdds {
     if (lentForce || lentTrigger) loaned++;
   }
   if (loaned > 0) where.push({ kind: 'loaned', n: loaned });
-  const gate = gateOfJson(unit, false);
-  const brigadeRoom = gate !== undefined && isBoughtOnly(gate) && input.refusal(unit.id) === null;
-  const versus = input.versusMenu.has(unit.id) && !VERSUS_HELD_UNITS.has(unit.id);
-  if (brigadeRoom) where.push({ kind: 'brigadeRoom' });
-  if (versus) where.push({ kind: 'versus' });
-  if (!brigadeRoom && !versus) where.push({ kind: 'campaignOnly' });
-  if (unit.unlock?.price !== undefined) where.push({ kind: 'coinsSinglePlayer' });
+  // GH-2045: a bought unit no longer joins any versus room (the brigade room is gone), so it is on the camp menu or it is campaign only.
+  if (input.versusMenu.has(unit.id) && !VERSUS_HELD_UNITS.has(unit.id)) where.push({ kind: 'versus' });
+  else where.push({ kind: 'campaignOnly' });
 
   // G. Upgrades it can take. The coin total is the SUM of each tier's own coin price, never coinPrice(sum).
   const tracks = Object.keys(unit.upgrades ?? {});

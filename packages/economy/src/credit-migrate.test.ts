@@ -40,14 +40,13 @@ describe('migrateCredits (GH-1680 C6)', () => {
     expect(m.state.balance).toBe(150);
   });
 
-  // Was 18,484 (twice 9,242): dev's Act IV content moved `CAMPAIGN_CREDITS` to 11,176, so the cap was 22,352; the fixture
-  // moved from 20,000 to 24,000 so it still sits above the cap.
-  // GH-1360 S5b: `CAMPAIGN_CREDITS` moved to 11,224 with the ladder (+48), so the cap is 22,448 (twice it); the same 24,000 fixture holds back 1,552 (was 1,648).
-  it('caps the balance at MIGRATE_MAX, 22,448 (Q3), and records what it held back', () => {
-    expect(MIGRATE_MAX).toBe(22_448);
+  // Was 18,484 (twice 9,242): dev's Act IV content moved `CAMPAIGN_CREDITS` to 11,176, and GH-1907 with GH-1963 to 11,128, GH-1807 to 11,148, GH-1889 T1 to 11,168, GH-2206 to 11,174 and GH-1360 S5b to 11,171, so the cap is 22,348; the
+  // fixture moved from 20,000 to 24,000 so it still sits above the cap.
+  it('caps the balance at MIGRATE_MAX, 22,342 (Q3), and records what it held back', () => {
+    expect(MIGRATE_MAX).toBe(22_342);
     const m = run(account({ balance: 24_000, earned_total: 24_000, grants: [earned('m_big', 24_000)] }));
-    expect(m.state.balance).toBe(22_448);
-    expect(m.detail.capped).toBe(1_552);
+    expect(m.state.balance).toBe(22_342);
+    expect(m.detail.capped).toBe(1_658);
     // earned_total is a history, not spendable: it is bounded by the earned grants, not by the cap.
     expect(m.state.earned_total).toBe(24_000);
   });

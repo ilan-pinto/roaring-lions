@@ -1,0 +1,9 @@
+{
+  "id": "badge_tape_sur",
+  "kind": "badge",
+  "label": "shelf.item.badge_tape_sur.name",
+  "blurb": "shelf.item.badge_tape_sur.blurb",
+  "art": [
+    "tape-sur"
+  ]
+}

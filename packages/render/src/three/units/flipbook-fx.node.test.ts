@@ -22,6 +22,7 @@ import {
   flipbookAliveOps,
   flipbookCoverOps,
   flipbookMotionOps,
+  flipbookStreakOps,
   flipbookShadeOps,
   type Tap4,
 } from './flipbook-fx';
@@ -29,7 +30,6 @@ import { createNodeFlipbookMaterial, FLIPBOOK_FIRE_LEGACY_NAME, VFX_TEXTURES_KEY
 import { FX_BOUND_KEY, type FxTwinBound, type HasUniforms } from './fx.node';
 import { adoptFx, compileFx, compileWgsl, fxKit, maths, webgpuModules, type Updatable } from './fx-twin-test-kit';
 import { copyRenderState } from '../twin-identity';
-import type { vfxBillboardOps } from './vfx-noise';
 
 // jsdom has no ImageBitmap; three's texture-node update tests `image instanceof ImageBitmap`.
 (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class ImageBitmapStub {};
@@ -216,14 +216,14 @@ async function spied(pass: 'smoke' | 'fire') {
     alive?: unknown[];
     cover?: Parameters<typeof flipbookCoverOps>[1];
     shade?: Parameters<typeof flipbookShadeOps>[1];
-    billboard?: Parameters<typeof vfxBillboardOps>;
+    streak?: Parameters<typeof flipbookStreakOps>[1];
   } = {};
   const spy: FlipbookMaths = {
     motionOps: ((op, i) => ((seen.motion = i as never), maths.flipbook.motionOps(op, i))) as typeof flipbookMotionOps,
     aliveOps: ((op, t, ty, fp) => ((seen.alive = [t, ty, fp]), maths.flipbook.aliveOps(op, t, ty, fp))) as typeof flipbookAliveOps,
     coverOps: ((op, i) => ((seen.cover = i as never), maths.flipbook.coverOps(op, i))) as typeof flipbookCoverOps,
     shadeOps: ((op, i) => ((seen.shade = i as never), maths.flipbook.shadeOps(op, i))) as typeof flipbookShadeOps,
-    billboardOps: ((...a: Parameters<typeof vfxBillboardOps>) => ((seen.billboard = a as never), maths.flipbook.billboardOps(...a))) as typeof vfxBillboardOps,
+    streakOps: ((op, i) => ((seen.streak = i as never), maths.flipbook.streakOps(op, i))) as typeof flipbookStreakOps,
     softOps: maths.flipbook.softOps,
   };
   const twin = createNodeFlipbookMaterial({ W, TSL, maths: spy }, legacy, pass);
@@ -297,17 +297,20 @@ describe('G3: each input is wired to its legacy record (the graph\'s own inputs,
     const b = boundOf(twin);
     for (const key of ['uTime', 'uQuadScale', 'uFirePass']) expect(c.uniforms.has(b[key]), key).toBe(true);
     expect(seen.alive?.[2], 'aliveOps reads uFirePass').toBe(b.uFirePass);
-    for (const a of ['aOrigin', 'aVel', 'aParams', 'aSeed', 'aTint', 'aWhite']) expect(c.vertex, a).toContain(a);
+    for (const a of ['aOrigin', 'aVel', 'aParams', 'aSeed', 'aTint', 'aWhite', 'aAlphaStretch']) expect(c.vertex, a).toContain(a);
     // The motion model reads the attribute components it is handed: aParams.z the scale, aParams.w the type.
     expect(split(seen.motion?.scale).components).toBe('z');
     expect(split(seen.motion?.type).components).toBe('w');
     expect(split(seen.motion?.origin.y).components).toBe('y');
     expect(split(seen.motion?.vel.z).components).toBe('z');
-    // The billboard: right and up are the view matrix's ROWS (element i's x, then its y), the quad scale the record's, lift 0.32.
-    const bb = seen.billboard;
+    // The billboard (or streak, GH-1918): right and up are the view matrix's ROWS (element i's x, then its y), the quad scale the
+    // record's, lift 0.32; the streak reads the same motion-model type and velocity as the motion model.
+    const bb = seen.streak;
     expect(bb).toBeDefined();
     if (bb === undefined) return;
-    const [, , right, up, corner, , quad, lift] = bb;
+    const { right, up, c: corner, quad, lift } = bb;
+    expect(bb.type, 'the streak reads the motion type').toBe(seen.motion?.type);
+    expect(split(bb.vel.x).components).toBe('x');
     const rowOf = (n: unknown): [number | undefined, string | undefined] => {
       const sp = split(n);
       const el = sp.node as { indexNode?: { value?: number } } | undefined;

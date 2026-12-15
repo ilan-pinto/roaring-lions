@@ -23,20 +23,22 @@ describe('the textured-backdrop opt-out is a named list', () => {
 
   // Drift between the two sides is the failure this exists to stop: listed here but not there and the gate
   // rejects a GLB the runtime requires; listed there but not here and the runtime draws an atlas the gate waved
-  // past without ever checking it carries one.
-  it('agrees with TEXTURED_BACKDROP_EXEMPT in tools/validate_mesh_assets.py', () => {
-    const block = /TEXTURED_BACKDROP_EXEMPT\s*=\s*\{([^}]*)\}/.exec(py('tools/validate_mesh_assets.py'));
-    expect(block, 'TEXTURED_BACKDROP_EXEMPT not found in tools/validate_mesh_assets.py').not.toBeNull();
-    const ids = [...(block as RegExpExecArray)[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort();
-    expect(ids).toEqual([...TEXTURED_BACKDROP_KITS].sort());
+  // past without ever checking it carries one. Since GH-1402 S2 the gate reads its tables from the kit registry,
+  // tools/backdrop/kits.json, so the runtime is pinned against that (and tools/src/backdrop_kits.test.ts pins the
+  // gate's loaded tables against it too).
+  const registry = JSON.parse(readFileSync(repoPath('tools/backdrop/kits.json'), 'utf8')) as {
+    kits: Record<string, { built: boolean; textured: boolean; pieces: Record<string, number> }>;
+  };
+  const built = Object.entries(registry.kits).filter(([, k]) => k.built);
+  it("agrees with the registry's built textured kits (the gate's TEXTURED_BACKDROP_EXEMPT)", () => {
+    expect(built.filter(([, k]) => k.textured).map(([id]) => id).sort()).toEqual([...TEXTURED_BACKDROP_KITS].sort());
   });
 
-  it('agrees with BACKDROP_PIECES in tools/validate_mesh_assets.py, caps included', () => {
-    const block = /BACKDROP_PIECES\s*=\s*\{([^}]*)\}/.exec(py('tools/validate_mesh_assets.py'));
-    expect(block, 'BACKDROP_PIECES not found in tools/validate_mesh_assets.py').not.toBeNull();
-    const rows = [...(block as RegExpExecArray)[1].matchAll(/"(bd_[a-z0-9_]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])] as const);
-    expect(Object.fromEntries(rows)).toEqual(KIT_PIECES);
-    expect(rows.length).toBe(Object.keys(KIT_PIECES).length);
+  it("agrees with the registry's piece lists, caps included (the union of the built kits)", () => {
+    const union: Record<string, number> = {};
+    for (const [, k] of built) Object.assign(union, k.pieces);
+    expect(Object.keys(union).length).toBeGreaterThan(0);
+    expect(union).toEqual(KIT_PIECES);
   });
 
   it("agrees with the pieces' own caps in tools/backdrop/pieces.py (which export_kit.py enforces)", () => {

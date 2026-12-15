@@ -11,6 +11,15 @@
 //   --base-a / --arm-a   set A (seeds 0..191 by convention); each takes a comma list of files, merged.
 //   --base-b / --arm-b   set B (192..383), the games a RERUN asks for; only the cells that were RERUN need be in it.
 //
+// The BUILD arm (GH-1889 T0, `--arm=build`): the same gate, judging two BUILDS of the sim instead of a formation. Both
+// files of a pairing play no formation, and each carries the `build` stamp the probe wrote (`build-stamp.ts`, the commit
+// id of the sim that played it); the base is the old build, the arm the new one. The gate refuses a file with no stamp,
+// two files of one build, a side whose files are of more than one build, and a set B of other builds than set A's. It
+// keeps every other guard (seeds, cells, seat table, cap, set B disjoint) and reads the same bars as (b), per cell, on
+// the LEADING end's share (decision D11: the S4 bars as they are). No `--end` is given, and one is refused.
+//
+//   pnpm s4:gate -- --arm=build --base-a=old.json --arm-a=new.json [--base-b=old-b.json --arm-b=new-b.json]
+//
 // A share is wins over ALL the seeds, as the probe defines it (a draw is no one's). Integer arithmetic only.
 //
 // (b), per cell. S is the arm's leading-end share (the end with more wins in the arm), B the same end's base
@@ -32,7 +41,8 @@
 // (the reverse): exact two-sided binomial, p = min(1, 2 * sum_{k <= min(a,b)} C(a+b, k) / 2^(a+b)).
 //
 // Exit codes: 0 every cell passes; 1 any TRIP; 3 a RERUN is still unplayed (and no TRIP); 2 the gate refused
-// (the pairing guard: a file that is not valid, an arm's formation not the one named, seed lists that differ
+// (the pairing guard: a file that is not valid, an arm's formation not the one named (or, in the build arm, any
+// formation, a missing or repeated build stamp), seed lists that differ
 // between an arm and its base, cell lists that differ, a different seat table or cap, set B seeds that overlap
 // set A's, no cells at all).
 
@@ -195,8 +205,13 @@ function merge(files: readonly { name: string; file: PerSeedFile }[], faults: st
   return out;
 }
 
+/** What two sets of files differ by: a `formation` (the S4 gate proper) or the `build` of the sim (GH-1889 T0). */
+export type GateArm = 'formation' | 'build';
+
 export interface GateInput {
   kind: EndsCarrying;
+  /** Absent means `formation`. In `build` the reading is the leading end's (`kind` is 'both'). */
+  mode?: GateArm;
   baseA: { name: string; file: PerSeedFile }[];
   armA: { name: string; file: PerSeedFile }[];
   baseB?: { name: string; file: PerSeedFile }[];
@@ -206,34 +221,57 @@ export interface GateInput {
 const same = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const endsOfKind = (k: EndsCarrying): [boolean, boolean] => [k !== 'hostile', k !== 'friendly'];
 
+/** The build the files of one side were played by: the first stamp present (a side with several is a fault elsewhere). */
+const buildOf = (files: readonly { file: PerSeedFile }[]): string | undefined => files.find((f) => f.file.build !== undefined)?.file.build;
+
+/** The build arm's guard (GH-1889 T0), per set: no formation in any file, a stamp in every file, one build a side, and
+ *  the base's build not the arm's. Skipping any of these lets two files of one build, or a mix, pass as a pairing. */
+function buildFaults(label: string, base: GateInput['baseA'], arm: GateInput['armA']): string[] {
+  const faults: string[] = [];
+  for (const { name, file } of [...base, ...arm]) {
+    if (file.formation !== null) faults.push(`${label}: ${name} was played under formation ${file.formation.id}: the build arm compares two builds of the baseline game, with no formation in either file`);
+    if (file.build === undefined) faults.push(`${label}: ${name} has no build stamp: it was played before T0; replay it with the current probe`);
+  }
+  for (const [side, files] of [['base', base], ['arm', arm]] as const) {
+    const builds = new Set(files.flatMap((f) => (f.file.build === undefined ? [] : [f.file.build])));
+    if (builds.size > 1) faults.push(`${label}: the ${side} files were played by ${builds.size} builds (${[...builds].sort().join(', ')}): one side is one build`);
+  }
+  const [bb, ab] = [buildOf(base), buildOf(arm)];
+  if (bb !== undefined && ab !== undefined && bb === ab) faults.push(`${label}: the base and the arm were played by the same build (${bb}): two files of one build are not a pairing`);
+  return faults;
+}
+
 /** The pairing guard: every reason this is not a pairing. Empty means the games can be compared seed for seed. */
 export function pairingFaults(inp: GateInput): string[] {
   const faults: string[] = [];
   const sets: { label: string; base: GateInput['baseA']; arm: GateInput['armA'] }[] = [{ label: 'set A', base: inp.baseA, arm: inp.armA }];
   if ((inp.baseB === undefined) !== (inp.armB === undefined)) faults.push('set B needs both --base-b and --arm-b');
   if (inp.baseB !== undefined && inp.armB !== undefined) sets.push({ label: 'set B', base: inp.baseB, arm: inp.armB });
+  const build = inp.mode === 'build';
+  if (build && inp.kind !== 'both') faults.push('the build arm reads the leading end: --end does not apply');
   // The S4 formation is Attack, in every arm file of both sets: any other id (which also covers two files
-  // recorded under different ones) is not the pairing.
+  // recorded under different ones) is not the pairing. (The build arm has no formation at all: see `buildFaults`.)
   const armIds = new Set(sets.flatMap((s) => s.arm.flatMap((x) => (x.file.formation === null ? [] : [x.file.formation.id]))));
-  if ([...armIds].some((id) => id !== S4_FORMATION)) {
+  if (!build && [...armIds].some((id) => id !== S4_FORMATION)) {
     faults.push(`the arm files were played under formation ${[...armIds].sort().join(', ')}; S4 judges ${S4_FORMATION} alone, the same in every arm file`);
   }
   const mergedBase: Map<string, PerSeedCell>[] = [];
   for (const s of sets) {
     const want = endsOfKind(inp.kind);
-    for (const { name, file } of s.arm) {
+    for (const { name, file } of build ? [] : s.arm) {
       if (file.formation === null || file.formation.ends[0] !== want[0] || file.formation.ends[1] !== want[1]) {
         faults.push(`${s.label}: ${name} was played with ${file.formation === null ? 'no formation' : `formation ${file.formation.id} on ends ${JSON.stringify(file.formation.ends)}`}, not on ends ${JSON.stringify(want)} (--end=${inp.kind})`);
       }
     }
     // One end formed (c): the loose end orders its aircraft apart since Q2 (GH-859 P1c). A file without the mark was
     // played with them inside the one combined order, which is not this comparator.
-    if (inp.kind !== 'both') {
+    if (inp.kind !== 'both' && !build) {
       for (const { name, file } of s.arm) {
         if (file.formation !== null && file.formation.looseAir !== 'separate') faults.push(`${s.label}: ${name} is a one-end arm played before the loose end ordered its aircraft separately (Q2); replay it with the current probe`);
       }
     }
-    for (const { name, file } of s.base) if (file.formation !== null) faults.push(`${s.label}: base file ${name} was played under formation ${file.formation.id}: a base is the game with none`);
+    if (build) faults.push(...buildFaults(s.label, s.base, s.arm));
+    for (const { name, file } of build ? [] : s.base) if (file.formation !== null) faults.push(`${s.label}: base file ${name} was played under formation ${file.formation.id}: a base is the game with none`);
     const both = [...s.base, ...s.arm];
     if (both.length === 0 || s.base.length === 0 || s.arm.length === 0) faults.push(`${s.label}: needs at least one base file and one arm file`);
     for (const x of both) {
@@ -258,6 +296,12 @@ export function pairingFaults(inp: GateInput): string[] {
       }
       if (ac.arr !== bc.arr) faults.push(`${s.label}: cell "${key}": the arm is ${ac.arr}, the base ${bc.arr}`);
     }
+  }
+  if (build && sets.length === 2) {
+    const [a, b] = [buildOf(sets[0].base), buildOf(sets[1].base)];
+    const [c, d] = [buildOf(sets[0].arm), buildOf(sets[1].arm)];
+    if (a !== undefined && b !== undefined && a !== b) faults.push(`set B's base was played by build ${b}, set A's by ${a}: pooling would mix two builds`);
+    if (c !== undefined && d !== undefined && c !== d) faults.push(`set B's arm was played by build ${d}, set A's by ${c}: pooling would mix two builds`);
   }
   if (sets.length === 2) {
     const [a, b] = [merge(sets[0].arm, []), merge(sets[1].arm, [])];
@@ -305,7 +349,10 @@ export function gate(inp: GateInput): GateResult {
   const pad = (s: string | number, n: number): string => String(s).padEnd(n);
   const lines: string[] = [];
   const bars = inp.kind === 'both' ? BARS_B : BARS_C;
-  lines.push(`S4 gate (${inp.kind === 'both' ? 'b: both ends in the formation' : `c: the ${inp.kind} end in the formation`}): PASS at or below ${bars.pass}%, RERUN to ${bars.rerun}% (pooled bar ${bars.pooled}%), baseline clause above ${bars.rerun}% (the base must itself be above ${bars.baseline}%)`);
+  const what = inp.mode === 'build'
+    ? `build arm, leading end: base ${(buildOf(inp.baseA) ?? '').slice(0, 12)} vs arm ${(buildOf(inp.armA) ?? '').slice(0, 12)}`
+    : inp.kind === 'both' ? 'b: both ends in the formation' : `c: the ${inp.kind} end in the formation`;
+  lines.push(`S4 gate (${what}): PASS at or below ${bars.pass}%, RERUN to ${bars.rerun}% (pooled bar ${bars.pooled}%), baseline clause above ${bars.rerun}% (the base must itself be above ${bars.baseline}%)`);
   lines.push(`${pad('cell', 46)}${pad('set', 5)}${pad('seeds', 20)}${pad('end', 9)}${pad('B%', 7)}${pad('S%', 7)}${pad('delta', 8)}${pad('flips +/-', 11)}${pad('p', 8)}verdict`);
   for (const r of reports) {
     const c = r.counts;
@@ -350,7 +397,12 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
     for (const f of faults) console.error(`  ${f}`);
     return 2;
   };
-  const kind = flag(args, 'end');
+  const armFlag = flag(args, 'arm');
+  if (armFlag !== undefined && armFlag !== 'formation' && armFlag !== 'build') return refuse([`--arm=<formation|build>: "${armFlag}" is neither`]);
+  const mode: GateArm = armFlag === 'build' ? 'build' : 'formation';
+  const endFlag = flag(args, 'end');
+  if (mode === 'build' && endFlag !== undefined) return refuse(['--arm=build reads the leading end of each cell: it takes no --end']);
+  const kind = mode === 'build' ? 'both' : endFlag;
   if (kind !== 'both' && kind !== 'friendly' && kind !== 'hostile') return refuse(['--end=<both|friendly|hostile> is required']);
   const faults: string[] = [];
   const baseA = load(flag(args, 'base-a'), faults);
@@ -359,7 +411,7 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   const armB = load(flag(args, 'arm-b'), faults);
   if (baseA === undefined || armA === undefined) return refuse([...faults, '--base-a and --arm-a are required']);
   if (faults.length > 0) return refuse(faults);
-  const r = gate({ kind, baseA, armA, ...(baseB !== undefined ? { baseB } : {}), ...(armB !== undefined ? { armB } : {}) });
+  const r = gate({ kind, ...(mode === 'build' ? { mode } : {}), baseA, armA, ...(baseB !== undefined ? { baseB } : {}), ...(armB !== undefined ? { armB } : {}) });
   if (r.code === 2) return refuse(r.faults);
   for (const l of r.lines) console.log(l);
   return r.code;

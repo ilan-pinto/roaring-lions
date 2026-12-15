@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roaringlions.dev/schemas/cosmetic.schema.json",
+  "title": "A cosmetic (GH-1416, the first shelf)",
+  "description": "One thing a member can own that changes how THEIR OWN screens look and nothing else: a profile crest, a crest frame, a unit badge (on the unit icons only, never in the world) or a menu banner. docs/superpowers/specs/2026-11-15-cosmetics-shelf-design.md section 5 is the never-power guard this schema is the first line of (C1): additionalProperties is false and `kind` is a closed enum, so there is no field to carry a number the sim reads, and tools/src/cosmetic_never_power.test.ts requires this schema's property names to share none with unit.schema.json. There is no price here (a price is the shelf's, data/store/shelf.json), no colour (a colour is a palette key in the art) and no path (the art of a kind lives where its kind says: a crest in assets/ui/avatars/crests, a badge in assets/ui/badges, a banner is a data/front diorama variant; each slice that lands a kind's art adds its own check that every `art` id is there). `label` and `blurb` are i18n KEYS in packages/app/src/i18n/en.json, never text. Team colours are never a cosmetic (D-22 and T5: they are the friend-or-foe signal and the colour-vision variants), which is why `kind` has no `team_colour`.",
+  "type": "object",
+  "required": ["id", "kind", "label", "blurb", "art"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$", "description": "Also the filename, and the id a member's inventory and a selection carry. Never reused once shipped (data/store/shipped.lock)." },
+    "kind": { "enum": ["crest", "frame", "badge", "banner"], "description": "Closed on purpose: a new kind is a schema change made once, with its own guard, never a free string." },
+    "label": { "type": "string", "pattern": "^shelf\\.item\\.[a-z0-9_]+\\.name$", "description": "i18n key of the name." },
+    "blurb": { "type": "string", "pattern": "^shelf\\.item\\.[a-z0-9_]+\\.blurb$", "description": "i18n key of the one-line description." },
+    "art": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,47}$" },
+      "description": "The art ids this cosmetic is made of, by the kind's own convention: a crest's file stem under assets/ui/avatars/crests/, a frame's `data-frame` token, a badge SVG's file stem under assets/ui/badges/ (a set lists every plate or tab in it), a banner's menu_diorama variant id."
+    }
+  }
+}

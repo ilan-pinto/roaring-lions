@@ -40,6 +40,7 @@ import { parseRigidFixture } from './units/rigid-mesh-fixture';
 import { parseFixture } from './units/mesh-fixture';
 import { parseRunningGear } from './units/running-gear';
 import { runningGearBinding } from './units/running-gear-binding';
+import { vehiclePartsOf } from './units/vehicle-instances';
 import { insigniaHookOf, teamHookOf } from './units/team-mask';
 import { INSIGNIA_FRAMES } from './units/insignia-frames';
 import type { DyingVehicle } from './units/mesh-vehicle-death';
@@ -240,6 +241,7 @@ interface Private {
   vehicleDying: DyingVehicle[];
   meshDying: DyingMeshUnit[];
   runningGear: { moved: Uint8Array };
+  vehicleInstances: { isEnabled: boolean; gearInstances: number; meshes(): THREE.InstancedMesh[] };
   evacuated: Set<number>;
   meshDeparting: { entity: MeshUnitEntity }[];
   backdrop: { group: THREE.Group } | null;
@@ -304,7 +306,7 @@ function hullOf(e: VehicleMeshEntity): THREE.Mesh {
 }
 
 /** A sim with two Lavis and a wounded KDF figure, a renderer, the meshes loaded, and the first frame drawn. */
-async function boot(gpu: RendererOptions['gpu'], backdrop?: BackdropSpec) {
+async function boot(gpu: RendererOptions['gpu'], backdrop?: BackdropSpec, instancing = false) {
   const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 8 });
   const lavi = sim.addUnitType(LAVI);
   const wounded = sim.addUnitType(WOUNDED);
@@ -316,6 +318,10 @@ async function boot(gpu: RendererOptions['gpu'], backdrop?: BackdropSpec) {
   await r.init(HOST);
   await r.loadVehicleMesh('mbt_lavi', 'mbt_lavi.glb');
   await r.loadMeshUnit('kdf_wounded', 'kdf_wounded.glb', 'kdf');
+  // GH-2099: with vehicle instancing ON (the default) a moving hull is an instance of a gear set and binds nothing per entity. This file
+  // pins the per-entity bind, clone and fade sites that the switch-off path (and a hull bound before the switch) still runs, so it
+  // boots with instancing off; the instanced gear path is `units/vehicle-instances-gear.test.ts` and `running-gear-instanced.node.test.ts`.
+  if (!instancing) r.debugVehicleInstancing(false);
   const toBand = (id: number, band: number): void => {
     const max = sim.unitTypes[sim.state.typeIdx[id]].hp;
     (sim.state.hp as Int32Array)[id] = band >= 8 ? max : Math.floor((max * band) / 8);
@@ -883,6 +889,66 @@ describe('the backdrop build adopts', () => {
       expect(isTwin(m)).toBe(true);
       expect(m.name).toBe('stub-twin-backdrop');
     }
+    r.dispose();
+  });
+});
+
+/**
+ * GH-2182. The tests above boot with instancing OFF (the per-entity bind sites they pin); these boot it ON, the shipped default, so the
+ * path a player runs is covered by the real renderer and not by fixtures alone. Falsified by hand (commit message): item 3 with
+ * `if (false && part.gear && gear !== undefined)` in `syncVehicleParts` (a moving hull draws no gear instance); item 4 without
+ * `vehicleKeepsGearOnClone` in the renderer's bind condition; item 5 without the `root.visible` skip in the `running-gear` layer.
+ */
+describe('GH-2182: a moving hull with instancing ON (the default)', () => {
+  it('draws through a gear set, binds nothing per entity, and every set it makes adopts on the frame it is made', async () => {
+    seam.kit = stubKit();
+    const { r, priv, a } = await boot('webgl2', undefined, true);
+    expect(priv.vehicleInstances.isEnabled).toBe(true);
+    r.frame(1, 16);
+    expect(priv.vehicleInstances.gearInstances).toBe(0);
+    priv.runningGear.moved[a] = 1;
+    r.frame(1, 16);
+    expect(runningGearBinding(priv.vehicleMeshEntities.get(a) as VehicleMeshEntity)).toBeUndefined();
+    expect(priv.vehicleInstances.gearInstances).toBeGreaterThan(0);
+    // Every instanced set draws a twin and leaves no unit hook behind (`rl-running-gear-i1` included).
+    expect(unitHooks(priv)).toEqual([]);
+    const sets = priv.vehicleInstances.meshes();
+    expect(sets.length).toBeGreaterThan(0);
+    for (const m of sets) expect(isTwin(m.material as THREE.Material)).toBe(true);
+    r.dispose();
+  });
+
+  it('a gear part the clone must keep for a visible child binds the clone\'s gear, so its wheels turn', async () => {
+    seam.kit = stubKit();
+    const { r, priv, a } = await boot('webgl2', undefined, true);
+    r.frame(1, 16);
+    const entity = priv.vehicleMeshEntities.get(a) as VehicleMeshEntity;
+    const gearPart = vehiclePartsOf(entity).find((p) => p.gear);
+    if (gearPart === undefined) throw new Error('the Lavi has no gear part');
+    // A child nobody recorded (the scorch shell on a barrel is one such), visible: the part cannot go through a set.
+    gearPart.mesh.add(new THREE.Object3D());
+    priv.runningGear.moved[a] = 1;
+    r.frame(1, 16);
+    expect(runningGearBinding(entity)).toBeDefined();
+    expect(gearPart.mesh.visible).toBe(true);
+    // Control: the other hull has no such child and still draws through the set.
+    const other = [...priv.vehicleMeshEntities.keys()].find((id) => id !== a) as number;
+    priv.runningGear.moved[other] = 1;
+    r.frame(1, 16);
+    expect(runningGearBinding(priv.vehicleMeshEntities.get(other) as VehicleMeshEntity)).toBeUndefined();
+    r.dispose();
+  });
+
+  it('the running-gear debug layer counts a moving hull, and not one the fog hides', async () => {
+    seam.kit = stubKit();
+    const { r, priv, a } = await boot('webgl2', undefined, true);
+    r.frame(1, 16);
+    expect(r.setDebugLayerVisible('running-gear', true)).toBe(0);
+    priv.runningGear.moved[a] = 1;
+    r.frame(1, 16);
+    expect(r.setDebugLayerVisible('running-gear', true)).toBe(1);
+    (priv.vehicleMeshEntities.get(a) as VehicleMeshEntity).root.visible = false;
+    expect(r.setDebugLayerVisible('running-gear', true)).toBe(0);
     r.dispose();
   });
 });

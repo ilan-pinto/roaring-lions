@@ -60,11 +60,11 @@ FROM brigade_state WHERE member_id = ?1`,
   },
   {
     table: 'wallet', key: 'member_id', deleteSql: del('wallet'),
-    exportSql: 'SELECT free, paid, earn, earn_lifetime, entitlements, revision, updated_at FROM wallet WHERE member_id = ?1',
+    exportSql: 'SELECT free, paid, earn, earn_lifetime, entitlements, cosmetics, revision, updated_at FROM wallet WHERE member_id = ?1',
   },
   {
     table: 'profile', key: 'member_id', deleteSql: del('profile'),
-    exportSql: 'SELECT display_name, show_record, avatar, avatar_rev, updated_at FROM profile WHERE member_id = ?1',
+    exportSql: 'SELECT display_name, show_record, avatar, avatar_rev, frame, badge, updated_at FROM profile WHERE member_id = ?1',
   },
   // A challenge lives five minutes and is never exported; member_id is nullable, so a row can have none.
   {

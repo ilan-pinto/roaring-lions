@@ -16,8 +16,9 @@ export const BEHIND_TOLERANCE_DEG = 2;
 export const ELBOW_GATE_CLIPS = ['move', 'moveFire'] as const;
 const SAMPLES = 120;
 
-type Sampler = (t: number) => Q;
-function samplersOf(anim: Animation | null): Map<Node, Sampler> {
+export type Sampler = (t: number) => Q;
+/** Each rotation channel of `anim` as a sampler by node (also read by `hinge-gate.ts`). */
+export function samplersOf(anim: Animation | null): Map<Node, Sampler> {
   const out = new Map<Node, Sampler>();
   if (anim === null) return out;
   for (const c of anim.listChannels()) {
@@ -42,7 +43,8 @@ function samplersOf(anim: Animation | null): Map<Node, Sampler> {
   return out;
 }
 
-function worldRot(node: Node, samplers: Map<Node, Sampler>, t: number): Q {
+/** A node's world rotation at `t`, the animated chain composed (rest TRS where a channel is missing). */
+export function worldRot(node: Node, samplers: Map<Node, Sampler>, t: number): Q {
   const chain: Node[] = [];
   for (let n: Node | null = node; n; n = n.getParentNode()) chain.unshift(n);
   let q: Q = [0, 0, 0, 1];

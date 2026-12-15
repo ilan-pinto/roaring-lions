@@ -4,6 +4,7 @@
  "width": 48,
  "height": 48,
  "terrain": "arid",
+ "start_fronts": { "friendly": "N", "hostile": "S" },
  "markers": {
   "versus_0": [
    9,

@@ -1835,9 +1835,11 @@ describe('capture the flag v2 (GH-976 WP4): the room mints flagSetup from FLAG_S
   });
 });
 
-describe('per-seat kit: the room records each seat\'s claim and mints it only into a brigade KDF seat', () => {
-  const HOST = { mbt_lavi: { armour: 2, warp: 1 }, sarim_rifles: { armour: 1 } };
-  const GUEST = { inf_squad: { sensors: 99 } };
+describe('GH-2045: standard-kit rooms only: no brigade kit, no kit claim, nothing stored or minted for one', () => {
+  const CLAIM = { mbt_lavi: { armour: 2 } };
+  /** Nothing was written: no key, no table, no alarm, no row on the meter. */
+  const untouched = (state: FakeState): boolean => state.storage.kv.size === 0 && !state.storage.hasTable && state.storage.alarmAt === null && state.storage.rowsWritten === 0;
+  const createBody = (extra: Record<string, unknown>) => JSON.stringify({ code: CODE, matchId: CODE, map: 'tel_marum', build: BUILD, player: 'p-host', callsign: 'Host', mode: 'versus', ...extra });
   const startOf = async (opts: CreateOpts) => {
     const { ws0, ws1 } = await running(opts);
     const [start] = ofType(ws0, 'start');
@@ -1845,162 +1847,73 @@ describe('per-seat kit: the room records each seat\'s claim and mints it only in
     expect(validateConfig(JSON.parse(JSON.stringify(start.config)))).not.toBeNull();
     return start.config;
   };
-  it('the lobby names the kit rule to both seats when it is brigade, and says nothing for a matched or sandbox room', async () => {
-    const lobbyKit = async (opts: CreateOpts) => {
-      const { room } = await created(new FakeState(), opts);
-      const ws0 = await hello(room, 0);
-      const ws1 = await hello(room, 1);
-      return [ofType(ws0, 'lobby').at(-1)?.kit, ofType(ws1, 'lobby').at(-1)?.kit];
-    };
-    expect(await lobbyKit({ mode: 'versus', kit: 'brigade' })).toEqual(['brigade', 'brigade']);
-    expect(await lobbyKit({ mode: 'versus', kit: 'matched' })).toEqual([undefined, undefined]);
-    expect(await lobbyKit({ mode: 'versus' })).toEqual([undefined, undefined]);
-    expect(await lobbyKit({ kit: 'brigade' })).toEqual([undefined, undefined]);
+  it('a versus room mints the standard kit on both seats: kit matched, no tiers, no picks, no unlocks', async () => {
+    for (const matchup of ['mirror', 'kdf', 'sarim']) {
+      const c = await startOf({ mode: 'versus', matchup });
+      expect(c.seats.map((s) => [s.kit, s.tiers, s.unlocks, 'picks' in s]), matchup).toEqual([['matched', {}, [], false], ['matched', {}, [], false]]);
+    }
+    expect((await startOf({})).seats.map((s) => [s.kit, s.tiers, s.unlocks])).toEqual([['matched', {}, []], ['matched', {}, []]]);
   });
-  it('a matched room with tiers in both bodies mints tiers {} on both seats', async () => {
-    const c = await startOf({ mode: 'versus', kit: 'matched', tiers: HOST, joinTiers: GUEST });
-    expect(c.seats.map((s) => [s.kit, s.tiers])).toEqual([['matched', {}], ['matched', {}]]);
+  it('/create refuses the brigade kit and every kind of claim with a 400 and creates NOTHING: no room, no storage', async () => {
+    for (const extra of [{ kit: 'brigade' }, { kit: 'Brigade' }, { kit: 7 }, { tiers: CLAIM }, { picks: { mbt_lavi: { armour: 2 } } }, { specials: ['mbt_lavi_camo'] }, { specials: { 0: 'demo_tzav' } }, { kit: 'brigade', tiers: CLAIM, specials: ['demo_tzav'] }]) {
+      const state = new FakeState();
+      const room = new MatchRoom(state, env, YIELD);
+      const res = await room.fetch(new Request('https://room/create', { method: 'POST', body: createBody(extra) }));
+      expect(res.status, JSON.stringify(extra)).toBe(400);
+      expect(untouched(state), JSON.stringify(extra)).toBe(true);
+      // No room exists: the same code can still be created with a clean body (an existing room would answer 409).
+      expect((await room.fetch(new Request('https://room/create', { method: 'POST', body: createBody({}) }))).status).toBe(200);
+    }
   });
-  it('no kit in the body is a matched room', async () => {
-    const c = await startOf({ mode: 'versus', tiers: HOST, joinTiers: GUEST });
-    expect(c.seats.map((s) => [s.kit, s.tiers])).toEqual([['matched', {}], ['matched', {}]]);
+  it('/create reads own keys only: a JSON-parsed __proto__ claim is refused, not hidden', async () => {
+    const state = new FakeState();
+    const room = new MatchRoom(state, env, YIELD);
+    const body = `{"code":"${CODE}","matchId":"${CODE}","map":"tel_marum","build":"${BUILD}","player":"p-host","mode":"versus","tiers":{"__proto__":{"armour":1}}}`;
+    expect((await room.fetch(new Request('https://room/create', { method: 'POST', body }))).status).toBe(400);
+    expect(untouched(state)).toBe(true);
   });
-  it('a brigade room mints each seat\'s own claim, cleaned', async () => {
-    const c = await startOf({ mode: 'versus', kit: 'brigade', tiers: HOST, joinTiers: GUEST });
-    expect(c.seats.map((s) => [s.kit, s.tiers])).toEqual([['brigade', { mbt_lavi: { armour: 2 } }], ['brigade', { inf_squad: { sensors: 3 } }]]);
+  it('/create still accepts an empty claim and kit matched (a build from before this sent them): the same standard room', async () => {
+    const c = await startOf({ mode: 'versus', kit: 'matched', tiers: {}, specials: [], joinTiers: {}, joinSpecials: [] });
+    expect(c.seats.map((s) => [s.kit, s.tiers, s.unlocks])).toEqual([['matched', {}, []], ['matched', {}, []]]);
   });
-  it('a Sarim seat in a brigade room mints {}; its KDF opponent keeps its claim', async () => {
-    const c = await startOf({ mode: 'versus', matchup: 'kdf', kit: 'brigade', tiers: HOST, joinTiers: GUEST });
-    expect(c.seats.map((s) => [s.faction, s.kit, s.tiers])).toEqual([['kdf', 'brigade', { mbt_lavi: { armour: 2 } }], ['sarim', 'brigade', {}]]);
-    const d = await startOf({ mode: 'versus', matchup: 'sarim', kit: 'brigade', tiers: HOST, joinTiers: GUEST });
-    expect(d.seats.map((s) => [s.faction, s.tiers])).toEqual([['sarim', {}], ['kdf', { inf_squad: { sensors: 3 } }]]);
+  it('/join refuses a claim with a 400 and the seat stays free and unwritten: a clean join then takes it', async () => {
+    for (const bad of [{ tiers: CLAIM }, { specials: ['demo_tzav'] }, { picks: { mbt_lavi: { armour: 2 } } }, { kit: 'brigade' }]) {
+      const { state, room } = await created(new FakeState(), { mode: 'versus', join: false });
+      const before = JSON.stringify(await state.storage.get('meta'));
+      const res = await room.fetch(new Request('https://room/join', { method: 'POST', body: JSON.stringify({ player: 'p-guest', callsign: 'Guest', ...bad }) }));
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(JSON.stringify(await state.storage.get('meta')), JSON.stringify(bad)).toBe(before);
+      expect((await room.fetch(new Request('https://room/join', { method: 'POST', body: JSON.stringify({ player: 'p-guest', callsign: 'Guest' }) }))).status).toBe(200);
+    }
   });
-  it('a sandbox room is always matched', async () => {
-    const c = await startOf({ kit: 'brigade', tiers: HOST, joinTiers: GUEST });
-    expect(c.mode).toBe('sandbox');
-    expect(c.seats.map((s) => [s.kit, s.tiers])).toEqual([['matched', {}], ['matched', {}]]);
+  it('the lobby names no kit rule and no seat carries a specials list', async () => {
+    const { room } = await created(new FakeState(), { mode: 'versus' });
+    const ws0 = await hello(room, 0);
+    const ws1 = await hello(room, 1);
+    for (const ws of [ws0, ws1]) {
+      const l = ofType(ws, 'lobby').at(-1);
+      expect(l && 'kit' in l).toBe(false);
+      expect(l?.seats.every((s) => !('specials' in s))).toBe(true);
+    }
   });
-  it('a room persisted before the kit existed revives matched, with no claims', async () => {
+  it('a room persisted with a brigade kit, claims, picks and specials revives as a standard room and mints none of them', async () => {
     const { state } = await created(new FakeState(), { mode: 'versus' });
     const meta = await state.storage.get<Record<string, unknown>>('meta');
-    delete meta?.kit;
-    delete meta?.claims;
+    if (!meta) throw new Error('no meta');
+    meta.kit = 'brigade';
+    meta.claims = [CLAIM, { inf_squad: { sensors: 3 } }];
+    meta.picks = [{ mbt_lavi: { firepower: 2 } }, {}];
+    meta.owned = [['demo_tzav', 'ugv_recon_dog'], ['demo_tzav']];
     await state.storage.put('meta', meta);
     const room = new MatchRoom(state, env, YIELD);
     const ws0 = await hello(room, 0);
     const ws1 = await hello(room, 1);
     await say(room, ws0, { t: 'ready' });
     await say(room, ws1, { t: 'ready' });
-    const [start] = ofType(ws0, 'start');
-    expect(start.config.seats.map((s) => [s.kit, s.tiers])).toEqual([['matched', {}], ['matched', {}]]);
-    expect(validateConfig(start.config)).not.toBeNull();
-  });
-  it('stored claims are cleaned again on revive: own keys only, clamped, a malformed pair is two empty claims', async () => {
-    const { state } = await created(new FakeState(), { mode: 'versus', kit: 'brigade' });
-    const meta = await state.storage.get<Record<string, unknown>>('meta');
-    if (!meta) throw new Error('no meta');
-    meta.claims = [JSON.parse('{"mbt_lavi":{"armour":99},"__proto__":{"armour":1}}'), { at_team: { firepower: 1 }, nope: { armour: 1 } }];
-    await state.storage.put('meta', meta);
-    const c1 = await (async () => {
-      const room = new MatchRoom(state, env, YIELD);
-      const ws0 = await hello(room, 0);
-      const ws1 = await hello(room, 1);
-      await say(room, ws0, { t: 'ready' });
-      await say(room, ws1, { t: 'ready' });
-      return ofType(ws0, 'start')[0].config;
-    })();
-    expect(c1.seats.map((s) => s.tiers)).toEqual([{ mbt_lavi: { armour: 3 } }, { at_team: { firepower: 1 } }]);
-    const other = await created(new FakeState(), { mode: 'versus', kit: 'brigade', tiers: HOST });
-    const m2 = await other.state.storage.get<Record<string, unknown>>('meta');
-    if (!m2) throw new Error('no meta');
-    m2.claims = 'junk';
-    await other.state.storage.put('meta', m2);
-    const room = new MatchRoom(other.state, env, YIELD);
-    const ws0 = await hello(room, 0);
-    const ws1 = await hello(room, 1);
-    await say(room, ws0, { t: 'ready' });
-    await say(room, ws1, { t: 'ready' });
-    expect(ofType(ws0, 'start')[0].config.seats.map((s) => [s.kit, s.tiers])).toEqual([['brigade', {}], ['brigade', {}]]);
-  });
-});
-
-describe("GH-1102: each seat's Store specials join its force in a brigade room", () => {
-  const startOf = async (opts: CreateOpts) => {
-    const { ws0, ws1 } = await running(opts);
-    const [start] = ofType(ws0, 'start');
-    expect(ofType(ws1, 'start')[0].config).toEqual(start.config);
-    expect(validateConfig(JSON.parse(JSON.stringify(start.config)))).not.toBeNull();
-    return start.config;
-  };
-  const lobbyOf = async (opts: CreateOpts) => {
-    const { room } = await created(new FakeState(), opts);
-    const ws0 = await hello(room, 0);
-    const ws1 = await hello(room, 1);
-    return [ofType(ws0, 'lobby').at(-1), ofType(ws1, 'lobby').at(-1)];
-  };
-  const HOST = ['mbt_lavi_camo', 'spg_cluster', 'forged_super_tank'];
-  const GUEST = ['demo_tzav', 'veh_ambulance'];
-  it('a brigade room mints each seat its own cleaned specials, less the refused ones', async () => {
-    const c = await startOf({ mode: 'versus', kit: 'brigade', specials: HOST, joinSpecials: GUEST });
-    expect(c.seats.map((s) => s.unlocks)).toEqual([['mbt_lavi_camo'], ['demo_tzav']]);
-  });
-  it('a matched room mints none, whatever both bodies claim: its config is the one it always was', async () => {
-    for (const kit of ['matched', undefined]) {
-      const c = await startOf({ mode: 'versus', ...(kit === undefined ? {} : { kit }), specials: HOST, joinSpecials: GUEST });
-      expect(c.seats.map((s) => s.unlocks)).toEqual([[], []]);
-    }
-    expect((await startOf({ kit: 'brigade', specials: HOST, joinSpecials: GUEST })).seats.map((s) => s.unlocks)).toEqual([[], []]);
-  });
-  it('a bot seat mints none even when its join body claims some; the human keeps hers', async () => {
-    const c = await startOf({ mode: 'versus', kit: 'brigade', specials: HOST, joinSpecials: GUEST, joinKind: 'bot' });
-    expect(c.seats.map((s) => [s.kind, s.unlocks])).toEqual([['human', ['mbt_lavi_camo']], ['bot', []]]);
-    const host = await startOf({ mode: 'versus', kit: 'brigade', specials: HOST, joinSpecials: GUEST, kind: 'bot' });
-    expect(host.seats.map((s) => [s.kind, s.unlocks])).toEqual([['bot', []], ['human', ['demo_tzav']]]);
-  });
-  it('a Sarim seat mints none (Sarim has no store); its KDF opponent keeps its specials', async () => {
-    const c = await startOf({ mode: 'versus', matchup: 'kdf', kit: 'brigade', specials: HOST, joinSpecials: GUEST });
-    expect(c.seats.map((s) => [s.faction, s.unlocks])).toEqual([['kdf', ['mbt_lavi_camo']], ['sarim', []]]);
-  });
-  it('a forged id never reaches the config, even when a body skips the route', async () => {
-    const c = await startOf({ mode: 'versus', kit: 'brigade', specials: ['forged_super_tank', '__proto__', 'mbt_lavi'], joinSpecials: 'demo_tzav' });
-    expect(c.seats.map((s) => s.unlocks)).toEqual([[], []]);
-  });
-  it('the lobby shows both line-ups before Ready, refused ones included, and only in a brigade versus room', async () => {
-    const [l0, l1] = await lobbyOf({ mode: 'versus', kit: 'brigade', specials: HOST, joinSpecials: GUEST });
-    for (const l of [l0, l1]) expect(l?.seats.map((s) => s.specials)).toEqual([['mbt_lavi_camo', 'spg_cluster'], ['veh_ambulance', 'demo_tzav']]);
-    const [bot] = await lobbyOf({ mode: 'versus', kit: 'brigade', specials: HOST, joinSpecials: GUEST, joinKind: 'bot' });
-    expect(bot?.seats.map((s) => s.specials)).toEqual([['mbt_lavi_camo', 'spg_cluster'], []]);
-    for (const opts of [{ mode: 'versus', kit: 'matched' }, { mode: 'versus' }, { kit: 'brigade' }]) {
-      const [m] = await lobbyOf({ ...opts, specials: HOST, joinSpecials: GUEST });
-      expect(m?.seats.every((s) => !('specials' in s)), JSON.stringify(opts)).toBe(true);
-    }
-  });
-  it('a room persisted before GH-1102 owns no specials; a stored claim is cleaned again on revive', async () => {
-    const { state } = await created(new FakeState(), { mode: 'versus', kit: 'brigade', specials: HOST });
-    const meta = await state.storage.get<Record<string, unknown>>('meta');
-    if (!meta) throw new Error('no meta');
-    meta.owned = [['forged_super_tank', 'ugv_recon_dog'], 'junk'];
-    await state.storage.put('meta', meta);
-    const revive = async () => {
-      const room = new MatchRoom(state, env, YIELD);
-      const ws0 = await hello(room, 0);
-      const ws1 = await hello(room, 1);
-      await say(room, ws0, { t: 'ready' });
-      await say(room, ws1, { t: 'ready' });
-      return ofType(ws0, 'start')[0].config;
-    };
-    expect((await revive()).seats.map((s) => s.unlocks)).toEqual([['ugv_recon_dog'], []]);
-    const old = await created(new FakeState(), { mode: 'versus', kit: 'brigade', specials: HOST });
-    const m2 = await old.state.storage.get<Record<string, unknown>>('meta');
-    if (!m2) throw new Error('no meta');
-    delete m2.owned;
-    await old.state.storage.put('meta', m2);
-    const room = new MatchRoom(old.state, env, YIELD);
-    const ws0 = await hello(room, 0);
-    const ws1 = await hello(room, 1);
-    await say(room, ws0, { t: 'ready' });
-    await say(room, ws1, { t: 'ready' });
-    expect(ofType(ws0, 'start')[0].config.seats.map((s) => s.unlocks)).toEqual([[], []]);
+    const c = ofType(ws0, 'start')[0].config;
+    expect(c.seats.map((s) => [s.kit, s.tiers, s.unlocks, 'picks' in s])).toEqual([['matched', {}, [], false], ['matched', {}, [], false]]);
+    expect(validateConfig(c)).not.toBeNull();
+    expect(ofType(ws0, 'lobby').every((l) => !('kit' in l))).toBe(true);
   });
 });
 

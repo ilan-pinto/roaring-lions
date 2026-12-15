@@ -53,6 +53,9 @@ export interface FeedbackFormDeps {
   where?: { mission: string; clock: string };
   /** The pause form's picture, asked for once at mount. */
   picture?: () => Promise<Picture | null>;
+  /** A desync's Report (GH-2061): the form says what it sends and no more. No contact field (a note that cannot carry one must not ask
+   *  for one) and its own "what else is sent". Its caller makes `who` anonymous and sends no replay. */
+  desync?: true;
   /** The pause form's replay log. */
   replay?: { available(): boolean; approxBytes(): number; log(): string | null };
   send(s: FormSubmission, signal: AbortSignal): Promise<SendResult>;
@@ -180,9 +183,9 @@ export function feedbackForm(host: HTMLElement, deps: FeedbackFormDeps): Feedbac
     replayBox.addEventListener('change', () => (attachReplay = replayBox?.checked ?? false));
   }
 
-  // Contact (D16): only for a player with no tester label.
+  // Contact (D16): only for a player with no tester label, and never on a desync's report.
   let contact: HTMLInputElement | null = null;
-  if (deps.who.tester === undefined) {
+  if (deps.who.tester === undefined && deps.desync !== true) {
     const row = el('p', 'rl-feedback__label');
     const lab = el('label', '', t('feedback.contact.label'));
     const id = `rl-feedback-contact-${Math.random().toString(36).slice(2, 8)}`;
@@ -217,7 +220,7 @@ export function feedbackForm(host: HTMLElement, deps: FeedbackFormDeps): Feedbac
 
   const details = el('details', 'rl-feedback__details');
   details.appendChild(el('summary', '', t('feedback.details.summary')));
-  details.appendChild(el('p', '', t(deps.source === 'pause' ? 'feedback.details.body' : 'feedback.details.body.menu')));
+  details.appendChild(el('p', '', t(deps.desync === true ? 'feedback.details.body.desync' : deps.source === 'pause' ? 'feedback.details.body' : 'feedback.details.body.menu')));
   form.appendChild(details);
 
   const row = el('div', 'rl-feedback__row');
@@ -397,7 +400,9 @@ export function feedbackForm(host: HTMLElement, deps: FeedbackFormDeps): Feedbac
     if (r.kind === 'sent' || r.kind === 'dry-run') {
       draft = { kind: null, text: '', contact: draft.contact };
       text.value = '';
-      clearDraft(deps.storage);
+      // A desync's report never held the contact, so it must not erase the one the player saved for their next ordinary note.
+      if (deps.desync === true) persistDraft(deps.storage, draft);
+      else clearDraft(deps.storage);
       if (writeTimer !== null) {
         clearTimeout(writeTimer);
         writeTimer = null;

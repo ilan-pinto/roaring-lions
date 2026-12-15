@@ -305,6 +305,50 @@ export function wheelRotation(
   return out;
 }
 
+/**
+ * Texels one instance's gear state takes in the shared state texture (GH-2099 follow-up): one per wheel slot (`cos spin, sin spin,
+ * cos yaw, sin yaw`, as `wheelRotation`), then the tread `(phase right, phase left, bar strength, 0)`, then the first three COLUMNS of
+ * the instance's world matrix (the 3x3 a direction is carried by). An instance is one ROW of the texture, `RG_STATE_TEXELS` wide.
+ * The legacy shader reads the first 17 texels; the node twin reads all 20, because three applies the instance matrix to `positionLocal`
+ * BEFORE a material's `positionNode` runs, so a wheel turned about its axle there is a local displacement that must be carried through
+ * the instance's own rotation (`running-gear.node.ts`).
+ */
+export const RG_TRACK_TEXEL = RG_MAX_WHEELS;
+export const RG_MATRIX_TEXEL = RG_MAX_WHEELS + 1;
+export const RG_STATE_TEXELS = RG_MAX_WHEELS + 4;
+/** Floats in one instance's row (RGBA32F). */
+export const RG_STATE_FLOATS = RG_STATE_TEXELS * 4;
+
+const GEAR_ROT: [number, number, number, number] = [1, 0, 1, 0];
+
+/**
+ * One entity's gear state for this frame, written into `out` at `at` (the first of `RG_STATE_FLOATS` floats): what
+ * `writeRunningGearUniforms` writes into a clone's uniforms, as a row. Wheel slots past the spec's are the rest rotation and are
+ * never indexed (a vertex's `_rl_wheel` names a wheel the spec has). `hidden` (the `running-gear` debug layer) is the rest pose and no tread.
+ */
+export function writeGearRow(state: RunningGearState, entityId: number, spec: RunningGearSpec, hidden: boolean, out: Float32Array, at: number): void {
+  for (let k = 0; k < RG_MAX_WHEELS; k++) {
+    const o = at + k * 4;
+    if (k < spec.wheels.length) {
+      wheelRotation(state, entityId, spec, k, hidden, GEAR_ROT);
+      out[o] = GEAR_ROT[0];
+      out[o + 1] = GEAR_ROT[1];
+      out[o + 2] = GEAR_ROT[2];
+      out[o + 3] = GEAR_ROT[3];
+    } else {
+      out[o] = 1;
+      out[o + 1] = 0;
+      out[o + 2] = 1;
+      out[o + 3] = 0;
+    }
+  }
+  const t = at + RG_TRACK_TEXEL * 4;
+  out[t] = state.phase[entityId * 2];
+  out[t + 1] = state.phase[entityId * 2 + 1];
+  out[t + 2] = hidden ? 0 : state.amp[entityId];
+  out[t + 3] = 0;
+}
+
 /** Three components, as `Ops<T>` sees a vector. */
 export type Rg3<T> = readonly [T, T, T];
 /** `(cos spin, sin spin, cos yaw, sin yaw)`. */

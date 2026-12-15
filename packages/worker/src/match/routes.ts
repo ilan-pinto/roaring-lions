@@ -8,6 +8,7 @@
  *  second would trip a six-a-minute limit on the upgrade (R20). The upgrade
  *  has its own, WS_LIMIT, at 60 a minute (#559 M-1). The snapshot has its own too, SNAP_LIMIT,
  *  at 12 a minute (snapshot S3, Ruling 12). */
+import { admitRoom, refundRoom, secondsToReset } from './room-budget';
 import type { DurableObjectNamespaceLike, Env, RateLimiter } from '../d1';
 import { originAllowed } from '../origin';
 import { readCapped } from '../read-capped';
@@ -15,11 +16,11 @@ import { isInst, mintInst, signTicket, verifyTicket } from './ticket';
 import { mintCode, isCode } from './code';
 import { botModelField, ADVISOR_SCOPES, SNAPSHOT_MAX_COMPRESSED_BYTES, fieldWorksRequest, matchupAllowed, matchupField, versusMapAllowed, winModeRequest, type AdvisorScope } from '@lions/net';
 import { seatMemberOf } from '../account/seat-member';
-import { callsignField, kitField, mapField, paceField, picksOpen, seatKindField, seatPicksField, seatSpecialsField, seatTiersField, textField } from './room-fields';
+import { callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField } from './room-fields';
 
 /** A size bound on the request bodies of create, join and the advisor ticket (hardening). */
-// largest legitimate body measured 2724 bytes (full brigade claim, a branch pick on every branched track, GH-1384, and every Store special; was 2358 before the picks, with the nine's tracks, GH-1077; was 1944 before them, GH-1102; was 1737 after demo_tzav, GH-274, and 1698 after heli_yanshuf, GH-698); cap ≈ 1.5× (raised from 3584 for the picks, GH-1384: 2724 is over 3584 / 1.5)
-export const MATCH_BODY_MAX_BYTES = 4096;
+// largest legitimate body measured 661 bytes (GH-2045: no kit claim travels any more, so it is the free-text fields at their widest; it was 2724 with a full brigade claim); cap ≈ 2.3× (lowered from 4096)
+export const MATCH_BODY_MAX_BYTES = 1536;
 const TICKET_MS = 6 * 3600 * 1000;
 const CODE_ATTEMPTS = 5;
 
@@ -125,33 +126,36 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     // N4a: the host's seat kind and the pace, cleaned and clamped (D5) here and again by the room.
     const kind = seatKindField(body.kind);
     const pace = paceField(body.pace);
-    // Per-seat kit: the room's kit rule (a sandbox room is always matched) and the host's
-    // claim, cleaned against the shipped tracks here and again by the room (decision 22).
-    const kit = mode === 'versus' ? kitField(body.kit) : 'matched';
-    const tiers = seatTiersField(body.tiers);
-    // GH-1384: the host's branch picks, cleaned against the branched tracks and its own cleaned tiers, here and again by the
-    // room; forwarded only while branching is open, so a closed build's body to the room is dev's.
-    const picks = picksOpen() ? { picks: seatPicksField(body.picks, tiers) } : {};
-    // GH-1102: the host's Store specials, cleaned against the shipped table here and again by the room.
-    const specials = seatSpecialsField(body.specials);
+    // GH-2045: standard-kit rooms only. A body that names the brigade kit, or carries a bought-kit claim (tiers, picks, Store
+    // specials), is refused here with nothing written and nothing counted: before the room limit's day count, a code or any room.
+    const kitRefused = kitClaimRefusal(body);
+    if (kitRefused !== null) return new Response(kitRefused, { status: 400 });
     // GH-1075 A3: the declared bot model is refused before any room is reached; the seat's member comes from the cookie only.
     const declared = botModelField(body.botModel);
     if (!declared.ok) return new Response('botModel', { status: 400 });
     const seated = await seatMemberOf(req, env, now);
     const member = seated?.member ?? null;
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
+    // GH-687 P0: after every check that can refuse the request, so a refused one counts nothing: a day's versus rooms are counted and the cap is a 503, before a code is minted or a Durable Object reached. A sandbox
+    // room is no contest and, as the limit above, is not counted. Every room a person makes is a friend room until a matchmaker mints public ones.
+    const counted = mode === 'versus' ? await admitRoom(env, 'friend', now, req.headers.get('cf-connecting-ip') ?? undefined) : null;
+    if (counted !== null && !counted.ok) return new Response('rooms are full for today', { status: 503, headers: { 'retry-after': String(secondsToReset(now)) } });
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       const c = mintCode();
       // GH-1797: the room's instance id, independent of the code; the room keeps it and every ticket for it carries it.
       const inst = mintInst();
       const res = await rooms.get(rooms.idFromName(c)).fetch(new Request('https://room/create', {
-        method: 'POST', body: JSON.stringify({ code: c, matchId: c, inst, map, build, mode, player, callsign, matchup, kind, pace, kit, tiers, ...picks, specials, member, ...(botModel === null ? {} : { botModel }), ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }), ...(fieldWorks.on === true ? { fieldWorks: true } : {}) }),
+        method: 'POST', body: JSON.stringify({ code: c, matchId: c, inst, map, build, mode, player, callsign, matchup, kind, pace, member, ...(botModel === null ? {} : { botModel }), ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }), ...(fieldWorks.on === true ? { fieldWorks: true } : {}) }),
       }));
       if (res.status === 409) continue;   // that code is taken
-      if (!res.ok) return new Response('room', { status: 502 });
+      if (!res.ok) {
+        if (counted !== null) await refundRoom(env, counted.ticket, now);   // GH-687 P0: a room that was never made gives its place back
+        return new Response('room', { status: 502 });
+      }
       const ticket = await signTicket(secret, { matchId: c, inst, seat: 0, player, exp: now + TICKET_MS });
       return Response.json({ code: c, seat: 0, ticket }, { status: 201, ...(seated?.setCookie ? { headers: { 'set-cookie': seated.setCookie } } : {}) });
     }
+    if (counted !== null) await refundRoom(env, counted.ticket, now);
     return new Response('no free code', { status: 503 });
   }
 
@@ -169,14 +173,15 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     if (player === '') return new Response('player required', { status: 400 });
     const declared = botModelField(body.botModel);
     if (!declared.ok) return new Response('botModel', { status: 400 });
+    // GH-2045: a kit claim never takes a seat (the room asks again), and is refused before the accounts database is read,
+    // as create does: a crafted claim costs no D1 read.
+    const kitRefused = kitClaimRefusal(body);
+    if (kitRefused !== null) return new Response(kitRefused, { status: 400 });
     const seated = await seatMemberOf(req, env, now);
     const member = seated?.member ?? null;
     const kind = seatKindField(body.kind);
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
-    const tiers = seatTiersField(body.tiers);
-    // GH-1384: the guest's picks, as the host's are at /create (open only).
-    const picks = picksOpen() ? { picks: seatPicksField(body.picks, tiers) } : {};
-    const res = await stub.fetch(new Request('https://room/join', { method: 'POST', body: JSON.stringify({ player, callsign: callsignField(body.callsign), kind, member, ...(botModel === null ? {} : { botModel }), tiers, ...picks, specials: seatSpecialsField(body.specials), ...(textField(body.build, '') === '' ? {} : { build: textField(body.build, '') }) }) }));
+    const res = await stub.fetch(new Request('https://room/join', { method: 'POST', body: JSON.stringify({ player, callsign: callsignField(body.callsign), kind, member, ...(botModel === null ? {} : { botModel }), ...(textField(body.build, '') === '' ? {} : { build: textField(body.build, '') }) }) }));
     // 412: the joiner named a build the room does not run; the room's answer names its own (see /join in match-room).
     if (res.status === 412) return new Response(await res.text(), { status: 412, headers: { 'content-type': 'application/json' } });
     if (res.status !== 200) return new Response('', { status: res.status });

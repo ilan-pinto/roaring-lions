@@ -48,6 +48,8 @@ export {
   MED_TREATING,
   MED_CARRYING,
   MED_DELIVERING,
+  MED_TENDING,
+  MED_TENDING_ORDERED,
 } from './tuning';
 export type { StructureType, StructureGate } from './structures';
 // GH-707: the one reading of a down wounded's bleed clock (ring arc and card countdown both call it).

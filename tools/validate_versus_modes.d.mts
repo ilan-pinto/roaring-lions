@@ -11,6 +11,7 @@ export declare const SETUP_SECONDS: number;
 export declare const SETUP_BAND_TILES_48: number;
 export declare const SETUP_BAND_TILES_LARGE: number;
 export declare const FOOT_OPEN: Set<string>;
+export declare function wheeledBarrierSymbols(types: Record<string, { symbol: string; barrier?: { blocks?: string } }>): string[];
 export declare function setupRegion(
   map: { width: number; height: number },
   anchors: { friendly: readonly number[]; hostile: readonly number[] },

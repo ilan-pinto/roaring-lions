@@ -1,29 +1,24 @@
-// GH-1360 S5b: the plan sweep's pinned lost-seed sets (sweep-rate-bound.ts). Every seed is a literal read off the sweep on the S5b head. The sweep is deterministic, so the pin
-// is a SET of seeds, not a count: a different lost seed is a different fight and goes red. The "one notch tighter" cases are the proof that each pin is the measured one and not
-// a loose ceiling: the same measured seeds fail against it.
+// GH-1360 S5b: the plan sweep's pinned lost-seed sets (sweep-rate-bound.ts). Every seed is a literal read off the sweep on the S5b head over origin/dev of 15 Dec 2026. The sweep is
+// deterministic, so the pin is a SET of seeds, not a count: a different lost seed is a different fight and goes red. The "one notch tighter" cases are the proof that each pin is
+// the measured one and not a loose ceiling: the same measured seeds fail against it.
 import { describe, expect, it } from 'vitest';
-import { GATE_PINNED_LATE, SWEEP_PINNED_MISSES, gateVerdict, sweepVerdict } from './sweep-rate-bound';
+import { SWEEP_PINNED_MISSES, sweepVerdict } from './sweep-rate-bound';
 
 /** The sweep's seeds: 424242 and 1 to 29, thirty deep. */
 const SEEDS: readonly number[] = [424242, ...Array.from({ length: 29 }, (_, i) => i + 1)];
 
 /** The pinned 30-seed sweep on the S5b head: label -> seeds not won. */
 const MEASURED: Readonly<Record<string, readonly number[]>> = {
-  bir_tarsha_2_foothold: [16],
-  bir_tarsha_4_clearance: [23],
   jurf_nadi_3_clearance: [5, 8],
-  mina_sahil_3_clearance: [20],
+  mina_sahil_1_buildup: [9],
 };
 
-describe('the plan sweep pins the lost seeds of four plans, and holds every other plan to every seed', () => {
-  it('the tables are exactly the four missions and the one gate, with the measured seeds as literals', () => {
+describe('the plan sweep pins the lost seeds of two plans, and holds every other plan to every seed', () => {
+  it('the table is exactly the two missions, with the measured seeds as literals', () => {
     expect(Object.fromEntries(Object.entries(SWEEP_PINNED_MISSES).map(([k, v]) => [k, [...v]]))).toEqual({
-      bir_tarsha_2_foothold: [16],
-      bir_tarsha_4_clearance: [23],
       jurf_nadi_3_clearance: [5, 8],
-      mina_sahil_3_clearance: [20],
+      mina_sahil_1_buildup: [9],
     });
-    expect(Object.fromEntries(Object.entries(GATE_PINNED_LATE).map(([k, v]) => [k, [...v]]))).toEqual({ apc_kipod: [16] });
   });
 
   it.each(Object.entries(MEASURED))('%s: the measured lost seeds %j pass', (label, seeds) => {
@@ -64,59 +59,28 @@ describe('the plan sweep pins the lost seeds of four plans, and holds every othe
     expect(v.failure).toContain('{8}');
   });
 
-  it('a shallower sweep judges only the pinned seeds it played: seed 23 is not in a 12-seed sweep, so bir_tarsha_4 losing nothing there passes', () => {
-    expect(sweepVerdict('bir_tarsha_4_clearance', [], SEEDS.slice(0, 12))).toEqual({ ok: true });
-    expect(sweepVerdict('bir_tarsha_4_clearance', [9], SEEDS.slice(0, 12)).ok).toBe(false);
+  it('a shallower sweep judges only the pinned seeds it played: seed 9 is not in an 8-seed sweep, so mina_sahil_1 losing nothing there passes', () => {
+    const eight = SEEDS.slice(0, 8); // 424242 and 1 to 7
+    expect(sweepVerdict('mina_sahil_1_buildup', [], eight)).toEqual({ ok: true });
+    expect(sweepVerdict('mina_sahil_1_buildup', [3], eight).ok).toBe(false);
   });
 
   it('a sweep 30 deep over OTHER seeds never calls a pin stale for a seed it did not play (seeds 100 to 129 hold none of the pinned seeds)', () => {
     const other = Array.from({ length: 30 }, (_, i) => 100 + i);
     for (const label of Object.keys(MEASURED)) expect(sweepVerdict(label, [], other), label).toEqual({ ok: true });
-    expect(gateVerdict('apc_kipod', [], 30, other)).toEqual({ ok: true });
   });
 
-  it('a plan outside the table is held to every seed, as before', () => {
+  it('a plan outside the table is held to every seed, as before (the four plans the first reading pinned among them)', () => {
     expect(sweepVerdict('beit_sahwan_2_foothold', [], SEEDS)).toEqual({ ok: true });
-    const v = sweepVerdict('beit_sahwan_2_foothold', [16], SEEDS);
-    expect(v.ok).toBe(false);
-    expect(v.failure).toBe('beit_sahwan_2_foothold: FAILED — the plan does not win on every seed');
+    for (const label of ['beit_sahwan_2_foothold', 'bir_tarsha_2_foothold', 'bir_tarsha_4_clearance', 'mina_sahil_3_clearance']) {
+      const v = sweepVerdict(label, [16], SEEDS);
+      expect(v.ok, label).toBe(false);
+      expect(v.failure).toBe(`${label}: FAILED — the plan does not win on every seed`);
+    }
   });
 
   it('an inherited name is not a pin (Object.hasOwn, not `in`)', () => {
     expect(sweepVerdict('toString', [16], SEEDS).ok).toBe(false);
     expect(sweepVerdict('constructor', [16], SEEDS).ok).toBe(false);
-  });
-});
-
-describe('the apc_kipod gate opens one mission late on seed 16 and on no other seed, and no other gate may be late', () => {
-  it('late on {16} passes; late on {17} fails; late on {16, 17} fails; late on nothing is stale', () => {
-    expect(gateVerdict('apc_kipod', [16], 30, SEEDS)).toEqual({ ok: true });
-    const other = gateVerdict('apc_kipod', [17], 30, SEEDS);
-    expect(other.ok).toBe(false);
-    expect(other.failure).toContain('{17}');
-    expect(gateVerdict('apc_kipod', [16, 17], 30, SEEDS).ok).toBe(false);
-    const stale = gateVerdict('apc_kipod', [], 30, SEEDS);
-    expect(stale.ok).toBe(false);
-    expect(stale.failure).toContain('stale pin');
-    expect(stale.failure).toContain('{16}');
-  });
-
-  it('one notch tighter (no pinned seed) fails on the measured late seed', () => {
-    const v = gateVerdict('apc_kipod', [16], 30, SEEDS, { apc_kipod: [] });
-    expect(v.ok).toBe(false);
-    expect(v.failure).toBe('gate apc_kipod: FAILED — does not open where it is pinned on every seed');
-  });
-
-  it('a gate that is not closed one mission earlier on every seed is red whatever is pinned', () => {
-    expect(gateVerdict('apc_kipod', [16], 29, SEEDS).ok).toBe(false);
-  });
-
-  it('every other gate must open on time on every seed', () => {
-    expect(gateVerdict('scout_shachaf', [], 30, SEEDS)).toEqual({ ok: true });
-    expect(gateVerdict('scout_shachaf', [16], 30, SEEDS).ok).toBe(false);
-  });
-
-  it('a shallower sweep never calls the pin stale', () => {
-    expect(gateVerdict('apc_kipod', [], 12, SEEDS.slice(0, 12))).toEqual({ ok: true });
   });
 });

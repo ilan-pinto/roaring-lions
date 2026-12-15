@@ -6,6 +6,7 @@ import { chatFilters } from './chat-filters';
 import {
   doctrinePicks,
   doctrines,
+  cosmetics,
   formations,
   layouts,
   grades,
@@ -132,6 +133,27 @@ describe('formations is pinned to the directory it comes from', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual([...ids].sort());
     expect(ids).toEqual(['ambush', 'attack', 'column']);
+  });
+});
+
+describe('cosmetics is pinned to the directory it comes from (GH-1416 C1)', () => {
+  // The same shape as the formations pin above: hand-kept, so a cosmetic file that ships without an import line is one the shelf, the avatar
+  // ladder and the badge surfaces would silently never offer. Nothing reads `cosmetics` yet (C3 to C6 do), so this is the only thing that would notice.
+  const cosmeticsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../data/cosmetics');
+
+  it('carries every cosmetic file on disk, by id', () => {
+    const onDisk = readdirSync(cosmeticsDir)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => JSON.parse(readFileSync(path.join(cosmeticsDir, f), 'utf8')).id as string)
+      .sort();
+    expect(onDisk).toHaveLength(16);
+    expect(cosmetics.map((c) => c.id).sort()).toEqual(onDisk);
+  });
+
+  it('registers each of them exactly once, in sorted order', () => {
+    const ids = cosmetics.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual([...ids].sort());
   });
 });
 

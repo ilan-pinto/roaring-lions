@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { avatarPresets, defaultAvatar, defaultAvatarPool, fnv1a32, isAvatarPreset, resolveAvatar } from './avatar';
+import { avatarFrames, avatarPresets, defaultAvatar, defaultAvatarPool, fnv1a32, isAvatarPreset, isShelfPreset, resolveAvatar, resolveBadge, shelfCosmeticOf, shelfPresets, unitBadges } from './avatar';
 
 const en = JSON.parse(readFileSync(new URL('../../app/src/i18n/en.json', import.meta.url), 'utf8')) as Record<string, string>;
 
@@ -100,5 +100,83 @@ describe('resolveAvatar', () => {
     expect(isAvatarPreset('unit-mbt_lavi')).toBe(false); // busts are not in the catalogue for now
     expect(resolveAvatar({ publicId, preset: 'crest-nope' })).toEqual({ kind: 'preset', id: 'crest-star', chosen: false });
     expect(resolveAvatar({ publicId: '' }).kind).toBe('preset');
+  });
+});
+
+describe('the shelf crests and frames (GH-1416 C3a)', () => {
+  // The oracle is written out: the six presets and the cosmetic each unlocks, and the three frames' tokens. Nothing here is read back from the code under test.
+  const SHELF: [string, string][] = [
+    ['crest-ariim-roundel', 'crest_ariim_roundel'], ['crest-ariim-shield', 'crest_ariim_shield'], ['crest-ariim-tab', 'crest_ariim_tab'],
+    ['crest-front-marj', 'crest_front_marj'], ['crest-front-sur', 'crest_front_sur'], ['crest-front-naharin', 'crest_front_naharin'],
+  ];
+  const publicId = 'p-shelf-1';
+
+  it('are six, each naming its cosmetic, and none of them is a free preset (the picker and the Worker take only the free twelve)', () => {
+    expect(shelfPresets.map((p) => [p.id, p.cosmetic])).toEqual(SHELF);
+    expect(avatarPresets).toHaveLength(12);
+    for (const [id, cosmetic] of SHELF) {
+      expect(isShelfPreset(id), id).toBe(true);
+      expect(isAvatarPreset(id), id).toBe(false);
+      expect(shelfCosmeticOf(id), id).toBe(cosmetic);
+      expect(defaultAvatarPool).not.toContain(id);
+    }
+    expect(shelfCosmeticOf('crest-lion')).toBeNull();
+    expect(isShelfPreset('crest-lion')).toBe(false);
+  });
+
+  it('an unowned shelf crest is no choice: the member sees the default, however it was chosen', () => {
+    const unchosen = resolveAvatar({ publicId });
+    for (const [id] of SHELF) {
+      expect(resolveAvatar({ publicId, preset: id })).toEqual(unchosen);
+      expect(resolveAvatar({ publicId, preset: id, owned: [] })).toEqual(unchosen);
+      expect(resolveAvatar({ publicId, preset: id, owned: new Set() })).toEqual(unchosen);
+      expect(resolveAvatar({ publicId, preset: id, owned: ['crest_front_sur', 'frame_rope'].filter((c) => c !== shelfCosmeticOf(id)) })).toEqual(unchosen);
+    }
+    expect(unchosen).toEqual({ kind: 'preset', id: defaultAvatar(publicId), chosen: false });
+  });
+
+  it('an owned shelf crest is the chosen one, from an array or a Set, and an upload still wins over it', () => {
+    for (const [id, cosmetic] of SHELF) {
+      expect(resolveAvatar({ publicId, preset: id, owned: [cosmetic] })).toEqual({ kind: 'preset', id, chosen: true });
+      expect(resolveAvatar({ publicId, preset: id, owned: new Set([cosmetic]) })).toEqual({ kind: 'preset', id, chosen: true });
+    }
+    expect(resolveAvatar({ publicId, preset: 'crest-front-sur', owned: ['crest_front_sur'], uploadRev: 2 })).toEqual({ kind: 'upload', rev: 2, fallback: 'crest-front-sur' });
+  });
+
+  it('owning something changes no free choice', () => {
+    expect(resolveAvatar({ publicId, preset: 'crest-claw', owned: ['crest_front_sur'] })).toEqual({ kind: 'preset', id: 'crest-claw', chosen: true });
+  });
+
+  it('a frame is drawn only when it is a known frame cosmetic and owned, as the token its cosmetic names', () => {
+    expect(avatarFrames).toEqual({ frame_rope: 'rope', frame_steel: 'steel', frame_wreath: 'wreath' });
+    for (const [cosmetic, token] of Object.entries(avatarFrames)) {
+      expect(resolveAvatar({ publicId, frame: cosmetic, owned: [cosmetic] })).toEqual({ kind: 'preset', id: defaultAvatar(publicId), chosen: false, frame: token });
+      expect(resolveAvatar({ publicId, frame: cosmetic })).toEqual({ kind: 'preset', id: defaultAvatar(publicId), chosen: false });
+      expect(resolveAvatar({ publicId, frame: cosmetic, owned: ['frame_other'] })).toEqual({ kind: 'preset', id: defaultAvatar(publicId), chosen: false });
+    }
+    expect(resolveAvatar({ publicId, frame: 'crest_front_sur', owned: ['crest_front_sur'] })).not.toHaveProperty('frame'); // owned, but not a frame
+    expect(resolveAvatar({ publicId, frame: null, owned: ['frame_rope'] })).not.toHaveProperty('frame');
+  });
+});
+
+describe('the unit badges (GH-1416 C4b)', () => {
+  // Written out: the nine art ids and the cosmetic that unlocks each (a set unlocks all of its art).
+  const BADGES: [string, string][] = [
+    ['tab-alef', 'badge_company_tabs'], ['tab-bet', 'badge_company_tabs'], ['tab-gimel', 'badge_company_tabs'],
+    ['plate-ari', 'badge_crew_nameplates'], ['plate-sahar', 'badge_crew_nameplates'], ['plate-set', 'badge_crew_nameplates'],
+    ['tape-marj', 'badge_tape_marj'], ['tape-sur', 'badge_tape_sur'], ['tape-naharin', 'badge_tape_naharin'],
+  ];
+  it('are nine, each named by the cosmetic that unlocks it', () => {
+    expect(Object.entries(unitBadges).sort()).toEqual([...BADGES].sort());
+  });
+  it('resolve only while the unlocking cosmetic is owned (an array or a Set), and never for an unknown art id', () => {
+    for (const [art, cosmetic] of BADGES) {
+      expect(resolveBadge(art, [cosmetic]), art).toBe(art);
+      expect(resolveBadge(art, new Set([cosmetic])), art).toBe(art);
+      expect(resolveBadge(art, []), art).toBeNull();
+      expect(resolveBadge(art, undefined), art).toBeNull();
+      expect(resolveBadge(art, ['badge_tape_naharin', 'frame_rope'].filter((c) => c !== cosmetic)), art).toBeNull();
+    }
+    for (const bad of [null, undefined, '', 'tab-nope', 'badge_company_tabs', '__proto__', 'constructor']) expect(resolveBadge(bad, ['badge_company_tabs']), String(bad)).toBeNull();
   });
 });

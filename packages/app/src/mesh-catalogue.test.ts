@@ -181,10 +181,14 @@ describe('mesh catalogue: every shipped GLB is accounted for', () => {
     expect('wall_lod1' in BUILDING_MESHES).toBe(false);
     expect(claimedMeshFiles().has('buildings/wall_lod1.glb')).toBe(true);
     // The twins today: another is a deliberate act with its own source and its own gate exemption (LOD_TWINS).
-    expect(Object.entries(BUILDING_MESHES).filter(([, b]) => b.lod1 !== undefined).map(([id]) => id).sort()).toEqual(['house', 'wall']);
+    expect(Object.entries(BUILDING_MESHES).filter(([, b]) => b.lod1 !== undefined).map(([id]) => id).sort()).toEqual(['house', 'shanty', 'wall']);
     expect(BUILDING_MESHES.house.lod1).toBe('buildings/house_lod1.glb');
     expect('house_lod1' in BUILDING_MESHES).toBe(false);
     expect(claimedMeshFiles().has('buildings/house_lod1.glb')).toBe(true);
+    // GH-2017: the shed's twin, the same shape of entry.
+    expect(BUILDING_MESHES.shanty.lod1).toBe('buildings/shanty_lod1.glb');
+    expect('shanty_lod1' in BUILDING_MESHES).toBe(false);
+    expect(claimedMeshFiles().has('buildings/shanty_lod1.glb')).toBe(true);
     const houseManifest = meshManifestFor(meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), ['house']));
     expect(houseManifest.buildings.find((b) => b.id === 'house')?.lod1).toBe(meshUrl('buildings/house_lod1.glb'));
     // It reaches the loader, under the SHIPPED root.

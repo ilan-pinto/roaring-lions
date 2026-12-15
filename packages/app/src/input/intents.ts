@@ -31,6 +31,8 @@ export type PlayerIntent =
   /** GH-707: these medics go treat and carry THIS wounded entity (friendly, civilian or an
    *  identified enemy's). Only the right-click on a wounded makes one. */
   | { kind: 'rescue'; ids: number[]; target: number }
+  /** GH-1946 (the medic heal design, D3): these medics go and stand beside THIS damaged friendly squad until it is healed. Only the right-click on one makes it. */
+  | { kind: 'tend'; ids: number[]; target: number }
   | { kind: 'garrison'; ids: number[]; structure: number }
   | { kind: 'demolish'; ids: number[]; structure: number }
   | { kind: 'chargeTunnel'; ids: number[]; tunnel: number }
@@ -59,7 +61,7 @@ export type PlayerIntent =
 /** Every kind in the union. Kept as a value so data can be validated against
  *  it — a `type` alone cannot be iterated at runtime. */
 export const INTENT_KINDS = [
-  'select', 'order', 'attack', 'rescue', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent', 'mount',
+  'select', 'order', 'attack', 'rescue', 'tend', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent', 'mount',
   'dismount', 'smoke', 'halt', 'patrol', 'group', 'overlay', 'support',
 ] as const satisfies readonly PlayerIntent['kind'][];
 
@@ -111,6 +113,9 @@ export function applyIntent(sink: CommandSink, intent: PlayerIntent, map: MapSiz
       return;
     case 'rescue':
       sink.queueCommand({ kind: 'rescue', ids: intent.ids, target: intent.target });
+      return;
+    case 'tend':
+      sink.queueCommand({ kind: 'tend', ids: intent.ids, target: intent.target });
       return;
     case 'garrison':
       // GH-972: two or more units are a group, and a group is shared out across the houses in reach by the
@@ -286,6 +291,8 @@ export interface IntentWorld {
    *  private, so the adapter asks the one thing it can read -- the unit is a medic -- and the
    *  sim's command gate refuses the rest (a refused `rescue` changes nothing). */
   canRescue(id: number, target: number): boolean;
+  /** GH-1946: may medic `id` be sent to tend the damaged friendly squad `target`? The sim's own gate (`Sim.canTend`), asked, never re-derived. */
+  canTend(id: number, target: number): boolean;
   /** True for a unit inside a building. A click on an enemy never sends one
    *  out (R-20): the sim's order branches all call `leaveStructure`, so an
    *  attack-move would empty the building. The test `haltTargets` takes. */
@@ -342,6 +349,9 @@ export interface PointerContext {
   wounded?: number;
   /** Where that wounded man lies (the order marker goes there). */
   woundedAt?: { x: number; y: number };
+  /** GH-1946: the own unit under the pointer (`damagedAtPixel`), or -1 / absent. With a medic selected that `canTend` it, the click is a tend. */
+  damaged?: number;
+  damagedAt?: { x: number; y: number };
 }
 
 /** Everything the click does, as data: the intents to dispatch in order, the
@@ -451,6 +461,24 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
         marker: true,
         at,
       };
+    }
+  }
+
+  // GH-1946: an own damaged squad under the pointer, and a medic in the selection that can tend it, is a tend: the medics get the order, the
+  // rest of the selection attack-moves to the squad's tile, as a rescue does (the same approved shape).
+  const damagedId = ctx.damaged ?? -1;
+  if (damagedId >= 0 && !append) {
+    const tenders = ids.filter((i) => world.canTend(i, damagedId));
+    if (tenders.length > 0) {
+      const at = ctx.damagedAt ?? { x, y };
+      const tenderSet = new Set(tenders);
+      const rest = haltTargets(
+        ids.filter((i) => !tenderSet.has(i) && i !== damagedId),
+        (i) => world.garrisoned(i)
+      );
+      const intents: PlayerIntent[] = [{ kind: 'tend', ids: tenders, target: damagedId }];
+      if (rest.length > 0) intents.push({ kind: 'order', verb: 'attackMove', ids: rest, x: at.x, y: at.y, append: false });
+      return { intents, roe: roeTierAt(world, at.x, at.y), marker: true, at };
     }
   }
 
@@ -871,6 +899,8 @@ export function issueOrder(
     hostileAt?: { x: number; y: number };
     wounded?: number;
     woundedAt?: { x: number; y: number };
+    damaged?: number;
+    damagedAt?: { x: number; y: number };
   }
 ): Resolution {
   const res = resolvePointer(world, {
@@ -884,6 +914,8 @@ export function issueOrder(
     ...(mods.hostileAt !== undefined ? { hostileAt: mods.hostileAt } : {}),
     ...(mods.wounded !== undefined ? { wounded: mods.wounded } : {}),
     ...(mods.woundedAt !== undefined ? { woundedAt: mods.woundedAt } : {}),
+    ...(mods.damaged !== undefined ? { damaged: mods.damaged } : {}),
+    ...(mods.damagedAt !== undefined ? { damagedAt: mods.damagedAt } : {}),
   });
   for (const intent of res.intents) sink.dispatch(intent);
   if (res.note) sink.note(res.note.text, res.note.tone);

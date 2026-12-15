@@ -72,7 +72,7 @@
  * `connected`) flushes the open batch with its write, so an eviction while
  * waiting for a reconnect re-sends nothing.
  */
-import { advisorMayRelay, factionsOfMatchup, fieldWorksAllowed, fieldWorksRequest, flagSetupFor, matchupAllowed, sidesOfFactions, matchupField, parseClientMsg, versusMapAllowed, validateConfig, winModeField, winModeRequest, REPLACED_CLOSE_CODE, LOG_PART_CHARS, SNAPSHOT_EVERY_TICKS, SNAPSHOT_EVERY_TICKS_MAX, SNAPSHOT_FORMAT, SNAPSHOT_MAX_COMPRESSED_BYTES, SNAPSHOT_MAX_RAW_BYTES, gunzipCapped, readSnapshotHeader, sha256Hex, snapshotEvery, specialRefusal, type AdvisorScope, type ClientMsg, type Faction, type Frame, type MatchConfig, type Pace, type Seat, type SeatConfig, type ServerMsg, type WinMode, type BotModel } from '@lions/net';
+import { advisorMayRelay, factionsOfMatchup, fieldWorksAllowed, fieldWorksRequest, flagSetupFor, matchupAllowed, sidesOfFactions, matchupField, parseClientMsg, versusMapAllowed, validateConfig, winModeField, winModeRequest, REPLACED_CLOSE_CODE, LOG_PART_CHARS, SNAPSHOT_EVERY_TICKS, SNAPSHOT_EVERY_TICKS_MAX, SNAPSHOT_FORMAT, SNAPSHOT_MAX_COMPRESSED_BYTES, SNAPSHOT_MAX_RAW_BYTES, gunzipCapped, readSnapshotHeader, sha256Hex, snapshotEvery, type AdvisorScope, type ClientMsg, type Frame, type MatchConfig, type Pace, type Seat, type SeatConfig, type ServerMsg, type WinMode, type BotModel } from '@lions/net';
 import { botModelField } from '@lions/net';
 import { seatMemberShape, type SeatMemberInfo } from '../account/seat-member';
 import type { Env } from '../d1';
@@ -84,7 +84,7 @@ import { SNAP_MISMATCH_PER_ROOM, writeSnapMismatch } from './snap-mismatch-log';
 import { createRoom, endedMsg, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
 import { writeMatchRecord, type RecordSeat } from './record';
 import { isInst, ticketNamesRoom, verifyTicket } from './ticket';
-import { DEFAULT_MAP, callsignField, kitField, mapField, paceField, picksOpen, seatKindField, seatPicksField, seatSpecialsField, seatTiersField, textField, type Kit, type SeatKind, type SeatPicks, type SeatSpecials, type SeatTiers } from './room-fields';
+import { DEFAULT_MAP, callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField, type Kit, type SeatKind } from './room-fields';
 import { compactLog, writeDesync } from './desync-log';
 
 export const TICK_MS = 50;
@@ -142,22 +142,9 @@ interface RoomMeta {
   kinds: [SeatKind, SeatKind];
   /** The pace `/create` asked for, clamped (D5). `mintConfig` mints it only when a seat is a bot. */
   pace: Pace;
-  /** The room's kit rule (per-seat kit), from `/create`: `matched` unless a versus host asked for
-   *  exactly `brigade`. A sandbox room is always `matched`. */
+  /** The room's kit rule. Always `matched` (GH-2045: the "Bring your brigade" kind and every seat's kit claim are gone); kept so the
+   *  match record's `kit` column is written as before. A stored room that names another is read as `matched`. */
   kit: Kit;
-  /** What each seat claims to own, from `/create` and `/join`, cleaned against the shipped tracks
-   *  (`seatTiersField`). Recorded whatever the kit rule; `mintConfig` reads it only for a KDF
-   *  seat in a `brigade` room. */
-  claims: [SeatTiers, SeatTiers];
-  /** GH-1384: each seat's branch picks, from `/create` and `/join`, cleaned against the branched tracks and that
-   *  seat's own `claims` (`seatPicksField`). Recorded whatever the kit rule, like `claims`, and read by `mintConfig`
-   *  under the same KDF-seat-in-a-brigade-room rule. Present only while branching is open (`picksOpen`): a closed
-   *  room's stored meta has no such key, which is dev's bytes. */
-  picks?: [SeatPicks, SeatPicks];
-  /** GH-1102: the Store specials each seat claims to own, from `/create` and `/join`, cleaned
-   *  against the shipped table (`seatSpecialsField`). Recorded whatever the kit rule, like
-   *  `claims`; `seatSpecials` reads it only for a human KDF seat in a `brigade` versus room. */
-  owned: [SeatSpecials, SeatSpecials];
   /** The win mode `/create` asked for (GH-976 P2); absent is annihilation. Versus rooms only. */
   winMode?: WinMode;
   /** Versus field works (the lead's ruling, 18 Nov 2026): `/create` asked for it, in an annihilation KDF-v-KDF room
@@ -195,15 +182,9 @@ function legacyMeta(m: Partial<RoomMeta>, st: RoomState | null): RoomMeta {
     // A room from before N4a: two humans, realtime.
     kinds: Array.isArray(m.kinds) && m.kinds.length === 2 ? [seatKindField(m.kinds[0]), seatKindField(m.kinds[1])] : ['human', 'human'],
     pace: paceField(m.pace),
-    // A room from before the per-seat kit: matched, no claims. A stored claim is cleaned again,
-    // so what a revived room mints is never more than `seatTiersField` lets through.
-    kit: m.mode === 'versus' ? kitField(m.kit) : 'matched',
-    claims: Array.isArray(m.claims) && m.claims.length === 2 ? [seatTiersField(m.claims[0]), seatTiersField(m.claims[1])] : [seatTiersField(null), seatTiersField(null)],
-    // GH-1384: open only. A room from before the picks (or one a closed build stored) has none; stored picks are cleaned
-    // again, against the claims cleaned just above, as the tiers are.
-    ...(picksOpen() ? { picks: storedPicks(m) } : {}),
-    // A room from before GH-1102 owns no specials; a stored claim is cleaned again, as the tiers are.
-    owned: Array.isArray(m.owned) && m.owned.length === 2 ? [seatSpecialsField(m.owned[0]), seatSpecialsField(m.owned[1])] : [[], []],
+    // GH-2045: every room is a standard-kit room. A stored `brigade` kit, and the claims, picks and specials a room from before
+    // this stored beside it, are not read: a revived room mints no more than a matched one.
+    kit: 'matched',
     // A room from before win modes is annihilation; a stored mode is read through the same field as a client's.
     ...(m.mode === 'versus' && winModeField(m.winMode) !== undefined ? { winMode: winModeField(m.winMode) } : {}),
     // A room from before field works has none; a stored flag is strictly `true` (`mintConfig` checks the room allows it).
@@ -214,13 +195,6 @@ function legacyMeta(m: Partial<RoomMeta>, st: RoomState | null): RoomMeta {
     // GH-1797: kept as stored, if it is a valid id; a room from before the field has none.
     ...(isInst(m.inst) ? { inst: m.inst } : {}),
   };
-}
-/** GH-1384: a stored pair of picks, cleaned again against the stored claims (each cleaned as `legacyMeta` cleans it). */
-function storedPicks(m: Partial<RoomMeta>): [SeatPicks, SeatPicks] {
-  const claims = Array.isArray(m.claims) && m.claims.length === 2 ? [seatTiersField(m.claims[0]), seatTiersField(m.claims[1])] : [seatTiersField(null), seatTiersField(null)];
-  const pair: unknown = m.picks;
-  const at = (i: 0 | 1): unknown => (Array.isArray(pair) && pair.length === 2 ? pair[i] : null);
-  return [seatPicksField(at(0), claims[0]), seatPicksField(at(1), claims[1])];
 }
 /** The room trusts nothing it is sent or stored: a declared model is parsed again, and a malformed one is null. */
 function storedBotModel(v: unknown): BotModel | null {
@@ -521,9 +495,8 @@ export class MatchRoom {
     const kinds = this.meta?.kinds ?? ['human', 'human'];
     // D5: a room paces only when a seat is a bot; two humans are never waited for.
     const pace: Pace = this.meta?.pace.kind === 'paced' && kinds.includes('bot') ? this.meta.pace : { kind: 'realtime' };
-    // Per-seat kit: a sandbox room is always matched. A seat fields its claim only in a
-    // brigade room and only as KDF -- the claims are KDF tracks, and a Sarim seat has none.
-    const kit: Kit = mode === 'versus' ? this.meta?.kit ?? 'matched' : 'matched';
+    // GH-2045: every seat fields the standard kit; no claim, pick or Store special is minted into a config.
+    const kit: Kit = 'matched';
     // LD1 (N3): a seat's SIDE follows its faction -- the KDF seat is side 0 in
     // a KDF-vs-Sarim room whichever seat hosts -- while its spawn END follows
     // the seat (`endOfSeat`). A mirror is seat s on side s, as before.
@@ -531,19 +504,7 @@ export class MatchRoom {
     const seatConfig = (seat: Seat): SeatConfig => {
       const s = st.seats[seat];
       const faction = mode === 'versus' ? st.factions[seat] : 'kdf';
-      const tiers: SeatTiers = kit === 'brigade' && faction === 'kdf' ? this.meta?.claims[seat] ?? {} : {};
-      // GH-1384: the seat's branch picks under the SAME rule as its tiers (the lead's Q10: a friends' brigade room carries
-      // them, a matched room neither), minted only while branching is open and then always, `{}` where the tiers are `{}`.
-      const picks = picksOpen() ? { picks: kit === 'brigade' && faction === 'kdf' ? this.meta?.picks?.[seat] ?? {} : {} } : {};
-      // GH-1102: the seat's Store specials, less the ones a versus room cannot field. A refused one is
-      // logged here, at the one mint, and both seats were shown it in the lobby (`lobbyFor`).
-      const unlocks: string[] = [];
-      for (const id of this.seatSpecials(seat, faction)) {
-        const why = specialRefusal(id);
-        if (why === null) unlocks.push(id);
-        else console.log('MatchRoom: brigade special refused', st.code, seat, id, why);
-      }
-      return { seat, side: mode === 'versus' ? sides[seat] : 0, faction, kit, tiers, ...picks, unlocks, player: tokens[seat], callsign: this.meta?.callsigns[seat] ?? s?.callsign ?? '', kind: kinds[seat] };
+      return { seat, side: mode === 'versus' ? sides[seat] : 0, faction, kit, tiers: {}, unlocks: [], player: tokens[seat], callsign: this.meta?.callsigns[seat] ?? s?.callsign ?? '', kind: kinds[seat] };
     };
     // `dataDigest: 0` stays in the wire format, but no client folds it (L4):
     // each folds the digest of its own content.
@@ -574,28 +535,12 @@ export class MatchRoom {
   private advisorsFor(seat: Seat): WebSocket[] {
     return this.ctx.getWebSockets().filter((ws) => advisorOf(ws)?.seat === seat);
   }
-  /** GH-1102: the Store specials `seat` brings, refused ones included: its cleaned claim in a
-   *  `brigade` versus room for a HUMAN seat playing KDF (Sarim has no store, and a bot owns
-   *  nothing, whatever its join body says); `[]` everywhere else. The one rule the mint and
-   *  the lobby both read, so the lobby shows exactly what the config will carry. */
-  private seatSpecials(seat: Seat, faction: Faction): SeatSpecials {
-    const m = this.meta;
-    if (m === null || m.mode !== 'versus' || m.kit !== 'brigade') return [];
-    if (faction !== 'kdf' || m.kinds[seat] !== 'human') return [];
-    return m.owned[seat];
-  }
-  /** A `lobby` as `seat` is told it: its own seat, and the room's kit rule when
-   *  it is `brigade` (the lobby shows it to both seats; absent is matched). In a
-   *  brigade room each seat also carries the specials it brings (GH-1102), so
-   *  both line-ups are on screen before Ready. */
+  /** A `lobby` as `seat` is told it: its own seat. The room names no kit rule (GH-2045: every room is standard). */
   private lobbyFor(msg: Extract<ServerMsg, { t: 'lobby' }>, seat: Seat): ServerMsg {
-    const brigade = this.meta?.kit === 'brigade' && this.meta.mode === 'versus';
-    // The lobby names each seat's faction (`lobbyMsg`); a room that names none is the KDF mirror.
-    const withSpecials = brigade ? msg.seats.map((s) => ({ ...s, specials: [...this.seatSpecials(s.seat, msg.factions?.[s.seat] ?? 'kdf')] })) : msg.seats;
     // GH-1075 A3 (§0.14, §0.16): the labels are built field by field here and nowhere else, so the internal member id
     // can never ride along, and `record` only when that member shows it. They are lobby-only: `mintConfig` never sees them.
     const meta = this.meta;
-    const seats = meta === null ? withSpecials : withSpecials.map((s) => {
+    const seats = meta === null ? msg.seats : msg.seats.map((s) => {
       const m = meta.members[s.seat];
       const model = meta.kinds[s.seat] === 'bot' ? meta.botModels[s.seat] : null;
       return {
@@ -605,7 +550,7 @@ export class MatchRoom {
       };
     });
     return {
-      ...msg, seats, you: seat, ...(brigade ? { kit: 'brigade' as const } : {}), ...(this.meta?.mode === 'versus' && this.meta.winMode !== undefined ? { winMode: this.meta.winMode } : {}),
+      ...msg, seats, you: seat, ...(this.meta?.mode === 'versus' && this.meta.winMode !== undefined ? { winMode: this.meta.winMode } : {}),
       // Versus field works: both seats see the host's choice before Ready.
       ...(this.meta?.mode === 'versus' && this.meta.fieldWorks === true ? { fieldWorks: true as const } : {}),
     };
@@ -881,6 +826,9 @@ export class MatchRoom {
       if (body === null || typeof body.code !== 'string' || typeof body.matchId !== 'string') {
         return new Response('bad body', { status: 400 });
       }
+      // GH-2045: the room kit and its claim are refused here as the route refuses them, before any room state exists.
+      const kitRefused = kitClaimRefusal(body);
+      if (kitRefused !== null) return new Response(kitRefused, { status: 400 });
       // An empty build would switch the hello's build check off: refuse it here as the route does.
       const build = textField(body.build, '');
       if (build === '') return new Response('no build', { status: 400 });
@@ -908,8 +856,7 @@ export class MatchRoom {
       const factions = factionsOfMatchup(matchup);
       this.st = createRoom(body.code, body.matchId, Date.now(), map, factions);
       this.meta = { map, build, mode, seed, callsigns: [callsignField(body.callsign), ''], seat1Reserved: false, tokens: mintTokens(), kinds: [seatKindField(body.kind), 'human'], pace: paceField(body.pace),
-        kit: mode === 'versus' ? kitField(body.kit) : 'matched', claims: [seatTiersField(body.tiers), seatTiersField(null)], owned: [seatSpecialsField(body.specials), []],
-        ...(picksOpen() ? { picks: [seatPicksField(body.picks, seatTiersField(body.tiers)), seatPicksField(null, seatTiersField(null))] as [SeatPicks, SeatPicks] } : {}),
+        kit: 'matched',
         ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }),
         ...(fieldWorks.on === true ? { fieldWorks: true as const } : {}),
         members: [seatMemberShape(body.member), null], botModels: [seatBotModel(seatKindField(body.kind), seatMemberShape(body.member), body.botModel), null],
@@ -950,6 +897,9 @@ export class MatchRoom {
       let body: Record<string, unknown> = {};
       try { const v: unknown = await req.json(); if (typeof v === 'object' && v !== null) body = v as Record<string, unknown>; } catch { /* no body: the callsign defaults */ }
       if (st.status === 'ended') return new Response('ended', { status: 410 });
+      // GH-2045: a kit claim never takes a seat: refused before the room's meta is written.
+      const kitRefused = kitClaimRefusal(body);
+      if (kitRefused !== null) return new Response(kitRefused, { status: 400 });
       const meta = this.meta ?? legacyMeta({}, st);
       if (st.seats[1] !== null || meta.seat1Reserved) return new Response('full', { status: 409 });
       // A joiner that names its build (`pnpm bot` does; the browser does not) is refused BEFORE it takes the seat when
@@ -957,8 +907,7 @@ export class MatchRoom {
       if (typeof body.build === 'string' && body.build !== '' && meta.build !== '' && body.build !== meta.build) {
         return Response.json({ error: 'build_mismatch', build: meta.build }, { status: 412 });
       }
-      this.meta = { ...meta, callsigns: [meta.callsigns[0], callsignField(body.callsign)], seat1Reserved: true, kinds: [meta.kinds[0], seatKindField(body.kind)], claims: [meta.claims[0], seatTiersField(body.tiers)], owned: [meta.owned[0], seatSpecialsField(body.specials)],
-        ...(picksOpen() ? { picks: [meta.picks?.[0] ?? seatPicksField(null, meta.claims[0]), seatPicksField(body.picks, seatTiersField(body.tiers))] as [SeatPicks, SeatPicks] } : {}),
+      this.meta = { ...meta, callsigns: [meta.callsigns[0], callsignField(body.callsign)], seat1Reserved: true, kinds: [meta.kinds[0], seatKindField(body.kind)],
         members: [meta.members[0], seatMemberShape(body.member)], botModels: [meta.botModels[0], seatBotModel(seatKindField(body.kind), seatMemberShape(body.member), body.botModel)] };
       await this.ctx.storage.put('meta', this.meta);
       return Response.json({ seat: 1, ...(this.meta.inst === undefined ? {} : { inst: this.meta.inst }) });

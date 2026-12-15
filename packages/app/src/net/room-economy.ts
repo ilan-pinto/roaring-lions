@@ -1,4 +1,4 @@
-import { doctrines } from '@lions/data';
+import type { ResolvedDoctrine } from '@lions/data';
 import type { Faction } from '@lions/net';
 import type { Fx, MissionRuntime } from '@lions/sim';
 import type { ProductionRuntime } from '../ui/production';
@@ -57,10 +57,10 @@ export function roomDockRuntime(rt: RoomEconomyRuntime, side: 0 | 1): Production
   };
 }
 
-/** The unit ids a faction's seat may build, in its doctrine's own order
- *  (`data/doctrines/<faction>.json`): what the dock lists. */
-export function roomDockMenu(faction: Faction): readonly string[] {
-  return doctrines[faction].menu;
+/** The unit ids a seat may build, in its resolved doctrine's own order (`MatchWorld.doctrineBySide[side]`, GH-1383 slice 2):
+ *  what the dock lists. */
+export function roomDockMenu(doctrine: Pick<ResolvedDoctrine, 'menu'>): readonly string[] {
+  return doctrine.menu;
 }
 
 /** The strip's purse in an economy room: the viewer's logistics, what its held

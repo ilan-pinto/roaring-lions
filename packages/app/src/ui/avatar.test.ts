@@ -66,3 +66,28 @@ describe('the avatar element (GH-1075 P5)', () => {
     expect(avatarElement(chosen('crest-lion'), 'ABCD2345', 'chip').getAttribute('aria-hidden')).toBe('true');
   });
 });
+
+describe('a shelf crest and a frame on the avatar element (GH-1416 C3a)', () => {
+  it('a shelf crest is fetched from its own directory, the twelve free crests from theirs', () => {
+    expect(crestSrc('crest-front-sur')).toBe('/ui/avatars/shelf/crest-front-sur.svg');
+    expect(crestSrc('crest-ariim-roundel')).toBe('/ui/avatars/shelf/crest-ariim-roundel.svg');
+    expect(crestSrc('crest-lion')).toBe('/ui/avatars/crests/crest-lion.svg');
+    expect(imgOf(avatarElement(chosen('crest-front-sur'), 'ABCD2345', 'chip')).getAttribute('src')).toBe('/ui/avatars/shelf/crest-front-sur.svg');
+  });
+
+  it('a missing shelf file steps down to the default crest, never to an empty element', () => {
+    const el = avatarElement(chosen('crest-front-sur'), 'ABCD2345', 'chip');
+    imgOf(el).dispatchEvent(new Event('error'));
+    expect(el.dataset.avatar).toBe(defaultAvatar('ABCD2345'));
+    expect(imgOf(el).getAttribute('src')).toBe(crestSrc(defaultAvatar('ABCD2345')));
+  });
+
+  it('draws a frame only when the view carries one, as the data-frame token', () => {
+    for (const token of ['steel', 'wreath', 'rope']) {
+      expect(avatarElement({ kind: 'preset', id: 'crest-lion', chosen: true, frame: token }, 'ABCD2345', 'tile').dataset.frame).toBe(token);
+    }
+    const plain = avatarElement(chosen('crest-lion'), 'ABCD2345', 'tile');
+    expect(plain.hasAttribute('data-frame')).toBe(false);
+    expect(plain.className).toBe('rl-avatar rl-avatar--tile');
+  });
+});

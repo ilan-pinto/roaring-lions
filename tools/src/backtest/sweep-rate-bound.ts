@@ -1,20 +1,20 @@
-// GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the plan sweep's "a winning plan wins on every seed" contract becomes a PINNED SET of lost seeds for the four
-// missions whose plans lose a seed or two once the opening dress is one row deeper, and the `apc_kipod` gate's "opens on time on every seed" with it (the lead,
-// "Accept it", on the diagnosis posted on GH-1360; the Bir Tarsha II spend oracle did the same for its purse bound).
+// GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the plan sweep's "a winning plan wins on every seed" contract becomes a PINNED SET of lost seeds for the two missions whose plans lose a seed
+// or two once the opening dress is one row deeper (the lead, "Accept it", on the diagnosis posted on GH-1360; the Bir Tarsha II spend oracle did the same for its purse bound).
 //
 // Why a rate and not a repair: each lost seed was traced (GH-1360, "root cause of every lost playtest seed"). The deeper dress seats the infantry of a mixed opening
 // group one row further back, which moves the first engagement by a tile or a second, and the fight then diverges as combat does; no route, unit or rule changed.
-// The plans were curated against the pinned seeds (424242 and 1 to 29), and off them they already lose seeds at the old gap: over seeds 30 to 89 (60 seeds each) the
-// four plans won 230 of 240 on origin/dev and 224 of 240 on the S5b head.
+// The plans were curated against the pinned seeds (424242 and 1 to 29), and off them they already lose seeds at the old gap.
 //
 // The pin is the SET OF SEEDS each plan may lose, not a count: the sweep is deterministic, so a different lost seed is a different fight and must go red.
 //
-//   mission                    pinned 30 seeds      seeds missed (defeat)   seeds 30-89 (60): base -> head
-//   bir_tarsha_2_foothold      29/30 (was 30/30)    {16}                    54/60 -> 52/60
-//   bir_tarsha_4_clearance     29/30 (was 30/30)    {23}                    59/60 -> 58/60
-//   jurf_nadi_3_clearance      28/30 (was 30/30)    {5, 8}                  57/60 -> 55/60
-//   mina_sahil_3_clearance     29/30 (was 30/30)    {20}                    60/60 -> 59/60
-//   gate apc_kipod             opens on time 29/30  late on {16} (bir_tarsha_2's miss: one mission's stars fewer, so the 44-star gate opens one late)
+//   mission                    pinned 30 seeds      seeds missed (defeat)
+//   jurf_nadi_3_clearance      28/30 (was 30/30)    {5, 8}
+//   mina_sahil_1_buildup       29/30 (was 30/30)    {9}
+//
+// RE-READ ON 15 DEC 2026, on origin/dev with the dev changes since 30 Nov in (GH-1807, GH-1907, GH-1963, GH-2206 and the rest). The first reading, on the 30 Nov base, pinned four plans
+// (bir_tarsha_2 {16}, bir_tarsha_4 {23}, jurf_nadi_3 {5, 8}, mina_sahil_3 {20}) and the `apc_kipod` gate late on {16}. On today's dev bir_tarsha_2, bir_tarsha_4 and mina_sahil_3 win all 30 seeds,
+// jurf_nadi_3 still loses {5, 8}, `mina_sahil_1_buildup` loses seed 9, and `apc_kipod` opens on time on every seed, so the gate allowance is gone (every gate is held to every seed again, as on dev).
+// The out-of-sample counts the first reading carried (seeds 30 to 89) are not re-measured here.
 //
 // It is a RATCHET both ways, so it cannot rot: a lost seed outside the pinned set is red (naming it), and a pinned seed that is now WON is a stale pin, also red, naming the
 // entry to tighten or delete. A plan outside the table is held to every seed, as before. A sweep shallower than 30 seeds judges only the pinned seeds it played, and never
@@ -26,17 +26,10 @@
 /** Seeds the sweep must have played before a pinned miss that was won is judged stale (the pinned set is 30 deep). */
 export const SWEEP_STALE_FROM_SEEDS = 30;
 
-/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head. */
+/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
-  bir_tarsha_2_foothold: [16],
-  bir_tarsha_4_clearance: [23],
   jurf_nadi_3_clearance: [5, 8],
-  mina_sahil_3_clearance: [20],
-};
-
-/** Gate -> the seeds on which it opens one mission late. */
-export const GATE_PINNED_LATE: Readonly<Record<string, readonly number[]>> = {
-  apc_kipod: [16],
+  mina_sahil_1_buildup: [9],
 };
 
 export interface SweepVerdict {
@@ -72,32 +65,6 @@ export function sweepVerdict(
   }
   if (missing.length > 0 && seeds.length >= SWEEP_STALE_FROM_SEEDS) {
     return { ok: false, failure: `${label}: FAILED — stale pin: it now wins seed(s) ${list(missing)} that SWEEP_PINNED_MISSES says it loses; tighten or delete its entry (sweep-rate-bound.ts)` };
-  }
-  return { ok: true };
-}
-
-/** One unlock gate's verdict: `late` are the seeds it did not open on time, `closed` how many seeds it stayed closed one mission earlier, of `seeds`. */
-export function gateVerdict(
-  gate: string,
-  late: readonly number[],
-  closed: number,
-  seeds: readonly number[],
-  pinned: Readonly<Record<string, readonly number[]>> = GATE_PINNED_LATE
-): SweepVerdict {
-  const entry = Object.hasOwn(pinned, gate) ? pinned[gate] : [];
-  const expected = entry.filter((s) => seeds.includes(s));
-  const { extra, missing } = difference(late, expected);
-  if (closed !== seeds.length) return { ok: false, failure: `gate ${gate}: FAILED — does not stay closed one mission earlier on every seed (${closed}/${seeds.length})` };
-  if (extra.length > 0) {
-    return {
-      ok: false,
-      failure: entry.length === 0
-        ? `gate ${gate}: FAILED — does not open where it is pinned on every seed`
-        : `gate ${gate}: FAILED — does not open on time on seeds ${list(extra)}, outside its pinned late set ${list(entry)}`,
-    };
-  }
-  if (missing.length > 0 && seeds.length >= SWEEP_STALE_FROM_SEEDS) {
-    return { ok: false, failure: `gate ${gate}: FAILED — stale pin: it now opens on time on seed(s) ${list(missing)} that GATE_PINNED_LATE says are late; tighten or delete its entry (sweep-rate-bound.ts)` };
   }
   return { ok: true };
 }

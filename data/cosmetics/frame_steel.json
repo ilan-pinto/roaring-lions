@@ -1,0 +1,9 @@
+{
+  "id": "frame_steel",
+  "kind": "frame",
+  "label": "shelf.item.frame_steel.name",
+  "blurb": "shelf.item.frame_steel.blurb",
+  "art": [
+    "steel"
+  ]
+}

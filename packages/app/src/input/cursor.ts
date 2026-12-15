@@ -326,7 +326,7 @@ export function winningVerb(res: Resolution, hints: CursorHints): CursorName | n
   if (has('demolish')) return 'demolish';
   if (has('chargeTunnel')) return 'charge';
   if (has('enterTunnel')) return 'tunnel-enter';
-  if (has('rescue')) return 'rescue';
+  if (has('rescue') || has('tend')) return 'rescue'; // GH-1946: a tend draws the rescue's sight (no new art)
   // GH-420: a targeted order names the cursor over an attack-move to the tile.
   if (has('attack')) return 'attack';
   if (has('order') && hints.hostile) return 'advance';
@@ -392,7 +392,7 @@ export function cursorFor(res: Resolution, hints: CursorHints): CursorName {
   // GH-707: a rescue names the click (the rest of a mixed selection attack-moves to the
   // casualty's tile to cover it, but the pick-up is what the click is for), and what the ground
   // under a wounded man is -- a flagged zone, a wall -- does not change it.
-  if (res.intents.some((i) => i.kind === 'rescue')) return 'rescue';
+  if (res.intents.some((i) => i.kind === 'rescue' || i.kind === 'tend')) return 'rescue';
   // A protected structure gated the whole selection and the player has not
   // held Alt to override it: `intents` is empty here too, but for a second,
   // distinct reason from "nothing selected" -- this rung must come before
@@ -454,6 +454,7 @@ export function idsOf(intent: PlayerIntent): number[] {
     case 'order':
     case 'attack':
     case 'rescue':
+    case 'tend':
     case 'garrison':
     case 'demolish':
     case 'chargeTunnel':
@@ -495,6 +496,7 @@ function intentVerb(intent: PlayerIntent, hints: CursorHints): CursorName | null
     case 'attack':
       return 'attack';
     case 'rescue':
+    case 'tend':
       return 'rescue';
     case 'garrison':
       return 'garrison';

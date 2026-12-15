@@ -149,6 +149,8 @@ export const TWINS = Object.freeze({
   [`${THREE}units/holed-material.ts`]: `${THREE}units/building-cut.node.ts`,
   [`${THREE}units/building-cutaway.ts`]: `${THREE}units/building-cut.node.ts`,
   [`${THREE}units/building-holes.ts`]: `${THREE}units/building-cut.node.ts`,
+  // GH-1947: the breach shapes and marks, written once against Ops<T> (the maths the twin runs and the GLSL's text is held to).
+  [`${THREE}units/building-holes-shapes.ts`]: `${THREE}units/building-cut.node.ts`,
   [`${THREE}units/building-cut-maths.ts`]: `${THREE}units/building-cut.node.ts`,
   [`${THREE}units/building-mask.ts`]: `${THREE}units/building-cut.node.ts`,
 });

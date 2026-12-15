@@ -17,6 +17,7 @@ import {
   FOG_OFFMAP_FADE_TILES,
   FOG_TINT_HEX,
 } from './fog-pass';
+import { FOG_FLOOR_OF_EXPLORED, FOG_NEVER_SEEN_FLOOR_LINEAR, FOG_NEVER_SEEN_FLOOR_SRGB } from './fog-spec';
 import { hexToLinear, WORLD_PER_LEVEL } from './terrain/shared';
 import { HAZE_FORWARD, HAZE_LOW, HAZE_LOW_LEVELS, HAZE_RAMP_TILES } from './haze';
 import {
@@ -327,5 +328,40 @@ describe('the beam\'s heat shimmer (E6 chunk C)', () => {
         bare.material.fragmentShader
       );
     });
+  });
+});
+
+describe('the never-seen floor (GH-2053)', () => {
+  // `three`'s ACESFilmicToneMapping at exposure 1.0, written out as literals so this is an oracle and not the value under test: input scaled by 1/0.6, the
+  // ACES input matrix, the RRT+ODT fit, the output matrix, a clamp, then the sRGB transfer function.
+  const IN = [[0.59719, 0.35458, 0.04823], [0.076, 0.90834, 0.01566], [0.0284, 0.13383, 0.83777]];
+  const OUT = [[1.60475, -0.53108, -0.07367], [-0.10208, 1.10813, -0.00605], [-0.00327, -0.07276, 1.07602]];
+  const mv = (m: number[][], v: number[]): number[] => m.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+  const fit = (v: number[]): number[] => v.map((x) => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081));
+  const displayed = (linear: readonly number[]): number[] =>
+    mv(OUT, fit(mv(IN, linear.map((x) => x / 0.6)))).map((x) => {
+      const c = Math.min(1, Math.max(0, x));
+      return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+    });
+
+  it('is the documented 58/48/31 displayed sRGB, run backwards through ACES (forwards again it reads 58/48/31 within half a level)', () => {
+    expect(FOG_NEVER_SEEN_FLOOR_SRGB).toEqual([58, 48, 31]);
+    const back = displayed(FOG_NEVER_SEEN_FLOOR_LINEAR);
+    for (let i = 0; i < 3; i++) expect(back[i]).toBeCloseTo(FOG_NEVER_SEEN_FLOOR_SRGB[i], 0);
+    // and the oracle reads a different colour as different: a floor of half the linear value displays far from 58/48/31
+    expect(Math.abs(displayed(FOG_NEVER_SEEN_FLOOR_LINEAR.map((x) => x / 2))[0] - 58)).toBeGreaterThan(10);
+  });
+  it('rides the uniform table: the linear colour and the explored cap', () => {
+    const pass = new FogOfWarPass(new THREE.Texture(), 48, 48);
+    expect(FOG_FLOOR_OF_EXPLORED).toBe(0.5);
+    expect(pass.uniforms.uNeverSeenFloor.value.toArray()).toEqual([...FOG_NEVER_SEEN_FLOOR_LINEAR]);
+    expect(pass.uniforms.uFloorOfExplored.value).toBe(0.5);
+  });
+  it('is in the shader: a max against the floor, weighted by dim over never-seen, capped by the explored tier', () => {
+    const frag = new FogOfWarPass(new THREE.Texture(), 48, 48).material.fragmentShader;
+    expect(frag).toContain('uniform vec3 uNeverSeenFloor;');
+    expect(frag).toContain('uniform float uFloorOfExplored;');
+    expect(frag).toContain('vec3 rlTarget = min(uNeverSeenFloor, uFloorOfExplored * mix(color.rgb, shrouded, uExplored));');
+    expect(frag).toContain('max(mixed, rlTarget * clamp(dim / uNeverSeen, 0.0, 1.0))');
   });
 });

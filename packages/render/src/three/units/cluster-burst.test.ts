@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ClusterBurstGrouper, clusterCarrierToRetire, CLUSTER_RETIRE_MIN_PROGRESS, BOMBLET_CRATER_RADIUS_TILES, CLUSTER_BURST_LIFT_PX } from './cluster-burst';
+import { ClusterBurstGrouper, clusterCarrierToRetire, CLUSTER_RETIRE_MIN_PROGRESS, CLUSTER_BURST_LIFT_PX } from './cluster-burst';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../../project';
 
 const bomblet = (by: number, index: number, count: number, x: number, y: number) => ({ by, x, y, index, count });
@@ -36,8 +36,7 @@ describe('ClusterBurstGrouper', () => {
 });
 
 describe('cluster constants', () => {
-  it('a bomblet crater (0.25) is still smaller than a mortar crater (0.15 + 0.3), and the burst sits low', () => {
-    expect(BOMBLET_CRATER_RADIUS_TILES).toBeLessThan(0.15 + 0.3);
+  it('the burst sits low (the bomblet crater\'s size is its class\'s now: crater-shape.test.ts, GH-1892)', () => {
     const wu = CLUSTER_BURST_LIFT_PX * WORLD_Y_PER_LIFT_PIXEL;
     expect(wu).toBeGreaterThan(0.5);
     expect(wu).toBeLessThan(1.0);

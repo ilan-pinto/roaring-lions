@@ -31,7 +31,6 @@ const inputOf = (u: UnitJson): AddsInput => ({
   worldMissionIds: [],
   versusMenu: new Set(),
   threats: { [u.id]: [] },
-  refusal: () => null,
 });
 const tagsOf = (u: UnitJson): AddsTag[] => {
   const a = unitAdds(inputOf(u));

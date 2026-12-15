@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Big infantry fights are drawn with fewer graphics calls."]
+}

@@ -22,11 +22,13 @@ import {
   markPlane,
   MARK_SLOPE_LIMIT,
   smoothLevel,
+  smoothLightNormal,
   smoothNormal,
   surfaceLevel,
   surfaceNormal,
   surfaceWorldY,
   SURFACE_SHADING_EXEMPTION,
+  LIGHT_FIELD_RADIUS,
 } from './surface';
 import { GROUND_ALBEDOS } from './mesh';
 import { WORLD_PER_LEVEL } from './shared';
@@ -309,5 +311,74 @@ describe('SURFACE_SHADING_EXEMPTION', () => {
     // ground shade has to say so here rather than inherit a stale carve-out.
     expect(SURFACE_SHADING_EXEMPTION.what).not.toMatch(/shade/i);
     expect(SURFACE_SHADING_EXEMPTION.why).toMatch(/no longer an exemption/i);
+  });
+});
+
+describe('the light field (GH-2007): the ground\'s lighting normals come from a pre-smoothed copy of the field, and nothing else does', () => {
+  const W = 9;
+  /** A 9 x 9 map, level 0 to the west of column 4 and level 1 from it east: one straight step, nothing blocked. */
+  const stepMap = (): ReturnType<typeof terrainSurfaceFrom> => {
+    const elevation = new Uint8Array(W * W);
+    for (let y = 0; y < W; y++) for (let x = 4; x < W; x++) elevation[y * W + x] = 1;
+    return terrainSurfaceFrom(elevation, new Uint8Array(W * W), W, W);
+  };
+
+  it('is a 5 x 5 box over the field, edges replicated: the step column reads 0, .2, .4, .6, .8, 1 across five tiles (literals, counted by hand)', () => {
+    expect(LIGHT_FIELD_RADIUS).toBe(2);
+    const s = stepMap();
+    expect(s.lightField).toHaveLength(W * W);
+    // column x averages columns x-2..x+2 (clamped to 0..8): levels are 0 for columns 0..3 and 1 for 4..8
+    const want = [0, 0, 0.2, 0.4, 0.6, 0.8, 1, 1, 1];
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) expect(s.lightField[y * W + x], `${x},${y}`).toBeCloseTo(want[x], 6);
+    // ... and `field` itself is untouched: still the authored levels
+    for (let x = 0; x < W; x++) expect(s.field[4 * W + x]).toBe(x >= 4 ? 1 : 0);
+  });
+
+  it('a flat map has no light field, and its light normal is straight up', () => {
+    const s = terrainSurfaceFrom(new Uint8Array(W * W), new Uint8Array(W * W), W, W);
+    expect(s.flat).toBe(true);
+    expect(s.lightField).toHaveLength(0);
+    expect(smoothLightNormal(s, 3.3, 4.4)).toEqual([0, 1, 0]);
+  });
+
+  it('a constant relief map (every tile level 3) is its own box mean, and its light normal is straight up', () => {
+    const elevation = new Uint8Array(W * W).fill(3);
+    const s = terrainSurfaceFrom(elevation, new Uint8Array(W * W), W, W);
+    expect(Array.from(s.lightField).every((v) => Math.abs(v - 3) < 1e-6)).toBe(true);
+    const n = smoothLightNormal(s, 4.5, 4.5);
+    expect(n[0]).toBeCloseTo(0, 9);
+    expect(n[1]).toBeCloseTo(1, 9);
+    expect(n[2]).toBeCloseTo(0, 9);
+  });
+
+  it('is lighting only: the surface HEIGHT and the surface\'s own (physical) normal never read it', () => {
+    const s = stepMap();
+    const blank = { ...s, lightField: new Float32Array(s.lightField.length) };
+    for (const [x, z] of [[3.7, 4.2], [4.5, 4.5], [5.1, 2.9], [1.25, 7.75]] as const) {
+      expect(smoothLevel(blank, x, z)).toBe(smoothLevel(s, x, z));
+      expect(surfaceLevel(blank, x, z)).toBe(surfaceLevel(s, x, z));
+      expect(smoothNormal(blank, x, z)).toEqual(smoothNormal(s, x, z));
+      expect(surfaceNormal(blank, x, z)).toEqual(surfaceNormal(s, x, z));
+    }
+    // and the light normal does read it (so the fixture above is not vacuous)
+    expect(smoothLightNormal(blank, 4.0, 4.5)).not.toEqual(smoothLightNormal(s, 4.0, 4.5));
+  });
+
+  it('a step is a gentler shade than the surface\'s own tilt: the light normal at the step\'s foot leans less than the physical one', () => {
+    const s = stepMap();
+    const phys = smoothNormal(s, 3.5, 4.5);
+    const light = smoothLightNormal(s, 3.5, 4.5);
+    expect(Math.abs(phys[0])).toBeGreaterThan(Math.abs(light[0]));
+    expect(Math.abs(light[0])).toBeGreaterThan(0); // not flattened to nothing: the step still leans
+  });
+
+  it('a terrace stays hard: surfaceLevel on a blocked tile is its own integer level whatever the light field says', () => {
+    const elevation = new Uint8Array(W * W);
+    const blocked = new Uint8Array(W * W);
+    elevation[4 * W + 4] = 5;
+    blocked[4 * W + 4] = 1;
+    const s = terrainSurfaceFrom(elevation, blocked, W, W);
+    expect(surfaceLevel(s, 4.5, 4.5)).toBe(5);
+    expect(surfaceNormal(s, 4.5, 4.5)).toEqual([0, 1, 0]);
   });
 });

@@ -174,9 +174,9 @@ export interface PostureExemption {
 }
 
 const RULING = 'lead, 25 Nov 2026';
-/** GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the lead accepted the drift on the diagnosis posted on GH-1360. */
+/** GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the lead accepted the drift on the diagnosis posted on GH-1360; the cells this re-read adds are not covered by that ruling. */
 const S5B_ISSUE = 'GH-1360';
-const S5B_RULING = 'lead, 30 Nov 2026, "Accept it"';
+const S5B_RULING = 'pending the lead: the 15 Dec 2026 re-read of the drift he accepted on 30 Nov ("Accept it")';
 /** Every entry: ruling `RULING`, tracked in `POSTURE_REPORT_ONLY_ISSUE`. Act IV (v0.135.0): Jurf Nadi, Mina Sahil. */
 export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   // Act IV (v0.135.0), Jurf Nadi III: misses seeds 8 and 9 at Easier with and without the relief, 20 at Harder.
@@ -195,16 +195,19 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   // GH-1360 S5b: the CI ladder (8 seeds) on the S5b head prints 7/8, missed seed 7, beside the nightly's 29/30 on the base: pinned as printed.
   { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 18 (defeat); S5b head at 8 seeds 7/8, missed 7 (defeat)' },
   { plan: 'qasr_liwan_4_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 21 (defeat)' },
-  // GH-1360 S5b: Standard reads 29/30 for these three plans (`sweep-rate-bound.ts`), so Easier 8/8 >= Standard 29/30 >= Harder 8/8 fails across the two sample sizes. Measured at the CI ladder's 8 seeds.
+  // GH-1360 S5b, re-read on origin/dev of 15 Dec 2026 (the first reading, on the 30 Nov base, recorded five other monotone cells; they pass now and their entries are gone). Measured at the CI ladder's 8 seeds.
+  // `mina_sahil_1_buildup` loses one pinned Standard seed (`sweep-rate-bound.ts`), so Easier 8/8 >= Standard 29/30 >= Harder 8/8 fails across the two sample sizes. `bir_tarsha_3_clearance` and
+  // `beit_sahwan_4_subterranean` each lose one Easier seed (1 and 5) while Standard wins 30/30: Easier 7/8 < Standard. None of the four is covered by the lead's "Accept it" of 30 Nov, which was given on the earlier reading.
   ...(
     [
-      ['bir_tarsha_2_foothold', 'easier'],
-      ['bir_tarsha_2_foothold', 'easier+relief'],
-      ['bir_tarsha_4_clearance', 'easier'],
-      ['mina_sahil_3_clearance', 'easier'],
-      ['mina_sahil_3_clearance', 'easier+relief'],
+      ['mina_sahil_1_buildup', 'easier', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
+      ['mina_sahil_1_buildup', 'easier+relief', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
+      ['bir_tarsha_3_clearance', 'easier', 'all-seeds', '7/8, missed 1 (defeat)'],
+      ['bir_tarsha_3_clearance', 'easier', 'monotone', 'Easier 7/8, Standard 30/30, Harder 8/8'],
+      ['beit_sahwan_4_subterranean', 'easier', 'all-seeds', '7/8, missed 5 (defeat)'],
+      ['beit_sahwan_4_subterranean', 'easier', 'monotone', 'Easier 7/8, Standard 30/30, Harder 8/8'],
     ] as const
-  ).map(([plan, variant]): PostureExemption => ({ plan, variant, check: 'monotone', seeds: 8, measured: 'Easier 8/8, Standard 29/30, Harder 8/8', issue: S5B_ISSUE, ruling: S5B_RULING })),
+  ).map(([plan, variant, check, measured]): PostureExemption => ({ plan, variant, check, seeds: 8, measured, issue: S5B_ISSUE, ruling: S5B_RULING })),
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;

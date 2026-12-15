@@ -116,6 +116,7 @@ export function describeCommand(cmd: Command): string {
     case 'vent': return t(cmd.mode === 'raid' ? 'net.advisor.cmd.vent.raid' : 'net.advisor.cmd.vent.exit', { n });
     case 'attack': return t('net.advisor.cmd.attack', { n });
     case 'rescue': return t('net.advisor.cmd.rescue', { n });
+    case 'tend': return t('net.advisor.cmd.tend', { n });
     case 'reveal': return t('net.advisor.cmd.reveal', { x: tile(cmd.x), y: tile(cmd.y) });
     case 'callStrike': return t('net.advisor.cmd.callStrike', { x: tile(cmd.x), y: tile(cmd.y) });
     case 'build': return t('net.advisor.cmd.build', { unit: cmd.unit });

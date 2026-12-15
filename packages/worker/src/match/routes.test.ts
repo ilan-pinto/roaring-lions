@@ -75,7 +75,7 @@ describe('/api/match', () => {
     expect(createBodies[0]).toMatchObject({ player: 'id-1', callsign: 'Ari', mode: 'versus' });
     const join = await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'id-2', callsign: 'Bo' }), env, NOW);
     expect(await verifyTicket('secret', ((await join.json()) as { ticket: string }).ticket, NOW)).toMatchObject({ seat: 1, player: 'id-2' });
-    expect(joinBodies[0]).toEqual({ player: 'id-2', callsign: 'Bo', kind: 'human', member: null, tiers: {}, specials: [] });
+    expect(joinBodies[0]).toEqual({ player: 'id-2', callsign: 'Bo', kind: 'human', member: null });
     // Anything but 'versus' is a sandbox; an absent callsign is 'Lion'.
     await handleMatch(post(`${ORIGIN}/api/match`, { player: 'id-3', build: 'b1', mode: 'conquest' }), env, NOW);
     expect(createBodies[1]).toMatchObject({ mode: 'sandbox', callsign: 'Lion' });
@@ -216,10 +216,10 @@ describe('/api/match', () => {
     expect(createBodies[0]).toMatchObject({ callsign: 'A ri BO ' + 'x'.repeat(16) });
     expect((createBodies[0] as { callsign: string }).callsign).toHaveLength(24);
     await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'id-2', callsign: '\u202E\u0007\u200B' }), env, NOW);
-    expect(joinBodies[0]).toEqual({ player: 'id-2', callsign: 'Lion', kind: 'human', member: null, tiers: {}, specials: [] });
+    expect(joinBodies[0]).toEqual({ player: 'id-2', callsign: 'Lion', kind: 'human', member: null });
     const again = await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'id-4', callsign: 'Bo\tX\u2028Y' }), env, NOW);
     expect(again.status).toBeLessThan(500);
-    expect(joinBodies[1]).toEqual({ player: 'id-4', callsign: 'Bo X Y', kind: 'human', member: null, tiers: {}, specials: [] });
+    expect(joinBodies[1]).toEqual({ player: 'id-4', callsign: 'Bo X Y', kind: 'human', member: null });
   });
   it('a missing or empty player answers 400 on create and join, before any room is touched', async () => {
     const { env, createBodies, joinBodies } = fakeRooms();
@@ -342,35 +342,55 @@ describe('/api/match', () => {
     expect((await handleMatch(evil, env, NOW)).status).toBe(403);
     expect(wsSeen).toHaveLength(0);
   });
-  describe('per-seat kit: the kit rule and each seat\'s claim reach the room cleaned', () => {
-    it('create carries kit and the host\'s tiers; join carries the guest\'s tiers; both cleaned against the shipped tracks', async () => {
-      const { env, createBodies, joinBodies } = fakeRooms();
-      const claim = JSON.parse('{"mbt_lavi":{"armour":99,"warp":1},"__proto__":{"armour":1},"sarim_rifles":{"armour":1}}') as unknown;
-      const res = await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p1', build: 'b1', mode: 'versus', map: 'tel_marum', kit: 'brigade', tiers: claim }), env, NOW);
-      const { code } = (await res.json()) as { code: string };
-      expect(createBodies[0]).toMatchObject({ kit: 'brigade', tiers: { mbt_lavi: { armour: 3 } } });
-      expect(Object.keys(createBodies[0].tiers as object)).toEqual(['mbt_lavi']);
-      await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'p2', tiers: { inf_squad: { sensors: 2.7 }, constructor: { armour: 1 } } }), env, NOW);
-      expect(joinBodies[0]).toMatchObject({ tiers: { inf_squad: { sensors: 2 } } });
-      expect(Object.keys(joinBodies[0].tiers as object)).toEqual(['inf_squad']);
+  describe('GH-2045: standard-kit rooms only: the brigade kit and every kit claim are refused with nothing written', () => {
+    const versus = { player: 'p1', build: 'b1', mode: 'versus', map: 'tel_marum' };
+    const claims: [string, Record<string, unknown>][] = [
+      ['the brigade kit', { kit: 'brigade' }],
+      ['any other kit', { kit: 'everything' }],
+      ['a bought tier', { tiers: { mbt_lavi: { armour: 3 } } }],
+      ['a branch pick', { picks: { mbt_lavi: { firepower: 2 } } }],
+      ['a Store special', { specials: ['mbt_lavi_camo'] }],
+      ['the whole claim', { kit: 'brigade', tiers: { mbt_lavi: { armour: 3 } }, picks: { mbt_lavi: { firepower: 2 } }, specials: ['mbt_lavi_camo'] }],
+    ];
+    for (const [what, extra] of claims) {
+      it(`create with ${what}: a 400, and no room is asked, no code minted, no limiter spent`, async () => {
+        const { env, created, calls, limited } = fakeRooms();
+        const res = await handleMatch(post(`${ORIGIN}/api/match`, { ...versus, ...extra }), env, NOW);
+        expect(res.status).toBe(400);
+        expect(await res.text()).toMatch(/^kit (claim )?not offered$/);
+        expect(created).toEqual([]);
+        expect(calls).toEqual([]);
+        // The refusal comes after the per-IP limit (it is a request like any other) and before everything that writes.
+        expect(limited).toHaveLength(1);
+      });
+      it(`join with ${what}: a 400, and the room is not asked, so the seat stays free`, async () => {
+        const { env, joinBodies, calls } = fakeRooms();
+        const { code } = (await (await handleMatch(post(`${ORIGIN}/api/match`, versus), env, NOW)).json()) as { code: string };
+        calls.length = 0;
+        const res = await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'p2', ...extra }), env, NOW);
+        expect(res.status).toBe(400);
+        expect(calls).toEqual([]);
+        expect(joinBodies).toEqual([]);
+        expect((await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'p2' }), env, NOW)).status).toBe(200);
+      });
+    }
+    it('a refused versus create counts NOTHING against the day: the room counter is untouched, then a clean create counts one', async () => {
+      const d = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+      const { env } = fakeRooms();
+      Object.assign(env, { ACCOUNTS: d });
+      const count = (): number => (d.raw.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM rate_day WHERE scope LIKE 'rooms%'").get() as { n: number }).n;
+      for (const [, extra] of claims) expect((await handleMatch(post(`${ORIGIN}/api/match`, { ...versus, ...extra }), env, NOW)).status).toBe(400);
+      expect(count()).toBe(0);
+      expect((await handleMatch(post(`${ORIGIN}/api/match`, versus), env, NOW)).status).toBe(201);
+      expect(count()).toBeGreaterThan(0);
     });
-    it('anything but exactly brigade is matched, a sandbox room is always matched, and junk tiers are {}', async () => {
-      const { env, createBodies } = fakeRooms();
-      await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p1', build: 'b1', mode: 'versus', map: 'tel_marum', kit: 'Brigade', tiers: 'x' }), env, NOW);
-      await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p1', build: 'b1', kit: 'brigade', tiers: { mbt_lavi: { armour: 1 } } }), env, NOW);
-      expect(createBodies.map((b) => b.kit)).toEqual(['matched', 'matched']);
-      expect(createBodies[0].tiers).toEqual({});
-    });
-    it("GH-1102: create and join carry each seat's Store specials, cleaned against the shipped table; a forged id never reaches the room", async () => {
+    it('the standard room still creates and joins: the room is sent no kit, tiers, picks or specials, and an empty claim or kit matched passes', async () => {
       const { env, createBodies, joinBodies } = fakeRooms();
-      const res = await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p1', build: 'b1', mode: 'versus', map: 'tel_marum', kit: 'brigade', specials: ['mbt_lavi_camo', 'mbt_lavi_camo_mk9', '__proto__', 'mbt_lavi', 3] }), env, NOW);
+      const res = await handleMatch(post(`${ORIGIN}/api/match`, { ...versus, kit: 'matched', tiers: {}, picks: {}, specials: [] }), env, NOW);
+      expect(res.status).toBe(201);
       const { code } = (await res.json()) as { code: string };
-      expect(createBodies[0].specials).toEqual(['mbt_lavi_camo']);
-      await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'p2', specials: ['forged_super_tank', 'demo_tzav'] }), env, NOW);
-      expect(joinBodies[0].specials).toEqual(['demo_tzav']);
-      // Not an array: the empty claim.
-      await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p1', build: 'b1', mode: 'versus', map: 'tel_marum', kit: 'brigade', specials: { 0: 'demo_tzav' } }), env, NOW);
-      expect(createBodies[1].specials).toEqual([]);
+      await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'p2', tiers: {}, specials: [] }), env, NOW);
+      for (const b of [createBodies[0], joinBodies[0]]) expect(Object.keys(b).filter((k) => ['kit', 'tiers', 'picks', 'specials'].includes(k))).toEqual([]);
     });
   });
 
@@ -714,6 +734,20 @@ describe('a seat\'s member comes from the cookie (GH-1075 A3 Task 3.3)', () => {
   /** What the room request holds besides the anonymous `player` id, which legitimately echoes the body. */
   const outsidePlayer = (o: Record<string, unknown>): string => JSON.stringify({ ...o, player: undefined });
 
+  it('GH-2045: a join that carries a kit claim is refused BEFORE the accounts database is read, cookie or no cookie', async () => {
+    const w = await world();
+    const { code } = (await (await handleMatch(withCookie(`${ORIGIN}/api/match`, { player: 'p1', build: 'b1', mode: 'versus', map: 'tel_marum' }), w.env, NOW)).json()) as { code: string };
+    let reads = 0;
+    const real = (w.env as unknown as { ACCOUNTS: D1Like }).ACCOUNTS;
+    const counted: D1Like = { prepare: (sql) => { reads++; return real.prepare(sql); }, batch: (st) => real.batch(st) };
+    const env = { ...w.env, ACCOUNTS: counted } as Env;
+    // A live member's cookie with a crafted claim: a 400 and not one D1 read.
+    expect((await handleMatch(withCookie(`${ORIGIN}/api/match/${code}/join`, { player: 'p2', tiers: { mbt_lavi: { armour: 3 } } }, w.a.cookie), env, NOW)).status).toBe(400);
+    expect(reads).toBe(0);
+    // Control: the same cookie with a clean body does read the accounts database (so the counter can fail).
+    expect((await handleMatch(withCookie(`${ORIGIN}/api/match/${code}/join`, { player: 'p2' }, w.a.cookie), env, NOW)).status).toBe(200);
+    expect(reads).toBeGreaterThan(0);
+  });
   it('the_member_is_the_cookie', async () => {
     const w = await world();
     // 1. no cookie, a body naming B: a guest

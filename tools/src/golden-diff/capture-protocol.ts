@@ -106,6 +106,7 @@
  *  camera still frames the boulder corridor. `browser.ts` re-exports it, so
  *  every existing importer is unaffected. */
 import { urlGpuParam, type GpuArm } from './backend';
+import { frameClockAdvanceStatements } from './frame-clock';
 
 export const CAPTURE_VIEWPORT = { width: 1400, height: 900 } as const;
 
@@ -234,6 +235,12 @@ export interface Scenario {
    *  encoding (`Math.round(n * 65536)`) the same way
    *  `.superpowers/d-combat-diff-report.md`'s console commands did. */
   orders?: { atTick: number; commands: string[] };
+  /** GH-2141: advance to `targetTick` with the FRAME clock running beside the sim clock (`frame-clock.ts`), for a scenario whose
+   *  frame has combat, blast lights, smoke or a collapse in it. `step(n)` renders one frame at its end, so the effects of every
+   *  tick since the last frame are all at age 0 in the photograph (six white blast discs, a collapse still standing). Needs
+   *  `targetTick`. Report-only scenarios only: the helper's last frame time is latched from the real loop and differs process to
+   *  process, which a gated pixel budget cannot absorb. Omitted, the scenario's `step(n)` line is byte for byte what it was. */
+  frameClock?: boolean;
   /** Camera zoom to set after `goto()`, before stepping. `goto()` itself
    *  never touches zoom (only x/y), so omitting this leaves the camera at
    *  whatever zoom the app booted with (1, i.e. its default). */
@@ -472,6 +479,25 @@ export const FOGGED_SCENARIO: Scenario = {
   targetTick: VEHICLE_SCENARIO.targetTick,
 };
 
+/** GH-2053 (Visual A5): the never-seen FOG FLOOR's witness, as the lead ruled it on 6 Dec 2026: Tel Marum free play at tick 30, play zoom. At that tick most
+ *  of the map is unscouted, and the fog pass took never-seen ground to about a fifth of its displayed luma (25/18/8 sRGB, against a documented 58/48/31),
+ *  which read as a cloud shadow. The camera is the boot camera, tile (24, 24) at zoom 1: the framing a player first sees. Own scenario because no
+ *  existing one holds a large never-seen share at play zoom (`fogged` is beit_sahwan_outskirts at zoom 0.5, tick 140).
+ *
+ *  GATED FROM BIRTH, no baseline in the change that adds it: the first entry in an existing environment's manifest comes from the post-merge bless, so
+ *  CI's `visual` job is red until then (the `fogged` precedent, and intended). Do not bless it from the branch. What votes meanwhile is the repaint control and `fogFloor`
+ *  (the never-seen floor check). It has no layer checks. */
+export const FOG_FLOOR_SCENARIO: Scenario = {
+  id: 'fog-floor',
+  description:
+    'tel_marum free play at tick 30, boot camera (24, 24) at zoom 1: most of the map never seen, the witness of the never-seen fog floor (GH-2053).',
+  sandboxMap: 'tel_marum',
+  cameraTile: [24, 24],
+  zoom: 1,
+  ticks: 30, // unused when targetTick is set; kept as documentation of the intended advance
+  targetTick: 30,
+};
+
 /** `vehicle`'s own map, camera and tick under the dusk preset: the same mesh vehicles, lit by the dusk sun and DRAWN THROUGH
  *  THE DUSK COLOUR GRADE (look uplift L2, GH-943; on by default, so no flag is needed). Deliberately not a new framing, for
  *  the reason `DUSK_SCENARIO` gives: the useful comparison is the SAME shot under one more thing.
@@ -522,6 +548,9 @@ export const COMBAT_SCENARIO: Scenario = {
   cameraTile: [21, 21],
   ticks: 600, // unused when targetTick is set; kept as documentation of the intended advance
   targetTick: 600,
+  // GH-2141: the advance runs frame by frame (`frame-clock.ts`). `step(580)` renders ONE frame, so the flash lights of the whole
+  // fight were at age 0 in the photograph. Report-only (see the `Scenario.frameClock` note), so no baseline or threshold moves.
+  frameClock: true,
   zoom: 1.5,
   orders: {
     atTick: 20,
@@ -731,6 +760,56 @@ export const RAGDOLL_SCENARIO: Scenario = {
   zoom: 2.2,
 };
 
+/** GH-1400: the soft-particle G-visual witness, the frame where a billow meets the ground (the soft-particles design, gate
+ *  G-visual). No other gated frame has one in its WORLD view: a one-run probe (`soft-depth` zero checks on every gated
+ *  scenario, ci.yml run 44300457135) read 0 px on six, 0-2 px perceptual on the vehicle family, and 251 / 167 px on
+ *  `aftermath` / `relief`, every one of those pixels in the MINIMAP, not the world.
+ *
+ *  `aftermath`'s own map, camera, zoom and tick (no unit or live effect in frame, 0 px over 22 fresh-process captures), and
+ *  NOT `&decals`, so `aftermath` does not move. At the capture tick, six `grenade` landings go down on a 3 x 2 lattice
+ *  round the camera through `spawnShellLandingAt` (the body every landing runs), then 45 frames at a FIXED 16 ms age them
+ *  720 ms of FX time, past the fireball, the blast light, the shake and the hit-stop, with the smoke billows still standing
+ *  on the ground. The flipbook draws from a SEEDED stream, and no frame-clock time from the real loop is spent on it
+ *  (the frame loop is frozen before boot): the one exception is `step(0)`'s own repaint at the latched frame time.
+ *
+ *  REFUSES (throws, a gated capture failure) when no billow is live or no soft-particle snapshot exists: a witness of the
+ *  fade with nothing to fade, or with soft particles off, must not read as a pass.
+ *
+ *  No baseline exists in any environment: the first comes from CI and the post-merge bless, after the lead has looked at it.
+ *  CI's `visual` job is red until then (the `fogged`, `aftermath`, `rubble` and `ragdoll` precedent). Do not bless from the
+ *  branch. */
+export const SOFT_SMOKE_SCENARIO: Scenario = {
+  id: 'soft-smoke',
+  description:
+    "aftermath's own map, camera, zoom and tick (qarn_hadid @ (34.5,32), zoom 2.2, tick 300), plus six grenade landings " +
+    'aged 720 ms at a fixed 16 ms frame: smoke billows standing on the ground, the soft-particle fade\'s witness (GH-1400).',
+  sandboxMap: 'qarn_hadid',
+  cameraTile: [34.5, 32],
+  ticks: 20, // unused when targetTick is set
+  targetTick: 300,
+  zoom: 2.2,
+  orders: {
+    atTick: 300,
+    commands: [
+      '{ const r = window.__lions.renderer; ' +
+        // GH-1873: six landings, not PR 1566's twelve. Twelve smoke fields cost CI's SwiftShader about 150 s of GPU time a capture.
+        // GH-1918 follow-up: `grenade` landings, not `rocket`. A rocket lands as `heavy_artillery`, which now throws ejecta jets
+        // and thins its round smoke (`jetsBody`), so at 720 ms the frame is jets in the air and the soft fade had almost nothing
+        // on the ground to fade (soft-depth 2,065 px / 0.0615 on Metal against 7,849 / 0.1955 with that class's jets removed).
+        // A grenade's class throws no jets, so its landing still stands the shell recipe's smoke fields on the ground (7,951 /
+        // 0.1915): the same witness, at the same cost. `soft-smoke.test.ts` refuses a class with jets here.
+        "for (let i = 0; i < 6; i++) r.spawnShellLandingAt('grenade', 32 + (i % 3) * 2.5, 30.75 + Math.floor(i / 3) * 2.5); " +
+        'for (let i = 0; i < 45; i++) r.frame(1, 16); ' +
+        // GH-1873: wait for the GPU HERE, with a 1x1 readback. `frame()` only queues the work; until PR 1746's HUD settle happened to
+        // read pixels back, nothing waited for it, and `page.screenshot` was the first call to need a finished frame: it hit its 30 s
+        // limit behind the queue (three CI runs, 18-22 Nov). The node arm has no `glRenderer`; its settle awaits `whenGpuIdle`.
+        "const gr = r.glRenderer; if (gr) { const gl = gr.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } " +
+        "if (!(r.flipbook && r.flipbook.liveCount > 0)) throw new Error('soft-smoke: no flipbook billow is live'); " +
+        "if (!r.softDepth) throw new Error('soft-smoke: no soft-particle snapshot (soft particles are off at this preset)'); }",
+    ],
+  },
+};
+
 /** `QUIET_SCENARIO`'s own map/camera/tick, replayed under the dusk preset
  *  (ground plan 2, Task 11, spec §3.6). Deliberately not a new framing: the
  *  whole point of this scenario is to let a human compare the SAME shot
@@ -774,11 +853,13 @@ export const SCENARIOS: readonly Scenario[] = [
   VEHICLE_SCENARIO,
   KITTED_SCENARIO,
   FOGGED_SCENARIO,
+  FOG_FLOOR_SCENARIO,
   GRADED_SCENARIO,
   RELIEF_SCENARIO,
   AFTERMATH_SCENARIO,
   RUBBLE_SCENARIO,
   RAGDOLL_SCENARIO,
+  SOFT_SMOKE_SCENARIO,
   DUSK_SCENARIO,
   COMBAT_SCENARIO,
 ];
@@ -1364,8 +1445,18 @@ export function captureScript(scenario: Scenario = QUIET_SCENARIO, arm: GpuArm =
   // comment for why relative step(ticks) is not safe for a scenario with
   // tick-phase-sensitive content). Falls back to the plain relative step for
   // every scenario that omits it.
+  if (scenario.frameClock === true && scenario.targetTick === undefined) {
+    throw new Error(`captureScript: scenario "${scenario.id}" sets frameClock without a targetTick`);
+  }
+  // GH-2141 follow-up: the WebGPU arm keeps the plain `step(n)`. On SwiftShader's WebGPU a frame costs seconds, so the ~125 frames
+  // of the advance took 12.5 minutes a `combat` attempt (run 48114205224: three attempts, each ending in "settled-frame: two
+  // zero-time repaints ... different encoded sizes", then the job's 1h10 limit), and the node path's live effects do not hold still
+  // for the settled-frame check the way the legacy and WebGL2 ones do. The webgl2 arm took the advance without trouble.
+  const frameClockArm = arm !== 'webgpu';
   const stepLine =
-    scenario.targetTick !== undefined
+    scenario.frameClock === true && scenario.targetTick !== undefined && frameClockArm
+      ? `${frameClockAdvanceStatements(scenario.targetTick)}\nconst tick = window.__lions.sim.tickCount;`
+      : scenario.targetTick !== undefined
       ? `const _cur = window.__lions.sim.tickCount; const tick = window.__lions.step(Math.max(0, ${scenario.targetTick} - _cur));`
       : `const tick = window.__lions.step(${scenario.ticks});`;
   // orders: align to atTick FIRST (same absolute-tick mechanism as

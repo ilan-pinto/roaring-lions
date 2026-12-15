@@ -90,6 +90,7 @@
  * `vehicle` golden scenarios are expected to read 0 px / 0.0000 across this
  * change while `relief` moves wholesale.
  */
+import { boxBlur } from './noise';
 import { WORLD_PER_LEVEL } from './shared';
 import type { TerrainInput } from './types';
 
@@ -117,6 +118,27 @@ const EMPTY_BYTES = new Uint8Array(0);
  * which is one draw call either way.
  */
 export const SURFACE_SUBDIVISIONS = 4;
+
+/**
+ * GH-2007: the radius, in tiles, of the box filter that makes the LIGHT field (`TerrainSurface.lightField`) from the
+ * smoothing field. 2 is a 5 x 5 window.
+ *
+ * Why the ground's lighting normals do not come from `field` itself. Catmull-Rom through tile centres draws a diagonal contour
+ * (a staircase of one-level steps) as a row of bumps, one per step, and the analytic normal at the bumps' flanks alternates toward and away
+ * from a low sun: at dawn a row of equal round dark spots about every 3 m (RL Old Mac, GH-2007: every vertex normal set to up made them
+ * vanish). The HEIGHT is right (it passes through every authored level, which is why the sim and the surface agree); the NORMAL is
+ * what over-reads the staircase. So the vertex normals are taken from the surface of a pre-smoothed copy of the field, and nothing else is:
+ * heights, terraces, `ground-height.ts`, decals, wet masks and the sim keep the unsmoothed `field`.
+ *
+ * Why 2 (read on wadi_tarfan, milh_flats and qarn_hadid at the dawn sun, `tools/src/ground_normal_ripple.ts`): across a whole map the
+ * ripple (high-pass N.L) is 2.4 to 2.9 times the real band energy (low-pass) on the unsmoothed normal (1.9 to 2.5 at dusk); a 3 x 3 window leaves
+ * it at 1.0 to 1.2 times (band kept 94-100%), a 5 x 5 window at 0.58 to 0.80 times with 79-92% of the band kept, a 7 x 7 window at 0.38 to 0.62
+ * with 65-83%. 5 x 5 is the smallest window that puts the ripple under the band on all three maps (`ground_normal_ripple.test.ts` holds
+ * both ends: a 3 x 3 window fails the ratio, a 7 x 7 window fails the band).
+ * Every tile the normal reads is within `2 + LIGHT_FIELD_RADIUS` tiles (Catmull-Rom's 4-sample support, then the window), which
+ * is `SPLICE_RADIUS_TILES` (incremental.ts).
+ */
+export const LIGHT_FIELD_RADIUS = 2;
 
 /**
  * How far, in elevation levels, the interpolated surface may run past the
@@ -315,6 +337,9 @@ export interface TerrainSurface {
    *  by their open neighbours' own levels (see `buildTerrainSurface`).
    *  Empty (length 0) when `flat`. */
   readonly field: Float32Array;
+  /** GH-2007: `field` through a (2 * `LIGHT_FIELD_RADIUS` + 1) square box filter, edges replicated. What the ground's LIGHTING normals
+   *  (`smoothLightNormal`) are taken from; the heights never read it. Empty (length 0) when `flat`. */
+  readonly lightField: Float32Array;
   /** True when there is no elevation grid at all. Every query returns 0 and
    *  `ground.ts` draws the pre-existing flat quad per tile. */
   readonly flat: boolean;
@@ -446,6 +471,31 @@ export function smoothWorldY(s: TerrainSurface, x: number, z: number): number {
  * though colour does not.
  */
 export function smoothNormal(s: TerrainSurface, x: number, z: number): [number, number, number] {
+  return normalOfField(s, s.field, x, z);
+}
+
+/**
+ * GH-2007: the normal the ground's own vertices LIGHT with: the same analytic Catmull-Rom normal as `smoothNormal`, taken from the
+ * pre-smoothed `lightField` (see `LIGHT_FIELD_RADIUS`) so a diagonal staircase contour does not light as a row of dimples.
+ *
+ * LIGHTING ONLY. The height at the same point is still `smoothLevel` of the unsmoothed field, so the surface the player's units stand on, the
+ * decals drape on and the sim prices is the one drawn; only the shade differs from what the geometry's own tilt would give, and only
+ * by the filter. A function of position alone, like `smoothNormal`: two tiles (and two chunks) sharing an edge vertex agree on it to the bit.
+ * Callers that want the SURFACE's tilt (wet masks, height blend, decals, scatter drape) keep `smoothNormal` and `surfaceNormal`.
+ */
+export function smoothLightNormal(s: TerrainSurface, x: number, z: number): [number, number, number] {
+  return normalOfField(s, s.lightField, x, z);
+}
+
+function sampleOf(s: TerrainSurface, field: Float32Array, x: number, y: number): number {
+  const cx = x < 0 ? 0 : x >= s.width ? s.width - 1 : x;
+  const cy = y < 0 ? 0 : y >= s.height ? s.height - 1 : y;
+  return field[cy * s.width + cx];
+}
+
+/** The analytic Catmull-Rom normal of `field` (`s.field` or `s.lightField`) at `(x, z)`: one body for both, so `smoothNormal`'s bytes are
+ *  exactly what they were before GH-2007. */
+function normalOfField(s: TerrainSurface, field: Float32Array, x: number, z: number): [number, number, number] {
   if (s.flat) return [0, 1, 0];
   const u = x - 0.5;
   const v = z - 0.5;
@@ -456,10 +506,10 @@ export function smoothNormal(s: TerrainSurface, x: number, z: number): [number, 
   const rows: number[] = [0, 0, 0, 0];
   const rowSlopes: number[] = [0, 0, 0, 0];
   for (let k = 0; k < 4; k++) {
-    const p0 = fieldAt(s, i - 1, j - 1 + k);
-    const p1 = fieldAt(s, i, j - 1 + k);
-    const p2 = fieldAt(s, i + 1, j - 1 + k);
-    const p3 = fieldAt(s, i + 2, j - 1 + k);
+    const p0 = sampleOf(s, field, i - 1, j - 1 + k);
+    const p1 = sampleOf(s, field, i, j - 1 + k);
+    const p2 = sampleOf(s, field, i + 1, j - 1 + k);
+    const p3 = sampleOf(s, field, i + 2, j - 1 + k);
     rows[k] = catmull(p0, p1, p2, p3, tu);
     rowSlopes[k] = catmullSlope(p0, p1, p2, p3, tu);
   }
@@ -661,6 +711,7 @@ export function buildTerrainSurface(input: TerrainInput): TerrainSurface {
       levels: elevation ?? null,
       terrace: new Uint8Array(0),
       field: new Float32Array(0),
+      lightField: new Float32Array(0),
       flat: true,
     };
   }
@@ -716,7 +767,7 @@ export function buildTerrainSurface(input: TerrainInput): TerrainSurface {
     filled.set(nextFilled);
   }
 
-  return { width, height, levels: elevation, terrace, field, flat: false };
+  return { width, height, levels: elevation, terrace, field, lightField: boxBlur(field, width, height, LIGHT_FIELD_RADIUS), flat: false };
 }
 
 /**

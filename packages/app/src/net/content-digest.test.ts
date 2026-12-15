@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { doctrines, formations, structures, units, versusModes, versusRules } from '@lions/data';
+import { cosmetics, doctrines, formations, structures, units, versusModes, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { canonicalJson, contentDigest, shippedContent, shippedContentDigest, type Content } from './content-digest';
 
@@ -156,4 +156,33 @@ describe('contentDigest (L4)', () => {
     expect(r.status, r.stderr).toBe(0);
     expect(Number(r.stdout.trim())).toBe(shippedContentDigest());
   }, 60_000);
+});
+
+describe('the match digest ignores what a member owns and has selected (GH-1416 guard C4)', () => {
+  // Without this a cosmetic would split lockstep rooms: two players with different shelves would fold two digests and read as a desync on the
+  // first hash tick. The digest hashes the seven named keys of `Content` and nothing else (GH-1406 keeps the unit-name overlay out the same way).
+  // The oracle for "what is in it" is the literal list of keys below, not a recomputation from the code under test.
+  const KEYS = ['doctrines', 'formations', 'maps', 'structures', 'units', 'versusModes', 'versusRules'];
+  const SELECTIONS = [
+    { crest: 'ariim-roundel', frame: 'steel', badge: 'tab-alef', banner: 'menu_dawn_parade' },
+    { crest: 'front-naharin', frame: 'rope', badge: 'tape-sur', banner: 'menu_winter_laager' },
+  ];
+
+  it('is built from exactly the seven content keys, and the shipped catalogue is not one of them', () => {
+    expect(Object.keys(shippedContent()).sort()).toEqual(KEYS);
+    expect(cosmetics.length).toBe(16); // there IS a catalogue in the same package, so the line above is not vacuous
+  });
+
+  it('is the same with the catalogue and any selection offered to it as extra content', () => {
+    const plain = contentDigest(shippedContent());
+    for (const selection of SELECTIONS) {
+      const offered = { ...shippedContent(), cosmetics, selection, owned: cosmetics.map((c) => c.id) } as unknown as Content;
+      expect(contentDigest(offered)).toBe(plain);
+    }
+    expect(plain).toBe(shippedContentDigest());
+  });
+
+  it('still moves for a change of content (a digest that ignored everything would pass the lines above)', () => {
+    expect(contentDigest(withInfHp(infSquad.hull.hp + 1))).not.toBe(shippedContentDigest());
+  });
 });

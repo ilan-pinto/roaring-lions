@@ -235,6 +235,41 @@ describe('spawning and stances', () => {
     expect(w.sim.state.facing[2]).toBe(32768);
   });
 
+  describe('the breach stance (GH-1907): an enemy placement cuts the neutral wall in reach on purpose, from the first tick', () => {
+    /** One enemy m_rpg a tile from a neutral fence, nobody else on the map, and the stance under test. */
+    function fenceWorld(stance: { kind: string } | undefined): { w: World; fence: number } {
+      let fence = -1;
+      const w = makeWorld(
+        baseMission({
+          objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 600 }],
+          enemy: { garrison: [{ unit: 'm_rpg', count: 1, at: [14.5, 6.5], facing_deg: 180, ...(stance === undefined ? {} : { stance }) }] },
+        }),
+        undefined,
+        (sim) => {
+          const t = sim.addStructureType({ id: 't_fence', hp_per_tile: 60, per_tile: true, low_profile: true });
+          fence = sim.addStructure(t, [6 * sim.width + 16]);
+        },
+      );
+      return { w, fence };
+    }
+    const cut = (w: World, fence: number): boolean => w.sim.structures.alive[fence] === 0;
+
+    it('a breach stance cuts the fence beside it, within the first few seconds', () => {
+      const { w, fence } = fenceWorld({ kind: 'breach' });
+      w.step(15 * TICKS_PER_SECOND);
+      expect(cut(w, fence)).toBe(true);
+    });
+
+    it('control: the same unit with no stance, or hold_position, cuts nothing (an unordered unit has no goal)', () => {
+      for (const stance of [undefined, { kind: 'hold_position' }]) {
+        const { w, fence } = fenceWorld(stance);
+        w.step(60 * TICKS_PER_SECOND);
+        expect(cut(w, fence), String(stance?.kind)).toBe(false);
+        expect(w.sim.structures.hp[fence]).toBe(w.sim.structures.maxHp[fence]);
+      }
+    });
+  });
+
   it('ambush holds fire and springs only when a target closes to range', () => {
     const w = makeWorld(
       baseMission({

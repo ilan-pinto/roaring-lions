@@ -32,11 +32,12 @@ export const FACTORY_STATES = [
 ];
 
 /**
- * The issue statuses (the lead's rule of 27 Nov 2026), separate from the factory states: `status:in-progress` while an
- * issue is worked AND while its PR is merged to dev but not on main; `status:done`, with the issue closed, once its change
- * reaches main (tools/factory/promote-status.mjs flips it at a promotion).
+ * The issue statuses (the lead's rules of 27 Nov and 2 Dec 2026), separate from the factory states: `status:in-progress`
+ * while an issue is worked; `status:in-dev` once its PR is merged to dev, done for its week and ready for the next release
+ * (tools/factory/dev-status.mjs); `status:done`, with the issue closed, once its change reaches main
+ * (tools/factory/promote-status.mjs flips it at a promotion).
  */
-export const STATUS_LABELS = ['status:in-progress', 'status:done'];
+export const STATUS_LABELS = ['status:in-progress', 'status:in-dev', 'status:done'];
 
 /** The risk classes (design §3.1, S1 table). */
 export const RISK_CLASSES = ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7'];

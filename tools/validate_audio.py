@@ -186,8 +186,9 @@ VOICE_TEXT_FIELDS = ("generator", "text", "translit", "en")
 # under this. The theme read +0.2 dBTP; `trim_db` -1.2 takes it to -1.0.
 MAX_TRUE_PEAK_DBTP = -1.0
 TRIM_DB_RANGE = (-12.0, 0.0)
-# A3: the marker every unconfirmed-licence variant carries in its `source`.
-UNCONFIRMED_LICENCE = re.compile(r"licen[cs]e not (yet )?confirmed", re.IGNORECASE)
+# A3: the marker every unconfirmed-licence variant carries in its `source`. GH-2156: "licence unconfirmed" reads too
+# (the theme and its two beds, item 3).
+UNCONFIRMED_LICENCE = re.compile(r"licen[cs]e (not (yet )?confirmed|unconfirmed)", re.IGNORECASE)
 
 
 def check_cues(man, failures):

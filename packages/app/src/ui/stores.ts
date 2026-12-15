@@ -3,12 +3,12 @@
 // Every player has a free Roar-coin wallet (`roar-wallet.ts`, GH-317), earned in
 // the campaign. A Buy sells for coins what credits also buy, at 1 coin = 10
 // credits. This screen only ASKS (`onBuy`); the caller writes `lions.roar` and
-// redraws it. Real-money packs stay disabled (`buyEnabled`, the one predicate
-// every Buy and pack control asks).
+// redraws it. Nothing here is sold for money: the game is bought once (GH-2043),
+// so there are no coin packs and no cosmetics shelf. `buyEnabled` is the one
+// predicate every Buy control asks.
 //
 // With no durable storage there is no wallet to hold coins in: the screen is the
-// PREVIEW it was (a zero balance, every Buy and pack disabled, and one line
-// saying so).
+// PREVIEW it was (a zero balance, every Buy disabled, and one line saying so).
 //
 // The lead's declutter (2 Oct, "the store is too dense"):
 //   * the default view lists only what can be bought; owned items sit behind
@@ -16,7 +16,6 @@
 //   * a card is a portrait, a name, ONE price line (coins first, credits
 //     small), a short earned-path line on locked items only, and one Buy;
 //   * the co-op/skirmish rule is said once, in the shelf's one-line intro;
-//   * the packs are a compact "Get Roar coins" row beside the balance;
 //   * fewer, larger cards (at most 4 a row at 1920, 3 at 1400), grouped
 //     under Units, Special forces and Upgrades.
 //
@@ -33,11 +32,9 @@ import { branchName } from './garage-fork';
 import type { RoarReceipt } from '../roar-wallet';
 import type { Disposer } from '../shell/router';
 import {
-  COIN_PACKS,
   PREVIEW_WALLET,
   buyEnabled,
   coinCost,
-  packBonusPercent,
   storeItems,
   unitItem,
   type CoinAsk,
@@ -52,8 +49,8 @@ import { creditAsk, type CreditAsk } from '../upgrade-pay';
 import { addsAvailable, buildAddsPanel } from './stores-adds-view';
 import { blockText, creditBlock, netText, type CreditBlock, type NetState } from './spend-gate';
 
-export type StoresShelf = 'early' | 'cosmetics' | 'receipts';
-const SHELVES: readonly StoresShelf[] = ['early', 'cosmetics', 'receipts'];
+export type StoresShelf = 'early' | 'receipts';
+const SHELVES: readonly StoresShelf[] = ['early', 'receipts'];
 
 export interface StoresOptions extends StoreInput {
   /** The Roar coin art (`assets/ui/roar_coin/`), by pixel size. */
@@ -225,7 +222,7 @@ export function showStores(host: HTMLElement, opts: StoresOptions): Disposer {
   };
   if (opts.wallet !== undefined) root.dataset.live = '1';
 
-  // --- head: the balance, and "Get Roar coins" beside it --------------------
+  // --- head: the balance ----------------------------------------------------
   const head = el('div', 'rl-stores__head');
   const wallet = el('div', 'rl-stores__wallet');
   wallet.appendChild(coinImg(opts.coinSrc(48), 48, 'rl-stores__wallet-coin'));
@@ -233,29 +230,6 @@ export function showStores(host: HTMLElement, opts: StoresOptions): Disposer {
   walletN.dataset.value = String(coinWallet.coins);
   wallet.append(walletN, el('span', 'rl-stores__wallet-word', t('stores.wallet.word', { n: coinWallet.coins })));
   head.appendChild(wallet);
-
-  // Packs: compact chips, all real money, all disabled.
-  const packs = el('div', 'rl-stores__packs');
-  packs.setAttribute('role', 'group');
-  packs.setAttribute('aria-label', t('stores.packs.label'));
-  packs.appendChild(el('span', 'rl-stores__packs-h', t('stores.packs.label')));
-  for (const pack of COIN_PACKS) {
-    const price = (pack.usdCents / 100).toFixed(2);
-    const bonus = packBonusPercent(pack);
-    const buy = document.createElement('button');
-    buy.type = 'button';
-    buy.className = 'rl-stores__pack';
-    buy.dataset.buy = `pack:${pack.id}`;
-    buy.dataset.pack = pack.id;
-    buy.appendChild(el('span', 'rl-stores__coin-n', String(pack.coins)));
-    if (bonus > 0) buy.appendChild(el('span', 'rl-stores__pack-bonus', t('stores.pack.bonus', { n: bonus })));
-    buy.appendChild(el('span', 'rl-stores__pack-price', t('stores.pack.price', { price })));
-    buy.setAttribute('aria-label', t('stores.pack.aria', { name: t(`stores.pack.${pack.id}`), n: pack.coins, price }));
-    buy.title = t(`stores.pack.${pack.id}`);
-    buy.disabled = !buyEnabled(pack, coinWallet);
-    packs.appendChild(buy);
-  }
-  head.appendChild(packs);
   root.appendChild(head);
 
   if (opts.wallet === undefined) {
@@ -448,8 +422,7 @@ export function showStores(host: HTMLElement, opts: StoresOptions): Disposer {
     addsPanel = panel;
   }
 
-  // --- Cosmetics and Receipts ----------------------------------------------
-  panelEls.get('cosmetics')?.appendChild(el('p', 'rl-stores__empty', t('stores.empty.cosmetics')));
+  // --- Receipts -------------------------------------------------------------
   const receiptsPanel = panelEls.get('receipts');
   if (receiptsPanel !== undefined) {
     const receipts = opts.wallet?.receipts ?? [];

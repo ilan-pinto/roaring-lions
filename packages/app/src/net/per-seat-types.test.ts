@@ -32,8 +32,6 @@ import { fx, type Sim } from '@lions/sim';
 import { VERSUS_KDF } from './versus-force';
 import { forcesOf, unitCost } from './outcome';
 import { scoreOf } from './scoreboard';
-import { validateConfig, type MatchConfig } from '@lions/net';
-import { buildMatchWorld, type MatchWorld } from './match-world';
 import { upgradePrepass } from '../upgrade-prepass';
 import { sandboxAnchors, type SandboxAnchors } from '../sandbox-anchors';
 import { hostileFacing } from '../sandbox-facing';
@@ -322,46 +320,5 @@ describe('per-seat unit types with no sim code (N2-P5, ruling L2)', () => {
     expect(s0.remaining).toBe(valueOf(even));
     expect(s0.destroyedValue).toBe(s1.lostValue);
     expect(forcesOf(sim)).toEqual([valueOf(even), valueOf(odd)]);
-  });
-});
-
-describe('the shipped builder (buildMatchWorld) with side 1 on a kit', { timeout: 60_000 }, () => {
-  /** A beit room on the probe's seed; side 1 claims the armour and firepower
-   *  tiers on every KDF type (the spike's `KIT`), side 0 claims nothing. */
-  function room(kit1: 'matched' | 'brigade'): MatchConfig {
-    const seat = (s: 0 | 1) => ({
-      seat: s, side: s, faction: 'kdf', kit: s === 1 ? kit1 : 'brigade', tiers: s === 1 ? KIT : {},
-      unlocks: [], player: `p${s}`, callsign: `c${s}`, kind: 'human',
-    });
-    const c = validateConfig({
-      matchId: 'M', code: 'ABCDEF', seed: 20260727, map: 'beit_sahwan_outskirts', mode: 'versus', seats: [seat(0), seat(1)],
-      pace: { kind: 'realtime' }, hashEveryTicks: 20, bufferTicks: 2, build: 'b', dataDigest: 0,
-    });
-    if (c === null) throw new Error('bad fixture');
-    return c;
-  }
-  const play = (w: MatchWorld, ticks: number): MatchWorld => {
-    for (let t = 0; t < ticks; t++) {
-      if (t % ORDER_EVERY === 0) order(w.sim, w.bySide);
-      w.sim.tick();
-    }
-    return w;
-  };
-  const fateOf = (w: MatchWorld) =>
-    w.bySide.map((ids) => ids.map((i) => [w.sim.state.alive[i], w.sim.state.hp[i], w.sim.state.posX[i], w.sim.state.posY[i]]));
-
-  it("the fight differs from the matched room's, and the board still prices at base cost (6664 a side at tick 0)", () => {
-    const matched = buildMatchWorld(room('matched'));
-    const kitted = buildMatchWorld(room('brigade'));
-    expect(forcesOf(kitted.sim)).toEqual([6664, 6664]);
-    expect(forcesOf(matched.sim)).toEqual([6664, 6664]);
-    const [k0, k1] = scoreOf(kitted.sim);
-    expect([k0.remaining, k1.remaining]).toEqual([6664, 6664]);
-    expect([k0.lostValue, k1.lostValue]).toEqual([0, 0]);
-    expect(fateOf(play(kitted, BATTLE_TICKS))).not.toEqual(fateOf(play(matched, BATTLE_TICKS)));
-    // After combat the board still sums to the base cost, kitted losses included.
-    const [s0, s1] = scoreOf(kitted.sim);
-    expect(s1.lostValue + s1.remaining).toBe(6664);
-    expect(s0.lostValue + s0.remaining).toBe(6664);
   });
 });

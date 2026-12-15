@@ -11,7 +11,7 @@
 // change is a reaction to.
 
 import { describe, expect, it } from 'vitest';
-import { dismissDeployGate, guardCapture, type DeployGatePage } from './capture-guard';
+import { DEPLOY_HANDLED, dismissDeployGate, dismissDeployGateByState, guardCapture, type DeployGatePage, type DeployStatePage } from './capture-guard';
 import { BASELINES, isGated } from './baseline';
 
 /**
@@ -120,6 +120,74 @@ describe('dismissDeployGate', () => {
     await expect(
       dismissDeployGate(page, 'test', { intervalMs: 0, timeoutMs: 0, log: () => {} })
     ).rejects.toThrow(/deploy gate was still up.*loading\.done/s);
+  });
+});
+
+describe('dismissDeployGateByState (GH-2057)', () => {
+  /** A stub page that records the order of what the dismissal waits for and does. */
+  function statePage(opts: { handled?: boolean } = {}) {
+    const calls: string[] = [];
+    const page: DeployStatePage = {
+      async waitForSelector(selector, o) {
+        calls.push(`wait ${selector}${o?.state ? ` (${o.state})` : ''}`);
+      },
+      async click(selector) {
+        calls.push(`click ${selector}`);
+      },
+      async waitForFunction(fn) {
+        calls.push(`handled? ${fn === DEPLOY_HANDLED}`);
+        if (opts.handled === false) throw new Error('Timeout 60000ms exceeded');
+      },
+    };
+    return { page, calls };
+  }
+
+  it('waits for an enabled button, clicks ONCE, waits for the handler\u2019s answer, then for the screen to leave', async () => {
+    const { page, calls } = statePage();
+    const lines: string[] = [];
+    const r = await dismissDeployGateByState(page, 'test', { log: (l) => lines.push(l) });
+    expect(calls).toEqual([
+      'wait .rl-loading__deploy:not([disabled]) (attached)',
+      'click .rl-loading__deploy',
+      'handled? true',
+      'wait .rl-loading (detached)',
+    ]);
+    expect(r.clicks).toBe(1);
+    expect(lines.join('\n')).toContain('with 1 click');
+    expect(lines.join('\n')).not.toContain('lost');
+  });
+
+  it('a handler that never answers fails the dismissal and never reports the screen gone', async () => {
+    const { page, calls } = statePage({ handled: false });
+    await expect(dismissDeployGateByState(page, 'test', {})).rejects.toThrow(/Timeout/);
+    expect(calls.filter((c) => c.startsWith('click'))).toHaveLength(1);
+    expect(calls.some((c) => c.includes('(detached)'))).toBe(false);
+  });
+
+  it('DEPLOY_HANDLED reads the page: true with no screen, true once the button says deploying, false while it is still waiting', () => {
+    const attrs = { screen: true, state: 'ready' as string | undefined };
+    const doc = {
+      querySelector(sel: string) {
+        if (sel === '.rl-loading') {
+          return attrs.screen
+            ? { querySelector: () => ({ dataset: { state: attrs.state } }) }
+            : null;
+        }
+        return null;
+      },
+    };
+    const prev = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = doc;
+    try {
+      expect(DEPLOY_HANDLED()).toBe(false);
+      attrs.state = 'deploying';
+      expect(DEPLOY_HANDLED()).toBe(true);
+      attrs.screen = false;
+      attrs.state = undefined;
+      expect(DEPLOY_HANDLED()).toBe(true);
+    } finally {
+      (globalThis as { document?: unknown }).document = prev;
+    }
   });
 });
 

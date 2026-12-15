@@ -35,6 +35,7 @@ const SAMPLE: { [K in Command['kind']]: Extract<Command, { kind: K }> } = {
   chargeTunnel: { kind: 'chargeTunnel', ids: [1], tunnel: 0 },
   attack: { kind: 'attack', ids: [1], target: 11 },
   rescue: { kind: 'rescue', ids: [1], target: 2 },
+  tend: { kind: 'tend', ids: [1], target: 2 },
   build: { kind: 'build', side: 0, unit: 'inf_squad' },
   support: { kind: 'support', side: 0, support: 'drone_sweep', x: 5 * F, y: 5 * F },
   cancelBuild: { kind: 'cancelBuild', side: 0, line: 0, index: -1 },
