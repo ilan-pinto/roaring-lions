@@ -58,9 +58,10 @@ export class QueueStore {
     return typeof r?.cd_until === 'number' ? r.cd_until : 0;
   }
   /** The newcomer facts in ONE read: the started count and the cooldown. */
-  standing(h: string): { started: number; cooldownUntil: number } {
-    const r = this.sql('SELECT started, cd_until FROM member WHERE h = ?', h)[0];
-    return { started: typeof r?.started === 'number' ? r.started : 0, cooldownUntil: typeof r?.cd_until === 'number' ? r.cd_until : 0 };
+  standing(h: string): { started: number; cooldownUntil: number; at: number } {
+    const r = this.sql('SELECT started, cd_until, at FROM member WHERE h = ?', h)[0];
+    // `at`: when the row was last written (a cooldown or a started match set it to now), 0 for no row.
+    return { started: typeof r?.started === 'number' ? r.started : 0, cooldownUntil: typeof r?.cd_until === 'number' ? r.cd_until : 0, at: typeof r?.at === 'number' ? r.at : 0 };
   }
   /** A match started: the count rises by one, saturating at `cap`. */
   addStarted(h: string, now: number, cap: number): void {
@@ -127,6 +128,8 @@ export class QueueStore {
     const seat = r.s0 === h ? 0 : 1;
     return { id: r.id, opponent: r.s0 === h ? r.s1 : r.s0, outcome: r.outcome, mineAbsent: (r.absent & (1 << seat)) !== 0 };
   }
+  /** Whether a requeue nonce is already spent (a read; the spend itself comes after the join's last await). */
+  nonceSpent(n: string): boolean { return this.sql('SELECT 1 AS x FROM nonce WHERE n = ?', n).length > 0; }
   /** Spends a requeue nonce; false when it was spent already. */
   spendNonce(n: string, until: number): boolean {
     return this.sql('INSERT INTO nonce (n, until) VALUES (?, ?) ON CONFLICT (n) DO NOTHING RETURNING n', n, until).length > 0;

@@ -66,7 +66,7 @@ export const lcg = (seed: number): (() => number) => {
 };
 
 /** The relay's side of `create-public`, as the contract describes it. `lose` makes the answer to the Nth create vanish AFTER the room is made. */
-export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: boolean; badRequest?: boolean; serverError?: number } = {}) {
+export function fakeRooms(opts: { hangConflictJson?: boolean; loseFirstAnswer?: boolean; foreignFirst?: boolean; badRequest?: boolean; serverError?: number } = {}) {
   const made = new Map<string, CreatePublicBody>();
   const requests: { code: string; body: CreatePublicBody }[] = [];
   let lost = false;
@@ -99,6 +99,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
         if (beforeCreate !== null) await beforeCreate();
         const body = (await req.json()) as CreatePublicBody;
         requests.push({ code: id as string, body });
+        if (opts.hangConflictJson === true) return new Response(new ReadableStream({ start() { /* never closes */ } }), { status: 409 });   // headers now, body never
         if (opts.badRequest === true) return new Response('bad', { status: 400 });
         if (errors > 0) { errors--; return new Response('boom', { status: 503 }); }
         if (foreign) { foreign = false; return Response.json({ offerId: 'someone-elses' }, { status: 409 }); }

@@ -7,6 +7,7 @@
  */
 import { ipBudgetAddress } from '../account/limits';
 import { DAY_MS, ipKey } from '../rate-day';
+import { CASUAL_QUEUE_NAME } from './contract';
 
 const enc = new TextEncoder();
 
@@ -83,11 +84,13 @@ export async function verifyRequeue(secret: string, memberId: string, raw: strin
  * marker), and a matched token is not a waiting one (its offer field is not the marker, and its MAC does not verify under this prefix).
  */
 export const WAIT_OFFER_ID = '0'.repeat(32);
+/** The queue's name is in the prefix, so a casual waiting token does not verify in a future `mm:ranked` (the same secret, another queue). */
+const WAIT_MAC_PREFIX = `queue-requeue-wait:${CASUAL_QUEUE_NAME}:`;
 
 export async function signWaiting(secret: string, memberId: string, at: number, now: number, ttlMs: number): Promise<string> {
   const exp = now + ttlMs;
   const nonce = randomHex(8);
-  const sig = b64url(await mac('queue-requeue-wait:', secret, `${memberId}.${at}.${exp}.${nonce}`));
+  const sig = b64url(await mac(WAIT_MAC_PREFIX, secret, `${memberId}.${at}.${exp}.${nonce}`));
   return `${at}.${exp}.${nonce}.${WAIT_OFFER_ID}.${sig}`;
 }
 
@@ -102,7 +105,7 @@ export async function verifyWaiting(secret: string, memberId: string, raw: strin
   const at = Number(atS);
   const exp = Number(expS);
   if (exp <= now) return null;
-  const want = b64url(await mac('queue-requeue-wait:', secret, `${memberId}.${at}.${exp}.${nonce}`));
+  const want = b64url(await mac(WAIT_MAC_PREFIX, secret, `${memberId}.${at}.${exp}.${nonce}`));
   if (want.length !== sig.length) return null;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);

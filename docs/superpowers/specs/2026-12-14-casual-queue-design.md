@@ -163,9 +163,16 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
   the object therefore hands every waiting entry its own token in `queued` (`requeue`), a second kind under its own MAC prefix
   (`queue-requeue-wait:`) with the offer field fixed to 32 zeros. The two kinds cannot stand in for each other: a waiting token's MAC does
   not verify as a matched one (its offer field is part of what a matched MAC covers, and `verifyRequeue` refuses the marker) and a matched
-  token does not verify as a waiting one. A waiting token restores the enqueue time once (its nonce is spent), for the member it was
-  issued to, within 10 minutes, and only when the object keeps no room for that member (a match since the token was issued would keep its
-  row past the token's life), so it can never be spent to jump a match. No row, alarm or D1 statement is added: it is signed at the join.
+  token does not verify as a waiting one. The queue's name (`mm:casual`) is in the waiting MAC's prefix, so it would not verify in a
+  future `mm:ranked`. A waiting token restores the enqueue time for the member it was issued to, within 10 minutes, and only when
+  (a) the object keeps no room for that member (a match since issue would keep its row past the token's life) and (b) the member's
+  row was not written after the token was issued (a decline, a lapse or a started match sets it to then), so a decliner or a lapser
+  does not get the wait back. **A waiting token spends no nonce**: a replay only returns the same enqueue time, which the chain of
+  tokens already allows, and a spend would be a row a join (one socket re-sending `join` with each fresh token would write one row a
+  message). No row, alarm or D1 statement is added; it is signed at the join. A matched token's nonce is spent after the join's last
+  await, so a join refused meanwhile does not burn it. **Two limits, stated:** the token cannot tell a deploy from a voluntary `leave`,
+  so a player who leaves keeps the wait for up to 10 minutes if they rejoin with it; and the client must not present a waiting token
+  after `closed{idle}` (the ceiling ended that search, and the token would restore its age).
 - **One object, `mm:casual`.** Ranked later gets `mm:ranked`, the same class: one migration tag (`mm-v1`,
   `new_sqlite_classes: ["Matchmaker"]`), one binding (`QUEUE`). Both are the lead's production steps.
 - **What the client sends** in `join`, rebuilt field by field: `build`, `sides` (a non-empty subset of KDF and Sarim), `maps` (a

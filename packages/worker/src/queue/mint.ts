@@ -64,18 +64,24 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
       code, matchId: code, inst, offerId, map: input.map, matchup: input.matchup, build: input.build,
       seats: [{ player: players[0], member: input.seats[0] }, { player: players[1], member: input.seats[1] }],
     };
-    let res: Response;
     input.onCall?.();
+    // One attempt is ONE 2.5 s bound, the answer and, for a 409, its body together (GH-2234: the body used to take a second 2.5 s).
+    // A hung stub or body is a lost answer, so the SAME code and offer go again, and the five tries bound the stall.
+    let status: number;
+    let other: unknown;
     try {
-      // Bounded (review F4): a hung stub is a lost answer, so the SAME code and offer go again, and the five tries bound the stall.
-      res = await withTimeout(rooms.get(rooms.idFromName(code)).fetch(new Request(`https://room${CREATE_PUBLIC_PATH}`, { method: 'POST', body: JSON.stringify(body) })));
+      ({ status, other } = await withTimeout((async () => {
+        const res = await rooms.get(rooms.idFromName(code)).fetch(new Request(`https://room${CREATE_PUBLIC_PATH}`, { method: 'POST', body: JSON.stringify(body) }));
+        if (res.status !== 409) return { status: res.status, other: undefined as unknown };
+        const v: unknown = await res.json().catch(() => undefined);
+        return { status: res.status, other: typeof v === 'object' && v !== null ? (v as { offerId?: unknown }).offerId : undefined };
+      })()));
     } catch {
       continue;   // a lost answer: the room may exist, so the SAME code and offer go again
     }
-    if (res.status === 400) break;
-    let made = res.status === 201 || res.status === 200;
-    if (res.status === 409) {
-      const other = await withTimeout(res.json()).then((v) => (typeof v === 'object' && v !== null ? (v as { offerId?: unknown }).offerId : undefined)).catch(() => undefined);
+    if (status === 400) break;
+    let made = status === 201 || status === 200;
+    if (status === 409) {
       if (other === offerId) made = true;
       else { code = mintCode(); continue; }   // another room holds this code
     }

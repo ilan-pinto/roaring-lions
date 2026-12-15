@@ -209,7 +209,7 @@ export class Matchmaker {
     if (this.minting.has(e.att.h)) { this.closeWith(e, 'busy'); return; }   // a room is being made for this member (review F5)
     const live = this.store.busyOffer(e.att.h, now);
     if (live !== null && !(await this.roomIsOver(live, now))) { this.closeWith(e, 'busy'); return; }
-    const { started, cooldownUntil } = this.store.standing(e.att.h);
+    const { started, cooldownUntil, at: memberAt } = this.store.standing(e.att.h);
     if (cooldownUntil > now) { this.closeWith(e, 'cooldown', cooldownUntil); return; }
     // The token: a MATCHED one (bound to its room and seat, S2) or a WAITING one (bound to no room, GH-2234 6c), by its offer field.
     const waitingTok = msg.requeue !== undefined && isWaitingToken(msg.requeue) ? await verifyWaiting(secret, e.att.head.memberId, msg.requeue, now) : null;
@@ -222,8 +222,14 @@ export class Matchmaker {
     // After a match that was PLAYED the wait starts again at now, so the rematch hold, the newcomer pool and the band clocks hold (F3).
     // A WAITING one only when the member has shared no room the object still keeps: a room since the token was issued would keep its
     // row past the token's 10 minutes, so a waiting token can never be spent to jump a match.
-    if (tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
-    else if (waitingTok !== null && lastRoom === null && this.store.spendNonce(waitingTok.nonce, waitingTok.exp)) at = Math.min(waitingTok.at, now);
+    // The decision is made here, from reads; the matched token's nonce is SPENT after the re-read below, so a join refused after its
+    // awaits (`full`, a socket closed meanwhile) does not burn it. A waiting token spends nothing: replaying it only returns the same `at`,
+    // which the chain of tokens already allows, so it costs no row. It is void once the member's row was written after it was issued
+    // (a decline, a lapse or a started match sets `at` to then): a decliner or a lapser does not get the wait back.
+    const matchedOk = tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && !this.store.nonceSpent(tok.nonce);
+    const waitingOk = !matchedOk && waitingTok !== null && lastRoom === null && memberAt <= waitingTok.exp - QUEUE_LIMITS.tokenMs;
+    if (matchedOk) at = Math.min(tok.at, now);
+    else if (waitingOk) at = Math.min(waitingTok.at, now);
     // The waiting token for the entry about to be written, signed here (an await) so that nothing awaits after the re-read below.
     let waitToken: string | undefined;
     try { waitToken = await signWaiting(secret, e.att.head.memberId, at, now, QUEUE_LIMITS.tokenMs); } catch (err) { console.error('matchmaker: a waiting token could not be signed', err instanceof Error ? err.message : String(err)); }
@@ -235,6 +241,9 @@ export class Matchmaker {
     e.att = self.att;
     const others = this.entries().filter((o) => o.ws !== e.ws);
     if (others.filter((o) => o.att.q !== undefined).length >= QUEUE_LIMITS.queueSize) { this.closeWith(e, 'full'); return; }
+    // Hardening (GH-2234 review): a mint for this member may have begun, or a room been recorded, during the awaits above.
+    if (this.minting.has(e.att.h) || this.store.busyOffer(e.att.h, now) !== null) { this.closeWith(e, 'busy'); return; }
+    if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
     // One live entry per member: a second join replaces the first.
     for (const o of others) if (o.att.h === e.att.h) { if (o.att.offer !== undefined) this.cancelOffer(o.att.offer.id, o.ws); this.closeWith(o, 'replaced'); }
     const last = lastRoom?.opponent;
