@@ -106,6 +106,10 @@ describe('deployLockReason and fullRowReason (GH-2353)', () => {
   );
   afterEach(() => setCatalogue('en', en));
 
+  it('the stand-in keys are real catalogue keys', () => {
+    expect(Object.keys(en)).toEqual(expect.arrayContaining(['deploy.locked', 'deploy.row.full']));
+  });
+
   it('is null for a null view', () => {
     expect(deployLockReason(null, sel())).toBeNull();
   });
