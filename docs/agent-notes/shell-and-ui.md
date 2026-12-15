@@ -104,7 +104,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   each stuck member needs a run alone, so 40 need 80 days at the least. So every deletion still owed after a run (a queued member whose
   delete did not commit, a recorded member confirmed owed) has its tombstone re-put each run, fresh 90 days, read again just before
   the put and written back as read (a dropped one stays dropped, a newer one keeps its value); a healthy run writes none, and a degraded run
-  at most 80 KV puts, no D1 statement. `sweep.test.ts` runs 2, 3, 4 and 40 stuck among 40 against a KV that expires keys and checks
+  at most 120 KV puts here (the queue, the overflow and the owed record, 40 each), no D1 statement. `sweep.test.ts` runs 2, 3, 4 and 40 stuck among 40 against a KV that expires keys and checks
   that no owed tombstone is missing on any run. **The scan's reach (the re-review's B1, GH-2310).** The cursor used to
   wait on a page while any member queued from it was unsettled, and suspects and the members waiting on an episode are unsettled for
   as long as it lasts: 8 stuck among 40 on page 1 held it there for 110 days, so a healthy owed member behind 300 dead tombstones was
@@ -112,16 +112,28 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   recorded, is CARRIED (`reconcile:carry`, at most 40 hashes, 7-day TTL, loud if malformed) and re-queued next run through the idle
   select's existence check (the record's 40 and the carry's 40 beside its 2 binds: 82, under 100; still one statement), judged as the
   scan judges a tombstone (gone, cancelled and pruned, or owed); its page is passed. And a scan whose queue is full reads on: a member
-  it has no room for has its tombstone re-put as read and its page passed, so the listing comes back to it at the next wrap. An owed
-  tombstone is then lost only if the listing takes longer than 90 days to wrap, the premise every owed tombstone already rests on
-  (above). Measured in `sweep.test.ts`: the 8-stuck world deletes that member on day 114, no tombstone lost; with 40 stuck filling
-  the queue for 512 days, the member behind them keeps its tombstone throughout and is deleted on day 526 (late, never dropped: a
-  healthy member waits out the episodes of the stuck ones it is batched with). **KV operations an invocation.** Cloudflare's KV
-  limits page: 1,000 operations a Worker invocation, Free and Paid; its Workers limits page counts KV and D1 calls as subrequests to
-  internal services, 1,000 an invocation on Free (fetch subrequests are a separate 50). The worst world `sweep.test.ts` builds (40
-  recorded, 40 stuck and 40 healthy owed members on the listing, 20 stuck idle arrivals a run) makes 290 KV operations a run; with
-  `ACCOUNT_CRON_STATEMENTS` that is under half of 1,000, and the test holds it there. **One write a key a run** (KV allows one a
-  second): every tombstone the idle path writes, the scan refreshes or the record re-puts is in one set that the refresh skips; the
+  it has no room for has its tombstone re-put as read and its page passed, so the listing comes back to it at the next wrap; those
+  refreshes do NOT count toward the run's 40 (the next review's B1a: counted, a page with more than 40 owed members behind a full queue
+  had the same first 40 refreshed every run, and the rest expired on day 90). And every RECORDED member settles its page, held or past
+  its hold, and so does every member the IDLE path found (B1b: the record queues its retry and refreshes its tombstone, the idle select
+  finds it again and rewrites its tombstone, so neither needs the cursor; settling only the held ones left a recorded member past its
+  hold pinning page 1, and a healthy member arriving later down the listing expired). So the cursor waits on a page only for a member
+  queued from the scan whose delete did not commit and that the carry's 40 could not take, and those pages are re-read, their owed
+  tombstones refreshed, every run. **The premise, stated once:** no owed tombstone expires while its member row remains. It is no
+  longer one world at a time: `sweep.test.ts` checks it directly over a grid of 126 worlds (0, 1, 2, 8, 40, 41 and 60 stuck; first,
+  spread or last on a three-page listing; a healthy arrival on day 0, 80 or 150; with and without stuck idle members; 300 days each),
+  by the KV's own expiry clock before and after every run; on abf940d36 it found 2,137 broken. With 41 or more stuck, healthy members
+  wait (more than 600 days at 60) but none is lost. Measured: B1a's world (8 stuck among 40, 45 more owed on page 1) deletes zX on day
+  128; B1b's (zX arriving on day 120, 160 or 200) deletes it the day it arrives; the 8-stuck world on day 114, the idle one on day 106.
+  **KV operations an invocation.** Cloudflare's KV limits page: 1,000 operations a Worker invocation, Free and Paid; its Workers limits
+  page counts KV and D1 calls as subrequests to internal services, 1,000 an invocation on Free (fetch subrequests are a separate 50).
+  Uncounted refreshes raised the worst run: the world `sweep.test.ts` builds (40 recorded, the queue full when the scan starts, two
+  pages of owed members ahead for it to refresh, 20 stuck idle arrivals a run) makes 632 KV operations, under a bound of 837 summed term
+  by term from the code; with the main pass's 49 D1 statements that is 681 measured and 886 at the bound, under 1,000 (no longer under
+  half, which needed a cap on refreshes, and a cap is B1a). **KV writes a day.** The Free plan allows 1,000 KV writes a day,
+  account-wide. The account cron runs on the main pass only (even UTC days), so a run's puts are its day's: 284 measured, 328 at the
+  bound (one put a key a run), a third of 1,000; the routes' own writes (delete requests, `dropCancelled`) share the rest.
+  **One write a key a run** (KV allows one a second): every tombstone the idle path writes, the scan refreshes or the record re-puts is in one set that the refresh skips; the
   meter checks every world for a key written twice (0ce0dd78c wrote a recorded idle member's tombstone twice). One suspect alone a
   run, the first GH-2275 cut, needed about 80 runs, 160 days, for one stuck member. A value in the fallback's keys that parses but is not
   what the cron writes (a counter that is not a positive integer, suspects that are not an array of strings, a record that is not an
