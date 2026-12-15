@@ -34,6 +34,7 @@ these must be impossible to miss.
   in the body, above the summary, the CI lines, the notes line and the changelog, with one `- [ ] **GH-NNN:** <text>` box per step. No file, or an
   empty list, renders nothing. A file that does not parse (or has no `steps` list, or a step with no `issue` or `text`) renders a **WARNING** line
   in the same place instead: read the file by hand before merging.
+- **A step this deploy does not need** (a feature that ships dark, GH-687): set `"when": "deferred"` (absent means `"before-deploy"`). It renders under its own heading, **Later, when the lead chooses (not needed for this deploy):**, after the steps due first, and never under "do these first"; a heading with no steps is omitted, and an unknown `when` is listed as due first with a WARNING. The workflow runs main's copy of its YAML, but that YAML checks out `dev` and runs dev's `promotion-pr.mjs`, so the renderer and the file it reads are always dev's.
 - **Adding one:** the PR that needs the step adds its entry, in the same PR, into `dev`.
 - **Removing one:** once the step has been done in production, the lead or the steward deletes its entry in the next `dev` PR after that promotion.
   Leave `"steps": []` when none are pending; the file itself stays.

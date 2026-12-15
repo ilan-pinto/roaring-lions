@@ -530,6 +530,56 @@ describe('deployStepsSection (pending production deploy steps, first in the body
       ].join('\n'),
     );
   });
+  // GH-687: a step the deploy does not need (a feature that ships dark) is `when: "deferred"`. It must never be listed under
+  // "do these first", or the lead is told to open a queue before its follow-ups have landed.
+  const MIXED_WHEN = JSON.stringify({
+    steps: [
+      { id: 'gh687-d1-0008', issue: 'GH-687', text: 'Apply migration 0008 when the lead chooses.', when: 'deferred' },
+      { id: 'gh1680-d1-0005', issue: 'GH-1680', text: 'Apply migration 0005 to the PRODUCTION accounts D1. Then deploy.' },
+      { id: 'gh9-flag', issue: 'GH-9', text: 'Open `flags.thing`.', when: 'before-deploy' },
+      { id: 'gh687-open', issue: 'GH-687', text: 'Open the queue to testers.', when: 'deferred' },
+    ],
+  });
+  const LATER_ONE = '- [ ] **GH-687:** Apply migration 0008 when the lead chooses.';
+  const LATER_TWO = '- [ ] **GH-687:** Open the queue to testers.';
+  it('lists a deferred step under its own heading, after the steps due first, never under "do these first"', () => {
+    expect(deployStepsSection(MIXED_WHEN)).toBe(
+      [
+        '**Deploy steps, do these first:**',
+        '',
+        STEP_ONE,
+        STEP_TWO,
+        '',
+        '**Later, when the lead chooses (not needed for this deploy):**',
+        '',
+        LATER_ONE,
+        LATER_TWO,
+      ].join('\n'),
+    );
+    const out = deployStepsSection(MIXED_WHEN) ?? '';
+    const later = out.indexOf('**Later, when the lead chooses');
+    expect(later).toBeGreaterThan(0);
+    for (const line of [LATER_ONE, LATER_TWO]) expect(out.indexOf(line)).toBeGreaterThan(later);
+  });
+  it('omits a heading that has no steps: only deferred steps print no "do these first"', () => {
+    const only = JSON.stringify({ steps: [{ id: 'gh687-open', issue: 'GH-687', text: 'Open the queue to testers.', when: 'deferred' }] });
+    expect(deployStepsSection(only)).toBe(['**Later, when the lead chooses (not needed for this deploy):**', '', LATER_TWO].join('\n'));
+    expect(deployStepsSection(TWO)).not.toContain('Later, when the lead chooses');
+  });
+  it('lists a step with an unknown `when` as due first, the safe side, and warns about it', () => {
+    const typo = deployStepsSection('{"steps":[{"issue":"GH-9","text":"Open `flags.thing`.","when":"defered"}]}');
+    expect(typo).toBe(
+      [
+        '**Deploy steps, do these first:**',
+        '',
+        STEP_TWO,
+        '',
+        '**Deploy steps: WARNING.** `data/release/deploy-steps.json` on `dev` holds 1 step whose `when` is neither ' +
+          '`before-deploy` nor `deferred` (listed as due first): read it by hand before merging, a pending production step ' +
+          'may be in it, and fix it on `dev`.',
+      ].join('\n'),
+    );
+  });
   it('neutralises a hash and digits in a step, so the body never throws on one', () => {
     expect(deployStepsSection('{"steps":[{"issue":"GH-1","text":"After #1680 lands, ping @lead first."}]}')).toContain(
       '- [ ] **GH-1:** After GH-1680 lands, ping `@lead` first.',

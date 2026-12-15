@@ -347,12 +347,17 @@ function notesState(raw, shipped, fragments) {
 /** The pending production deploy steps (the lead's ruling of 23 Nov 2026), as they stand on dev. */
 export const DEPLOY_STEPS_PATH = 'data/release/deploy-steps.json';
 
-/** The heading of the deploy steps section. */
+/** The heading of the deploy steps section: the steps due before the deploy (`when` absent or `before-deploy`). */
 export const DEPLOY_STEPS_HEADING = '**Deploy steps, do these first:**';
+
+/** The heading of the steps this deploy does not need (`when: "deferred"`, a feature that ships dark; GH-687). */
+export const DEFERRED_STEPS_HEADING = '**Later, when the lead chooses (not needed for this deploy):**';
 
 /**
  * The deploy steps section, the first thing in the body: the heading, then one `- [ ] **GH-NNN:** <text>` line per step,
- * in file order. Null (nothing renders) when the file is not on dev or its `steps` list is empty. A file that does not
+ * in file order. A step whose `when` is `deferred` is listed under its own heading after those (GH-687), never under "do
+ * these first"; a heading with no steps is omitted, and an unknown `when` is listed as due first, with a warning.
+ * Null (nothing renders) when the file is not on dev or its `steps` list is empty. A file that does not
  * parse, or holds something other than a `steps` list of `{ issue, text }` strings, renders a WARNING in the same place:
  * a pending production step must never be dropped silently. Every text goes through `neutralise`, as a subject does.
  *
@@ -374,18 +379,36 @@ export function deployStepsSection(raw) {
   const steps = typeof doc === 'object' && doc !== null ? /** @type {Record<string, unknown>} */ (doc).steps : undefined;
   if (!Array.isArray(steps)) return warn('has no `steps` list');
   if (steps.length === 0) return null;
-  const lines = [DEPLOY_STEPS_HEADING, ''];
+  /** @type {string[]} */
+  const first = [];
+  /** @type {string[]} */
+  const later = [];
   let bad = 0;
+  let unknownWhen = 0;
   for (const st of steps) {
     const rec = typeof st === 'object' && st !== null ? /** @type {Record<string, unknown>} */ (st) : {};
     if (typeof rec.issue !== 'string' || typeof rec.text !== 'string' || !rec.issue.trim() || !rec.text.trim()) {
       bad += 1;
       continue;
     }
-    lines.push(`- [ ] **${neutralise(rec.issue.trim())}:** ${neutralise(rec.text.replace(/\s+/g, ' ').trim())}`);
+    const line = `- [ ] **${neutralise(rec.issue.trim())}:** ${neutralise(rec.text.replace(/\s+/g, ' ').trim())}`;
+    if (rec.when === 'deferred') later.push(line);
+    else {
+      if (rec.when !== undefined && rec.when !== 'before-deploy') unknownWhen += 1;
+      first.push(line);
+    }
   }
-  if (bad > 0) lines.push('', warn(`holds ${bad} step${bad === 1 ? '' : 's'} with no \`issue\` or \`text\``));
-  return lines.join('\n');
+  /** @type {string[][]} */
+  const blocks = [];
+  if (first.length > 0) blocks.push([DEPLOY_STEPS_HEADING, '', ...first]);
+  if (later.length > 0) blocks.push([DEFERRED_STEPS_HEADING, '', ...later]);
+  if (unknownWhen > 0) {
+    blocks.push([
+      warn(`holds ${unknownWhen} step${unknownWhen === 1 ? '' : 's'} whose \`when\` is neither \`before-deploy\` nor \`deferred\` (listed as due first)`),
+    ]);
+  }
+  if (bad > 0) blocks.push([warn(`holds ${bad} step${bad === 1 ? '' : 's'} with no \`issue\` or \`text\``)]);
+  return blocks.map((b) => b.join('\n')).join('\n\n');
 }
 
 /**
