@@ -11,6 +11,7 @@ import { handleFeedbackApi } from './feedback-triage';
 import { handleAdminApi } from './admin/api';
 import { SESSION_COOKIE, readCookie, verifySession, sessionCookieHeader, clearedSessionCookieHeader, passwordsMatch } from './auth';
 import { cleanCallsign } from '@lions/net';
+import { readCapped } from './read-capped';
 import type { TelemetryOrderVerb } from '@lions/data/telemetry';
 
 export interface StatsFilter {
@@ -352,12 +353,13 @@ async function handleLogin(req: Request, env: Env, secret: string, now: number):
   if (contentLength !== null && Number(contentLength) > MAX_LOGIN_BODY_BYTES) {
     return new Response('Payload too large', { status: 413, headers: NO_STORE });
   }
-  const text = await req.text();
-  // Measured in bytes, not JS string length: a multi-byte character makes those
-  // diverge, and the 4 KB cap is a wire-size limit.
-  if (new TextEncoder().encode(text).length > MAX_LOGIN_BODY_BYTES) {
+  // GH-2416: read under the cap, so a streamed body with no content-length is never buffered whole first. Measured in
+  // bytes, not JS string length: a multi-byte character makes those diverge, and the 4 KB cap is a wire-size limit.
+  const bytes = await readCapped(req, MAX_LOGIN_BODY_BYTES);
+  if (bytes === null) {
     return new Response('Payload too large', { status: 413, headers: NO_STORE });
   }
+  const text = new TextDecoder().decode(bytes);
 
   const password = new URLSearchParams(text).get('password') ?? '';
   if (!(await passwordsMatch(password, secret))) {
@@ -386,8 +388,9 @@ const MAX_BLANK_BODY_BYTES = 1024;
 async function handleBlank(req: Request, env: Env, kind: 'member' | 'bot'): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { allow: 'POST', ...NO_STORE } });
   if (req.headers.get('origin') !== new URL(req.url).origin) return new Response('Forbidden', { status: 403, headers: NO_STORE });
-  const text = await req.text();
-  if (new TextEncoder().encode(text).length > MAX_BLANK_BODY_BYTES) return new Response('Payload too large', { status: 413, headers: NO_STORE });
+  const bytes = await readCapped(req, MAX_BLANK_BODY_BYTES); // GH-2416: under the cap, never buffered whole first
+  if (bytes === null) return new Response('Payload too large', { status: 413, headers: NO_STORE });
+  const text = new TextDecoder().decode(bytes);
   let body: unknown;
   try {
     body = JSON.parse(text);
