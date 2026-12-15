@@ -143,7 +143,7 @@
       "primary": true,
       "target": "pass",
       "seconds": 20,
-      "text": "Take the pass and hold it for 20 seconds",
+      "text": "Take the pass and hold it for twenty seconds",
       "say": {
         "speaker": "idit",
         "text": "The pass is yours and the town is emptying toward it, rifles off the north edge and the west plateau. Nobody has counted what is behind them."
@@ -166,7 +166,7 @@
       "type": "eliminate_hvt",
       "primary": true,
       "target": "tm_hvt_battery",
-      "text": "Destroy the Grad section",
+      "text": "Destroy the rocket battery",
       "say": {
         "speaker": "idit",
         "text": "The tube is down and the north can sleep tonight. Whoever was telling it where to fire has not been on this ground once — the file calls him LANTERN."
@@ -179,14 +179,14 @@
       "target": "approach",
       "count": 2,
       "seconds": 300,
-      "text": "Get three families out of the town block before the fighting reaches it",
+      "text": "Get two of the three people in the town block out to the approach inside five minutes",
       "say": {
         "speaker": "net",
-        "text": "Block is clear. Three families in the approach and out of the line of it."
+        "text": "People from the block are in the approach and out of the line of it."
       },
       "say_on_fail": {
         "speaker": "idit",
-        "text": "The block came down around people who were still inside it. LANTERN's gun was never the only thing we were fighting there."
+        "text": "Five minutes, and people are still in the block. LANTERN's gun was never the only thing we were fighting there."
       }
     },
     {
@@ -444,21 +444,9 @@
   "triggers": [
     {
       "id": "the_yanshuf_comes_up",
-      "label": "Yanshuf comes up to the start line",
-      "on": {
-        "kind": "timer_s",
-        "value": 45
-      },
-      "do": {
-        "kind": "reinforce",
-        "units": [
-          {
-            "unit": "heli_yanshuf",
-            "count": 1,
-            "marker": "start_line"
-          }
-        ]
-      }
+      "label": "Transport helicopter comes up to the start line",
+      "on": { "kind": "timer_s", "value": 45 },
+      "do": { "kind": "reinforce", "units": [{ "unit": "heli_yanshuf", "count": 1, "marker": "start_line" }] }
     }
   ]
 }

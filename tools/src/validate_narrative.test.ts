@@ -7,6 +7,9 @@
 // and exits the process -- a test cannot import it. See map_grid.test.ts for
 // the same idiom against the map gate's own elevation check.
 import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   buildEnglishChallenges,
@@ -23,6 +26,7 @@ import {
   englishStructureFailures,
   englishUnitFailures,
   narrativeTextFailures,
+  objectiveRepeatFailures,
   overlayFailures,
   regionTextOverlayFailures,
   sourceHash,
@@ -31,6 +35,8 @@ import {
   removeTriggerFailures,
   triggerLabelFailures,
 } from '../validate_narrative.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 describe('remove trigger guards', () => {
   const mission = (overrides: Record<string, unknown>) => ({
@@ -261,6 +267,31 @@ describe('commander.json rank ordering', () => {
     expect(out).toHaveLength(1);
     expect(out[0]).toContain('Captain');
     expect(out[0]).toContain('only the final');
+  });
+});
+
+describe('objectiveRepeatFailures (GH-2075)', () => {
+  const m = (text: string) => ({ objectives: [{ id: 'six_out', text }] });
+  // Falsify (run, watched red, reverted): `validate:data` on the PR head before the copy fix refused the three
+  // doubled timers; and dropping `seen.add(phrase)` turns the first case green.
+  it('refuses a phrase said twice: the timer doubled in three shipped objectives', () => {
+    expect(objectiveRepeatFailures(m('Walk six residents out to the refuge inside five minutes inside five minutes'), 'a.json')).toEqual([
+      'a.json: objective "six_out" says "inside five minutes" twice: "Walk six residents out to the refuge inside five minutes inside five minutes"',
+    ]);
+  });
+  it('folds case and punctuation', () => {
+    expect(objectiveRepeatFailures(m('Hold the gate. hold THE GATE'), 'a.json')).toHaveLength(1);
+  });
+  it('passes a word repeated alone, a two-word repeat, and the fixed line', () => {
+    expect(objectiveRepeatFailures(m('Take out the guard on the west block'), 'a.json')).toEqual([]);
+    expect(objectiveRepeatFailures(m('Hold the gate, then hold the roof'), 'a.json')).toEqual([]);
+    expect(objectiveRepeatFailures(m('Walk six residents out to the refuge inside five minutes'), 'a.json')).toEqual([]);
+  });
+  it('reads every shipped objective clean', () => {
+    const dir = join(ROOT, 'data/missions');
+    const failures = readdirSync(dir).filter((f) => f.endsWith('.json'))
+      .flatMap((f) => objectiveRepeatFailures(JSON.parse(readFileSync(join(dir, f), 'utf8')), f));
+    expect(failures).toEqual([]);
   });
 });
 
