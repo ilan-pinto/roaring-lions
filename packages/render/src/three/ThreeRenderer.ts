@@ -3057,6 +3057,10 @@ export class ThreeRenderer implements Renderer {
   /** Garrison floor caps: a slab under the troops of a cut building whose mesh models no floor at the top-floor height. Scene children, never clone children (the cut skin would re-skin them). */
   private readonly garrisonFloors = new Map<number, THREE.Mesh>();
   private readonly garrisonFloorGroup = new THREE.Group();
+  /** GH-1869: the buildings that want a floor cap this frame, refilled by `placeGarrisonStations`; a field, so no frame allocates one. */
+  private readonly garrisonFloorsWanted = new Set<number>();
+  /** GH-1869: the empty want, for every caller that takes all the caps down (never written to). */
+  private static readonly NO_GARRISON_FLOORS: ReadonlySet<number> = new Set<number>();
   /** World Y lift of each garrisoned unit drawn in a CUT building: its top floor (`placeGarrisonStations`). Empty when nothing is cut. */
   private readonly garrisonStationLift = new Map<number, number>();
   private readonly cutTriggers: CutTrigger[] = [];
@@ -4819,7 +4823,9 @@ export class ThreeRenderer implements Renderer {
     this.keptWallByStructure.clear();
     this.topFloorByStructure.clear();
     this.garrisonStationLift.clear();
-    this.syncGarrisonFloors(new Set());
+    this.syncGarrisonFloors(ThreeRenderer.NO_GARRISON_FLOORS);
+    // GH-1869: the group itself leaves the scene too (empty by now: the line above disposed its caps).
+    this.garrisonFloorGroup.removeFromParent();
     this.cutaway.clear();
     this.garrisonStationAt.clear();
     this.garrisonCutTriggers = [];
@@ -13336,7 +13342,7 @@ export class ThreeRenderer implements Renderer {
     if (triggers.length === 0 && this.cutaway.size === 0 && this.buildingCuts.size === 0) {
       this.garrisonStationAt.clear();
       this.garrisonStationLift.clear();
-      this.syncGarrisonFloors(new Set());
+      this.syncGarrisonFloors(ThreeRenderer.NO_GARRISON_FLOORS);
       this.demoteIdleClones();
       return;
     }
@@ -13471,7 +13477,8 @@ export class ThreeRenderer implements Renderer {
   private placeGarrisonStations(): void {
     this.garrisonStationAt.clear();
     this.garrisonStationLift.clear();
-    const capped = new Set<number>();
+    const capped = this.garrisonFloorsWanted;
+    capped.clear();
     if (this.buildingCuts.size === 0) {
       this.syncGarrisonFloors(capped);
       return;

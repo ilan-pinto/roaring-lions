@@ -67,6 +67,8 @@ interface Private {
   buildingMeshIdleEntities: Map<number, THREE.Object3D>;
   topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean };
   garrisonFloorGroup: THREE.Group;
+  garrisonFloorsWanted: Set<number>;
+  syncGarrisonFloors(want: ReadonlySet<number>): void;
   fog: Uint8Array;
   updateBuildingMeshes(): void;
   updateCutaway(alpha: number, dtMs: number): void;
@@ -76,7 +78,7 @@ interface Private {
 const W = 16;
 const TEAM = 'demo_squad';
 
-async function setUp(side: number, floors = 1, typeId = 'house') {
+async function setUp(side: number, floors = 1, typeId = 'house', interiorSlab = false) {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const type: UnitTypeJson = {
     id: TEAM,
@@ -98,6 +100,9 @@ async function setUp(side: number, floors = 1, typeId = 'house') {
   root.scale.setScalar(MESH_SCALE);
   const base = new THREE.MeshStandardMaterial();
   root.add(new THREE.Mesh(new THREE.BoxGeometry(6, 6, 6).translate(0, 3, 0), base));
+  // GH-1869: a mesh that MODELS its upper floor (the house and the relay do): a horizontal interior slab across the whole
+  // footprint, half-way up, under the roof deck. `topFloorLevel` reads it as the top floor of a two-storey building.
+  if (interiorSlab) root.add(new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2).translate(0, 3, 0), base));
   priv.buildingMeshIdleTemplates.set(typeId, { root, materials: [base], geometries: [] });
   renderer.snapshot();
   renderer.snapshot();
@@ -255,4 +260,70 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
     expect(own.priv.garrisonFloorGroup.children.length).toBe(0);
     expect(freed.sort()).toEqual(['geometry', 'material']);
   }, 120_000);
+
+  // GH-1869 (PR 1703's review): the three renderer follow-ups.
+  describe('GH-1869: the modelled guard, the frame\'s allocations, and dispose', () => {
+    // Falsify: drop `!this.topFloorOf(s, root).modelled` from `placeGarrisonStations` (cap every lifted building) and this goes red.
+    it('a mesh that models its top floor (an interior slab) gets no cap, though its figures stand on that floor', async () => {
+      const { priv, id, frames } = await setUp(0, 2, 'house', true);
+      const root = priv.buildingMeshIdleEntities.get(0)!;
+      expect(priv.topFloorOf(0, root).modelled, 'the fixture models the floor').toBe(true);
+      const p = frames(30);
+      expect(priv.garrisonStationLift.get(id), 'the figure is lifted to the modelled floor').toBeGreaterThan(0.5);
+      expect(p.y).toBeGreaterThan(0.5);
+      expect(priv.garrisonFloors.size).toBe(0);
+      expect(priv.garrisonFloorGroup.children.length).toBe(0);
+    }, 120_000);
+
+    // Falsify: put back `new Set()` in `placeGarrisonStations` or in `updateCutaway`'s idle return, and the identity rows go red.
+    it('no frame allocates a want: every frame hands syncGarrisonFloors the SAME field set (cut) or the shared empty one (idle)', async () => {
+      const own = await setUp(0, 3);
+      const seen: ReadonlySet<number>[] = [];
+      const real = own.priv.syncGarrisonFloors.bind(own.priv);
+      own.priv.syncGarrisonFloors = (want) => {
+        seen.push(want);
+        real(want);
+      };
+      own.frames(10);
+      expect(own.priv.garrisonFloors.size, 'cut: one cap').toBe(1);
+      expect(seen.length).toBeGreaterThan(5);
+      expect(new Set(seen).size, 'one set object across every cut frame').toBe(1);
+      expect(seen[0]).toBe(own.priv.garrisonFloorsWanted);
+      // Idle: a world with nothing garrisoned (the garrison trigger is memoised per sim tick, which a test never advances, so a
+      // fresh world, not an emptied one): every frame takes the early return, and takes the caps down with the shared empty set.
+      const idle = await setUp(0, 3);
+      idle.sim.state.garrisonedIn[idle.id] = -1;
+      idle.sim.structures.occupants[0] = 0;
+      const idleSeen: ReadonlySet<number>[] = [];
+      const idleReal = idle.priv.syncGarrisonFloors.bind(idle.priv);
+      idle.priv.syncGarrisonFloors = (want) => {
+        idleSeen.push(want);
+        idleReal(want);
+      };
+      idle.frames(10);
+      expect(idle.renderer.cutawayCount(), 'nothing is cut').toBe(0);
+      expect(idle.priv.garrisonFloors.size).toBe(0);
+      expect(idleSeen.length).toBeGreaterThan(5);
+      expect(new Set(idleSeen).size, 'one empty set across every idle frame').toBe(1);
+      expect(idleSeen[0].size).toBe(0);
+      expect(idleSeen[0]).not.toBe(idle.priv.garrisonFloorsWanted);
+    }, 120_000);
+
+    // Falsify: drop the `removeFromParent` from `releaseResources` and the group stays in the scene.
+    it('dispose() takes the caps down, frees them, and removes the group from the scene', async () => {
+      const own = await setUp(0, 3);
+      own.frames(30);
+      expect(own.priv.garrisonFloors.size).toBe(1);
+      expect(own.priv.garrisonFloorGroup.parent, 'in the scene while a cap stands').not.toBeNull();
+      const cap = [...own.priv.garrisonFloors.values()][0];
+      const freed: string[] = [];
+      cap.geometry.addEventListener('dispose', () => freed.push('geometry'));
+      (cap.material as THREE.Material).addEventListener('dispose', () => freed.push('material'));
+      own.renderer.dispose();
+      expect(own.priv.garrisonFloors.size).toBe(0);
+      expect(own.priv.garrisonFloorGroup.children.length).toBe(0);
+      expect(own.priv.garrisonFloorGroup.parent).toBeNull();
+      expect(freed.sort()).toEqual(['geometry', 'material']);
+    }, 120_000);
+  });
 });
