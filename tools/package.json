@@ -8,6 +8,7 @@
     "balance": "tsx src/balance/cli.ts",
     "art:audit": "tsx src/art-inspector/audit.ts",
     "store:threats": "tsx src/store/threat-table.ts",
+    "i18n:census": "tsx src/i18n_census.ts",
     "credit:bounds": "tsx src/accounts/credit-bounds.ts",
     "playtest": "tsx src/backtest/playtest.ts",
     "fw:probes": "tsx src/backtest/field-works-probes.ts",
