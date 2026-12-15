@@ -10,12 +10,19 @@
 // catalogue's `t` (by its import binding, so an alias or a namespace import is followed and a local function that
 // happens to be named `t` is not), and fails on any call evaluated at module load:
 //   - module scope, including inside a top-level object or array literal, a top-level `for`/`if`, or an IIFE's body;
-//   - a static class field initializer or a `static {}` block.
+//   - a static class field initializer or a `static {}` block;
+//   - a function run on the spot: an IIFE, `.call(...)` / `.apply(...)`, or a CALLBACK handed straight to a call that
+//     itself runs at load (`KEYS.map((k) => t(k))`, `Object.fromEntries(...map(...))`): that is how a label table is
+//     most likely to come back, so a callback is presumed eager. A module-scope callback that really is deferred (an
+//     event listener, a timer) goes in EXEMPT with its reason;
+//   - a computed member name or a decorator (`class C { [t('x')]() {} }`, `@d(t('x'))`), which runs when the class or
+//     object is evaluated even though it sits on a method.
 // A call inside a function declaration or expression, an arrow, a method, a getter, a setter or a constructor runs only
 // when called, and passes; so does an INSTANCE field initializer (it runs at construction).
 //
-// What it cannot see: a module-scope call of a helper that calls t() itself (`const X = roleLabel('aa')`). That is one
-// call deeper than this parse; the pseudo capture pass (`pnpm ui:shots -- --pseudo`) is the instrument for it.
+// What it cannot see: a module-scope call of a helper that calls t() itself (`const X = roleLabel('aa')`), and `t`
+// rebound or passed as a value (`const tr = t`, `KEYS.map(t)`). Those are one step past this parse; the pseudo capture
+// pass (`pnpm ui:shots -- --pseudo`) is the instrument for them. None occurs in packages/app/src when this landed.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
@@ -47,9 +54,14 @@ function isDeferred(node: ts.Node): boolean {
     ts.isSetAccessorDeclaration(node) ||
     ts.isConstructorDeclaration(node)
   ) {
-    // An immediately invoked function or arrow runs at load: `(() => t('x'))()`.
-    const call = immediateCall(node);
-    return call === null;
+    // An immediately invoked function or arrow runs at load: `(() => t('x'))()`, `(function () {}).call(null)`.
+    if (immediateCall(node) !== null) return false;
+    // A function handed straight to a call is presumed to run when that call runs: `KEYS.map((k) => t(k))`.
+    if (ts.isFunctionExpression(node) || ts.isArrowFunction(node)) {
+      const host = argumentOf(node);
+      if (host !== null) return !atModuleLoad(host);
+    }
+    return true;
   }
   // An instance field runs at construction; a static one runs at class evaluation, which is module load.
   if (ts.isPropertyDeclaration(node)) return !(ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Static);
@@ -59,8 +71,30 @@ function isDeferred(node: ts.Node): boolean {
 /** The call that invokes `fn` on the spot (`(function () {})()`, `(() => x)()`), or null. */
 function immediateCall(fn: ts.Node): ts.CallExpression | null {
   let up = fn.parent;
-  while (ts.isParenthesizedExpression(up)) up = up.parent;
+  let inner: ts.Node = fn;
+  while (ts.isParenthesizedExpression(up)) {
+    inner = up;
+    up = up.parent;
+  }
   if (ts.isCallExpression(up) && skipParens(up.expression) === fn) return up;
+  // `(function () {}).call(this)` and `.apply(...)`.
+  if (
+    ts.isPropertyAccessExpression(up) &&
+    up.expression === inner &&
+    (up.name.text === 'call' || up.name.text === 'apply') &&
+    ts.isCallExpression(up.parent) &&
+    up.parent.expression === up
+  )
+    return up.parent;
+  return null;
+}
+
+/** The call or `new` that `fn` is a direct argument of, or null. */
+function argumentOf(fn: ts.Node): ts.CallExpression | ts.NewExpression | null {
+  let up = fn.parent;
+  while (ts.isParenthesizedExpression(up)) up = up.parent;
+  if ((ts.isCallExpression(up) || ts.isNewExpression(up)) && up.arguments?.some((a) => skipParens(a) === skipParens(fn as ts.Expression)))
+    return up;
   return null;
 }
 
@@ -70,7 +104,12 @@ function skipParens(e: ts.Expression): ts.Expression {
 
 /** Is this call of the catalogue's t() evaluated at module load? */
 function atModuleLoad(call: ts.Node): boolean {
-  for (let n = call.parent; !ts.isSourceFile(n); n = n.parent) if (isDeferred(n)) return false;
+  let prev: ts.Node = call;
+  for (let n = call.parent; !ts.isSourceFile(n); prev = n, n = n.parent) {
+    // A computed name or a decorator runs when its class or object is evaluated, not when its member is called.
+    if (ts.isComputedPropertyName(prev) || ts.isDecorator(prev)) continue;
+    if (isDeferred(n)) return false;
+  }
   return true;
 }
 
@@ -82,7 +121,7 @@ function tBindings(sf: ts.SourceFile, fileName: string, tModule: string): { name
     if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
     const spec = stmt.moduleSpecifier.text;
     if (!spec.startsWith('.')) continue;
-    const target = resolve(dirname(fileName), spec);
+    const target = resolve(dirname(fileName), spec.replace(/\.js$/, ''));
     if (target !== tModule && `${target}.ts` !== tModule) continue;
     const clause = stmt.importClause;
     if (!clause || clause.isTypeOnly || !clause.namedBindings) continue;
@@ -174,6 +213,20 @@ describe('GH-2282: no t() label is resolved at module load', () => {
     });
   });
 
+  it('review: a callback run at load, .call/.apply, a computed name, a decorator and a .js import', () => {
+    const src = [
+      "import { t } from '../i18n/t.js';",
+      "export const L = ['a'].map((k) => t(k));",
+      "export const M = Object.fromEntries(Object.entries({ a: 'x' }).map(([r, k]) => [r, t(k)]));",
+      "export const C = (function () { return t('c'); }).call(null);",
+      "export class K { [t('k')](): void {} }",
+      "export const O = { get [t('o')](): string { return ''; } };",
+      "export class D { @dec(t('d')) f = 1; }",
+      'declare function dec(s: string): (a: unknown, b: unknown) => void;',
+    ].join('\n');
+    expect(scan(src).hits.map((h) => h.line)).toEqual([2, 3, 4, 5, 6, 7]);
+  });
+
   describe('the scan passes what it must', () => {
     it("a getter table such as ui/role.ts's ROLE_LABEL, functions, arrows, methods and instance fields", () => {
       const src = [
@@ -189,10 +242,12 @@ describe('GH-2282: no t() label is resolved at module load', () => {
         "export const fnExpr = function (): string { return t('c'); };",
         "export class C { readonly own = t('d'); m(): string { return t('e'); } static make(): string { return t('f'); } }",
         "export function withDefault(s = t('g')): string { return s; }",
+        "export function later(keys: string[]): string[] { return keys.map((k) => t(k)); }",
+        "export const onLoad = (): void => { [1].forEach(() => t('h')); };",
       ].join('\n');
       const { hits, seen } = scan(src);
       expect(hits).toEqual([]);
-      expect(seen).toBe(9);
+      expect(seen).toBe(11);
     });
 
     it('a local function that is merely named t is not the catalogue', () => {
