@@ -3,10 +3,11 @@
  * crosses it. A client message is rebuilt field by field (`parseClientMsg`): nothing the client sends is kept as it came.
  * No id travels from the client: the member is the session cookie's, read by the Worker at the upgrade.
  */
-import { CASUAL_MAPS, type CasualMap } from './contract';
+import { CASUAL_MAPS, QUEUE_SIDES, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide } from '@lions/net';
 
-export type Side = 'kdf' | 'sarim';
-export const SIDES: readonly Side[] = ['kdf', 'sarim'];
+/** The wire shapes live in `@lions/net` (`queue-wire.ts`), which the app's screen imports too: one source for both ends. */
+export type Side = QueueSide;
+export const SIDES = QUEUE_SIDES;
 
 /** The limits the design states (section 6). One table, so a test pins each by its literal. */
 export const QUEUE_LIMITS = {
@@ -44,27 +45,9 @@ export const QUEUE_LIMITS = {
   pollsPerWake: 8,
 } as const;
 
-/** What a queue socket may be told it is closed for. `signin`, `switch`, `new` and `unavailable` are said by the Worker at the
- *  upgrade, with no object reached. `unavailable` is a D1 read that failed or timed out: the join is refused, never admitted. */
-export type ClosedReason =
-  | 'signin' | 'switch' | 'new' | 'unavailable'
-  | 'cap' | 'full' | 'build' | 'cooldown' | 'daily' | 'busy' | 'locked' | 'idle'
-  | 'replaced' | 'rate' | 'bad';
-
-export type ClientMsg =
-  | { t: 'join'; build: string; sides: Side[]; maps: CasualMap[]; requeue?: string }
-  | { t: 'accept' }
-  | { t: 'decline' }
-  | { t: 'leave' };
-
-export type ServerMsg =
-  /** `requeue`: the WAITING token (GH-2234 6c), absent only when it could not be signed. */
-  | { t: 'queued'; position: 'few' | 'some' | 'many'; requeue?: string }
-  | { t: 'band'; stage: 0 | 1 | 2 | 3 }
-  | { t: 'found'; deadline: number }
-  | { t: 'matched'; code: string; seat: 0 | 1; ticket: string; requeue: string }
-  | { t: 'requeued' }
-  | { t: 'closed'; reason: ClosedReason; until?: number };
+export type ClosedReason = QueueClosedReason;
+export type ClientMsg = QueueClientMsg;
+export type ServerMsg = QueueServerMsg;
 
 const BUILD_MAX = 64;
 const TOKEN_MAX = 256;

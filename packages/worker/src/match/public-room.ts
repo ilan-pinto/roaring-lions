@@ -10,9 +10,9 @@ import type { SeatMemberInfo } from '../account/seat-member';
 /** The internal path the object POSTs to on the room's stub: `https://room/create-public`. */
 export const CREATE_PUBLIC_PATH = '/create-public';
 
-/** The casual pool on Workers Free (§5.2): the four 25-minute versus maps. The large maps join on Paid (Q6). */
-export const CASUAL_MAPS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] as const;
-export type CasualMap = (typeof CASUAL_MAPS)[number];
+/** The casual pool (§5.2) is declared in `@lions/net` with the rest of the queue's wire shapes, and re-exported here. */
+import { CASUAL_MAPS, type CasualMap } from '@lions/net';
+export { CASUAL_MAPS, type CasualMap };
 
 /** A face-off seat that has not said `hello` this long after the room was made ends the room `expired` (§5.3). */
 export const PUBLIC_NO_SHOW_MS = 30_000;

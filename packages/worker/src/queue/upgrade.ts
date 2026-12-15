@@ -13,6 +13,7 @@
  * outlasts `D1_TIMEOUT_MS` is `closed{unavailable}`; the join is never admitted on an error. At most 5 statements here (the session
  * 1, plus 2 for its sliding refresh when due; the flag 1; eligibility 1), against the 7 the design allows.
  */
+import { QUEUE_WS_PATH } from '@lions/net';
 import type { Env } from '../d1';
 import { originAllowed } from '../origin';
 import { resolveSession } from '../account/session';
@@ -26,7 +27,7 @@ import type { ClosedReason, ServerMsg } from './protocol';
 import { withTimeout } from './timeout';
 import type { UpgradeInit } from '../do-types';
 
-export const QUEUE_PATH = '/api/queue/ws';
+export const QUEUE_PATH = QUEUE_WS_PATH;
 /** The D1 phase of an upgrade gives up here and refuses. */
 export const D1_TIMEOUT_MS = 2500;
 
