@@ -158,6 +158,14 @@ jobs:
             exit 1
           fi
           pnpm --filter @lions/tools exec tsx src/ci/twin-check.ts --base="${base}"
+      # GH-2278 (PR 2214's review, F2): packages/sim/src/sim-epoch.ts's history is append-only. tools/src/ci/epoch-history-check.ts compares
+      # its `// History.` lines with merge-base(PR base, HEAD), which the twin check above has already fetched, and fails when a line the
+      # base has was changed or removed; appended lines pass. Not limited to pull requests on purpose: on a push there is no base, and the
+      # step says so in a notice rather than passing silently. Tested by tools/src/ci/epoch-history-check.test.ts, on a real git repository.
+      - name: Epoch history (append-only)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: pnpm --filter @lions/tools exec tsx src/ci/epoch-history-check.ts --base="${BASE_REF:+origin/${BASE_REF}}"
 
   # `pnpm test`, split by vitest's own --shard over the file list. N is the length of the matrix list below (and nothing
   # else: the shard spec reads `strategy.job-total`). To compare N=3/4/6, change only that list and compare the slowest
