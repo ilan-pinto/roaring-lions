@@ -8,6 +8,7 @@ import { deleteAccount, gone } from './delete';
 import { exportAccount } from './export';
 import { claim } from './claim';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
+import { queueAvailable } from '../queue/availability';
 import { branchReturn, branchSwitch } from './branch';
 import { getState, putCampaign } from './campaign';
 import { coins } from './coin-history';
@@ -66,8 +67,11 @@ export const ACCOUNT_ROUTES: readonly AccountRoute[] = [
     pattern: 'open',
     handler: async (ctx) => {
       const db = ctx.env.ACCOUNTS;
-      if (db === undefined) return accountJson(200, { open: false, providers: [] });
-      return accountJson(200, { open: await accountsOpen(db), providers: await openProviders(db, ctx.env) });
+      if (db === undefined) return accountJson(200, { open: false, providers: [], queue: false });
+      // GH-2250: `queue` says whether the app draws "Find an opponent"; a boolean only (queue/availability.ts).
+      return accountJson(200, {
+        open: await accountsOpen(db), providers: await openProviders(db, ctx.env), queue: await queueAvailable(db, ctx.env, ctx.now),
+      });
     },
   },
   { method: 'GET', pattern: 'me', handler: me },
