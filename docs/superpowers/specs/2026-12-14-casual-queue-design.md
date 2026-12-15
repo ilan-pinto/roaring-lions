@@ -210,7 +210,7 @@ started-count row (an HMAC and a number, which nothing links back to a deleted m
 attachments (at most 2 KiB each). PR 1894's model pins at most 2 rows and 1 alarm a pairing for the entry side, with the "lazy
 alarm" rule: a pending alarm that is no later than the wanted moment is left alone.
 
-The post-mint check adds rows: about 2.35 a pairing for a room that never began and 4.35 for one that started (400 queuers, the alarm rows included), above PR 1894's 2; they are with the lead for a ruling, and `queue-budget.test.ts` reports them against a ceiling of 4.5 that is not the bound.
+The post-mint check adds rows: about 2.35 a pairing for a room that never began and 4.35 for one that started (400 queuers, the alarm rows included), above PR 1894's 2, which still binds the queue up to the mint. The lead ruled on 15 Dec: at most 5 rows a pairing for a room that started, asserted by `queue-budget.test.ts` at 10, 100 and 400 queuers (measured 4.80, 4.36 and 4.35).
 
 ### 3.4 Charging a public place: on start, and failing closed
 

@@ -1,4 +1,5 @@
-// GH-687 slice 1, the design's section 3.3 and PR 1894's bound: at most 2 rows and 1 alarm a pairing, measured against the REAL
+// GH-687 slice 1, the design's section 3.3 and PR 1894's bound: at most 2 rows and 1 alarm a pairing to the mint (and the lead's
+// ruling of 15 Dec: at most 5 rows a pairing for a room that started, the post-mint check included), measured against the REAL
 // object over a real SQLite storage (the same workload as tools/src/net/queue-budget.ts: N queuers arriving evenly over a minute,
 // every one paired, run to 300 s). Oracles are the bounds as the spec states them, written here.
 import { describe, expect, it } from 'vitest';
@@ -38,10 +39,10 @@ describe('rows and alarms per pairing, with the real object', () => {
     expect(r.dump.offer).toHaveLength(n / 2);
   }, 60_000);
 
-  // NOT PINNED, ON PURPOSE: with the polled room the rows a pairing EXCEED PR 1894's bound of 2 (the check's mark, and for a room that
-  // started the two members' started counts). An earlier version pinned 2.25 and 4.25, numbers set to fit what was measured; a
-  // bound that fits the build is not a bound, so they are reported by the figures test and the figure is with the lead for a ruling.
-  // The mint phase (<= 2 rows) and every alarm bound (<= 1 a pairing) stay pinned.
+  // After the mint the rows a pairing EXCEED PR 1894's bound of 2 (the check's mark, and for a room that started the two members'
+  // started counts). The lead ruled on 15 Dec: at most 5 rows per STARTED room, asserted at every size, the 10-queuer run included
+  // (the tester phase IS the small queue). It is the lead's ruled ceiling, not a number set to fit what was measured (4.80 / 4.36 /
+  // 4.35). The mint phase (<= 2 rows) and every alarm bound (<= 1 a pairing) stay pinned as before.
   // With the post-mint check: one /state a mint, and its writes. A room that never began costs 1 more row (the check is marked done).
   // A room that STARTED costs 3 more (the mark and the two members' started counts): 4 rows a pairing, the one place the 2-row bound
   // is not met, and it is the newcomer pool's own count.
@@ -53,10 +54,12 @@ describe('rows and alarms per pairing, with the real object', () => {
     // rows/pairing is REPORTED (the figures test below), not pinned: see the note above the first polled test.
   }, 60_000);
 
-  it.each([10, 100, 400])('%i queuers, every room started: one /state a mint, at most 1 alarm a pairing', async (n) => {
+  it.each([10, 100, 400])('%i queuers, every room started: one /state a mint, at most 1 alarm and 5 rows a pairing (the lead, 15 Dec)', async (n) => {
     const r = await run(n, { started: true });
+    expect(r.pairings, 'a run that paired nothing proves nothing').toBe(n / 2);
     expect(r.stateCalls).toBe(r.pairings);
     expect(r.alarms / r.pairings).toBeLessThanOrEqual(1);
+    expect(r.rows / r.pairings, `${n} queuers, every room started: the lead's ruled ceiling of 15 Dec`).toBeLessThanOrEqual(5);
   }, 60_000);
 
   it('prints the measured figures', async () => {
@@ -69,12 +72,5 @@ describe('rows and alarms per pairing, with the real object', () => {
     }
     console.info(rows.join('\n'));
     expect(rows).toHaveLength(4);
-    // A CEILING, for the lead to ratify: NOT the design's bound (PR 1894's 2 rows a pairing stands until the lead rules) and NOT set
-    // to fit what was measured (4.35 at 100 and 400 queuers; the 10-queuer run is a small sample whose alarms are 0.8 a pairing).
-    // It exists so a change that writes another row for every started room goes red here, which the print alone never would.
-    for (const n of [100, 400]) {
-      const c = await run(n, { started: true });
-      expect(c.rows / c.pairings, `${n} queuers, every room started`).toBeLessThanOrEqual(4.5);
-    }
   }, 60_000);
 });
