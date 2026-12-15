@@ -92,7 +92,8 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
   // FRESH headers: the only two the object reads. Nothing the client sent (a forged member, band or address header included) is copied.
   const fresh = new Headers({ upgrade: 'websocket', [HEAD_HEADER]: encodeHead(head) });
   try {
-    const res = await QUEUE.get(QUEUE.idFromName(CASUAL_QUEUE_NAME)).fetch(new Request('https://mm/ws', { headers: fresh }));
+    // Bounded and FAIL CLOSED (GH-2234 N5): an object that never answers is `unavailable`, not a hung upgrade.
+    const res = await withTimeout(QUEUE.get(QUEUE.idFromName(CASUAL_QUEUE_NAME)).fetch(new Request('https://mm/ws', { headers: fresh })), D1_TIMEOUT_MS);
     if (slid.cookie === null) return res;
     const out = new Response(res.body, res);
     out.headers.append('set-cookie', slid.cookie);

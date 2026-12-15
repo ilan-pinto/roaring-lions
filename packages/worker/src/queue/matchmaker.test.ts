@@ -274,7 +274,7 @@ describe('a wake with 20 feasible pairs', () => {
 describe('a wake in which EVERY create-public fails', () => {
   // What it measures: the worst case for the 34-statement bound when nothing succeeds. Each mint is still the re-check (1), the
   // rooms/all bump (1) and now the GIVE-BACK of that place (1): 3 a mint, so 1 flag + 8 x 3 = 25, under 34 and under 50.
-  it.each([['a 400', { badRequest: true }], ['a 503 on every attempt', { serverError: 1_000_000 }]] as const)('%s: at most 34 D1 statements, 25 measured, and every place is given back', async (_name, fail) => {
+  it.each([['a 400', { badRequest: true }, 25], ['a 503 on every attempt', { serverError: 1_000_000 }, 16]] as const)('%s: at most 34 D1 statements, the measured figure, and every place is given back', async (_name, fail, measured) => {
     const { openTestD1 } = await import('../test-d1');
     const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
     const { metered, newMeter } = await import('../test-d1-meter');
@@ -292,7 +292,7 @@ describe('a wake in which EVERY create-public fails', () => {
     meter.n = 0; meter.calls = 0; meter.log.length = 0;
     await q.state.storage.deleteAlarm();
     await q.mm.alarm();
-    expect(meter.n).toBe(25);
+    expect(meter.n).toBe(measured);   // 25 for a 400 (one create a mint, all 8 mints); 16 for a 503 (five creates a mint: the wake's call cap stops at 5 mints, GH-2234 N3)
     expect(meter.n).toBeLessThanOrEqual(34);
     expect((await raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n ?? 0).toBe(0);
   });
@@ -819,6 +819,66 @@ describe('review F4: every outside await is bounded and fails closed', () => {
     await new Promise((r) => setImmediate(r));   // let the join reach its /state (real macrotask: setTimeout is faked)
     await flush(2500);
     expect(lastOf((again as unknown as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason).toBe('busy');
+  });
+});
+
+describe('GH-2234 N3: one wake is bounded in time and in outside calls', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  /** `pairs` pairs, found and both-accepted by hand (no wake runs: the attachments are written directly). */
+  async function readyPairs(q: Queue, pairs: number) {
+    const all: FakeSocket[] = [];
+    for (let i = 0; i < pairs; i++) {
+      all.push((await q.join(2 * i + 1, { net: `na${i}` })).ws);
+      all.push((await q.join(2 * i + 2, { net: `nb${i}` })).ws);
+    }
+    for (const ws of all) { const x = att(ws) as Att; (x.offer as { accepted: boolean }).accepted = true; ws.serializeAttachment(x); }
+    return all;
+  }
+
+  it('a relay that hangs every create: the wake ends within 45 s (not 8 x 12.5 s), starts no mint it cannot finish, and re-arms the alarm for the rest', async () => {
+    const q = await makeQueue({ wall: () => Date.now() });
+    await readyPairs(q, 8);
+    q.rooms.setHangCreate(true);
+    await q.state.storage.deleteAlarm();
+    const t0 = Date.now();
+    let doneAt: number | null = null;
+    void q.mm.alarm().then(() => { doneAt = Date.now() - t0; });
+    for (let i = 0; i < 130 && doneAt === null; i++) await vi.advanceTimersByTimeAsync(1000);
+    expect(doneAt, 'the wake ends').not.toBeNull();
+    expect(doneAt as unknown as number, 'one wake with a hung relay: at most 45 s').toBeLessThanOrEqual(45_000);
+    expect(q.rooms.createCalls(), 'three mints of five tries, no more').toBeLessThanOrEqual(15);
+    expect(q.rooms.createCalls(), 'a run that tried nothing proves nothing').toBeGreaterThan(0);
+    expect(q.state.storage.alarmAt, 'the rest waits for an alarm that is set at once').not.toBeNull();
+    expect(q.state.storage.alarmAt as number).toBeLessThanOrEqual(q.clock.t);
+  });
+
+  it('a relay that answers 503 every time: at most 45 outside calls (creates and D1 statements) in a wake, under Free\'s 50 subrequests', async () => {
+    const { openTestD1 } = await import('../test-d1');
+    const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
+    const { metered, newMeter } = await import('../test-d1-meter');
+    const meter = newMeter();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ wall: () => Date.now(), db: metered(openTestD1({ dir: ACCOUNTS_MIGRATIONS }), meter, { limit: 1_000_000 }), rooms: fakeRooms({ serverError: 1_000_000 }) });
+    await readyPairs(q, 8);
+    meter.n = 0; meter.calls = 0; meter.log.length = 0;
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();
+    expect(q.rooms.requests.length, 'a run that tried nothing proves nothing').toBeGreaterThan(0);
+    expect(q.rooms.requests.length + meter.n, 'creates + D1 statements in one wake').toBeLessThanOrEqual(45);
+    expect(q.state.storage.alarmAt as number).toBeLessThanOrEqual(q.clock.t);
+  });
+
+  it('a refund that never answers does not hold the wake: both are closed unavailable within the timeout', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ wall: () => Date.now(), rooms: fakeRooms({ badRequest: true }) });
+    const all = await readyPairs(q, 1);
+    hangOn(q, 'SET n = n - 1');
+    let done = false;
+    void q.mm.alarm().then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(done, 'the refund is bounded by the 2.5 s timeout').toBe(true);
+    expect(lastOf(all[0] as FakeSocket, 'closed')?.reason).toBe('unavailable');
   });
 });
 

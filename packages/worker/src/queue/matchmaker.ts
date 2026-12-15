@@ -29,8 +29,8 @@ import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { memberHash, randomHex, signRequeue, verifyRequeue } from './keys';
 import { readCasualMode } from './casual-mode';
 import { cryptoRandom, mintCode } from '../match/code';
-import { mintRoom } from './mint';
-import { withTimeout } from './timeout';
+import { mintRoom, MINT_CALLS } from './mint';
+import { IO_TIMEOUT_MS, withTimeout } from './timeout';
 import { nextClockChange, pickPair, type Cand } from './pairing';
 import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type ServerMsg, type Side } from './protocol';
 import { QueueStore, type OfferRow } from './store';
@@ -46,6 +46,11 @@ export const KEEP_ENDED_MS = 10 * 60_000;
 /** The check after a mint: `PUBLIC_NO_SHOW_MS` + `PUBLIC_FACEOFF_MS` + 5 s of margin (contract.ts). */
 export const POLL_AFTER_MS = PUBLIC_NO_SHOW_MS + PUBLIC_FACEOFF_MS + 5000;
 export const RETRY_AFTER_MS = 30_000;
+/** One wake's wall-clock budget (GH-2234 N3). A mint starts only when its worst case (`MINT_CALLS` calls of `IO_TIMEOUT_MS` each, 20 s) still fits, a
+ *  post-mint check only when one more call does; what does not fit waits for the next wake, whose alarm is set at once. */
+export const WAKE_MS = 45_000;
+/** The most outside calls (D1 statements and relay requests) one wake makes: under Workers Free's 50 subrequests, with slack. */
+export const WAKE_CALLS = 45;
 const POLICY_CLOSE = 1008;
 /** `offer.outcome`: how a polled room ended. */
 const ROOM_STARTED = 1;
@@ -69,6 +74,8 @@ export interface Att {
 
 export interface MatchmakerOptions {
   now?: () => number;
+  /** Elapsed-time clock for a wake's own deadline (GH-2234 N3); default `Date.now`. `now` is the logical time the wake reasons in. */
+  wall?: () => number;
   random?: () => number;
   /** Where an in-memory wake is armed; default `setTimeout`. Tests collect the calls and fire them by hand. */
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -78,6 +85,8 @@ export interface MatchmakerOptions {
 }
 
 interface Entry { ws: HibernatingSocket; att: Att }
+/** One wake's allowance: when it must be over and how many outside calls it has made. */
+interface Wake { end: number; calls: number }
 
 const send = (ws: WebSocket, msg: ServerMsg): void => { try { ws.send(JSON.stringify(msg)); } catch { /* already gone */ } };
 function attachmentOf(ws: WebSocket): Att | null {
@@ -96,6 +105,7 @@ const nextMidnight = (now: number): number => (dayOf(now) + 1) * DAY_MS;
 export class Matchmaker {
   private readonly store: QueueStore;
   private readonly nowFn: () => number;
+  private readonly wall: () => number;
   private readonly random: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -108,6 +118,7 @@ export class Matchmaker {
   constructor(private readonly ctx: DurableStateLike, private readonly env: Env, options: MatchmakerOptions = {}) {
     this.store = new QueueStore(ctx.storage);
     this.nowFn = options.now ?? Date.now;
+    this.wall = options.wall ?? Date.now;
     this.random = options.random ?? cryptoRandom;
     this.setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.sign = options.signRequeue ?? signRequeue;
@@ -260,6 +271,7 @@ export class Matchmaker {
 
   private async settle(fromAlarm: boolean): Promise<void> {
     const now = this.nowFn();
+    const wake: Wake = { end: this.wall() + WAKE_MS, calls: 0 };
     let all = this.entries();
     // 1. Offers that lapsed (the unanswered entry is a decline, with the cooldown; one that accepted is requeued, its wait kept).
     //    Searches past the ceiling end `idle`.
@@ -317,6 +329,7 @@ export class Matchmaker {
       let open = false;
       let why: 'switch' | 'unavailable' = 'unavailable';
       try {
+        wake.calls++;
         if (db !== undefined) { open = (await withTimeout(readCasualMode(db, this.env, now, true))) !== 'closed'; why = 'switch'; }
       } catch (e) { console.error('matchmaker: the switch could not be read, entries refused', e instanceof Error ? e.message : String(e)); }
       if (!open) {
@@ -325,10 +338,15 @@ export class Matchmaker {
         return;
       }
     }
-    const batch = ready.slice(0, QUEUE_LIMITS.mintsPerWake);
-    for (const pair of batch) await this.mint(pair, now);
-    const polledMore = await this.pollDue(now);
-    const overflow = ready.length > batch.length || polledMore;
+    let minted = 0;
+    for (const pair of ready.slice(0, QUEUE_LIMITS.mintsPerWake)) {
+      // A mint is started only if its worst case fits what the wake has left, in calls and in time (GH-2234 N3).
+      if (wake.calls + MINT_CALLS > WAKE_CALLS || this.wall() + MINT_CALLS * IO_TIMEOUT_MS > wake.end) break;
+      minted++;
+      await this.mint(pair, now, wake);
+    }
+    const polledMore = await this.pollDue(now, wake);
+    const overflow = ready.length > minted || polledMore;
 
     if (fromAlarm) this.store.sweep(now);
     await this.arm(now, overflow);
@@ -341,13 +359,14 @@ export class Matchmaker {
   }
 
   /** One ready pair: re-check both members (one query), spend a place, make the room, tell both, close both sockets. */
-  private async mint(pair: [Entry, Entry], now: number): Promise<void> {
+  private async mint(pair: [Entry, Entry], now: number, wake: Wake): Promise<void> {
     const secret = this.env.TICKET_SECRET;
     const db = this.env.ACCOUNTS;
     const ids = [pair[0].att.head.memberId, pair[1].att.head.memberId];
     let live: Set<string>;
     try {
       if (db === undefined || !secret) throw new Error('unbound');
+      wake.calls++;
       // Both still exist and, while the switch reads `testers`, are both still on the allow-list (slice 4 adds the lock here).
       const rows = (await withTimeout(db.prepare('SELECT m.id AS id FROM member m WHERE m.id IN (?1, ?2) AND EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)').bind(ids[0], ids[1]).all<{ id: string }>())).results;
       live = new Set(rows.map((r) => r.id));
@@ -371,18 +390,18 @@ export class Matchmaker {
     // whose `matched` never went out can neither penalise a seat that was never told nor hold anyone busy.
     for (const p of seats) this.minting.add(p.att.h);
     try {
-      await this.makeAndTell(seats, now);
+      await this.makeAndTell(seats, now, wake);
     } finally {
       for (const p of seats) this.minting.delete(p.att.h);
     }
   }
 
-  private async makeAndTell(seats: [Entry, Entry], now: number): Promise<void> {
+  private async makeAndTell(seats: [Entry, Entry], now: number, wake: Wake): Promise<void> {
     const secret = this.env.TICKET_SECRET;
     const drawn = seats[0].att.offer as Offered;
     const qa = seats[0].att.q as Queued;
     const offerId = randomHex(16);
-    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member] });
+    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member], onCall: () => { wake.calls++; } });
     // BOTH tokens are signed before either seat is told (S3): a signing failure then leaves nobody told, and the check below, which
     // reads the sockets again, is followed by synchronous sends only. The tickets were both signed with the room.
     let requeues: string[] = [];
@@ -517,9 +536,12 @@ export class Matchmaker {
   }
 
   /** The post-mint check, at most `pollsPerWake` rooms a wake; returns whether more are due. */
-  private async pollDue(now: number): Promise<boolean> {
+  private async pollDue(now: number, wake: Wake): Promise<boolean> {
     const { due, more } = this.store.dueOffers(now, QUEUE_LIMITS.pollsPerWake);
-    for (const o of due) {
+    for (const [i, o] of due.entries()) {
+      // Out of calls or of time: the rest stay due, and the next wake (set at once) asks about them (GH-2234 N3).
+      if (wake.calls >= WAKE_CALLS || this.wall() + IO_TIMEOUT_MS > wake.end) return i < due.length || more;
+      wake.calls++;
       try { this.applyState(o, await this.fetchState(o), now, true); } catch { this.retryOnce(o, now); }
     }
     return more;

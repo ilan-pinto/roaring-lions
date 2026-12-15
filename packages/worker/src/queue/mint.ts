@@ -25,6 +25,8 @@ import { withTimeout } from './timeout';
 import type { Matchup } from '@lions/net';
 
 export const MINT_ATTEMPTS = 5;
+/** The most outside calls ONE mint can make: the member re-check (1, the caller's), the budget bump (1), `MINT_ATTEMPTS` creates, the refund (1). */
+export const MINT_CALLS = 1 + 1 + MINT_ATTEMPTS + 1;
 /** A seat ticket's life, as `match/routes.ts` signs it. */
 export const TICKET_MS = 6 * 3600 * 1000;
 
@@ -36,6 +38,8 @@ export interface MintInput {
   matchup: Matchup;
   build: string;
   seats: [SeatMemberInfo, SeatMemberInfo];
+  /** Called before each outside call (the budget bump, each create, the refund): the wake's call count (GH-2234 N3). */
+  onCall?: () => void;
 }
 
 export type MintResult =
@@ -47,6 +51,7 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
   const rooms = roomsOf(env);
   if (!secret || !rooms) return { ok: false, why: 'unavailable' };
   // TODO(GH-687 slice 2): fail CLOSED here, and count the place at the start (see the header).
+  input.onCall?.();
   const counted = await admitRoom(env, 'public', now);
   if (!counted.ok) return { ok: false, why: 'cap' };
 
@@ -60,6 +65,7 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
       seats: [{ player: players[0], member: input.seats[0] }, { player: players[1], member: input.seats[1] }],
     };
     let res: Response;
+    input.onCall?.();
     try {
       // Bounded (review F4): a hung stub is a lost answer, so the SAME code and offer go again, and the five tries bound the stall.
       res = await withTimeout(rooms.get(rooms.idFromName(code)).fetch(new Request(`https://room${CREATE_PUBLIC_PATH}`, { method: 'POST', body: JSON.stringify(body) })));
@@ -81,6 +87,8 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
     ];
     return { ok: true, code, inst, offerId, tickets };
   }
-  await refundRoom(env, counted.ticket, now);
+  // Bounded (GH-2234 N3): a hung database must not hold the wake; a refund that times out is lost, as one that throws is.
+  input.onCall?.();
+  await withTimeout(refundRoom(env, counted.ticket, now)).catch((e: unknown) => { console.error('queue: the place could not be given back in time', e instanceof Error ? e.message : String(e)); });
   return { ok: false, why: 'unavailable' };
 }
