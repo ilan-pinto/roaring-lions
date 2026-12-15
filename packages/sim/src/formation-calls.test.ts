@@ -891,11 +891,11 @@ describe('a group with nobody to call is scanned once, not on every exchange of 
     w.sim.queueCommand({ kind: 'move', ids, x: at(24), y: at(10), formation: 'column' } as never);
     for (let k = 0; k < 6; k++) spawnAt(w, w.inf, 1, 33 + (k % 2), 30 + k);
     let scans = 0;
-    const sim = w.sim as unknown as { fmCallAircraft: (g: number, tpl: unknown) => void };
+    const sim = w.sim as unknown as { fmCallAircraft: (g: number, tpl: unknown, halted?: boolean) => void };
     const real = sim.fmCallAircraft.bind(w.sim);
-    sim.fmCallAircraft = (g, tpl) => {
+    sim.fmCallAircraft = (g, tpl, halted) => {
       scans++;
-      real(g, tpl);
+      real(g, tpl, halted);
     };
     tick(w, 300);
     const p = priv(w.sim);
