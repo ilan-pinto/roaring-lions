@@ -41,6 +41,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'arena.replay.digest.differs': 'GH-954 W3: the arena results and replay screens are operator views, dev-only (the routes do not exist in a production build); a replay is compared with the referee by tick',
   'arena.results.terms': 'GH-954 P1: the arena results screen is an operator view, dev-only (the route does not exist in a production build); a run\'s pace and cap are tick counts (--pace, --cap-ticks), the terms two records are compared by',
   'profile.publicId': 'GH-1075 A1: the player\'s own public account id, shown on their profile so they can quote it when they ask for help; the copy is the spec\'s',
+  'versus.public.setup.seen': 'GH-2250 (casual queue design §5.1): Set up says a stranger will see the member\'s public account id, named "Player ID" as on the profile (`profile.publicId`)',
+  'versus.public.setup.id': 'GH-2250 (casual queue design §5.1): the label beside the member\'s public account id on Set up, the profile\'s own words (`profile.publicId`)',
   'profile.identity.steam': 'GH-1075 A1: the linked Steam account is named by its SteamID on the profile, the number a player knows from Steam; the copy is the spec\'s',
   'versus.win.flag': 'GH-976 P3: "flag" here is the game mode\'s own name, Capture the flag, a banner a player carries off, not a setting',
   'versus.win.flag.hint': 'GH-976 P3: "flag" here is the game mode\'s own name, Capture the flag, a banner a player carries off, not a setting',

@@ -22,6 +22,9 @@ import { STICKY_QUERY_KEYS } from './router';
 
 const BASE: string = import.meta.env.BASE_URL;
 
+/** GH-2250: the Find an opponent screen's path, the route table's pattern and `routes.versusPublic()`'s, spelled once. */
+export const VERSUS_PUBLIC_PATH = '/versus/public';
+
 function href(path: string, query?: URLSearchParams): string {
   const qs = query && [...query.keys()].length > 0 ? `?${query.toString()}` : '';
   return `${BASE}${path.startsWith('/') ? path.slice(1) : path}${qs}`;
@@ -65,8 +68,17 @@ export const routes = {
   saves: (): string => href('/saves'),
   // Play with a friend (N1b): the host-or-join screen, and one room's lobby.
   versus: (): string => href('/versus'),
-  // GH-2058: the offline skirmish against the computer, from the main menu.
-  skirmish: (): string => href('/skirmish'),
+  // GH-2058: the offline skirmish against the computer, from the main menu. GH-2250: `pick` preselects a map and the side the
+  // player plays (the Find an opponent screen's "Play the computer"); absent, the screen opens with nothing picked.
+  skirmish: (pick: { map?: string; side?: 'kdf' | 'sarim' } = {}): string => {
+    const q = new URLSearchParams();
+    if (pick.map !== undefined) q.set('map', pick.map);
+    if (pick.side !== undefined) q.set('side', pick.side);
+    return href('/skirmish', q);
+  },
+  // GH-2250 (casual queue design §5.1): Find an opponent. Registered before `/versus/:code`; `PUBLIC` can never be a room code
+  // (the code alphabet has no `I`). `VERSUS_PUBLIC_PATH` is the route table's pattern, so the path is written here only.
+  versusPublic: (): string => href(VERSUS_PUBLIC_PATH),
   versusRoom: (code: string): string => href(`/versus/${encodeURIComponent(code)}`),
   // GH-954 W1: the arena watch screen. DEV only: `main.ts` registers the route under `import.meta.env.DEV`, so in
   // a production build this returns the menu and the path is not in the bundle (`import.meta.env.DEV` is

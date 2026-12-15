@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { showMenu } from './menu';
-import { showSkirmish } from './skirmish';
+import { showSkirmish, skirmishPick } from './skirmish';
 import { versusMaps } from './versus-maps';
 import { routes } from '../shell/links';
 import type { ParsedWorld } from '../campaign';
@@ -110,5 +110,38 @@ describe('the skirmish setup offers the computer level', () => {
     stage.querySelector<HTMLButtonElement>('[data-map="wadi_tarfan"] button[data-matchup="kdf"]')!.click();
     await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(playComputer).toHaveBeenLastCalledWith(expect.objectContaining({ map: 'wadi_tarfan', matchup: 'kdf', level: id }));
+  });
+});
+
+describe('GH-2250: a preselected map and side (Find an opponent\'s "Play the computer")', () => {
+  const at = (pick: { map: string; side: 'kdf' | 'sarim' } | null) => {
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    showSkirmish(stage, { maps: versusMaps(), playComputer: vi.fn(async () => 'x'), callsign: () => '', navigate: vi.fn(), back: '/', pick });
+    return stage;
+  };
+  it('reads ?map=&side= back, refusing a map off the list or any other side', () => {
+    const maps = versusMaps();
+    expect(skirmishPick(new URLSearchParams('map=tel_marum&side=sarim'), maps)).toEqual({ map: 'tel_marum', side: 'sarim' });
+    expect(skirmishPick(new URLSearchParams('map=tel_marum&side=mirror'), maps)).toBeNull();
+    expect(skirmishPick(new URLSearchParams('map=qarn_hadid&side=kdf'), maps)).toBeNull();
+    expect(skirmishPick(new URLSearchParams('side=kdf'), maps)).toBeNull();
+  });
+  it('Sarim on Tel Marum lands on that map\'s Sarim button', () => {
+    const stage = at({ map: 'tel_marum', side: 'sarim' });
+    const picked = stage.querySelectorAll<HTMLButtonElement>('button[data-picked="1"]');
+    expect(picked).toHaveLength(1);
+    expect(picked[0]!.closest<HTMLElement>('[data-map]')?.dataset.map).toBe('tel_marum');
+    expect(picked[0]!.dataset.matchup).toBe('sarim');
+    expect(document.activeElement).toBe(picked[0]);
+  });
+  it('KDF on a mirror-only ground lands on its mirror (KDF against KDF)', () => {
+    const stage = at({ map: 'milh_flats', side: 'kdf' });
+    const picked = stage.querySelector<HTMLButtonElement>('button[data-picked="1"]');
+    expect(picked?.closest<HTMLElement>('[data-map]')?.dataset.map).toBe('milh_flats');
+    expect(picked?.dataset.matchup).toBe('mirror');
+  });
+  it('no pick, nothing preselected', () => {
+    expect(at(null).querySelector('[data-picked]')).toBeNull();
   });
 });

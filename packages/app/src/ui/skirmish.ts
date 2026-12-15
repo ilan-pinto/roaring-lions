@@ -7,7 +7,7 @@
 import { t } from '../i18n/t';
 import type { Disposer } from '../shell/router';
 import { routes } from '../shell/links';
-import { callsignOrDefault, COMPUTER_LEVELS, type ComputerLevel, type Matchup, type WinMode } from '@lions/net';
+import { callsignOrDefault, COMPUTER_LEVELS, type ComputerLevel, type Faction, type Matchup, type WinMode } from '@lions/net';
 import { footBack, screenFoot } from './foot';
 import { panel } from './panel';
 import { factionName } from './versus-faction';
@@ -24,7 +24,25 @@ export interface SkirmishDeps {
   callsign(): string;
   navigate(href: string): void;
   back: string;
+  /** GH-2250: a map and the side the player plays, preselected (`routes.skirmish({ map, side })`, from Find an opponent). */
+  pick?: SkirmishPick | null;
 }
+
+export interface SkirmishPick {
+  map: string;
+  side: Faction;
+}
+
+/** The preselection `routes.skirmish` writes (`?map=<id>&side=kdf|sarim`), read back: a map not in `maps` or any other side is none. */
+export function skirmishPick(query: URLSearchParams, maps: readonly { id: string }[]): SkirmishPick | null {
+  const map = query.get('map');
+  const side = query.get('side');
+  if (map === null || !maps.some((m) => m.id === map)) return null;
+  return side === 'kdf' || side === 'sarim' ? { map, side } : null;
+}
+
+/** The faction the player commands under a pairing: the mirror is KDF against KDF. */
+const playerFaction = (m: Matchup): Faction => (m === 'mirror' ? 'kdf' : m);
 
 /** The level a skirmish starts at (GH-2202): the middle one. The picker is always on one of the three, so a request always carries a level. */
 export const DEFAULT_SKIRMISH_LEVEL: ComputerLevel = 'medium';
@@ -84,6 +102,8 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
   p.body.appendChild(levelSet);
 
   const buttons: HTMLButtonElement[] = [];
+  /** The preselected button (GH-2250): the first OPEN pairing on the picked map in which the player commands the picked side. */
+  let picked: HTMLButtonElement | null = null;
   const list = document.createElement('ul');
   list.className = 'rl-skirmish__maps';
   for (const m of skirmishMaps(deps.maps)) {
@@ -123,6 +143,11 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
         );
       });
       if (!o.open) b.dataset.closed = '1';
+      if (picked === null && o.open && deps.pick?.map === m.id && playerFaction(o.matchup) === deps.pick.side) {
+        picked = b;
+        b.dataset.picked = '1';
+        li.dataset.picked = '1';
+      }
       buttons.push(b);
       row.appendChild(b);
     }
@@ -135,6 +160,8 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
   foot.start.appendChild(footBack(t('skirmish.back'), deps.back));
   wrap.appendChild(foot.el);
   stage.appendChild(wrap);
+  // The preselection is where the keyboard lands: one key starts the match the player asked for.
+  picked?.focus({ preventScroll: true });
   return () => {
     disposed = true;
   };

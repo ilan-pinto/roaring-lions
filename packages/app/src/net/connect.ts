@@ -249,7 +249,10 @@ export type RoomRequest =
    *  `winMode` (GH-976 P2): the host's win mode; absent is annihilation and the body says nothing of it.
    *  `fieldWorks` (versus field works): the host's toggle, offered for an annihilation KDF-v-KDF room only; absent is off. */
   | { kind: 'create'; map: string; callsign: string; matchup?: Matchup; winMode?: WinMode; fieldWorks?: true }
-  | { kind: 'join'; code: string; callsign: string };
+  | { kind: 'join'; code: string; callsign: string }
+  /** GH-2250: a PUBLIC room the casual queue made (`matched`): the seat and its ticket are the queue's, so no request is made.
+   *  The ticket is stored like any seat's (the battlefield's reload rejoins with it) and the socket says only `hello`. */
+  | { kind: 'ticket'; code: string; seat: Seat; ticket: string };
 
 /** The room as its first `lobby` message described it. */
 export interface LobbyState {
@@ -308,6 +311,12 @@ export class RoomStarted extends RoomRefused {
  */
 export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps): Promise<OpenedRoom> {
   const session = deps.session ?? null;
+  if (req.kind === 'ticket') {
+    const code = req.code.toUpperCase();
+    if (deps.signal?.aborted) throw aborted();
+    saveSeat(session, code, { ticket: req.ticket, seat: req.seat });
+    return awaitLobby(code, req.seat, req.ticket, build, deps);
+  }
   if (req.kind === 'join') {
     const code = req.code.toUpperCase();
     const stored = loadSeat(session, code);

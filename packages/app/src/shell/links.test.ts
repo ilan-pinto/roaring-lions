@@ -23,6 +23,14 @@ describe('routes', () => {
     expect(routes.versus()).toBe('/versus');
   });
 
+  it('GH-2250: spells Find an opponent, and a skirmish with a preselected map and side', () => {
+    expect(routes.versusPublic()).toBe('/versus/public');
+    expect(matchPath('/versus/public', stripBase('/', new URL(routes.versusPublic(), 'http://x').pathname))).toEqual({});
+    expect(routes.skirmish()).toBe('/skirmish');
+    expect(routes.skirmish({ map: 'tel_marum', side: 'sarim' })).toBe('/skirmish?map=tel_marum&side=sarim');
+    expect(routes.skirmish({ map: 'milh_flats' })).toBe('/skirmish?map=milh_flats');
+  });
+
   it('spells a versus room by its code, and the router reads the code back', () => {
     expect(routes.versusRoom('ABCDEF')).toBe('/versus/ABCDEF');
     // A pasted code is the player's: a slash in it must not become a path.

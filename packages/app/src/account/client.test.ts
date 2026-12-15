@@ -171,6 +171,20 @@ describe('results', () => {
     expect(await off.client.providers()).toEqual([]);
     expect(off.spy).not.toHaveBeenCalled();
   });
+  it('queue() is GET open\'s `queue` when it is exactly true; missing, a non-boolean, a failure or a disabled client is false (GH-2250)', async () => {
+    const a = make('?accounts', () => json(200, { open: true, providers: ['google'], queue: true }));
+    expect(await a.client.queue()).toBe(true);
+    expect(a.spy.mock.calls[0]?.[0]).toBe('/api/account/open');
+    expect(await make('?accounts', () => json(200, { open: true, providers: ['google'] })).client.queue()).toBe(false);
+    expect(await make('?accounts', () => json(200, { queue: 'true' })).client.queue()).toBe(false);
+    expect(await make('?accounts', () => json(200, { queue: 1 })).client.queue()).toBe(false);
+    expect(await make('?accounts', () => json(200, null)).client.queue()).toBe(false);
+    expect(await make('?accounts', () => json(503, { queue: true })).client.queue()).toBe(false);
+    expect(await make('?accounts', () => { throw new Error('offline'); }).client.queue()).toBe(false);
+    const off = make('');
+    expect(await off.client.queue()).toBe(false);
+    expect(off.spy).not.toHaveBeenCalled();
+  });
   it('googleStart posts the purpose to google/start; a 503 is an AccountError', async () => {
     const ok = make('?accounts', () => json(200, { url: 'https://accounts.google.com/x' }));
     expect(await ok.client.googleStart('google-login')).toEqual({ url: 'https://accounts.google.com/x' });

@@ -698,6 +698,24 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     expect(sock.sent.map((s) => (JSON.parse(s) as { t: string }).t)).toEqual(['hello']);
   });
 
+  it('GH-2250: a public room from the queue is opened with its seat and ticket: no request, the ticket stored, only the hello', async () => {
+    const { f, calls } = answering(201);
+    const sock = fakeSocket();
+    const urls: string[] = [];
+    const session = memory();
+    const p = openRoom({ kind: 'ticket', code: 'qrstuv', seat: 1, ticket: 'tk-q' }, 'b', deps({ fetch: f, openSocket: (u) => (urls.push(u), sock), session }));
+    await tick();
+    expect(calls).toEqual([]);
+    expect(urls).toEqual(['ws://x/api/match/QRSTUV/ws']);
+    expect(loadSeat(session, 'QRSTUV')).toEqual({ ticket: 'tk-q', seat: 1 });
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, you: 1 }) });
+    const r = await p;
+    expect(r.code).toBe('QRSTUV');
+    expect(r.seat).toBe(1);
+    expect(sock.sent.map((s) => (JSON.parse(s) as { t: string }).t)).toEqual(['hello']);
+  });
+
   it('a create sends the host\'s matchup, and the lobby\'s factions come back by seat (2026-10-14)', async () => {
     const { f, calls } = answering(201);
     const sock = fakeSocket();

@@ -363,6 +363,7 @@ import {
   type RouteRequest,
 } from './shell/router';
 import { reloadMenuHref, routes } from './shell/links';
+import { versusRoutes } from './shell/versus-routes';
 import { pickJsonFile } from './pick-file';
 import { campaignWorldJson, demoCut, setWebDemo, webDemoActive, WEB_DEMO_OPEN } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
@@ -1577,6 +1578,8 @@ async function main(): Promise<void> {
     // the scene host's own poster, never a second live host.
     plateUrl: `${BASE}${menuDiorama.plate}`,
     saveData: prefersSaveData,
+    // GH-2250: "Find an opponent" is offered only with accounts on and the server's queue open (the account server's `GET open` answer, its `queue` (`AccountClient.queue()`)).
+    ...(accountsOn ? { queueOpen: () => accountClient().then((c) => c.queue(), () => false) } : {}),
   };
 
   // --- the screens ---------------------------------------------------------
@@ -1880,16 +1883,18 @@ async function main(): Promise<void> {
       {
         name: 'skirmish',
         pattern: '/skirmish',
-        mount: (host) => {
+        mount: (host, req) => {
           const { playComputer, discardComputer } = versusDeps;
           // A build with no offline computer match has no skirmish: the path is a redirect to the menu, not a dead screen.
           if (playComputer === undefined || discardComputer === undefined) {
             void router.navigate(routes.menu());
             return () => undefined;
           }
-          return importWithRetry(() => import('./ui/skirmish')).then(({ showSkirmish }) =>
+          return importWithRetry(() => import('./ui/skirmish')).then(({ showSkirmish, skirmishPick }) =>
             showSkirmish(host, {
               maps: versusDeps.maps,
+              // GH-2250: `routes.skirmish({ map, side })` preselects (Find an opponent's "Play the computer").
+              pick: skirmishPick(req.query, versusDeps.maps),
               playComputer,
               discardComputer,
               callsign: () => versusDeps.callsign.get(),
@@ -1899,8 +1904,33 @@ async function main(): Promise<void> {
           );
         },
       },
-      // Room codes are upper case; a link typed in lower case is the same room.
-      { name: 'versus-room', pattern: '/versus/:code', mount: (host, req) => importWithRetry(() => import('./ui/versus')).then(({ showVersusRoom }) => showVersusRoom(host, req.params.code.toUpperCase(), versusDeps)) },
+      // GH-2250: Find an opponent (`/versus/public`) and a room's lobby (`/versus/:code`), in that order (`shell/versus-routes.ts`).
+      ...versusRoutes({
+        accountsOn,
+        queueOpen: () => accountClient().then((c) => c.queue(), () => false),
+        navigate: (href, opts) => void router.navigate(href, opts),
+        loadVersus: () => importWithRetry(() => import('./ui/versus')),
+        loadVersusPublic: () => importWithRetry(() => import('./ui/versus-public')),
+        versusDeps,
+        publicDeps: () => ({
+          // A device with no binding is a guest: no `GET me` (a cookie-less call answers 401, a console line), as the menu does.
+          member: async () => {
+            if (readBinding(safeStorage()) === null) return null;
+            const me = await (await accountClient()).me();
+            return me.kind === 'signedIn' ? { displayName: me.displayName, publicId: me.publicId, showRecord: me.showRecord } : null;
+          },
+          openSocket: (url) => new WebSocket(url),
+          origin: location.origin,
+          // The build string every room compares (R8), so the queue pools like with like.
+          build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
+          maps: versusDeps.maps,
+          storage: () => window.localStorage,
+          navigate: (href, opts) => void router.navigate(href, opts),
+          reload: () => window.location.reload(),
+          plateUrl: versusDeps.plateUrl,
+          saveData: prefersSaveData,
+        }),
+      }),
       // Reserved for Phase 1's briefing screen. Until that exists the path is
       // a redirect rather than a 404, so a link written against it today lands
       // the player in the mission rather than on an error card.

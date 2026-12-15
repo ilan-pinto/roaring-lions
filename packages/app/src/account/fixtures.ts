@@ -46,6 +46,7 @@ const unexpected = (what: string) => (): never => {
   throw new Error(`unexpected AccountClient.${what}`);
 };
 export const unusedA2Client = {
+  queue: unexpected('queue'),
   state: unexpected('state'),
   slot: unexpected('slot'),
   missionStart: unexpected('missionStart'),

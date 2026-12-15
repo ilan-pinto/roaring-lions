@@ -1,0 +1,535 @@
+// @vitest-environment jsdom
+//
+// GH-2250 (casual queue slice 3): the Find an opponent screen. Oracles are literals: the socket URL, the skirmish href, the reach of
+// each side and the stored key are written out here, never recomputed from the code under test.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { QueueServerMsg, SocketLike } from '@lions/net';
+import { missingKeys, setCatalogue } from '../i18n/t';
+import en from '../i18n/en.json';
+import { pseudo } from '../i18n/pseudo';
+import { closeOpenDialog } from './confirm';
+import { computerPick, defaultPrefs, feasible, readPrefs, resetVersusPublicMemory, writePrefs, showVersusPublic, sideReach, type PublicMember, type VersusPublicDeps } from './versus-public';
+
+class FakeSocket implements SocketLike {
+  sent: string[] = [];
+  closed = false;
+  onopen: SocketLike['onopen'] = null;
+  onmessage: SocketLike['onmessage'] = null;
+  onclose: SocketLike['onclose'] = null;
+  constructor(readonly url: string) {}
+  send(data: string): void {
+    if (this.closed) throw new Error('send on a closed socket');
+    this.sent.push(data);
+  }
+  close(): void {
+    this.closed = true;
+  }
+  open(): void {
+    this.onopen?.({});
+  }
+  say(m: QueueServerMsg): void {
+    this.onmessage?.({ data: JSON.stringify(m) });
+  }
+  msgs(): unknown[] {
+    return this.sent.map((s) => JSON.parse(s) as unknown);
+  }
+}
+
+const MEMBER: PublicMember = { displayName: '<b>Ari</b>', publicId: 'ABCD2345', showRecord: true };
+const MAPS = [
+  { id: 'beit_sahwan_outskirts', label: 'Beit Sahwan Outskirts' },
+  { id: 'milh_flats', label: 'Milh Flats — Bir Milh' },
+  { id: 'tel_marum', label: 'Tel Marum' },
+  { id: 'wadi_tarfan', label: 'Wadi Tarfan — The Three Fords' },
+];
+
+/** A store that keeps what it is given. */
+function memoryStore() {
+  const m = new Map<string, string>();
+  return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+}
+
+/** `member` is the member itself (null: a guest) or the deps' own reader. */
+type Over = Omit<Partial<VersusPublicDeps>, 'member'> & { member?: PublicMember | null | VersusPublicDeps['member'] };
+function setup(over: Over = {}) {
+  const sockets: FakeSocket[] = [];
+  const openCount = (): number => sockets.filter((s) => !s.closed).length;
+  /** Each navigation with the number of queue sockets still open at that moment. */
+  const navigated: { href: string; open: number }[] = [];
+  const entered: { code: string; seat: number; ticket: string }[] = [];
+  const store = memoryStore();
+  let clock = 1_000_000;
+  const { member: who, ...rest } = over;
+  const member: VersusPublicDeps['member'] = typeof who === 'function' ? who : async () => (who === undefined ? MEMBER : who);
+  const d: VersusPublicDeps = {
+    member,
+    openSocket: (url) => {
+      const s = new FakeSocket(url);
+      sockets.push(s);
+      return s;
+    },
+    origin: 'https://game.test',
+    build: 'b1+abc',
+    maps: MAPS,
+    storage: () => store,
+    navigate: (href) => void navigated.push({ href, open: openCount() }),
+    enterRoom: async (m) => void entered.push(m),
+    reload: vi.fn(),
+    now: () => clock,
+    ...rest,
+  };
+  const stage = document.createElement('div');
+  document.body.appendChild(stage);
+  const dispose = showVersusPublic(stage, d);
+  disposers.push(dispose);
+  return {
+    d, stage, dispose, sockets, openCount, navigated, entered, store,
+    tick: (ms: number) => { clock += ms; vi.advanceTimersByTime(ms); },
+    now: () => clock,
+  };
+}
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+};
+const q = <T extends Element = HTMLElement>(stage: HTMLElement, sel: string): T | null => stage.querySelector<T>(sel);
+const click = (stage: HTMLElement, sel: string): void => {
+  const el = q<HTMLElement>(stage, sel);
+  if (el === null) throw new Error(`nothing matches ${sel}`);
+  el.click();
+};
+
+/** Signed in, on Set up, then Search pressed and the socket open. */
+async function searching(over: Parameters<typeof setup>[0] = {}) {
+  const h = setup(over);
+  await flush();
+  click(h.stage, '.rl-versus__public-search');
+  const s = h.sockets[0]!;
+  s.open();
+  return { ...h, s };
+}
+
+const disposers: (() => void)[] = [];
+
+beforeAll(() => {
+  // jsdom has no 2D canvas: the map pictures paint nothing.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+});
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  resetVersusPublicMemory();
+  setCatalogue('en', en);
+});
+afterEach(() => {
+  for (const d of disposers.splice(0)) d();
+  closeOpenDialog();
+  document.body.replaceChildren();
+  vi.useRealTimers();
+});
+
+describe('signed out', () => {
+  it('shows sign in, the computer and a friend, and opens no socket', async () => {
+    const h = setup({ member: null });
+    await flush();
+    expect(q<HTMLAnchorElement>(h.stage, '.rl-versus__public-signin')?.getAttribute('href')).toBe('/profile');
+    expect(q<HTMLAnchorElement>(h.stage, 'a.rl-versus__public-cpu')?.getAttribute('href')).toBe('/skirmish');
+    expect(q<HTMLAnchorElement>(h.stage, 'a.rl-versus__public-friend')?.getAttribute('href')).toBe('/versus');
+    expect(h.stage.textContent).toContain('Sign in to find an opponent');
+    expect(h.stage.querySelector('.rl-versus__public-search')).toBeNull();
+    expect(h.sockets).toHaveLength(0);
+  });
+
+  it('a failed member read is signed out too, with no socket', async () => {
+    const h = setup({ member: () => Promise.reject(new Error('offline')) });
+    await flush();
+    expect(q(h.stage, '.rl-versus__public-signin')).not.toBeNull();
+    expect(h.sockets).toHaveLength(0);
+  });
+});
+
+describe('Set up', () => {
+  it('says what the opponent sees, with the display name and id as text, and opens no socket until Search', async () => {
+    const h = setup();
+    await flush();
+    expect(h.stage.textContent).toContain('Your opponent will see your display name and your Player ID, and your record.');
+    // The display name is the member's text: never parsed as markup.
+    expect(q(h.stage, '.rl-versus__public-name')?.textContent).toBe('<b>Ari</b>');
+    expect(h.stage.querySelector('.rl-versus__public-name b')).toBeNull();
+    expect(q(h.stage, '.rl-versus__public-id')?.textContent).toBe('ABCD2345');
+    expect(h.stage.textContent).toContain('Public match: standard kit, a stranger, quick chat only. Fog hides the enemy on your screen; a modified game could show it.');
+    expect(h.stage.querySelector('input[type="text"]')).toBeNull();   // no callsign field
+    expect(h.sockets).toHaveLength(0);
+  });
+
+  it('without "Show my record" the notice leaves the record out', async () => {
+    const h = setup({ member: { ...MEMBER, showRecord: false } });
+    await flush();
+    expect(h.stage.textContent).toContain('Your opponent will see your display name and your Player ID.');
+  });
+
+  it('prints each side\'s reach: KDF plays on four maps, Sarim on two', async () => {
+    const h = setup();
+    await flush();
+    expect(q(h.stage, '[data-side="kdf"] .rl-versus__public-reach')?.textContent).toBe('KDF plays on 4 maps');
+    expect(q(h.stage, '[data-side="sarim"] .rl-versus__public-reach')?.textContent).toBe('Sarim plays on 2 maps');
+    expect(sideReach('sarim', ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'])).toBe(2);
+    expect([...h.stage.querySelectorAll<HTMLInputElement>('.rl-versus__public-maps input[type="checkbox"]')].map((b) => b.value)).toEqual(['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats']);
+  });
+
+  it('refuses a join with no feasible pairing: Sarim alone on mirror-only maps', async () => {
+    const h = setup();
+    await flush();
+    const box = (sel: string): HTMLInputElement => q<HTMLInputElement>(h.stage, sel)!;
+    box('[data-side="kdf"] input').click();          // Sarim only
+    box('[data-map="tel_marum"] input').click();     // off
+    box('[data-map="wadi_tarfan"] input').click();   // off: beit and milh are left, mirror-only grounds
+    const go = q<HTMLButtonElement>(h.stage, '.rl-versus__public-search')!;
+    expect(go.disabled).toBe(true);
+    expect(h.stage.textContent).toContain('Choose a side and a map that side plays on.');
+    go.click();
+    expect(h.sockets).toHaveLength(0);
+    box('[data-map="tel_marum"] input').click();     // Sarim plays Tel Marum
+    expect(go.disabled).toBe(false);
+    expect(feasible({ sides: ['sarim'], maps: ['beit_sahwan_outskirts', 'milh_flats'] })).toBe(false);
+    expect(feasible({ sides: ['kdf'], maps: ['milh_flats'] })).toBe(true);
+    expect(computerPick({ sides: ['sarim'], maps: ['beit_sahwan_outskirts', 'wadi_tarfan'] })).toEqual({ map: 'wadi_tarfan', side: 'sarim' });
+  });
+
+  it('keeps the ticks in lions.versus.public.prefs and reads them back', async () => {
+    const h = setup();
+    await flush();
+    q<HTMLInputElement>(h.stage, '[data-side="kdf"] input')!.click();
+    expect(JSON.parse(h.store.m.get('lions.versus.public.prefs')!)).toEqual({ v: 1, sides: ['sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] });
+    expect([...h.store.m.keys()]).toEqual(['lions.versus.public.prefs']);
+    expect(readPrefs(() => h.store)).toEqual({ sides: ['sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] });
+  });
+});
+
+describe('storage that throws', () => {
+  it('a store whose very access throws: the screen mounts with both sides and every map ticked', async () => {
+    const h = setup({ storage: () => { throw new DOMException('blocked', 'SecurityError'); } });
+    await flush();
+    const ticked = [...h.stage.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter((b) => b.checked).map((b) => b.value);
+    expect(ticked).toEqual(['kdf', 'sarim', 'beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats']);
+    // A tick change writes through the same refusing access, and nothing throws.
+    q<HTMLInputElement>(h.stage, '[data-side="kdf"] input')!.click();
+    expect(q<HTMLButtonElement>(h.stage, '.rl-versus__public-search')?.disabled).toBe(false);
+  });
+
+  it('a store whose getItem throws, or holds junk, reads as the defaults', () => {
+    const throwing = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('quota'); } };
+    expect(readPrefs(() => throwing)).toEqual({ sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] });
+    const junk = { getItem: () => '{not json', setItem: () => {} };
+    expect(readPrefs(() => junk).sides).toEqual(['kdf', 'sarim']);
+    expect(() => writePrefs(() => { throw new DOMException('blocked', 'SecurityError'); }, defaultPrefs())).not.toThrow();
+    expect(() => writePrefs(() => throwing, defaultPrefs())).not.toThrow();
+    const odd = { getItem: () => JSON.stringify({ sides: ['sarim', 'sarim', 'red'], maps: [] }), setItem: () => {} };
+    expect(readPrefs(() => odd)).toEqual({ sides: ['sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] });
+  });
+});
+
+describe('the socket', () => {
+  it('upgrades to the same origin\'s queue path, wss on https, with NO query string', async () => {
+    const { s } = await searching();
+    expect(s.url).toBe('wss://game.test/api/queue/ws');
+    expect(new URL(s.url).search).toBe('');
+  });
+
+  it('joins with the build, the ticked sides and maps, and nothing else', async () => {
+    const { s } = await searching();
+    expect(s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] }]);
+  });
+
+  it('a socket that closes before it says anything is Closed, unreachable, with the computer and a friend', async () => {
+    const { s, stage } = await searching();
+    s.closed = true;
+    s.onclose?.({});
+    expect(q(stage, '.rl-versus__public-reason')?.textContent).toBe('The matchmaker cannot be reached.');
+    expect(q(stage, 'button.rl-versus__public-cpu')).not.toBeNull();
+    expect(q<HTMLAnchorElement>(stage, 'a.rl-versus__public-friend')?.getAttribute('href')).toBe('/versus');
+  });
+});
+
+describe('Searching', () => {
+  it('shows the time waited, the band in words and the coarse count; offers the computer at 90 s', async () => {
+    const h = await searching();
+    h.s.say({ t: 'queued', position: 'few', requeue: 'w1' });
+    expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Looking for a close match');
+    expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe('A few players are searching');
+    h.tick(1000);
+    expect(q(h.stage, '.rl-versus__public-waited')?.textContent).toBe('Waited 1 second');
+    h.s.say({ t: 'band', stage: 1 });
+    expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Looking for a close match');
+    h.s.say({ t: 'band', stage: 2 });
+    expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Widening the search');
+    h.s.say({ t: 'band', stage: 3 });
+    expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Any opponent');
+    h.s.say({ t: 'queued', position: 'many' });
+    expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe('Many players are searching');
+    expect(q<HTMLButtonElement>(h.stage, 'button.rl-versus__public-cpu')?.hidden).toBe(true);
+    h.tick(88_000);
+    expect(q<HTMLButtonElement>(h.stage, 'button.rl-versus__public-cpu')?.hidden).toBe(true);
+    h.tick(1000);
+    expect(q(h.stage, '.rl-versus__public-waited')?.textContent).toBe('Waited 1 minute 30 seconds');
+    expect(q<HTMLButtonElement>(h.stage, 'button.rl-versus__public-cpu')?.hidden).toBe(false);
+    // The search goes on until the button is pressed.
+    expect(h.s.closed).toBe(false);
+  });
+
+  it('Cancel says leave, closes the socket and goes back to Set up', async () => {
+    const h = await searching();
+    click(h.stage, '.rl-versus__public-cancel');
+    expect(h.s.msgs().at(-1)).toEqual({ t: 'leave' });
+    expect(h.s.closed).toBe(true);
+    expect(q(h.stage, '.rl-versus__public-search')).not.toBeNull();
+  });
+
+  it('a message from the socket of a cancelled search is dropped', async () => {
+    const h = await searching();
+    const old = h.s;
+    const late = old.onmessage;
+    click(h.stage, '.rl-versus__public-cancel');
+    click(h.stage, '.rl-versus__public-search');
+    h.sockets[1]!.open();
+    late?.({ data: JSON.stringify({ t: 'closed', reason: 'idle' }) });
+    expect(q(h.stage, '.rl-versus__public-reason')).toBeNull();
+    expect(q(h.stage, '.rl-versus__public-cancel')).not.toBeNull();
+    expect(h.sockets[1]!.closed).toBe(false);
+  });
+});
+
+describe('"Play the computer"', () => {
+  it('from Searching, closes the queue socket and THEN opens /skirmish with the ticked side and a ticked map', async () => {
+    const h = setup();
+    await flush();
+    q<HTMLInputElement>(h.stage, '[data-side="kdf"] input')!.click();          // Sarim only
+    q<HTMLInputElement>(h.stage, '[data-map="tel_marum"] input')!.click();     // Tel Marum off: Wadi Tarfan is Sarim's first ticked map
+    click(h.stage, '.rl-versus__public-search');
+    h.sockets[0]!.open();
+    h.tick(90_000);
+    click(h.stage, 'button.rl-versus__public-cpu');
+    expect(h.navigated).toEqual([{ href: '/skirmish?map=wadi_tarfan&side=sarim', open: 0 }]);
+    expect(h.sockets[0]!.msgs().at(-1)).toEqual({ t: 'leave' });
+  });
+
+  it('from Set up, with nothing open, opens /skirmish with the first ticked side and map', async () => {
+    const h = setup();
+    await flush();
+    click(h.stage, 'button.rl-versus__public-cpu');
+    expect(h.navigated).toEqual([{ href: '/skirmish?map=beit_sahwan_outskirts&side=kdf', open: 0 }]);
+  });
+});
+
+describe('Found', () => {
+  it('counts the 15 s down; Accept says accept; the map is not shown', async () => {
+    const h = await searching();
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    expect(q(h.stage, '.rl-versus__public-countdown')?.textContent).toBe('Accept within 15 seconds');
+    expect(h.stage.querySelector('.rl-versus__mapcard, .rl-versus__pic')).toBeNull();
+    h.tick(14_000);
+    expect(q(h.stage, '.rl-versus__public-countdown')?.textContent).toBe('Accept within 1 second');
+    click(h.stage, '.rl-versus__public-accept');
+    expect(h.s.msgs().at(-1)).toEqual({ t: 'accept' });
+    expect(q<HTMLButtonElement>(h.stage, '.rl-versus__public-decline')?.disabled).toBe(true);
+    h.tick(1000);
+    expect(q(h.stage, '.rl-versus__public-countdown')?.textContent).toBe('Time is up');
+  });
+
+  it('a deadline on a skewed clock counts the window from arrival', async () => {
+    const h = await searching();
+    h.s.say({ t: 'found', deadline: h.now() - 60_000 });
+    expect(q(h.stage, '.rl-versus__public-countdown')?.textContent).toBe('Accept within 15 seconds');
+  });
+
+  it('Decline asks first; yes says decline, and the cooldown that follows is Closed with its minutes', async () => {
+    const h = await searching();
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    click(h.stage, '.rl-versus__public-decline');
+    expect(h.s.msgs().some((m) => (m as { t: string }).t === 'decline')).toBe(false);
+    const confirm = document.querySelector<HTMLButtonElement>('.rl-confirm__yes');
+    expect(confirm).not.toBeNull();
+    confirm!.click();
+    await flush();
+    expect(h.s.msgs().at(-1)).toEqual({ t: 'decline' });
+    h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() + 60_000 });
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('Cooling down: 1 minute before you can search again.');
+    expect(h.s.closed).toBe(true);
+    // A search during the cooldown shows Closed again without a socket.
+    click(h.stage, '.rl-versus__public-again');
+    click(h.stage, '.rl-versus__public-search');
+    expect(h.sockets).toHaveLength(1);
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('Cooling down: 1 minute before you can search again.');
+  });
+
+  it('requeued goes back to Searching (the open dialog closed); the requeue token rides the next join', async () => {
+    const h = await searching();
+    h.s.say({ t: 'queued', position: 'some', requeue: 'wait-tok' });
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    click(h.stage, '.rl-versus__public-decline');
+    expect(document.querySelector('.rl-confirm')).not.toBeNull();
+    h.s.say({ t: 'requeued' });
+    expect(document.querySelector('.rl-confirm')).toBeNull();
+    expect(q(h.stage, '.rl-versus__public-cancel')).not.toBeNull();
+    click(h.stage, '.rl-versus__public-cancel');
+    click(h.stage, '.rl-versus__public-search');
+    h.sockets[1]!.open();
+    expect(h.sockets[1]!.msgs()[0]).toEqual({ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], requeue: 'wait-tok' });
+  });
+});
+
+describe('matched', () => {
+  it('hands the room over (code, seat, ticket), closes the queue socket, and keeps the requeue token for a later join', async () => {
+    const h = await searching();
+    h.s.say({ t: 'matched', code: 'QRSTUV', seat: 1, ticket: 'tk', requeue: 'room-tok' });
+    await flush();
+    expect(h.entered).toEqual([{ code: 'QRSTUV', seat: 1, ticket: 'tk' }]);
+    expect(h.s.closed).toBe(true);
+    // A later search (after "Your opponent did not arrive") carries the token.
+    h.dispose();
+    const again = await searching();
+    expect(again.s.msgs()[0]).toMatchObject({ t: 'join', requeue: 'room-tok' });
+  });
+
+  it('a room that will not open is Closed with its reason', async () => {
+    const h = await searching({ enterRoom: () => Promise.reject(new Error('refused')) });
+    h.s.say({ t: 'matched', code: 'QRSTUV', seat: 0, ticket: 'tk', requeue: 'r' });
+    await flush();
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('The match could not be opened.');
+  });
+});
+
+describe('the disposer', () => {
+  it('sends leave, then closes the socket, once', async () => {
+    const h = await searching();
+    h.dispose();
+    expect(h.s.msgs().at(-1)).toEqual({ t: 'leave' });
+    expect(h.s.closed).toBe(true);
+    h.dispose();
+    expect(h.s.msgs().filter((m) => (m as { t: string }).t === 'leave')).toHaveLength(1);
+    expect(h.stage.childElementCount).toBe(0);
+  });
+
+  it('a matched (or found) delivered after dispose opens no room and draws nothing', async () => {
+    const h = await searching();
+    // A message already on its way: its listener was taken before the screen went.
+    const late = h.s.onmessage!;
+    h.dispose();
+    late({ data: JSON.stringify({ t: 'found', deadline: h.now() + 15_000 }) });
+    late({ data: JSON.stringify({ t: 'matched', code: 'QRSTUV', seat: 0, ticket: 'tk', requeue: 'r' }) });
+    await flush();
+    expect(h.entered).toEqual([]);
+    expect(h.stage.childElementCount).toBe(0);
+  });
+
+  it('a member read that lands after dispose draws nothing and opens nothing', async () => {
+    let resolve: (m: PublicMember) => void = () => {};
+    const h = setup({ member: () => new Promise<PublicMember>((r) => (resolve = r)) });
+    h.dispose();
+    resolve(MEMBER);
+    await flush();
+    expect(h.sockets).toHaveLength(0);
+    expect(h.stage.childElementCount).toBe(0);
+  });
+});
+
+describe('Closed', () => {
+  const words: [string, string][] = [
+    ['switch', 'Public matches are closed right now.'],
+    ['new', 'Your account is too new for public matches. Try again tomorrow.'],
+    ['unavailable', 'The matchmaker could not check your account. Try again in a moment.'],
+    ['cap', 'Public matches are closed for today.'],
+    ['full', 'The queue is full. Try again in a minute.'],
+    ['build', 'A new version of the game is out.'],
+    ['cooldown', 'Cooling down after a declined match.'],
+    ['daily', "You have played today's public matches."],
+    ['busy', 'You are already in a public match.'],
+    ['locked', 'This account cannot join public matches.'],
+    ['idle', 'No opponent was found in 10 minutes, so the search stopped.'],
+    ['replaced', 'You started searching somewhere else.'],
+    ['rate', 'The search stopped: too many messages.'],
+    ['bad', 'The search stopped: the matchmaker did not understand this game.'],
+  ];
+  it.each(words)('%s is said in words, with a friend link; the computer on every reason but build', async (reason, text) => {
+    const h = await searching();
+    h.s.say({ t: 'closed', reason } as QueueServerMsg);
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe(text);
+    expect(q<HTMLAnchorElement>(h.stage, 'a.rl-versus__public-friend')?.getAttribute('href')).toBe('/versus');
+    expect(q(h.stage, 'button.rl-versus__public-cpu') !== null).toBe(reason !== 'build');
+    expect(q(h.stage, '.rl-versus__public-reload') !== null).toBe(reason === 'build');
+  });
+
+  it('build offers Reload to update', async () => {
+    const h = await searching();
+    h.s.say({ t: 'closed', reason: 'build' });
+    click(h.stage, '.rl-versus__public-reload');
+    expect(h.d.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('cap with an until names the time; signin shows the signed-out view', async () => {
+    const h = await searching();
+    h.s.say({ t: 'closed', reason: 'cap', until: h.now() + 3 * 3_600_000 });
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toMatch(/^Public matches are closed for today, back at \d{1,2}:\d{2}( ?[AP]M)?\.$/);
+    // The cap is held: a search before its end opens nothing. Forget it, as a new day would.
+    resetVersusPublicMemory();
+    const g = await searching();
+    g.s.say({ t: 'closed', reason: 'signin' });
+    expect(q(g.stage, '.rl-versus__public-signin')).not.toBeNull();
+  });
+});
+
+describe('i18n', () => {
+  it('walking every state asks for no key the catalogue lacks', async () => {
+    const reasons = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'] as const;
+    const out = setup({ member: null });
+    await flush();
+    out.dispose();
+    for (const reason of reasons) {
+      for (const until of [undefined, 1_000_000 + 120_000]) {
+        resetVersusPublicMemory();
+        const h = await searching();
+        h.s.say({ t: 'queued', position: 'few', requeue: 'x' });
+        for (const stage of [0, 1, 2, 3] as const) h.s.say({ t: 'band', stage });
+        h.tick(90_000);
+        h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+        click(h.stage, '.rl-versus__public-accept');
+        h.tick(16_000);
+        h.s.say({ t: 'closed', reason, ...(until === undefined ? {} : { until: h.now() + 120_000 }) });
+        h.dispose();
+      }
+    }
+    const m = await searching();
+    m.s.say({ t: 'matched', code: 'QRSTUV', seat: 0, ticket: 'tk', requeue: 'r' });
+    const r = await searching({ enterRoom: () => Promise.reject(new Error('x')) });
+    r.s.say({ t: 'matched', code: 'QRSTUV', seat: 0, ticket: 'tk', requeue: 'r' });
+    await flush();
+    r.s.closed = true;
+    expect(missingKeys()).toEqual([]);
+  });
+
+  it('under the pseudo-locale every word on Set up, Searching and Found went through t(), the member\'s own text aside', async () => {
+    setCatalogue('pseudo', en, pseudo);
+    const unbracketed = (root: HTMLElement): string[] => {
+      const out: string[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+        // Innermost spans first: a `t()` string passed as another's parameter nests one span in another.
+        let text = n.textContent ?? '';
+        for (let prev = ''; prev !== text; ) { prev = text; text = text.replace(/⟦[^⟦⟧]*⟧/g, ' '); }
+        if (/\p{L}/u.test(text)) out.push(text.trim());
+      }
+      return out;
+    };
+    const h = await searching({ member: { displayName: 'Ari', publicId: 'ABCD2345', showRecord: false } });
+    h.s.say({ t: 'queued', position: 'few' });
+    h.tick(90_000);
+    expect(unbracketed(h.stage)).toEqual([]);
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    expect(unbracketed(h.stage)).toEqual([]);
+    h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() + 60_000 });
+    expect(unbracketed(h.stage)).toEqual([]);
+    const s = setup({ member: { displayName: 'Ari', publicId: 'ABCD2345', showRecord: false } });
+    await flush();
+    // The map names are data (the catalogue's, as on the host screen) and the member's name and id are theirs.
+    expect(unbracketed(s.stage).sort()).toEqual(['ABCD2345', 'Ari', 'Beit Sahwan Outskirts', 'Milh Flats', 'Tel Marum', 'Wadi Tarfan'].sort());
+  });
+});

@@ -223,6 +223,7 @@ export function clientFor(server: FakeServer, o: { me?: () => MeResult; gone?: '
     open: never,
     me: () => Promise.resolve(o.me ? o.me() : { kind: 'signedIn', publicId: 'pub1', displayName: 'D', showRecord: false, avatar: { kind: 'preset', id: 'crest-chevrons', chosen: false }, createdDay: 0, fresh: false, identities: [] }),
     providers: never,
+    queue: never,
     steamStart: never,
     googleStart: never,
     logout: () => (server.calls.push({ name: 'logout' }), o.log?.push('logout'), Promise.resolve('ok' as const)),

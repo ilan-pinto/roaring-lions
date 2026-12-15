@@ -61,6 +61,9 @@ export interface AccountClient {
   open(): Promise<boolean>;
   /** The providers the server lists in `GET open` (spec U1): the buttons follow this, never a constant. Unknown names are dropped. */
   providers(): Promise<readonly Provider[]>;
+  /** GH-2250: `GET open`'s `queue`, true only when the server's casual queue is configured AND its switch is open. Anything but a
+   *  literal `true` (missing, not a boolean, a failed read, the client disabled) is false: the Find an opponent screen is not offered. */
+  queue(): Promise<boolean>;
   me(): Promise<MeResult>;
   steamStart(purpose: 'steam-login' | 'steam-link'): Promise<{ url: string } | AccountError>;
   googleStart(purpose: 'google-login' | 'google-link'): Promise<{ url: string } | AccountError>;
@@ -178,29 +181,31 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
       return { error: 'network', status: 0 };
     }
   }
+  /** `GET open`'s body, or null when the client is disabled, the call fails, or the answer is not a JSON object. `open()`,
+   *  `providers()` and `queue()` each read their own field of it. */
+  async function readOpen(): Promise<{ open?: unknown; providers?: unknown; queue?: unknown } | null> {
+    if (!o.enabled) return null;
+    try {
+      const res = await call('GET', 'open');
+      if (!res.ok) return null;
+      const j: unknown = await res.json();
+      return typeof j === 'object' && j !== null ? (j as { open?: unknown; providers?: unknown; queue?: unknown }) : null;
+    } catch {
+      return null;
+    }
+  }
   const slotPath = (id: string): string => `slots/${encodeURIComponent(id)}`;
   return {
     enabled: o.enabled,
     async open() {
-      if (!o.enabled) return false;
-      try {
-        const res = await call('GET', 'open');
-        if (!res.ok) return false;
-        return ((await res.json()) as { open?: unknown }).open === true;
-      } catch {
-        return false;
-      }
+      return (await readOpen())?.open === true;
     },
     async providers() {
-      if (!o.enabled) return [];
-      try {
-        const res = await call('GET', 'open');
-        if (!res.ok) return [];
-        const j = (await res.json()) as { providers?: unknown };
-        return Array.isArray(j.providers) ? PROVIDERS.filter((p) => (j.providers as unknown[]).includes(p)) : [];
-      } catch {
-        return [];
-      }
+      const j = await readOpen();
+      return j !== null && Array.isArray(j.providers) ? PROVIDERS.filter((p) => (j.providers as unknown[]).includes(p)) : [];
+    },
+    async queue() {
+      return (await readOpen())?.queue === true;
     },
     async me() {
       if (!o.enabled) return { kind: 'off' };

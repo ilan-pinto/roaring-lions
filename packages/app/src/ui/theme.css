@@ -9191,6 +9191,50 @@ fieldset.rl-versus__maps {
 .rl-versus__cpu-msg[data-tone='bad'] {
   color: var(--bad-text);
 }
+/* GH-2250: Find an opponent (`ui/versus-public.ts`), its states laid out with the host screen's own pieces. */
+.rl-versus__public-lead,
+.rl-versus__public-notice,
+.rl-versus__public-reason,
+.rl-versus__public-waited,
+.rl-versus__public-band,
+.rl-versus__public-count,
+.rl-versus__public-countdown,
+.rl-versus__public-status,
+.rl-versus__public-why {
+  margin: 0;
+  font-family: var(--font-body);
+  line-height: var(--lh-body);
+}
+.rl-versus__public-notice,
+.rl-versus__public-count,
+.rl-versus__public-why,
+.rl-versus__public-reach {
+  font-size: var(--t-s);
+  color: var(--ink-mute);
+}
+.rl-versus__public-why,
+.rl-versus__public-status {
+  min-height: calc(var(--lh-body) * 1em);
+}
+.rl-versus__public-who {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s1) var(--s3);
+  margin: var(--s2) 0;
+}
+.rl-versus__public-who dd {
+  margin: 0;
+}
+.rl-versus__public-reach {
+  margin-inline-start: var(--s2);
+}
+.rl-versus__public-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+  margin-top: var(--s3);
+}
 .rl-versus__open-col {
   display: flex;
   flex-direction: column;
