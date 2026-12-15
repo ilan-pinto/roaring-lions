@@ -114,8 +114,10 @@ describe('the Stores preview: no Buy is ever enabled', () => {
     // The room rule is said once, in the shelf's intro, and names the one network mode that exists.
     expect(host.querySelectorAll('.rl-stores__lede')).toHaveLength(1);
     expect((host.textContent ?? '').match(/room with a friend/g)).toHaveLength(1);
-    // No mode the build does not have (it has no co-op and no skirmish against an AI).
-    expect(host.textContent ?? '').not.toMatch(/co-op|skirmish/i);
+    // No mode the build does not have: it has no co-op. Skirmish against the computer has shipped since GH-2058, and since GH-2362 a
+    // Store special's "What it adds" panel says it joins the camp menu there; the shelf itself names only the room rule.
+    expect(host.textContent ?? '').not.toMatch(/co-op/i);
+    expect(host.textContent ?? '').not.toMatch(/skirmish/i);
     dispose();
   });
 
@@ -555,7 +557,7 @@ describe('GH-1076: the "What it adds" panel', () => {
     dispose();
   });
 
-  it('GH-2045: no Store special names a brigade room; every one of the twelve is campaign only or on the camp menu', () => {
+  it('GH-2045: no Store special names a brigade room; every one of the twelve is on the camp menu or (GH-2362) for skirmish against the computer', () => {
     const specials = Object.values(units)
       .filter((u) => {
         if (u.faction !== 'kdf' || !('unlock' in u)) return false;
@@ -571,7 +573,8 @@ describe('GH-1076: the "What it adds" panel', () => {
       expect(panel.dataset.adds).toBe(id);
       expect(panel.querySelector('[data-where="brigadeRoom"]'), id).toBeNull();
       expect(panel.textContent, id).not.toMatch(/brigade room/i);
-      expect(panel.querySelector('[data-where="campaignOnly"], [data-where="versus"]'), id).not.toBeNull();
+      expect(panel.querySelector('[data-where="skirmish"], [data-where="versus"]'), id).not.toBeNull();
+      expect(panel.querySelector('[data-where="campaignOnly"]'), id).toBeNull();
     }
     dispose();
   });
