@@ -102,7 +102,7 @@ export class Matchmaker {
   private readonly sign: typeof signRequeue;
   private timer: { at: number; handle: unknown } | null = null;
   private chain: Promise<void> = Promise.resolve();
-  /** Offers whose room is being made right now: their row exists (busy, review F5) but the room does not, so a `/state` 404 is not "over". */
+  /** Members (by `memberHash`) whose room is being made right now: `busy` in memory, since no row exists until `matched` is sent (GH-2234 N1). */
   private readonly minting = new Set<string>();
 
   constructor(private readonly ctx: DurableStateLike, private readonly env: Env, options: MatchmakerOptions = {}) {
@@ -195,6 +195,7 @@ export class Matchmaker {
     const secret = this.env.TICKET_SECRET ?? '';
     // The member is in a live public room (from the mint until its end). Asking the room can END it, and ending it can WRITE a
     // cooldown (a face-off leaver, a no-show): so the standing is read AFTER that, never before (review F1).
+    if (this.minting.has(e.att.h)) { this.closeWith(e, 'busy'); return; }   // a room is being made for this member (review F5)
     const live = this.store.busyOffer(e.att.h, now);
     if (live !== null && !(await this.roomIsOver(live, now))) { this.closeWith(e, 'busy'); return; }
     const { started, cooldownUntil } = this.store.standing(e.att.h);
@@ -364,21 +365,24 @@ export class Matchmaker {
     // The seats, the map and the matchup were drawn when the pair was (pairing.ts); the mint draws nothing.
     const [a, b] = pair;
     const seats: [Entry, Entry] = (a.att.offer as Offered).seat === 0 ? [a, b] : [b, a];
+    // Both members are `busy` IN MEMORY for the whole of the mint (review F5): a second socket that arrives during the awaits below
+    // meets `busy`, not an open door. NO row is written yet (GH-2234 N1): a row is `busy` AND the check's due moment, so it exists
+    // only once `matched` has gone to both seats, in the same synchronous step. A restart mid-mint then leaves no row: an offer
+    // whose `matched` never went out can neither penalise a seat that was never told nor hold anyone busy.
+    for (const p of seats) this.minting.add(p.att.h);
+    try {
+      await this.makeAndTell(seats, now);
+    } finally {
+      for (const p of seats) this.minting.delete(p.att.h);
+    }
+  }
+
+  private async makeAndTell(seats: [Entry, Entry], now: number): Promise<void> {
+    const secret = this.env.TICKET_SECRET;
     const drawn = seats[0].att.offer as Offered;
     const qa = seats[0].att.q as Queued;
-    // The row (which IS `busy`) is written BEFORE the room is made, so a member's second socket that arrives during the awaits below
-    // meets `busy` and not an open door (review F5). One write a mint: the poll's moment is set now, and the code only changes after
-    // a collision. It is removed when no room comes of it.
     const offerId = randomHex(16);
-    const code0 = mintCode();
-    this.store.putOffer({ id: offerId, code: code0, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0, outcome: 0, absent: 0 });
-    this.minting.add(offerId);
-    let res: Awaited<ReturnType<typeof mintRoom>>;
-    try {
-      res = await mintRoom(this.env, now, { offerId, code: code0, map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member] });
-    } finally {
-      this.minting.delete(offerId);
-    }
+    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member] });
     // BOTH tokens are signed before either seat is told (S3): a signing failure then leaves nobody told, and the check below, which
     // reads the sockets again, is followed by synchronous sends only. The tickets were both signed with the room.
     let requeues: string[] = [];
@@ -387,21 +391,29 @@ export class Matchmaker {
         requeues = await Promise.all(seats.map((p) => this.sign(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs, offerId)));
       } catch (e) {
         console.error('matchmaker: a requeue token could not be signed, both refused', e instanceof Error ? e.message : String(e));
-        this.store.deleteOffer(offerId);
         for (const p of this.entries().filter((x) => seats.some((s) => s.ws === x.ws) && x.att.offer?.id === drawn.id)) this.closeWith(p, 'unavailable');
         return;
       }
     }
     // Events landed during those awaits (a decline, a close, a replaced socket). Tell nobody `matched` unless BOTH seats still hold
-    // THIS offer and have accepted it: otherwise the room is abandoned (it expires by itself) and its row removed.
+    // THIS offer and have accepted it: otherwise the room is abandoned (it expires by itself) and no row was ever written.
     const mine = seats.map((p) => this.entries().find((e) => e.ws === p.ws));
     const holds = (e: Entry | undefined): e is Entry => e !== undefined && e.att.offer?.id === drawn.id && e.att.offer.accepted;
     if (!res.ok || !mine.every(holds)) {
-      this.store.deleteOffer(offerId);
       if (!res.ok) for (const p of mine) if (p !== undefined && holds(p)) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
       return;
     }
-    if (res.code !== code0) this.store.setCode(offerId, res.code);
+    // The row (which IS `busy`, and the check's moment) and the two `matched` are ONE synchronous step: no await between them, so
+    // the row exists exactly when both seats were told. The moments are the clock NOW, not the wake's start: a late mint in a batch
+    // must not have its check come due before its players can have arrived.
+    const told = this.nowFn();
+    try {
+      this.store.putOffer({ id: offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: told + QUEUE_LIMITS.busyMs, keepUntil: told + QUEUE_LIMITS.busyMs, pollAt: told + POLL_AFTER_MS, tries: 0, outcome: 0, absent: 0 });
+    } catch (e) {
+      console.error('matchmaker: the room could not be recorded, both refused', e instanceof Error ? e.message : String(e));
+      for (const p of mine) this.closeWith(p, 'unavailable');
+      return;
+    }
     for (const [i, p] of seats.entries()) {
       send(p.ws, { t: 'matched', code: res.code, seat: i === 0 ? 0 : 1, ticket: res.tickets[i] as string, requeue: requeues[i] as string });
       shut(p.ws, 1000, 'matched');
@@ -501,7 +513,6 @@ export class Matchmaker {
 
   /** A `busy` member joins: ask the room. Over or gone admits (and clears busy); not over, or unreachable, REFUSES. */
   private async roomIsOver(o: OfferRow, now: number): Promise<boolean> {
-    if (this.minting.has(o.id)) return false;   // the room is being made: its row is there, the room is not yet
     try { return this.applyState(o, await this.fetchState(o), now, false); } catch { return false; }
   }
 

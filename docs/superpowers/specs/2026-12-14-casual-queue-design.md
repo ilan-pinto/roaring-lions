@@ -246,6 +246,12 @@ ruling, 15 Dec):
   who stayed takes none.
 - **And lazily.** A member still `busy` who joins makes the object ask the room once: `over` (or no such room) clears `busy`
   and admits; a live room answers `closed{busy}`.
+- **The row is written when `matched` is sent, not before the room (GH-2234 N1).** The `offer` row is `busy` AND the check's due
+  moment, so it is written in the same synchronous step that tells both seats, after the room is made and both requeue tokens are
+  signed. During the mint itself both members are `busy` in the object's memory (a second socket meets `closed{busy}`). A restart
+  mid-mint (a deploy) therefore leaves no row: an offer whose `matched` never went out cannot penalise a seat that was never told,
+  and holds nobody `busy`. The room it may have made expires by itself. This costs no row: the one write moved, and the
+  collision's `setCode` and the failure paths' delete are gone.
 - **It fails closed, and never strands anyone.** An unreachable room at the 45 s check gives no credit and no penalty, and
   is retried once at the next wake. At a `busy` rejoin it refuses `closed{busy}`. `busy` still expires 35 minutes after the
   mint (§3.4), so no member is held longer than that whatever the room answers.

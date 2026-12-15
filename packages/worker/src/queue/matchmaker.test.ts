@@ -7,7 +7,7 @@ import { verifyTicket } from '../match/ticket';
 import { memberHash, signRequeue } from './keys';
 import { QUEUE_LIMITS } from './protocol';
 import { resetCasualCache } from './casual-mode';
-import type { Att } from './matchmaker';
+import { Matchmaker, type Att } from './matchmaker';
 import type { FakeSocket } from '../match/fake-do';
 
 beforeEach(() => resetCasualCache());
@@ -735,6 +735,32 @@ describe('review F5: the mint is atomic against socket events during its awaits'
     expect(matchedOf(A.ws).code).toBe(q.rooms.requests[0]?.body.code);
     expect(matchedOf(B.ws).code).toBe(q.rooms.requests[0]?.body.code);
     expect(q.rooms.requests).toHaveLength(1);
+  });
+});
+
+describe('GH-2234 N1: a restart that lands mid-mint never penalises a seat that was never told', () => {
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+  it('the room is made, `matched` never goes out (the object dies signing), and the check 45 s later finds no row to penalise', async () => {
+    const q = await makeQueue({ signRequeue: () => new Promise<string>(() => undefined) });   // the object dies here: after the room, before `matched`
+    const A = await q.join(1);
+    const B = await q.join(2);
+    void q.send(A.ws, { t: 'accept' });
+    void q.send(B.ws, { t: 'accept' });
+    for (let i = 0; i < 10; i++) await tick();
+    expect(q.rooms.made.size, 'the room was made: a run with no room proves nothing').toBe(1);
+    const code = [...q.rooms.made.keys()][0] as string;
+    expect(lastOf(A.ws, 'matched')).toBeUndefined();
+    // The deploy: both sockets drop, a NEW object starts over the same storage, and nobody ever reached the room.
+    A.ws.disconnected = true; B.ws.disconnected = true;
+    q.rooms.setPublic(code, { over: true, missing: [0, 1] });
+    q.clock.t += 46_000;
+    const mm2 = new Matchmaker(q.state, q.env, { now: () => q.clock.t, setTimer: () => undefined, clearTimer: () => undefined });
+    await mm2.alarm();
+    const store = mm2['store'];
+    for (const h of [A.h, B.h]) {
+      expect(store.standing(h).cooldownUntil, 'a seat that was never told matched takes no no-show cooldown').toBe(0);
+      expect(store.busyOffer(h, q.clock.t), 'and is not left busy').toBeNull();
+    }
   });
 });
 

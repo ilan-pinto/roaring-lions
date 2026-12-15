@@ -3,7 +3,7 @@
  * and an ENTRY is never here: it lives in its socket's attachment. What is held:
  *   - `member`: the started count (a member leaves the newcomer pool at 5; the row stays at 5, see below) and the cooldown;
  *   - `offer`: a minted room, by `offerId`, with the two member hashes by seat and `busy_until`. It IS `busy`: a member in an
- *     offer whose `busy_until` has not passed cannot queue. One row a pairing, written when the room is made;
+ *     offer whose `busy_until` has not passed cannot queue. One row a pairing, written in the step that tells both seats `matched` (GH-2234 N1: never before, so a restart mid-mint leaves none);
  *   - `nonce`: a spent requeue nonce, 10 minutes.
  * The sweep deletes what has expired and runs on the alarm.
  *
