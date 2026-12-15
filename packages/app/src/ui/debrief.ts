@@ -87,7 +87,7 @@ export interface DebriefOptions {
   speaker?: ReportSpeaker;
   /** A victory's closing narration (`mission.aftermath`). */
   aftermath?: string;
-  /** The end of the war (`campaign-close.ts`): Idit and Shai, alternating,
+  /** The end of the war (`campaign-close.ts`): Gal and Shai, four lines,
    *  on the report of the victory that finished the campaign, and only there. */
   closing?: readonly { plate: string; text: string }[];
   /** The brigade's word on the grade (`grade.tier.N.line`). */

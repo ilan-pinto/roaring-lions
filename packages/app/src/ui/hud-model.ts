@@ -444,18 +444,21 @@ export function stepBeat(index: number, total: number, dir: number): number {
 
 /**
  * The label a `say` line's speaker wears on the commander bar: the plate for
- * the two named voices, or a literal word for the other two --
+ * the three named voices (Shai, Idit and, from Jurf Nadi I, Gal: GH-2176), or
+ * a literal word for the other two --
  * `commander.schema.json`'s own comment on `people`: "net and enemy are not
  * people on this roster -- the HUD names them literally (NET, ENEMY) rather
  * than looking them up here." `.rl-cmd__who`'s own CSS uppercases
  * unconditionally, so the casing returned here is cosmetic either way.
  */
 export function speakerPlate(
-  people: { shai: { plate: string }; idit: { plate: string } },
+  people: { shai: { plate: string }; idit: { plate: string }; gal?: { plate: string } },
   speaker: string
 ): string {
   if (speaker === 'shai') return people.shai.plate;
   if (speaker === 'idit') return people.idit.plate;
+  // Before this branch a `gal` line fell through to the last one and wore ENEMY.
+  if (speaker === 'gal' && people.gal) return people.gal.plate;
   return speaker === 'net' ? t('hud.speaker.net') : t('hud.speaker.enemy');
 }
 
@@ -474,11 +477,12 @@ export function speakerPlate(
  * name).
  */
 export function speakerPortrait(
-  people: { shai: { portrait?: string }; idit: { portrait?: string }; enemy?: { portrait?: string } },
+  people: { shai: { portrait?: string }; idit: { portrait?: string }; gal?: { portrait?: string }; enemy?: { portrait?: string } },
   speaker: string
 ): string | undefined {
   if (speaker === 'shai') return people.shai.portrait;
   if (speaker === 'idit') return people.idit.portrait;
+  if (speaker === 'gal') return people.gal?.portrait;
   if (speaker === 'enemy') return people.enemy?.portrait;
   return undefined;
 }

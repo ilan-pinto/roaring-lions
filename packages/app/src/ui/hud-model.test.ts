@@ -30,6 +30,7 @@ import {
   type ObjectiveView,
 } from './hud-model';
 import { DEADLINE_WARN_TICKS } from './mission-failure';
+import { speakerPlate as speakerPlateOf, speakerPortrait as speakerPortraitOf } from './hud-model';
 
 function obj(over: Partial<ObjectiveView> = {}): ObjectiveView {
   return { id: 'o1', text: 'Hold the west', primary: true, status: 'active', ...over };
@@ -455,5 +456,33 @@ describe('ridersOf (GH-698)', () => {
     };
     // 4 is dead, 3 rides another carrier, and 5 sits past `count`.
     expect(ridersOf(st, 5, 0)).toEqual([1, 2]);
+  });
+});
+
+describe('speakerPlate and speakerPortrait (GH-2176: Gal Sela is a named voice)', () => {
+  type Person = { plate: string; portrait?: string };
+  const people: { shai: Person; idit: Person; gal: Person; enemy: { portrait?: string } } = {
+    shai: { plate: 'Hammai', portrait: 'shai.png' },
+    idit: { plate: 'Zohar', portrait: 'idit.png' },
+    gal: { plate: 'Sela' },
+    enemy: { portrait: 'villain.png' },
+  };
+
+  it('names each of the three people by their own plate', () => {
+    expect(speakerPlateOf(people, 'shai')).toBe('Hammai');
+    expect(speakerPlateOf(people, 'idit')).toBe('Zohar');
+    expect(speakerPlateOf(people, 'gal')).toBe('Sela');
+  });
+
+  it('never labels a gal line ENEMY, which is what the fall-through did before she had a branch', () => {
+    expect(speakerPlateOf(people, 'gal')).not.toBe(speakerPlateOf(people, 'enemy'));
+    expect(speakerPlateOf(people, 'gal')).not.toBe(speakerPlateOf(people, 'net'));
+  });
+
+  it('shows the hatch for Gal while she has no portrait, and never the villain face', () => {
+    expect(speakerPortraitOf(people, 'gal')).toBeUndefined();
+    expect(speakerPortraitOf(people, 'enemy')).toBe('villain.png');
+    const withFace = { ...people, gal: { plate: 'Sela', portrait: 'gal.png' } };
+    expect(speakerPortraitOf(withFace, 'gal')).toBe('gal.png');
   });
 });

@@ -366,6 +366,7 @@
     {
       "id": "the_second_engineer_team_comes_up",
       "label": "Second engineer team comes up the road",
+      "say": { "speaker": "net", "text": "Second engineer team is up the road. Idit, I have the depot at eight structures, as you marked it, and I am counting them down the way you do." },
       "on": {
         "kind": "timer_s",
         "value": 75

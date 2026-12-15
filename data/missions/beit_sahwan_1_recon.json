@@ -10,12 +10,12 @@
   "debrief": {
     "victory": {
       "speaker": "idit",
-      "text": "That is the district on a board for the first time. Everything after this is us choosing where to go into it."
+      "text": "That is the district on a board for the first time, and one hand drew every mark on it. Everything after this is us choosing where to go into it."
     }
   },
-  "briefing": "Nothing in Beit Sahwan is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification. Build the picture before anything moves on the town, and do not get decisively engaged. The battalion has lent you one of everything it owns, so learn what each is for on the way in. Push the drone east and keep the armour back as a screen: what you find and who you bring home is what the brigade fights with next week.",
+  "briefing": "The people taken from the villages round the wire were walked into Beit Sahwan. Nothing in the town is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification. Build the picture before anything moves on the town, and do not get decisively engaged. The battalion has lent you one of everything it owns, so learn what each is for on the way in. Push the drone east and keep the armour back as a screen: what you find and who you bring home is what the brigade fights with next week.",
   "briefing_sections": [
-    {"id": "situation", "text": "Nothing in Beit Sahwan is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification.", "image": "ui/portraits/idit_zohar.png"},
+    {"id": "situation", "text": "The people taken from the villages round the wire were walked into Beit Sahwan. Nothing in the town is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification.", "image": "ui/portraits/idit_zohar.png"},
     {"id": "mission", "text": "Build the picture before anything moves on the town, and do not get decisively engaged."},
     {"id": "execution", "text": "The battalion has lent you one of everything it owns, so learn what each is for on the way in."},
     {"id": "notes", "text": "Push the drone east and keep the armour back as a screen: what you find and who you bring home is what the brigade fights with next week."}

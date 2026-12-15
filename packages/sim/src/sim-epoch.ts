@@ -144,6 +144,11 @@
 // (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
 // before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
 // work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2748736289 } as const;
+// Epoch 10, fingerprint 550963523: the campaign story's mission text (GH-2176 step 3, the lead's copy of 15 Dec), refreshed onto this dev. Text the content
+// pin reads because it does not strip it: `say` lines whose `speaker` moves from `idit` to the new `gal` (45 in the four Mina Sahil missions), and 6 new
+// radio lines. ONE play field moves: `jurf_nadi_1_recon`'s trigger `jn1_gather_north` fires at 10 s, not 2 s (room for a radio line). No pin,
+// `tuning.ts` export or snapshot row moved. Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion);
+// the fingerprint follows the content (2748736289 -> 550963523). On its own branch, at epoch 8, it was 1201610704.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 550963523 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

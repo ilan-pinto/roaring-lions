@@ -7,6 +7,7 @@
   "time_limit_s": 840,
   "start_layout": "assembly",
   "start_front": "E",
+  "aftermath": "Idit logged the families from the village beside the herders, the carriers and the people from the wells. None of them was on the board. Shai read the number at the top every morning, and did not say it.",
   "briefing": "Seven houses in the village are held by militia cells and RPG teams, one team guarding Hallaq's cache, and two technicals wait at the south hide beyond the single ford. People still live in the village, and the civic hall is protected. Take the village and hold it, and kill or capture whoever guards the cache. Walk the people out to the refuge on the road west before the fighting closes it. Holding means no enemy inside the village within six tiles of your people, so a cell you stay six tiles clear of does not stop the clock. Mind what you call in near the civic hall: heavy ordnance there is billed.",
   "briefing_sections": [
     {"id": "situation", "text": "Seven houses in the village are held by militia cells and RPG teams, one team guarding Hallaq's cache, and two technicals wait at the south hide beyond the single ford. People still live in the village, and the civic hall is protected."},
