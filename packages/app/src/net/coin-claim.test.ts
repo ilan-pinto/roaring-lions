@@ -76,6 +76,8 @@ describe('G-V1: a coin-only account in a versus room', () => {
   // Re-read for GH-1889 T3 (turret traverse): every room fields Lavis, whose turret column folds into hash() from tick 0, so all twelve
   // moved, idle room or not; the T2 branch (dev) reads the old ones. Were, in row order, (2332184991, 546846075), (3811230471, 1057606393),
   // (2837525470, 1746508014), (2988762410, 2932931478), (4135369040, 3795790516), (1200664289, 337093325).
+  // With the fold disabled (`if (this.turretLive)` -> `if (false)` in `hash()`) all twelve old values read back (watched): no Lavi engages
+  // in these windows, so the fold alone moved them.
   const BEFORE: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], string | undefined, number, number][] = [
     ['tel_marum', ['kdf', 'kdf'], undefined, 4221626754, 444532758],
     ['tel_marum', ['kdf', 'sarim'], undefined, 1458465130, 3825943920],

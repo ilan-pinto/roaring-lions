@@ -344,7 +344,9 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // single-player one. Were 1980 / 2160.
     // Re-read for GH-1889 T3 (turret traverse, "B+C held": a Lavi's gun waits for its turret): seeds 0 and 1 still play the same game under
     // both tables (side 0 at 2960, side 1 at 2340) and seedOf(2) = 16838 is still the first that differs, the same winner, side 0 by
-    // annihilation: at 1420 ticks under the room's table, at 1760 under the single-player one. Were 1720 / 1380.
+    // annihilation: at 1420 ticks under the room's table, at 1760 under the single-player one. Were 1720 / 1380. These are game lengths,
+    // not hashes, so the fold-disabled mutation does not apply: play moved. Spec 10.9.4 listed this test as a flip; it re-reads here because
+    // its point (the tables decide seedOf(2) differently, the same winner) still holds.
     const seed = seedOf(2);
     expect(seed).toBe(16838);
     expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1420 });

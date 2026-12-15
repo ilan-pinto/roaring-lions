@@ -246,6 +246,41 @@ describe('who claims the slew: slot 0 structure or breach outranks slot 1 ground
     const w = breachWorld(0);
     expect(w.events.filter((e) => e.kind === 'fire' && e.shooter === w.me && e.target === w.man).length).toBeGreaterThan(0);
   });
+
+  // The deferral gives up slot 1's slew claim and shot at a structure, never what the structure does to MOVEMENT (sim-guard's review of
+  // PR 2245): slot 1's structure check still sets `anyTarget` and `engagedClose`, as on dev. A rifleman is garrisoned in a 2 x 2 house
+  // at x 20-21 on the tank's road; another stands in the open 7 tiles south of the road, in the coax's reach (8) and outside its
+  // effective range (4), so he never halts the advance himself. The gun reaches 1.5 tiles. A tank with no turret halts where its coax's
+  // effective range meets the house; the turreted one, whose coax is deferred onto the man in the open, must halt on the same tick.
+  const HOUSE = { id: 'tt_house', hp_per_tile: 260, garrison_slots: 2 };
+  const SHORT_GUN = { ...BREACH_GUN, range_tiles: 2, effective_range_tiles: 1.5 };
+  const LODGER: UnitTypeJson = { ...POST, id: 't_lodger', mobility: { speed_tiles_s: 1.6 }, abilities: ['garrison'] };
+  function haltTick(traverse: number): number {
+    const sim = new Sim({ seed: 0x1889, width: 32, height: 16, capacity: 8 });
+    const ht = sim.addStructureType(HOUSE);
+    const house = sim.addStructure(ht, [2 * 32 + 20, 2 * 32 + 21, 3 * 32 + 20, 3 * 32 + 21]);
+    const lodger = sim.spawn(sim.addUnitType(LODGER), 0, fx.from(22.5), fx.from(2.5));
+    sim.queueCommand({ kind: 'garrison', ids: [lodger], structure: house });
+    for (let k = 0; k < 200 && sim.state.garrisonedIn[lodger] !== house; k++) sim.tick();
+    expect(sim.state.garrisonedIn[lodger]).toBe(house);
+    const man = sim.spawn(sim.addUnitType(POST), 0, fx.from(16.5), fx.from(10.5));
+    const me = sim.spawn(sim.addUnitType(tank(traverse, [SHORT_GUN, SHORT_COAX])), 1, fx.from(5.5), fx.from(3.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [me], x: fx.from(28.5), y: fx.from(3.5) });
+    for (let t = 0; t < 400; t++) {
+      sim.identifyTo(1, man);
+      sim.identifyTo(1, lodger);
+      const was = sim.state.posX[me];
+      sim.tick();
+      if (t > 20 && sim.state.posX[me] === was) return t;
+    }
+    return -1;
+  }
+
+  it('a deferred coax still halts the advance where its reach meets an occupied house, on the tick a tank with no turret does', () => {
+    const plain = haltTick(0);
+    expect(plain).toBeGreaterThan(0);
+    expect(haltTick(30)).toBe(plain);
+  });
 });
 
 describe('who is not gated (D1, D8, F6)', () => {

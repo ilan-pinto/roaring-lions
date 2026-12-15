@@ -27,6 +27,7 @@ describe('the normal arm is the room', () => {
     // Re-pinned 28 Oct 2026 for beit's seat 0 at (4,22) (GH-560 Task 7B): the spawn moved and nothing else. Was 695551139 (helper) and 823410040 (room).
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 4158212441 (beit helper), 1075203618 (beit room), 682632360 (tel, both).
     // Re-read for GH-1889 T3 (turret traverse, "B+C held"): the room fields Lavis, whose turret column folds into hash() from tick 0, so the hash moves with no change to the spawn; the T2 branch (dev) reads the old value. Were: beit helper 918580220, beit room 1503236578, tel helper 3872557148, tel room 3967566699.
+    // With the fold disabled (`if (this.turretLive)` -> `if (false)` in `hash()`) all four old values read back (watched): no Lavi engages in this window, so the fold alone moved them.
     expect(pinWindow('beit_sahwan_outskirts', 'helper').hash).toBe(1683610703);
     // beit's room pin re-pinned 24 Oct 2026 for its seat 1 at (40,23) (GH-561). Was 3227696674.
     // GH-1896: a room (annihilation) switches the aircraft-only end rule on and hash() folds it; the helper world never calls `setAirOnlyRule`, so only the room's pins moved. Was 981645109 (beit) and 3872557148 (tel, which equalled the helper's).

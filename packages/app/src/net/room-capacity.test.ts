@@ -60,6 +60,7 @@ describe('a 256 room builds the world it always built', () => {
       // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 2988762410, 3103468915 and 2843871720 (the second figure of each row, the runtime digest, did not move).
       // Re-read for GH-1889 T3 (turret traverse): every row with a KDF seat fields Lavis, whose turret column folds into the tick-0 hash. Were wadi_tarfan kdf/kdf
       // 1200664289, wadi_tarfan kdf/sarim 2235375372, tel_marum kdf/sarim 3811230471; the digests (the second number) did not move. The T2 branch (dev) reads the old ones.
+      // With the fold disabled (`if (this.turretLive)` -> `if (false)` in `hash()`) all three old values read back (watched): the fold alone moved them.
       ['wadi_tarfan', ['kdf', 'kdf'], 2455962840, 0],
       ['wadi_tarfan', ['kdf', 'sarim'], 2468242239, 3577900654],
       // tel_marum kdf/sarim hash was 4290301113 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).

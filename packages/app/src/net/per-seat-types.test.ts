@@ -198,6 +198,7 @@ describe('per-seat unit types with no sim code (N2-P5, ruling L2)', () => {
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old value reads back (watched). Was 1311563748.
     // Was 2458018554 before GH-1360 S1 (placeOnOpen refuses occupied tiles; the sandbox-seat spawn on beit moved).
     // Re-read for GH-1889 T3 (turret traverse, "B+C held"): the room fields Lavis, whose turret column folds into hash() from tick 0, so the hash moves with no change to the spawn; the T2 branch (dev) reads the old value. Was 1202024034.
+    // With the fold disabled (`if (this.turretLive)` -> `if (false)` in `hash()`) the old value reads back (watched): no Lavi engages in this window, so the fold alone moved it.
     expect(run('beit_sahwan_outskirts', 200, 'base').sim.hash()).toBe(2370940945);
   });
 

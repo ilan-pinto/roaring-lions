@@ -637,7 +637,9 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
     // Re-read for GH-1889 T3 (turret traverse, "B+C held": the two Lavis' guns slew before they fire, and the column folds into hash() from
     // tick 0): the state at tick 1000 moved, runtime digest included (a Lavi's first round leaves later, so the raids' contact plays out
     // differently), the game's result did not (still `mutual` at 1240 and 1400). Were { hash 4037966182, digest 2869811842 } (wadi_tarfan)
-    // and { hash 1044921062, digest 4231359619 } (rujm_sawda); the T2 branch (dev) reads those.
+    // and { hash 1044921062, digest 4231359619 } (rujm_sawda); the T2 branch (dev) reads those. The fold-disabled mutation (`if (this.turretLive)`
+    // -> `if (false)` in `hash()`) cannot isolate the fold here: the raids engage before tick 1000, so play itself moved (watched: it reads
+    // hash 553412077 and 1932601186, the new digests, not the old values).
     wadi_tarfan: { probe: { hash: 3623112586, digest: 1739445526 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
     rujm_sawda: { probe: { hash: 2295184201, digest: 4285149431 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
   } as const;

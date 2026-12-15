@@ -9038,7 +9038,10 @@ export class Sim {
    *  world azimuth (F3, the free hold), so the absolute step lies in [min(0, h - cap), max(0, h + cap)]: a hull that turns faster than
    *  its turret never drags the gun past its target. The shortest arc, fixed point only. Called at most once per turreted unit per
    *  tick, from `stepCombat`, in unit index order. A hull turn made later in the tick (`stepFormationFacing`, `stepMovement`) is not
-   *  credited, so under it the turret keeps its world azimuth for free (F5). */
+   *  credited, so under it the turret keeps its world azimuth for free (F5).
+   *  Known unrealism, accepted by the ruling: the free hold lets the Lavi's hull turn at 40 deg/s under a turret that traverses at only
+   *  30 deg/s against it, so the ring counter-rotates faster than its own rate. No real ring does that; it keeps a turning hull from
+   *  ever dragging the gun off a target, which is what the lead chose B+C held for. */
   private slewTurret(id: number, desired: Fx, hullFrom: Fx): void {
     const cap = this.unitTypes[this.typeIdx[id]].turretPerTick;
     const h = fx.angleDiff(this.facing[id], hullFrom);
@@ -9047,9 +9050,9 @@ export class Sim {
     this.turretFacing[id] = (this.turretFacing[id] + fx.clamp(fx.angleDiff(desired, this.turretFacing[id]), lo, hi)) & 0xffff;
   }
 
-  /** GH-2029: does the turret hold a shot at `bearing` (the bearing to the weapon's OWN target)? Tested after this tick's slew. An
+  /** GH-2029 (`turretHolds` there): does the turret block a shot at `bearing` (the bearing to the weapon's OWN target)? Tested after this tick's slew. An
    *  air target and an indirect weapon are never gated in v1 (design D1, D8). */
-  private turretHolds(id: number, w: WeaponStats, target: number, bearing: Fx): boolean {
+  private turretBlocks(id: number, w: WeaponStats, target: number, bearing: Fx): boolean {
     if (w.isIndirect || (target >= 0 && this.unitTypes[this.typeIdx[target]].isAir)) return false;
     return fx.abs(fx.angleDiff(bearing, this.turretFacing[id])) > TURRET_FIRE_TOL;
   }
@@ -9187,12 +9190,12 @@ export class Sim {
           if (!holdFire) {
             const k = i * 2 + slot;
             const dwelling = this.beamAt[k] === this.tickCount - 1 && this.beamTgt[k] === target;
-            if (!(turreted && !dwelling && this.turretHolds(i, w, target, bearing))) this.stepBeam(i, slot, w, w.beam, target);
+            if (!(turreted && !dwelling && this.turretBlocks(i, w, target, bearing))) this.stepBeam(i, slot, w, w.beam, target);
           }
           continue;
         }
         if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
-        if (turreted && this.turretHolds(i, w, target, bearing)) continue; // GH-2029: the turret is not on this weapon's target yet
+        if (turreted && this.turretBlocks(i, w, target, bearing)) continue; // GH-2029: the turret is not on this weapon's target yet
         this.fireAt(i, slot, w, target);
         if (this.alive[i] === 0) break; // E6: a swarm's last dive ends it; nothing further fires or is written
       }
@@ -9205,7 +9208,6 @@ export class Sim {
           const w = type.weapons[slot];
           if (STRUCT_DAMAGE[w.cls] === 0) continue;
           if (inside && !w.firesFromBuilding) continue;
-          if (slot === 1 && coaxTarget >= 0) continue; // GH-1889: slot 1 has a man in the open; it fires at him below, not at a wall
           const s = this.selectStructureTarget(i, w);
           if (s < 0) continue;
           anyTarget = true;
@@ -9221,6 +9223,9 @@ export class Sim {
           if (this.structDistSq(s, sox, soy) <= this.effSq(i, w)) {
             engagedClose = true;
           }
+          // GH-1889: slot 1 with a man in the open fires at him below, not at this wall; it keeps the wall's `anyTarget` and `engagedClose`
+          // above (they steer movement, as on dev) and gives up only the slew claim and the shot.
+          if (slot === 1 && coaxTarget >= 0) continue;
           if (slot === 0) this.curStructure[i] = s;
           const [tx, ty] = this.nearestStructTile(s, sox, soy);
           let sBearing: Fx = 0;
@@ -9233,7 +9238,7 @@ export class Sim {
             turretSlewed = true;
           }
           if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
-          if (turreted && this.turretHolds(i, w, -1, sBearing)) continue; // GH-2029
+          if (turreted && this.turretBlocks(i, w, -1, sBearing)) continue; // GH-2029
           this.fireAtStructure(i, slot, w, s, tx, ty);
           if (this.alive[i] === 0) break;
         }
@@ -9263,11 +9268,11 @@ export class Sim {
               const w = type.weapons[slot];
               if (STRUCT_DAMAGE[w.cls] === 0) continue;
               if (inside && !w.firesFromBuilding) continue;
-              if (slot === 1 && coaxTarget >= 0) continue; // GH-1889: as in the structure path
               const dSq = this.structDistSq(s, this.posX[i], this.posY[i]);
               if (dSq > this.reachSq(i, w) || dSq < w.minRangeSq) continue;
               engagedClose = true;
               breaching = true;
+              if (slot === 1 && coaxTarget >= 0) continue; // GH-1889: as in the structure path (the brace flags stay, the claim and shot go)
               if (slot === 0) this.curStructure[i] = s;
               let bBearing: Fx = 0;
               if (slot === 0 || turreted) bBearing = fx.atan2(fx.sub(ty, this.posY[i]), fx.sub(tx, this.posX[i]));
@@ -9279,7 +9284,7 @@ export class Sim {
                 turretSlewed = true;
               }
               if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
-              if (turreted && this.turretHolds(i, w, -1, bBearing)) continue; // GH-2029
+              if (turreted && this.turretBlocks(i, w, -1, bBearing)) continue; // GH-2029
               this.fireAtStructure(i, slot, w, s, tx, ty);
               if (this.alive[i] === 0) break;
             }
@@ -9295,7 +9300,7 @@ export class Sim {
           turretSlewed = true;
         }
         const w1 = type.weapons[1];
-        if (this.cooldown[i * 2 + 1] <= 0 && !holdFire && !this.turretHolds(i, w1, coaxTarget, coaxBearing)) {
+        if (this.cooldown[i * 2 + 1] <= 0 && !holdFire && !this.turretBlocks(i, w1, coaxTarget, coaxBearing)) {
           this.fireAt(i, 1, w1, coaxTarget);
           if (this.alive[i] === 0) continue;
         }
