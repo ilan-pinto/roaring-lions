@@ -43,6 +43,14 @@ describe('readCapped (GH-2348)', () => {
     expect(await readCapped(req, 6)).toStrictEqual(new Uint8Array([1, 2, 3, 4, 5, 6]));
   });
 
+  it('returns bytes that are not UTF-8 exactly as sent, a character split across chunks included (a gzip body is not text)', async () => {
+    // 0xc3 0xa9 is "é" split over two chunks; 0xff is never valid UTF-8. A text round-trip would give 0xef 0xbf 0xbd for it.
+    const { req } = counting([[0xc3], [0xa9, 0xff]]);
+    expect(await readCapped(req, 3)).toStrictEqual(new Uint8Array([0xc3, 0xa9, 0xff]));
+    const gzipHead = counting([[0x1f, 0x8b, 0x08, 0x00], [0x00, 0x00, 0x00, 0x00, 0x00, 0xff]]);
+    expect(await readCapped(gzipHead.req, 10)).toStrictEqual(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff]));
+  });
+
   it('cancels the stream once over the cap, and pulls no further', async () => {
     const { req, seen } = counting([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10], [11, 12]]);
     expect(await readCapped(req, 6)).toBeNull();

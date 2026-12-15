@@ -45,4 +45,12 @@ describe('originAllowed (GH-2348)', () => {
     expect(originAllowed(req('https://a.example.evil.example'), e)).toBe(false);
     expect(originAllowed(req('http://a.example'), e)).toBe(false);
   });
+
+  it('refuses a trailing slash and a prefix look-alike, of its own origin and of a listed one', () => {
+    const e = env('https://a.example');
+    expect(originAllowed(req('https://rl.example/'), e)).toBe(false);
+    expect(originAllowed(req('https://a.example/'), e)).toBe(false);
+    expect(originAllowed(req('https://evil-rl.example'), e)).toBe(false);
+    expect(originAllowed(req('https://evil-a.example'), e)).toBe(false);
+  });
 });
