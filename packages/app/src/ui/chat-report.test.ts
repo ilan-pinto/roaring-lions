@@ -50,7 +50,7 @@ describe('reportDialog', () => {
     const items = [...document.querySelectorAll('.rl-report__line')].map((e) => e.textContent);
     expect(items).toEqual(['Them: <b>rude</b>', 'Me: stop']);
     expect(document.querySelector('.rl-report__line b')).toBeNull();
-    expect(q('.rl-report__sends').textContent).toMatch(/Nothing names you but a random code this browser uses for feedback/);
+    expect(q('.rl-report__sends').textContent).toMatch(/Nothing names you but a random code your game makes for each visit, and none if usage reports are off\. That code also labels the visit's anonymous usage reports, but a report is never shown beside them\./);
     expect(q('.rl-report__sends summary').textContent).toContain('2 messages');
   });
 

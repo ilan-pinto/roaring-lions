@@ -249,6 +249,9 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
   });
 });
 
+/** GH-2249 (review S2): the retention pass's cost against every worst backlog at once, as MEASURED (a literal, not a sum of constants). */
+const MEASURED_RETENTION_WORST = 27;
+
 describe('GH-1417: each pass is metered on its own and stays strictly under 50; every delete the privacy page promises daily runs on both', () => {
   const ODD = 20_001 * DAY + 3_600_000; // dayOf 20001: odd
   const EVEN = ODD + DAY;
@@ -401,6 +404,22 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
     reset(w);
     await runCronPass(w.env, NOW, 'retention');
     expect(reportsLeft(w.tel)).toBe(0);
+  });
+
+  // GH-2249 (review S2): the retention pass METERED at its worst, not only summed from constants. Every telemetry and account backlog
+  // at its worst (WORST), 1,200 privacy requests (both trim batches) and a report backlog past one run's limit, all at once.
+  it('the retention pass against every worst backlog at once costs exactly 27 statements, measured, and stays under 50', async () => {
+    const w = await world(WORST);
+    seedPrivacy(w.tel, 1200);
+    seedReports(w.tel, PURGE_REPORT_LIMIT + 500);
+    reset(w);
+    await runCronPass(w.env, NOW, 'retention');
+    expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
+    expect(w.meter.n, w.meter.log.join('\n')).toBe(MEASURED_RETENTION_WORST);
+    expect(w.meter.n).toBeLessThan(LIMIT);
+    // Each backlog was really there and really worked on: the trim ran both batches, and the report delete took a full limit.
+    expect(w.meter.log.filter((l) => /UPDATE feedback SET contact = NULL, player = NULL/.test(l))).toHaveLength(PURGE_PRIVACY_BATCHES);
+    expect(reportsLeft(w.tel)).toBe(500);
   });
 
   it('the main pass never selects a report: against the worst backlogs plus expired reports it costs exactly what it does without them, and every report stays whole', async () => {

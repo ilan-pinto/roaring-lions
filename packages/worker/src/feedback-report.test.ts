@@ -3,7 +3,8 @@
 // the feedback switch, never makes it a GitHub issue link, and refuses every id a report must not carry.
 import { describe, expect, it } from 'vitest';
 import { handleFeedback } from './feedback-ingest';
-import { RETENTION_MS, applyFeedbackAction, feedbackDetail, purgeExpired, purgeReports, setFeedbackOpen } from './feedback-triage';
+import { RETENTION_MS, applyFeedbackAction, feedbackDetail, listFeedback, parseFeedbackFilter, purgeExpired, purgeReports, setFeedbackOpen } from './feedback-triage';
+import { handleIngest } from './ingest';
 import { FEEDBACK_HTML } from './feedback-page';
 import { openTestD1 } from './test-d1';
 import type { Env } from './d1';
@@ -171,6 +172,84 @@ describe('triage: a report is read on /stats and never filed as a GitHub issue',
     await h.post({ v: 1, t: NOW, source: 'pause', category: 'idea', text: 'more routes', build: '0.133.11', context: {} });
     const d = await feedbackDetail(h.env, 1, ORIGIN);
     expect(d?.issue?.url).toContain('https://github.com/');
+  });
+});
+
+// GH-2249, review S1: the code keeps the copy's promise ("a report is never shown beside" the visit's usage reports or other feedback).
+// The reporter's session sits beside a note of theirs that carries a tester label and a contact, and telemetry that carries their
+// persistent player id. None of it reaches the report's detail or the list row, and the report reaches none of theirs.
+describe('a report is never joined to its session (review S1)', () => {
+  const TESTER = 'dana-tester';
+  const CONTACT = 'dana@example.org';
+  async function seeded() {
+    const h = setup();
+    const ev = (t: number, extra: Record<string, unknown>) => ({ v: 1, player: PLAYER, session: S1, build: '0.133.11', t, ...extra });
+    const ingest = await handleIngest(
+      new Request(`${ORIGIN}/api/events`, {
+        method: 'POST',
+        body: JSON.stringify({ events: [ev(NOW - 9 * MIN, { type: 'mission_start', mission: 'beit_sahwan_2_foothold', replay: false })] }),
+      }),
+      h.env,
+      NOW
+    );
+    expect(ingest.status).toBeLessThan(300);
+    // The same browser's ordinary note: it names its tester and contact, and carries the player id.
+    const note = await h.post({ v: 1, t: NOW - 5 * MIN, source: 'pause', category: 'idea', text: 'more routes', build: '0.133.11', session: S1, player: PLAYER, tester: TESTER, contact: CONTACT, context: {} }, NOW - 5 * MIN);
+    expect(note.status).toBe(201);
+    expect((await h.post(REPORT)).status).toBe(201);
+    const ids = h.rows().map((r) => [r.category, r.id] as const);
+    const noteId = Number(ids.find(([c]) => c === 'idea')?.[1]);
+    const reportId = Number(ids.find(([c]) => c === 'report')?.[1]);
+    // The fixture really does hold what must not leak: telemetry with the player id, and the note with tester and contact, on S1.
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM events_all WHERE session = ?').get(S1)).toEqual({ n: 1 });
+    expect(h.rows().find((r) => r.id === noteId)).toMatchObject({ session: S1, player: PLAYER, tester: TESTER, contact: CONTACT });
+    return { h, noteId, reportId };
+  }
+  const leaks = (v: unknown): string[] => {
+    const text = JSON.stringify(v);
+    return [TESTER, CONTACT, PLAYER, PLAYER.slice(0, 8), S1, S1.slice(0, 8), 'mission_start', 'FB-'].filter((x) => text.includes(x));
+  };
+
+  it('the report\'s detail shows no session, no timeline, no telemetry and none of the session\'s other notes', async () => {
+    const { h, reportId } = await seeded();
+    const d = await feedbackDetail(h.env, reportId, ORIGIN);
+    expect(d?.category).toBe('report');
+    expect(d?.timeline).toEqual([]);
+    expect(d?.session).toBeNull();
+    // Everything but its own ref (FB-000n, which names nothing) and its own evidence.
+    expect(leaks({ ...d, ref: '' })).toEqual([]);
+  });
+
+  it('the report\'s detail page, as the stats page paints it, carries none of it either', async () => {
+    const { h, reportId } = await seeded();
+    const d = await feedbackDetail(h.env, reportId, ORIGIN);
+    const script = FEEDBACK_HTML.slice(FEEDBACK_HTML.indexOf('<script'), FEEDBACK_HTML.lastIndexOf('</script>'));
+    const src = script.slice(script.indexOf('function kvRow'), script.indexOf('\nfunction paintSwitch'));
+    const paint = new Function(
+      'const esc=(s)=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");const when=()=>"";const clock=()=>"";' + src + ';return detailHtml;',
+    )() as (d: unknown) => string;
+    const html = paint(d);
+    expect(html).toContain('you are rubbish');
+    expect(leaks(html.replace(/FB-\d+/g, ''))).toEqual([]);
+  });
+
+  it('the report\'s list row shows no session, so it cannot be read across to the same session\'s notes', async () => {
+    const { h, reportId, noteId } = await seeded();
+    const list = await listFeedback(h.db, parseFeedbackFilter(new URL(`${ORIGIN}/stats/feedback?status=all`)));
+    const report = list.rows.find((r) => r.id === reportId);
+    expect(report?.session).toBeNull();
+    expect(leaks({ ...report, ref: '' })).toEqual([]);
+    // The ordinary note keeps its short session (only the report is cut off from it).
+    expect(list.rows.find((r) => r.id === noteId)?.session).toBe(S1.slice(0, 8));
+  });
+
+  it('the report never appears in the timeline of the same session\'s other notes', async () => {
+    const { h, noteId, reportId } = await seeded();
+    const d = await feedbackDetail(h.env, noteId, ORIGIN);
+    const ids = (d?.timeline ?? []).map((e) => e.feedbackId);
+    expect(ids).toContain(noteId);
+    expect(ids).not.toContain(reportId);
+    expect(d?.timeline.map((e) => e.type)).toEqual(['mission_start', 'feedback']);
   });
 });
 

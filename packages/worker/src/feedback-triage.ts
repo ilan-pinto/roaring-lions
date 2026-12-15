@@ -144,7 +144,8 @@ export async function listFeedback(db: D1Like, f: FeedbackFilter) {
       receivedAt: r.received_at,
       tester: r.tester,
       who: r.tester ?? 'anonymous',
-      session: short(r.session),
+      // GH-2249 (review S1): a report's session is never shown, so the list cannot be read across to the same session's notes.
+      session: r.category === 'report' ? null : short(r.session),
       category: r.category,
       mission: r.mission,
       rating: r.rating,
@@ -193,7 +194,10 @@ async function replaySummary(db: D1Like, r: Row) {
 }
 
 /** The `events` rows of this row's session, oldest first, with every feedback
- *  row from the same session interleaved (the join the spec's §5.3 asks for). */
+ *  row from the same session interleaved (the join the spec's §5.3 asks for).
+ *  GH-1417 S3 (GH-2249, review S1): a REPORT is never one of those rows. A report names its sender by the session alone, so
+ *  it must not sit beside that session's other notes (which can carry a tester label or a contact); `feedbackDetail` gives a
+ *  report no timeline at all, for the same reason. */
 export async function sessionTimeline(db: D1Like, session: string | null) {
   if (session === null) return [];
   const events = await db
@@ -204,7 +208,7 @@ export async function sessionTimeline(db: D1Like, session: string | null) {
     .bind(session)
     .all<{ t: number; type: string; mission: string | null; result: string | null }>();
   const notes = await db
-    .prepare('SELECT id, t, mission FROM feedback WHERE session = ? ORDER BY t ASC LIMIT 50')
+    .prepare("SELECT id, t, mission FROM feedback WHERE session = ? AND category <> 'report' ORDER BY t ASC LIMIT 50")
     .bind(session)
     .all<{ id: number; t: number; mission: string | null }>();
   return [
@@ -217,6 +221,9 @@ export async function feedbackDetail(env: Env, id: number, origin: string) {
   const r = await getRow(env.DB, id);
   if (!r) return null;
   const context = parseContext(r.context);
+  // GH-1417 S3 (GH-2249, review S1): a report's session exists for its rate limit and is never shown or joined. No session
+  // on the page, so no timeline, no telemetry (which carries the persistent player id) and none of the session's other notes.
+  const isReport = r.category === 'report';
   // GH-1417 C2: a privacy request is private. No GitHub link is built for it, so no URL can carry it anywhere.
   // GH-1417 S3: a report holds the other player's chat lines, and the repository is public: its link is empty, never built.
   const issue: IssueLink | null = r.category === 'privacy' ? null : r.category === 'report' ? { url: '', title: '', body: '', truncated: false } : buildIssueLink(
@@ -234,7 +241,7 @@ export async function feedbackDetail(env: Env, id: number, origin: string) {
     who: r.tester ?? 'anonymous',
     tester: r.tester,
     player: short(r.player),
-    session: short(r.session),
+    session: isReport ? null : short(r.session),
     contact: r.contact,
     build: r.build,
     commit: r.commit,
@@ -255,7 +262,7 @@ export async function feedbackDetail(env: Env, id: number, origin: string) {
     shot: r.shot_bytes !== null,
     replay: await replaySummary(env.DB, r),
     issue,
-    timeline: await sessionTimeline(env.DB, r.session),
+    timeline: isReport ? [] : await sessionTimeline(env.DB, r.session),
   };
 }
 
