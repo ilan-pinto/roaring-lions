@@ -21,7 +21,9 @@
  *    compiled with their real objects (instancing, skinning, shadow flags), but it never runs the shadow pass. Each shadow-casting
  *    part's depth program is warmed through a stand-in built the way `WebGLShadowMap.getDepthMaterial` builds the one it draws
  *    with (`shadowDepthStandIn`), compiled from an orthographic camera like the sun's. A stand-in is kept for the renderer's life:
- *    three releases a program when the last material holding it is disposed.
+ *    three releases a program when the last material holding it is disposed. A part with its own `customDepthMaterial` (the debris
+ *    pool) is compiled on that material, but `getDepthMaterial` writes the part's side (flipped), `visible` and `wireframe` onto it
+ *    before every shadow draw, so the warm sets the same three for the compile (`shadowSideOf`) and puts them back after.
  */
 import * as THREE from 'three';
 
@@ -38,6 +40,11 @@ const SHADOW_SIDE: Record<number, THREE.Side> = {
   [THREE.BackSide]: THREE.FrontSide,
   [THREE.DoubleSide]: THREE.DoubleSide,
 };
+
+/** The side `WebGLShadowMap.getDepthMaterial` gives the depth material of a part drawn with `material`. */
+export function shadowSideOf(material: THREE.Material, vsm: boolean): THREE.Side {
+  return material.shadowSide !== null ? material.shadowSide : vsm ? material.side : SHADOW_SIDE[material.side];
+}
 
 /**
  * The depth material `WebGLShadowMap.getDepthMaterial` draws `material` with for a directional or spot light: a `MeshDepthMaterial`
@@ -56,7 +63,7 @@ export function shadowDepthStandIn(material: THREE.Material, vsm: boolean): THRE
   out.name = 'rl-warm-depth';
   out.visible = src.visible;
   out.wireframe = src.wireframe === true;
-  out.side = src.shadowSide !== null ? src.shadowSide : vsm ? src.side : SHADOW_SIDE[src.side];
+  out.side = shadowSideOf(src, vsm);
   out.alphaMap = src.alphaMap ?? null;
   out.alphaTest = src.alphaToCoverage ? 0.5 : src.alphaTest;
   out.map = src.map ?? null;
@@ -88,11 +95,22 @@ function depthKey(mesh: THREE.Mesh, d: THREE.MeshDepthMaterial): string {
   ].join('|');
 }
 
-/** The highest program id three has handed out, plus one: how many it has compiled (ids are never reused). */
-export function programsCompiled(renderer: THREE.WebGLRenderer): number {
+/** The highest id among this renderer's programs (-1 for none). Ids are never reused, so a program with a higher id is newer. */
+export function topProgramId(renderer: THREE.WebGLRenderer): number {
   let top = -1;
   for (const p of (renderer.info as Partial<THREE.WebGLInfo> | undefined)?.programs ?? []) if (p.id > top) top = p.id;
-  return top + 1;
+  return top;
+}
+
+/**
+ * How many of this renderer's programs are newer than `top` (a `topProgramId` read). Counted as programs, not as an id
+ * difference: three numbers programs from ONE counter shared by every renderer on the page, so on a renderer that has drawn
+ * nothing yet an id difference also counts what the page's other renderers compiled (a first warm read 62 for its 4).
+ */
+export function programsSince(renderer: THREE.WebGLRenderer, top: number): number {
+  let n = 0;
+  for (const p of (renderer.info as Partial<THREE.WebGLInfo> | undefined)?.programs ?? []) if (p.id > top) n++;
+  return n;
 }
 
 export class ProgramWarmer {
@@ -108,6 +126,8 @@ export class ProgramWarmer {
   /** Programs compiled by `warm`, summed, and the wall time it took: the load-time cost GH-2217 reports. */
   compiled = 0;
   ms = 0;
+  /** The same two per `warm` key, so a caller can tell one group's cost from the rest (the blast pools' `fx:` keys). */
+  readonly byKey = new Map<string, { programs: number; ms: number }>();
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {}
 
@@ -129,10 +149,11 @@ export class ProgramWarmer {
     // A renderer that cannot compile (the unit tests' stand-in WebGLRenderer) is skipped, not faked.
     if (typeof r.compile !== 'function' || typeof r.getRenderTarget !== 'function' || typeof r.setRenderTarget !== 'function') return 0;
     const t0 = performance.now();
-    const before = programsCompiled(r);
+    const before = topProgramId(r);
     const previous = r.getRenderTarget();
     const vsm = r.shadowMap.type === THREE.VSMShadowMap;
     const swaps: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+    const customs: [THREE.Material, THREE.Side, boolean, boolean][] = [];
     try {
       r.setRenderTarget(this.target);
       r.compile(root, camera, scene);
@@ -150,6 +171,12 @@ export class ProgramWarmer {
         let depth: THREE.Material;
         if (mesh.customDepthMaterial !== undefined) {
           depth = mesh.customDepthMaterial;
+          const d = depth as THREE.Material & { wireframe?: boolean };
+          const src = mesh.material as THREE.Material & { wireframe?: boolean };
+          customs.push([depth, depth.side, depth.visible, d.wireframe === true]);
+          depth.side = shadowSideOf(src, vsm);
+          depth.visible = src.visible;
+          d.wireframe = src.wireframe === true;
         } else {
           const candidate = shadowDepthStandIn(mesh.material, vsm);
           const k = depthKey(mesh, candidate);
@@ -168,11 +195,18 @@ export class ProgramWarmer {
       if (swaps.length > 0) r.compile(root, this.shadowCamera, scene);
     } finally {
       for (const [mesh, material] of swaps) mesh.material = material;
+      for (const [m, side, visible, wireframe] of customs) {
+        m.side = side;
+        m.visible = visible;
+        (m as THREE.Material & { wireframe?: boolean }).wireframe = wireframe;
+      }
       r.setRenderTarget(previous);
     }
-    const n = programsCompiled(r) - before;
+    const n = programsSince(r, before);
+    const ms = performance.now() - t0;
     this.compiled += n;
-    this.ms += performance.now() - t0;
+    this.ms += ms;
+    this.byKey.set(key, { programs: n, ms });
     return n;
   }
 
