@@ -526,7 +526,7 @@ def _drop_shared_caps(drop_from, keep, label):
     return len(dropped)
 
 
-def _fill_holes(ob, label, sink=0.0, inset=0.0):
+def _fill_holes(ob, label, sink=0.0, inset=0.0, ring_record=None):
     """Cap every closed boundary loop, one `triangle_fill` call per loop --
     NOT one call across the whole boundary edge set, which silently returns
     zero faces on this mesh's multi-island boundary (see module docstring).
@@ -537,6 +537,13 @@ def _fill_holes(ob, label, sink=0.0, inset=0.0):
     bm.edges.ensure_lookup_table()
     loops = _trace_boundary_loops(bm)
     print(f"[{label}] {len(loops)} boundary loop(s), lengths={[len(e) for e, _ in loops]}")
+    # GH-2281: the sink and inset move the turret RING only, the longest closed loop. Any other loop here is a hole in
+    # the Meshy skin (a rear-roof flap on the turret, gaps in the hull) that no other part shares, and a moved lid on
+    # one of those stands proud of the surface (the first cut moved a 4-edge flap's lid 12 mm out, into turret_metal).
+    closed_loops = [le for le, c in loops if c and len(le) >= 3]
+    ring = max(closed_loops, key=len) if (sink or inset) and closed_loops else None
+    if ring_record is not None:
+        ring_record[label] = len(ring) if ring is not None else 0
     for loop_edges, closed in loops:
         if not closed or len(loop_edges) < 3:
             print(f"[{label}]   skip loop len={len(loop_edges)} closed={closed}")
@@ -546,7 +553,7 @@ def _fill_holes(ob, label, sink=0.0, inset=0.0):
                 f"[{label}] boundary loop of {len(loop_edges)} edges exceeds MAX_SANE_LOOP "
                 f"({MAX_SANE_LOOP}) -- this is not a small cap fix, stop and re-examine the cut"
             )
-        if sink or inset:
+        if loop_edges is ring:
             # GH-2281: pull the lid into its own part, so the other side's lid can never coincide with it. The sink
             # (along z) parts the flat stretches; the inset (toward the loop's centre, in xy) parts the steep ones, which
             # a z move alone leaves in their own plane.
@@ -715,8 +722,12 @@ def export():
 
     # GH-2281: the one seam that turns. Each lid sits SEAM_SINK_M inside its own part (model units here, before the bake).
     # The turret's lid goes twice as far in as the hull's, so their steep stretches stay SEAM_SINK_M apart too.
-    _fill_holes(turret_obj, "turret", sink=SEAM_SINK_M / mpu, inset=2 * SEAM_SINK_M / mpu)
-    _fill_holes(hull_obj, "hull", sink=-SEAM_SINK_M / mpu, inset=SEAM_SINK_M / mpu)
+    rings = {}
+    _fill_holes(turret_obj, "turret", sink=SEAM_SINK_M / mpu, inset=2 * SEAM_SINK_M / mpu, ring_record=rings)
+    _fill_holes(hull_obj, "hull", sink=-SEAM_SINK_M / mpu, inset=SEAM_SINK_M / mpu, ring_record=rings)
+    if not rings["turret"] or rings["turret"] != rings["hull"]:
+        raise SystemExit(f"GH-2281: the turret ring is not one loop shared by both sides ({rings}); stop and re-examine the cut")
+    print(f"GH-2281: the turret ring is one {rings['turret']}-edge loop on both sides; only it is sunk and inset")
     print(f"[mbt_lavi] post-fill hull faces={len(hull_obj.data.polygons)} turret faces={len(turret_obj.data.polygons)}")
 
     # Pivot, in the SOURCE (pre-rotation) coordinate frame -- rotated below

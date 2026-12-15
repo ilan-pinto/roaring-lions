@@ -11,9 +11,13 @@
  *     stacked layers.
  * The exporter now keeps one cap at a static seam, sinks and insets both lids at the turret ring (the one seam that turns),
  * and drops every triangle its own plane-mates wholly cover. What is left is PARTIAL overlap between Meshy source faces
- * (mostly the deck under the engine plate at 0.52 m, hidden from the 30 degree camera), pinned below as a RATCHET: the
- * counts may only fall, and a change that lowers one lowers its ceiling in the same commit. `mbt_lavi_camo` and
- * `officer_armour` carry the same hull because both are cut from the shipped `mbt_lavi.glb`.
+ * (mostly the deck under the engine plate at 0.52 m, hidden from the 30 degree camera), PINNED EXACTLY below: a change
+ * that moves a count changes its pin in the same commit, and says why. `mbt_lavi_camo` and `officer_armour` carry the
+ * same hull because both are cut from the shipped `mbt_lavi.glb`.
+ *
+ * Two more checks. The turret turns, so the hull/turret pins hold at three more yaws about `turret_pivot`, not only at
+ * the export's rest pose. And the seam work moves only the turret ring: each live mesh keeps its connected-component
+ * count from before GH-2281 (a lid moved on the wrong loop once lifted a rear-roof flap into `turret_metal`).
  *
  * The oracle is independent of the exporter: its own reader, its own polygon clip, and literal thresholds (it imports
  * nothing from the code under test). It reads the GLBs under `art/meshes/vehicles/`, in the shipped 1.18x frame, and puts
@@ -35,12 +39,12 @@ const MESHES = ['hull_hull', 'hull_rubber', 'turret_hull', 'turret_metal'] as co
  * hull_hull x turret_metal 14, turret_hull x turret_metal 17. These are what is left (see the header); none may rise.
  * The hull/turret seam, the one that turns, reads 0 and must stay 0.
  */
-const RATCHET: Record<string, number> = {
-  hull_hull: 32,
-  'hull_hull x hull_rubber': 2,
+const PINNED: Record<string, number> = {
+  hull_hull: 31,
+  'hull_hull x hull_rubber': 0,
   'hull_hull x turret_hull': 0,
   'hull_hull x turret_metal': 4,
-  hull_rubber: 7,
+  hull_rubber: 3,
   'hull_rubber x turret_hull': 0,
   'hull_rubber x turret_metal': 0,
   turret_hull: 0,
@@ -48,11 +52,24 @@ const RATCHET: Record<string, number> = {
   turret_metal: 0,
 };
 /**
- * Per vehicle, where it differs from `RATCHET`: `officer_armour`'s own command parts (`export_officer_armour.py`'s cupola,
+ * Per vehicle, where it differs from `PINNED`: `officer_armour`'s own command parts (`export_officer_armour.py`'s cupola,
  * mast and whips, merged into `turret_metal`) overlap in 34 pairs, 0.0115 m^2. Not the Lavi's hull, and the same before
  * and after GH-2281; pinned so they cannot grow.
  */
-const RATCHET_BY_ID: Partial<Record<(typeof IDS)[number], Record<string, number>>> = { officer_armour: { turret_metal: 34 } };
+const PINNED_BY_ID: Partial<Record<(typeof IDS)[number], Record<string, number>>> = { officer_armour: { turret_metal: 34 } };
+/** Turret yaws, degrees about `turret_pivot`'s up axis, at which the turret must still tie with no hull face. */
+const TURRET_YAWS = [37, 90, 180] as const;
+/** Vertices this close (metres, per axis) are one vertex when counting connected components. */
+const WELD = 1e-5;
+/**
+ * Connected components per live mesh, as dev read them before GH-2281 (`origin/dev` at ab0fb0bfb), with vertices welded
+ * at `WELD`. The seam work must not split, merge or move a piece between meshes.
+ */
+const COMPONENTS: Record<(typeof IDS)[number], Record<string, number>> = {
+  mbt_lavi: { hull_hull: 16, hull_rubber: 15, turret_hull: 1, turret_metal: 5 },
+  mbt_lavi_camo: { hull_hull: 270, hull_rubber: 15, turret_hull: 113, turret_metal: 5 },
+  officer_armour: { hull_hull: 16, hull_rubber: 15, turret_hull: 3, turret_metal: 14 },
+};
 /** |cos| between two face normals above which they are one plane's. */
 const PARALLEL_COS = 0.9999;
 /** Off-plane distance, metres, that still counts as one plane (0.1 mm). */
@@ -108,8 +125,19 @@ const apply = (m: M4, p: V3): V3 => [
   m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
 ];
 
-/** Each live mesh's triangles, in the vehicle's frame (its node chain applied; nodes named WRECK_* are skipped). */
-function readTriangles(file: string): Map<string, Tri[]> {
+/** A rotation of `deg` degrees about +Y (glTF's up), as a column-major matrix. */
+function yaw(deg: number): M4 {
+  const r = (deg * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1];
+}
+
+/**
+ * Each live mesh's triangles, in the vehicle's frame (its node chain applied; nodes named WRECK_* are skipped). With
+ * `turretYaw`, the node `turret_pivot` is turned by that many degrees about its own up axis, as the game turns it.
+ */
+function readTriangles(file: string, turretYaw = 0): Map<string, Tri[]> {
   const b = readFileSync(file);
   const jsonLength = b.readUInt32LE(12);
   const json = JSON.parse(b.subarray(20, 20 + jsonLength).toString('utf8')) as Gltf;
@@ -136,9 +164,12 @@ function readTriangles(file: string): Map<string, Tri[]> {
   };
   const parent = new Map<number, number>();
   json.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => parent.set(c, i)));
+  const pivot = json.nodes.findIndex((n) => n.name === 'turret_pivot');
+  if (turretYaw !== 0 && pivot < 0) throw new Error(`${file}: no turret_pivot node to turn`);
+  const local = (i: number): M4 => (i === pivot && turretYaw !== 0 ? mul(nodeMatrix(json.nodes[i]), yaw(turretYaw)) : nodeMatrix(json.nodes[i]));
   const world = (i: number): M4 => {
     const p = parent.get(i);
-    return p === undefined ? nodeMatrix(json.nodes[i]) : mul(world(p), nodeMatrix(json.nodes[i]));
+    return p === undefined ? local(i) : mul(world(p), local(i));
   };
   const out = new Map<string, Tri[]>();
   for (const [mi, mesh] of json.meshes.entries()) {
@@ -168,6 +199,35 @@ function readTriangles(file: string): Map<string, Tri[]> {
     out.set(mesh.name, tris);
   }
   return out;
+}
+
+/** Connected components of a triangle set, its vertices welded at `WELD`. */
+function components(tris: readonly Tri[]): number {
+  const id = new Map<string, number>();
+  const up: number[] = [];
+  const find = (x: number): number => {
+    while (up[x] !== x) {
+      up[x] = up[up[x]];
+      x = up[x];
+    }
+    return x;
+  };
+  const vid = (p: V3): number => {
+    const k = p.map((c) => Math.round(c / WELD)).join(',');
+    let v = id.get(k);
+    if (v === undefined) {
+      v = up.length;
+      up.push(v);
+      id.set(k, v);
+    }
+    return v;
+  };
+  for (const t of tris) {
+    const [a, b, c] = t.p.map(vid);
+    up[find(b)] = find(a);
+    up[find(c)] = find(a);
+  }
+  return new Set(up.map((_, i) => find(i))).size;
 }
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -242,7 +302,7 @@ export function coplanarOverlaps(tris: readonly Tri[], others?: readonly Tri[]):
   return hits;
 }
 
-describe('GH-2281: the Lavi line draws no surface twice beyond its ratchet', () => {
+describe('GH-2281: the Lavi line draws no surface twice beyond its pins', () => {
   it('the oracle sees an overlap: two triangles half on top of each other, back to back', () => {
     const tri = (p: [V3, V3, V3]): Tri => {
       const n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
@@ -271,7 +331,7 @@ describe('GH-2281: the Lavi line draws no surface twice beyond its ratchet', () 
   });
 
   for (const id of IDS) {
-    it(`${id}: the doubled surface stays at its ratchet, inside each part and between parts`, () => {
+    it(`${id}: the doubled surface matches its pins exactly, inside each part and between parts`, () => {
       const meshes = readTriangles(`${REPO}art/meshes/vehicles/${id}.glb`);
       const tris = (name: string): Tri[] => {
         const t = meshes.get(name);
@@ -283,7 +343,30 @@ describe('GH-2281: the Lavi line draws no surface twice beyond its ratchet', () 
         found[name] = coplanarOverlaps(tris(name)).length;
         for (const other of MESHES.slice(i + 1)) found[`${name} x ${other}`] = coplanarOverlaps(tris(name), tris(other)).length;
       }
-      expect(found).toEqual({ ...RATCHET, ...RATCHET_BY_ID[id] });
+      expect(found).toEqual({ ...PINNED, ...PINNED_BY_ID[id] });
+    });
+
+    it(`${id}: the turret ties with no hull face at any of ${TURRET_YAWS.join(', ')} degrees of traverse`, () => {
+      for (const deg of TURRET_YAWS) {
+        const meshes = readTriangles(`${REPO}art/meshes/vehicles/${id}.glb`, deg);
+        const get = (name: string): Tri[] => meshes.get(name) ?? [];
+        const found: Record<string, number> = {};
+        for (const hull of ['hull_hull', 'hull_rubber']) {
+          for (const turret of ['turret_hull', 'turret_metal']) found[`${hull} x ${turret}`] = coplanarOverlaps(get(hull), get(turret)).length;
+        }
+        expect(found, `${id} at ${deg} degrees`).toEqual({
+          'hull_hull x turret_hull': 0,
+          'hull_hull x turret_metal': 0,
+          'hull_rubber x turret_hull': 0,
+          'hull_rubber x turret_metal': 0,
+        });
+      }
+    });
+
+    it(`${id}: the seam work moved no piece between meshes (connected components per mesh as dev read them)`, () => {
+      const meshes = readTriangles(`${REPO}art/meshes/vehicles/${id}.glb`);
+      const found = Object.fromEntries(MESHES.map((name) => [name, components(meshes.get(name) ?? [])]));
+      expect(found).toEqual(COMPONENTS[id]);
     });
   }
 });

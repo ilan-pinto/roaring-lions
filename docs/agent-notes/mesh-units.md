@@ -855,6 +855,38 @@ Spec `docs/superpowers/specs/2026-11-01-look-uplift-design.md` section 4; the le
   inside a pin); and the per-class texture budget (vehicle 80 MiB / 2560 px, building 64 / 2048, infantry 32 / 3072, a ratchet) with a
   report-only roster census. `validate:meshes` requires a mark on `mbt_lavi`, `mbt_lavi_camo`, `officer_armour`, `ifv_namer`, `apc_eitan` and `apc_kipod` (`MARK_REQUIRED`, pinned to `MARK_RECIPES`). The rest of the fleet has none yet.
 
+## The Lavi's cut seams (GH-2281, 15 Dec 2026)
+
+`tools/vehicles/export_meshy_tank.py` cuts one welded Meshy tank into `hull_hull`, `hull_rubber`, `turret_hull` and
+`turret_metal`, and `_fill_holes` caps each cut loop. Until GH-2281 it capped BOTH sides of every cut with the same
+triangles, so every seam drew one surface twice. The instanced hull and its clone break that depth tie differently: a
+25-32 px spot on Metal at dev (RL Old Mac's reading on PR 2309), 0 px after.
+
+- **Static seams** (hull/tracks, turret/barrel) keep one cap: `_drop_shared_caps` drops the cap the other part already
+  covers.
+- **The turret ring**, the one seam that turns, keeps both lids, each pulled 1 cm into its own part (`SEAM_SINK_M`) and
+  inset 1 cm (hull) and 2 cm (turret), so no traverse makes them coincide. **Only the ring moves**: the longest closed
+  loop, which the export asserts is one loop of the same length on both sides. Every other loop is a hole in the Meshy
+  skin that no other part shares, and a lid moved on one of those stands proud (the first cut lifted a 4-edge rear-roof
+  flap 12 mm, into `turret_metal`).
+- **Inside each part**, `_dedupe_coplanar` drops a triangle its own plane-mates wholly cover.
+- **The guard** is `tools/src/lavi_coplanar.test.ts`. It pins the coplanar overlaps exactly, inside each part and
+  between every pair of parts. It turns the turret to 37, 90 and 180 degrees about `turret_pivot` and requires 0 hull-turret
+  ties at each. It requires each live mesh's connected-component count to match dev's from before GH-2281.
+  `mbt_lavi_camo` and `officer_armour` are cut from the shipped Lavi, so they inherit all of it, and the guard reads all three.
+
+**Open cut seams, and why they are safe.** The cap a static seam drops leaves that part's side of the loop open:
+`hull_rubber` now has 240 boundary edges (8 at dev) and `turret_metal` 25 (6). The kept cap on the other part closes the
+volume. Two things keep the open edges invisible, and both must hold:
+- **The Lavi line draws DoubleSide.** Its one material is `doubleSided`, and a FrontSide hull already opens about 3,000 px
+  of holes in the Meshy skin itself. A change to FrontSide must reopen this note.
+- **Nothing moves a boundary vertex.** The running-gear vertex chunk turns only `_rl_wheel`-tagged vertices, and the Lavi
+  line has none (its tracks are `_rl_track`, which is a fragment-only tread band). A boundary vertex that rotated
+  with a wheel would open a crack against the part that kept the cap.
+
+The fills that stay open at export (`hull` 5, `barrel` 4, `wheel` 8 and `hull-post-wheel-cut` 30 boundary edges, printed
+as warnings) are the Meshy mesh's own, from before GH-2281 (dev printed 20, 6, 8 and 45).
+
 ## GH-1096 S1: the Roaring Lion insignia on the Lavi
 
 Spec `docs/superpowers/specs/2026-11-12-gh1096-lion-insignia-design.md`; the lead's rulings of 12 Nov are on GH-1096 (all defaults, and the
