@@ -20,7 +20,9 @@
 //     the word is refused for the mix instead. A word wholly in Cyrillic or Greek is not refused by this rule.
 //
 // Before matching, the entry is NFKC-normalised and its format characters are removed, so fullwidth "ＣＩ", "D１",
-// "C<zero-width space>loudflare" and "Dep<soft hyphen>loy" are read as the words they display as.
+// "C<zero-width space>loudflare" and "Dep<soft hyphen>loy" are read as the words they display as. The invisible marks that
+// are not format characters (every default-ignorable code point: the combining grapheme joiner U+034F, the variation
+// selectors, the Hangul fillers) are removed too (GH-2427), so "C<U+034F>loudflare" reads as "Cloudflare".
 //
 // And per file (Q8: a fragment under next.d/ is named GH-<issue>.json, with no version or "next", and its entries face the same gate): the name is next.json (version "next") or v<X.Y.Z>.json (version "X.Y.Z"), and next.json exists.
 //
@@ -76,22 +78,30 @@ export const PATTERNS = /** @type {const} */ ([
   ['a URL', /https?:\/\/\S*/iu],
   ['a path', /\S*[\p{L}\p{N}]\/[\p{L}\p{N}]\S*/u],
   // A word (a run of letters, combining marks and digits) holding a Latin letter and a Cyrillic or Greek one: each
-  // lookahead stays inside it. Marks count as part of the word, so an invisible one (U+034F, a variation selector) cannot
-  // split "Сloudflare" into two single-script words.
+  // lookahead stays inside it. Marks count as part of the word, so a combining mark the fold keeps (a combining grave,
+  // say) cannot split "Сloudflare" into two single-script words; the default-ignorable ones are already gone.
   ['a word mixing Latin with Cyrillic or Greek letters', /(?<![\p{L}\p{M}\p{N}])(?=[\p{L}\p{M}\p{N}]*\p{Script=Latin})(?=[\p{L}\p{M}\p{N}]*[\p{Script=Cyrillic}\p{Script=Greek}])[\p{L}\p{M}\p{N}]+/u],
 ]);
 
 const FORMAT = /\p{Cf}/gu;
+/**
+ * Every default-ignorable code point (GH-2427): what a renderer draws as nothing. Beyond the format characters it is
+ * the combining grapheme joiner U+034F, every variation selector (U+FE00-FE0F, U+E0100-E01EF and the Mongolian
+ * U+180B-180D and U+180F), the Khmer inherent vowels U+17B4-17B5 and the Hangul fillers. "C<U+034F>loudflare" displays
+ * as "Cloudflare"; the fold drops them so the word they split is read whole. Not refused for themselves: an emoji's
+ * U+FE0F is ordinary text. Read after NFKC, which maps U+3164 and U+FFA0 to U+1160, itself in the class.
+ */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 
 /**
  * The text the rules read: NFKC-normalised (fullwidth and compatibility forms folded to plain ones), with every format
- * character removed.
+ * character and every invisible mark (INVISIBLE) removed.
  *
  * @param {string} entry
  * @returns {string}
  */
 export function foldEntry(entry) {
-  return entry.normalize('NFKC').replace(FORMAT, '');
+  return entry.normalize('NFKC').replace(FORMAT, '').replace(INVISIBLE, '');
 }
 
 /**
