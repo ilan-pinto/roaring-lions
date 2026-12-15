@@ -161,6 +161,9 @@ export function decide(event, pr, files, verdict, who = { approvers: [] }) {
   if (event.action === 'unlabeled' && event.label === APPROVED) {
     return { action: 'disable', reasons: ['The factory:approved label was removed, so auto-merge is turned off.'], unlabel: false };
   }
+  // GH-2403: the labelling event counts only while the label is still on the PR as read now (`pr.labels` is the live PR, not
+  // the payload). A run queued behind another approval run of the same PR can start after an un-approve; it must not merge.
+  if (labelNow && !pr.labels.includes(APPROVED)) return { action: 'disable', reasons: ['The factory:approved label is no longer on the PR (it was removed after this labelling event), so the event does not count.'], unlabel: false };
   if (!approved) return { action: 'none', reasons: ['The PR is not approved (no factory:approved label).'], unlabel: false };
   if (event.action === 'synchronize') {
     return { action: 'disable', reasons: ['New commits were pushed after approval, so the PR needs a fresh review.'], unlabel: true };
