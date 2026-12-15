@@ -84,8 +84,9 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   larger of the two O(N²) scans. **GH-2276 (15 Dec 2026) answered it**:
   `docs/superpowers/specs/2026-12-15-select-target-grid-note.md`. A grid built at the top of `stepCombat` is exact
   under three rules: ties to the lowest id (grid order alone disagreed on 767 of 7.8 M compared calls), carried targets
-  on the overflow list with garrisoned and off-map ones, and ids spawned since the build scanned as a tail (the
-  E6 beam and swarm paths are the only ones that spawn or move a unit inside `stepCombat`). `selectTarget` is 49-60%
+  on the overflow list with garrisoned and off-map ones, and ids spawned since the build scanned as a tail (only the
+  beam's `applyDamage` can spawn or move a unit inside `stepCombat`, and with shipped data it never does: the last two
+  rules are defensive). `selectTarget` is 49-60%
   of the tick at 300/400 (`sim-scaling.ts --select-target`, M5 Pro, load ~16), and the prototype roughly halved it.
   The note proposes the build slice and its oracle.
 - Rigged mesh units cap out around **420-460** of the same infantry type, measured

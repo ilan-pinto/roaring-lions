@@ -5,7 +5,7 @@ Written 15 Dec 2026 against origin/dev `ab0fb0bfb`.
 
 ## Answer
 
-**Yes, it can be exact, under three rules:**
+**Yes, it can be exact, under three rules** (the last two are defensive today: hazard 3):
 1. Ties go to the lowest id.
 2. Garrisoned, carried and off-map targets go on the overflow list.
 3. Ids spawned after the grid was built are scanned as a tail.
@@ -16,7 +16,7 @@ Written 15 Dec 2026 against origin/dev `ab0fb0bfb`.
 
 ## What `selectTarget` does (sim.ts ~8577)
 
-`selectTarget(shooter, w)` runs once per living shooter, per weapon slot (at most two), on every tick, inside `stepCombat`'s ascending-id shooter loop.
+`selectTarget(shooter, w)` runs once per weapon slot (at most two), on every tick, for each living shooter that `stepCombat`'s ascending-id loop does not skip first. That loop skips pinned, tunnelled, still-setting-up, kamikaze, ambush-cold and firepower-killed shooters.
 - **The focus.** An ordered focus wins if `engageable` and `weaponHurts` both pass for it.
 - **The main scan.** Otherwise it scans `t = 0 .. this.count - 1` and keeps the lexicographic minimum of `(!hurts, rank)`. `rank` is the squared distance, scaled by `ANTI_ARMOR_SOFT_RANK_SQ` for an anti-armour weapon looking at a soft target.
   - **Ties go to the first id met.** The comparison is a strict `<`, and the scan runs in ascending id.
@@ -32,7 +32,7 @@ The per-candidate filter is `engageable` (~8531). In order, it checks:
 6. `distSqFx(target - eyePoint) <= reachSq(shooter, w)`, and not inside minimum range;
 7. LOS (direct fire only), and the beam's smoke test.
 
-Only check 6 depends on where the target stands. A grid that drops targets too far away to pass check 6 changes which candidates are looked at, never what a look decides, which is the same argument as `detection-grid.ts`.
+Check 6 is a necessary condition, and it depends only on the shooter's eye and the target's position. Check 7 and a garrisoned shooter's `eyePoint` also read the target's position, but a target that fails check 6 never gets that far. So a grid that drops only targets too far away to pass check 6 changes which candidates are looked at, never what a look decides. This is the same argument as `detection-grid.ts`.
 
 ## The three hazards scaling-debts.md names
 
@@ -54,7 +54,7 @@ The saving comes from the cheap early-outs, not from line of sight. A target the
 - lines ~8585 (focus), ~8599 and ~8603 (the main scan), ~8644 and ~8646 (the civilian scan);
 - `stepFocus`'s reach test at ~13417.
 
-`selectTarget`'s caller in `stepCombat` (~9099) does not read them: it recomputes `eyePoint` and `dSq` for the chosen target itself. `eyeX` and `eyeY`, also written inside `engageable`, are recomputed the same way. So the set and order of candidates a scan visits cannot leak into anything read after it.
+`selectTarget`'s caller in `stepCombat` (~9099) does not read them: it recomputes `eyePoint` and `dSq` for the chosen target itself. `eyeX` and `eyeY`, also written inside `engageable`, are recomputed the same way. There is one more scratch value on this path: `weaponHurts` calls `presentedArmor`, which writes `presentedArc` (~8463-8486). Its only reader (~9859, `resolveHit`) comes straight after its own `presentedArmor` call. So the set and order of candidates a scan visits cannot leak into anything read after it.
 
 **The order hazard that does exist is ties.** Equal `(hurts, rank)` pairs are common: units on tile centres at equal distances. Today's scan breaks them by ascending id. A grid visits cells in spatial order, so it must break them explicitly: replace `rank < bestDistSq` with `rank < bestDistSq || (rank === bestDistSq && t < best)`, and the same in the civilian scan. That makes the result independent of visiting order, with no sort.
 
@@ -65,35 +65,44 @@ Measured over the 7.8 M compared calls:
 
 ### 3. The world changing between shooters inside `stepCombat`
 
-**Exact with overflow and a spawned tail.** A grid built at the top of `stepCombat` is a snapshot of positions, and the scan reads it for each shooter while earlier shooters' fire changes things.
+**Exact with overflow and a spawned tail, both defensive today.** A grid built at the top of `stepCombat` is a snapshot of positions, and the scan reads it for each shooter while earlier shooters' fire changes things.
 - **Deaths and state changes are harmless.** A killed target stays in its bucket and fails `engageable`'s alive check. Wounds, containment, contact and airborne state are all read live.
+- **A unit dead at the build never comes back.** `spawn` always takes `count++` and never reuses an id.
 - **What could break it** is a target whose position, cell or containment changes mid-combat, or a new id.
 
-A call-graph walk over sim.ts (every `this.method(` reachable from `stepCombat`) finds only these paths to code that writes a unit's position or containment:
-- **`spawn`:** `stepBeam -> beamStrike -> applyDamage -> woundCrossings -> fallMan`. A man felled by the beam is spawned as his own entity.
-- **`leaveStructure`:** the same path, then `fmCasualty -> beginRescue`. A medic leaves a building to fetch him.
-- **`destroy`, then `disembark`:** `fireAt -> swarmDive -> destroy`. A swarm's dive destroys a carrier, and its passengers disembark at new positions.
+**Direct fire moves nothing inside `stepCombat`.** `fireAt` only puts a round in the air. Its damage, any structure collapse and any carrier kill happen later, in `stepProjectiles`. The swarm's dive (`swarmDive`) destroys only the swarm itself (`'spent'`), and its round also lands in `stepProjectiles`.
 
-All three are E6 paths (the Remetz beam and the drone swarm, GH-274), plus the wound system.
+**The beam is the only way in.** A call-graph walk over sim.ts (68 methods reachable from `stepCombat`), checked by sim-guard, finds that every write to a position, a containment field or `count` comes from `stepBeam -> beamStrike -> applyDamage`:
+- **The target is a loaded carrier.** `applyDamage(carrier) -> destroy -> disembark` sets riders down at the carrier's tile plus at most half a tile (`snapOpenTile` if that tile is blocked). From a ground carrier, a bail-out can go on through `applyDamage -> woundCrossings -> fallMan -> spawn`.
+- **The target is a wounded-capable team.** `woundCrossings -> fallMan -> spawn` spawns a wounded-role body.
+- **`destroy` clears dead units' slots, tunnels and seats** (`releaseSlot`, `releaseTunnel`, `releaseSeat`). This changes only units that are already dead or dying, so it is harmless.
 
-**Every free unit keeps its position through `stepCombat`.** So the rules that keep the grid exact are:
-- **Overflow = garrisoned, carried, and off the map.** `DetectionGrid.build` overflows garrisoned and off-map targets but buckets a CARRIED one at its carrier's tile, so the slice needs carried units on the overflow list too. A passenger who disembarks, or a medic who leaves a building, was then on the overflow list at the build and is read by every shooter wherever it lands.
-- **Ids spawned since the build are scanned as a tail**, `tBuilt .. this.count - 1`.
-- **The grid is built at the top of `stepCombat`, not reused from `stepDetection`.** `stepSurfacing` runs between them and moves surfacing units (`surfaceAt` writes their position).
+**Two paths are unreachable:**
+- `fmCasualty -> beginRescue -> leaveStructure` cannot fire: `fmCasualty` skips a garrisoned medic (~6550).
+- No path brings a tunnelled unit up inside `stepCombat`. So "alive and not underground at the build" holds for the whole of `stepCombat`.
 
-The walk sees only direct `this.method(` calls. The oracle below is what proves the claim, not the walk.
+**With shipped data, none of these fires inside `stepCombat`:**
+- The only beam, `aa_remetz`, targets air alone.
+- An airborne air carrier it kills takes its riders with it (`takesAll`, no disembark).
+- No air type carries wounds.
 
-**The prototype's worlds did not exercise these paths.** Over 381,840 `stepCombat` calls on the worlds in "Prototype" below (none fields a beam or a swarm), it counted no living unit that changed cell, no containment flip and no spawn inside `stepCombat`.
+So the prototype's zero (no unit changed cell, no containment flip, no spawn in 381,840 `stepCombat` calls) is a structural fact, not luck. The rules still cover these paths, because content is data and a ground beam would open them.
+
+**The rules that keep the grid exact:**
+- **Overflow = garrisoned, carried, and off the map.** `DetectionGrid.build` overflows garrisoned and off-map targets but buckets a CARRIED one at its carrier's tile. A rider set down by a beam kill was on the overflow list at the build, so every later shooter reads it wherever it lands. A plain set-down moves it at most half a tile, which `reachTiles`' `+ 1` already absorbs. Only a `snapOpenTile` displacement of more than about a tile toward a later shooter at the edge of its reach could miss it otherwise.
+- **Ids spawned since the build are scanned as a tail**, `tBuilt .. this.count - 1`. **The tail is defensive and has no red case today.** The only spawn source is `fallMan`, which spawns a wounded-role body, and `horsDeCombat` rejects that in both scans. The slice must pin that fact ("every id spawned inside `stepCombat` is hors de combat") as a test, and either keep the tail as a declared survivor or drop it.
+- **The grid is built at the top of `stepCombat`, after `stepSurfacing` and `stepFormationContact`, not reused from `stepDetection`.** `stepSurfacing` brings tunnelled units up, and detection's grid left them out.
+- **The shooter's box is computed on every call from its live state.** A rider set down earlier in the loop uses its new position. A carried shooter uses its own `posX`, which `stepTransport` keeps equal to its carrier's.
 
 ## How a tick-for-tick oracle against today's scan proves it
 
 This follows GH-24's detection precedent (`debugDetectionScan`, `detection-grid.test.ts`).
 
-**The debug switch.** `debugTargetScan('grid' | 'all', cellShift?)` keeps today's loop reachable as `'all'`. The equivalence test runs two sims from one seed, one on each, and asserts after every tick:
-- `hash()`;
-- `curTarget`, both slots' targets, and the event stream.
+**Two oracles, because one is not enough:**
+- **Tick for tick.** `debugTargetScan('grid' | 'all', cellShift?)` keeps today's loop reachable as `'all'`. Two sims from one seed, one on each, must agree after every tick on `hash()`, `curTarget` and the event stream. It runs at the default cell shift and at shift 0 (one-tile cells), where the grid has no slack to hide a wrong bound.
+- **Per call.** This is the prototype's compare mode as a test-only switch. Every `selectTarget` call runs both scans and asserts they return the same answer. The tick-for-tick check alone is weaker than it looks: no field stores slot 1's choice, and a wrong choice on a slot that is cooling down leaves no trace in the hash.
 
-It runs at the default cell shift and at shift 0 (one-tile cells), where the grid has no slack to hide a wrong bound.
+**Both switches stay off the instance**, in a module WeakMap like `DET_SCAN`. A new Sim field would move the snapshot schema digest every save carries.
 
 **The worlds:**
 - **Random battles:** the 300/400 scaling worlds and versus economy games.
@@ -101,26 +110,23 @@ It runs at the default cell shift and at shift 0 (one-tile cells), where the gri
   - equal-distance ties between two targets, so ids decide;
   - a mortar engaging past its crew's sight on a teammate's contact;
   - a garrisoned shooter, whose box is the building box, plus the `garrison_range_bonus` and aura reach;
-  - a shooter off every edge (full scan);
-  - a 128 x 128 map (`gridFits` false);
-  - a swarm dive killing a loaded carrier, whose passengers must be targetable by the next shooter the same tick;
-  - a beam felling a man (a spawned id, the tail);
-  - a medic leaving a building mid-combat;
   - the civilian second scan;
   - an ordered focus;
-  - a firepower-killed hull with an owned hostile structure in reach.
+  - a firepower-killed hull with an owned hostile structure in reach;
+  - a unit surfacing in `stepSurfacing` with identified contact (this is what catches reusing detection's grid).
 
-**The falsification set (one-line mutations, each must turn the test red):**
-- drop the tie-break;
-- size the box by sight;
-- drop carried units from the overflow list;
-- drop the tail;
-- reuse `stepDetection`'s grid;
-- drop the off-map fallback;
-- drop the `gridFits` fallback;
-- `reachTiles` without its `+ 1`.
-
-**Already observed:** the prototype without the tie-break turned `determinism.test.ts`'s pinned hash red.
+**The falsification set (one-line mutations, each with the case that turns it red):**
+- **Drop the tie-break:** the tie case. It is also already red on the pinned hash (observed on the prototype).
+- **Size the box by sight:** the mortar case.
+- **Reuse `stepDetection`'s grid:** the surfacing case.
+- **Drop carried from the overflow list.** This goes red only under one geometry, at cell shift 0:
+  - a test-registered beam with `can_target: ["ground"]` kills a loaded ground carrier;
+  - the carrier's +half-tile is blocked, so `snapOpenTile` moves the rider more than a tile toward a later-id shooter;
+  - that shooter has the rider identified and sits at the edge of its reach.
+- **Drop the off-map fallback:** a shooter about 200 tiles off the map, where `distSqFx` wraps (as `detection-grid.test.ts` does). It must carry an indirect weapon with no minimum range, or the negative wrapped distance trips `minRangeBlocks` first.
+- **Drop the `gridFits` fallback:** a 128 x 128 map, with the same minimum-range catch.
+- **`reachTiles` without its `+ 1`:** a target at the exact reach boundary, at shift 0.
+- **Drop the tail:** **no red case exists** (see hazard 3). It is disclosed as a survivor, and the fact it rests on is pinned instead.
 
 ## Measurement
 
@@ -173,11 +179,11 @@ In gridonly mode, `pnpm test:determinism` passed (186 tests): the golden hash ho
 
 ## Proposed build slice (GH-24 part 2: `selectTarget` reads the grid)
 
-1. **A target grid.** Build a `DetectionGrid` (or a sibling with the same `box`/`cell` API) at the top of `stepCombat`, after `stepSurfacing`. Its overflow list holds garrisoned, CARRIED and off-map targets. Record `tBuilt = this.count`.
-2. **`selectTarget` reads it**, with the box being the shooter's tile (or its building's tile box) widened by `reachTiles(reach)`. It iterates the box's cells, then the overflow list, then ids `tBuilt .. this.count - 1`. No per-call allocation.
+1. **A target grid.** Build a sibling of `DetectionGrid`, or the same class with a flag, at the top of `stepCombat`. Changing the shared `build` to overflow carried units would keep detection exact but slow it a little. Its overflow list holds garrisoned, CARRIED and off-map targets. Record `tBuilt = this.count`. Keep the grid off the Sim instance (a WeakMap, like `DET_SCAN`), or classify it in `snapshot-schema.ts`.
+2. **`selectTarget` reads it**, with the box being the shooter's LIVE tile (or its building's tile box) widened by `reachTiles(reach)`. It iterates the box's cells, then the overflow list, then ids `tBuilt .. this.count - 1`. No per-call allocation: the prototype's per-call array must not ship.
 3. **The id tie-break** in both comparisons. It is order-independent, so cells need not be sorted.
 4. **The same fallbacks as detection:** a shooter off the map, and `!gridFits`, scan everything.
-5. **`debugTargetScan('grid' | 'all', cellShift?)`** and `target-grid.test.ts`, the tick-for-tick oracle described above, with the falsification set in the commit message.
+5. **`debugTargetScan('grid' | 'all', cellShift?)`, the per-call compare switch, and `target-grid.test.ts`:** both oracles described above, with the falsification set and its one disclosed survivor (the tail) in the commit message.
 6. **Gates:**
    - `pnpm test:determinism` three times, and the golden hash does not move;
    - the snapshot witness;
@@ -187,3 +193,10 @@ In gridonly mode, `pnpm test:determinism` passed (186 tests): the golden hash ho
 **Expected effect:** `selectTarget` roughly halves at 300 to 400 units. That is about 0.5-1.0 ms off a 2.8-3.4 ms tick under this load, against a 50 ms budget that is not in danger.
 
 **The argument for building it** is headroom for the 300-unit target and for the larger maps of GH-913, not a frame that is failing today. The oracle makes the risk small: the prototype's exactness rules held on every call it was compared on, and the hash test catches the one order hazard found.
+
+**Sim-guard read this note** (review only, 15 Dec 2026). It agreed, with corrections, all made above:
+- the path list in hazard 3: the swarm does not kill a carrier inside `stepCombat`, and the medic path is unreachable;
+- the tail and carried overflow are defensive, with their red cases or their survivor stated;
+- the per-call oracle;
+- keeping the grid off the instance;
+- `presentedArc`.
