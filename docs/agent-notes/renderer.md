@@ -911,11 +911,22 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   fires only for the light whose direction matches `uGlitSun` (dot > 0.9999): a world direction uniform, because the wet GLSL must
   stay inside its `#ifdef THEME_WET` blocks with no nested conditional (so no `#if NUM_DIR_LIGHTS`).
 - **Fog gate (D3: "no glint ever shows through the shroud").** The ground samples the fog pass's own shroud texture (bound in
-  `applyWetUniforms`), forced to 1 under the debug reveal, then `clamp((v - 0.5) * 2)`, the fog pass's ramp from the explored dim to
-  none, and 0 off the map. The glitter is drawn BEFORE the fog pass, so without this the shroud's 0.85 dim would leave a gain-3 dot
+  `applyWetUniforms`), forced to 1 under the debug reveal, then a ramp from `GLITTER_SEEN_FLOOR` 0.502 to 1, and 0 off the map.
+  The floor sits just past the explored texel (`SHROUD_EXPLORED` 128, so 0.50196): a ramp from 0.5 let 0.4% through on explored
+  ground. The glitter is drawn BEFORE the fog pass, so without this the shroud's 0.85 dim would leave a gain-3 dot
   visibly bright in the never-seen dark.
+- **Sub-pixel fade.** The dot is about 1.3 px across at zoom 1 (a pixel is ~0.033 tile, so ~0.47 cells), 2 px at 1.6 and 0.45 px
+  at the 0.35 floor, sampled at the pixel centre, so a world-fixed dot under a pixel crawls on a pan. `glitterFootprintFade` takes
+  the pixel's footprint in cells (the larger screen derivative's length over the cell) and fades from 0.5 cells a pixel (full, a
+  1.2 px dot: zoom 1 and up are untouched) to 1.0 (none, 0.6 px). The derivatives are taken inside the uniform `uGlitGain` branch,
+  never under the coverage test. Whether the ~1.3 px dot at zoom 1 reads as sparkle or as crawl is the lead's look, not this fade's.
+- **Not in the minimap.** `hideForGroundPhoto` sets `uGlitGain` to 0 for the photograph and puts back what it was, as it hides
+  the rain: the minimap never freezes a 0.3 s sparkle.
+- **Texture units.** The full wet ground binds about 12 of its own samplers, ~13 with the shadow map, against WebGL2's minimum of
+  16; the glitter's shroud is one of them. A new ground sampler has two or three units of headroom on a minimum device.
 - **Gain.** `HDR_GAINS.waterGlitter` 3, read through `waterGlitterGainNow()` (0 while the `glint` layer is hidden: one flag for the
-  lobe and the glitter) and 0 under reduced motion. The `glint` toggle counts the ground as one more object on a glittering program.
+  lobe and the glitter) and 0 under reduced motion. The `glint` toggle counts the ground as one more object on a glittering program
+  whether or not any water is in sight (a diagnostic count only; the verdict is the pixels).
 - **Byte identity.** Arid, green and highland are unchanged (`theme-identity.test.ts`). The wet LITE and MINIMAL programs are
   unchanged too, uniform list included: the four `uGlit*` uniforms reach a program only when it glitters (`GLITTER_UNIFORM_NAMES`),
   though the material keeps them on every wet tier for `setWetProgram`. The full wet program's digests were re-pinned on purpose

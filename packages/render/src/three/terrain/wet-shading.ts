@@ -304,16 +304,33 @@ export function glitterAt(px: number, pz: number, tSec: number): number {
   return dot * glitterEnvelope(x - n);
 }
 
+/** The shroud value at and under which the glitter reads exactly 0: just past the explored texel (`SHROUD_EXPLORED` 128, so
+ *  128/255 = 0.50196), so explored ground lets nothing through, where a ramp from 0.5 let 0.4% through. */
+export const GLITTER_SEEN_FLOOR = 0.502;
+
 /**
- * How much of the glitter the fog of war lets through at a fragment: the shroud texel `shroud` (0 never seen, 0.5
+ * How much of the glitter the fog of war lets through at a fragment: the shroud texel `shroud` (0 never seen, 128/255
  * explored, 1 in sight; `shroud-texture.ts`), forced to 1 under the debug reveal (`reveal` 1, the fog pass's
- * `uRevealAll`), then `clamp((v - 0.5) * 2)`, the fog pass's own ramp from the explored dim to none, and 0 off the map
- * (`u`, `v` the map uv; the shroud texture clamps to its edge there).
+ * `uRevealAll`), then a ramp from `GLITTER_SEEN_FLOOR` (0 there and below: explored ground) to 1 (in sight), and 0 off the
+ * map (`u`, `v` the map uv; the shroud texture clamps to its edge there).
  */
 export function glitterSeen(shroud: number, reveal: number, u: number, v: number): number {
   if (u < 0 || v < 0 || u > 1 || v > 1) return 0;
   const s = shroud + (1 - shroud) * reveal;
-  return clamp01((s - 0.5) * 2);
+  return clamp01((s - GLITTER_SEEN_FLOOR) / (1 - GLITTER_SEEN_FLOOR));
+}
+
+/**
+ * The sub-pixel fade (GH-2251 review): `cellsPerPixel` is the pixel's footprint in glitter cells (the larger of the two screen
+ * derivatives' lengths, divided by the cell), so the dot is `2 * GLITTER_DOT_RADIUS / cellsPerPixel` pixels across. Full at or
+ * under `GLITTER_FADE_FULL_CPP` (a dot of 1.2 px or more: zoom 1 and up, where the dot is ~1.3 px), none at or past
+ * `GLITTER_FADE_ZERO_CPP` (0.6 px: zoom ~0.6 down to the 0.35 floor), so world-fixed dots smaller than a pixel never crawl on a
+ * pan. The fade stops short of play zoom on purpose: dimming the ~1.3 px dot at zoom 1 is a look decision for the lead.
+ */
+export const GLITTER_FADE_FULL_CPP = 0.5;
+export const GLITTER_FADE_ZERO_CPP = 1.0;
+export function glitterFootprintFade(cellsPerPixel: number): number {
+  return 1 - smoothstep(GLITTER_FADE_FULL_CPP, GLITTER_FADE_ZERO_CPP, cellsPerPixel);
 }
 
 /** What one fragment adds to the direct specular, as a multiple of the sun's (shadowed) colour. */

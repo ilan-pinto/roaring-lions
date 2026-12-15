@@ -4,26 +4,6 @@
  * texture the fog pass does, the gain follows the `glint` layer's flag across a repaint, reduced motion turns it off, the debug
  * reveal reaches it, and `high` alone compiles it.
  */
-/**
- * The falling rain, wired into the renderer (GH-871 P4 Task 8).
- *
- * `units/rain-maths.test.ts` pins the maths and `units/rain-batch.test.ts` the one draw and the
- * GLSL; this file pins what only the renderer does:
- *
- *  - the batch is built ONLY under `weather: 'rain'`, after the terrain exists, and nowhere else;
- *  - its instance count is the preset's: 6000 / 3500 / 525, `high`'s when the quality has no
- *    opinion, none at all when a ladder step took the count to 0;
- *  - it runs on the SIM clock: two `frame(1, 0)` at one tick read the same uniforms, wall-clock time
- *    passing (`performance.now`, `Date.now`) moves nothing, a tick does;
- *  - `photographGround` hides it (the minimap shows the wet tones, no streaks) and puts back what it
- *    found;
- *  - the `rain` debug layer is a flag the per-frame visibility write consults;
- *  - its colour clears the bloom bar on dawn, day and dusk, with the day figure as a literal;
- *  - a terrain rebuild re-bakes the height texture from the new ground.
- *
- * Harness: a faked `WebGLRenderer` (the `ThreeRenderer.wet-ground.test.ts` shape), a real `Sim`,
- * `frame()` driving the build the way the app does.
- */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Sim } from '@lions/sim';
@@ -165,6 +145,18 @@ describe('the water glitter on a rain map (GH-2251)', () => {
     expect(u(r, 'uGlitGain'), 'the repaint must not undo the hide').toBe(0);
     r.setDebugLayerVisible('glint', true);
     r.frame(1, 0);
+    expect(u(r, 'uGlitGain')).toBe(3);
+    r.dispose();
+  });
+
+  it('draws no glitter in the minimap photograph and puts the gain back to what it was (the rain\'s rule)', () => {
+    const r = setUp(RAIN);
+    expect(u(r, 'uGlitGain')).toBe(3);
+    const seen: unknown[] = [];
+    onRender = () => seen.push(u(r, 'uGlitGain'));
+    expect(r.captureGroundAlbedo(32)).not.toBeNull();
+    expect(seen.length, 'the capture rendered the scene').toBeGreaterThanOrEqual(1);
+    expect(seen.every((v) => v === 0), `gain during each render: ${seen.join(',')}`).toBe(true);
     expect(u(r, 'uGlitGain')).toBe(3);
     r.dispose();
   });

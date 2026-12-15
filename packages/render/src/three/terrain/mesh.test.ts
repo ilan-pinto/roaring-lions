@@ -794,8 +794,9 @@ describe('the wet program tiers (GH-871 cheap-wet follow-up): what each compiles
     // GH-2251: five, the glitter's sun wrapper after <lights_physical_pars_fragment> the fifth.
     expect(blocks(full.frag)).toBe(5);
     for (const word of ['rlRipple(', 'rlWetOff', 'roughnessFactor = rlWetRough;', 'rlRoadSurf);', 'rlGlitter(', 'RE_Direct_Glitter']) expect(full.frag, word).toContain(word);
-    // Four wet derivatives (dFdx and dFdy of the world xz and of the mask), on top of the dry source's own.
-    expect(derivs(full.frag) - derivs(dryFrag)).toBe(6);
+    // The rim's wet derivatives (six), plus GH-2251's two (the glitter's footprint fade: dFdx and dFdy of the world xz), on top
+    // of the dry source's own.
+    expect(derivs(full.frag) - derivs(dryFrag)).toBe(8);
   });
 
   it('lite: the rim has no derivatives (it ASSUMES a gradient of one texel in 8 tiles, 0.06 x 8 = 0.48: an approximation of the gradient form, not the same band), the ripples stay, the roughness is the water\'s alone', () => {
@@ -1069,12 +1070,23 @@ describe('the water glitter (GH-2251): what the full wet program compiles', () =
     expect(frag).toContain('float rlGlitV = texture2D(uGlitShroud, rlCtlUv).r;');
     expect(frag).toContain('rlGlitV = mix(rlGlitV, 1.0, uGlitReveal);');
     expect(frag).toContain(
-      'float rlGlitSeen = clamp((rlGlitV - 0.5) * 2.0, 0.0, 1.0) * step(0.0, min(rlCtlUv.x, rlCtlUv.y)) * step(max(rlCtlUv.x, rlCtlUv.y), 1.0);'
+      'float rlGlitSeen = clamp((rlGlitV - 0.50200) / 0.49800, 0.0, 1.0) * step(0.0, min(rlCtlUv.x, rlCtlUv.y)) * step(max(rlCtlUv.x, rlCtlUv.y), 1.0);'
     );
     // The dot the wrapper reads is the gate times the coverage times the glitter: remove the gate and this line changes.
-    expect(frag).toContain('rlGlit = rlWetCov * rlGlitSeen * rlGlitter(vRlWorldXZ, uRippleTimeSec);');
+    expect(frag).toContain('rlGlit = rlWetCov * rlGlitSeen * rlGlitFade * rlGlitter(vRlWorldXZ, uRippleTimeSec);');
     // Behind the uniform gain branch, so the hidden layer fetches nothing.
     expect(frag.indexOf('if (uGlitGain > 0.0) {')).toBeLessThan(frag.indexOf('float rlGlitV'));
+  });
+
+  it('fades a sub-pixel dot by its pixel footprint, with the derivatives in the uniform branch, never under the coverage test', () => {
+    expect(frag).toContain('float rlGlitFp = max(length(dFdx(vRlWorldXZ)), length(dFdy(vRlWorldXZ))) / 0.07000;');
+    expect(frag).toContain('float rlGlitFade = 1.0 - smoothstep(0.50000, 1.00000, rlGlitFp);');
+    const gain = frag.indexOf('if (uGlitGain > 0.0) {');
+    const fp = frag.indexOf('float rlGlitFp');
+    const cov = frag.indexOf('if (rlWetCov > 0.0 && rlGlitSeen > 0.0 && rlGlitFade > 0.0)');
+    expect(gain).toBeGreaterThan(-1);
+    expect(fp).toBeGreaterThan(gain);
+    expect(cov).toBeGreaterThan(fp);
   });
 
   it("adds it on the SUN's direct light only, after three's physical term, and in place of RE_Direct", () => {

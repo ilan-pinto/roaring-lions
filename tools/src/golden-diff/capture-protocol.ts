@@ -810,7 +810,7 @@ export const SOFT_SMOKE_SCENARIO: Scenario = {
   },
 };
 
-/** GH-2251 (the sun-glint design's decision D9, ruled 16 Nov 2026): the first GATED wetland frame. No gated scenario framed a
+/** GH-2251 (the sun-glint design's decision D9, ruled 16 Nov 2026): the first wetland frame in the gate. No scenario framed a
  *  wetland map before it, so the water glitter (GH-1361 W) and the four wet layers (`wet`, `marsh`, `ripples`, `rain`) had no check.
  *
  *  `ein_qasab` (wetland, so it rains: `RendererOptions.weather === 'rain'`, the only key the wet terms read) with no flags, at the
@@ -820,8 +820,9 @@ export const SOFT_SMOKE_SCENARIO: Scenario = {
  *  `wetland.test.ts` holds the framing to the force's sight. Zoom 1.6, the cost run's middle zoom. Tick 200 (the ripples, the rain
  *  and the glitter all read the sim clock, so a fixed tick is one picture). No orders.
  *
- *  No baseline exists in any environment: the first comes from CI and the post-merge bless, after the lead has looked at it (D10).
- *  CI's `visual` job is red until then (the `fogged`, `aftermath`, `rubble` and `ragdoll` precedent). Do not bless from the branch. */
+ *  REPORT-ONLY until its floors exist (`BASELINES.wetland`, `gated: false`): CI captures it and prints its five layer readings on
+ *  every run, and nothing votes. A follow-up sets the floors from three readings, gates it and blesses the baseline from CI after
+ *  the lead has looked (D10). Do not bless from the branch. */
 export const WETLAND_SCENARIO: Scenario = {
   id: 'wetland',
   description:

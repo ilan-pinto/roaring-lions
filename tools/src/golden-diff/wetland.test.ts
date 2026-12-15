@@ -1,7 +1,8 @@
 // GH-2251 (the sun-glint design's D9): the `wetland` scenario frames road puddles and marsh water in the sandbox force's SIGHT, the
 // only place the water glitter draws (its fog gate). The pure, Node-only half (no browser, no capture), in the shape of
-// `ragdoll.test.ts`: the framing held to the real spawn and the units' own sight, the URL to what the app parses, and the BASELINES
-// entry to what it declares.
+// `ragdoll.test.ts`: the framing held to the real spawn and the renderer's own fog (`computeFog`, the array the shroud texture is
+// built from, with line of sight over ridges and buildings), the URL to what the app parses, and the BASELINES entry to what it
+// declares.
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { applyTerrain, parseMap, units } from '@lions/data';
@@ -12,6 +13,7 @@ import { sandboxSpawns } from '../../../packages/app/src/sandbox-spawn';
 import { standMapStructures } from '../../../packages/app/src/map-sim';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
 import { TERRAIN_WEATHER } from '../../../packages/app/src/terrain-themes';
+import { computeFog, type FogInput } from '../../../packages/render/src/three/fog';
 import { SCENARIOS, WETLAND_SCENARIO, threeUrl } from './capture-protocol';
 import { BASELINES, isGated } from './baseline';
 
@@ -38,8 +40,37 @@ describe('the wetland scenario frames water the sandbox force can see (GH-2251, 
     });
     return out;
   };
-  /** The margin by which the best-placed unit sees a tile centre (its sight minus its distance), in tiles. */
-  const seenBy = ([x, y]: [number, number]): number => Math.max(...eyes.map((e) => e.sight - Math.hypot(x - e.x, y - e.y)));
+  // One tick, then the renderer's own fog step over it (`ThreeRenderer.recomputeFog`'s input, field by field): 2 is "in sight now",
+  // the level the shroud texture writes as 255 and the glitter's gate lets through whole.
+  sim.tick();
+  const st = sim.state;
+  const sightByType = new Float64Array(sim.unitTypes.length);
+  for (let t = 0; t < sim.unitTypes.length; t++) sightByType[t] = (sim.unitTypes[t]?.sight ?? 0) / 65536;
+  const fogInput: FogInput = {
+    width: sim.width,
+    height: sim.height,
+    entityCount: sim.entityCount,
+    alive: st.alive,
+    side: st.side,
+    typeIdx: st.typeIdx,
+    posX: st.posX,
+    posY: st.posY,
+    sightByType,
+    blocked: sim.blocked,
+    isLowProfile: (x, y) => {
+      const s = sim.structureAt(x, y);
+      return s >= 0 && (sim.structureTypes[sim.structures.typeIdx[s] ?? -1]?.lowProfile ?? false);
+    },
+    viewerSide: 0,
+  };
+  const fog = computeFog(new Uint8Array(sim.width * sim.height), fogInput);
+  const fogAt = (x: number, y: number): number => fog[y * sim.width + x] ?? 0;
+  /** In sight, and so are its four neighbours: the shroud texture is blurred, so a tile on the fog's edge is not fully lit. */
+  const inSight = ([cxT, cyT]: [number, number]): boolean => {
+    const x = Math.floor(cxT);
+    const y = Math.floor(cyT);
+    return [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => fogAt(x + (dx ?? 0), y + (dy ?? 0)) === 2);
+  };
 
   it('spawns the force it counts on: every table entry, each with a sight', () => {
     expect(eyes).toHaveLength(SANDBOX_KDF.length);
@@ -52,10 +83,11 @@ describe('the wetland scenario frames water the sandbox force can see (GH-2251, 
     expect(near('r', 3).length).toBeGreaterThanOrEqual(3);
   });
 
-  it("puts every framed water tile at least a tile inside some unit's sight at boot, so the fog gate lets the glitter draw", () => {
-    for (const t of [...near('~', 3), ...near('r', 3)]) expect(seenBy(t), `tile (${t[0]}, ${t[1]})`).toBeGreaterThanOrEqual(1);
+  it("puts every framed water tile in the renderer's own fog-of-war sight after one tick, with its neighbours, so the gate lets the glitter draw", () => {
+    for (const t of [...near('~', 3), ...near('r', 3)]) expect(inSight(t), `tile (${t[0]}, ${t[1]})`).toBe(true);
     // Non-vacuous: the far marsh, by the northern causeway, is NOT in sight, so the check can fail.
-    expect(seenBy([22.5, 12.5])).toBeLessThan(0);
+    expect(fogAt(22, 12)).toBe(0);
+    expect(inSight([22.5, 12.5])).toBe(false);
   });
 
   it('captures at tick 200, zoom 1.6, no orders', () => {
@@ -73,12 +105,12 @@ describe('the wetland scenario frames water the sandbox force can see (GH-2251, 
     expect(unknownParams(url.searchParams)).toEqual([]);
   });
 
-  it("is gated, under aftermath's ceilings, with five legacy checks pending their first CI readings", () => {
+  it('is REPORT-ONLY until its floors exist, with five legacy checks pending their first CI readings', () => {
+    // Report-only (the `combat` and `dusk` way): CI captures it and prints the five readings, and nothing votes, so a red shard
+    // never hides the gated scenarios beside it. A follow-up writes three readings into `MEASURED` and gates it.
     expect(SCENARIOS).toContain(WETLAND_SCENARIO);
     const spec = BASELINES.wetland;
-    expect(isGated(spec)).toBe(true);
-    expect(spec.maxDiffPixels).toBe(40);
-    expect(spec.maxMeanAbsChannelDelta).toBe(0.004);
+    expect(isGated(spec)).toBe(false);
     const checks = spec.layerChecks ?? [];
     expect(checks.map((c) => c.layer)).toEqual(['glint', 'wet', 'marsh', 'ripples', 'rain']);
     for (const c of checks) {
@@ -86,5 +118,11 @@ describe('the wetland scenario frames water the sandbox force can see (GH-2251, 
       expect(c.minDiffPixels, c.layer).toBe(Number.POSITIVE_INFINITY);
       expect(c.minMeanAbsChannelDelta, c.layer).toBe(Number.POSITIVE_INFINITY);
     }
+  });
+
+  it('asks the glint check with the units held hidden, so it reads the water glitter and not slice 1\'s lobe on the force\'s metal', () => {
+    const glint = (BASELINES.wetland.layerChecks ?? []).find((c) => c.layer === 'glint');
+    expect(glint?.holdHidden).toEqual(['units']);
+    for (const c of BASELINES.wetland.layerChecks ?? []) if (c.layer !== 'glint') expect(c.holdHidden, c.layer).toBeUndefined();
   });
 });

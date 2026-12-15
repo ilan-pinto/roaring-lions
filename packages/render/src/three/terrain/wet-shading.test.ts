@@ -28,6 +28,10 @@ import {
   RIPPLE_Z_STREAM,
   glitterAdd,
   glitterAt,
+  glitterFootprintFade,
+  GLITTER_FADE_FULL_CPP,
+  GLITTER_FADE_ZERO_CPP,
+  GLITTER_SEEN_FLOOR,
   glitterEnvelope,
   glitterSeen,
 } from './wet-shading';
@@ -261,6 +265,18 @@ describe('the ripples', () => {
 // GH-2251 (GH-1361 W, ruling D3): the water glitter's mirror. Oracles are literals: the ruling's 2 %, the design's 0.07-tile cell,
 // the fog pass's own levels (0 never seen, 0.5 explored, 1 in sight).
 describe('the water glitter (GH-2251)', () => {
+  it('fades a sub-pixel dot and leaves play zoom whole (the review\'s aliasing note): literals, and the zoom it reaches', () => {
+    expect(GLITTER_FADE_FULL_CPP).toBe(0.5);
+    expect(GLITTER_FADE_ZERO_CPP).toBe(1.0);
+    // ~45 px a tile at zoom 1 (about 0.022-0.033 tile a pixel on the two screen axes): 0.033 / 0.07 = 0.47 cells a pixel, a
+    // ~1.3 px dot, which is NOT faded. Zoom 0.6 is ~0.79 cells a pixel, a ~0.76 px dot, mostly faded; the 0.35 floor, none.
+    expect(glitterFootprintFade(0.033 / 0.07)).toBe(1);
+    expect(glitterFootprintFade(0.033 / 0.07 / 0.6)).toBeGreaterThan(0);
+    expect(glitterFootprintFade(0.033 / 0.07 / 0.6)).toBeLessThan(0.5);
+    expect(glitterFootprintFade(0.033 / 0.07 / 0.35)).toBe(0);
+    expect(glitterFootprintFade(0.2)).toBe(1);
+  });
+
   /** The brightest a cell gets at time t: a 9 x 9 grid of samples over the cell (cell size 0.07 tiles, the design's). */
   const cellPeak = (cx: number, cz: number, t: number): number => {
     let best = 0;
@@ -351,10 +367,14 @@ describe('the water glitter (GH-2251)', () => {
 
   it('the fog gate: nothing through the shroud (D3), all of it in sight, the fog pass\'s ramp between, nothing off the map', () => {
     expect(glitterSeen(1, 0, 0.5, 0.5)).toBe(1);
-    // Explored (0.5) and never seen (0): the fog pass dims explored ground 0.4 BEFORE bloom, which a dot of 3 would bloom through.
+    // Explored and never seen: the fog pass dims explored ground 0.4 BEFORE bloom, which a dot of 3 would bloom through. The
+    // explored texel is the REAL one, 128/255 (`SHROUD_EXPLORED`), not 0.5: a ramp from 0.5 let 0.4% through there.
+    expect(GLITTER_SEEN_FLOOR).toBe(0.502);
+    expect(glitterSeen(128 / 255, 0, 0.5, 0.5)).toBe(0);
     expect(glitterSeen(0.5, 0, 0.5, 0.5)).toBe(0);
     expect(glitterSeen(0, 0, 0.5, 0.5)).toBe(0);
-    expect(glitterSeen(0.75, 0, 0.5, 0.5)).toBe(0.5);
+    expect(glitterSeen(129 / 255, 0, 0.5, 0.5)).toBeGreaterThan(0);
+    expect(glitterSeen(0.751, 0, 0.5, 0.5)).toBeCloseTo(0.5, 3);
     // The debug reveal (the fog pass's uRevealAll) shows it, as it shows the ground.
     expect(glitterSeen(0.5, 1, 0.5, 0.5)).toBe(1);
     expect(glitterSeen(0, 1, 0.5, 0.5)).toBe(1);

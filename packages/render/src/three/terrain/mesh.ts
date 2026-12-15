@@ -73,6 +73,9 @@ import {
   GLITTER_ATTACK,
   GLITTER_CELL_TILES,
   GLITTER_DOT_RADIUS,
+  GLITTER_FADE_FULL_CPP,
+  GLITTER_FADE_ZERO_CPP,
+  GLITTER_SEEN_FLOOR,
   GLITTER_EPOCH_S,
   GLITTER_EPOCH_STRIDE,
   GLITTER_FIRE_STREAM,
@@ -1371,8 +1374,11 @@ const WET_COLOR_GLITTER_GLSL = /* glsl */ `
 if (uGlitGain > 0.0) {
   float rlGlitV = texture2D(uGlitShroud, rlCtlUv).r;
   rlGlitV = mix(rlGlitV, 1.0, uGlitReveal);
-  float rlGlitSeen = clamp((rlGlitV - 0.5) * 2.0, 0.0, 1.0) * step(0.0, min(rlCtlUv.x, rlCtlUv.y)) * step(max(rlCtlUv.x, rlCtlUv.y), 1.0);
-  if (rlWetCov > 0.0 && rlGlitSeen > 0.0) rlGlit = rlWetCov * rlGlitSeen * rlGlitter(vRlWorldXZ, uRippleTimeSec);
+  float rlGlitSeen = clamp((rlGlitV - ${f5(GLITTER_SEEN_FLOOR)}) / ${f5(1 - GLITTER_SEEN_FLOOR)}, 0.0, 1.0) * step(0.0, min(rlCtlUv.x, rlCtlUv.y)) * step(max(rlCtlUv.x, rlCtlUv.y), 1.0);
+  // The sub-pixel fade (wet-shading.ts glitterFootprintFade): derivatives here, in the uniform branch, never under the coverage test.
+  float rlGlitFp = max(length(dFdx(vRlWorldXZ)), length(dFdy(vRlWorldXZ))) / ${f5(GLITTER_CELL_TILES)};
+  float rlGlitFade = 1.0 - smoothstep(${f5(GLITTER_FADE_FULL_CPP)}, ${f5(GLITTER_FADE_ZERO_CPP)}, rlGlitFp);
+  if (rlWetCov > 0.0 && rlGlitSeen > 0.0 && rlGlitFade > 0.0) rlGlit = rlWetCov * rlGlitSeen * rlGlitFade * rlGlitter(vRlWorldXZ, uRippleTimeSec);
 }
 `;
 

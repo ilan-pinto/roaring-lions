@@ -149,7 +149,7 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * <lights_physical_pars_fragment>) and the wet uniform record four names (`uGlitGain`, `uGlitReveal`, `uGlitShroud`, `uGlitSun`).
  * Arid, green and highland did not move (every new line is inside a THEME_WET block, and the strip test below still reproduces
  * arid's program byte for byte); `light` did not move.
- *      wetland program:          d81e9a68b8ef. Was 0ce466f4749b.
+ *      wetland program:          66dc2420fcee. Was 0ce466f4749b (d81e9a68b8ef before the review fixes: the explored-texel floor and the sub-pixel fade).
  *      wetland scene:            212d886bef28. Was 1d69126e30ac.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';

@@ -6377,7 +6377,7 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * Hides what a ground photograph must not show (units, overlays, the rain) and takes the map-wide shadow box, and returns the
+   * Hides what a ground photograph must not show (units, overlays, the rain, the water glitter) and takes the map-wide shadow box, and returns the
    * function that puts every one back to what it WAS. Shared by `photographGround` (legacy, synchronous) and
    * `photographGroundNode` (async): one list of what is hidden, so the two cannot drift.
    *
@@ -6420,7 +6420,12 @@ export class ThreeRenderer implements Renderer {
     // different last-framed tick had the blades laid over around different units. The disturbance amplitude is the multiplier the
     // `disturb` debug layer already owns; it is 0 for the render, so the photograph is the foliage at rest.
     const disturbAmpWas = this.disturbU.amp.value;
+    // GH-2251: the water glitter is a 0.3 s sparkle on the sim clock, not ground: the minimap never freezes a lit dot. Its gain is
+    // 0 for the photograph and goes back to what it was (the next frame rewrites it from the `glint` flag in any case).
+    const glitU = this.groundMat.uniforms.uGlitGain as THREE.IUniform | undefined;
+    const glitGainWas = (glitU?.value as number | undefined) ?? 0;
     const restore = (): void => {
+      if (glitU !== undefined) glitU.value = glitGainWas;
       this.sway.time.value = swayWas;
       this.disturbU.amp.value = disturbAmpWas;
       this.setDebugLayerVisible('overlays', overlaysWereVisible);
@@ -6436,6 +6441,7 @@ export class ThreeRenderer implements Renderer {
       this.setDebugLayerVisible('units', false);
       this.setDebugLayerVisible('overlays', false);
       if (this.rain !== null) this.rain.mesh.visible = false;
+      if (glitU !== undefined) glitU.value = 0;
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = 0;
       if (this.debris !== null) this.debris.group.visible = false;
       this.garrisonFloorGroup.visible = false;
