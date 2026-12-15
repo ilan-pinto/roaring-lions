@@ -75,6 +75,10 @@
 // `data/versus/tel_marum.json`'s `formations_closed_in` goes from ["economy"] to ["economy", "placed"], data only: no pin, `tuning.ts`
 // export or snapshot row moved, and no mission reads a versus rules file, so no mission save resumes differently; the fingerprint
 // follows the content (1578195692 -> 2793779568, on top of the opening text above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 2793779568 } as const;
+// Epoch 8, fingerprint 1354126115: the content pin strips a mission's display-only lines (GH-2236): `dispatch`, `aftermath`, `hostages_place`
+// and `briefing_video` join `MISSION_TEXT_KEYS` in tools/src/sim_epoch.test.ts, so a copy-only rewrite of one no longer moves the record. No
+// code in packages/sim reads any of the four, and no data, pin, `tuning.ts` export or snapshot row changed: every world plays byte for byte as
+// before, so only the fingerprint follows the narrower pin (2793779568 -> 1354126115) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1354126115 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
