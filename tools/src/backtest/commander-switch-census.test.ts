@@ -1,8 +1,14 @@
 // GH-2299: the commander switch census is report-only, but its summary is quoted on GH-1921 as evidence, so the tally is held here on stubbed games:
 // ahead, level and behind counted the right way round, and an empty or partial seed set (or a game that was not played) refused, never read as level.
-import { describe, expect, it } from 'vitest';
-import { seedOf } from './commander-probe';
-import { CensusRefused, SLICE1_ON_SWITCHES, optionsOf, parseSwitch, reportOf, tallySwitch, type Arm, type CensusGame } from './commander-switch-census';
+import { describe, expect, it, vi } from 'vitest';
+import { playGame, seedOf, type Cell } from './commander-probe';
+import { CensusRefused, SLICE1_ON_SWITCHES, optionsOf, parseSwitch, playArm, reportOf, tallySwitch, type Arm, type CensusGame } from './commander-switch-census';
+
+// `playArm` is the one place the two arms meet the probe, so its call is held on a stub: the rest of the probe is the real module.
+vi.mock('./commander-probe', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./commander-probe')>();
+  return { ...real, playGame: vi.fn(() => ({ status: 'played', ownUnitsEnd: 7, winner: 'undecided', by: '', ticks: 9040 })) };
+});
 
 const game = (n: number, arm: Arm, ownUnits: number, o: Partial<CensusGame> = {}): CensusGame => ({ seed: seedOf(n), arm, status: 'played', ownUnits, winner: 'undecided', by: '', ticks: 9000, ...o });
 const pair = (n: number, on: number, off: number): CensusGame[] => [game(n, 'on', on), game(n, 'off', off)];
@@ -81,5 +87,19 @@ describe('the switch', () => {
     expect(() => parseSwitch('defned')).toThrow(CensusRefused);
     for (const off of ['scout', 'counter', 'retreat', 'mass', 'group']) expect(() => parseSwitch(off), off).toThrow(/already off/);
     expect([...SLICE1_ON_SWITCHES].sort()).toEqual(['defend', 'guard', 'produce', 'takeZones', 'zones']);
+  });
+});
+
+describe('playArm (the arms as the probe is asked to play them)', () => {
+  const cell = { map: 'wadi_tarfan', matchup: 'sarim', winMode: null, commanderSeat: 0, baseline: 'rush' } as unknown as Cell;
+  it('ON is slice 1 with nothing added; OFF is slice 1 with exactly that switch false; the record is the probe\'s', () => {
+    const stub = vi.mocked(playGame);
+    stub.mockClear();
+    const on = playArm(cell, 1000, 'on', 'guard', 9000);
+    const off = playArm(cell, 1000, 'off', 'guard', 9000);
+    expect(stub.mock.calls[0]).toEqual([cell, 1000, { commander: 'slice1', capTicks: 9000, options: {} }]);
+    expect(stub.mock.calls[1]).toEqual([cell, 1000, { commander: 'slice1', capTicks: 9000, options: { guard: false } }]);
+    expect(on).toMatchObject({ seed: 1000, arm: 'on', status: 'played', ownUnits: 7 });
+    expect(off).toMatchObject({ seed: 1000, arm: 'off', ownUnits: 7 });
   });
 });

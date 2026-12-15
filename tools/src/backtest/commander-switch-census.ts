@@ -9,8 +9,9 @@
 //     commander switches on by default is on: defend, zones, produce, guard and takeZones). This is the reading GH-1921 took: the switch named is ON here.
 //   * OFF: the same, with `{ [switch]: false }`.
 //
-// The number is the commander seat's OWN LIVING UNITS when the game ends: at the cap (`--cap`, default 9000 ticks, 7.5 sim-minutes, the scenario
-// tests' CAP), or earlier if the outcome rule decides it (the probe's `ownUnitsEnd`). Per seed the reading is AHEAD (on stands with more than off),
+// The number is the commander seat's OWN LIVING UNITS when the game ends: 40 ticks past the cap (`--cap`, default 9000 ticks, 7.5 sim-minutes, the
+// scenario tests' CAP; the probe plays to cap + 40), or earlier if the outcome rule decides it (the probe's `ownUnitsEnd`). "Living" is `alive === 1`,
+// so a man who is down still counts, as he does in the probe and the scenario tests this is compared with. Per seed the reading is AHEAD (on stands with more than off),
 // LEVEL (the same) or BEHIND (fewer). A seed played in one arm and not the other, a game that errored, or an empty seed set is REFUSED, never read as level.
 //
 // Only a switch that is ON in slice 1 as shipped can be switched off (`SLICE1_ON_SWITCHES`); scout, counter, retreat, mass and group are already off
