@@ -686,7 +686,7 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
     `fgCalled` 0 and the row rescans on every fight tick.
   - M-6: the per-seed files do not record `--rescue-buy`, `--start`, `--pop-cap` or `--rate-scale`, so the S4 pairing
     guard cannot refuse a base and an arm played under mixed overrides.
-  - M-8: pressing the armed formation's own button after it went inert leaves it armed.
+  - M-8: pressing the armed formation's own button after it went inert leaves it armed. Resolved by GH-2291: by button or key it still says why, and now also puts the formation down and retires its arm note; any other inert button still leaves it armed.
   - The march-frame work for versus: mirror the formation frame between the ends. Scratch-arm the Beit mirror first.
   - Deep vehicle overlap +47% (GH-421).
   - Qarn Hadid III's open-loop playtest plan (the t=75 west leg is cut off by the t=110 redirect at the paced speed). Resolved by P1c: the Attack has no pace, `formations:playtest` Qarn Hadid III Attack is 30/30 (3.7 min).
