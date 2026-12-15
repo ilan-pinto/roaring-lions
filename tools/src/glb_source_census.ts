@@ -21,8 +21,14 @@
  *
  * THE RULES. `RULES` below, matched against the GLB's repo path, FIRST MATCH WINS. A matching rule decides the
  * GLB: when its named source is not a tracked file the GLB is an orphan (with the reason), it does NOT fall
- * through to a later rule. After `RULES` comes the default, `STEM_BLEND`: a tracked `<stem>.blend` anywhere under
- * `art/src/` or `art/parts/` for a GLB named `<stem>.glb`. A GLB nothing matches is an orphan.
+ * through to a later rule. After `RULES` comes the default, `STEM_BLEND`: a tracked `<stem>.blend` for a GLB named
+ * `<stem>.glb`, in a folder that CORRESPONDS to the GLB's (never anywhere in the tree): `art/meshes/<f>/x.glb` takes
+ * `art/src/<f>/x.blend` or `art/parts/<f>/x.blend` (that exact folder, no deeper), plus the extra folders
+ * `STEM_BLEND_FOLDERS` lists where today's tree differs (the teams at the root of `art/meshes/` and
+ * `art/src/units/`, the wetland pieces in `art/src/terrain/wetland/`, the aircraft in `art/src/aircraft/`). A new
+ * GLB in a new folder therefore cannot borrow a stale `.blend` of the same name from somewhere else.
+ * A GLB nothing matches is an orphan. So is a path under `art/meshes/` ending in `.GLB` (any case but `.glb`): it
+ * is listed, never classified and never dropped.
  *
  * Why the specific rules come BEFORE the stem default: a same-stem `.blend` is not always the shipped file's
  * source. `tools/mesh_ownership.py` records kit builds superseded by Meshy exports while the kit `.blend` stayed
@@ -34,10 +40,12 @@
  *
  * Every rule cites its evidence: the script line that names the output path, or the owner table that names the
  * script. `blend` sources and `generator` scripts in a rule are literal repo paths (`$1` substitutes the rule's
- * first capture group).
+ * first capture group). The test checks the generator half against the scripts' own text: every tracked GLB a
+ * generator rule matches must have its stem in that script as a whole word, after removing the rule's
+ * `scriptBuildsSuffix` (a suffix the script assembles itself, e.g. `<id>_wreck.glb`).
  *
- * LIMITS. `blend` by the stem default means a same-stem `.blend` is tracked, not that it reproduces the shipped
- * bytes. `generator` means a tracked script names this path as its output, not that its inputs are tracked: most
+ * LIMITS. `blend` by the stem default means a same-stem `.blend` is tracked in a corresponding folder, not that
+ * it reproduces the shipped bytes. `generator` means a tracked script names this path as its output, not that its inputs are tracked: most
  * of them import Meshy exports from the git-ignored `art/blend/` (or `art/meshy/<task>/model.glb`, some of which
  * are ignored), so a clone cannot re-run them. The census does not open a GLB or a script.
  */
@@ -58,6 +66,11 @@ export interface Rule {
   readonly source?: string;
   /** Where this mapping comes from. */
   readonly evidence: string;
+  /**
+   * `generator` only: a suffix the script appends itself (an f-string or a loop), stripped from the GLB's stem
+   * before the test looks for the stem in the script's text. Absent: the whole stem must appear.
+   */
+  readonly scriptBuildsSuffix?: RegExp;
 }
 
 /** The seven Meshy civilians the lead exempted from the `.blend` rule (mesh-units.md, GH-1438). Nothing else is. */
@@ -120,11 +133,12 @@ export const RULES: readonly Rule[] = [
     kind: 'generator',
     source: 'tools/buildings/export_fw_works.py',
     evidence: 'export_fw_works.py KDF / MILITIA builders, "Writes, per building, art/meshes/buildings/<id>.glb ... <id>_wreck.glb ... <id>_construction.glb" (kdf_forward_camp.glb falls to its BLEND_SOURCES stem .blend)',
+    scriptBuildsSuffix: /_(construction|wreck)$/,
   },
   // ---- campaign, decor, props, vfx -------------------------------------------------------------------------------
   { id: 'meshy-world', match: /^art\/meshes\/campaign\/sahar_basin\.glb$/, kind: 'generator', source: 'tools/campaign/export_meshy_world.py', evidence: 'export_meshy_world.py OUT_DEFAULT; art/src/campaign/sahar_basin.blend is tools/render_campaign_map.py\'s August board scene' },
-  { id: 'meshy-decor', match: /^art\/meshes\/decor\/(boulder|bush|desert_tree|grass|rock|sand|slab|tree)_[0-2]\.glb$/, kind: 'generator', source: 'tools/terrain/export_meshy_decor.py', evidence: 'export_meshy_decor.py "Writes ... art/meshes/decor/<family>_<variant>.glb", FAMILY_TARGET' },
-  { id: 'meshy-cedar', match: /^art\/meshes\/decor\/cedar_[0-2]\.glb$/, kind: 'generator', source: 'tools/terrain/fit_meshy_cedar.py', evidence: 'fit_meshy_cedar.py "OUTPUT: art/meshes/decor/cedar_{0,1,2}.glb"' },
+  { id: 'meshy-decor', match: /^art\/meshes\/decor\/(boulder|bush|desert_tree|grass|rock|sand|slab|tree)_[0-2]\.glb$/, kind: 'generator', source: 'tools/terrain/export_meshy_decor.py', evidence: 'export_meshy_decor.py "Writes ... art/meshes/decor/<family>_<variant>.glb", FAMILY_TARGET', scriptBuildsSuffix: /_[0-2]$/ },
+  { id: 'meshy-cedar', match: /^art\/meshes\/decor\/cedar_[0-2]\.glb$/, kind: 'generator', source: 'tools/terrain/fit_meshy_cedar.py', evidence: 'fit_meshy_cedar.py "OUTPUT: art/meshes/decor/cedar_{0,1,2}.glb"', scriptBuildsSuffix: /_[0-2]$/ },
   { id: 'meshy-ditch', match: /^art\/meshes\/decor\/ditch_0\.glb$/, kind: 'generator', source: 'tools/terrain/export_meshy_ditch.py', evidence: 'export_meshy_ditch.py OUT_DIR, art/meshes/decor/ditch_0.glb' },
   {
     id: 'meshy-props',
@@ -149,8 +163,32 @@ export const RULES: readonly Rule[] = [
   { id: 'meshy-zikit', match: /^art\/meshes\/recon_zikit\.glb$/, kind: 'generator', source: 'tools/units/import_meshy_zikit_team.py', evidence: 'import_meshy_zikit_team.py "Writes art/meshes/recon_zikit.glb"' },
 ];
 
-/** The default, after `RULES`: a tracked `<stem>.blend` under one of these roots, for a GLB `<stem>.glb`. */
-export const STEM_BLEND = { id: 'stem-blend', roots: ['art/src/', 'art/parts/'] } as const;
+/**
+ * The default, after `RULES`: a tracked `<stem>.blend` for a GLB `<stem>.glb`, in a folder corresponding to the
+ * GLB's: `art/meshes/<f>` takes `art/src/<f>` and `art/parts/<f>` (exactly those folders), plus
+ * `STEM_BLEND_FOLDERS[art/meshes/<f>]`.
+ */
+export const STEM_BLEND = { id: 'stem-blend', roots: ['art/src', 'art/parts'] } as const;
+
+/** Extra source folders for the stem default, where today's tree does not mirror `art/meshes/`. Literals. */
+export const STEM_BLEND_FOLDERS: Readonly<Record<string, readonly string[]>> = {
+  // The infantry teams sit at the root of art/meshes/; their importers save the session to art/src/units/
+  // (CREW_BLEND_OUT / SKINNED_BLEND_OUT), the grenadier's to art/src/infantry/. art/parts/inf_kit/<team>.blend is
+  // the kit fitter's part library, not a team's source, so art/parts is deliberately NOT mapped here.
+  'art/meshes': ['art/src/units', 'art/src/infantry'],
+  // Wetland P3 (e88bc95c7): reeds, wet grass, the culvert and the bale are procedural Blender saved there.
+  'art/meshes/decor': ['art/src/terrain/wetland'],
+  'art/meshes/props': ['art/src/terrain/wetland'],
+  // The helicopters and the strike jet save their export sessions to art/src/aircraft/.
+  'art/meshes/vehicles': ['art/src/aircraft'],
+  'art/meshes/vfx': ['art/src/aircraft'],
+};
+
+/** The folders the stem default searches for a GLB in `glbFolder` (`art/meshes` or `art/meshes/...`). */
+export function stemBlendFolders(glbFolder: string): string[] {
+  const rel = glbFolder.slice('art/meshes'.length); // '' or '/vehicles'
+  return [...STEM_BLEND.roots.map((r) => `${r}${rel}`), ...(STEM_BLEND_FOLDERS[glbFolder] ?? [])];
+}
 
 export interface Entry {
   readonly glb: string;
@@ -183,7 +221,10 @@ function substitute(template: string, m: RegExpMatchArray): string {
 }
 
 /** Classify one GLB against `rules`, then the stem default. `tracked` is every tracked source path. */
-export function classify(glb: string, tracked: ReadonlySet<string>, blendsByName: ReadonlyMap<string, readonly string[]>, rules: readonly Rule[] = RULES): Omit<Entry, 'folder'> {
+export function classify(glb: string, tracked: ReadonlySet<string>, rules: readonly Rule[] = RULES): Omit<Entry, 'folder'> {
+  if (!glb.endsWith('.glb')) {
+    return { glb, verdict: 'orphan', rule: 'extension', sources: [], reason: 'its extension is not lowercase .glb; listed, never classified' };
+  }
   for (const rule of rules) {
     const m = glb.match(rule.match);
     if (!m) continue;
@@ -193,33 +234,28 @@ export function classify(glb: string, tracked: ReadonlySet<string>, blendsByName
     return { glb, verdict: 'orphan', rule: rule.id, sources: [], reason: `rule ${rule.id} names ${source || '(no source)'}, which is not a tracked file` };
   }
   const stem = basename(glb).replace(/\.glb$/, '');
-  const blends = blendsByName.get(`${stem}.blend`) ?? [];
+  const folders = stemBlendFolders(dirname(glb));
+  const blends = folders.map((d) => `${d}/${stem}.blend`).filter((p) => tracked.has(p));
   if (blends.length > 0) return { glb, verdict: 'blend', rule: STEM_BLEND.id, sources: blends };
-  return { glb, verdict: 'orphan', rule: 'none', sources: [], reason: `no rule matches and no tracked ${stem}.blend under ${STEM_BLEND.roots.join(' or ')}` };
+  return { glb, verdict: 'orphan', rule: 'none', sources: [], reason: `no rule matches and no tracked ${stem}.blend in ${folders.join(', ')}` };
 }
 
 const zero = (): FolderCount => ({ blend: 0, generator: 0, exempt: 0, orphan: 0, total: 0 });
 
 /**
  * The census. `glbPaths` and `sourcePaths` are repo-relative paths as `git ls-files` prints them; anything in
- * `glbPaths` that is not `art/meshes/**.glb` is ignored. Pure: it reads nothing but its arguments.
+ * `glbPaths` that is not under `art/meshes/` with a `.glb` extension (any case) is ignored. Pure: it reads nothing but its arguments.
  */
 export function census(glbPaths: readonly string[], sourcePaths: readonly string[], rules: readonly Rule[] = RULES): Census {
   const tracked = new Set(sourcePaths);
-  const blendsByName = new Map<string, string[]>();
-  for (const p of sourcePaths) {
-    if (!p.endsWith('.blend') || !STEM_BLEND.roots.some((r) => p.startsWith(r))) continue;
-    const list = blendsByName.get(basename(p)) ?? [];
-    list.push(p);
-    blendsByName.set(basename(p), list);
-  }
-  const glbs = [...new Set(glbPaths)].filter((p) => p.startsWith('art/meshes/') && p.endsWith('.glb')).sort();
+  // Any case: a `.GLB` is kept so `classify` can list it, never dropped.
+  const glbs = [...new Set(glbPaths)].filter((p) => p.startsWith('art/meshes/') && /\.glb$/i.test(p)).sort();
   const entries: Entry[] = [];
   const folders = new Map<string, FolderCount>();
   const total = zero();
   const perRule = new Map<string, number>();
   for (const glb of glbs) {
-    const e: Entry = { ...classify(glb, tracked, blendsByName, rules), folder: dirname(glb) };
+    const e: Entry = { ...classify(glb, tracked, rules), folder: dirname(glb) };
     entries.push(e);
     const f = folders.get(e.folder) ?? zero();
     f[e.verdict]++; f.total++; total[e.verdict]++; total.total++;
@@ -268,7 +304,7 @@ function isMain(): boolean {
 
 if (isMain()) {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-  const glbs = gitLsFiles(root, ['art/meshes']).filter((p) => p.endsWith('.glb'));
+  const glbs = gitLsFiles(root, ['art/meshes']).filter((p) => /\.glb$/i.test(p));
   const sources = gitLsFiles(root, ['art/src', 'art/parts', 'tools']);
   console.log(formatCensus(census(glbs, sources)));
   process.exitCode = 0;

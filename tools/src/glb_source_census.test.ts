@@ -1,6 +1,10 @@
 /**
  * GH-2329: the GLB source census, fed literal path lists. Nothing here runs git or reads the tree.
  */
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { census, EXEMPT_CIVILIANS, formatCensus, RULES } from './glb_source_census';
 
@@ -13,9 +17,39 @@ describe('glb source census: literal fixtures', () => {
     expect(c.orphans).toEqual([]);
   });
 
-  it('a same-stem .blend under art/parts counts too', () => {
-    const c = census(['art/meshes/decor/fixture_rock.glb'], ['art/parts/rocks/fixture_rock.blend']);
+  it('a same-stem .blend in the corresponding art/parts folder counts too', () => {
+    const c = census(['art/meshes/decor/fixture_rock.glb'], ['art/parts/decor/fixture_rock.blend']);
     expect(verdictOf(c, 'art/meshes/decor/fixture_rock.glb')?.verdict).toBe('blend');
+  });
+
+  it('a same-stem .blend in a folder that does not correspond is NOT a source', () => {
+    const c = census(
+      ['art/meshes/vehicles/sub/fixture_tank.glb', 'art/meshes/props/fixture_tank.glb', 'art/meshes/vehicles/fixture_jeep.glb', 'art/meshes/decor/fixture_rock.glb'],
+      ['art/src/vehicles/fixture_tank.blend', 'art/src/vehicles/old/fixture_jeep.blend', 'art/parts/rocks/fixture_rock.blend'],
+    );
+    expect(c.orphans.map((o) => o.glb)).toEqual([
+      'art/meshes/decor/fixture_rock.glb',
+      'art/meshes/props/fixture_tank.glb',
+      'art/meshes/vehicles/fixture_jeep.glb',
+      'art/meshes/vehicles/sub/fixture_tank.glb',
+    ]);
+  });
+
+  it('the literal folder map: a root team takes art/src/units, never the art/parts/inf_kit part library', () => {
+    const team = 'art/meshes/fixture_team.glb';
+    expect(verdictOf(census([team], ['art/src/units/fixture_team.blend']), team)).toMatchObject({ verdict: 'blend', sources: ['art/src/units/fixture_team.blend'] });
+    expect(verdictOf(census([team], ['art/parts/inf_kit/fixture_team.blend']), team)?.verdict).toBe('orphan');
+    const heli = 'art/meshes/vehicles/fixture_heli.glb';
+    expect(verdictOf(census([heli], ['art/src/aircraft/fixture_heli.blend']), heli)?.verdict).toBe('blend');
+  });
+
+  it('a .GLB in any case other than .glb is listed as an orphan, not dropped, even beside a matching .blend', () => {
+    const c = census(['art/meshes/props/Fixture.GLB', 'art/meshes/props/fixture_b.Glb'], ['art/src/props/Fixture.blend', 'art/src/props/fixture_b.blend']);
+    expect(c.orphans.map((o) => [o.glb, o.rule])).toEqual([
+      ['art/meshes/props/Fixture.GLB', 'extension'],
+      ['art/meshes/props/fixture_b.Glb', 'extension'],
+    ]);
+    expect(formatCensus(c)).toContain('art/meshes/props/Fixture.GLB');
   });
 
   it('a GLB with no source is listed as an orphan, by path, in the printed report', () => {
@@ -120,5 +154,28 @@ describe('glb source census: the rule table itself', () => {
     expect([...EXEMPT_CIVILIANS].sort()).toEqual(
       ['civilian_child', 'civilian_elder', 'civilian_labourer', 'civilian_mother', 'civilian_woman', 'farm_worker', 'office_worker'],
     );
+  });
+});
+
+describe('glb source census: each generator rule against its own script (reads the tracked tree)', () => {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const glbs = execFileSync('git', ['ls-files', '-z', '--', 'art/meshes'], { cwd: root, encoding: 'utf8' })
+    .split('\0').filter((p) => p.endsWith('.glb'));
+  const escape = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  it('every tracked GLB a generator rule matches has its stem, as a whole word, in that script', () => {
+    const misses: string[] = [];
+    let checked = 0;
+    for (const glb of glbs) {
+      const rule = RULES.find((r) => r.match.test(glb));
+      if (rule?.kind !== 'generator' || rule.source === undefined) continue;
+      const text = readFileSync(resolve(root, rule.source), 'utf8');
+      const stem = glb.slice(glb.lastIndexOf('/') + 1, -'.glb'.length);
+      const token = rule.scriptBuildsSuffix ? stem.replace(rule.scriptBuildsSuffix, '') : stem;
+      if (!new RegExp(`(?<![A-Za-z0-9_])${escape(token)}(?![A-Za-z0-9_])`).test(text)) misses.push(`${glb}: ${rule.id} (${rule.source}) has no "${token}"`);
+      checked++;
+    }
+    expect(misses).toEqual([]);
+    expect(checked).toBeGreaterThan(0);
   });
 });
