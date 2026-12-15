@@ -1,5 +1,8 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["The first explosion of a battle no longer causes a brief stutter."]
+  "fixes": [
+    "The game no longer stutters the first time a vehicle is destroyed in a battle.",
+    "The first explosion of a battle no longer causes a brief stutter."
+  ]
 }
