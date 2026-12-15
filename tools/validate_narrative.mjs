@@ -1254,3 +1254,30 @@ export function placeOverlayFailures(file, overlay, world, maps, opts = {}) {
   }
   return out;
 }
+
+/** GH-2075 (the copy review's "repeats its timer" fix): the shortest run of words counted as a repeated phrase. */
+export const OBJECTIVE_REPEAT_MIN_WORDS = 3;
+
+/**
+ * GH-2075: an objective's `text` may not say the same run of `OBJECTIVE_REPEAT_MIN_WORDS` or more words twice.
+ * Three shipped once with their timer doubled ("... inside five minutes inside five minutes"), which no other gate
+ * read. Words are compared case-folded, letters and digits only. Applies to the source text in `data/missions/`;
+ * the English overlay is generated from it and held to parity, so it is covered; translations are not read here.
+ */
+export function objectiveRepeatFailures(mission, file) {
+  const failures = [];
+  for (const o of Array.isArray(mission?.objectives) ? mission.objectives : []) {
+    if (typeof o?.text !== 'string') continue;
+    const words = o.text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+    const seen = new Set();
+    for (let i = 0; i + OBJECTIVE_REPEAT_MIN_WORDS <= words.length; i++) {
+      const phrase = words.slice(i, i + OBJECTIVE_REPEAT_MIN_WORDS).join(' ');
+      if (seen.has(phrase)) {
+        failures.push(`${file}: objective "${o.id}" says "${phrase}" twice: "${o.text}"`);
+        break;
+      }
+      seen.add(phrase);
+    }
+  }
+  return failures;
+}

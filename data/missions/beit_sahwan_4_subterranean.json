@@ -11,7 +11,7 @@
   "debrief": {
     "defeat": {
       "speaker": "idit",
-      "text": "Conduct went under forty with them standing there. He does not have to win these; he only has to be next to them."
+      "text": "The routes are still his, and so is the ground on top of them. He does not have to win these; he only has to be next to them."
     },
     "victory": {
       "speaker": "idit",
@@ -19,12 +19,12 @@
     }
   },
   "aftermath": "Four routes under Beit Sahwan, and the man who dug them came up out of the last one with his hands empty. Brigade took the file and said nothing else about it. The perimeter is ours. The enclave is not.",
-  "briefing": "The town is ours and the fighting has not stopped. Rounds come from empty ground, the shooters are gone before the echo, and the reason is under your feet. Nadir Sahim mined this district years before we reached it and he has not left it. He holds the north shaft head on the floor of the old limestone quarry, with four people beside him who have been out of reach since the first morning. Fifteen people are still in the district. Four are with him, two more are on the quarry floor, and nine are sheltering in the south yards, the souk, the market block and the clinic block; those nine stay where they are until a soldier gets close enough to walk them out. Nine at the collection point inside four minutes, twelve if you can, the four with Sahim if you can reach them, and anyone still in the streets when the clock is out is taken. The collection point is three tiles from your start line, and they are counted the moment they reach it. Five minutes for the routes; the second does not wait for the first. Idit has four routes under the town, and one is being reopened right now: spoil creeping west along the main road. Rubble stops the Namer and the Eitan everywhere but the main road, the scree down the quarry's south side is foot-only, and the haul ramp in its east wall is the only way in for wheels. The pit cannot see up over its own rim, and you can see down into it. Disturbed earth is something any soldier can read. A rocket team and a charge squad sit on the lane the market people must come down, a rifle cell holds the souk, and what is fired at your squads lands on the ground the people stand on. A rocket team stands over the four; the Namer's cannon answers that and loses you the mission. Nothing heavy inside two tiles of them. Only the drone or the engineers can tell you where the other three run, and only while somebody is looking. Yahalom must stand still in the open beside a route to set the charge, so whether they live is a decision you make with everything else you have. Get the people out, take the ground he stands on, then bring all four down.",
+  "briefing": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the first morning. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets. Get the people out first, then take the ground he stands on and bring every route down. Those sheltering stay put until a soldier gets close enough to walk them out. Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission.",
   "briefing_sections": [
-    {"id": "situation", "text": "The town is ours and the fighting has not stopped. Rounds come from empty ground, the shooters are gone before the echo, and the reason is under your feet. Nadir Sahim mined this district years before we reached it and he has not left it. He holds the north shaft head on the floor of the old limestone quarry, with four people beside him who have been out of reach since the first morning."},
-    {"id": "mission", "text": "Fifteen people are still in the district. Four are with him, two more are on the quarry floor, and nine are sheltering in the south yards, the souk, the market block and the clinic block; those nine stay where they are until a soldier gets close enough to walk them out. Nine at the collection point inside four minutes, twelve if you can, the four with Sahim if you can reach them, and anyone still in the streets when the clock is out is taken. The collection point is three tiles from your start line, and they are counted the moment they reach it. Five minutes for the routes; the second does not wait for the first."},
-    {"id": "execution", "text": "Idit has four routes under the town, and one is being reopened right now: spoil creeping west along the main road. Rubble stops the Namer and the Eitan everywhere but the main road, the scree down the quarry's south side is foot-only, and the haul ramp in its east wall is the only way in for wheels. The pit cannot see up over its own rim, and you can see down into it. Disturbed earth is something any soldier can read. A rocket team and a charge squad sit on the lane the market people must come down, a rifle cell holds the souk, and what is fired at your squads lands on the ground the people stand on. A rocket team stands over the four; the Namer's cannon answers that and loses you the mission. Nothing heavy inside two tiles of them. Only the drone or the engineers can tell you where the other three run, and only while somebody is looking. Yahalom must stand still in the open beside a route to set the charge, so whether they live is a decision you make with everything else you have."},
-    {"id": "notes", "text": "Get the people out, take the ground he stands on, then bring all four down."}
+    {"id": "situation", "text": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the first morning. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets."},
+    {"id": "mission", "text": "Get the people out first, then take the ground he stands on and bring every route down."},
+    {"id": "execution", "text": "Those sheltering stay put until a soldier gets close enough to walk them out."},
+    {"id": "notes", "text": "Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission."}
   ],
   "briefing_image": "ui/plates/units/yahalom_squad.jpg",
   "map": {
@@ -63,7 +63,7 @@
       "primary": true,
       "target": "town",
       "seconds": 300,
-      "text": "Collapse every route under the district",
+      "text": "Collapse all four routes under the district inside five minutes",
       "say_on_fail": { "speaker": "idit", "text": "Clock is out and there is still ground under this town that is not ours." }
     },
     {
@@ -105,7 +105,7 @@
       "count": 4,
       "seconds": 240,
       "hostages": true,
-      "text": "Bring the four held at the shaft head out to the collection point",
+      "text": "Bring the four held at the shaft head to the collection point inside four minutes",
       "say": { "speaker": "idit", "text": "The four from the shaft head are at the collection point. All four." }
     },
     {
@@ -114,7 +114,7 @@
       "primary": true,
       "target": "shaft_head",
       "seconds": 10,
-      "text": "Hold the shaft head until Sahim is out of it",
+      "text": "Take the shaft head from Sahim and hold it for ten seconds",
       "say": { "speaker": "idit", "text": "The shaft head is yours and he is standing on the wrong side of it. Four years of digging and he is above ground." }
     },
     {
@@ -229,25 +229,25 @@
   "triggers": [
     {
       "id": "yard_families_shelter",
-      "label": "Yard families keep to the yard",
+      "label": "People in the south yards take cover",
       "on": { "kind": "timer_s", "value": 2 },
       "do": { "kind": "withdraw_to", "group": "yard_families", "to": "civ_muster_yard" }
     },
     {
       "id": "souk_families_shelter",
-      "label": "Souk families fall back to the west alley",
+      "label": "People in the souk fall back to the west alley",
       "on": { "kind": "timer_s", "value": 2 },
       "do": { "kind": "withdraw_to", "group": "souk_families", "to": "civ_muster_souk" }
     },
     {
       "id": "market_families_shelter",
-      "label": "Market families keep to the alley",
+      "label": "People at the market take cover in the alley",
       "on": { "kind": "timer_s", "value": 2 },
       "do": { "kind": "withdraw_to", "group": "market_families", "to": "civ_muster_market" }
     },
     {
       "id": "clinic_families_shelter",
-      "label": "Clinic families fall back to the rubble",
+      "label": "People at the clinic take cover in the rubble",
       "on": { "kind": "timer_s", "value": 2 },
       "do": { "kind": "withdraw_to", "group": "clinic_families", "to": "civ_muster_clinic" }
     },
