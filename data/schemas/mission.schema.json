@@ -678,7 +678,7 @@
                     },
                     "from": {
                       "type": "string",
-                      "description": "Spawn point or tunnel id. Tunnels keep producing until located and collapsed."
+                      "description": "Spawn marker id (a map marker). A tunnel id is not supported here: a wave cannot spawn from a tunnel route, and a tunnel id is refused by validate_data.mjs. To put units in a tunnel, use an in_tunnel placement."
                     },
                     "group": {
                       "type": "string",

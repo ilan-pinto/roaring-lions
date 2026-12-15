@@ -69,6 +69,7 @@ import { versusRulesFailures } from './validate_versus_rules.mjs';
 import { versusModeFailures } from './validate_versus_modes.mjs';
 import { formationFailures } from './validate_formations.mjs';
 import { cosmeticFailures } from './validate_cosmetics.mjs';
+import { waveFromFailures } from './validate_wave_from.mjs';
 import { upgradeTierFailures, validateBranches } from './validate_branches.mjs';
 import { chatFilterFailures } from './validate_chat_filters.mjs';
 import { releaseNotesFailures } from './validate_release_notes.mjs';
@@ -728,9 +729,10 @@ const garrisonableSymbols = new Set(
       wantMarker(w.to, 'wave');
       for (const u of w.units ?? []) {
         wantUnit(u.unit, 'wave');
-        wantMarker(u.from, 'wave');
       }
     }
+    // GH-2277: `from` is a spawn marker; a tunnel id is refused by name (tools/validate_wave_from.mjs).
+    failures.push(...waveFromFailures(mi.enemy?.waves, markerNames, new Set(tunnelsById.keys()), rel(file)));
     for (const t of mi.triggers ?? []) {
       wantMarker(t.do?.to, 'trigger');
       if (t.on?.zone && !zoneNames.has(t.on.zone)) {
