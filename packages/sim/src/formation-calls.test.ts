@@ -938,7 +938,11 @@ describe('a downed aircraft is not one the call could send (M-5, GH-2297)', () =
     const p = priv(w.sim);
     expect(kinds(w, 'fire').length, 'the fight went on: the control that the count is not vacuous').toBeGreaterThan(40);
     expect(w.sim.formationStateOfGroup(0)).toBe(FM_CONTACT);
-    expect(p.fmGroup[heli], 'the downed helicopter is still a member').toBe(0);
+    expect((w.sim as unknown as { fmGroup: Int32Array }).fmGroup[heli], 'the downed helicopter is still a member').toBe(0);
+    // not sent: stopped, no queue, no attack-move (today's code sent it, moving 1 and attackMove 1). The halt drill now halts it
+    // instead of skipping it as an answerer, but that is inert here and not pinned: the forced landing already cleared its
+    // queue and `moving`, so a mutation of the halt alone leaves this line green (tried)
+    expect([p.moving[heli], p.wpCount[heli], (w.sim as unknown as { attackMove: Uint8Array }).attackMove[heli]]).toEqual([0, 0, 0]);
     expect(p.fgCalled[0]).toBe(2);
     expect(scans()).toBe(1);
     expect(calls(w)).toEqual([]);
