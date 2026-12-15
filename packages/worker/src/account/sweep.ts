@@ -21,8 +21,9 @@ import { deleteStatements } from './tables';
  * (`SUSPECTS_KEY`, GH-2275): each tries the older half of the suspects as one batch, and keeps whichever half holds the failure, so a
  * stuck member is tried alone within `FALLBACK_BOUND_RUNS`, and later arrivals, not being suspects, cannot starve it. A half costs the
  * same 19 statements as the shared batch, so it is all the delete share holds under this meter. A member whose own delete fails alone
- * is recorded (`FAILING_KEY`) and left out of the shared batch, so the next run deletes everyone else. The
- * fallback adds KV reads and writes only, no D1 statement (the record's existence check rides the idle select as a `UNION ALL`), so
+ * is recorded (`FAILING_KEY`) and left out of the shared batch, so the next run deletes everyone else. Every deletion still owed
+ * after a run has its tombstone re-put with a fresh 90 days, so none expires while the cron works through any number of stuck members.
+ * The fallback adds KV reads and writes only, no D1 statement (the record's existence check rides the idle select as a `UNION ALL`), so
  * `ACCOUNT_CRON_STATEMENTS` is unchanged.
  */
 const EXPIRY_STATEMENTS = 5;
@@ -45,14 +46,17 @@ const BATCH_FAIL_TTL_S = 7 * 86_400;
  *  failure is retried as it was (a transient D1 error, the realistic cause, clears by the next run). Entering the fallback by mistake
  *  costs little: every half commits, and the run after the last tries the shared batch again. */
 export const BATCH_FAIL_THRESHOLD = 2;
-/** GH-2275 (the Opus review's S2): the most account-cron runs from a stuck member's first failed shared batch to the run that tries it
- *  alone and records it. Two failed shared batches, then ceil(log2 40) = 6 halvings of at most `DUE_MEMBERS_MAX` suspects (40, 20, 10, 5,
- *  3, 2, 1: the last is the member alone), so 8 fallback runs; a recorded member's retry may take every other run (`RETRIED_KEY`), which
- *  doubles it to 16. The account cron runs on the MAIN pass only, every other UTC day (`cron.ts`), so 16 runs is 32 days: under the
- *  tombstone's 90 (`TOMB_TTL_S`), with 58 to spare for the scan to queue it; recording re-puts the tombstone with a fresh 90. Under the
- *  one-suspect-a-run fallback this replaced it was about 80 runs, 160 days, and a deletion with about 22 suspects ahead was dropped when
- *  its tombstone expired. Pinned by `sweep.test.ts` against a KV that expires keys. */
-export const FALLBACK_BOUND_RUNS = 16;
+/** GH-2275 (the Opus review's S2, and its re-review): the most account-cron runs from a stuck member's first failed shared batch to the
+ *  run that tries it alone and records it, when it is the ONE stuck member of its batch. Two failed shared batches, each perhaps after a
+ *  retry (4 runs), then the bisection, which no retry interrupts (the re-review's (a)): 7 runs for 40 suspects, not ceil(log2 40) = 6,
+ *  since a 3-member half splits 2 then 1, and the member at place 1 goes alone only after the member at place 0 (40, 20, 10, 5, 3, 2,
+ *  1, 1). 11 runs; the account cron runs on the MAIN pass only, every other UTC day (`cron.ts`), so 22 days.
+ *
+ *  It is a bound on ONE stuck member, measured tight (place 1 of 40) in `sweep.test.ts`. No bound in runs holds for every number of
+ *  stuck members in one batch (each needs a run alone, and 40 need 80 days of runs at the least), so the tombstone of every deletion
+ *  still owed is re-put each run it stays owed (`accountCron`): the deletion is finished, or still on record, before any tombstone can
+ *  expire, whatever the count. Compound cases, in days, are in `shell-and-ui.md`. */
+export const FALLBACK_BOUND_RUNS = 11;
 /** GH-2275: the members still suspected of holding the current episode's failure, a JSON array of id hashes: first the shared batch
  *  that opened it (the counter rising from 0), then whichever half of them the bisection keeps. Idle members arriving later are not
  *  suspects, so they wait for the episode to end instead of each taking a turn ahead of the stuck member. Cleared with the counter, and
@@ -275,10 +279,16 @@ async function deleteDue(db: D1Like, kv: KVLike, due: readonly Due[], tally: Tal
  *  as no state for THAT key only (a zero counter, an empty record), and is reported. A corrupt record must not also zero the counter,
  *  or the fallback would stay off while the record waits out its TTL. */
 async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{ fails: number; failing: Record<string, number>; suspects: Set<string>; retried: boolean }> {
+  // A value that parses but is not the shape this code writes reads as no state for its key too, and is reported the same way, so
+  // the run is red rather than quietly running without its counter, record or suspects (the PR 2302 re-review).
+  const wrong = (key: string, raw: string): Error => new Error(`account cron: ${key} holds ${JSON.stringify(raw.slice(0, 40))}, not what it writes`);
   let fails = 0;
   try {
-    const n = Number.parseInt((await kv.get(BATCH_FAIL_KEY)) ?? '0', 10);
-    if (Number.isFinite(n) && n > 0) fails = n;
+    const raw = await kv.get(BATCH_FAIL_KEY);
+    if (raw !== null) {
+      if (/^[1-9][0-9]{0,8}$/.test(raw)) fails = Number(raw);
+      else fail(wrong(BATCH_FAIL_KEY, raw));
+    }
   } catch (err) {
     fail(err);
   }
@@ -286,8 +296,13 @@ async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{
   try {
     const raw = await kv.get(FAILING_KEY);
     const parsed: unknown = raw === null ? {} : JSON.parse(raw);
-    if (typeof parsed === 'object' && parsed !== null) {
-      for (const [h, day] of Object.entries(parsed)) if (typeof day === 'number') failing[h] = day;
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      for (const [h, day] of Object.entries(parsed)) {
+        if (typeof day === 'number') failing[h] = day;
+        else if (raw !== null) fail(wrong(FAILING_KEY, raw));
+      }
+    } else if (raw !== null) {
+      fail(wrong(FAILING_KEY, raw));
     }
   } catch (err) {
     fail(err);
@@ -296,8 +311,10 @@ async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{
   // suspects, as below); an unreadable flag reads as no retry last run.
   const suspects = new Set<string>();
   try {
-    const parsed: unknown = JSON.parse((await kv.get(SUSPECTS_KEY)) ?? '[]');
-    if (Array.isArray(parsed)) for (const h of parsed) if (typeof h === 'string') suspects.add(h);
+    const raw = await kv.get(SUSPECTS_KEY);
+    const parsed: unknown = JSON.parse(raw ?? '[]');
+    if (Array.isArray(parsed) && parsed.every((h) => typeof h === 'string')) for (const h of parsed) suspects.add(h);
+    else if (raw !== null) fail(wrong(SUSPECTS_KEY, raw));
   } catch (err) {
     fail(err);
   }
@@ -370,14 +387,17 @@ async function settleRecords(
  *
  *  GH-1530, the fallback. A member recorded as failing is left out of every batch for `FAILING_HOLD_DAYS`, then retried ALONE, queued
  *  from the record (the one recorded longest ago first) whether or not the scan finds it again; not two runs in a row while anyone else
- *  is queued (`RETRIED_KEY`, GH-2275), and a retry never touches the counter. A recorded member never rejoins the shared batch.
+ *  is queued (`RETRIED_KEY`, GH-2275), nor while a bisection is under way and anyone else is queued, and a retry never touches the
+ *  counter. A recorded member never rejoins the shared batch.
  *  Otherwise, after `BATCH_FAIL_THRESHOLD` consecutive failed shared batches, the runs bisect the episode's SUSPECTS (GH-2275): the
  *  older half as one batch, which on failure becomes the suspects and on commit leaves the rest as them. A suspect tried alone whose
- *  delete fails is recorded, and the counter and the suspects clear, so the next run's shared batch carries everyone else. When every
+ *  delete fails is recorded, the suspects clear and the counter drops to one under the threshold, so the next run's shared batch
+ *  carries everyone else, and if another stuck member is among them, its failure restarts the bisection at once. When every
  *  suspect has committed, the failure has passed: the counter drops to one under the threshold and the next run tries the shared batch
  *  again. `FALLBACK_BOUND_RUNS` bounds the episode. Every run fails (rethrows) while the record holds any entry, whether or not this
- *  run found that member, so a deletion stuck in the fallback stays seen; recording a member also re-puts its tombstone with a fresh
- *  TTL, so the deletion is not dropped when the tombstone would have expired. An entry leaves when its member's delete commits, when
+ *  run found that member, so a deletion stuck in the fallback stays seen; and every deletion still owed after the run (a queued member
+ *  whose delete did not commit, a recorded member confirmed owed) has its tombstone re-put with a fresh TTL, so no deletion is dropped
+ *  when its tombstone would have expired, however many members are stuck. An entry leaves when its member's delete commits, when
  *  its member is gone or signed in after its tombstone (`settleRecords`, read through the idle select at no extra D1 statement, or the
  *  scan's prune), or after `FAILING_KEEP_DAYS` when its tombstone is missing or unreadable. An entry whose member exists and whose
  *  deletion is still owed never ages out. */
@@ -399,11 +419,14 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
     return r !== undefined && (a === undefined || r < (recorded(a) ?? r)) ? d : a;
   }, undefined);
   let due: Due[] = [];
+  /** The recorded members `settleRecords` confirmed still owed, held or not: their tombstones are refreshed after the batch. */
+  let owedRecorded: Due[] = [];
   try {
     const idle = await expireAndFindIdle(db, now, kv, fail, Object.keys(state.failing));
     due = idle.due;
     const judged = await settleRecords(kv, state.failing, idle.present, today, fail);
     if (judged.dropped) dirty = true;
+    owedRecorded = judged.owed;
     // N1 (PR 1540 delta review): the recorded member this run retries is queued from the record, not only when the scan finds it again.
     // Recording settles its page, so on a long listing the scan may not come back to it for weeks. One member, the one recorded longest
     // ago whose hold is over: a run retries one recorded member alone at most, so queueing more would only take the scan's room.
@@ -434,9 +457,11 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
   // A recorded member never rejoins the shared batch.
   const shared = queue.filter((d) => recorded(d) === undefined);
   // A recorded member is retried alone, the one recorded longest ago, so recorded members take turns; but not two runs in a row while
-  // anyone else waits (GH-2275), so the shared batch still runs.
+  // anyone else waits (GH-2275), so the shared batch still runs; and not at all while a bisection is under way and anyone else waits
+  // (the PR 2302 re-review, (a)): a retry is a member already found, and the bisection is looking for one that is not.
   const due0 = longestRecorded(queue);
-  const retry = due0 !== undefined && !(state.retried && shared.length > 0) ? due0 : undefined;
+  const bisecting = state.fails >= BATCH_FAIL_THRESHOLD;
+  const retry = due0 !== undefined && !((state.retried || bisecting) && shared.length > 0) ? due0 : undefined;
   // GH-2275: the fallback BISECTS the episode's suspects still queued (oldest first): it tries the older half as one batch, the same
   // 19 statements as the shared one. A half that fails holds the stuck member, and becomes the suspects; a half that commits is
   // deleted, and the rest stay suspects; one suspect tried alone that fails is recorded. Later arrivals are not suspects, so they wait
@@ -466,6 +491,8 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
     fail(err);
   }
   const committed = commit.committed;
+  /** Tombstones re-put this run: one write a key a run (KV's per-key write limit). */
+  const refreshed = new Set<string>();
   try {
     if (batch.length === 0) {
       // no batch ran: the counter neither rises nor clears
@@ -496,17 +523,21 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
       await kv.put(BATCH_FAIL_KEY, String(state.fails), { expirationTtl: BATCH_FAIL_TTL_S });
     } else if (alone === undefined) {
       await kv.put(BATCH_FAIL_KEY, String(state.fails + 1), { expirationTtl: BATCH_FAIL_TTL_S });
-      // The episode opens: the members of this batch are its suspects, kept until it ends.
+      // The episode opens: the members of this batch are its suspects, kept until it ends. Re-put with the counter on each later
+      // failure, so they cannot expire before the bisection starts while the counter, just re-put, lives on.
       if (state.fails === 0) await kv.put(SUSPECTS_KEY, JSON.stringify(batch.map((d) => d.idHash)), { expirationTtl: BATCH_FAIL_TTL_S });
+      else if (state.suspects.size > 0) await kv.put(SUSPECTS_KEY, JSON.stringify([...state.suspects]), { expirationTtl: BATCH_FAIL_TTL_S });
     } else {
       state.failing[alone.idHash] = today;
       state.failing = capFailing(state.failing);
       await writeFailing(kv, state.failing);
       dirty = false;
       settled.add(alone.id); // recorded as failing only once the record is written
-      // The fallback found its member: the episode ends. A failed RETRY leaves the counter to whoever is building it (GH-2275).
+      // The fallback found its member: its suspects go, and the counter drops to one under the threshold, not to zero (the PR 2302
+      // re-review, (b)): if another stuck member was in the same batch, the next shared batch fails at the threshold and the bisection
+      // starts again at once, rather than after two more failures. A failed RETRY leaves the counter to whoever is building it.
       if (alone !== retry) {
-        if (state.fails > 0) await kv.delete(BATCH_FAIL_KEY);
+        await kv.put(BATCH_FAIL_KEY, String(BATCH_FAIL_THRESHOLD - 1), { expirationTtl: BATCH_FAIL_TTL_S });
         if (state.suspects.size > 0) await kv.delete(SUSPECTS_KEY);
       }
       // Recorded, or re-recorded: its tombstone gets a fresh `TOMB_TTL_S` with the same value, so a deletion that keeps failing is not
@@ -520,8 +551,30 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
       // within about a minute of the cron's re-put, for a member already recorded: the same class as GH-1534, and it closes the same way.
       if (!alone.tombFresh) {
         const raw = await kv.get('tomb:' + alone.idHash);
-        if (raw !== null && tombDay(raw) === alone.day) await kv.put('tomb:' + alone.idHash, raw, { expirationTtl: TOMB_TTL_S });
+        if (raw !== null && tombDay(raw) === alone.day) {
+          await kv.put('tomb:' + alone.idHash, raw, { expirationTtl: TOMB_TTL_S });
+          refreshed.add(alone.idHash);
+        }
       }
+    }
+  } catch (err) {
+    fail(err);
+  }
+  // The PR 2302 re-review: an owed deletion is finished before its tombstone can expire, for ANY number of stuck members. No bound in
+  // runs can promise that (each stuck member needs a run alone, and 40 of them need more than 90 days of runs), so every deletion still
+  // owed after this run gets its tombstone re-put with a fresh `TOMB_TTL_S`, on every run it stays owed: each queued member whose delete
+  // did not commit this run, and each recorded member `settleRecords` confirmed owed. A healthy run commits its whole queue and writes
+  // nothing here. At most 2 x `DUE_MEMBERS_MAX` puts a run, KV only.
+  // Each tombstone is read again here, just before its put, and written back as read, never taken from an earlier read this run: a
+  // deletion the route cancelled meanwhile (its tombstone dropped) stays cancelled (N2), and a newer tombstone from the route keeps its
+  // own value. What remains is KV's lack of a conditional put, the GH-1534 class.
+  try {
+    const gone = committed ? new Set(batch.map((d) => d.idHash)) : new Set<string>();
+    for (const d of [...queue, ...owedRecorded.filter((o) => state.failing[o.idHash] !== undefined)]) {
+      if (gone.has(d.idHash) || d.tombFresh || refreshed.has(d.idHash)) continue;
+      refreshed.add(d.idHash);
+      const raw = await kv.get('tomb:' + d.idHash);
+      if (raw !== null) await kv.put('tomb:' + d.idHash, raw, { expirationTtl: TOMB_TTL_S });
     }
   } catch (err) {
     fail(err);

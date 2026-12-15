@@ -367,7 +367,7 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
     expect(await ids(h)).toEqual(['bad']);
     expect(await h.kv.get('tomb:hashbad')).not.toBeNull(); // its deletion stays on record
     expect(JSON.parse((await h.kv.get(FAILING_KEY)) ?? '{}')).toEqual({ hashbad: today });
-    expect(await h.kv.get(BATCH_FAIL_KEY)).toBeNull();
+    expect(await h.kv.get(BATCH_FAIL_KEY)).toBe('1'); // recording leaves one under the threshold (the PR 2302 re-review, (b))
     await expect(accountCron(h.db, NOW, h.kv)).rejects.toThrow(/1 member deletion\(s\) held back after failing alone \(GH-1530\)/);
   });
 
@@ -508,18 +508,20 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
     expect(await record(h)).toEqual({ hashb0: today, hashb1: today + 2, hashb2: today + 4, hashb3: today + 6, hashb4: today + 8, hashb5: today + 10, hashb6: today + 12 });
   });
 
-  it('a recorded retry that commits leaves the counter at the threshold: the next run is still the fallback', async () => {
+  it('a retry waits while the bisection is under way (the PR 2302 re-review, (a)); it runs once the stuck member is recorded, and a retry that commits leaves the counter alone', async () => {
     const h = accountHarness({ now: NOW });
     await member(h, 'x', today);
     await h.kv.put('tomb:hashx', tomb);
     await member(h, 'y', CUTOFF - 1);
     stick(h, 'y');
-    await h.kv.put(FAILING_KEY, JSON.stringify({ hashx: today - FAILING_HOLD_DAYS }));
+    await h.kv.put(FAILING_KEY, JSON.stringify({ hashx: today - FAILING_HOLD_DAYS })); // x's retry is due
     await h.kv.put(BATCH_FAIL_KEY, String(BATCH_FAIL_THRESHOLD));
-    expect(await once(h)).toBe(1); // x retried alone, and this time it commits
-    expect(await h.kv.get(BATCH_FAIL_KEY)).toBe(String(BATCH_FAIL_THRESHOLD));
-    expect(await once(h)).toBe('threw'); // so y goes alone at once, and is recorded
-    expect(await record(h)).toEqual({ hashy: today });
+    expect(await once(h)).toBe('threw'); // not x's retry: y alone (the queue as suspects), fails, recorded
+    expect(await record(h)).toEqual({ hashx: today - FAILING_HOLD_DAYS, hashy: today });
+    expect(await h.kv.get(BATCH_FAIL_KEY)).toBe(String(BATCH_FAIL_THRESHOLD - 1)); // (b)
+    expect(await once(h)).toBe('threw'); // under the threshold, and no one else queued: x retried alone, commits; red for y
+    expect(await ids(h)).toEqual(['y']);
+    expect(await h.kv.get(BATCH_FAIL_KEY)).toBe(String(BATCH_FAIL_THRESHOLD - 1)); // a retry neither clears nor lowers it
   });
 
   /** Workers KV expires a key `expirationTtl` seconds after its put; `memoryKV` keeps it for ever. This one expires keys on `clock`. */
@@ -543,56 +545,135 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
     };
   }
 
-  // The Opus review's S2: the account cron runs on the main pass, every other UTC day, and a tombstone lives 90 days. Tried alone one
-  // suspect a run (two runs each, a retry between), a stuck member with about 22 suspects ahead lost its tombstone first, and the owed
-  // deletion was dropped. Bisected, the episode is bounded by `FALLBACK_BOUND_RUNS`, whatever the stuck member's place in the queue.
-  for (const stuckAt of [0, 20, 39]) {
-    it(`S2: 40 suspects (DUE_MEMBERS_MAX), the stuck one at ${stuckAt}, a retry due every other run, and keys that expire: recorded within 16 runs (32 days), its tombstone outliving it`, async () => {
-      expect(DUE_MEMBERS_MAX).toBe(40);
-      expect(TOMB_TTL_S).toBe(90 * 86_400);
-      expect(FALLBACK_BOUND_RUNS).toBe(16);
+  /** A world of 40 tombstone-path members (`DUE_MEMBERS_MAX`, all signed in today, so queued by their tombstones alone, written on day
+   *  0 with the route's TTL), `stuck` of them stuck, and `retries` recorded members, still stuck, staggered so a retry is due on every
+   *  run. Runs every other day (the main pass) against a KV that expires keys. Returns, per stuck member, the run it was first
+   *  recorded on, and every run on which a stuck member not yet deleted had no tombstone. */
+  async function stuckWorld(stuck: readonly number[], retries: number, runs: number): Promise<{ recordedOn: Map<number, number>; lost: string[]; kv: ReturnType<typeof expiringKV>; clock: { now: number } }> {
+    expect(DUE_MEMBERS_MAX).toBe(40);
+    const h = accountHarness({ now: NOW });
+    const clock = { now: NOW };
+    const kv = expiringKV(clock);
+    const id = (i: number): string => 'm' + String(i).padStart(2, '0');
+    for (let i = 0; i < 40; i++) {
+      await member(h, id(i), today);
+      await kv.put('tomb:hash' + id(i), tomb, { expirationTtl: TOMB_TTL_S }); // as the route writes it
+    }
+    for (const i of stuck) stick(h, id(i));
+    const rec: Record<string, number> = {};
+    for (let k = 0; k < retries; k++) {
+      await member(h, 'r' + k, today);
+      await kv.put('tomb:hashr' + k, tomb, { expirationTtl: TOMB_TTL_S });
+      stick(h, 'r' + k);
+      rec['hashr' + k] = today - FAILING_HOLD_DAYS + 2 * k;
+    }
+    if (retries > 0) await kv.put(FAILING_KEY, JSON.stringify(rec));
+    const recordedOn = new Map<number, number>();
+    const lost: string[] = [];
+    for (let r = 0; r < runs && recordedOn.size < stuck.length; r++) {
+      clock.now = NOW + 2 * r * DAY;
+      await once(h, clock.now, h.db, kv);
+      const after = JSON.parse((await kv.get(FAILING_KEY)) ?? '{}') as Record<string, number>;
+      const alive = new Set(await ids(h));
+      for (const i of stuck) {
+        if (!recordedOn.has(i) && after['hash' + id(i)] !== undefined) recordedOn.set(i, r);
+        if (alive.has(id(i)) && (await kv.get('tomb:hash' + id(i))) === null) lost.push(`${id(i)} on day ${2 * r}`);
+      }
+    }
+    return { recordedOn, lost, kv, clock };
+  }
+
+  // The Opus review's S2, and its SF1: one stuck member among 40 suspects, at EVERY place in the queue, with a retry due every run.
+  // Two shared failures with a retry before each (4 runs), then the bisection, retries held back (the re-review's (a)): 7 runs, not
+  // ceil(log2 40) = 6, since the member at 1 of a 3-member half is tried alone only after the member at 0 is (40, 20, 10, 5, 3, 2, 1, 1).
+  it('one stuck member, at each of the 40 places, a retry due every run: recorded within FALLBACK_BOUND_RUNS (11 runs, 22 days), the worst at place 1', async () => {
+    expect(FALLBACK_BOUND_RUNS).toBe(11);
+    const worst: number[] = [];
+    for (let at = 0; at < 40; at++) {
+      const { recordedOn, lost, kv, clock } = await stuckWorld([at], 4, 40);
+      expect(lost, `stuck at ${at}`).toEqual([]);
+      const r = recordedOn.get(at);
+      expect(r, `stuck at ${at}`).toBeDefined();
+      worst.push(r ?? 99);
+      // Recorded on day 2 x r, its tombstone, written on day 0, is still there, and holds a fresh 90 days.
+      const key = 'tomb:hashm' + String(at).padStart(2, '0');
+      expect(await kv.get(key)).toBe(tomb);
+      expect(kv.expiresAt(key)).toBe(clock.now + TOMB_TTL_S * 1000);
+    }
+    expect(Math.max(...worst)).toBe(10); // runs 0..10: the bound is tight
+    expect(worst.indexOf(10)).toBe(1);
+  }, 120_000);
+
+  // The re-review's blocker: several stuck members in ONE batch. Each isolation records one; on 92ab33e1e the counter then fell to 0
+  // and retries took every other run, so with three or more the last ones' tombstones expired at day 90 before they were tried alone,
+  // and the erasure was never done. No bound in runs holds for every count (40 stuck need 40 runs alone, at the least), so the cron
+  // re-puts the tombstone of every deletion still owed, on every run it stays owed: none is missing on any run, and each is recorded.
+  for (const [stuck, retries, days] of [[2, 4, 34], [3, 4, 48], [4, 4, 64], [40, 0, 512]] as const) {
+    it(`${stuck} stuck members among the 40 suspects${retries > 0 ? ', a retry due every run' : ''}: no tombstone of an owed deletion is ever missing, and every one is recorded, the last on day ${days}`, async () => {
+      const at = Array.from({ length: stuck }, (_, j) => Math.floor((j * 40) / stuck));
+      const { recordedOn, lost } = await stuckWorld(at, retries, 300);
+      expect(lost).toEqual([]);
+      expect(recordedOn.size).toBe(stuck);
+      expect(2 * Math.max(...recordedOn.values())).toBe(days);
+    }, 300_000);
+  }
+
+  // A recorded member's tombstone is refreshed whether or not its retry comes: 40 recorded, with a healthy arrival every run, so a retry
+  // comes only every other run, and each member's every 80 runs, 160 days. Without the refresh the first recorded lose theirs at day 90.
+  it('40 recorded members, a retry only every other run: no recorded tombstone is missing on any run over 200 days', async () => {
+    const h = accountHarness({ now: NOW });
+    const clock = { now: NOW };
+    const kv = expiringKV(clock);
+    const rec: Record<string, number> = {};
+    for (let k = 0; k < DUE_MEMBERS_MAX; k++) {
+      const x = 'r' + String(k).padStart(2, '0');
+      await member(h, x, today);
+      await kv.put('tomb:hash' + x, tomb, { expirationTtl: TOMB_TTL_S });
+      stick(h, x);
+      rec['hash' + x] = today - FAILING_HOLD_DAYS;
+    }
+    await kv.put(FAILING_KEY, JSON.stringify(rec));
+    const lost: string[] = [];
+    for (let r = 0; r < 100; r++) {
+      clock.now = NOW + 2 * r * DAY;
+      await member(h, 'ok' + r, dayOf(clock.now) - MEMBER_IDLE_DAYS - 1); // idle, deleted this run: the shared batch is never empty
+      await once(h, clock.now, h.db, kv);
+      for (const x of Object.keys(rec)) if ((await kv.get('tomb:' + x)) === null) lost.push(`${x} on day ${2 * r}`);
+    }
+    expect(lost).toEqual([]);
+    expect((await ids(h)).filter((x) => x.startsWith('ok'))).toEqual([]);
+  }, 120_000);
+
+  it('a healthy run re-puts no tombstone: every queued member\'s delete committed, so none is owed after it', async () => {
+    const h = accountHarness({ now: NOW });
+    let puts = 0;
+    const kv = { ...h.kv, put: async (k: string, v: string, o?: { expirationTtl?: number }) => { if (k.startsWith('tomb:')) puts++; return h.kv.put(k, v, o); } };
+    for (const x of ['a', 'b', 'c']) {
+      await member(h, x, today);
+      await h.kv.put('tomb:hash' + x, tomb);
+    }
+    expect(await once(h, NOW, h.db, kv)).toBe(3);
+    expect(puts).toBe(0);
+  });
+
+  it('the suspects are re-put with the counter, so they outlive a slow second failure (7-day keys, a failure six days after the first)', async () => {
+    const h = accountHarness({ now: NOW });
+    const clock = { now: NOW };
+    const kv = expiringKV(clock);
+    await member(h, 'a', CUTOFF - 2);
+    stick(h, 'a');
+    expect(await once(h, NOW, h.db, kv)).toBe('threw'); // the episode opens: suspects [a]
+    clock.now = NOW + 6 * DAY;
+    expect(await once(h, clock.now, h.db, kv)).toBe('threw'); // the threshold, six days on
+    clock.now = NOW + 8 * DAY; // the first put's 7 days are over
+    expect(JSON.parse((await kv.get(SUSPECTS_KEY)) ?? 'null')).toEqual(['hasha']);
+  });
+
+  for (const [key, value] of [[BATCH_FAIL_KEY, 'two'], [BATCH_FAIL_KEY, '-1'], [SUSPECTS_KEY, '{}'], [SUSPECTS_KEY, '[1, 2]'], [FAILING_KEY, '[1]'], [FAILING_KEY, '"x"']] as const) {
+    it(`a value that parses but is not what the cron writes is loud: ${key} = ${value}`, async () => {
       const h = accountHarness({ now: NOW });
-      const clock = { now: NOW };
-      const kv = expiringKV(clock);
-      const id = (i: number): string => 'm' + String(i).padStart(2, '0');
-      for (let i = 0; i < 40; i++) {
-        await member(h, id(i), today); // signed in today: queued by its tombstone alone
-        await kv.put('tomb:hash' + id(i), tomb, { expirationTtl: TOMB_TTL_S }); // as the route writes it
-      }
-      stick(h, id(stuckAt));
-      // Four recorded members, still stuck, staggered so one's hold is over on every run: retries take every other run.
-      const rec: Record<string, number> = {};
-      for (let k = 0; k < 4; k++) {
-        await member(h, 'r' + k, today);
-        await kv.put('tomb:hashr' + k, tomb, { expirationTtl: TOMB_TTL_S });
-        stick(h, 'r' + k);
-        rec['hashr' + k] = today - FAILING_HOLD_DAYS + 2 * k;
-      }
-      await kv.put(FAILING_KEY, JSON.stringify(rec));
-      let recordedOn = -1;
-      let retries = 0;
-      for (let r = 0; r < 60 && recordedOn < 0; r++) {
-        clock.now = NOW + 2 * r * DAY; // the main pass: every other day
-        const before = JSON.stringify(JSON.parse((await kv.get(FAILING_KEY)) ?? '{}') as Record<string, number>);
-        expect(await once(h, clock.now, h.db, kv)).toBe('threw');
-        const after = JSON.parse((await kv.get(FAILING_KEY)) ?? '{}') as Record<string, number>;
-        if (after['hash' + id(stuckAt)] !== undefined) recordedOn = r;
-        else if (JSON.stringify(after) !== before) retries++;
-      }
-      expect(retries).toBeGreaterThanOrEqual(3); // the retries did take their turns
-      expect(recordedOn).toBeGreaterThanOrEqual(0);
-      expect(recordedOn).toBeLessThan(16); // runs 0..15: day 30 at the latest
-      // Recorded on day 2 x recordedOn: its tombstone, written on day 0 with 90 days, was still there to be re-put with a fresh 90.
-      expect(await kv.get('tomb:hash' + id(stuckAt))).toBe(tomb);
-      expect(kv.ttl('tomb:hash' + id(stuckAt))).toBe(TOMB_TTL_S);
-      expect(kv.expiresAt('tomb:hash' + id(stuckAt))).toBe(NOW + 2 * recordedOn * DAY + 90 * DAY);
-      // The runs after delete everyone else (a retry may take every other one, and the queue cap held some back at first).
-      for (let r = recordedOn + 1; r <= recordedOn + 6; r++) {
-        clock.now = NOW + 2 * r * DAY;
-        expect(await once(h, clock.now, h.db, kv)).toBe('threw'); // red for the record
-      }
-      expect((await ids(h)).filter((x) => x.startsWith('m'))).toEqual([id(stuckAt)]);
-      expect(await kv.get('tomb:hash' + id(stuckAt))).toBe(tomb); // the deletion is still owed
+      await h.kv.put(key, value);
+      await expect(accountCron(h.db, NOW, h.kv)).rejects.toThrow(/not what it writes/);
     });
   }
 
@@ -618,7 +699,7 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
     expect(await h.kv.get(SUSPECTS_KEY)).toBeNull();
     expect(await once(h, NOW, db)).toBe('threw'); // the queue becomes the suspects: x alone, recorded
     expect(JSON.parse((await h.kv.get(FAILING_KEY)) ?? '{}')).toEqual({ hashx: today });
-    expect(await h.kv.get(BATCH_FAIL_KEY)).toBeNull();
+    expect(await h.kv.get(BATCH_FAIL_KEY)).toBe('1'); // one under the threshold, not zero: (b)
   });
 
   it('a corrupt suspects value does not drop the retried flag: the run after a retry still runs the shared batch', async () => {
@@ -744,11 +825,12 @@ describe('accountCron: a stuck deletion stays red until it is finished or no lon
     expect(kept).not.toContain('hashm' + DUE_MEMBERS_MAX); // the oldest is the one dropped
   });
 
-  it('a record entry whose day is not a number is ignored', async () => {
+  it('a record entry whose day is not a number is ignored, and the run is red for it (the PR 2302 re-review: loud, not quiet)', async () => {
     const h = accountHarness({ now: NOW });
     await member(h, 'x', today);
     await h.kv.put(FAILING_KEY, JSON.stringify({ hashx: String(today) }));
-    expect(await once(h)).toBe(0);
+    await expect(accountCron(h.db, NOW, h.kv)).rejects.toThrow(/reconcile:failing holds .* not what it writes/);
+    expect(await ids(h)).toEqual(['x']); // not queued: nothing says it is owed
   });
 });
 

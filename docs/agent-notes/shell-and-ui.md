@@ -88,13 +88,28 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   run (its member is live, so the deletion is owed), without pinning the page. **Starvation (GH-1530's known limit, closed by GH-2275).** Oldest
   first over the whole queue let an idle member always sort first (its guard day is the cutoff, older than any tombstone-path day), so
   while idle members kept arriving a stuck tombstone-path member was never tried alone. Now only the episode's suspects are bisected,
-  and later arrivals wait for the episode to end. **The bound, in days (the Opus review's S2).** The account cron runs on the MAIN pass
-  only, every other UTC day, and a tombstone lives 90 days (`TOMB_TTL_S`). `FALLBACK_BOUND_RUNS` is 16: two failed shared batches and
-  six halvings of 40 suspects (40, 20, 10, 5, 3, 2, 1) are 8 runs, doubled when a retry takes every other run. That is 32 days, so 58 of
-  the 90 are left for the scan to queue the member, and recording re-puts the tombstone with a fresh 90. One suspect alone a run, the
-  first GH-2275 cut, needed about 80 runs, 160 days: a stuck member with about 22 suspects ahead lost its tombstone first and the
-  deletion was dropped. `sweep.test.ts` pins it against a KV that expires keys on the test clock (stuck at 0 and 20 of 40, it is
-  recorded on run 15 exactly: the bound is tight). And a recorded retry used to
+  and later arrivals wait for the episode to end. **The bound, in days (the Opus review's S2 and its re-review).** The account cron runs on the MAIN pass
+  only, every other UTC day, and a tombstone lives 90 days (`TOMB_TTL_S`). For ONE stuck member, `FALLBACK_BOUND_RUNS` is 11: two
+  failed shared batches, each perhaps after a retry (4 runs), then 7 bisection runs for 40 suspects (40, 20, 10, 5, 3, 2, 1, 1: a
+  3-member half goes 2 then 1, so the member at place 1 is tried alone after the one at place 0), which no retry interrupts while
+  anyone else is queued. That is 22 days. `sweep.test.ts` tries the stuck member at all 40 places with a retry due every run; the worst
+  is place 1, recorded on run 10 exactly, so the bound is tight. Compound cases, from the first failure, as runs and days:
+  a transient failure that passes, then a stuck member: at most 10 runs for the transient episode (two failures, a retry before each, 6
+  halvings that all commit), then 9 (a retry, the failed shared batch at the threshold, 7 halvings), so 19 runs, 38 days (13 runs
+  measured, over the arrival points the probe tried); `k` stuck members in one batch: recording one leaves the counter at one under
+  the threshold, so each further one costs at most 9 runs: 11 + 9(k - 1), so 20 runs (40 days) for 2, 29 (58) for 3, 38 (76) for 4, 47
+  (94) for 5 (measured, a retry due every run: 34, 48 and 64 days for 2, 3 and 4; 40 stuck with no retry: 512 days). Before the
+  re-review the counter fell to 0 on recording and retries took every other run, so with 3 or more stuck in one batch the last ones'
+  tombstones expired at day 90 before they were tried alone and the deletion was dropped. **No bound in runs holds for every count**:
+  each stuck member needs a run alone, so 40 need 80 days at the least. So every deletion still owed after a run (a queued member whose
+  delete did not commit, a recorded member confirmed owed) has its tombstone re-put each run, fresh 90 days, read again just before
+  the put and written back as read (a dropped one stays dropped, a newer one keeps its value); a healthy run writes none, and a degraded run
+  at most 80 KV puts, no D1 statement. `sweep.test.ts` runs 2, 3, 4 and 40 stuck among 40 against a KV that expires keys and checks
+  that no owed tombstone is missing on any run. What this does not cover is a tombstone the scan has not queued yet (the cursor waits
+  on an unsettled page, so one past it is not read): the scan's reach, the PR 1540 limit above, not this fallback's. One suspect alone a
+  run, the first GH-2275 cut, needed about 80 runs, 160 days, for one stuck member. A value in the fallback's keys that parses but is not
+  what the cron writes (a counter that is not a positive integer, suspects that are not an array of strings, a record that is not an
+  object of numbers) reads as no state for that key and fails the run, so it is seen. And a recorded retry used to
   PRE-EMPT the shared batch every run, so about seven staggered stuck members could take every run: now a retry may not follow a retry
   while anyone else is queued (`reconcile:retried`, 7-day TTL), so the shared batch runs at least every other run and a retry can come
   up to a run later than its 7 days. A recorded member never rejoins the shared batch, and a failed or committed retry no longer clears
