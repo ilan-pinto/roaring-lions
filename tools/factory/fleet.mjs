@@ -143,13 +143,30 @@ async function github(path, token) {
   return res.json();
 }
 
+/**
+ * GH-2408: a PR head's ci.yml runs, in the fields rerunAttempt reads. Best effort: a 5xx, a 404 or a rate limit on one
+ * PR reads as no runs (that PR is reported as before), never an abort of the whole report.
+ * @param {(path: string) => Promise<any>} get
+ * @param {string} repo
+ * @param {string} sha
+ * @returns {Promise<{ head_sha?: string, event?: string, created_at?: string, run_attempt?: number }[]>}
+ */
+export async function ciRunsOf(get, repo, sha) {
+  try {
+    const runs = (await get(`/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=100`)).workflow_runs ?? [];
+    return runs.map((r) => ({ head_sha: r.head_sha, event: r.event, created_at: r.created_at, run_attempt: r.run_attempt }));
+  } catch {
+    return [];
+  }
+}
+
 async function openPrs(repo, token) {
   const list = await github(`/repos/${repo}/pulls?state=open&per_page=100`, token);
   const out = [];
   for (const p of list) {
     const checks = (await github(`/repos/${repo}/commits/${p.head.sha}/check-runs?per_page=100`, token)).check_runs ?? [];
     // GH-2408: the ci.yml runs of this head, for their run_attempt (a re-run tests the old merge ref).
-    const ciRuns = (await github(`/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${p.head.sha}&per_page=100`, token)).workflow_runs ?? [];
+    const ciRuns = await ciRunsOf((path) => github(path, token), repo, p.head.sha);
     out.push({
       number: p.number,
       title: p.title,
@@ -160,7 +177,7 @@ async function openPrs(repo, token) {
       head_sha: p.head.sha,
       created_at: p.created_at,
       checks,
-      ciRuns: ciRuns.map((r) => ({ head_sha: r.head_sha, event: r.event, created_at: r.created_at, run_attempt: r.run_attempt })),
+      ciRuns,
     });
   }
   // The brief names PRs into dev; the promotion PR (base main) is read too so that it is marked, not dropped.

@@ -1,6 +1,6 @@
 // The fleet-supervisor dry run (report only). Literal fixtures; expected values are written out by hand.
 import { describe, expect, it } from 'vitest';
-import { fleetReport, greenSince, holdReasons, latestCiRun, rerunAttempt } from '../../factory/fleet.mjs';
+import { ciRunsOf, fleetReport, greenSince, holdReasons, latestCiRun, rerunAttempt } from '../../factory/fleet.mjs';
 import type { FleetPr, FleetWorker } from '../../factory/fleet.mjs';
 
 const NOW = Date.parse('2026-11-24T12:00:00Z');
@@ -149,5 +149,42 @@ describe('green on a re-run (GH-2408)', () => {
     expect(r.markdown).toContain('- PR 6 "a change": green for 180 minutes (since 2026-11-24T09:00:00.000Z).\n');
     expect(r.markdown).toContain('- PR 7 "a change": green for 180 minutes (since 2026-11-24T09:00:00.000Z).\n');
     expect(r.markdown).not.toContain('re-run');
+  });
+});
+
+describe('reading the ci.yml runs never aborts the report (GH-2408)', () => {
+  const SHA = 'e'.repeat(40);
+
+  it('a 5xx, a 404 or a rate limit on one PR reads as no runs', async () => {
+    for (const status of ['HTTP 502', 'HTTP 404', 'HTTP 403 rate limit exceeded']) {
+      const get = async (): Promise<never> => {
+        throw new Error(`GET /repos/o/r/actions/workflows/ci.yml/runs: ${status}`);
+      };
+      await expect(ciRunsOf(get, 'o/r', SHA)).resolves.toEqual([]);
+    }
+  });
+
+  it('asks for the head sha on ci.yml, and keeps the four fields it reads', async () => {
+    const asked: string[] = [];
+    const get = async (path: string) => {
+      asked.push(path);
+      return { workflow_runs: [{ id: 9, head_sha: SHA, event: 'pull_request', created_at: '2026-11-24T08:00:00Z', run_attempt: 2, status: 'completed' }] };
+    };
+    await expect(ciRunsOf(get, 'o/r', SHA)).resolves.toEqual([{ head_sha: SHA, event: 'pull_request', created_at: '2026-11-24T08:00:00Z', run_attempt: 2 }]);
+    expect(asked).toEqual([`/repos/o/r/actions/workflows/ci.yml/runs?head_sha=${SHA}&per_page=100`]);
+  });
+
+  it('an answer with no workflow_runs reads as no runs', async () => {
+    await expect(ciRunsOf(async () => ({}), 'o/r', SHA)).resolves.toEqual([]);
+  });
+
+  it("latestCiRun's guard: no head sha, or runs that are not a list, read as no run", () => {
+    const runs = [{ head_sha: SHA, event: 'pull_request', created_at: '2026-11-24T08:00:00Z', run_attempt: 2 }];
+    expect(latestCiRun(runs, '')).toBeNull();
+    expect(latestCiRun(runs, undefined)).toBeNull();
+    // A run the API gave no head_sha must not match a PR whose head is unknown.
+    expect(latestCiRun([{ event: 'pull_request', created_at: '2026-11-24T08:00:00Z', run_attempt: 2 }], undefined)).toBeNull();
+    expect(latestCiRun(null as unknown as typeof runs, SHA)).toBeNull();
+    expect(latestCiRun({} as unknown as typeof runs, SHA)).toBeNull();
   });
 });

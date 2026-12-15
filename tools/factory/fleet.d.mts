@@ -33,5 +33,6 @@ export function holdReasons(pr: Pick<FleetPr, 'title' | 'labels' | 'user' | 'bas
 export function greenSince(checks: FleetCheck[]): number | null;
 export function latestCiRun(runs: FleetCiRun[], headSha: string | undefined): FleetCiRun | null;
 export function rerunAttempt(runs: FleetCiRun[], headSha: string | undefined): number | null;
+export function ciRunsOf(get: (path: string) => Promise<unknown>, repo: string, sha: string): Promise<FleetCiRun[]>;
 export function workerFlag(worker: FleetWorker, nowMs: number, opts?: FleetOpts): string | null;
 export function fleetReport(input: { workers: FleetWorker[]; prs: FleetPr[]; nowMs: number; opts?: FleetOpts }): FleetReport;
