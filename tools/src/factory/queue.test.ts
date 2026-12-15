@@ -1,6 +1,6 @@
 // The factory queue (design S0): which slice a worker pulls next. Literal fixtures; expected results written out.
 import { describe, expect, it } from 'vitest';
-import { nextSlices, planOf, skillsOf } from '../../factory/queue.mjs';
+import { QUEUE_FLOOR, nextSlices, planOf, queueHealth, skillsOf } from '../../factory/queue.mjs';
 
 const issue = (number: number, labels: string[], extra: { title?: string; body?: string; state?: string } = {}) => ({
   number,
@@ -109,5 +109,57 @@ describe('nextSlices', () => {
     const s = nextSlices([issue(1, [READY, 'lane:A', 'risk:R2-render'], { body })]).byLane.A?.[0];
     expect(s?.plan).toBe('docs/superpowers/plans/2026-11-24-foo.md');
     expect(s?.skills).toEqual(['levant-terrain', 'infantry-movement']);
+  });
+});
+
+describe('queueHealth: the queue is never empty (the lead, 15 Dec)', () => {
+  const ready = (n: number, more: string[] = []) => issue(n, [READY, 'lane:A', 'risk:R1-app', ...more]);
+
+  it('the floor is twice the builder cap of 4', () => {
+    expect(QUEUE_FLOOR).toBe(8);
+  });
+
+  it('counts only what nextSlices would offer, and is low below the floor', () => {
+    const issues = [
+      ready(1),
+      ready(2),
+      ready(3, ['factory:awaiting-ruling']), // skipped: a blocker
+      issue(4, [READY, 'lane:A']), // needs triage: no risk
+      ready(5, []),
+      issue(6, [READY, 'lane:A', 'risk:R1-app'], { state: 'closed' }),
+    ];
+    expect(queueHealth(issues, { floor: 3 })).toMatchObject({ eligible: 3, floor: 3, low: false });
+    expect(queueHealth(issues, { floor: 4 })).toMatchObject({ eligible: 3, floor: 4, low: true });
+    expect(queueHealth(issues).low).toBe(true);
+  });
+
+  it('lists where the next slices come from: ruled first, then triaged, then what awaits the lead', () => {
+    const h = queueHealth([
+      issue(20, ['factory:ruled']),
+      issue(21, ['factory:ruled', 'factory:awaiting-ruling']), // the lead's again, not ready to plan
+      issue(22, ['factory:ruled', 'factory:building']), // already started
+      issue(23, ['factory:ruled', 'parked']),
+      issue(30, ['factory:triaged']),
+      issue(31, ['factory:triaged', 'factory:ruled']), // counted once, as ruled
+      issue(32, ['factory:triaged', 'factory:designing']),
+      issue(33, ['factory:triaged', 'status:in-dev']),
+      issue(40, ['factory:awaiting-ruling']),
+      issue(41, ['factory:ruled'], { state: 'closed' }),
+    ]);
+    expect(h.refill).toEqual({ ruled: [20, 31], triaged: [30], awaitingRuling: [21, 40] });
+  });
+
+  it('names building issues already merged to dev, and no others', () => {
+    const h = queueHealth([
+      issue(50, ['factory:building', 'status:in-dev']),
+      issue(51, ['factory:building', 'status:in-progress']),
+      issue(52, ['status:in-dev']),
+    ]);
+    expect(h.staleBuilding).toEqual([50]);
+  });
+
+  it('refuses a floor that is not a positive integer', () => {
+    expect(() => queueHealth([], { floor: 0 })).toThrow(/positive integer/);
+    expect(() => queueHealth([], { floor: Number('x') })).toThrow(/positive integer/);
   });
 });

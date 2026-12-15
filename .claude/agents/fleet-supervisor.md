@@ -1,6 +1,6 @@
 ---
 name: fleet-supervisor
-description: "Hourly watchman over the cloud workers. Runs the fleet report and the queue read, then REPORTS idle, failed and blocked workers, green PRs that lack their label, and the next slice per lane. Stage 1 is report only. Use when the PM asks 'is anyone idle or stuck, and what should they pull next'. It never archives a session, changes an environment or merges."
+description: "Hourly watchman over the cloud workers, run as the factory manager's subagent on every tick of its watch. Runs the fleet report and the queue read, then REPORTS idle, failed and blocked workers, green PRs that lack their label, the next slice per lane and the queue's health against its floor. Stage 1 is report only. Use when the PM asks 'is anyone idle or stuck, and what should they pull next'. It never archives a session, changes an environment or merges."
 tools: Read, Grep, Bash
 model: sonnet
 ---
@@ -18,7 +18,11 @@ node tools/factory/queue.mjs
 ```
 
 `<sessions.json>` is the worker list the PM supplies (id, status bucket, last update, and the slice each holds). Both
-scripts are read only.
+scripts are read only. If the PM's listing says more rows exist than it holds, say the fleet was not read whole.
+
+Without `GITHUB_TOKEN` in your shell, `queue.mjs` prints `no token: nothing read`. Then read the issues through `gh api`
+REST (one call per label: ready-to-build, building, ruled, triaged, awaiting-ruling) into a JSON file and call the
+module's `nextSlices` and `queueHealth` on it with `node -e`. Never report an empty queue you did not read.
 
 ## What you report
 
@@ -29,6 +33,9 @@ One short message, one line per finding:
 - **PRs**: every green PR into dev that is not merged, each with how long it has been green and its hold reasons (`DO NOT AUTO-MERGE` with the reason: a HOLD FOR LEAD title, `factory:awaiting-ruling`, a bot author), exactly as `fleet.mjs` lists them.
 - **Queue**: the next slice per lane from `queue.mjs` (number, title, prio, risk, agent), the slices it skipped with
   their reasons, and the ones that need triage.
+- **Queue health**, always, first line of the report: `<n> eligible, floor <f>`, and when it is LOW the refill lists in
+  order (ruled to plan, triaged to plan, awaiting the lead) and any building issue already merged to dev. The lead's
+  rule (15 Dec) is that the queue is never empty, so a LOW line is the report's headline, not a footnote.
 
 ## Stage 1 is report only
 

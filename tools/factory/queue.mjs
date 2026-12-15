@@ -3,9 +3,10 @@
 // GitHub labels are the queue. `nextSlices` reads a list of issues and says what a worker may pull next, per lane.
 // READ ONLY: this module never writes to GitHub.
 //
-//   node tools/factory/queue.mjs [--lane=A] [--json]
+//   node tools/factory/queue.mjs [--lane=A] [--floor=8] [--json]
 //
-// With GITHUB_TOKEN and GITHUB_REPOSITORY it reads the open issues labelled factory:ready-to-build and factory:building.
+// With GITHUB_TOKEN and GITHUB_REPOSITORY it reads the open issues labelled factory:ready-to-build, building, ruled, triaged
+// and awaiting-ruling, and ends with the queue's health against its floor (`--floor=<n>`, default QUEUE_FLOOR).
 // Node built-ins only (fetch is global in Node 22).
 
 import { fileURLToPath } from 'node:url';
@@ -122,6 +123,44 @@ export function nextSlices(issues, opts = {}) {
   return { byLane, skipped, needsTriage };
 }
 
+/** The queue's floor (the lead, 15 Dec: the queue is never empty): eligible slices to keep, twice the builder cap of 4. */
+export const QUEUE_FLOOR = 8;
+
+/**
+ * Is the queue full enough, and if not, where does the next slice come from? Pure; reads open issues of any state.
+ * `eligible` counts what `nextSlices` would offer. The refill lists are, in the order the manager works them:
+ * `ruled` (plan it: plan-to-queue moves it to ready-to-build), `triaged` (needs a plan or a design first),
+ * `awaitingRuling` (the lead's; ask one at a time). `staleBuilding` are building issues already merged to dev
+ * (status:in-dev): building again, or a label left behind; the manager checks which.
+ * @param {readonly {number: number, title: string, state: string, labels: string[], body?: string | null}[]} issues
+ * @param {{floor?: number}} [opts]
+ */
+export function queueHealth(issues, opts = {}) {
+  const floor = opts.floor ?? QUEUE_FLOOR;
+  if (!Number.isInteger(floor) || floor < 1) throw new Error(`floor must be a positive integer, not ${floor}`);
+  const open = issues.filter((i) => i.state === 'open');
+  const { byLane } = nextSlices(open);
+  const eligible = Object.values(byLane).reduce((n, list) => n + list.length, 0);
+  const pick = (want, unless = []) =>
+    open
+      .filter((i) => labelsOf(i).includes(want) && !unless.some((u) => labelsOf(i).includes(u)))
+      .map((i) => i.number)
+      .sort((a, b) => a - b);
+  const later = ['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train'];
+  const held = ['factory:awaiting-ruling', 'factory:blocked', 'parked', 'status:in-dev', 'status:done'];
+  return {
+    eligible,
+    floor,
+    low: eligible < floor,
+    refill: {
+      ruled: pick('factory:ruled', [...later, ...held]),
+      triaged: pick('factory:triaged', [...later, ...held, 'factory:ruled', 'factory:designing']),
+      awaitingRuling: pick('factory:awaiting-ruling'),
+    },
+    staleBuilding: pick('factory:building').filter((n) => labelsOf(open.find((i) => i.number === n)).includes('status:in-dev')),
+  };
+}
+
 async function openIssues(repo, token, label) {
   const all = [];
   for (let page = 1; ; page++) {
@@ -146,13 +185,15 @@ async function main(argv) {
     return;
   }
   const lane = argv.find((a) => a.startsWith('--lane='))?.slice('--lane='.length);
+  const floorArg = argv.find((a) => a.startsWith('--floor='))?.slice('--floor='.length);
   const byNumber = new Map();
-  for (const label of ['factory:ready-to-build', 'factory:building']) {
+  for (const label of ['factory:ready-to-build', 'factory:building', 'factory:ruled', 'factory:triaged', 'factory:awaiting-ruling']) {
     for (const i of await openIssues(repo, token, label)) byNumber.set(i.number, i);
   }
   const result = nextSlices([...byNumber.values()], { lane });
+  const health = queueHealth([...byNumber.values()], floorArg === undefined ? {} : { floor: Number(floorArg) });
   if (argv.includes('--json')) {
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify({ ...result, health }, null, 2));
     return;
   }
   for (const [name, slices] of Object.entries(result.byLane).sort()) {
@@ -164,6 +205,14 @@ async function main(argv) {
   if (Object.keys(result.byLane).length === 0) console.log('queue: nothing ready.');
   for (const s of result.skipped) console.log(`skipped GH-${s.number}: ${s.reason}`);
   if (result.needsTriage.length) console.log(`needs triage: ${result.needsTriage.map((n) => `GH-${n}`).join(', ')}`);
+  const gh = (ns) => (ns.length ? ns.map((n) => `GH-${n}`).join(', ') : 'none');
+  console.log(`queue health: ${health.eligible} eligible, floor ${health.floor}${health.low ? ': LOW, refill it' : ': ok'}`);
+  if (health.low) {
+    console.log(`  1. plan the ruled (plan-to-queue queues them): ${gh(health.refill.ruled)}`);
+    console.log(`  2. plan or design the triaged: ${gh(health.refill.triaged)}`);
+    console.log(`  3. ask the lead, one at a time: ${gh(health.refill.awaitingRuling)}`);
+  }
+  if (health.staleBuilding.length) console.log(`building but merged to dev (rebuilding, or a stale label?): ${gh(health.staleBuilding)}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
