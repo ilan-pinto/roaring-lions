@@ -213,9 +213,9 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   origin (amplitude tapers to 0 at the base, full above it); `SWAY_AMPLITUDE` = 0.035 wu at weight
   1, period 3.8 s, with an 11 s gust cycle 1.4x the base amplitude for 2.5 s. The dead
   `GroveMaterial`/`groveMesh`/`groveMat`/`windClockMs` wind path (wired to an empty `groves` layer
-  that has drawn nothing since the mesh trees shipped) is deleted; `grove.ts` and `buildGroves`
-  themselves stay — still barrel-exported and tested — deleting THEM is a follow-up, not this
-  plan's. Gate: `wind` is its own `DEBUG_LAYERS` entry and its own floor (406 px / 0.0284 on
+  that has drawn nothing since the mesh trees shipped) is deleted, and GH-2257 deleted `grove.ts`,
+  `buildGroves` and `grove.test.ts` with it (nothing imported them). Grove trees come from
+  `decor-place.ts`'s `tree` family alone; its twin-tree tests are now the rule's only pin. Gate: `wind` is its own `DEBUG_LAYERS` entry and its own floor (406 px / 0.0284 on
   `quiet`, one-third-of-smallest-of-three; hiding it drives `uSwayAmp` to 0 and every foliage
   vertex snaps to rest at the frozen tick).
 - **Dust haze lives inside the fog-of-war pass, spliced BEFORE the shroud mix, and only where
