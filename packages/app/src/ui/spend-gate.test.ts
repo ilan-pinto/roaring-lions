@@ -96,6 +96,12 @@ describe('blockText and netText: the catalogue key for each case (GH-2351)', () 
   beforeEach(() => setCatalogue('en', MARKED));
   afterEach(() => setCatalogue('en', en));
 
+  it('the stand-in keys are real catalogue keys', () => {
+    expect(Object.keys(en)).toEqual(
+      expect.arrayContaining(['stores.pending', 'stores.pendingCoin', 'stores.offlineCredits', 'stores.syncing', 'stores.offlineNow'])
+    );
+  });
+
   it('blockText resolves each reason through its own key', () => {
     expect(blockText('pending')).toBe('<stores.pending>');
     expect(blockText('pendingCoin')).toBe('<stores.pendingCoin>');
