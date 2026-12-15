@@ -26,6 +26,7 @@ import { footBack } from './foot';
 import { factionName } from './versus-faction';
 import { mapPicture, splitMapLabel } from './versus-ground';
 import { button, frame, messageLine, stamp } from './versus';
+import { RoomRefused } from '../net/connect';
 
 /** The one storage key this screen writes. */
 export const PREFS_KEY = 'lions.versus.public.prefs';
@@ -159,7 +160,8 @@ export function reasonLine(reason: ShownReason, until: number | undefined, now: 
   return t(`versus.public.closed.${reason}`);
 }
 
-/** The reasons after which "Search again" is offered (a cooldown, a cap and a daily limit only once their `until` has passed). */
+/** The reasons after which "Search again" is offered. It always goes back to Set up; a search started there before a held cooldown, cap
+ *  or daily limit ends shows Closed again without opening a socket (`heldUntil`). */
 const RETRYABLE: ReadonlySet<ShownReason> = new Set<ShownReason>(['idle', 'unreachable', 'unavailable', 'full', 'busy', 'replaced', 'cooldown', 'cap', 'daily', 'room']);
 
 export interface PublicMember {
@@ -555,8 +557,9 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
         // The server has closed the entry: nothing to say, the socket just goes.
         drop(false);
         show(line(t('versus.public.matched'), 'rl-versus__public-lead'));
-        deps.enterRoom({ code: m.code, seat: m.seat, ticket: m.ticket }, leaving.signal).catch(() => {
-          if (!disposed) closed('room');
+        deps.enterRoom({ code: m.code, seat: m.seat, ticket: m.ticket }, leaving.signal).catch((err: unknown) => {
+          // A room that refuses this build is an update, said as the queue's own `build` is: "Reload to update".
+          if (!disposed) closed(err instanceof RoomRefused && err.reason === 'build' ? 'build' : 'room');
         });
         return;
       }

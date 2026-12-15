@@ -395,6 +395,8 @@
   "versus.public.closed.replaced": "You started searching somewhere else.",
   "versus.public.closed.rate": "The search stopped: too many messages.",
   "versus.public.closed.bad": "The search stopped: the matchmaker did not understand this game.",
+  "versus.public.lobby.title": "Public match",
+  "versus.public.lobby.rejoining": "Rejoining your public match…",
   "versus.public.lobby.opponent": "Your opponent",
   "versus.public.lobby.waiting": "On the way",
   "versus.public.lobby.here": "Here",

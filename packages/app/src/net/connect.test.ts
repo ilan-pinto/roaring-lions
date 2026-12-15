@@ -707,13 +707,45 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     await tick();
     expect(calls).toEqual([]);
     expect(urls).toEqual(['ws://x/api/match/QRSTUV/ws']);
-    expect(loadSeat(session, 'QRSTUV')).toEqual({ ticket: 'tk-q', seat: 1 });
+    expect(loadSeat(session, 'QRSTUV')).toEqual({ ticket: 'tk-q', seat: 1, public: true });
     sock.onopen?.({});
     sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, you: 1 }) });
     const r = await p;
     expect(r.code).toBe('QRSTUV');
     expect(r.seat).toBe(1);
     expect(sock.sent.map((s) => (JSON.parse(s) as { t: string }).t)).toEqual(['hello']);
+  });
+
+  it('GH-2250: a reload rejoins a stored public seat as public; one the room no longer honours is forgotten and never falls to a join', async () => {
+    const calls: string[] = [];
+    const f = ((url: string) => (calls.push(url), Promise.reject(new Error('a join was sent')))) as unknown as typeof fetch;
+    const session = memory();
+    saveSeat(session, 'QRSTUV', { ticket: 'tk-q', seat: 1, public: true });
+    const sock = fakeSocket();
+    const p = openRoom({ kind: 'join', code: 'qrstuv', callsign: '' }, 'b', deps({ fetch: f, openSocket: () => sock, session }));
+    await tick();
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, you: 1 }) });
+    expect((await p).public).toBe(true);
+    const gone = fakeSocket();
+    const q = openRoom({ kind: 'join', code: 'QRSTUV', callsign: '' }, 'b', deps({ fetch: f, openSocket: () => gone, session }));
+    await tick();
+    gone.onopen?.({});
+    gone.onmessage?.({ data: JSON.stringify({ t: 'error', code: 'bad_ticket' }) });
+    await expect(q).rejects.toThrow('room refused: bad_ticket');
+    expect(loadSeat(session, 'QRSTUV')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('a friend seat rejoined from the store is not public', async () => {
+    const session = memory();
+    saveSeat(session, 'ABCDEF', { ticket: 'tk-f', seat: 0 });
+    const sock = fakeSocket();
+    const p = openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Ari' }, 'b', deps({ openSocket: () => sock, session }));
+    await tick();
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify(LOBBY_TWO) });
+    expect((await p).public).toBeUndefined();
   });
 
   it('a create sends the host\'s matchup, and the lobby\'s factions come back by seat (2026-10-14)', async () => {

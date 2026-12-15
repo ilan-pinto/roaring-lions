@@ -8,6 +8,9 @@ import { missingKeys, setCatalogue } from '../i18n/t';
 import en from '../i18n/en.json';
 import { pseudo } from '../i18n/pseudo';
 import { closeOpenDialog } from './confirm';
+import { RoomRefused, type OpenedRoom } from '../net/connect';
+import type { WsTransport } from '@lions/net';
+import { openPublicRoom, showVersusRoom, type VersusDeps } from './versus';
 import { computerPick, defaultPrefs, feasible, readPrefs, resetVersusPublicMemory, writePrefs, showVersusPublic, sideReach, type PublicMember, type VersusPublicDeps } from './versus-public';
 
 class FakeSocket implements SocketLike {
@@ -390,6 +393,15 @@ describe('matched', () => {
     expect(again.s.msgs()[0]).toMatchObject({ t: 'join', requeue: 'room-tok' });
   });
 
+  it('a room that refuses this build is the build Closed: Reload to update, no computer', async () => {
+    const h = await searching({ enterRoom: () => Promise.reject(new RoomRefused('build', 'room refused: build_mismatch')) });
+    h.s.say({ t: 'matched', code: 'QRSTUV', seat: 0, ticket: 'tk', requeue: 'r' });
+    await flush();
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('A new version of the game is out.');
+    expect(q(h.stage, '.rl-versus__public-reload')).not.toBeNull();
+    expect(q(h.stage, 'button.rl-versus__public-cpu')).toBeNull();
+  });
+
   it('a room that will not open is Closed with its reason', async () => {
     const h = await searching({ enterRoom: () => Promise.reject(new Error('refused')) });
     h.s.say({ t: 'matched', code: 'QRSTUV', seat: 0, ticket: 'tk', requeue: 'r' });
@@ -419,6 +431,57 @@ describe('the disposer', () => {
     await flush();
     expect(h.entered).toEqual([]);
     expect(h.stage.childElementCount).toBe(0);
+  });
+
+  it('from Searching, no interval outlives the screen', async () => {
+    const h = await searching();
+    expect(vi.getTimerCount()).toBe(1);
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('from Found, no interval outlives the screen', async () => {
+    const h = await searching();
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    expect(vi.getTimerCount()).toBe(1);
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('from Found with the Decline confirm open, the dialog goes with the screen', async () => {
+    const h = await searching();
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    click(h.stage, '.rl-versus__public-decline');
+    expect(document.querySelector('.rl-confirm')).not.toBeNull();
+    h.dispose();
+    expect(document.querySelector('.rl-confirm')).toBeNull();
+  });
+
+  it('left after matched but before the room opened: the signal is aborted, the room is closed, never parked or navigated to', async () => {
+    const close = vi.fn();
+    const transport = { setHooks: vi.fn(), close, detach: vi.fn(), ready: vi.fn(), chat: vi.fn() } as unknown as WsTransport;
+    let answer: (o: OpenedRoom) => void = () => {};
+    const navigated: string[] = [];
+    const versusDeps = {
+      open: () => new Promise<OpenedRoom>((r) => (answer = r)),
+      navigate: (href: string) => void navigated.push(href),
+      maps: MAPS,
+    } as unknown as VersusDeps;
+    let seen: AbortSignal | null = null;
+    const h = await searching({ enterRoom: (m, signal) => { seen = signal; return openPublicRoom(m, versusDeps, signal); } });
+    h.s.say({ t: 'matched', code: 'QRSTUV', seat: 0, ticket: 'tk', requeue: 'r' });
+    h.dispose();
+    expect(seen).not.toBeNull();
+    expect(seen!.aborted).toBe(true);
+    answer({ code: 'QRSTUV', seat: 0, transport, lobby: { seats: [], map: 'tel_marum', factions: ['kdf', 'kdf'], kit: 'matched' } });
+    await flush();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(navigated).toEqual([]);
+    expect(h.navigated).toEqual([]);
+    // Nothing parked: the lobby for that code finds no room and asks to join.
+    const stage = document.createElement('div');
+    disposers.push(showVersusRoom(stage, 'QRSTUV', { ...versusDeps, callsign: { get: () => '', set: () => {} } } as VersusDeps));
+    expect(stage.querySelector('.rl-versus__prompt')).not.toBeNull();
   });
 
   it('a member read that lands after dispose draws nothing and opens nothing', async () => {

@@ -364,6 +364,7 @@ import {
 } from './shell/router';
 import { reloadMenuHref, routes } from './shell/links';
 import { versusRoutes } from './shell/versus-routes';
+import { loadSeat } from './net/ticket-store';
 import { pickJsonFile } from './pick-file';
 import { campaignWorldJson, demoCut, setWebDemo, webDemoActive, WEB_DEMO_OPEN } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
@@ -1580,6 +1581,8 @@ async function main(): Promise<void> {
     saveData: prefersSaveData,
     // GH-2250: "Find an opponent" is offered only with accounts on and the server's queue open (the account server's `GET open` answer, its `queue` (`AccountClient.queue()`)).
     ...(accountsOn ? { queueOpen: () => accountClient().then((c) => c.queue(), () => false) } : {}),
+    // GH-2250: a seat this tab took from the casual queue is stored as public (`openRoom`), so a reload draws the public face-off.
+    publicSeat: (code) => loadSeat(safeStorageLike(() => window.sessionStorage), code)?.public === true,
   };
 
   // --- the screens ---------------------------------------------------------

@@ -270,7 +270,11 @@ export interface LobbyState {
 
 /** An open room: its code, this tab's seat, the live transport (nothing said
  *  but `hello`), and the lobby it first answered with. */
-export interface OpenedRoom { code: string; seat: Seat; transport: WsTransport; lobby: LobbyState }
+export interface OpenedRoom {
+  code: string; seat: Seat; transport: WsTransport; lobby: LobbyState;
+  /** GH-2250: a PUBLIC room (the casual queue's): opened by its ticket, or rejoined from a seat stored as public. */
+  public?: true;
+}
 
 export type OpenDeps = Pick<ConnectDeps, 'fetch' | 'origin' | 'openSocket' | 'store' | 'session' | 'signal'>;
 
@@ -314,15 +318,15 @@ export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps):
   if (req.kind === 'ticket') {
     const code = req.code.toUpperCase();
     if (deps.signal?.aborted) throw aborted();
-    saveSeat(session, code, { ticket: req.ticket, seat: req.seat });
-    return awaitLobby(code, req.seat, req.ticket, build, deps);
+    saveSeat(session, code, { ticket: req.ticket, seat: req.seat, public: true });
+    return awaitLobby(code, req.seat, req.ticket, build, deps, true);
   }
   if (req.kind === 'join') {
     const code = req.code.toUpperCase();
     const stored = loadSeat(session, code);
     if (stored !== null) {
       try {
-        return await awaitLobby(code, stored.seat, stored.ticket, build, deps);
+        return await awaitLobby(code, stored.seat, stored.ticket, build, deps, stored.public === true);
       } catch (err) {
         // Only a ticket the room no longer honours (or a room that ended) is
         // forgotten and falls through to a fresh join. A build mismatch, a
@@ -330,6 +334,8 @@ export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps):
         // and anything else are the caller's to show.
         if (!(err instanceof RoomRefused && err.stale)) throw err;
         forgetSeat(session, code);
+        // GH-2250: a public room takes only the queue's ticket, so there is no fresh join to fall to: the room is gone.
+        if (stored.public === true) throw err;
       }
     }
   }
@@ -372,7 +378,7 @@ export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps):
  *  would end a live match for the other seat -- and the stored ticket stays
  *  for the battlefield's own rejoin, which the rejection (`RoomStarted`,
  *  naming the started config's map) sends the lobby to. */
-function awaitLobby(code: string, seat: Seat, ticket: string, build: string, deps: OpenDeps): Promise<OpenedRoom> {
+function awaitLobby(code: string, seat: Seat, ticket: string, build: string, deps: OpenDeps, pub = false): Promise<OpenedRoom> {
   const wsUrl = `${deps.origin.replace(/^http/, 'ws')}/api/match/${encodeURIComponent(code)}/ws`;
   return new Promise<OpenedRoom>((resolve, reject) => {
     let settled = false;
@@ -389,7 +395,7 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
         if (settled) return;
         settled = true;
         deps.signal?.removeEventListener('abort', onAbort);
-        resolve({ code, seat, transport, lobby: { seats, map, factions: factions ?? ['kdf', 'kdf'], kit: kit ?? 'matched', ...(winMode === undefined ? {} : { winMode }), ...(fieldWorks === true ? { fieldWorks } : {}) } });
+        resolve({ code, seat, transport, lobby: { seats, map, factions: factions ?? ['kdf', 'kdf'], kit: kit ?? 'matched', ...(winMode === undefined ? {} : { winMode }), ...(fieldWorks === true ? { fieldWorks } : {}) }, ...(pub ? { public: true as const } : {}) });
       },
       onStart: (config) => fail(new RoomStarted(config.map, code), false),
       onError: (c) => {

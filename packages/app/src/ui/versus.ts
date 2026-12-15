@@ -122,6 +122,10 @@ export interface VersusDeps {
   /** GH-2250: whether the casual queue is offered (the account server's `GET open` answer, its `queue` (`AccountClient.queue()`); accounts on only). Absent, false or a
    *  rejection: the "Find an opponent" choice is not drawn. */
   queueOpen?: () => Promise<boolean>;
+  /** GH-2250: whether this tab holds a seat in room `code` that it got from the casual queue (the ticket store's `public`). Such a
+   *  lobby reached with nothing parked (a reload in the face-off) rejoins that seat at once and draws the public face-off: there is
+   *  no callsign to ask for and no Join to confirm. Absent: never. */
+  publicSeat?: (code: string) => boolean;
 }
 
 /** Where the lobby tells a player to save the copied advisor ticket: a private
@@ -214,7 +218,8 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
     code: o.code, seat: o.seat, transport: o.transport,
     seats: o.lobby.seats, map: o.lobby.map, factions: o.lobby.factions, winMode: o.lobby.winMode ?? null,
     fieldWorks: o.lobby.fieldWorks === true,
-    phase: 'lobby', error: null, repaint: null, chat: null, advisors: [null, null], labels: labelsOf(o.lobby.seats), public: false,
+    // GH-2250: the room says nothing of being public; the seat's own record does (`openRoom`, the ticket store).
+    phase: 'lobby', error: null, repaint: null, chat: null, advisors: [null, null], labels: labelsOf(o.lobby.seats), public: o.public === true,
   };
   o.transport.setHooks({
     onLobby: (seats, _you, map, factions, _kit, winMode, fieldWorks) => {
@@ -287,7 +292,6 @@ export async function openPublicRoom(m: { code: string; seat: Seat; ticket: stri
   const o = await deps.open({ kind: 'ticket', code: m.code, seat: m.seat, ticket: m.ticket }, signal);
   if (signal.aborted) { o.transport.close(); return; }
   const room = adopt(o, deps);
-  room.public = true;
   park(room);
   deps.navigate(routes.versusRoom(o.code));
 }
@@ -486,6 +490,8 @@ export function frame(deps: Pick<VersusDeps, 'plateUrl' | 'saveData'>, title: st
   body: HTMLElement;
   footStart: HTMLElement;
   live: HTMLElement;
+  /** The hero title, retitled by a screen that learns what it is showing (GH-2250: the public face-off). */
+  title: HTMLElement;
 } {
   const wrap = document.createElement('div');
   wrap.className = 'rl-versus';
@@ -522,7 +528,7 @@ export function frame(deps: Pick<VersusDeps, 'plateUrl' | 'saveData'>, title: st
   const live = messageLine('rl-versus__live');
   main.append(head, body, foot.el, live);
   wrap.appendChild(main);
-  return { wrap, headEnd, body, footStart: foot.start, live };
+  return { wrap, headEnd, body, footStart: foot.start, live, title: h };
 }
 
 /** The face-off's VS, decoration between the two cards. */
@@ -1062,7 +1068,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
   let room: Room | null = takePending(code);
   let leaveDialog: ConfirmHandle | null = null;
 
-  const { wrap, headEnd, body, footStart, live } = frame(deps, t('versus.title'));
+  const { wrap, headEnd, body, footStart, live, title } = frame(deps, t('versus.title'));
   /** What takes the focus once the screen is in the document (Copy link, when
    *  the room opens with the code in the friend's card). */
   const focusOnMount: { el: HTMLElement | null } = { el: null };
@@ -1108,6 +1114,8 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
 
   const lobby = (r: Room): void => {
     body.replaceChildren();
+    // GH-2250: a public face-off is not "Play with a friend".
+    title.textContent = t(r.public ? 'versus.public.lobby.title' : 'versus.title');
     // The code, built once and MOVED between repaints: into the friend's empty
     // card while the room waits for them (where the friend will stand), and
     // up beside the title once they are in.
@@ -1380,7 +1388,37 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     footStart.appendChild(footBack(t('versus.title'), routes.versus()));
   };
 
+  /** GH-2250: a reload of a public face-off. The stored public seat rejoins at once (`openRoom`'s stored-ticket path); a room that
+   *  will not take it back says why, with the way back to the queue. */
+  const rejoinPublic = (): void => {
+    headEnd.replaceChildren();
+    title.textContent = t('versus.public.lobby.title');
+    const msg = messageLine('rl-versus__msg');
+    msg.textContent = t('versus.public.lobby.rejoining');
+    const again = document.createElement('a');
+    again.className = 'rl-btn rl-versus__public-again';
+    again.href = routes.versusPublic();
+    again.textContent = t('versus.public.lobby.again');
+    again.hidden = true;
+    body.replaceChildren(msg, again);
+    footStart.replaceChildren(footBack(t('versus.title'), routes.versus()));
+    deps.open({ kind: 'join', code, callsign: '' }, leaving.signal).then(
+      (o) => {
+        if (disposed) { o.transport.close(); return; }
+        room = adopt(o, deps);
+        lobby(room);
+      },
+      (err: unknown) => {
+        if (disposed || startedElsewhere(err, deps)) return;
+        msg.dataset.tone = 'bad';
+        msg.textContent = errorLine(err);
+        again.hidden = false;
+      },
+    );
+  };
+
   if (room !== null) lobby(room);
+  else if (deps.publicSeat?.(code) === true) rejoinPublic();
   else prompt();
 
   // Escape is the lobby's back control, so it asks first, like Leave
