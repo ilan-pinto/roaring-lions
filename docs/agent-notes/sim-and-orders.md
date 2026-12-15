@@ -265,7 +265,7 @@ settled and opened by GH-945 (re-seated at its own markers (10,10)/(37,37), ever
 the formation amplifies a base lean about 2.5 to 5 times, so a map needs a LEVEL base, not one merely inside 60/40). **3 Nov (GH-913): the same S4 on the three
 large maps, seeds 30000-30383 that no choice had seen** (shipped Attack, A+B pooled where a RERUN or the tunnels cell asks): Rujm Sawda (mirror, 0 TRIP of 3) and
 Milh Flats (large) (mirror, 0 TRIP of 3) OPENED; Wadi Tarfan (large) (21 cells) tripped one, placed Attack-on-both-ends Sarim friendly (the KDF end 60.4% pooled
-against a 56.5% base, bar 60), and was closed through `VERSUS_FORMATIONS_CLOSED_MAPS` until the 6 Nov re-run (0 TRIP of 21) and the lead's ruling of 7 Nov (GH-859): the list is empty since, and only the tel_marum economy room is closed (data). The tests that witness the CLOSED path inject the gate
+against a 56.5% base, bar 60), and was closed through `VERSUS_FORMATIONS_CLOSED_MAPS` until the 6 Nov re-run (0 TRIP of 21) and the lead's ruling of 7 Nov (GH-859): the list is empty since, and only Tel Marum's economy and placed rooms are closed (data; placed since GH-2226, below). The tests that witness the CLOSED path inject the gate
 (`seatWorldFor(cfg, sim, false)`, `roomOrderSink(..., false)`) or use the closed room (`mcp-tools.test.ts` runs its refusal on a tel_marum economy room once PR 1106 lands). The text below is the
 history of the closed gate; its mechanism is unchanged.
 
@@ -281,6 +281,18 @@ the 16 cells of the 5 Nov re-run, base and the three arms): **1 TRIP of 48**, `w
 (S above 65 goes straight to the baseline clause, so set B is not asked; pooled A+B it reads 63.0% against a 60.4% base, +2.6). `tel_marum` KDF-friendly ECONOMY, the cell the 5 Nov
 re-run tripped on seeds 0-383 (64.6% against 51.3%), was a RERUN at set A (60.4%) and PASSES pooled here (58.9% against 56.0%, p 0.45): the exclusion is the lead's call and stays, and
 the cell goes on the watch list. The other tunnels cells at the bar: `wadi_tarfan` KDF-friendly (c) hostile 62.8 pooled, `tel_marum` KDF-friendly (b) 62.0 pooled with a 60.4 base.
+
+**14 Dec (the lead's ruling "B2" on GH-2226): Tel Marum's PLACED rooms close too** (`formations_closed_in: ["economy", "placed"]`).
+- **Why.** Fresh-seed S4 (b), dev f7df96a1e, set A 31000-31191, set B 31192-31383: both Tel Marum placed cells TRIP.
+  - Sarim friendly: 43.2 → 87.5%, flips 92/7.
+  - KDF friendly, pooled: 52.1 → 66.4%, flips 104/49.
+- **The cause is a slot-assignment defect** (`assignTemplate` seats a rank by entity id, not by where a hull stands).
+  - From the north seat the KDF armour crosses the rank, jams, and is pinned by the ZU-23 screen.
+  - It is its own design slice. The obvious fix, seating by lateral order, read 4 TRIP on set A, so it is not a patch.
+- **Beit Sahwan outskirts and Milh Flats (large) need no closure:** their KDF-v-Sarim cells are probe-only. Only `FACTION_MATCHUP_MAPS` offers that pairing, and neither map has a rules file.
+- **What it costs.** The open set is now the mirror on every fair map, plus the faction rooms on the two Wadi Tarfans.
+  - Every cell of it this run read passes: 12 cells, 8 mirror and 4 Wadi Tarfan placed. The economy and tunnel cells were not re-read.
+  - `shippedContentDigest()` moves (-1336373087 to -1803610488); no sim pin moves.
 
 ### (History) Versus: formations were OFF (lead's ruling, 29 Oct, GH-859; still off after P1b, S4 failed)
 
