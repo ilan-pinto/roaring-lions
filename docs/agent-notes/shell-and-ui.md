@@ -112,15 +112,21 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   recorded, is CARRIED (`reconcile:carry`, at most 40 hashes, 7-day TTL, loud if malformed) and re-queued next run through the idle
   select's existence check (the record's 40 and the carry's 40 beside its 2 binds: 82, under 100; still one statement), judged as the
   scan judges a tombstone (gone, cancelled and pruned, or owed); its page is passed. And a scan whose queue is full reads on: a member
-  it has no room for has its tombstone re-put as read and its page passed, so the listing comes back to it at the next wrap; those
+  it has no room for has its tombstone re-put as read and its page passed, so the listing comes back to it at the next wrap (inside
+  its 90 days up to the wrap limit below); a refresh whose put fails keeps the page, which is re-read next run; those
   refreshes do NOT count toward the run's 40 (the next review's B1a: counted, a page with more than 40 owed members behind a full queue
   had the same first 40 refreshed every run, and the rest expired on day 90). And every RECORDED member settles its page, held or past
   its hold, and so does every member the IDLE path found (B1b: the record queues its retry and refreshes its tombstone, the idle select
   finds it again and rewrites its tombstone, so neither needs the cursor; settling only the held ones left a recorded member past its
   hold pinning page 1, and a healthy member arriving later down the listing expired). So the cursor waits on a page only for a member
   queued from the scan whose delete did not commit and that the carry's 40 could not take, and those pages are re-read, their owed
-  tombstones refreshed, every run. **The premise, stated once:** no owed tombstone expires while its member row remains. It is no
-  longer one world at a time: `sweep.test.ts` checks it directly over a grid of 126 worlds (0, 1, 2, 8, 40, 41 and 60 stuck; first,
+  tombstones refreshed, every run. **The premise, stated once:** no owed tombstone expires while its member row remains, on a listing
+  of about 8,100 tombstones or fewer. That limit is the one every owed tombstone has always rested on (PR 1540). A tombstone the scan
+  has not reached yet, and that no record, carry or idle find refreshes, lives only if the listing wraps inside its 90 days. The scan
+  reads at most two pages of 90 a run, every other day: 45 runs, 8,100 keys. A cursor waiting on a page slows the wrap further.
+  `sweep.test.ts`'s wrap-limit test pins both sides: a healthy member at the end of a listing of 8,100 is deleted on day 88, and at
+  8,101 its tombstone expires on day 90 with its row still there. The premise is no
+  longer checked one world at a time: `sweep.test.ts` checks it directly over a grid of 126 worlds (0, 1, 2, 8, 40, 41 and 60 stuck; first,
   spread or last on a three-page listing; a healthy arrival on day 0, 80 or 150; with and without stuck idle members; 300 days each),
   by the KV's own expiry clock before and after every run; on abf940d36 it found 2,137 broken. With 41 or more stuck, healthy members
   wait (more than 600 days at 60) but none is lost. Measured: B1a's world (8 stuck among 40, 45 more owed on page 1) deletes zX on day

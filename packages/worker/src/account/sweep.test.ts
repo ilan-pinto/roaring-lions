@@ -970,6 +970,9 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
   // The property: over stuck count (none, one, a few, a full queue, more than a queue), where on the listing they sit, when a healthy
   // member arrives (day 0, 80, 150) and whether stuck idle members compete, no owed tombstone expires while its member row remains, no
   // key is written twice in a run, and every tombstone is written with the full `TOMB_TTL_S`. 126 worlds of 150 runs (300 days).
+  // THE WRAP LIMIT: every world here lists 270 keys, which the scan wraps in 3 runs, so the grid cannot see the limit the premise rests
+  // on, a listing the scan wraps inside 90 days (about 8,100 tombstones, two pages of 90 a run, every other day). The wrap-limit test
+  // below pins it from both sides.
   it('the invariant, over a grid of worlds: no owed tombstone ever expires while its member row remains', async () => {
     const broken: string[] = [];
     const twice: string[] = [];
@@ -998,6 +1001,64 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
     expect(short).toEqual([]);
     console.log(`invariant grid: worst run ${ops} KV operations, ${puts} puts, ${deletes} deletes`);
   }, 600_000);
+
+  // The wrap limit (the fifth review of PR 2302). A tombstone the scan has not reached yet, and that no record, carry or idle find
+  // refreshes, lives only if the listing wraps inside its 90 days. The scan reads at most `RECONCILE_PAGES` x 90 keys a run, every other
+  // day: 45 runs before day 90 reach 8,100. One healthy owed member, last on the listing behind dead tombstones (no member row, rewritten
+  // every 40 days so they stay listed): at 8,100 keys it is deleted on day 88, and at 8,101 its tombstone expires on day 90 while its row
+  // is still there. This is the limit the premise is stated with, not a defect of this PR: it was the premise before GH-2275 (PR 1540).
+  for (const [len, gone, lost] of [[8100, 88, undefined], [8101, undefined, 90]] as const) {
+    it(`the wrap limit: a healthy owed member last on a listing of ${len} tombstones is ${gone === undefined ? `lost on day ${String(lost)}` : `deleted on day ${gone}`}`, async () => {
+      expect(RECONCILE_PAGES * 90 * 45).toBe(8100);
+      const h = accountHarness({ now: NOW });
+      const clock = { now: NOW };
+      const kv = expiringKV(clock);
+      const writeDead = async (): Promise<void> => {
+        for (let i = 0; i < len - 1; i++) await kv.put('tomb:hashd' + String(i).padStart(5, '0'), tomb, { expirationTtl: TOMB_TTL_S });
+      };
+      await writeDead();
+      await member(h, 'zX', today);
+      await kv.put('tomb:hashzX', tomb, { expirationTtl: TOMB_TTL_S });
+      let goneOn: number | undefined;
+      let lostOn: number | undefined;
+      for (let r = 0; r < 50 && goneOn === undefined && lostOn === undefined; r++) {
+        clock.now = NOW + 2 * r * DAY;
+        if (r === 20 || r === 40) await writeDead();
+        const at = kv.expiresAt('tomb:hashzX');
+        if (at === undefined || at <= clock.now) lostOn = 2 * r;
+        await once(h, clock.now, h.db, kv);
+        if (!(await ids(h)).includes('zX')) goneOn = 2 * r;
+      }
+      expect(goneOn).toBe(gone);
+      expect(lostOn).toBe(lost);
+    }, 300_000);
+  }
+
+  // The fifth review's nit: a scan refresh whose put fails must not pass its page. The carry fills the queue (40 healthy carried members),
+  // so the scan has no room for b0, first on page 1 of three, and its refresh put throws. The page keeps the cursor, so the next run
+  // (KV healthy again) reads page 1 and deletes b0. Passed, the next run would read page 3 and b0 would wait for the wrap, unrefreshed.
+  it('a scan refresh whose put fails keeps its page: the next run reads it again', async () => {
+    const h = accountHarness({ now: NOW });
+    const base = h.kv;
+    const carried: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      const x = 'c' + String(i).padStart(2, '0');
+      await member(h, x, today);
+      await base.put('tomb:hash' + x, tomb);
+      carried.push('hash' + x);
+    }
+    await member(h, 'b0', today);
+    await base.put('tomb:hashb0', tomb);
+    for (let i = 0; i < 200; i++) await base.put('tomb:hashd' + String(i).padStart(3, '0'), tomb);
+    await base.put(CARRY_KEY, JSON.stringify(carried));
+    let failed = 0;
+    const flaky: KVLike = { ...base, put: async (k, v, o) => { if (k === 'tomb:hashb0') { failed++; throw new Error('kv down'); } return base.put(k, v, o); } };
+    expect(await accountCron(h.db, NOW, flaky).then(() => 'ok', () => 'threw')).toBe('threw');
+    expect(failed).toBe(1);
+    expect(await ids(h)).toEqual(['b0']); // the 40 carried members are deleted; b0 was not refreshed
+    expect(await accountCron(h.db, NOW + 2 * DAY, base)).toBe(1);
+    expect(await ids(h)).toEqual([]);
+  });
 
   it('a carried member is judged as the scan judges a tombstone: one that signed in has its tombstone pruned, one deleted elsewhere leaves the carry', async () => {
     const h = accountHarness({ now: NOW });

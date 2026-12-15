@@ -178,8 +178,9 @@ async function scanTombstones(db: D1Like, kv: KVLike, room: number, known: Reado
   const saved = await kv.get(RECONCILE_CURSOR_KEY);
   let cursor: string | undefined = saved ?? undefined;
   // GH-2275 (the re-review's B1): the scan reads on when the queue is full. A member it has no room to queue has its tombstone re-put
-  // with a fresh `TOMB_TTL_S` and its page is passed: the listing comes back to it at its next wrap, with 90 days to spare. So a full
-  // queue (stuck members and the ones waiting on them) no longer stops the scan reaching an owed tombstone further down the listing.
+  // with a fresh `TOMB_TTL_S` and its page is passed: the listing comes back to it at its next wrap, inside those 90 days on a listing
+  // of about 8,100 tombstones or fewer (the wrap limit, `accountCron`). So a full queue (stuck members and the ones waiting on them) no
+  // longer stops the scan reaching an owed tombstone further down the listing.
   for (let read = 0; read < RECONCILE_PAGES && acted < RECONCILE_PER_RUN; read++) {
     const page = await kv.list({ prefix: 'tomb:', cursor, limit: IN_CHUNK });
     const hashes = page.keys.map((k) => k.name.slice('tomb:'.length));
@@ -220,13 +221,19 @@ async function scanTombstones(db: D1Like, kv: KVLike, room: number, known: Reado
             due.push({ id: m.id, idHash: m.id_hash, day, tombFresh: false });
             ids.push(m.id);
           } else {
-            await kv.put('tomb:' + m.id_hash, raw, { expirationTtl: TOMB_TTL_S }); // as read: no room, so kept alive to the next wrap
-            refreshed.push(m.id_hash);
             // Not counted against `RECONCILE_PER_RUN` (the PR 2302 re-review, B1a): the cap is on what a run QUEUES. Counted, a page with
             // more than 40 owed members behind a full queue refreshed the same first 40 every run and stopped there, so the rest of it
             // expired on day 90. Uncounted, the scan refreshes every owed member on the pages it reads (at most `RECONCILE_PAGES` x
             // `IN_CHUNK`, 180) and passes them.
             acted--;
+            try {
+              await kv.put('tomb:' + m.id_hash, raw, { expirationTtl: TOMB_TTL_S }); // as read: no room, so kept alive to the next wrap
+              refreshed.push(m.id_hash);
+            } catch (err) {
+              // Not refreshed, so its page is not passed: the id is never settled, and the cursor stays to re-read it (the fifth review).
+              ids.push(m.id);
+              fail(err);
+            }
           }
         } catch (err) {
           fail(err);
@@ -437,7 +444,11 @@ async function settleRecords(
  *  toward `RECONCILE_PER_RUN` (B1a); and every recorded member and every member the idle path found settles its page (B1b), because
  *  the record and the idle select bring them back. So the cursor waits on a page only for a scan-queued member whose delete did not
  *  commit and that the carry's 40 could not take, and that page's owed tombstones are refreshed every run it is re-read. THE PREMISE,
- *  checked directly over a grid of worlds in `sweep.test.ts`: no owed tombstone expires while its member row remains. The price is a
+ *  checked directly over a grid of worlds in `sweep.test.ts`: no owed tombstone expires while its member row remains. It holds on a
+ *  listing of about 8,100 tombstones or fewer, the limit every owed tombstone has always rested on (PR 1540): a tombstone the scan has
+ *  not reached yet, and that no record, carry or idle find refreshes, lives only if the listing wraps inside its 90 days, and the scan
+ *  reads at most two pages of 90 a run, every other day (45 runs, 8,100 keys). A cursor waiting on a page slows the wrap further. The
+ *  grid's listing is 270 keys; the wrap-limit test pins both sides of 8,100. The price is a
  *  run's KV work: at most 837 operations and 328 puts by construction (632 and 284 measured), under 1,000 with the main pass's D1
  *  statements, and a third of the Free plan's 1,000 KV writes a day. */
 export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<number> {
@@ -643,7 +654,8 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
   // owed after this run gets its tombstone re-put with a fresh `TOMB_TTL_S`, on every run it stays owed: each queued member whose delete
   // did not commit this run, each carried member with no room this run, and each recorded member `settleRecords` confirmed owed. A
   // healthy run commits its whole queue and writes nothing here. At most 3 x `DUE_MEMBERS_MAX` puts a run (the queue, the overflow and
-  // the owed record, 40 each; the queue and the overflow together hold the carry's 40 at most beside the rest), KV only. One try a tombstone, so one KV error does not leave every later tombstone unrefreshed.
+  // the owed record, 40 each; the queue and the overflow together hold the carry's 40 at most beside the rest), KV only. One try a
+  // tombstone, so one KV error does not leave every later tombstone unrefreshed.
   // Each tombstone is read again here, just before its put, and written back as read, never taken from an earlier read this run: a
   // deletion the route cancelled meanwhile (its tombstone dropped) stays cancelled (N2), and a newer tombstone from the route keeps its
   // own value. What remains is KV's lack of a conditional put, the GH-1534 class.
