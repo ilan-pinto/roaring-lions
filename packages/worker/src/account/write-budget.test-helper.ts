@@ -251,6 +251,8 @@ export interface Pin {
 }
 export const FLAT = (calls: number, statements: number): Pin => ({ status: [200, 200, 200, 200], calls: [calls, calls, calls, calls], statements });
 export const RACED = (calls: readonly number[], statements: number): Pin => ({ status: [200, 200, 200, 409], calls, statements });
+/** A route no race can reach (a read, a logout, gone): run once, with nothing lost. */
+export const ONCE = (status: number, calls: number, statements: number): Pin => ({ status: [status], calls: [calls], statements });
 
 /** Write routes pinned in another file: the claim and its settle in `claim-budget.test.ts` (GH-1432, GH-1680 C10), and the
  *  four unbudgeted ones in `read-budget.test.ts` (GH-2271), which pins them with the reads. */
@@ -264,10 +266,12 @@ const EXEMPT: Readonly<Record<string, string>> = {
   'GET google/return': 'the OAuth return',
 };
 
-/** The pin a run is checked against: the exact row, the non-vacuity of the race, and the gate. */
+/** The pin a run is checked against: the exact row, the non-vacuity of the race, and the gate. The pin's length says how many
+ *  losses are run (0 to `calls.length - 1`): a write that retries runs to `CAS_TRIES`, a route no race reaches runs once. */
 export async function checkRow(row: WriteRow, pin: Pin, world: () => ReturnType<typeof writeWorld>, ceiling: number): Promise<void> {
   const runs = [];
-  for (let fails = 0; fails <= CAS_TRIES; fails++) {
+  expect(pin.calls.length - 1, `${row.key}: a pin cannot lose more batches than budgetedOp retries`).toBeLessThanOrEqual(CAS_TRIES);
+  for (let fails = 0; fails < pin.calls.length; fails++) {
     const r = await (await world()).run(row, fails);
     const why = `${row.key}, ${fails} lost:\n${r.log.join('\n')}`;
     expect(r.over, why).toBe(0);

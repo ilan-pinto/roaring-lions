@@ -5,7 +5,9 @@
  * every identity, every player and system slot, and more coin-history rows and matches than a full page (50).
  *
  * Gated by `calls` (a batch as one query) against 50, with BOTH databases on one meter: `POST delete` writes the telemetry
- * database (`env.DB`) too, and the limit is the invocation's. Each `calls` row is read off this test's run (15 Dec 2026).
+ * database (`env.DB`) too, and the limit is the invocation's. D1 only, as the limit is: KV (gone's tombstone read, delete's
+ * tombstone write) is not metered. Each `calls` row is read off this test's run (15 Dec 2026). A route no race can reach runs
+ * once; `POST delete` runs with and without a racing sign-in.
  *
  * Measured: every GET is one query per thing it shows, never one per row: a full page of matches or coins costs what an empty
  * one does, and `GET export` is one query per member table (`MEMBER_TABLES`), so its pin moves when a table is added, which is
@@ -13,8 +15,7 @@
  * route reads the member again and the tombstone's member, and answers 503 `retry`.
  */
 import { describe, expect, it } from 'vitest';
-import { CAS_TRIES } from './config';
-import { checkRow, DELETE_ROW, FLAT, FULL_PAGE, LIMIT, READ_FILE_WRITES, READ_ROWS, unpinned, writeWorld, type Pin } from './write-budget.test-helper';
+import { checkRow, DELETE_ROW, FULL_PAGE, LIMIT, READ_FILE_WRITES, READ_ROWS, ONCE, unpinned, writeWorld, type Pin } from './write-budget.test-helper';
 
 /** A sign-in landing after `POST delete` read the member: it raises `last_seen_day`, so the delete's guard holds. The read
  *  routes run no batch, so they stage nothing. */
@@ -33,17 +34,18 @@ const FULL_ROWS = (db: import('node:sqlite').DatabaseSync): void => {
 };
 
 const PINS: Readonly<Record<string, Pin>> = {
-  'GET open': FLAT(2, 2),
-  'GET me': FLAT(4, 5),
-  'GET state': FLAT(8, 9),
-  'GET matches': FLAT(4, 5),
-  'GET coins': FLAT(3, 4),
-  'GET slots/:id': FLAT(3, 4),
-  'GET export': FLAT(16, 17),
-  'POST logout': FLAT(3, 4),
-  'POST logout-all': FLAT(3, 4),
-  'POST gone': { status: [404, 404, 404, 404], calls: [0, 0, 0, 0], statements: 0 },
-  'POST delete': { status: [200, 503, 503, 503], calls: [5, 7, 7, 7], statements: 32 },
+  'GET open': ONCE(200, 2, 2),
+  'GET me': ONCE(200, 4, 5),
+  'GET state': ONCE(200, 8, 9),
+  'GET matches': ONCE(200, 4, 5),
+  'GET coins': ONCE(200, 3, 4),
+  'GET slots/:id': ONCE(200, 3, 4),
+  'GET export': ONCE(200, 16, 17),
+  'POST logout': ONCE(200, 3, 4),
+  'POST logout-all': ONCE(200, 3, 4),
+  'POST gone': ONCE(404, 0, 0),
+  // One batch: a sign-in racing it once is all a race can do (the guard holds the batch back, 503 retry).
+  'POST delete': { status: [200, 503], calls: [5, 7], statements: 32 },
 };
 /** The most expensive: `GET export`, 16 of 50. */
 const WORST = 16;
@@ -84,7 +86,7 @@ describe('every GET route, and delete, gone, logout and logout-all, stays under 
   });
 
   for (const row of [...READ_ROWS, DELETE_ROW]) {
-    it(`${row.key}: pinned, 0 to ${CAS_TRIES} races staged`, async () => {
+    it(`${row.key}: pinned${row.key === DELETE_ROW.key ? ', with and without a racing sign-in' : ', once'}`, async () => {
       const pin = PINS[row.key];
       if (pin === undefined) throw new Error(`${row.key} has no pin`);
       await checkRow(row, pin, worldFor(row.key), WORST);

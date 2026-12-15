@@ -8,8 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
-const { CAS_TRIES } = await import('./config');
-const { checkRow, DELETE_ROW, FLAT, READ_ROWS, unpinned, writeWorld } = await import('./write-budget.test-helper');
+const { checkRow, DELETE_ROW, ONCE, READ_ROWS, unpinned, writeWorld } = await import('./write-budget.test-helper');
 type Pin = import('./write-budget.test-helper').Pin;
 
 const SIGN_IN = ["UPDATE member SET last_seen_day = last_seen_day + 1 WHERE id = 'm1'"];
@@ -26,17 +25,18 @@ const FULL_ROWS = (db: import('node:sqlite').DatabaseSync): void => {
 };
 
 const PINS: Readonly<Record<string, Pin>> = {
-  'GET open': FLAT(2, 2),
-  'GET me': FLAT(4, 5),
-  'GET state': FLAT(8, 9),
-  'GET matches': FLAT(4, 5),
-  'GET coins': FLAT(3, 4),
-  'GET slots/:id': FLAT(3, 4),
-  'GET export': FLAT(16, 17),
-  'POST logout': FLAT(3, 4),
-  'POST logout-all': FLAT(3, 4),
-  'POST gone': { status: [404, 404, 404, 404], calls: [0, 0, 0, 0], statements: 0 },
-  'POST delete': { status: [200, 503, 503, 503], calls: [5, 7, 7, 7], statements: 32 },
+  'GET open': ONCE(200, 2, 2),
+  'GET me': ONCE(200, 4, 5),
+  'GET state': ONCE(200, 8, 9),
+  'GET matches': ONCE(200, 4, 5),
+  'GET coins': ONCE(200, 3, 4),
+  'GET slots/:id': ONCE(200, 3, 4),
+  'GET export': ONCE(200, 16, 17),
+  'POST logout': ONCE(200, 3, 4),
+  'POST logout-all': ONCE(200, 3, 4),
+  'POST gone': ONCE(404, 0, 0),
+  // One batch: a sign-in racing it once is all a race can do (the guard holds the batch back, 503 retry).
+  'POST delete': { status: [200, 503], calls: [5, 7], statements: 32 },
 };
 const WORST = 16;
 
@@ -46,8 +46,12 @@ describe('the GET routes and delete, gone, logout and logout-all with the branch
     expect(Math.max(...Object.values(PINS).flatMap((p) => p.calls))).toBe(WORST);
   });
 
+  it('the rows are exactly the pinned routes', () => {
+    expect([...READ_ROWS, DELETE_ROW].map((r) => r.key).sort()).toEqual(Object.keys(PINS).sort());
+  });
+
   for (const row of [...READ_ROWS, DELETE_ROW]) {
-    it(`${row.key}: pinned, 0 to ${CAS_TRIES} races staged`, async () => {
+    it(`${row.key}: pinned${row.key === DELETE_ROW.key ? ', with and without a racing sign-in' : ', once'}`, async () => {
       const pin = PINS[row.key];
       if (pin === undefined) throw new Error(`${row.key} has no pin`);
       await checkRow(row, pin, () => writeWorld({ race: row.key === DELETE_ROW.key ? SIGN_IN : [], full: true, branched: true, seed: FULL_ROWS }), WORST);
