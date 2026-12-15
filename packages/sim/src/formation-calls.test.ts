@@ -902,3 +902,53 @@ describe('a group with nobody to call is scanned once, not on every exchange of 
     expect(priv(w.sim).fgCalled[0]).toBe(1);
   });
 });
+
+describe('a downed aircraft is not one the call could send (M-5, GH-2297)', () => {
+  /** The G-3 Column with a strike helicopter in it, the helicopter mobility-killed on the march at tick 20 (the component
+   *  table's own writes: stuck, the mobility and air machines on), so the forced landing brings it down before the fight. */
+  function downed(kill: boolean): { w: World; heli: number; scans: () => number } {
+    const w = world();
+    const ids = [w.inf, w.inf, w.inf, w.inf, w.heli].map((t) => spawnAt(w, t, 0, 24, 44));
+    const heli = ids[4];
+    w.sim.queueCommand({ kind: 'move', ids, x: at(24), y: at(10), formation: 'column' } as never);
+    for (let k = 0; k < 6; k++) spawnAt(w, w.inf, 1, 33 + (k % 2), 30 + k);
+    let scans = 0;
+    const sim = w.sim as unknown as { fmCallAircraft: (g: number, tpl: unknown) => void };
+    const real = sim.fmCallAircraft.bind(w.sim);
+    sim.fmCallAircraft = (g, tpl) => {
+      scans++;
+      real(g, tpl);
+    };
+    tick(w, 20);
+    if (kill) {
+      const m = w.sim as unknown as { mobilityKilled: Uint8Array; fieldFixTicks: Int32Array; fieldRef: Int32Array; mobLive: boolean; airLive: boolean };
+      m.mobilityKilled[heli] = 1;
+      m.fieldFixTicks[heli] = 0;
+      m.fieldRef[heli] = -1;
+      priv(w.sim).moving[heli] = 0;
+      m.mobLive = true;
+      m.airLive = true;
+    }
+    return { w, heli, scans: () => scans };
+  }
+  it('the row whose only aircraft is downed latches fgCalled 2 at its first contact and is scanned once in a long fight', () => {
+    // mutation: the mobilityKilled test dropped from fmCanBeCalled (today's code): the downed helicopter counts as `could`
+    const { w, heli, scans } = downed(true);
+    tick(w, 280);
+    const p = priv(w.sim);
+    expect(kinds(w, 'fire').length, 'the fight went on: the control that the count is not vacuous').toBeGreaterThan(40);
+    expect(w.sim.formationStateOfGroup(0)).toBe(FM_CONTACT);
+    expect(p.fmGroup[heli], 'the downed helicopter is still a member').toBe(0);
+    expect(p.fgCalled[0]).toBe(2);
+    expect(scans()).toBe(1);
+    expect(calls(w)).toEqual([]);
+    expect(p.fmDuty[heli]).toBe(DUTY.none);
+  });
+  it('the control: the same row with its helicopter flying answers the call (fgCalled 1, one strike sortie)', () => {
+    const { w, heli } = downed(false);
+    tick(w, 280);
+    expect(calls(w).map((c) => [c.entity, c.call])).toEqual([[heli, 'strike']]);
+    expect(priv(w.sim).fgCalled[0]).not.toBe(2);
+  });
+});
+

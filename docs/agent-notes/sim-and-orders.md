@@ -679,11 +679,13 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
 - **A waiting member keeps `moving` 1**, so `isEffectivelyMoving` treats it as moving for the detection signature, the
   target-motion test and the shooter stance for up to `dress_s` (3 s) per checkpoint. That matches the sim's existing
   short-halt pricing (a unit that has just stopped is still priced as moving for a short while).
-- **Follow-ups, none done:**
+- **Follow-ups** (marked DONE as each lands):
   - M-3: a halted row's OUT member, medic or aircraft returns to the pre-halt checkpoint slot. `fmHome` should be
     re-stamped to the member's position when the halt runs. Needs a re-pin and a re-read of the medic probe.
-  - M-5: leave a mobility-killed aircraft out of `could` in `fmCallAircraft`. A downed aircraft on RETURN forever keeps
-    `fgCalled` 0 and the row rescans on every fight tick.
+  - M-5 (DONE, GH-2297): `fmCanBeCalled` leaves a mobility-killed aircraft out, so it is neither `could` nor an
+    answerer. An air hull's mobility kill is permanent (the field fix and every aura skip air), so the row latches
+    `fgCalled` 2. Before, a downed strike helicopter in a Column was SENT on the sortie (`fgCalled` 1, duty OUT, a
+    `formationCall` event) that it could never fly. Pinned in `formation-calls.test.ts`; no golden or witness row moved.
   - M-6: the per-seed files do not record `--rescue-buy`, `--start`, `--pop-cap` or `--rate-scale`, so the S4 pairing
     guard cannot refuse a base and an arm played under mixed overrides.
   - M-8: pressing the armed formation's own button after it went inert leaves it armed.
