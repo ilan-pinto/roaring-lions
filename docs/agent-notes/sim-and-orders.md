@@ -679,12 +679,12 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
 - **A waiting member keeps `moving` 1**, so `isEffectivelyMoving` treats it as moving for the detection signature, the
   target-motion test and the shooter stance for up to `dress_s` (3 s) per checkpoint. That matches the sim's existing
   short-halt pricing (a unit that has just stopped is still priced as moving for a short while).
-- **Follow-ups, none done but M-6:**
+- **Follow-ups** (marked DONE as each lands):
   - M-3: a halted row's OUT member, medic or aircraft returns to the pre-halt checkpoint slot. `fmHome` should be
     re-stamped to the member's position when the halt runs. Needs a re-pin and a re-read of the medic probe.
   - M-5: leave a mobility-killed aircraft out of `could` in `fmCallAircraft`. A downed aircraft on RETURN forever keeps
     `fgCalled` 0 and the row rescans on every fight tick.
-  - M-6, DONE (GH-2294): the per-seed files did not record `--rescue-buy`, `--start`, `--pop-cap` or `--rate-scale`. A
+  - M-6 (DONE, GH-2294): the per-seed files did not record `--rescue-buy`, `--start`, `--pop-cap` or `--rate-scale`. A
     file now carries `overrides` (all four, null for a flag not given), and `pairingFaults` refuses, in both arms, files
     whose overrides differ and a pre-GH-2294 file beside one that records an override.
   - M-8: pressing the armed formation's own button after it went inert leaves it armed.
