@@ -251,7 +251,8 @@ describe('a replay held by the app plays at once', () => {
   });
 
   it('the pure digest line (GH-2316): an economy word that differs is a different replay, read only when BOTH ends have one', () => {
-    const differs = 'The replay differs from the match: it ended at 0:00 with check code 00000003, the match at 0:00 with 00000003';
+    // The codes fold the word in where both ends carry one, so the two codes differ (literals: 3 ^ imul(7, 0x9e3779b1), and 8).
+    const differs = 'The replay differs from the match: it ended at 0:00 with check code 538453d4, the match at 0:00 with f1bbcd8b';
     // Same tick, same sim hash, the purse alone moved: different, in the existing words.
     expect(viewerDigestText({ tick: 10, hash: 3, economy: 7 }, { tick: 10, hash: 3, economy: 8 })).toEqual({ same: false, text: differs });
     expect(viewerDigestText({ tick: 10, hash: 3, economy: 7 }, { tick: 10, hash: 3, economy: 8 }, true).same).toBe(false);
@@ -552,7 +553,8 @@ describe('a replayed mission', () => {
     const d = q('.rl-replay-bar__digest');
     expect(d.classList.contains('rl-bad')).toBe(true);
     expect(d.classList.contains('rl-good')).toBe(false);
-    const recorded = (sp.live.hash >>> 0).toString(16).padStart(8, '0');
+    // Both ends carry an economy word, so the shown code folds it in (GH-2316): the sim hash XOR the word times 0x9e3779b1, mod 2^32.
+    const recorded = ((sp.live.hash ^ Math.imul(sp.economy, 0x9e3779b1)) >>> 0).toString(16).padStart(8, '0');
     expect(d.textContent).toMatch(/^The replay differs from the mission: it ended at \d+:\d\d with check code [0-9a-f]{8}, the mission at \d+:\d\d with [0-9a-f]{8}$/);
     expect(d.textContent).toContain(`the mission at ${d.textContent?.match(/the mission at (\d+:\d\d)/)?.[1]} with ${recorded}`);
     expect(d.textContent).not.toContain(`check code ${recorded}`);

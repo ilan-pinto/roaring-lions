@@ -7831,7 +7831,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     advisorPanel?.onPresence(null);
     const endPoints = pointsViewNow();
     // GH-2062: the match as it ran, closed on the sim's own tick and hash and held for the viewer. Null when it was not whole (a rejoin).
-    // GH-2316: with the room's runtime, whose economy hash the file keeps (read only; a mirror room has none and its file no word).
+    // GH-2316: with the room's runtime, whose economy hash the file keeps (read only; an annihilation mirror room has none and its file no word).
     const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig, versusWorld?.runtime ?? null) : null;
     netEnd = rk().showNetEnd(document.body, result, me, {
       again: () => req.navigate(routes.versus()),

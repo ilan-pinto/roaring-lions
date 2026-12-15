@@ -81,13 +81,18 @@ const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
 
 /** The line at the end: whether the page's sim ended where the match did (GH-2104: or the mission, in its own words). GH-2316: where BOTH
  *  ends carry an economy word (the runtime's `economyHash()`), it must agree too, so a replay whose purses or lines left the recording
- *  reads as different although the sim hash agrees; where either has none (an old file, a mirror room), the line is what it always was. */
+ *  reads as different although the sim hash agrees; where either has none (an old file, an annihilation mirror room), the line is what it always was. */
 export function viewerDigestText(replay: Readonly<EndDigest>, recorded: Readonly<EndDigest>, mission = false): { same: boolean; text: string } {
   const economySame = replay.economy === undefined || recorded.economy === undefined || replay.economy === recorded.economy;
   const same = replay.tick === recorded.tick && replay.hash === recorded.hash && economySame;
+  // The check code shown: where both ends carry an economy word, one that folds it in, so a replay whose economy alone left the
+  // recording shows two DIFFERENT codes rather than one code twice beside "differs" (the review of GH-2316). The multiplier is odd,
+  // so with the sim hash equal, a different word always gives a different code.
+  const both = replay.economy !== undefined && recorded.economy !== undefined;
+  const code = (d: Readonly<EndDigest>): string => hex(both && d.economy !== undefined ? (d.hash ^ Math.imul(d.economy, 0x9e3779b1)) >>> 0 : d.hash);
   return same
     ? { same, text: t(mission ? 'replay.digest.same.mission' : 'replay.digest.same') }
-    : { same, text: t(mission ? 'replay.digest.differs.mission' : 'replay.digest.differs', { time: matchClock(replay.tick), code: hex(replay.hash), refTime: matchClock(recorded.tick), refCode: hex(recorded.hash) }) };
+    : { same, text: t(mission ? 'replay.digest.differs.mission' : 'replay.digest.differs', { time: matchClock(replay.tick), code: code(replay), refTime: matchClock(recorded.tick), refCode: code(recorded) }) };
 }
 
 /** "Seat 1 (KDF)": the seats of a recording are scrubbed to numbers, so the faction is what tells them apart. */
