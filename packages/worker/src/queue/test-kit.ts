@@ -145,7 +145,7 @@ export async function cookieFor(db: D1Like, memberId: string, now: number): Prom
   return `${SESSION_COOKIE}=${s.token}`;
 }
 
-export interface JoinOpts { sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
+export interface JoinOpts { sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; netPrev?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
 
 /** One whole object under test: a real `Matchmaker` over a SQLite storage, a real ACCOUNTS schema, a fake relay and a hand-driven clock. */
 export async function makeQueue(o: { wall?: () => number; signRequeue?: MatchmakerOptions['signRequeue']; db?: D1Like; rooms?: ReturnType<typeof fakeRooms>; seed?: number; ticketSecret?: string; flag?: string; env?: Partial<Env> } = {}) {
@@ -169,7 +169,7 @@ export async function makeQueue(o: { wall?: () => number; signRequeue?: Matchmak
     if ((await db.prepare('SELECT 1 AS x FROM member WHERE id = ?1').bind(`member-${who}`).first()) === null) await seedMember(db, who, { tester: j.tester !== false, ...(j.wins === undefined ? {} : { wins: j.wins }) });
     const id = `member-${who}`;
     const head: QueueHead = {
-      memberId: id, netKey: j.net ?? `net-${who}`, band: j.band ?? 0, newcomer: j.newcomer ?? false,
+      memberId: id, netKey: j.net ?? `net-${who}`, ...(j.netPrev === undefined ? {} : { netPrev: j.netPrev }), band: j.band ?? 0, newcomer: j.newcomer ?? false,
       member: { memberId: id, publicId: `PUB${String(who).padStart(5, '0')}`, name: `Name ${who}`, showRecord: true, record: { won: 0, lost: 0, drawn: 0 } },
     };
     const ws = new FakeSocket();

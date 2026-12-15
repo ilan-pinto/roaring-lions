@@ -13,6 +13,8 @@ export interface QueueHead {
   memberId: string;
   /** The day's keyed hash of the address (the /64 for IPv6): never stored, held in the entry while it waits. */
   netKey: string;
+  /** The same address's key for the day before (`keys.ts`, `netKeysOf`): the same-address rule compares both days (GH-2234). */
+  netPrev?: string;
   /** The service record's band, 0 to 4; a soft preference in the first 30 s. */
   band: number;
   /** Fewer than 5 agreed versus games and fewer than 3 agreed wins (the object also counts its own started matches). */
@@ -46,6 +48,7 @@ export function decodeHead(raw: string | null): QueueHead | null {
   const member = seatMemberShape(o.member);
   if (member === null || typeof o.memberId !== 'string' || o.memberId === '' || typeof o.netKey !== 'string' || o.netKey === '') return null;
   if (member.memberId !== o.memberId) return null;
+  if (o.netPrev !== undefined && (typeof o.netPrev !== 'string' || o.netPrev === '')) return null;
   if (typeof o.band !== 'number' || !Number.isInteger(o.band) || o.band < 0 || o.band > 4 || typeof o.newcomer !== 'boolean') return null;
-  return { memberId: o.memberId, netKey: o.netKey, band: o.band, newcomer: o.newcomer, member: { ...member, name: member.name.slice(0, NAME_MAX) } };
+  return { memberId: o.memberId, netKey: o.netKey, ...(o.netPrev === undefined ? {} : { netPrev: o.netPrev }), band: o.band, newcomer: o.newcomer, member: { ...member, name: member.name.slice(0, NAME_MAX) } };
 }

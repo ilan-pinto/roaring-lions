@@ -862,6 +862,20 @@ describe('GH-2234 eviction gap: a member of a mint the object died in is free at
   });
 });
 
+describe('GH-2234 6b: the same address either side of the UTC midnight is never paired', () => {
+  it('two waiting entries from one address, keyed on different days, stay unpaired; a different address pairs', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1, { net: 'd1', netPrev: 'd0' });
+    const B = await q.join(2, { net: 'd2', netPrev: 'd1' });
+    q.clock.t += 61_000;
+    await q.advance(0);
+    expect(lastOf(A.ws, 'found'), 'one address a day apart').toBeUndefined();
+    expect(lastOf(B.ws, 'found')).toBeUndefined();
+    const C = await q.join(3, { net: 'e2', netPrev: 'e1' });
+    expect(lastOf(C.ws, 'found'), 'control: another address pairs').toBeDefined();
+  });
+});
+
 describe('GH-2234 N3: one wake is bounded in time and in outside calls', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
   afterEach(() => { vi.useRealTimers(); });

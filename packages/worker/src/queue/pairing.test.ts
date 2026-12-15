@@ -90,6 +90,15 @@ describe('the address and rematch rules', () => {
     expect(pickPair([a, b], 10 * 60_000, first)).toBeNull();
     expect(pickPair([a, c('b', { net: 'other', at: 0 })], 10 * 60_000, first)).not.toBeNull();
   });
+  it('GH-2234 6b: one address across the UTC-midnight rollover is still the same address (each carries yesterday\'s key too)', () => {
+    // a joined on day 1 (key d1, yesterday's d0); b joined on day 2 (key d2, yesterday's d1): b's yesterday IS a's today.
+    const a = c('a', { net: 'd1', netPrev: 'd0', at: 0 });
+    const b = c('b', { net: 'd2', netPrev: 'd1', at: 0 });
+    expect(pickPair([a, b], 10 * 60_000, first), 'the same address, a day apart').toBeNull();
+    expect(pickPair([b, a], 10 * 60_000, first)).toBeNull();
+    // Control: two different addresses across the same rollover pair.
+    expect(pickPair([a, c('x', { net: 'e2', netPrev: 'e1', at: 0 })], 10 * 60_000, first)).not.toBeNull();
+  });
   it('a different build never pairs', () => {
     expect(pickPair([c('a'), c('b', { build: 'b2' })], NOW, first)).toBeNull();
   });

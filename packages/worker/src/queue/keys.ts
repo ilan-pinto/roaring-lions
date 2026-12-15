@@ -6,7 +6,7 @@
  * The address key is NOT here: it is `rate-day.ts`'s `ipKey` over `ipBudgetAddress` (the /64 for IPv6), as the room budget keys it.
  */
 import { ipBudgetAddress } from '../account/limits';
-import { ipKey } from '../rate-day';
+import { DAY_MS, ipKey } from '../rate-day';
 
 const enc = new TextEncoder();
 
@@ -32,6 +32,15 @@ export async function memberHash(secret: string, memberId: string): Promise<stri
 export async function netKeyOf(secret: string, ip: string | null, now: number): Promise<string> {
   if (ip === null || ip === '') return `x${b64url(crypto.getRandomValues(new Uint8Array(12)))}`;
   return ipKey(secret, ipBudgetAddress(ip), now);
+}
+
+/** The same key for YESTERDAY's salt (GH-2234 6b). `netKey` changes at 00:00 UTC, so two entries from one address either side of it would
+ *  carry different keys; each entry carries both, and two entries share an address when any of their keys is equal. Held in the
+ *  entry while it waits (at most 10 minutes), never stored: no more than the Worker could already compute. */
+export async function netKeysOf(secret: string, ip: string | null, now: number): Promise<{ netKey: string; netPrev: string }> {
+  const netKey = await netKeyOf(secret, ip, now);
+  if (ip === null || ip === '') return { netKey, netPrev: netKey };   // a request with no address matches nothing but itself
+  return { netKey, netPrev: await netKeyOf(secret, ip, now - DAY_MS) };
 }
 
 export const randomHex = (bytes: number): string => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');

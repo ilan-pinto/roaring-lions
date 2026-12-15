@@ -235,6 +235,19 @@ describe('what reaches the object', () => {
     expect(w.seen[0]?.url).toBe('https://mm/ws#mm:casual');
   });
 
+  it('GH-2234 6b: the entry carries yesterday\'s key as well, and one address\'s today at 23:59 is its yesterday at 00:01', async () => {
+    const heads: (ReturnType<typeof decodeHead>)[] = [];
+    const edge = Math.floor(T0 / 86_400_000) * 86_400_000 + 86_400_000;   // the next 00:00 UTC
+    for (const at of [edge - 60_000, edge + 60_000]) {
+      const w = world();
+      const id = await seedMember(w.db, 1);
+      await setFlag(w.db, 'testers');
+      await w.ask({ cookie: await cookieFor(w.db, id, at), 'cf-connecting-ip': '198.51.100.7' }, at);
+      heads.push(decodeHead((w.seen[0] as { headers: [string, string][] }).headers.find(([k]) => k === 'x-queue-entry')?.[1] ?? null));
+    }
+    expect(heads[0]?.netKey, 'two days, two keys').not.toBe(heads[1]?.netKey);
+    expect(heads[1]?.netPrev, 'the later entry\'s yesterday is the earlier entry\'s today').toBe(heads[0]?.netKey);
+  });
   it('the address key is the day-keyed hash of the /64 for IPv6 and of the address for IPv4, never the address', async () => {
     const keys: string[] = [];
     for (const ip of ['198.51.100.7', '198.51.100.8', '2001:db8:1:2::1', '2001:DB8:1:2:ffff::9', '2001:db8:1:3::1']) {

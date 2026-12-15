@@ -267,7 +267,7 @@ export class Matchmaker {
 
   private cand(e: Entry): Cand {
     const q = e.att.q as Queued;
-    return { id: e.att.h, net: e.att.head.netKey, band: e.att.head.band, newcomer: q.newcomer, build: q.build, sides: q.sides, maps: q.maps, at: q.at, ...(q.last === undefined ? {} : { last: q.last }) };
+    return { id: e.att.h, net: e.att.head.netKey, ...(e.att.head.netPrev === undefined ? {} : { netPrev: e.att.head.netPrev }), band: e.att.head.band, newcomer: q.newcomer, build: q.build, sides: q.sides, maps: q.maps, at: q.at, ...(q.last === undefined ? {} : { last: q.last }) };
   }
 
   private async settle(fromAlarm: boolean): Promise<void> {

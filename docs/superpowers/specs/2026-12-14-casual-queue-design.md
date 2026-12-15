@@ -151,7 +151,7 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
 - **What the game Worker forwards to the object** travels in a request built from fresh headers, never `new Request(url, req)`
   over the client's request (the pattern `routes.ts` uses for the room socket copies every client header). So no value a client
   sets can arrive as the member, the band or the address hash. `netKey` is the day's keyed hash of the address, reduced to its
-  /64 for IPv6 as `ipBudgetAddress` already does. The member's `SeatMemberInfo` (public id, display name, record flag) is read
+  /64 for IPv6 as `ipBudgetAddress` already does. Because the key changes at 00:00 UTC, the entry also carries the same address's key for the day before (`netPrev`, held in the entry while it waits, never stored), and two entries are one address when either's key equals the other's: a pair from one address either side of midnight is refused too (GH-2234). The member's `SeatMemberInfo` (public id, display name, record flag) is read
   ONCE, at the upgrade, and kept in the entry, so a mint reads no member data (§3.3). No continent is forwarded: casual pairing
   does not use it.
 - **The seat ticket.** Its `player` (readable base64 JSON, and the room's seat identity) is a fresh random value per match,
