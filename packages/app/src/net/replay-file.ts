@@ -79,8 +79,9 @@ export interface ReplayEnd {
   checks?: ReplayChecks;
   /**
    * GH-2316: the room's or mission's `MissionRuntime.economyHash()` after the last tick (the purses, the production lines, the zones, the
-   * population), which `referee.hash` (`sim.hash()`) does not hold. Absent, never null or 0, when the recorded world had no runtime (a
-   * mirror room) and in every file written before it; the viewer compares it only when both the file and its own replay have one.
+   * population), which `referee.hash` (`sim.hash()`) does not hold. Absent, never null or 0, when the recorded world had no runtime (an
+   * annihilation mirror room; a points, flag or field-works room has one and writes the word) and in every file written before it; the
+   * viewer compares it only when both the file and its own replay have one.
    * PRESENTATION ONLY: read from the runtime after the match, never fed back into the sim or the runtime (invariant 4).
    */
   economy?: number;

@@ -26,6 +26,13 @@ export interface ReplayRunOptions {
 
 /** The sim's tick and `sim.hash()` once every recorded frame has run. */
 export function replayToEnd(file: ReplayFile, o: ReplayRunOptions = {}): ReplayDigest {
+  const { tick, hash } = replayToEndWithEconomy(file, o);
+  return { tick, hash };
+}
+
+/** `replayToEnd`, plus the replayed runtime's `economyHash()` where the room has a runtime (GH-2316: what a file's `end.economy`
+ *  is read against). A read after the last frame; nothing is written back. */
+export function replayToEndWithEconomy(file: ReplayFile, o: ReplayRunOptions = {}): ReplayDigest & { economy?: number } {
   const frameMs = o.frameMs ?? 16;
   const perFrame = o.perFrame ?? 4;
   const config = file.header.config;
@@ -40,5 +47,5 @@ export function replayToEnd(file: ReplayFile, o: ReplayRunOptions = {}): ReplayD
     runFrames(step, perFrame);
     o.onFrame?.(w.sim.tickCount, () => w.sim.hash());
   }
-  return { tick: w.sim.tickCount, hash: w.sim.hash() };
+  return { tick: w.sim.tickCount, hash: w.sim.hash(), ...(w.runtime == null ? {} : { economy: w.runtime.economyHash() }) };
 }

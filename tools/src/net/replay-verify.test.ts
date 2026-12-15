@@ -281,3 +281,35 @@ describe('the command line', () => {
     expect([old.status, old.stderr]).toEqual([2, expect.stringMatching(/REFUSED \(build_mismatch\)/)]);
   }, 240_000);
 });
+
+// GH-2316: the verifier keeps the viewer's rule. A file whose end carries an economy word is ok only when the replayed room's
+// `economyHash()` agrees with it; a file with no word (every file before GH-2316, every mirror room) is read as before.
+describe('the economy word at the end (GH-2316)', () => {
+  function recordWithEconomy(): { file: ReplayFile; economy: number } {
+    let world: MatchWorld | null = null;
+    const rec = new MatchRecorder({ build: BUILD, config: economyStreamConfig(), sim: { hash: () => { if (world === null) throw new Error('no world'); return world.sim.hash(); } } });
+    const r = runEconomyClient(economyStreamFrames(), { onFrame: rec.record, afterFrame: rec.afterFrame, onWorld: (w) => { world = w; } });
+    const live = world as MatchWorld | null;
+    const economy = live?.runtime?.economyHash();
+    if (economy === undefined) throw new Error('the economy room has no runtime');
+    return { file: rec.finish({ digest: { tick: r.ticks, hash: r.simHash }, outcome: 'unfinished', by: 'cap', economy }), economy };
+  }
+  const { file, economy } = recordWithEconomy();
+
+  it('an honest economy recording carries its word and verifies ok', () => {
+    expect(file.end.economy).toBe(economy);
+    expect(verifyFile(file).kind).toBe('ok');
+  });
+  it('the same recording with only its economy word changed is a desync, though every sim hash agrees', () => {
+    const forged: ReplayFile = { ...file, end: { ...file.end, economy: (economy + 1) >>> 0 } };
+    const v = verifyFile(forged);
+    expect(v.kind).toBe('desync');
+    if (v.kind === 'desync') expect(v.replayed).toEqual(file.end.referee);
+  });
+  it('the same recording with no word (an old file) verifies ok', () => {
+    const end = { ...file.end };
+    delete end.economy;
+    expect('economy' in end).toBe(false);
+    expect(verifyFile({ ...file, end }).kind).toBe('ok');
+  });
+});
