@@ -27,7 +27,7 @@
  *     variables and `prefix` is not a dot-ended literal anywhere), or a key read from a JSON file outside `data/`. Such
  *     a key would be listed as an orphan, falsely. None is known at this PR; the census prints this caveat.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -206,13 +206,7 @@ export function readTree(root: string): CensusInput & { readonly files: { app: n
   for (const pkg of readdirSync(path.join(root, 'packages'))) {
     if (pkg === 'app') continue;
     const src = path.join(root, 'packages', pkg, 'src');
-    let isDir = false;
-    try {
-      isDir = statSync(src).isDirectory();
-    } catch {
-      isDir = false;
-    }
-    if (!isDir) continue;
+    if (!existsSync(src) || !statSync(src).isDirectory()) continue;
     for (const f of walk(src, (n) => isTs(n) && !isTest(n))) {
       other++;
       for (const l of namedIn(read(f)).literals) outside.add(l);
