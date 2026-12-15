@@ -34,7 +34,8 @@ describe('GH-2283: the en.json census', () => {
         ].join('\n'),
       },
     ];
-    const c = census(input({ keys, app }));
+    // The hole values are named in data, as a real mode, role or kind id is.
+    const c = census(input({ keys, app, corpus: ['{"modes":["annihilation","points"],"roles":["aa"],"kinds":["armour"]}'] }));
     expect(c.byClass.dynamic).toEqual(['versus.win.annihilation.hint', 'versus.win.points.hint', 'role.aa', 'stores.adds.h.armour']);
     expect(c.byClass.orphan).toEqual(['unused.x']);
     expect(c.via.get('role.aa')?.shape).toBe('role.{}');
@@ -54,6 +55,34 @@ describe('GH-2283: the en.json census', () => {
     expect(shapes('f(`${kind}.label`);')).toEqual(['{}.label']);
     const c = census(input({ keys: ['hud.a', 'hud.b'], app: [{ file: 'a.ts', text: 'f(`${a}.${b}`);' }] }));
     expect(c.byClass.orphan).toEqual(['hud.a', 'hud.b']);
+  });
+
+  it('review: a template value named nowhere makes the key "suspect", not dynamic', () => {
+    const keys = ['weapon.cannon', 'weapon.rocket_pods'];
+    const app = [{ file: 'a.ts', text: "export const name = (id: string) => t(`weapon.${id}`);\nexport const ARMED = ['cannon'];" }];
+    const c = census(input({ keys, app }));
+    expect(c.byClass.dynamic).toEqual(['weapon.cannon']);
+    expect(c.byClass.suspect).toEqual(['weapon.rocket_pods']);
+    expect(c.unnamedHole.get('weapon.rocket_pods')).toBe('rocket_pods');
+    // Named by data, it is dynamic again.
+    expect(census(input({ keys, app, corpus: ['{"weapons":["rocket_pods"]}'] })).byClass.suspect).toEqual([]);
+  });
+
+  it('review: a template that starts with a hole matches only as broad', () => {
+    const app = [{ file: 'a.ts', text: 'export const id = (a: string, b: string) => `${a}.${b}.move`;' }];
+    const c = census(input({ keys: ['account.claim.move'], app }));
+    expect(c.byClass.dynamic).toEqual([]);
+    expect(c.byClass.broad).toEqual(['account.claim.move']);
+  });
+
+  it('review: a same-file string const is read as its text, and a literal inside a chain adds no template of its own', () => {
+    const text = [
+      "const P = 'stores.adds';",
+      'export const h = (k: string) => t(`${P}.h.${k}`);',
+      "export const p = (r: string) => t('role.' + r + '.purpose');",
+      "export const q = (x: string) => t('aa.' + `${x}.bb`);",
+    ].join('\n');
+    expect(namedIn({ file: 'a.ts', text }).templates.map((t) => t.shape)).toEqual(['stores.adds.h.{}', 'role.{}.purpose', 'aa.{}.bb']);
   });
 
   it('a key named only outside the app is "outside"; one named only by an app test is an orphan, marked', () => {
@@ -81,8 +110,10 @@ describe('GH-2283: the en.json census', () => {
     expect(tree.app.length).toBeGreaterThan(300);
     expect(tree.outside.size).toBeGreaterThan(1000);
     const planted = 'gh2283.planted.unused';
-    const red = census({ ...tree, keys: [...tree.keys, planted] });
+    const red = census({ ...tree, keys: [...tree.keys, planted, 'weapon.zzz_unused'] });
     expect(red.byClass.orphan).toContain(planted);
+    // A planted key behind a live template (weapon.{}) is suspect, never quietly dynamic.
+    expect(red.byClass.suspect).toContain('weapon.zzz_unused');
     const green = census({ ...tree, keys: [...tree.keys, planted], app: [...tree.app, { file: 'p.ts', text: `t('${planted}');` }] });
     expect(green.byClass.orphan).not.toContain(planted);
     expect(green.byClass.literal).toContain(planted);

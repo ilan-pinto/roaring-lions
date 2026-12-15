@@ -10,12 +10,17 @@
  *                   file (formations, cosmetics, hints, audio, units… name catalogue keys; `data/locales/**` is excluded,
  *                   because a translation of a key is not a use of it), or a string literal in another package's non-test
  *                   source.
- *   3. `dynamic`  — matched by a KEY TEMPLATE in app source, with each hole standing for ONE key segment (no dot). A key
- *                   template is a template string (`versus.win.${m}.hint`) or a `+` chain (`'stores.adds.h.' + key`), or a
- *                   string literal ending in a dot (`'role.'`, a prefix that a later concatenation completes).
- *   4. `broad`    — matched by such a template only when a hole may span several segments (`.+`). Listed apart, because
- *                   it is where a broad template could be hiding a real orphan.
- *   5. `orphan`   — none of the above. An orphan that an app TEST names literally is marked: no shipped code reads it.
+ *   3. `dynamic`  — matched by a KEY TEMPLATE in app source, with each hole standing for ONE key segment (no dot), and
+ *                   every hole's value named somewhere in the tree (as a word in app source, data JSON or another
+ *                   package). A key template is a template string (`versus.win.${m}.hint`), a `+` chain
+ *                   (`'stores.adds.h.' + key`), or a string literal ending in a dot (`'role.'`, a prefix a later
+ *                   concatenation completes). A `const` bound to a string literal in the same file is read as its text,
+ *                   so `${P}.h.${k}` with `const P = 'stores.adds'` is `stores.adds.h.{}`.
+ *   4. `suspect`  — matched like `dynamic`, but a hole's value is named NOWHERE (`weapon.rocket_pods` once its weapon was
+ *                   cut). The template could build it; nothing supplies the value. Listed apart, with the value.
+ *   5. `broad`    — matched only if a hole may span several segments (`.+`), or only by a template that STARTS with a hole
+ *                   (`{}.{}.move`, which can reach any namespace). Listed apart: where an orphan could hide.
+ *   6. `orphan`   — none of the above. An orphan that an app TEST names literally is marked: no shipped code reads it.
  *
  * How dynamic keys are kept from lying, both ways:
  *   - A template only counts when its fixed text contains a dot and at least three letters. So `${x},${y}`,
@@ -23,9 +28,10 @@
  *   - A template is not a proof that the key is reached, only that it could be. So `dynamic` and `broad` are never
  *     counted as orphans, and never as literal uses either: they are printed with the template and its `file:line`, so
  *     a reader can check a broad pattern by eye.
- *   - What it cannot see: a key assembled from two variables with no fixed text (`t(prefix + id)` where both are
- *     variables and `prefix` is not a dot-ended literal anywhere), or a key read from a JSON file outside `data/`. Such
- *     a key would be listed as an orphan, falsely. None is known at this PR; the census prints this caveat.
+ *   - What it cannot see: a key assembled from variables with no fixed text that are not same-file string consts
+ *     (`t(prefix + id)`, `prefix` a parameter or an import), `.join('.')`/`.concat`, or a key read from a JSON file
+ *     outside `data/`. Such a key would be listed as an orphan, falsely. None is known at this PR; the census prints
+ *     this caveat.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -53,34 +59,78 @@ export interface Named {
   readonly templates: KeyTemplate[];
 }
 
-export type KeyClass = 'literal' | 'outside' | 'dynamic' | 'broad' | 'orphan';
+export type KeyClass = 'literal' | 'outside' | 'dynamic' | 'suspect' | 'broad' | 'orphan';
 
 export interface Census {
   readonly total: number;
   readonly byClass: Record<KeyClass, string[]>;
-  /** For each dynamic or broad key, the first template that reached it. */
+  /** For each dynamic, suspect or broad key, the template that reached it. */
   readonly via: Map<string, KeyTemplate>;
+  /** For each suspect key, the hole value that nothing names. */
+  readonly unnamedHole: Map<string, string>;
   /** Orphans that an app test names literally. */
   readonly testOnly: Set<string>;
 }
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** A list of fixed strings and holes (null) is a key template when its fixed text has a dot and three letters. */
-function templateOf(parts: (string | null)[], file: string, line: number): KeyTemplate | null {
+/** Never matches: the exact form of a template that starts with a hole. */
+const NEVER = /(?!)/;
+
+/** Adjacent fixed strings joined, adjacent holes made one. */
+function merge(raw: (string | null)[]): (string | null)[] {
+  const out: (string | null)[] = [];
+  for (const p of raw) {
+    const last = out.length > 0 ? out[out.length - 1] : undefined;
+    if (p === '') continue;
+    if (p === null && last === null) continue;
+    if (p !== null && typeof last === 'string') out[out.length - 1] = last + p;
+    else out.push(p);
+  }
+  return out;
+}
+
+/**
+ * A list of fixed strings and holes (null) is a key template when its fixed text has a dot and three letters. One that
+ * starts with a hole can reach any namespace, so it matches only in the broad form.
+ */
+function templateOf(raw: (string | null)[], file: string, line: number): KeyTemplate | null {
+  const parts = merge(raw);
   if (!parts.includes(null)) return null;
   const fixed = parts.filter((p): p is string => p !== null).join('');
   if (!fixed.includes('.') || (fixed.match(/[A-Za-z]/g) ?? []).length < 3) return null;
   const build = (hole: string) => new RegExp(`^${parts.map((p) => (p === null ? hole : escape(p))).join('')}$`);
-  return { shape: parts.map((p) => p ?? '{}').join(''), file, line, exact: build('[^.]+'), broad: build('.+') };
+  return {
+    shape: parts.map((p) => p ?? '{}').join(''),
+    file,
+    line,
+    exact: parts[0] === null ? NEVER : build('([^.]+)'),
+    broad: build('.+'),
+  };
 }
 
-/** The operands of a `+` chain, left to right. */
-function plusOperands(e: ts.Expression): ts.Expression[] {
-  if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken)
-    return [...plusOperands(e.left), ...plusOperands(e.right)];
-  if (ts.isParenthesizedExpression(e)) return plusOperands(e.expression);
-  return [e];
+const isPlus = (n: ts.Node): n is ts.BinaryExpression =>
+  ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken;
+
+/** `const NAME = 'text'` anywhere in the file; a name bound twice to different text is left a hole. */
+function stringConsts(sf: ts.SourceFile): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  const visit = (n: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(n) &&
+      ts.isIdentifier(n.name) &&
+      n.initializer !== undefined &&
+      (ts.isStringLiteral(n.initializer) || ts.isNoSubstitutionTemplateLiteral(n.initializer)) &&
+      ts.isVariableDeclarationList(n.parent) &&
+      (n.parent.flags & ts.NodeFlags.Const) !== 0
+    ) {
+      const prev = out.get(n.name.text);
+      out.set(n.name.text, prev === undefined || prev === n.initializer.text ? n.initializer.text : null);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
 }
 
 /** Every string literal in a TypeScript source, and every key template it builds. */
@@ -89,27 +139,30 @@ export function namedIn(src: SourceFile): Named {
   const literals = new Set<string>();
   const templates: KeyTemplate[] = [];
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const consts = stringConsts(sf);
   const push = (t: KeyTemplate | null) => {
     if (t) templates.push(t);
   };
+  /** A string-building expression as fixed text and holes. */
+  const partsOf = (e: ts.Expression): (string | null)[] => {
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return [e.text];
+    if (ts.isParenthesizedExpression(e)) return partsOf(e.expression);
+    if (isPlus(e)) return [...partsOf(e.left), ...partsOf(e.right)];
+    if (ts.isTemplateExpression(e))
+      return [e.head.text, ...e.templateSpans.flatMap((s) => [...partsOf(s.expression), s.literal.text])];
+    if (ts.isIdentifier(e)) return [consts.get(e.text) ?? null];
+    return [null];
+  };
+  /** Inside a `+` chain or another template, the outermost expression registers the whole. */
+  const nested = (n: ts.Node) => isPlus(n.parent) || ts.isTemplateSpan(n.parent) || ts.isParenthesizedExpression(n.parent);
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       literals.add(node.text);
-      // A dot-ended literal is a prefix some concatenation completes: 'role.' + id, or `${PREFIX}${id}`.
-      if (node.text.endsWith('.') && !node.text.includes(' ')) push(templateOf([node.text, null], src.file, lineOf(node)));
-    } else if (ts.isTemplateExpression(node)) {
-      const parts: (string | null)[] = [node.head.text];
-      for (const span of node.templateSpans) parts.push(null, span.literal.text);
-      push(templateOf(parts, src.file, lineOf(node)));
-    } else if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
-      !(ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === ts.SyntaxKind.PlusToken)
-    ) {
-      const parts = plusOperands(node).map((e) =>
-        ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e) ? e.text : null,
-      );
-      push(templateOf(parts, src.file, lineOf(node)));
+      // A dot-ended literal standing alone is a prefix some concatenation completes elsewhere: `const P = 'role.'`.
+      if (node.text.endsWith('.') && !node.text.includes(' ') && !nested(node))
+        push(templateOf([node.text, null], src.file, lineOf(node)));
+    } else if ((ts.isTemplateExpression(node) || isPlus(node)) && !nested(node)) {
+      push(templateOf(partsOf(node), src.file, lineOf(node)));
     }
     ts.forEachChild(node, visit);
   };
@@ -133,7 +186,14 @@ export interface CensusInput {
   readonly appTests: readonly SourceFile[];
   /** Strings named outside the app: data JSON values and other packages' literals. */
   readonly outside: ReadonlySet<string>;
+  /** More text whose words name a hole's value (data JSON, other packages, data file names). The app's own sources
+   *  and the `outside` strings are always read. */
+  readonly corpus?: readonly string[];
 }
+
+const words = (text: string, into: Set<string>): void => {
+  for (const m of text.matchAll(/[\w-]+/g)) into.add(m[0]);
+};
 
 export function census(input: CensusInput): Census {
   const literals = new Set<string>();
@@ -146,18 +206,39 @@ export function census(input: CensusInput): Census {
   const testLiterals = new Set<string>();
   for (const f of input.appTests) for (const l of namedIn(f).literals) testLiterals.add(l);
 
-  const byClass: Record<KeyClass, string[]> = { literal: [], outside: [], dynamic: [], broad: [], orphan: [] };
+  const named = new Set<string>();
+  for (const f of input.app) words(f.text, named);
+  for (const s of input.outside) words(s, named);
+  for (const text of input.corpus ?? []) words(text, named);
+
+  const byClass: Record<KeyClass, string[]> = { literal: [], outside: [], dynamic: [], suspect: [], broad: [], orphan: [] };
   const via = new Map<string, KeyTemplate>();
+  const unnamedHole = new Map<string, string>();
   const testOnly = new Set<string>();
   for (const key of input.keys) {
     if (literals.has(key)) byClass.literal.push(key);
     else if (input.outside.has(key)) byClass.outside.push(key);
     else {
-      const exact = templates.find((t) => t.exact.test(key));
-      const broad = exact ?? templates.find((t) => t.broad.test(key));
-      if (exact) {
+      let firstExact: { t: KeyTemplate; missing: string } | null = null;
+      let reached: KeyTemplate | null = null;
+      for (const t of templates) {
+        const m = t.exact.exec(key);
+        if (!m) continue;
+        const missing = m.slice(1).find((v) => !named.has(v));
+        if (missing === undefined) {
+          reached = t;
+          break;
+        }
+        firstExact ??= { t, missing };
+      }
+      const broad = reached ?? firstExact?.t ?? templates.find((t) => t.broad.test(key));
+      if (reached) {
         byClass.dynamic.push(key);
-        via.set(key, exact);
+        via.set(key, reached);
+      } else if (firstExact) {
+        byClass.suspect.push(key);
+        via.set(key, firstExact.t);
+        unnamedHole.set(key, firstExact.missing);
       } else if (broad) {
         byClass.broad.push(key);
         via.set(key, broad);
@@ -167,7 +248,7 @@ export function census(input: CensusInput): Census {
       }
     }
   }
-  return { total: input.keys.length, byClass, via, testOnly };
+  return { total: input.keys.length, byClass, via, unnamedHole, testOnly };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -201,7 +282,12 @@ export function readTree(root: string): CensusInput & { readonly files: { app: n
   const dataFiles = walk(path.join(root, 'data'), (n) => n.endsWith('.json')).filter(
     (f) => !path.relative(root, f).startsWith(`data${path.sep}locales${path.sep}`),
   );
-  for (const f of dataFiles) jsonStrings(JSON.parse(readFileSync(f, 'utf8')), outside);
+  const corpus: string[] = [];
+  for (const f of dataFiles) {
+    const text = readFileSync(f, 'utf8');
+    jsonStrings(JSON.parse(text), outside);
+    corpus.push(text, path.basename(f, '.json'));
+  }
   let other = 0;
   for (const pkg of readdirSync(path.join(root, 'packages'))) {
     if (pkg === 'app') continue;
@@ -209,10 +295,12 @@ export function readTree(root: string): CensusInput & { readonly files: { app: n
     if (!existsSync(src) || !statSync(src).isDirectory()) continue;
     for (const f of walk(src, (n) => isTs(n) && !isTest(n))) {
       other++;
-      for (const l of namedIn(read(f)).literals) outside.add(l);
+      const src = read(f);
+      corpus.push(src.text);
+      for (const l of namedIn(src).literals) outside.add(l);
     }
   }
-  return { keys, app, appTests, outside, files: { app: app.length, tests: appTests.length, data: dataFiles.length, other } };
+  return { keys, app, appTests, outside, corpus, files: { app: app.length, tests: appTests.length, data: dataFiles.length, other } };
 }
 
 /** The report, as lines. */
@@ -227,11 +315,12 @@ export function report(c: Census, root: string, files?: { app: number; tests: nu
   out.push(`  literal in packages/app: ${c.byClass.literal.length}`);
   out.push(`  literal outside the app (data JSON, other packages): ${c.byClass.outside.length}`);
   out.push(`  dynamic (a template, one segment per hole): ${c.byClass.dynamic.length}`);
-  out.push(`  broad (a template only if a hole spans segments): ${c.byClass.broad.length}`);
+  out.push(`  SUSPECT (a template could build it, but nothing names its hole value): ${c.byClass.suspect.length}`);
+  out.push(`  broad (only a hole spanning segments, or a template starting with a hole): ${c.byClass.broad.length}`);
   out.push(`  ORPHANS (named nowhere): ${c.byClass.orphan.length} (${c.testOnly.size} of them named by an app test only)`);
 
   const byTemplate = new Map<KeyTemplate, { dynamic: number; broad: number }>();
-  for (const k of [...c.byClass.dynamic, ...c.byClass.broad]) {
+  for (const k of [...c.byClass.dynamic, ...c.byClass.suspect, ...c.byClass.broad]) {
     const t = c.via.get(k);
     if (!t) continue;
     const row = byTemplate.get(t) ?? { dynamic: 0, broad: 0 };
@@ -243,6 +332,11 @@ export function report(c: Census, root: string, files?: { app: number; tests: nu
   for (const [t, n] of [...byTemplate].sort((a, b) => b[1].dynamic + b[1].broad - (a[1].dynamic + a[1].broad)))
     out.push(`  ${String(n.dynamic).padStart(4)} / ${String(n.broad).padStart(3)}  ${t.shape}  (${rel(t.file)}:${t.line})`);
 
+  if (c.byClass.suspect.length > 0) {
+    out.push('', 'Suspect keys (likely orphans: the template is live, its value is not):');
+    for (const k of c.byClass.suspect)
+      out.push(`  ${k}  <- ${c.via.get(k)?.shape ?? '?'}, and nothing names "${c.unnamedHole.get(k) ?? '?'}"`);
+  }
   if (c.byClass.broad.length > 0) {
     out.push('', 'Broad keys (check by eye: a broad template may be hiding an orphan):');
     for (const k of c.byClass.broad) out.push(`  ${k}  <- ${c.via.get(k)?.shape ?? '?'}`);
@@ -251,7 +345,8 @@ export function report(c: Census, root: string, files?: { app: number; tests: nu
   for (const k of c.byClass.orphan) out.push(`  ${k}${c.testOnly.has(k) ? '  (named by an app test only)' : ''}`);
   out.push(
     '',
-    'Not seen by this census: a key built from two variables with no fixed text, or read from JSON outside data/.',
+    'Not seen by this census: a key built from variables that are not same-file string consts, with no fixed text;',
+    "a key built by .join('.') or .concat; or one read from JSON outside data/.",
     'Such a key would show above as an orphan. Delete nothing on this list without reading its callers.',
   );
   return out;
