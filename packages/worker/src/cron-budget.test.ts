@@ -220,7 +220,9 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     // A half and an alone run cost what a shared run does (one 19-statement batch): the fallback adds KV calls, never a D1 statement.
     // The fall from 43 to 40 at run 5 is the telemetry backlogs draining (40 = a quiet day's 20, the batch's 19, one listing page).
     expect(runs.map((r) => r.n)).toEqual([47, 43, 43, 43, 40, 40, 40, 40, 40]);
-    expect(runs.map((r) => r.union)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1]); // run 9 has a record: its existence check rode the idle select
+    // From run 2 the carry (GH-2275 B1: the members of the failed batches) is checked for existence, and from run 9 the record too: both
+    // ride the idle select, so it stays ONE statement.
+    expect(runs.map((r) => r.union)).toEqual([0, 1, 1, 1, 1, 1, 1, 1, 1]);
     expect(w.acc.prepare("SELECT id FROM member WHERE id LIKE 'live%'").all()).toEqual([{ id: 'live0' }]);
     expect(await w.kv.get('tomb:zlive0')).not.toBeNull(); // its deletion is still on record
     expect(await w.tombs('tomb:zlive')).toBe(DUE_MEMBERS_MAX); // the 39 keep theirs too: dead ones, for `gone`

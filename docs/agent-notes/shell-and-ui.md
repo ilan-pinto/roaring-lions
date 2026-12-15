@@ -105,11 +105,28 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   delete did not commit, a recorded member confirmed owed) has its tombstone re-put each run, fresh 90 days, read again just before
   the put and written back as read (a dropped one stays dropped, a newer one keeps its value); a healthy run writes none, and a degraded run
   at most 80 KV puts, no D1 statement. `sweep.test.ts` runs 2, 3, 4 and 40 stuck among 40 against a KV that expires keys and checks
-  that no owed tombstone is missing on any run. What this does not cover is a tombstone the scan has not queued yet (the cursor waits
-  on an unsettled page, so one past it is not read): the scan's reach, the PR 1540 limit above, not this fallback's. One suspect alone a
+  that no owed tombstone is missing on any run. **The scan's reach (the re-review's B1, GH-2310).** The cursor used to
+  wait on a page while any member queued from it was unsettled, and suspects and the members waiting on an episode are unsettled for
+  as long as it lasts: 8 stuck among 40 on page 1 held it there for 110 days, so a healthy owed member behind 300 dead tombstones was
+  never queued and its tombstone expired on day 90. Now a member queued from the scan whose delete did not commit, and who is not
+  recorded, is CARRIED (`reconcile:carry`, at most 40 hashes, 7-day TTL, loud if malformed) and re-queued next run through the idle
+  select's existence check (the record's 40 and the carry's 40 beside its 2 binds: 82, under 100; still one statement), judged as the
+  scan judges a tombstone (gone, cancelled and pruned, or owed); its page is passed. And a scan whose queue is full reads on: a member
+  it has no room for has its tombstone re-put as read and its page passed, so the listing comes back to it at the next wrap. An owed
+  tombstone is then lost only if the listing takes longer than 90 days to wrap, the premise every owed tombstone already rests on
+  (above). Measured in `sweep.test.ts`: the 8-stuck world deletes that member on day 114, no tombstone lost; with 40 stuck filling
+  the queue for 512 days, the member behind them keeps its tombstone throughout and is deleted on day 526 (late, never dropped: a
+  healthy member waits out the episodes of the stuck ones it is batched with). **KV operations an invocation.** Cloudflare's KV
+  limits page: 1,000 operations a Worker invocation, Free and Paid; its Workers limits page counts KV and D1 calls as subrequests to
+  internal services, 1,000 an invocation on Free (fetch subrequests are a separate 50). The worst world `sweep.test.ts` builds (40
+  recorded, 40 stuck and 40 healthy owed members on the listing, 20 stuck idle arrivals a run) makes 290 KV operations a run; with
+  `ACCOUNT_CRON_STATEMENTS` that is under half of 1,000, and the test holds it there. **One write a key a run** (KV allows one a
+  second): every tombstone the idle path writes, the scan refreshes or the record re-puts is in one set that the refresh skips; the
+  meter checks every world for a key written twice (0ce0dd78c wrote a recorded idle member's tombstone twice). One suspect alone a
   run, the first GH-2275 cut, needed about 80 runs, 160 days, for one stuck member. A value in the fallback's keys that parses but is not
   what the cron writes (a counter that is not a positive integer, suspects that are not an array of strings, a record that is not an
-  object of numbers) reads as no state for that key and fails the run, so it is seen. And a recorded retry used to
+  object of numbers, a carry longer than 40) reads as no state for that key and fails the run, so it is seen; the error names the key,
+  never the value, which holds id hashes. And a recorded retry used to
   PRE-EMPT the shared batch every run, so about seven staggered stuck members could take every run: now a retry may not follow a retry
   while anyone else is queued (`reconcile:retried`, 7-day TTL), so the shared batch runs at least every other run and a retry can come
   up to a run later than its 7 days. A recorded member never rejoins the shared batch, and a failed or committed retry no longer clears

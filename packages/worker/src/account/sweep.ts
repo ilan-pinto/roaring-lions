@@ -62,6 +62,12 @@ export const FALLBACK_BOUND_RUNS = 11;
  *  suspects, so they wait for the episode to end instead of each taking a turn ahead of the stuck member. Cleared with the counter, and
  *  re-put by every bisection run. Not under `tomb:`. */
 export const SUSPECTS_KEY = 'reconcile:suspects';
+/** GH-2275 (the re-review's B1): every member the last run queued from the tombstone scan, or carried, whose delete did not commit
+ *  and who is not recorded: a JSON array of at most `DUE_MEMBERS_MAX` id hashes, re-queued at the start of the next run through the
+ *  idle select's existence check, so the scan's cursor need not wait on their pages. A suspect waiting for its half, or a member
+ *  waiting for an episode to end, no longer holds the cursor on page 1 while every tombstone behind it runs out its 90 days. Rewritten
+ *  every run it is not empty (7-day TTL). Not under `tomb:`. */
+export const CARRY_KEY = 'reconcile:carry';
 /** GH-2275: set while the last run that ran a batch spent it on a recorded member's retry. The next run with anyone else to delete runs
  *  the shared batch instead, so retries take at most every other run and staggered stuck members cannot take every run. */
 export const RETRIED_KEY = 'reconcile:retried';
@@ -120,9 +126,9 @@ export async function accountExpiry(db: D1Like, now: number): Promise<void> {
 /** The five expiry deletes (ONE batch), then the idle members, oldest first, each tombstoned before it is queued (a restore re-applies
  *  the tombstone). A member whose tombstone could not be written is not queued: it waits for the next run.
  *
- *  GH-1530: when the failing record is not empty, the SAME select also reads which recorded members still exist (`UNION ALL` over
- *  `id_hash IN (...)`: at most `DUE_MEMBERS_MAX` hashes plus the two binds, under D1's 100), so a record entry whose member is gone can
- *  leave the record at no extra D1 statement. */
+ *  GH-1530: when the failing record (or, GH-2275, the carry) is not empty, the SAME select also reads which of those members still
+ *  exist (`UNION ALL` over `id_hash IN (...)`: at most 2 x `DUE_MEMBERS_MAX` hashes plus the two binds, 82, under D1's 100), so a
+ *  record entry or a carried member whose member is gone can leave at no extra D1 statement. */
 async function expireAndFindIdle(db: D1Like, now: number, kv: KVLike, fail: (err: unknown) => void, recorded: readonly string[] = []): Promise<Idle> {
   await accountExpiry(db, now);
   const cutoff = dayOf(now) - MEMBER_IDLE_DAYS - 1;
@@ -149,7 +155,7 @@ async function expireAndFindIdle(db: D1Like, now: number, kv: KVLike, fail: (err
 
 /** `save(settled)` moves the cursor past each page read, in order, whose queued members are all in `settled`, and stops at the first one
  *  that is not. `pruned`: the hashes whose tombstone this scan deleted as a cancelled deletion. */
-interface Scan { due: Due[]; pruned: string[]; save: (settled: ReadonlySet<string>) => Promise<void> }
+interface Scan { due: Due[]; pruned: string[]; refreshed: string[]; save: (settled: ReadonlySet<string>) => Promise<void> }
 
 const FINISHED = Symbol('finished');
 
@@ -162,6 +168,7 @@ const FINISHED = Symbol('finished');
 async function scanTombstones(db: D1Like, kv: KVLike, room: number, known: ReadonlySet<string>, fail: (err: unknown) => void, tally: Tally): Promise<Scan> {
   const due: Due[] = [];
   const pruned: string[] = [];
+  const refreshed: string[] = [];
   // Each page read to its end: the cursor after it, and every member queued from it (or found on it already queued, in `known`).
   const pages: { next: string | typeof FINISHED; ids: string[] }[] = [];
   let acted = 0;
@@ -170,7 +177,10 @@ async function scanTombstones(db: D1Like, kv: KVLike, room: number, known: Reado
   // it, or the key it deleted. That only re-reads pages already read: their deletions are guarded and idempotent, and nothing is skipped.
   const saved = await kv.get(RECONCILE_CURSOR_KEY);
   let cursor: string | undefined = saved ?? undefined;
-  for (let read = 0; read < RECONCILE_PAGES && acted < RECONCILE_PER_RUN && due.length < room; read++) {
+  // GH-2275 (the re-review's B1): the scan reads on when the queue is full. A member it has no room to queue has its tombstone re-put
+  // with a fresh `TOMB_TTL_S` and its page is passed: the listing comes back to it at its next wrap, with 90 days to spare. So a full
+  // queue (stuck members and the ones waiting on them) no longer stops the scan reaching an owed tombstone further down the listing.
+  for (let read = 0; read < RECONCILE_PAGES && acted < RECONCILE_PER_RUN; read++) {
     const page = await kv.list({ prefix: 'tomb:', cursor, limit: IN_CHUNK });
     const hashes = page.keys.map((k) => k.name.slice('tomb:'.length));
     const ids: string[] = [];
@@ -185,7 +195,7 @@ async function scanTombstones(db: D1Like, kv: KVLike, room: number, known: Reado
           ids.push(m.id);
           continue;
         }
-        if (acted >= RECONCILE_PER_RUN || due.length >= room) {
+        if (acted >= RECONCILE_PER_RUN) {
           complete = false;
           break;
         }
@@ -206,9 +216,12 @@ async function scanTombstones(db: D1Like, kv: KVLike, room: number, known: Reado
           if (m.last_seen_day > day) {
             await kv.delete('tomb:' + m.id_hash);
             pruned.push(m.id_hash);
-          } else {
+          } else if (due.length < room) {
             due.push({ id: m.id, idHash: m.id_hash, day, tombFresh: false });
             ids.push(m.id);
+          } else {
+            await kv.put('tomb:' + m.id_hash, raw, { expirationTtl: TOMB_TTL_S }); // as read: no room, so kept alive to the next wrap
+            refreshed.push(m.id_hash);
           }
         } catch (err) {
           fail(err);
@@ -233,7 +246,7 @@ async function scanTombstones(db: D1Like, kv: KVLike, room: number, known: Reado
     if (target === FINISHED) await kv.delete(RECONCILE_CURSOR_KEY);
     else if (target !== undefined && target !== saved) await kv.put(RECONCILE_CURSOR_KEY, target, { expirationTtl: RECONCILE_CURSOR_TTL_S });
   };
-  return { due, pruned, save };
+  return { due, pruned, refreshed, save };
 }
 
 /** Deletes every queued member in ONE guarded batch, then, only when a guard held someone back, ONE select for the survivors, whose
@@ -278,16 +291,17 @@ async function deleteDue(db: D1Like, kv: KVLike, due: readonly Due[], tally: Tal
 /** GH-1530: the fallback's state, read once a run. The two keys are read and parsed apart: a KV failure or a corrupt value on one reads
  *  as no state for THAT key only (a zero counter, an empty record), and is reported. A corrupt record must not also zero the counter,
  *  or the fallback would stay off while the record waits out its TTL. */
-async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{ fails: number; failing: Record<string, number>; suspects: Set<string>; retried: boolean }> {
+async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{ fails: number; failing: Record<string, number>; suspects: Set<string>; carry: string[]; retried: boolean }> {
   // A value that parses but is not the shape this code writes reads as no state for its key too, and is reported the same way, so
-  // the run is red rather than quietly running without its counter, record or suspects (the PR 2302 re-review).
-  const wrong = (key: string, raw: string): Error => new Error(`account cron: ${key} holds ${JSON.stringify(raw.slice(0, 40))}, not what it writes`);
+  // the run is red rather than quietly running without its counter, record or suspects (the PR 2302 re-review). The error names the
+  // key and never the value: these values hold members' id hashes, and the error reaches the logs.
+  const wrong = (key: string): Error => new Error(`account cron: ${key} holds a value that is not what it writes`);
   let fails = 0;
   try {
     const raw = await kv.get(BATCH_FAIL_KEY);
     if (raw !== null) {
       if (/^[1-9][0-9]{0,8}$/.test(raw)) fails = Number(raw);
-      else fail(wrong(BATCH_FAIL_KEY, raw));
+      else fail(wrong(BATCH_FAIL_KEY));
     }
   } catch (err) {
     fail(err);
@@ -299,10 +313,10 @@ async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{
     if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
       for (const [h, day] of Object.entries(parsed)) {
         if (typeof day === 'number') failing[h] = day;
-        else if (raw !== null) fail(wrong(FAILING_KEY, raw));
+        else if (raw !== null) fail(wrong(FAILING_KEY));
       }
     } else if (raw !== null) {
-      fail(wrong(FAILING_KEY, raw));
+      fail(wrong(FAILING_KEY));
     }
   } catch (err) {
     fail(err);
@@ -314,7 +328,16 @@ async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{
     const raw = await kv.get(SUSPECTS_KEY);
     const parsed: unknown = JSON.parse(raw ?? '[]');
     if (Array.isArray(parsed) && parsed.every((h) => typeof h === 'string')) for (const h of parsed) suspects.add(h);
-    else if (raw !== null) fail(wrong(SUSPECTS_KEY, raw));
+    else if (raw !== null) fail(wrong(SUSPECTS_KEY));
+  } catch (err) {
+    fail(err);
+  }
+  const carry: string[] = [];
+  try {
+    const raw = await kv.get(CARRY_KEY);
+    const parsed: unknown = JSON.parse(raw ?? '[]');
+    if (Array.isArray(parsed) && parsed.length <= DUE_MEMBERS_MAX && parsed.every((h) => typeof h === 'string')) carry.push(...new Set<string>(parsed));
+    else if (raw !== null) fail(wrong(CARRY_KEY));
   } catch (err) {
     fail(err);
   }
@@ -324,7 +347,7 @@ async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{
   } catch (err) {
     fail(err);
   }
-  return { fails, failing, suspects, retried };
+  return { fails, failing, suspects, carry, retried };
 }
 
 /** The failing record as it may be kept: at most `DUE_MEMBERS_MAX` entries, newest first (the existence check binds one variable per
@@ -400,7 +423,14 @@ async function settleRecords(
  *  when its tombstone would have expired, however many members are stuck. An entry leaves when its member's delete commits, when
  *  its member is gone or signed in after its tombstone (`settleRecords`, read through the idle select at no extra D1 statement, or the
  *  scan's prune), or after `FAILING_KEEP_DAYS` when its tombstone is missing or unreadable. An entry whose member exists and whose
- *  deletion is still owed never ages out. */
+ *  deletion is still owed never ages out.
+ *
+ *  GH-2275, the re-review's B1: a member queued from the scan whose delete did not commit (a suspect waiting for its half, or anyone
+ *  waiting for an episode to end) is CARRIED (`CARRY_KEY`) and re-queued next run, so the cursor passes its page instead of waiting
+ *  there; and a scan with no room left in the queue re-puts each owed tombstone it reaches and reads on, so the listing keeps
+ *  wrapping however long stuck members fill the queue. An owed tombstone is then lost only if the listing takes longer than its 90
+ *  days to wrap, the scan-reach premise every owed tombstone already rests on (PR 1540: at two pages of 90 a run, every other day,
+ *  above about 8,100 tombstones). */
 export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<number> {
   let failure: unknown;
   const fail = (err: unknown): void => { failure ??= err; };
@@ -421,9 +451,18 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
   let due: Due[] = [];
   /** The recorded members `settleRecords` confirmed still owed, held or not: their tombstones are refreshed after the batch. */
   let owedRecorded: Due[] = [];
+  /** Carried members confirmed owed with no room left in the queue this run: kept in the carry, their tombstones refreshed. */
+  const overflow: Due[] = [];
+  /** Carried members this run could not judge (a KV error): carried on as they are. */
+  const carryKept: string[] = [];
+  /** Tombstones written this run, by the idle path or a refresh: one write a key a run (KV's limit is one write a second to a key). */
+  const refreshed = new Set<string>();
   try {
-    const idle = await expireAndFindIdle(db, now, kv, fail, Object.keys(state.failing));
+    // One existence check for the record and the carry: at most 2 x `DUE_MEMBERS_MAX` hashes plus the select's two binds, 82, under 100.
+    const idle = await expireAndFindIdle(db, now, kv, fail, [...new Set([...Object.keys(state.failing), ...state.carry])]);
     due = idle.due;
+    // The idle path wrote these tombstones this run: no other step may write them again (a recorded idle member is also in the record).
+    for (const d of idle.due) refreshed.add(d.idHash);
     const judged = await settleRecords(kv, state.failing, idle.present, today, fail);
     if (judged.dropped) dirty = true;
     owedRecorded = judged.owed;
@@ -432,13 +471,41 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
     // ago whose hold is over: a run retries one recorded member alone at most, so queueing more would only take the scan's room.
     const retry = longestRecorded(judged.owed.filter((d) => !isHeld(d)));
     if (retry !== undefined && !due.some((d) => d.id === retry.id)) due.push(retry);
+    // B1: the carried members are queued from the carry, judged as the scan judges a tombstone (gone, cancelled and pruned, or owed),
+    // so the scan's cursor need not have waited on their pages. A recorded one is the record's to queue.
+    for (const h of state.carry) {
+      if (state.failing[h] !== undefined) continue;
+      const m = idle.present.get(h);
+      if (m === undefined || due.some((d) => d.id === m.id)) continue; // deleted elsewhere, or already queued (idle)
+      try {
+        const raw = await kv.get('tomb:' + h);
+        if (raw === null) continue; // dropped by the route: a cancelled deletion
+        const day = tombDay(raw);
+        if (day === undefined) {
+          tally.unreadable++;
+          fail(new Error('account cron: a live member\'s tombstone does not parse to a day (GH-1530)'));
+          continue;
+        }
+        if (m.seen > day) {
+          await kv.delete('tomb:' + h); // signed in since: the deletion was cancelled, as the scan prunes
+          continue;
+        }
+        const d: Due = { id: m.id, idHash: h, day, tombFresh: false };
+        if (due.length < DUE_MEMBERS_MAX) due.push(d);
+        else overflow.push(d);
+      } catch (err) {
+        fail(err);
+        carryKept.push(h); // judged next run; nothing is dropped on a KV error
+      }
+    }
   } catch (err) {
     fail(err);
   }
   let scan: Scan | undefined;
   try {
-    scan = await scanTombstones(db, kv, DUE_MEMBERS_MAX - due.length, new Set(due.map((d) => d.id)), fail, tally);
+    scan = await scanTombstones(db, kv, DUE_MEMBERS_MAX - due.length, new Set([...due, ...overflow].map((d) => d.id)), fail, tally);
     due = due.concat(scan.due);
+    for (const h of scan.refreshed) refreshed.add(h);
     // N3: a tombstone the scan pruned is a cancelled deletion, whether or not `settleRecords` could read it earlier this run.
     for (const h of scan.pruned) {
       if (state.failing[h] !== undefined) {
@@ -491,8 +558,6 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
     fail(err);
   }
   const committed = commit.committed;
-  /** Tombstones re-put this run: one write a key a run (KV's per-key write limit). */
-  const refreshed = new Set<string>();
   try {
     if (batch.length === 0) {
       // no batch ran: the counter neither rises nor clears
@@ -549,7 +614,7 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
       // conditional put: the route's `dropCancelled` can delete the key between this get and this put, and the put then brings back a
       // cancelled deletion's tombstone (`gone` answers 410 for a live account) until the next scan prunes it. That needs a delete request
       // within about a minute of the cron's re-put, for a member already recorded: the same class as GH-1534, and it closes the same way.
-      if (!alone.tombFresh) {
+      if (!refreshed.has(alone.idHash)) {
         const raw = await kv.get('tomb:' + alone.idHash);
         if (raw !== null && tombDay(raw) === alone.day) {
           await kv.put('tomb:' + alone.idHash, raw, { expirationTtl: TOMB_TTL_S });
@@ -563,19 +628,35 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
   // The PR 2302 re-review: an owed deletion is finished before its tombstone can expire, for ANY number of stuck members. No bound in
   // runs can promise that (each stuck member needs a run alone, and 40 of them need more than 90 days of runs), so every deletion still
   // owed after this run gets its tombstone re-put with a fresh `TOMB_TTL_S`, on every run it stays owed: each queued member whose delete
-  // did not commit this run, and each recorded member `settleRecords` confirmed owed. A healthy run commits its whole queue and writes
-  // nothing here. At most 2 x `DUE_MEMBERS_MAX` puts a run, KV only.
+  // did not commit this run, each carried member with no room this run, and each recorded member `settleRecords` confirmed owed. A
+  // healthy run commits its whole queue and writes nothing here. At most 2 x `DUE_MEMBERS_MAX` puts a run (the queue and the overflow
+  // share the carry's 40), KV only. One try a tombstone, so one KV error does not leave every later tombstone unrefreshed.
   // Each tombstone is read again here, just before its put, and written back as read, never taken from an earlier read this run: a
   // deletion the route cancelled meanwhile (its tombstone dropped) stays cancelled (N2), and a newer tombstone from the route keeps its
   // own value. What remains is KV's lack of a conditional put, the GH-1534 class.
-  try {
-    const gone = committed ? new Set(batch.map((d) => d.idHash)) : new Set<string>();
-    for (const d of [...queue, ...owedRecorded.filter((o) => state.failing[o.idHash] !== undefined)]) {
-      if (gone.has(d.idHash) || d.tombFresh || refreshed.has(d.idHash)) continue;
-      refreshed.add(d.idHash);
+  const gone = committed ? new Set(batch.map((d) => d.idHash)) : new Set<string>();
+  for (const d of [...queue, ...overflow, ...owedRecorded.filter((o) => state.failing[o.idHash] !== undefined)]) {
+    if (gone.has(d.idHash) || refreshed.has(d.idHash)) continue;
+    refreshed.add(d.idHash);
+    try {
       const raw = await kv.get('tomb:' + d.idHash);
       if (raw !== null) await kv.put('tomb:' + d.idHash, raw, { expirationTtl: TOMB_TTL_S });
+    } catch (err) {
+      fail(err);
     }
+  }
+  // B1: the carry for the next run: every member queued from the scan or the carry (not idle: the idle select finds those again) whose
+  // delete did not commit and who is not recorded. Each one carried is settled for the cursor: its page may be passed.
+  try {
+    const next = new Map<string, string>(); // id hash -> id
+    for (const d of [...queue, ...overflow]) {
+      if (!d.tombFresh && !gone.has(d.idHash) && state.failing[d.idHash] === undefined) next.set(d.idHash, d.id);
+    }
+    for (const h of carryKept) if (!next.has(h)) next.set(h, '');
+    const carried = [...next].slice(0, DUE_MEMBERS_MAX);
+    if (carried.length > 0) await kv.put(CARRY_KEY, JSON.stringify(carried.map(([h]) => h)), { expirationTtl: BATCH_FAIL_TTL_S });
+    else if (state.carry.length > 0) await kv.delete(CARRY_KEY);
+    for (const [, id] of carried) if (id !== '') settled.add(id);
   } catch (err) {
     fail(err);
   }
