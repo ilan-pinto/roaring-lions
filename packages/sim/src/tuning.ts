@@ -250,6 +250,11 @@ export const DEFAULT_TURN_DEG_S = 360;
  *  `UnitType.bodyAimed` ones (soft AND isotropic), and `resolveHit` returns
  *  before it ever reads a soft target's facing. */
 export const AIM_OFF_HEADING_MAX = 8192; // 0.125 turns = 45°
+/** GH-2029 (turret traverse, design D4): how far a turret may point from the bearing to a weapon's own target and still fire, in Q16.16
+ *  turns: 3 degrees, `fx.div(fx.fromInt(3), fx.fromInt(360))` = 546.13 truncated. Fixed, not per type. The sim resolves a hit by
+ *  `hitFactors`, not by where the barrel points, so it gates WHEN a shot leaves, never whether it hits. A Lavi slews 1.5 degrees a
+ *  tick, so the gate is two ticks wide for it and a target that drifts slowly never makes it flicker. */
+export const TURRET_FIRE_TOL = 546;
 /** Ticks a unit that halts to fire (`UnitType.haltsToFire`: the foot units
  *  that shoot) spends getting down before its first shot: 0.2 s. The first
  *  shot is fired exactly this many ticks after the tick the unit first wanted

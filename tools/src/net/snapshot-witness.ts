@@ -1025,6 +1025,12 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'APS stock (GH-884): set once, by addUnitType, when a registered type declares `aps.reserve`, so it holds its build value at every cut. ' +
       'Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first reserve-carrying type mid-match'
   ),
+  ...rows(
+    'turretLive',
+    'Turret traverse (GH-2029): set once, by addUnitType, when a registered type declares `mobility.turret_traverse_deg_s`, so it holds its build value at every cut (every witness world registers its roster before tick 0). ' +
+      'Its RESTORE is proved by the poisoned fork like every state row, and the `turretFacing` column it gates DOES move in the witness worlds (their vehicles swing onto a target). ' +
+      'Covered by a world that registers its first turreted type mid-match'
+  ),
   // GH-859 P1b: the fourteen formation march/call rows. Each task that makes the formation world move them
   // deletes its own line (the census fails an exemption whose row moved: "delete this exemption").
   // (fgQuiet fgCallX fgCallY left this list in Task 4: a group in contact counts the quiet clock and records its call point.)

@@ -475,7 +475,11 @@ describe('snapshot format pin', () => {
     // (airOnlySince, Int32Array x 2), encoded even when the rule is off. With those two rows cut from snapshot-schema.ts the same run
     // reads 3851689548 again (watched), so the move is exactly the new rows. 636250187 is read off a fresh run. The golden hash did not
     // move: nothing folds the clocks until a room switches the rule on.
-    expect(h >>> 0).toBe(636250187);
+    // Was 636250187. GH-2029 (turret traverse T1+T2) appended two `state` rows (turretFacing Int32Array x capacity, and the
+    // `turretLive` scalar), encoded even when no turreted type is registered. With those two rows cut from snapshot-schema.ts
+    // the same run reads 636250187 again (watched), so the move is exactly the new rows. 972733541 is read off a fresh run.
+    // The golden hash did not move: nothing folds the column until a type with turret_traverse_deg_s is registered.
+    expect(h >>> 0).toBe(972733541);
   });
 });
 
