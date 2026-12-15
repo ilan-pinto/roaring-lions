@@ -757,6 +757,30 @@ A 96x96 highland map, ridge-led (design note A of GH-1791, `docs/campaign/versus
 
 Reads on the opened bytes (headless, seeds 70000-70591, none used before; 48 screen, 192 held-out twice): KDF v KDF east 52.1% (48), 55.2% and 56.3% (192 each); Sarim v Sarim east 53.6% (192). KDF v Sarim, placed: KDF friendly KDF 53.1% and 49.5%, Sarim friendly Sarim 51.0% and 53.1%; economy: 53.6% and 51.0%. With PR 1992's tracked pivot merged in a scratch tree: placed KDF friendly Sarim 54.2%, Sarim friendly KDF 58.3% (1.7 points inside), economy KDF friendly Sarim 55.7%, Sarim friendly Sarim 52.6%. `net:budget` (42,000 ticks): idle 2,562 rows at real-time pacing (measured 2,163), 8,004 B gzip held; heavy 2,637 rows, 291,624 command characters (10.4%), 9,271 B gzip; rush ends at 4,100 ticks, 10,334 B gzip. All inside design 4.5.
 
+**KDF v Sarim re-read on dev's tip (GH-2357, 15 Dec 2026; report-only).** dev at `ab0fb0bfb`, which carries PR 1992's tracked pivot
+(`1f9a57cf7`) and everything merged since the scratch tree, sim changes among it (GH-1807's end-symmetric group-order origin, GH-1907's
+idle units that never cut a wall, GH-24's detection grid, byte-identical), so this is not a pure seed resample of the scratch-tree read.
+Headless, room seat table, cap 600 s, seeds 80000-80191 (`--seed-from=80000 --seeds=192`), one block shared by all four cells as the
+earlier reads shared theirs; no long_crest read had used it. `pnpm versus:probe -- --maps=long_crest --arr=<kdf/sarim|sarim/kdf>
+[--economy] --seeds=192 --seed-from=80000 --per-seed=<file>`, one cell an invocation, every self-check passed, build stamp clean.
+Share is the leading faction's wins over all 192 games (a draw is no one's), as the probe reads it. p(in) is the exact one-sided
+binomial P(X <= wins | 192, 0.6), the chance of a share this low if the cell truly sat ON the bar (small: significantly inside);
+p(out) is P(X >= wins | 192, 0.6) (small: significantly outside); the sign test is s4-gate's `signTestP` over KDF and Sarim wins,
+two-sided at 1/2 (small: a real lean). The scratch-tree column is the read recorded above, its p(in) from wins recovered as share x 192.
+
+| Cell | KDF / Sarim / draw | Share | p(in) | p(out) | Sign test (1/2) | 60/40 | Scratch tree (PR 1992 merged) |
+|---|---|---|---|---|---|---|---|
+| placed, KDF friendly | 93 / 98 / 1 | Sarim 51.0% | 0.0073 | 0.995 | 0.77 | inside | Sarim 54.2%, p(in) 0.058 |
+| placed, Sarim friendly | 89 / 103 / 0 | Sarim 53.6% | 0.043 | 0.969 | 0.35 | inside | KDF 58.3%, p(in) 0.34 |
+| economy, KDF friendly | 71 / 121 / 0 | Sarim 63.0% | 0.82 | 0.22 | 0.00038 | **OUTSIDE, 3.0 over** | Sarim 55.7%, p(in) 0.13 |
+| economy, Sarim friendly | 84 / 108 / 0 | Sarim 56.3% | 0.16 | 0.87 | 0.097 | inside | Sarim 52.6%, p(in) 0.022 |
+
+Reading. Placed is even in both spawn orders (Sarim 52.3% pooled over 384) and the scratch tree's KDF 58.3% Sarim-friendly cell did not
+reproduce (KDF now 46.4% there). Economy leans Sarim in BOTH spawn orders, which is the probe's signature of a faction edge rather
+than a spawn edge: pooled Sarim 229 of 384, 59.6%. The KDF-friendly economy cell reads outside 60/40 on these seeds, but not
+significantly (p(out) 0.22): 6 games past 115, the most a 192-seed cell can win and stay inside, and the scratch tree read the same cell at 55.7%. Nothing changed:
+`FACTION_MATCHUP_MAPS`, the versus rules and every pin are as they were, and opening the faction cells stays the lead's decision.
+
 ## Milh Flats (large) redo: where the draw calls are (GH-2017, 3 Dec 2026)
 
 M8 (GH-1996) read the staged redo at +1.05 ms (`high`) and +1.25 (`medium`) at the centre, z1, against the lead's +0.5 bar, with 366
