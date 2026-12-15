@@ -2,7 +2,7 @@
  * GH-1962 follow-up: the pure parts of `dust-coverage.ts` (the caps, the verdicts, the age rule, the self-check). Every oracle is a literal.
  */
 import { describe, expect, it } from 'vitest';
-import { AGES_MS, CAPS, FALSIFIED_CEILING_PCT, ageRefusal, capVerdict, pctOf, readingLine, selfCheckFailures, type Reading } from './dust-coverage';
+import { AGES_MS, CAPS, FALSIFIED_CEILING_PCT, STAGE_TICK, ageRefusal, capVerdict, pctOf, readingLine, selfCheckFailures, stageTickRefusal, type Reading } from './dust-coverage';
 
 describe('the air strike\'s caps: the lead\'s raised limits (1 Dec 2026, GH-1962: "raised to match the photo"), set from RL Old Mac\'s runs', () => {
   it('literals', () => {
@@ -84,5 +84,25 @@ describe('the self-check: a gate that cannot fail is refused', () => {
   it('a photograph never taken is a failure, never a pass', () => {
     expect(selfCheckFailures(null, { pct: 0 })).toHaveLength(1);
     expect(selfCheckFailures({ over: 0, any: 0 }, null)).toHaveLength(1);
+  });
+});
+
+describe('GH-2385: every staging starts on one sim tick, or the run is refused', () => {
+  it('the stage tick is 4: the tick the air strike\'s caps were read on (PR 1965, RL Old Mac)', () => {
+    expect(STAGE_TICK).toBe(4);
+  });
+  it('a freeze at or before the stage tick may be stepped up to it', () => {
+    expect(stageTickRefusal(0, 4)).toBeNull();
+    expect(stageTickRefusal(3, 4)).toBeNull();
+    expect(stageTickRefusal(4, 4)).toBeNull();
+  });
+  it('a freeze past the stage tick is refused: the sim cannot step back, so every call would land on another crater', () => {
+    expect(stageTickRefusal(5, 4)).toMatch(/froze at tick 5, past the stage tick 4/);
+    expect(stageTickRefusal(4, 3)).toMatch(/froze at tick 4, past the stage tick 3/);
+  });
+  it('a tick that is not a count is refused, never stepped from', () => {
+    expect(stageTickRefusal(-1, 4)).not.toBeNull();
+    expect(stageTickRefusal(Number.NaN, 4)).not.toBeNull();
+    expect(stageTickRefusal(3.5, 4)).not.toBeNull();
   });
 });

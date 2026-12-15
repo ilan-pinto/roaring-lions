@@ -15,6 +15,12 @@
  * any call, and with every flipbook spawn stubbed a strike must read under `FALSIFIED_CEILING_PCT` at 1 s. Every cap reading is then a REPORT: it prints OVER or under and exits 0, because whether a map or a class is
  * opened is the lead's call. Run on RL Old Mac (Metal, M3 Pro), 9 times over 3 trees: the dev air strike reads 6.91% at 2 s and 2.23% at 4 s, so dev itself is over the 4 s cap.
  *
+ * GH-2385: every staging starts on ONE sim tick, `STAGE_TICK`. The renderer salts each support impact's crater with the strike's own tick
+ * (`spawnSupportImpact` -> `stampCrater({ salt: tick })`), and the crater throws its class's ejecta jets and base surge into the flipbook, so a
+ * call one tick earlier is another crater and every reading moves together: the "second mode" (the barrage 3,392 px at 1 s, the strike
+ * 87,276 / 92,577 / 42,864 px) was the freeze landing on tick 3 instead of 4 before the barrage was called. The tool now freezes at the latest
+ * on the stage tick, steps up to it, and refuses a run that froze past it (exit 2). It prints the run's conditions on one line.
+ *
  * Legacy WebGL only (`photographDustCoverage` answers null on a node boot, and the run says so and exits 2). 155 round: not staged (a howitzer
  * shot needs its own staging), so its 3% cap is not read here.
  */
@@ -40,6 +46,21 @@ export const AGE_TOLERANCE_MS = 40;
 export const FRAME_MS = 16;
 /** A bound on the frames one rung may take (an 8 s rung is 500 frames; the hit-stop adds a few). */
 export const MAX_AGE_FRAMES = 2000;
+/**
+ * GH-2385: the sim tick every staging starts from. 4 is the tick the air strike's caps were read on (PR 1965's head, RL Old Mac): the
+ * freeze used to land on tick 3 or 4 by the mesh load's wall-clock race, and tick 3 reads another crater (see the header).
+ */
+export const STAGE_TICK = 4;
+
+/** Why a run whose frame loop froze at `frozeAt` cannot be staged at `stage`, or null when it can (the sim steps forward only). */
+export function stageTickRefusal(frozeAt: number, stage: number): string | null {
+  if (!Number.isInteger(frozeAt) || frozeAt < 0) return `the freeze reported tick ${frozeAt}, not a tick count: the stage tick cannot be reached from it`;
+  if (frozeAt > stage) {
+    return `the frame loop froze at tick ${frozeAt}, past the stage tick ${stage}: the sim cannot step back, so every call would land on another tick's crater and read another mode`;
+  }
+  return null;
+}
+
 /** A strike that spawns no dust (every flipbook spawn stubbed) must read under this share of the screen at 1 s, or the gate could not have seen the dust. */
 export const FALSIFIED_CEILING_PCT = 0.05;
 
@@ -130,7 +151,7 @@ function arg(name: string, fallback: string): string {
 
 interface LionsWindow {
   __lions: {
-    sim: { tickCount: number; width: number; height: number; blocked: Uint8Array; queueCommand(cmd: unknown): void };
+    sim: { tickCount: number; width: number; height: number; blocked: Uint8Array; queueCommand(cmd: unknown): void; hash(): number };
     renderer: {
       frame(alpha: number, dtMs: number): void;
       camera: { x: number; y: number; zoom: number };
@@ -149,10 +170,12 @@ interface LionsWindow {
 async function main(): Promise<void> {
   const { chromium } = await import('playwright');
   const { ensureDevServer, stopDevServer, readUnmaskedRenderer } = await import('../golden-diff/browser');
-  const { FREEZE_FRAME_LOOP_SCRIPT } = await import('../golden-diff/capture-protocol');
 
   if (arg('port', '') === '5177' || arg('port', '') === '5173') throw new Error('refusing a port a human dev server uses');
   const port = await claimPort('dust-coverage', 'DUST_COVERAGE_PORT', PORT);
+  // `--stage-tick=<n>` stages on another tick (another crater): how a reading's mode is forced on demand. The caps are read at `STAGE_TICK`.
+  const stageTick = Number(arg('stage-tick', String(STAGE_TICK)));
+  if (!Number.isInteger(stageTick) || stageTick < 0) throw new Error(`--stage-tick must be a tick count, got ${arg('stage-tick', '')}`);
   const out = path.resolve(REPO_ROOT, arg('out', path.join('.superpowers', 'art-captures', 'dust')));
   fs.mkdirSync(out, { recursive: true });
 
@@ -174,15 +197,47 @@ async function main(): Promise<void> {
     });
     await page.goto(`http://localhost:${port}/?sandbox=${MAP}&renderer=three`, { waitUntil: 'load' });
     await page.waitForFunction(() => typeof (window as unknown as { __lions?: unknown }).__lions !== 'undefined');
+    // GH-2385: freeze INSIDE the poll, on the first frame that has the aircraft meshes or has reached the stage tick, whichever is first, so
+    // the loop cannot run past the stage tick while the meshes load; the two native frames after it let an already-queued app frame finish.
+    // A string, not a function: tsx would wrap the inner named function in a `__name` helper the page does not have.
+    const frozeAt = (await page.evaluate(`new Promise((resolve, reject) => {
+      const raf = window.requestAnimationFrame.bind(window);
+      const t0 = performance.now();
+      function poll() {
+        const L = window.__lions;
+        const d = L.renderer.debugSupport();
+        if ((d.heli && d.jet) || L.sim.tickCount >= ${stageTick}) {
+          window.requestAnimationFrame = function () { return 0; };
+          window.__lionsCaptureFrozen = true;
+          raf(function () { raf(function () { resolve(L.sim.tickCount); }); });
+        } else if (performance.now() - t0 > ${MESH_WAIT_MS}) reject(new Error('the support aircraft meshes never loaded'));
+        else raf(poll);
+      }
+      raf(poll);
+    })`)) as number;
+    const stageRefusal = stageTickRefusal(frozeAt, stageTick);
+    if (stageRefusal !== null) {
+      // An instrument failure (exit 2), returned through the `finally` so the browser and the dev server are taken down.
+      console.error(`REFUSED: ${stageRefusal}`);
+      process.exitCode = 2;
+      return;
+    }
+    // Frozen before the meshes landed: repaint (no time passes) until they have.
     await page.waitForFunction(
       () => {
-        const d = (window as unknown as LionsWindow).__lions.renderer.debugSupport();
+        const r = (window as unknown as LionsWindow).__lions.renderer;
+        r.frame(1, 0);
+        const d = r.debugSupport();
         return d.heli && d.jet;
       },
       undefined,
-      { timeout: MESH_WAIT_MS }
+      { timeout: MESH_WAIT_MS, polling: 100 }
     );
-    await page.evaluate(FREEZE_FRAME_LOOP_SCRIPT);
+    const simHash = await page.evaluate((stage) => {
+      const L = (window as unknown as LionsWindow).__lions;
+      while (L.sim.tickCount < stage) L.step(1);
+      return L.sim.hash();
+    }, stageTick);
 
     const aim = (await page.evaluate(`(() => {
       const L = window.__lions;
@@ -296,7 +351,14 @@ async function main(): Promise<void> {
     // --- the barrage (a reading, no cap) ---
     const b0 = await call('mortar_barrage');
     await page.waitForFunction(() => (window as unknown as LionsWindow).__lions.renderer.debugSupport().warm, undefined, { timeout: MESH_WAIT_MS });
+    const clock0 = await clock();
     await stepTo(b0 + 120);
+    // The frame clock each `__lions.step` advances is the last LIVE frame's time, latched at the freeze (wall clock): printed, because it
+    // moves every reading a few pixels within one mode (GH-2385: 12.1 ms read the barrage at 2,773 px, 18.0 ms at 2,790).
+    const stepDtMs = Math.round((100 * ((await clock()) - clock0)) / 120) / 100;
+    const conditions = `conditions: ${gl}; ${CAP_VIEWPORT.width}x${CAP_VIEWPORT.height} DPR 1; froze at tick ${frozeAt}, staged at tick ${stageTick}${stageTick === STAGE_TICK ? '' : ` (NOT the caps' ${STAGE_TICK})`}; sim hash ${simHash}; step dt ${stepDtMs} ms`;
+    console.log(conditions);
+    notes.push(conditions);
     if (!(await stepUntilRings(200))) throw new Error('barrage: no round detonated');
     await ladder('mortar_barrage', await clock(), readings);
     // Let the barrage and its dust finish before the strike.
