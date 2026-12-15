@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Fleeing residents no longer walk over to your medic team, which cannot carry them: they head straight for safety, or board a vehicle that can take them."]
+}

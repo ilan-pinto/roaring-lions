@@ -7,7 +7,7 @@
 import { t } from '../i18n/t';
 import type { Disposer } from '../shell/router';
 import { routes } from '../shell/links';
-import { callsignOrDefault, type Matchup, type WinMode } from '@lions/net';
+import { callsignOrDefault, COMPUTER_LEVELS, type ComputerLevel, type Matchup, type WinMode } from '@lions/net';
 import { footBack, screenFoot } from './foot';
 import { panel } from './panel';
 import { factionName } from './versus-faction';
@@ -17,7 +17,7 @@ export interface SkirmishDeps {
   /** The versus map list (`versusMaps()`), the same source the lobby draws. */
   maps: readonly { id: string; label: string }[];
   /** Arms an offline match and resolves to the `?net=` value that opens it (`VersusDeps.playComputer`). */
-  playComputer(req: { map: string; matchup: Matchup; winMode?: WinMode; callsign: string }): Promise<string>;
+  playComputer(req: { map: string; matchup: Matchup; winMode?: WinMode; callsign: string; level?: ComputerLevel }): Promise<string>;
   /** Drops a match that armed after this screen was left. */
   discardComputer?(): void;
   /** The callsign the player last used, or ''. */
@@ -25,6 +25,11 @@ export interface SkirmishDeps {
   navigate(href: string): void;
   back: string;
 }
+
+/** The level a skirmish starts at (GH-2202): the middle one. The picker is always on one of the three, so a request always carries a level. */
+export const DEFAULT_SKIRMISH_LEVEL: ComputerLevel = 'medium';
+const levelLabel = (l: ComputerLevel): string => t(`versus.cpu.level.${l}.label`);
+const levelBlurb = (l: ComputerLevel): string => t(`versus.cpu.level.${l}.blurb`);
 
 const sideLabel = (m: Matchup): string => (m === 'mirror' ? t('skirmish.side.mirror') : t('skirmish.side.play', { side: factionName(m) }));
 
@@ -43,6 +48,40 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
   msg.className = 'rl-skirmish__msg';
   msg.setAttribute('role', 'status');
   p.body.append(lead, msg);
+
+  // GH-2202 (Multiplayer B2b): the computer's level, one of three, chosen before the map and side. A radio group, so a keyboard walks it.
+  let level: ComputerLevel = DEFAULT_SKIRMISH_LEVEL;
+  const levelSet = document.createElement('fieldset');
+  levelSet.className = 'rl-skirmish__levels';
+  const levelLegend = document.createElement('legend');
+  levelLegend.textContent = t('skirmish.level.legend');
+  const levelBlurbEl = document.createElement('p');
+  levelBlurbEl.className = 'rl-dim rl-skirmish__level-blurb';
+  levelBlurbEl.id = 'rl-skirmish-level-blurb';
+  levelBlurbEl.textContent = levelBlurb(level);
+  levelSet.appendChild(levelLegend);
+  for (const l of COMPUTER_LEVELS) {
+    const lab = document.createElement('label');
+    lab.className = 'rl-skirmish__level';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'rl-skirmish-level';
+    radio.value = l;
+    radio.checked = l === level;
+    radio.dataset.level = l;
+    radio.setAttribute('aria-describedby', levelBlurbEl.id);
+    radio.addEventListener('change', () => {
+      if (!radio.checked) return;
+      level = l;
+      levelBlurbEl.textContent = levelBlurb(l);
+    });
+    const text = document.createElement('span');
+    text.textContent = levelLabel(l);
+    lab.append(radio, text);
+    levelSet.appendChild(lab);
+  }
+  levelSet.appendChild(levelBlurbEl);
+  p.body.appendChild(levelSet);
 
   const buttons: HTMLButtonElement[] = [];
   const list = document.createElement('ul');
@@ -70,7 +109,7 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
         busy = true;
         for (const x of buttons) x.disabled = true;
         msg.textContent = '';
-        deps.playComputer({ map: m.id, matchup: o.matchup, callsign: callsignOrDefault(deps.callsign()) }).then(
+        deps.playComputer({ map: m.id, matchup: o.matchup, callsign: callsignOrDefault(deps.callsign()), level }).then(
           (net) => {
             if (disposed) { deps.discardComputer?.(); return; }
             deps.navigate(`${routes.sandbox(m.id)}?net=${encodeURIComponent(net)}`);

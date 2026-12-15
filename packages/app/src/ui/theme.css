@@ -11625,3 +11625,26 @@ fieldset.rl-versus__maps {
   margin: var(--s2) 0;
   color: var(--bad-text);
 }
+/* GH-2202: the computer's level, a radio group above the maps. */
+.rl-skirmish__levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  margin: 0 0 var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--panel-frame); /* px-ok */
+}
+.rl-skirmish__levels legend {
+  padding: 0 var(--s2);
+  color: var(--ink);
+}
+.rl-skirmish__level {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink);
+}
+.rl-skirmish__level-blurb {
+  flex-basis: 100%;
+  margin: 0;
+}

@@ -28,23 +28,23 @@
       "intel.marked_positions"
     ]
   },
-  "briefing": "The approach to the harbour district is two quarters, east and south, with the staging ground between them. West of them is a cleared band the Front has dug into a firing line, and it faces both. Hold each quarter for four minutes, and level everything in the band inside six and a half. The minutes add up, so a quarter you are pushed out of does not start again from nothing. Their mortar is in the harbour square, out of sight, and it reaches the band and not the quarters. Two cells in the houses of the city edge are among its eyes, and one drone sweep buys their picture. Berms are low, and each one is an order to the D9 or the demo squad. Work the band from its east edge: the west edge is two tiles from the houses, and a halted blade levels a house with nobody ordering it. I expect pushes at two minutes, three and a half and five. The first crosses the convoy's road into the east quarter, and while it stands beside that road the camp is paid half. The city edge is flagged: a heavy round in it is three Conduct, a house six, and more than twelve ends it. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",
+  "briefing": "The harbour district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters. Hold each quarter and level everything in the band; the minutes add up, so being pushed out does not reset a quarter. Work the band from its east edge: a blade halted on the west edge levels a house with nobody ordering it. The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "The approach to the harbour district is two quarters, east and south, with the staging ground between them. West of them is a cleared band the Front has dug into a firing line, and it faces both."
+      "text": "The harbour district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters."
     },
     {
       "id": "mission",
-      "text": "Hold each quarter for four minutes, and level everything in the band inside six and a half. The minutes add up, so a quarter you are pushed out of does not start again from nothing."
+      "text": "Hold each quarter and level everything in the band; the minutes add up, so being pushed out does not reset a quarter."
     },
     {
       "id": "execution",
-      "text": "Their mortar is in the harbour square, out of sight, and it reaches the band and not the quarters. Two cells in the houses of the city edge are among its eyes, and one drone sweep buys their picture. Berms are low, and each one is an order to the D9 or the demo squad. Work the band from its east edge: the west edge is two tiles from the houses, and a halted blade levels a house with nobody ordering it. I expect pushes at two minutes, three and a half and five. The first crosses the convoy's road into the east quarter, and while it stands beside that road the camp is paid half."
+      "text": "Work the band from its east edge: a blade halted on the west edge levels a house with nobody ordering it."
     },
     {
       "id": "notes",
-      "text": "The city edge is flagged: a heavy round in it is three Conduct, a house six, and more than twelve ends it. Logistics buys outposts or men, and every outpost is a squad the camp did not build."
+      "text": "The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build."
     }
   ],
   "dispatch": "The ceasefire ended the way the first pause did, all at once and without a word across the Cut. The brigade goes back into Qasr Liwan by its harbour district, Mina Sahil, and this time the order is to take ground and keep it.",
@@ -55,7 +55,7 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "Not today. The firing line still faces the quarters, and nothing we stood on this morning is ours tonight."
+      "text": "Not today. Nothing we stood on this morning is ours tonight, and the city edge saw how we came."
     }
   },
   "starting_force": [
@@ -296,7 +296,7 @@
       "target": "firing_line",
       "seconds": 390,
       "by_order": true,
-      "text": "Level the firing line in six and a half minutes",
+      "text": "Level the firing line inside six and a half minutes",
       "say": {
         "speaker": "shai",
         "text": "The band is level. Nothing between the quarters and the city edge faces east any more."
@@ -311,7 +311,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 12,
-      "text": "Lose no more than 12 Conduct",
+      "text": "Lose no more than twelve Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past twelve. The houses on the city edge are in the count, and they were never the work."
@@ -631,7 +631,7 @@
     },
     {
       "id": "ms1_line_wakes",
-      "label": "The firing line is turning onto the band",
+      "label": "Guns come off the firing line into the band",
       "on": {
         "kind": "zone_entered",
         "zone": "firing_line"

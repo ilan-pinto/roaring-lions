@@ -31,7 +31,10 @@ export const bt2Plan: Plan = (sim, rt, ids, at) => {
   // The Lavi and the sniper step out to the cross road's south edge, where the missile teams on the fence road are inside their sight (the Lavi sees 12, the sniper 16, a Kornet reaches 14).
   at(60, () => sim.queueCommand({ kind: 'move', ids: alive([...armour, ...ids('sniper_team')]), ...M(24.5, 26.5) }));
   let cleared = false;
-  for (let s = 75; s < 420; s += 5)
+  // From 60 s, the tick the step-out is ordered, not 75 (GH-1889 T1). An accepted `attack` takes over the shooter's movement, so on a seed where the guns can already focus a
+  // missile team at 60 s they fight from where they stand instead of stepping out. A turret that must traverse spends its first rounds swinging between the structure and the
+  // nearest man, and a missile team given those 15 s puts a second Kornet on the Lavi (seed 2 on the B+C held prototype; with 75, 26 of 30 even with the fallback below).
+  for (let s = 60; s < 420; s += 5)
     at(s, () => {
       // (Nothing south of y 38 is shot at: a round there lands in the flagged Badlands.)
       const hostile = foesIn(sim, [0, 22, 48, 16], ['atgm_cell', 'mortar_crew', 'rpg_team', 'charge_squad']);
@@ -39,6 +42,11 @@ export const bt2Plan: Plan = (sim, rt, ids, at) => {
       // The D9 waits on the cross road from the moment the camp has built it; the gap is its job once the missile teams are down.
       if (!cleared) sim.queueCommand({ kind: 'move', ids: alive(ids('dozer_d9')), ...M(24.5, 20.5) });
       const posts = foesIn(sim, [0, 28, 48, 10], ['atgm_cell']).filter((i) => ['atgm_cell', 'mortar_crew'].includes(sim.unitTypes[sim.state.typeIdx[i]].id));
+      // GH-1889 T1: a missile post still standing late (the Lavi knocked out, or one it never got a round on) is the squads' to take, or the gate is never reached.
+      if (!cleared && s >= 300 && posts.length > 0 && s % 10 === 0) {
+        const p = posts[0];
+        sim.queueCommand({ kind: 'attackMove', ids: alive(ids('inf_squad')), x: sim.state.posX[p], y: sim.state.posY[p] });
+      }
       if (!cleared && s > 170 && posts.length === 0 && foesIn(sim, [0, 0, 48, 34]).length === 0) {
         cleared = true;
         // Once the missile teams are down the Lavi and the sniper stand clear of the west observation post at (18,33): a round at it lands in the flagged safe quarter (5 Conduct a time).

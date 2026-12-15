@@ -1186,22 +1186,31 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'bloom',
-        minDiffPixels: 161,
-        minMeanAbsChannelDelta: 0.0266,
+        minDiffPixels: 42,
+        minMeanAbsChannelDelta: 0.0086,
         rationale:
           GH1361_GLINT +
+          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
+          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
+          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
+          'Now 126 px / 0.0259 x3 -> 42 / 0.0086. With the barrel gain at 0 this still reads 126 px: the halo here is the point tier\'s. ' +
+          'WATCHED GOING RED: bloom strength 0 every frame reads 0 px / 0.0000, and every glint gain at 0 reads 0 px / 0.0000. Was: ' +
           'POSITIVE bloom floor (GH-1361): with the glint ON, hiding bloom moves `vehicle` 485 px / 0.0800 x3 (the glint\'s halo), so a dead ' +
           'bloom pass cannot hide behind the zero checks, which a bloom that draws nothing passes. Floors are a third of the smallest, rounded ' +
           'down, from local SwiftShader runs; CI re-measures at the bless. `kitted` (55 px, under the 100 px convention) carries none.',
       },
       {
         layer: 'glint',
-        minDiffPixels: 184,
-        minMeanAbsChannelDelta: 0.0289,
+        minDiffPixels: 51,
+        minMeanAbsChannelDelta: 0.0093,
         rationale:
           GH1361_GLINT +
-          'The vehicles\' and figures\' gun metal at zoom 1 on `vehicle`: 552 px / 0.0869 x3 (the source of each lit pixel was not traced mesh by mesh). ' +
-          'WATCHED GOING RED: `setSunGlintPass` made a no-op reads 0 px / 0.0000 on this frame, under both floors.',
+          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
+          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
+          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
+          'Now 154 px / 0.0280 x3 -> 51 / 0.0093 (was 552 px / 0.0869 x3 -> 184 / 0.0289). The vehicles\' and figures\' gun metal at zoom 1 on `vehicle`. ' +
+          'WATCHED GOING RED: every glint tier\'s gain at 0 reads 0 px / 0.0000; bloom strength 0 leaves 27 px / 0.0022, under both. ' +
+          'NOT a guard on the barrel tier alone: its gain at 0 still reads 141 px / 0.0267 (the point tier, glass and infantry weapons, is most of it).',
       },
       {
         layer: 'unit-surface',
@@ -1367,12 +1376,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'glint',
-        minDiffPixels: 39,
-        minMeanAbsChannelDelta: 0.0154,
+        minDiffPixels: 49,
+        minMeanAbsChannelDelta: 0.0093,
         rationale:
           GH1361_GLINT +
-          'The kitted frame\'s gun metal: 117 px / 0.0463 x3. ' +
-          'WATCHED GOING RED: `setSunGlintPass` made a no-op reads 0 px / 0.0000 on this frame, under both floors.',
+          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
+          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
+          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
+          'The kitted frame\'s gun metal: now 147 px / 0.0279 x3 -> 49 / 0.0093 (was 117 px / 0.0463 x3 -> 39 / 0.0154; it passed that floor, re-derived ' +
+          'with the vehicle frame). WATCHED GOING RED: every glint tier\'s gain at 0 reads 0 px / 0.0000. The barrel gain at 0 still reads 142 px / 0.0275.',
       },
       {
         layer: 'unit-surface',

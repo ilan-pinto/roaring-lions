@@ -1,0 +1,8 @@
+{
+  "units": [],
+  "rules": [
+    "Every campaign briefing is rewritten in three short parts: what is happening, your orders, and one tip. Counts and timers now sit in the objective list.",
+    "The tutorial now explains Conduct, Logistics and Broken where you first meet them, and the first intel hint says how intel is earned."
+  ],
+  "fixes": []
+}
