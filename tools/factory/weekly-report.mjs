@@ -1,7 +1,9 @@
 // The code factory's weekly CI report (docs/superpowers/specs/2026-11-24-code-factory-design.md): five metrics over the last --days (7).
 //
 //   1. Green-to-merge p90: PRs merged into dev; minutes from the newest check-run completed_at on the merged head sha to merged_at.
-//   2. CI hours per merged PR: sum of completed ci.yml run durations (run_started_at to updated_at), divided by the merged PRs.
+//   2. CI hours per merged PR: sum of completed ci.yml run durations (run_started_at to updated_at), divided by the merged PRs. The runs are
+//      read one UTC day at a time (fetchCiRuns): GitHub answers at most 1,000 results for a filtered list, so a day over that cap would be
+//      counted short. Such a day makes metrics 2 and 5 say "no data" and name the cap, never print the low figure (GH-2447).
 //   3. Open lead items: open issues and PRs labelled factory:awaiting-ruling, and open PRs whose title starts HOLD FOR LEAD.
 //   4. The main red share: NOT computed here. tools/src/ci/main-red-share.ts owns it (TypeScript, `gh`); the workflow runs it and passes its
 //      one line in with --main-red-line="...". Without the line the metric reads "no data".
@@ -106,16 +108,24 @@ export function stuckRuns(entries, nowMs) {
 
 const fmt = (n) => (Math.round(n * 10) / 10).toString();
 
+/** The no-data text for a day the cap cut short. */
+const capNote = (cap) =>
+  `no data (${cap.day} has ${cap.total} completed ci.yml runs, over GitHub's ${FILTERED_QUERY_CAP.toLocaleString('en-US')}-result cap for a filtered list, so the count would be short).`;
+
 /**
  * Markdown with one line per metric. Each says what it measures and its filter; an undefined metric says "no data".
  * @param {{ days: number, greenToMerge: { p90Min: number, n: number } | null, ciHours: { hours: number, perPr: number, merged: number } | null,
- *   leadItems: { number: number, title: string, is_pr: boolean }[], mainRedLine: string | null, stuck: { count: number, timedOut: number, runnerCancelled: number, ids: number[] } | null }} m
+ *   leadItems: { number: number, title: string, is_pr: boolean }[], mainRedLine: string | null, stuck: { count: number, timedOut: number, runnerCancelled: number, ids: number[] } | null,
+ *   ciRunsOverCap?: { day: string, total: number } | null }} m
  */
 export function renderReport(m) {
   const d = m.days;
   const g = m.greenToMerge;
   const c = m.ciHours;
   const s = m.stuck;
+  // A day over the filtered-list cap was read short: metrics 2 and 5 come from that read, so neither prints a figure (GH-2447).
+  const cap = m.ciRunsOverCap;
+  const capped = cap ? capNote(cap) : null;
   const lines = [`# Factory CI report, last ${d} days`, ''];
   lines.push(
     `1. Green-to-merge p90 (minutes from the newest check-run completion on the merged head to the merge; PRs merged into dev in the last ${d} days; nearest-rank): ` +
@@ -123,14 +133,14 @@ export function renderReport(m) {
   );
   lines.push(
     `2. CI hours per merged PR (completed ci.yml runs created in the last ${d} days, run_started_at to updated_at, divided by PRs merged into dev): ` +
-      (c ? `${fmt(c.perPr)} hours (${fmt(c.hours)} hours over ${c.merged} PRs).` : 'no data.'),
+      (capped ?? (c ? `${fmt(c.perPr)} hours (${fmt(c.hours)} hours over ${c.merged} PRs).` : 'no data.')),
   );
   const items = m.leadItems.map((i) => `${i.is_pr ? 'PR' : 'issue'} ${i.number}`).join(', ');
   lines.push(`3. Open lead items (open issues and PRs labelled factory:awaiting-ruling, plus open PRs titled HOLD FOR LEAD): ${m.leadItems.length}${items ? ` (${items})` : ''}.`);
   lines.push(`4. Main red share (tools/src/ci/main-red-share.ts, push runs of ci on main): ${m.mainRedLine ? m.mainRedLine : 'no data.'}`);
   lines.push(
     `5. Stuck runs (completed ci.yml runs in the last ${d} days with a timed-out job, or classed runner-cancelled): ` +
-      (s ? `${s.count} (${s.timedOut} timed out, ${s.runnerCancelled} runner-cancelled${s.ids.length ? `; runs ${s.ids.join(', ')}` : ''}).` : 'no data.'),
+      (capped ?? (s ? `${s.count} (${s.timedOut} timed out, ${s.runnerCancelled} runner-cancelled${s.ids.length ? `; runs ${s.ids.join(', ')}` : ''}).` : 'no data.')),
   );
   return `${lines.join('\n')}\n`;
 }
@@ -198,9 +208,60 @@ export async function collectPages(getJson, path, pick, { maxPages = 10, stop } 
 
 const pages = (path, token, pick, opts) => collectPages((p) => github(p, token), path, pick, opts);
 
+/** GitHub answers at most this many results for a filtered list (`status`, `created` are filters), however many pages are asked for. */
+export const FILTERED_QUERY_CAP = 1000;
+
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * The UTC dates from the day of `sinceMs` to the day of `untilMs`, inclusive. A copy of tools/src/ci/main-red-share.ts's `utcDays` (that
+ * file is TypeScript run through tsx; this one is plain Node), kept to the same contract.
+ * @returns {string[]}
+ */
+export function utcDays(sinceMs, untilMs) {
+  const days = [];
+  for (let t = Date.parse(new Date(sinceMs).toISOString().slice(0, 10)); t <= untilMs; t += DAY_MS) days.push(new Date(t).toISOString().slice(0, 10));
+  return days;
+}
+
+const isoSeconds = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
+
+/**
+ * The completed ci.yml runs created from `sinceMs` to `untilMs`, ONE QUERY PER UTC DAY, a page of 100 at a time: a filtered list returns at
+ * most FILTERED_QUERY_CAP results and more pages cannot reach past it, so a week in one query would silently read only its newest 1,000.
+ * A day whose first page reports a `total_count` over the cap stops the read and comes back as `overCap`: the caller prints no figure.
+ * @param {(path: string) => Promise<any>} getJson injected fetcher (the REST GET)
+ * @param {string} repo
+ * @returns {Promise<{ runs: any[], overCap: { day: string, total: number } | null }>}
+ */
+export async function fetchCiRuns(getJson, repo, sinceMs, untilMs) {
+  const runs = [];
+  const seen = new Set();
+  for (const day of utcDays(sinceMs, untilMs)) {
+    // The day's range, clipped to the window at both ends: a run created while the report runs is outside it and cannot shift a page.
+    const from = Math.max(Date.parse(`${day}T00:00:00Z`), sinceMs);
+    const to = Math.min(Date.parse(`${day}T23:59:59Z`), untilMs);
+    const range = encodeURIComponent(`${isoSeconds(from)}..${isoSeconds(to)}`);
+    // A day under the cap fits in 10 pages of 100; the 11th is the guard against a source that never returns a short page.
+    for (let page = 1; page <= FILTERED_QUERY_CAP / 100 + 1; page++) {
+      const doc = await getJson(`/repos/${repo}/actions/workflows/ci.yml/runs?status=completed&created=${range}&per_page=100&page=${page}`);
+      if (page === 1 && (doc?.total_count ?? 0) > FILTERED_QUERY_CAP) return { runs: [], overCap: { day, total: doc.total_count } };
+      const batch = doc?.workflow_runs ?? [];
+      for (const r of batch) {
+        if (r.id !== undefined) {
+          if (seen.has(r.id)) continue;
+          seen.add(r.id);
+        }
+        runs.push(r);
+      }
+      if (batch.length < 100) break;
+    }
+  }
+  return { runs, overCap: null };
+}
+
 async function gather(repo, token, days, nowMs) {
   const sinceMs = nowMs - days * 24 * HOUR_MS;
-  const since = new Date(sinceMs).toISOString();
   // Merged PRs: closed PRs into dev, newest update first, until one is older than the window.
   // Sorted by updated desc, and merged_at <= updated_at, so a page whose OLDEST PR was updated before the window holds nothing later in it.
   const closed = await pages(`/repos/${repo}/pulls?state=closed&base=dev&sort=updated&direction=desc`, token, (x) => x, {
@@ -212,7 +273,7 @@ async function gather(repo, token, days, nowMs) {
     const checks = (await github(`/repos/${repo}/commits/${p.head.sha}/check-runs?per_page=100`, token)).check_runs ?? [];
     merged.push({ merged_at: p.merged_at, checks });
   }
-  const runs = await pages(`/repos/${repo}/actions/workflows/ci.yml/runs?status=completed&created=%3E%3D${encodeURIComponent(since)}`, token, (x) => x.workflow_runs ?? []);
+  const { runs, overCap } = await fetchCiRuns((p) => github(p, token), repo, sinceMs, nowMs);
   const entries = [];
   for (const run of runs) {
     const wantsJobs = run.conclusion === 'failure' || run.conclusion === 'cancelled' || run.conclusion === 'timed_out';
@@ -225,7 +286,7 @@ async function gather(repo, token, days, nowMs) {
     ...labelled.map((i) => ({ number: i.number, title: i.title, labels: (i.labels ?? []).map((l) => l.name), is_pr: Boolean(i.pull_request) })),
     ...prs.map((p) => ({ number: p.number, title: p.title, labels: (p.labels ?? []).map((l) => l.name), is_pr: true })),
   ];
-  return { merged, runs, entries, items };
+  return { merged, runs, overCap, entries, items };
 }
 
 async function main(argv) {
@@ -240,15 +301,16 @@ async function main(argv) {
     return;
   }
   const nowMs = Date.now();
-  const { merged, runs, entries, items } = await gather(repo, token, days, nowMs);
+  const { merged, runs, overCap, entries, items } = await gather(repo, token, days, nowMs);
   process.stdout.write(
     renderReport({
       days,
       greenToMerge: greenToMerge(merged),
-      ciHours: ciHoursPerMergedPr(runs, merged.length),
+      ciHours: overCap ? null : ciHoursPerMergedPr(runs, merged.length),
       leadItems: openLeadItems(items),
       mainRedLine,
-      stuck: stuckRuns(entries, nowMs),
+      stuck: overCap ? null : stuckRuns(entries, nowMs),
+      ciRunsOverCap: overCap,
     }),
   );
 }
