@@ -13,6 +13,8 @@ export interface CheckRun { name: string; status: string; conclusion: string | n
 export function checkRunOf(r: { name: string; status: string; conclusion: string | null; app?: { slug?: string } | null }): CheckRun;
 export interface Verdict { ok: boolean; reasons: string[] }
 export const SIM_GUARD: string;
+export const CI_WAIT_TAIL: string;
+export const UNLABELED_REASON: string;
 export const MARK_APPROVED_RE: RegExp;
 export function markApproved(sha: string): string;
 export interface Who { approvers: string[]; simGuardBy?: string | null; approvedSha?: string | null }
