@@ -600,7 +600,9 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   tier) shared with the app's `buyTierWithCredits`, and `decideCreditSpend` prices from the unit JSON and sells only what the
   Garage offers: a unit not yet open, a tier of a unit that is (the campaign ledger, client-trusted, says which, unguarded).
   The result must pass `applyUpgrades`; on shipped data that check cannot fail (the schema already refuses an unknown path),
-  so it is a guard, not a tested behaviour.
+  and no account can make it: `applyUpgrades` ignores a track the unit lacks and throws only on the unit's own data. It is
+  tested all the same (GH-2301): `credit-spend.test.ts` adds a fixture unit to its `@lions/data` whose tier patches a path
+  outside the whitelist, and the Buy answers `closed` with the account and wallet untouched (a throw, without the guard).
 - **Answers.** 200 `{credits}`; 409 `refused` with `credits` (short), `closed` (anything else, a stale `to` included) or
   `unmigrated` (no `brigade_state` row: nothing is sold until C6 seeds one). The 409s carry the row as it stands.
 - **The coin `spend` while the flag is open** reads the earned half (tiers, picks, unlocks) from `brigade_state`, not the

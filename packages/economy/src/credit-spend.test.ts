@@ -2,11 +2,26 @@
  * GH-1680 C4: the credit Buy's one decision (`creditRunBuy`, `decideCreditSpend`), shared by the Garage and the
  * Worker's `credits/spend`. Prices are literals: mbt_lavi `unlock.price` 720, inf_squad armour 115, 175, 250.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { creditRunBuy, decideCreditSpend } from './credit-spend';
 import { emptyAccount, type BrigadeAccount } from './brigade';
 import { emptyRoar, type RoarWallet } from './wallet';
 import type { BranchedTable } from './branches';
+
+// GH-2301: the one input that reaches `decideCreditSpend`'s `applyUpgrades` guard. An account cannot: `applyUpgrades`
+// ignores a track the unit does not have, and throws only on the UNIT's data (a patch path outside `UPGRADE_PATHS`, or a
+// whitelisted path the unit lacks), which the schema refuses for every shipped unit. So the input is a unit: this file's
+// `@lions/data` holds every shipped unit plus `guard_unit`, whose one armour tier patches a path outside the whitelist.
+// Every other test here asks for shipped ids, which the mock leaves as they are.
+const GUARD = vi.hoisted(() => ({
+  id: 'guard_unit',
+  hull: { hp: 100 },
+  upgrades: { armour: { tiers: [{ price: 100, patch: { 'hull.not_whitelisted': 5 } }] } },
+}));
+vi.mock('@lions/data', async (importOriginal) => {
+  const data = await importOriginal<typeof import('@lions/data')>();
+  return { ...data, units: { ...data.units, [GUARD.id]: GUARD } };
+});
 
 const acct = (over: Partial<BrigadeAccount> = {}): BrigadeAccount => ({ ...emptyAccount(), ...over });
 const roarWith = (upgrades: RoarWallet['entitlements']['upgrades'] = {}, units: RoarWallet['entitlements']['units'] = {}): RoarWallet => ({
@@ -69,6 +84,18 @@ describe('decideCreditSpend (GH-1680 C4)', () => {
 
   // The C4 review: G1 (GH-1385) was enforced for coins but not credits. No shipped unit is off sale (stores-model.test.ts
   // pins that), so the catalogue is a fixture: one gate no play can open (Conduct above 100), and its reachable twin.
+  it('a Buy whose result applyUpgrades refuses is `closed`, and the account and wallet are left as they were (GH-2301)', async () => {
+    const { applyUpgrades } = await import('@lions/data');
+    expect(() => applyUpgrades(GUARD, { armour: 1 }, {})).toThrow(/outside the UPGRADE_PATHS whitelist/); // the guard is reachable
+    const catalog = [{ id: GUARD.id, name: 'Guard', upgrades: GUARD.upgrades }]; // no gate: open from the start, so its tier is on sale
+    const account = acct({ balance: 1000 });
+    const roar = roarWith();
+    const before = JSON.stringify({ account, roar });
+    const ask = { kind: 'tier', unitId: GUARD.id, track: 'armour', to: 1 } as const;
+    expect(decideCreditSpend(account, roar, {}, ask, undefined, catalog)).toEqual({ ok: false, reason: 'closed' });
+    expect(JSON.stringify({ account, roar })).toBe(before);
+  });
+
   it('an off-sale unit is `closed`, however rich the account; the same unit one Conduct point lower sells', () => {
     const ghost = (roeMin: number) => [{ id: 'ghost_unit', name: 'Ghost', unlock: { roeMin, price: 500 } }];
     const ask = { kind: 'unit', unitId: 'ghost_unit' } as const;
