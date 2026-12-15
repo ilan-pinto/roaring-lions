@@ -39,7 +39,7 @@ describe('firstContactExitCode (GH-2456)', () => {
     expect(firstContactExitCode({ early: 0, mismatch: 0, unbuilt: 0 })).toBe(0);
   });
   it('is 1 on an early trigger, a mismatch, or a world that did not build, each alone', () => {
-    expect(firstContactExitCode({ early: 2, mismatch: 0, unbuilt: 0 })).toBe(1);
+    expect(firstContactExitCode({ early: 1, mismatch: 0, unbuilt: 0 })).toBe(1);
     expect(firstContactExitCode({ early: 0, mismatch: 1, unbuilt: 0 })).toBe(1);
     expect(firstContactExitCode({ early: 0, mismatch: 0, unbuilt: 1 })).toBe(1);
   });
