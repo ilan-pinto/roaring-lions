@@ -43,6 +43,8 @@ async function main(): Promise<void> {
   if (!Number.isInteger(seed)) throw new Error(`--seed must be an integer, got ${argOf('seed')}`);
   process.env.PT_SEED = String(seed);
   process.env.PT_PLAN_CHILD = '1';
+  // The reading is the standard posture, no relief join, no challenge: a variable left in the shell must not change it unseen.
+  for (const v of ['PT_POSTURE', 'PT_RELIEF_JOIN', 'PT_CHALLENGE']) delete process.env[v];
   const { tapMissionEvents, runLog } = await import('./playtest-run');
   // A run is one Sim. When the next Sim ticks (or playtest ends), the run before it has finished: `run()` pushed its record, and a
   // report-only caller may already have popped it again (playtest.ts's three Ein Qasab entries after Wadi Halam V). So a run is
@@ -75,17 +77,22 @@ async function main(): Promise<void> {
   await import('./playtest');
   close();
   tapMissionEvents(undefined);
-  // playtest.ts as a seed child skips the passive controls and the sweeps its own gates read (banking, forward camp), so those print
-  // FAILED and set exit 1 here. Its gates are the plan sweep's business, not this reading's: only this tool's own refusals fail it.
+  // playtest.ts's own gates print FAILED and set exit 1 here: some need the passive controls and sweeps a seed child skips (banking,
+  // forward camp), and some are pins written for seed 424242 (the credit ladder) that another seed misses. They are the plan
+  // sweep's and the ladder's business, not this reading's: only this tool's own refusals fail it. A plan that lost or stuck shows in
+  // the result column and is counted under the table.
   process.exitCode = 0;
   rows.sort((a, b) => b.peak - a.peak || a.id.localeCompare(b.id) || a.label.localeCompare(b.label));
   console.log('');
-  console.log('(The FAILED lines above are playtest.ts gates that need the passive controls and sweeps a seed child skips; this tool does not read them.)');
+  console.log('(Any FAILED line above is a playtest.ts gate: some need the controls and sweeps a seed child skips, some are seed-424242 pins. This reading does not judge them.)');
   console.log(`== flowfield-peak (GH-2378): seed ${seed}, ${rows.length} runs, the pool cap MAX_FLOW_FIELDS = ${MAX_FLOW_FIELDS}`);
   console.log('| peak | first tick (s) | mission | plan | result |');
   console.log('|---|---|---|---|---|');
   for (const r of rows) console.log(`| ${r.peak} | ${r.tick} (${(r.tick / 20).toFixed(1)}) | ${r.id} | ${r.label} | ${r.result} |`);
   const top = rows[0];
+  console.log(`Unlogged (report-only) runs: ${rows.filter((r) => r.result === '-').length}.`);
+  const notWon = rows.filter((r) => r.result !== 'victory' && r.result !== '-');
+  console.log(`Runs that did not end in a victory: ${notWon.length}${notWon.length > 0 ? ` (${notWon.map((r) => `${r.id} "${r.label}": ${r.result}`).join('; ')})` : ''}.`);
   if (top !== undefined) console.log(`Highest: ${top.peak} of ${MAX_FLOW_FIELDS} (${((top.peak / MAX_FLOW_FIELDS) * 100).toFixed(0)}%), ${top.id} ("${top.label}"), seed ${seed}, first at tick ${top.tick}.`);
 }
 
