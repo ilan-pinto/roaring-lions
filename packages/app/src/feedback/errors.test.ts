@@ -93,13 +93,14 @@ describe('installErrorRing (GH-2371)', () => {
     const fire = (type: string, e: object): void => {
       for (const fn of listeners.get(type) ?? []) fn(e as Event);
     };
-    return { win, fire, types: (): string[] => [...listeners.keys()].sort() };
+    const counts = (): Record<string, number> => Object.fromEntries([...listeners].map(([type, fns]) => [type, fns.length]));
+    return { win, fire, counts };
   }
 
   it('listens for error and unhandledrejection, once each', () => {
     const w = fakeWindow();
     installErrorRing(w.win);
-    expect(w.types()).toEqual(['error', 'unhandledrejection']);
+    expect(w.counts()).toEqual({ error: 1, unhandledrejection: 1 });
   });
 
   it("records an error event's error", () => {
