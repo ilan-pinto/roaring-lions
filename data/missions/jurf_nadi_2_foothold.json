@@ -28,25 +28,25 @@
       "civ.settlements_evacuated"
     ]
   },
-  "briefing": "Everyone still in the quarter comes out through the checkpoint, where the order road crosses the ring. So, I expect, do some of the cells, walking out with the residents on the same road. Hold the checkpoint for four minutes, and get fourteen of the twenty-four residents through it inside five. They gather at the south end of the square, sixteen tiles up the road, so holding the crossing walks nobody out. The orchard edge west of the crossing holds two firing positions, a missile team and a mortar laid on the checkpoint. Pushes come along the ring from the west, and a belt waits at the crossing's north mouth on the residents' road. The camp has four hundred Logistics and earns while the checkpoint and the orchard edge are ours. Buy one first: the post puts three rifles under cover on the crossing, and the aid post counts a resident treated there as through. The demolition squad raises the post, and it also levels any house it halts beside. The north-west corner of the crossing has a house; the east side has none. When the cells come down among the residents, use rifles once the people are past. The Lavi's gun and the mortar are billed for every resident they reach, and five more for the quarter.",
+  "briefing": "Everyone left in the quarter comes out through the checkpoint where the order road crosses the ring, and some cells are expected among them. The orchard edge west of it holds a missile team and a mortar laid on the crossing. Hold the checkpoint and get the residents through; they gather sixteen tiles up the road, so holding it walks nobody out. Buy the post first; the demolition squad raises it, and levels any house it halts beside. When cells come down among the residents, let the people pass before rifles answer. The tank's gun and the mortar are billed for every resident they reach, and five more for the quarter.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "Everyone still in the quarter comes out through the checkpoint, where the order road crosses the ring. So, I expect, do some of the cells, walking out with the residents on the same road.",
+      "text": "Everyone left in the quarter comes out through the checkpoint where the order road crosses the ring, and some cells are expected among them. The orchard edge west of it holds a missile team and a mortar laid on the crossing.",
       "image": "ui/portraits/idit_zohar.png"
     },
     {
       "id": "mission",
-      "text": "Hold the checkpoint for four minutes, and get fourteen of the twenty-four residents through it inside five. They gather at the south end of the square, sixteen tiles up the road, so holding the crossing walks nobody out.",
+      "text": "Hold the checkpoint and get the residents through; they gather sixteen tiles up the road, so holding it walks nobody out.",
       "image": "ui/portraits/shai_hammai.png"
     },
     {
       "id": "execution",
-      "text": "The orchard edge west of the crossing holds two firing positions, a missile team and a mortar laid on the checkpoint. Pushes come along the ring from the west, and a belt waits at the crossing's north mouth on the residents' road. The camp has four hundred Logistics and earns while the checkpoint and the orchard edge are ours. Buy one first: the post puts three rifles under cover on the crossing, and the aid post counts a resident treated there as through. The demolition squad raises the post, and it also levels any house it halts beside. The north-west corner of the crossing has a house; the east side has none."
+      "text": "Buy the post first; the demolition squad raises it, and levels any house it halts beside."
     },
     {
       "id": "notes",
-      "text": "When the cells come down among the residents, use rifles once the people are past. The Lavi's gun and the mortar are billed for every resident they reach, and five more for the quarter."
+      "text": "When cells come down among the residents, let the people pass before rifles answer. The tank's gun and the mortar are billed for every resident they reach, and five more for the quarter."
     }
   ],
   "debrief": {
@@ -427,7 +427,7 @@
     },
     {
       "id": "jn2_lanes_move",
-      "label": "The lanes are moving on the checkpoint",
+      "label": "Lane cells come down on the checkpoint",
       "on": {
         "kind": "zone_entered",
         "zone": "checkpoint"
@@ -484,7 +484,7 @@
     },
     {
       "id": "jn2_orchard_meets",
-      "label": "The orchard edge is coming out to meet you",
+      "label": "Cells come out of the orchard to meet you",
       "on": {
         "kind": "zone_entered",
         "zone": "orchard_edge"
@@ -501,7 +501,7 @@
     },
     {
       "id": "jn2_orchard_falls_back",
-      "label": "The orchard edge is falling back west",
+      "label": "The orchard cells fall back west",
       "on": {
         "kind": "casualties_pct",
         "value": 50

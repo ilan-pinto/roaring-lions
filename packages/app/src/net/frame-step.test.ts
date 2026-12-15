@@ -335,7 +335,7 @@ describe('seatWorldFor', () => {
       expect(seatWorldFor(cfg, sim).formationAllowed(0, 'attack'), map).toBe(true);
     }
   });
-  it('GH-859 (5 Nov): a Tel Marum ECONOMY room refuses a formation order at the receiver; a Tel Marum mirror room, a Tel Marum placed room and a Wadi Tarfan economy room accept it', () => {
+  it('GH-859 (5 Nov), GH-2226 (14 Dec): a Tel Marum ECONOMY or PLACED room refuses a formation order at the receiver; a Tel Marum mirror room and a Wadi Tarfan economy or placed room accept it', () => {
     const sim = fakeSim();
     const rooms = (map: string, faction1: 'kdf' | 'sarim', winMode?: 'camp'): MatchConfig => {
       const cfg = config({ mode: 'versus', map, ...(winMode === undefined ? {} : { winMode }) });
@@ -344,14 +344,19 @@ describe('seatWorldFor', () => {
     };
     // the shipped gate (open), the order as a stale or forged client sends it
     const order: Command = { kind: 'move', ids: [4], x: 0, y: 0, formation: 'column' };
-    const refused = seatWorldFor(rooms('tel_marum', 'sarim'), sim);
-    for (const seat of [0, 1] as const) for (const id of ['column', 'attack', 'ambush']) expect(refused.formationAllowed(seat, id), `${seat} ${id}`).toBe(false);
-    expect(validateCommand(order, 1, refused)).toBe(false);
-    expect(validateCommand({ kind: 'move', ids: [4], x: 0, y: 0 }, 1, refused)).toBe(true); // the same order without the field passes
+    for (const [name, cfg] of [
+      ['tel_marum economy', rooms('tel_marum', 'sarim')],
+      ['tel_marum placed (win mode)', rooms('tel_marum', 'sarim', 'camp')],
+    ] as const) {
+      const refused = seatWorldFor(cfg, sim);
+      for (const seat of [0, 1] as const) for (const id of ['column', 'attack', 'ambush']) expect(refused.formationAllowed(seat, id), `${name} ${seat} ${id}`).toBe(false);
+      expect(validateCommand(order, 1, refused), name).toBe(false);
+      expect(validateCommand({ kind: 'move', ids: [4], x: 0, y: 0 }, 1, refused), name).toBe(true); // the same order without the field passes
+    }
     for (const [name, cfg] of [
       ['tel_marum mirror', rooms('tel_marum', 'kdf')],
-      ['tel_marum placed (win mode)', rooms('tel_marum', 'sarim', 'camp')],
       ['wadi_tarfan economy', rooms('wadi_tarfan', 'sarim')],
+      ['wadi_tarfan placed (win mode)', rooms('wadi_tarfan', 'sarim', 'camp')],
     ] as const) {
       const w = seatWorldFor(cfg, sim);
       expect(w.formationAllowed(0, 'attack'), name).toBe(true);

@@ -1,16 +1,6 @@
 {
   "steps": [
     {
-      "id": "gh1416-d1-0006",
-      "issue": "GH-1416",
-      "text": "Apply migration 0006 (`packages/worker/migrations-accounts/0006_cosmetics.sql`, two ADD COLUMNs: `wallet.cosmetics` and `profile.frame`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys. Nothing writes either column yet and the shelf stays closed."
-    },
-    {
-      "id": "gh1416-d1-0007",
-      "issue": "GH-1416",
-      "text": "Apply migration 0007 (`packages/worker/migrations-accounts/0007_badge.sql`, one ADD COLUMN: `profile.badge`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0006. Nothing writes it yet and the shelf stays closed."
-    },
-    {
       "id": "gh687-d1-0008",
       "issue": "GH-687",
       "text": "Apply migration 0008 (`packages/worker/migrations-accounts/0008_queue.sql`, one new table: `queue_tester`, the casual queue's tester allow-list, and one trigger, `queue_tester_member_gone`, which clears a deleted member's row and nulls `added_by`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0007. The queue stays closed: `/api/queue/ws` answers 503 until the `QUEUE` binding exists and `closed{switch}` until `flags.casual` reads 'testers' (the Durable Object migration tag `mm-v1`, the `QUEUE` binding and the limiter 1009 are separate steps). This is the accounts database's FIRST `CREATE TRIGGER`: dry-run it with `--local` first (`npx wrangler d1 migrations apply roaring-lions-accounts --local`). The member export tolerates the table being absent (it then has no `queue_tester` entry), including with the accounts switch closed, so the order against the code deploy cannot break an export."

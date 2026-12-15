@@ -29,7 +29,8 @@ Issues are written GH-NNN and pull requests "PR NNN".
   rise. So brigade level becomes a soft preference inside the first 30 seconds of a search, never a constraint (section 2).
 - **A Durable Object, not D1, holds the queue.** A D1 queue would have to be polled. At 10 waiting players, polling every 3 s
   costs 2.9 times Free's daily Worker requests; at 1,000 it costs 288 times. The object costs about 1.7 DO requests and at most
-  1 row per player who queues (section 3). Every invocation stays at or under 16 of the 50 D1 queries this repository allows.
+  1 row per player who queues (section 3). Every invocation stays at or under 34 of the 50 D1 queries this repository allows: the pairing alarm's ceiling;
+  the upgrade is at most 7 (§3.3).
 - **On Free the matches are the cost, not the queue.** At 10 players waiting at once, with a 60 s wait, the queue makes about 5
   matches a minute. That spends the 30 public places in **6 minutes**; at 100 players, 36 seconds; at 1,000, under 4 seconds.
   The queue alone fits Free all day at 10 players, for 9.8 hours at 100 and for 1 hour at 1,000 (section 4).
@@ -488,11 +489,18 @@ Public docs name limits and policies, never a method for defeating them (the PM 
    - **It narrows, it never waives.** A tester still passes the account age, the caps, the cooldowns, the daily limits and,
      once slice 4 ships, the lock. A non-tester under `'testers'` gets `closed{switch}`, the same answer as a closed queue, so
      the reply does not say a list exists or who is on it.
+   - **Reason order.** The switch, the tester clause included, is decided first: a non-tester gets `closed{switch}` even when
+     the day's places are spent, the account is new or the member is locked, so no later reason (`cap`, `new`, `locked`,
+     `cooldown`, `daily`) tells a non-tester anything about the queue. The eligibility query returns every fact in its one
+     row; the Worker applies them in that fixed order.
    - **During a wait.** The mint's re-check reads `queue_tester` for both members in its one query while the switch reads
      `'testers'`, so a tester removed while waiting is closed `closed{switch}` at the next wake.
    - **After slice 4 ships.** When the lead sets `'open'`, the list is no longer read and gates no one, but it is KEPT:
      setting `'testers'` again narrows the queue to it without a deploy, a step between open and closed for an incident. A
-     row is deleted with its member's account (the `CASCADE`), unlike the lock, and lists in the member's account export. A
+     row is deleted with its member's account (the `CASCADE`), unlike the lock, and lists in the member's account export as
+     tester status and `added_at`. `added_by` is NOT exported: it is another member's id, and the export of admin changes
+     already says "admin" and never the admin's id (D9.6, D14.4, pinned in `admin/migration.test.ts`); the tester row follows
+     that rule. The `admin_action` journal keeps who added whom for the lead. A
      later pull request may drop the table once the lead says the list is spent; nothing in ranked needs it.
 
 **The audit's view.** The 15 Nov audit waived the anti-cheat deduction on D6 only because rooms were friend-code only, and puts
@@ -566,6 +574,10 @@ put back. Oracles take literals.
 | A tester removed during a wait is closed `closed{switch}` at the next wake | Read the list only at the upgrade: red |
 | The eligibility read is still one statement, the upgrade at most 7 | Read `queue_tester` in its own statement: the meter goes red |
 | Adding and removing a tester is journalled (`admin_action`, `tester`) and refused while `flags.admin` is closed | Skip the journal insert: red |
+| Under `'testers'`, a non-tester with the day's cap spent (and, separately, a non-tester made 23 hours ago) gets `closed{switch}`, never `closed{cap}` or `closed{new}` | Apply the cap before the tester clause: red |
+| Deleting an account removes its `queue_tester` row: a real `DELETE FROM member` on the ACCOUNTS migrations with foreign keys enforced (`accountHarness({ foreignKeys: true })`, as D1 runs), then a count of 0 | Declare `member_id` without `ON DELETE CASCADE`: the delete is refused or leaves the row, red |
+| The member's export lists tester status and `added_at`, and never `added_by` | Export the table's every column: red |
+| At most 34 D1 statements in a pairing wake with 20 feasible pairs, run with the switch reading `'testers'` (the re-check's widest form) | Read `queue_tester` in its own statement at each mint: the statement count goes red |
 | 6 public matches per member a day; cooldown ladder 1, 2, 4, 8, 15 minutes | Freeze the ladder at 1 minute: red |
 
 **Slice 3: the screen (app).** The PM design's P1 rows for the disposer, route order and i18n, unchanged. Added:
