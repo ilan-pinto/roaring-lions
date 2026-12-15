@@ -252,6 +252,11 @@ ruling, 15 Dec):
   mid-mint (a deploy) therefore leaves no row: an offer whose `matched` never went out cannot penalise a seat that was never told,
   and holds nobody `busy`. The room it may have made expires by itself. This costs no row: the one write moved, and the
   collision's `setCode` and the failure paths' delete are gone.
+  **The eviction gap, stated:** before this, the row was written before the room, and the in-memory `minting` mark (which made a
+  `busy` rejoin answer `busy`) was lost with the object. A rejoin after a restart then asked the room: a room not yet made read as
+  "gone, so over" and admitted early, and a room made but never announced read as live and held both members `busy` for the whole 35
+  minutes, though nobody had been told. Now a member of a mint the object died in is free at once (no row), and while the mint lives
+  both are `busy` in memory.
 - **It fails closed, and never strands anyone.** An unreachable room at the 45 s check gives no credit and no penalty, and
   is retried once at the next wake. At a `busy` rejoin it refuses `closed{busy}`. `busy` still expires 35 minutes after the
   mint (§3.4), so no member is held longer than that whatever the room answers.

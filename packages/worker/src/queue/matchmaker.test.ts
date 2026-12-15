@@ -8,7 +8,7 @@ import { memberHash, signRequeue } from './keys';
 import { QUEUE_LIMITS } from './protocol';
 import { resetCasualCache } from './casual-mode';
 import { Matchmaker, type Att } from './matchmaker';
-import type { FakeSocket } from '../match/fake-do';
+import { FakeSocket } from '../match/fake-do';
 
 beforeEach(() => resetCasualCache());
 const att = (ws: FakeSocket): Att | null => ws.deserializeAttachment() as Att | null;
@@ -819,6 +819,46 @@ describe('review F4: every outside await is bounded and fails closed', () => {
     await new Promise((r) => setImmediate(r));   // let the join reach its /state (real macrotask: setTimeout is faked)
     await flush(2500);
     expect(lastOf((again as unknown as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason).toBe('busy');
+  });
+});
+
+describe('GH-2234 eviction gap: a member of a mint the object died in is free at once, and is busy while it lives', () => {
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+  /** A fresh object over the same storage (the restart), and a socket for `who` on it that has sent `join`. */
+  async function rejoinAfterRestart(q: Queue, who: number) {
+    const mm2 = new Matchmaker(q.state, q.env, { now: () => q.clock.t, setTimer: () => undefined, clearTimer: () => undefined });
+    const ws = new FakeSocket();
+    const id = `member-${who}`;
+    const head = { memberId: id, netKey: `net-${who}`, band: 0, newcomer: false, member: { memberId: id, publicId: `PUB${String(who).padStart(5, '0')}`, name: `Name ${who}`, showRecord: true, record: { won: 0, lost: 0, drawn: 0 } } };
+    mm2.acceptSocket(ws.asSocket(), head, await memberHash(q.secret, id));
+    await mm2.webSocketMessage(ws as unknown as WebSocket, JSON.stringify({ t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'] }));
+    return ws;
+  }
+  it('the window: the object restarts after the room is made and before `matched`; a rejoin before the 45 s check was refused busy for the rest of the 35 minutes, though nobody was ever told', async () => {
+    const q = await makeQueue({ signRequeue: () => new Promise<string>(() => undefined) });
+    const A = await q.join(1);
+    const B = await q.join(2);
+    void q.send(A.ws, { t: 'accept' });
+    void q.send(B.ws, { t: 'accept' });
+    for (let i = 0; i < 10; i++) await tick();
+    expect(q.rooms.made.size, 'the room was made').toBe(1);
+    A.ws.disconnected = true; B.ws.disconnected = true;
+    q.clock.t += 5_000;
+    const again = await rejoinAfterRestart(q, 1);
+    expect(lastOf(again, 'closed'), 'not busy: no `matched` ever went to this member').toBeUndefined();
+    expect(lastOf(again, 'queued')).toBeDefined();
+  });
+  it('control: while the mint is alive, a second socket of a seat is busy, and the first socket is told matched', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    let second: Awaited<ReturnType<typeof q.join>> | null = null;
+    q.rooms.setBeforeCreate(async () => { void q.join(2).then((c) => { second = c; }); await tick(); });
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    await q.mm.idle();
+    expect(lastOf((second as unknown as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason).toBe('busy');
+    expect(matchedOf(B.ws).code).toBe(q.rooms.requests[0]?.body.code);
   });
 });
 
