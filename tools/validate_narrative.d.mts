@@ -6,6 +6,8 @@
 // validate_map_grid.mjs.
 export function removeTriggerFailures(mission: object, label: string): string[];
 export function narrativeTextFailures(mission: object, label: string): string[];
+export const OBJECTIVE_REPEAT_MIN_WORDS: number;
+export function objectiveRepeatFailures(mission: object, file: string): string[];
 export function commanderRankFailures(commander: object, world: object, label: string): string[];
 export function triggerLabelFailures(mission: object, file: string): string[];
 export function overlayFailures(file: string, overlay: object, missions: Map<string, object>): string[];

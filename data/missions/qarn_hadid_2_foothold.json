@@ -14,15 +14,15 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "The concrete is still across the shoulder. Everything we sent through the low gate is on the wrong side of a wall we never opened."
+      "text": "The wall is still his tonight. The basin road waits behind it another day, and so does everything we meant to send down it."
     }
   },
-  "briefing": "The high gate is shut. Four tiles of poured concrete across the crest of the shoulder — the drone brought back men, not masonry, so it was never on the board. The road to it is three legs of switchback cut into the rock, each leg walled off from the next, and nothing on one leg can see the next. The infantry crosses low, then, and it crosses alone. The notch is a straight cutting sixteen tiles through the wall, open on foot from the first second and covered from its north mouth end to end, so they are seen the whole way through. That concrete was poured before the brigade was in Sur. He did not garrison this pass — he priced it, and he set a different price for men and for vehicles. Engineers take the revetment down inside five minutes or this is over. Until it comes down nothing on wheels or tracks goes north of the wall at all, and the camp behind you is the only place anything new comes from. Buy accordingly: a Namer bought at two minutes cannot use a road the engineers have not opened yet. Then hold both gates for three minutes. Nothing crossing the notch can be supported from the shoulder, or the other way round. Send them anyway, and know how long they are alone.",
+  "briefing": "Four tiles of poured concrete shut the high gate on the shoulder; the drone brought back men, not masonry, so it was never on the board. The notch is open on foot, and its north mouth covers it end to end. Send the infantry low through the notch while the engineers bring the revetment down; until it falls, nothing on wheels or tracks goes north of the wall. Then hold both gates, knowing that neither can support the other. The camp behind you is the only place anything new comes from, and armour bought before the revetment is down waits behind it.",
   "briefing_sections": [
-    {"id": "situation", "text": "The high gate is shut. Four tiles of poured concrete across the crest of the shoulder — the drone brought back men, not masonry, so it was never on the board. The road to it is three legs of switchback cut into the rock, each leg walled off from the next, and nothing on one leg can see the next. The infantry crosses low, then, and it crosses alone. The notch is a straight cutting sixteen tiles through the wall, open on foot from the first second and covered from its north mouth end to end, so they are seen the whole way through. That concrete was poured before the brigade was in Sur. He did not garrison this pass — he priced it, and he set a different price for men and for vehicles."},
-    {"id": "mission", "text": "Engineers take the revetment down inside five minutes or this is over."},
-    {"id": "execution", "text": "Until it comes down nothing on wheels or tracks goes north of the wall at all, and the camp behind you is the only place anything new comes from. Buy accordingly: a Namer bought at two minutes cannot use a road the engineers have not opened yet. Then hold both gates for three minutes. Nothing crossing the notch can be supported from the shoulder, or the other way round."},
-    {"id": "notes", "text": "Send them anyway, and know how long they are alone."}
+    {"id": "situation", "text": "Four tiles of poured concrete shut the high gate on the shoulder; the drone brought back men, not masonry, so it was never on the board. The notch is open on foot, and its north mouth covers it end to end."},
+    {"id": "mission", "text": "Send the infantry low through the notch while the engineers bring the revetment down; until it falls, nothing on wheels or tracks goes north of the wall."},
+    {"id": "execution", "text": "Then hold both gates, knowing that neither can support the other."},
+    {"id": "notes", "text": "The camp behind you is the only place anything new comes from, and armour bought before the revetment is down waits behind it."}
   ],
   "briefing_image": "ui/plates/units/yahalom_squad.jpg",
   "map": {
@@ -72,7 +72,7 @@
       "text": "Hold both gates for three minutes",
       "say": { "speaker": "net", "text": "Both gates held. Nothing crossed this wall tonight that we did not put through it." } },
     { "id": "take_the_hollow", "type": "capture", "primary": false, "target": "hollow", "seconds": 15,
-      "text": "Take the hollow behind the start line and hold it for 15 seconds",
+      "text": "Take the hollow behind the start line and hold it for fifteen seconds",
       "say": { "speaker": "idit", "text": "The bowl is empty. He took the tube north through a gate you have not opened yet, and while you stand in this one he cannot bring it back." } },
     { "id": "kill_the_bench_post", "type": "eliminate_hvt", "primary": false, "target": "qh_watch_bench",
       "text": "Kill the observer on the boulder bench",
@@ -110,7 +110,7 @@
       "label": "Shoulder garrison shifts to the notch",
       "on": { "kind": "zone_entered", "zone": "the_gates" },
       "do": { "kind": "commit", "group": "gate", "to": "saddle_gate" },
-      "say": { "speaker": "idit", "text": "The section in the revetment has left it and gone east to the notch. You are five minutes into opening a gate they have stopped defending." } },
+      "say": { "speaker": "idit", "text": "The section in the revetment has left it and gone east to the notch. You are opening a gate they have stopped defending." } },
     { "id": "he_takes_the_tube_into_the_village",
       "label": "Battery displaces onto the square",
       "on": { "kind": "casualties_pct", "value": 40 },

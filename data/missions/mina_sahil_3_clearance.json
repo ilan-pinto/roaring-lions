@@ -28,23 +28,23 @@
       "civ.settlements_evacuated"
     ]
   },
-  "briefing": "I have the harbour mapped but one corner: the harbour mouth, beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and I think the quay is hollow under them. Take the harbour square, and level the works on the south quay inside six minutes. The D9 and the demo squad are yours again, and every berm is an order. Twelve residents are still on the north quay. They walk east along the north road to the refuge once one of ours is within four tiles, and the square's mortar fires on soldiers wherever it sees them. Eight at the refuge inside five and a half minutes is worth the detour, and missing it fails nothing. A heavy round on the north quay or in the fish market is three Conduct. The D9's short road to the works runs between the city edge houses, and a blade stopped there by fire levels what it stands beside, six Conduct a house. The fish market and north quay are flagged for rounds, not blades. The customs house stands four tiles east of the works, so park nothing beyond their east side. More than ten Conduct lost ends it. The corner I cannot see is the one place here I would spend a look on. Whatever is in it chose it because nobody looks there.",
+  "briefing": "The harbour is mapped but for one corner, the harbour mouth beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and the quay is thought to be hollow under them. Take the harbour square and level the works on the south quay; every berm is an order to the blade or the demolition squad. A blade stopped by fire between the city edge houses levels what it stands beside, six Conduct a house. The harbour mouth is the one corner here worth spending a look on. Whatever is in it chose it because nobody looks there, and what is found today does not fire first at the Line.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "I have the harbour mapped but one corner: the harbour mouth, beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and I think the quay is hollow under them."
+      "text": "The harbour is mapped but for one corner, the harbour mouth beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and the quay is thought to be hollow under them."
     },
     {
       "id": "mission",
-      "text": "Take the harbour square, and level the works on the south quay inside six minutes. The D9 and the demo squad are yours again, and every berm is an order."
+      "text": "Take the harbour square and level the works on the south quay; every berm is an order to the blade or the demolition squad."
     },
     {
       "id": "execution",
-      "text": "Twelve residents are still on the north quay. They walk east along the north road to the refuge once one of ours is within four tiles, and the square's mortar fires on soldiers wherever it sees them. Eight at the refuge inside five and a half minutes is worth the detour, and missing it fails nothing. A heavy round on the north quay or in the fish market is three Conduct. The D9's short road to the works runs between the city edge houses, and a blade stopped there by fire levels what it stands beside, six Conduct a house. The fish market and north quay are flagged for rounds, not blades. The customs house stands four tiles east of the works, so park nothing beyond their east side. More than ten Conduct lost ends it."
+      "text": "A blade stopped by fire between the city edge houses levels what it stands beside, six Conduct a house."
     },
     {
       "id": "notes",
-      "text": "The corner I cannot see is the one place here I would spend a look on. Whatever is in it chose it because nobody looks there."
+      "text": "The harbour mouth is the one corner here worth spending a look on. Whatever is in it chose it because nobody looks there, and what is found today does not fire first at the Line."
     }
   ],
   "debrief": {
@@ -254,7 +254,7 @@
       "primary": true,
       "target": "harbour_square",
       "seconds": 20,
-      "text": "Take the harbour square",
+      "text": "Take the harbour square and hold it for twenty seconds",
       "say": {
         "speaker": "shai",
         "text": "The square is ours. Everything on the quays can be reached from it now, and everything on them can see it."
@@ -267,7 +267,7 @@
       "target": "harbour_works",
       "seconds": 360,
       "by_order": true,
-      "text": "Level the works on the south quay in six minutes",
+      "text": "Level the works on the south quay inside six minutes",
       "say": {
         "speaker": "shai",
         "text": "The south quay is level. That was the blade's last job in this harbour."
@@ -282,7 +282,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 10,
-      "text": "Lose no more than 10 Conduct",
+      "text": "Lose no more than ten Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past ten. Something in the harbour came down that was not the order."
@@ -311,7 +311,7 @@
         "quay_a",
         "quay_b"
       ],
-      "text": "Get eight residents off the north quay to the refuge",
+      "text": "Get eight residents off the north quay to the refuge inside five and a half minutes",
       "say": {
         "speaker": "idit",
         "text": "Eight from the north quay are at the refuge. They had been on that quay through the whole of it."
@@ -589,7 +589,7 @@
     },
     {
       "id": "ms3_square_reacts",
-      "label": "The square's garrison is coming out",
+      "label": "The square's garrison comes out",
       "on": {
         "kind": "zone_entered",
         "zone": "harbour_square"
@@ -606,7 +606,7 @@
     },
     {
       "id": "ms3_mortar_opens",
-      "label": "Their mortar has opened on the square",
+      "label": "Their mortar opens on the square",
       "on": {
         "kind": "group_fired",
         "group": "mortar"
@@ -616,12 +616,12 @@
       },
       "say": {
         "speaker": "idit",
-        "text": "That is the square's mortar, behind the firing position. Anything of ours near the quay families gives it a reason to fire there."
+        "text": "That is the square's mortar, behind the firing position. Anything of ours near the quay residents gives it a reason to fire there."
       }
     },
     {
       "id": "ms3_lore_fish",
-      "label": "The fish market, flagged",
+      "label": "Troops reach the fish market sheds",
       "on": {
         "kind": "zone_entered",
         "zone": "fish_market"
@@ -636,7 +636,7 @@
     },
     {
       "id": "ms3_lore_quay",
-      "label": "The north quay, lived on",
+      "label": "Troops reach the north quay, still lived on",
       "on": {
         "kind": "zone_entered",
         "zone": "north_quay"

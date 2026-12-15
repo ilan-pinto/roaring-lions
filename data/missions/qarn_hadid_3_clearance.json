@@ -10,18 +10,18 @@
   "debrief": {
     "victory": {
       "speaker": "shai",
-      "text": "The road is open. It was cut by a man who has never been here, and opening it cost a climb, a demolition and a clinic full of people."
+      "text": "The road is open. It was cut by a man who has never been here, and opening it took a climb and a clinic yard we could not shoot into."
     },
     "defeat": {
       "speaker": "idit",
-      "text": "The ditch is still across the fields and the mast is still on the hill. Whatever the basin's guns are told tomorrow, they are told fast."
+      "text": "The road into the basin is still shut, and everything this brigade does after this town is on the other side of it."
     }
   },
-  "briefing": "There is a second ditch and it is not at the gates. He cut an anti-tank line across the fields on the village's own approach, with the town beyond it and two narrow ways round the ends. Two roads into that town and you take one. Seventeen tiles round the west end, twenty-three round the east through the thorn grove, and there is an eye in the grove. The west end runs under the terraced knoll; a post on its east shoulder sees four of its seven tiles, and the Kornet below the post sees all seven. Whatever you identified here last week comes back with its ambush spent; whatever you did not gets its first shot. Take the knoll first with foot and the armour walks in behind you. Take it second and it walks in under a Kornet. The mast up there sees the shoulder gate and the last bend of its own road, and nothing else on this map — not the village, not the junction. It watches little; it tells the basin what the eyes here saw. Take the village and hold it, and kill the relay crew on the knoll. Hold means no enemy inside the village within six tiles of your people there. A post you stay six tiles clear of does not stop the clock, and you will not be asked to dig it out. Three families are in it and the yard they walk to is the clinic's own. That yard is flagged: heavy ordnance into it is billed by the round, and they are inside it for five minutes. Open the road — everything this brigade does after this town is on the other side of it.",
+  "briefing": "A second anti-tank ditch crosses the fields before the village, with a way round each end: west under the terraced knoll, east through the thorn grove. Five people are still in the village, and the clinic yard they walk to is protected. Take the knoll with infantry first and the armour walks in behind you; take it second and the armour walks in under a missile. Kill the relay crew on the knoll, take the village and hold it, and walk the people to the clinic yard. Heavy ordnance into the clinic yard is billed by the round, and it is where the people are standing.",
   "briefing_sections": [
-    {"id": "situation", "text": "There is a second ditch and it is not at the gates. He cut an anti-tank line across the fields on the village's own approach, with the town beyond it and two narrow ways round the ends. Two roads into that town and you take one. Seventeen tiles round the west end, twenty-three round the east through the thorn grove, and there is an eye in the grove. The west end runs under the terraced knoll; a post on its east shoulder sees four of its seven tiles, and the Kornet below the post sees all seven. Whatever you identified here last week comes back with its ambush spent; whatever you did not gets its first shot."},
-    {"id": "execution", "text": "Take the knoll first with foot and the armour walks in behind you. Take it second and it walks in under a Kornet. The mast up there sees the shoulder gate and the last bend of its own road, and nothing else on this map — not the village, not the junction. It watches little; it tells the basin what the eyes here saw. Take the village and hold it, and kill the relay crew on the knoll. Hold means no enemy inside the village within six tiles of your people there. A post you stay six tiles clear of does not stop the clock, and you will not be asked to dig it out. Three families are in it and the yard they walk to is the clinic's own. That yard is flagged: heavy ordnance into it is billed by the round, and they are inside it for five minutes."},
-    {"id": "notes", "text": "Open the road — everything this brigade does after this town is on the other side of it."}
+    {"id": "situation", "text": "A second anti-tank ditch crosses the fields before the village, with a way round each end: west under the terraced knoll, east through the thorn grove. Five people are still in the village, and the clinic yard they walk to is protected."},
+    {"id": "execution", "text": "Take the knoll with infantry first and the armour walks in behind you; take it second and the armour walks in under a missile. Kill the relay crew on the knoll, take the village and hold it, and walk the people to the clinic yard."},
+    {"id": "notes", "text": "Heavy ordnance into the clinic yard is billed by the round, and it is where the people are standing."}
   ],
   "briefing_image": "ui/plates/units/ifv_namer.jpg",
   "map": {
@@ -56,17 +56,17 @@
   "resources": { "logistics_start": 400, "logistics_rate_per_min": 80 },
   "objectives": [
     { "id": "take_the_village", "type": "capture", "primary": true, "target": "village", "seconds": 20,
-      "text": "Take the village and hold it for 20 seconds",
+      "text": "Take the village and hold it for twenty seconds",
       "say": { "speaker": "net", "text": "Village is held. The pass road runs from the staging ground into the basin without stopping now." } },
     { "id": "kill_the_relay", "type": "eliminate_hvt", "primary": true, "target": "qh_hvt_relay",
       "text": "Kill the relay crew on the terraced knoll",
       "say": { "speaker": "idit", "text": "The mast is down. It never saw one thing on this map but the high gate — it was the wire, and from tonight the basin's guns are slower to be told." } },
     { "id": "get_the_families_clear", "type": "evacuate_before", "primary": true, "target": "clinic", "count": 3, "seconds": 300,
-      "text": "Get three families out of the village to the clinic yard inside five minutes",
+      "text": "Get three of the five people in the village to the clinic yard inside five minutes",
       "say": { "speaker": "shai", "text": "Three in the clinic yard. Nothing heavier than a rifle goes into that yard while they are standing in it." },
       "say_on_fail": { "speaker": "shai", "text": "Five minutes. They are still in the village and the village is still being fought over, and that is on the plan, not on them." } },
     { "id": "take_the_terraces", "type": "capture", "primary": false, "target": "the_terraces", "seconds": 15,
-      "text": "Take the terraces and hold them for 15 seconds",
+      "text": "Take the terraces and hold them for fifteen seconds",
       "say": { "speaker": "net", "text": "Terraces are ours. The armour's road out of the west ditch end is unwatched for the first time." } },
     { "id": "find_the_grove_post", "type": "locate", "primary": false, "target": "qh_watch_grove",
       "text": "Identify the post in the thorn grove",
@@ -102,7 +102,7 @@
         "units": [ { "unit": "recoilless_team", "count": 1, "from": "knoll_top" } ] },
       { "at_seconds": 330, "to": "clinic_yard",
         "units": [ { "unit": "sarim_rifles", "count": 2, "from": "village_square" } ],
-        "say": { "speaker": "idit", "text": "Two sections off the square and they are going to the clinic, not to you. He knows which yard we told those families to walk to." } }
+        "say": { "speaker": "idit", "text": "Two sections off the square and they are going to the clinic, not to you. He knows which yard we told those people to walk to." } }
     ]
   },
   "triggers": [
@@ -112,7 +112,7 @@
       "do": { "kind": "commit", "group": "village", "to": "village_square" },
       "say": { "speaker": "net", "text": "The garrison is out of the buildings and forming on the square." } },
     { "id": "the_town_falls_back_onto_the_hill",
-      "label": "Town falls back onto the hill",
+      "label": "Village garrison climbs to the knoll",
       "on": { "kind": "casualties_pct", "value": 45 },
       "do": { "kind": "withdraw_to", "group": "village", "to": "knoll_top" },
       "say": { "speaker": "idit", "text": "They have left the houses and gone up onto the terraces. He is giving you the town and keeping the hill you have to climb." } }

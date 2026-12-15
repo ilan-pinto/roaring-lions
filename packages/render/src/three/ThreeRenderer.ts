@@ -13867,6 +13867,8 @@ export class ThreeRenderer implements Renderer {
       entity.root.position.set(x, y, z);
       entity.root.rotation.y = yaw;
       this.scene.add(entity.root);
+      // GH-2220: a showcase figure is a foot figure; it takes the far-shadow state here and follows it (`followFarShadowDead`).
+      setFarShadow(entity.root, this.farShadow);
       this.ragdollRoots.add(entity.root);
       entity.root.visible = !this.ragdollLayerHidden;
       this.ragdolls.claim({

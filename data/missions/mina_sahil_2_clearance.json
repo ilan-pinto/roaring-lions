@@ -28,23 +28,23 @@
       "civ.settlements_evacuated"
     ]
   },
-  "briefing": "Thirty residents of the city's south edge have been told to cross the Cut, by the road the first winter's residents took. They wait in three groups along the garden wall, and walk once one of ours is within four tiles. Take the ring road junction, and get sixteen of them south of the Cut inside five and a half minutes. Twenty-four is the number I want. A barricade held by two cells stands between the ring road group and the refuge. The way round is half a minute more in the open. The demo squad takes it down in four orders and costs nothing. The Lavi's gun takes it down fast, three tiles from the people behind it, and anything it puts among them is billed. Their observer is two floors up in the customs house, and he sees the crossing. Their mortar fires on any soldier any of their cells can see there, and every soldier in a crowd gives it a reason to fire there. Walk them with as few of ours as the walk needs, and buy a medic before another squad. A house in the south of the city is six Conduct, and below fifty the mission is over. When two in five of the cells here are down, the observer leaves by the harbour and I do not get him back. Whoever is still north of the Cut at five and a half minutes is taken.",
+  "briefing": "Thirty residents of the city's south edge have been told to cross the Cut by the road the first winter's residents took. They wait in three groups by the garden wall, and a barricade held by two cells blocks one group from the refuge. Take the ring road junction and walk the residents over the Cut; each group moves once one of ours is within four tiles. The barricade is four orders for the demolition squad, or one for the tank's gun three tiles from the people behind it. Their mortar fires on any soldier their cells see at the crossing, so walk the residents with as few of ours as the walk needs. A house in the south of the city is six Conduct, and below fifty it is over.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "Thirty residents of the city's south edge have been told to cross the Cut, by the road the first winter's residents took. They wait in three groups along the garden wall, and walk once one of ours is within four tiles."
+      "text": "Thirty residents of the city's south edge have been told to cross the Cut by the road the first winter's residents took. They wait in three groups by the garden wall, and a barricade held by two cells blocks one group from the refuge."
     },
     {
       "id": "mission",
-      "text": "Take the ring road junction, and get sixteen of them south of the Cut inside five and a half minutes. Twenty-four is the number I want."
+      "text": "Take the ring road junction and walk the residents over the Cut; each group moves once one of ours is within four tiles."
     },
     {
       "id": "execution",
-      "text": "A barricade held by two cells stands between the ring road group and the refuge. The way round is half a minute more in the open. The demo squad takes it down in four orders and costs nothing. The Lavi's gun takes it down fast, three tiles from the people behind it, and anything it puts among them is billed. Their observer is two floors up in the customs house, and he sees the crossing. Their mortar fires on any soldier any of their cells can see there, and every soldier in a crowd gives it a reason to fire there. Walk them with as few of ours as the walk needs, and buy a medic before another squad. A house in the south of the city is six Conduct, and below fifty the mission is over."
+      "text": "The barricade is four orders for the demolition squad, or one for the tank's gun three tiles from the people behind it."
     },
     {
       "id": "notes",
-      "text": "When two in five of the cells here are down, the observer leaves by the harbour and I do not get him back. Whoever is still north of the Cut at five and a half minutes is taken."
+      "text": "Their mortar fires on any soldier their cells see at the crossing, so walk the residents with as few of ours as the walk needs. A house in the south of the city is six Conduct, and below fifty it is over."
     }
   ],
   "debrief": {
@@ -54,7 +54,7 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "Not today. The ring is open, and whatever crossed the Cut this morning crossed it without the junction behind it."
+      "text": "Not today. The Cut is still a road, and the city decides who crosses it."
     }
   },
   "starting_force": [
@@ -201,7 +201,7 @@
       "primary": true,
       "target": "ring_road",
       "seconds": 20,
-      "text": "Take the ring road junction",
+      "text": "Take the ring road junction and hold it for twenty seconds",
       "say": {
         "speaker": "shai",
         "text": "The junction is ours. Everything that goes round this city now goes past us."
@@ -219,7 +219,7 @@
         "res_ring",
         "res_west"
       ],
-      "text": "Get sixteen residents south of the Cut in five and a half minutes",
+      "text": "Get sixteen residents south of the Cut inside five and a half minutes",
       "say": {
         "speaker": "idit",
         "text": "Sixteen south of the Cut. The rest are still north of it, and the clock has not stopped."
@@ -242,7 +242,7 @@
         "res_west"
       ],
       "clock": false,
-      "text": "Get twenty-four residents south of the Cut",
+      "text": "Get twenty-four residents south of the Cut inside five and a half minutes",
       "say": {
         "speaker": "idit",
         "text": "Twenty-four across. That is most of the city's south edge, and I will give brigade the number myself."
@@ -257,7 +257,7 @@
       "type": "eliminate_hvt",
       "primary": false,
       "target": "ms_observer",
-      "text": "Kill the observer in the customs house",
+      "text": "Kill the observer in the customs house before he leaves by the harbour",
       "say": {
         "speaker": "idit",
         "text": "The customs house is quiet. He was the best eye they had on the crossing, and the mortar still fires on whatever the rest of them see."
@@ -527,7 +527,7 @@
     },
     {
       "id": "ms2_ring_reacts",
-      "label": "The ring is closing on the junction",
+      "label": "Cells on the ring road close on the junction",
       "on": {
         "kind": "zone_entered",
         "zone": "ring_road"
@@ -544,7 +544,7 @@
     },
     {
       "id": "ms2_observer_moves",
-      "label": "The observer is leaving the customs house",
+      "label": "The observer leaves the customs house",
       "on": {
         "kind": "casualties_pct",
         "value": 40
@@ -613,7 +613,7 @@
     },
     {
       "id": "ms2_ring_through",
-      "label": "The road at the ring road gap is open",
+      "label": "Residents from the barricade are through",
       "on": {
         "kind": "group_in_zone",
         "group": "res_ring",
@@ -629,7 +629,7 @@
     },
     {
       "id": "ms2_mortar_opens",
-      "label": "Their mortar has opened up",
+      "label": "Their mortar opens fire",
       "on": {
         "kind": "group_fired",
         "group": "mortar"
@@ -644,7 +644,7 @@
     },
     {
       "id": "ms2_lore_cut",
-      "label": "The Cut, the road south that everyone knows",
+      "label": "Troops reach the Cut, the road everyone knows",
       "on": {
         "kind": "zone_entered",
         "zone": "cut_crossing"
@@ -659,7 +659,7 @@
     },
     {
       "id": "ms2_lore_customs",
-      "label": "The customs house stands over the south quay",
+      "label": "Troops are in the yard under the customs house",
       "on": {
         "kind": "zone_entered",
         "zone": "customs_yard"
