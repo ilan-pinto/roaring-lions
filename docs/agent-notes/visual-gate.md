@@ -378,6 +378,22 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 - The showcase waits for Rapier and a warm `inf_squad` template; because every incident is dated on the sim clock,
   WHEN it is stamped does not change what tick 300 shows (a late stamp catches its steps up).
 
+## The `wetland` scenario (GH-2251, the sun-glint design's D9)
+
+- **`wetland`** (`WETLAND_SCENARIO`) is the first gated frame on a wetland map: `ein_qasab` (it rains, so the wet terms draw:
+  they key on `RendererOptions.weather === 'rain'`, never on a map id) with no flags, at (14, 42.5), the marsh's western edge,
+  between the road puddles of row 43 and column 13 and the `~` band that starts at x 15. Zoom 1.6, tick 200, no orders.
+  Ceilings 40 px / 0.004, `aftermath`'s.
+- **The framing must be in sight.** The water glitter is fog-gated (it draws only where the shroud reads in sight), so a frame
+  in the shroud witnesses nothing. `wetland.test.ts` spawns the real sandbox force (`sandboxSpawns`, the table layout the gate's
+  URLs carry) and holds every framed water tile at least a tile inside some unit's `sight_tiles`; the northern causeway is the
+  negative control. Move the camera and that test says whether the glitter can still show.
+- **Five checks, all LEGACY arm, all PENDING** (infinite floors, `baseline.test.ts`'s `PENDING` set): `glint` (it hides the
+  water glitter and the unit lobe), `wet`, `marsh`, `ripples` and `rain`. The node ground draws the dry graph on a wet map (its
+  wet terms are unported, `GROUND_WET_TERM`), so a node arm would ask a different question. Floors come from the first three
+  CI readings, a third of the smallest, as everywhere. **No baseline yet**: CI's `visual` job is red until the post-merge
+  bless, after the lead has looked (D10). Do not capture or bless it from the branch.
+
 ## Advancing a capture on the frame clock (GH-2141)
 
 `window.__lions.step(n)` runs n sim ticks and renders ONE frame at its end. Every presentation clock that runs on the FRAME clock sees one small step however many ticks went by: the flash lights spawn from the events of all n ticks in one frame, none ages, and a full pool of eight admits no later flash (six white discs bigger than a tank, identical at ticks 300, 420 and 600, GH-2057); a collapse shroud (2.4 s) and the wreck swap hold (420 ms) have not run, so a collapsed house is still the standing house with debris frozen in the air; smoke and dust are the same. The shipped loop renders a frame every tick, so none of that is how the game looks.

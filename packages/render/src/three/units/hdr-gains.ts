@@ -23,6 +23,7 @@
  *              (white_hot/fire for its first ~16% of life).
  *  - sunGlint  `sun-glint.ts`: the extra lobe on the sun's direct light, on unit glass and gunmetal clones (GH-1361).
  *  - sunGlintBarrel  the same lobe on a vehicle's gunmetal, the `barrel` tier (GH-2158): a thin line, not a rod.
+ *  - waterGlitter  `terrain/mesh.ts`'s glitter on rain water (GH-2251, GH-1361 W): a gain on the sun's own (shadowed) colour.
  *  - beam*     `beam-batch.ts` (E6 chunk C), as a factor on the vertex colour of the
  *              core ribbon, the ember sheath and the lens/target glows.
  *
@@ -76,6 +77,11 @@ export const HDR_GAINS = Object.freeze({
   // amended 8 Dec, is <= 1.5), the Eitan 3.92 -> 0.98. The decision's first estimate (about 0.97) took the whole peak as glint; the
   // barrel's own shading is about 0.6 of it. Glass and infantry weapons keep `sunGlint`.
   sunGlintBarrel: 0.45,
+  // GH-2251 (GH-1361 W, the lead's ruling D3 of 16 Nov 2026: W at the recommendation, 2 % density, round dots, fog-gated, high only):
+  // a raindrop's facet on rain water (`terrain/wet-shading.ts`, the glitter section), a gain on the sun's own (shadowed) colour, which
+  // is the rain's sun (RAIN_SUN_SCALE 0.46). 3 is the design prototype's W gain (pre-bloom peak 2.03 to 2.04 on the marsh, the
+  // sheet's "clear white sparkles"); at 1.5 the sparkles read dim. Read through the `glint` layer's flag (`waterGlitterGainNow`).
+  waterGlitter: 3,
 });
 
 /** The most a dusk team ring's own contribution (core alpha x colour luminance x gain) may add to a pixel, in linear

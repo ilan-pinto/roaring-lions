@@ -45,8 +45,10 @@ export const LEGACY_GROUND: Record<string, { make: () => GroundMaterial; pin: Le
       cacheKey: 'rl-ground-wet',
       defines: { STANDARD: '', THEME_WET: '' },
       vertex: 'fae1eccb426cf980ede67ccb41e74ad2b7faacb7eaa8c8222933c902d1e62ec6:1603',
-      fragment: '3606083dbb76fdef2f33e4c3301bea85cb28d9ff18e55f120242ddb50dfccc29:14116',
-      uniforms: '8b73b9289b6b13d2ab74d6fc401e7e62e9e7d7fd2c43ba737545a20a9c6683be:530',
+      // GH-2251 (deliberate): the water glitter's fifth wet block and its four uniforms. Was 3606083dbb76...:14116 and
+      // 8b73b9289b6b...:530; vertex, defines and cache key unmoved, and the lite and minimal tiers below are untouched.
+      fragment: 'ea32294d4279f82c29bd18c71b61e76ac0a06fe497bb48fb220cbaae4d9d52b2:16228',
+      uniforms: 'ec04039128a1642263c9483af8bb1c7718e2a7d4ce81d2df154f5ee8f27dbb11:573',
     },
   },
   'wet lite': {

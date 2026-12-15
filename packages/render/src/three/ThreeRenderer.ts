@@ -115,7 +115,7 @@
  */
 import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
-import { setSunGlintPass, stepSunGlint } from './units/sun-glint';
+import { setSunGlintPass, stepSunGlint, waterGlitterGainNow } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
@@ -5780,7 +5780,10 @@ export class ThreeRenderer implements Renderer {
       // sees it. Returns how many glint clones exist (a layer that reached none is dead).
       case 'glint':
         setSunGlintPass(visible);
-        return sunGlintCloneCount();
+        // GH-2251: the water glitter reads the same flag (`writeGlitterUniforms`, every frame), so a glittering ground counts as one more
+        // thing the layer reached. The write here is for a caller that never repaints.
+        if (this.groundMat.wet) this.writeGlitterUniforms();
+        return sunGlintCloneCount() + (this.groundMat.wet && this.groundMat.wetProgramNow.glitter ? 1 : 0);
       // L3 (GH-943): the team mark's shared strength to 0 and back: a uniform write nothing per-frame re-asserts.
       case 'team-mask':
         return setTeamMaskPass(visible);
@@ -15948,6 +15951,19 @@ export class ThreeRenderer implements Renderer {
     if (!this.groundMat.wet) return;
     this.groundMat.uniforms.uRippleTimeSec.value = presentationSimMs(this.sim.tickCount, alpha) / 1000;
     this.writeRippleAmp();
+    this.writeGlitterUniforms();
+  }
+
+  /**
+   * GH-2251, the water glitter's per-frame uniforms (GH-1361 W): the gain, from the `glint` layer's FLAG (`waterGlitterGainNow`), so a
+   * hide holds across the gate's repaint, and 0 under reduced motion (the glitter is motion, and reduced motion adds none: the
+   * ripples' R-9); and the debug reveal, the fog pass's own `uRevealAll`, so the glitter's fog gate follows what the shroud shows.
+   * A program without glitter declares the uniforms and never reads them.
+   */
+  private writeGlitterUniforms(): void {
+    const u = this.groundMat.uniforms;
+    u.uGlitGain.value = this.reducedNow ? 0 : waterGlitterGainNow();
+    u.uGlitReveal.value = this.fogPass?.uniforms.uRevealAll.value ?? 0;
   }
 
   /** The amplitude half of `writeRippleUniforms`, also what the `ripples`
@@ -16079,6 +16095,10 @@ export class ThreeRenderer implements Renderer {
     const [r, g, b] = hexToLinear(this.overlayColor(RAIN_SUN_KEY));
     (this.groundMat.uniforms.uWetSky.value as THREE.Vector3).set(r * k, g * k, b * k);
     (this.groundMat.uniforms.uWetRim.value as THREE.Vector3).fromArray(hexToLinear(this.overlayColor('mud.3')));
+    // GH-2251: the water glitter's fog gate samples the SAME shroud texture the fog pass does (one texture object, re-uploaded in
+    // place by `ShroudTexture.update`), and its sun test reads the world to-sun direction the sun light was placed along.
+    this.groundMat.uniforms.uGlitShroud.value = this.shroud.texture;
+    (this.groundMat.uniforms.uGlitSun.value as THREE.Vector3).copy(this.resolvedLights.direction).normalize();
   }
 
   /**

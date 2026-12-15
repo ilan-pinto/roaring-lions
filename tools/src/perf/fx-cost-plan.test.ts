@@ -22,6 +22,7 @@ import {
   parseCostArgs,
   parseViews,
   totalNetCost,
+  resolveProbe,
   resolveWetConfigs,
   wetConfigList,
   type WetFacts,
@@ -202,6 +203,17 @@ describe('the wet schedule carries wet-program in every cell', () => {
     for (const config of [BASELINE, 'wet-all', 'wet-program', 'shadow-full']) {
       expect(steps.filter((x) => x.config === config), config).toHaveLength(2 * 2 * 3);
     }
+  });
+});
+
+describe('resolveProbe (GH-2251: a program probe on the dry reference map)', () => {
+  it('a program probe resolves on a wet ground and is n/a (dry-map) on a dry one; a rain probe resolves either way', () => {
+    expect(resolveProbe('no-glitter', WET_FACTS)).toEqual({ resolves: true });
+    expect(resolveProbe('no-glitter', { ...WET_FACTS, rainMap: false, wetGround: false })).toEqual({ resolves: false, reason: 'dry-map' });
+    expect(resolveProbe('no-glitter', { ...WET_FACTS, wetGround: false })).toEqual({ resolves: false, reason: 'dry-map' });
+    const rainProbe = Object.keys(RAIN_PROBES)[0] as string;
+    expect(rainProbe).toBeDefined();
+    expect(resolveProbe(rainProbe, { ...WET_FACTS, rainMap: false, wetGround: false })).toEqual({ resolves: true });
   });
 });
 
@@ -410,12 +422,14 @@ describe('--pairs, --probes, --configs (GH-871 cheap-wet follow-up)', () => {
   });
 
   it('every probe table entry is a distinct, nameable thing (literals for the shipped tiers)', () => {
-    expect(PROGRAM_PROBES.full).toEqual({ rim: 'gradient', ripples: true, roughness: 'full' });
-    expect(PROGRAM_PROBES['mask-rw-rip']).toEqual({ rim: 'mask', ripples: true, roughness: 'water' });
-    expect(PROGRAM_PROBES['off-rw']).toEqual({ rim: 'off', ripples: false, roughness: 'water' });
+    expect(PROGRAM_PROBES.full).toEqual({ rim: 'gradient', ripples: true, roughness: 'full', glitter: true });
+    // GH-2251: the shipped full program without the glitter, so the glitter's own cost reads as one row.
+    expect(PROGRAM_PROBES['no-glitter']).toEqual({ rim: 'gradient', ripples: true, roughness: 'full', glitter: false });
+    expect(PROGRAM_PROBES['mask-rw-rip']).toEqual({ rim: 'mask', ripples: true, roughness: 'water', glitter: false });
+    expect(PROGRAM_PROBES['off-rw']).toEqual({ rim: 'off', ripples: false, roughness: 'water', glitter: false });
     // The probe that used to be called `lite` is not the shipped tier; it is named for what it is.
     expect(Object.keys(PROGRAM_PROBES)).not.toContain('lite');
-    expect(PROGRAM_PROBES['mask-rw-rip']).toEqual({ rim: 'mask', ripples: true, roughness: 'water' });
+    expect(PROGRAM_PROBES['mask-rw-rip']).toEqual({ rim: 'mask', ripples: true, roughness: 'water', glitter: false });
     const names = [...Object.keys(PROGRAM_PROBES), ...Object.keys(RAIN_PROBES), ...Object.keys(RAIN_SHADER_PROBES)];
     expect(new Set(names).size).toBe(names.length);
   });

@@ -772,8 +772,11 @@ describe('BASELINES layerChecks', () => {
     // GH-705 Task 6: the per-role surface pass moves only frames that carry
     // lit unit bodies at a readable size.
     expect(byLayer.get('unit-surface')?.sort()).toEqual(['kitted', 'vehicle']);
-    // GH-1361 slice 1: the sun glint lives on lit gun metal at a readable size, so the same two frames witness it.
-    expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle']);
+    // GH-1361 slice 1: the sun glint lives on lit gun metal at a readable size, so the same two frames witness it. GH-2251: the
+    // `glint` layer also hides the water glitter, which only a wetland frame draws, so `wetland` is its third witness.
+    expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle', 'wetland']);
+    // GH-2251 (D9): the wet layers draw on a wetland map only, and `wetland` is the first gated one.
+    for (const layer of ['wet', 'marsh', 'ripples', 'rain']) expect(byLayer.get(layer), layer).toEqual(['wetland']);
   });
 
   it('sets every floor strictly below the signal it was measured from, on both metrics', () => {
@@ -989,7 +992,8 @@ describe('BASELINES layerChecks', () => {
      *  floors are INFINITE, so they fail until the first three CI readings are written into `MEASURED` and the floors
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
-    const PENDING = new Set<string>([]);
+    // GH-2251: the `wetland` scenario's five checks (D9), until its first three CI readings.
+    const PENDING = new Set<string>(['wetland/glint', 'wetland/wet', 'wetland/marsh', 'wetland/ripples', 'wetland/rain']);
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {
         // GH-943 P1 (T5): a `zero` check has no floor to derive from a signal; it has its own test below.

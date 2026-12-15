@@ -241,3 +241,82 @@ export function rippleAt(px: number, pz: number, tSec: number): Ripple {
   const [ox, oz] = capOffset(raw.offsetX, raw.offsetZ);
   return { offsetX: ox, offsetZ: oz, swing: raw.swing };
 }
+
+// ---------------------------------------------------------------------------
+// Water glitter (GH-2251; GH-1361 technique W, the lead's ruling D3 of 16 Nov 2026)
+// ---------------------------------------------------------------------------
+//
+// With this camera and side sun no FLAT water can mirror the sun (the sun-glint design, section 2: the half-vector stands
+// 38 to 63 degrees off vertical and a ripple tilts 8 at most). What can is a raindrop's crown, a steep facet that lives a
+// few hundredths of a second. W draws that as a stylised term on water fragments (`rlWetCov`) of the `full` wet program
+// (`high` only, D3): the water is cut into `GLITTER_CELL_TILES` cells; each cell, in each `GLITTER_EPOCH_S` epoch of the SIM
+// clock (the ripples' `uRippleTimeSec`, offset per cell by its own phase), fires with probability `GLITTER_P` (2 %, D3) and
+// draws ONE ROUND DOT (D3: never the square cell) of radius `GLITTER_DOT_RADIUS` cells at a hashed centre, with a short
+// rise (`GLITTER_ATTACK` of the epoch) and a longer fall. A firing dot adds `directLight.color x gain x dot` to the
+// direct specular of the SUN only, through the ground's own `RE_Direct` wrapper, so it is shadowed by the sun's shadow map
+// and carries the rain's sun (`RAIN_SUN_SCALE`). The gain is `HDR_GAINS.waterGlitter`, read through the `glint` layer's
+// flag (`waterGlitterGainNow`, `units/sun-glint.ts`).
+//
+// **The fog of war gates it (D3: "no glint ever shows through the shroud").** The fog pass dims explored ground by 0.4
+// BEFORE bloom, so a dot of about 2 would still bloom through it (the design's prototype did). `glitterSeen` reads the
+// shroud texture the fog pass reads, at the fragment's own world position: 1 in sight, 0 on explored or never-seen ground
+// and off the map, and the fog pass's own linear ramp across the feather between.
+
+/** The cell a dot lives in, tiles (the design's 0.07-tile facet cell). */
+export const GLITTER_CELL_TILES = 0.07;
+/** The chance a cell fires in an epoch (D3: "2 % density"). */
+export const GLITTER_P = 0.02;
+/** One epoch of a cell, seconds of sim time: each cell draws once per epoch whether it fires. */
+export const GLITTER_EPOCH_S = 0.3;
+/** The share of an epoch the dot takes to rise; it falls over the rest. */
+export const GLITTER_ATTACK = 0.2;
+/** The dot's radius as a share of the cell; its edge softens over the outer half. */
+export const GLITTER_DOT_RADIUS = 0.3;
+/** Fresh `tileHash` streams, off every ripple stream: the cell's phase, the epoch's draw, the dot's centre. */
+export const GLITTER_PHASE_STREAM: readonly [number, number] = [16127, 16249];
+export const GLITTER_FIRE_STREAM: readonly [number, number] = [16363, 16477];
+export const GLITTER_X_STREAM: readonly [number, number] = [16603, 16729];
+export const GLITTER_Z_STREAM: readonly [number, number] = [16843, 16963];
+/** The epoch's stride in the fire stream's x, so two epochs of one cell draw from different hashes. */
+export const GLITTER_EPOCH_STRIDE = 1031;
+/** The wrapper's sun test: a light is the sun when its view-space direction is within about 0.8 degrees of the sun's. */
+export const GLITTER_SUN_DOT_MIN = 0.9999;
+
+/** The rise-and-fall over one epoch, `u` in [0, 1): 0 at both ends, 1 at `GLITTER_ATTACK`. */
+export function glitterEnvelope(u: number): number {
+  return smoothstep(0, GLITTER_ATTACK, u) * (1 - smoothstep(GLITTER_ATTACK, 1, u));
+}
+
+/** The dot at world `(px, pz)` (tiles) at sim time `tSec`: 0 to 1, before the coverage, the shroud and the gain. */
+export function glitterAt(px: number, pz: number, tSec: number): number {
+  const cx = Math.floor(px / GLITTER_CELL_TILES);
+  const cz = Math.floor(pz / GLITTER_CELL_TILES);
+  const phase = tileHash(cx + GLITTER_PHASE_STREAM[0], cz + GLITTER_PHASE_STREAM[1]);
+  const x = tSec / GLITTER_EPOCH_S + phase;
+  const n = Math.floor(x);
+  if (tileHash(cx + GLITTER_FIRE_STREAM[0] + n * GLITTER_EPOCH_STRIDE, cz + GLITTER_FIRE_STREAM[1]) >= GLITTER_P) return 0;
+  const hx = tileHash(cx + GLITTER_X_STREAM[0] + n * GLITTER_EPOCH_STRIDE, cz + GLITTER_X_STREAM[1]);
+  const hz = tileHash(cx + GLITTER_Z_STREAM[0] + n * GLITTER_EPOCH_STRIDE, cz + GLITTER_Z_STREAM[1]);
+  const span = 1 - 2 * GLITTER_DOT_RADIUS;
+  const dx = px / GLITTER_CELL_TILES - (cx + GLITTER_DOT_RADIUS + span * hx);
+  const dz = pz / GLITTER_CELL_TILES - (cz + GLITTER_DOT_RADIUS + span * hz);
+  const dot = 1 - smoothstep(GLITTER_DOT_RADIUS * 0.5, GLITTER_DOT_RADIUS, Math.hypot(dx, dz));
+  return dot * glitterEnvelope(x - n);
+}
+
+/**
+ * How much of the glitter the fog of war lets through at a fragment: the shroud texel `shroud` (0 never seen, 0.5
+ * explored, 1 in sight; `shroud-texture.ts`), forced to 1 under the debug reveal (`reveal` 1, the fog pass's
+ * `uRevealAll`), then `clamp((v - 0.5) * 2)`, the fog pass's own ramp from the explored dim to none, and 0 off the map
+ * (`u`, `v` the map uv; the shroud texture clamps to its edge there).
+ */
+export function glitterSeen(shroud: number, reveal: number, u: number, v: number): number {
+  if (u < 0 || v < 0 || u > 1 || v > 1) return 0;
+  const s = shroud + (1 - shroud) * reveal;
+  return clamp01((s - 0.5) * 2);
+}
+
+/** What one fragment adds to the direct specular, as a multiple of the sun's (shadowed) colour. */
+export function glitterAdd(gain: number, coverage: number, seen: number, dot: number): number {
+  return gain * coverage * seen * dot;
+}

@@ -898,6 +898,37 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
 - **Not in slice 1.** Water glitter, the `ein_qasab` gated scenario (D3, D9), the WebGPU twin. The segment is in `UNIT_HOOK_SEGMENTS` with
   no node term (`UNIT_SEGMENTS_WITHOUT_NODE_TERM`), so a node boot draws the clone without it and the census names `rl-unit: rl-sun-glint`.
   Slice 2 reads `sunGlintGainNow()` for W's gain.
+
+## Water glitter on wet ground (GH-1361 slice 2, GH-2251)
+
+- **What it is.** The lead's D3: round sun dots that come and go on puddles and marsh water, on a wet ground (keyed on
+  `RendererOptions.weather === 'rain'`, never a map id), on the FULL wet program only (`WetProgram.glitter`; `high`). Cells of 0.07
+  tile; a cell fires in an epoch with P 0.02 (the prototype had 0.05); epoch 0.3 s on the SIM clock (`uRippleTimeSec`), offset per
+  cell; a round dot of radius 0.3 cell with a soft edge from 0.15. The pure mirror is `terrain/wet-shading.ts` (`glitterAt`,
+  `glitterSeen`, `glitterAdd`), and the GLSL interpolates its constants, never retypes them.
+- **Sun only, shadowed.** The term is added in an `RE_Direct_Glitter` wrapper after `#include <lights_physical_pars_fragment>`, as
+  slice 1's lobe is, so `directLight.color` already carries the sun's shadow (a puddle in a building's shadow cannot glitter). It
+  fires only for the light whose direction matches `uGlitSun` (dot > 0.9999): a world direction uniform, because the wet GLSL must
+  stay inside its `#ifdef THEME_WET` blocks with no nested conditional (so no `#if NUM_DIR_LIGHTS`).
+- **Fog gate (D3: "no glint ever shows through the shroud").** The ground samples the fog pass's own shroud texture (bound in
+  `applyWetUniforms`), forced to 1 under the debug reveal, then `clamp((v - 0.5) * 2)`, the fog pass's ramp from the explored dim to
+  none, and 0 off the map. The glitter is drawn BEFORE the fog pass, so without this the shroud's 0.85 dim would leave a gain-3 dot
+  visibly bright in the never-seen dark.
+- **Gain.** `HDR_GAINS.waterGlitter` 3, read through `waterGlitterGainNow()` (0 while the `glint` layer is hidden: one flag for the
+  lobe and the glitter) and 0 under reduced motion. The `glint` toggle counts the ground as one more object on a glittering program.
+- **Byte identity.** Arid, green and highland are unchanged (`theme-identity.test.ts`). The wet LITE and MINIMAL programs are
+  unchanged too, uniform list included: the four `uGlit*` uniforms reach a program only when it glitters (`GLITTER_UNIFORM_NAMES`),
+  though the material keeps them on every wet tier for `setWetProgram`. The full wet program's digests were re-pinned on purpose
+  (`height-blend-pins.support.ts`, `mesh.anti-tile.test.ts`, the wetland row of `theme-identity.fixture.json`).
+- **Cost (15 Dec 2026).** `pnpm perf:fx -- --presets=high --breakdown --maps=ein_qasab,wadi_halam_basin --views=ein_qasab:14,42.5,<z>
+  --configs=wet-all --probes=no-glitter` on ANGLE/Metal (Apple M5 Pro), 1440x900 at DPR 2 (canvas 2880x1800), sandbox boot, 12 rounds
+  x 20 frames, framed on the `wetland` scenario's in-sight water (the default `causeway_s` view is in the shroud, where the gate
+  zeroes the glitter and it would read as free). Removing the glitter (`probe:no-glitter`, full minus glitter) reads paired -0.1,
+  -0.1 and 0.0 ms at zoom 1, 1.6 and 2.5 against baselines of 9.8, 9.8 and 9.1 ms: inside the noise, under the 1.0 ms wet budget. The
+  machine was shared (loadavg 6 to 11), so this bounds the cost, it does not measure it. A program probe is n/a on the dry
+  reference map (`resolveProbe`), and the probe's same-program test now compares `glitter`.
+- **Not here.** The node ground's wet terms are unported (`GROUND_WET_TERM`), so a node boot draws no glitter. The witness is the
+  gated `wetland` scenario (`visual-gate.md`).
 - **Gate consequences.** The glint is an HDR point on a lined-up barrel, so `vehicle` and `kitted` hold pixels over 1.0 and left
   `BLOOM_ZERO_SCENARIOS` (hiding bloom there moves 485 / 55 px). `glint` is checked on those two frames.
 

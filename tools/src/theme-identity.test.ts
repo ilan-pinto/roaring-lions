@@ -144,6 +144,13 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
+ * GH-2251 (GH-1361 W, the water glitter): the WETLAND `program` and `scene` only, regenerated (`UPDATE_THEME_IDENTITY=1`): the full wet
+ * program gained the glitter (its header terms, the colour block's last lines and a fifth block, the sun wrapper after
+ * <lights_physical_pars_fragment>) and the wet uniform record four names (`uGlitGain`, `uGlitReveal`, `uGlitShroud`, `uGlitSun`).
+ * Arid, green and highland did not move (every new line is inside a THEME_WET block, and the strip test below still reproduces
+ * arid's program byte for byte); `light` did not move.
+ *      wetland program:          d81e9a68b8ef. Was 0ce466f4749b.
+ *      wetland scene:            212d886bef28. Was 1d69126e30ac.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
@@ -426,6 +433,11 @@ const WET_UNIFORMS = [
   'uWetAmp',
   'uWetRim',
   'uWetSky',
+  // GH-2251, the water glitter's.
+  'uGlitGain',
+  'uGlitReveal',
+  'uGlitShroud',
+  'uGlitSun',
 ];
 
 describe('the ground program and the boot light, per shipped theme (GH-871)', () => {
@@ -538,9 +550,9 @@ describe('the ground program and the boot light, per shipped theme (GH-871)', ()
       const arid = identityOf(maps.beit_sahwan_outskirts);
       const wet = identityOf(WETLAND_FIXTURE);
       const p = wet.programParts;
-      // Non-vacuous: the blocks are there to remove (four of them, one per
-      // anchor), the define is set and the cache key is the wet program's.
-      expect(p.fragment.match(/#ifdef THEME_WET/g)?.length).toBe(4);
+      // Non-vacuous: the blocks are there to remove (five of them, one per
+      // anchor; GH-2251's glitter wrapper is the fifth), the define is set and the cache key is the wet program's.
+      expect(p.fragment.match(/#ifdef THEME_WET/g)?.length).toBe(5);
       expect(p.vertex).not.toContain('THEME_WET');
       expect(p.defines).toEqual({ STANDARD: '', THEME_WET: '' });
       expect(p.cacheKey).toBe('rl-ground-wet');

@@ -19,7 +19,7 @@ describe('the parity hide: which node arms hold height-blend hidden (GH-1226 S7)
   });
 
   it('no other scenario holds it: quiet (flat: its own zero check needs the layer shown) and every gate scenario outside the list', () => {
-    for (const id of ['quiet', 'open-ground', 'vehicle', 'kitted', 'fogged', 'graded', 'soft-smoke', 'dusk', 'combat']) {
+    for (const id of ['quiet', 'open-ground', 'vehicle', 'kitted', 'fogged', 'graded', 'soft-smoke', 'wetland', 'dusk', 'combat']) {
       expect(holdsHeightBlendHidden('webgpu', id), id).toBe(false);
     }
   });

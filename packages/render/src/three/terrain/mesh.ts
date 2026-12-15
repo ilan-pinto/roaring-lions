@@ -70,6 +70,17 @@ import {
   SHOULDER_TILES,
 } from './road-graph';
 import {
+  GLITTER_ATTACK,
+  GLITTER_CELL_TILES,
+  GLITTER_DOT_RADIUS,
+  GLITTER_EPOCH_S,
+  GLITTER_EPOCH_STRIDE,
+  GLITTER_FIRE_STREAM,
+  GLITTER_P,
+  GLITTER_PHASE_STREAM,
+  GLITTER_SUN_DOT_MIN,
+  GLITTER_X_STREAM,
+  GLITTER_Z_STREAM,
   RIM_GRAD_FLOOR,
   RIPPLES_PER_CELL,
   RIPPLE_BAND_HALF_TILES,
@@ -510,6 +521,16 @@ export function slotUniforms(slot: GroundSlot): {
  *  grain's `textureSampleGrad` failed validation (no `_sampler`), and every
  *  slot kept an unfiltered, clamped load after its image landed. On a 1x1
  *  texture at strength 0 the filter changes no legacy pixel. */
+/** A 1x1 black texel: the glitter's shroud before the real one is bound (never seen, so no glitter). */
+function blackPixel(): THREE.DataTexture {
+  const tex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function whitePixel(): THREE.DataTexture {
   const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   tex.colorSpace = THREE.NoColorSpace;
@@ -1170,12 +1191,14 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL): string {
  * interpolated from it, and `mesh.test.ts` pins that the compiled string
  * carries them. What the terms are, and why, is that file's header.
  *
- * Four blocks, in the order three.js runs the chunks they follow:
- *  - HEADER (after `<common>`): the wet uniforms, `rlRipHash` and `rlRipple`.
+ * Four blocks, and a fifth on a glittering program, in the order three.js runs the chunks they follow:
+ *  - HEADER (after `<common>`): the wet uniforms, `rlRipHash` and `rlRipple`, and (GH-2251) the glitter's uniforms,
+ *    its `rlGlit` global and `rlGlitter`.
+ *  - LIGHTS (after `<lights_physical_pars_fragment>`, a glittering program only): the glitter's sun `RE_Direct` wrapper.
  *  - COLOR (after `<color_fragment>`, behind the blend and the relief albedo):
  *    the water and puddle surface, the rim, and the ripple's swing. Its locals
  *    are `rlWet`-prefixed and live at `main()` scope: the roughness block reads
- *    `rlWetCov`.
+ *    `rlWetCov`. On a glittering program it ends by writing `rlGlit`.
  *  - ROUGHNESS (after `<roughnessmap_fragment>`): the per-surface roughness,
  *    written into three's own `roughnessFactor`.
  *  - NORMAL (after the relief normal): the ripple's tilt.
@@ -1199,7 +1222,7 @@ uniform vec3 uWetSky;
 uniform vec3 uWetRim;
 `;
 
-const WET_RIPPLE_FN_GLSL = /* glsl */ `
+const WET_HASH_FN_GLSL = /* glsl */ `
 // tileHash in uint arithmetic (decal-pool.ts's rlHash, the same constants).
 float rlRipHash(int xi, int yi) {
   uint h = uint(xi) * ${TILE_HASH_MX}u + uint(yi) * ${TILE_HASH_MY}u;
@@ -1207,6 +1230,9 @@ float rlRipHash(int xi, int yi) {
   h = h ^ (h >> ${TILE_HASH_SHIFT_B}u);
   return float(h >> 8u) / 16777216.0;
 }
+`;
+
+const WET_RIPPLE_FN_GLSL = /* glsl */ `
 // Ripples at world xz p, sim time t: vec3(normal offset x, offset z, swing).
 vec3 rlRipple(vec2 p, float t) {
   vec2 rlCell = floor(p / ${f5(RIPPLE_CELL_TILES)});
@@ -1299,6 +1325,71 @@ const WET_ROUGHNESS_WATER_GLSL = /* glsl */ `
 roughnessFactor = mix(${f5(ROUGHNESS_OPEN)}, ${f5(ROUGHNESS_WATER)}, rlWetCov);
 `;
 
+/**
+ * Water glitter (GH-2251; GH-1361 W, ruling D3): the `full` wet program only (`WetProgram.glitter`). What the terms are,
+ * and why, is `wet-shading.ts`'s glitter section; `glitterAt`, `glitterSeen` and `glitterAdd` are their mirrors.
+ *
+ * Three pieces, each in its own wet block:
+ *  - HEADER: the glitter uniforms, the global `rlGlit` (the colour block writes it, the wrapper reads it: a function cannot
+ *    see `main()`'s locals) and `rlGlitter`.
+ *  - COLOR (the end of the colour block): `rlGlit` = coverage x the fog gate x the dot. The shroud is fetched inside the
+ *    UNIFORM branch on the gain (so the layer's 0 costs no fetch) and before the per-fragment branch (implicit derivatives).
+ *  - LIGHTS (after `<lights_physical_pars_fragment>`): the `RE_Direct` wrapper. It adds the dot on the SUN only, told from a
+ *    muzzle flash's point light by direction against `uGlitSun` (the world to-sun direction, taken into view space here),
+ *    never by `directionalLights[0]`: that needs `#if NUM_DIR_LIGHTS > 0`, and a wet block may hold no nested conditional
+ *    (the identity strip is a lazy match to the first `#endif`). `directLight.color` already carries the sun's shadow.
+ */
+const WET_GLITTER_UNIFORMS_GLSL = /* glsl */ `
+uniform float uGlitGain;
+uniform sampler2D uGlitShroud;
+uniform float uGlitReveal;
+uniform vec3 uGlitSun;
+float rlGlit = 0.0;
+`;
+
+const WET_GLITTER_FN_GLSL = /* glsl */ `
+// One round dot per firing cell, on the sim clock: 0 to 1 (wet-shading.ts glitterAt).
+float rlGlitter(vec2 p, float t) {
+  vec2 rlGc = floor(p / ${f5(GLITTER_CELL_TILES)});
+  int rlGx = int(rlGc.x);
+  int rlGz = int(rlGc.y);
+  float rlGx0 = t / ${f5(GLITTER_EPOCH_S)} + rlRipHash(rlGx + ${GLITTER_PHASE_STREAM[0]}, rlGz + ${GLITTER_PHASE_STREAM[1]});
+  float rlGn = floor(rlGx0);
+  int rlGe = int(rlGn) * ${GLITTER_EPOCH_STRIDE};
+  if (rlRipHash(rlGx + ${GLITTER_FIRE_STREAM[0]} + rlGe, rlGz + ${GLITTER_FIRE_STREAM[1]}) >= ${f5(GLITTER_P)}) return 0.0;
+  float rlGhx = rlRipHash(rlGx + ${GLITTER_X_STREAM[0]} + rlGe, rlGz + ${GLITTER_X_STREAM[1]});
+  float rlGhz = rlRipHash(rlGx + ${GLITTER_Z_STREAM[0]} + rlGe, rlGz + ${GLITTER_Z_STREAM[1]});
+  vec2 rlGd = p / ${f5(GLITTER_CELL_TILES)} - (rlGc + vec2(${f5(GLITTER_DOT_RADIUS)}) + ${f5(1 - 2 * GLITTER_DOT_RADIUS)} * vec2(rlGhx, rlGhz));
+  float rlGdot = 1.0 - smoothstep(${f5(GLITTER_DOT_RADIUS * 0.5)}, ${f5(GLITTER_DOT_RADIUS)}, length(rlGd));
+  float rlGu = rlGx0 - rlGn;
+  return rlGdot * smoothstep(0.0, ${f5(GLITTER_ATTACK)}, rlGu) * (1.0 - smoothstep(${f5(GLITTER_ATTACK)}, 1.0, rlGu));
+}
+`;
+
+const WET_COLOR_GLITTER_GLSL = /* glsl */ `
+// Water glitter: on water, in sight only (wet-shading.ts glitterSeen), read by the sun's RE_Direct wrapper.
+if (uGlitGain > 0.0) {
+  float rlGlitV = texture2D(uGlitShroud, rlCtlUv).r;
+  rlGlitV = mix(rlGlitV, 1.0, uGlitReveal);
+  float rlGlitSeen = clamp((rlGlitV - 0.5) * 2.0, 0.0, 1.0) * step(0.0, min(rlCtlUv.x, rlCtlUv.y)) * step(max(rlCtlUv.x, rlCtlUv.y), 1.0);
+  if (rlWetCov > 0.0 && rlGlitSeen > 0.0) rlGlit = rlWetCov * rlGlitSeen * rlGlitter(vRlWorldXZ, uRippleTimeSec);
+}
+`;
+
+const WET_GLITTER_LIGHT_GLSL = /* glsl */ `
+void RE_Direct_Glitter( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+  RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  if ( rlGlit > 0.0 && dot( directLight.direction, normalize( ( viewMatrix * vec4( uGlitSun, 0.0 ) ).xyz ) ) > ${f5(GLITTER_SUN_DOT_MIN)} ) {
+    reflectedLight.directSpecular += directLight.color * ( uGlitGain * rlGlit );
+  }
+}
+#undef RE_Direct
+#define RE_Direct RE_Direct_Glitter
+`;
+
+/** The anchor the glitter's light wrapper follows (three's physical lighting functions). */
+export const GLITTER_LIGHT_ANCHOR = '#include <lights_physical_pars_fragment>';
+
 const WET_NORMAL_GLSL = /* glsl */ `
 normal = normalize(normal + (viewMatrix * vec4(rlWetOff.x, 0.0, rlWetOff.y, 0.0)).xyz);
 `;
@@ -1328,9 +1419,11 @@ export interface WetProgram {
   readonly rim: 'gradient' | 'mask' | 'off';
   readonly ripples: boolean;
   readonly roughness: 'full' | 'water';
+  /** GH-2251: the water glitter (GH-1361 W): `high` only (D3), so `full` alone carries it. */
+  readonly glitter: boolean;
 }
 
-export const FULL_WET_PROGRAM: WetProgram = { rim: 'gradient', ripples: true, roughness: 'full' };
+export const FULL_WET_PROGRAM: WetProgram = { rim: 'gradient', ripples: true, roughness: 'full', glitter: true };
 
 /**
  * What each quality tier (`RenderQuality.rain.ground`) compiles. `lite` (medium) takes the rim off the
@@ -1339,8 +1432,8 @@ export const FULL_WET_PROGRAM: WetProgram = { rim: 'gradient', ripples: true, ro
  */
 export const WET_PROGRAM_TIERS: Readonly<Record<WetGroundTier, WetProgram>> = {
   full: FULL_WET_PROGRAM,
-  lite: { rim: 'mask', ripples: true, roughness: 'water' },
-  minimal: { rim: 'off', ripples: false, roughness: 'water' },
+  lite: { rim: 'mask', ripples: true, roughness: 'water', glitter: false },
+  minimal: { rim: 'off', ripples: false, roughness: 'water', glitter: false },
 };
 
 function joinGlsl(parts: readonly string[]): string {
@@ -1348,17 +1441,27 @@ function joinGlsl(parts: readonly string[]): string {
 }
 
 export function sameWetProgram(a: WetProgram, b: WetProgram): boolean {
-  return a.rim === b.rim && a.ripples === b.ripples && a.roughness === b.roughness;
+  return a.rim === b.rim && a.ripples === b.ripples && a.roughness === b.roughness && a.glitter === b.glitter;
 }
 
-/** A program's name in a cache key: `rim-<r>-rip<0|1>-rough<0|1>`. */
+/** A program's name in a cache key: `rim-<r>-rip<0|1>-rough-<r>`, and `-glit1` when it glitters. */
 export function wetProgramId(w: WetProgram): string {
-  return `rim-${w.rim}-rip${w.ripples ? 1 : 0}-rough-${w.roughness}`;
+  return `rim-${w.rim}-rip${w.ripples ? 1 : 0}-rough-${w.roughness}${w.glitter ? '-glit1' : ''}`;
 }
 
-/** The header block (uniforms, and the ripple function when `ripples`). */
+/** The header block (uniforms; the hash and the ripple function when `ripples`; the hash and the glitter when `glitter`). */
 export function wetHeaderGlsl(w: WetProgram): string {
-  return joinGlsl(w.ripples ? [WET_UNIFORMS_GLSL, WET_RIPPLE_FN_GLSL] : [WET_UNIFORMS_GLSL]);
+  return joinGlsl([
+    WET_UNIFORMS_GLSL,
+    ...(w.ripples || w.glitter ? [WET_HASH_FN_GLSL] : []),
+    ...(w.ripples ? [WET_RIPPLE_FN_GLSL] : []),
+    ...(w.glitter ? [WET_GLITTER_UNIFORMS_GLSL, WET_GLITTER_FN_GLSL] : []),
+  ]);
+}
+
+/** The glitter's light wrapper (after `GLITTER_LIGHT_ANCHOR`), or '' when the program does not glitter. */
+export function wetLightGlsl(w: WetProgram): string {
+  return w.glitter ? joinGlsl([WET_GLITTER_LIGHT_GLSL]) : '';
 }
 
 /** The colour block (after `<color_fragment>`). */
@@ -1369,6 +1472,7 @@ export function wetColorGlsl(w: WetProgram): string {
     ...(w.rim === 'gradient' ? [WET_COLOR_RIM_GRADIENT_GLSL] : w.rim === 'mask' ? [WET_COLOR_RIM_MASK_GLSL] : []),
     WET_COLOR_SURFACE_GLSL,
     w.rim === 'off' ? WET_COLOR_COMPOSE_PLAIN_GLSL : WET_COLOR_COMPOSE_RIM_GLSL,
+    ...(w.glitter ? [WET_COLOR_GLITTER_GLSL] : []),
   ]);
 }
 
@@ -1451,6 +1555,9 @@ function terrain2Uniforms(): Record<string, THREE.IUniform> {
  * debug layers write 0); `uWetSky` and `uWetRim` are white until
  * `ThreeRenderer.applyWetUniforms` binds the palette's.
  */
+/** GH-2251: the water glitter's uniforms, handed to a program only when it glitters (the full tier). */
+const GLITTER_UNIFORM_NAMES: ReadonlySet<string> = new Set(['uGlitGain', 'uGlitShroud', 'uGlitReveal', 'uGlitSun']);
+
 function wetUniforms(): Record<string, THREE.IUniform> {
   return {
     uControlC: { value: defaultControlC() },
@@ -1462,6 +1569,12 @@ function wetUniforms(): Record<string, THREE.IUniform> {
     uRippleTimeSec: { value: 0 },
     uWetSky: { value: new THREE.Vector3(1, 1, 1) },
     uWetRim: { value: new THREE.Vector3(1, 1, 1) },
+    // GH-2251, the water glitter: gain 0 until the per-frame write (`ThreeRenderer.writeRippleUniforms`), and a NEVER-SEEN
+    // shroud until `applyWetUniforms` binds the fog pass's own texture, so an unbound program draws no glitter (fails dark).
+    uGlitGain: { value: 0 },
+    uGlitShroud: { value: blackPixel() },
+    uGlitReveal: { value: 0 },
+    uGlitSun: { value: new THREE.Vector3(0, 1, 0) },
   };
 }
 
@@ -1510,7 +1623,7 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
   /**
    * `new GroundMaterial()` is today's ground, byte for byte. `{ wet: true }` is
    * built only under `RendererOptions.weather === 'rain'` (R-1) and adds the
-   * `THEME_WET` define, the wet uniforms, the four wet GLSL blocks and its own
+   * `THEME_WET` define, the wet uniforms, the four wet GLSL blocks (five on a glittering program) and its own
    * cache key.
    */
   /** SPIKE (`&antitile`): true when the five slot taps are hex-tiled (`ANTI_TILE_HEADER_GLSL`). Read at every compile, so the
@@ -1545,7 +1658,13 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
     if (this.terrain2) Object.assign(this.uniforms, terrain2Uniforms());
     if (this.wet) this.defines = { ...(this.defines ?? {}), [THEME_WET_DEFINE]: '' };
     this.onBeforeCompile = (shader) => {
-      for (const [name, uniform] of Object.entries(this.uniforms)) shader.uniforms[name] = uniform;
+      // GH-2251: the glitter's four uniforms reach only a program that draws it, so the lite and minimal tiers stay dev's, uniform
+      // list included (`height-blend-pins.test.ts`, L2). The material keeps them on every wet tier, for `setWetProgram` and the writes.
+      const glitter = this.wet && this.wetProgram.glitter;
+      for (const [name, uniform] of Object.entries(this.uniforms)) {
+        if (!glitter && GLITTER_UNIFORM_NAMES.has(name)) continue;
+        shader.uniforms[name] = uniform;
+      }
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${GROUND_ATTRIBUTES_GLSL}`)
         .replace(
@@ -1585,6 +1704,11 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>${wetBlock(prog.roughness === 'full' ? WET_ROUGHNESS_GLSL : WET_ROUGHNESS_WATER_GLSL)}`
         );
+        // GH-2251: the glitter's sun wrapper. A missing anchor would be a silent no-glitter, so it throws.
+        if (prog.glitter) {
+          if (!shader.fragmentShader.includes(GLITTER_LIGHT_ANCHOR)) throw new Error(`GroundMaterial: no "${GLITTER_LIGHT_ANCHOR}" to wrap (three changed its chunks?)`);
+          shader.fragmentShader = shader.fragmentShader.replace(GLITTER_LIGHT_ANCHOR, `${GLITTER_LIGHT_ANCHOR}${wetBlock(wetLightGlsl(prog))}`);
+        }
       }
     };
   }
