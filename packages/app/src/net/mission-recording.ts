@@ -33,6 +33,9 @@ export interface MissionRecordingOptions {
   start: Record<string, unknown>;
   /** The sim being run: its tick and hash close the recording. */
   sim: { readonly tickCount: number; hash(): number };
+  /** GH-2316: the mission's runtime, whose `economyHash()` is read once when the recording closes and written as `end.economy`. A read
+   *  for the record only, never written back (invariant 4). Absent or null: the file carries no economy word. */
+  runtime?: { economyHash(): number } | null;
 }
 
 export class MissionRecording {
@@ -98,7 +101,10 @@ export class MissionRecording {
       const file: MissionReplayFile = {
         header: { kind: 'header', v: REPLAY_MISSION_VERSION, build: this.o.build, mission: { id: this.o.missionId, seed: this.o.seed, start: this.o.start } },
         frames: log.sparse(),
-        end: { kind: 'end', ticks: log.ticks, referee: { tick: sim.tickCount, hash: sim.hash() }, watcher: null, outcome: this.ended.outcome, by: this.ended.by },
+        end: {
+          kind: 'end', ticks: log.ticks, referee: { tick: sim.tickCount, hash: sim.hash() }, watcher: null, outcome: this.ended.outcome, by: this.ended.by,
+          ...(this.o.runtime == null ? {} : { economy: this.o.runtime.economyHash() }),
+        },
       };
       holdReplay(file);
       this.kept = file;

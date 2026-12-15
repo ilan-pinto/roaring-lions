@@ -16,7 +16,7 @@ import type { CampaignLedger } from '../ledger-store';
 import type { StartInputs } from '../mission-resume';
 import type { HudElement } from '../ui/hud-elements';
 import type { DeploySelection } from '../ui/deploy-select';
-import type { ReplayDigest } from './replay-file';
+import type { EndDigest } from './replay-file';
 
 /** The inputs a mission boot overrides, in the shapes the boot holds them in. */
 export interface MissionReplayInputs {
@@ -49,8 +49,8 @@ export function inputsOf(start: StartInputs): MissionReplayInputs {
 export interface MissionReplayHandle {
   /** The ticks the page's sim has run. */
   read(): { tick: number };
-  /** The page's sim at this moment: the ticks it has run and its `sim.hash()`. */
-  digest(): ReplayDigest;
+  /** The page's sim at this moment: the ticks it has run and its `sim.hash()`, and (GH-2316) its runtime's `economyHash()` when it has one. */
+  digest(): EndDigest;
 }
 
 export interface MissionReplayHooks {

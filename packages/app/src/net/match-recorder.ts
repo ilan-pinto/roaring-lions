@@ -51,6 +51,8 @@ export interface MatchEnd {
   digest: ReplayDigest;
   outcome: string;
   by: string;
+  /** GH-2316: the runtime's `economyHash()` after the last tick; absent when the match had no runtime (`ReplayEnd.economy`). */
+  economy?: number;
 }
 
 /** One checkpoint per second of play (20 Hz): a divergence is located to within a second, and a 20-minute match adds 24 numbers. */
@@ -174,7 +176,7 @@ export class MatchRecorder {
     return {
       header: this.header,
       frames: this.log.sparse(),
-      end: { kind: 'end', ticks: this.log.ticks, referee: { tick: end.digest.tick, hash: end.digest.hash }, watcher: null, outcome: end.outcome, by: end.by, ...(checks === undefined ? {} : { checks }) },
+      end: { kind: 'end', ticks: this.log.ticks, referee: { tick: end.digest.tick, hash: end.digest.hash }, watcher: null, outcome: end.outcome, by: end.by, ...(checks === undefined ? {} : { checks }), ...(end.economy === undefined ? {} : { economy: end.economy }) },
     };
   }
 
