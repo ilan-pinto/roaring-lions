@@ -6,6 +6,7 @@
  * replay has to drop it too.
  *
  * Shared by the recording's spec, the viewer's spec and `tools/src/net/live-recording.test.ts`. A helper, not a spec: it asserts nothing.
+ * `playEconomyMatch` (GH-2316) is the same for an economy room, whose recording also carries the runtime's `economyHash()`.
  */
 import { fx } from '@lions/sim';
 import { canonicalOrder, sidesOfFactions, validateConfig, type Frame, type MatchConfig, type MatchTransport, type Stamped, type TransportStatus } from '@lions/net';
@@ -14,6 +15,7 @@ import { buildMatchWorld, matchTick } from './match-world';
 import { LiveRecording } from './live-recording';
 import { heldReplay } from './replay-store';
 import { isMissionReplay, type ReplayDigest, type ReplayFile } from './replay-file';
+import { economyStreamConfig, economyStreamFrames } from './economy-stream.test-helper';
 
 export const SCRIPT_BUILD = '0.0.0+scripted';
 export const SCRIPT_TICKS = 500;
@@ -87,4 +89,34 @@ export function playScriptedMatch(o: { dropFromLog?: { tick: number; index: numb
   if (held === null || isMissionReplay(held)) throw new Error('finish held nothing');
   const file = held;
   return { file, live: end, config };
+}
+
+/** How many of the economy stream's frames `playEconomyMatch` plays: the opening builds (ticks 5-6), the cancel (40), the rallies (60) and
+ *  the forged build (100) are all inside it, so both purses and both lines have moved by the end. */
+export const ECONOMY_MATCH_TICKS = 300;
+
+export interface EconomyMatch extends ScriptedMatch {
+  /** The live runtime's `economyHash()` when the match ended, read off the world here and not from the file. */
+  economy: number;
+}
+
+/**
+ * GH-2316: a real ECONOMY room (`economy-stream.test-helper.ts`'s Sarim-host `wadi_tarfan`, both seats building through frames), played the
+ * way the battlefield plays one with the live recording wired, and closed with the room's runtime handed to `finish`.
+ */
+export function playEconomyMatch(): EconomyMatch {
+  const config = economyStreamConfig();
+  const w = buildMatchWorld(config);
+  if (w.runtime === null) throw new Error('playEconomyMatch: a kdf-v-sarim room must have a runtime');
+  const frames = economyStreamFrames().slice(0, ECONOMY_MATCH_TICKS);
+  const live = new LiveRecording({ build: SCRIPT_BUILD, config });
+  const step = { transport: new Feed(frames), sim: w.sim, seatWorld: seatWorldFor(config, w.sim), config: null, runTick: () => { matchTick(w); }, beforeFrame: live.beforeFrame };
+  const ran = runFrames(step, ECONOMY_MATCH_TICKS);
+  if (ran.ran !== ECONOMY_MATCH_TICKS) throw new Error(`the economy match ran ${ran.ran} of ${ECONOMY_MATCH_TICKS} frames`);
+  const end = { tick: w.sim.tickCount, hash: w.sim.hash() };
+  const economy = w.runtime.economyHash();
+  if (live.finish(w.sim, { kind: 'won', side: 0, by: 'surrender' }, config, w.runtime) === null) throw new Error('the live recording was not whole');
+  const held = heldReplay();
+  if (held === null || isMissionReplay(held)) throw new Error('finish held nothing');
+  return { file: held, live: end, config, economy };
 }

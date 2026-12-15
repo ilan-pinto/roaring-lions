@@ -50,6 +50,25 @@ describe('a finished mission replays to where the live run ended', () => {
     expect(replayMissionToEnd(back, { speed: 4, frameMs: 33, perFrame: 16 })).toEqual(mission.live);
   }, 20_000);
 
+  it('GH-2316: the end line carries the live runtime\'s economy hash, and the file keeps it', () => {
+    expect(mission.file.end.economy).toBe(mission.economy);
+    expect(clone(mission.file).end.economy).toBe(mission.economy);
+  });
+
+  it('GH-2316: a recording given no runtime writes no economy word', () => {
+    const rec = new MissionRecording({ build: MISSION_BUILD, missionId: MISSION_ID, seed: MISSION_SEED, start: {}, sim: { tickCount: 1, hash: () => 9 } });
+    rec.beforeFrame({ tick: 0, cmds: [] });
+    rec.markEnded('victory', 'objectives');
+    rec.afterFrame();
+    expect(rec.kept).not.toBeNull();
+    expect(rec.kept !== null && 'economy' in rec.kept.end).toBe(false);
+    const withRt = new MissionRecording({ build: MISSION_BUILD, missionId: MISSION_ID, seed: MISSION_SEED, start: {}, sim: { tickCount: 1, hash: () => 9 }, runtime: { economyHash: () => 77 } });
+    withRt.beforeFrame({ tick: 0, cmds: [] });
+    withRt.markEnded('victory', 'objectives');
+    withRt.afterFrame();
+    expect(withRt.kept?.end.economy).toBe(77);
+  });
+
   it('the header says it is a mission and carries the start the run was built from', () => {
     const h = mission.file.header;
     expect(h).toMatchObject({ kind: 'header', v: REPLAY_MISSION_VERSION, build: MISSION_BUILD, mission: { id: MISSION_ID, seed: MISSION_SEED } });

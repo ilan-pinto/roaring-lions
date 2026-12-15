@@ -139,6 +139,8 @@ export interface ScriptedMission {
   file: MissionReplayFile;
   /** The live sim's own tick and hash when the mission was decided. */
   live: ReplayDigest;
+  /** GH-2316: the live runtime's `economyHash()` when the mission was decided, read off the world here and not from the file. */
+  economy: number;
   inputs: MissionReplayInputs;
   result: 'victory' | 'defeat';
 }
@@ -154,7 +156,7 @@ export function playScriptedMission(o: { inputs?: MissionReplayInputs; dropFromL
   const inputs = o.inputs ?? plainInputs();
   const w = buildMissionWorld({ missionId: MISSION_ID, seed: MISSION_SEED, inputs });
   const start = startInputsJson({ ledger: inputs.ledger, tiers: inputs.ownedTiers, picks: inputs.ownedPicks, unlocks: inputs.boughtUnits, deploy: inputs.deploy === null ? null : inputs.deploy.chosen, amendments: inputs.amendments });
-  const rec = new MissionRecording({ build: MISSION_BUILD, missionId: MISSION_ID, seed: MISSION_SEED, start: start as Record<string, unknown>, sim: w.sim });
+  const rec = new MissionRecording({ build: MISSION_BUILD, missionId: MISSION_ID, seed: MISSION_SEED, start: start as Record<string, unknown>, sim: w.sim, runtime: w.runtime });
   const transport = new LocalTransport();
   const orders = scriptedOrders(w);
   let result: 'victory' | 'defeat' | null = null;
@@ -181,7 +183,7 @@ export function playScriptedMission(o: { inputs?: MissionReplayInputs; dropFromL
   if (result === null) throw new Error(`the scripted mission did not end inside ${SCRIPT_MAX_TICKS} ticks`);
   const file = heldReplay();
   if (file === null || !isMissionReplay(file)) throw new Error('finish held no mission recording');
-  return { file, live: { tick: w.sim.tickCount, hash: w.sim.hash() }, inputs, result };
+  return { file, live: { tick: w.sim.tickCount, hash: w.sim.hash() }, economy: w.runtime.economyHash(), inputs, result };
 }
 
 /** What the viewer's boot does for a mission file, headless: the start the FILE carries, the recorded frames through `ReplayTransport`. */
