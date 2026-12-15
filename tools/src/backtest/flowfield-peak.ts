@@ -16,7 +16,7 @@
 // GH-2432, two flags, both off by default (without them the output is byte for byte what it was):
 //   --posture=easier|standard|harder   play every run at that posture (`PT_POSTURE`); the header names it.
 //   --evictions[=<mission>,...]        watch the pool from outside (`flowfield-pool-watch.ts`) and print a second table: per run, the
-//                                      ticks the pool spent at the cap or over it, the live goals evicted, the unkeyed slots reused,
+//                                      ticks the pool spent at the cap or over it, the keyed goals evicted, the unkeyed slots reused,
 //                                      and how soon an evicted goal was asked for again (a rebuild). With mission ids, only those
 //                                      missions' runs; bare, every run that reached the cap or evicted.
 import { fileURLToPath } from 'node:url';

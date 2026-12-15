@@ -168,19 +168,21 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   - **What a 128 means.** Because `fields` never shrinks, the peak is also the last tick's count, and a
     growth past the cap, even inside one tick, would show in that tick's sample. A run at exactly 128
     filled the pool and never grew past it: any later miss was served by reuse (`evictableField`).
-  - **Unmeasured.** None of these were run, and Harder brings more enemies, so it may need more fields:
+  - **Unmeasured.** None of these were run (the postures are read below, GH-2432):
     - the passive controls;
     - the max-tier and bought-track replays;
     - the relief-join runs and the challenge plans (a seed child at its defaults skips them);
     - a human player's orders, which a scripted plan does not bound.
-  **What a full pool does (GH-2432, 16 Dec 2026), a measurement, not a rule: at the cap, no live goal was
+  **What a full pool does (GH-2432, 16 Dec 2026), a measurement, not a rule: at the cap, no keyed goal was
   evicted.**
   - **The tool.** The same tool, with `--posture=easier|standard|harder` and
     `--evictions=bir_tarsha_4_clearance,wadi_halam_2_laager` (both off by default; without them the output
     is byte for byte 2419's). It wraps the private `evictableField` and `fieldFor` on `Sim.prototype` from
     outside (`flowfield-pool-watch.ts`, restored after the run). A slot `evictableField` hands back either
     still held a goal (an EVICTION) or had been unkeyed by `recomputeFields` after a terrain change (an
-    UNKEYED REUSE, nothing lost). A later request for an evicted goal is a REBUILD.
+    UNKEYED REUSE, nothing lost). `evictableField` never takes a field a living unit follows, so an
+    eviction drops a KEYED goal: a cached field nothing follows, recomputed if it is asked for again. A
+    later request for an evicted goal is a REBUILD.
   - **The two missions,** on all three postures and seeds 424242, 1 and 2 (18 runs):
 
   | mission | posture | peak | ticks at the cap (over it) | evictions | unkeyed reuses |
@@ -194,9 +196,12 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 
   - **What it shows.** A full pool sat at the cap for up to 1,466 ticks (73 s) and never went over it, on
     any posture. Every slot it took had already lost its goal to a terrain change (`recomputeFields`: a
-    structure added, removed or collapsed; which one here was not read): `evictableField` picks the least-recently-issued unreferenced slot, and an unkeyed slot
-    keeps its stale issue tick, so it goes first. No live goal was evicted, so nothing was rebuilt, and
-    there is no rebuild delay to read. The counter was watched red on a constructed world
+    structure added, removed or collapsed; which one here was not read). `evictableField` picks the
+    least-recently-issued unfollowed slot, and an unkeyed slot keeps the issue tick it had. Nothing
+    guarantees that slot is the oldest: a field still followed at the terrain change stays keyed, and once
+    its unit takes a new order it can be older than every unkeyed slot, and is evicted first. In these runs
+    every reuse found an unkeyed slot older than any unfollowed keyed one. No keyed goal was evicted, so
+    nothing was rebuilt, and there is no rebuild delay to read. The counter was watched red on a constructed world
     (`flowfield-pool-watch.test.ts`): one jeep ordered to a new tile a tick evicts 12 goals past 128, and
     re-ordering the first is a rebuild 12 ticks on.
   - **No other mission can evict.** Eviction needs a full pool. On every posture and seed read, no other
