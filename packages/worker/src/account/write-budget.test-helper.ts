@@ -5,10 +5,12 @@
  * other row of `budget.test.ts`'s BUDGETED table.
  *
  * Each route is measured in its worst case, one request metered as its own invocation (`test-d1-meter.ts`, gated by `calls`
- * against the platform's 50; the per-statement count is reported, not gated):
+ * against the platform's 50; the per-statement count is reported, not gated; D1 only, as the limit is: KV is not metered):
  *   - the session's first request of the day, so `readSession` adds its refresh batch;
  *   - the credits flag open (with the branch switch, where the open file flips it) and a migrated member: a `brigade_state`
- *     row, its balancing journal row and a stored campaign mirroring it, so every route that reads credits reads them;
+ *     row, its balancing journal row and a stored campaign mirroring it, so every route that reads credits reads them; or, with
+ *     `unmigrated`, a stored campaign and no row yet, so every credit route seeds it lazily in its own batch (GH-1680 C6), the
+ *     worst case;
  *   - `fails` of the route's own batches lost to a racing writer that moves the wallet, campaign and brigade revisions
  *     together (`race`, run on the raw database, outside the meter; the CALLER's literal, a test file, as
  *     `claim-budget.test-helper.ts` takes it: `coin.test.ts`'s A2-27 reads every non-test source here for a wallet write), so `budgetedOp` re-reads and rebuilds up to `CAS_TRIES`.
@@ -17,6 +19,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { emptyAccount, parseWorld, SAVE_VERSION, worldMissionIds } from '@lions/economy';
+import { creditBoundOf } from '@lions/economy/credit-earn';
 import { world } from '@lions/data';
 import { expect } from 'vitest';
 import { CAS_TRIES } from './config';
@@ -87,7 +90,7 @@ const db0 = (h: { db: unknown }): DatabaseSync => (h.db as { raw: DatabaseSync }
 /** A fresh member in the worst-case world described above. With `branched` (the open file), every store holds the Lavi's
  *  firepower at the legacy tier 3, unsettled: the wallet's entitlement, the `brigade_state` row and the campaign mirror, so
  *  every route that settles a branched tier on its way (`settleRow`) does, and `branch/switch` and `branch/return` land. */
-export async function writeWorld(o: { race: readonly string[]; branched?: boolean }): Promise<WriteWorld> {
+export async function writeWorld(o: { race: readonly string[]; branched?: boolean; unmigrated?: boolean }): Promise<WriteWorld> {
   const meter: Meter = newMeter();
   const clock = { now: T0 };
   let metering = false;
@@ -126,17 +129,26 @@ export async function writeWorld(o: { race: readonly string[]; branched?: boolea
   const db = raw;
   const { cookie } = await seedWalletMember(h.db, 'm1', T0, { free: 1_000_000 });
   const fields = o.branched === true ? { ...brigadeFields, unlocks: ['mbt_lavi'], upgrades: { ...brigadeFields.upgrades, mbt_lavi: { firepower: 3 } } } : brigadeFields;
-  const camp = { ...mirror, ...fields };
+  // Unmigrated, the stored campaign is what the lazy seed reads: its grants must be ones the seed trusts (each earned grant at
+  // or under its mission's ceiling), or the seed reads a balance of 0 and every credit route is refused before it writes.
+  const trusted = worldMissionIds(parseWorld(world)).flatMap((id) => {
+    const ceiling = creditBoundOf(id)?.ceiling ?? 0;
+    return ceiling > 0 ? [{ source: 'earned', amount: ceiling, missionId: id, at: 1 }] : [];
+  });
+  const total = trusted.reduce((a, g) => a + g.amount, 0);
+  const camp = o.unmigrated === true ? { ...mirror, ...fields, balance: total, earned_total: total, grants: trusted } : { ...mirror, ...fields };
   if (o.branched === true) {
     await setWalletEntitlements(h.db, 'm1', { units: { mbt_lavi: { free: true } }, upgrades: { mbt_lavi: { firepower: { tier: 3, paidTiers: 0 } } } });
   }
   db.prepare("INSERT INTO member_identity (id, member_id, provider, subject, created_at) VALUES ('is','m1','steam','76561197960287930',?)").run(T0);
   db.prepare("INSERT INTO member_identity (id, member_id, provider, subject, created_at) VALUES ('ip','m1','passkey','c1',?)").run(T0);
   db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
-  db.prepare(
-    "INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', ?, ?, '{}', '{}', ?, ?, '{}', '{}', 1, 1)",
-  ).run(BALANCE, BALANCE, JSON.stringify(fields.unlocks), JSON.stringify(fields.upgrades));
-  db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'migrate', ?, '{}', 'seed', 'migrate')").run(BALANCE);
+  if (o.unmigrated !== true) {
+    db.prepare(
+      "INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', ?, ?, '{}', '{}', ?, ?, '{}', '{}', 1, 1)",
+    ).run(BALANCE, BALANCE, JSON.stringify(fields.unlocks), JSON.stringify(fields.upgrades));
+    db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'migrate', ?, '{}', 'seed', 'migrate')").run(BALANCE);
+  }
   db.prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?, ?, 10, 1, 1)").run(JSON.stringify(ledgerOf([M1])), JSON.stringify(camp));
   for (let i = 0; i < PLAYER_SLOTS; i++) {
     db.prepare("INSERT INTO save_slot (member_id, slot_id, name, saved_at, build, origin, body, bytes) VALUES ('m1', ?, 'x', 1, 'b', 'player', '{}', 2)").run(`p${i}`);
