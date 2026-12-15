@@ -580,6 +580,43 @@ describe('deployStepsSection (pending production deploy steps, first in the body
       ].join('\n'),
     );
   });
+  it('takes only the exact string "deferred": a padded, cased or non-string `when` is due first, counted in a plural warning, before the missing-field one', () => {
+    const raw = JSON.stringify({
+      steps: [
+        { issue: 'GH-9', text: 'Open `flags.thing`.', when: ' deferred ' },
+        { issue: 'GH-9', text: 'Open `flags.thing`.', when: 'Deferred' },
+        { issue: 'GH-9', text: 'Open `flags.thing`.', when: null },
+        { issue: 'GH-9', text: 'Open `flags.thing`.', when: 5 },
+        { issue: 'GH-10', when: 'deferred' },
+      ],
+    });
+    expect(deployStepsSection(raw)).toBe(
+      [
+        '**Deploy steps, do these first:**',
+        '',
+        STEP_TWO,
+        STEP_TWO,
+        STEP_TWO,
+        STEP_TWO,
+        '',
+        '**Deploy steps: WARNING.** `data/release/deploy-steps.json` on `dev` holds 4 steps whose `when` is neither ' +
+          '`before-deploy` nor `deferred` (listed as due first): read it by hand before merging, a pending production step ' +
+          'may be in it, and fix it on `dev`.',
+        '',
+        '**Deploy steps: WARNING.** `data/release/deploy-steps.json` on `dev` holds 1 step with no `issue` or `text`: ' +
+          'read it by hand before merging, a pending production step may be in it, and fix it on `dev`.',
+      ].join('\n'),
+    );
+  });
+  it('a step moving to "deferred" changes the body, so an open promotion PR is updated, not left as current', () => {
+    const before = JSON.stringify({ steps: [{ id: 'gh687-open', issue: 'GH-687', text: 'Open the queue to testers.' }] });
+    const after = JSON.stringify({ steps: [{ id: 'gh687-open', issue: 'GH-687', text: 'Open the queue to testers.', when: 'deferred' }] });
+    const old = renderBody({ ...base, ci: null, deploy: deployStepsSection(before) });
+    const now = renderBody({ ...base, ci: null, deploy: deployStepsSection(after) });
+    const open = [{ number: 9, title: 't', body: old }];
+    expect(decide({ entries: base.entries, title: 't', body: old, open })).toEqual({ action: 'none', number: 9 });
+    expect(decide({ entries: base.entries, title: 't', body: now, open })).toEqual({ action: 'update', number: 9 });
+  });
   it('neutralises a hash and digits in a step, so the body never throws on one', () => {
     expect(deployStepsSection('{"steps":[{"issue":"GH-1","text":"After #1680 lands, ping @lead first."}]}')).toContain(
       '- [ ] **GH-1:** After GH-1680 lands, ping `@lead` first.',
