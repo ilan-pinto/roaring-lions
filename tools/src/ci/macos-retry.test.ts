@@ -4,7 +4,7 @@
 // concurrency annotation instead). The workflow is read as text off disk, so the text tested is the text CI runs.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BACKOFF_MS, CI_NAME, CI_PATH, MAX_RETRIES, TARGET_JOB, decide, newerRunExists, retryableStatus } from '../../ci/macos-retry.mjs';
+import { BACKOFF_MS, CI_NAME, CI_PATH, MAX_RETRIES, REQUIRED_JOBS, TARGET_JOB, decide, newerRunExists, retryableStatus } from '../../ci/macos-retry.mjs';
 
 const NOT_ACQUIRED_MSG = 'The job was not acquired by Runner of type hosted even after multiple attempts';
 const CAPACITY_MSG = 'Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.';
@@ -86,20 +86,41 @@ describe('decide', () => {
   // GH-2259: the run is red whatever the macOS leg does, so a retry spends a macOS runner (the short resource) for nothing.
   it('never when another job of the run ended failed or timed out, and the reason names it; a cancelled or skipped neighbour does not count', () => {
     const VISUAL_FAILED = { id: 148476793400, name: 'visual', conclusion: 'failure', runner_id: 1000051506, steps: ELEVEN_STEPS };
-    const LINT_TIMED_OUT = { id: 148476793401, name: 'lint', conclusion: 'timed_out', runner_id: 1000051507, steps: ELEVEN_STEPS };
+    const GATES_TIMED_OUT = { id: 148476793401, name: 'gates', conclusion: 'timed_out', runner_id: 1000051507, steps: ELEVEN_STEPS };
     expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, WINDOWS_GREEN, VISUAL_FAILED] })).toEqual({
       action: 'skip',
-      reason: 'another job ended failed (visual): the run is red whatever determinism (macos-latest) does',
+      reason: 'another required job ended failed (visual): the run is red whatever determinism (macos-latest) does',
     });
-    expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, VISUAL_FAILED, LINT_TIMED_OUT, UBUNTU_GREEN] })).toEqual({
+    expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, VISUAL_FAILED, GATES_TIMED_OUT, UBUNTU_GREEN] })).toEqual({
       action: 'skip',
-      reason: 'another job ended failed (lint, visual): the run is red whatever determinism (macos-latest) does',
+      reason: 'another required job ended failed (gates, visual): the run is red whatever determinism (macos-latest) does',
     });
+    // The other two determinism legs and memory are required too.
+    for (const name of ['determinism (ubuntu-latest)', 'determinism (windows-latest)', 'memory']) {
+      expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, { ...VISUAL_FAILED, name }] }).action, name).toBe('skip');
+    }
     const VISUAL_CANCELLED = { ...VISUAL_FAILED, conclusion: 'cancelled' };
     const VERSION_SKIPPED = { id: 148476793402, name: 'version', conclusion: 'skipped', runner_id: 0, steps: [] };
     expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, VISUAL_CANCELLED, VERSION_SKIPPED, UBUNTU_GREEN] })).toMatchObject({ action: 'rerun', jobId: 148476793152 });
     // The cap is unchanged: it still decides first.
     expect(decide({ ...base, run: { ...RUN, run_attempt: 3 }, jobs: [MAC_NOT_ACQUIRED, VISUAL_FAILED] }).reason).toContain('cap');
+  });
+
+  // GH-2259, the steward's should-fix: only a REQUIRED job's failure makes the merge gate red. A red non-required job (visual-parity,
+  // visual-backends) leaves the gate green on the six required jobs, which then waits forever on a macOS leg nobody retried.
+  it('still retries when only non-required jobs failed (visual-parity, visual-backends): the merge gate needs the macOS leg', () => {
+    const PARITY_FAILED = { id: 148476793410, name: 'visual-parity', conclusion: 'failure', runner_id: 1000051510, steps: ELEVEN_STEPS };
+    const BACKENDS_TIMED_OUT = { id: 148476793411, name: 'visual-backends', conclusion: 'timed_out', runner_id: 1000051511, steps: ELEVEN_STEPS };
+    expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, WINDOWS_GREEN, UBUNTU_GREEN, PARITY_FAILED, BACKENDS_TIMED_OUT] })).toMatchObject({
+      action: 'rerun',
+      jobId: 148476793152,
+    });
+  });
+
+  it('reads the required jobs from the gatekeeper (one list): the six, the macOS leg among them', () => {
+    expect([...REQUIRED_JOBS].sort()).toEqual([
+      'determinism (macos-latest)', 'determinism (ubuntu-latest)', 'determinism (windows-latest)', 'gates', 'memory', 'visual',
+    ]);
   });
 
   it('never a main push (re-running a job re-runs its dependents, and `version` needs the determinism legs), another branch, or a fork', () => {

@@ -5,6 +5,8 @@ export interface Pr {
 }
 export interface Decision { action: 'merge' | 'disable' | 'none'; reasons: string[]; unlabel: boolean }
 export const APPROVED: string;
+export const REQUIRED_RUNS: readonly string[];
+export const SKIPPABLE_RUNS: readonly string[];
 export const BLOCKING_LABELS: readonly string[];
 export const FILE_CAP: number;
 export const MARK_ENABLED: string;
