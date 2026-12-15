@@ -36,11 +36,16 @@ export function nextResetMs(nowMs) {
 /**
  * The pacing decision and the parallel-builder cap.
  *
- * The builder cap (Q7: 4, auto-lowered) steps down 4, 2, 1, 0. Those lowering steps are a default the lead has not
- * ruled on; only the 4 and the two thresholds (Q5) are his.
+ * The builder cap (Q7: BUILDER_CAP, auto-lowered) steps down 7, 4, 1, 0. Those lowering steps are a default the lead
+ * has not ruled on; only the cap and the two thresholds (Q5) are his.
  * @param {{usedPct: number, nowMs: number, resetMs: number, opusAheadLimit?: number, hardStopPct?: number}} input
  * @returns {{decision: 'ok' | 'no-new-opus' | 'stop-all', builders: number}}
  */
+/** The parallel-builder cap on or behind pace (Q7). The lead raised it from 4 to 7 on 15 Dec. */
+export const BUILDER_CAP = 7;
+/** The cap when ahead of pace but under the Opus limit: the old cap of 4, a default the lead has not ruled on. */
+export const AHEAD_CAP = 4;
+
 export function paceDecision({ usedPct, nowMs, resetMs, opusAheadLimit = 5, hardStopPct = 90 }) {
   if (typeof usedPct !== 'number' || !Number.isFinite(usedPct) || usedPct < 0 || usedPct > 100) {
     throw new Error('usedPct must be a finite number from 0 to 100');
@@ -51,7 +56,7 @@ export function paceDecision({ usedPct, nowMs, resetMs, opusAheadLimit = 5, hard
   const ahead = usedPct - expectedPct;
   if (usedPct >= hardStopPct) return { decision: 'stop-all', builders: 0 };
   if (ahead > opusAheadLimit) return { decision: 'no-new-opus', builders: 1 };
-  return { decision: 'ok', builders: ahead <= 0 ? 4 : 2 };
+  return { decision: 'ok', builders: ahead <= 0 ? BUILDER_CAP : AHEAD_CAP };
 }
 
 function main(argv) {

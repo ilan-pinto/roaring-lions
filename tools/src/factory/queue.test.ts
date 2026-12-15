@@ -115,8 +115,8 @@ describe('nextSlices', () => {
 describe('queueHealth: the queue is never empty (the lead, 15 Dec)', () => {
   const ready = (n: number, more: string[] = []) => issue(n, [READY, 'lane:A', 'risk:R1-app', ...more]);
 
-  it('the floor is twice the builder cap of 4', () => {
-    expect(QUEUE_FLOOR).toBe(8);
+  it('the floor is twice the builder cap of 7 (the lead, 15 Dec)', () => {
+    expect(QUEUE_FLOOR).toBe(14);
   });
 
   it('counts only what nextSlices would offer, and is low below the floor', () => {

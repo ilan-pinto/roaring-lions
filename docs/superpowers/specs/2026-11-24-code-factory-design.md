@@ -35,7 +35,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 4 | Queue on GitHub (S0) | **Yes: labels are the queue.** `cloud-queue.md` is retired; the PM ledger stays local for rulings and preferences | same |
 | 5 | Pacing (S0) | **Opus stops at 5 points ahead of pace; all new tasks stop at 90% of the week.** The source is Q17 | same |
 | 6 | Bless (S8) | **Three captures, refuse on disagreement, and `direct: true` becomes lead-only in the same change** | same |
-| 7 | Parallel builders (§6) | **4 builders, auto-lowered by the governor.** The lead chose this over Fable's advice; the governor and the stuck-CI metric are the guard | 2, across slices only, until 3 plans are measured |
+| 7 | Parallel builders (§6) | **7 builders, auto-lowered by the governor** (the lead raised it from 4 on 15 Dec 2026, with the cloud builders idle and the queue empty; `BUILDER_CAP` in `pace.mjs`). The lead chose 4 first, over Fable's advice; the governor and the stuck-CI metric are the guard | 2, across slices only, until 3 plans are measured |
 | 8 | Release notes (S9) | **Per-PR fragments plus the verify check, switched on after the current promotion (PR 1747) lands.** One supervised promotion compares the fold with a hand draft | same |
 | 9 | Overseers (§7) | **`fleet-supervisor` now, hourly, obeying the pace hold; `devops-engineer` weekly CI report; `factory-auditor` deferred** until receipts and a usage source exist | same |
 | 10 | Dashboard (§8.2) | **Use and improve the lead's existing plan page** (the execution-plan artifact the PM rebuilds daily), not a new page. It already carries an executive board, the weekly usage reading and token tables by lane, so the factory gets **a "Code factory" section added to the PM's daily rebuild**: the five GitHub-derived metrics first (green-to-merge wait, CI hours per merged PR, the lead's ruling queue, main red share, stuck runs), then the rest as each gets a baseline. An edit made outside the rebuild would be overwritten the next morning. GitHub stays the source of truth. The page is shared by link, so it carries no secrets | a daily Actions summary first. 25 Nov: no public board issue; reports go to Actions summaries and artifacts, read by the PM into the private page |
@@ -101,7 +101,7 @@ An issue whose key has left the plan is reported as `dropped` and left alone; th
 with no link. An input containing `claude.ai`, an artifact path, a session id, a usage percentage or a token figure is
 refused, by `validatePlan` and again when the body is built. No issue, comment, file or log may carry any of them.
 The pacing governor follows the same rule: the PM passes the usage reading to `pace.mjs` privately, and only its decision
-and builder cap (`pace: ok; builders: 4`) may be shared in an Actions summary.
+and builder cap (`pace: ok; builders: 7`) may be shared in an Actions summary.
 
 #### Step 2: merge on green (lions-gatekeeper)
 
@@ -588,7 +588,7 @@ builds. What makes them unsafe today is the **shared working tree** (P6) and **h
 
 | Level | Unit | Runs on | Isolation | Cap |
 |---|---|---|---|---|
-| **Across lanes** | a slice (one issue, one PR) | an ephemeral cloud builder session per slice (`create_session` from `origin/dev`), or a lane worker | its own container and clone, so it cannot race on the git index | the pacing governor's WIP number, default 4 builders |
+| **Across lanes** | a slice (one issue, one PR) | an ephemeral cloud builder session per slice (`create_session` from `origin/dev`), or a lane worker | its own container and clone, so it cannot race on the git index | the pacing governor's WIP number, default 7 builders |
 | **Inside a slice** | a plan task in the current wave | sub-agents of the slice's builder (the Agent tool with `isolation: worktree`, or a `Workflow` fan-out when the lead has opted into one) | one git worktree per task | 3 on the Mac (today's rule), 4 in a cloud builder |
 
 The dispatcher exists (`tools/factory/dispatch.mjs`, step 10) and is **off by default**. `planDispatch` only plans: it

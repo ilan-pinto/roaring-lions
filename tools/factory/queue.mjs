@@ -3,13 +3,14 @@
 // GitHub labels are the queue. `nextSlices` reads a list of issues and says what a worker may pull next, per lane.
 // READ ONLY: this module never writes to GitHub.
 //
-//   node tools/factory/queue.mjs [--lane=A] [--floor=8] [--json]
+//   node tools/factory/queue.mjs [--lane=A] [--floor=14] [--json]
 //
 // With GITHUB_TOKEN and GITHUB_REPOSITORY it reads the open issues labelled factory:ready-to-build, building, ruled, triaged
 // and awaiting-ruling, and ends with the queue's health against its floor (`--floor=<n>`, default QUEUE_FLOOR).
 // Node built-ins only (fetch is global in Node 22).
 
 import { fileURLToPath } from 'node:url';
+import { BUILDER_CAP } from './pace.mjs';
 
 export const SKILLS = ['explosion-physics', 'infantry-movement', 'levant-terrain', 'rts-art-direction', 'vehicle-movement'];
 
@@ -123,8 +124,8 @@ export function nextSlices(issues, opts = {}) {
   return { byLane, skipped, needsTriage };
 }
 
-/** The queue's floor (the lead, 15 Dec: the queue is never empty): eligible slices to keep, twice the builder cap of 4. */
-export const QUEUE_FLOOR = 8;
+/** The queue's floor (the lead, 15 Dec: the queue is never empty): eligible slices to keep, twice the builder cap. */
+export const QUEUE_FLOOR = 2 * BUILDER_CAP;
 
 /**
  * Is the queue full enough, and if not, where does the next slice come from? Pure; reads open issues of any state.

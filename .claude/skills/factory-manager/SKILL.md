@@ -53,7 +53,7 @@ rulings win over everything else, this skill included. The station playbooks are
 
 1. **Pace first.** Read the week's usage privately and run `node tools/factory/pace.mjs --used=<reading>` (PR
    1764). It prints only `pace: <decision>; builders: N`. Share the decision, never the reading.
-   - `ok`: up to N builders (4 on or behind pace, 2 when ahead).
+   - `ok`: up to N builders (7 on or behind pace, the lead's cap since 15 Dec; 4 when ahead).
    - `no-new-opus`: no new Opus task. That means no R4 (sim) build and no R5 (server) review.
    - `stop-all`: start nothing new.
    The thresholds are the lead's (Q5); if the lead changes the cap, follow the lead, not a number written down.
@@ -104,8 +104,8 @@ merge. The manager acted only when the lead typed. So these are duties, not advi
   - a green PR left unmerged: tell the steward which, and why it is waiting;
   - `building but merged to dev`: ask that slice's worker whether it is building again. If not, the label is stale:
     take `factory:building` off.
-- **The queue is never empty.** `queue.mjs` prints `queue health: <n> eligible, floor 8`; the floor is twice the
-  builder cap. Below it, refill in this order, in the same tick:
+- **The queue is never empty.** `queue.mjs` prints `queue health: <n> eligible, floor 14`; the floor is twice the
+  builder cap of 7. Below it, refill in this order, in the same tick:
   1. plan the ruled issues it lists (`plan-to-queue.mjs` queues them);
   2. plan the triaged ones; a slice that needs a design first gets a design slice, and that design slice is queued work;
   3. take the awaiting-ruling items to the lead, one question at a time, each with your recommendation and a default.

@@ -16,14 +16,14 @@ describe('paceDecision', () => {
   });
 
   it('stops Opus only above 5 points ahead', () => {
-    expect(paceDecision({ usedPct: 55, nowMs: HALF, resetMs: RESET })).toEqual({ decision: 'ok', builders: 2 });
+    expect(paceDecision({ usedPct: 55, nowMs: HALF, resetMs: RESET })).toEqual({ decision: 'ok', builders: 4 });
     expect(paceDecision({ usedPct: 55.01, nowMs: HALF, resetMs: RESET })).toEqual({ decision: 'no-new-opus', builders: 1 });
   });
 
-  it('caps builders at 4 on or behind pace, 2 ahead, 1 without Opus, 0 stopped', () => {
-    expect(paceDecision({ usedPct: 50, nowMs: HALF, resetMs: RESET }).builders).toBe(4);
-    expect(paceDecision({ usedPct: 10, nowMs: HALF, resetMs: RESET }).builders).toBe(4);
-    expect(paceDecision({ usedPct: 51, nowMs: HALF, resetMs: RESET }).builders).toBe(2);
+  it('caps builders at 7 on or behind pace (the lead, 15 Dec), 4 ahead, 1 without Opus, 0 stopped', () => {
+    expect(paceDecision({ usedPct: 50, nowMs: HALF, resetMs: RESET }).builders).toBe(7);
+    expect(paceDecision({ usedPct: 10, nowMs: HALF, resetMs: RESET }).builders).toBe(7);
+    expect(paceDecision({ usedPct: 51, nowMs: HALF, resetMs: RESET }).builders).toBe(4);
     expect(paceDecision({ usedPct: 60, nowMs: HALF, resetMs: RESET }).builders).toBe(1);
     expect(paceDecision({ usedPct: 95, nowMs: HALF, resetMs: RESET }).builders).toBe(0);
   });
@@ -63,14 +63,14 @@ describe('the CLI', () => {
     expect(r.stdout).toBe('pace: no-new-opus; builders: 1\n');
     for (const used of ['0', '12.5', '55', '77.77', '90', '100']) {
       const out = run(`--used=${used}`, '--now=2026-11-28T23:00:00Z', '--reset=2026-12-02T11:00:00Z').stdout;
-      expect(out).toMatch(/^pace: (ok|no-new-opus|stop-all); builders: [0-4]\n$/);
+      expect(out).toMatch(/^pace: (ok|no-new-opus|stop-all); builders: [0-7]\n$/);
     }
   });
 
   it('defaults now and reset, and writes nothing to stderr on success', () => {
     const r = run('--used=0');
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/^pace: (ok|no-new-opus|stop-all); builders: [0-4]\n$/);
+    expect(r.stdout).toMatch(/^pace: (ok|no-new-opus|stop-all); builders: [0-7]\n$/);
     expect(r.stderr).toBe('');
   });
 
