@@ -406,7 +406,8 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  main().catch((err: unknown) => {
+  // `process.exit()` takes `process.exitCode`: a refusal returns through the `finally` with exit code 2 and must not wait on a lingering handle.
+  main().then(() => process.exit(), (err: unknown) => {
     console.error(err);
     process.exit(2);
   });
