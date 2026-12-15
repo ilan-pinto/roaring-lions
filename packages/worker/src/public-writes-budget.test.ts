@@ -211,6 +211,12 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
     pin(h.meter, 1, 1);
   });
 
+  it('closed by the env switch FEEDBACK_CLOSED: no call at all', async () => {
+    const h = setup({ FEEDBACK_CLOSED: '1' });
+    expect((await post(h)).status).toBe(410);
+    pin(h.meter, 0, 0);
+  });
+
   it('a bad origin: 1 call (the flag)', async () => {
     const h = setup();
     expect((await post(h, { headers: { origin: 'https://evil.example' } })).status).toBe(403);
@@ -426,6 +432,13 @@ describe('POST /api/crash: exact D1 pins (GH-2272)', () => {
     const h = crashSetup(false);
     expect((await post(h)).status).toBe(410);
     pin(h.meter, 1, 1);
+  });
+
+  it('closed by the env switch CRASH_CLOSED: no call at all, even with the flag open', async () => {
+    const h = setup({ CRASH_CLOSED: '1' });
+    h.db.raw.exec("INSERT INTO flags (name, value, updated_at) VALUES ('crash', 'open', 0)");
+    expect((await post(h)).status).toBe(410);
+    pin(h.meter, 0, 0);
   });
 
   it('a bad origin: 1 call (the flag)', async () => {
