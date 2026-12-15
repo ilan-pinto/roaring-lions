@@ -17,10 +17,11 @@ import { deleteStatements } from './tables';
  * survivor select when a guard held. What does not fit waits a day, oldest first: nothing is dropped, only deferred.
  *
  * GH-1530: the one batch is one transaction, so a member whose rows make it fail would hold every other member of it, run after run.
- * After `BATCH_FAIL_THRESHOLD` consecutive failed runs (`BATCH_FAIL_KEY`), a run deletes ONE member alone, the oldest of the batch that
- * opened the failure (`SUSPECTS_KEY`, GH-2275), not the oldest queued, so later idle arrivals cannot starve a stuck member. That costs the
- * same 19 statements as the shared batch, so it is all the delete share holds under this meter: one member a degraded run. A member
- * whose own delete fails is recorded (`FAILING_KEY`) and left out of the shared batch, so the next run deletes everyone else. The
+ * After `BATCH_FAIL_THRESHOLD` consecutive failed runs (`BATCH_FAIL_KEY`), the runs BISECT the batch that opened the failure
+ * (`SUSPECTS_KEY`, GH-2275): each tries the older half of the suspects as one batch, and keeps whichever half holds the failure, so a
+ * stuck member is tried alone within `FALLBACK_BOUND_RUNS`, and later arrivals, not being suspects, cannot starve it. A half costs the
+ * same 19 statements as the shared batch, so it is all the delete share holds under this meter. A member whose own delete fails alone
+ * is recorded (`FAILING_KEY`) and left out of the shared batch, so the next run deletes everyone else. The
  * fallback adds KV reads and writes only, no D1 statement (the record's existence check rides the idle select as a `UNION ALL`), so
  * `ACCOUNT_CRON_STATEMENTS` is unchanged.
  */
@@ -40,18 +41,22 @@ const RECONCILE_CURSOR_TTL_S = 7 * 86_400;
 /** GH-1530: consecutive runs whose shared delete batch failed, as a decimal string. Not under `tomb:`, so the scan never lists it. */
 export const BATCH_FAIL_KEY = 'reconcile:batchfail';
 const BATCH_FAIL_TTL_S = 7 * 86_400;
-/** GH-1530: after this many consecutive failed runs, the next run deletes one member alone, the oldest queued. Two, not three: the first
- *  failure is retried as it was (a transient D1 error, the realistic cause, clears by the next run), and each cycle of the fallback costs
- *  one run less. When the bad member is the oldest, it holds the others for two runs and is recorded on the third. When it is not, every
- *  suspect older than it goes alone first, at about two runs each (a shared failure, then one alone), so the hold is about 2 x (suspects
- *  ahead) runs: at most about 80 at `DUE_MEMBERS_MAX`, however many older members arrive meanwhile, since only the episode's suspects
- *  are tried alone (GH-2275). Entering the fallback by mistake costs little: that run deletes one member, and the next tries the shared
- *  batch again. */
+/** GH-1530: after this many consecutive failed runs, the next run starts the fallback (the bisection, GH-2275). Two, not three: the first
+ *  failure is retried as it was (a transient D1 error, the realistic cause, clears by the next run). Entering the fallback by mistake
+ *  costs little: every half commits, and the run after the last tries the shared batch again. */
 export const BATCH_FAIL_THRESHOLD = 2;
-/** GH-2275: the members of the shared batch whose failure opened the current episode (the counter rising from 0), a JSON array of id
- *  hashes. A fallback run tries alone only one of them, the oldest still queued, so idle members arriving later wait for the episode to
- *  end instead of each taking a turn ahead of the stuck member: every alone run settles one suspect (deleted, or recorded), so the stuck
- *  one is tried within `DUE_MEMBERS_MAX` alone runs. Cleared with the counter. Not under `tomb:`. */
+/** GH-2275 (the Opus review's S2): the most account-cron runs from a stuck member's first failed shared batch to the run that tries it
+ *  alone and records it. Two failed shared batches, then ceil(log2 40) = 6 halvings of at most `DUE_MEMBERS_MAX` suspects (40, 20, 10, 5,
+ *  3, 2, 1: the last is the member alone), so 8 fallback runs; a recorded member's retry may take every other run (`RETRIED_KEY`), which
+ *  doubles it to 16. The account cron runs on the MAIN pass only, every other UTC day (`cron.ts`), so 16 runs is 32 days: under the
+ *  tombstone's 90 (`TOMB_TTL_S`), with 58 to spare for the scan to queue it; recording re-puts the tombstone with a fresh 90. Under the
+ *  one-suspect-a-run fallback this replaced it was about 80 runs, 160 days, and a deletion with about 22 suspects ahead was dropped when
+ *  its tombstone expired. Pinned by `sweep.test.ts` against a KV that expires keys. */
+export const FALLBACK_BOUND_RUNS = 16;
+/** GH-2275: the members still suspected of holding the current episode's failure, a JSON array of id hashes: first the shared batch
+ *  that opened it (the counter rising from 0), then whichever half of them the bisection keeps. Idle members arriving later are not
+ *  suspects, so they wait for the episode to end instead of each taking a turn ahead of the stuck member. Cleared with the counter, and
+ *  re-put by every bisection run. Not under `tomb:`. */
 export const SUSPECTS_KEY = 'reconcile:suspects';
 /** GH-2275: set while the last run that ran a batch spent it on a recorded member's retry. The next run with anyone else to delete runs
  *  the shared batch instead, so retries take at most every other run and staggered stuck members cannot take every run. */
@@ -287,12 +292,17 @@ async function readFallback(kv: KVLike, fail: (err: unknown) => void): Promise<{
   } catch (err) {
     fail(err);
   }
-  // GH-2275: unreadable, these read as no suspects (the oldest queued member goes alone, as before) and no retry last run.
+  // GH-2275: each read apart, so one unreadable value cannot drop the other. Unreadable suspects read as none (the queue becomes the
+  // suspects, as below); an unreadable flag reads as no retry last run.
   const suspects = new Set<string>();
-  let retried = false;
   try {
     const parsed: unknown = JSON.parse((await kv.get(SUSPECTS_KEY)) ?? '[]');
     if (Array.isArray(parsed)) for (const h of parsed) if (typeof h === 'string') suspects.add(h);
+  } catch (err) {
+    fail(err);
+  }
+  let retried = false;
+  try {
     retried = (await kv.get(RETRIED_KEY)) !== null;
   } catch (err) {
     fail(err);
@@ -361,15 +371,16 @@ async function settleRecords(
  *  GH-1530, the fallback. A member recorded as failing is left out of every batch for `FAILING_HOLD_DAYS`, then retried ALONE, queued
  *  from the record (the one recorded longest ago first) whether or not the scan finds it again; not two runs in a row while anyone else
  *  is queued (`RETRIED_KEY`, GH-2275), and a retry never touches the counter. A recorded member never rejoins the shared batch.
- *  Otherwise, after `BATCH_FAIL_THRESHOLD` consecutive failed shared batches, the run deletes alone the oldest queued SUSPECT, a member
- *  of the shared batch whose failure opened the episode (GH-2275). If that
- *  delete fails, the member is recorded and the counter and the suspects clear, so the next run's shared batch carries everyone else. If it commits,
- *  the counter drops to one under the threshold: the next run tries the shared batch again, and one more failure brings the next member
- *  alone. Every run fails (rethrows) while the record holds any entry, whether or not this run found that member, so a deletion stuck
- *  in the fallback stays seen; recording a member also re-puts its tombstone with a fresh TTL, so the deletion is not dropped when the
- *  tombstone would have expired. An entry leaves when its member's delete commits, when its member is gone or signed in after its
- *  tombstone (`settleRecords`, read through the idle select at no extra D1 statement, or the scan's prune), or after `FAILING_KEEP_DAYS`
- *  when its tombstone is missing or unreadable. An entry whose member exists and whose deletion is still owed never ages out. */
+ *  Otherwise, after `BATCH_FAIL_THRESHOLD` consecutive failed shared batches, the runs bisect the episode's SUSPECTS (GH-2275): the
+ *  older half as one batch, which on failure becomes the suspects and on commit leaves the rest as them. A suspect tried alone whose
+ *  delete fails is recorded, and the counter and the suspects clear, so the next run's shared batch carries everyone else. When every
+ *  suspect has committed, the failure has passed: the counter drops to one under the threshold and the next run tries the shared batch
+ *  again. `FALLBACK_BOUND_RUNS` bounds the episode. Every run fails (rethrows) while the record holds any entry, whether or not this
+ *  run found that member, so a deletion stuck in the fallback stays seen; recording a member also re-puts its tombstone with a fresh
+ *  TTL, so the deletion is not dropped when the tombstone would have expired. An entry leaves when its member's delete commits, when
+ *  its member is gone or signed in after its tombstone (`settleRecords`, read through the idle select at no extra D1 statement, or the
+ *  scan's prune), or after `FAILING_KEEP_DAYS` when its tombstone is missing or unreadable. An entry whose member exists and whose
+ *  deletion is still owed never ages out. */
 export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<number> {
   let failure: unknown;
   const fail = (err: unknown): void => { failure ??= err; };
@@ -419,26 +430,32 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
   const queue = due.filter((d) => !isHeld(d));
   const settled = new Set(held.map((d) => d.id)); // recorded as failing: their pages may be passed
   // Oldest first: the smallest guard day, the first queued on a tie (idle members come in `last_seen_day` order, then the scan's).
-  const oldestOf = (ds: readonly Due[]): Due | undefined => ds.reduce<Due | undefined>((a, d) => (a === undefined || d.day < a.day ? d : a), undefined);
+  const byAge = (ds: readonly Due[]): Due[] => [...ds].sort((a, b) => a.day - b.day); // stable: the first queued on a tie
   // A recorded member never rejoins the shared batch.
   const shared = queue.filter((d) => recorded(d) === undefined);
   // A recorded member is retried alone, the one recorded longest ago, so recorded members take turns; but not two runs in a row while
   // anyone else waits (GH-2275), so the shared batch still runs.
   const due0 = longestRecorded(queue);
   const retry = due0 !== undefined && !(state.retried && shared.length > 0) ? due0 : undefined;
-  // GH-2275: the fallback tries alone the oldest of the episode's suspects still queued, not the oldest of the queue. With none queued
-  // (the route deleted them, or the record took them), this queue becomes the episode's suspects.
-  let suspects: string[] | undefined;
-  let pick: Due | undefined;
+  // GH-2275: the fallback BISECTS the episode's suspects still queued (oldest first): it tries the older half as one batch, the same
+  // 19 statements as the shared one. A half that fails holds the stuck member, and becomes the suspects; a half that commits is
+  // deleted, and the rest stay suspects; one suspect tried alone that fails is recorded. Later arrivals are not suspects, so they wait
+  // for the episode to end instead of starving the stuck member. With no suspect queued (the route deleted them, the record took them,
+  // or the episode was opened by a failure that has passed), this queue becomes the suspects.
+  let half: Due[] | undefined;
+  let rest: string[] = [];
   if (retry === undefined && state.fails >= BATCH_FAIL_THRESHOLD) {
-    pick = oldestOf(shared.filter((d) => state.suspects.has(d.idHash)));
-    if (pick === undefined && shared.length > 0) {
-      suspects = shared.map((d) => d.idHash);
-      pick = oldestOf(shared);
+    let suspects = byAge(shared.filter((d) => state.suspects.has(d.idHash)));
+    if (suspects.length === 0) suspects = byAge(shared);
+    if (suspects.length > 0) {
+      const n = (suspects.length + 1) >> 1;
+      half = suspects.slice(0, n);
+      rest = suspects.slice(n).map((d) => d.idHash);
     }
   }
-  const alone = retry ?? pick;
-  const batch = alone !== undefined ? [alone] : shared;
+  /** The one member tried alone: a retry, or the last suspect. A member is recorded only when it fails alone. */
+  const alone = retry ?? (half !== undefined && half.length === 1 ? half[0] : undefined);
+  const batch = retry !== undefined ? [retry] : (half ?? shared);
   let done = 0;
   // Set when `db.batch` resolves, not when `deleteDue` returns: a throw in its survivor tidy-up comes after the deletes committed, and
   // must neither raise the counter nor record a member that is already gone.
@@ -454,19 +471,29 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
       // no batch ran: the counter neither rises nor clears
     } else if (committed) {
       for (const d of batch) settled.add(d.id);
-      if (alone === undefined) {
+      if (retry !== undefined) {
+        // A retry is not a shared batch: it neither clears nor lowers the counter another stuck member is building (GH-2275).
+        delete state.failing[retry.idHash];
+        await writeFailing(kv, state.failing);
+        dirty = false;
+      } else if (half === undefined) {
         // The episode is over: the counter and its suspects go.
         if (state.fails > 0) await kv.delete(BATCH_FAIL_KEY);
         if (state.suspects.size > 0) await kv.delete(SUSPECTS_KEY);
-      } else if (alone === retry) {
-        // A retry is not a shared batch: it neither clears nor lowers the counter another stuck member is building (GH-2275).
-        delete state.failing[alone.idHash];
-        await writeFailing(kv, state.failing);
-        dirty = false;
+      } else if (rest.length > 0) {
+        // The stuck member is in the rest: bisect it next run. The counter is re-put with its count, so its 7-day TTL never runs out
+        // mid-episode (a bisection outlasts it; fallback runs are at most four days apart, a retry between).
+        await kv.put(SUSPECTS_KEY, JSON.stringify(rest), { expirationTtl: BATCH_FAIL_TTL_S });
+        await kv.put(BATCH_FAIL_KEY, String(state.fails), { expirationTtl: BATCH_FAIL_TTL_S });
       } else {
-        if (suspects !== undefined) await kv.put(SUSPECTS_KEY, JSON.stringify(suspects), { expirationTtl: BATCH_FAIL_TTL_S });
+        // Every suspect committed: the failure has passed. One under the threshold, so the next run tries the shared batch again.
+        if (state.suspects.size > 0) await kv.delete(SUSPECTS_KEY);
         if (state.fails >= BATCH_FAIL_THRESHOLD) await kv.put(BATCH_FAIL_KEY, String(BATCH_FAIL_THRESHOLD - 1), { expirationTtl: BATCH_FAIL_TTL_S });
       }
+    } else if (half !== undefined && alone === undefined) {
+      // A half that fails holds the stuck member: it becomes the suspects, and the next run bisects it (the counter re-put, as above).
+      await kv.put(SUSPECTS_KEY, JSON.stringify(half.map((d) => d.idHash)), { expirationTtl: BATCH_FAIL_TTL_S });
+      await kv.put(BATCH_FAIL_KEY, String(state.fails), { expirationTtl: BATCH_FAIL_TTL_S });
     } else if (alone === undefined) {
       await kv.put(BATCH_FAIL_KEY, String(state.fails + 1), { expirationTtl: BATCH_FAIL_TTL_S });
       // The episode opens: the members of this batch are its suspects, kept until it ends.
@@ -480,7 +507,7 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
       // The fallback found its member: the episode ends. A failed RETRY leaves the counter to whoever is building it (GH-2275).
       if (alone !== retry) {
         if (state.fails > 0) await kv.delete(BATCH_FAIL_KEY);
-        if (state.suspects.size > 0 || suspects !== undefined) await kv.delete(SUSPECTS_KEY);
+        if (state.suspects.size > 0) await kv.delete(SUSPECTS_KEY);
       }
       // Recorded, or re-recorded: its tombstone gets a fresh `TOMB_TTL_S` with the same value, so a deletion that keeps failing is not
       // dropped when the tombstone it was found by expires. The idle path wrote this member's tombstone this run already (`tombFresh`),

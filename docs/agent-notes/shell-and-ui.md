@@ -57,14 +57,16 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   recorded as failing). **Add a sweep and you add its share to that sum, or the test reads red.** **The one-member fallback (GH-1530):**
   the one batch is one transaction, so a member whose rows make it fail would hold the other 39, run after run. `reconcile:batchfail`
   (KV, 7-day TTL, not under `tomb:`) counts consecutive failed shared batches and is deleted when one commits; at
-  `BATCH_FAIL_THRESHOLD` (2) the next run deletes alone the OLDEST queued SUSPECT: a member of the shared batch whose failure opened the
-  episode (`reconcile:suspects`, written when the counter leaves 0 and cleared with it; GH-2275). Under the per-statement meter that is all a run can
-  do: one member alone costs the same 19 statements as the shared batch, so the account share and the 49 are unchanged (the fallback is
-  KV calls only). A member whose own delete fails is recorded in `reconcile:failing` (`{ idHash: day }`), left out of every batch for
+  `BATCH_FAIL_THRESHOLD` (2) the runs BISECT the episode's SUSPECTS (`reconcile:suspects`: the shared batch whose failure opened the
+  episode, written when the counter leaves 0, cleared with it; GH-2275): each tries the older half of the suspects still queued as one
+  batch. A half that fails becomes the suspects; a half that commits is deleted and the rest stay suspects; a suspect tried alone that
+  fails is recorded. Every bisection run re-puts the counter, whose 7-day TTL a bisection outlasts. A half costs the same 19 statements
+  as the shared batch, so the account share and the 49 are unchanged (the fallback is KV calls only). A member whose own delete fails is recorded in `reconcile:failing` (`{ idHash: day }`), left out of every batch for
   `FAILING_HOLD_DAYS` (7) and then retried alone, never in the shared batch again; the counter clears, so the next run deletes everyone
-  else. The retry is queued FROM THE RECORD (the entry recorded longest ago whose hold is over, one a run, its guard day its tombstone's),
+  else. When every suspect has committed, the failure has passed: the counter drops to one under the threshold and the shared batch is
+  tried again; with no suspect left queued (a transient episode passed, or the route deleted them), the queue becomes the suspects. The retry is queued FROM THE RECORD (the entry recorded longest ago whose hold is over, one a run, its guard day its tombstone's),
   so it comes every 7 days whether or not the scan finds the member again; recording settles its page, and on a listing that does not
-  wrap within the hold the scan would not (PR 1540 delta review: at two pages of 90 a run, above about 5,400 tombstones a wrap takes more than 30 days; 8,100 at three). An alone run that commits sets the counter to one under the threshold, so the shared batch is tried again next run (a transient
+  wrap within the hold the scan would not (PR 1540 delta review: at two pages of 90 a run, above about 5,400 tombstones a wrap takes more than 30 days; 8,100 at three). Entering the fallback by mistake costs little: every half commits, and the run after the last tries the shared batch again (a transient
   failure costs one run of one member). Every run throws while `reconcile:failing` holds ANY entry, whether or not that run found the
   member (a recorded tombstone-path member is settled, so the cursor moves past its page), so `scheduled()` stays red while a deletion
   is stuck; recording or re-recording a member also re-puts its tombstone with the same value and a fresh `TOMB_TTL_S`, so a deletion
@@ -85,17 +87,21 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   does not parse to a numeric day is skipped, logged and counted by BOTH the scan and the survivor step; on the scan it also fails the
   run (its member is live, so the deletion is owed), without pinning the page. **Starvation (GH-1530's known limit, closed by GH-2275).** Oldest
   first over the whole queue let an idle member always sort first (its guard day is the cutoff, older than any tombstone-path day), so
-  while idle members kept arriving a stuck tombstone-path member was never tried alone. Now only the episode's suspects are tried alone,
-  so each alone run settles one of them (deleted, or recorded) and a stuck member is tried within about 2 x (suspects ahead) runs, at
-  most about 80 at 40 suspects, however many arrive meanwhile; later arrivals wait for the episode to end. And a recorded retry used to
+  while idle members kept arriving a stuck tombstone-path member was never tried alone. Now only the episode's suspects are bisected,
+  and later arrivals wait for the episode to end. **The bound, in days (the Opus review's S2).** The account cron runs on the MAIN pass
+  only, every other UTC day, and a tombstone lives 90 days (`TOMB_TTL_S`). `FALLBACK_BOUND_RUNS` is 16: two failed shared batches and
+  six halvings of 40 suspects (40, 20, 10, 5, 3, 2, 1) are 8 runs, doubled when a retry takes every other run. That is 32 days, so 58 of
+  the 90 are left for the scan to queue the member, and recording re-puts the tombstone with a fresh 90. One suspect alone a run, the
+  first GH-2275 cut, needed about 80 runs, 160 days: a stuck member with about 22 suspects ahead lost its tombstone first and the
+  deletion was dropped. `sweep.test.ts` pins it against a KV that expires keys on the test clock (stuck at 0 and 20 of 40, it is
+  recorded on run 15 exactly: the bound is tight). And a recorded retry used to
   PRE-EMPT the shared batch every run, so about seven staggered stuck members could take every run: now a retry may not follow a retry
   while anyone else is queued (`reconcile:retried`, 7-day TTL), so the shared batch runs at least every other run and a retry can come
   up to a run later than its 7 days. A recorded member never rejoins the shared batch, and a failed or committed retry no longer clears
   or lowers the counter another stuck member is building. Pinned in `sweep.test.ts` (GH-2275: both cases, each red on dev before the
-  change); KV only, so `cron-budget.test.ts`'s pins did not move. Bounded is not fast: one member alone a degraded run is still all the
-  per-statement meter allows, and a bisecting fallback (half the suspects as one batch, the same 19 statements) would find the member in
-  about six runs. If the lead rules that a batch counts as one query, a degraded
-  run could try every queued member alone in one run; that is a change to `accountCron` and to the pinned cost, not a constant.
+  change). KV only: `cron-budget.test.ts`'s per-run costs did not move (its GH-1530 world now takes nine runs where it took four, each
+  at the cost of one shared batch). If the lead rules that a batch counts as one query, a degraded run could try every queued member
+  alone in one run; that is a change to `accountCron` and to the pinned cost, not a constant.
 - **The Settings footer names the build's short commit** (`Build <version> · <sha>`, `settings.buildCommit`;
   `shortCommit` in `build-commit.ts`). The commit is `__APP_COMMIT__`, fixed at BUILD time by
   `packages/app/vite.config.ts`'s `appCommit()`: `WORKERS_CI_COMMIT_SHA` (set by Cloudflare Workers Builds, so the
