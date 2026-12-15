@@ -14,8 +14,9 @@
  * The arm note ("column -- click open ground (Esc cancels)") is a promise about the NEXT click, so it is taken
  * back the moment that stops being true: on the click that spends it, on every way of putting it down, and when
  * another formation takes its place (`retire`). A key that cannot arm (an inert button) says why and leaves
- * whatever OTHER formation was armed armed; if it is the armed one's own button, gone inert since it was armed (a closed
- * room, too few free units), it also puts it down, because the click it promised would no longer form (GH-2291, M-8).
+ * whatever OTHER formation was armed armed; if it is the armed one's own button, gone inert since it was armed (its units
+ * boarded, garrisoned or routed, so too few are free), it also puts it down, because the click it promised would no longer
+ * form (GH-2291, M-8).
  * A key with no row at all says nothing.
  */
 import type { FormationClosedReason } from '../net/versus-formations';

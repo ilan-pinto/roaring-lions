@@ -559,7 +559,9 @@ describe('M10: the arming (inert keys, the arm note)', () => {
     const ARM = 'column — click open ground (Esc cancels)';
     const causes: { name: string; inert: (a: ReturnType<typeof airRig>) => void; why: string }[] = [
       { name: 'room closed', inert: (a) => a.close(), why: 'Formations are not in versus rooms yet' },
-      // One gunship boards a carrier: one free unit left, under the Column's two (the row still draws: two placeable selected).
+      // One gunship counts as carried (`free` tests only `carriedBy < 0`, so any id will do; here the other gunship): one free unit
+      // left, under the Column's two (the row still draws: two placeable selected). This is the cause seen in play (units boarded,
+      // garrisoned, routed); a room cannot close after arming, so `room closed` exercises the same refusal at the unit level only.
       { name: 'too few', inert: (a) => void (a.w.sim.state.carriedBy[a.sel[1]] = 0), why: 'Needs 2 free units' },
     ];
     const paths: { name: string; column: (a: ReturnType<typeof airRig>) => unknown; other: (a: ReturnType<typeof airRig>) => unknown }[] = [
@@ -575,19 +577,25 @@ describe('M10: the arming (inert keys, the arm note)', () => {
         cause.inert(a);
         // The Column's own view is inert now (the precondition, read off the row, not assumed).
         expect(formationRow({ formationsOpen: cause.name !== 'room closed', units: formationUnitFacts(a.w.sim, a.sel) }, 'column').find((v) => v.id === 'column')?.inert, at).toBe(true);
-        // The companion: a different inert button (the Ambush, inert for want of ground in both causes) leaves the Column armed.
+        // The companion: a different inert button (the Ambush, inert for want of ground in both causes) says why and leaves the
+        // Column armed. Every note is read as the slice that press added, not the feed's last line: the Ambush's reason and the
+        // Column's are the same string in both causes, so `at(-1)` would read a stale line (the fresh review of GH-2291).
+        let n = a.notes.length;
         expect(path.other(a), at).toBeNull();
+        expect(a.notes.slice(n), at).toEqual([cause.why]);
         expect(a.arming.armed(), at).toBe('column');
         expect(a.retired, at).toEqual([]);
         // The armed one's own button or key: the reason, then down, and the arm note taken back.
+        n = a.notes.length;
         expect(path.column(a), at).toBeNull();
-        expect(a.notes.at(-1), at).toBe(cause.why);
+        expect(a.notes.slice(n), at).toEqual([cause.why]);
         expect(a.arming.armed(), at).toBeNull();
         expect(a.retired, at).toEqual([ARM]);
         // Down means down: no click is spent, and a second press says why again and retires nothing more.
         expect(a.arming.spend(24.5, 20.5, false), at).toBeNull();
+        n = a.notes.length;
         expect(path.column(a), at).toBeNull();
-        expect(a.notes.at(-1), at).toBe(cause.why);
+        expect(a.notes.slice(n), at).toEqual([cause.why]);
         expect(a.retired, at).toEqual([ARM]);
         ran++;
       }

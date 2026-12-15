@@ -2,6 +2,6 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "Pressing a formation's button again once it can no longer form (too few free units, or closed in this match) now cancels it."
+    "Pressing an armed formation's button or key again after it can no longer form (for example, its units boarded or garrisoned) now cancels it."
   ]
 }
