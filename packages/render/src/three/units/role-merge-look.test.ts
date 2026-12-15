@@ -62,7 +62,7 @@ interface Expected {
   color: THREE.Color;
   roughness: number;
   metalness: number;
-  /** Intensity of the part's environment class over `unitDielectric`'s (the merged material's own), 1 with no environment. */
+  /** Intensity of the part's environment class over `unitDielectric`'s (the merged material's own), 0 with no environment (GH-2210). */
   envMult: number;
   mapped: boolean;
   glint: boolean;
@@ -79,7 +79,7 @@ function expectedOf(mesh: THREE.SkinnedMesh): Expected {
     color: mat.color.clone(),
     roughness: mat.roughness,
     metalness: mat.metalness,
-    envMult: typeof tag === 'string' ? ENV_INTENSITY[tag] / ENV_INTENSITY.unitDielectric : 1,
+    envMult: typeof tag === 'string' ? ENV_INTENSITY[tag] / ENV_INTENSITY.unitDielectric : 0,
     mapped: !!mat.map && !!mesh.geometry.getAttribute('uv'),
     glint: isSunGlintMaterial(mat),
   };
@@ -317,6 +317,30 @@ describe('the merge groups what one draw cannot share, and refuses what it canno
     expect(two.map((g) => g.length)).toEqual([1, 1]);
     // And a caller that hands the merge both bakes in one group is told no, never drawn with the first's.
     expect(() => mergeRoleMeshes(pair({ map: texA }, { map: texB }), null)).toThrow(/state|distinct textured base|textured base/);
+  });
+  // GH-2210: one part tagged with an environment class and one not. Today's merge stamped the merged material with the class (any
+  // tagged part turns it on) and gave the untagged part a multiplier of 1, so it drew the full `unitDielectric` sky it never had.
+  const tagged = (cls: string): RolePart[] => {
+    const parts = pair();
+    parts[0].material.userData[ENV_USERDATA_KEY] = cls;
+    return parts;
+  };
+  it('a tagged and an untagged part are SPLIT into two draws; a caller that merges them anyway is refused', () => {
+    expect(mergeRefusal(tagged('unitMetal'))).toBeNull();
+    expect(planRoleMerge(tagged('unitMetal')).map((g) => g.map((p) => p.mesh.name))).toEqual([['a'], ['b']]);
+    expect(() => mergeRoleMeshes(tagged('unitMetal'), null)).toThrow(/environment class/);
+  });
+  it('two tagged parts (even of different classes) stay one draw, each with its own intensity; two untagged stay one draw, with none', () => {
+    const both = tagged('unitMetal');
+    both[1].material.userData[ENV_USERDATA_KEY] = 'unitDielectric';
+    expect(planRoleMerge(both).map((g) => g.length)).toEqual([2]);
+    const m = mergeRoleMeshes(both, null);
+    expect(m.material.userData[ENV_USERDATA_KEY]).toBe('unitDielectric');
+    const look = m.geometry.getAttribute(ROLE_LOOK_ATTRIBUTE);
+    expect([look.getZ(0), look.getZ(3)]).toEqual([2, 1]); // unitMetal 0.6 over 0.3; unitDielectric 1
+    const plain = mergeRoleMeshes(pair(), null);
+    expect(plain.material.userData[ENV_USERDATA_KEY]).toBeUndefined();
+    expect(plain.geometry.getAttribute(ROLE_LOOK_ATTRIBUTE).getZ(0), 'an untagged part wants no environment').toBe(0);
   });
   it('a part with no bake joins the group of a baked part of the same state', () => {
     expect(planRoleMerge(pair({ map: texA }, {})).map((g) => g.length)).toEqual([2]);
