@@ -114,6 +114,7 @@ import sys
 import bpy
 import bmesh
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -187,6 +188,25 @@ BARREL_Z_MAX = 0.08
 #: Above this many boundary-loop edges, a "cap" is not a small fix -- see
 #: the report for why this asset stays below it (largest loop: 85 edges).
 MAX_SANE_LOOP = 400
+
+#: GH-2281: two faces that lie in ONE plane and overlap draw at one depth, and float rounding picks the face per pixel.
+#: The instanced hull (matrix on the GPU) and its clone (matrix composed on the CPU) round differently, so they picked
+#: differently: a dark spot in PR 2142's Metal reading. This script made most of them itself: it cuts ONE welded Meshy mesh
+#: into parts and `_fill_holes` caps BOTH sides of every cut loop with the same triangles, so every seam carried two
+#: coincident caps (the shipped Lavi: hull/rubber 209 pairs, 2.96 m^2; hull/turret 40, 0.67 m^2; hull/barrel 14,
+#: 0.26 m^2; turret/barrel 17, 0.07 m^2), and Meshy's own stacked layers added 107 + 21 pairs inside hull_hull and
+#: hull_rubber. Three repairs, all in the EXPORT frame:
+#:   * a seam whose two parts never move apart (hull/rubber, turret/barrel) keeps ONE cap: `_drop_shared_caps`;
+#:   * the seam that turns (hull/turret) keeps both lids, each pulled into its own part by `SEAM_SINK_M`, so the hull's
+#:     lid and the turret's floor can never coincide at any traverse;
+#:   * inside one mesh, a triangle wholly covered by its plane-mates is dropped: `_dedupe_coplanar`.
+COPLANAR_DIST = 1e-4  # off-plane distance that still counts as one plane (0.1 mm; the shipped ties read 0 to 1e-7)
+COPLANAR_COS = 0.9999  # |cos| between the two face normals
+OVERLAP_MIN_AREA = 1e-6  # m^2 (1 mm^2, 2e-4 px^2 at zoom 1): below it is float32 rounding of a cut, not a fold
+WELD_DIST = 1e-6  # metres: two vertices this close are one
+TJ_DIST = 1e-5  # metres: a vertex this close to the inside of an edge is ON it
+SEAM_SINK_M = 0.01  # metres: how far the hull's lid drops and the turret's floor rises (and the inset), inside their own parts
+
 
 #: Track/wheel role cut (`hull` -> `rubber`), in the FINAL (scaled,
 #: +X-forward, ground-aligned) frame, metres -- see module docstring
@@ -270,7 +290,243 @@ def _trace_boundary_loops(bm):
     return loops
 
 
-def _fill_holes(ob, label):
+def _area2d(poly):
+    s = 0.0
+    for i, (x0, y0) in enumerate(poly):
+        x1, y1 = poly[(i + 1) % len(poly)]
+        s += x0 * y1 - x1 * y0
+    return s / 2
+
+
+def _ccw(poly):
+    return poly if _area2d(poly) >= 0 else poly[::-1]
+
+
+def _clip2d(subject, clipper):
+    """Sutherland-Hodgman: convex `subject` clipped by convex `clipper`, both counter-clockwise."""
+    out = list(subject)
+    for i, a in enumerate(clipper):
+        b = clipper[(i + 1) % len(clipper)]
+        inp, out = out, []
+        if not inp:
+            break
+        side = [(b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) for p in inp]
+        for j, p in enumerate(inp):
+            q, sp, sq = inp[(j + 1) % len(inp)], side[j], side[(j + 1) % len(inp)]
+            if sp >= 0:
+                out.append(p)
+            if (sp >= 0) != (sq >= 0):
+                t = sp / (sp - sq)
+                out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def _plane_frame(f):
+    n = f.normal.normalized()
+    ax = (f.verts[1].co - f.verts[0].co).normalized()
+    return f.verts[0].co.copy(), ax, n.cross(ax)
+
+
+def _flat(cos, frame):
+    o, ax, ay = frame
+    return _ccw([((c - o).dot(ax), (c - o).dot(ay)) for c in cos])
+
+
+def _is_cap(f, uv):
+    """A triangle `triangle_fill` made: every corner at Blender's unassigned UV (0, 0)."""
+    return all(l[uv].uv.length < 1e-9 for l in f.loops)
+
+
+def _coplanar_partners(f, faces, tree, skip):
+    """Every face of `faces` (not in `skip`, not `f`) in f's plane that overlaps it by more than `OVERLAP_MIN_AREA`,
+    with the overlap area."""
+    out = []
+    c = f.calc_center_median()
+    r = max((v.co - c).length for v in f.verts)
+    frame = _plane_frame(f)
+    a = _flat([v.co for v in f.verts], frame)
+    for _loc, _nrm, i, _d in tree.find_nearest_range(c, r + COPLANAR_DIST):
+        if i is None:
+            continue
+        g = faces[i]
+        if g is f or g in skip or g.calc_area() <= 0.0 or abs(f.normal.dot(g.normal)) < COPLANAR_COS:
+            continue
+        if any(abs((v.co - f.verts[0].co).dot(f.normal)) > COPLANAR_DIST for v in g.verts):
+            continue
+        area = abs(_area2d(_clip2d(a, _flat([v.co for v in g.verts], frame))))
+        if area > OVERLAP_MIN_AREA:
+            out.append((g, area))
+    return out
+
+
+def _covered(poly, others):
+    """Is convex `poly` covered by the union of the convex `others` (one 2D frame), to within `OVERLAP_MIN_AREA`?"""
+    rest = [poly]
+    for q in others:
+        rest = [piece for r in rest for piece in _convex_difference(r, q)]
+        if sum(abs(_area2d(r)) for r in rest) <= OVERLAP_MIN_AREA:
+            return True
+    return False
+
+
+def _drop_covered_faces(bm, uv, label):
+    """Delete every triangle already covered by the union of its plane-mates, caps first, then source faces from the
+    last index down, each against the faces still standing. A whole duplicated layer goes in one step this way, where
+    trimming it pair by pair would cut it into hundreds of pieces. Then weld the seams (no T-junctions)."""
+    bm.normal_update()
+    bm.verts.index_update()
+    bm.faces.index_update()
+    faces = list(bm.faces)
+    tree = BVHTree.FromPolygons([v.co.copy() for v in bm.verts], [[v.index for v in f.verts] for f in faces], all_triangles=False)
+    caps = [f for f in faces if uv is not None and _is_cap(f, uv)]
+    order = caps + [f for f in reversed(faces) if f not in set(caps)]
+    dropped = set()
+    for f in order:
+        if f.calc_area() <= 0.0:
+            continue
+        partners = _coplanar_partners(f, faces, tree, dropped)
+        if not partners:
+            continue
+        frame = _plane_frame(f)
+        if _covered(_flat([v.co for v in f.verts], frame), [_flat([v.co for v in g.verts], frame) for g, _a in partners]):
+            dropped.add(f)
+    local = {v for f in dropped for v in f.verts}
+    old_edges = {e for f in dropped for e in f.edges}
+    if dropped:
+        bmesh.ops.delete(bm, geom=list(dropped), context="FACES_ONLY")
+        loose = [e for e in old_edges if e.is_valid and not e.link_faces]
+        if loose:
+            bmesh.ops.delete(bm, geom=loose, context="EDGES")
+        stray = [v for v in local if v.is_valid and not v.link_faces]
+        if stray:
+            bmesh.ops.delete(bm, geom=stray, context="VERTS")
+        local = {v for v in local if v.is_valid}
+        local |= {w for v in local for f in v.link_faces for w in f.verts}
+        _repair_t_junctions(bm, local)
+        near = {f for v in local if v.is_valid for f in v.link_faces if len(f.verts) > 3}
+        if near:
+            bmesh.ops.triangulate(bm, faces=list(near), quad_method="BEAUTY", ngon_method="BEAUTY")
+    caps_dropped = sum(1 for f in caps if f in dropped)
+    print(f"[{label}] GH-2281: {len(dropped)} triangle(s) wholly covered by their plane-mates dropped ({caps_dropped} cap(s))")
+    return len(dropped)
+
+
+def _clip_half(poly, a, b):
+    """The part of convex `poly` on the left of the line a -> b (on the line included)."""
+    out = []
+    side = [(b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) for p in poly]
+    for j, p in enumerate(poly):
+        q, sp, sq = poly[(j + 1) % len(poly)], side[j], side[(j + 1) % len(poly)]
+        if sp >= 0:
+            out.append(p)
+        if (sp >= 0) != (sq >= 0):
+            t = sp / (sp - sq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def _convex_difference(p, q):
+    """Convex `p` minus convex `q` (both counter-clockwise): at most len(q) convex pieces, none overlapping `q`."""
+    pieces, rest = [], list(p)
+    for i, a in enumerate(q):
+        b = q[(i + 1) % len(q)]
+        if len(rest) < 3:
+            break
+        piece = _clip_half(rest, b, a)
+        if len(piece) >= 3 and abs(_area2d(piece)) > 1e-12:
+            pieces.append(piece)
+        rest = _clip_half(rest, a, b)
+    return pieces
+
+
+def _repair_t_junctions(bm, local_verts):
+    """Split every edge near `local_verts` that has one of them strictly inside it, and weld the split point to that
+    vertex, so the faces on both sides share it (a T-junction cracks under rasterisation). Returns the splits made."""
+    splits = 0
+    while True:
+        verts = [v for v in local_verts if v.is_valid]
+        edges = {e for v in verts for e in v.link_edges}
+        found = None
+        for e in edges:
+            a, b = e.verts
+            ab = b.co - a.co
+            length = ab.length
+            if length <= TJ_DIST:
+                continue
+            for v in verts:
+                if v is a or v is b:
+                    continue
+                t = (v.co - a.co).dot(ab) / (length * length)
+                if t * length <= TJ_DIST or (1.0 - t) * length <= TJ_DIST:
+                    continue
+                if (a.co + ab * t - v.co).length <= TJ_DIST:
+                    found = (e, a, t, v)
+                    break
+            if found:
+                break
+        if found is None:
+            return splits
+        e, a, t, v = found
+        _edge, nv = bmesh.utils.edge_split(e, a, t)
+        nv.co = v.co.copy()
+        local_verts.add(nv)
+        bmesh.ops.remove_doubles(bm, verts=[nv, v], dist=WELD_DIST)
+        splits += 1
+        if splits > 10000:
+            raise SystemExit("T-junction repair did not converge -- stop and look")
+
+
+def _dedupe_coplanar(ob, label):
+    """`_drop_covered_faces` on one object."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    dropped = _drop_covered_faces(bm, bm.loops.layers.uv.active, label)
+    bm.to_mesh(ob.data)
+    ob.data.update()
+    bm.free()
+    return dropped
+
+
+def _drop_shared_caps(drop_from, keep, label):
+    """Delete every cap triangle of `drop_from` that `keep`'s faces already cover (same plane, see `COPLANAR_DIST`). For a
+    seam whose two parts never move apart, the two caps of one cut loop face each other inside the joined shape and only
+    one is needed. A cap is made of loop vertices only (`triangle_fill`, no dissolve), so dropping it leaves no stray
+    vertex. Returns the number dropped."""
+    bm = bmesh.new()
+    bm.from_mesh(drop_from.data)
+    other = bmesh.new()
+    other.from_mesh(keep.data)
+    uv = bm.loops.layers.uv.active
+    bm.normal_update()
+    other.normal_update()
+    other.verts.index_update()
+    faces = list(other.faces)
+    tree = BVHTree.FromPolygons([v.co.copy() for v in other.verts], [[v.index for v in f.verts] for f in faces], all_triangles=False)
+    dropped = []
+    for f in bm.faces:
+        if uv is None or not _is_cap(f, uv) or f.calc_area() <= 0.0:
+            continue
+        partners = _coplanar_partners(f, faces, tree, set())
+        if not partners:
+            continue
+        frame = _plane_frame(f)
+        if _covered(_flat([v.co for v in f.verts], frame), [_flat([v.co for v in g.verts], frame) for g, _a in partners]):
+            dropped.append(f)
+    if dropped:
+        edges = {e for f in dropped for e in f.edges}
+        bmesh.ops.delete(bm, geom=dropped, context="FACES_ONLY")
+        loose = [e for e in edges if e.is_valid and not e.link_faces]
+        if loose:
+            bmesh.ops.delete(bm, geom=loose, context="EDGES")
+    bm.to_mesh(drop_from.data)
+    drop_from.data.update()
+    bm.free()
+    other.free()
+    print(f"[{label}] GH-2281: {len(dropped)} cap triangle(s) dropped where {keep.name} already covers the seam")
+    return len(dropped)
+
+
+def _fill_holes(ob, label, sink=0.0, inset=0.0):
     """Cap every closed boundary loop, one `triangle_fill` call per loop --
     NOT one call across the whole boundary edge set, which silently returns
     zero faces on this mesh's multi-island boundary (see module docstring).
@@ -290,6 +546,21 @@ def _fill_holes(ob, label):
                 f"[{label}] boundary loop of {len(loop_edges)} edges exceeds MAX_SANE_LOOP "
                 f"({MAX_SANE_LOOP}) -- this is not a small cap fix, stop and re-examine the cut"
             )
+        if sink or inset:
+            # GH-2281: pull the lid into its own part, so the other side's lid can never coincide with it. The sink
+            # (along z) parts the flat stretches; the inset (toward the loop's centre, in xy) parts the steep ones, which
+            # a z move alone leaves in their own plane.
+            ext = bmesh.ops.extrude_edge_only(bm, edges=loop_edges)
+            moved = {g for g in ext["geom"] if isinstance(g, bmesh.types.BMVert)}
+            cx = sum(v.co.x for v in moved) / len(moved)
+            cy = sum(v.co.y for v in moved) / len(moved)
+            for v in moved:
+                v.co.z += sink
+                r = ((v.co.x - cx) ** 2 + (v.co.y - cy) ** 2) ** 0.5
+                if r > inset:
+                    v.co.x -= (v.co.x - cx) * inset / r
+                    v.co.y -= (v.co.y - cy) * inset / r
+            loop_edges = [g for g in ext["geom"] if isinstance(g, bmesh.types.BMEdge) and all(v in moved for v in g.verts)]
         bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=loop_edges)
     remaining = sum(1 for e in bm.edges if len(e.link_faces) == 1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -442,8 +713,10 @@ def export():
     _delete_faces(hull_obj, _is_turret_face, invert=True)
     print(f"[mbt_lavi] pre-fill hull faces={len(hull_obj.data.polygons)} turret faces={len(turret_obj.data.polygons)}")
 
-    _fill_holes(turret_obj, "turret")
-    _fill_holes(hull_obj, "hull")
+    # GH-2281: the one seam that turns. Each lid sits SEAM_SINK_M inside its own part (model units here, before the bake).
+    # The turret's lid goes twice as far in as the hull's, so their steep stretches stay SEAM_SINK_M apart too.
+    _fill_holes(turret_obj, "turret", sink=SEAM_SINK_M / mpu, inset=2 * SEAM_SINK_M / mpu)
+    _fill_holes(hull_obj, "hull", sink=-SEAM_SINK_M / mpu, inset=SEAM_SINK_M / mpu)
     print(f"[mbt_lavi] post-fill hull faces={len(hull_obj.data.polygons)} turret faces={len(turret_obj.data.polygons)}")
 
     # Pivot, in the SOURCE (pre-rotation) coordinate frame -- rotated below
@@ -621,6 +894,14 @@ def export():
         ob["rl_role"] = role
         ob["rl_part"] = part
     # ------------------------------------------------------------------
+
+    # GH-2281: the static seams keep one cap each (the body's), then each mesh drops what its own plane-mates cover.
+    _drop_shared_caps(wheel_obj, hull_obj, "hull_rubber")
+    _drop_shared_caps(hull_obj, wheel_obj, "hull_hull")
+    _drop_shared_caps(metal_turret_obj, turret_obj, "turret_metal")
+    _drop_shared_caps(turret_obj, metal_turret_obj, "turret_hull")
+    for ob in (hull_obj, wheel_obj, turret_obj, metal_turret_obj):
+        _dedupe_coplanar(ob, ob.name)
 
     pivot_obj = bpy.data.objects.new("turret_pivot", None)
     pivot_obj.empty_display_size = 0.15
