@@ -94,7 +94,8 @@ describe('KDF vs Sarim (2026-10-14)', () => {
     // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
     // Re-pinned for GH-1360 S4 (each end stands in the assembly layout facing the other end): the spawn moved and nothing else (ids, types and sides
     // are the tables'; `tools/src/start_layout_s4.test.ts` pins facing, rows and the move bound). Was 3497186305 (beit) and 2673683950 (tel).
-    const want: Record<string, number> = { beit_sahwan_outskirts: 918580220, tel_marum: 1645840476 };
+    // Re-read for GH-1889 T3 (turret traverse, "B+C held"): the room fields Lavis, whose turret column folds into hash() from tick 0, so the hash moves with no change to the spawn; the T2 branch (dev) reads the old value. Were beit 918580220, tel 1645840476.
+    const want: Record<string, number> = { beit_sahwan_outskirts: 1683610703, tel_marum: 815361071 };
     for (const mapId of ['beit_sahwan_outskirts', 'tel_marum'] as const) {
       for (const factions of [undefined, ['kdf', 'kdf'] as const]) {
         const { sim, typeOf, map } = buildWorld(mapId);

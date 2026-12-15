@@ -2016,17 +2016,26 @@ describe('determinism of an idle unit beside a wall (1,800-tick replay, GH-2008)
 // - the flanker given no order: HOLD never fires (pin 759879820);
 // - the reader's gate read at 90 degrees for the tolerance: `gatedGunShots` 1.
 
-// TURRET_WORLD_PIN: born 2026-12-15 (GH-1889 T2), read from the first run on dev. T3 moves it on purpose (the traverse, its latch and its
-// column); say why in the commit that moves it.
-const TURRET_WORLD_PIN = 2691758853;
+// TURRET_WORLD_PIN: born 2026-12-15 (GH-1889 T2), read from the first run on dev.
+// Moved for GH-1889 T3 (turret traverse, "B+C held"), on purpose: the helper's Lavi now authors `turret_traverse_deg_s: 30`, so its turret
+// column and latch fold into hash() and its gun waits for its turret. Was 2691758853 (T2, dev's play). The reading moved with it: HOLD's
+// first 120 round left at tick 72 with the target 46.4 degrees off the hull on dev, and leaves at tick 85, 20.8 degrees off the hull with
+// the turret on it, under T3; Lavi rounds 4 (3 off the hull) became 3 (2 off the hull, each with the turret within the tolerance). The
+// slew (93.3) and both hull turns (141.5 and 90) did not move.
+const TURRET_WORLD_PIN = 2677074479;
+/** HOLD's first gun tick on dev (T2's reading): a literal, the shot T3 holds until the turret is on. */
+const TURRET_WORLD_DEV_FIRST_GUN_TICK = 72;
 
-describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
-  it('two runs agree, and the run holds a gated shot, a slew and a hull turn under a held target', () => {
+describe('determinism of a turret world (400-tick replay, GH-1889 T2, moved by T3)', () => {
+  it('two runs agree, the gun waits for its turret, and the run holds a slew and a hull turn under a held target', () => {
     const a = turretWorldRun();
     const b = turretWorldRun();
     expect(b.hash).toBe(a.hash);
     expect(a.holdFirstGunTick).toBeGreaterThan(0);
-    expect(a.holdFirstGunOffDeg).toBeGreaterThan(30);
+    // T3: the first round waits for the turret, and it still leaves well off the hull (the turret carried it, not the hull).
+    expect(a.holdFirstGunTick).toBeGreaterThan(TURRET_WORLD_DEV_FIRST_GUN_TICK);
+    expect(a.holdFirstGunOffDeg).toBeGreaterThan(TURRET_WORLD_FIRE_TOL_DEG);
+    expect(a.turretOffGunShots).toBe(0);
     expect(a.gatedGunShots).toBeGreaterThanOrEqual(2);
     expect(a.gatedGunShots).toBeLessThanOrEqual(a.gunShots);
     expect(TURRET_WORLD_FIRE_TOL_DEG).toBe(3);

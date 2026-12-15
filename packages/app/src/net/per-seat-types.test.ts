@@ -197,7 +197,8 @@ describe('per-seat unit types with no sim code (N2-P5, ruling L2)', () => {
     // Re-pinned 25 Oct 2026 for GH-421 Stage 2 (vehicle avoidance): the columns sepWait and sepLast join the hash and nothing else moved (with their hashArray lines removed the old values read back). Was 1696120804.
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old value reads back (watched). Was 1311563748.
     // Was 2458018554 before GH-1360 S1 (placeOnOpen refuses occupied tiles; the sandbox-seat spawn on beit moved).
-    expect(run('beit_sahwan_outskirts', 200, 'base').sim.hash()).toBe(1202024034);
+    // Re-read for GH-1889 T3 (turret traverse, "B+C held"): the room fields Lavis, whose turret column folds into hash() from tick 0, so the hash moves with no change to the spawn; the T2 branch (dev) reads the old value. Was 1202024034.
+    expect(run('beit_sahwan_outskirts', 200, 'base').sim.hash()).toBe(2370940945);
   });
 
   it("side 1's KDF units carry the patched HP and weapon; side 0's carry the base", () => {

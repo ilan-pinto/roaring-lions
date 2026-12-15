@@ -44,7 +44,8 @@ describe('buildMatchWorld', () => {
     // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
     // tel_marum re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Was 1799587932; beit did not move.
     // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 981645109 (beit) and 3872557148 (tel).
-    for (const [map, pin] of [['beit_sahwan_outskirts', 1503236578], ['tel_marum', 3967566699]] as const) {
+    // Re-read for GH-1889 T3 (turret traverse, "B+C held"): the room fields Lavis, whose turret column folds into hash() from tick 0, so the hash moves with no change to the spawn; the T2 branch (dev) reads the old value. Were beit 1503236578, tel 3967566699 (here and in PINS below).
+    for (const [map, pin] of [['beit_sahwan_outskirts', 1392567953], ['tel_marum', 1371322598]] as const) {
       const w = buildMatchWorld(config(map, ['kdf', 'kdf'], 20260727));
       for (let i = 0; i < 200; i++) w.sim.tick();
       expect(w.sim.hash()).toBe(pin);
@@ -197,7 +198,7 @@ describe("a standard room builds today's bytes", () => {
   // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
   // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was 701662394 (beit) and 2673683950 (tel).
   // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 981645109 (beit) and 3872557148 (tel), here and in the two kit pins below.
-  const PINS = [['beit_sahwan_outskirts', 1503236578], ['tel_marum', 3967566699]] as const;
+  const PINS = [['beit_sahwan_outskirts', 1392567953], ['tel_marum', 1371322598]] as const;
   const SEED = 20260727;
 
   it("kit 'matched' with empty tiers: the pins, and the roster registered once", () => {
@@ -336,7 +337,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was -156441548 (tel_marum) and -849905244 (wadi_tarfan).
     // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7), so the spawn moved and nothing else; with the two rows put back the old value reads back (watched). Was tel_marum 1199068857.
     // Re-pinned for GH-2023: the tel_marum Sarim table's fourteen Kornet teams stand in two lines of seven (dx 3, dy -10..-4 and 4..10) in place of three clusters at dx 1, so the spawn moved and nothing else; wadi_tarfan did not move. Was tel_marum 947148473.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', -837219501], ['wadi_tarfan', -1414091855]] as const;
+    // Re-read for GH-1889 T3 (turret traverse): the Lavis' turret column folds into the room's hash at tick 0. Were tel_marum -837219501, wadi_tarfan -1414091855.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', -1064876094], ['wadi_tarfan', 1183981404]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);
@@ -456,7 +458,8 @@ describe('buildMatchWorld: the flag set-up (GH-976 v2 WP4)', () => {
     expect(rowsOf(w).map((o) => [o.id, o.seconds, o.ground_only])).toEqual([['raid_flag_0', 30, undefined], ['raid_flag_1', 30, undefined]]);
     // LITERALS, read from the unmodified base (WP3's head, bec54b9e8, in its own worktree) before this PR's wiring existed, seed 1234, 600 ticks of matchTick.
     // The game-level witness is FLAG_V1_GAME_PIN (tools/src/backtest/versus-modes.test.ts), read at tick 1000.
-    for (const [map, hash, digest] of [['wadi_tarfan', 4094286178, 1894957395], ['rujm_sawda', 3676500717, 4064746163]] as const) {
+    // Re-read for GH-1889 T3 (turret traverse): the hashes moved by the Lavis' turret column; the runtime digests did not. Were wadi_tarfan 4094286178, rujm_sawda 3676500717.
+    for (const [map, hash, digest] of [['wadi_tarfan', 1737258257, 1894957395], ['rujm_sawda', 1049954956, 4064746163]] as const) {
       const v1 = buildMatchWorld(flagRoom(map, false));
       for (let i = 0; i < 600; i++) matchTick(v1);
       expect([v1.sim.hash(), v1.runtime?.digest()], map).toEqual([hash, digest]);

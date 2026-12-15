@@ -7,8 +7,8 @@ import { Sim, type SimEvent, type UnitTypeJson } from "./sim";
 // world, one reader: `determinism.test.ts` (`TURRET_WORLD_PIN`). The file name is not matched by vitest's `*.test.ts` glob on purpose, as
 // `idle-wall-world.test-helper.ts`.
 //
-// On dev (no turret column yet) it reads today's play: the gun fires on the tick its cooldown allows, whatever the hull points at. T3
-// adds `turret_traverse_deg_s: 30` to LAVI below (the shipped Lavi's number) and moves the pin on purpose, saying why.
+// T2 read it on dev, where the gun fired on the tick its cooldown allowed, whatever the hull pointed at. T3 (GH-1889, "B+C held") gives
+// LAVI below `turret_traverse_deg_s: 30` (the shipped Lavi's number), so its gun waits for its turret: the pin moved on purpose.
 //
 // The shape: a 40 x 28 open field, two side-0 Lavis and one side-1 flanker, nobody else:
 // - HOLD stands at (12.5, 14.5) facing east and is never ordered. The flanker comes into its sight from the north-east, about 45 degrees
@@ -43,7 +43,11 @@ const LAVI: UnitTypeJson = {
     crew: 4,
     suppression_resistance: 0.8,
   },
-  mobility: { speed_tiles_s: 1.1, turn_rate_deg_s: 40 },
+  mobility: {
+    speed_tiles_s: 1.1,
+    turn_rate_deg_s: 40,
+    turret_traverse_deg_s: 30,
+  },
   sensors: {
     optics: 1.2,
     sight_tiles: 12,
@@ -167,6 +171,8 @@ export interface TurretWorldRun {
   readonly holdFirstGunOffDeg: number;
   /** Gun shots from either Lavi with the target more than the fire tolerance off the hull: the shots B+C held gates. */
   readonly gatedGunShots: number;
+  /** Gun shots from either Lavi with the TURRET more than the fire tolerance off the bearing to the target: B+C held allows none. */
+  readonly turretOffGunShots: number;
   /** Gun shots from either Lavi at all. */
   readonly gunShots: number;
   /** How far the bearing to HOLD's gun target swept while it held one target (degrees): the slew a turret must follow. */
@@ -196,6 +202,7 @@ export function turretWorldRun(
   let holdFirstGunTick = -1;
   let holdFirstGunOffDeg = 0;
   let gatedGunShots = 0;
+  let turretOffGunShots = 0;
   let gunShots = 0;
   let holdSlewDeg = 0;
   let holdHeld = -1;
@@ -217,6 +224,12 @@ export function turretWorldRun(
       gunShots++;
       const off = offHull(e.shooter, e.target);
       if (off > TURRET_WORLD_FIRE_TOL_DEG) gatedGunShots++;
+      if (
+        deg(
+          fx.angleDiff(bearing(e.shooter, e.target), s.turretFacing[e.shooter]),
+        ) > TURRET_WORLD_FIRE_TOL_DEG
+      )
+        turretOffGunShots++;
       if (e.shooter === w.hold && holdFirstGunTick < 0) {
         holdFirstGunTick = e.tick;
         holdFirstGunOffDeg = off;
@@ -238,6 +251,7 @@ export function turretWorldRun(
     holdFirstGunTick,
     holdFirstGunOffDeg,
     gatedGunShots,
+    turretOffGunShots,
     gunShots,
     holdSlewDeg,
     marchTurnEngagedDeg,

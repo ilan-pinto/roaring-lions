@@ -73,13 +73,16 @@ describe('G-V1: a coin-only account in a versus room', () => {
 
   // Literals recorded by running this same world on origin/dev BEFORE the brigade room was removed (tick 0, then 300 ticks of
   // an idle room): the standard room is the room it was, byte for byte. An oracle takes literals, never the code's own output.
+  // Re-read for GH-1889 T3 (turret traverse): every room fields Lavis, whose turret column folds into hash() from tick 0, so all twelve
+  // moved, idle room or not; the T2 branch (dev) reads the old ones. Were, in row order, (2332184991, 546846075), (3811230471, 1057606393),
+  // (2837525470, 1746508014), (2988762410, 2932931478), (4135369040, 3795790516), (1200664289, 337093325).
   const BEFORE: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], string | undefined, number, number][] = [
-    ['tel_marum', ['kdf', 'kdf'], undefined, 2332184991, 546846075],
-    ['tel_marum', ['kdf', 'sarim'], undefined, 3811230471, 1057606393],
-    ['tel_marum', ['sarim', 'kdf'], undefined, 2837525470, 1746508014],
-    ['wadi_tarfan', ['kdf', 'kdf'], 'points', 2988762410, 2932931478],
-    ['milh_flats', ['kdf', 'kdf'], 'flag', 4135369040, 3795790516],
-    ['wadi_tarfan', ['kdf', 'kdf'], undefined, 1200664289, 337093325],
+    ['tel_marum', ['kdf', 'kdf'], undefined, 4221626754, 444532758],
+    ['tel_marum', ['kdf', 'sarim'], undefined, 1458465130, 3825943920],
+    ['tel_marum', ['sarim', 'kdf'], undefined, 4170613205, 869561669],
+    ['wadi_tarfan', ['kdf', 'kdf'], 'points', 508659641, 3840975277],
+    ['milh_flats', ['kdf', 'kdf'], 'flag', 3483125115, 3740438823],
+    ['wadi_tarfan', ['kdf', 'kdf'], undefined, 2455962840, 3629980908],
   ];
   for (const [map, factions, mode, t0, t300] of BEFORE) {
     it(`a standard room replays to the same state hash as before: ${map} ${factions.join('-')} ${mode ?? 'annihilation'}`, () => {
