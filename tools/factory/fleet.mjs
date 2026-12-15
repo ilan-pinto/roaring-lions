@@ -7,7 +7,8 @@
 //   node tools/factory/fleet.mjs --workers=<path.json> [--green-min=60] [--idle-min=60] [--blocked-min=30]
 //
 // workers.json is an array of { name, status_bucket, updated_at, connection_status?, needs_action?, holds_issue? }. With GITHUB_TOKEN and
-// GITHUB_REPOSITORY the open PRs into dev and their check runs are read too; without them only the workers are reported.
+// GITHUB_REPOSITORY the open PRs into dev, their check runs and their ci.yml runs are read too; without them only the workers are
+// reported. A green PR whose latest ci.yml run is a re-run (attempt 2 or later) is said to be one (GH-2408): report only.
 //
 // Node built-ins only (fetch is global in Node 22).
 
@@ -50,6 +51,36 @@ export function greenSince(checks) {
 }
 
 /**
+ * The ci.yml run that speaks for a PR's head: the newest `pull_request` run of that sha by creation time, or null.
+ * @param {{ head_sha?: string, event?: string, created_at?: string, run_attempt?: number }[]} runs
+ * @param {string | undefined} headSha
+ */
+export function latestCiRun(runs, headSha) {
+  if (!headSha || !Array.isArray(runs)) return null;
+  let best = null;
+  for (const r of runs) {
+    if (r.head_sha !== headSha || r.event !== 'pull_request') continue;
+    const t = Date.parse(r.created_at ?? '');
+    if (!Number.isFinite(t)) continue;
+    if (best === null || t > best.t) best = { t, r };
+  }
+  return best === null ? null : best.r;
+}
+
+/**
+ * GH-2408: the attempt number when the PR's latest ci.yml run is a re-run (attempt 2 or later), else null. A re-run of
+ * a pull_request workflow reuses its first attempt's merge commit, so its green says nothing about dev as it is now.
+ * @param {{ head_sha?: string, event?: string, created_at?: string, run_attempt?: number }[]} runs
+ * @param {string | undefined} headSha
+ * @returns {number | null}
+ */
+export function rerunAttempt(runs, headSha) {
+  const run = latestCiRun(runs, headSha);
+  const n = run?.run_attempt;
+  return typeof n === 'number' && n >= 2 ? n : null;
+}
+
+/**
  * A worker's flag, with its reason, or null.
  * @returns {string | null}
  */
@@ -70,8 +101,9 @@ export function workerFlag(w, nowMs, opts = {}) {
 
 /**
  * @param {{ workers: any[], prs: any[], nowMs: number, opts?: { blockedMin?: number, idleMin?: number, greenMin?: number } }} input
- *   a pr is { number, title, draft, user, labels: string[], base, head_sha, created_at, checks: [{ status, conclusion, completed_at }] }
- * @returns {{ idleWorkers: { name: string, reason: string }[], greenUnmergedPrs: { number: number, title: string, greenSince: string, greenMinutes: number, holds: string[] }[], markdown: string }}
+ *   a pr is { number, title, draft, user, labels: string[], base, head_sha, created_at, checks: [{ status, conclusion, completed_at }],
+ *   ciRuns?: [{ head_sha, event, created_at, run_attempt }] } (its ci.yml runs; absent or empty reads as no re-run)
+ * @returns {{ idleWorkers: { name: string, reason: string }[], greenUnmergedPrs: { number: number, title: string, greenSince: string, greenMinutes: number, holds: string[], rerunAttempt: number | null }[], markdown: string }}
  */
 export function fleetReport({ workers, prs, nowMs, opts = {} }) {
   const greenMin = opts.greenMin ?? DEFAULTS.greenMin;
@@ -87,7 +119,7 @@ export function fleetReport({ workers, prs, nowMs, opts = {} }) {
     if (since === null) continue;
     const minutes = Math.floor((nowMs - since) / MIN_MS);
     if (minutes <= greenMin) continue;
-    greenUnmergedPrs.push({ number: pr.number, title: pr.title, greenSince: new Date(since).toISOString(), greenMinutes: minutes, holds: holdReasons(pr) });
+    greenUnmergedPrs.push({ number: pr.number, title: pr.title, greenSince: new Date(since).toISOString(), greenMinutes: minutes, holds: holdReasons(pr), rerunAttempt: rerunAttempt(pr.ciRuns ?? [], pr.head_sha) });
   }
   const md = ['# Fleet report (dry run: nothing was sent, merged or labelled)', ''];
   md.push(`## Workers to look at (${idleWorkers.length} of ${workers.length})`, '');
@@ -97,7 +129,8 @@ export function fleetReport({ workers, prs, nowMs, opts = {} }) {
   if (greenUnmergedPrs.length === 0) md.push('None.');
   for (const p of greenUnmergedPrs) {
     const hold = p.holds.length > 0 ? ` DO NOT AUTO-MERGE (${p.holds.join('; ')})` : '';
-    md.push(`- PR ${p.number} "${p.title}": green for ${p.greenMinutes} minutes (since ${p.greenSince}).${hold}`);
+    const rerun = p.rerunAttempt === null ? '' : ` Green on a re-run, attempt ${p.rerunAttempt}: a re-run tests the old merge ref, not today's dev; push an empty commit to test against today's dev.`;
+    md.push(`- PR ${p.number} "${p.title}": green for ${p.greenMinutes} minutes (since ${p.greenSince}).${rerun}${hold}`);
   }
   return { idleWorkers, greenUnmergedPrs, markdown: `${md.join('\n')}\n` };
 }
@@ -115,6 +148,8 @@ async function openPrs(repo, token) {
   const out = [];
   for (const p of list) {
     const checks = (await github(`/repos/${repo}/commits/${p.head.sha}/check-runs?per_page=100`, token)).check_runs ?? [];
+    // GH-2408: the ci.yml runs of this head, for their run_attempt (a re-run tests the old merge ref).
+    const ciRuns = (await github(`/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${p.head.sha}&per_page=100`, token)).workflow_runs ?? [];
     out.push({
       number: p.number,
       title: p.title,
@@ -125,6 +160,7 @@ async function openPrs(repo, token) {
       head_sha: p.head.sha,
       created_at: p.created_at,
       checks,
+      ciRuns: ciRuns.map((r) => ({ head_sha: r.head_sha, event: r.event, created_at: r.created_at, run_attempt: r.run_attempt })),
     });
   }
   // The brief names PRs into dev; the promotion PR (base main) is read too so that it is marked, not dropped.

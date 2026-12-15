@@ -18,15 +18,20 @@ export interface FleetPr {
   head_sha?: string;
   created_at?: string;
   checks: FleetCheck[];
+  /** GH-2408: the PR head's ci.yml runs; absent or empty reads as no re-run. */
+  ciRuns?: FleetCiRun[];
 }
+export interface FleetCiRun { head_sha?: string; event?: string; created_at?: string; run_attempt?: number }
 export interface FleetOpts { blockedMin?: number; idleMin?: number; greenMin?: number }
 export interface FleetReport {
   idleWorkers: { name: string; reason: string }[];
-  greenUnmergedPrs: { number: number; title: string; greenSince: string; greenMinutes: number; holds: string[] }[];
+  greenUnmergedPrs: { number: number; title: string; greenSince: string; greenMinutes: number; holds: string[]; rerunAttempt: number | null }[];
   markdown: string;
 }
 export const DEFAULTS: { blockedMin: number; idleMin: number; greenMin: number };
 export function holdReasons(pr: Pick<FleetPr, 'title' | 'labels' | 'user' | 'base'>): string[];
 export function greenSince(checks: FleetCheck[]): number | null;
+export function latestCiRun(runs: FleetCiRun[], headSha: string | undefined): FleetCiRun | null;
+export function rerunAttempt(runs: FleetCiRun[], headSha: string | undefined): number | null;
 export function workerFlag(worker: FleetWorker, nowMs: number, opts?: FleetOpts): string | null;
 export function fleetReport(input: { workers: FleetWorker[]; prs: FleetPr[]; nowMs: number; opts?: FleetOpts }): FleetReport;
