@@ -6,7 +6,8 @@
 // completed `ci` run, whether to re-run that ONE job, and does it. It never re-runs a job whose steps ran, a superseded run (a
 // newer push to the same branch landed: the `dev-push` and `pr-N` concurrency groups cancel those, and the cancel is correct),
 // any other job, a main push (re-running a job re-runs its dependents, and `version`, which cuts a release on main, needs the
-// determinism legs), a run from a fork, or a run already at attempt MAX_RETRIES + 1.
+// determinism legs), a run from a fork, a run already at attempt MAX_RETRIES + 1, or (GH-2259) a run where another job ended
+// failed: that run is red whatever the macOS leg does, so the retry would spend a macOS runner, the short resource, for nothing.
 //
 // `decide` is pure and takes literals (tools/src/ci/macos-retry.test.ts). `main` reads the run, its jobs, the job's annotations
 // and the branch's newer runs from the API, and POSTs one job re-run. Node built-ins only, so the workflow needs no install.
@@ -23,6 +24,8 @@ export const TARGET_JOB = 'determinism (macos-latest)';
 export const MAX_RETRIES = 2;
 /** GitHub's annotation on a job no hosted runner picked up. */
 export const NOT_ACQUIRED = /was not acquired by Runner/;
+/** GH-2259: the job conclusions that make a run red whatever the macOS leg does. `cancelled` and `skipped` are not among them. */
+export const FAILED_CONCLUSIONS = ['failure', 'timed_out'];
 /** GitHub's annotation on a job a concurrency group cancelled for a newer run. */
 export const SUPERSEDED_NOTE = /higher priority waiting request/;
 /** Waits before the 2nd and 3rd try of an API call that failed with a retryable status. */
@@ -72,6 +75,9 @@ export function decide({ run, jobs, annotations, superseded }) {
   if (annotations.some((a) => SUPERSEDED_NOTE.test(a))) return skip('superseded: a concurrency group cancelled it for a newer run');
   if (superseded) return skip('superseded: a newer run of this branch exists');
   if (!annotations.some((a) => NOT_ACQUIRED.test(a))) return skip('no "not acquired by Runner" annotation');
+  // The target itself is `cancelled` by this line (checked above), so a filter over every job sees the others alone.
+  const failed = jobs.filter((j) => FAILED_CONCLUSIONS.includes(j.conclusion ?? '')).map((j) => j.name).sort();
+  if (failed.length > 0) return skip(`another job ended failed (${failed.join(', ')}): the run is red whatever ${TARGET_JOB} does`);
   return { action: 'rerun', jobId: job.id, reason: `${TARGET_JOB} was never acquired by a runner (attempt ${run.run_attempt})` };
 }
 

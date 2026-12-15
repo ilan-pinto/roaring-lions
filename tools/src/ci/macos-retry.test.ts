@@ -83,6 +83,25 @@ describe('decide', () => {
     expect(decide({ ...base, jobs: [otherNotAcquired, visual, MAC_NOT_ACQUIRED] })).toMatchObject({ action: 'rerun', jobId: 148476793152 });
   });
 
+  // GH-2259: the run is red whatever the macOS leg does, so a retry spends a macOS runner (the short resource) for nothing.
+  it('never when another job of the run ended failed or timed out, and the reason names it; a cancelled or skipped neighbour does not count', () => {
+    const VISUAL_FAILED = { id: 148476793400, name: 'visual', conclusion: 'failure', runner_id: 1000051506, steps: ELEVEN_STEPS };
+    const LINT_TIMED_OUT = { id: 148476793401, name: 'lint', conclusion: 'timed_out', runner_id: 1000051507, steps: ELEVEN_STEPS };
+    expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, WINDOWS_GREEN, VISUAL_FAILED] })).toEqual({
+      action: 'skip',
+      reason: 'another job ended failed (visual): the run is red whatever determinism (macos-latest) does',
+    });
+    expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, VISUAL_FAILED, LINT_TIMED_OUT, UBUNTU_GREEN] })).toEqual({
+      action: 'skip',
+      reason: 'another job ended failed (lint, visual): the run is red whatever determinism (macos-latest) does',
+    });
+    const VISUAL_CANCELLED = { ...VISUAL_FAILED, conclusion: 'cancelled' };
+    const VERSION_SKIPPED = { id: 148476793402, name: 'version', conclusion: 'skipped', runner_id: 0, steps: [] };
+    expect(decide({ ...base, jobs: [MAC_NOT_ACQUIRED, VISUAL_CANCELLED, VERSION_SKIPPED, UBUNTU_GREEN] })).toMatchObject({ action: 'rerun', jobId: 148476793152 });
+    // The cap is unchanged: it still decides first.
+    expect(decide({ ...base, run: { ...RUN, run_attempt: 3 }, jobs: [MAC_NOT_ACQUIRED, VISUAL_FAILED] }).reason).toContain('cap');
+  });
+
   it('never a main push (re-running a job re-runs its dependents, and `version` needs the determinism legs), another branch, or a fork', () => {
     expect(decide({ ...base, run: { ...RUN, head_branch: 'main' } }).action).toBe('skip');
     expect(decide({ ...base, run: { ...RUN, event: 'workflow_dispatch', head_branch: 'main' } }).action).toBe('skip');
