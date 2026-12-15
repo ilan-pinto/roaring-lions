@@ -145,10 +145,7 @@ describe('VR-05: foliage is scrub.1, off the KDF olive (arid and highland)', () 
     });
   }
 
-  it('leaves the procedural canopy and highland cover where the mock left them', () => {
-    expect([TERRAIN_THEMES.arid.leafDark, TERRAIN_THEMES.arid.leafMid, TERRAIN_THEMES.arid.leafLit]).toEqual(
-      ['olive.2', 'olive.1', 'olive.0'].map(paletteColor)
-    );
+  it('leaves the highland cover where the mock left it (the procedural canopy\'s leaf tones went with grove.ts: GH-2257, GH-2285)', () => {
     expect(TERRAIN_THEMES.highland.cover).toEqual(['olive.1', 'olive.2', 'olive.3'].map(paletteColor));
   });
 

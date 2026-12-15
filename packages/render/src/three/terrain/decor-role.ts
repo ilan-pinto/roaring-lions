@@ -30,16 +30,16 @@ const DECOR_ROLE_PALETTE: Record<DecorMeshRole, readonly string[]> = {
   // The UNTINTED foliage lift is olive.1, the same key a KDF uniform lifts to;
   // every theme overrides it with `scrub.1` through `decorColors` (VR-05), so
   // a unit in a grove is not olive on olive.
-  // OLIVE, not scrub. The procedural canopy this replaced shaded its leaves
-  // through `terrain-themes.ts`'s `leafDark`/`leafMid`/`leafLit` = olive.2/1/0
-  // -- a muted grey-green with three steps. `scrub` is a bright, saturated
+  // OLIVE, not scrub. The procedural canopy this replaced (`grove.ts`, deleted
+  // since, GH-2257) shaded its leaves olive.2/1/0, the theme's old leaf tones
+  // (retired, GH-2285) -- a muted grey-green with three steps. `scrub` is a bright, saturated
   // grass-green with only TWO, so mesh trees came out flat and vivid: the
   // project lead's word for it was "broccoli". Switching to olive restores the
   // hue the game already calls leaves AND gains a fourth shading step, so a
   // crown reads as rounded rather than as one lump of colour.
   foliage: sliceFrom('olive', 0),
-  // Woody stems. Starts at dust.3 to match the theme's own `trunkLit`
-  // (`#AC8248`) rather than one step darker, which left the lit side of a
+  // Woody stems. Starts at dust.3, the lit trunk tone the old canopy used
+  // (`#AC8248`; the theme field is retired, GH-2285) rather than one step darker, which left the lit side of a
   // trunk too close to its shadow to read as round.
   trunk: sliceFrom('dust', 3),
   // Warm brown stone, matching the terrain it sits on: `terrain-themes.ts`
