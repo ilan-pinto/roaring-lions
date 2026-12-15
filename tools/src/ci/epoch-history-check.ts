@@ -8,7 +8,8 @@
 // there to be the record, so a pull request that moves the record must write a line. Nothing stopped it from REWRITING an old one
 // instead (editing the number in the last line to match, say), which loses the record of why the previous value was what it was.
 // This check compares the history with the pull request's base: every line the base has must be in the pull request, unchanged
-// and in the same place; new lines may only follow them.
+// and in the same place; new lines may only follow them. Append a new `//` line; do not extend the last one: the history is wrapped, and
+// adding words to its last line changes that line, which fails exactly as rewriting it does.
 //
 // The base is `git merge-base <ref> HEAD`, as in twin-check.ts: on CI's merge commit that is the base tip; on a pull request's own
 // head (twin-check's GH-1939 fallback checks that out) it is where the branch left the base, so a line the base appended since is
@@ -112,7 +113,7 @@ export function runEpochHistoryCheck(argv: readonly string[], io: EpochHistoryIo
   }
   for (const p of v.problems) io.err(`[epoch-history] VIOLATION: ${p}`);
   if (v.problems.length > 0) {
-    io.err(`[epoch-history] FAIL: ${EPOCH_FILE}'s history is append-only. Put the old line back as it was, and say what changed in a NEW line after the last one.`);
+    io.err(`[epoch-history] FAIL: ${EPOCH_FILE}'s history is append-only. Put the old line back as it was, and append a new // line after the last one; do not extend the last one.`);
     return 1;
   }
   io.log(`[epoch-history] PASS: the base's history is unchanged; ${v.appended} line(s) appended`);

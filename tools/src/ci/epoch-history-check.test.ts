@@ -81,6 +81,13 @@ describe('runEpochHistoryCheck (GH-2278)', () => {
     expect(io.out.at(-1)).toBe('[epoch-history] PASS: the base\'s history is unchanged; 1 line(s) appended');
   });
 
+  it('RED: the last line extended rather than a new line appended, and the FAIL line says to append a new // line', () => {
+    const extended = withLines((ls) => { ls[lastAt] = `${ls[lastAt] ?? ''} And one more clause.`; });
+    const io = fakeIo(real, extended);
+    expect(runEpochHistoryCheck(['--base=origin/dev'], io)).toBe(1);
+    expect(io.out.at(-1)).toMatch(/append a new \/\/ line after the last one; do not extend the last one\.$/);
+  });
+
   it('no base (a push): skipped, out loud, as a notice on the run', () => {
     const io = fakeIo(real, editedLast); // even an edited file: there is nothing to compare it with
     expect(runEpochHistoryCheck(['--base='], io)).toBe(0);
