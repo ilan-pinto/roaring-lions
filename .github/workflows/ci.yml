@@ -86,6 +86,10 @@ jobs:
       # lists what a commercial build would leave out and removes nothing); this
       # is its unit test, fixtures as literals, so the rule cannot drift unseen.
       - run: python3 tools/test_commercial_asset_cut.py
+      # GH-2449: the art exporters read their git-ignored .blend sources from
+      # RL_BLEND_SOURCE_ROOT (else this checkout), never a home directory; the
+      # test also scans every tracked tools/**/*.py for a home-path literal.
+      - run: python3 tools/test_blend_source_root.py
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is

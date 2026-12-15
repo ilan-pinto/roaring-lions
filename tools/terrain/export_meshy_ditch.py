@@ -8,9 +8,10 @@ SOURCE (AI-generated, Meshy, disclosed per CONTRIBUTING.md):
     art/blend/terrain object/ditch/
         Meshy_AI_antitank_ditch_segmen_0902112836_image-to-3d-texture.blend
 
-`art/blend/` is gitignored and does not exist inside a worktree checkout, so
-SRC is an absolute path into the main repo's own untracked working directory
--- the same pattern `export_meshy_decor.py` and `export_meshy_camp.py` use.
+`art/blend/` is gitignored and local-only, so SRC is resolved by
+`tools/blend_source_root.py`: under RL_BLEND_SOURCE_ROOT when that is set, else
+under this repository (GH-2449) -- as `export_meshy_decor.py` and
+`export_meshy_camp.py` do.
 
 This is a SEPARATE script from `export_meshy_decor.py`, and deliberately so:
 that file's whole contract is "zero materials, zero images, every mesh node
@@ -202,12 +203,13 @@ sys.path.insert(0, os.path.join(TOOLS, "buildings"))
 
 from dimetric import metres_per_unit  # noqa: E402
 import textured  # noqa: E402  (tools/buildings/textured.py)
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 
 REPO = os.path.dirname(TOOLS)
 
-SRC = (
-    "/Users/ilpinto/dev/roaring-lions/art/blend/terrain object/ditch/"
-    "Meshy_AI_antitank_ditch_segmen_0902112836_image-to-3d-texture.blend"
+SRC = blend_source(
+    "art", "blend", "terrain object", "ditch",
+    "Meshy_AI_antitank_ditch_segmen_0902112836_image-to-3d-texture.blend",
 )
 
 _argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -333,7 +335,7 @@ def export():
     label = "ditch_0"
     out_path = os.path.join(OUT_DIR, f"{label}.glb")
 
-    bpy.ops.wm.open_mainfile(filepath=SRC)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SRC))
     meshes = _mesh_objects()
     if len(meshes) != 1 or meshes[0].name != "mesh_node":
         raise SystemExit(f"[{label}] expected exactly one 'mesh_node' object, "

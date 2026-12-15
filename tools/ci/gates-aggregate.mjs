@@ -11,7 +11,7 @@
 //
 // Slice map (old `gates` step -> new home):
 //   gates-static   pnpm audit, lint, typecheck, validate:data, portrait manifest, provenance register, commercial cut test,
-//                  encode:meshes --check, validate:ui, build, webgpu:bundle, twin check
+//                  blend source root test (GH-2449), encode:meshes --check, validate:ui, build, webgpu:bundle, twin check
 //   gates-test     pnpm test, as `vitest run --shard=k/N` (minus the files gates-heldout runs)
 //   gates-heldout  tools/src/tel_marum_heldout.test.ts alone (GH-2032: ~15 min of versus games, too long for a shard)
 //   gates-meshes   Blender install, validate:meshes
