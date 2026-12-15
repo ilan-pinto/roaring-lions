@@ -1287,22 +1287,24 @@ export function objectiveRepeatFailures(mission, file) {
  * trigger whose id is not a string and lets a repeated id overwrite the first, and `locales:en --check` compares against
  * that same function, so a dropped or merged line was invisible to both. The schema requires an objective's id but not a
  * trigger's, and nothing refused a repeat. So:
- *   - a trigger the player sees (not `remove`) with a `label`, and any trigger with a `say` line (the runtime speaks it
- *     whatever the kind), must have an id;
+ *   - a trigger with a `label` or a `say` line must have an id, whatever its kind: every trigger that fires emits a
+ *     `trigger` event (packages/sim/src/mission.ts), whose label the feed shows (`triggerLabel`, ui/mission-notice.ts)
+ *     and whose `say` the runtime speaks, a `remove` included;
  *   - objective ids are unique within the mission, and so are trigger ids (the two are separate tables).
- * Each failure names the mission file and the id.
+ * Each failure names the mission file and the id; a trigger with none is named `trigger_<index>`, the id it fires
+ * under, as `triggerLabelFailures` names it.
  */
 export function narrativeIdFailures(mission, file) {
   mustBeMissionObject(mission, 'narrativeIdFailures');
   const out = [];
-  const repeats = (items, what) => {
+  const repeats = (items, what, also) => {
     const seen = new Set();
     const said = new Set();
     for (const it of items) {
       const id = it?.id;
       if (typeof id !== 'string') continue;
       if (seen.has(id) && !said.has(id)) {
-        out.push(`${file}: ${what} id "${id}" is used twice; the locale catalogue keys ${what}s by id and keeps only the last`);
+        out.push(`${file}: ${what} id "${id}" is used twice; the locale catalogue keys ${what}s by id and keeps only the last${also}`);
         said.add(id);
       }
       seen.add(id);
@@ -1311,13 +1313,13 @@ export function narrativeIdFailures(mission, file) {
   const triggers = Array.isArray(mission.triggers) ? mission.triggers : [];
   for (const [i, t] of triggers.entries()) {
     if (typeof t?.id === 'string') continue;
-    const labelled = t?.do?.kind !== 'remove' && typeof t?.label === 'string';
+    const labelled = typeof t?.label === 'string';
     const speaks = typeof t?.say?.text === 'string';
     if (labelled || speaks) {
-      out.push(`${file}: trigger ${i} (${t?.do?.kind}) has ${labelled ? 'a label' : 'a say line'} and no id; the locale catalogue drops text with no id`);
+      out.push(`${file}: trigger "trigger_${i}" (${t?.do?.kind}) has ${labelled ? 'a label' : 'a say line'} and no id; the locale catalogue drops text with no id`);
     }
   }
-  repeats(Array.isArray(mission.objectives) ? mission.objectives : [], 'objective');
-  repeats(triggers, 'trigger');
+  repeats(Array.isArray(mission.objectives) ? mission.objectives : [], 'objective', '');
+  repeats(triggers, 'trigger', ", and the feed shows the first one's label whichever fires");
   return out;
 }

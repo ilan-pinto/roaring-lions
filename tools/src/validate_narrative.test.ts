@@ -308,7 +308,7 @@ describe('narrativeIdFailures (GH-2455)', () => {
       ],
     };
     expect(narrativeIdFailures(mission, 'm.json')).toEqual([
-      'm.json: trigger 1 (spawn) has a label and no id; the locale catalogue drops text with no id',
+      'm.json: trigger "trigger_1" (spawn) has a label and no id; the locale catalogue drops text with no id',
     ]);
     // the defect it guards: the line is not in the catalogue at all
     expect(englishMissionText(mission).triggers).toEqual({ a: 'Enemy commits' });
@@ -319,15 +319,24 @@ describe('narrativeIdFailures (GH-2455)', () => {
       triggers: [{ on, do: { kind: 'remove', group: 'g' }, say: { speaker: 'net', text: 'They are pulling back' } }],
     };
     expect(narrativeIdFailures(mission, 'm.json')).toEqual([
-      'm.json: trigger 0 (remove) has a say line and no id; the locale catalogue drops text with no id',
+      'm.json: trigger "trigger_0" (remove) has a say line and no id; the locale catalogue drops text with no id',
     ]);
   });
-  it('passes a trigger with no id that carries no text: a silent remove, or a remove with only a label', () => {
+  it('refuses a labelled remove trigger with no id: the feed shows its label too', () => {
+    const mission = {
+      objectives: [{ id: 'hold' }],
+      triggers: [{ on, do: { kind: 'remove', group: 'g' }, label: 'Families walked off' }],
+    };
+    expect(narrativeIdFailures(mission, 'm.json')).toEqual([
+      'm.json: trigger "trigger_0" (remove) has a label and no id; the locale catalogue drops text with no id',
+    ]);
+  });
+  it('passes a trigger with no id that carries no text, silent removes', () => {
     const mission = {
       objectives: [{ id: 'hold' }],
       triggers: [
         { on, do: { kind: 'remove', group: 'g' } },
-        { on, do: { kind: 'remove', group: 'g' }, label: 'Never shown' },
+        { on, do: { kind: 'remove', group: 'h' } },
       ],
     };
     expect(narrativeIdFailures(mission, 'm.json')).toEqual([]);
@@ -356,7 +365,7 @@ describe('narrativeIdFailures (GH-2455)', () => {
       ],
     };
     expect(narrativeIdFailures(mission, 'm.json')).toEqual([
-      'm.json: trigger id "wave" is used twice; the locale catalogue keys triggers by id and keeps only the last',
+      "m.json: trigger id \"wave\" is used twice; the locale catalogue keys triggers by id and keeps only the last, and the feed shows the first one's label whichever fires",
     ]);
   });
   it('keeps objective and trigger ids in separate tables, and reports every repeated id', () => {
