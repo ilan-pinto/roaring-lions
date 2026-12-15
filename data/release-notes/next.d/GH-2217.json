@@ -2,7 +2,6 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "The game no longer stutters the first time a vehicle is destroyed in a battle.",
-    "The first explosion of a battle no longer causes a brief stutter."
+    "The first vehicle death and the first explosion of a battle no longer cause a brief stutter."
   ]
 }
