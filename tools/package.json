@@ -15,6 +15,7 @@
     "computer:ladder": "tsx src/backtest/computer-ladder.ts",
     "computer:levels": "tsx src/backtest/computer-level-behaviour.ts",
     "commander:probe": "tsx src/backtest/commander-probe.ts",
+    "commander:census": "tsx src/backtest/commander-switch-census.ts",
     "s4:gate": "tsx src/backtest/s4-gate.ts",
     "versus:factor": "tsx src/backtest/versus-factor.ts",
     "versus:twin": "tsx src/backtest/versus-twin.ts",
