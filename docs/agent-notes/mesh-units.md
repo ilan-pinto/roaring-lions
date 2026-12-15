@@ -864,15 +864,26 @@ triangles, so every seam drew one surface twice. The instanced hull and its clon
 
 - **Static seams** (hull/tracks, turret/barrel) keep one cap: `_drop_shared_caps` drops the cap the other part already
   covers.
-- **The turret ring**, the one seam that turns, keeps both lids, each pulled 1 cm into its own part (`SEAM_SINK_M`) and
-  inset 1 cm (hull) and 2 cm (turret), so no traverse makes them coincide. **Only the ring moves**: the longest closed
-  loop, which the export asserts is one loop of the same length on both sides. Every other loop is a hole in the Meshy
-  skin that no other part shares, and a lid moved on one of those stands proud (the first cut lifted a 4-edge rear-roof
-  flap 12 mm, into `turret_metal`).
+- **The turret ring**, the one seam that turns, keeps both lids, and **only the turret's side moves**. The turret's floor
+  rises 1 cm (`TURRET_FLOOR_SINK_M`) and is inset 2 cm (`TURRET_FLOOR_INSET_M`); the corners of the turret's 13 skin
+  slivers that lie wholly on the ring rise 1 mm (`TURRET_RING_LIFT_M`), because the hull's lid, filled on the same loop,
+  repeats 8 of them back to back. All numbers are export-frame metres (x1.18 shipped). **The hull's lid stays exactly
+  where dev had it**: it runs forward under the barrel, out of the turret's shadow, and `export_lavi_camo.py` ray-casts
+  the Ambush Tank's camouflage net onto it. The first cut sank and inset it, and the net fell along the gun line by up to
+  11 cm, one vertex under the barrel's top, with 29 cells changing mesh. Lifting the WHOLE ring even 1 mm moved one net
+  vertex into `turret_hull` (a dev cell sits 0.26 mm from the net's 5 cm turret test); insetting the lid flat, or
+  dropping its 8 repeated caps, lowered the hull's top at the rim and flipped cells too.
+- **Only the ring moves**: the longest closed loop, which the export asserts is one 85-edge loop (`RING_EDGES`), strictly
+  the longest, on the same vertices on both sides. Every other loop is a hole in the Meshy skin that no other part
+  shares, and a lid moved on one of those stands proud (the first cut lifted a 4-edge rear-roof flap 12 mm, into
+  `turret_metal`).
 - **Inside each part**, `_dedupe_coplanar` drops a triangle its own plane-mates wholly cover.
 - **The guard** is `tools/src/lavi_coplanar.test.ts`. It pins the coplanar overlaps exactly, inside each part and
   between every pair of parts. It turns the turret to 37, 90 and 180 degrees about `turret_pivot` and requires 0 hull-turret
-  ties at each. It requires each live mesh's connected-component count to match dev's from before GH-2281.
+  ties at each (that would not catch dev's own defect, a tie at rest; the exact pins do: dev read 40). It requires each
+  live mesh's connected-component count to match dev's from before GH-2281. And it pins the camouflage net: the vertices
+  `mbt_lavi_camo` adds over `mbt_lavi`, per mesh, keep dev's count and x/z sums exactly, their y sums are pinned (347
+  vertices up to 2.6 mm higher than dev, none lower), and the net under the gun keeps dev's count and summed height.
   `mbt_lavi_camo` and `officer_armour` are cut from the shipped Lavi, so they inherit all of it, and the guard reads all three.
 
 **Open cut seams, and why they are safe.** The cap a static seam drops leaves that part's side of the loop open:

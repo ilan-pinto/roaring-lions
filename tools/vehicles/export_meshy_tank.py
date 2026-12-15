@@ -197,15 +197,30 @@ MAX_SANE_LOOP = 400
 #: 0.26 m^2; turret/barrel 17, 0.07 m^2), and Meshy's own stacked layers added 107 + 21 pairs inside hull_hull and
 #: hull_rubber. Three repairs, all in the EXPORT frame:
 #:   * a seam whose two parts never move apart (hull/rubber, turret/barrel) keeps ONE cap: `_drop_shared_caps`;
-#:   * the seam that turns (hull/turret) keeps both lids, each pulled into its own part by `SEAM_SINK_M`, so the hull's
-#:     lid and the turret's floor can never coincide at any traverse;
+#:   * the seam that turns (hull/turret) keeps both lids. The TURRET's floor is pulled up into the turret and in toward
+#:     the ring's centre by `TURRET_FLOOR_SINK_M` and `TURRET_FLOOR_INSET_M`, so it can never coincide with the hull's lid at any traverse. The hull's
+#:     lid keeps its HEIGHT: it runs forward under the barrel, out of the turret's shadow, and the Ambush Tank's
+#:     camouflage net is ray-cast onto it (`export_lavi_camo.py`); sinking it lowered that net along the gun line by up to
+#:     11 cm, under the barrel's top, and flipped 29 net cells' turret label (PR 2309 review). Filled on the ring loop
+#:     itself, 8 of its triangles repeat turret skin slivers whose three corners lie on that loop, back to back at rest,
+#:     so the TURRET's side of the ring rises `TURRET_RING_LIFT_M` instead: its bottom edge, which the net's 5 cm label
+#:     test cannot see. (Insetting the hull's lid, even flat, lowered the hull's top at the steep rear rim by up to 5 cm;
+#:     dropping the 8 caps lowered it by 30 cm; rotating their diagonals never converged. Each flipped net cells.);
 #:   * inside one mesh, a triangle wholly covered by its plane-mates is dropped: `_dedupe_coplanar`.
 COPLANAR_DIST = 1e-4  # off-plane distance that still counts as one plane (0.1 mm; the shipped ties read 0 to 1e-7)
 COPLANAR_COS = 0.9999  # |cos| between the two face normals
 OVERLAP_MIN_AREA = 1e-6  # m^2 (1 mm^2, 2e-4 px^2 at zoom 1): below it is float32 rounding of a cut, not a fold
 WELD_DIST = 1e-6  # metres: two vertices this close are one
 TJ_DIST = 1e-5  # metres: a vertex this close to the inside of an edge is ON it
-SEAM_SINK_M = 0.01  # metres: how far the hull's lid drops and the turret's floor rises (and the inset), inside their own parts
+TURRET_FLOOR_SINK_M = 0.01  # metres: how far the turret's floor rises into the turret (the hull's lid stays)
+TURRET_FLOOR_INSET_M = 0.02  # metres: how far it is inset toward the ring's centre (a 2 cm rise folded the ring's forward notch)
+# metres (export frame; 1.18 mm shipped): the corners of the turret's skin slivers that lie wholly on the ring rise this far,
+# so the slivers stand off the hull's lid: tens of steps of a 24-bit depth buffer under the orthographic camera's 1..300
+# range, against a tie that was float32 rounding. Only those corners move: lifting the whole ring (even 1 mm) moved the
+# turret's top at the rear rim, where one dev cell of the Ambush Tank's net sits 0.26 mm from its 5 cm turret-label test,
+# and that net vertex changed mesh (1 cm flipped 4).
+TURRET_RING_LIFT_M = 0.001
+RING_EDGES = 85  # the turret ring, one closed loop on each side of the cut; any other count means the cut changed
 
 
 #: Track/wheel role cut (`hull` -> `rubber`), in the FINAL (scaled,
@@ -526,7 +541,7 @@ def _drop_shared_caps(drop_from, keep, label):
     return len(dropped)
 
 
-def _fill_holes(ob, label, sink=0.0, inset=0.0, ring_record=None):
+def _fill_holes(ob, label, sink=0.0, inset=0.0, ring_record=None, ring_lift=0.0):
     """Cap every closed boundary loop, one `triangle_fill` call per loop --
     NOT one call across the whole boundary edge set, which silently returns
     zero faces on this mesh's multi-island boundary (see module docstring).
@@ -540,10 +555,15 @@ def _fill_holes(ob, label, sink=0.0, inset=0.0, ring_record=None):
     # GH-2281: the sink and inset move the turret RING only, the longest closed loop. Any other loop here is a hole in
     # the Meshy skin (a rear-roof flap on the turret, gaps in the hull) that no other part shares, and a moved lid on
     # one of those stands proud of the surface (the first cut moved a 4-edge flap's lid 12 mm out, into turret_metal).
-    closed_loops = [le for le, c in loops if c and len(le) >= 3]
-    ring = max(closed_loops, key=len) if (sink or inset) and closed_loops else None
+    closed_loops = sorted((le for le, c in loops if c and len(le) >= 3), key=len, reverse=True)
+    ring = closed_loops[0] if (sink or inset or ring_record is not None) and closed_loops else None
     if ring_record is not None:
-        ring_record[label] = len(ring) if ring is not None else 0
+        mw = ob.matrix_world
+        ring_record[label] = {
+            "edges": len(ring) if ring is not None else 0,
+            "next": len(closed_loops[1]) if len(closed_loops) > 1 else 0,
+            "verts": sorted({tuple(round(c, 5) for c in (mw @ v.co)) for e in (ring or []) for v in e.verts}),
+        }
     for loop_edges, closed in loops:
         if not closed or len(loop_edges) < 3:
             print(f"[{label}]   skip loop len={len(loop_edges)} closed={closed}")
@@ -553,7 +573,17 @@ def _fill_holes(ob, label, sink=0.0, inset=0.0, ring_record=None):
                 f"[{label}] boundary loop of {len(loop_edges)} edges exceeds MAX_SANE_LOOP "
                 f"({MAX_SANE_LOOP}) -- this is not a small cap fix, stop and re-examine the cut"
             )
-        if loop_edges is ring:
+        if loop_edges is ring and ring_lift:
+            # GH-2281: this part's skin slivers whose three corners all lie on the ring are exactly the triangles the
+            # other part's lid repeats back to back (its fill spans the same loop). Lift their corners, and only those:
+            # the rest of the ring stays where it was, so the camouflage net's turret test sees no other change.
+            ring_verts = {v for e in loop_edges for v in e.verts}
+            slivers = [f for f in bm.faces if all(v in ring_verts for v in f.verts)]
+            lifted = {v for f in slivers for v in f.verts}
+            for v in lifted:
+                v.co.z += ring_lift
+            print(f"[{label}] GH-2281: {len(slivers)} skin sliver(s) with every corner on the ring; {len(lifted)} ring vertices lifted")
+        if loop_edges is ring and (sink or inset):
             # GH-2281: pull the lid into its own part, so the other side's lid can never coincide with it. The sink
             # (along z) parts the flat stretches; the inset (toward the loop's centre, in xy) parts the steep ones, which
             # a z move alone leaves in their own plane.
@@ -720,14 +750,29 @@ def export():
     _delete_faces(hull_obj, _is_turret_face, invert=True)
     print(f"[mbt_lavi] pre-fill hull faces={len(hull_obj.data.polygons)} turret faces={len(turret_obj.data.polygons)}")
 
-    # GH-2281: the one seam that turns. Each lid sits SEAM_SINK_M inside its own part (model units here, before the bake).
-    # The turret's lid goes twice as far in as the hull's, so their steep stretches stay SEAM_SINK_M apart too.
+    # GH-2281: the one seam that turns. The turret's floor rises TURRET_FLOOR_SINK_M into the turret and is inset
+    # TURRET_FLOOR_INSET_M, and its ring-only skin slivers rise TURRET_RING_LIFT_M (model units here, before the bake), so
+    # nothing on the turret's side coincides with the hull's lid. The hull's lid does not move: the camo net is ray-cast
+    # onto it (see the GH-2281 block above).
     rings = {}
-    _fill_holes(turret_obj, "turret", sink=SEAM_SINK_M / mpu, inset=2 * SEAM_SINK_M / mpu, ring_record=rings)
-    _fill_holes(hull_obj, "hull", sink=-SEAM_SINK_M / mpu, inset=SEAM_SINK_M / mpu, ring_record=rings)
-    if not rings["turret"] or rings["turret"] != rings["hull"]:
-        raise SystemExit(f"GH-2281: the turret ring is not one loop shared by both sides ({rings}); stop and re-examine the cut")
-    print(f"GH-2281: the turret ring is one {rings['turret']}-edge loop on both sides; only it is sunk and inset")
+    _fill_holes(
+        turret_obj, "turret", sink=TURRET_FLOOR_SINK_M / mpu, inset=TURRET_FLOOR_INSET_M / mpu, ring_record=rings, ring_lift=TURRET_RING_LIFT_M / mpu
+    )
+    _fill_holes(hull_obj, "hull", ring_record=rings)
+    for side in ("turret", "hull"):
+        r = rings[side]
+        if r["edges"] != RING_EDGES or r["next"] >= r["edges"]:
+            raise SystemExit(
+                f"GH-2281: the {side}'s longest loop has {r['edges']} edges (next {r['next']}); the ring is "
+                f"{RING_EDGES} and must be strictly the longest. Stop and re-examine the cut"
+            )
+    if rings["turret"]["verts"] != rings["hull"]["verts"]:
+        raise SystemExit("GH-2281: the turret's ring and the hull's ring are not the same loop of vertices; stop and re-examine the cut")
+    print(
+        f"GH-2281: the turret ring is one {RING_EDGES}-edge loop, the longest on both sides (next: turret "
+        f"{rings['turret']['next']}, hull {rings['hull']['next']}), on the same {len(rings['hull']['verts'])} vertices; "
+        f"the turret's edge and floor rise, the hull's lid stays"
+    )
     print(f"[mbt_lavi] post-fill hull faces={len(hull_obj.data.polygons)} turret faces={len(turret_obj.data.polygons)}")
 
     # Pivot, in the SOURCE (pre-rotation) coordinate frame -- rotated below

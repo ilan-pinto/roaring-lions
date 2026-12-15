@@ -9,15 +9,18 @@
  *     turret/barrel 17);
  *   - inside `hull_hull` (107 pairs) and `hull_rubber` (21): caps laid over folds of the skirt and deck, and Meshy's own
  *     stacked layers.
- * The exporter now keeps one cap at a static seam, sinks and insets both lids at the turret ring (the one seam that turns),
- * and drops every triangle its own plane-mates wholly cover. What is left is PARTIAL overlap between Meshy source faces
+ * The exporter now keeps one cap at a static seam; at the turret ring (the one seam that turns) it lifts and insets the
+ * turret's floor and lifts the corners of the turret's skin slivers that lie wholly on the ring, and the hull's lid stays
+ * put; and it drops every triangle its own plane-mates wholly cover. What is left is PARTIAL overlap between Meshy source faces
  * (mostly the deck under the engine plate at 0.52 m, hidden from the 30 degree camera), PINNED EXACTLY below: a change
  * that moves a count changes its pin in the same commit, and says why. `mbt_lavi_camo` and `officer_armour` carry the
  * same hull because both are cut from the shipped `mbt_lavi.glb`.
  *
- * Two more checks. The turret turns, so the hull/turret pins hold at three more yaws about `turret_pivot`, not only at
- * the export's rest pose. And the seam work moves only the turret ring: each live mesh keeps its connected-component
- * count from before GH-2281 (a lid moved on the wrong loop once lifted a rear-roof flap into `turret_metal`).
+ * Three more checks. The turret turns, so the hull/turret pins hold at three more yaws about `turret_pivot`, not only at
+ * the export's rest pose. The seam work moves only the turret ring: each live mesh keeps its connected-component count
+ * from before GH-2281 (a lid moved on the wrong loop once lifted a rear-roof flap into `turret_metal`). And the Ambush
+ * Tank's camouflage net, which `export_lavi_camo.py` ray-casts onto the Lavi's hull and turret, keeps dev's partition and
+ * height: sinking the hull's ring lid once lowered it along the gun line by up to 11 cm, under the barrel's top.
  *
  * The oracle is independent of the exporter: its own reader, its own polygon clip, and literal thresholds (it imports
  * nothing from the code under test). It reads the GLBs under `art/meshes/vehicles/`, in the shipped 1.18x frame, and puts
@@ -36,14 +39,14 @@ const MESHES = ['hull_hull', 'hull_rubber', 'turret_hull', 'turret_metal'] as co
 /**
  * Overlapping coplanar pairs per live mesh and per pair of meshes, the same for all three vehicles. The shipped Lavi
  * before GH-2281 read hull_hull 107, hull_rubber 21, hull_hull x hull_rubber 209, hull_hull x turret_hull 40,
- * hull_hull x turret_metal 14, turret_hull x turret_metal 17. These are what is left (see the header); none may rise.
+ * hull_hull x turret_metal 14, turret_hull x turret_metal 17. These are what is left (see the header), pinned exactly.
  * The hull/turret seam, the one that turns, reads 0 and must stay 0.
  */
 const PINNED: Record<string, number> = {
   hull_hull: 31,
   'hull_hull x hull_rubber': 0,
   'hull_hull x turret_hull': 0,
-  'hull_hull x turret_metal': 4,
+  'hull_hull x turret_metal': 0,
   hull_rubber: 3,
   'hull_rubber x turret_hull': 0,
   'hull_rubber x turret_metal': 0,
@@ -57,7 +60,11 @@ const PINNED: Record<string, number> = {
  * and after GH-2281; pinned so they cannot grow.
  */
 const PINNED_BY_ID: Partial<Record<(typeof IDS)[number], Record<string, number>>> = { officer_armour: { turret_metal: 34 } };
-/** Turret yaws, degrees about `turret_pivot`'s up axis, at which the turret must still tie with no hull face. */
+/**
+ * Turret yaws, degrees about `turret_pivot`'s up axis, at which the turret must still tie with no hull face. This guards
+ * the FIX at every traverse; it would not have caught dev's own defect, which is a tie at the rest pose (0 degrees) that
+ * the exact pins above catch instead (`hull_hull x turret_hull` read 40 on dev).
+ */
 const TURRET_YAWS = [37, 90, 180] as const;
 /** Vertices this close (metres, per axis) are one vertex when counting connected components. */
 const WELD = 1e-5;
@@ -70,6 +77,32 @@ const COMPONENTS: Record<(typeof IDS)[number], Record<string, number>> = {
   mbt_lavi_camo: { hull_hull: 270, hull_rubber: 15, turret_hull: 113, turret_metal: 5 },
   officer_armour: { hull_hull: 16, hull_rubber: 15, turret_hull: 3, turret_metal: 14 },
 };
+/**
+ * The Ambush Tank's camouflage net: per mesh, the vertices `mbt_lavi_camo` adds over the shipped `mbt_lavi` (net, scrim
+ * and tufts; welded at `WELD`, matched at `NET_MATCH`), their count, and the sum of their coordinates in metres in the
+ * vehicle frame. A count moving is a face changing mesh (it stops or starts turning with the turret); a sum moving by
+ * `NET_SUM_TOL` is the net changing shape (one vertex 1.5 cm lower moves sum y by 0.015).
+ *
+ * Counts and the x and z sums are dev's (`origin/dev` at ab0fb0bfb) exactly. The y sums are this commit's: against dev,
+ * 347 vertices stand higher, by at most 2.6 mm, and none lower. They sit near the turret's rim, where the lifted turret
+ * floor and sliver corners show through the Meshy shell from above and the net's cone dilation spreads them (dev's y sums:
+ * hull_hull 8243.88287, turret_hull 4707.67470). The first cut of GH-2281, which sank the hull's lid, read 4710 / 1820
+ * vertices and hull_hull y 8166.576, 77 m lower.
+ */
+const NET: Record<'hull_hull' | 'turret_hull', { count: number; sum: V3 }> = {
+  hull_hull: { count: 4741, sum: [-2849.31582, 8244.01543, -137.48723] },
+  turret_hull: { count: 1805, sum: [-1595.30835, 4707.70401, -11.35651] },
+};
+/**
+ * The net under the gun: every net vertex inside the plan footprint of the gun (the `turret_metal` triangles wholly
+ * forward of `turret_hull`'s front), as dev built it, count and sum of heights. The net drapes over the glacis below the
+ * barrel there, and the first cut of GH-2281 dropped it by 1.15 m in sum, one vertex to 2.055 m inside the barrel.
+ */
+const NET_UNDER_GUN = { count: 64, sumY: 128.76836 };
+/** Metres, per axis: a camo vertex this close to a host vertex of the same mesh is the host's, not the net's. */
+const NET_MATCH = 2e-4;
+/** Metres: the tolerance on each coordinate sum (float32 rounding over a few thousand vertices). */
+const NET_SUM_TOL = 1e-3;
 /** |cos| between two face normals above which they are one plane's. */
 const PARALLEL_COS = 0.9999;
 /** Off-plane distance, metres, that still counts as one plane (0.1 mm). */
@@ -202,6 +235,50 @@ function readTriangles(file: string, turretYaw = 0): Map<string, Tri[]> {
 }
 
 /** Connected components of a triangle set, its vertices welded at `WELD`. */
+/** Each distinct vertex of a mesh (welded at `WELD`). */
+function vertices(tris: readonly Tri[]): V3[] {
+  const seen = new Map<string, V3>();
+  for (const t of tris) for (const p of t.p) seen.set(p.map((c) => Math.round(c / WELD)).join(','), p);
+  return [...seen.values()];
+}
+
+/** The vertices of `camo` that no vertex of `host` sits on, within `NET_MATCH` per axis. */
+function addedVertices(camo: readonly Tri[], host: readonly Tri[]): V3[] {
+  const cell = (c: number) => Math.floor(c / 1e-3);
+  const grid = new Map<string, V3[]>();
+  for (const p of vertices(host)) {
+    const k = p.map(cell).join(',');
+    const list = grid.get(k) ?? [];
+    list.push(p);
+    grid.set(k, list);
+  }
+  const onHost = (p: V3): boolean => {
+    const [cx, cy, cz] = p.map(cell);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const q of grid.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? [])
+            if (Math.abs(p[0] - q[0]) <= NET_MATCH && Math.abs(p[1] - q[1]) <= NET_MATCH && Math.abs(p[2] - q[2]) <= NET_MATCH)
+              return true;
+    return false;
+  };
+  return vertices(camo).filter((p) => !onHost(p));
+}
+
+/** The highest point of `tris` straight above or below (x, z) (glTF is Y-up), or -Infinity where none lies. */
+function topAt(tris: readonly Tri[], x: number, z: number): number {
+  let best = -Infinity;
+  for (const { p: [a, b, c] } of tris) {
+    const d = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
+    if (Math.abs(d) < 1e-14) continue;
+    const u = ((x - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (z - a[2])) / d;
+    const v = ((b[0] - a[0]) * (z - a[2]) - (x - a[0]) * (b[2] - a[2])) / d;
+    if (u < 0 || v < 0 || u + v > 1) continue;
+    best = Math.max(best, a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]));
+  }
+  return best;
+}
+
 function components(tris: readonly Tri[]): number {
   const id = new Map<string, number>();
   const up: number[] = [];
@@ -369,4 +446,23 @@ describe('GH-2281: the Lavi line draws no surface twice beyond its pins', () => 
       expect(found).toEqual(COMPONENTS[id]);
     });
   }
+
+  it("mbt_lavi_camo: the camouflage net keeps dev's partition and its height, and dev's height exactly under the gun", () => {
+    const camo = readTriangles(`${REPO}art/meshes/vehicles/mbt_lavi_camo.glb`);
+    const host = readTriangles(`${REPO}art/meshes/vehicles/mbt_lavi.glb`);
+    const added = new Map<string, V3[]>();
+    for (const name of ['hull_hull', 'turret_hull'] as const) {
+      const net = addedVertices(camo.get(name) ?? [], host.get(name) ?? []);
+      added.set(name, net);
+      const sum = [0, 1, 2].map((i) => net.reduce((s, p) => s + p[i], 0));
+      expect(net.length, `${name}: net vertices`).toBe(NET[name].count);
+      for (let i = 0; i < 3; i++) expect(Math.abs(sum[i] - NET[name].sum[i]), `${name}: sum of axis ${i}`).toBeLessThan(NET_SUM_TOL);
+    }
+    const front = Math.max(...vertices(host.get('turret_hull') ?? []).map((p) => p[0]));
+    const gun = (camo.get('turret_metal') ?? []).filter((t) => t.p.every((p) => p[0] > front));
+    expect(gun.length).toBeGreaterThan(50);
+    const under = [...added.values()].flat().filter((p) => Number.isFinite(topAt(gun, p[0], p[2])));
+    expect(under.length, 'net vertices under the gun').toBe(NET_UNDER_GUN.count);
+    expect(Math.abs(under.reduce((s, p) => s + p[1], 0) - NET_UNDER_GUN.sumY), 'their heights').toBeLessThan(NET_SUM_TOL);
+  });
 });
