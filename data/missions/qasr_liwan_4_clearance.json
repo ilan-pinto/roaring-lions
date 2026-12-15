@@ -29,6 +29,7 @@
     ]
   },
   "briefing": "The shaft mouth is in the clinic yard, inside the compound's west wall, and their east position sits three tiles off the clinic itself. Six people are in the forecourt south of the clinic, and a firing position covers their gate. Take the yard and stand the engineers beside the shaft to bring it down, and walk five of the six out by the south gate to the refuge. People first or yard first is yours; the yard first stops the crews coming up under you. Rifles and the tank's coaxial gun are free beside the clinic; its main gun, the carrier's cannon and the AT missile are not, and every round that misses the east position is billed.",
+  "aftermath": "The shaft had been the mouth of something older: routes under the shore quarter, running toward the Cut.",
   "debrief": {
     "victory": {
       "speaker": "idit",

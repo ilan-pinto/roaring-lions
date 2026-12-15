@@ -269,6 +269,12 @@ describe('parseCommander', () => {
     expect(commander.people.idit).toEqual({ name: 'Idit Zohar', plate: 'Zohar', portrait: 'idit_zohar.png' });
   });
 
+  it('reads Gal Sela, who has a plate and no portrait yet (GH-2176)', () => {
+    expect(commander.people.gal).toEqual({ name: 'Gal Sela', plate: 'Sela' });
+    // A fixture without her still parses: the type keeps her optional.
+    expect(parseCommander({ people: { shai: { name: 'S', plate: 'P' }, idit: { name: 'I', plate: 'Q' } }, ranks: [{ rank: 'R', stars: 1 }] }).people.gal).toBeUndefined();
+  });
+
   it('carries an unresolved portrait file name through untouched -- resolving it to a URL is not this module\'s job', () => {
     expect(parseCommander(commanderJson).people.shai.portrait).toBe('shai_hammai.png');
     expect(parseCommander({ people: { shai: { name: 'S', plate: 'P' }, idit: { name: 'I', plate: 'Q' } }, ranks: [{ rank: 'R', stars: 1 }] }).people.shai.portrait).toBeUndefined();

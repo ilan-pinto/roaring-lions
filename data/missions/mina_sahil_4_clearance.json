@@ -28,11 +28,11 @@
       "civ.hostages_recovered"
     ]
   },
-  "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. They name eight of the people taken at First Light, who walk to the north crossing, four now and four at three minutes. Bring the squads in the square, the tank at the ring junction and the carrier on the south quay back over the Line, losing none. The eight come in once one of ours is within four tiles, so someone stands over the north crossing, twice. West of the Line a heavy round is three Conduct, and the two smoke screens for the crossings cost none. The square you took is on the far side now: bring everyone across, and answer nothing into the houses.",
+  "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. Eight of the people taken at First Light are being walked to the north crossing, four now and four at three minutes. Bring the squads in the square, the tank at the ring junction and the carrier on the south quay back over the Line, losing none. The eight come in once one of ours is within four tiles, so someone stands over the north crossing, twice. West of the Line a heavy round is three Conduct, and the two smoke screens for the crossings cost none. The square you took is on the far side now: bring everyone across, and answer nothing into the houses.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. They name eight of the people taken at First Light, who walk to the north crossing, four now and four at three minutes."
+      "text": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. Eight of the people taken at First Light are being walked to the north crossing, four now and four at three minutes."
     },
     {
       "id": "mission",
@@ -51,12 +51,12 @@
   "aftermath": "At the hour the firing along the Line stopped, and by evening it had not started again. It was a stop, and nobody said it was more. The brigade stood on its side of the Line with the city on the other, and nobody knew for how long.",
   "debrief": {
     "victory": {
-      "speaker": "idit",
+      "speaker": "gal",
       "text": "At least six came in at the north crossing, and everything we had forward is behind the Line. I have the count, and I will say it."
     },
     "defeat": {
       "speaker": "shai",
-      "text": "Not today. The terms asked three things of us at the Line, and we did not bring all three."
+      "text": "Not today. Three things were asked of us at the Line, and we did not bring all three."
     }
   },
   "starting_force": [
@@ -164,7 +164,7 @@
         "text": "Everyone is behind the Line. Nothing of ours stands west of it."
       },
       "say_on_fail": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "We have lost one of the forward four. The terms were for everything of ours, and that one is not coming back across."
       }
     },
@@ -190,7 +190,7 @@
       "clock": false,
       "text": "Bring six of the eight to the refuge behind the Line by the hour",
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Six in from the north crossing. Whoever is still at the handover has until the hour, and it is the same walk."
       },
       "say_on_fail": {
@@ -223,8 +223,8 @@
       "clock": false,
       "text": "Bring all eight to the refuge by the hour",
       "say": {
-        "speaker": "idit",
-        "text": "All eight are in. That is every one the terms named."
+        "speaker": "gal",
+        "text": "All eight are in."
       }
     }
   ],
@@ -310,7 +310,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Three out of the south end of the coast road, for the carrier on the south quay. It is the nearest of ours to them."
         }
       },
@@ -326,7 +326,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Four from the harbour side for the middle crossing. They want the crossing, not the square."
         }
       },
@@ -348,7 +348,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Four up from the south for the south crossing, and a missile team with them. That is the last probe I expect before the hour."
         }
       }
@@ -368,7 +368,7 @@
         "to": "handover"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The first four are walking to the north crossing from the harbour mouth. Nobody is walking with them."
       }
     },
@@ -385,7 +385,7 @@
         "to": "handover"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Four more, walking to the north crossing. They come in the same way the first four did."
       }
     },
@@ -456,7 +456,7 @@
         "kind": "spawn"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "That is the cell from the harbour mouth, on the road from the square."
       }
     },

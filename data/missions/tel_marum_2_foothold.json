@@ -17,6 +17,7 @@
       "text": "There is no start line tonight, so there is no pass. Whatever is still standing on that slope is waiting for the next attempt."
     }
   },
+  "dispatch": "Before light the net ran the battalion's roll, as it did every morning on this front. \"One.\" \"Two.\" \"Three.\" Each company answered Gal Sela in turn, and the battalion went up the valley to the start line.",
   "briefing": "The picture says the battery cannot see past the wall — it doesn't have to. It fires wherever the Sarim line can see, and the best eyes on that ground belong to the man on the west shelf. Hold the approach while the engineers mark the start line, and burn the cache in the draw that feeds the wall's pockets. Kill him and the shelling slackens — he is not the only pair of eyes on that ground, so do not expect it to stop. The slope climbs in three terraces, and each riser hides the ground at its foot from the one above: pick your ground before you are made to.",
   "briefing_sections": [
     {"id": "situation", "text": "The picture says the battery cannot see past the wall — it doesn't have to. It fires wherever the Sarim line can see, and the best eyes on that ground belong to the man on the west shelf."},
@@ -94,7 +95,7 @@
       "text": "Burn the ammunition cache in the draw below the wall inside five minutes",
       "say": {
         "speaker": "idit",
-        "text": "That cache was feeding the pockets on the wall. They fight on what is left in their pouches now."
+        "text": "That cache was feeding the pockets on the wall, and it is the same stock we found in the routes under Deir Amun. It goes in the FERRY file. They fight on what is left in their pouches now."
       },
       "say_on_fail": {
         "speaker": "shai",

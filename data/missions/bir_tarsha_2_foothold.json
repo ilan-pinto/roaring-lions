@@ -29,6 +29,7 @@
     ]
   },
   "briefing": "The gate is a two-tile gap in the Fence between two concrete blocks, and two pushes are expected from the east end of the Fence Road. Ten residents wait on the cross road north of the safe quarter, under a mortar laid on that road. Hold the gate and walk seven residents into the safe quarter; they move once one of ours is within four tiles of them. The camp buys infantry and armour, and you will want both. A round near the safe quarter, or across the Fence behind you, is billed above anything the gate is worth. The gate comes first; the terminal roof only if you can spare the rifles.",
+  "aftermath": "From the gate the camp quarter was in plain sight: two apartment blocks, ten tiles apart, with two of the taken in each.",
   "debrief": {
     "victory": {
       "speaker": "idit",

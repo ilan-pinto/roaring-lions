@@ -30,7 +30,7 @@
     ]
   },
   "briefing": "One of the people taken at First Light is inside a walled house on the north edge of Qasr Liwan, with one gate onto the lane and one guard thought to be on it. The street twelve tiles west is asleep, and wakes on its own in three minutes. Find the guard from the lane, then walk that one person out through the gate and across the north road to the extraction. The street is not the objective, so do not make it one. Anything of ours over the courtyard wakes the street at once, the drone included, so look at the house from the lane and spend the drone on the rest of the edge.",
-  "dispatch": "Beit Sahwan is held, and the man who dug it was taken at its shaft head. Up the coast road is the Marj's city, Qasr Liwan, prepared for years to be fought for from inside.",
+  "dispatch": "Beit Sahwan is held, and the man who dug it was taken at its shaft head. The first page of his file anyone could act on points up the coast road, to one house in Qasr Liwan, the Marj's city, prepared for years to be fought for from inside.",
   "debrief": {
     "victory": {
       "speaker": "idit",

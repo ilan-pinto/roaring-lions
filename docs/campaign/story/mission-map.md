@@ -12,6 +12,12 @@ Khan Rafid III aftermath goes in without the quote. M-5, M-6, M-7, M-9 and M-10:
 after M-10 are confirmed. M-8 is the one decision still open; it waits for the lead in the naming
 audit (GH-2153).
 
+**Step 3** wrote the mission text from this map on 15 Dec 2026, in its own pull request, held for the
+lead's copy. This document is left as the lead ruled it, so its "today" is dev on 14 Dec 2026. What
+step 3 wrote, and where it differs from this map, is in the story file (`README.md`, Revision 5,
+items 51 to 53). One count here is wrong: the re-voiced lines in Mina Sahil I to IV are 45, as the
+corrections list says, not the 44 in "What is more than text".
+
 This sets each of the 49 shipped missions against the beat it carries in the approved story
 (`README.md`, beside this file) and says what changes in its text: the opening, the briefing beats, the
 objective labels, the trigger labels, the radio lines and the closing. It also says whether any mission

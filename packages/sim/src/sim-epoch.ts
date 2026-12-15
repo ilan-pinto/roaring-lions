@@ -75,6 +75,14 @@
 // `data/versus/tel_marum.json`'s `formations_closed_in` goes from ["economy"] to ["economy", "placed"], data only: no pin, `tuning.ts`
 // export or snapshot row moved, and no mission reads a versus rules file, so no mission save resumes differently; the fingerprint
 // follows the content (1578195692 -> 2793779568, on top of the opening text above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 2793779568 } as const;
+// Epoch 8, fingerprint 1201610704: the campaign story's mission text (GH-2176 step 3). Text the content pin reads because it does not strip
+// it: 6 `dispatch` and 20 `aftermath` fields are new or reworded, 6 radio lines are new (a `say` object's `speaker` stays in the pin when its
+// text is stripped), and 45 lines in the four Mina Sahil missions change `speaker` from `idit` to the new `gal`. ONE play field moves:
+// `jurf_nadi_1_recon`'s trigger `jn1_gather_north` fires at 10 s, not 2 s, so the north families start walking 8 s later (it makes room
+// for a radio line; `pnpm playtest` wins the mission in the same 2.7 min on all 30 seeds). No pin, `tuning.ts` export or snapshot row moved.
+// A save made in that mission's first 10 s on an older build would resume into the later timer; epoch 8 has not been promoted (main is at 7),
+// so it already refuses every save a player can hold, and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec). The fingerprint
+// follows the content (2793779568 -> 1201610704).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1201610704 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

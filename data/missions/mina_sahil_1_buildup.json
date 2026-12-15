@@ -28,11 +28,11 @@
       "intel.marked_positions"
     ]
   },
-  "briefing": "The harbour district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters. Hold each quarter and level everything in the band; the minutes add up, so being pushed out does not reset a quarter. Work the band from its east edge: a blade halted on the west edge levels a house with nobody ordering it. The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",
+  "briefing": "The brigade comes off its strip along the Kedem side and goes back into Qasr Liwan by its harbour district, Mina Sahil, to take ground and keep it. The district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters. Hold each quarter and level everything in the band; the minutes add up, so being pushed out does not reset a quarter. Work the band from its east edge: a blade halted on the west edge levels a house with nobody ordering it. The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "The harbour district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters."
+      "text": "The brigade comes off its strip along the Kedem side and goes back into Qasr Liwan by its harbour district, Mina Sahil, to take ground and keep it. The district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters."
     },
     {
       "id": "mission",
@@ -47,10 +47,10 @@
       "text": "The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build."
     }
   ],
-  "dispatch": "The ceasefire ended the way the first pause did, all at once and without a word across the Cut. The brigade goes back into Qasr Liwan by its harbour district, Mina Sahil, and this time the order is to take ground and keep it.",
+  "dispatch": "The ceasefire ended all at once, without a word across the Cut. The first rounds fell on the forward post, where the board had stood every night of the quiet. Idit Zohar was at it, and was killed. Gal Sela carried the board out.",
   "debrief": {
     "victory": {
-      "speaker": "idit",
+      "speaker": "gal",
       "text": "Both quarters are held and the band is flat. The city edge has nothing left in front of it, and it knows what comes next."
     },
     "defeat": {
@@ -302,7 +302,7 @@
         "text": "The band is level. Nothing between the quarters and the city edge faces east any more."
       },
       "say_on_fail": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Six and a half minutes, and the firing line is still facing the quarters. Nothing we hold in front of it stays held."
       }
     },
@@ -325,7 +325,7 @@
       "seconds": 15,
       "text": "Hold the water tower for fifteen seconds",
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The tower is ours. That is forty Intel toward the next thing I can buy you."
       }
     },
@@ -337,7 +337,7 @@
       "carries": true,
       "text": "Identify the watch in the city edge houses",
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Marked: two cells in the city edge houses, two of the mortar's eyes. When we go over the ring road they will be on my board, and they will not get the first shot."
       }
     }
@@ -508,7 +508,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Three coming down from the north end of the ring road for the east quarter, and the convoy's road is in their way."
         }
       },
@@ -530,7 +530,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Three out of the city's south-west corner for the south quarter. One of them is a charge squad."
         }
       },
@@ -552,7 +552,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Both quarters at once: three for the east, one of them on a bike, and two for the south. This is the push an outpost is for."
         }
       },
@@ -596,7 +596,7 @@
         ]
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "A shaft has opened inside the east quarter, behind whoever is holding it. Two cells, and the hold stops counting while they stand in it."
       }
     },
@@ -625,7 +625,7 @@
         ]
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The south quarter too: a shaft under the houses, and two more cells. They were dug in long before we came back."
       }
     },
@@ -642,7 +642,7 @@
         "to": "band_mid"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The missile team and the rocket team are coming off the firing line into the band. They are walking at whatever of ours is in it."
       }
     },
@@ -657,7 +657,7 @@
         "kind": "spawn"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "That is their mortar, in the harbour square, laid on the band. It cannot reach the quarters, and it does not need to."
       }
     }

@@ -241,7 +241,9 @@ export interface CommanderVillain {
 }
 
 export interface CommanderData {
-  people: { shai: CommanderPerson; idit: CommanderPerson };
+  /** `gal` (GH-2176) is the watchkeeper who takes the board in Act IV. Optional in the type so a
+   *  bare fixture stays valid; `commander.schema.json` requires her in the shipped file. */
+  people: { shai: CommanderPerson; idit: CommanderPerson; gal?: CommanderPerson };
   /** Ascending campaign order -- see `commanderForMission`. */
   ranks: readonly CommanderRank[];
   /** Keyed by `world.json` region id (`marj` / `sur` / `naharin`). Absent
@@ -277,7 +279,7 @@ interface CommanderRankJson {
 }
 
 interface CommanderJson {
-  people: { shai: CommanderPerson; idit: CommanderPerson };
+  people: { shai: CommanderPerson; idit: CommanderPerson; gal?: CommanderPerson };
   ranks: CommanderRankJson[];
   villains?: Record<string, CommanderVillain>;
 }
@@ -291,7 +293,7 @@ export function parseCommander(json: unknown): CommanderData {
     throw new Error('commander: expected people (shai, idit) and a ranks array');
   }
   const data: CommanderData = {
-    people: { shai: { ...c.people.shai }, idit: { ...c.people.idit } },
+    people: { shai: { ...c.people.shai }, idit: { ...c.people.idit }, ...(c.people.gal ? { gal: { ...c.people.gal } } : {}) },
     ranks: c.ranks.map((r) => {
       const rank: CommanderRank = { rank: r.rank, stars: r.stars };
       if (r.until_mission !== undefined) rank.untilMission = r.until_mission;

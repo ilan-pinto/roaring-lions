@@ -2394,6 +2394,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       plate: commanderData.people.idit.plate,
       portrait: commanderPortraitUrl(commanderData.people.idit.portrait),
     },
+    ...(commanderData.people.gal
+      ? {
+          gal: {
+            name: commanderData.people.gal.name,
+            plate: commanderData.people.gal.plate,
+            portrait: commanderPortraitUrl(commanderData.people.gal.portrait),
+          },
+        }
+      : {}),
     enemy: {
       portrait: commanderPortraitUrl(villainPortrait(commanderData, enemyRegion?.id)),
     },

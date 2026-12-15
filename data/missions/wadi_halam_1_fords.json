@@ -104,7 +104,7 @@
       "primary": true,
       "count": 4,
       "text": "Identify four dispersal sites",
-      "say": { "speaker": "idit", "text": "Four sites and not one of them is a position. Nobody digs in on a road he means to keep using — this is a haulage route with guns parked along it." }
+      "say": { "speaker": "idit", "text": "Four sites and not one of them is a position. Nobody digs in on a road he means to keep using — this is a haulage route with guns parked along it. It is the road in my FERRY file, and the name on that file now is Jubran Hallaq." }
     },
     {
       "id": "take_ford",

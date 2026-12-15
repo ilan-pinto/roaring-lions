@@ -7,6 +7,7 @@
       "mission": "The rest arrives a piece at a time as you get to it, and there are people by the clinic waiting to be brought in. Learn what each piece is for.",
       "notes": "Nothing you lose here comes off the roster, and nothing you learn here is free later. Before you fire, hold the cursor over the target: the panel says whether the shot is worth taking."
     },
+    "aftermath": "On her last leave Idit went home. \"You asked for that post,\" her mother said. \"It has the map board.\" \"It has a road home.\" On the last morning, before light, she walked Idit to the lane. \"Next leave,\" Idit said. They did not speak again.",
     "debrief": {
       "victory": "That is everything the battalion will hand you. Next week none of it is a demonstration."
     },
@@ -23,6 +24,9 @@
       "contact_by_the_clinic": "Enemy seen digging by the clinic",
       "digger_at_the_camp": "Someone is digging by the camp"
     },
+    "trigger_say": {
+      "contact_by_the_clinic": "Somebody is digging again, and at night I hear it under the hut. I told the major. He told me to train my company."
+    },
     "src": {
       "name": "09192e96",
       "briefing": "8ceaca2b",
@@ -35,23 +39,25 @@
       "triggers.deliver_mortar": "5f150bba",
       "triggers.contact_by_the_clinic": "6d9300e0",
       "triggers.digger_at_the_camp": "b1bdc5bc",
+      "aftermath": "3b5ef7f5",
       "debrief.victory": "84b7cb6b",
       "sections.situation": "bfca517c",
       "sections.mission": "b011306e",
-      "sections.notes": "d2a5c33f"
+      "sections.notes": "d2a5c33f",
+      "trigger_say.contact_by_the_clinic": "c1e778c8"
     }
   },
   "beit_sahwan_1_recon": {
     "name": "Beit Sahwan I — Recon",
-    "briefing": "Nothing in Beit Sahwan is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification. Build the picture before anything moves on the town, and do not get decisively engaged. The battalion has lent you one of everything it owns, so learn what each is for on the way in. Push the drone east and keep the armour back as a screen: what you find and who you bring home is what the brigade fights with next week.",
+    "briefing": "The people taken from the villages round the wire were walked into Beit Sahwan. Nothing in the town is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification. Build the picture before anything moves on the town, and do not get decisively engaged. The battalion has lent you one of everything it owns, so learn what each is for on the way in. Push the drone east and keep the armour back as a screen: what you find and who you bring home is what the brigade fights with next week.",
     "sections": {
-      "situation": "Nothing in Beit Sahwan is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification.",
+      "situation": "The people taken from the villages round the wire were walked into Beit Sahwan. Nothing in the town is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification.",
       "mission": "Build the picture before anything moves on the town, and do not get decisively engaged.",
       "execution": "The battalion has lent you one of everything it owns, so learn what each is for on the way in.",
       "notes": "Push the drone east and keep the armour back as a screen: what you find and who you bring home is what the brigade fights with next week."
     },
     "debrief": {
-      "victory": "That is the district on a board for the first time. Everything after this is us choosing where to go into it."
+      "victory": "That is the district on a board for the first time, and one hand drew every mark on it. Everything after this is us choosing where to go into it."
     },
     "objectives": {
       "picture": "Identify six garrison positions",
@@ -70,13 +76,13 @@
     },
     "src": {
       "name": "06bf94d8",
-      "briefing": "5ed3f32e",
+      "briefing": "19bb77d7",
       "objectives.picture": "d9d3e148",
       "objectives.hvt_seen": "1b7d3ec3",
       "objectives.find_the_column": "1a0b4baa",
       "triggers.hunt_the_scouts": "255b9f64",
-      "debrief.victory": "f9b3eaaa",
-      "sections.situation": "1e58dd08",
+      "debrief.victory": "fd8216c6",
+      "sections.situation": "18e3efc0",
       "sections.mission": "aaf24523",
       "sections.execution": "3427ac6c",
       "sections.notes": "f718a227",
@@ -144,6 +150,7 @@
       "execution": "Rounds will not go through masonry: engineers bring a held house down, or infantry clears it.",
       "notes": "Rifles may work near the clinic and the civic hall; autocannon and tank fire may not — bring them near either and you will be billed for every second they can see it."
     },
+    "aftermath": "Sahim was not in the clinic block any more. He had gone to the shaft head on the quarry floor, with four of the taken. On a floor in the town centre Shai found an identity card from the village by the post. He knew the name. He kept it.",
     "debrief": {
       "victory": "The town is ours and the block is still standing. Both of those were the objective.",
       "defeat": "The town centre is still his. Whatever we spent getting this close comes out of the next three."
@@ -170,6 +177,7 @@
       "objectives.kill_atgm": "9f6c1178",
       "objectives.take_town": "d7b33717",
       "triggers.reserve_counterattack": "bed040e8",
+      "aftermath": "434b5aac",
       "debrief.victory": "5f4863a7",
       "debrief.defeat": "2ba722bf",
       "sections.situation": "e0ed7733",
@@ -271,7 +279,8 @@
       "mission": "Hold the yard until the relief column comes up the road, and bring families inside before the ring closes. Nobody is coming back for them afterwards.",
       "notes": "Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire."
     },
-    "dispatch": "The Beit Sahwan road, the night it was cut. Four years of digging under the Marj came up in one night, under the road and all round the post that kept it open. The senior officer still inside at first light was a captain.",
+    "dispatch": "The Beit Sahwan road, the night it was cut. Four years of digging under the Marj came up under the road and all round the post that kept it open. The major died at the gate. The senior officer still inside at first light was a captain.",
+    "aftermath": "One of the corners was the lane to her mother's village. Idit read it in its turn, in the same voice as the others, and she did not tell Shai whose lane it was.",
     "debrief": {
       "victory": "Eleven were outside the wire at first light. Two came in.",
       "defeat": "The compound went before the column reached it. I did not get the time down."
@@ -313,7 +322,8 @@
       "triggers.they_take_the_south_village": "f91564fb",
       "triggers.they_come_for_the_west_families": "c799b4b4",
       "triggers.the_last_village_goes": "1bd49687",
-      "dispatch": "099821e0",
+      "dispatch": "e4e4cb33",
+      "aftermath": "e0b8a8da",
       "debrief.victory": "8953a12a",
       "debrief.defeat": "c9278bd1",
       "sections.situation": "79a7118d",
@@ -378,6 +388,7 @@
   "bir_tarsha_2_foothold": {
     "name": "Bir Tarsha II — The Gate",
     "briefing": "The gate is a two-tile gap in the Fence between two concrete blocks, and two pushes are expected from the east end of the Fence Road. Ten residents wait on the cross road north of the safe quarter, under a mortar laid on that road. Hold the gate and walk seven residents into the safe quarter; they move once one of ours is within four tiles of them. The camp buys infantry and armour, and you will want both. A round near the safe quarter, or across the Fence behind you, is billed above anything the gate is worth. The gate comes first; the terminal roof only if you can spare the rifles.",
+    "aftermath": "From the gate the camp quarter was in plain sight: two apartment blocks, ten tiles apart, with two of the taken in each.",
     "debrief": {
       "victory": "The gate is ours, and the safe quarter is still a quarter. The camp stays, and the next time that road is open it will be open from our side.",
       "defeat": "Not today. A gate is worth what stands behind it, and today that was not enough."
@@ -403,6 +414,7 @@
       "objectives.hold_the_gate": "3b702112",
       "objectives.seven_in": "0c260104",
       "objectives.take_the_roof": "aa6994ea",
+      "aftermath": "334e8d25",
       "debrief.victory": "c75f8043",
       "debrief.defeat": "0f1dbc7a",
       "objective_say.take_the_roof": "775a2764",
@@ -481,7 +493,7 @@
     "objective_say": {
       "blades": "Blades through the fence line. Count them on the far side.",
       "clear_works": "The belt is level. Everything on that strip is flat except the wall.",
-      "drop_shafts": "Three shafts down. Nothing in the belt runs under the road any more."
+      "drop_shafts": "Three shafts down, and the belt runs over nothing. What runs under the Fence Road itself goes deeper than these did."
     },
     "objective_say_on_fail": {
       "blades": "That is two blades gone. With half the line left, the work cannot be finished from the near side.",
@@ -508,7 +520,7 @@
       "debrief.defeat": "c3c9b5b8",
       "objective_say.blades": "8f5230c9",
       "objective_say.clear_works": "57c8d0c4",
-      "objective_say.drop_shafts": "f6ef41d9",
+      "objective_say.drop_shafts": "a0ddcaca",
       "objective_say_on_fail.blades": "0f7334b0",
       "objective_say_on_fail.keep_the_hamlet": "61843c4e",
       "trigger_say.bt4_lee_opens": "60e098ea",
@@ -580,7 +592,7 @@
     },
     "dispatch": "Everything that ever came into the Marj came through Deir Amun. The people left it in the first week of the war; the district's routes did not, and all six of them join the road east under nine empty houses.",
     "debrief": {
-      "victory": "One route down and the crew with it. Five more on a sheet of paper written by a man who has been in a cell for a week.",
+      "victory": "One route down and the crew with it. Five more on a sheet of paper written by a man who is answering questions at brigade.",
       "defeat": "Not today. Whatever we leave open in the west goes on growing, and nobody is going to tell that crew to stop."
     },
     "objectives": {
@@ -591,7 +603,7 @@
       "screen_out": "Stay in the field for five minutes"
     },
     "objective_say": {
-      "find_the_crew": "That is the crew, and they are still working. Nobody has told them to stop, and the man who would have is in a cell at brigade.",
+      "find_the_crew": "That is the crew, and they are still working. Nobody has told them to stop, and the man who would have is answering questions at brigade.",
       "bring_down_the_west": "West route down. One of six, and the other five are on a piece of paper that has never been checked against the ground.",
       "find_the_chief": "That is the man running the digging, standing on his own spoil. He is the only one down here who knows where all six of them go.",
       "find_the_gap_gun": "Rocket team laid on the west gap, which is one of the two ways through the rock line. He is on the board and he does not get a first shot next week."
@@ -621,13 +633,13 @@
       "triggers.the_crew_stops_digging_and_turns_round": "c2533650",
       "triggers.the_bed_is_a_road_and_it_is_theirs": "8db7d9ac",
       "dispatch": "7df96ed9",
-      "debrief.victory": "11e7f75d",
+      "debrief.victory": "d0e4cca6",
       "debrief.defeat": "299d0056",
       "sections.situation": "4aea72a9",
       "sections.mission": "36ac8c22",
       "sections.execution": "671511ce",
       "sections.notes": "e8273569",
-      "objective_say.find_the_crew": "aa801827",
+      "objective_say.find_the_crew": "ad7e360c",
       "objective_say.bring_down_the_west": "78f8064c",
       "objective_say.find_the_chief": "f03d1528",
       "objective_say.find_the_gap_gun": "ab646084",
@@ -715,7 +727,7 @@
     },
     "aftermath": "Six routes under the junction, and by morning none of them went anywhere. The brigades went home in the spring, and one battalion stayed on the Cut. The Marj was quiet until the autumn.",
     "debrief": {
-      "victory": "All four, and the file on this district closes tonight. Taking the man never stopped any of it — the ground was the thing he was, and there is none of it left under here now.",
+      "victory": "All four, and the file on this district closes tonight. Taking the man never stopped any of it — the ground was the thing he was. The stock in those routes came in along the road east, and I am opening a file on whoever sent it: FERRY.",
       "defeat": "We are going home with the work under that village unfinished. Whatever is still open down there works tomorrow the way it worked yesterday."
     },
     "objectives": {
@@ -756,7 +768,7 @@
       "triggers.he_falls_back_onto_his_own_spoil": "b152e511",
       "triggers.a_charge_squad_comes_for_the_engineers": "c8152445",
       "aftermath": "d729db81",
-      "debrief.victory": "5324aabc",
+      "debrief.victory": "309707ce",
       "debrief.defeat": "3f11921d",
       "sections.situation": "28fa49ac",
       "sections.execution": "f7541d03",
@@ -775,6 +787,7 @@
     "name": "Ein Qasab I — The Causeways",
     "briefing": "With the fords under water, the corridor's traffic has come down to two causeways over the marsh, and a truck on one cannot leave it. Four people who carry the loads are out there, two on the south causeway and two in the hamlet yard. Put the sniper on the west ridge and identify four positions covering the causeways, then get three carriers to the refuge before the next load moves. Keep the drone off the east crest, where a gun truck owns the sky out to eleven tiles. Wheels reach them fastest and drive past whatever lies in the reeds; on foot is slower and spends men the picture needs. Every round into those reeds is billed where it lands, and the carriers stand beside them.",
     "dispatch": "The rains came the week after the cattle track, and both fords went under. Jubran Hallaq does not stop for weather. His loads went down to the old marsh causeways, and where a truck cannot go, the people beside the marsh carry them.",
+    "aftermath": "Gal asked whether the carriers went into the count. \"The count is the first week,\" Idit said. \"These are the ones we reached.\" The number at the top of the board stayed where it had been since the Marj.",
     "debrief": {
       "victory": "Four positions, and the carriers at the refuge instead of under a load. This is the first week of the war the Rif have had to stand still for us.",
       "defeat": "We came off the marsh without enough of it. Whatever crosses those causeways tonight, we will know it only once it is across."
@@ -813,6 +826,7 @@
       "triggers.the_track_patrol_turns_for_the_hamlet": "387c7ae7",
       "triggers.the_riders_pull_back_along_the_south_causeway": "2e988dd6",
       "dispatch": "ca2a3a86",
+      "aftermath": "d5d555cf",
       "debrief.victory": "fc483edd",
       "debrief.defeat": "911ae787",
       "objective_say.picture": "1f40ddec",
@@ -880,6 +894,7 @@
   "ein_qasab_3_buildup": {
     "name": "Ein Qasab III — One Road",
     "briefing": "Below the hamlet the fen is two reed channels with one causeway over them, and every vehicle crosses on it. Hallaq's man on the winter road is in the yard at the causeway head, with the stock barn beside him. Burn the stock, hold the causeway head and take him, and buy feet: a squad wades where wheels cannot. Set foot on the north end of the mill islet and he runs up through the hamlet, so have something on the lip before he does. Reed cells wade out for the camp's door, and while one stands at it the camp builds nothing. Stop him beyond the hamlet, or chase him through it and pay for every shot.",
+    "aftermath": "Idit wanted the column on the north road that night, while Hallaq's yard was still full. \"When the water goes down,\" Shai said. \"Not before.\" She marked the yard and did not ask again. The village came first.",
     "debrief": {
       "victory": "One road, and the stock is ash at the end of it. When the water goes down, there is a winter's freight less on the corridor than he loaded.",
       "defeat": "We came back over the causeway without what we crossed it for. When the fords open, the north bank goes east with whatever is still on it."
@@ -921,6 +936,7 @@
       "objectives.take_the_mill": "822e860d",
       "triggers.the_reserve_comes_over_the_lip": "54d852cf",
       "triggers.hallaqs_man_runs_for_the_north_road": "ebe7b593",
+      "aftermath": "387176c3",
       "debrief.victory": "1e57089b",
       "debrief.defeat": "cd314f6c",
       "objective_say.kill_hallaqs_man": "b3639869",
@@ -944,7 +960,7 @@
       "execution": "At two minutes a cell walks six more west off the north lane.",
       "notes": "The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not."
     },
-    "dispatch": "Naharin is closed, the brigade is yours, and on the net you are Ari Actual now. It goes back to the Marj, to the camp quarter north of Beit Sahwan that it took in the first month, and the quarter has filled again.",
+    "dispatch": "Naharin is closed, the brigade is yours, and on the net you are Ari Actual. It goes back to the Marj for the taken who are still out, to the camp quarter north of Beit Sahwan that it took in the first month. The quarter has filled again.",
     "debrief": {
       "victory": "Four cells, and the road walked. My picture of the quarter is a morning old now instead of a year, and it is worse than the old one.",
       "defeat": "Not this morning. The quarter knows we are back, and we know less of it than we came for."
@@ -973,6 +989,7 @@
     },
     "trigger_say": {
       "jn1_gather_north": "Two crowds on the order road, and neither moves until one of ours is within four tiles of it. The belt between them is on the road they will walk.",
+      "jn1_gather_south": "I have the south crowd on the board. Idit, do they go up as a number now, or once they are through?",
       "jn1_the_taking": "The cell by the north lane is walking six people west toward the edge. They are not hurrying, and they stop when the people do.",
       "jn1_crew_moves": "The crew has left the square for the road, toward the people gathering by it. Seen on the road counts the same as seen in the square."
     },
@@ -987,7 +1004,7 @@
       "triggers.jn1_gather_south": "b077714f",
       "triggers.jn1_the_taking": "2e87b68e",
       "triggers.jn1_crew_moves": "9d66f312",
-      "dispatch": "b67aaca3",
+      "dispatch": "768b2f99",
       "debrief.victory": "b4f4aee5",
       "debrief.defeat": "8f3e3e2e",
       "sections.situation": "579cf180",
@@ -1001,6 +1018,7 @@
       "objective_say_on_fail.residents_out": "20ee0e9b",
       "objective_say_on_fail.the_north_families": "704ff190",
       "trigger_say.jn1_gather_north": "7bb9a492",
+      "trigger_say.jn1_gather_south": "c95bea10",
       "trigger_say.jn1_the_taking": "8eaefa33",
       "trigger_say.jn1_crew_moves": "edfe3561"
     }
@@ -1040,9 +1058,11 @@
       "jn2_mortar_laid": "The orchard mortar is firing"
     },
     "trigger_say": {
+      "jn2_residents_gather": "The lane cells are in the two houses we held this crossing from a year ago. Whoever placed them remembered where we stand.",
       "jn2_lanes_move": "The two cells in the lane north of the crossing are coming down on it. They were waiting for somebody to stand there.",
       "jn2_cells_with_residents": "Two cells out of the lane houses, on the residents' road toward the checkpoint, with the people on it between them and us. They are cells I named in the quarter.",
       "jn2_orchard_meets": "The orchard edge is coming out of the trees at you, the missile team with it. The mortar stays where it is.",
+      "jn2_orchard_falls_back": "The orchard edge is falling back west. I have marked where it stood, the way Idit marks a position she expects to see again.",
       "jn2_mortar_laid": "The tube on the orchard edge has started. The gaps between its rounds are the time to move people through."
     },
     "wave_say": {
@@ -1072,9 +1092,11 @@
       "objective_say.residents_through": "e3542db2",
       "objective_say.take_the_orchard_edge": "dca72565",
       "objective_say_on_fail.residents_through": "60401dbb",
+      "trigger_say.jn2_residents_gather": "ba3f23a1",
       "trigger_say.jn2_lanes_move": "127267e1",
       "trigger_say.jn2_cells_with_residents": "fe165e38",
       "trigger_say.jn2_orchard_meets": "726e532c",
+      "trigger_say.jn2_orchard_falls_back": "3b23b6e7",
       "trigger_say.jn2_mortar_laid": "e0db622e",
       "wave_say.0": "aef3b7a6",
       "wave_say.1": "c868bdbb",
@@ -1090,6 +1112,7 @@
       "execution": "A demolition squad halted on the main lane sets a charge in the nearest house.",
       "notes": "One house is six Conduct, and a second is past ten and ends it. A rifle squad from the camp is the price of a house cleared without the gun: pay in Logistics, not in the lane."
     },
+    "aftermath": "The workshop kept a page on the brigade: every house it had held the quarter from a year before, each with a belt on the door. Its crews had used routes north to the fence hamlet, the last of the northern ones.",
     "debrief": {
       "victory": "The workshop is down and the square is ours. The main lane is still a street, and the people who left it can come back to one.",
       "defeat": "Not today. Whatever we finished on the lane, the quarter is still theirs, and it has learned where we walk."
@@ -1131,6 +1154,7 @@
       "objectives.the_charge_chief": "313d2dd3",
       "triggers.jn3_crew_out": "fe404373",
       "triggers.jn3_chief_runs": "201e236b",
+      "aftermath": "c046e107",
       "debrief.victory": "e756c791",
       "debrief.defeat": "4ee256f8",
       "sections.situation": "eec32059",
@@ -1158,7 +1182,7 @@
       "execution": "Charges first: once four in ten of his are down, the commander makes for the fence track's north end.",
       "notes": "Fire comes out of the hamlet's lee once anything of ours is in the yard: answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller."
     },
-    "aftermath": "A ceasefire took hold that week. The brigade went back to a strip along the Kedem side, and the residents came home to the camp quarter, for as long as it held.",
+    "aftermath": "A ceasefire took hold that week, and the residents came home to the camp quarter, for as long as it held. Idit drove out to the lane by the old post. She was back before dark, and corrected the lane on the board as it stood.",
     "debrief": {
       "victory": "The last northern routes are down and the yard with them. Nothing runs under the north of the Marj to the fence tonight.",
       "defeat": "Not tonight. The work at the fence is not finished, and the dark is theirs now."
@@ -1204,7 +1228,7 @@
       "triggers.jn4_lee_fires": "af67eeb3",
       "triggers.jn4_commander_runs": "32e6ac27",
       "triggers.jn4_vent_surfaces": "01a70922",
-      "aftermath": "0cc6205a",
+      "aftermath": "90617262",
       "debrief.victory": "f7430d72",
       "debrief.defeat": "af8be594",
       "sections.situation": "d71fb89d",
@@ -1308,6 +1332,7 @@
       "execution": "The cannon is billed for every ten seconds it fires inside, and under forty-five Conduct it is over.",
       "notes": "He will walk into that compound the moment it is yours, because it is the one place you will not shoot."
     },
+    "aftermath": "That night the block commander moved into the civic hall, the one building in Khan Rafid that nothing of the brigade's would touch.",
     "debrief": {
       "victory": "Four inside the wall and the wall held. That is the first compound in this district we have stood in without taking it apart.",
       "defeat": "Not today. The ward stays a compound on a mound, and the next time we go in, he knows how."
@@ -1351,6 +1376,7 @@
       "triggers.they_walk_into_the_ward": "d2a64ba0",
       "triggers.the_block_pulls_back_into_the_souk": "ab54b7c2",
       "triggers.a_charge_squad_comes_for_the_gate": "5fabda44",
+      "aftermath": "47551079",
       "debrief.victory": "b22c4550",
       "debrief.defeat": "665d1f86",
       "sections.situation": "bcbe47b0",
@@ -1378,6 +1404,7 @@
       "execution": "Three of the four pairs are in walled orchards with one gap each, and none boards until a soldier is within four tiles.",
       "notes": "Every structure you bring down here is billed at twice the usual, and the floor is fifty, so eight houses is this mission. Take the souk, get them in, and be able to say what is still standing."
     },
+    "aftermath": "Clearing the souk turned up a second floor in the upper souk that nobody had been let onto, and two of the taken were held there. Idit asked where they were from before she asked anything else.",
     "debrief": {
       "victory": "Six of the eight into the ward, and the town is still standing. I will write the other two down, the same way I wrote down the ones at the compound.",
       "defeat": "Not today. The souk, the ward and the houses between them were one job, and we did not finish it."
@@ -1420,6 +1447,7 @@
       "triggers.the_souk_empties_into_its_own_alleys": "da3a3175",
       "triggers.he_walks_out_of_the_hall": "f928e0be",
       "triggers.a_rocket_team_moves_into_the_east_lane": "19210ff2",
+      "aftermath": "d162a888",
       "debrief.victory": "b6f020f1",
       "debrief.defeat": "a9a966c5",
       "sections.situation": "03b14386",
@@ -1446,6 +1474,7 @@
       "execution": "The windows reach nine tiles, and a little before four minutes the stair door walks the two north.",
       "notes": "A camp mortar shells that block by itself while the two stand beside it. The strike is free on the north road and the mortar's lot, eleven of your twelve on the rocket team's house, and the two you came for on the block."
     },
+    "aftermath": "Not from the lane. After the winter a brigade list came down. Idit's mother was on it. She did not live to the thaw. Idit left the number where it was. Shai offered her somebody else on the board. \"Somebody has to say it, and you will not.\"",
     "hostages_place": "the upper souk",
     "debrief": {
       "victory": "Two of the people taken at First Light came down out of the upper souk tonight. The board moves by two, and the second floor is empty.",
@@ -1497,6 +1526,7 @@
       "triggers.kr4_corner_holds": "7702abdd",
       "triggers.kr4_lane_entered": "c52b3590",
       "triggers.kr4_taken_walking": "9561b8d1",
+      "aftermath": "4c1d8e60",
       "hostages_place": "c5ddbf23",
       "debrief.victory": "58b8ec74",
       "debrief.defeat": "c3dbfc7e",
@@ -1519,14 +1549,14 @@
   },
   "mina_sahil_1_buildup": {
     "name": "Mina Sahil I — Held Ground",
-    "briefing": "The harbour district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters. Hold each quarter and level everything in the band; the minutes add up, so being pushed out does not reset a quarter. Work the band from its east edge: a blade halted on the west edge levels a house with nobody ordering it. The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",
+    "briefing": "The brigade comes off its strip along the Kedem side and goes back into Qasr Liwan by its harbour district, Mina Sahil, to take ground and keep it. The district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters. Hold each quarter and level everything in the band; the minutes add up, so being pushed out does not reset a quarter. Work the band from its east edge: a blade halted on the west edge levels a house with nobody ordering it. The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",
     "sections": {
-      "situation": "The harbour district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters.",
+      "situation": "The brigade comes off its strip along the Kedem side and goes back into Qasr Liwan by its harbour district, Mina Sahil, to take ground and keep it. The district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters.",
       "mission": "Hold each quarter and level everything in the band; the minutes add up, so being pushed out does not reset a quarter.",
       "execution": "Work the band from its east edge: a blade halted on the west edge levels a house with nobody ordering it.",
       "notes": "The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build."
     },
-    "dispatch": "The ceasefire ended the way the first pause did, all at once and without a word across the Cut. The brigade goes back into Qasr Liwan by its harbour district, Mina Sahil, and this time the order is to take ground and keep it.",
+    "dispatch": "The ceasefire ended all at once, without a word across the Cut. The first rounds fell on the forward post, where the board had stood every night of the quiet. Idit Zohar was at it, and was killed. Gal Sela carried the board out.",
     "debrief": {
       "victory": "Both quarters are held and the band is flat. The city edge has nothing left in front of it, and it knows what comes next.",
       "defeat": "Not today. Nothing we stood on this morning is ours tonight, and the city edge saw how we came."
@@ -1569,7 +1599,7 @@
     },
     "src": {
       "name": "fc1c6fd2",
-      "briefing": "ebb85607",
+      "briefing": "ae1fe4bd",
       "objectives.hold_east": "18deb8c9",
       "objectives.hold_south": "1ea1a4b0",
       "objectives.raze_line": "c2f07be0",
@@ -1580,10 +1610,10 @@
       "triggers.ms1_south_vent": "679a7000",
       "triggers.ms1_line_wakes": "d66d7d45",
       "triggers.ms1_mortar_opens": "3857f2c2",
-      "dispatch": "beaf56df",
+      "dispatch": "89cd7dd5",
       "debrief.victory": "d20d154a",
       "debrief.defeat": "41001a74",
-      "sections.situation": "c560245b",
+      "sections.situation": "eef80b0c",
       "sections.mission": "952986b9",
       "sections.execution": "2aa79e86",
       "sections.notes": "45bb9371",
@@ -1612,6 +1642,7 @@
       "execution": "The barricade is four orders for the demolition squad, or one for the tank's gun three tiles from the people behind it.",
       "notes": "Their mortar fires on any soldier their cells see at the crossing, so walk the residents with as few of ours as the walk needs. A house in the south of the city is six Conduct, and below fifty it is over."
     },
+    "aftermath": "Behind the ring road was the harbour, mapped except for its mouth.",
     "debrief": {
       "victory": "The ring road is ours, and the Cut is still a road people can cross. It is the second time this war it has had to be.",
       "defeat": "Not today. The Cut is still a road, and the city decides who crosses it."
@@ -1673,6 +1704,7 @@
       "triggers.ms2_mortar_opens": "3f7387ba",
       "triggers.ms2_lore_cut": "8763742e",
       "triggers.ms2_lore_customs": "253652af",
+      "aftermath": "3bf8813b",
       "debrief.victory": "2e4f1d2a",
       "debrief.defeat": "e8bef31e",
       "sections.situation": "eea2dd82",
@@ -1787,9 +1819,9 @@
   },
   "mina_sahil_4_clearance": {
     "name": "Mina Sahil IV — The Line",
-    "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. They name eight of the people taken at First Light, who walk to the north crossing, four now and four at three minutes. Bring the squads in the square, the tank at the ring junction and the carrier on the south quay back over the Line, losing none. The eight come in once one of ours is within four tiles, so someone stands over the north crossing, twice. West of the Line a heavy round is three Conduct, and the two smoke screens for the crossings cost none. The square you took is on the far side now: bring everyone across, and answer nothing into the houses.",
+    "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. Eight of the people taken at First Light are being walked to the north crossing, four now and four at three minutes. Bring the squads in the square, the tank at the ring junction and the carrier on the south quay back over the Line, losing none. The eight come in once one of ours is within four tiles, so someone stands over the north crossing, twice. West of the Line a heavy round is three Conduct, and the two smoke screens for the crossings cost none. The square you took is on the far side now: bring everyone across, and answer nothing into the houses.",
     "sections": {
-      "situation": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. They name eight of the people taken at First Light, who walk to the north crossing, four now and four at three minutes.",
+      "situation": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. Eight of the people taken at First Light are being walked to the north crossing, four now and four at three minutes.",
       "mission": "Bring the squads in the square, the tank at the ring junction and the carrier on the south quay back over the Line, losing none.",
       "execution": "The eight come in once one of ours is within four tiles, so someone stands over the north crossing, twice.",
       "notes": "West of the Line a heavy round is three Conduct, and the two smoke screens for the crossings cost none. The square you took is on the far side now: bring everyone across, and answer nothing into the houses."
@@ -1799,7 +1831,7 @@
     "hostages_place": "the Line",
     "debrief": {
       "victory": "At least six came in at the north crossing, and everything we had forward is behind the Line. I have the count, and I will say it.",
-      "defeat": "Not today. The terms asked three things of us at the Line, and we did not bring all three."
+      "defeat": "Not today. Three things were asked of us at the Line, and we did not bring all three."
     },
     "objectives": {
       "back_behind": "Bring all four forward units back behind the Line, losing none",
@@ -1811,7 +1843,7 @@
     "objective_say": {
       "back_behind": "Everyone is behind the Line. Nothing of ours stands west of it.",
       "bring_them_in": "Six in from the north crossing. Whoever is still at the handover has until the hour, and it is the same walk.",
-      "every_one": "All eight are in. That is every one the terms named."
+      "every_one": "All eight are in."
     },
     "objective_say_on_fail": {
       "back_behind": "We have lost one of the forward four. The terms were for everything of ours, and that one is not coming back across.",
@@ -1846,7 +1878,7 @@
     },
     "src": {
       "name": "e139795a",
-      "briefing": "8d939020",
+      "briefing": "f6e9fa94",
       "objectives.back_behind": "b668adb2",
       "objectives.the_hour": "14a48d3b",
       "objectives.bring_them_in": "90f87199",
@@ -1866,14 +1898,14 @@
       "aftermath": "8f90c4f6",
       "hostages_place": "85564c2d",
       "debrief.victory": "cd606d59",
-      "debrief.defeat": "3ad5554b",
-      "sections.situation": "d5318883",
+      "debrief.defeat": "56f63b40",
+      "sections.situation": "57a54cea",
       "sections.mission": "ed4c4565",
       "sections.execution": "87805def",
       "sections.notes": "47873c95",
       "objective_say.back_behind": "64f21979",
       "objective_say.bring_them_in": "f3620fb9",
-      "objective_say.every_one": "84dec4b0",
+      "objective_say.every_one": "5cfb3116",
       "objective_say_on_fail.back_behind": "9cd84e57",
       "objective_say_on_fail.bring_them_in": "a517fa0f",
       "objective_say_on_fail.the_terms": "4e8782e3",
@@ -2001,7 +2033,7 @@
     },
     "trigger_say": {
       "the_shoulder_garrison_walks_to_the_notch": "The section in the revetment has left it and gone east to the notch. You are opening a gate they have stopped defending.",
-      "he_takes_the_tube_into_the_village": "Battery is displacing onto the village square. It will not be where the drone last had it and it still reaches both gates."
+      "he_takes_the_tube_into_the_village": "Three reports the battery displacing onto the village square. It will not be where the drone last had it, and it still reaches both gates."
     },
     "wave_say": {
       "2": "Two more sections off the square, and they are going to the notch rather than to the shoulder. He is fighting for the gate you did not choose."
@@ -2027,7 +2059,7 @@
       "objective_say.kill_the_bench_post": "bfff50a2",
       "objective_say_on_fail.open_the_shoulder": "75c4e5c7",
       "trigger_say.the_shoulder_garrison_walks_to_the_notch": "df5f2d59",
-      "trigger_say.he_takes_the_tube_into_the_village": "9341ef93",
+      "trigger_say.he_takes_the_tube_into_the_village": "fc1001a4",
       "wave_say.2": "f16b8903"
     }
   },
@@ -2039,6 +2071,7 @@
       "execution": "Take the knoll with infantry first and the armour walks in behind you; take it second and the armour walks in under a missile. Kill the relay crew on the knoll, take the village and hold it, and walk the people to the clinic yard.",
       "notes": "Heavy ordnance into the clinic yard is billed by the round, and it is where the people are standing."
     },
+    "aftermath": "The road was open. That night the battalion harboured at the mouth of the basin he watched from, and Shai went back to brigade for orders, with Gal Sela to run the link. They were still there when the net began to go quiet.",
     "debrief": {
       "victory": "The road is open. It was cut by a man who has never been here, and opening it took a climb and a clinic yard we could not shoot into.",
       "defeat": "The road into the basin is still shut, and everything this brigade does after this town is on the other side of it."
@@ -2081,6 +2114,7 @@
       "objectives.find_the_grove_post": "3ca83b45",
       "triggers.they_come_out_of_the_square": "637ec8b3",
       "triggers.the_town_falls_back_onto_the_hill": "30c8f51a",
+      "aftermath": "96ec08b5",
       "debrief.victory": "c0f5ef09",
       "debrief.defeat": "6a3638c0",
       "sections.situation": "54deb7cd",
@@ -2100,7 +2134,7 @@
   "qasr_liwan_1_recon": {
     "name": "Qasr Liwan I — One House",
     "briefing": "One of the people taken at First Light is inside a walled house on the north edge of Qasr Liwan, with one gate onto the lane and one guard thought to be on it. The street twelve tiles west is asleep, and wakes on its own in three minutes. Find the guard from the lane, then walk that one person out through the gate and across the north road to the extraction. The street is not the objective, so do not make it one. Anything of ours over the courtyard wakes the street at once, the drone included, so look at the house from the lane and spend the drone on the rest of the edge.",
-    "dispatch": "Beit Sahwan is held, and the man who dug it was taken at its shaft head. Up the coast road is the Marj's city, Qasr Liwan, prepared for years to be fought for from inside.",
+    "dispatch": "Beit Sahwan is held, and the man who dug it was taken at its shaft head. The first page of his file anyone could act on points up the coast road, to one house in Qasr Liwan, the Marj's city, prepared for years to be fought for from inside.",
     "hostages_place": "a house on the north edge",
     "debrief": {
       "victory": "One out of Qasr Liwan. Nobody had come back out of this city before tonight, and nobody gave us this one.",
@@ -2141,7 +2175,7 @@
       "objectives.find_the_seam_post": "9cdd8259",
       "triggers.the_street_heard_the_courtyard": "1c8aecb7",
       "triggers.the_street_wakes": "67138380",
-      "dispatch": "d7d3c95f",
+      "dispatch": "6e846330",
       "hostages_place": "78700b90",
       "debrief.victory": "bc90300d",
       "debrief.defeat": "c863a393",
@@ -2217,7 +2251,7 @@
     "name": "Qasr Liwan III — The Pause",
     "briefing": "The pause holds four minutes from step-off, and their lines stay out of sight unless one of theirs dies or something of ours crosses the south street. Four of the taken are being walked to the open ground west of the checkpoint. Go to the four when the party with them steps back at ninety seconds, not before, and bring all four south across the Cut. Spend the quiet on what holds the forward ground when it ends: AT for the wheels, rifles for the rest. Put the mortar and the AT team on ambush before anything identifies anything, because a tube left to its own judgement is how a pause ends.",
     "dispatch": "A pause was agreed at midnight. For as long as it holds nobody fires across the Cut, and in the morning four of the people taken at First Light are to be walked out to the open ground beside it and handed back.",
-    "aftermath": "Four walked back across the Cut. That is the whole of what the pause bought, and the brigade did not ask it for more.",
+    "aftermath": "\"That is the whole of what the pause bought.\" Idit searched four faces at the Cut. That night Shai put the card he kept on the table. She looked at it for a while. \"My mother,\" she said, and went back to the board. The clinic yard was next.",
     "hostages_place": "the Cut",
     "debrief": {
       "victory": "Four back across the Cut. What we built in the quiet held the forward ground when the quiet ended.",
@@ -2267,7 +2301,7 @@
       "triggers.ours_over_the_south_street": "f9cbe8bb",
       "triggers.the_first_of_theirs_down": "07d201a9",
       "dispatch": "ff395ba2",
-      "aftermath": "7f38afd4",
+      "aftermath": "73d3f00d",
       "hostages_place": "dbaf39e5",
       "debrief.victory": "348b6657",
       "debrief.defeat": "521f0f4b",
@@ -2286,6 +2320,7 @@
   "qasr_liwan_4_clearance": {
     "name": "Qasr Liwan IV — The Clinic Yard",
     "briefing": "The shaft mouth is in the clinic yard, inside the compound's west wall, and their east position sits three tiles off the clinic itself. Six people are in the forecourt south of the clinic, and a firing position covers their gate. Take the yard and stand the engineers beside the shaft to bring it down, and walk five of the six out by the south gate to the refuge. People first or yard first is yours; the yard first stops the crews coming up under you. Rifles and the tank's coaxial gun are free beside the clinic; its main gun, the carrier's cannon and the AT missile are not, and every round that misses the east position is billed.",
+    "aftermath": "The shaft had been the mouth of something older: routes under the shore quarter, running toward the Cut.",
     "debrief": {
       "victory": "The shaft is down and the clinic is standing, and the walk out of the forecourt was the part that counted. The yard had a hole in it, and now it is a yard.",
       "defeat": "We came off that compound without the job done. The yard is somebody else's again, and so is whatever is under it."
@@ -2329,6 +2364,7 @@
       "objectives.the_yard_commander": "b7da0c41",
       "triggers.the_shore_lane_moves_on_the_yard": "046a638b",
       "triggers.the_firing_line_leaves": "3ca90eca",
+      "aftermath": "1cb0b133",
       "debrief.victory": "45e092ba",
       "debrief.defeat": "e46fee8f",
       "objective_say.take_the_yard": "709f33ce",
@@ -2401,6 +2437,7 @@
       "notes": "Keep the metal in the hollow behind the knoll line: everything north of it is inside the battery's reach. Bring back the picture, not casualties."
     },
     "dispatch": "For a week the north woke to rockets and nobody could say from where. On the eighth morning one settlement took nine before the sirens stopped. No launch was ever seen, no line ever plotted. Somebody had been looking at it a long time.",
+    "aftermath": "Every herder who reached the muster ground was off the valley floor by dark, and Idit logged each one. None of them went on the board. The number at the top was the Marj's, and it did not move.",
     "debrief": {
       "victory": "Four positions and a tube. That is more of Sur than anybody has had since the shelling started.",
       "defeat": "The pass kept what we came for tonight. Whatever we did not bring back, the north pays for."
@@ -2434,6 +2471,7 @@
       "objectives.screen_out": "71e40892",
       "objectives.clear_the_valley_floor": "3578cb7d",
       "dispatch": "6d65fcf1",
+      "aftermath": "930f384d",
       "debrief.victory": "91f30124",
       "debrief.defeat": "0527415e",
       "sections.situation": "a55cd60f",
@@ -2455,6 +2493,7 @@
       "mission": "Hold the approach while the engineers mark the start line, and burn the cache in the draw that feeds the wall's pockets.",
       "execution": "Kill him and the shelling slackens — he is not the only pair of eyes on that ground, so do not expect it to stop. The slope climbs in three terraces, and each riser hides the ground at its foot from the one above: pick your ground before you are made to."
     },
+    "dispatch": "Before light the net ran the battalion's roll, as it did every morning on this front. \"One.\" \"Two.\" \"Three.\" Each company answered Gal Sela in turn, and the battalion went up the valley to the start line.",
     "debrief": {
       "victory": "One eye off that ground and the rounds kept coming. That is the front, not a bad night.",
       "defeat": "There is no start line tonight, so there is no pass. Whatever is still standing on that slope is waiting for the next attempt."
@@ -2467,7 +2506,7 @@
     "objective_say": {
       "hold_approach": "Approach held. Start line is marked and the engineers are off the ground.",
       "kill_spotter": "Eyes off that lip. Count the next thirty seconds — anything that still lands is being called by somebody else.",
-      "burn_the_ammo_point": "That cache was feeding the pockets on the wall. They fight on what is left in their pouches now."
+      "burn_the_ammo_point": "That cache was feeding the pockets on the wall, and it is the same stock we found in the routes under Deir Amun. It goes in the FERRY file. They fight on what is left in their pouches now."
     },
     "objective_say_on_fail": {
       "burn_the_ammo_point": "The cache is still standing and so is everything it was feeding. We bought them another night of fire."
@@ -2481,6 +2520,7 @@
       "objectives.hold_approach": "6e951946",
       "objectives.kill_spotter": "e8b002ce",
       "objectives.burn_the_ammo_point": "b3e67594",
+      "dispatch": "c0a1f6f6",
       "debrief.victory": "1a5ad043",
       "debrief.defeat": "5a638690",
       "sections.situation": "fad32b19",
@@ -2488,7 +2528,7 @@
       "sections.execution": "83c9d04b",
       "objective_say.hold_approach": "a7d343a2",
       "objective_say.kill_spotter": "a7fb3c8c",
-      "objective_say.burn_the_ammo_point": "fa64fc10",
+      "objective_say.burn_the_ammo_point": "794762fe",
       "objective_say_on_fail.burn_the_ammo_point": "31cbc1ed",
       "wave_say.1": "82232be9"
     }
@@ -2523,6 +2563,9 @@
     "triggers": {
       "the_yanshuf_comes_up": "Transport helicopter comes up to the start line"
     },
+    "trigger_say": {
+      "the_yanshuf_comes_up": "One and Two are on the start line. Three is bringing the Yanshuf up behind them. The battalion is all up."
+    },
     "src": {
       "name": "569547cf",
       "briefing": "2c421949",
@@ -2540,7 +2583,8 @@
       "objective_say.kill_battery": "afc021c4",
       "objective_say.get_the_block_out": "b4b6ce28",
       "objective_say.cut_the_relay": "990e977b",
-      "objective_say_on_fail.get_the_block_out": "ea538f09"
+      "objective_say_on_fail.get_the_block_out": "ea538f09",
+      "trigger_say.the_yanshuf_comes_up": "afa9619b"
     }
   },
   "umm_zeitoun_1_recon": {
@@ -2552,6 +2596,7 @@
       "execution": "Push the drone up the middle and take the cheap looks first.",
       "notes": "Missile teams cover the northern half out to thirteen tiles, air only, and the crest cannot be identified from outside that envelope: the drone buys the near hills for nothing and that one for its life."
     },
+    "dispatch": "Twenty minutes of rockets, every one where somebody could see it fall. Gal called One. Then Two. Then Three. By first light nobody answered. Shai started again with what brigade could lend him, and asked where the basin was watched from.",
     "debrief": {
       "victory": "Four posts on the board and people from the wells in the wadi. It is the first night on this front we have finished holding more than we started with.",
       "defeat": "The basin is still watched and we do not know from where. That is the whole report."
@@ -2592,6 +2637,7 @@
       "objectives.get_the_wells_clear": "4cfc5591",
       "objectives.find_the_missile_team": "7d7cdab0",
       "objectives.screen_out": "71e40892",
+      "dispatch": "65410d3e",
       "debrief.victory": "c782cad5",
       "debrief.defeat": "cff75a53",
       "sections.situation": "f19ffeb1",
@@ -2618,6 +2664,7 @@
       "execution": "Break a third of what is in front of you and the tube pulls north, out of reach of the line.",
       "notes": "Supply comes in on the long road off the west rim: let him stand on it with nobody of ours near and it arrives at half the rate, so keep it clear and spend it as it arrives."
     },
+    "aftermath": "That evening brigade offered to raise the battalion again under its old number. \"Not while the war is on,\" Shai said. Gal Sela, who had called One, Two and Three every morning since the valley, did not ask him why.",
     "debrief": {
       "victory": "Four minutes on the line, a camp behind it, and one less hill in this basin with a man on it.",
       "defeat": "The line is not ours and the basin still has a man on every hill. Whatever we built today, we built where he was looking."
@@ -2653,6 +2700,7 @@
       "objectives.kill_the_knoll_eye": "d4213b55",
       "objectives.take_the_stone_knoll": "44c0432b",
       "triggers.the_tube_moves_north": "b5dd9e73",
+      "aftermath": "1978d5ba",
       "debrief.victory": "007ddf5d",
       "debrief.defeat": "3576a7eb",
       "sections.situation": "985826d8",
@@ -2676,6 +2724,7 @@
       "execution": "Walk four of the six out of the hamlet to the wadi, eleven tiles south.",
       "notes": "Rifles may work in the hamlet; autocannon, tank fire and the tubes are billed against a Conduct floor of forty-five. Hit him hard and his battery comes south, where it reaches the hamlet and the road out of it."
     },
+    "aftermath": "With both horns blind, every report left in the basin went one way: north, to the crest over the depot, where Adhal was. It was the crest the battalion's night had been called from.",
     "debrief": {
       "victory": "Both horns down and four out of the block, and we took it with rifles because conduct is the equipment.",
       "defeat": "The floor is still his and the hamlet is still between us. He never had to be in that block; he only had to be able to reach it."
@@ -2685,7 +2734,7 @@
       "kill_the_east_horn": "Kill the post on the eastern horn",
       "get_the_hamlet_out": "Get four people out of the hamlet to the wadi inside five minutes",
       "find_adhal": "Find the man the posts are reporting to",
-      "kill_the_knoll_eye": "Kill the eye on the stone knoll that overlooks the wadi road"
+      "kill_the_knoll_eye": "Kill the eye they have put back on the stone knoll over the wadi road"
     },
     "objective_say": {
       "kill_the_west_horn": "West horn is blind. Half the floor belongs to nobody now.",
@@ -2715,9 +2764,10 @@
       "objectives.kill_the_east_horn": "d9db7188",
       "objectives.get_the_hamlet_out": "44463478",
       "objectives.find_adhal": "34c4e4fe",
-      "objectives.kill_the_knoll_eye": "7a73719c",
+      "objectives.kill_the_knoll_eye": "0f83c574",
       "triggers.he_brings_the_tube_south": "22e3590e",
       "triggers.the_house_was_the_section": "33748c9d",
+      "aftermath": "4a8f93a6",
       "debrief.victory": "69e9b8d4",
       "debrief.defeat": "192c2889",
       "sections.situation": "c173672a",
@@ -2746,7 +2796,7 @@
     },
     "aftermath": "Nothing fell on the north that morning, or the one after it. They took Adhal off the crest with the whole basin still in front of him. Brigade put a fourth star on the slip. The tubes came up a road, and the road is not in Sur.",
     "debrief": {
-      "victory": "Two towns, seven missions and one man, and the only thing he ever did was look at us.",
+      "victory": "Three towns, ten missions and one man. I asked if the battalion goes on my board. He said it is for people who can still come home.",
       "defeat": "We leave the basin without the depot and the man both down. Nothing about the north changes tonight."
     },
     "objectives": {
@@ -2789,7 +2839,7 @@
       "triggers.the_tube_goes_west": "41b975cc",
       "triggers.he_goes_over_the_back": "265507fd",
       "aftermath": "91aaff38",
-      "debrief.victory": "f2ec8060",
+      "debrief.victory": "466375b7",
       "debrief.defeat": "688746d3",
       "sections.situation": "406bc18a",
       "sections.mission": "a01fc038",
@@ -2828,7 +2878,7 @@
       "get_the_carriers_out": "Get three carriers off the south ford to the refuge inside five minutes"
     },
     "objective_say": {
-      "picture": "Four sites and not one of them is a position. Nobody digs in on a road he means to keep using — this is a haulage route with guns parked along it.",
+      "picture": "Four sites and not one of them is a position. Nobody digs in on a road he means to keep using — this is a haulage route with guns parked along it. It is the road in my FERRY file, and the name on that file now is Jubran Hallaq.",
       "take_ford": "Ford watch held. The column is across the wadi.",
       "get_the_carriers_out": "Three of them off the ford and out of the corridor. They were on his road because somebody put them on it; tonight they are not."
     },
@@ -2860,7 +2910,7 @@
       "sections.mission": "d2bf6b9d",
       "sections.execution": "3f191add",
       "sections.notes": "06c7c208",
-      "objective_say.picture": "7c3c8f83",
+      "objective_say.picture": "3e837844",
       "objective_say.take_ford": "bf78f27c",
       "objective_say.get_the_carriers_out": "02bed465",
       "objective_say_on_fail.get_the_carriers_out": "b9e8b95e",
@@ -2951,6 +3001,7 @@
       "mission": "Kill the commander, walk the herders to the refuge, and hold the bunds while what is left of his cell comes back at the pump house a truck at a time. Catching him is a mobility problem, not a firepower one.",
       "notes": "Hallaq has been running drones up this corridor by the crate, and swarms ride in with the counter-raid. A laser carrier burns them down standing still; smoke or a wall in its way and it is blind."
     },
+    "aftermath": "\"In the Marj you would have asked for the second hide,\" Gal said. \"In the Marj I thought I had time,\" Idit said, and that was all. Gal wrote it into the log in Idit's words.",
     "debrief": {
       "victory": "One commander off the board, the bunds still ours and the herders behind the refuge line. The cattle track is closed to him.",
       "defeat": "The cattle track is still his road. We spent the one quiet week Naharin gave us on it."
@@ -2987,6 +3038,7 @@
       "objectives.mark_hides": "d602c45d",
       "objectives.get_the_herders_out": "e63db9fd",
       "triggers.the_commander_runs_for_the_east_track": "3bdd8c22",
+      "aftermath": "c8f5ff6c",
       "debrief.victory": "ed8d231b",
       "debrief.defeat": "2cdb63f7",
       "sections.situation": "126fc88d",
@@ -3009,6 +3061,7 @@
       "mission": "Take the village and hold it, and kill or capture whoever guards the cache. Walk the people out to the refuge on the road west before the fighting closes it.",
       "execution": "Holding means no enemy inside the village within six tiles of your people, so a cell you stay six tiles clear of does not stop the clock. Mind what you call in near the civic hall: heavy ordnance there is billed."
     },
+    "aftermath": "Idit logged the families from the village beside the herders, the carriers and the people from the wells. None of them was on the board. Shai read the number at the top every morning, and did not say it.",
     "debrief": {
       "victory": "Twenty-three points. Eighteen of them were the order and five were how we carried it out, and only the five are mine.",
       "defeat": "We leave Wadi Halam with less than we came for. Whatever the cache was feeding, it is still feeding."
@@ -3039,6 +3092,7 @@
       "objectives.kill_cache_guard": "0f40612e",
       "objectives.evac_families": "1a112cc7",
       "triggers.the_technicals_at_the_south_hide_run_for_the_village": "3c76e19b",
+      "aftermath": "db546cdc",
       "debrief.victory": "b9e35521",
       "debrief.defeat": "a53fb367",
       "sections.situation": "2820a894",
@@ -3084,7 +3138,8 @@
       "the_second_engineer_team_comes_up": "Second engineer team comes up the road"
     },
     "trigger_say": {
-      "the_motorcycles_come_down_on_the_column": "Everything that ever crossed this basin crossed it on that road. The yard can be rebuilt in a season. The road was here before the yard and it will be here after it."
+      "the_motorcycles_come_down_on_the_column": "Everything that ever crossed this basin crossed it on that road. The yard can be rebuilt in a season. The road was here before the yard and it will be here after it.",
+      "the_second_engineer_team_comes_up": "Second engineer team is up the road. Idit, I have the depot at eight structures, as you marked it, and I am counting them down the way you do."
     },
     "wave_say": {
       "2": "Escalating each time and always at the gate. Four minutes of this and then they stop counting and start arriving."
@@ -3110,6 +3165,7 @@
       "objective_say.hold_depot": "d344fb0b",
       "objective_say_on_fail.raze_depot": "5d9219b1",
       "trigger_say.the_motorcycles_come_down_on_the_column": "90a05dae",
+      "trigger_say.the_second_engineer_team_comes_up": "f7e0fe9e",
       "wave_say.2": "65d5795f"
     }
   }

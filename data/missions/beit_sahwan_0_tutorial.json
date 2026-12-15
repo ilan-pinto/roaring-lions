@@ -13,6 +13,7 @@
       "text": "That is everything the battalion will hand you. Next week none of it is a demonstration."
     }
   },
+  "aftermath": "On her last leave Idit went home. \"You asked for that post,\" her mother said. \"It has the map board.\" \"It has a road home.\" On the last morning, before light, she walked Idit to the lane. \"Next leave,\" Idit said. They did not speak again.",
   "briefing": "Nothing here is contested yet. The battalion has lent you a corner of the training area, one rifle squad, and a drone over the far side of the range. The rest arrives a piece at a time as you get to it, and there are people by the clinic waiting to be brought in. Learn what each piece is for. Nothing you lose here comes off the roster, and nothing you learn here is free later. Before you fire, hold the cursor over the target: the panel says whether the shot is worth taking.",
   "briefing_sections": [
     {"id": "situation", "text": "Nothing here is contested yet. The battalion has lent you a corner of the training area, one rifle squad, and a drone over the far side of the range."},
@@ -265,6 +266,7 @@
     {
       "id": "contact_by_the_clinic",
       "label": "Enemy seen digging by the clinic",
+      "say": { "speaker": "shai", "text": "Somebody is digging again, and at night I hear it under the hut. I told the major. He told me to train my company." },
       "on": {
         "kind": "zone_entered",
         "zone": "z_refuge"

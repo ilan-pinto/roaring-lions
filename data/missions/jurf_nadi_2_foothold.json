@@ -415,6 +415,7 @@
     {
       "id": "jn2_residents_gather",
       "label": "Residents are gathering in the square",
+      "say": { "speaker": "idit", "text": "The lane cells are in the two houses we held this crossing from a year ago. Whoever placed them remembered where we stand." },
       "on": {
         "kind": "timer_s",
         "value": 2
@@ -502,6 +503,7 @@
     {
       "id": "jn2_orchard_falls_back",
       "label": "The orchard cells fall back west",
+      "say": { "speaker": "gal", "text": "The orchard edge is falling back west. I have marked where it stood, the way Idit marks a position she expects to see again." },
       "on": {
         "kind": "casualties_pct",
         "value": 50

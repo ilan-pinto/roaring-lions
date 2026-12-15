@@ -47,13 +47,14 @@
       "text": "Their mortar fires on any soldier their cells see at the crossing, so walk the residents with as few of ours as the walk needs. A house in the south of the city is six Conduct, and below fifty it is over."
     }
   ],
+  "aftermath": "Behind the ring road was the harbour, mapped except for its mouth.",
   "debrief": {
     "victory": {
       "speaker": "shai",
       "text": "The ring road is ours, and the Cut is still a road people can cross. It is the second time this war it has had to be."
     },
     "defeat": {
-      "speaker": "idit",
+      "speaker": "gal",
       "text": "Not today. The Cut is still a road, and the city decides who crosses it."
     }
   },
@@ -221,7 +222,7 @@
       ],
       "text": "Get sixteen residents south of the Cut inside five and a half minutes",
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Sixteen south of the Cut. The rest are still north of it, and the clock has not stopped."
       },
       "say_on_fail": {
@@ -244,11 +245,11 @@
       "clock": false,
       "text": "Get twenty-four residents south of the Cut inside five and a half minutes",
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Twenty-four across. That is most of the city's south edge, and I will give brigade the number myself."
       },
       "say_on_fail": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Fewer than twenty-four crossed. I have the number, and it goes in the book with the rest."
       }
     },
@@ -259,11 +260,11 @@
       "target": "ms_observer",
       "text": "Kill the observer in the customs house before he leaves by the harbour",
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The customs house is quiet. He was the best eye they had on the crossing, and the mortar still fires on whatever the rest of them see."
       },
       "say_on_fail": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "He is out by the harbour. The mortar keeps whatever eyes the rest of them have, and I do not get him back."
       }
     }
@@ -457,7 +458,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Four from the harbour side for the junction, one of them a charge squad."
         }
       },
@@ -479,7 +480,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Three more down from the north end of the coast road, for the junction. That is the last I can see coming."
         }
       }
@@ -538,7 +539,7 @@
         "to": "junction"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The ring's cells are coming off their posts for the junction. They know what it is worth."
       }
     },
@@ -555,7 +556,7 @@
         "to": "harbour_w"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The observer is out of the customs house and walking west for the harbour. If he gets there he is gone."
       }
     },
@@ -583,7 +584,7 @@
         "zone": "north_of_cut"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Five and a half minutes. Whoever was still north of the Cut has been taken, and I have the number."
       }
     },
@@ -638,7 +639,7 @@
         "kind": "spawn"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "That is their mortar. Fewer of ours beside the crowd, fewer rounds."
       }
     },
@@ -668,7 +669,7 @@
         "kind": "spawn"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The customs house is the tallest thing on the south quay. Whoever stands in it sees the crossing, and that is why it is lived in."
       }
     }

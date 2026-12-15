@@ -179,7 +179,13 @@ describe('the 240-character story-voice limit', () => {
       expect(out).toHaveLength(1);
       expect(out[0]).toContain('debrief.victory.speaker');
       expect(out[0]).toContain('"commander"');
-      expect(out[0]).toContain('shai/idit/net/enemy');
+      expect(out[0]).toContain('shai/idit/gal/net/enemy');
+    });
+
+    it('accepts gal, the third named voice (GH-2176), and still refuses a name nobody has', () => {
+      const line = (speaker: string) => ({ debrief: { victory: { speaker, text: OK } } });
+      expect(narrativeTextFailures(line('gal'), 'm.json')).toEqual([]);
+      expect(narrativeTextFailures(line('sela'), 'm.json')).toHaveLength(1);
     });
   });
 
