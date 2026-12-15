@@ -44,11 +44,12 @@
 // (the pairing guard: a file that is not valid, an arm's formation not the one named (or, in the build arm, any
 // formation, a missing or repeated build stamp), seed lists that differ
 // between an arm and its base, cell lists that differ, a different seat table or cap, set B seeds that overlap
-// set A's, no cells at all).
+// set A's, no cells at all, files played under different overrides, an unrecorded file beside one that records an
+// override).
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parsePerSeed, type PerSeedCell, type PerSeedFile, type PerSeedRow } from './per-seed';
+import { parsePerSeed, type PerSeedCell, type PerSeedFile, type PerSeedOverrides, type PerSeedRow } from './per-seed';
 
 export type EndsCarrying = 'both' | 'friendly' | 'hostile';
 export type Verdict = 'PASS' | 'RERUN' | 'TRIP' | 'PASS (baseline outside, not worse)';
@@ -241,6 +242,41 @@ function buildFaults(label: string, base: GateInput['baseA'], arm: GateInput['ar
   return faults;
 }
 
+/** The four override flags a per-seed file records (GH-2294, M-6), each with the flag that set it. */
+const OVERRIDE_FLAGS: readonly (readonly [keyof PerSeedOverrides, string])[] = [
+  ['start', '--start'],
+  ['popCap', '--pop-cap'],
+  ['rateScalePercent', '--rate-scale'],
+  ['rescueBuy', '--rescue-buy'],
+];
+
+/** One recorded override as its flag reads: `no --start` when it was not given, `--start=2400/3840` when it was. */
+function shownOverride(flagName: string, v: PerSeedOverrides[keyof PerSeedOverrides]): string {
+  return v === null ? `no ${flagName}` : `${flagName}=${Array.isArray(v) ? v.join('/') : String(v)}`;
+}
+
+/** The overrides guard (GH-2294, M-6), over every file of every set, both arms: two files whose recorded overrides
+ *  differ, field by field, are not a pairing (pooling set B counts too); and a file that records none (played before
+ *  GH-2294) pairs only with files whose every field is null, the probe run with none of the flags. */
+function overrideFaults(files: readonly { name: string; file: PerSeedFile }[]): string[] {
+  const faults: string[] = [];
+  const ref = files.find((f) => f.file.overrides !== undefined);
+  if (ref === undefined || ref.file.overrides === undefined) return faults;
+  const want = ref.file.overrides;
+  for (const { name, file } of files) {
+    for (const [field, flagName] of OVERRIDE_FLAGS) {
+      const w = shownOverride(flagName, want[field]);
+      if (file.overrides === undefined) {
+        if (want[field] !== null) faults.push(`${name} does not record its overrides (played before GH-2294), and ${ref.name} was played with ${w}: replay ${name} with the current probe`);
+        continue;
+      }
+      const got = shownOverride(flagName, file.overrides[field]);
+      if (got !== w) faults.push(`${name} was played with ${got}, ${ref.name} with ${w}: a pairing plays both under the same overrides`);
+    }
+  }
+  return faults;
+}
+
 /** The pairing guard: every reason this is not a pairing. Empty means the games can be compared seed for seed. */
 export function pairingFaults(inp: GateInput): string[] {
   const faults: string[] = [];
@@ -297,6 +333,7 @@ export function pairingFaults(inp: GateInput): string[] {
       if (ac.arr !== bc.arr) faults.push(`${s.label}: cell "${key}": the arm is ${ac.arr}, the base ${bc.arr}`);
     }
   }
+  faults.push(...overrideFaults(sets.flatMap((s) => [...s.base, ...s.arm])));
   if (build && sets.length === 2) {
     const [a, b] = [buildOf(sets[0].base), buildOf(sets[1].base)];
     const [c, d] = [buildOf(sets[0].arm), buildOf(sets[1].arm)];

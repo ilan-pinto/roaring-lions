@@ -190,7 +190,7 @@ import { versusRoster } from '../../../packages/app/src/net/versus-roster';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { modeMain } from './versus-modes';
 import { worksMain } from './versus-works';
-import { perSeedFileOf, type PerSeedCell } from './per-seed';
+import { perSeedFileOf, type PerSeedCell, type PerSeedOverrides } from './per-seed';
 import { buildStamp } from './build-stamp';
 
 /** 20 Hz, like the sim. */
@@ -1466,7 +1466,7 @@ export function main(args: readonly string[] = process.argv.slice(2), playFn: Pl
   const withFormation: PlayFn = formation === undefined ? playFn : (m, a, sd, o) => playFn(m, a, sd, { ...o, formation });
   const armed: PlayFn = rescueArg === undefined ? withFormation : (m, a, sd, o) => withFormation(m, a, sd, { ...o, rescueBuy: rescueArg });
   if (formation !== undefined) console.log(`formation arm: ${formation.id} on ${endArg === undefined ? 'both ends' : `the ${endArg} end only`}`);
-  const run = (): number => withOverrides(overrides, () => report({ economy, tunnels, rules, mapIds, arrangements, seeds, seedFrom, tunnelCell, perSeed, formation, capTicks, overrides, playFn: armed }));
+  const run = (): number => withOverrides(overrides, () => report({ economy, tunnels, rules, mapIds, arrangements, seeds, seedFrom, tunnelCell, perSeed, formation, capTicks, overrides, rescueBuy: rescueArg, playFn: armed }));
   if (rescueArg !== undefined) console.log(`rescue arm: ${rescueArg} (the default is ${RESCUE_BUY_DEFAULT})`);
   return run();
 }
@@ -1486,7 +1486,20 @@ interface ReportArgs {
   formation: FormationArm | undefined;
   capTicks: number;
   overrides: Overrides;
+  /** `--rescue-buy`, as given: undefined when the flag was not (the probe then plays `RESCUE_BUY_DEFAULT`). */
+  rescueBuy: RescueBuy | undefined;
   playFn: PlayFn;
+}
+
+/** What a per-seed file records of the four override flags (GH-2294, M-6): each as given, null when the flag was not
+ *  given. `per-seed.ts`'s `PerSeedOverrides` says why null means "not given" rather than "the shipped value". */
+export function perSeedOverridesOf(o: Overrides, rescueBuy: RescueBuy | undefined): PerSeedOverrides {
+  return {
+    start: o.start === undefined ? null : [o.start[0], o.start[1]],
+    popCap: o.popCap === undefined ? null : [o.popCap[0], o.popCap[1]],
+    rateScalePercent: o.rateScalePercent ?? null,
+    rescueBuy: rescueBuy ?? null,
+  };
 }
 
 /** The per-seed rows of one cell's games, which are games `from`, `from + 1`, ... */
@@ -1507,6 +1520,8 @@ function writePerSeed(r: ReportArgs, cells: PerSeedCell[]): void {
       id: r.formation.id, ends: [r.formation.ends[0], r.formation.ends[1]],
       ...(r.formation.ends[0] !== r.formation.ends[1] ? { looseAir: 'separate' as const } : {}),
     },
+    // Always written (GH-2294): the S4 gate refuses a base and an arm played under different overrides.
+    overrides: perSeedOverridesOf(r.overrides, r.rescueBuy),
     cells,
   }, buildStamp());
   writeFileSync(r.perSeed, `${JSON.stringify(file)}\n`);
