@@ -71,9 +71,13 @@
 // `aftermath` are reworded, along with briefing, `say` and section text the pin already strips. No wave, trigger, count, timer or other play field moved, and
 // no pin, `tuning.ts` export or snapshot row: every world plays byte for byte as before, so the fingerprint follows the content (186452421 -> 1578195692)
 // and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
-// Epoch 8, fingerprint 1969167457: the turret pin world (GH-1889 T2, test only) ADDED `TURRET_WORLD_PIN` and moved none, and no snapshot
+// Epoch 8, fingerprint 2793779568: tel_marum closes formations in placed rooms (GH-2226, the lead's ruling "B2", 14 Dec).
+// `data/versus/tel_marum.json`'s `formations_closed_in` goes from ["economy"] to ["economy", "placed"], data only: no pin, `tuning.ts`
+// export or snapshot row moved, and no mission reads a versus rules file, so no mission save resumes differently; the fingerprint
+// follows the content (1578195692 -> 2793779568, on top of the opening text above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
+// Epoch 8, fingerprint 2506141809: the turret pin world (GH-1889 T2, test only) ADDED `TURRET_WORLD_PIN` and moved none, and no snapshot
 // row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `IDLE_WALL_WORLD_PIN` at epoch 7, the
-// epoch stays 8 and only the fingerprint follows the pin list (1578195692 -> 1969167457, after dev's GH-2076 text, PR 2137). T3, the traverse itself, moves this pin and takes its own epoch.
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1969167457 } as const;
+// epoch stays 8 and only the fingerprint follows the pin list (2793779568 -> 2506141809, after dev's GH-2076 text, PR 2137, and the Tel Marum closure, PR 2229). T3, the traverse itself, moves this pin and takes its own epoch.
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 2506141809 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
