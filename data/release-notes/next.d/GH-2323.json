@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["When a formation halts under fire, a medic or aircraft it sent out now returns to where the formation stopped."]
+}
