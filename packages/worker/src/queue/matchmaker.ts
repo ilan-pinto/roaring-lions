@@ -26,7 +26,7 @@ import type { Matchup } from '@lions/net';
 import { roomsOf } from '../match/routes';
 import { publicRoomState, type PublicRoomState } from './state';
 import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
-import { memberHash, randomHex, signRequeue, verifyRequeue } from './keys';
+import { isWaitingToken, memberHash, randomHex, signRequeue, signWaiting, verifyRequeue, verifyWaiting } from './keys';
 import { readCasualMode } from './casual-mode';
 import { cryptoRandom, mintCode } from '../match/code';
 import { mintRoom, MINT_CALLS } from './mint';
@@ -211,8 +211,23 @@ export class Matchmaker {
     if (live !== null && !(await this.roomIsOver(live, now))) { this.closeWith(e, 'busy'); return; }
     const { started, cooldownUntil } = this.store.standing(e.att.h);
     if (cooldownUntil > now) { this.closeWith(e, 'cooldown', cooldownUntil); return; }
-    const tok = msg.requeue === undefined ? null : await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
-    // Everything above AWAITED (the room, the token's MAC): the socket may have closed, been replaced or joined meanwhile, and the
+    // The token: a MATCHED one (bound to its room and seat, S2) or a WAITING one (bound to no room, GH-2234 6c), by its offer field.
+    const waitingTok = msg.requeue !== undefined && isWaitingToken(msg.requeue) ? await verifyWaiting(secret, e.att.head.memberId, msg.requeue, now) : null;
+    const tok = msg.requeue === undefined || isWaitingToken(msg.requeue) ? null : await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
+    const lastRoom = this.store.lastRoom(e.att.h, now);
+    let at = now;
+    // A valid token for THIS member restores the enqueue time, once (its nonce is spent as it is read). A MATCHED one only when it was
+    // issued for the room the member LAST shared (its offer id is in the MAC and must equal that room's), that room ended WITHOUT
+    // starting, and the member was not one of the seats that failed it (a no-show or a face-off leaver never gets its wait back; S2).
+    // After a match that was PLAYED the wait starts again at now, so the rematch hold, the newcomer pool and the band clocks hold (F3).
+    // A WAITING one only when the member has shared no room the object still keeps: a room since the token was issued would keep its
+    // row past the token's 10 minutes, so a waiting token can never be spent to jump a match.
+    if (tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
+    else if (waitingTok !== null && lastRoom === null && this.store.spendNonce(waitingTok.nonce, waitingTok.exp)) at = Math.min(waitingTok.at, now);
+    // The waiting token for the entry about to be written, signed here (an await) so that nothing awaits after the re-read below.
+    let waitToken: string | undefined;
+    try { waitToken = await signWaiting(secret, e.att.head.memberId, at, now, QUEUE_LIMITS.tokenMs); } catch (err) { console.error('matchmaker: a waiting token could not be signed', err instanceof Error ? err.message : String(err)); }
+    // Everything above AWAITED (the room, the token's MAC, the signing): the socket may have closed, been replaced or joined meanwhile, and the
     // other entries have moved. Read them again NOW, and from here to the end there is no await before the entry is written (S1): `cancelOffer` is synchronous for that reason (GH-2234: it was
     // `async` with no await inside, and every `await` of it was a yield in which this socket could close or be replaced).
     const self = this.entries().find((x) => x.ws === e.ws);
@@ -220,20 +235,13 @@ export class Matchmaker {
     e.att = self.att;
     const others = this.entries().filter((o) => o.ws !== e.ws);
     if (others.filter((o) => o.att.q !== undefined).length >= QUEUE_LIMITS.queueSize) { this.closeWith(e, 'full'); return; }
-    const lastRoom = this.store.lastRoom(e.att.h, now);
-    let at = now;
-    // A valid token for THIS member restores the enqueue time, once (its nonce is spent as it is read), and ONLY when it was issued
-    // for the room the member LAST shared (its offer id is in the MAC and must equal that room's), that room ended WITHOUT starting,
-    // and the member was not one of the seats that failed it (a no-show or a face-off leaver never gets its wait back; S2). After a
-    // match that was PLAYED the wait starts again at now, so the rematch hold, the newcomer pool and the band clocks hold (F3).
-    if (tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
     // One live entry per member: a second join replaces the first.
     for (const o of others) if (o.att.h === e.att.h) { if (o.att.offer !== undefined) this.cancelOffer(o.att.offer.id, o.ws); this.closeWith(o, 'replaced'); }
     const last = lastRoom?.opponent;
     e.att.q = { build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
     this.save(e);
     const waiting = others.filter((o) => o.att.q !== undefined).length + 1;
-    send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many' });
+    send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many', ...(waitToken === undefined ? {} : { requeue: waitToken }) });
     await this.settleSoon();
   }
 

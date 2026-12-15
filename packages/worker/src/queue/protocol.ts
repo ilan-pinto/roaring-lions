@@ -58,7 +58,8 @@ export type ClientMsg =
   | { t: 'leave' };
 
 export type ServerMsg =
-  | { t: 'queued'; position: 'few' | 'some' | 'many' }
+  /** `requeue`: the WAITING token (GH-2234 6c), absent only when it could not be signed. */
+  | { t: 'queued'; position: 'few' | 'some' | 'many'; requeue?: string }
   | { t: 'band'; stage: 0 | 1 | 2 | 3 }
   | { t: 'found'; deadline: number }
   | { t: 'matched'; code: string; seat: 0 | 1; ticket: string; requeue: string }

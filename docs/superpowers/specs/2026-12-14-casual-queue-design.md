@@ -158,6 +158,13 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
   never the member id. The member reaches the room only in the internal create request, as A3's `routes.ts` does today.
 - **The requeue token** is MACed under a key derived from `TICKET_SECRET` with its own prefix (not the ticket's `ticket:`), and
   each nonce is spent once.
+  **A waiting token too (GH-2234 6c).** A player who was only WAITING when a deploy dropped the socket has no `matched`, so no token:
+  the object therefore hands every waiting entry its own token in `queued` (`requeue`), a second kind under its own MAC prefix
+  (`queue-requeue-wait:`) with the offer field fixed to 32 zeros. The two kinds cannot stand in for each other: a waiting token's MAC does
+  not verify as a matched one (its offer field is part of what a matched MAC covers, and `verifyRequeue` refuses the marker) and a matched
+  token does not verify as a waiting one. A waiting token restores the enqueue time once (its nonce is spent), for the member it was
+  issued to, within 10 minutes, and only when the object keeps no room for that member (a match since the token was issued would keep its
+  row past the token's life), so it can never be spent to jump a match. No row, alarm or D1 statement is added: it is signed at the join.
 - **One object, `mm:casual`.** Ranked later gets `mm:ranked`, the same class: one migration tag (`mm-v1`,
   `new_sqlite_classes: ["Matchmaker"]`), one binding (`QUEUE`). Both are the lead's production steps.
 - **What the client sends** in `join`, rebuilt field by field: `build`, `sides` (a non-empty subset of KDF and Sarim), `maps` (a
