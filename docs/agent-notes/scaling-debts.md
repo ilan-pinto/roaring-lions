@@ -171,6 +171,29 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   (`trailStrengthFor`), on top of detection's existing O(N²) — and `markerSeeingRoute`
   is the same shape again for `mark_tunnel` carriers, though it stops scanning a
   route once identified. At the largest authored
-  mission (65 units) that is ~10⁵ extra array probes a tick — immaterial now, real at the
-  GDD's 300-unit target, and it wants staggering at the same time detection does.
+  mission (65 units) that is ~10⁵ extra array probes a tick.
   `drawTrail` is O(width × height × routes) at 5 Hz and belongs in the same sweep.
+  **Measured (GH-2377, 15 Dec 2026), a measurement, not a rule.** `npx tsx tools/src/perf/tunnel-scan-cost.ts`
+  (in `tools/`) wraps both scans on the Sim instance from outside, with no sim edit. The world is
+  `three-units.ts`'s: `beit_sahwan_outskirts` with its 4 authored routes, the sandbox roster
+  (`recon_drone` carries `mark_tunnel`) and its fixed seed. Each run is 20 warmup ticks plus 200 timed
+  ticks, over 3 replicates. The wrapped and bare runs end on the same hash. The machine was an Apple M5
+  Pro (18 cores), Node 26, CPU only, at load average 4.5-4.9 (1 min). These are three runs; quote the
+  shares, not the microseconds:
+
+  | living at start | tick mean | trail scan mean / p95 | trail share | marker scan mean / p95 | marker share |
+  |---|---|---|---|---|---|
+  | 65 | 0.15 ms | 57-64 / 64-83 µs | 37-41% | 14-16 / 22-38 µs | 9-10% |
+  | 152 | 0.52-0.55 ms | 106-117 / 135-167 µs | 21-23% | 15-21 / 22-43 µs | 3-4% |
+  | 299 | 1.62-1.73 ms | 205-208 / 258-264 µs | 12% | 25-30 / 38-43 µs | 1.5-1.8% |
+
+  - **The scans do not grow into a problem; detection's pair scan does.** The trail scan's cost grows
+    about linearly with the force: one sight-square window per living unit of the side, per route
+    reaching it. Its share of the tick FALLS from about 40% to about 12%, because detection's O(N²) and
+    the rest grow faster.
+  - **Against the budget, the scans are small at the target.** At 300 the trail scan is about 0.4% of
+    the 50 ms budget, and the marker scan about 0.06%.
+  - **What reaches the trail scan.** 4 of the 8 route-side pairs reach it each tick; the marker scan
+    (8 calls a tick, first hit wins) holds the other 4.
+  - **Unmeasured:** more routes (cost is linear in routes; `sim-scaling.ts --stress-routes` pads to 16)
+    and a force spread over the map rather than parked in rings.
