@@ -74,6 +74,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
   let hangState = false;
   let hangCreate = false;
   let beforeCreate: (() => Promise<void>) | null = null;
+  let beforeState: (() => Promise<void>) | null = null;
   let everyRoom: Partial<{ started: boolean; over: boolean }> = {};
   const stateCalls: string[] = [];
   const pub = new Map<string, Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>>();
@@ -87,6 +88,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
           stateCalls.push(id as string);
           if (unreachable) throw new Error('network: room unreachable');
           if (hangState) return new Promise<Response>(() => undefined);
+          if (beforeState !== null) await beforeState();
           const room = made.get(id as string);
           if (room === undefined) return new Response('no room', { status: 404 });
           return Response.json({ status: 'waiting', seats: 2, public: { offerId: room.offerId, started: false, over: false, missing: [], left: [], ...everyRoom, ...pub.get(id as string) } });
@@ -106,7 +108,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
       },
     }),
   };
-  return { ns, made, requests, stateCalls, setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; } };
+  return { ns, made, requests, stateCalls, setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; }, setBeforeState: (fn: (() => Promise<void>) | null): void => { beforeState = fn; } };
 }
 
 export const T0 = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -144,7 +146,7 @@ export async function cookieFor(db: D1Like, memberId: string, now: number): Prom
 export interface JoinOpts { sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
 
 /** One whole object under test: a real `Matchmaker` over a SQLite storage, a real ACCOUNTS schema, a fake relay and a hand-driven clock. */
-export async function makeQueue(o: { db?: D1Like; rooms?: ReturnType<typeof fakeRooms>; seed?: number; ticketSecret?: string; flag?: string; env?: Partial<Env> } = {}) {
+export async function makeQueue(o: { signRequeue?: MatchmakerOptions['signRequeue']; db?: D1Like; rooms?: ReturnType<typeof fakeRooms>; seed?: number; ticketSecret?: string; flag?: string; env?: Partial<Env> } = {}) {
   const db = o.db ?? openTestD1({ dir: ACCOUNTS_MIGRATIONS });
   const rooms = o.rooms ?? fakeRooms();
   const state = new QueueState();
@@ -153,7 +155,7 @@ export async function makeQueue(o: { db?: D1Like; rooms?: ReturnType<typeof fake
   const secret = o.ticketSecret ?? 'test-ticket-secret';
   const env = { ACCOUNTS: db, TICKET_SECRET: secret, ROOMS: rooms.ns, ...o.env } as unknown as Env;
   const opts: MatchmakerOptions = {
-    now: () => clock.t, random: lcg(o.seed ?? 7),
+    now: () => clock.t, random: lcg(o.seed ?? 7), ...(o.signRequeue === undefined ? {} : { signRequeue: o.signRequeue }),
     setTimer: (fn, ms) => { const t = { fn, at: clock.t + ms }; timers.push(t); return t; },
     clearTimer: (h) => { const i = timers.indexOf(h as { fn: () => void; at: number }); if (i >= 0) timers.splice(i, 1); },
   };

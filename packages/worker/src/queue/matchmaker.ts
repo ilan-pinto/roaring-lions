@@ -73,6 +73,8 @@ export interface MatchmakerOptions {
   /** Where an in-memory wake is armed; default `setTimeout`. Tests collect the calls and fire them by hand. */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  /** Signs a requeue token; tests inject a failing one. */
+  signRequeue?: typeof signRequeue;
 }
 
 interface Entry { ws: HibernatingSocket; att: Att }
@@ -97,6 +99,7 @@ export class Matchmaker {
   private readonly random: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
+  private readonly sign: typeof signRequeue;
   private timer: { at: number; handle: unknown } | null = null;
   private chain: Promise<void> = Promise.resolve();
   /** Offers whose room is being made right now: their row exists (busy, review F5) but the room does not, so a `/state` 404 is not "over". */
@@ -107,6 +110,7 @@ export class Matchmaker {
     this.nowFn = options.now ?? Date.now;
     this.random = options.random ?? cryptoRandom;
     this.setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    this.sign = options.signRequeue ?? signRequeue;
     this.clearTimer = options.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   }
 
@@ -195,17 +199,21 @@ export class Matchmaker {
     if (live !== null && !(await this.roomIsOver(live, now))) { this.closeWith(e, 'busy'); return; }
     const { started, cooldownUntil } = this.store.standing(e.att.h);
     if (cooldownUntil > now) { this.closeWith(e, 'cooldown', cooldownUntil); return; }
+    const tok = msg.requeue === undefined ? null : await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
+    // Everything above AWAITED (the room, the token's MAC): the socket may have closed, been replaced or joined meanwhile, and the
+    // other entries have moved. Read them again NOW, and from here to the end there is no await before the entry is written (S1).
+    const self = this.entries().find((x) => x.ws === e.ws);
+    if (self === undefined || self.att.offer !== undefined) return;
+    e.att = self.att;
     const others = this.entries().filter((o) => o.ws !== e.ws);
     if (others.filter((o) => o.att.q !== undefined).length >= QUEUE_LIMITS.queueSize) { this.closeWith(e, 'full'); return; }
     const lastRoom = this.store.lastRoom(e.att.h, now);
     let at = now;
-    if (msg.requeue !== undefined) {
-      const tok = await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
-      // A valid token for THIS member restores the enqueue time, once (its nonce is spent as it is read), and ONLY when the room it
-      // was issued for ended WITHOUT starting (a no-show, a face-off leave): the wait is the player's, not the room's reward. After a
-      // match that was PLAYED the wait starts again at now, so the rematch hold, the newcomer pool and the band clocks all hold (F3).
-      if (tok !== null && lastRoom?.outcome === ROOM_NOT_STARTED && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
-    }
+    // A valid token for THIS member restores the enqueue time, once (its nonce is spent as it is read), and ONLY when it was issued
+    // for the room the member LAST shared (its offer id is in the MAC and must equal that room's), that room ended WITHOUT starting,
+    // and the member was not one of the seats that failed it (a no-show or a face-off leaver never gets its wait back; S2). After a
+    // match that was PLAYED the wait starts again at now, so the rematch hold, the newcomer pool and the band clocks hold (F3).
+    if (tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
     // One live entry per member: a second join replaces the first.
     for (const o of others) if (o.att.h === e.att.h) { if (o.att.offer !== undefined) await this.cancelOffer(o.att.offer.id, o.ws); this.closeWith(o, 'replaced'); }
     const last = lastRoom?.opponent;
@@ -363,13 +371,26 @@ export class Matchmaker {
     // a collision. It is removed when no room comes of it.
     const offerId = randomHex(16);
     const code0 = mintCode();
-    this.store.putOffer({ id: offerId, code: code0, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0, outcome: 0 });
+    this.store.putOffer({ id: offerId, code: code0, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0, outcome: 0, absent: 0 });
     this.minting.add(offerId);
     let res: Awaited<ReturnType<typeof mintRoom>>;
     try {
       res = await mintRoom(this.env, now, { offerId, code: code0, map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member] });
     } finally {
       this.minting.delete(offerId);
+    }
+    // BOTH tokens are signed before either seat is told (S3): a signing failure then leaves nobody told, and the check below, which
+    // reads the sockets again, is followed by synchronous sends only. The tickets were both signed with the room.
+    let requeues: string[] = [];
+    if (res.ok) {
+      try {
+        requeues = await Promise.all(seats.map((p) => this.sign(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs, offerId)));
+      } catch (e) {
+        console.error('matchmaker: a requeue token could not be signed, both refused', e instanceof Error ? e.message : String(e));
+        this.store.deleteOffer(offerId);
+        for (const p of this.entries().filter((x) => seats.some((s) => s.ws === x.ws) && x.att.offer?.id === drawn.id)) this.closeWith(p, 'unavailable');
+        return;
+      }
     }
     // Events landed during those awaits (a decline, a close, a replaced socket). Tell nobody `matched` unless BOTH seats still hold
     // THIS offer and have accepted it: otherwise the room is abandoned (it expires by itself) and its row removed.
@@ -382,8 +403,7 @@ export class Matchmaker {
     }
     if (res.code !== code0) this.store.setCode(offerId, res.code);
     for (const [i, p] of seats.entries()) {
-      const requeue = await signRequeue(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs);
-      send(p.ws, { t: 'matched', code: res.code, seat: i === 0 ? 0 : 1, ticket: res.tickets[i] as string, requeue });
+      send(p.ws, { t: 'matched', code: res.code, seat: i === 0 ? 0 : 1, ticket: res.tickets[i] as string, requeue: requeues[i] as string });
       shut(p.ws, 1000, 'matched');
     }
   }
@@ -456,7 +476,9 @@ export class Matchmaker {
     if (done) {
       // The check is claimed in the SAME write that marks it done (`WHERE poll_at > 0`): of a poll and a busy rejoin that race,
       // exactly one is the claimant, and only the claimant credits or penalises (review F7).
-      const claimed = this.store.finishOffer(o.id, now, KEEP_ENDED_MS, p.started ? ROOM_STARTED : ROOM_NOT_STARTED, p.over);
+      // `absent`: every seat the room names as missing or left, penalised or not: none of them takes a wait back (S2).
+      const absent = [...new Set([...p.missing, ...p.left])].reduce((m, seat) => m | (1 << seat), 0);
+      const claimed = this.store.finishOffer(o.id, now, KEEP_ENDED_MS, p.started ? ROOM_STARTED : ROOM_NOT_STARTED, p.over, p.started ? 0 : absent);
       if (claimed && p.started) {
         this.store.addStarted(o.s0, now, QUEUE_LIMITS.newcomerStarted);
         this.store.addStarted(o.s1, now, QUEUE_LIMITS.newcomerStarted);

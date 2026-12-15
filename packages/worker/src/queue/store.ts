@@ -19,7 +19,7 @@ export const COOLDOWN_KEEP_MS = 3_600_000;
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL) WITHOUT ROWID',
-  'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, code TEXT NOT NULL, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, poll_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, outcome INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, code TEXT NOT NULL, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, poll_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, outcome INTEGER NOT NULL DEFAULT 0, absent INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS nonce (n TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID',
 ];
 
@@ -28,7 +28,9 @@ const SCHEMA = [
  *  `pollAt`: when the one post-mint check is due (0 once it is done); `tries` is 1 once an unreachable room has been retried. */
 export interface OfferRow { id: string; code: string; s0: string; s1: string; busyUntil: number; keepUntil: number; pollAt: number; tries: number;
   /** How the room ended, set once with the check: 0 unknown (never asked, or the room is gone), 1 it STARTED, 2 it ended without starting. */
-  outcome: number }
+  outcome: number;
+  /** Seats that never said hello or left the face-off, as a bit mask (bit 0 seat 0, bit 1 seat 1): they may not take their wait back. */
+  absent: number }
 
 export class QueueStore {
   private ready = false;
@@ -74,12 +76,12 @@ export class QueueStore {
     return this.sql('SELECT 1 AS x FROM offer WHERE (s0 = ? OR s1 = ?) AND busy_until > ? LIMIT 1', h, h, now).length > 0;
   }
   putOffer(o: OfferRow): void {
-    this.sql('INSERT OR REPLACE INTO offer (id, code, s0, s1, busy_until, keep_until, poll_at, tries, outcome) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.code, o.s0, o.s1, o.busyUntil, o.keepUntil, o.pollAt, o.tries, o.outcome);
+    this.sql('INSERT OR REPLACE INTO offer (id, code, s0, s1, busy_until, keep_until, poll_at, tries, outcome, absent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.code, o.s0, o.s1, o.busyUntil, o.keepUntil, o.pollAt, o.tries, o.outcome, o.absent);
   }
   private rowOf(r: Record<string, unknown> | undefined): OfferRow | null {
     if (r === undefined || typeof r.id !== 'string' || typeof r.code !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string'
-      || typeof r.busy_until !== 'number' || typeof r.keep_until !== 'number' || typeof r.poll_at !== 'number' || typeof r.tries !== 'number' || typeof r.outcome !== 'number') return null;
-    return { id: r.id, code: r.code, s0: r.s0, s1: r.s1, busyUntil: r.busy_until, keepUntil: r.keep_until, pollAt: r.poll_at, tries: r.tries, outcome: r.outcome };
+      || typeof r.busy_until !== 'number' || typeof r.keep_until !== 'number' || typeof r.poll_at !== 'number' || typeof r.tries !== 'number' || typeof r.outcome !== 'number' || typeof r.absent !== 'number') return null;
+    return { id: r.id, code: r.code, s0: r.s0, s1: r.s1, busyUntil: r.busy_until, keepUntil: r.keep_until, pollAt: r.poll_at, tries: r.tries, outcome: r.outcome, absent: r.absent };
   }
   /** The live room this member is in (the newest), or null. */
   busyOffer(h: string, now: number): OfferRow | null {
@@ -111,18 +113,19 @@ export class QueueStore {
   /** The check is DONE: claimed ONCE, by whoever finds `poll_at > 0` (the post-mint poll and a busy rejoin can race). Records the
    *  outcome and, when the room is over, ends `busy` and shortens the keep, all in ONE write. Returns whether THIS call claimed it:
    *  only the claimant credits or penalises. A call that lost the claim still ends `busy` for an over room. */
-  finishOffer(id: string, now: number, keepMs: number, outcome: number, over: boolean): boolean {
+  finishOffer(id: string, now: number, keepMs: number, outcome: number, over: boolean, absent = 0): boolean {
     const ends = over ? ', busy_until = MIN(busy_until, ?), keep_until = MIN(keep_until, ?)' : '';
-    const args: unknown[] = over ? [outcome, now, now + keepMs, id] : [outcome, id];
-    const claimed = this.sql(`UPDATE offer SET poll_at = 0, outcome = ?${ends} WHERE id = ? AND poll_at > 0 RETURNING id`, ...args).length > 0;
+    const args: unknown[] = over ? [outcome, absent, now, now + keepMs, id] : [outcome, absent, id];
+    const claimed = this.sql(`UPDATE offer SET poll_at = 0, outcome = ?, absent = ?${ends} WHERE id = ? AND poll_at > 0 RETURNING id`, ...args).length > 0;
     if (!claimed && over) this.endOffer(id, now, keepMs);
     return claimed;
   }
   /** The member `h` last shared a room with, and how it ended, while that row is kept. */
-  lastRoom(h: string, now: number): { opponent: string; outcome: number } | null {
-    const r = this.sql('SELECT s0, s1, outcome FROM offer WHERE (s0 = ? OR s1 = ?) AND keep_until > ? ORDER BY keep_until DESC LIMIT 1', h, h, now)[0];
-    if (r === undefined || typeof r.s0 !== 'string' || typeof r.s1 !== 'string' || typeof r.outcome !== 'number') return null;
-    return { opponent: r.s0 === h ? r.s1 : r.s0, outcome: r.outcome };
+  lastRoom(h: string, now: number): { id: string; opponent: string; outcome: number; mineAbsent: boolean } | null {
+    const r = this.sql('SELECT id, s0, s1, outcome, absent FROM offer WHERE (s0 = ? OR s1 = ?) AND keep_until > ? ORDER BY keep_until DESC LIMIT 1', h, h, now)[0];
+    if (r === undefined || typeof r.id !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string' || typeof r.outcome !== 'number' || typeof r.absent !== 'number') return null;
+    const seat = r.s0 === h ? 0 : 1;
+    return { id: r.id, opponent: r.s0 === h ? r.s1 : r.s0, outcome: r.outcome, mineAbsent: (r.absent & (1 << seat)) !== 0 };
   }
   /** Spends a requeue nonce; false when it was spent already. */
   spendNonce(n: string, until: number): boolean {

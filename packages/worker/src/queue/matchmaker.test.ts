@@ -4,7 +4,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { afterEach } from 'vitest';
 import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, type Queue } from './test-kit';
 import { verifyTicket } from '../match/ticket';
-import { memberHash } from './keys';
+import { memberHash, signRequeue } from './keys';
 import { QUEUE_LIMITS } from './protocol';
 import { resetCasualCache } from './casual-mode';
 import type { Att } from './matchmaker';
@@ -523,7 +523,7 @@ describe('the requeue token', () => {
     const { A } = await matchPair(q, 1, 2);
     const tok = matchedOf(A.ws).requeue;
     expect(tok).not.toContain('member-1');
-    expect(tok.split('.')).toHaveLength(4);
+    expect(tok.split('.')).toHaveLength(5);
   });
 });
 
@@ -766,5 +766,81 @@ describe('review F4: every outside await is bounded and fails closed', () => {
     await new Promise((r) => setImmediate(r));   // let the join reach its /state (real macrotask: setTimeout is faked)
     await flush(2500);
     expect(lastOf((again as unknown as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason).toBe('busy');
+  });
+});
+
+describe('review S1: join() reads the world again after its awaits', () => {
+  it('a socket that closes during the busy rejoin\'s /state await is not resurrected as an entry', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    const code = q.rooms.requests[0]?.body.code as string;
+    q.rooms.setPublic(code, { over: true });
+    const again = await q.connect(1);
+    q.rooms.setBeforeState(async () => { q.rooms.setBeforeState(null); await q.mm.webSocketClose(again.ws as unknown as WebSocket); });
+    await q.send(again.ws, { t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'] });
+    expect(lastOf(again.ws, 'queued')).toBeUndefined();
+    expect(att(again.ws)).toBeNull();
+    expect(q.mm['entries']().filter((e) => e.att.q !== undefined)).toEqual([]);
+  });
+});
+
+describe('review S2: the requeue token is bound to its room and to a seat that came', () => {
+  const POLL = 45_000;
+  async function pairUp(q: Queue) {
+    const A = await q.join(1, { newcomer: true });
+    const B = await q.join(2, { newcomer: true });
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    return { A, B, code: q.rooms.requests.at(-1)?.body.code as string };
+  }
+  it('a token from a PLAYED room R1, spent after a later UNSTARTED room R2, does not restore the wait', async () => {
+    const q = await makeQueue();
+    const r1 = await pairUp(q);
+    const tokenA1 = matchedOf(r1.A.ws).requeue;
+    q.rooms.setPublic(r1.code, { started: true, over: true });
+    await q.advance(POLL + 1);
+    const A2 = await q.join(1, { newcomer: true });
+    const B2 = await q.join(2, { newcomer: true });
+    await q.advance(61_000);                                          // the rematch hold ends by waiting
+    await q.send(A2.ws, { t: 'accept' });
+    await q.send(B2.ws, { t: 'accept' });
+    const code2 = q.rooms.requests.at(-1)?.body.code as string;
+    expect(code2).not.toBe(r1.code);
+    q.rooms.setPublic(code2, { over: true, missing: [matchedOf(B2.ws).seat] });
+    await q.advance(POLL + 1);
+    const A3 = await q.join(1, { requeue: tokenA1 });
+    expect(att(A3.ws)?.q?.at).toBe(q.clock.t);
+  });
+  it('the no-show\'s OWN token does not restore its wait; the member who came gets theirs back', async () => {
+    const q = await makeQueue();
+    const { A, B, code } = await pairUp(q);
+    const [tokA, tokB] = [matchedOf(A.ws).requeue, matchedOf(B.ws).requeue];
+    q.rooms.setPublic(code, { over: true, missing: [matchedOf(B.ws).seat] });
+    await q.advance(POLL + 1);
+    await q.advance(61_000);                                          // the cooldown the poll wrote ends
+    const B2 = await q.join(2, { requeue: tokB });
+    expect(att(B2.ws)?.q?.at).toBe(q.clock.t);
+    const A2 = await q.join(1, { requeue: tokA });
+    expect(att(A2.ws)?.q?.at).toBe(T0);
+  });
+});
+
+describe('review S3: both tokens are signed before either seat is told', () => {
+  it('a signing failure on seat 1 tells nobody matched, closes both unavailable and leaves no row', async () => {
+    let calls = 0;
+    const q = await makeQueue({ signRequeue: async (...a: Parameters<typeof signRequeue>) => { if (++calls === 2) throw new Error('sign failed'); return signRequeue(...a); } });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'matched')).toBeUndefined();
+    expect(lastOf(B.ws, 'matched')).toBeUndefined();
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('unavailable');
+    expect(q.state.storage.dump().offer).toEqual([]);
   });
 });

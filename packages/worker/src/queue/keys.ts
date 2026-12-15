@@ -37,31 +37,32 @@ export async function netKeyOf(secret: string, ip: string | null, now: number): 
 export const randomHex = (bytes: number): string => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /**
- * The requeue token: `<at>.<exp>.<nonce>.<mac>`. `mac` covers the member id, the enqueue time, the expiry and the nonce, and the
+ * The requeue token: `<at>.<exp>.<nonce>.<offerId>.<mac>`. `mac` covers the member id, the enqueue time, the expiry, the nonce and
+ * the offer the token was issued for (the object only honours it against THAT room's outcome), and the
  * member id is NOT in the token, so a token names no one and only its own member's join can use it. Valid until `exp` (10
  * minutes from issue); each nonce is spent once (the object's `nonce` table).
  */
-export interface RequeueToken { at: number; exp: number; nonce: string }
+export interface RequeueToken { at: number; exp: number; nonce: string; offerId: string }
 
-export async function signRequeue(secret: string, memberId: string, at: number, now: number, ttlMs: number): Promise<string> {
+export async function signRequeue(secret: string, memberId: string, at: number, now: number, ttlMs: number, offerId: string): Promise<string> {
   const exp = now + ttlMs;
   const nonce = randomHex(8);
-  const sig = b64url(await mac('queue-requeue:', secret, `${memberId}.${at}.${exp}.${nonce}`));
-  return `${at}.${exp}.${nonce}.${sig}`;
+  const sig = b64url(await mac('queue-requeue:', secret, `${memberId}.${at}.${exp}.${nonce}.${offerId}`));
+  return `${at}.${exp}.${nonce}.${offerId}.${sig}`;
 }
 
 /** The token's fields when it is this member's, unexpired and unforged; null otherwise. Spending the nonce is the caller's. */
 export async function verifyRequeue(secret: string, memberId: string, raw: string, now: number): Promise<RequeueToken | null> {
   const parts = raw.split('.');
-  if (parts.length !== 4) return null;
-  const [atS, expS, nonce, sig] = parts as [string, string, string, string];
-  if (!/^[0-9]{1,15}$/.test(atS) || !/^[0-9]{1,15}$/.test(expS) || !/^[0-9a-f]{16}$/.test(nonce)) return null;
+  if (parts.length !== 5) return null;
+  const [atS, expS, nonce, offerId, sig] = parts as [string, string, string, string, string];
+  if (!/^[0-9]{1,15}$/.test(atS) || !/^[0-9]{1,15}$/.test(expS) || !/^[0-9a-f]{16}$/.test(nonce) || !/^[0-9a-f]{32}$/.test(offerId)) return null;
   const at = Number(atS);
   const exp = Number(expS);
   if (exp <= now) return null;
-  const want = b64url(await mac('queue-requeue:', secret, `${memberId}.${at}.${exp}.${nonce}`));
+  const want = b64url(await mac('queue-requeue:', secret, `${memberId}.${at}.${exp}.${nonce}.${offerId}`));
   if (want.length !== sig.length) return null;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
-  return diff === 0 ? { at, exp, nonce } : null;
+  return diff === 0 ? { at, exp, nonce, offerId } : null;
 }
