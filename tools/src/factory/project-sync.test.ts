@@ -90,6 +90,17 @@ describe('the shipped config', () => {
     expect(statusFor({ state: 'closed', labels: ['status:in-dev'] }, cfg.rules)).toBe('Done');
     expect(statusFor({ state: 'open', labels: ['status:done', 'status:in-dev'] }, cfg.rules)).toBe('Done');
   });
+  it('shows as Ready only what a builder can pick up: ready-to-build, not awaiting a ruling or blocked (the lead, 15 Dec)', () => {
+    expect(statusFor({ state: 'open', labels: ['factory:ready-to-build', 'lane:A'] }, cfg.rules)).toBe('Ready');
+    expect(statusFor({ state: 'open', labels: ['factory:ready-to-build', 'factory:awaiting-ruling'] }, cfg.rules)).toBe('Backlog');
+    expect(statusFor({ state: 'open', labels: ['factory:ready-to-build', 'factory:blocked'] }, cfg.rules)).toBe('Backlog');
+    expect(statusFor({ state: 'open', labels: ['factory:ruled'] }, cfg.rules)).toBe('Backlog');
+    expect(statusFor({ state: 'open', labels: ['factory:ruled', 'factory:triaged'] }, cfg.rules)).toBe('Backlog');
+  });
+  it('keeps work in hand in progress even when it also awaits a ruling', () => {
+    expect(statusFor({ state: 'open', labels: ['factory:building', 'factory:awaiting-ruling'] }, cfg.rules)).toBe('In progress');
+    expect(statusFor({ state: 'open', labels: ['factory:in-review', 'factory:blocked'] }, cfg.rules)).toBe('In review');
+  });
   it('names only labels the factory defines', () => {
     const labels = new Set((JSON.parse(readFileSync(new URL('../../../.github/factory-labels.json', import.meta.url), 'utf8')) as { labels: { name: string }[] }).labels.map((l) => l.name));
     const named = cfg.rules.flatMap((r) => r.labels ?? []);
