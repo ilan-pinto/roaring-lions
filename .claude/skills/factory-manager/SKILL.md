@@ -70,7 +70,9 @@ rulings win over everything else, this skill included. The station playbooks are
 4. **Brief a worker** (template below). A brief may carry **more than one RELATED slice** (the lead, 15 Dec): slices in
    the same area or under the same `lock:`, built on one branch or a stack of branches, **one PR per slice**, each with
    its own `Closes GH-NNN`. Never bundle unrelated slices, and never put two slices in one PR. A bundle still counts
-   as one builder against the pace cap. Label each issue `factory:building` when its slice starts.
+   as one builder against the pace cap. Pick the whole bundle from one `queue.mjs` read BEFORE labelling any of it:
+   once one slice is `factory:building`, the queue (and `dispatch.mjs`) holds the rest behind its `lock:`. Label each
+   issue `factory:building` when its slice starts.
 5. **Watch, every hour, by itself** (see "The watch" below). `fleet.mjs` reports idle, failed, blocked and
    disconnected workers and green PRs left unmerged; `queue.mjs` ends with the queue's health. Read the weekly CI
    report and the CI-watch findings with `node tools/factory/reports.mjs` (PR 1770). They report; you act.
