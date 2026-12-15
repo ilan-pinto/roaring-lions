@@ -14,7 +14,7 @@ import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import {
   CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, SEEDS_DEFAULT,
   MEDIC_STATION_BACK_TILES, MEDIC_STATION_SLACK_TILES, RESCUE_BUY_DEFAULT, RESCUE_FRONT_MARGIN_TILES, RESCUE_RESERVE_SECONDS, RESCUE_SAFE_TILES, reserveOf, candidateMaps, cellName, centroid, economySelfCheck, forceMixOf, humanHeldOf, layoutOf, loneSurvivorOf, main, marchersOf, order, parseArrangements, parsePair, planRescueBuy, planRound, play,
-  rescueRound, reading, roomConfig, seedOf, selfCheck, tally, withOverrides, world, finish, type Played, type PlayFn,
+  rescueRound, reading, roomConfig, seedOf, selfCheck, tally, withOverrides, world, finish, bothAirLost, type Played, type PlayFn,
   TUNNEL_CELLS, playTunnelCells, tunnelSelfCheck, withoutVersusRoutes,
 } from './versus-probe';
 import { PER_SEED_SCHEMA, parsePerSeed, type PerSeedFile } from './per-seed';
@@ -1030,6 +1030,11 @@ describe('the aircraft-only end rule in the placed-force world (GH-2298)', () =>
     expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), stall)).toMatchObject({ by: 'cap', ticks: 1600 });
     // The hostile end the same way round: the END is read back, not the side.
     expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 1, airOnly: true })).toMatchObject({ winner: 0, by: 'airOnly' });
+    // Both ends aircraft-only: both clocks run out on the same tick, `outcomeOf` reads a mutual draw, and the probe names the rule.
+    const both = play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 'both', airOnly: true });
+    expect(both).toMatchObject({ winner: null, by: 'airOnly' });
+    expect(both.ticks).toBeLessThanOrEqual(1200 + DECIDE_EVERY_TICKS);
+    expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 'both' })).toMatchObject({ by: 'cap', ticks: 1600 });
   }, FULL_GAMES_TIMEOUT_MS);
 
   it('the control refuses an end with no aircraft to keep (the Sarim force has none)', () => {
@@ -1042,6 +1047,9 @@ describe('the aircraft-only end rule in the placed-force world (GH-2298)', () =>
     expect(finish({ kind: 'won', side: 1, by: 'annihilation' }, 900, ends)).toEqual({ winner: 1, by: 'annihilation', ticks: 900 });
     expect(finish({ kind: 'draw', by: 'mutual' }, 1220, ends, true)).toEqual({ winner: null, by: 'airOnly', ticks: 1220 });
     expect(finish({ kind: 'draw', by: 'mutual' }, 1220, ends, false)).toEqual({ winner: null, by: 'mutual', ticks: 1220 });
+    // Both clocks, not either: one side's alone is not the rule deciding a draw.
+    const lost = (sides: (0 | 1)[]) => ({ airOnlyLost: (side: 0 | 1) => sides.includes(side) });
+    expect([bothAirLost(lost([0, 1])), bothAirLost(lost([0])), bothAirLost(lost([1])), bothAirLost(lost([]))]).toEqual([true, false, false, false]);
   });
 
   it('--air-only names the column and marks the per-seed file; a default run does neither; --economy refuses it', () => {
@@ -1066,7 +1074,7 @@ describe('the aircraft-only end rule in the placed-force world (GH-2298)', () =>
       const seenOff: (boolean | undefined)[] = [];
       expect(main(['--maps=tel_marum', '--arr=kdf/kdf', '--seeds=1', `--per-seed=${off}`], (m, a, sd, o) => { seenOff.push(o?.airOnly); return play(m, a, sd, o); })).toBe(0);
       expect(seenOff.every((x) => x === undefined)).toBe(true);
-      expect(lines.some((l) => l.includes('/air'))).toBe(false);
+      expect(lines.some((l) => l.includes('/air') || l.includes('aircraft-only'))).toBe(false);
       expect('airOnly' in read(off).file).toBe(false);
       expect(read(off).faults).toEqual([]);
     } finally {

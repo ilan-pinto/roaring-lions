@@ -309,9 +309,9 @@ export interface PlayOptions {
    *  does for an annihilation room). Absent or false: the rule is off, the game it always was. An economy or tunnel game is a room's own
    *  world and plays the rule whatever this says. */
   airOnly?: boolean;
-  /** CONTROL ONLY (GH-2298): kill every unit at this END that is not an aircraft (`UnitType.isAir`) before the first tick, so that end is
-   *  aircraft-only from tick 0. Placed-force games. */
-  airOnlyEnd?: 0 | 1;
+  /** CONTROL ONLY (GH-2298): kill every unit at this END (or at both) that is not an aircraft (`UnitType.isAir`) before the first tick, so
+   *  that end is aircraft-only from tick 0. Placed-force games. */
+  airOnlyEnd?: 0 | 1 | 'both';
   /** CONTROL ONLY (GH-2298): false sends no orders, so the two forces stand on their spawns and nothing closes the distance. Default true. */
   orders?: boolean;
 }
@@ -435,7 +435,9 @@ export function livingOf(sim: Sim, side: 0 | 1): number[] {
 
 /** A decided result, in the probe's terms: the winning side read back as its END. A win the aircraft-only rule decided (`cause:
  *  'air_only'`) is `airOnly`, not `annihilation`; so is a mutual draw on a tick when both sides' aircraft-only clocks had run out
- *  (`bothAirLost`, read from the sim: `outcomeOf` names no cause on a draw). */
+ *  (`bothAirLost`, read from the sim: `outcomeOf` names no cause on a draw). Known edge: a mutual draw that the ordinary rule decided
+ *  (neither side has anything armed) on a hash tick when both clocks had also run out reads `airOnly` too; it needs both sides' last
+ *  armed units to die inside the same 20-tick window as both clocks expire. */
 export function finish(o: MatchResult, ticks: number, sideOfEnd: readonly [0 | 1, 0 | 1], bothAirLost = false): Played {
   const air = ('cause' in o && o.cause === 'air_only') || (o.kind === 'draw' && o.by === 'mutual' && bothAirLost);
   const by: Finish = air ? 'airOnly' : o.by === 'annihilation' || o.by === 'mutual' || o.by === 'stalemate' ? o.by : 'cap';
@@ -443,7 +445,7 @@ export function finish(o: MatchResult, ticks: number, sideOfEnd: readonly [0 | 1
 }
 
 /** Whether both sides of a sim have lost by the aircraft-only rule (always false with the rule off). */
-const bothAirLost = (sim: Sim): boolean => sim.airOnlyLost(0) && sim.airOnlyLost(1);
+export const bothAirLost = (sim: Pick<Sim, 'airOnlyLost'>): boolean => sim.airOnlyLost(0) && sim.airOnlyLost(1);
 
 /** The unit a cut side keeps (GH-421): the first INFANTRY-role unit in placement order, which is a
  *  KDF `inf_squad` or a Sarim `sarim_rifles`. It used to be the first unit placed, a Lavi on the
@@ -472,8 +474,8 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
     const keep = loneSurvivorOf(placed, (id) => roleOfType(sim, id));
     for (const id of placed) if (id !== keep) sim.debugKill(id);
   }
-  if (opts.airOnlyEnd !== undefined) {
-    const placed = force.bySide[sideOfEnd[opts.airOnlyEnd]];
+  for (const end of opts.airOnlyEnd === undefined ? [] : opts.airOnlyEnd === 'both' ? [0, 1] as const : [opts.airOnlyEnd]) {
+    const placed = force.bySide[sideOfEnd[end]];
     for (const id of placed) if (!sim.unitTypes[sim.state.typeIdx[id]].isAir) sim.debugKill(id);
     if (!placed.some((id) => sim.state.alive[id] === 1)) throw new Error('versus probe: the aircraft-only control left that end nothing alive (its force has no aircraft)');
   }
