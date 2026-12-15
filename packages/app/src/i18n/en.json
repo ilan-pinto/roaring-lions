@@ -325,7 +325,7 @@
   "report.reason.other": "Something else",
   "report.note.label": "Anything to add? (optional)",
   "report.sends.summary": "What is sent ({n, plural, one {# message} other {# messages}})",
-  "report.sends.body": "These are the last messages in this room as your game received them, including any you muted or blocked. We cannot check them against the other player. The other player's Player ID goes with them if they are a member. Nothing identifies you but a session id.",
+  "report.sends.body": "These are the last messages in this room as your game received them, including any you muted or blocked. We cannot check them against the other player. If they are a member, the player code on their profile goes with them. Nothing names you but a random code this browser uses for feedback.",
   "report.sends.trimmed": "The {n, plural, one {oldest message is} other {# oldest messages are}} left out so the report fits.",
   "report.line.hidden": "{name}: [hidden by your word filter; still sent]",
   "report.send": "Send report",

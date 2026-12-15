@@ -181,7 +181,7 @@ describe('README: what is and is not in the build', () => {
     expect(ids).toEqual(['en']);
     expect(README).toContain('**English is the only language you can choose today.**');
   });
-  it('the difficulty picker and the chat filter are in the build and block and report are not, which the README says', () => {
+  it('the difficulty picker, the chat filter, and block and report are in the build, which the README says', () => {
     // GH-1394 slice 2 (PR 1548) shipped the picker: the posture UI reads the three posture labels and writes the ledger key.
     const ui = readdirSync(join(ROOT, 'packages/app/src/ui')).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
     const reads = ui.filter((f) => /difficulty\.(easier|standard|harder)/.test(readFileSync(join(ROOT, 'packages/app/src/ui', f), 'utf8')));
@@ -193,8 +193,12 @@ describe('README: what is and is not in the build', () => {
     expect(existsSync(join(ROOT, 'packages/app/src/ui/chat-filter.ts')), 'the filter is in the build: the README\'s Chat paragraph says so').toBe(true);
     expect(README).toContain('A **word filter** runs on your own screen');
     expect(README).toContain('**Mask swear words**');
-    expect(existsSync(join(ROOT, 'packages/app/src/chat/block-list.ts')), 'block list exists: update the Chat paragraph').toBe(false);
-    expect(README).toContain('Block and report buttons are designed but **not in the build yet**');
+    // GH-1417 S3 (PR 1502, GH-2249) shipped block and report: the block list and the report dialog exist, and the paragraph says so.
+    expect(existsSync(join(ROOT, 'packages/app/src/chat/block-list.ts')), 'the block list is in the build: the README\'s Chat paragraph says so').toBe(true);
+    expect(existsSync(join(ROOT, 'packages/app/src/ui/chat-report.ts')), 'the report dialog is in the build: the README\'s Chat paragraph says so').toBe(true);
+    expect(README).toContain('You can **block** a signed-in player from the chat box');
+    expect(README).toContain('and **report** a player\'s chat');
+    expect(README).not.toContain('not in the build yet**');
   });
   it('claims the store copy refuses are not made here either', () => {
     for (const w of [/co-?op\b/i, /skirmish/i, /WebGPU/i, /Steam Deck/i, /matchmaking is/i]) expect(README, String(w)).not.toMatch(w);

@@ -50,7 +50,7 @@ describe('reportDialog', () => {
     const items = [...document.querySelectorAll('.rl-report__line')].map((e) => e.textContent);
     expect(items).toEqual(['Them: <b>rude</b>', 'Me: stop']);
     expect(document.querySelector('.rl-report__line b')).toBeNull();
-    expect(q('.rl-report__sends').textContent).toMatch(/Nothing identifies you but a session id/);
+    expect(q('.rl-report__sends').textContent).toMatch(/Nothing names you but a random code this browser uses for feedback/);
     expect(q('.rl-report__sends summary').textContent).toContain('2 messages');
   });
 
