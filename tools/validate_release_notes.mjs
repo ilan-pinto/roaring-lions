@@ -14,11 +14,13 @@
 //   - an @ (a handle would notify someone from the GitHub release; an address is never player English);
 //   - a URL (http:// or https://) and a path-like token (a slash between letters or digits: "data/units/x.json",
 //     and so also "CI/CD" and "and/or": write "and or" or reword);
-//   - a FORMAT character (Unicode Cf: a zero-width space, a soft hyphen, a direction mark), which a reader cannot see.
+//   - a FORMAT character (Unicode Cf: a zero-width space, a soft hyphen, a direction mark), which a reader cannot see;
+//   - a word MIXING SCRIPTS: a Latin letter and a Cyrillic or Greek letter in one word (GH-2374). A look-alike letter
+//     from another script (a Cyrillic "С" for the Latin "C") is not folded, so "Сloudflare" would pass the denylist;
+//     the word is refused for the mix instead. A word wholly in Cyrillic or Greek is not refused by this rule.
 //
 // Before matching, the entry is NFKC-normalised and its format characters are removed, so fullwidth "ＣＩ", "D１",
-// "C<zero-width space>loudflare" and "Dep<soft hyphen>loy" are read as the words they display as. KNOWN GAP: a
-// look-alike letter from another script (a Cyrillic "С" for the Latin "C") is not folded; there is no script check.
+// "C<zero-width space>loudflare" and "Dep<soft hyphen>loy" are read as the words they display as.
 //
 // And per file (Q8: a fragment under next.d/ is named GH-<issue>.json, with no version or "next", and its entries face the same gate): the name is next.json (version "next") or v<X.Y.Z>.json (version "X.Y.Z"), and next.json exists.
 //
@@ -73,6 +75,10 @@ export const PATTERNS = /** @type {const} */ ([
   ['an @ (a handle or an address)', /\S*@\S*/u],
   ['a URL', /https?:\/\/\S*/iu],
   ['a path', /\S*[\p{L}\p{N}]\/[\p{L}\p{N}]\S*/u],
+  // A word (a run of letters, combining marks and digits) holding a Latin letter and a Cyrillic or Greek one: each
+  // lookahead stays inside it. Marks count as part of the word, so an invisible one (U+034F, a variation selector) cannot
+  // split "Сloudflare" into two single-script words.
+  ['a word mixing Latin with Cyrillic or Greek letters', /(?<![\p{L}\p{M}\p{N}])(?=[\p{L}\p{M}\p{N}]*\p{Script=Latin})(?=[\p{L}\p{M}\p{N}]*[\p{Script=Cyrillic}\p{Script=Greek}])[\p{L}\p{M}\p{N}]+/u],
 ]);
 
 const FORMAT = /\p{Cf}/gu;
