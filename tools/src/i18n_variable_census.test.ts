@@ -43,9 +43,31 @@ describe('censusSource: reported', () => {
     expect(found(`const v = 'Deploy now';\nObject.assign(el, { textContent: v });`)).toEqual([['v', 'Deploy now', ['{ textContent }']]]);
     expect(found(`const textContent = 'Deploy now';\nObject.assign(el, { textContent });`)).toEqual([['textContent', 'Deploy now', ['{ textContent }']]]);
   });
+  it('the literal operand of ??, || and + in an initializer, and ??= / ||=', () => {
+    expect(found(`const label = opts.label ?? 'Untitled';\nel.textContent = label;`)).toEqual([['label', 'Untitled', ['.textContent']]]);
+    expect(found(`const who = name || 'Unknown unit';\nel.title = who;`)).toEqual([['who', 'Unknown unit', ['.title']]]);
+    expect(found(`const s = 'Deploy ' + n;\nel.textContent = s;`)).toEqual([['s', 'Deploy ', ['.textContent']]]);
+    expect(found(`const s = 'Deploy ' + n + ' units';\nel.textContent = s;`).map((f) => f[1])).toEqual(['Deploy ', ' units']);
+    expect(found(`let s = opts.s;\ns ??= 'Untitled';\nel.textContent = s;`)).toEqual([['s', 'Untitled', ['.textContent']]]);
+    expect(found(`let s = opts.s;\ns ||= 'Unknown unit';\nel.textContent = s;`)).toEqual([['s', 'Unknown unit', ['.textContent']]]);
+    // a non-literal side contributes nothing
+    expect(found(`const s = a ?? b;\nel.textContent = s;`)).toEqual([]);
+  });
+  it('the compound sink +=', () => {
+    expect(found(`const a = 'Deploy now';\nel.textContent += a;`)).toEqual([['a', 'Deploy now', ['.textContent']]]);
+    expect(found('const a = `Deploy now`;\nel.innerHTML += `<b>${a}</b>`;')).toEqual([['a', 'Deploy now', ['.innerHTML']]]);
+  });
 });
 
 describe('censusSource: not reported', () => {
+  it('a variable that is only the CONDITION of a conditional', () => {
+    expect(found(`const a = 'Ready now';\nel.textContent = a ? t('x') : t('y');`)).toEqual([]);
+  });
+  it('a method called on the variable ends the flow, uncounted', () => {
+    const r = censusSource('f.ts', `const a = 'Ready now';\nel.textContent = a.trim();`);
+    expect(r.findings).toEqual([]);
+    expect(r.intoCall).toEqual([]);
+  });
   it('the same string wrapped in t()', () => {
     const r = censusSource('f.ts', `const label = 'Deploy now';\nel.textContent = t(label);`);
     expect(r.findings).toEqual([]);

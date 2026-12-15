@@ -28,13 +28,18 @@
 //   - the initializer of a variable, a parameter default or a destructuring
 //     default whose name is a plain identifier: `const v = 'X'`, `let v = 'X'`,
 //     `function f(v = 'X')`, `{ v = 'X' } = o`;
-//   - the right-hand side of `v = 'X'` or `v += 'X'` on such a variable;
-//   - either branch of a conditional made of literals, `c ? 'X' : 'Y'` (each
-//     branch is its own source; a branch that is not a literal is skipped).
+//   - the right-hand side of `v = 'X'`, `v += 'X'`, `v ??= 'X'` or `v ||= 'X'`
+//     on such a variable;
+//   - either branch of a conditional, `c ? 'X' : 'Y'`, and either operand of
+//     `??`, `||` or `+`: `opts.label ?? 'Untitled'`, `name || 'Unknown unit'`,
+//     `'Deploy ' + n`. Only the LITERAL operands are sources; a side that is not
+//     a literal contributes nothing (these nest: `a ? 'X' : b ?? 'Y'`).
 //   Parentheses, `as`, `satisfies` and `!` around a literal are looked through.
+//   A template literal WITH a `${}` is never a source (see LIMITS).
 //
-// SINKS. `.textContent =`, `.innerText =`, `.innerHTML =`, `.title =`,
-// `.placeholder =`, `.ariaLabel =`; `setAttribute('title' | 'placeholder' |
+// SINKS. `.textContent`, `.innerText`, `.innerHTML`, `.title`, `.placeholder`,
+// `.ariaLabel`, each by `=` or by the compound `+=` (`el.innerHTML += x`);
+// `setAttribute('title' | 'placeholder' |
 // 'aria-label', v)`; and an object-literal property NAMED `textContent`,
 // `innerText` or `innerHTML` (`Object.assign(el, { textContent: v })`; none
 // ships today). An object property named `text`, `title` or `label` is NOT a
@@ -48,9 +53,13 @@
 // through parentheses, `as`/`satisfies`/`!`, a conditional's branch, `+`
 // concatenation, `??`, `||`, `&&` (right side), the comma operator (right
 // side), and a template literal's `${}`. It stops at
-//   - a call argument: `t(...)` is counted as "reached t()" (a key, not chrome)
+//   - a call ARGUMENT: `t(...)` is counted as "reached t()" (a key, not chrome)
 //     and never reported; any other call is counted as "into a call" and not
 //     followed (no inter-procedural flow);
+//   - a property or method access ON the variable (`a.trim()`, `a.length`,
+//     `a.split(' ')`): the flow ends there and is NOT counted as "into a call";
+//   - the CONDITION of a conditional (`a ? t('x') : t('y')`): the value tested
+//     is not the value rendered;
 //   - the sinks above (a finding);
 //   - `const w = v` / `w = v` (an ALIAS): w's reads are followed in turn, any
 //     number of hops, same file;
@@ -75,8 +84,13 @@
 //     function is not a source;
 //   - no element access sinks (`el['title'] = v`) and no `insertAdjacentHTML`,
 //     `append(v)`, `createTextNode(v)` or `new Option(v)`;
-//   - a call stops the flow, so `String(v)` or `v.toUpperCase()` hides a
-//     literal; any call that is not `t` is assumed not to translate;
+//   - a template literal with a `${}` is never a source, though it is the
+//     commonest form chrome takes: a `const s` initialised by a template such
+//     as `${n} units lost` and then assigned to a sink is not counted; words
+//     are seen only when they are a literal operand of `+`;
+//   - a call stops the flow, so `String(v)` hides a literal (counted as into a
+//     call) and `v.toUpperCase()` hides it uncounted; any call that is not `t`
+//     is assumed not to translate;
 //   - one count per SOURCE literal that reaches at least one sink, however many
 //     sinks it reaches (`--list` names each sink).
 //
@@ -161,11 +175,21 @@ function unwrap(e: ts.Expression): ts.Expression {
   return x;
 }
 
+/** An initializer's operand under one of these is a source in its own right. */
+const SOURCE_OPERATORS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.PlusToken,
+]);
+
 /** The literal sources inside an initializer or assigned value. */
 function literalsOf(e: ts.Expression): (ts.StringLiteral | ts.NoSubstitutionTemplateLiteral)[] {
   const x = unwrap(e);
   if (ts.isStringLiteral(x) || ts.isNoSubstitutionTemplateLiteral(x)) return [x];
   if (ts.isConditionalExpression(x)) return [...literalsOf(x.whenTrue), ...literalsOf(x.whenFalse)];
+  if (ts.isBinaryExpression(x) && SOURCE_OPERATORS.has(x.operatorToken.kind)) {
+    return [...literalsOf(x.left), ...literalsOf(x.right)];
+  }
   return [];
 }
 
@@ -174,8 +198,16 @@ function propName(n: ts.PropertyName): string | undefined {
   return undefined;
 }
 
+/** Assignments whose right-hand literal becomes a source of the variable on the left. */
+const ASSIGN_OPERATORS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.PlusEqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+]);
+
 function isAssign(k: ts.SyntaxKind): boolean {
-  return k === ts.SyntaxKind.EqualsToken || k === ts.SyntaxKind.PlusEqualsToken;
+  return ASSIGN_OPERATORS.has(k);
 }
 
 /** Where does the value at `n` go next? One hop up the tree at a time. */
@@ -196,7 +228,8 @@ function flow(n: ts.Expression, checker: ts.TypeChecker): Outcome {
   if (ts.isTemplateSpan(p) && p.expression === n) return flow(p.parent, checker);
   if (ts.isBinaryExpression(p)) {
     const op = p.operatorToken.kind;
-    if (op === ts.SyntaxKind.EqualsToken) {
+    // `=` and the compound `+=` both put the value in a sink (`el.textContent += a`).
+    if (op === ts.SyntaxKind.EqualsToken || op === ts.SyntaxKind.PlusEqualsToken) {
       if (p.right !== n) return { kind: 'none' };
       const lhs = p.left;
       if (ts.isPropertyAccessExpression(lhs) && SINK_PROPERTIES.has(lhs.name.text)) {
