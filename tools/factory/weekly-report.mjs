@@ -2,8 +2,8 @@
 //
 //   1. Green-to-merge p90: PRs merged into dev; minutes from the newest check-run completed_at on the merged head sha to merged_at.
 //   2. CI hours per merged PR: sum of completed ci.yml run durations (run_started_at to updated_at), divided by the merged PRs. The runs are
-//      read one UTC day at a time (fetchCiRuns): GitHub answers at most 1,000 results for a filtered list, so a day over that cap would be
-//      counted short. Such a day makes metrics 2 and 5 say "no data" and name the cap, never print the low figure (GH-2447).
+//      read one UTC day at a time (fetchCiRuns): GitHub answers at most 1,000 results for a filtered list, so a day that reaches that cap
+//      (a total_count over it, or a full 10th page, since GitHub may clamp the count) would be counted short. Such a day makes metrics 2 and 5 say "no data" and name the cap, never print the low figure (GH-2447).
 //   3. Open lead items: open issues and PRs labelled factory:awaiting-ruling, and open PRs whose title starts HOLD FOR LEAD.
 //   4. The main red share: NOT computed here. tools/src/ci/main-red-share.ts owns it (TypeScript, `gh`); the workflow runs it and passes its
 //      one line in with --main-red-line="...". Without the line the metric reads "no data".
@@ -110,7 +110,7 @@ const fmt = (n) => (Math.round(n * 10) / 10).toString();
 
 /** The no-data text for a day the cap cut short. */
 const capNote = (cap) =>
-  `no data (${cap.day} has ${cap.total} completed ci.yml runs, over GitHub's ${FILTERED_QUERY_CAP.toLocaleString('en-US')}-result cap for a filtered list, so the count would be short).`;
+  `no data (${cap.day} reached GitHub's ${FILTERED_QUERY_CAP.toLocaleString('en-US')}-result cap for a filtered list (total_count ${cap.total}), so the count would be short).`;
 
 /**
  * Markdown with one line per metric. Each says what it measures and its filter; an undefined metric says "no data".
@@ -229,7 +229,9 @@ const isoSeconds = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
 /**
  * The completed ci.yml runs created from `sinceMs` to `untilMs`, ONE QUERY PER UTC DAY, a page of 100 at a time: a filtered list returns at
  * most FILTERED_QUERY_CAP results and more pages cannot reach past it, so a week in one query would silently read only its newest 1,000.
- * A day whose first page reports a `total_count` over the cap stops the read and comes back as `overCap`: the caller prints no figure.
+ * A day REACHES the cap when its first page reports a `total_count` over it, or when its last reachable page (the 10th of 100) comes
+ * back full: GitHub may clamp `total_count` to 1,000 on a capped query, and a full 10th page cannot be told from a day of 1,001 or more.
+ * Such a day stops the read and comes back as `overCap` (with page 1's `total_count`): the caller prints no figure.
  * @param {(path: string) => Promise<any>} getJson injected fetcher (the REST GET)
  * @param {string} repo
  * @returns {Promise<{ runs: any[], overCap: { day: string, total: number } | null }>}
@@ -242,11 +244,14 @@ export async function fetchCiRuns(getJson, repo, sinceMs, untilMs) {
     const from = Math.max(Date.parse(`${day}T00:00:00Z`), sinceMs);
     const to = Math.min(Date.parse(`${day}T23:59:59Z`), untilMs);
     const range = encodeURIComponent(`${isoSeconds(from)}..${isoSeconds(to)}`);
-    // A day under the cap fits in 10 pages of 100; the 11th is the guard against a source that never returns a short page.
-    for (let page = 1; page <= FILTERED_QUERY_CAP / 100 + 1; page++) {
+    const lastPage = FILTERED_QUERY_CAP / 100;
+    let total = 0;
+    for (let page = 1; page <= lastPage; page++) {
       const doc = await getJson(`/repos/${repo}/actions/workflows/ci.yml/runs?status=completed&created=${range}&per_page=100&page=${page}`);
-      if (page === 1 && (doc?.total_count ?? 0) > FILTERED_QUERY_CAP) return { runs: [], overCap: { day, total: doc.total_count } };
+      if (page === 1) total = doc?.total_count ?? 0;
+      if (page === 1 && total > FILTERED_QUERY_CAP) return { runs: [], overCap: { day, total } };
       const batch = doc?.workflow_runs ?? [];
+      if (page === lastPage && batch.length >= 100) return { runs: [], overCap: { day, total } };
       for (const r of batch) {
         if (r.id !== undefined) {
           if (seen.has(r.id)) continue;

@@ -193,7 +193,7 @@ describe('CI hours: one query per UTC day, and a day over the 1,000-run cap prin
     expect(seen).toHaveLength(2); // the capped day's first page is the last request
     expect(FILTERED_QUERY_CAP).toBe(1000);
     const text = renderReport({ ...base, ciRunsOverCap: got.overCap });
-    const want = "no data (2026-11-23 has 1500 completed ci.yml runs, over GitHub's 1,000-result cap for a filtered list, so the count would be short).";
+    const want = "no data (2026-11-23 reached GitHub's 1,000-result cap for a filtered list (total_count 1500), so the count would be short).";
     expect(line2(text).endsWith(`: ${want}`)).toBe(true);
     expect(line5(text).endsWith(`: ${want}`)).toBe(true);
     // Even handed a figure, a capped report prints none.
@@ -202,16 +202,35 @@ describe('CI hours: one query per UTC day, and a day over the 1,000-run cap prin
     expect(line5(handed).endsWith(`: ${want}`)).toBe(true);
   });
 
-  it('exactly 1,000 is not over the cap: the day is read in full', async () => {
+  /** A day of `n` runs served 100 to a page, each page reporting `total` (GitHub may clamp it to 1,000). */
+  const dayOf = (n: number, total: number): Record<string, { total_count: number; workflow_runs: unknown[] }> => {
     const pages: Record<string, { total_count: number; workflow_runs: unknown[] }> = {
       '2026-11-22#1': { total_count: 0, workflow_runs: [] },
       '2026-11-24#1': { total_count: 0, workflow_runs: [] },
     };
-    for (let p = 1; p <= 10; p++) pages[`2026-11-23#${p}`] = { total_count: 1000, workflow_runs: Array.from({ length: 100 }, (_, i) => r(p * 1000 + i, '2026-11-23', 0.001)) };
-    pages['2026-11-23#11'] = { total_count: 1000, workflow_runs: [] };
-    const got = await fetchCiRuns(serve(pages, []), 'o/r', SINCE, UNTIL);
+    for (let p = 1; p <= Math.max(1, Math.ceil(n / 100)); p++) {
+      const rows = Math.min(100, n - (p - 1) * 100);
+      pages[`2026-11-23#${p}`] = { total_count: total, workflow_runs: Array.from({ length: rows }, (_, i) => r(p * 1000 + i, '2026-11-23', 0.001)) };
+    }
+    return pages;
+  };
+
+  it('a day whose total_count is clamped to 1,000 but whose 10th page is full counts as over the cap: GitHub cannot show the 1,001st', async () => {
+    const seen: string[] = [];
+    const got = await fetchCiRuns(serve(dayOf(1000, 1000), seen), 'o/r', SINCE, UNTIL);
+    expect(got).toStrictEqual({ runs: [], overCap: { day: '2026-11-23', total: 1000 } });
+    // 1 page for the first day, 10 for the capped day; no 11th page and no third day.
+    expect(seen).toHaveLength(11);
+    expect(line2(renderReport({ ...base, ciRunsOverCap: got.overCap }))).toBe(
+      "2. CI hours per merged PR (completed ci.yml runs created in the last 3 days, run_started_at to updated_at, divided by PRs merged into dev): " +
+        "no data (2026-11-23 reached GitHub's 1,000-result cap for a filtered list (total_count 1000), so the count would be short).",
+    );
+  });
+
+  it('999 runs on a day, the 10th page short, is read in full', async () => {
+    const got = await fetchCiRuns(serve(dayOf(999, 999), []), 'o/r', SINCE, UNTIL);
     expect(got.overCap).toBeNull();
-    expect(got.runs).toHaveLength(1000);
+    expect(got.runs).toHaveLength(999);
   });
 });
 
