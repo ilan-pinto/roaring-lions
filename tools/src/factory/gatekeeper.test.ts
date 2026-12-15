@@ -3,8 +3,8 @@
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  APP_LOGIN, APPROVED, SIM_GUARD, appJwt, approvedShaFrom, checkRunOf, checksVerdict, commitBody, commitHeadline, decide, labelAppliedBy,
-  mergeMutation, parseApprovers, type CheckRun, type GateEvent, type Pr, type Who,
+  APP_LOGIN, APPROVED, MARK_DISABLED, MARK_ENABLED, SIM_GUARD, appJwt, approvedShaFrom, approvedShaOf, checkRunOf, checksVerdict, commitBody,
+  commitHeadline, decide, fetchAllComments, labelAppliedBy, mergeMutation, parseApprovers, repeatsLastWord, type CheckRun, type GateEvent, type Pr, type Who,
 } from '../../factory/gatekeeper.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -167,6 +167,22 @@ describe('decide: who applied the label, and which commit', () => {
   });
   it('a non-labeled event with no recorded approval removes the label', () => {
     expect(decideG(EDITED, CLEAN, FILES, { ...WHO, approvedSha: null }).unlabel).toBe(true);
+  });
+  // GH-2404: no marker at all and a marker for another sha are two different facts, so they get two different reasons
+  // (the action and the unlabel are the same). Literal strings: the oracle does not import the wording it checks.
+  it('with no approved marker at all, says the gatekeeper has no record of deciding the approval', () => {
+    expect(decideG(EDITED, CLEAN, FILES, { ...WHO, approvedSha: null })).toEqual({
+      action: 'disable',
+      reasons: ['The gatekeeper has no record of deciding this approval (its labelling run may not have run); label the PR factory:approved again.'],
+      unlabel: true,
+    });
+  });
+  it('with a marker for another sha, keeps the new-commits wording', () => {
+    expect(decideG(EDITED, CLEAN, FILES, { ...WHO, approvedSha: OTHER_SHA })).toEqual({
+      action: 'disable',
+      reasons: ['The head commit is not the one that was approved (new commits since approval; re-review and re-label).'],
+      unlabel: true,
+    });
   });
   it('a non-labeled event on the approved head does nothing', () => {
     expect(decideG({ action: 'ready_for_review', sha: SHA }, CLEAN, FILES)).toEqual({ action: 'none', reasons: ['Only the factory:approved labeling event can merge.'], unlabel: false });
@@ -360,5 +376,50 @@ describe('approvedShaFrom: only the app own marker counts', () => {
     ];
     expect(approvedShaFrom(comments)).toBe(sha('a'));
     expect(approvedShaFrom(comments.slice(1))).toBeNull();
+  });
+});
+
+// GH-2404: main() read only the first 100 comments, so on a long thread the approved marker and the last word were missed.
+// Literal pages: 100 comments on page 1, the one that matters on page 2 (comment 101).
+describe('every page of the comments is read', () => {
+  const sha = (c: string) => c.repeat(40);
+  type Row = { user: { login: string }; body: string };
+  const chatter = (n: number): Row[] => Array.from({ length: n }, (_, i) => ({ user: { login: 'someone' }, body: `comment ${i + 1}` }));
+  const stub = (pages: Record<number, Row[]>, asked: string[] = []) => async (p: string) => {
+    asked.push(p);
+    return pages[Number(/&page=(\d+)/.exec(p)?.[1])] ?? [];
+  };
+  it('fetchAllComments keeps each comment whole (the author too) and asks for page 2 after a full page', async () => {
+    const pages = { 1: chatter(100), 2: [{ user: { login: 'lions-gatekeeper[bot]' }, body: 'x' }] };
+    const asked: string[] = [];
+    const rows = await fetchAllComments(stub(pages, asked), 'o/r', 9);
+    expect(asked).toEqual(['/repos/o/r/issues/9/comments?per_page=100&page=1', '/repos/o/r/issues/9/comments?per_page=100&page=2']);
+    expect(rows).toHaveLength(101);
+    expect(rows[100]).toEqual({ user: { login: 'lions-gatekeeper[bot]' }, body: 'x' });
+  });
+  it('finds the app approved marker on comment 101 of a two-page thread', async () => {
+    const pages = {
+      1: [{ user: { login: 'lions-gatekeeper[bot]' }, body: `<!-- factory-gatekeeper:approved sha=${sha('a')} -->` }, ...chatter(99)],
+      2: [{ user: { login: 'lions-gatekeeper[bot]' }, body: `<!-- factory-gatekeeper:approved sha=${sha('c')} -->\nApproved at ${sha('c')}.` }],
+    };
+    expect(await approvedShaOf(stub(pages), 'o/r', 9)).toBe(sha('c'));
+  });
+  it('the dedupe sees a last word on page two, so the same word is not posted twice', async () => {
+    const pages = {
+      1: [...chatter(99), { user: { login: 'lions-gatekeeper[bot]' }, body: '<!-- factory-gatekeeper:disabled -->\nNot merged. An older word.' }],
+      2: [{ user: { login: 'lions-gatekeeper[bot]' }, body: '<!-- factory-gatekeeper:disabled -->\nNot merged. The newest word.' }, ...chatter(1)],
+    };
+    const rows = await fetchAllComments(stub(pages), 'o/r', 9);
+    expect(repeatsLastWord(rows, MARK_DISABLED, 'Not merged. The newest word.')).toBe(true);
+    expect(repeatsLastWord(rows, MARK_DISABLED, 'Not merged. An older word.')).toBe(false);
+    expect(repeatsLastWord(rows, MARK_ENABLED, 'Not merged. The newest word.')).toBe(false);
+  });
+  it('stops after a short page, and an empty thread is [] with no marker', async () => {
+    let n = 0;
+    const empty = async () => { n++; return []; };
+    expect(await fetchAllComments(empty, 'o/r', 1)).toEqual([]);
+    expect(n).toBe(1);
+    expect(await approvedShaOf(empty, 'o/r', 1)).toBeNull();
+    expect(repeatsLastWord([], MARK_DISABLED, 'Not merged.')).toBe(false);
   });
 });
