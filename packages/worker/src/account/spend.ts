@@ -155,17 +155,22 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
   return sessionJson(out.status, out.body, setCookie);
 }
 
-/** What the member's claim and backfill journal rows already credited for coupon `id` (`detail.coupons[].credited`). */
-async function claimedFor(db: D1Like, memberId: string, id: string): Promise<number> {
+/** What the member's claim and backfill journal rows already credited, by coupon id (`detail.coupons[].credited`). ONE query
+ *  for every coupon, not one a coupon (GH-2289): several entries may share one code, and the route runs this on every attempt
+ *  of its CAS loop, so a per-entry read made its D1 cost grow with the entries (8 under one code passed the 50). */
+async function claimedByCoupon(db: D1Like, memberId: string): Promise<Map<string, number>> {
   const r = await db
     .prepare(
-      `SELECT COALESCE(SUM(json_extract(c.value, '$.credited')), 0) AS n
+      `SELECT json_extract(c.value, '$.id') AS id, COALESCE(SUM(json_extract(c.value, '$.credited')), 0) AS n
        FROM coin_journal j, json_each(j.detail, '$.coupons') c
-       WHERE j.member_id = ?1 AND j.kind IN ('claim', 'backfill') AND json_extract(c.value, '$.id') = ?2`,
+       WHERE j.member_id = ?1 AND j.kind IN ('claim', 'backfill')
+       GROUP BY json_extract(c.value, '$.id')`,
     )
-    .bind(memberId, id)
-    .first<{ n: number }>();
-  return r?.n ?? 0;
+    .bind(memberId)
+    .all<{ id: unknown; n: number }>();
+  const out = new Map<string, number>();
+  for (const row of r.results) if (typeof row.id === 'string') out.set(row.id, row.n);
+  return out;
 }
 
 export async function coupon(ctx: AccountCtx): Promise<Response> {
@@ -210,10 +215,11 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       };
     }
     let coins = 0;
+    const claimed = await claimedByCoupon(db, memberId);
     for (const id of red.ids) {
       const entry = table.find((c) => c.id === id);
       const grant = entry === undefined ? 0 : couponGrant(entry);
-      coins += Math.max(0, grant - (await claimedFor(db, memberId, id)));
+      coins += Math.max(0, grant - (claimed.get(id) ?? 0));
     }
     const statements: D1Stmt[] = [];
     const paid = grantCouponCoins(roar, coins, red.ids, ctx.now);
