@@ -20,6 +20,11 @@ describe('scanStats (GH-2377)', () => {
     expect(s.share).toBeCloseTo(0.15, 12); // 0.6 of 4
   });
 
+  it('nearest rank at n = 12 is the 12th smallest (ceil(11.4)), not the 11th (Math.round(11.4) would give it)', () => {
+    const s = scanStats([0.005, 0.001, 0.009, 0.012, 0.003, 0.011, 0.01, 0.007, 0.002, 0.008, 0.004, 0.006], Array.from({ length: 12 }, () => 1));
+    expect(s.p95Us).toBeCloseTo(12, 9);
+  });
+
   it('refuses samples that do not pair up with the ticks', () => {
     expect(() => scanStats([], [])).toThrow();
     expect(() => scanStats([0.1], [1, 1])).toThrow();

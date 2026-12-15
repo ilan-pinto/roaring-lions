@@ -2,13 +2,22 @@
 // whole tick, at 65, 150 and 300 living units. scaling-debts.md called both "immaterial at 65 units, real at the 300-unit target"
 // with no figure behind it; this takes the figure.
 //
-//   npx tsx tools/src/perf/tunnel-scan-cost.ts [--targets=65,150,300] [--ticks=200] [--warmup=20] [--runs=3]
+//   npx tsx src/perf/tunnel-scan-cost.ts [--targets=65,150,300] [--ticks=200] [--warmup=20] [--runs=3]     (in tools/)
 //
 // The world is `three-units.ts`'s, imported unchanged: `beit_sahwan_outskirts` (a shipped map, 48x48) with its own 4 authored tunnel
 // routes registered (as `sim-scaling.ts` does: `buildWorld` alone registers none, and both scans would cost nothing), the 10+10-type
-// sandbox roster spawned in rings round each side's anchor, three-units.ts's fixed SEED. The KDF roster's `recon_drone` carries
-// `mark_tunnel`, so the marker scan has real carriers. Nothing under packages/sim is edited: the two scans are wrapped from outside, on
-// the Sim INSTANCE (TypeScript `private` is erased at runtime), and the wrap is never installed on the prototype.
+// sandbox roster spawned in rings round each side's anchor, three-units.ts's fixed seed (20260827, printed). The KDF roster's
+// `recon_drone` carries `mark_tunnel`, so the marker scan has real carriers. Nothing under packages/sim is edited: the two scans are
+// wrapped from outside, on the Sim INSTANCE (TypeScript `private` is erased at runtime), and the wrap is never installed on the prototype.
+//
+// Two worlds per size, because the trail scan has two costs (the review of PR 2402):
+//   none   the map as shipped. Three of its routes are pre_dug and nothing digs the fourth, so the trail grid stays empty and every
+//          trail call takes the `density === 0` early skip: the window probe alone, the cheapest path.
+//   spoil  a FIXTURE, the upper bound: before every tick, every tile every route passes under is written to TRAIL_MAX (what a
+//          route's dig leaves along its whole length, fresh). Each unit then pays a Set lookup and a line-of-sight ray for every
+//          route tile in its window. The fixture writes the sim's trail grid from outside, in both passes alike; it is a measuring
+//          rig, never a way to play.
+// The output prints, per row, how many trail tiles were non-zero and how many trail calls found spoil, so the path timed is visible.
 //
 // Two passes per replicate, each on a FRESH world built the same way (the sim is deterministic, so both play the same ticks):
 //   A  times `sim.tick()` alone (one clock pair a tick);
@@ -21,7 +30,7 @@
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import type { Sim, TunnelRouteJson } from '@lions/sim';
+import { TRAIL_MAX, type Sim, type TunnelRouteJson } from '@lions/sim';
 import { buildWorld, computeAnchors, createSpawner, spawnUpTo, livingCount } from './three-units';
 import { NODE_ENV, conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 
@@ -52,7 +61,14 @@ export function scanStats(scanMs: readonly number[], tickMs: readonly number[]):
   };
 }
 
+export type Spoil = 'none' | 'spoil';
+export const SEED_PRINTED = 20260827; // three-units.ts's SEED (not exported there); `world()` refuses if they part
+
 interface PassResult {
+  /** Trail calls that returned a strength above 0 (found spoil), over the timed ticks. */
+  trailHits: number;
+  /** Non-zero tiles of the trail grid after the last timed tick. */
+  trailTiles: number;
   tickMs: number[];
   scanMs: Record<Scan, number[]>;
   calls: Record<Scan, number[]>;
@@ -63,6 +79,8 @@ interface PassResult {
 
 function world(target: number): Sim {
   const { sim, map, typeOf } = buildWorld(target + 16);
+  const seed = (sim as unknown as { seed: number }).seed;
+  if (seed !== SEED_PRINTED) throw new Error(`tunnel-scan-cost: three-units.ts's seed is ${seed}, this tool prints ${SEED_PRINTED}`);
   const routes: TunnelRouteJson[] = map.tunnels.map((t) => ({ id: t.id, points: t.points, dig_tiles_per_s: t.digTilesPerS, pre_dug: t.preDug }));
   for (const r of routes) sim.addTunnel(r);
   const a = computeAnchors(map);
@@ -70,9 +88,22 @@ function world(target: number): Sim {
   return sim;
 }
 
-function pass(target: number, warmup: number, ticks: number, wrapScans: boolean): PassResult {
+interface SimInsides { trail: Uint8Array; tnTiles: Set<number>[] }
+
+/** The `spoil` fixture: every tile any route passes under, at TRAIL_MAX. */
+function stampSpoil(sim: Sim): void {
+  const inside = sim as unknown as SimInsides;
+  for (const tiles of inside.tnTiles) for (const t of tiles) inside.trail[t] = TRAIL_MAX;
+}
+
+function pass(target: number, warmup: number, ticks: number, wrapScans: boolean, spoil: Spoil): PassResult {
   const sim = world(target);
-  for (let i = 0; i < warmup; i++) sim.tick();
+  const step = (): void => {
+    if (spoil === 'spoil') stampSpoil(sim);
+    sim.tick();
+  };
+  for (let i = 0; i < warmup; i++) step();
+  let trailHits = 0;
   const acc: Record<Scan, number> = { trailStrengthFor: 0, markerSeeingRoute: 0 };
   const cnt: Record<Scan, number> = { trailStrengthFor: 0, markerSeeingRoute: 0 };
   if (wrapScans) {
@@ -85,19 +116,24 @@ function pass(target: number, warmup: number, ticks: number, wrapScans: boolean)
         const r = orig.apply(this, a);
         acc[name] += performance.now() - t0;
         cnt[name]++;
+        if (name === 'trailStrengthFor' && (r as number) > 0) trailHits++;
         return r;
       };
     }
   }
-  const out: PassResult = { tickMs: [], scanMs: { trailStrengthFor: [], markerSeeingRoute: [] }, calls: { trailStrengthFor: [], markerSeeingRoute: [] }, livingStart: livingCount(sim), livingEnd: 0, hash: 0 };
+  const out: PassResult = { trailHits: 0, trailTiles: 0, tickMs: [], scanMs: { trailStrengthFor: [], markerSeeingRoute: [] }, calls: { trailStrengthFor: [], markerSeeingRoute: [] }, livingStart: livingCount(sim), livingEnd: 0, hash: 0 };
   for (let t = 0; t < ticks; t++) {
     for (const s of SCANS) { acc[s] = 0; cnt[s] = 0; }
+    if (spoil === 'spoil') stampSpoil(sim); // outside the timed span
     const t0 = performance.now();
     sim.tick();
     out.tickMs.push(performance.now() - t0);
     for (const s of SCANS) { out.scanMs[s].push(acc[s]); out.calls[s].push(cnt[s]); }
   }
   out.livingEnd = livingCount(sim);
+  out.trailHits = trailHits;
+  out.trailTiles = (sim as unknown as SimInsides).trail.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0);
+  if (wrapScans) for (const s of SCANS) if (out.calls[s].every((c) => c === 0)) throw new Error(`tunnel-scan-cost: the wrap saw no call of ${s} in ${ticks} ticks: the reading would be vacuous (inlined, renamed, or no route)`);
   out.hash = sim.hash();
   return out;
 }
@@ -123,17 +159,17 @@ function main(): void {
   const runs = Number.parseInt(argOf('runs') ?? '3', 10);
   const pairUs = clockPairUs();
   console.log('');
-  console.log(`World: beit_sahwan_outskirts (48x48), its 4 authored tunnel routes, three-units.ts's roster and SEED; ${warmup} warmup + ${ticks} timed ticks; ${runs} replicate(s) per size, each a fresh world per pass; samples pooled.`);
-  console.log(`Clock pair (performance.now() twice and an add): ${pairUs.toFixed(3)} us.`);
+  console.log(`World: beit_sahwan_outskirts (48x48), its 4 authored tunnel routes, three-units.ts's roster, seed ${SEED_PRINTED}; ${warmup} warmup + ${ticks} timed ticks; ${runs} replicate(s) per size and world, each a fresh world per pass; samples pooled.`);
+  console.log(`Clock pair (performance.now() twice and an add): ${pairUs.toFixed(3)} us; times the calls a tick, that is the wrap's own cost (B - A is printed but is below this machine's noise).`);
   console.log('');
-  console.log('| units spawned | living (start..end) | tick A mean / p95 ms | tick B mean ms | B - A (timer) ms | trail calls/tick | trail mean / p95 us | trail share | marker calls/tick | marker mean / p95 us | marker share | both share |');
-  console.log('|---|---|---|---|---|---|---|---|---|---|---|---|');
-  for (const target of targets) {
+  console.log('| world | units spawned | living (start..end) | trail tiles non-zero | trail calls/tick (found spoil) | tick A mean / p95 ms | tick B mean ms | B - A ms | trail mean / p95 us | trail share | marker calls/tick | marker mean / p95 us | marker share | both share |');
+  console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  for (const spoil of ['none', 'spoil'] as const) for (const target of targets) {
     const A: PassResult[] = [];
     const B: PassResult[] = [];
     for (let r = 0; r < runs; r++) {
-      A.push(pass(target, warmup, ticks, false));
-      B.push(pass(target, warmup, ticks, true));
+      A.push(pass(target, warmup, ticks, false, spoil));
+      B.push(pass(target, warmup, ticks, true, spoil));
       if (A[r].hash !== B[r].hash) throw new Error(`tunnel-scan-cost: the wrapped run's hash ${B[r].hash} is not the bare run's ${A[r].hash}: the wrap changed the sim`);
     }
     const tickA = A.flatMap((p) => p.tickMs);
@@ -145,7 +181,7 @@ function main(): void {
     const both = scanStats(B.flatMap((p) => p.scanMs.trailStrengthFor.map((v, i) => v + p.scanMs.markerSeeingRoute[i])), tickB).share;
     const pc = (x: number): string => `${(x * 100).toFixed(2)}%`;
     console.log(
-      `| ${target} | ${B[0].livingStart}..${B[0].livingEnd} | ${mean(tickA).toFixed(3)} / ${p95A.toFixed(3)} | ${mean(tickB).toFixed(3)} | ${(mean(tickB) - mean(tickA)).toFixed(3)} | ${calls('trailStrengthFor')} | ${st.trailStrengthFor.meanUs.toFixed(1)} / ${st.trailStrengthFor.p95Us.toFixed(1)} | ${pc(st.trailStrengthFor.share)} | ${calls('markerSeeingRoute')} | ${st.markerSeeingRoute.meanUs.toFixed(1)} / ${st.markerSeeingRoute.p95Us.toFixed(1)} | ${pc(st.markerSeeingRoute.share)} | ${pc(both)} |`
+      `| ${spoil} | ${target} | ${B[0].livingStart}..${B[0].livingEnd} | ${B[0].trailTiles} | ${calls('trailStrengthFor')} (${(mean(B.map((p) => p.trailHits)) / ticks).toFixed(1)}) | ${mean(tickA).toFixed(3)} / ${p95A.toFixed(3)} | ${mean(tickB).toFixed(3)} | ${(mean(tickB) - mean(tickA)).toFixed(3)} | ${st.trailStrengthFor.meanUs.toFixed(1)} / ${st.trailStrengthFor.p95Us.toFixed(1)} | ${pc(st.trailStrengthFor.share)} | ${calls('markerSeeingRoute')} | ${st.markerSeeingRoute.meanUs.toFixed(1)} / ${st.markerSeeingRoute.p95Us.toFixed(1)} | ${pc(st.markerSeeingRoute.share)} | ${pc(both)} |`
     );
   }
   console.log('');
