@@ -3,7 +3,7 @@
  * server for its start nonce and what a missing answer means, which queued op is the victory a settle just wrote, and the
  * debrief's coin line for it. main.ts only calls these.
  */
-import type { CoinLineState, DebriefCoins } from '../ui/debrief';
+import type { CoinLineState, CreditLineState, DebriefCoins, DebriefCredits } from '../ui/debrief';
 import type { AccountClient } from './client';
 import type { OutboxOp } from './outbox';
 import { provisionalLine, type SpendFlow } from './spend-flow';
@@ -79,4 +79,33 @@ export function victoryCoinLine(o: VictoryCoinLineOptions): DebriefCoins | undef
   const opId = victoryOpSince(o.before, o.ops);
   const initial: CoinLineState | null = provisionalLine(o.start, o.total, o.balance);
   return opId !== undefined && initial !== null ? o.flow.coinLine(opId, initial) : undefined;
+}
+
+export interface VictoryCreditLineOptions {
+  flow: Pick<SpendFlow, 'creditLine'> | null;
+  /** An account store whose credits the SERVER holds, with a `saved` settle of a campaign mission that paid (`payVictory`). */
+  eligible: boolean;
+  before: ReadonlySet<string>;
+  ops: readonly OutboxOp[];
+  start: string | null;
+  /** The local estimate: what `payVictory` would pay, and the balance it would leave. */
+  paid: number;
+  balance: number;
+}
+
+/**
+ * GH-1680 C5: the debrief's credit line while the server holds the member's credits, or undefined (a guest, or credits that
+ * are local: the report's static row then stands). Built like `victoryCoinLine`: provisional on the local estimate and
+ * corrected in place from the server's answer. With no `mission/start` nonce the server grants nothing, so the line says
+ * so at once: nothing paid, the balance as it stood. An eligible win with no spend flow (running from the cache) is the
+ * static `willSync` line.
+ */
+export function victoryCreditLine(o: VictoryCreditLineOptions): DebriefCredits | undefined {
+  if (!o.eligible) return undefined;
+  const before = Math.max(0, o.balance - o.paid);
+  if (o.start === null) return { initial: { paid: 0, balance: before, phase: 'saved' }, subscribe: () => () => undefined };
+  const initial: CreditLineState = { paid: o.paid, balance: o.balance, phase: 'provisional' };
+  if (o.flow === null) return { initial: { ...initial, phase: 'willSync' }, subscribe: () => () => undefined };
+  const opId = victoryOpSince(o.before, o.ops);
+  return opId === undefined ? undefined : o.flow.creditLine(opId, initial);
 }

@@ -41,6 +41,7 @@ import { resolveCensusGpu } from './bloom-census-args';
 import { MAX_LOADAVG_1M, abbaOrder, loadRefusal, roundsRefusal, summarise, type ArmSummary } from './webgpu-abba';
 import { ARM_KIND } from './webgpu-refusals';
 import { grassCondition, hiddenRefusal, type GrassState } from './webgpu-grass-lib';
+import { heightBlendCondition, stateRefusals, type HeightBlendState } from './webgpu-height-blend-lib';
 import { profileTotal, type CpuProfile } from './cpu-profile';
 import type { ArmRun, UploadRow } from './webgpu-page';
 import {
@@ -180,8 +181,13 @@ async function openPage(browser: Browser, port: number, root: string, arm: Submi
       return m.submitSetup({ mapId: mapId as never, arm, capacity: cap, timestamps: ts, nodeDraw });
     },
     { mod: MODULE(root), arm, mapId: MAP, capacity, timestamps, nodeDraw: NODE_DRAW }
-  )) as { backendKind: string; adapter: string; rafSource: string; drawSwitches?: string; grass: GrassState };
+  )) as { backendKind: string; adapter: string; rafSource: string; drawSwitches?: string; grass: GrassState; heightBlend: HeightBlendState };
   grassStates.push(info.grass);
+  {
+    // GH-1226 S7: the L-vs-G readings boot no height-blend record (`hidden`), and the page's own word is checked, not the driver's.
+    const sr = stateRefusals({ ...info.heightBlend, mode: 'hidden' });
+    if (sr.length > 0) refuse(`${label} ${arm}: ${sr.join('; ')}`);
+  }
   {
     const hr = hiddenRefusal(`${label} ${arm}`, info.grass.meshes);
     if (info.grass.mode !== 'hidden') refuse(`${label} ${arm}: the page booted with ${grassCondition(info.grass.mode)}; the L-vs-G readings hide the grass (GH-1167 S6)`);
@@ -444,6 +450,7 @@ const conditions = [
   `loadavg per page ${loads.length === 0 ? 'n/a' : `${Math.min(...loads.map((l) => l.load1m)).toFixed(2)}-${Math.max(...loads.map((l) => l.load1m)).toFixed(2)}`}, at end ${os.loadavg()[0]?.toFixed(2)}`,
   `backends: ${[...new Set(backends.map((b) => `${b.arm}=${b.backendKind} on ${b.gpu}`))].join('; ')}`,
   `${[...new Set(grassStates.map((g) => grassCondition(g.mode)))].join(', ') || 'grass: not read'} on every page (the 3D grass field is hidden from the L-vs-G readings; its cost is its own column: webgpu-grass-probe.ts)`,
+  `${heightBlendCondition('hidden')} on every page (the node ground's height blend is hidden from the L-vs-G readings; its cost is its own column: webgpu-height-blend-probe.ts)`,
   `L is MATCHED to the node scene (the node census's hidden set hidden before the stats frame), as webgpu-page.ts runArm`,
   `profile: ${Object.entries(profiles).map(([a, p]) => `${a} ${p.samples} samples over ${PROFILE_FRAMES} frames at n${hi}`).join('; ') || 'not run'}`,
   `gpu time: ${gpuReadings.length === 0 ? 'not run' : 'a separate timestamps page on G (never the CPU timing pages)'}`,

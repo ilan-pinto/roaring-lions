@@ -8,7 +8,7 @@
 //
 // The expected versions are literals, never recomputed through nextVersion.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -145,6 +145,21 @@ describe('decide: notes that say nothing hand the decision to the commit rule, u
   });
 });
 
+describe('decide: a symlink among the notes is an error', () => {
+  it('refuses a symlinked fragment, naming it, and is quiet about a regular one', () => {
+    const dir = promotion(EMPTY);
+    mkdirSync(path.join(dir, 'data/release-notes/next.d'), { recursive: true });
+    writeFileSync(path.join(dir, 'data/release-notes/next.d/GH-1.json'), '{"fixes":["A fix."]}\n');
+    run(dir, 'add', 'data/release-notes/next.d/GH-1.json');
+    run(dir, 'commit', '-q', '-m', 'docs: a fragment');
+    expect(() => readNotes(dir)).not.toThrow();
+    symlinkSync('../../../package.json', path.join(dir, 'data/release-notes/next.d/GH-2.json'));
+    run(dir, 'add', 'data/release-notes/next.d/GH-2.json');
+    run(dir, 'commit', '-q', '-m', 'docs: a link');
+    expect(() => readNotes(dir)).toThrow(/data\/release-notes\/next\.d\/GH-2\.json is a symlink/);
+  });
+});
+
 describe('decide: the stronger signal wins', () => {
   it('a feat commit still cuts a minor over fixes-only notes', () => {
     expect(decide(promotion(notesJson([], [], ['A fix.']), ['feat(app): a thing', 'app: b'])).next).toBe('0.135.0');
@@ -193,5 +208,20 @@ describe('ci.yml: decide runs before next.json is renamed', () => {
     expect(decideAt).toBeLessThan(moveAt);
     // Nothing between the checkout and decide writes next.json.
     expect(job.slice(0, decideAt)).not.toMatch(/release-notes\/next\.json|release-notes-md\.mjs/);
+  });
+
+  it('the bump commit stages the deleted fragments: the add of next.d sits after the cut and before the commit', () => {
+    const yml = readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
+    const job = yml.slice(yml.indexOf('\n  version:\n'));
+    const cutAt = job.indexOf('node tools/ci/release-notes-md.mjs cut --version=');
+    // An ACTIVE line: a commented-out add must not satisfy the pin (`#` before it on its line).
+    const addLine = job.split('\n').find((l) => l.includes('git add -A data/release-notes/next.d') && !l.trimStart().startsWith('#')) ?? '';
+    const addAt = addLine ? job.indexOf(addLine) : -1;
+    const commitAt = job.indexOf('git commit -m "chore(release): v${NEXT} [skip ci]"');
+    expect(cutAt).toBeGreaterThan(0);
+    expect(addAt).toBeGreaterThan(0);
+    expect(commitAt).toBeGreaterThan(0);
+    expect(cutAt).toBeLessThan(addAt);
+    expect(addAt).toBeLessThan(commitAt);
   });
 });

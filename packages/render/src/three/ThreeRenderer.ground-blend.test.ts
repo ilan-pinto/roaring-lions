@@ -132,7 +132,7 @@ vi.mock('./backend/node-backend', async () => {
 const MID = 0.21586050011389926;
 
 const TONES_HIGHLAND: HeightBlendTones = { rock: '#FF8000', joint: '#0080FF', hollow: '#80FF00', aR: 0.75, aJ: 0.6, aH: 0.45, kH: 0.4 };
-const TONES_ARID: HeightBlendTones = { rock: '#FF8000', hollow: '#80FF00', aR: 0.7, aH: 0.6, kH: 0.5 };
+const TONES_ARID: HeightBlendTones = { rock: '#FF8000', hollow: '#80FF00', aR: 0.7, aH: 0.6, kH: 0.5, slope: { loDeg: 8, hiDeg: 26 } };
 
 function tones(heightBlend: HeightBlendTones | undefined): TerrainTones {
   return {
@@ -277,6 +277,7 @@ describe('GH-1226 S5: the node ground bakes and installs the height blend', () =
     expect(record.hollowTone.toArray()).toEqual([expect.closeTo(MID, 6), 1, 0]);
     expect([record.aR, record.aJ, record.aH, record.kH, record.amp]).toEqual([0.75, 0.6, 0.45, 0.4, 1]);
     expect(record.options).toEqual({ textureEdge: true, joints: true });
+    expect(record.options, 'a theme with no band leaves the default: no slope key at all').not.toHaveProperty('slope');
   });
 
   it('the SAME record is on the ground and on the decal material, installed in init before the scene adoption seals the decal twin', async () => {
@@ -310,10 +311,16 @@ describe('GH-1226 S5: the node ground bakes and installs the height blend', () =
   it('arid installs no joints: options.joints false and no joint tone', async () => {
     const { priv, seenByFactory } = await booted(tones(TONES_ARID));
     const record = heightBlendOf(priv.groundMat) as HeightBlendRecord;
-    expect(record.options).toEqual({ textureEdge: true, joints: false });
+    expect(record.options).toEqual({ textureEdge: true, joints: false, slope: { loDeg: 8, hiDeg: 26 } });
     expect(record.jointTone).toBeUndefined();
     expect(record.aJ).toBeUndefined();
     expect(seenByFactory.record).toBe(record);
+  });
+
+  it('low keeps the theme\'s slope band (it drops the texture edge and the joints only)', async () => {
+    const { priv } = await booted(tones(TONES_ARID), QUALITY_PRESETS.low);
+    const record = heightBlendOf(priv.groundMat) as HeightBlendRecord;
+    expect(record.options).toEqual({ textureEdge: false, joints: false, slope: { loDeg: 8, hiDeg: 26 } });
   });
 
   it('low is tone-only: neither the texture edge nor the joints, even where a joint tone exists', async () => {

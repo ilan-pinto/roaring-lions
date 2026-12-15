@@ -962,3 +962,210 @@ The rule is a `.blend` source beside every committed GLB. For Meshy-origin skinn
 - **Where the source lives.** `art/blend/civilian/`, git-ignored (`.gitignore` line 78, `art/blend/`; verify with `git check-ignore -v art/blend/civilian/x.blend`). It is a single copy in the main checkout plus the lead's Drive backup. This is the same folder and the same reasoning as the 12 Nov GH-137 exception in `docs/ART_PIPELINE.md` section 8, which covered sources too large for GitHub; the 22 Nov ruling covers these figures whatever their size.
 - **What must exist instead.** (1) A row in `docs/ASSET_PROVENANCE.md` (the civilians row, "Civilians, campaign board and effects"). (2) The tracked `art/meshy/<task>/task.json` records of the Meshy calls (the prompt, `ai_model`, credits). The original four were supplied web exports and have none; the three new ones must. (3) The importer script, which reads `art/blend/civilian/` by name, so a clone without that folder cannot re-run it. That is accepted.
 - **Enforcement.** None either way. No test or validator checks for a `.blend` beside a GLB (checked: `tools/validate_mesh_assets.py`, `tools/src/**/*.test.ts`, `.github`); the four civilians pass because nothing looks. `validate:meshes` still gates the GLBs, which are textured: the type id `civilians` is in `TEXTURED_INFANTRY_EXEMPT` and each basename is mapped to it in `TEXTURED_FILE_TYPE`, so the three new basenames must be added there when their GLBs land.
+
+## The compound gate's swing contract (GH-1438 E2)
+
+The gate's leaves swing in the RENDERER, on the sim clock, as presentation only. The art supplies the node layout below; it
+does not animate. A gate GLB carries NO animation clips. The code is `packages/render/src/three/gate-mesh.ts` (`GateArtLayer`,
+`leafTurn`, `swingAngle`, `stepSwingShown`), wired in `ThreeRenderer.ts` (`bind` when a structure's clone is stood up, `update`
+once a frame, `missingGateLeaves` in `loadBuildingMesh`). The proxy leaves of PR 1715 (`GateProxyLayer`) use the very same
+`swingAngle`, slew and `leafTurn`, so proxy and art cannot disagree.
+
+**Files.** `buildings/compound_gate.glb` (a gate across x, 2 x 1 tiles) and `buildings/compound_gate_ns.glb` (a gate across z,
+1 x 2 tiles), each with its `_wreck` twin. Buildings never rotate at runtime, so each orientation is its own GLB, authored
+already in its final orientation: the renderer applies no yaw to a gate.
+
+**Units and frame.** 1 unit = 1 m (a tile is 3 m, `MESH_UNITS_PER_TILE`). The GLB's own frame is glTF's: Y up, origin at the
+centre of the footprint on the ground (Blender (x, y, z) exports as glTF (x, z, -y)). The renderer places that origin at the
+footprint centre.
+
+**Nodes.** Exactly two named nodes, anywhere in the scene graph (looked up by name, once, when a structure's clone is stood up):
+
+- `leaf_l`: the left leaf. Its node ORIGIN IS ITS HINGE. Its rest rotation may be anything; the renderer reads it once.
+- `leaf_r`: the right leaf, the mirror, same rule.
+
+Everything else in the file is the FRAME (posts, header, base, anything that does not swing) and never moves. A leaf's mesh is
+a child of its node, modelled relative to the hinge (the geometry sits at the hinge, not at the gate centre).
+
+**Closed pose.** The hinge axis is the node's local +Y (vertical). Shut, each leaf spans from its hinge toward the gate centre,
+the two meeting in the middle with the 0.6 m gap of a 6 m opening (each leaf 2.7 m long, 2.4 m high, 0.12 m thick, hinges 3 m
+either side of the centre):
+
+| type | opening runs along | `leaf_l` hinge | `leaf_r` hinge | shut leaf extends toward |
+|---|---|---|---|---|
+| `compound_gate` (2 x 1) | glTF X | (-3, 0, 0) | (+3, 0, 0) | `leaf_l` +X, `leaf_r` -X |
+| `compound_gate_ns` (1 x 2) | glTF Z | (0, 0, -3) | (0, 0, +3) | `leaf_l` +Z, `leaf_r` -Z |
+
+**Swing.** Each frame the renderer sets `node.quaternion = rest * axisAngle(+Y, turn)` (rest times the turn, not the other way
+round) and re-composes the node's matrix by hand (a standing clone is frozen, `freezeStatic`). `turn` is `leafTurn(side,
+shown)`: `leaf_l` by +shown, `leaf_r` by -shown, where `shown` runs from 0 (shut) to 95 degrees (open, `GATE_OPEN_RAD`). A
+positive turn about +Y takes +X to -Z and +Z to +X. So:
+
+- `compound_gate`: both leaves open OUTWARD toward -Z, mirrored.
+- `compound_gate_ns`: both leaves open OUTWARD toward +X, mirrored.
+
+The sim does not know which side of a wall is outside; these two directions are the layer's convention, and flipping them is a
+change to `leafTurn` alone (the proxy follows).
+
+**The clock.** `shown` chases `swingAngle(state, timer, swingTicks, alpha)` (the sim's gate words, interpolated) at the swing's
+own speed, advanced by elapsed SIM time (`presentationSimMs`), never frame time: a paused sim holds the gate, and a rewound
+clock (a replay seek) snaps to the target. The sim reverses a closing gate to OPEN in one tick, so the target can jump and the
+leaves run there rather than teleport. Nothing is read back by the sim.
+
+**What is and is not animated.** Only the two leaf nodes of the STANDING clone, and only while the structure is alive: a dead
+gate's clone keeps the pose it died in under the collapse hold. The `_wreck` template is NEVER bound: it is static, and its
+leaf nodes (if it has any) stay at rest. The shared template is never touched (the layer rotates nodes on the per-structure
+clone only). A gate type has no LOD1 twin; one would not swing.
+
+**If a node is missing.** A GLB without `leaf_l` or without `leaf_r` is NOT registered as the type's standing template, so the
+proxy leaves keep drawing, with ONE `console.error` per type naming `buildings/<type>.glb` and the missing node names. (A frozen
+frame drawn beside the proxy would double the gate.) The one-per-type set is shared with the proxy, so it adds no second,
+misleading "not shipped".
+
+**Passes.** The cutaway, damage bands and holes work on materials and on measurements taken once per clone (roof height, kept
+wall), none of which a leaf's swing changes; the shadow and AO passes draw from each mesh's world matrix, which is recomposed.
+The occlusion silhouette is a unit effect and does not draw buildings. A non-uniform plot fit (`buildingFitFor`) scales the
+root, so author a gate whose bounds equal its footprint (6 m by 3 m, or 3 m by 6 m): a fit away from 1 would skew a turned leaf.
+
+**The staged-file exemption still governs the files.** `STAGED_MESH_FILES` in `packages/app/src/mesh-catalogue.ts` names the
+four gate GLBs as claimed-but-not-on-disk, with its demotion assertion in `mesh-catalogue.test.ts` (a staged file that exists,
+or one the catalogue no longer claims, fails): the PR that lands a GLB deletes its entry in the same commit. This contract adds
+no exemption.
+
+**Tests.** `gate-art.test.ts` (the layer on a fixture tree: angles, mirror, outward sign per type, rest composition, the frozen
+matrix, the sim clock, no allocation, no sim write, the missing-node report) and `ThreeRenderer.gate-art.test.ts` (the real
+`frame()`: clone stood up, template untouched, fallback to the proxy, wreck static).
+
+## Meshy's AI identifier in the shipped GLBs (GH-1422, 30 Nov 2026)
+
+Meshy's terms (19 Sep 2026, §2.4) ask that the machine-readable AI identifier survive. The raw
+download's `asset.generator` is that identifier; Blender and gltf-transform both overwrite it, so it
+rides in `asset.extras.rl_source_generator` (list) and `asset.extras.rl_meshy_tasks`.
+
+- **Source of record:** `art/meshy/source-generators.json`, one entry per Meshy-origin GLB in the
+  register (`docs/ASSET_PROVENANCE.md`). `python3 tools/meshy_identifier.py --update --raw-root <dir>`
+  adds missing entries and fills generators from raw downloads. It never overwrites, and its
+  resolution from register prose is a PROPOSAL: a person checks each entry and sets `verified: true`.
+- **Writer:** `pnpm identify:meshes` stamps every verified, complete entry into the JSON chunk of
+  `art/meshes/<f>` AND `assets/meshes/<f>`, copies the BIN chunk byte for byte (it throws if not),
+  prints the per-file proof, and updates that file's sha in `assets/meshes/manifest.json`, so
+  `encode:meshes --check` stays green. It also keeps `art-freshness.test.ts` green: every plate, kit plate,
+  close-up and portrait of the stamped unit that was current against the old bytes is pinned to the new hash in
+  `assets/ui/art-freshness-adopted.json` (`adoptionsFor`); a picture that was already stale stays stale. Commit
+  that file with the GLBs. `-- --check` changes nothing and exits 1 on anything missing.
+- **Order:** gltf-transform keeps `asset.extras` (encode, kit, hands, motion, gait, elbow, wreck,
+  damage). A Blender re-export does NOT: run `pnpm identify:meshes` after any re-export of a Meshy file.
+- **Gate:** `tools/src/meshy_identifier.test.ts` (in `pnpm test`): the manifest's keys equal the
+  register's Meshy-origin set; a verified entry's twins carry exactly its stamp; a pending entry
+  carries none; the pending count is a ratchet (151 on 30 Nov 2026, lower it, never raise it). Ten
+  one-line mutations, each red (PR for GH-1422).
+- **State on 30 Nov 2026:** 151 pending. The raw downloads live on the Mac and the art backup, not in
+  the cloud checkout; 71 entries have no resolvable source and carry a `todo` quoting the row.
+
+## A rigged team's geometry is held once, on the GPU (GH-2177)
+
+`ThreeRenderer.loadMeshUnit` ends every team template with `holdMeshTemplateOnGpu` (`units/mesh-geometry-hold.ts`). The
+figure's vertex arrays (position, normal, uv, skinIndex, skinWeight, index) are a JS copy of what the GPU holds, and nothing
+uploads again while the context lives: the geometry is static, and every ThreeRenderer parses its own
+GLBs (the menu host, the campaign board and each mission boot one, three's file cache is off), so no second renderer
+shares an array. `array-release.ts`'s `releaseAfterUpload` drops each array at its FIRST upload (`onUpload`, which three's
+WebGL backend calls; in 0.186.1 neither WebGPU backend does, so on the node path the arrays stay: no saving, no harm, pinned
+against the installed three in `array-release.test.ts` because a bump that started calling it would release them on a path with no
+restore listener). It arms the
+interleaved buffer once for a file with a byte stride, and records each size so `memory-inventory.ts` still counts the GPU's bytes.
+A type that never draws never uploads, so it keeps its arrays: the saving is per DRAWN team, not per loaded one.
+
+**A lost context that comes back is not terminal, and three re-uploads every attribute from `attribute.array` (GH-2177 B1).**
+`rebuildHeldOnContextRestore` is registered after three's own listener, next to the terrain's (`makeGlRenderer`): it gives every
+mesh in the scene that draws a held geometry an empty one (three skips a mesh with no position), and `reloadHeldMeshUnits` drops
+each held type (clones off the stage, templates disposed) and calls `loadMeshUnit` again with the arguments it filed in
+`meshUnitLoads`. The frames until the reload lands draw nothing for those figures and do not throw. The pins are
+`ThreeRenderer.held-restore.test.ts` (the renderer end to end) and the last `describe` of `mesh-geometry-hold.test.ts` (three's real
+renderer on `fake-gl.ts`, whose premise test shows the render throws without the listener).
+
+What read those arrays later, and where each now gets it:
+
+| reader | after the release |
+|---|---|
+| culling | each skinned body's `boundingSphere`, computed once on the template at the bind pose (three computes it lazily from `position`); a clone copies it. The geometry's own sphere and box are settled by `releaseAfterUpload`. |
+| a clone's silhouette | the shell, built at template time (`prepareMeshSilhouettes`) and cached on the body geometries, so a spawn after the upload is a cache hit; a skinned silhouette takes the union of its bodies' spheres. |
+| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test). |
+| the infantry kit | merged into the geometry at template build, before the hold. |
+| `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
+
+**What a restore does NOT bring back.** A corpse or a showcase ragdoll already on stage is a clone of a held template: the restore
+empties its meshes (the same walk, `dropHeldGeometryFromDraw`) and does not rebuild it, because the reload rebuilds the TEAM, not
+the bodies that were dead when the context went. The same holds for vehicles since part 2 (GH-2177): every settled wreck already on
+the field (`meshWrecks`) is emptied and not rebuilt, and a vehicle caught mid-death-fade is dropped with its type and never settles.
+On a `dev` before the hold wrecks survived a restore, so this is new, though rare and low in severity. Rebuilding wrecks from the
+reloaded template would be the fix. They vanish and stay gone (`mesh-geometry-hold.test.ts`, "a ragdoll already on
+stage"). A dropped TYPE has no template, which is "not loaded yet", not the failed-mesh proxy: the proxy needs
+`meshFailures.has(id)`, which a reload never sets, so the type draws nothing until its load lands. And a type first loaded cold
+reloads with `cold: this.coldUnitTypes.has(id)`, not with the options it was first filed with: a warmed type has decoded its
+textures and must not decode them again (`ThreeRenderer.held-restore.test.ts`).
+
+### Vehicles (GH-2177 part 2)
+
+`loadVehicleMesh` ends with `holdVehicleTemplateOnGpu` (same file), after every reader that runs at load: the kit graft, the muzzle
+tip, the shroud bounds and the swarm merge. A swarm type (`drone_swarm`) is not held and its load is not filed: its batch merges new
+geometry out of the template, and the template's own geometry is never drawn. The restore reloads vehicles too (`vehicleLoads`,
+`unloadVehicleType`): the type comes off the stage whole BEFORE the new template is built, because an instanced draw would
+otherwise pick the old template's held geometry up again from the entities still standing.
+
+| reader | after the release |
+|---|---|
+| a clone's silhouette | `prepareMeshSilhouettes` at template time, with the death root LIFTED OUT as the renderer lifts it for `attachMeshSilhouette`. Not lifted, the wreck group (which shares its first geometry with the live hull's) evicts the live shell from `mergedGeometryCache` on every spawn, and the spawn reads the arrays. 18 of the 30 cases in `vehicle-geometry-hold.test.ts` go red without it. |
+| the knocked-out gun | `gun-out.ts` clones the `turret_metal` source at the first knock-out and bends the copy, so that geometry is NEVER released (0.00 to 0.13 MiB a hull, 0.64 on the technical). Its siblings are released: `mantletXOf` reads the box taken at hold time and recomputes only when there is none. |
+| an interleaved file | the barrel can share a buffer with a neighbour (`parseGlbHeadless`; the production Draco path gives plain attributes). Such a buffer is spared (`releaseAfterUpload`'s `spare`), whoever else draws it. |
+| the wreck | the `WRECK_` meshes upload when the death root is shown, and release then. |
+| the kit LOD | only the index in use at hold time is armed; the other keeps its array until swapped in (small). |
+
+`vehicle-geometry-hold.test.ts` draws every shipped vehicle file alive and dead, then spawns a clone after the arrays are gone and
+attaches its silhouette, culls it, boxes it and knocks its gun out.
+
+### Buildings (GH-2181)
+
+A building is held with a **CPU proxy**: `holdBuildingTemplateOnGpu` (same file; role `'standing'` or `'other'`) is called by
+`ThreeRenderer.loadBuildingMesh`, `loadBuildingWreckMesh` and `loadBuildingConstructionMesh` once every reader that runs at load has
+been through the template (the banner spot, the bounds, the instanced sets). A building's clone is read for triangles after its first
+draw by two readers, and only they (`units/building-geometry-read.ts`, the renderer calls them):
+
+| reader | what it needs | after the release |
+|---|---|---|
+| `surfaceAlong`: the surface a hole is cut on (`holeRoot`, `promoteToClone`, GH-1197 P4) | positions, index, groups, bounds | raycast through a VIEW geometry that shares the position attribute and the index and carries nothing else. three's `Mesh.raycast` interpolates a hit's `uv` and `normal` from the geometry when it has them (`Triangle.getInterpolatedAttribute`), so the plain raycast throws on a released geometry; the view runs three's own code, and the hit POINT, which is all a hole reads, is the same to the bit. |
+| `worldGeometryOf`: the rim and the roof cut (`keptWallOf`, `topFloorOf`) | positions, index | unchanged: both are kept. |
+| `Box3.setFromObject` (`roofYOf`, the hole's box, the garrison floors) | the geometry's box | `GLTFLoader` sets it from the accessors; `releaseAfterUpload` computes only a missing one. |
+
+So the **standing** template keeps each geometry's positions and index (46% of a standing file's bytes: 9.4 MiB of position and 3.4 of
+index in 27.6 across the shipped buildings) and releases the normals and the UVs at the first upload. Every other template (a LOD1 twin,
+a wreck, a construction site) is drawn and never read: a reader skips what is not alive and stands its clone from the standing template,
+so all of it goes. An interleaved file spares the whole buffer (a smaller saving, never a wrong one).
+
+**What it saves, honestly.** A geometry is released at its FIRST upload, so only what is DRAWN lets go. On `umm_zeitoun_4` (SwiftShader,
+10 s) the scene's buildings read 5.4 MiB held before and 3.7 after (`perf:memory`'s per-owner table), and the mission's ArrayBuffers
+fall by about 1.6 MiB. The 7.3 MiB under `templates: buildings` is the WRECK templates: loaded two frames after the deploy and uploaded at
+the first collapse of their type, which is the first time anything draws them, so they stay in the heap until then. Getting them out
+needs the wreck loaded at the first collapse, not at the deploy, and that changes the first collapse's frames (the billboard wreck
+draws until the mesh lands): its own slice, and a call for the lead.
+
+**A lost context restores IN PLACE, unlike a figure.** A building is world state: its holes (`buildingHoles`), its cut and its place in the
+instanced rows hang on the geometry objects, and a building that was dropped with its type would lose them. `restoreBuildingGeometry`
+keeps each template's `reparse` (the same load call, in `heldBuildingGeometry`, keyed `<type>:<role>`): on `webglcontextrestored` the
+meshes that draw a held building geometry are emptied (`dropHeldGeometryFromDraw` hands back what it emptied), every held file is parsed
+again, `patchBuildingGeometry` writes the released arrays into the SAME geometry objects after checking every shape (a mismatch applies
+nothing), and the meshes get their geometry back. A mesh stood up while the parse is in flight is taken out too
+(`holdBuildingMeshesOut`, while `buildingPending` is not empty). **The guard runs right before every draw** (`frame()`'s render call and
+the two ground photographs), not in `updateBuildingMeshes`: the cutaway's promotion, `grow()` and the settle stand meshes up after it, and a
+guard at the top of the building update let a late mesh reach the draw over a geometry with no arrays, one thrown frame per stand-up. A file
+that cannot be parsed, or parses to another shape, is given up on IN PLACE with a `console.error`: `neutraliseGeometry` takes every
+attribute, the index and the groups off the geometry objects themselves, so every holder draws nothing (a clone's mesh, an instanced set's
+`part.geometry`, a set that GROWS later and builds a new `InstancedMesh` on it, a LOD set), and `buildingPending` is emptied so the guard
+stops walking the scene. Swapping the geometry out of the meshes standing today misses the holders built later; an index left behind is
+drawn without a position. The pins are
+`building-geometry-hold.test.ts` (every shipped building file, byte-identical readers against the literals of the old code) and
+`ThreeRenderer.building-hold.test.ts` (the renderer end to end).
+
+One consequence worth knowing: a body's culling sphere is now the template's bind pose, not the pose of the first frame a
+clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 for a clone posed at its idle clip (measured in
+`mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
+visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).

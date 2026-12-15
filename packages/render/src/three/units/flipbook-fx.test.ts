@@ -284,7 +284,7 @@ function mockShell(fx: FlipbookFx, r: Rand, x: number, h: number, z: number, pow
   }
   for (let k = 0; k < 9; k++) {
     const a = r() * Math.PI * 2;
-    fx.spawn({ x, y: h, z, vx: Math.cos(a) * 0.6, vy: 0.3 + r() * 0.3, vz: Math.sin(a) * 0.6, delayMs: 150 + 80 * k, durationMs: 4000 + 2000 * r(), scale: 1.1 + 0.4 * r(), type: FLIP_SMOKE, tint: 0.4, white: 0.85 });
+    fx.spawn({ x, y: h, z, vx: Math.cos(a) * 0.6, vy: 0.3 + r() * 0.3, vz: Math.sin(a) * 0.6, delayMs: 150 + 80 * k, durationMs: 4000 + 2000 * r(), scale: 1.1 + 0.4 * r(), type: FLIP_SMOKE, tint: 0.8 }); // GH-1962: grey-brown dust, no white (the photos, RL Old Mac)
   }
 }
 
@@ -304,7 +304,7 @@ function mockMissileImpact(fx: FlipbookFx, r: Rand, x: number, h: number, z: num
   }
   for (let k = 0; k < 6; k++) {
     const a = r() * Math.PI * 2;
-    fx.spawn({ x, y: h, z, vx: Math.cos(a) * 0.6, vy: 0.3 + r() * 0.3, vz: Math.sin(a) * 0.6, delayMs: 150 + 80 * k, durationMs: 3500 + 1500 * r(), scale: 0.7 + 0.4 * r(), type: FLIP_SMOKE, tint: 0.4 });
+    fx.spawn({ x, y: h, z, vx: Math.cos(a) * 0.6, vy: 0.3 + r() * 0.3, vz: Math.sin(a) * 0.6, delayMs: 150 + 80 * k, durationMs: 3500 + 1500 * r(), scale: 0.7 + 0.4 * r(), type: FLIP_SMOKE, tint: 0.8 }); // GH-1962: as shell_impact
   }
 }
 
@@ -321,7 +321,7 @@ function mockKill(fx: FlipbookFx, r: Rand, x: number, h: number, z: number, powe
   }
   // Was 16 cook-off fires; 10 after the option A trim (23 Oct).
   for (let k = 0; k < 10; k++) {
-    fx.spawn({ x: x + (r() - 0.5) * 0.6, y: h + 0.3, z: z + (r() - 0.5) * 0.6, vy: 0.9 + r() * 0.6, delayMs: 450 + 300 * k, durationMs: 900 + 400 * r(), scale: fs * 0.22, type: FLIP_FIRE });
+    fx.spawn({ x: x + (r() - 0.5) * 0.6, y: h + 0.3, z: z + (r() - 0.5) * 0.6, vy: 0.9 + r() * 0.6, delayMs: 450 + 300 * k, durationMs: 900 + 400 * r(), scale: fs * 0.22, type: FLIP_FIRE, tint: 1 }); // soot-less (GH-1705)
   }
   // Was 36 puffs, delay 150 + 220k, life 7000 + 3000r, scale rand 0.9; the
   // lead's option A trim (23 Oct) made it 24, 150 + 210k, 6000 + 2000r, 0.5.
@@ -371,6 +371,14 @@ function expectSameInstances(a: number[][], b: number[][]): void {
 
 const RAND_PINS = [0, 0.37, 0.999];
 
+describe("catastrophic_kill's cook-off flecks are soot-less (GH-1705 D1)", () => {
+  it('the one fire layer of 0.22 x fireball sets soot_tail false, and no other fire layer in the recipe does', () => {
+    // mutation: removing `"soot_tail": false` from data/vfx/catastrophic_kill.json turns this red
+    const fire = (catastrophicKill.flipbook as FlipbookLayerSpec[]).filter((L) => L.type === 'fire');
+    expect(fire.filter((L) => L.soot_tail === false).map((L) => L.scale.base)).toEqual([0.22]);
+  });
+});
+
 describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
   type Case = {
     name: string;
@@ -382,7 +390,7 @@ describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
   const cases: Case[] = [
     { name: 'shell_impact (mortar 0.3)', layers: shellLayers, args: [3, 1.5, -2, 0.3], oracle: (fx, r) => mockShell(fx, r, 3, 1.5, -2, 0.3) },
     { name: 'shell_impact (Grad 0.45)', layers: shellLayers, args: [3, 1.5, -2, 0.45], oracle: (fx, r) => mockShell(fx, r, 3, 1.5, -2, 0.45) },
-    { name: 'missile_impact', layers: missileImpact.flipbook as FlipbookLayerSpec[], args: [0, 0.4, 7, 0.5], oracle: (fx, r) => mockMissileImpact(fx, r, 0, 0.4, 7, 0.5) },
+    { name: 'missile_impact', layers: (missileImpact.flipbook as FlipbookLayerSpec[]).filter((l) => l.at_ground !== true), args: [0, 0.4, 7, 0.5], oracle: (fx, r) => mockMissileImpact(fx, r, 0, 0.4, 7, 0.5) },
     { name: 'catastrophic_kill', layers: catastrophicKill.flipbook as FlipbookLayerSpec[], args: [-4, 2, 1, 0.8], oracle: (fx, r) => mockKill(fx, r, -4, 2, 1, 0.8) },
     { name: 'fire_apfsds', layers: fireApfsds.flipbook as FlipbookLayerSpec[], args: [1, 1.2, 2, 1, 0.7, 0.3], oracle: (fx, r) => mockMuzzle(fx, r, 1, 1.2, 2, 0.7, 0.3, 1) },
     { name: 'fire_heat', layers: fireHeat.flipbook as FlipbookLayerSpec[], args: [1, 1.2, 2, 0.6, 2.5, 0.3], oracle: (fx, r) => mockMuzzle(fx, r, 1, 1.2, 2, 2.5, 0.3, 0.6) },
@@ -403,7 +411,7 @@ describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
     });
   }
 
-  it('shell recipe = 29 instances (4 fire, 16 dirt, 9 smoke), missile 22 (4/12/6), kill = 91 (17 fire, 38 smoke, 36 spark), muzzle = 10 (1/3/6)', () => {
+  it('shell recipe = 29 instances (4 fire, 16 dirt, 9 smoke), missile 22 (4/12/6) + 6 grounded smoke (GH-1962), kill = 91 (17 fire, 38 smoke, 36 spark), muzzle = 10 (1/3/6)', () => {
     // Was kill = 36 (10 fire, 26 smoke): the P2 recipe adds 7 fire (cook-off
     // 3 -> 10), 12 smoke (column 16 -> 24, ring 10 -> 14) and 36 sparks.
     const tallyOf = (layers: readonly FlipbookLayerSpec[]): number[] => {
@@ -414,7 +422,9 @@ describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
     };
     // Was [4, 6, 12]. Smoke 6 -> 9 and dirt 12 -> 16 (the lead, 23 Oct, Q6).
     expect(tallyOf(shellLayers)).toEqual([4, 9, 16, 0]);
-    expect(tallyOf(missileImpact.flipbook as FlipbookLayerSpec[])).toEqual([4, 6, 12, 0]);
+    // The mock's recipe, then the GH-1962 grounded cloud (6 smoke, `at_ground`) the photo gate added under it.
+    expect(tallyOf((missileImpact.flipbook as FlipbookLayerSpec[]).filter((l) => l.at_ground !== true))).toEqual([4, 6, 12, 0]);
+    expect(tallyOf(missileImpact.flipbook as FlipbookLayerSpec[])).toEqual([4, 12, 12, 0]);
     expect(tallyOf(catastrophicKill.flipbook as FlipbookLayerSpec[])).toEqual([17, 38, 0, 36]); // Was [23, 50, 0, 36]: option A trim (23 Oct).
     expect(tallyOf(fireApfsds.flipbook as FlipbookLayerSpec[])).toEqual([1, 3, 6, 0]);
     expect(tallyOf(fireHeat.flipbook as FlipbookLayerSpec[])).toEqual([1, 3, 6, 0]);
@@ -600,15 +610,15 @@ describe('white HE smoke', () => {
     fx.dispose();
   });
 
-  it('the HE recipes (shell, barrage, air strike) turn white at 0.85 with tint 0.4; missile and kill do not', () => {
+  it('the HE recipes (shell, barrage, air strike) are grey-brown dust (tint 0.8, no white, GH-1962: the photos show fresh bursts grey-brown); missile and kill have no white either', () => {
     const smokeOf = (file: string): FlipbookLayerSpec[] =>
-      (JSON.parse(readFileSync(path.join(VFX_DIR, file), 'utf8')) as { flipbook: FlipbookLayerSpec[] }).flipbook.filter((l) => l.type === 'smoke');
+      (JSON.parse(readFileSync(path.join(VFX_DIR, file), 'utf8')) as { flipbook: FlipbookLayerSpec[] }).flipbook.filter((l) => l.type === 'smoke' && l.at_ground !== true);
     for (const f of ['shell_impact.json', 'barrage_impact.json', 'air_strike_impact.json']) {
       const layers = smokeOf(f);
       expect(layers.length, f).toBeGreaterThan(0);
       for (const l of layers) {
-        expect(l.white, f).toBe(0.85);
-        expect(l.tint, f).toBe(0.4);
+        expect(l.white, f).toBeUndefined();
+        expect(l.tint, f).toBe(0.8);
       }
     }
     for (const f of ['missile_impact.json', 'catastrophic_kill.json']) {
@@ -712,22 +722,27 @@ describe('a layer alpha multiplier (GH-1197: the dust ceilings)', () => {
     { type: 'smoke', count: 1, delay_ms: [0, 0], duration_ms: [1000, 1000], scale: { base: 1 }, velocity: { radial: [0, 0], up: [0, 0] }, ...extra },
   ];
 
-  it('lands in its instance slot of aAlpha; a layer without one writes 1, also over a reused slot', () => {
+  // GH-1918: the alpha shares one vec2 attribute with the streak (`aAlphaStretch`: x alpha, y stretch), so slot k's alpha is
+  // element 2k (WebGPU allows 8 vertex buffers a pipeline).
+  const alphaOf = (fx: FlipbookFx, k: number): number => (fx.mesh.geometry.getAttribute('aAlphaStretch').array as Float32Array)[k * 2]!;
+
+  it('lands in its instance slot of aAlphaStretch.x; a layer without one writes 1, also over a reused slot', () => {
     const ring = ready(2);
     ring.spawnRecipe(smokeLayer({ alpha: 0.41 }), 0, 0, 0, 1);
-    const a = ring.mesh.geometry.getAttribute('aAlpha').array as Float32Array;
-    expect(a[0]).toBe(1);
-    expect(a[1]).toBeCloseTo(0.41, 6);
+    expect(alphaOf(ring, 0)).toBe(1);
+    expect(alphaOf(ring, 1)).toBeCloseTo(0.41, 6);
     ring.spawnRecipe(smokeLayer({}), 0, 0, 0, 1);
-    expect(a[1]).toBe(1);
+    expect(alphaOf(ring, 1)).toBe(1);
     const direct = ready();
     direct.spawn({ x: 0, y: 0, z: 0, durationMs: 1000, scale: 1, type: FLIP_SMOKE, alpha: 0.5 });
-    expect((direct.mesh.geometry.getAttribute('aAlpha').array as Float32Array)[0]).toBeCloseTo(0.5, 6);
+    expect(alphaOf(direct, 0)).toBeCloseTo(0.5, 6);
   });
 
-  it('starts every slot at 1, so a recipe that authors none draws exactly as before', () => {
+  it('starts every slot at alpha 1 and stretch 0, so a recipe that authors neither draws exactly as before', () => {
     const fx = new FlipbookFx(8);
-    expect(Array.from(fx.mesh.geometry.getAttribute('aAlpha').array as Float32Array)).toEqual(new Array(8).fill(1));
+    const a = Array.from(fx.mesh.geometry.getAttribute('aAlphaStretch').array as Float32Array);
+    expect(a.filter((_, i) => i % 2 === 0)).toEqual(new Array(8).fill(1));
+    expect(a.filter((_, i) => i % 2 === 1)).toEqual(new Array(8).fill(0));
     fx.dispose();
   });
 

@@ -50,6 +50,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
+import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
+import { conditionsLine, parseCaptureConditions, videoSeed } from './hero-capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPortOrAttach, refuseRetiredBaseUrl } from '../ui-review/port';
 
@@ -117,15 +119,23 @@ fs.mkdirSync(out, { recursive: true });
 const stopServer = devServerStopper(await ensureDevServer(port, REPO_ROOT, TAG), TAG);
 const base = `http://localhost:${port}`;
 
+// `--quality=`, `--dpr=`, `--viewport=` (hero-capture-conditions.ts) and `--gpu=metal|swiftshader`: every one
+// absent means today -- 1440x900 at DPR 1, nothing seeded but music off, and SwiftShader, which this script has
+// always forced (so `--gpu` is the ONLY way onto Metal here; the shared resolver's darwin default is not used).
+const cond = parseCaptureConditions(process.argv.slice(2), { viewport: { width: 1440, height: 900 } });
+const gpuArg = process.argv.slice(2).some((a) => a.startsWith('--gpu'));
 const browser = await chromium.launch({
   headless: true,
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  args: gpuArg
+    ? gpuLaunchArgs(resolveGpuBackend(process.argv.slice(2), process.platform))
+    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
+if (gpuArg || cond.quality !== null || cond.dpr !== 1) console.log(`[${TAG}] ${conditionsLine(cond)}`);
 const page: Page = await browser.newPage({
-  viewport: { width: 1440, height: 900 },
-  deviceScaleFactor: 1,
+  viewport: { ...cond.viewport },
+  deviceScaleFactor: cond.dpr,
 });
-await page.addInitScript(musicOffInitScript());
+await page.addInitScript(musicOffInitScript({}, videoSeed(cond)));
 page.on('console', (msg) => {
   const text = msg.text();
   if (text.includes('no mesh queued') || text.includes('[lions]')) console.log('  page:', text);

@@ -3,9 +3,9 @@
 // the feedback switch, never makes it a GitHub issue link, and refuses every id a report must not carry.
 import { describe, expect, it } from 'vitest';
 import { handleFeedback } from './feedback-ingest';
-import { RETENTION_MS, applyFeedbackAction, feedbackDetail, purgeExpired, setFeedbackOpen } from './feedback-triage';
+import { RETENTION_MS, applyFeedbackAction, feedbackDetail, purgeExpired, purgeReports, setFeedbackOpen } from './feedback-triage';
 import { FEEDBACK_HTML } from './feedback-page';
-import { openReportD1, migrationsAcceptReports } from './test-d1-reports';
+import { openTestD1 } from './test-d1';
 import type { Env } from './d1';
 
 const ORIGIN = 'https://game.example.workers.dev';
@@ -27,7 +27,7 @@ const REPORT = {
 };
 
 function setup() {
-  const db = openReportD1();
+  const db = openTestD1();
   const env: Env = { DB: db, ASSETS: { fetch: async () => new Response('') } };
   const post = (meta: unknown, now = NOW, extra: (f: FormData) => void = () => undefined, headers: Record<string, string> = {}) => {
     const f = new FormData();
@@ -41,12 +41,11 @@ function setup() {
 const err = async (r: Response) => (await r.json()) as { error?: string; retryAfter?: number };
 
 describe('the test database', () => {
-  it('accepts the report category: the real migration, or the fixture standing in for it until then', () => {
+  it('accepts the report category and the match source: migration 0007, with no fixture standing in for it', () => {
     const h = setup();
     expect(() =>
       h.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (1, 1, '0.1.0', 'match', 'report', '', '{}', 1)`).run()
     ).not.toThrow();
-    expect(typeof migrationsAcceptReports()).toBe('boolean');
   });
 });
 
@@ -171,7 +170,7 @@ describe('triage: a report is read on /stats and never filed as a GitHub issue',
     const h = setup();
     await h.post({ v: 1, t: NOW, source: 'pause', category: 'idea', text: 'more routes', build: '0.133.11', context: {} });
     const d = await feedbackDetail(h.env, 1, ORIGIN);
-    expect(d?.issue.url).toContain('https://github.com/');
+    expect(d?.issue?.url).toContain('https://github.com/');
   });
 });
 
@@ -222,10 +221,26 @@ describe('the stats page for a report (review W20)', () => {
     const html = detailHtml()({ ...base, category: 'bug', issue: { url: 'https://github.com/x', title: 't', body: 'b', truncated: false } });
     expect(html).toContain('data-act="file"');
   });
+  // GH-2249: the page carries three cases, one per kind of link: a privacy request has NONE (null, GH-1417 C2), a report an EMPTY one.
+  it('a privacy request (no link at all) has no File button and no issue preview, and says it is private, not a report', () => {
+    const html = detailHtml()({ ...base, category: 'privacy', source: 'privacy', context: {}, issue: null });
+    expect(html).not.toContain('data-act="file"');
+    expect(html).not.toContain('class="issue"');
+    expect(html).toContain('A private privacy request');
+    expect(html).not.toContain("A report of a player");
+  });
+  it('a report shows no issue preview either, and an ordinary note does', () => {
+    expect(detailHtml()({ ...base, issue: { url: '', title: 'T', body: 'B', truncated: false } })).not.toContain('class="issue"');
+    expect(detailHtml()({ ...base, category: 'bug', issue: { url: 'https://github.com/x', title: 't', body: 'b', truncated: false } })).toContain('class="issue"');
+  });
 });
 
-// Review (design 3.4): reports are deleted whole at 180 days, because their context holds another player's words.
+// Review (design 3.4): reports are deleted whole at 180 days, because their context holds another player's words. GH-2249: by
+// `purgeReports`, on the retention pass alone; `purgeExpired` runs on both passes and never touches a report.
 describe('a report is deleted at 180 days', () => {
+  const envOf = (h: ReturnType<typeof setup>) => ({ DB: h.db, ASSETS: { fetch: async () => new Response('') } }) as Env;
+  const sessionOf = (n: number) => `7c9e6679-7425-40de-944b-e07fc1f9${String(n).padStart(4, '0')}`;
+
   it('the whole row goes at 180 days, a newer report stays, and an ordinary old note keeps its note and context', async () => {
     const h = setup();
     expect((await h.post(REPORT, NOW)).status).toBe(201);
@@ -234,9 +249,16 @@ describe('a report is deleted at 180 days', () => {
     const old = (h.rows()[0] as { id: number }).id;
     const oldNote = (h.rows()[2] as { id: number }).id;
     h.db.raw.prepare('UPDATE feedback SET received_at = ? WHERE id IN (?, ?)').run(NOW - RETENTION_MS - 1, old, oldNote);
-    const purged = await purgeExpired({ DB: h.db, ASSETS: { fetch: async () => new Response('') } } as Env, NOW + 5000);
-    expect(purged).toBeGreaterThanOrEqual(2);
-    const left = h.rows() as { id: number; category: string; text: string; context: string; session: string | null }[];
+    const env = envOf(h);
+    // The main pass's purge (both passes run it): the old note loses its session, and the old report is not touched at all.
+    expect(await purgeExpired(env, NOW + 5000)).toBe(1);
+    type Left = { id: number; category: string; text: string; context: string; session: string | null };
+    const kept = (h.rows() as Left[]).find((r) => r.id === old);
+    expect(kept?.session, 'purgeExpired leaves a report whole for purgeReports').toBe(S1);
+    expect(JSON.parse(kept?.context ?? '{}').lines).toHaveLength(3);
+    // The retention pass's delete: the old report goes whole; the newer report and the ordinary note stay.
+    expect(await purgeReports(env, NOW + 5000)).toBe(1);
+    const left = h.rows() as Left[];
     expect(left.some((r) => r.id === old)).toBe(false);
     expect(left.filter((r) => r.category === 'report')).toHaveLength(1);
     const note = left.find((r) => r.id === oldNote);
@@ -244,25 +266,38 @@ describe('a report is deleted at 180 days', () => {
     expect(note?.session).toBeNull();
   });
 
-  // Merged with GH-1432's per-statement budget: one report delete a run (not one a slice), limited to the run's whole allowance.
-  it('a backlog of old reports is cleared up to the run\'s whole allowance (batch times batches), even when no note is due', async () => {
+  it('a report one millisecond inside 180 days stays; one millisecond past goes', async () => {
     const h = setup();
-    for (let i = 0; i < 5; i++) expect((await h.post({ ...REPORT, session: `7c9e6679-7425-40de-944b-e07fc1f9${String(i).padStart(4, '0')}` }, NOW + i)).status).toBe(201);
-    h.db.raw.prepare('UPDATE feedback SET received_at = ?').run(NOW - RETENTION_MS - 1);
-    const env = { DB: h.db, ASSETS: { fetch: async () => new Response('') } } as Env;
-    expect(await purgeExpired(env, NOW + 10_000, 2, 5)).toBe(5);
-    expect(h.rows()).toHaveLength(0);
+    expect((await h.post(REPORT, NOW)).status).toBe(201);
+    expect((await h.post({ ...REPORT, session: S2 }, NOW + 1)).status).toBe(201);
+    const [a, b] = (h.rows() as { id: number }[]).map((r) => r.id);
+    const at = NOW + 10_000;
+    h.db.raw.prepare('UPDATE feedback SET received_at = ? WHERE id = ?').run(at - RETENTION_MS, a); // exactly 180 days: not yet
+    h.db.raw.prepare('UPDATE feedback SET received_at = ? WHERE id = ?').run(at - RETENTION_MS - 1, b);
+    expect(await purgeReports(envOf(h), at)).toBe(1);
+    expect((h.rows() as { id: number }[]).map((r) => r.id)).toEqual([a]);
   });
 
-  it('and no further: past batch times batches the rest wait for the next run, which clears them', async () => {
+  it('a backlog past the limit: one run clears the limit, oldest first, the next the rest, and a third finds nothing', async () => {
     const h = setup();
-    for (let i = 0; i < 7; i++) expect((await h.post({ ...REPORT, session: `7c9e6679-7425-40de-944b-e07fc1f9${String(i).padStart(4, '0')}` }, NOW + i)).status).toBe(201);
+    for (let i = 0; i < 7; i++) expect((await h.post({ ...REPORT, session: sessionOf(i) }, NOW + i)).status).toBe(201);
+    const ids = (h.rows() as { id: number }[]).map((r) => r.id);
     h.db.raw.prepare('UPDATE feedback SET received_at = ?').run(NOW - RETENTION_MS - 1);
-    const env = { DB: h.db, ASSETS: { fetch: async () => new Response('') } } as Env;
-    expect(await purgeExpired(env, NOW + 10_000, 2, 3)).toBe(6);
-    expect(h.rows()).toHaveLength(1);
-    expect(await purgeExpired(env, NOW + 10_000, 2, 3)).toBe(1);
+    const env = envOf(h);
+    expect(await purgeReports(env, NOW + 10_000, 6)).toBe(6);
+    expect((h.rows() as { id: number }[]).map((r) => r.id)).toEqual([ids[6]]);
+    expect(await purgeReports(env, NOW + 10_000, 6)).toBe(1);
     expect(h.rows()).toHaveLength(0);
+    expect(await purgeReports(env, NOW + 10_000, 6)).toBe(0);
+  });
+
+  it('never deletes a row of any other category, however old', async () => {
+    const h = setup();
+    expect((await h.post({ v: 1, t: NOW, source: 'menu', category: 'idea', text: 'an idea', build: '0.133.11', session: S1, context: { route: '/' } }, NOW)).status).toBe(201);
+    expect((await h.post({ v: 1, t: NOW, source: 'debrief', category: 'rating', rating: 3, text: '', build: '0.133.11', session: S2, context: {} }, NOW + 1)).status).toBe(201);
+    h.db.raw.prepare('UPDATE feedback SET received_at = ?').run(NOW - RETENTION_MS - 1);
+    expect(await purgeReports(envOf(h), NOW + 10_000)).toBe(0);
+    expect(h.rows()).toHaveLength(2);
   });
 });
 

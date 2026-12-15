@@ -34,7 +34,20 @@ import { parseWorld } from '../../../packages/app/src/campaign';
 import { fastestWins, limitHeadroom, MIN_WIN_DIVISOR, type WinTime } from './time-limit';
 import { POSTURE_SEEDS, SWEEP_SEEDS } from './passive-sweep';
 import type { PostureId } from '@lions/data';
-import { LADDER_VARIANTS, monotoneFailure, postureClockFailures, postureLimit, readingOf, wrongWay, type Rate, type Variant } from './posture-ladder';
+import {
+  judgedCell,
+  LADDER_VARIANTS,
+  monotoneFailure,
+  postureClockFailures,
+  postureLimit,
+  postureVerdict,
+  readingOf,
+  unjudgedExemptions,
+  wrongWay,
+  type LadderCheck,
+  type Rate,
+  type Variant,
+} from './posture-ladder';
 import { challengeMissionIds } from '@lions/data';
 import { challengeLine, challengePlanVerdict, GATED_CHALLENGE_PLANS, isChallengePlan, tallyChallenge } from './challenge-reading';
 
@@ -347,7 +360,8 @@ function reportChallenges(labels: readonly string[]): void {
  * GH-1394 (design §8, D13): the ladder at Easier and Harder. Every winning plan must win on every posture seed with the
  * #540 margin to the posture's own limit, at Easier both with the relief left standing and with the plans using it
  * (`LADDER_VARIANTS`); its win rate must be monotone (each Easier reading >= Standard >= Harder); and the clock
- * validator must be clean at every posture. Report-only: each reading against Standard on the same seeds, per mission
+ * validator must be clean at every posture. The cells in `POSTURE_REPORT_ONLY` (GH-1761) print without failing, and one
+ * that passes at its measured depth is a stale exemption, red (`postureVerdict`). Report-only: each reading against Standard on the same seeds, per mission
  * (`wrongWay`). The passive half is `passive-sweep.ts`'s (`... (no orders, easier)`).
  */
 function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, readonly RunRecord[]>, labels: readonly string[]): void {
@@ -368,6 +382,16 @@ function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, re
     return r;
   };
   const rates = new Map<string, Rate>(); // `${variant.key}|${label}`
+  // GH-1761: every all-seeds and monotone cell goes through `postureVerdict`, so a report-only entry prints without
+  // failing and a stale one fails; `judged` lets `unjudgedExemptions` catch an entry whose cell never ran.
+  const judged = new Set<string>();
+  const judge = (plan: string, variant: string, check: LadderCheck, failure: string | undefined): boolean => {
+    judged.add(judgedCell(plan, variant, check));
+    const v = postureVerdict({ plan, variant, check, failure, seeds: POSTURE_SEEDS.length });
+    if (v.line !== undefined) (v.red ? console.error : console.log)(v.line);
+    if (v.red) process.exitCode = 1;
+    return failure === undefined;
+  };
   for (const v of LADDER_VARIANTS) {
     let held = 0;
     const wins: WinTime[] = [];
@@ -392,13 +416,12 @@ function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, re
         slowest = Math.max(slowest, run.minutes);
         wins.push({ id: run.id, label: `${run.label}, ${v.key}, seed ${seed}`, seconds: run.minutes * 60 });
       }
-      if (missed.length === 0) held++;
-      else process.exitCode = 1;
       console.log(
         `${label} [${v.key}]: VICTORY on ${POSTURE_SEEDS.length - missed.length}/${POSTURE_SEEDS.length} seeds, slowest ${slowest.toFixed(1)} min` +
           (missed.length ? ` -- missed on ${missed.join(', ')}` : '')
       );
-      if (missed.length) console.error(`${label} [${v.key}]: FAILED — the plan does not win on every ${v.key} seed`);
+      const allSeeds = missed.length ? `${label} [${v.key}]: FAILED — the plan does not win on every ${v.key} seed` : undefined;
+      if (judge(label, v.key, 'all-seeds', allSeeds)) held++;
     }
     console.log(`posture ${v.key}: ${held} of ${labels.length} winning plans win on all ${POSTURE_SEEDS.length} seeds`);
     const { lines, failures } = limitHeadroom(wins, (id) => postureLimit(id, v.posture));
@@ -417,13 +440,13 @@ function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, re
         standard: stdRate(label),
         harder: rates.get(`${harder.key}|${label}`) as Rate,
       });
-      if (f !== undefined) {
-        ok = false;
-        console.error(f);
-        process.exitCode = 1;
-      }
+      if (!judge(label, e.key, 'monotone', f)) ok = false;
     }
     if (ok) monotone++;
+  }
+  for (const f of unjudgedExemptions(judged)) {
+    console.error(f);
+    process.exitCode = 1;
   }
   console.log(`posture monotone: ${monotone} of ${labels.length} winning plans win no less often at Easier (both readings) than Standard, nor at Standard than Harder`);
   // REPORT-ONLY: each reading against Standard on the same seeds, for the mission itself.

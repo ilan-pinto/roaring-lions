@@ -23,8 +23,9 @@ const norm = (s: string): string => s.replace(/(NodeBuffer_|buffer)\d+/g, '$1N')
 const hash = (s: string): string => createHash('sha256').update(norm(s)).digest('hex').slice(0, 16);
 /** The shipped particle twins' programs (the tier does not change them; the hot core has its own), hashed before the soft twin. */
 const SHIPPED = Object.freeze({
-  normal: { glslV: '9fb3bdf77dc361c8', glslF: 'fa4c74dceaa4770c', wgslV: 'c7ba81f1156636a8', wgslF: '0054f1e6f74a61fe' },
-  hot: { glslV: '406af9773c1c3c8a', glslF: 'f7050b3f8685b2e1', wgslV: 'eaeeaf99198b15c1', wgslF: '99cab4987d388d55' },
+  // GH-1705 A1 review: the smoke_puff shape (`aShape`) moved both twins on purpose (normal was 9fb3bdf7 / fa4c74dc / c7ba81f1 / 0054f1e6).
+  normal: { glslV: 'b9122ab572537b92', glslF: '3e9c8e0a43de2d17', wgslV: '6fff77f1c07d01b9', wgslF: '09df636268326833' },
+  hot: { glslV: '878a08dc898ceb3d', glslF: '25a3b77bb67fedb8', wgslV: 'a09a7c73d4380e9f', wgslF: '08a116d64e32a7b3' },
 });
 
 const source = (): SoftDepthSource => {

@@ -21,7 +21,8 @@ validator accepts. **Nobody edits it by hand and the game never fetches it** (`m
 request for `en`). `pnpm validate:data` fails on a mission, objective or trigger it lacks, on an entry for something that is gone,
 and on text that has drifted from the mission file, so editing a briefing means running `pnpm locales:en -- --write` in the same
 commit. **`data/locales/en/units.json` is generated the same way** (GH-1406 part 5): a unit id to its `name`, its `blurb` when it has
-one, and the `src` hashes below.
+one, and the `src` hashes below. **`data/locales/en/places.json` is generated the same way** (GH-1406, place names): the world's, every region's,
+every town's and every map's name, from `data/campaign/world.json` and `data/maps/*.json`.
 
 ## The source hash (`src`): how a translation knows it has gone stale
 
@@ -53,6 +54,147 @@ Every entry therefore carries a `src` block, written by the English generator an
 
 `units.json` carries the same block, `"src": { "name": "…", "blurb": "…" }` per unit, with the same rules, and
 `unitOverlayFailures` also refuses a `blurb` for a unit that has none.
+
+## Structure names: `structures.json` (GH-1406)
+
+`data/locales/<lang>/structures.json` translates the names of the STRUCTURE TYPES in `data/structures.json` ("Sandbag Wall", "Field Clinic",
+"Forward Camp"): the event feed, the held-structures readout and the Conduct invoice show them. Unit, mission and place text had overlays;
+these were English under every locale until now.
+
+```json
+{
+  "<structure type id>": { "name": "…", "src": { "name": "<8 hex>" } }
+}
+```
+
+- **Only `name` is read**, and an entry or a whole file may be missing: a type the file does not carry shows the English, so a partial
+  translation is fine. Only the displayed name is replaced, on a copy (`@lions/data`'s `applyStructureLocale`, through
+  `packages/app/src/structure-text.ts`, applied where `map-sim.ts` registers the types with the sim): ids, hit points, garrison slots, the net
+  content digest and the world hash never see a translated name.
+- **`src` is the stale-translation guard**, exactly as for units: the first 8 hex characters of the SHA-256 of the CURRENT English name
+  (`sourceHash`). **`data/locales/en/structures.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity),
+  so renaming a structure means regenerating it in the same commit. Copy it, translate the values, leave `src` alone.
+- `validate:data` (`structureOverlayFailures`, `tools/validate_narrative.mjs`) refuses an id that is not in `data/structures.json`, any key but
+  `name` and `src`, a name that is empty, untrimmed or over **48 characters**, a `src` for a name the entry does not translate, and a `src` that
+  is not 8 lowercase hex characters. A translated name with no `src`, or one that no longer matches the English, is **lag**: reported for a
+  staged language, a failure for a shipped one (the section below).
+- Two types share the English name "Compound Gate"; give each its own entry (a translation may keep them the same).
+- Structure names are DATA, like unit and mission text, so the pseudo-locale does not bracket them.
+- No language ships a `structures.json` yet. A staged language without one is green and lags nothing; it plays every structure name in English.
+
+## Challenge and amendment text: `challenges.json` (GH-1406)
+
+`data/locales/<lang>/challenges.json` translates the LABEL and BLURB of each amendment to the orders (the five in
+`data/challenges/amendments.json` and each mission's own, such as "No fast wheels") and of each mission's named challenge ("Thin Wire"). The
+deploy panel and the after-action challenge line show them. Unit, mission, place and structure text had overlays; these were English under
+every locale until now.
+
+```json
+{
+  "amendments": { "<amendment id>": { "label": "…", "blurb": "…" } },
+  "challenges": { "<challenge id>": { "label": "…", "blurb": "…" } },
+  "src": { "amendments.<id>.label": "<8 hex>", "amendments.<id>.blurb": "<8 hex>", "challenges.<id>.label": "<8 hex>", "challenges.<id>.blurb": "<8 hex>" }
+}
+```
+
+- **Every entry and every field is optional**; a text the file does not carry shows the English. Only text is replaced, on a copy (`@lions/data`'s
+  `applyAmendmentLocale` and `applyChallengeLocale`, through `packages/app/src/challenge-text.ts`): ids, offers, operations and win terms are what
+  the run is built and scored from, and the overlay carries none of them, so a run in any language is the same run. An amendment id is unique
+  across the library and every mission's own, and a challenge id across the pilot (`validate:data` fails the English template on a duplicate).
+- **`src` is the stale-translation guard**, exactly as for places: a path to the first 8 hex characters of the SHA-256 of the CURRENT English text
+  (`sourceHash`). **`data/locales/en/challenges.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity), so
+  editing a label or a blurb means regenerating it in the same commit. Copy it, translate the values, leave `src` alone.
+- `validate:data` (`challengeOverlayFailures`, `tools/validate_narrative.mjs`) refuses an id that is not in `data/challenges`, any field but `label` and
+  `blurb`, a text that is empty or untrimmed, a label over **32 characters** or a blurb over **160** (the schema's own caps for the English), a
+  `src` for a text the file does not translate, and a `src` that is not 8 lowercase hex characters. A translated text with no `src`, or one that no
+  longer matches the English, is **lag**: reported for a staged language, a failure for a shipped one (the section below).
+- Challenge text is DATA, like unit and mission text, so the pseudo-locale does not bracket it.
+- No language ships a `challenges.json` yet. A staged language without one is green and lags nothing; it plays every challenge text in English.
+
+## Commander text: `commander.json` (GH-1406)
+
+`data/locales/<lang>/commander.json` translates the TEXT of the commander file (`data/campaign/commander.json`): each rank's title ("Captain", on the
+HUD's commander line, the loading screen and the debrief's promotion row), the line spoken on a promotion, and the three lines a villain's card shows
+(at large, captured, killed). People's and villains' NAMES are proper nouns and are not in it.
+
+```json
+{
+  "ranks": { "<stars>": { "rank": "…", "promotion_line": "…" } },
+  "villains": { "<region id>": { "at_large": "…", "captured": "…", "killed": "…" } },
+  "src": { "ranks.<stars>.rank": "<8 hex>", "ranks.<stars>.promotion_line": "<8 hex>", "villains.<id>.<state>": "<8 hex>" }
+}
+```
+
+- **A rank is identified by its star count** (`"2"` to `"5"`; `validate:data` fails the English template if two ranks share one), a villain by its
+  region id. **Every entry and field is optional**; a text the file does not carry shows the English. Only text is replaced, on a copy
+  (`@lions/data`'s `applyCommanderLocale`, through `packages/app/src/commander-text.ts`, applied to the parsed file where `main.ts` reads it): the
+  speaker of a promotion line, a portrait, a gate and the order of the ranks are the source's. A `promotion_line` for a rank that has none (the first)
+  is refused, and so is a villain with no lines.
+- **`src` is the stale-translation guard**, exactly as for places: a path to the first 8 hex characters of the SHA-256 of the CURRENT English text
+  (`sourceHash`). **`data/locales/en/commander.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity), so
+  editing a rank, a promotion line or a villain line means regenerating it in the same commit. Copy it, translate the values, leave `src` alone.
+- `validate:data` (`commanderOverlayFailures`, `tools/validate_narrative.mjs`) refuses a rank or villain the file does not have, a field of the wrong
+  table, a text that is empty or untrimmed, a rank title over **32 characters** or a line over **240** (the story-voice ceiling every spoken line is
+  held to), a `src` for a text the file does not translate, and a `src` that is not 8 lowercase hex characters. A translated text with no `src`, or one
+  that no longer matches the English, is **lag**: reported for a staged language, a failure for a shipped one.
+- Commander text is DATA, like unit and mission text, so the pseudo-locale does not bracket it.
+- No language ships a `commander.json` yet. A staged language without one is green and lags nothing; it plays this text in English.
+
+## Region faction and doctrine: `regions.json` (GH-1406)
+
+`data/locales/<lang>/regions.json` translates the two texts a campaign region's card shows under its name: its FACTION ("Ashwar Front") and its
+DOCTRINE ("tunnels, IEDs, ambush, human terrain"), drawn as one line, `<faction> · <doctrine>` (`data/campaign/world.json`). The region's NAME is a
+place name and stays in `places.json`.
+
+```json
+{
+  "<region id>": { "faction": "…", "doctrine": "…", "src": { "faction": "<8 hex>", "doctrine": "<8 hex>" } }
+}
+```
+
+- **Every entry and both fields are optional**; a text the file does not carry shows the English. Only the displayed text is replaced, on a copy
+  (`@lions/data`'s `applyRegionTextLocale`, through `packages/app/src/region-text.ts`, applied where `main.ts` hands the campaign board its world):
+  ids, towns, missions and gates are untouched.
+- **`src` is the stale-translation guard**, exactly as for units: the first 8 hex characters of the SHA-256 of the CURRENT English text
+  (`sourceHash`). **`data/locales/en/regions.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity), so
+  editing a faction or a doctrine means regenerating it in the same commit. Copy it, translate the values, leave `src` alone.
+- `validate:data` (`regionTextOverlayFailures`, `tools/validate_narrative.mjs`) refuses an id that is not a region in `world.json`, any key but
+  `faction`, `doctrine` and `src`, a text that is empty or untrimmed, a faction over **32 characters** or a doctrine over **80** (the card draws the
+  one line in the board's column), a `src` for a text the entry does not translate, and a `src` that is not 8 lowercase hex characters. A translated
+  text with no `src`, or one that no longer matches the English, is **lag**: reported for a staged language, a failure for a shipped one.
+- Region text is DATA, like unit and mission text, so the pseudo-locale does not bracket it.
+- No language ships a `regions.json` yet. A staged language without one is green and lags nothing; it plays the card's line in English.
+
+## Place names: `places.json` (GH-1406)
+
+`data/locales/<lang>/places.json` translates the names of PLACES: the campaign world, its regions and towns (`data/campaign/world.json`) and the
+maps (`data/maps/*.json`, the generated `mapManifest`). Mission and unit text had overlays; these were English under every locale until now.
+
+```json
+{
+  "world": "…",
+  "regions": { "<region id>": "…" },
+  "towns": { "<town id>": "…" },
+  "maps": { "<map id>": "…" },
+  "src": { "world": "<8 hex>", "regions.<id>": "<8 hex>", "towns.<id>": "<8 hex>", "maps.<id>": "<8 hex>" }
+}
+```
+
+- **Every key is optional**, and a name the file does not carry shows the English, so a partial translation is fine. Only the displayed name
+  is replaced, on a copy (`@lions/data`'s `applyMapNamesLocale` and `applyWorldLocale`, through `packages/app/src/place-text.ts`): ids, routes,
+  sort order and the net content digest never see a translated name. A region's `faction` and `doctrine` and a town's missions are not place
+  names and are not in this file.
+- **`src` is the stale-translation guard**, exactly as for units: the first 8 hex characters of the SHA-256 of the CURRENT English name
+  (`sourceHash`). **`data/locales/en/places.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity: a
+  missing, stale or drifted entry fails, so renaming a map or a town means regenerating it in the same commit). Copy it, translate the values,
+  leave `src` alone.
+- `validate:data` (`placeOverlayFailures`, `tools/validate_narrative.mjs`) refuses an id that is not in `world.json` or `data/maps`, a name that
+  is empty, untrimmed or over **48 characters**, a `src` entry for a name the file does not translate, and a `src` that is not 8 lowercase hex
+  characters. A translated name with no `src` or a `src` that no longer matches the English is **lag**: reported for a staged language, a failure
+  for a shipped one (the section below).
+- A map's name is often written "Place — Line" (a long dash with a space each side); the versus lobby and the map cards split a label there, so
+  keep the same ` — ` in a translation that has a subtitle.
+- No language ships a `places.json` yet. A staged language without one is green and lags nothing; it plays every place name in English.
 
 ## `de` is staged, not shipped (GH-1406, GH-1407)
 
@@ -143,15 +285,29 @@ A language is **shipped** when it is in `LOCALES` (`packages/app/src/i18n/locale
 
 `tools/locale_staging.mjs` decides which is which (`shippedLocaleIds`, `isStaged`); `tools/src/locale_staging.test.ts` builds one input that is green staged and red shipped, and the staged failures that stay red.
 
+## Keeping a staged language current: the worklist (GH-1406)
+
+When main adds a chrome key or edits an English line, every staged language falls behind. `pnpm validate:data` reports that lag and passes (only a shipped language fails on it, above); this is the list a translator works from:
+
+```bash
+pnpm locales:pending -- de        # one language (de, es-ES, fr, ru)
+pnpm locales:pending -- --all     # every staged language
+```
+
+Per language it lists, with the English beside each item: chrome keys that are **missing**, **stale** (the English changed after translation: the `chrome.src.json` hash differs), **unhashed**, of the **wrong shape** (placeholders or plural forms; Russian's extra forms are allowed) or **extra**; and the same for mission and unit strings. It reports only and changes nothing, and exits 0 whatever it finds (2 only for a bad command line). `--json` prints it machine-readable, `--max-chars=N` cuts the Markdown and says how much is left.
+
+`.github/workflows/locales-pending.yml` runs it every Monday and posts the list as a comment on GH-1406 when anything is pending (nothing when everything is current). Both steps are `continue-on-error`, so a bad week never turns anything red. A translator fixes the items, re-translates through the same pipeline as before, and refreshes the hashes with `pnpm locales:chrome-src`.
+
 ## Shape
 
 One directory per shipped locale other than `en`, id-matched to
 `packages/app/src/i18n/locales.ts`'s `LOCALES` table (`fr`, `he`, …), each
-holding up to two files:
+holding up to three files:
 
 ```
 data/locales/<lang>/missions.json
 data/locales/<lang>/units.json
+data/locales/<lang>/places.json
 ```
 
 `units.json` (GH-1406) is unit display text: a unit id to `{ "name"?, "blurb"?, "src"? }` (`src` is the hash block above), nothing else. Every key must be a real unit
@@ -219,9 +375,9 @@ CURRENT UI language (`${base}locales/${lang}/missions.json`) — `null` for
 
 ### Where the file is served from, and what happens when it is not there
 
-The loaders fetch `${base}locales/<lang>/missions.json` and `units.json`, but the app's `publicDir` is `assets/`, which holds no
-locales. **`packages/app/vite-plugin-locales.ts` is the bridge**: in `pnpm dev` a middleware answers those two paths from
-`data/locales/<lang>/`, and in `pnpm build` it emits every `<lang>/missions.json` and `<lang>/units.json` as `locales/<lang>/<file>`
+The loaders fetch `${base}locales/<lang>/missions.json`, `units.json` and `places.json`, but the app's `publicDir` is `assets/`, which holds no
+locales. **`packages/app/vite-plugin-locales.ts` is the bridge**: in `pnpm dev` a middleware answers those paths from
+`data/locales/<lang>/`, and in `pnpm build` it emits every `<lang>/missions.json`, `<lang>/units.json` and `<lang>/places.json` as `locales/<lang>/<file>`
 in the output (`packages/app/dist`, which `wrangler.jsonc` serves as its static assets). The set is **derived from this directory**,
 never listed: every such file except `en`'s (the generated template is never fetched, so it is not shipped), and nothing else (a
 `README.md`, a stray note, anything deeper). Do not copy a translation into `assets/` by hand: a file present in both places is a build

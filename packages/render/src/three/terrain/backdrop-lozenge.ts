@@ -29,7 +29,7 @@ export type IntrusionKind = 'inside' | 'hard' | 'design';
 
 export interface Intrusion {
   readonly kind: IntrusionKind;
-  readonly what: 'kit' | 'olive' | 'house';
+  readonly what: 'kit' | 'olive' | 'house' | 'prop';
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -45,7 +45,11 @@ export const DESIGN_SLACK = 0.1;
 export const OLIVE_TOP = 3.25 / 3;
 export const HOUSE_TOP = 1.45;
 
-export function lozengeIntrusions(placed: PlacedKit, rim: RimHeight, w: number, h: number): Intrusion[] {
+/**
+ * @param propTops GH-1402: each prop's crown above its foot at scale 1, in tiles (the caller reads it off the prop's mesh: K2's
+ *   eucalyptus is 18 m, its sabra 1.9). A placed prop with no entry THROWS: a prop is never skipped.
+ */
+export function lozengeIntrusions(placed: PlacedKit, rim: RimHeight, w: number, h: number, propTops: ReadonlyMap<string, number> = new Map()): Intrusion[] {
   const out: Intrusion[] = [];
   const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
   const test = (what: Intrusion['what'], x: number, y: number, z: number): void => {
@@ -69,5 +73,11 @@ export function lozengeIntrusions(placed: PlacedKit, rim: RimHeight, w: number, 
   for (let k = 0; k < p.length; k += 3) test('kit', p[k], p[k + 1], p[k + 2]);
   for (const o of placed.olives) test('olive', o.x, o.y + OLIVE_TOP * o.scaleY, o.z);
   for (const hs of placed.houses) test('house', hs.x, hs.y + HOUSE_TOP * hs.tall, hs.z);
+  for (const [name, list] of placed.props) {
+    if (list.length === 0) continue;
+    const top = propTops.get(name);
+    if (top === undefined) throw new Error(`lozengeIntrusions: prop "${name}" is planted but has no crown height (propTops)`);
+    for (const o of list) test('prop', o.x, o.y + top * o.scaleY, o.z);
+  }
   return out;
 }

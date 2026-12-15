@@ -6,7 +6,7 @@
 # Roaring Lions
 
 ## Short description
-Halte das Gelände, ohne dein Maß zu verlieren. Ein realistisches Echtzeit-Strategiespiel mit kurzen Einsätzen und einem Kampfmodell, das jede Granate, jede Wand und jeden Zivilisten zählt. Führe die KDF im fiktiven Land Kedem, inspiriert von modernen Konflikten im Nahen Osten. Kostenlos spielbar.
+Halte das Gelände, ohne dein Maß zu verlieren. Ein realistisches Echtzeit-Strategiespiel mit kurzen Einsätzen und einem Kampfmodell, das jede Granate, jede Wand und jeden Zivilisten zählt. Führe die KDF im fiktiven Land Kedem, inspiriert von modernen Konflikten im Nahen Osten. Einmal kaufen.
 
 ## About this game
 Roaring Lions ist ein Echtzeit-Strategiespiel darüber, die Aufgabe zu erledigen, ohne selbst zum Problem zu werden.
@@ -17,7 +17,7 @@ Du führst ein Bataillon der Kedem Defence Forces im fiktiven Land Kedem, inspir
 
 **Zurückhaltung ist eine Wertung.** Jeder Einsatz hat Einsatzregeln. Wer in ein geschütztes Gebäude oder eine markierte Straße feuert, zahlt dafür mit seiner Verhaltenswertung. Die Einheit, die das Gefecht gewinnt, ist nicht immer die, die du dir leisten kannst.
 
-**Eine Kampagne aus kurzen Einsätzen.** Vierzig Einsätze in den Städten von Kedem, fast alle auf fünf bis sieben Minuten ausgelegt. Die Einheiten, die du behältst, und die Credits, die du verdienst, gehen in den nächsten Einsatz mit.
+**Eine Kampagne aus kurzen Einsätzen.** Neunundvierzig Einsätze in den Städten von Kedem, fast alle auf fünf bis sieben Minuten ausgelegt. Die Einheiten, die du behältst, und die Credits, die du verdienst, gehen in den nächsten Einsatz mit.
 
 **Werkzeuge für eine echte Operation.**
 - Rauch, Mörserfeuer, Drohnenüberflüge und Präzisionsschläge, bezahlt mit Aufklärung, die du dir durch gute Arbeit verdienst.
@@ -27,22 +27,22 @@ Du führst ein Bataillon der Kedem Defence Forces im fiktiven Land Kedem, inspir
 
 **Deine Brigade.** Verdiene Credits in der Kampagne, rüste deine Einheiten auf und sieh sie dir in der Garage an. Brigade-Credits werden verdient und nie verkauft.
 
-**Über die Kampagne hinaus.** Geh im freien Spiel mit einer vollen Einsatztruppe über jede der 48 Karten. Spiele mit einem Raumcode gegen einen Freund, KDF gegen Sarim, oder spiele gegen den Computer.
+**Über die Kampagne hinaus.** Geh im freien Spiel mit einer vollen Einsatztruppe über jede der 56 Karten. Spiele mit einem Raumcode gegen einen Freund, KDF gegen Sarim, oder spiele gegen den Computer.
 
 **Nach deinen Wünschen.** Umbelegbare Tasten, Modi für Farbsehen, einstellbare Text- und Oberflächengröße, reduzierte Bewegung, drei Qualitätsstufen und ein Spielstand, den du mitten im Einsatz fortsetzen kannst.
 
-**Kostenlos spielbar.** Roar-Münzen kaufen neue Einheiten und Aufrüstungsstufen, dieselben, die auch Credits kaufen. Du verdienst sie beim Spielen.
+**Einmal kaufen.** Im Spiel wird nichts für Geld verkauft, und es gibt keine Münzpakete. Roar-Münzen, die du beim Spielen verdienst, kaufen neue Einheiten und Aufrüstungsstufen, dieselben, die auch Credits kaufen.
 
 ## Key features
 - Ein realistisches Kampfmodell: Panzerungsausrichtung, Deckung, Sichtlinie, Höhe und Niederhalten
 - Einsatzregeln und eine Verhaltenswertung machen Zurückhaltung zum Teil des Siegs
-- Eine Kampagne aus vierzig kurzen Einsätzen im fiktiven Land Kedem
+- Eine Kampagne aus neunundvierzig kurzen Einsätzen im fiktiven Land Kedem
 - Feuerunterstützung mit Rauch, Mörsern, Drohnen und Präzisionsschlägen, dazu Besetzen, Tunnel, Verwundete und Zivilisten
 - Über 40 Einheitentypen, vom Schützentrupp bis zu Panzern und Hubschraubern
 - Eine bleibende Brigade mit Credits, Aufrüstungen und einer Garage
-- Freies Spiel auf 48 Karten, Freundesspiele mit Raumcode und ein Spiel gegen den Computer
+- Freies Spiel auf 56 Karten, Freundesspiele mit Raumcode und ein Spiel gegen den Computer
 - Barrierefreiheit: umbelegbare Tasten, Modi für Farbsehen, Textgröße, reduzierte Bewegung
-- Kostenlos spielbar, mit Roar-Münzen für neue Einheiten und Aufrüstungsstufen
+- Einmal kaufen, keine Käufe im Spiel; im Spiel verdiente Roar-Münzen kaufen neue Einheiten und Aufrüstungsstufen
 
 ## Languages
 Englisch. [LEAD: jede Sprache hier eintragen, sobald sie ausgeliefert wird; die fünf geplanten (Chinesisch vereinfacht, Russisch, Deutsch, Französisch, Spanisch) werden bis dahin nicht behauptet.]

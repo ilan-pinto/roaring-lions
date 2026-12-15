@@ -32,6 +32,7 @@ import {
   chunkTiles,
   chunksTouching,
   sliceChunk,
+  wholeBuilds,
   type ChunkGrid,
   type MeshData,
   type TiledMeshData,
@@ -259,10 +260,10 @@ describe('a chunk is the bytes of its tiles in the whole-map build', () => {
     it(`${c.label}: ground and scatter partition exactly, and the seams agree`, () => {
       const build = rig(c.id).build(null);
       const grid = chunkGridFor(build.composed.input.width, build.composed.input.height, 'ground', c.edge, 0) as ChunkGrid;
-      comparePartition(build.state.ground, grid, `${c.id} ground`);
-      comparePartition(build.state.scatter, grid, `${c.id} scatter`);
+      comparePartition(wholeBuilds(build.state).ground, grid, `${c.id} ground`);
+      comparePartition(wholeBuilds(build.state).scatter, grid, `${c.id} scatter`);
       // Non-vacuous: a real number of surface vertices sit on both sides of a chunk edge.
-      const shared = compareSeams(build.state.ground, build.state.surface.terrace, grid, `${c.id} ground`);
+      const shared = compareSeams(wholeBuilds(build.state).ground, build.state.surface.terrace, grid, `${c.id} ground`);
       expect(shared, `${c.id}: vertices compared across chunk edges`).toBeGreaterThan(grid.cols * grid.rows);
     }, 60_000);
   }
@@ -308,8 +309,8 @@ describe('a collapse touches only the chunks it re-emitted', () => {
       expect(touched.size, `structure ${s}: the splice is local`).toBeLessThan(total);
 
       for (const [layer, was, now, fresh] of [
-        ['ground', previous.state.ground, spliced.state.ground, full.state.ground],
-        ['scatter', previous.state.scatter, spliced.state.scatter, full.state.scatter],
+        ['ground', wholeBuilds(previous.state).ground, wholeBuilds(spliced.state).ground, wholeBuilds(full.state).ground],
+        ['scatter', wholeBuilds(previous.state).scatter, wholeBuilds(spliced.state).scatter, wholeBuilds(full.state).scatter],
       ] as const) {
         const changed: number[] = [];
         for (let c = 0; c < total; c++) {

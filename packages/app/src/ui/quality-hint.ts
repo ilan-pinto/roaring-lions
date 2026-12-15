@@ -18,7 +18,7 @@
 // `settings.hints.software`.
 import { t } from '../i18n/t';
 import type { Disposer } from '../shell/router';
-import { playerHost } from '../shell/player-host';
+import { isDesktopPage, playerHost } from '../shell/player-host';
 import type { Quality, Settings } from '../settings';
 import type { StorageLike } from '../brigade-account';
 import { isDialogOpen } from './confirm';
@@ -128,7 +128,7 @@ export function watchQualityHint(deps: QualityHintDeps): Disposer {
   if (isSoftwareRenderer(name)) {
     // No probe and no card: the line, once (`software-hint.ts`).
     if (!softwareHintWanted({ allowed: true, renderer: name, settings: deps.settings.get() })) return () => {};
-    return mountSoftwareHint({ settings: deps.settings, inShell: deps.inShell, win });
+    return mountSoftwareHint({ settings: deps.settings, inShell: deps.inShell, desktop: isDesktopPage(deps.env), win });
   }
   if (answered(deps.store)) return () => {};
 

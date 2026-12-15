@@ -14,6 +14,14 @@
  * alone to make the test pass is a visible half-edit in review. Changing a pin and the fingerprint but not the epoch is the mistake this
  * guard exists to make loud, not one it can prevent.
  *
+ * DATA TOO (GH-2208). The fingerprint also folds the shipped content the sim plays a mission from (units, structures, maps, missions minus
+ * their text, formations, the versus files, postures, challenges, computer levels, start layouts: `SIM_CONTENT_DIRS` in the test), by value. So a data-only
+ * change turns the test red exactly as a moved pin does, and the fix is the same edit: write the new fingerprint, and bump the epoch if the
+ * change alters play (a save made before it must be refused, as PR 1968's one medic field does), or keep it if it does not.
+ *
+ * EVERY RECORD HAS A HISTORY LINE. The test also requires the LAST `Epoch N, fingerprint F` written in a comment below to be this record, so a
+ * fingerprint edited to make the test pass, with no line saying why and whether the epoch moved, is red too.
+ *
  * A constant and a number: no column, no hash, no tuning. The golden hashes do not move.
  */
 // History. Epoch 1, fingerprint 1875494945. Epoch 2, fingerprint 3342987182: the compound gate (GH-1438 E1, PR 1609) ADDED
@@ -24,7 +32,49 @@
 // plays byte for byte as before, so the epoch stays 2 and only the fingerprint follows the pin list. A moved pin would bump the
 // epoch as well. Epoch 3, fingerprint 4288273075: fires on civilians (GH-1438 E6) ADDED `CIV_FIRE_WORLD_PIN` and appended
 // two sim snapshot rows (`civFire`, `civFireLive`), so, as at epoch 2, the snapshot schema digest already refuses every older
-// save and the epoch moves with it; no existing pin moved.
-export const SIM_EPOCH_RECORD = { epoch: 3, fingerprint: 4288273075 } as const;
+// save and the epoch moves with it; no existing pin moved. Epoch 4, fingerprint 4288273075 (unchanged): barriers (GH-66 S1)
+// appended two sim snapshot rows (`barrierWheel`, `barrierLive`), so, as at epochs 2 and 3, the snapshot schema digest already refuses
+// every older save and the epoch moves with it. No pin moved and none was added (the fold is behind `barrierLive`, which no shipped
+// world sets), so the fingerprint stays: the two shipped mission saves in tools/src/fixtures/old-mission-saves were re-made at this build
+// and read the SAME hashes as the epoch-3 pair, which is the proof that the slice changes no shipped mission's play.
+// Epoch 5, fingerprint 4212545073: the aircraft-only end rule (GH-1896) ADDED `AIR_ONLY_WORLD_PIN` and appended two sim snapshot rows
+// (`airOnlyGrace`, `airOnlySince`), so the snapshot schema digest refuses every older save and the epoch moves with it; and a versus
+// annihilation room now folds the rule's block into its hash, so every versus-world digest moved (a mid-mission save is a mission's, and no
+// mission switches the rule on: the golden pins and every mission replay did not move).
+// Epoch 6, fingerprint 3492878112: the rescue rejoin (GH-1946 slice 1) ADDED two `tuning.ts` exports, `EVAC_REJOIN_TICKS` (200: a rescued squad man rejoins his squad 20 s
+// after a field delivery) and `ADMITTED_AT_FIELD`. It moved no golden pin and no snapshot row, but it changes what a world does (a man delivered to an evac point
+// is held and rejoined rather than removed), so a mission save made mid-delivery on an older build would resume into different play: the epoch moves with
+// it, on sim-guard's reading of this file's rule (the lead's call, flagged in the PR).
+// Epoch 7, fingerprint 3492878112 (unchanged): the unordered-enemy breach fix (GH-1907, PR 1937). An enemy that was never ordered no longer
+// cuts the neutral wall beside it (and an aircraft never does); a unit that should cut walls on purpose carries `stance: { kind: "breach" }`
+// (Bir Tarsha III's two atgm cells). No golden pin, `tuning.ts` export or snapshot row moved, so the fingerprint stays; but eleven playtest
+// missions change outcome, so a mission save made mid-mission on an older build would resume into different play, and the epoch moves with
+// it, as at epoch 6 (the lead's call, flagged in the PR).
+// Epoch 7, fingerprint 2957470791: the idle-wall pin world (GH-2008, test only) ADDED `IDLE_WALL_WORLD_PIN` and moved none, and no
+// snapshot row or `tuning.ts` export changed: every world plays byte for byte as before, so, as with `VERSUS_WORKS_WORLD_PIN` at epoch 2,
+// the epoch stays 7 and only the fingerprint follows the pin list.
+// Epoch 7, fingerprint 151106129: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend`
+// command kind, and moved no pin and no snapshot row (a command row is queue state, encoded only when queued), with the job's data OFF: no shipped medic
+// declares `rescue.tend_radius_tiles`, so no world runs it and no save restores differently. The fingerprint is a hash of the golden pins and of every
+// non-function export of `tuning.ts` by value, so six new exports move it (2957470791 -> 151106129, after dev's idle-wall pin world GH-2008 and PR 2024); the epoch stays at dev's 7.
+// Epoch 7, fingerprint 186452421: the content gate (GH-2208) folds the shipped sim content into the fingerprint (`contentPin` in
+// tools/src/sim_epoch.test.ts) and changes no data, no pin and no tuning: every world plays byte for byte as before, so the epoch stays 7
+// and only the fingerprint follows the new pin (151106129 -> 186452421). From here on a data-only PR moves the fingerprint and must write a line here.
+// Epoch 8, fingerprint 186452421 (unchanged): a fleeing civilian never takes a medic team's stretcher seat (GH-2206, ruled by the lead 14 Dec:
+// fix it in the sim). `CivilianFlight` now chooses a ride by the seating rule itself (`Sim.wouldSeat`), so a resident beside a medic team
+// (one seat, `can_carry: ["wounded"]`) heads for the refuge, or for a carrier that would seat him, instead of detouring to the medic. No
+// golden pin, `tuning.ts` export, snapshot row or data moved, so the fingerprint stays; but shipped missions play differently (Jurf Nadi II
+// ROE 79 -> 85, the credit ladder 11168 -> 11174), so a mission save made mid-mission on an older build would resume into other play, and
+// the epoch moves, as at epoch 7. It shares epoch 8 with GH-1387 (PR 2090): one bump per promotion (the lead, 14 Dec).
+// Epoch 8, fingerprint 1578195692: the opening's text (GH-2076 ruling 6, option b1, copy approved by the lead 14 Dec). Two player-text fields the content
+// pin reads, because `dispatch` and `aftermath` are not among its stripped text keys: `beit_sahwan_breach`'s `dispatch` and `wadi_halam_5_depot`'s
+// `aftermath` are reworded, along with briefing, `say` and section text the pin already strips. No wave, trigger, count, timer or other play field moved, and
+// no pin, `tuning.ts` export or snapshot row: every world plays byte for byte as before, so the fingerprint follows the content (186452421 -> 1578195692)
+// and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
+// Epoch 8, fingerprint 2793779568: tel_marum closes formations in placed rooms (GH-2226, the lead's ruling "B2", 14 Dec).
+// `data/versus/tel_marum.json`'s `formations_closed_in` goes from ["economy"] to ["economy", "placed"], data only: no pin, `tuning.ts`
+// export or snapshot row moved, and no mission reads a versus rules file, so no mission save resumes differently; the fingerprint
+// follows the content (1578195692 -> 2793779568, on top of the opening text above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 2793779568 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

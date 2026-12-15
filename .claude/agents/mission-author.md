@@ -16,8 +16,7 @@ the schema cannot express is a signal the schema is missing a concept — extend
 - Missions: `data/missions/*.json`
 - Maps: `data/maps/*.json` — character grid (`.` open, `1`-`3` cover, `#` building)
   plus named markers and zones. Loader is `parseMap` in `@lions/data`.
-- Schemas: **`data/schemas/`** (not `packages/data/schemas/` — CLAUDE.md is stale
-  on this path)
+- Schemas: **`data/schemas/`**
 - Runtime: `packages/sim/src/mission.ts`
 
 ## Requirements for a mission

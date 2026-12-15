@@ -13,9 +13,9 @@ const REQ = (c: { map: string; matchup: 'mirror' | 'kdf' | 'sarim'; winMode: 'po
 });
 
 describe('where the lobby seats the computer (GH-1390)', () => {
-  it('the cells are the ones a room can play: 31 of them (seven grounds, the pairings each allows, annihilation and the modes read fair)', () => {
-    // 31 is the number of (ground, pairing, mode) triples the coverage probe plays: a literal, not a recount of the same tables.
-    expect(allComputerCells().length).toBe(31);
+  it('the cells are the ones a room can play: 32 of them (eight grounds, the pairings each allows, annihilation and the modes read fair)', () => {
+    // 32 is the number of (ground, pairing, mode) triples a room can play: a literal, not a recount of the same tables. 31 before GH-2003 added The Long Crest's mirror annihilation (read by no commander probe, so CLOSED).
+    expect(allComputerCells().length).toBe(32);
   });
 
   it('the mirror annihilation is open on every ground, as it was before', () => {
@@ -35,11 +35,25 @@ describe('where the lobby seats the computer (GH-1390)', () => {
     for (const c of cells) expect(open(c) !== closed(c), `${c.map} ${c.matchup} ${c.winMode}`).toBe(true);
     // And nothing in the table is a cell that does not exist.
     for (const o of OPEN_COMPUTER_CELLS) for (const w of o.winModes) expect(cells.some((c) => c.map === o.map && c.matchup === o.matchup && c.winMode === w), `${o.map} ${o.matchup} ${w}`).toBe(true);
-    expect(cells.filter(open).length).toBe(25);
-    expect(cells.filter(closed).length).toBe(6);
+    // The lead's ruling of 20 Nov: a guard held at home is not a stall, so the six skirmish-economy annihilation cells open. 31 are open; the 32nd, The Long Crest's mirror (GH-2003), is closed until the commander probe reads it.
+    expect(cells.filter(open).length).toBe(31);
+    expect(cells.filter(closed).length).toBe(1);
+    expect(closed({ map: 'long_crest', matchup: 'mirror', winMode: null })).toBe(true);
   });
 
-  it('every closed cell has its reason, is refused, and arming it throws', () => {
+  it('the six cells the idle-at-home reading had closed are open, for the KDF and the Sarim human alike', () => {
+    for (const map of ['tel_marum', 'wadi_tarfan', 'wadi_tarfan_l']) for (const matchup of ['kdf', 'sarim'] as const) expect(computerSeatOpen(map, matchup, null), `${map} ${matchup}`).toBe(true);
+  });
+
+  it('with one cell closed (The Long Crest\'s mirror, GH-2003), a cell the table does not list is still refused, and arming it throws (a new ground stays closed until the probe has read it)', () => {
+    expect(CLOSED_COMPUTER_CELLS.map((c) => `${c.map}|${c.matchup}|${c.winMode}`)).toEqual(['long_crest|mirror|null']);
+    expect(computerSeatOpen('nowhere', 'mirror', null)).toBe(false);
+    expect(() => offlineConfig(REQ({ map: 'nowhere', matchup: 'mirror', winMode: null }))).toThrow(/not open/);
+    // A real ground with a mode the table does not list is refused the same way.
+    expect(computerSeatOpen('tel_marum', 'kdf', 'points')).toBe(false);
+  });
+
+  it('every closed cell, if any is ever listed, has its reason, is refused, and arming it throws', () => {
     for (const c of CLOSED_COMPUTER_CELLS) {
       const key = `${c.map}|${c.matchup}|${c.winMode}`;
       expect(c.why.length, key).toBeGreaterThan(10);

@@ -436,7 +436,7 @@ describe("the board's motivation surfaces", () => {
 
   it('keeps the account of the taken under the cards', () => {
     const el = render({ 'civ.hostages_recovered': { beit_sahwan_4_subterranean: 2 } });
-    expect(el.querySelector('.rl-world__taken')?.textContent).toBe('22 still out.'); // Was 'Seventeen still out.' (19 taken, 2 back): Bir Tarsha's five make 24
+    expect(el.querySelector('.rl-world__taken')?.textContent).toBe('30 still out.'); // Was '22 still out.' (24 taken, 2 back) before Mina Sahil's eight; was 'Seventeen still out.' (19 taken, 2 back): Bir Tarsha's five make 24
   });
 });
 

@@ -20,7 +20,23 @@ already is, so `main` must be green before it moves again. This is the whole rul
    The workflow reads the run with `gh api .../ci.yml/runs?branch=main&event=push&per_page=1`. A promotion PR opened with `GITHUB_TOKEN` has no `ci` run
    of its own (the body says so), so this line, and the dev line above it, are the only CI evidence on the PR.
 2. **The share of red runs on `main`**: `npx tsx tools/src/ci/main-red-share.ts [--days=7]` prints one line (red of finished `ci` push runs, target under
-   3%). Paste it into the weekly ledger line in `docs/HANDOVER.md`. It reads `gh api`, writes nothing and gates nothing.
+   3%). Quote it on the promotion PR and hand it to the factory manager for the weekly metrics (the ledger line in `docs/HANDOVER.md` is retired, GH-1823). It reads `gh api`, writes nothing and gates nothing.
+
+## Production deploy steps
+
+Some changes need a person to do something in production around the promotion that no workflow does: apply a D1 migration before the deploy, open
+a flag after it. The lead ruled on 23 Nov 2026 (GH-1680, the credits stack merging into `dev` with its migration 0005 moved to the promotion) that
+these must be impossible to miss.
+
+- **Where they live:** `data/release/deploy-steps.json` on `dev` (schema `data/schemas/deploy_steps.schema.json`, checked by `pnpm validate:data`),
+  a `steps` list of `{ "id", "issue", "text" }`. `text` is one line of Markdown that says what to do, in order.
+- **What the promotion PR shows:** `deployStepsSection` in `tools/ci/promotion-pr.mjs` renders **Deploy steps, do these first:** as the FIRST thing
+  in the body, above the summary, the CI lines, the notes line and the changelog, with one `- [ ] **GH-NNN:** <text>` box per step. No file, or an
+  empty list, renders nothing. A file that does not parse (or has no `steps` list, or a step with no `issue` or `text`) renders a **WARNING** line
+  in the same place instead: read the file by hand before merging.
+- **Adding one:** the PR that needs the step adds its entry, in the same PR, into `dev`.
+- **Removing one:** once the step has been done in production, the lead or the steward deletes its entry in the next `dev` PR after that promotion.
+  Leave `"steps": []` when none are pending; the file itself stays.
 
 ## When the line is red
 
@@ -33,4 +49,5 @@ already is, so `main` must be green before it moves again. This is the whole rul
 ## Tests
 
 `tools/src/ci/promotion-pr.test.ts` (`mainLine`, the body order, the CLI with and without `--ci`) and a pin that the workflow reads `branch=main`
-into `main.json` and hands the body `m` from `main.json` alone (so dev's `latest.json` can never be reported as main's run).
+into `main.json` and hands the body `m` from `main.json` alone (so dev's `latest.json` can never be reported as main's run). The deploy steps:
+`deployStepsSection` and the body order on literal fixtures, and the CLI reading `data/release/deploy-steps.json` from the dev ref.

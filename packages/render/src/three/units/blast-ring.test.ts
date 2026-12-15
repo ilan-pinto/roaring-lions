@@ -17,6 +17,7 @@ import {
   ringLifeMs,
 } from './blast-ring';
 import * as THREE from 'three';
+import { transmittanceKindOf } from '../fx-transmittance';
 import { FX_RENDER_ORDER, FX_RENDER_ORDER_ADDITIVE } from './render-order';
 
 const UNITS_DIR = new URL('../../../../../data/units/', import.meta.url);
@@ -141,8 +142,9 @@ describe('BlastRingPool', () => {
     expect(pool.group.children.length).toBe(2);
     expect(pool.additive.mesh.renderOrder).toBe(FX_RENDER_ORDER_ADDITIVE);
     expect(pool.normal.mesh.renderOrder).toBe(FX_RENDER_ORDER);
-    expect(pool.additive.mesh.material.blending).toBe(THREE.AdditiveBlending);
-    expect(pool.normal.mesh.material.blending).toBe(THREE.NormalBlending);
+    // Today's colour factors for each, with the alpha writing transmittance (GH-1705 A1; the factors are `fx-transmittance.test.ts`'s).
+    expect(transmittanceKindOf(pool.additive.mesh.material)).toBe('additive');
+    expect(transmittanceKindOf(pool.normal.mesh.material)).toBe('translucent');
     pool.step(16, flat);
     expect(pool.group.children.filter((c) => c.visible).length).toBe(0);
     pool.spawn(10, 10, HOWITZER);

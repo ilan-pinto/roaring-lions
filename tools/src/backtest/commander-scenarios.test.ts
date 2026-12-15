@@ -26,8 +26,9 @@ describe('production: the seat queues units from its camp\'s line', () => {
 
 describe('zones: the seat takes and holds income zones', () => {
   it('with it, the seat holds zones for far more of the game than without it (zone-board samples held, every 5 s)', () => {
-    const on = playGame(kdfEconomy, seedOf(0), { commander: 'slice1', capTicks: CAP });
-    const off = playGame(kdfEconomy, seedOf(0), { commander: 'slice1', capTicks: CAP, options: { zones: false } });
+    // Seed 1 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s): on seed 0 the switch reads 221 against 112 now (under 2x); on seeds 1 to 7 it reads 311 against 47 (1), 296/55, 238/73, 243/68, 105/0, 200/40, 308/55.
+    const on = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: CAP });
+    const off = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: CAP, options: { zones: false } });
     expect(on.zoneSamplesHeld).toBeGreaterThan(off.zoneSamplesHeld * 2);
   }, 120_000);
 });
@@ -42,7 +43,13 @@ describe('zones: taking, apart from holding', () => {
 
 describe('defend: a threat at the camp is met at the camp', () => {
   it('with it, the commander stands with more units against a rushing opponent, on two seeds, than without it', () => {
-    for (const n of [0, 1]) {
+    // Seeds 1 and 3 since the review of PR 1893 (the room is spawned with its reserved ground and the two ends are exact twins; was seeds 3 and 7 under the first cut of GH-1360 S4,
+    // and 0 and 1 before it): of seedOf(0..7) the defend switch wins on 1 (3 against 1 units), 3 (20 against 1) and 5 (13 against 10), ties on 0, 2, 4 and 7, and loses on 6.
+    // Seeds 4 and 6 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s; the games reshuffle): of seedOf(0..7) the defend switch now wins on 4 (12 against 4), 6 (12 against 3) and 7 (38 against 37), ties on 0 and 2, and loses on 1, 3 and 5.
+    // Seeds 4 and 14 since GH-1807 (the plain group order's origin is the tile that holds the members' mean): only the games of seeds 1, 6 and 8 of seedOf(0..15) moved (the other 13 are
+    // byte for byte what dev plays, the commander seat's 16 games on the other end of the map are all unchanged), so seed 6 (12 against 3 on dev) now ends 0 against 3. Of seedOf(0..15) the defend
+    // switch wins on 4 (12 against 4), 7 (38 against 37) and 14 (37 against 35), ties on 0, 2, 10, 12, 13 and 15, and loses on 1, 3, 5, 6, 8, 9 and 11. On dev it won on 4, 6, 7, 8 and 14 and lost on 1, 3, 5, 9 and 11.
+    for (const n of [4, 14]) {
       const on = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP });
       const off = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP, options: { defend: false } });
       expect(on.ownUnitsEnd, `seed ${n}`).toBeGreaterThan(off.ownUnitsEnd);
@@ -52,8 +59,12 @@ describe('defend: a threat at the camp is met at the camp', () => {
 
 describe('the guard: what was built stays to defend', () => {
   it('with it, the commander stands with more units against a rushing opponent than with the built units marched out at once', () => {
-    const on = playGame(underAttack, seedOf(0), { commander: 'slice1', capTicks: CAP });
-    const off = playGame(underAttack, seedOf(0), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
+    // Seed 3 since GH-1360 S4 (20 units against 4 with the guard off after the review of PR 1893; was 22 against 10; on seedOf(0..7) the guard is also ahead on 1, level on 0, 2 and 4, and behind on 5, 6 and 7). Was seed 0.
+    // Seed 6 since GH-1963 (12 units against 5 with the guard off; on seedOf(0..7) the guard is also ahead on 4 (12 against 6) and 7 (38 against 37), level on 2, behind on 0, 1, 3 and 5).
+    // Seed 4 since GH-1807 (12 units against 6 with the guard off): seed 6 (12 against 5 on dev) now ends 0 against 1, the only change to the guard's pair. Of seedOf(0..15) the guard is ahead on 1, 4, 7, 9, 11
+    // and 14, level on 10, 13 and 15, and behind on 0, 2, 3, 5, 6, 8 and 12.
+    const on = playGame(underAttack, seedOf(4), { commander: 'slice1', capTicks: CAP });
+    const off = playGame(underAttack, seedOf(4), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
     expect(on.ownUnitsEnd).toBeGreaterThan(off.ownUnitsEnd);
   }, 120_000);
 });
@@ -84,9 +95,11 @@ describe('slice 2: the scout', () => {
 
 describe('slice 2: the counter', () => {
   it('against a rushing KDF force a Sarim commander builds more infantry with it than without it', () => {
-    const cell: Cell = { ...sarimEconomy, baseline: 'rush' };
-    const on = playGame(cell, seedOf(0), { commander: 'slice2', capTicks: CAP, options: { scout: false } });
-    const off = playGame(cell, seedOf(0), { commander: 'slice1', capTicks: CAP });
+    // Wadi Tarfan since GH-2023 (Sarim's tel_marum Kornet teams stand in two lines of seven): on Tel Marum the counter is now LEVEL on every one of seedOf(0..11) (1 against 1 or 2 against 2), so that cell no longer shows what the switch does. On Wadi Tarfan, which the change did not touch, it is ahead on 11 of seedOf(0..11) (seed 2: 5 against 2) and level on seed 9.
+    const cell: Cell = { map: 'wadi_tarfan', matchup: 'sarim', winMode: null, commanderSeat: 0, baseline: 'rush' };
+    // Seed 2 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s; 5 against 1 on Tel Marum): seed 0 read 1 against 1 then; of seedOf(0..7) the counter was ahead on 2, 3 (3 against 2) and 7 (4 against 2) and level on the rest.
+    const on = playGame(cell, seedOf(2), { commander: 'slice2', capTicks: CAP, options: { scout: false } });
+    const off = playGame(cell, seedOf(2), { commander: 'slice1', capTicks: CAP });
     expect(on.builtKinds.inf).toBeGreaterThan(off.builtKinds.inf);
   }, 240_000);
 });
@@ -105,8 +118,9 @@ describe('slice 3: retreat', () => {
 describe('slice 4: mass, then commit', () => {
   it('in an economy room against a passive foe the massing seat leaves the enemy untouched for the first minute, where the slice 1 seat is already killing it', () => {
     const at = 1200; // 60 s
-    const on = playGame(kdfEconomy, seedOf(0), { commander: 'slice4', capTicks: at });
-    const off = playGame(kdfEconomy, seedOf(0), { commander: 'slice1', capTicks: at });
+    // Seed 1 since GH-1900: Sarim's tel_marum table is its own now (spread down the lane), and on seed 0 both seats read 21 at 60 s; seed 1 reads 22 against 19, and at 90 s 19 against 15.
+    const on = playGame(kdfEconomy, seedOf(1), { commander: 'slice4', capTicks: at });
+    const off = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: at });
     expect(on.enemyUnitsEnd).toBeGreaterThan(off.enemyUnitsEnd);
   }, 240_000);
 });

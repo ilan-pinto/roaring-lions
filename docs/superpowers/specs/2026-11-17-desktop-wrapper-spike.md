@@ -241,7 +241,7 @@ re-packaged on a schedule to stay inside security support.
 - Windows: the same staging, `platform: 'win32'` in the packager call, plus a Squirrel or NSIS/MSI maker if an
   installer is wanted outside Steam (for Steam, the packaged folder is the depot content), and `@electron/windows-sign`
   with a certificate (open question 5).
-- macOS: `platform: 'darwin'`, `@electron/osx-sign` + `@electron/notarize` with Apple credentials, run on a Mac.
+- macOS: a build for DISTRIBUTION needs `platform: 'darwin'`, `@electron/osx-sign` + `@electron/notarize` with Apple credentials, run on a Mac. A LOCAL, UNSIGNED darwin-arm64 build for the developer's own Apple Silicon Mac is supported since 23 Nov 2026 (section 9.5); it never signs, notarises, uploads or publishes.
 - Steam: `steamworks.js` (pinned) in the main process, the SDK's redistributable `steam_api` library next to the
   executable (steamworks.js README), `steam_appid.txt` for local runs, the overlay switches, then a SteamPipe
   `app_build` script per depot. None of it is in the spike, because each needs the demo appID or a secret.
@@ -372,6 +372,11 @@ is off whatever the app says; the same collision is the one reported for the Ste
 
 ### 9.4 The demo content cut (the lead's rulings of 20 Nov 2026)
 
+> **GH-2079 (7 Dec 2026): the desktop no longer carries this cut.** The browser build is now the demo (GH-2047, premium plan P0e: it plays
+> this same six-mission list, `WEB_DEMO_MISSIONS` in `packages/app/src/shell/demo-cut.ts`), so `tools/desktop/demo.json` is `{ "missions": null }`
+> and the packaged desktop game ships the whole campaign. Everything below still describes the mechanism, which a list in `demo.json` switches
+> back on (`readDemoConfig`, `RL_DEMO_MISSIONS`, `checkBundleCut`); `tools/src/desktop_policy.test.ts` pins both the null and the list.
+
 The demo plays the tutorial, First Light, then Beit Sahwan I to IV: `beit_sahwan_0_tutorial`, `beit_sahwan_breach`,
 `beit_sahwan_1_recon`, `beit_sahwan_2_foothold`, `beit_sahwan_3_clearance`, `beit_sahwan_4_subterranean`. The lead
 first ruled the tutorial plus I to IV (GH-1379's slice) and then, the same day, included First Light, which opens the
@@ -404,12 +409,41 @@ Telemetry, accounts and feedback are untouched by this change and keep their own
 four helper call sites read `playerHost` (`ui/no-gpu.ts`, `ui/quality-hint.ts` and its inline twin in `main.ts`,
 `ui/whats-new.ts`).
 
+### 9.7 The packaged build in CI (GH-2079, 7 Dec 2026)
+
+`.github/workflows/desktop.yml` runs `pnpm desktop:package --smoke` on a push to dev or main, on a pull request that touches the wrapper
+(`tools/desktop/**`, the workflow, the lockfile, the app's vite config) and on dispatch. It is its own workflow, not a job of `ci.yml`, so the
+`gates` aggregate neither waits for it nor pays for it. It uploads `roaring-lions-linux-x64.tar.gz` (about 290 MiB, unsigned), `smoke.json` and
+`smoke.png` as the artifact `desktop-linux-x64` (7 days). Nothing is signed, notarised, uploaded to a store or published, and the workflow reads no secret.
+
+The smoke opens First Light, not the menu: the job sets `RL_DESKTOP_SMOKE_PATH=/mission/beit_sahwan_breach`, and `main.mjs`'s smoke run then presses the
+deploy button, waits for `window.__lions` (defined by the battlefield alone), steps the sim 40 ticks and needs the tick to move and units on the map.
+In a smoke bundle every http, https, ws, wss and ftp request is cancelled in the main process (`webRequest.onBeforeRequest`) and recorded in
+`networkAttempts`; one fails the run (`policy.offline`), so a run on a connected runner proves what a run with the cable pulled does. The page's own CSP
+(`connect-src 'self' blob: data:`) stops a page fetch before it ever reaches that hook: the hook is the second layer, for the main process and anything the CSP
+does not cover. Reading the result locally: `RL_DESKTOP_SMOKE_PATH=/mission/beit_sahwan_breach pnpm desktop:package --smoke` (a leading `--skip-build` reuses
+`packages/app/dist`, which must be a build with `demo.json`'s cut).
+
+Falsified, 7 Dec 2026 (each by running the real packaged build, linux-x64, SwiftShader): a path to a mission that does not exist
+(`/mission/beit_sahwan_nowhere`) fails with `mission.booted: false` and the "mission not found" screen's text; a request made from the main process
+(`session.defaultSession.fetch('https://example.com/...')` added to `runSmoke`) fails with `policy.offline: false` and the URL in `networkAttempts`; the
+same request made from the PAGE passes, because the CSP refuses it first (that mutation proves nothing about the hook, and is the reason the second one is made
+in the main process). One smoke in six read `Error: UnknownVizError` (a GPU-process error on SwiftShader, not the check) and the identical rerun passed; if
+CI sees it twice, a retry belongs in the workflow, not in the check.
+
 ### 9.5 Untested, open, and next
 
-- **Windows and macOS: not built, not run.** The packager call differs by `platform` (`win32` cross-builds from Linux
+- **macOS (23 Nov 2026): a local, unsigned darwin-arm64 build is supported** (`pnpm desktop:package` on an Apple Silicon Mac,
+  `platform: 'darwin'`, output `dist-desktop/shipped/Roaring Lions-darwin-arm64/Roaring Lions.app` and a `ditto` zip). Electron's
+  darwin-arm64 zip is pinned in `ELECTRON_SHA256` beside the Linux two (same `SHASUMS256.txt`). Flipping the fuses breaks the
+  .app's ad-hoc signature, which Apple Silicon will not run, so on darwin only `@electron/fuses` re-signs it ad hoc
+  (`resetAdHocDarwinSignature`, `codesign --sign -`: no certificate, no Apple account). No osx-sign, no notarisation, no
+  store: the bundle is for the developer's own Mac and is not for distribution. The `--smoke` run needs no xvfb there.
+  Never sign, notarise, upload or publish from this script; a distributable macOS build still needs the Apple credentials above.
+- **Windows: not built, not run; macOS distribution: not built.** The packager call differs by `platform` (`win32` cross-builds from Linux
   through `resedit`; `darwin` needs a Mac for signing), and `ELECTRON_SHA256` would gain those zips' sums. The
   `EnableEmbeddedAsarIntegrityValidation` fuse is only enforced on Windows and macOS, where the packager embeds the
-  hash; it has never been launched there. GH-1418's done-line is a Windows executable: that is the next build.
+  hash; it is exercised on macOS only by the local build above. GH-1418's done-line is a Windows executable: that is the next build.
 - **Linux asar integrity**: Electron validates it on Windows and macOS only, so the Linux bundle's `app.asar` is not
   integrity-checked.
 - **Versus** (question 3): the menu still offers Play with a friend; the lobby reaches the scheme's `/api/` 404 and

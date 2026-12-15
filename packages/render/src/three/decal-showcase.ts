@@ -70,6 +70,7 @@ import {
   type DecalStamp,
 } from './decal-maths';
 import { scorchRadiusTiles } from './scorch-decals';
+import { WEAR_HALF_LENGTH_TILES, WEAR_HALF_WIDTH_TILES } from './units/ground-wear';
 import { STAMP_SPACING_TILES, TRACK_FOOTPRINT } from './vehicle-tracks';
 import { DECOR_ROAD } from './terrain/shared';
 import { surfaceNormal, type TerrainSurface } from './terrain/surface';
@@ -105,8 +106,11 @@ export const SHOWCASE_FLAT_NORMAL_Y = 0.999;
 /** Stamps in each of the two track runs. */
 export const SHOWCASE_RUN = 6;
 
+/** Wear layers in the showcase: row r carries r + 1 stacked stamps (1, 2, 3), 6 a site. */
+export const SHOWCASE_WEAR_ROWS = 3;
+
 /** The lattice's rows, north to south. */
-const LATTICE_ROWS: readonly Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'scuff'>[] = ['crater', 'scorch', 'oil', 'rubble'];
+const LATTICE_ROWS: readonly Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear'>[] = ['crater', 'scorch', 'oil', 'rubble'];
 
 interface Candidate {
   readonly x: number;
@@ -239,7 +243,7 @@ export function showcaseAnchor(
 }
 
 /** The half extents of a lattice cell's mark, by row kind and column. */
-function latticeRadius(kind: Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'scuff'>, col: number): number {
+function latticeRadius(kind: Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear'>, col: number): number {
   const power = SHOWCASE_POWERS[col];
   switch (kind) {
     case 'crater':
@@ -255,7 +259,7 @@ function latticeRadius(kind: Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'sc
 }
 
 /**
- * Every stamp the showcase lays over `sites`, 27 per site, in a fixed order:
+ * Every stamp the showcase lays over `sites`, 33 per site, in a fixed order:
  * the lattice row by row, then the tread run, then the tyre run, then the churn column. See this
  * file's top comment.
  */
@@ -323,6 +327,22 @@ export function decalShowcase(sites: readonly ShowcaseSite[]): readonly DecalSta
         seed: seed(),
         simMs: 0,
       });
+    }
+    // GH-2056: the wear, one to three stacked layers in a column one tile EAST of the lattice (the churn's mirror), the
+    // three steps a tile's traffic takes. Appended last, so every seed above is the one it always was.
+    for (let row = 0; row < SHOWCASE_WEAR_ROWS; row++) {
+      for (let layer = 0; layer <= row; layer++) {
+        out.push({
+          kind: 'wear',
+          x: cx + (SHOWCASE_POWERS.length + 1) / 2,
+          z: cz + (row - (SHOWCASE_WEAR_ROWS - 1) / 2),
+          halfLength: WEAR_HALF_LENGTH_TILES,
+          halfWidth: WEAR_HALF_WIDTH_TILES,
+          facingRad: 0,
+          seed: seed(),
+          simMs: 0,
+        });
+      }
     }
   }
   return out;

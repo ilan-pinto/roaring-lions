@@ -1,6 +1,6 @@
 # Roaring Lions — Game Design Document
 
-**Version:** 1.2.4 · **Status:** decisions locked; §5 synced to the calibrated M0 model; §11 (story) added 2026-09-03 as a draft, its surface list corrected the same day when `dispatch`/`aftermath`/`debrief`/`say` landed; §11's surface list gains the end of the war (2026-10-09); §2 and §11 gain Ein Qasab, the winter interlude town, and §11's stale `debrief` clause is dropped (2026-10-31)
+**Version:** 1.2.6 · **Status:** decisions locked; §5 synced to the calibrated M0 model; §11 (story) added 2026-09-03 as a draft, its surface list corrected the same day when `dispatch`/`aftermath`/`debrief`/`say` landed; §11's surface list gains the end of the war (2026-10-09); §2 and §11 gain Ein Qasab, the winter interlude town, and §11's stale `debrief` clause is dropped (2026-10-31); §2 and §11 gain Act IV and Jurf Nadi, the return to the Marj (2026-11-21); §2 and §11 gain Mina Sahil, and the end of the war moves to the Line (2026-11-21)
 **Companion docs:** `CLAUDE.md` (working conventions), `docs/ART_PIPELINE.md`, `CONTRIBUTING.md`
 
 ---
@@ -34,7 +34,7 @@ All geography, factions, and place names are **fictional**. Enemy forces are def
 | **Sur** | northern mountains | Sarim Brigades | rockets, ATGMs, best-trained, standoff |
 | **Naharin** | eastern river basin — irrigated green highland | Rif Cells | technicals, raids, smuggling, mobility |
 
-**Towns:** Beit Sahwan, Qasr Liwan, Khan Rafid, Deir Amun, Bir Tarsha (Marj) · Tel Marum, Qarn Hadid, Umm Zeitoun (Sur) · Wadi Halam, Ein Qasab (Naharin).
+**Towns:** Beit Sahwan, Qasr Liwan, Khan Rafid, Deir Amun, Bir Tarsha (Marj) · Tel Marum, Qarn Hadid, Umm Zeitoun (Sur) · Wadi Halam, Ein Qasab (Naharin) · Jurf Nadi, Mina Sahil (the Marj again, Act IV).
 
 **Layout.** Kedem sits in the centre of the basin with all three fronts on its borders,
 and the geography sets the order of the war: **proximity, then standoff, then source.**
@@ -350,6 +350,11 @@ Target 300–600 simultaneous units at 60 fps. This is a design target, not a me
 
 **AI-generated art policy:** permitted, including for shipped assets. **Disclosure is required in the PR description** wherever generative tools were used. Everything still passes the same gates as any other art — palette, binary alpha, silhouette, and the redistribution-rights requirement in ART_PIPELINE §7 — so the standard is the output, not the tool. The reasoning lives in `CONTRIBUTING.md` alongside the rule, because stated reasoning survives contributor turnover in a way a bare policy line does not.
 
+**Premium ruling (the lead, 4 Dec 2026, recorded in `docs/superpowers/plans/2026-12-04-commercial-readiness-plan.md`):
+the game is sold once. There are no paid coin packs and no store, and the cosmetics shelf (GH-1416) is retired, so the
+client carries no paid item. What follows is the earlier design: where it speaks of Steam Wallet coins, paid coins or a
+cosmetics shelf it is superseded, and what happens to EARNED Roar coins is the lead's open ruling (GH-2046).**
+
 **Monetisation: two currencies, and coins buy units, PvP included.** G7's rule (#199,
 approved 2026-09-29), as amended by the lead's rulings of 2026-10-01 and 2026-10-11 (written up
 in WP-ST8 revision 2, `docs/superpowers/specs/2026-10-11-monetisation-content-plan.md`) and by
@@ -367,9 +372,8 @@ only through "bring your brigade" rooms. The other halves of G7 stand: two curre
   credits.
 - **Roar coins buy units and upgrade tiers**, as credits do, in place of the credit price;
   that includes the bought-only special forces and the Conduct-gated units (ruled 2026-10-11),
-  so Conduct gating is skippable with coins. Today every coin is free (`PURCHASES_OPEN` is
-  false and the paid balance is clamped to 0); once purchases open, coins bought with money buy
-  units too (2026-11-18). Every unit and tier coins buy can also be bought with earned credits:
+  so Conduct gating is skippable with coins. Every coin is free (the paid balance is clamped
+  to 0 and nothing is sold for money, per the premium ruling above). Every unit and tier coins buy can also be bought with earned credits:
   the ownership target is about 12 full campaigns to own every unit and tier with earned
   credits (GH-1378 item 6, which stands).
 - Roar coins are also planned to buy **cosmetics** (brigade liveries, unit badges, command-post
@@ -394,7 +398,7 @@ the written test in that spec (§2) and its guards (§7).
 
 ## 10. Deferred
 
-Explicitly out of scope for v1.0, listed so they are not accidentally designed for: multiplayer, map editor UI, naval units, air superiority layer, dynamic campaign, mod loader beyond JSON content, localisation beyond English and Hebrew.
+Explicitly out of scope for v1.0, listed so they are not accidentally designed for: multiplayer, map editor UI, naval units, an air-superiority layer (air-to-air combat, interception, fighter patrols and airspace control), dynamic campaign, mod loader beyond JSON content, localisation beyond English and Hebrew. Strike aircraft that attack ground and structure targets are in scope: the F-35 (GH-57, the lead's ruling of 27 Nov 2026) is one, carries no air-to-air weapon, and no unit may be designed to win the air.
 
 The sim's determinism and command-based input mean multiplayer remains cheap to add later. That is the only deferred item the architecture actively protects.
 
@@ -434,6 +438,17 @@ fourth missions, when the rain shuts the fords and the corridor's traffic goes o
 the marsh causeways. In such a town the front's adversary is present only through
 what he leaves (a tube in a bowl, crates in a barn, a manifest), and he does not speak.
 
+**Act IV is the return.** After Naharin the brigade is Shai's, and on the net he is Ari
+Actual. It is sent back to the Marj. Jurf Nadi, the camp quarter north of Beit Sahwan that
+it took in the first month, has filled again with the same doctrine. The front's villain
+was taken at Beit Sahwan IV, so the adversaries here are job titles, a charge chief and a
+complex commander, and neither speaks. The town opens with a cell leading residents away
+on foot, which the player can stop, and closes on a ceasefire that is told and not played.
+Mina Sahil, Qasr Liwan's harbour district, is the last town: the brigade takes and
+holds its approach, goes into the city a second time, and on the last day brings
+its forward force back behind a marked line, the Line. Its adversaries are job
+titles too, an observer and the last cell, and nobody is captured at the end.
+
 **One villain per front.** Each campaign — the Marj, Sur, Naharin — introduces
 an arch-terrorist through an atrocity in its opening mission, keeps him present
 through what he does, and ends with him captured or killed. He is characterised
@@ -449,9 +464,12 @@ mission is ever scripted in code.
 delivered in beats, `dispatch` on the title card, `aftermath` on the victory
 banner, `debrief` on the end screen, objective labels, and mid-mission `say`
 lines carried by triggers and objectives into the notice feed and onto the
-commander bar. The end of the war is said once: on the report of the victory that
-closes the last front, Idit and Shai exchange four lines, and the campaign
-board's resting line says every front is closed. **Approved and not yet built:** voice audio
+commander bar. The end of the war is said once, at the Line: Mina Sahil IV, the
+campaign's last mission, brings the forward force back behind a marked line
+while the last of the taken the terms name walk across it, and its `aftermath`
+says the firing stopped and calls it nothing more. On the report of that victory
+Idit and Shai exchange four lines, and the campaign board's resting line says every
+front is closed. **Approved and not yet built:** voice audio
 for briefings, transmissions and announcements, and a radio overlay frame for the `say`
 lines. See
 `docs/campaign/README.md` for the surface contract.

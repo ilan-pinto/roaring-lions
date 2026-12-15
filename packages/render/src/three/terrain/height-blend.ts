@@ -19,7 +19,7 @@ import { macroDecode, type GroundStage, type BlendVec } from './ground-maths';
 
 // -- The thresholds (design 2.2; decision 5) ---------------------------------------------------------------------------------
 
-/** Exposure from slope: 0 at 10 degrees, 1 at 22 (a one-level step is about 14 degrees). */
+/** Exposure from slope: 0 at 10 degrees, 1 at 22 (a one-level step is about 14 degrees). The DEFAULT band; a theme may carry its own (`HeightBlendTheme.slope`). */
 export const SLOPE_EXPOSURE_LO_DEG = 10;
 export const SLOPE_EXPOSURE_HI_DEG = 22;
 /** Crest: + 0.6 x smoothstep(0.15, 0.45) level above the 1.5-tile mean. */
@@ -60,6 +60,13 @@ export interface HeightBlendTone {
   readonly key: string;
   readonly amplitude: number;
 }
+/** The slope exposure ramp's two edges, in degrees: `smoothstep(loDeg, hiDeg, slope)`. `loDeg < hiDeg` (a reversed smoothstep is undefined in WGSL). */
+export interface SlopeBand {
+  readonly loDeg: number;
+  readonly hiDeg: number;
+}
+/** The band every theme without its own reads (design 2.2): 10 to 22 degrees. */
+export const DEFAULT_SLOPE_BAND: SlopeBand = { loDeg: SLOPE_EXPOSURE_LO_DEG, hiDeg: SLOPE_EXPOSURE_HI_DEG };
 export interface HeightBlendTheme {
   readonly rock: HeightBlendTone;
   /** Absent: no joints (arid). */
@@ -67,20 +74,23 @@ export interface HeightBlendTheme {
   readonly hollow: HeightBlendTone;
   /** How much of the open slot's texture detail the hollow softens away (`kH`). */
   readonly soften: number;
+  /** Absent: `DEFAULT_SLOPE_BAND` (10 to 22). Arid carries 8 to 26 (GH-1226 tuning, 4 Dec 2026). */
+  readonly slope?: SlopeBand;
 }
 
 /** v1 covers highland and arid-with-relief only; `wetland` and `green` are out (decision 1), Rujm Sawda opts out per map (decision 2). */
 export const HEIGHT_BLEND_THEMES: { readonly highland: HeightBlendTheme; readonly arid: HeightBlendTheme } = {
   highland: {
-    rock: { key: 'karst.1', amplitude: 0.75 },
+    rock: { key: 'karst.1', amplitude: 0.9 },
     joint: { key: 'terracotta.1', amplitude: 0.6 },
-    hollow: { key: 'terracotta.1', amplitude: 0.45 },
+    hollow: { key: 'terracotta.1', amplitude: 0.25 },
     soften: 0.4,
   },
   arid: {
-    rock: { key: 'karst.0', amplitude: 0.7 },
+    rock: { key: 'karst.1', amplitude: 0.7 },
     hollow: { key: 'limestone.4', amplitude: 0.6 },
     soften: 0.5,
+    slope: { loDeg: 8, hiDeg: 26 },
   },
 };
 
@@ -108,6 +118,8 @@ export interface HeightBlendKnobs<T> {
 export interface HeightBlendOptions {
   readonly textureEdge: boolean;
   readonly joints: boolean;
+  /** The slope exposure band, a compile-time literal like `joints` (the theme's, read at twin build). Absent: `DEFAULT_SLOPE_BAND`. */
+  readonly slope?: SlopeBand;
 }
 export const HEIGHT_BLEND_FULL: HeightBlendOptions = { textureEdge: true, joints: true };
 
@@ -135,7 +147,9 @@ export function heightBlendMasks<T>(
 ): HeightBlendMasks<T> {
   const lit = o.lit;
   const one = lit(1);
-  const slope = o.smoothstep(lit(SLOPE_EXPOSURE_LO_DEG), lit(SLOPE_EXPOSURE_HI_DEG), s);
+  const band = options.slope ?? DEFAULT_SLOPE_BAND;
+  if (!(band.loDeg < band.hiDeg)) throw new Error(`heightBlendMasks: the slope band needs loDeg < hiDeg, got ${band.loDeg} and ${band.hiDeg}`);
+  const slope = o.smoothstep(lit(band.loDeg), lit(band.hiDeg), s);
   const crest = o.mul(lit(CREST_GAIN), o.smoothstep(lit(CREST_LO_LEVELS), lit(CREST_HI_LEVELS), t));
   const eRaw = o.clamp01(o.add(slope, crest));
   const patch = o.add(one, o.mul(lit(PATCH_AMPLITUDE), o.sub(o.mul(lit(2), n), one)));
@@ -170,16 +184,18 @@ export function groundSoil<T>(o: Ops<T>, wOpen: T, wKnoll: T, wScrub: T): T {
  * The tone half: the vertex tone mixed toward the hollow tone and the rock tone, with no texture edge and no joints (`lr` = 1).
  * It is what the node decal twin divides by (design 3.4), so a crater's lip keeps the colour the ground drew. `soil` is the
  * caller's soil weight at that point (after the rescale, before the road): the decal twin has the controls, this function does not.
+ * `slope` is the record's band (`options.slope`): the decal twin MUST hand it over, or a crater lip reads the default band, not the ground's.
  */
 export function heightBlendTone<T>(
   o: Ops<T>,
   baseTone: T,
   field: HeightBlendField<T>,
   soil: T,
-  k: HeightBlendKnobs<T>
+  k: HeightBlendKnobs<T>,
+  slope?: SlopeBand
 ): T {
   const { s, t, n } = decodeField(o, field);
-  const m = heightBlendMasks(o, s, t, n, o.lit(1), { textureEdge: false, joints: false });
+  const m = heightBlendMasks(o, s, t, n, o.lit(1), { textureEdge: false, joints: false, ...(slope !== undefined ? { slope } : {}) });
   const mE = o.mul(o.mul(k.amp, m.exposure), soil);
   const mH = o.mul(o.mul(k.amp, m.hollow), soil);
   const withHollow = o.mix(baseTone, k.hollowTone, o.mul(k.hollowAmp, mH));

@@ -1,0 +1,11 @@
+{
+  "id": "badge_company_tabs",
+  "kind": "badge",
+  "label": "shelf.item.badge_company_tabs.name",
+  "blurb": "shelf.item.badge_company_tabs.blurb",
+  "art": [
+    "tab-alef",
+    "tab-bet",
+    "tab-gimel"
+  ]
+}

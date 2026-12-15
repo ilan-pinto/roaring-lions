@@ -100,6 +100,12 @@ export interface StructureTypeJson {
    *  whose entire ring unblocks the instant it dies, so breaching one panel
    *  would delete the whole compound. */
   per_tile?: boolean;
+  /** GH-66 barriers (S1): this structure is a barrier. Absent = every structure shipped today, byte for byte.
+   *  Requires `per_tile`, so a breach opens one tile. `blocks` names the mask a barrier writes: `"all"` (the
+   *  default) is `blocked`, as every structure does; `"wheeled"` is the vehicle-only `barrierWheel` column, so
+   *  foot units cross and wheels and tracks do not (a `wheeled` barrier must be `low_profile`: it never
+   *  occludes). `resist` is a per-weapon-class multiplier ON TOP OF `STRUCT_DAMAGE`, classes left out keep 1. */
+  barrier?: { blocks?: string; resist?: Record<string, number> };
 }
 
 /** One `aura.area` effect (spec §3): who it touches and what it gives them. `affects` is
@@ -179,6 +185,13 @@ export interface StructureProduction {
 }
 
 export interface StructureType {
+  /** GH-66 (S1): the tiles of this type stop wheels and tracks only (`barrier.blocks: "wheeled"`), written to
+   *  the hashed `barrierWheel` column and not to `blocked`. False for every shipped type. */
+  barrierWheeled: boolean;
+  /** GH-66 (S1): `barrier.resist` as one Q16.16 multiplier per weapon class (`WEAPON_CLASS_NAMES` order), ONE for
+   *  a class the type does not name. Null when the type has none, so a type with no resist takes no multiply at
+   *  all and the damage path is the one it was. */
+  resist: Int32Array | null;
   /**
    * Which side this structure builds units for, or -1 for none.
    *
@@ -445,11 +458,60 @@ function auraFromJson(json: StructureTypeJson, ticksPerSecond: number): Structur
   };
 }
 
+/**
+ * The weapon classes, in the order `STRUCT_DAMAGE` is indexed (the same order as `WEAPON_CLASS` in sim.ts; a test pins
+ * the two together). `barrier.resist` names its classes from this list.
+ */
+export const WEAPON_CLASS_NAMES: readonly string[] = [
+  'apfsds', 'heat', 'he', 'atgm', 'rpg', 'small_arms', 'hmg', 'autocannon', 'mortar', 'rocket', 'interceptor', 'demolition', 'directed_energy',
+];
+
+/** Largest `barrier.resist` multiplier: a barrier may shrug a class off (0) or take it a little harder (up to 2), not 100x. */
+const MAX_RESIST = 2;
+
+/**
+ * Parse a `barrier` block (GH-66 S1). Everything the sim reads is an integer or Q16.16 made once, here (invariant 2).
+ * Refused, by name: a barrier that is not `per_tile` (a breach would delete the whole run), one that is a gate, a `blocks`
+ * other than `all` or `wheeled`, a `wheeled` barrier that is not `low_profile` (its tiles are not in `blocked`, so nothing
+ * would draw it as an occluder: it would be a wall the sight line walks through only by accident), a `resist` naming a
+ * class that is not a weapon class, and a multiplier outside 0..2.
+ */
+function barrierFromJson(json: StructureTypeJson): { wheeled: boolean; resist: Int32Array | null } {
+  const b = json.barrier;
+  if (b === undefined) return { wheeled: false, resist: null };
+  const id = `structure type ${json.id}`;
+  if (json.per_tile !== true) throw new Error(`${id}: a barrier must be per_tile, so a breach opens one tile`);
+  if (json.gate !== undefined) throw new Error(`${id}: a gate is not a barrier`);
+  const blocks = b.blocks ?? 'all';
+  if (blocks !== 'all' && blocks !== 'wheeled') throw new Error(`${id}: barrier.blocks "${blocks}", expected "all" or "wheeled"`);
+  if (blocks === 'wheeled' && json.low_profile !== true) {
+    throw new Error(`${id}: a wheeled barrier must be low_profile (it never occludes: its tiles are not in the foot mask)`);
+  }
+  let resist: Int32Array | null = null;
+  if (b.resist !== undefined) {
+    const named = Object.keys(b.resist);
+    if (named.length > 0) {
+      resist = new Int32Array(WEAPON_CLASS_NAMES.length).fill(ONE);
+      for (const cls of named) {
+        const k = WEAPON_CLASS_NAMES.indexOf(cls);
+        if (k < 0) throw new Error(`${id}: barrier.resist names "${cls}", which is not a weapon class`);
+        const m = b.resist[cls];
+        if (typeof m !== 'number' || !(m >= 0 && m <= MAX_RESIST)) throw new Error(`${id}: barrier.resist.${cls} ${String(m)}, expected 0..${MAX_RESIST}`);
+        resist[k] = fx.from(m);
+      }
+    }
+  }
+  return { wheeled: blocks === 'wheeled', resist };
+}
+
 export function structureTypeFromJson(json: StructureTypeJson, ticksPerSecond: number): StructureType {
   if (json.owner !== undefined && json.owner !== -1 && json.owner !== 0 && json.owner !== 1) {
     throw new Error(`structure type ${json.id}: owner ${json.owner}, expected -1, 0 or 1`);
   }
+  const barrier = barrierFromJson(json);
   return {
+    barrierWheeled: barrier.wheeled,
+    resist: barrier.resist,
     id: json.id,
     name: json.name ?? json.id,
     hpPerTile: fx.from(json.hp_per_tile),

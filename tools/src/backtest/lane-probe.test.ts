@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fx } from '@lions/sim';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { SEAT_GAP_MAX_POINTS, gapZ, groupOf, laneFor, lanesOf, meanOf, playLane, seatGapOk, shareOf, splitOrders, type LaneRead, type Point, type Splitter } from './lane-probe';
 import { humanHeldOf, layoutOf, world, type Arrangement } from './versus-probe';
@@ -67,7 +68,7 @@ describe('splitOrders on a real Rujm Sawda world', () => {
   const build = () => {
     const w = world('rujm_sawda', 1, humanHeldOf('room', 'rujm_sawda', arr, 1));
     const { sideOfEnd, factions, ends } = layoutOf(arr);
-    const force = versusSpawns(w.sim, w.typeOf, versusAnchors(w.map), factions, ends);
+    const force = versusSpawns(w.sim, w.typeOf, versusAnchors(w.map), factions, ends, [undefined, undefined], roomReserved(w.map, factions));
     return { ...w, force, side: sideOfEnd[0] };
   };
   const target: [number, number] = [fx.from(67), fx.from(67)];

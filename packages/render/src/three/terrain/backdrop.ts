@@ -127,6 +127,56 @@ const ladder = (keys: readonly string[]): ((i: number) => Rgb) => {
 };
 
 /**
+ * The floor's colour, per terrain theme (GH-1402 S1; `TerrainTones.backdropFloor`, chosen in the app next to
+ * `TERRAIN_THEMES`, never by map id). Palette keys only. `ground` is a brightness-ordered ladder walked by the mid and
+ * fine noise; `patch` is a second ladder mixed over it, up to `patchShare`, where the 34 m noise runs high.
+ */
+export interface BackdropFloorTones {
+  readonly ground: readonly string[];
+  readonly patch: readonly string[];
+  readonly patchShare: number;
+}
+
+/** The pasture the lead approved on Wadi Halam IV: every theme that names no floor of its own (green, wetland). */
+export const PASTURE_FLOOR: BackdropFloorTones = {
+  ground: ['grass.2', 'grass.3', 'grass.4', 'scrub.0', 'scrub.1', 'olive.2'],
+  patch: ['dust.0', 'dust.1', 'dust.2', 'dust.3', 'dust.4', 'dust.5', 'dust.6'],
+  patchShare: 0.35,
+};
+
+/**
+ * The floor bake: `tw` x `th` sRGB texels, `T` to a tile, from world (`x0`, `z0`). Pure. The ladders are walked over
+ * the pasture's own index ranges (0-5 and 0-6) rescaled to each ladder's length, so `PASTURE_FLOOR` bakes the bytes it
+ * always did (`backdrop-floor.test.ts` pins them).
+ */
+export function bakeFloor(tones: BackdropFloorTones, seed: number, x0: number, z0: number, tw: number, th: number, T: number): Uint8Array {
+  if (tones.ground.length < 2 || tones.patch.length < 2) throw new Error('backdrop: a floor ladder needs at least two palette keys');
+  const data = new Uint8Array(tw * th * 4);
+  const ground = ladder(tones.ground);
+  const patch = ladder(tones.patch);
+  const gScale = (tones.ground.length - 1) / 5;
+  const pScale = (tones.patch.length - 1) / 6;
+  // Periods in metres in the kit tools (3 m a tile): 34 m, 8 m, 1.6 m.
+  for (let ty = 0; ty < th; ty++) {
+    const wz = z0 + (ty + 0.5) / T;
+    for (let tx = 0; tx < tw; tx++) {
+      const wx = x0 + (tx + 0.5) / T;
+      const nBig = fbm2(wx, wz, 34 / 3, 3, seed + 81);
+      const nMid = fbm2(wx, wz, 8 / 3, 3, seed + 82);
+      const nFine = valueNoise2(wx, wz, 3 / 1.6, seed + 83);
+      let col = ground(clamp(1.3 + 1.1 * nMid + 0.5 * nFine, 0, 5) * gScale);
+      col = mix3(col, patch(clamp(1.4 + 1.2 * nMid, 0, 6) * pScale), tones.patchShare * smooth(0, 0.6, nBig));
+      const o = (ty * tw + tx) * 4;
+      data[o] = clamp(Math.round(col[0] * 255), 0, 255);
+      data[o + 1] = clamp(Math.round(col[1] * 255), 0, 255);
+      data[o + 2] = clamp(Math.round(col[2] * 255), 0, 255);
+      data[o + 3] = 255;
+    }
+  }
+  return data;
+}
+
+/**
  * The floor's height. Pure: the same spec, rim and map size always give the
  * same surface. The rim blended to its own mean over 10 tiles, plus an
  * 18-tile swell fading in over 6 -- the render-2 mock's floor, which is the
@@ -172,6 +222,9 @@ export interface LoadedBackdropKit {
   readonly map: THREE.Texture;
   /** The olive piece's geometry, in tiles, base at the origin; null when the kit has none. */
   readonly olive: THREE.BufferGeometry | null;
+  /** GH-1402: each prop piece's geometry, in tiles, base at the origin (`backdrop-load.ts` asserts it); absent or empty for a kit
+   *  without props (K1). */
+  readonly props?: ReadonlyMap<string, THREE.BufferGeometry>;
 }
 
 export interface Backdrop {
@@ -186,6 +239,8 @@ export interface Backdrop {
     readonly trianglesLod1: number;
     readonly pieces: number;
     readonly olives: number;
+    /** GH-1402: prop instances, every type together. */
+    readonly props: number;
     readonly houses: number;
     readonly bakeMs: number;
     readonly assembleMs: number;
@@ -244,11 +299,24 @@ export function placeKit(spec: BackdropSpec, source: KitSource, rim: RimHeight, 
  * kit is shared and owned by the caller: `disposeBackdrop` releases only what
  * this call made.
  */
-export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: RimHeight, w: number, h: number, background: string): Backdrop {
+export function buildBackdrop(
+  spec: BackdropSpec,
+  kit: LoadedBackdropKit,
+  rim: RimHeight,
+  w: number,
+  h: number,
+  background: string,
+  floor?: BackdropFloorTones
+): Backdrop {
   const t0 = performance.now();
   // The floor's lattice and the kit placed on it, in one call the tests also make: what they check is what is drawn.
   const { grid, placed } = placeKit(spec, kit.source, rim, w, h);
   const assembleMs = performance.now() - t0;
+  // GH-1402: every prop the layout plants must be one the loaded kit carries, checked BEFORE anything is built, so the throw leaves
+  // no geometry or material behind for nobody to dispose.
+  for (const [name, list] of placed.props) {
+    if (list.length > 0 && kit.props?.get(name) === undefined) throw new Error(`backdrop: the layout plants prop "${name}", which the loaded kit does not carry`);
+  }
   const { heights, x0, z0, nx, nz, M } = grid;
 
   // --- the floor mesh: the grid minus the map's own footprint ---------------
@@ -304,27 +372,7 @@ export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: R
   const T = TEXELS_PER_TILE;
   const tw = (nx - 1) * T;
   const th = (nz - 1) * T;
-  const data = new Uint8Array(tw * th * 4);
-  const seed = spec.seed | 0;
-  const grass = ladder(['grass.2', 'grass.3', 'grass.4', 'scrub.0', 'scrub.1', 'olive.2']);
-  const dust = ladder(['dust.0', 'dust.1', 'dust.2', 'dust.3', 'dust.4', 'dust.5', 'dust.6']);
-  // Periods in metres in the kit tools (3 m a tile): 34 m, 8 m, 1.6 m.
-  for (let ty = 0; ty < th; ty++) {
-    const wz = z0 + (ty + 0.5) / T;
-    for (let tx = 0; tx < tw; tx++) {
-      const wx = x0 + (tx + 0.5) / T;
-      const nBig = fbm2(wx, wz, 34 / 3, 3, seed + 81);
-      const nMid = fbm2(wx, wz, 8 / 3, 3, seed + 82);
-      const nFine = valueNoise2(wx, wz, 3 / 1.6, seed + 83);
-      let col = grass(clamp(1.3 + 1.1 * nMid + 0.5 * nFine, 0, 5));
-      col = mix3(col, dust(clamp(1.4 + 1.2 * nMid, 0, 6)), 0.35 * smooth(0, 0.6, nBig));
-      const o = (ty * tw + tx) * 4;
-      data[o] = clamp(Math.round(col[0] * 255), 0, 255);
-      data[o + 1] = clamp(Math.round(col[1] * 255), 0, 255);
-      data[o + 2] = clamp(Math.round(col[2] * 255), 0, 255);
-      data[o + 3] = 255;
-    }
-  }
+  const data = bakeFloor(floor ?? PASTURE_FLOOR, spec.seed | 0, x0, z0, tw, th, T);
   const floorMap = new THREE.DataTexture(data, tw, th, THREE.RGBAFormat, THREE.UnsignedByteType);
   floorMap.colorSpace = THREE.SRGBColorSpace;
   floorMap.wrapS = THREE.ClampToEdgeWrapping;
@@ -420,6 +468,38 @@ export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: R
     triangles += placed.olives.length * (kit.olive.index ? kit.olive.index.count / 3 : 0);
   }
 
+  // GH-1402: the props, ONE instanced draw per planted prop type, lit and faded like the olives (the one backdrop hook) and drawn
+  // at every zoom: a K2 eucalyptus is 18 m, not a three-pixel olive. Their geometry is the kit's, like the olive's.
+  let propCount = 0;
+  for (const [name, list] of placed.props) {
+    if (list.length === 0) continue;
+    const geo = kit.props?.get(name) as THREE.BufferGeometry; // checked above, before anything was built
+    const propMat = new THREE.MeshStandardMaterial({ map: kit.map, roughness: 1, metalness: 0, envMapIntensity: 0 });
+    fadeToBackground(propMat, w, h, M, background);
+    const inst = new THREE.InstancedMesh(geo, propMat, list.length);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const pos = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    for (let k = 0; k < list.length; k++) {
+      const o = list[k];
+      q.setFromAxisAngle(up, o.yaw);
+      m.compose(pos.set(o.x, o.y, o.z), q, sc.set(o.scale, o.scaleY, o.scale));
+      inst.setMatrixAt(k, m);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.name = `backdrop-prop-${name}`;
+    inst.renderOrder = WORLD_RENDER_ORDER;
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = false;
+    inst.userData.rlAoExempt = true;
+    group.add(inst);
+    propCount += list.length;
+    triangles += list.length * (geo.index ? geo.index.count / 3 : geo.getAttribute('position').count / 3);
+  }
+
   const extra = triangles - placed.triangles; // floor + olives
   const oliveTris = kit.olive?.index ? kit.olive.index.count / 3 : 0;
   return {
@@ -436,6 +516,7 @@ export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: R
       trianglesLod1: extra - (placed.olives.length - Math.ceil(placed.olives.length * OLIVE_SHARE_AT_MIN_ZOOM)) * oliveTris + placed.lod1.triangles,
       pieces: placed.pieces,
       olives: placed.olives.length,
+      props: propCount,
       houses: placed.houses.length,
       bakeMs,
       assembleMs,
@@ -544,4 +625,6 @@ export function disposeBackdrop(b: Backdrop): void {
 export function disposeBackdropKit(kit: LoadedBackdropKit): void {
   kit.map.dispose();
   kit.olive?.dispose();
+  // GH-1402: the props' geometry is the loader's too.
+  for (const g of kit.props?.values() ?? []) g.dispose();
 }

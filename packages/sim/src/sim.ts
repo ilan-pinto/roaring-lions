@@ -97,6 +97,7 @@ import {
   TUNNEL_ENTER_RANGE_SQ,
   type TunnelRouteJson,
 } from './tunnels';
+import { CELL_SHIFT, DetectionGrid, reachTiles } from './detection-grid';
 import {
   K_DETECT,
   CONTACT_DECAY,
@@ -206,6 +207,8 @@ import {
   AIR_WANT_DEPART,
   AIR_WANT_UNLOAD_AT,
   MAX_EVAC_POINTS,
+  EVAC_REJOIN_TICKS,
+  ADMITTED_AT_FIELD,
   WOUND_MAX_RADIUS_TILES,
   WOUND_MAX_SECONDS,
   WOUND_NONE,
@@ -222,6 +225,12 @@ import {
   MED_TREATING,
   MED_CARRYING,
   MED_DELIVERING,
+  MED_TENDING,
+  MED_TENDING_ORDERED,
+  TEND_QUIET_TICKS,
+  TEND_PICK_EVERY,
+  TEND_STAND_SQ,
+  TEND_WALK_GIVE_UP_TICKS,
   WOUND_DEFAULT_BLEED_TICKS,
   TUNNEL_TILES_PER_S,
   FORMATION_ROWS,
@@ -402,7 +411,7 @@ export interface UnitTypeJson {
   weapons?: WeaponJson[];
   /** GH-707: a medic (ability `rescue`): how far it looks, how long it treats, how fast it
    *  moves dragging (one man) or carrying (a stretcher team). */
-  rescue?: { radius_tiles: number; treat_s: number; drag_speed_mult: number; carry_speed_mult: number };
+  rescue?: { radius_tiles: number; treat_s: number; drag_speed_mult: number; carry_speed_mult: number; tend_radius_tiles?: number };
   /** E1 (GH-709): the field-works `aura.area` shape carried by a unit, plus the unit-only
    *  `affects: "passengers"` and `stationary`. Absent = none (every shipped unit). */
   aura?: { area: AreaEffectJson[] };
@@ -867,7 +876,7 @@ export interface UnitType {
   /** GH-707: squared `hull.stabilise_radius`, Q16.16; 0 = no aura. */
   stabiliseRadiusSq: Fx;
   /** GH-707: the medic block, null for every non-medic. */
-  rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx } | null;
+  rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx; tendRadiusSq: Fx } | null;
   /** E1 (GH-709): the unit's own `aura.area`, parsed; null for every type without one. */
   aura: AreaEffect[] | null;
 }
@@ -1083,7 +1092,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
   const isKamikaze = abilities.includes('kamikaze');
   const armed = (json.weapons ?? []).length > 0;
   const stabiliseSq = woundRadiusSq(json.id, 'hull.stabilise_radius', json.hull.stabilise_radius ?? 0);
-  return {
+  const type: UnitType = {
     id: json.id,
     name: json.name ?? json.id,
     role: json.role ?? '',
@@ -1172,9 +1181,18 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
             treatTicks: woundSeconds(json.id, 'rescue.treat_s', json.rescue.treat_s),
             dragMult: fx.from(json.rescue.drag_speed_mult),
             carryMult: fx.from(json.rescue.carry_speed_mult),
+            // GH-1946: 0 = this medic never tends (every shipped medic until the data switch-on).
+            tendRadiusSq: json.rescue.tend_radius_tiles === undefined ? 0 : woundRadiusSq(json.id, 'rescue.tend_radius_tiles', json.rescue.tend_radius_tiles),
           },
     aura: unitAuraFromJson(json),
   };
+  // GH-1946: the tend job only walks a medic to a patient and stands it there; the HEAL is its aura. A medic that tends with no aura that heals a foot
+  // squad to full (heal_cap 1.0) would stand beside its patient forever (regen stops at the cap), so the loader refuses that data.
+  if (type.rescue !== null && type.rescue.tendRadiusSq > 0) {
+    const heals = (type.aura ?? []).some((e) => e.affects === AFFECTS_FOOT && e.healRate > REGEN_FRAC && e.healCap >= ONE);
+    if (!heals) throw new Error(`unit ${json.id}: rescue.tend_radius_tiles needs an aura that heals foot units to full (heal_per_s above field regen, heal_cap 1.0)`);
+  }
+  return type;
 }
 
 /** GH-707: `hull.figures`, an integer 1-8, absent 1. */
@@ -1298,6 +1316,12 @@ export type Command =
    * one way to rescue an enemy wounded (D2). A refused id changes nothing.
    */
   | { kind: 'rescue'; ids: number[]; target: number }
+  /**
+   * GH-1946 (the medic heal design, D3): go to THIS damaged friendly foot squad and stand beside it, so the medic's aura heals it, until it is
+   * at its ceiling or another order replaces this one. Taken by a medic with `rescue.tend_radius_tiles` that carries nobody, for a target of
+   * its own side that is damaged. A refused id changes nothing.
+   */
+  | { kind: 'tend'; ids: number[]; target: number }
   /** N2: buy a unit. The MissionRuntime prices and queues it; the sim never
    *  executes it (R-3). Any human-held side (N3 Task 4; `MissionRuntime.applyQueued`). */
   | { kind: 'build'; side: number; unit: string; line?: number }
@@ -1567,8 +1591,9 @@ export type SimEvent =
    *  than opening one (nothing new to pay for). */
   | { kind: 'constructQueued'; tick: number; site: number; structType: number; x: number; y: number; builder: number; joined: boolean }
   /** Field works: a `construct` the sim would not take. `no_builder`: no id named was a living,
-   *  surface `construct` unit that could take the order. The runtime refunds on this. */
-  | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' }
+   *  surface `construct` unit that could take the order. `no_structure_slot` (GH-1798): every structure
+   *  id is built or held by an unstaked site, so the site could never stake. The runtime refunds on this. */
+  | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot' }
   /** Field works: the first builder arrived and the footprint is now a structure, at progress 0. */
   | { kind: 'constructStaked'; tick: number; site: number; structure: number }
   /** Field works: progress reached ONE; the site row is free again. */
@@ -1662,6 +1687,26 @@ export interface DetectionDebug {
 
 const PROJ_CAP = 1024;
 const MAX_STRUCTURES = 256;
+/**
+ * The tile that holds the mean of `n` raw Q16.16 positions whose sum is `sum` (GH-1807), on a map `extent` tiles across,
+ * with a tie rule that survives the half-turn. A versus map is point-symmetric: the world turned through its centre maps
+ * a position x to extent - x, and a tile i to extent - 1 - i. The tile holding a mean position m is floor(m), which
+ * turns into the tile holding the turned mean EXCEPT when m is exactly a whole number, where the mean sits on the edge
+ * between two tiles and floor takes the higher one in both worlds (one tile off in the turned world). Such a mean is
+ * common (two units on adjacent tile centres). There the tile nearer the map centre wins, which is the same tile in both
+ * worlds' terms; a mean exactly at the map centre has no symmetric answer (a half-turn maps the group onto itself) and
+ * takes the higher tile. A position is never negative in play (a unit stands on the map), so `sum % d` is the plain
+ * remainder; nothing here clamps, and off the map the tile would round toward zero, as the old divide did. Integer
+ * arithmetic only (invariant 2), the idiom of `fixed.ts:119`.
+ */
+function tileOfMean(sum: number, n: number, extent: number): number {
+  const d = n * ONE;
+  const rem = sum % d;
+  const q = (sum - rem) / d;
+  if (rem !== 0) return q;
+  return 2 * q > extent ? q - 1 : q;
+}
+
 /** Queued path points per unit. Enough for a route around a block; a cap
  *  keeps the storage flat and the hash cheap. */
 const MAX_WAYPOINTS = 8;
@@ -1797,6 +1842,15 @@ export interface SepDiag {
   log: Int32Array;
 }
 const SEP_DIAG = new WeakMap<object, SepDiag>();
+/** GH-24: each Sim's detection bucket grid and its tests-only full-scan switch. Kept OFF the instance, as `SEP_DIAG`
+ *  is, so the snapshot census never sees it and the snapshot schema digest (which every save carries) does not move:
+ *  the grid's contents are rebuilt at the top of every stepDetection and the switch changes no outcome, so neither is
+ *  match state. A restored Sim gets a fresh grid on its first tick. */
+interface DetectionScan {
+  grid: DetectionGrid;
+  all: boolean;
+}
+const DET_SCAN = new WeakMap<object, DetectionScan>();
 
 export class Sim {
   readonly width: number;
@@ -1814,13 +1868,24 @@ export class Sim {
    *  renderer's decor layer can draw the field itself -- open ground on foot
    *  is exactly what read as a bare, walkable tile before T1-C drew one. */
   readonly boulder: Uint8Array;
-  /** `blocked | boulder`. While a map has no boulders this is the SAME ARRAY
-   *  as `blocked`, not a copy — which is what makes a boulder-free map cost
+  /** `blocked | boulder | barrierWheel`. While a map has no boulders and no wheeled barrier this is the SAME
+   *  ARRAY as `blocked`, not a copy — which is what makes a boulder-free map cost
    *  nothing at all, in memory or in fields. It stops being an alias the
-   *  first time `setBoulder` is called. */
+   *  first time `setBoulder` is called, or a wheeled barrier is raised (`splitVehicleMask`). */
   private blockedVehicleMask: Uint8Array;
-  /** False until a boulder actually arrives. Decided once, at map load. */
+  /** False until a boulder or a wheeled barrier actually arrives, and then true for good: "the vehicle mask is its own
+   *  array". Decided at map load, except for a wheeled barrier staked mid-mission (GH-66, S3), which flips it once. The
+   *  snapshot header carries it, and a target that was not set up to the same answer refuses the snapshot. */
   private hasBoulders = false;
+  /** GH-66 (S1): 1 on a tile where a live `barrier.blocks: "wheeled"` structure stands: passable on foot, a wall to wheels
+   *  and tracks. Set by `addStructure`, cleared when that structure collapses or is removed, and NEVER written into
+   *  `blocked`, so the foot mask and every foot field are untouched. It is state (a collapse flips it), unlike `boulder`,
+   *  which is authored and left out of the hash. Hashed behind `barrierLive`. */
+  private readonly barrierWheel: Uint8Array;
+  /** GH-66 (S1): true once a structure of a wheeled barrier type is raised (not when the type is registered: every world
+   *  registers the whole catalogue). hash() folds `barrierWheel` only while set (the deferred fold, field works' D1 shape),
+   *  so a world with no wheeled barrier hashes exactly as it did. Never cleared. */
+  private barrierLive = false;
   readonly cover: Uint8Array;
   /** Elevation level 0-9 per tile, row-major. Stored and hashed; line of sight
    *  reads it (E2) and, since T1-A, so does the flow field -- a climb costs
@@ -2283,6 +2348,13 @@ export class Sim {
    *  fold), and the second scan never runs while it is false, so a world with no flagged placement runs exactly the
    *  code it ran before and moves no pin. Never cleared. */
   private civFireLive = false;
+  /** GH-1896 (the lead's ruling of 30 Nov 2026): the aircraft-only end rule's grace, in ticks; 0 is OFF, which every world is until a
+   *  versus annihilation room switches it on (`setAirOnlyRule`). A side whose every living unit is an aircraft (`UnitType.isAir`, the
+   *  authored `mobility.domain`) for this long has lost (`airOnlyLost`); a ground unit anywhere in the window resets it. Config, set once. */
+  private airOnlyGrace = 0;
+  /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
+   *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
+  private readonly airOnlySince = new Int32Array(2).fill(-1);
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -2634,6 +2706,7 @@ export class Sim {
     this.blocked = new Uint8Array(tiles);
     this.boulder = new Uint8Array(tiles);
     this.blockedVehicleMask = this.blocked;
+    this.barrierWheel = new Uint8Array(tiles);
     this.cover = new Uint8Array(tiles);
     this.elevation = new Uint8Array(tiles);
     this.openGrid = new Uint8Array(tiles);
@@ -3015,10 +3088,7 @@ export class Sim {
    */
   setBoulder(x: number, y: number, b: boolean): void {
     const t = y * this.width + x;
-    if (b && !this.hasBoulders) {
-      this.hasBoulders = true;
-      this.blockedVehicleMask = new Uint8Array(this.blocked);
-    }
+    if (b) this.splitVehicleMask();
     this.boulder[t] = b ? 1 : 0;
     this.syncVehicleTile(t);
     this.recomputeFields();
@@ -3040,10 +3110,34 @@ export class Sim {
     return this.fields.length;
   }
 
-  /** Re-derive one tile of the vehicle mask after `blocked` moved under it.
+  /** Re-derive one tile of the vehicle mask after `blocked`, `boulder` or `barrierWheel` moved under it.
    *  A no-op while the mask is still an alias, which is the common case. */
   private syncVehicleTile(t: number): void {
-    if (this.hasBoulders) this.blockedVehicleMask[t] = this.blocked[t] | this.boulder[t];
+    if (this.hasBoulders) this.blockedVehicleMask[t] = this.blocked[t] | this.boulder[t] | this.barrierWheel[t];
+  }
+
+  /**
+   * The vehicle mask stops being an alias of `blocked` and becomes an array of its own (a boulder, or a wheeled barrier,
+   * is about to be written). Idempotent: the first call does the work.
+   *
+   * Done at map load this costs nothing, since no unit follows a field yet. Mid-mission (the first wheeled berm a player
+   * stakes, GH-66 S3) a vehicle that is following a field is following a FOOT field, because `fieldFor` collapses the vehicle
+   * domain onto the foot domain while the masks are one array. Each such unit is moved onto the vehicle field for the same
+   * goal, in ascending entity id, before the mask changes, so the exact incremental repair that follows brings that field
+   * to the new mask: one field per goal, paid once, here. Foot fields are untouched.
+   */
+  private splitVehicleMask(): void {
+    if (this.hasBoulders) return;
+    this.hasBoulders = true;
+    this.blockedVehicleMask = new Uint8Array(this.blocked);
+    if (this.fields.length === 0) return;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0 || this.fieldRef[i] < 0 || this.domainOf(i) !== DOMAIN_VEHICLE) continue;
+      const key = this.fieldGoalKey[this.fieldRef[i]];
+      if (key < 0) continue;
+      const gx = key % this.width;
+      this.fieldRef[i] = this.fieldFor(gx, (key - gx) / this.width, DOMAIN_VEHICLE);
+    }
   }
 
   /** Terrain changed (building raised, removed or levelled): every cached flow
@@ -3202,6 +3296,10 @@ export class Sim {
     // fields describing a map that no longer exists (GH-913 L2 repairs them, so they must stay exact).
     const owner = opts?.owner ?? type.owner;
     if (owner !== -1 && owner !== 0 && owner !== 1) throw new Error(`structure owner ${owner}, expected -1, 0 or 1`);
+    // GH-66 (S1): a wheeled barrier writes `barrierWheel`, never `blocked`. The vehicle mask must be its own array before
+    // the first tile is written, so every vehicle-mask flip below is recorded against the array that holds it.
+    const wheeled = type.barrierWheeled;
+    if (wheeled) this.splitVehicleMask();
     const id = this.structureCount_++;
     const w = this.width;
     let minX = w;
@@ -3219,7 +3317,8 @@ export class Sim {
         this.structureOfTile[t] = id;
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 1;
+        if (wheeled) this.barrierWheel[t] = 1;
+        else this.blocked[t] = 1;
         this.syncVehicleTile(t);
         this.noteFlip(t, footWas, vehWas);
         if (tx < minX) minX = tx;
@@ -3249,6 +3348,7 @@ export class Sim {
       this.stGateTimer[id] = 0;
       this.stGateHold[id] = 0;
       if (type.gate !== null) this.gateLive = true;
+      if (wheeled) this.barrierLive = true;
       // Centroid of the footprint, tile centres.
       this.stCx[id] = fx.add(fx.div(fx.fromInt(sumX), fx.fromInt(tiles.length)), HALF);
       this.stCy[id] = fx.add(fx.div(fx.fromInt(sumY), fx.fromInt(tiles.length)), HALF);
@@ -3308,13 +3408,16 @@ export class Sim {
     this.stHp[s] = 0;
     this.stChargeTicks[s] = 0; // a cancelled site takes any charge on it along (E6 G1)
     this.stChargeBy[s] = -1;
+    const wheeledGone = this.structureTypes[this.stTypeIdx[s]].barrierWheeled;
     this.beginFlips(this.stTiles[s].length);
     let flipped = false;
     try {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 0;
+        // A wheeled barrier never wrote `blocked`: it takes only its own column away (GH-66 S1).
+        if (wheeledGone) this.barrierWheel[t] = 0;
+        else this.blocked[t] = 0;
         // A boulder under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
         this.noteFlip(t, footWas, vehWas);
@@ -3661,8 +3764,21 @@ export class Sim {
     }
     const why = this.footprintRefusal(x, y, 1, 1);
     if (why !== null) return why;
+    // Ids held by unstaked field-works sites need no counting here: `construct` is refused during set-up
+    // (SETUP_REFUSED_KINDS) and a piece is placed only during it, so no site is ever pending (GH-1798).
     if (this.structureCount_ >= MAX_STRUCTURES) return 'no_structure_slot';
     return null;
+  }
+
+  /** Structure ids still free for a NEW structure (GH-1798): the table's room less one id held by every live field-works
+   *  site not yet staked, since `tryStake` will spend one. Ids are never reused (R0.10), so a stake-and-cancel cycle burns
+   *  one for good, and without this the 257th `addStructure` threw out of the tick. Bounded by MAX_SITES; no allocation. */
+  private structureSlotsFree(): number {
+    let held = 0;
+    for (let k = 0; k < MAX_SITES; k++) {
+      if (this.siteAlive[k] === 1 && this.siteStructure[k] < 0) held++;
+    }
+    return MAX_STRUCTURES - this.structureCount_ - held;
   }
 
   /** `fortify`: place the piece if `fortifyReason` allows, and say which in an event. */
@@ -3932,6 +4048,12 @@ export class Sim {
         this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason });
         return;
       }
+      // GH-1798: every structure id is spoken for (built, or held by an unstaked site), so this site could never stake.
+      // Refused here, where the app refunds the charge, as `fortifyReason` refuses a set-up piece.
+      if (this.structureSlotsFree() <= 0) {
+        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_structure_slot' });
+        return;
+      }
       for (let k = 0; k < MAX_SITES; k++) {
         if (this.siteAlive[k] === 0) {
           site = k;
@@ -4104,6 +4226,9 @@ export class Sim {
       if (this.siteDistSq(site, fw, fh, this.posX[i], this.posY[i]) <= BUILD_RANGE_SQ) arrived = true;
     }
     if (!arrived) return -1;
+    // GH-1798 backstop: applyConstruct holds an id for every unstaked site, so no run-time caller can fill the table
+    // under one; if anything ever does, the site waits unstaked (it can still be cancelled) rather than throw out of the tick.
+    if (this.structureCount_ >= MAX_STRUCTURES) return -1;
     const side = this.siteSide[site];
     for (let i = 0; i < this.count; i++) {
       if (this.onPad(i, site, fw, fh) && this.side[i] !== side) return -1;
@@ -4824,6 +4949,54 @@ export class Sim {
   }
 
   /**
+   * GH-1896: switches the aircraft-only end rule on for this world. `graceTicks` of 1,200 is the lead's 60 s. It is a room's config,
+   * set once before the first tick by `buildMatchWorld` for an annihilation versus room and never by a mission, so a campaign world
+   * keeps `airOnlyGrace` at 0 and runs exactly the code it ran before. Refuses a second call with another value and a call mid-match.
+   */
+  setAirOnlyRule(graceTicks: number): void {
+    if (!Number.isInteger(graceTicks) || graceTicks < 1) throw new Error(`setAirOnlyRule: grace ${graceTicks} is not a positive whole number of ticks`);
+    if (this.tickCount !== 0) throw new Error('setAirOnlyRule: the rule is a room\'s config, set before the first tick');
+    if (this.airOnlyGrace !== 0 && this.airOnlyGrace !== graceTicks) throw new Error('setAirOnlyRule: already set to another grace');
+    this.airOnlyGrace = graceTicks;
+  }
+
+  /** GH-1896: the grace in force, 0 while the rule is off. */
+  get airOnlyRule(): number {
+    return this.airOnlyGrace;
+  }
+
+  /**
+   * GH-1896: whether `side` has had only aircraft alive for the whole grace and so has lost by the aircraft-only rule. False with the rule
+   * off, for a side that holds (or has just fielded) a ground unit, and for a side with no unit at all (that is a wipe, and the existing
+   * rule reads it). Read-only, from hashed state.
+   */
+  airOnlyLost(side: 0 | 1): boolean {
+    if (this.airOnlyGrace === 0) return false;
+    const since = this.airOnlySince[side];
+    return since >= 0 && this.tickCount - since >= this.airOnlyGrace;
+  }
+
+  /** GH-1896: the aircraft-only clocks, run once a tick on the state the tick leaves. Two O(N) passes' worth in one loop, only while the rule is on. */
+  private stepAirOnly(): void {
+    let air0 = false;
+    let air1 = false;
+    let ground0 = false;
+    let ground1 = false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0) continue;
+      const s = this.side[i];
+      if (s !== 0 && s !== 1) continue;
+      // A casualty is not a force: a stabilised man never bleeds out, so counting him as a ground unit would hold an aircraft-only side's clock off for ever.
+      if (this.woundState[i] !== WOUND_NONE || this.unitTypes[this.typeIdx[i]].isWounded) continue;
+      if (this.unitTypes[this.typeIdx[i]].isAir) {
+        if (s === 0) air0 = true; else air1 = true;
+      } else if (s === 0) ground0 = true; else ground1 = true;
+    }
+    this.airOnlySince[0] = air0 && !ground0 ? (this.airOnlySince[0] >= 0 ? this.airOnlySince[0] : this.tickCount) : -1;
+    this.airOnlySince[1] = air1 && !ground1 ? (this.airOnlySince[1] >= 0 ? this.airOnlySince[1] : this.tickCount) : -1;
+  }
+
+  /**
    * GH-1438 E6 (the lead's ruling D18, Option A, 18 Nov 2026): mark `id` as a shooter that fires on civilians when it has
    * no target of the fighting sides in reach. Called by `MissionRuntime.spawnPlacement` for a side-1 placement marked
    * `fires_on_civilians`, and by nothing else: it is authored content, never a command, so no `Command` carries it and
@@ -4840,6 +5013,23 @@ export class Sim {
   /** GH-1438 E6: whether `id` is flagged to fire on civilians (`setCivFire`). Read-only. */
   firesOnCivilians(id: number): boolean {
     return this.civFire[id] === 1;
+  }
+
+  /** GH-24, tests only: `'all'` makes stepDetection scan every target for every observer (the pre-grid loop),
+   *  `'grid'` (the default) reads targets from the bucket grid, with cells of 2^`cellShift` tiles. Every choice
+   *  gives the same world bit for bit; the equivalence test (`detection-grid.test.ts`) runs them against each other. */
+  debugDetectionScan(mode: 'grid' | 'all', cellShift = CELL_SHIFT): void {
+    DET_SCAN.set(this, { grid: new DetectionGrid(this.width, this.height, this.capacity, cellShift), all: mode === 'all' });
+  }
+
+  /** GH-24: this Sim's detection grid and switch (DET_SCAN), made on first use: once per Sim, never per tick. */
+  private detectionScan(): DetectionScan {
+    let d = DET_SCAN.get(this);
+    if (d === undefined) {
+      d = { grid: new DetectionGrid(this.width, this.height, this.capacity), all: false };
+      DET_SCAN.set(this, d);
+    }
+    return d;
   }
 
   /** Dev/test hook: remove a unit as if destroyed (sandbox tooling). */
@@ -4874,6 +5064,10 @@ export class Sim {
       this.pendingEvents.push({ kind: 'setupBell', tick: this.tickCount });
       this.resnapBlockedGoals();
     }
+    // GH-1946: men a medic delivered to the field (an evac point, a medevac) count their delay down and rejoin. FIRST in the tick, before
+    // every path that hands a man off (a ground carrier's `stepEvacuation`, an air carrier's lift in `stepAirCarriers` or an unload order in
+    // `applyCommands`), so the tick he is handed off counts nothing on any path and he rejoins EVAC_REJOIN_TICKS ticks later exactly.
+    this.stepRecovery();
     this.applyCommands();
     // GH-1438 E1: directly after the commands and before anything reads `blocked` (digging, detection, movement,
     // the fields), so passability is fixed for the whole tick.
@@ -4939,6 +5133,8 @@ export class Sim {
     // site whose structure fell anywhere in this tick is freed before the next
     // tick's commands can name it.
     this.stepConstruction();
+    // GH-1896: last, on the state this tick leaves. Nothing while the rule is off.
+    if (this.airOnlyGrace > 0) this.stepAirOnly();
     this.tickCount++;
     const out = this.pendingEvents;
     this.pendingEvents = [];
@@ -5566,12 +5762,16 @@ export class Sim {
     // reads `formation` except through this index.
     const tplIdx = this.templateFor(cmd);
     const members: FormationUnit[] = [];
+    // GH-1807: the plain order's origin is the mean of the members' RAW positions, summed in Fx and read once as a tile
+    // (`tileOfMean`), not the mean of each member's floored tile. Flooring each member first, then dividing with
+    // truncation, rounded the origin toward low x and y in BOTH ends of a point-symmetric map, so the half-turned world
+    // framed its group a tile off the exact image and the two ends sat at different slots.
     let sumX = 0;
     let sumY = 0;
     // The same centroid over the members a template places (class not none), for the template branch. Summed in
     // raw Fx and floored ONCE, after the divide (GH-859 P1c): flooring each member's tile first rounds both ends
-    // of a point-symmetric map toward low x and y, so the frame was not end-symmetric. (`sumX`/`sumY`, the plain
-    // order's floored centroid, are left as they are: that is the base game, and touching it moves every pin.)
+    // of a point-symmetric map toward low x and y, so the frame was not end-symmetric. (GH-1807 gave the plain order and
+    // the loose units the same treatment, with a tie rule that is also end-symmetric: `tileOfMean`.)
     let tSumX = 0;
     let tSumY = 0;
     let tCount = 0;
@@ -5620,19 +5820,17 @@ export class Sim {
           ? this.wpY[id * MAX_WAYPOINTS + n - 1]
           : this.goalY[id]
         : this.posY[id];
-      const ix = fx.toInt(fromX);
-      const iy = fx.toInt(fromY);
-      sumX += ix;
-      sumY += iy;
+      sumX += fromX;
+      sumY += fromY;
       // Side 2 (civilians, neutrals) is never placed; class none ignores the order.
       if (tSeen !== null && utype.fmClass !== FM_CLASS_NONE && this.side[id] <= 1 && !tSeen.has(id)) {
         tSeen.add(id);
         if (leaves !== null && loose !== null && fmExcludes(leaves, utype.fmClass)) {
           // Left out: not counted toward `min_members`, not in the template's centroid; the plain grid's own
-          // floored-tile centroid, over these units alone (a separate plain order's), is what frames its rows.
+          // origin (`tileOfMean`), over these units alone (a separate plain order's), is what frames its rows.
           loose.push(member);
-          lSumX += ix;
-          lSumY += iy;
+          lSumX += fromX;
+          lSumY += fromY;
         } else {
           tSumX += fromX;
           tSumY += fromY;
@@ -5770,8 +5968,8 @@ export class Sim {
           ],
           clickX: fgx,
           clickY: fgy,
-          fromX: (lSumX - (lSumX % ln)) / ln,
-          fromY: (lSumY - (lSumY % ln)) / ln,
+          fromX: tileOfMean(lSumX, ln, this.width),
+          fromY: tileOfMean(lSumY, ln, this.height),
           units: loose,
           reserved: reservedOut,
         });
@@ -5797,15 +5995,11 @@ export class Sim {
         ],
         clickX: fgx,
         clickY: fgy,
-        // The tree's integer-divide idiom (`fixed.ts:119`), not a float
-        // divide truncated: subtracting the remainder first leaves a
-        // dividend exactly divisible by `n`, so no float is ever produced
-        // to be rounded on the way past. `Math.trunc` is banned in this
-        // package (invariant 2), and `| 0` would have been bit-identical
-        // here — this says what it means instead of relying on the
-        // dividend staying non-negative and inside 2^31.
-        fromX: (sumX - (sumX % n)) / n,
-        fromY: (sumY - (sumY % n)) / n,
+        // GH-1807: the tile that holds the members' mean position, with an end-symmetric tie (`tileOfMean`): the
+        // half-turned group gets the half-turned origin, so the approach axis and the slot grid are the same frame
+        // turned through the map centre.
+        fromX: tileOfMean(sumX, n, this.width),
+        fromY: tileOfMean(sumY, n, this.height),
         units: members,
         // An order's ids are single-side by construction (a player or a
         // script never mixes sides in one command), so the first member
@@ -6581,7 +6775,7 @@ export class Sim {
         // picked straight back up. `rescue` and `attack` touch only the ids they accept (their
         // branches): a refused order changes nothing (GH-420). Nothing here without wound
         // content.
-        if (this.woundLive && cmd.kind !== 'rescue' && cmd.kind !== 'attack') {
+        if (this.woundLive && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'attack') {
           const park = cmd.kind === 'halt' || cmd.kind === 'setStance' || cmd.kind === 'unload';
           for (const id of cmd.ids) {
             if (id < 0 || id >= this.count || this.unitTypes[this.typeIdx[id]].rescue === null) continue;
@@ -6604,7 +6798,7 @@ export class Sim {
         // GH-859 P1a: any later order takes a unit out of its formation, through the one exit. Not
         // `attack` and `rescue`: a refused order changes nothing (GH-420), so their branches call it
         // for the ids they accept. Behind `fmLive`, so a world with no formation order reads nothing.
-        if (this.fmLive && cmd.kind !== 'attack' && cmd.kind !== 'rescue') {
+        if (this.fmLive && cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend') {
           for (const id of cmd.ids) {
             // A member leaving the ring by any order (smoke, a refused order) leaves its trap too: an
             // ambush stance it holds was the formation's (a stance of its own goes through `setStance`,
@@ -6613,7 +6807,7 @@ export class Sim {
             this.fmForget(id);
           }
         }
-        if (cmd.kind !== 'attack' && cmd.kind !== 'rescue') {
+        if (cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend') {
           for (const id of cmd.ids) {
             if (this.focusTarget[id] >= 0) {
               this.moving[id] = 0;
@@ -6915,6 +7109,14 @@ export class Sim {
           if (!this.rescueGate(id, cmd.target)) continue;
           if (this.fmLive) this.fmForget(id); // GH-859 P1a: an accepted order leaves its formation
           this.beginRescue(id, cmd.target, false);
+        }
+      } else if (cmd.kind === 'tend') {
+        // GH-1946: like `rescue`: before the bare halt `else`, a refused id changes nothing.
+        for (const id of cmd.ids) {
+          if (!this.tendGate(id, cmd.target)) continue;
+          if (this.fmLive) this.fmForget(id);
+          this.beginRescue(id, cmd.target, false); // the same clean-up of every other job ...
+          this.medState[id] = MED_TENDING_ORDERED; // ... then a tend, not a rescue
         }
       } else if (cmd.kind === 'enterTunnel') {
         this.applyEnterTunnel(cmd.ids, cmd.tunnel);
@@ -7227,6 +7429,10 @@ export class Sim {
         } else if (st < 0 || (st !== sFrom && st !== sTo)) {
           rise = BLOCK_RISE;
         }
+      } else if (this.barrierLive && this.barrierWheel[t] !== 0) {
+        // GH-66 (S1): a wheeled barrier is not in `blocked`, so it never occludes (it is `low_profile` by construction,
+        // `barrierFromJson`), but a sight line across it costs the same step of concealment a fence does.
+        if (coverCount < 8) coverCount++;
       }
       if ((this.elevation[t] + rise) * total > lineH) return -1;
       if (this.cover[t] !== 0 && coverCount < 8) coverCount++;
@@ -7743,11 +7949,53 @@ export class Sim {
     return false;
   }
 
+  /**
+   * One observation of `tgt` by `obs` for stepDetection: detectionPair's sight test with the observer's per-call
+   * terms (`sightSq`, `optics`, `lift`) hoisted, and no result object. Writes only (oSide, tgt)'s slots, so the
+   * order of targets inside one observer changes nothing (GH-24).
+   */
+  private observeTarget(obs: number, oSide: number, tgt: number, sightSq: Fx, optics: Fx, lift: number, cap: number): void {
+    // The observer at its window (G1, B6): a garrisoned observer looks out of
+    // the tile nearest the target. detectionFrom puts the target at ITS window.
+    this.eyePoint(obs, this.posX[tgt], this.posY[tgt]);
+    if (!this.detectionFrom(this.eyeX, this.eyeY, sightSq, optics, lift, tgt)) return;
+    const p = this.detP;
+    const k = oSide * cap + tgt;
+    this.seenThisTick[k] = 1;
+    if (p > this.bestObserverP[k]) {
+      this.bestObserverP[k] = p;
+      this.bestObserver[k] = obs;
+    }
+    this.lastSeenX[k] = this.posX[tgt];
+    this.lastSeenY[k] = this.posY[tgt];
+    this.lastSeenValid[k] = 1;
+    const c = this.contact[k];
+    this.contact[k] = fx.add(c, fx.mul(fx.sub(ONE, c), p));
+  }
+
+  /** Unit `i`'s sight radius (Fx tiles): the radius `sightSqOf` squares. */
+  private sightOf(i: number): Fx {
+    const t = this.unitTypes[this.typeIdx[i]];
+    const a = this.garrisonAura(i);
+    if (a === null || a.sightBonus === 0) return t.sight;
+    return fx.add(t.sight, a.sightBonus);
+  }
+
   private stepDetection(): void {
     const cap = this.capacity;
     this.seenThisTick.fill(0);
     this.bestObserver.fill(-1);
     this.bestObserverP.fill(0);
+    // GH-24: targets come from a bucket grid, so an observer reads only the cells its sight can reach. The outer
+    // loop stays the observer loop in ascending id, which is the only order the result depends on (accrual rounds
+    // per step, and bestObserver keeps the first highest p); each target writes only its own (side, target) slot.
+    // The exactness argument is in detection-grid.ts's header.
+    const scan = this.detectionScan();
+    const grid = scan.grid;
+    const gridOn = grid.on && !scan.all;
+    if (gridOn) grid.build(this.count, this.alive, this.tunnelIn, this.garrisonedIn, this.posX, this.posY);
+    const wFx = this.width << 16;
+    const hFx = this.height << 16;
     for (let obs = 0; obs < this.count; obs++) {
       if (this.alive[obs] === 0) continue;
       const oSide = this.side[obs];
@@ -7758,29 +8006,67 @@ export class Sim {
       // ground truth for the spring decision, not contacts, so the ambush
       // still springs; only the first aimed shot waits on a real observation.
       if (this.tunnelIn[obs] >= 0) continue;
-      for (let tgt = 0; tgt < this.count; tgt++) {
-        if (this.alive[tgt] === 0 || this.side[tgt] === oSide) continue;
-        // Underground is unseen: not observed this tick, so an existing
-        // contact decays through the normal ladder to `lost`. This
-        // deliberately DIVERGES from the garrison precedent — a garrisoned
-        // unit stays detectable, which is how selectStructureTarget finds an
-        // occupied building — because earth blocks sight and the trail
-        // contact ladder (tnContact) is meant to be the ONLY channel for
-        // knowing about a tunnel. Do not "fix" the asymmetry.
-        if (this.tunnelIn[tgt] >= 0) continue;
-        const d = this.detectionPair(obs, tgt);
-        if (!d.visible) continue;
-        const k = oSide * cap + tgt;
-        this.seenThisTick[k] = 1;
-        if (d.p > this.bestObserverP[k]) {
-          this.bestObserverP[k] = d.p;
-          this.bestObserver[k] = obs;
+      // Per observer, independent of the target: what detectionPair computes on every call.
+      const sightSq = this.sightSqOf(obs);
+      const optics = this.unitTypes[this.typeIdx[obs]].optics;
+      const lift = this.eyeLift(obs);
+      const ox = this.posX[obs];
+      const oy = this.posY[obs];
+      const gIn = this.garrisonedIn[obs];
+      if (!gridOn || (gIn < 0 && (ox < 0 || oy < 0 || ox >= wFx || oy >= hFx))) {
+        for (let tgt = 0; tgt < this.count; tgt++) {
+          if (this.alive[tgt] === 0 || this.side[tgt] === oSide) continue;
+          // Underground is unseen: not observed this tick, so an existing
+          // contact decays through the normal ladder to `lost`. This
+          // deliberately DIVERGES from the garrison precedent — a garrisoned
+          // unit stays detectable, which is how selectStructureTarget finds an
+          // occupied building — because earth blocks sight and the trail
+          // contact ladder (tnContact) is meant to be the ONLY channel for
+          // knowing about a tunnel. Do not "fix" the asymmetry.
+          if (this.tunnelIn[tgt] >= 0) continue;
+          this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
         }
-        this.lastSeenX[k] = this.posX[tgt];
-        this.lastSeenY[k] = this.posY[tgt];
-        this.lastSeenValid[k] = 1;
-        const c = this.contact[k];
-        this.contact[k] = fx.add(c, fx.mul(fx.sub(ONE, c), d.p));
+        continue;
+      }
+      // The tiles this observer's eye can stand on: its own, or any of its building's (eyePoint).
+      let tx0 = ox >> 16;
+      let ty0 = oy >> 16;
+      let tx1 = tx0;
+      let ty1 = ty0;
+      if (gIn >= 0) {
+        const tiles = this.stTiles[gIn];
+        const w = this.width;
+        tx0 = w;
+        ty0 = this.height;
+        tx1 = -1;
+        ty1 = -1;
+        for (let j = 0; j < tiles.length; j++) {
+          const t = tiles[j];
+          const x = t % w;
+          const y = (t - x) / w;
+          if (x < tx0) tx0 = x;
+          if (x > tx1) tx1 = x;
+          if (y < ty0) ty0 = y;
+          if (y > ty1) ty1 = y;
+        }
+      }
+      grid.box(tx0, ty0, tx1, ty1, reachTiles(this.sightOf(obs)));
+      for (let cy = grid.cy0; cy <= grid.cy1; cy++) {
+        for (let cx = grid.cx0; cx <= grid.cx1; cx++) {
+          const c = grid.cell(cx, cy);
+          const end = grid.start[c + 1];
+          for (let j = grid.start[c]; j < end; j++) {
+            const tgt = grid.items[j];
+            if (this.side[tgt] === oSide) continue;
+            this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
+          }
+        }
+      }
+      // Garrisoned or off-map targets: seen from wherever they are, so every observer reads them.
+      for (let j = 0; j < grid.overflowN; j++) {
+        const tgt = grid.overflow[j];
+        if (this.side[tgt] === oSide) continue;
+        this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
       }
     }
     if (this.fwLive) this.sensorObservations();
@@ -8428,10 +8714,18 @@ export class Sim {
    * garrison nor walk around, cuts through it. Four conditions, and each one is
    * carrying weight:
    *
-   * - it is going somewhere (`moving` with a live field). A defender holding
-   *   his own compound has no goal and so never fires on his own fence — there
-   *   is no notion of who owns a structure for him to appeal to, and this is
-   *   what stands in for it.
+   * - it is going somewhere (`moving` with a live field), or it is an attack-mover
+   *   that has arrived where it was sent (see "standing still" below). A defender
+   *   holding his own compound has no goal and so never fires on his own fence —
+   *   there is no notion of who owns a structure for him to appeal to, and this is
+   *   what stands in for it. GH-1907: until 30 Nov 2026 the code did not do this.
+   *   `moving` and the detour test spared only a unit that HAD a flow field, and
+   *   every other unit fell through to the scan, so a unit nobody ever ordered
+   *   (Free play's opposition, any placement with no stance) cut the neutral wall
+   *   within 2.5 tiles of it at tick 1. It now returns at once for a unit that is
+   *   neither moving nor holding an attack-move.
+   * - it is not an aircraft. A helicopter or a drone does not walk, so no wall is
+   *   in its way; it hovering a tile from a fence cut that fence with its chain gun.
    * - going through would actually help. The flow field already knows the true
    *   cost of walking to the goal around every wall on the map; compare it to
    *   the straight line and the surplus is the detour the terrain imposes.
@@ -8456,6 +8750,12 @@ export class Sim {
     // to appeal to. Breaching on our side is a decision, and there is a
     // `demolish` order to make it with.
     if (this.humanHeldBySide[this.side[i]] === 1) return -1;
+    // GH-1907: an aircraft never breaches (it flies over what a walker must cut through), and a unit that is neither on the move nor
+    // holding an attack-move has no goal and cuts nothing. `attackMove` stays set after an attack-move arrives (stepSweep reads it
+    // for exactly that), which is how an attacker "sent to a blind face" is told from a unit nobody ever ordered; a plain `move`
+    // that has arrived has done what it was sent to do and is idle.
+    if (this.unitTypes[this.typeIdx[i]].isAir) return -1;
+    if (this.moving[i] === 0 && this.attackMove[i] === 0) return -1;
     const w = this.width;
     const ux = this.posX[i] >> 16;
     const uy = this.posY[i] >> 16;
@@ -8476,12 +8776,20 @@ export class Sim {
         const hi = dx < dy ? dy : dx;
         const straight = COST_DIAG * lo + COST_ORTH * (hi - lo);
         if (field.costAt(myTile) <= straight + BREACH_DETOUR_SLACK) return -1;
+      } else if (this.attackMove[i] === 0 && ux === gx && uy === gy) {
+        // GH-1907: no direction out of the tile because it IS the goal tile. A plain move standing on its goal has arrived (its
+        // `moving` flag can outlive the arrival by a tick or more, and a unit halted here to fire keeps it): it is idle, and cuts
+        // nothing. An attack-move on its goal tile is the attacker "sent to a blind face" below. A tile with no direction out that
+        // is NOT the goal is a goal the field cannot reach, which is the case the breach exists for.
+        return -1;
       }
     }
-    // Standing still is not a reason to stop. A unit that has arrived where it
-    // was sent has no field left to consult, and an attacker sent to a blind
-    // face is standing in front of it precisely because somebody wants it
-    // opened. This is the half that makes the wall a battle rather than a
+    // Standing still is not a reason to stop, for a unit that HAS a goal. An
+    // attack-mover that has arrived where it was sent has no field left to
+    // consult, and an attacker sent to a blind face is standing in front of it
+    // precisely because somebody wants it opened. (GH-1907: this half is for an
+    // attack-move only; a unit that was never ordered, or whose plain move is
+    // done, returned above.) This is the half that makes the wall a battle rather than a
     // boundary: routed to a goal, the field always finds the long way round, so
     // an assault that only ever reacts to being stuck never cuts anything.
 
@@ -9453,7 +9761,11 @@ export class Sim {
       if (this.stAlive[struct] === 1 && this.prWillHit[pr] === 1) {
         // Masonry has no facing and no penetration roll: how much a round
         // hurts a building is a property of the round (STRUCT_DAMAGE).
-        const dmg = fx.mul(this.prDamage[pr], STRUCT_DAMAGE[this.prCls[pr]]);
+        let dmg = fx.mul(this.prDamage[pr], STRUCT_DAMAGE[this.prCls[pr]]);
+        // GH-66 (S1): a barrier type's own multiplier, on top. Null for every type that names none, so the damage path
+        // of a world with no `resist` is the line above and nothing else.
+        const resist = this.structureTypes[this.stTypeIdx[struct]].resist;
+        if (resist !== null) dmg = fx.mul(dmg, resist[this.prCls[pr]]);
         this.damageStructure(struct, dmg, this.prShooter[pr]);
       } else {
         this.groundImpact(pr, this.prAimX[pr], this.prAimY[pr]);
@@ -10015,6 +10327,9 @@ export class Sim {
   private evacuateAboard(car: number): void {
     for (let i = 0; i < this.count; i++) {
       if (this.carriedBy[i] !== car || this.alive[i] === 0 || !this.horsDeCombat(i)) continue;
+      // GH-1946: one of the carrier's own side's squad men (`woundParent` >= 0: never a last man, an enemy or a civilian)
+      // is HELD at the field and then rejoins; everyone else leaves alive at once, as ever. Read BEFORE `forgetWounded`.
+      const rejoins = EVAC_REJOIN_TICKS > 0 && this.woundParent[i] >= 0 && this.side[i] === this.side[car] && this.side[i] !== 2;
       this.forgetWounded(i);
       // GH-859 P1a exit, DEFENSIVE (cannot fire): `seat` is the only writer of `carriedBy` and it already
       // forgets, and `applyMove` skips a carried unit, so a carried unit is never in a group.
@@ -10028,6 +10343,13 @@ export class Sim {
       this.removed[i] = 1;
       this.moving[i] = 0;
       this.fieldRef[i] = -1;
+      if (rejoins) {
+        // Where he stands (the carrier's tile when he was delivered) is where the squad choice measures from.
+        this.woundState[i] = WOUND_ADMITTED;
+        this.admittedAt[i] = ADMITTED_AT_FIELD;
+        this.woundTimer[i] = EVAC_REJOIN_TICKS;
+        continue;
+      }
       this.woundState[i] = WOUND_GONE;
       this.pendingEvents.push({ kind: 'woundEvacuated', tick: this.tickCount, entity: i, carrier: car, side: this.side[car] });
     }
@@ -10120,6 +10442,7 @@ export class Sim {
     for (let i = 0; i < n; i++) {
       if (this.woundState[i] !== WOUND_ADMITTED) continue;
       const s = this.admittedAt[i];
+      if (s < 0) continue; // GH-1946: held at the field, `stepRecovery`'s
       if (this.stAlive[s] === 0) {
         this.woundState[i] = WOUND_GONE;
         this.admittedAt[i] = -1;
@@ -10199,7 +10522,28 @@ export class Sim {
    * GONE either way; he never comes back on the board as an entity.
    */
   private dischargePatient(i: number, s: number): void {
-    const postSide = this.aidSideOf(s);
+    this.settleWounded(i, this.aidSideOf(s), this.stCx[s], this.stCy[s]);
+  }
+
+  /**
+   * GH-1946: the field's counterpart of `stepAidPosts`' countdown. Once a tick, after `stepEvacuation`: every man HELD at the
+   * field (ADMITTED with `admittedAt` ADMITTED_AT_FIELD) counts `woundTimer` down and at 0 is settled by the post's own rule
+   * (`settleWounded`), measured from where he was delivered (his position: nothing moves a man who is off the board).
+   * Nothing without wound content, and nothing while the rule is off (`EVAC_REJOIN_TICKS` 0 holds nobody).
+   */
+  private stepRecovery(): void {
+    if (!this.woundLive || EVAC_REJOIN_TICKS <= 0) return;
+    for (let i = 0; i < this.count; i++) {
+      if (this.woundState[i] !== WOUND_ADMITTED || this.admittedAt[i] !== ADMITTED_AT_FIELD) continue;
+      const t = this.woundTimer[i] - 1;
+      this.woundTimer[i] = t;
+      if (t <= 0) this.settleWounded(i, this.side[i], this.posX[i], this.posY[i]);
+    }
+  }
+
+  /** The end of a patient's treatment, wherever it was (`dischargePatient`'s body): `side` the side whose post (or whose
+   *  field delivery) it was, (x, y) where the squad choice measures from. */
+  private settleWounded(i: number, postSide: number, x: Fx, y: Fx): void {
     const side = this.side[i];
     this.woundState[i] = WOUND_GONE;
     this.admittedAt[i] = -1;
@@ -10213,7 +10557,7 @@ export class Sim {
         let bestD = 0;
         for (let q = 0; q < this.count; q++) {
           if (!this.canRejoin(q, side, ti)) continue;
-          const d = distSqFx(fx.sub(this.posX[q], this.stCx[s]), fx.sub(this.posY[q], this.stCy[s]));
+          const d = distSqFx(fx.sub(this.posX[q], x), fx.sub(this.posY[q], y));
           if (squad >= 0 && d >= bestD) continue;
           squad = q;
           bestD = d;
@@ -10353,15 +10697,27 @@ export class Sim {
             // A medic still out on a call with nothing to do (it was routed when the job ended) goes home. DEFENSIVE: a rout
             // forgets the group first, so only a poked test reaches it today.
             if (this.fmLive && this.fmDuty[m] === FM_DUTY_OUT) this.fmReturnHome(m);
-            continue;
+            // GH-1946 (D3): nobody to rescue, so a damaged squad of his side within `tend_radius_tiles` gets him. Never a group member (D8),
+            // and only every TEND_PICK_EVERY ticks, staggered by id.
+            if (r.tendRadiusSq <= 0 || (this.fmLive && this.fmGroup[m] >= 0) || (this.tickCount + m) % TEND_PICK_EVERY !== 0) continue;
+            // A squad this medic gave up walking to is remembered (in his idle `medTarget`) and not picked again until it stops being tendable
+            // (healed, gone): an unreachable patient would otherwise be re-picked every 10 ticks, a 600-tick walk each time, for ever.
+            if (this.medTarget[m] >= 0 && !this.tendable(m, this.medTarget[m])) this.medTarget[m] = -1;
+            const p = this.pickTend(m, r.tendRadiusSq);
+            if (p < 0) continue;
+            this.medTarget[m] = p;
+            this.medTimer[m] = 0;
+            st = MED_TENDING;
+          } else {
+            this.medTarget[m] = w;
+            this.medTimer[m] = 0;
+            st = MED_TO_WOUNDED;
           }
-          this.medTarget[m] = w;
-          this.medTimer[m] = 0;
-          st = MED_TO_WOUNDED;
         }
         this.medState[m] = st;
       }
       if (st === MED_TO_WOUNDED || st === MED_TREATING) this.medicTend(m, r.treatTicks);
+      else if (st === MED_TENDING || st === MED_TENDING_ORDERED) this.medicTendSquad(m, r.radiusSq);
       else this.medicDeliver(m);
     }
   }
@@ -10524,6 +10880,112 @@ export class Sim {
       return;
     }
     this.medicIdle(m); // treat-only (no seat), or his seats are full: done with him
+  }
+
+  /** GH-1946: the hp a squad can be healed up to: its type's hp, less the share of every man it has lost (the ceiling `stepUpkeep`'s regen and
+   *  a medic's aura both stop at, `heal_cap` 1.0). */
+  private tendCeiling(p: number): Fx {
+    const type = this.unitTypes[this.typeIdx[p]];
+    const up = this.figuresUp[p];
+    return this.woundLive && up < type.figures ? scaleDown(type.hp, up, type.figures) : type.hp;
+  }
+
+  /** GH-1946: may medic `m` tend squad `p` now -- a living friendly FOOT unit that is not a wounded or down, not carried, garrisoned or underground, and
+   *  below its ceiling. (Not a quiet-ness test: an ordered tend ignores a recent hit.) */
+  private tendable(m: number, p: number): boolean {
+    if (p < 0 || p >= this.count || p === m || this.alive[p] === 0 || this.side[p] !== this.side[m]) return false;
+    if (this.woundState[p] !== WOUND_NONE || this.carriedBy[p] >= 0 || this.garrisonedIn[p] >= 0 || this.tunnelIn[p] >= 0) return false;
+    const t = this.unitTypes[this.typeIdx[p]];
+    if (t.isWounded || t.isAir || t.moveDomain !== DOMAIN_FOOT || t.swarm !== null) return false;
+    return this.hp[p] < this.tendCeiling(p);
+  }
+
+  /** GH-1946: the `tend` order's gate for one id: a medic with the job in its data, free of passengers, not routed, aboard nothing. */
+  private tendGate(id: number, p: number): boolean {
+    if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
+    const r = this.unitTypes[this.typeIdx[id]].rescue;
+    if (r === null || r.tendRadiusSq <= 0) return false;
+    if (this.routed[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0 || this.passengers[id] > 0) return false;
+    return this.tendable(id, p);
+  }
+
+  /** GH-1946: the app's read of the `tend` gate, so the click and the sim's refusal cannot drift (as `canRescue`). Read-only. */
+  canTend(id: number, target: number): boolean {
+    return this.tendGate(id, target);
+  }
+
+  /** GH-1946: is squad `p` some other living medic's tend job? */
+  private tendClaimedByOther(p: number, m: number): boolean {
+    for (let o = 0; o < this.count; o++) {
+      if (o === m || this.alive[o] === 0 || this.medTarget[o] !== p) continue;
+      const st = this.medState[o];
+      if (st === MED_TENDING || st === MED_TENDING_ORDERED) return true;
+    }
+    return false;
+  }
+
+  /**
+   * GH-1946 (D3): the damaged squad an idle medic walks to of his own accord, or -1. Within `radiusSq` of him, `tendable`, quiet for TEND_QUIET_TICKS
+   * (D7: nobody walks into fire for a headache), not another medic's job. Lowest `hp / ceiling` first (Q16.16 `fx.div`, never a float), then nearest,
+   * then lowest id (the scan order and a strict `<`). No RNG.
+   */
+  private pickTend(m: number, radiusSq: Fx): number {
+    const mx = this.posX[m];
+    const my = this.posY[m];
+    let best = -1;
+    let bestR = 0;
+    let bestD = 0;
+    for (let p = 0; p < this.count; p++) {
+      if (!this.tendable(m, p)) continue;
+      if (this.tickCount - this.lastDamagedTick[p] < TEND_QUIET_TICKS) continue;
+      const d = distSqFx(fx.sub(this.posX[p], mx), fx.sub(this.posY[p], my));
+      if (d > radiusSq) continue;
+      if (p === this.medTarget[m]) continue; // the one he gave up on
+      const ratio = fx.div(this.hp[p], this.tendCeiling(p));
+      if (best >= 0 && (ratio > bestR || (ratio === bestR && d >= bestD))) continue;
+      if (this.tendClaimedByOther(p, m)) continue;
+      best = p;
+      bestR = ratio;
+      bestD = d;
+    }
+    return best;
+  }
+
+  /**
+   * GH-1946: one tick of medic `m` going to, then standing beside, his `medTarget` squad. Rescue wins: an AUTOMATIC tend is dropped the moment a
+   * wounded man is pickable; an ORDERED one is not. A patient that is healed, gone, down or taken aboard ends it. On the way an automatic tend gives
+   * up after TEND_WALK_GIVE_UP_TICKS and when the patient is hit (D7). In reach (TEND_STAND_SQ) he stops and stays: stationary, so his aura heals.
+   * He moves only by `medicGoTo`, never a position write.
+   */
+  private medicTendSquad(m: number, radiusSq: Fx): void {
+    const p = this.medTarget[m];
+    const ordered = this.medState[m] === MED_TENDING_ORDERED;
+    if (!this.tendable(m, p) || this.passengers[m] > 0) {
+      this.medicIdle(m);
+      return;
+    }
+    if (!ordered && this.pickWounded(m, radiusSq) >= 0) {
+      this.medicIdle(m);
+      return;
+    }
+    const d = distSqFx(fx.sub(this.posX[p], this.posX[m]), fx.sub(this.posY[p], this.posY[m]));
+    if (d > TEND_STAND_SQ) {
+      if (!ordered) {
+        if (this.tickCount - this.lastDamagedTick[p] < TEND_QUIET_TICKS || ++this.medTimer[m] > TEND_WALK_GIVE_UP_TICKS) {
+          const gaveUp = this.tickCount - this.lastDamagedTick[p] >= TEND_QUIET_TICKS; // a walk that ran out, not a hit
+          this.medicIdle(m);
+          if (gaveUp) this.medTarget[m] = p; // remembered: see stepMedics' idle branch
+          return;
+        }
+      }
+      this.medicGoTo(m, this.posX[p], this.posY[p]);
+      return;
+    }
+    // In reach: he stops where he is and stays, so the aura applies.
+    this.moving[m] = 0;
+    this.fieldRef[m] = -1;
+    if (!this.fmOnCall(m)) this.wpCount[m] = 0;
+    this.medTimer[m] = 0;
   }
 
   /** GH-707 Task 5: one tick of medic `m` carrying -- to `deliveryTarget`, or holding. */
@@ -10825,7 +11287,8 @@ export class Sim {
       const ny = uy + dy;
       if (nx < 0 || ny < 0 || nx >= this.width || ny >= this.height) continue;
       const t = ny * this.width + nx;
-      if (this.blocked[t] === 0) continue;
+      // GH-66 (S1): a wheeled barrier's tile is not in `blocked`, but it gives the same directional cover a sandbag wall does.
+      if (this.blocked[t] === 0 && !(this.barrierLive && this.barrierWheel[t] !== 0)) continue;
       const s = this.structureOfTile[t];
       if (s < 0 || this.stAlive[s] === 0) continue;
       const type = this.structureTypes[this.stTypeIdx[s]];
@@ -11177,6 +11640,15 @@ export class Sim {
     const slots = this.unitTypes[this.typeIdx[car]].transportSlots;
     if (slots === 0 || this.passengers[car] >= slots) return false;
     return this.seatEligible(car, id, atSpawn);
+  }
+
+  /**
+   * GH-2206: would `car` seat `id` if it had room? `seatEligible` itself, for a caller that CHOOSES a carrier
+   * (`CivilianFlight`), so the choice asks the seating rule and never sends a rider to a seat that refuses him (a medic
+   * team's stretcher, `can_carry: ["wounded"]`, for a fleeing resident). A pure read: it changes nothing.
+   */
+  wouldSeat(car: number, id: number): boolean {
+    return this.seatEligible(car, id, false);
   }
 
   /** `canSeat` without the count of free seats: may `id` ride in `car` if there were room? Also the
@@ -12656,14 +13128,17 @@ export class Sim {
     // A charge against a wall that fell some other way goes with it (E6 G1).
     this.stChargeTicks[s] = 0;
     this.stChargeBy[s] = -1;
-    const rubble = this.structureTypes[this.stTypeIdx[s]].rubbleCover;
+    const fallen = this.structureTypes[this.stTypeIdx[s]];
+    const rubble = fallen.rubbleCover;
     this.beginFlips(this.stTiles[s].length);
     let flipped = false;
     try {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 0;
+        // A wheeled barrier never wrote `blocked` (GH-66 S1); its collapse takes only its own column away.
+        if (fallen.barrierWheeled) this.barrierWheel[t] = 0;
+        else this.blocked[t] = 0;
         // A collapsed building leaves rubble a vehicle can cross; a boulder
         // under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
@@ -13585,12 +14060,18 @@ export class Sim {
    * the tick it came out of a carrier (against every body). None of these can be a pair of participants until a
    * foot type declares a footprint: no shipped type with one can embark, none is a medic, and none is a casualty.
    */
+  /** GH-1946: is `m` a medic WORKING on `t` (any job but idle)? An idle medic's `medTarget` holds the squad it gave up on (the tend give-up memory),
+   *  which must not keep the pair exempt from separation: a squad he abandoned is an ordinary body again. */
+  private medWorksOn(m: number, t: number): boolean {
+    return this.medTarget[m] === t && this.medState[m] !== MED_IDLE;
+  }
+
   private sepExempt(i: number, j: number): boolean {
     return (
       this.boardGoal[i] === j ||
       this.boardGoal[j] === i ||
-      this.medTarget[i] === j ||
-      this.medTarget[j] === i ||
+      this.medWorksOn(i, j) ||
+      this.medWorksOn(j, i) ||
       this.sepOff[i] === 1 ||
       this.sepOff[j] === 1
     );
@@ -14318,11 +14799,25 @@ export class Sim {
       h = hashArray(h, this.stGateTimer);
       h = hashArray(h, this.stGateHold);
     }
+    // GH-66 (S1): the wheeled-barrier column, the deferred fold (`gateLive`'s shape). Nothing, no marker and no length
+    // word, is folded before a wheeled barrier is raised, so no golden, versus, net or economy pin moves. The vehicle mask
+    // itself is derived (`blocked | boulder | barrierWheel`) and stays out of the hash, as it always has.
+    if (this.barrierLive) {
+      h = hashWord(h, 0x42520066); // 'BR' GH-66
+      h = hashArray(h, this.barrierWheel);
+    }
     // GH-1438 E6: the civilian-fire flags, the deferred fold. Nothing before the first flag is set, so no golden,
     // versus, net or economy pin moves.
     if (this.civFireLive) {
       h = hashWord(h, 0x43460438); // 'CF' GH-1438
       h = hashArray(h, this.civFire);
+    }
+    // GH-1896: the aircraft-only clocks, the deferred fold: nothing (no marker, no length word) while the rule is off, so no golden,
+    // single-player, mission or witness pin moves; a versus annihilation room folds the grace and both clocks.
+    if (this.airOnlyGrace > 0) {
+      h = hashWord(h, 0x414f4c31); // 'AOL1' GH-1896
+      h = hashWord(h, this.airOnlyGrace);
+      h = hashArray(h, this.airOnlySince);
     }
     // Field works (#277), D1: the FW state block is folded only once `fwLive`
     // is set, and NOTHING at all is folded before that -- no marker, no length

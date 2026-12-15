@@ -1,6 +1,6 @@
 # Roaring Lions
 
-A real-time strategy game in the Command & Conquer tradition, played in your browser. You command the 401st "Ari'im" Brigade of the Kedem Defense Forces (KDF) through a campaign across the fictional Sahar Basin, or take the field against a friend or a basic computer opponent. It is inspired by modern Middle East conflicts; every place, faction and person in it is fictional.
+A real-time strategy game in the Command & Conquer tradition, played in your browser. You command the 401st "Ari'im" Brigade of the Kedem Defense Forces (KDF) through a campaign across the fictional Sahar Basin, or take the field against a friend or a basic computer opponent. Every place, faction and person in the game is fictional.
 
 Its distinguishing claim is that combat **simulates real engagement odds** instead of trading hit points. A shot has to be seen, has to hit, has to get through the armour, and then damages a component. Cover and suppression decide fights more than raw damage does. Information, initiative and restraint are the scarce things: every mission scores your **Conduct**, and civilian harm, ruined protected buildings and wasteful ordnance cost you.
 
@@ -21,7 +21,7 @@ On first launch an opening cinematic plays. Skip it at any time; Settings can re
 | Entry | What it is |
 |---|---|
 | **Start** / **Continue** | Jumps to the next mission of the campaign (the tutorial first). |
-| **Campaign** | The campaign map: three fronts, 39 missions. |
+| **Campaign** | The campaign map: three fronts, 48 missions. |
 | **Brigade** | The garage and the Stores: your units, their upgrades, what unlocks what. |
 | **Play with a friend** | Open or join a one-versus-one room, or play a basic computer opponent. |
 | **free play, any map** | Walk any listed map with a full task force, no mission needed. |
@@ -68,15 +68,15 @@ You play a KDF officer, Shai Hammai, from a dawn siege to the end of the war, wi
 
 | Front | Enemy doctrine | Towns (missions) |
 |---|---|---|
-| **The Marj Strip** | Ashwar Front: tunnels, IEDs, ambush, human terrain | Beit Sahwan (5), Qasr Liwan (5), Khan Rafid (3), Deir Amun (3), Bir Tarsha (5) |
+| **The Marj Strip** | Ashwar Front: tunnels, IEDs, ambush, human terrain | Beit Sahwan (5), Qasr Liwan (5), Khan Rafid (4), Deir Amun (3), Bir Tarsha (5), Jurf Nadi (4), Mina Sahil (4) |
 | **Sur** | Sarim Brigades: rockets, anti-tank missiles, standoff | Tel Marum (3), Qarn Hadid (3), Umm Zeitoun (4) |
 | **Naharin** | Rif Cells: technicals, raids, mobility; wet ground and rain | Wadi Halam (5), Ein Qasab (3) |
 
-The war opens with *First Light* in Beit Sahwan. Bir Tarsha opens after Deir Amun III, Sur after Bir Tarsha V, Naharin after Umm Zeitoun IV, and Ein Qasab after Wadi Halam III. Each mission is meant to take five to seven minutes and has a time limit; running out with a primary objective open is a defeat. The tutorial, *Working Up*, is the fortieth mission file and sits outside the map.
+The war opens with *First Light* in Beit Sahwan. Bir Tarsha opens after Deir Amun III, Sur after Bir Tarsha V, Naharin after Umm Zeitoun IV, Ein Qasab after Wadi Halam III, Jurf Nadi, the return to the Marj, after Wadi Halam V, and Mina Sahil, the last town, after Jurf Nadi IV. Each mission is meant to take five to seven minutes and has a time limit; running out with a primary objective open is a defeat. The tutorial, *Working Up*, is the forty-ninth mission file and sits outside the map.
 
 - **Deploy.** Before a mission you pick which veterans fill its slots. Units keep a service record, and veterans aim better and resist suppression.
 - **Objectives.** Locate, hold for a time, survive until relief, capture, eliminate a target, evacuate civilians, collapse a tunnel, raze a building, or destroy everything.
-- **Held ground pays.** Eighteen missions (in Beit Sahwan, Bir Tarsha, Qasr Liwan, Deir Amun, Ein Qasab, Khan Rafid, Qarn Hadid, Tel Marum, Umm Zeitoun and Wadi Halam) have income zones: ground you hold alone pays logistics each minute, and an enemy inside pays nobody.
+- **Held ground pays.** Twenty-five missions (in Beit Sahwan, Bir Tarsha, Jurf Nadi, Mina Sahil, Qasr Liwan, Deir Amun, Ein Qasab, Khan Rafid, Qarn Hadid, Tel Marum, Umm Zeitoun and Wadi Halam) have income zones: ground you hold alone pays logistics each minute, and an enemy inside pays nobody.
 - **Conduct and stars.** Every mission scores Conduct from 0 to 100. A win earns one star; a second for Conduct above the mission's floor; a third for completing every secondary objective that counts toward it (only secondaries flagged as carrying do), so a mission with none tops out at two stars. The debrief lists each Conduct deduction by reason, your losses by name, and the credit payout.
 - **Why a unit died.** The debrief says how each named loss fell (penetrated through the rear by a named gun, shot, burned down, struck by a one-way charge), and the card of the unit that takes its slot repeats it. When the events cannot say how, it names only who, not a guess.
 - **Wounded men.** An infantryman who falls may go down wounded instead of dying. He bleeds out unless a medic reaches him, and nobody fires on him. Most missions loan you a Nemala Medic Team, and rescuing a wounded man, enemy or civilian, earns Conduct.
@@ -136,13 +136,13 @@ Campaign wins pay **credits**: 100 for the win, 40 per carrying secondary object
 
 Spend credits in the **garage** (Brigade on the menu): unlock a unit you have not yet earned, or upgrade it. Most units have three tracks, **armour**, **sensors** and **firepower**, each with up to three tiers, and a bought tier applies to every unit of that type. The Rifle Squad's armour tiers cost 115, 175 and 250 credits. Turn each model in a close-up and read its specification before buying.
 
-**Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 100 for finishing the campaign) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the real-money coin packs are switched off), and the Stores has no cosmetics yet. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, and that a coin-bought unit can be used in a match against another player too, through a "Bring your brigade" room, where each player fields what they own, coin buys included. The standard kit stays equal: it fields nothing from either brigade. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
+**Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 100 for finishing the campaign) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the game is bought once and nothing in it is sold for money, so there are no coin packs), and the Stores has no cosmetics. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, for the campaign. A match against another player fields the standard kit for both sides: nothing from either brigade, earned or bought. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
 
 An optional **account** (Sign in / Sign up on the menu) keeps your campaign, brigade and coins on a server instead of in one browser, and shows your coin balance and its history on the profile page. It is on in the live build when the host has opened sign-in; without an account everything stays in your browser, and the brigade survives **New campaign** either way.
 
 ## Free play
 
-Free play (menu, *free play, any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 48 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
+Free play (menu, *free play, any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 56 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
 
 | Option | Adds |
 |---|---|
@@ -187,6 +187,7 @@ Both of you need the same version of the game: reload the page if the room repor
 | Milh Flats, Bir Milh | 48 x 48 | no | Destroy the camp, Points race |
 | Milh Flats (large) | 96 x 96 | no | Points race, Capture the flag |
 | Rujm Sawda, The Black Cairn | 80 x 80 | no | Points race, Capture the flag |
+| The Long Crest | 96 x 96 | no | none (annihilation only) |
 
 In a KDF-against-Sarim room only annihilation is offered, except *Destroy the camp*, which both Wadi Tarfan maps also offer there. *Destroy the camp* razes the enemy camp before they raze yours. *Capture the flag* means holding the enemy flag ground, alone, for a set time before they hold yours. A points race is won on points from held ground and kills.
 
@@ -201,8 +202,8 @@ In a KDF-against-Sarim room only annihilation is offered, except *Destroy the ca
 - Each of you sees only what your own side sees. Enemy fire from fog draws no tracer, and a hidden enemy cannot be selected.
 - `Esc` pauses: three pauses each, 90 seconds each, and only the player who paused can resume early.
 - If a window reloads or drops, it rejoins by itself and catches up; the other shows "Waiting for ..." while it does. A seat that stays gone for 60 seconds forfeits.
-- A match ends when its win condition is met, when a force has no armed unit left, when someone surrenders, leaves or forfeits by disconnecting, or at the time cap: 25 minutes, 35 on Rujm Sawda and the two 96 x 96 maps. At the cap the larger surviving force wins.
-- **Bring your brigade** is a host toggle, for friends only: each of you fields the upgrades you have bought. The default is the same standard kit for both.
+- A match ends when its win condition is met, when a force has no armed unit left, when someone surrenders, leaves or forfeits by disconnecting, or at the time cap: 25 minutes, 35 on Rujm Sawda and the three 96 x 96 maps. At the cap the larger surviving force wins.
+- **The kit** is the same standard kit for both players. Nothing from either brigade, earned or bought, goes into a match.
 - Formations (`r` `t` `y`) work in a room, except in the Tel Marum match with camps and income.
 - If the two simulations ever disagree, the match is halted and marked void, never silently patched up.
 
@@ -255,7 +256,7 @@ The live build sends play telemetry (session, mission, campaign and brigade even
 
 ## For contributors
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CLAUDE.md`](CLAUDE.md) first, and [`docs/GDD.md`](docs/GDD.md) for what the game is. The programme ledger is [`docs/HANDOVER.md`](docs/HANDOVER.md).
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CLAUDE.md`](CLAUDE.md) first, and [`docs/GDD.md`](docs/GDD.md) for what the game is. [`docs/HANDOVER.md`](docs/HANDOVER.md) points to where the programme state lives.
 
 **Branches.** Every pull request targets **`dev`**, the integration branch. **`main` is production** (the live site deploys from it) and moves only through a weekly promotion pull request that the project lead approves; merge `origin/dev`, not `origin/main`, when you refresh a branch.
 
@@ -274,6 +275,8 @@ pnpm validate:meshes    # the art gate (needs Blender)
 pnpm validate:audio
 pnpm balance            # headless battle simulation against the combat targets
 pnpm playtest           # a scripted plan must win every campaign mission
+pnpm versus:factor      # report only: a versus lane game with seat, spawn order and side index pulled apart
+pnpm versus:twin        # report only: the first tick the sim stops being half-turn equivariant on a symmetric map
 pnpm build              # production build, what the Cloudflare Worker serves
 ```
 

@@ -110,7 +110,7 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
       // his back (249 samples inside) and the RPG's arms crossed his chest
       // (344-379 arm vertices inside, against 223/281 before).
       // A Spike is the exception (spike-walk, 6 Oct): its importer seat IS
-      // the aim, so the hold carries it too (`SPIKE_CARRY_REAR`).
+      // the aim, so the hold carries it too (`SPIKE_CARRY`, on the shoulder).
       const ownsCarry = c.hold.kind === 'rifle' || c.hold.kind === 'spike';
       const aim = !ownsCarry && AIM_CLIPS[name] === 0 ? undefined : AIM_CLIPS[name];
       const times = c.hold.hands ? denseTimes(keyTimes(tracks, `${p}_spine`)) : keyTimes(tracks, `${p}_spine`);

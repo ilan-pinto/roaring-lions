@@ -14,6 +14,7 @@ import { NOT_ON_LINE, TICKS_PER_SECOND, fx, conductAtLeast, isBoughtOnly, starsE
 import type { KitLevel } from '@lions/data';
 import { gateSentence } from '../gate-sentence';
 import { t } from '../i18n/t';
+import type { IconBranch } from './kit-sign';
 import type { RoleBucket } from './role';
 
 /** A type the player may build, as the dock needs it. Assembled in `main.ts`,
@@ -48,6 +49,8 @@ export interface DockUnit {
   blurb?: string;
   /** The type's kit level this mission (plan 2b) -- main.ts's kitLevelOf, the same read the chips and the card make. Absent or 0: no sign. */
   kit?: KitLevel;
+  /** GH-1384: the branches the kit's sign splits its corner star for (`KitSummary.branches`); absent or empty draws today's star. */
+  kitBranches?: readonly IconBranch[];
   /** The campaign gate, structured -- the same `kdfUnlockGate(u)` `main.ts` already
    *  hands `MissionRuntime`'s own `unitInfo`. `lockLabel`/`tileState` read this
    *  directly through `gateSentence` rather than parsing the runtime's own
@@ -296,6 +299,22 @@ export function tileState(
     capped: null,
     queue: queueFor(view, unit.id),
   };
+}
+
+/**
+ * The feed note for a build the runtime's pre-check (`canBuild`) refused after
+ * the lock and the cap had their say (error-states K-10). A purse short of the
+ * price names both numbers; anything else (the mission has ended, a named camp
+ * fell between the tile's paint and the click) is worded without blaming
+ * logistics, because the purse was not what refused it. Built from the same
+ * `logistics` the tile's `affordable` reads, so the note and the dimmed tile
+ * cannot disagree. `name` arrives already escaped.
+ */
+export function refusedBuildNote(unit: DockUnit, view: Pick<DockView, 'logistics'>, name: string): string {
+  if (view.logistics < unit.logistics) {
+    return t('dock.note.cannotAfford', { name, cost: unit.logistics, have: view.logistics });
+  }
+  return t('dock.note.notAccepted', { name });
 }
 
 /**

@@ -2704,7 +2704,7 @@ On the deployed URL with `?tester=ilan`:
 
 - [ ] **Step 4: Close out**
 
-Tick the finished tasks on GH #218, flip the WP-T1 rows on the Gamification Plan page (`https://claude.ai/artifact/QkdQFY7MfZkRSjUgTrcSVF`), and tell the execution-plan session so `docs/HANDOVER.md` and the Execution Plan page move with it.
+Tick the finished tasks on GH #218, flip the WP-T1 rows on the Gamification Plan page (the lead's plan page, private), and tell the execution-plan session so `docs/HANDOVER.md` and the Execution Plan page move with it.
 
 ---
 

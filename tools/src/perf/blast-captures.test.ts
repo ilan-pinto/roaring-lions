@@ -10,10 +10,15 @@ import {
   LAYER_FLOORS,
   SAMPLE_MS,
   SHORT_LADDER_MS,
+  annotateReadings,
   cameraTileOf,
+  edgeScanAges,
+  edgeScanSchedule,
+  edgeSpreadLines,
   floorLine,
   killedTargetMustSurvive,
   layerVerdict,
+  type LayerReading,
   readingAccepted,
   subjectVotesOn,
   subjectRunsLayer,
@@ -561,5 +566,77 @@ describe('the muzzle witness (fix round 1)', () => {
   it('centres on the blast tile when no camera tile is given', () => {
     expect(cameraTileOf({ x: 6, y: 3 })).toEqual([6, 3]);
     expect(cameraTileOf({ x: 6, y: 3, cameraAt: [4, 3] })).toEqual([4, 3]);
+  });
+});
+
+// GH-1785: the mbt_lavi bloom reading is bimodal on Metal (1223 px against 46386 px, floor 1770). The cause is not named yet; these are the
+// pure parts of the instrumentation that lets ONE Mac run name it. Every reading records the rung it was taken at, the FX age and hit-stop it
+// really carried, and the step jump; `--edge-scan=<ms>` (toggles-only) also reads each layer one step either side of its rung. The neighbours
+// are INFORMATION, never a verdict: a scan reading must not be able to fail a run, or the instrument would grow a new way to be red.
+describe('the edge scan (GH-1785)', () => {
+  it('reads a layer at its rung and one step either side, only where the loop can still reach', () => {
+    expect(edgeScanAges(200, 32, 93)).toEqual([168, 200, 232]);
+    // The step jump already put the clock at 180, so 168 is behind it and is dropped; the rung itself is always kept.
+    expect(edgeScanAges(200, 32, 180)).toEqual([200, 232]);
+    expect(edgeScanAges(200, 32, 250)).toEqual([200]);
+    // A step of 0 is the scan off: the rung alone.
+    expect(edgeScanAges(200, 0, 93)).toEqual([200]);
+  });
+
+  it('merges every layer\'s ages into one ascending schedule, marking which reading is the real rung', () => {
+    const sched = edgeScanSchedule(new Map([['bloom', 200], ['blast-light', 100], ['decals', 200]]), 32, 50);
+    expect(sched.map((e) => e.ms)).toEqual([68, 100, 132, 168, 200, 232]);
+    const at200 = sched.find((e) => e.ms === 200);
+    expect(at200?.layers.map((l) => [l.layer, l.primary]).sort()).toEqual([['bloom', true], ['decals', true]]);
+    // 132 is blast-light's +32 and 168 is bloom's and decals' -32: scan entries, not primary.
+    expect(sched.find((e) => e.ms === 132)?.layers).toEqual([{ layer: 'blast-light', primary: false }]);
+    expect(sched.find((e) => e.ms === 168)?.layers.every((l) => !l.primary)).toBe(true);
+  });
+
+  it('annotates the readings a rung produced with where and when they were taken, and never lets a neighbour fail the run', () => {
+    const mk = (ok: boolean): LayerReading => ({ subject: 'mbt_lavi', layer: 'bloom', available: true, diffPixels: 1223, meanAbsChannelDelta: 0.4, over: false, voted: true, ok, note: 'BELOW FLOOR' });
+    const readings = [mk(true), mk(false), mk(false)];
+    // Only the readings pushed AFTER index 1 belong to this rung; the first is an earlier rung's and is left exactly as it was.
+    annotateReadings(readings, 1, { rungMs: 232, primaryRungMs: 200, fxAgeMs: 228.5, hitStopMs: 0, stepJumpMs: 93.2 });
+    expect(readings[0]).toEqual(mk(true));
+    expect(readings[1]).toMatchObject({ rungMs: 232, fxAgeMs: 228.5, hitStopMs: 0, stepJumpMs: 93.2, scan: true, ok: true });
+    expect(readings[1].note).toMatch(/^edge scan \+32 ms, not judged: BELOW FLOOR/);
+    expect(readings[2]).toMatchObject({ scan: true, ok: true });
+    // The primary rung keeps its verdict: a real FAIL stays a FAIL.
+    const primary = [mk(false)];
+    annotateReadings(primary, 0, { rungMs: 200, primaryRungMs: 200, fxAgeMs: 200, hitStopMs: 0, stepJumpMs: 93.2 });
+    expect(primary[0]).toMatchObject({ rungMs: 200, ok: false });
+    expect(primary[0].scan).toBeUndefined();
+    expect(primary[0].note).toBe('BELOW FLOOR');
+  });
+
+  it('prints the scan as one line a layer with the spread, so a reading that is a cliff edge is visible in one run', () => {
+    const r = (rungMs: number, diffPixels: number, fxAgeMs: number): LayerReading => ({ subject: 'mbt_lavi', layer: 'bloom', available: true, diffPixels, meanAbsChannelDelta: 1, over: true, voted: true, ok: true, note: '', rungMs, fxAgeMs, hitStopMs: 0, stepJumpMs: 93.2, scan: rungMs !== 200 ? (true as const) : undefined });
+    const lines = edgeSpreadLines([r(168, 46000, 164.2), r(200, 46386, 196.1), r(232, 1223, 228.0)]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('mbt_lavi / bloom');
+    expect(lines[0]).toContain('168 ms (FX 164.2): 46000 px');
+    expect(lines[0]).toContain('232 ms (FX 228.0): 1223 px');
+    expect(lines[0]).toContain('spread 37.9x');
+    // A layer with one reading (no scan) prints nothing; a zero in the set is a spread with no finite ratio, said plainly.
+    expect(edgeSpreadLines([r(200, 5, 200)])).toEqual([]);
+    expect(edgeSpreadLines([r(168, 0, 164), r(200, 900, 196)])[0]).toContain('spread inf');
+  });
+
+  // The loop that drives the scan is page code and runs only on a machine with a browser, so it is pinned as source, the way the repo pins other
+  // wiring it cannot execute in a unit test: a scan that is not stamped, or that may be asked for outside toggles-only, would report nothing true.
+  describe('the wiring in the capture loop', () => {
+    const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'blast-captures.ts'), 'utf8');
+    it('stamps every toggle reading with the renderer\'s own FX age and hit-stop (read, not recomputed)', () => {
+      expect(src).toContain('const fx = await readFxState(page, trigger.fxBaseMs);');
+      expect(src).toContain('annotateReadings(layerReadings, from, { rungMs: ms, primaryRungMs, fxAgeMs: fx.fxAgeMs, hitStopMs: fx.hitStopMs, stepJumpMs });');
+    });
+    it('refuses `--edge-scan` without `--toggles-only`, and is off unless asked for', () => {
+      expect(src).toContain('if (edgeScanMs > 0 && !togglesOnly) throw new Error');
+      expect(src).toContain("const edgeScanMs = has('edge-scan') ? 32 : Number(arg('edge-scan', '0'));");
+    });
+    it('ends the toggles-only loop on the last LADDER rung only when no scan is running (a scan reads past it)', () => {
+      expect(src).toContain('if (scanSchedule === null && ms >= lastRung) break;');
+    });
   });
 });

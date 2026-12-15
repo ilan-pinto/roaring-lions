@@ -95,7 +95,9 @@ export function foldVignetteShaders(vertex: string, fragment: string): { vertex:
     .replace(UNIFORM_ANCHOR, `${UNIFORM_ANCHOR}\n${UNIFORMS_GLSL}${HALF_GLSL}`)
     .replace(
       APPLY_ANCHOR,
-      `${FALLOFF_GLSL}  gl_FragColor.rgb = roundTripHalf(gl_FragColor.rgb) * (1.0 - uVigStrength * vigV);\n}`
+      // GH-1705 A1: alpha 1, on every preset. The FX write their transmittance into the scene alpha, `medium` and `low` have no AO
+      // pass to consume it, and the legacy canvas is `alpha: true`: without this the page would show through the smoke.
+      `${FALLOFF_GLSL}  gl_FragColor.rgb = roundTripHalf(gl_FragColor.rgb) * (1.0 - uVigStrength * vigV);\n  gl_FragColor.a = 1.0;\n}`
     );
   // GLSL ES 3.00, ported mechanically from the stock ES 1.00 source.
   return {

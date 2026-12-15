@@ -100,7 +100,7 @@
         "earned": { "$ref": "#/$defs/count" },
         "unlocks": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/unitId" } },
         "tiers": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/tier" } },
-        "item": { "type": "string", "pattern": "^[a-z0-9_]{1,32}(\\.[a-z0-9_]{1,32}\\.[1-9])?$" },
+        "item": { "type": "string", "pattern": "^[a-z0-9_]{1,32}(\\.[a-z0-9_]{1,32}\\.[1-9][ab]?)?$" },
         "price": { "$ref": "#/$defs/count" },
         "paid": { "$ref": "#/$defs/count" }
       },
@@ -153,7 +153,7 @@
     "tick": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
     "count": { "type": "integer", "minimum": 0, "maximum": 100000 },
     "unitId": { "type": "string", "pattern": "^[a-z0-9_]{1,32}$" },
-    "tier": { "type": "string", "pattern": "^[a-z0-9_]{1,32}\\.[a-z0-9_]{1,32}\\.[1-9]$" },
+    "tier": { "type": "string", "pattern": "^[a-z0-9_]{1,32}\\.[a-z0-9_]{1,32}\\.[1-9][ab]?$" },
     "orderVerb": { "enum": ["move", "attackMove", "attack", "garrison", "demolish", "chargeTunnel", "mount", "dismount", "smoke", "halt", "strike", "sweep", "barrage", "smokeScreen"] },
     "unitCounts": {
       "type": "object",

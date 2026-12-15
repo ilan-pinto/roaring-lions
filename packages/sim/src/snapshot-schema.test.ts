@@ -157,6 +157,8 @@ const CONFIG = [
   'kitStructType', 'kitBans',
   // GH-1360 S5a-1: the foot grid's column count.
   'sepFootCols',
+  // GH-1896: the aircraft-only end rule's grace (a room's buildMatchWorld sets it through setAirOnlyRule before the first tick; hashed behind it).
+  'airOnlyGrace',
 ];
 const DERIVED = ['fields'];
 const SCRATCH = [

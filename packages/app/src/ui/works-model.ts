@@ -51,7 +51,7 @@ export interface WorksPreview {
 }
 
 /** `works.refuse.<code>`: every refusal the runtime can return has a line. */
-export function refusalKey(r: WorksRefusal | 'no_site_slot' | 'no_builder'): string {
+export function refusalKey(r: WorksRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot'): string {
   return `works.refuse.${r}`;
 }
 

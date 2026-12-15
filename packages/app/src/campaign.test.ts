@@ -603,7 +603,7 @@ describe('the Naharin villain ends at the depot (GH-912 G-Q)', () => {
 
 describe('the account of the taken', () => {
   it('subtracts what came back from what was taken, and reads nothing when the world names no number', () => {
-    expect(hostagesAccount(world, { 'civ.hostages_recovered': { a: 2, b: 3 } })).toEqual({ taken: 24, recovered: 5 }); // Was 19: Bir Tarsha's five (four in III, one in V)
+    expect(hostagesAccount(world, { 'civ.hostages_recovered': { a: 2, b: 3 } })).toEqual({ taken: 32, recovered: 5 }); // Was 24 before Mina Sahil's eight (the Line); 19: Bir Tarsha's five (four in III, one in V)
     expect(hostagesAccount({ ...world, taken: undefined }, {})).toBeNull();
   });
   it('is Idit\'s line', () => {

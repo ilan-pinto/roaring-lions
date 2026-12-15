@@ -43,6 +43,16 @@
  * `init()` does it (`createFogPass()`, then
  * `applyHaze()`), and one `frame()` runs first so the terrain rebuild has run.
  *
+ * GH-1892 (craters) moved `scene` only, through `decalProgram`: the decal fragment shader
+ * gains the four-harmonic crater outline and the `ejecta` kind. `program` and `light` did not move.
+ *      arid, green and highland: d0dcdf713317. Was df00c776d85c.
+ *      wetland:                  579df10b2c7d. Was 16731a96467e.
+ *
+ * GH-2053 (the never-seen fog floor) moved `scene` only, through `fog`: the fog pass's fragment source gains `uNeverSeenFloor`,
+ * `uFloorOfExplored` and the `rlTarget` floor. `program` and `light` did not move.
+ *      arid, green and highland: 431d5f59c9c4. Was d0dcdf713317.
+ *      wetland:                  e4186f79277d. Was 579df10b2c7d.
+ *
  * Regenerate (only for a DELIBERATE change to a shipped theme's program or
  * light, and say so in the commit): `UPDATE_THEME_IDENTITY=1 pnpm vitest run
  * tools/src/theme-identity.test.ts`.
@@ -130,6 +140,10 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  *      arid, green and highland: unchanged (df00c776d85c). Their digests record no compiled unit program (only a rim clone is
  *      compiled into the entry), so the glint is NOT pinned there; its GLSL is pinned line for line in `sun-glint.test.ts` and the
  *      selection by class in the same file. A program-hash pin for the glint on arid would need a new digest field; not added.
+ * GH-2056 (the `wear` decal kind and its ninth palette colour): `scene` only, regenerated (`UPDATE_THEME_IDENTITY=1`): the decal program
+ * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
+ *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
+ *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
@@ -478,7 +492,7 @@ describe('the ground program and the boot light, per shipped theme (GH-871)', ()
         const f = got.sceneFields;
         // Each family of the digest saw something: a vacuous read (a missing
         // pass, an empty pool, a bare scene) would hash the same everywhere.
-        expect((f.decalColours as number[][]).length).toBe(8);
+        expect((f.decalColours as number[][]).length).toBe(9);
         expect(Object.keys(f.surfaces as object).length).toBe(10);
         expect(f.shadowIntensity).toBeGreaterThan(0);
         expect((f.groundUniformNames as string[]).length).toBeGreaterThan(10);

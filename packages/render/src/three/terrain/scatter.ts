@@ -258,7 +258,7 @@ export function spliceScatter(
 /** One tile's marks: what the tile loop in `buildScatter` always ran per
  *  tile, unchanged, lifted into an emitter so the same code serves the full
  *  build and a splice. */
-function scatterTileEmitter(
+export function scatterTileEmitter(
   input: TerrainInput,
   tones: TerrainTones,
   background: string,

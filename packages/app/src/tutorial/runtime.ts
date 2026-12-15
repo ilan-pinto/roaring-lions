@@ -18,10 +18,13 @@ import type { FireState } from '../ui/fire-state';
 import type { HudElement } from '../ui/hud-elements';
 
 export interface PredicateJson {
-  kind: 'intent' | 'sim' | 'mission' | 'elapsed_s' | 'all_of' | 'any_of' | 'hover' | 'camera' | 'production';
+  kind: 'intent' | 'sim' | 'mission' | 'elapsed_s' | 'all_of' | 'any_of' | 'hover' | 'camera' | 'production' | 'field';
   intent?: string;
   verb?: 'move' | 'attackMove';
   via?: 'click' | 'box' | 'group';
+  /** intent/select only (GH-2077): the selection must INCLUDE a unit of this type id. A select of no one (a click on empty ground) or
+   *  of other units does not match. Needs the caller's `typeIdOf`; without it the predicate cannot be shown true and does not match. */
+  unit?: string;
   action?: 'assign' | 'recall';
   append?: boolean;
   event?: string;
@@ -50,6 +53,14 @@ export interface PredicateJson {
    *  -- `paused` on false -> true, `resumed` on true -> false. An edge, not a
    *  state, so an `all_of` of the two cannot be marked out of order. */
   edge?: ProductionEdge;
+  /** field only (GH-1408): `none` is true once every enemy the mission has
+   *  fielded is dead. A way out for a lesson that needs a live enemy, for
+   *  the player who cleared the range first; never a clock. */
+  enemies?: 'none';
+  /** field only: at least this many enemies must have been fielded (default
+   *  1). Without it a range still waiting for its first spawn reads as
+   *  cleared and the lesson is skipped before anyone has seen it. */
+  spawned?: number;
 }
 
 export type ProductionEdge = 'paused' | 'resumed';
@@ -66,7 +77,7 @@ export interface StepJson {
 /** What the runtime can be told about. `sideOf` and `typeIdOf` are read-only
  *  lookups the caller supplies — the runtime never holds the sim itself. */
 export type TutorialInput =
-  | { kind: 'intent'; intent: PlayerIntent }
+  | { kind: 'intent'; intent: PlayerIntent; typeIdOf?: (entity: number) => string }
   | { kind: 'sim'; event: SimEvent; sideOf: (entity: number) => number; typeIdOf?: (entity: number) => string }
   | { kind: 'mission'; event: MissionEvent }
   | { kind: 'tick' }
@@ -84,7 +95,10 @@ export type TutorialInput =
   | { kind: 'camera'; tilesFromStart: number }
   /** The player's production lines as the caller read them this tick
    *  (`productionInput`). `edge` is set only on the input that reports one. */
-  | { kind: 'production'; bought: number; rally: boolean; edge: ProductionEdge | null };
+  | { kind: 'production'; bought: number; rally: boolean; edge: ProductionEdge | null }
+  /** The enemy side's head count as the caller read it this tick
+   *  (`fieldCensus`): how many are alive, and how many were ever fielded. */
+  | { kind: 'field'; alive: number; spawned: number };
 
 export interface TutorialState {
   readonly steps: readonly StepJson[];
@@ -124,6 +138,10 @@ export function matches(
       if (i.kind !== pred.intent) return false;
       if (pred.verb !== undefined && (i.kind !== 'order' || i.verb !== pred.verb)) return false;
       if (pred.via !== undefined && (i.kind !== 'select' || i.via !== pred.via)) return false;
+      if (pred.unit !== undefined) {
+        const typeOf = input.typeIdOf;
+        if (i.kind !== 'select' || typeOf === undefined || !i.ids.some((id) => typeOf(id) === pred.unit)) return false;
+      }
       if (pred.append !== undefined && (i.kind !== 'order' || i.append !== pred.append)) return false;
       if (pred.action !== undefined && (i.kind !== 'group' || i.action !== pred.action)) return false;
       return true;
@@ -167,6 +185,13 @@ export function matches(
       if (pred.bought !== undefined && input.bought < pred.bought) return false;
       if (pred.rally !== undefined && input.rally !== pred.rally) return false;
       return true;
+    }
+    case 'field': {
+      if (input.kind !== 'field') return false;
+      // A field predicate that names nothing would match every tick; the
+      // steps test refuses one in shipped data, and this refuses it here.
+      if (pred.enemies !== 'none') return false;
+      return input.alive === 0 && input.spawned >= (pred.spawned ?? 1);
     }
     case 'hover': {
       if (input.kind !== 'hover') return false;
@@ -290,4 +315,22 @@ export function productionInputs(
   const inputs: TutorialInput[] = [{ kind: 'production', bought, rally, edge: null }];
   for (const edge of edges) inputs.push({ kind: 'production', bought, rally, edge });
   return { inputs, contested };
+}
+
+/**
+ * The enemy head count the `field` predicate reads (GH-1408), from the sim's
+ * own columns: `side` and `alive` for the first `count` entities, which is
+ * every entity the mission has ever fielded (an entry is never removed, so a
+ * dead man stays in the count). Pure and read-only, like `productionInputs`:
+ * the tutorial still holds no `Sim` and can queue nothing.
+ */
+export function fieldCensus(side: ArrayLike<number>, alive: ArrayLike<number>, count: number): TutorialInput {
+  let living = 0;
+  let spawned = 0;
+  for (let i = 0; i < count; i++) {
+    if (side[i] !== 1) continue;
+    spawned++;
+    if (alive[i] === 1) living++;
+  }
+  return { kind: 'field', alive: living, spawned };
 }

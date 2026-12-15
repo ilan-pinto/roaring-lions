@@ -3,12 +3,12 @@
 // Every player has a free Roar-coin wallet (`roar-wallet.ts`, GH-317), earned in
 // the campaign. A Buy sells for coins what credits also buy, at 1 coin = 10
 // credits. This screen only ASKS (`onBuy`); the caller writes `lions.roar` and
-// redraws it. Real-money packs stay disabled (`buyEnabled`, the one predicate
-// every Buy and pack control asks).
+// redraws it. Nothing here is sold for money: the game is bought once (GH-2043),
+// so there are no coin packs and no cosmetics shelf. `buyEnabled` is the one
+// predicate every Buy control asks.
 //
 // With no durable storage there is no wallet to hold coins in: the screen is the
-// PREVIEW it was (a zero balance, every Buy and pack disabled, and one line
-// saying so).
+// PREVIEW it was (a zero balance, every Buy disabled, and one line saying so).
 //
 // The lead's declutter (2 Oct, "the store is too dense"):
 //   * the default view lists only what can be bought; owned items sit behind
@@ -16,7 +16,6 @@
 //   * a card is a portrait, a name, ONE price line (coins first, credits
 //     small), a short earned-path line on locked items only, and one Buy;
 //   * the co-op/skirmish rule is said once, in the shelf's one-line intro;
-//   * the packs are a compact "Get Roar coins" row beside the balance;
 //   * fewer, larger cards (at most 4 a row at 1920, 3 at 1400), grouped
 //     under Units, Special forces and Upgrades.
 //
@@ -33,11 +32,9 @@ import { branchName } from './garage-fork';
 import type { RoarReceipt } from '../roar-wallet';
 import type { Disposer } from '../shell/router';
 import {
-  COIN_PACKS,
   PREVIEW_WALLET,
   buyEnabled,
   coinCost,
-  packBonusPercent,
   storeItems,
   unitItem,
   type CoinAsk,
@@ -52,8 +49,8 @@ import { creditAsk, type CreditAsk } from '../upgrade-pay';
 import { addsAvailable, buildAddsPanel } from './stores-adds-view';
 import { blockText, creditBlock, netText, type CreditBlock, type NetState } from './spend-gate';
 
-export type StoresShelf = 'early' | 'cosmetics' | 'receipts';
-const SHELVES: readonly StoresShelf[] = ['early', 'cosmetics', 'receipts'];
+export type StoresShelf = 'early' | 'receipts';
+const SHELVES: readonly StoresShelf[] = ['early', 'receipts'];
 
 export interface StoresOptions extends StoreInput {
   /** The Roar coin art (`assets/ui/roar_coin/`), by pixel size. */
@@ -103,6 +100,11 @@ export interface StoresOptions extends StoreInput {
   frozen?: () => boolean;
   /** Signed in (§0.18): `offline` / `syncing` disable every coin Buy, with the reason. Absent for a guest. */
   net?: () => NetState;
+  /** GH-1680 C4 (Q6): the connection as a credit Buy reads it (`SpendGate.creditNet`): null or absent while the credits are
+   *  local, so only a member whose credits the server holds has a credit Buy held for the network. */
+  creditNet?: () => NetState | null;
+  /** GH-1680 C4: keys of the credit Buys in flight (`SpendGate.pendingCredits`). */
+  pendingCredits?: () => ReadonlySet<string>;
   /** The unit whose "What it adds" panel is open (GH-1076), kept through redraws like `shelf`. */
   adds?: string;
   /** Told when a panel opens (its unit id) or closes (`null`), so a redraw can reopen it. */
@@ -220,7 +222,7 @@ export function showStores(host: HTMLElement, opts: StoresOptions): Disposer {
   };
   if (opts.wallet !== undefined) root.dataset.live = '1';
 
-  // --- head: the balance, and "Get Roar coins" beside it --------------------
+  // --- head: the balance ----------------------------------------------------
   const head = el('div', 'rl-stores__head');
   const wallet = el('div', 'rl-stores__wallet');
   wallet.appendChild(coinImg(opts.coinSrc(48), 48, 'rl-stores__wallet-coin'));
@@ -228,29 +230,6 @@ export function showStores(host: HTMLElement, opts: StoresOptions): Disposer {
   walletN.dataset.value = String(coinWallet.coins);
   wallet.append(walletN, el('span', 'rl-stores__wallet-word', t('stores.wallet.word', { n: coinWallet.coins })));
   head.appendChild(wallet);
-
-  // Packs: compact chips, all real money, all disabled.
-  const packs = el('div', 'rl-stores__packs');
-  packs.setAttribute('role', 'group');
-  packs.setAttribute('aria-label', t('stores.packs.label'));
-  packs.appendChild(el('span', 'rl-stores__packs-h', t('stores.packs.label')));
-  for (const pack of COIN_PACKS) {
-    const price = (pack.usdCents / 100).toFixed(2);
-    const bonus = packBonusPercent(pack);
-    const buy = document.createElement('button');
-    buy.type = 'button';
-    buy.className = 'rl-stores__pack';
-    buy.dataset.buy = `pack:${pack.id}`;
-    buy.dataset.pack = pack.id;
-    buy.appendChild(el('span', 'rl-stores__coin-n', String(pack.coins)));
-    if (bonus > 0) buy.appendChild(el('span', 'rl-stores__pack-bonus', t('stores.pack.bonus', { n: bonus })));
-    buy.appendChild(el('span', 'rl-stores__pack-price', t('stores.pack.price', { price })));
-    buy.setAttribute('aria-label', t('stores.pack.aria', { name: t(`stores.pack.${pack.id}`), n: pack.coins, price }));
-    buy.title = t(`stores.pack.${pack.id}`);
-    buy.disabled = !buyEnabled(pack, coinWallet);
-    packs.appendChild(buy);
-  }
-  head.appendChild(packs);
   root.appendChild(head);
 
   if (opts.wallet === undefined) {
@@ -443,8 +422,7 @@ export function showStores(host: HTMLElement, opts: StoresOptions): Disposer {
     addsPanel = panel;
   }
 
-  // --- Cosmetics and Receipts ----------------------------------------------
-  panelEls.get('cosmetics')?.appendChild(el('p', 'rl-stores__empty', t('stores.empty.cosmetics')));
+  // --- Receipts -------------------------------------------------------------
   const receiptsPanel = panelEls.get('receipts');
   if (receiptsPanel !== undefined) {
     const receipts = opts.wallet?.receipts ?? [];
@@ -598,7 +576,7 @@ function creditBuy(item: UnitItem, ctx: Ctx): HTMLButtonElement | null {
   const price = item.credits;
   if (price === undefined || !creditBuyEnabled(item, ctx.opts.credits, onBuyCredits !== undefined)) return null;
   // Signed in (GH-1142, §0.39): drawn, but disabled, while a coin Buy of this unit or a coupon / reset is in flight.
-  const block = creditBlock(item.id, null, ctx.opts.pendingTracks?.(), ctx.opts.frozen?.() ?? false);
+  const block = creditBlock(item.id, null, ctx.opts.pendingTracks?.(), ctx.opts.frozen?.() ?? false, ctx.opts.creditNet?.(), ctx.opts.pendingCredits?.());
   const buy = document.createElement('button');
   buy.type = 'button';
   buy.className = 'rl-stores__buy rl-stores__buy--credits';
@@ -640,7 +618,7 @@ function tierCreditBuy(
   if (!tierCreditBuyEnabled(ask, ctx.opts.credits, ctx.unitOpen(item.unitId), onBuy !== undefined)) return null;
   // Signed in (GH-1142, §0.39): the SAME predicate, asked again with the block. A pending coin Buy of this track, or a
   // coupon / reset in flight, draws the button disabled with its reason instead of removing it.
-  const block = creditBlock(item.unitId, item.track, ctx.opts.pendingTracks?.(), ctx.opts.frozen?.() ?? false);
+  const block = creditBlock(item.unitId, item.track, ctx.opts.pendingTracks?.(), ctx.opts.frozen?.() ?? false, ctx.opts.creditNet?.(), ctx.opts.pendingCredits?.());
   const enabled = tierCreditBuyEnabled(ask, ctx.opts.credits, ctx.unitOpen(item.unitId), onBuy !== undefined, block);
   const track = t(`garage.track.${item.track}`);
   const args = { to: ask.to, price: ask.price, from: ask.from, last: ask.to - 1, name: item.unitName, track, n: ask.price, tier: ask.to };

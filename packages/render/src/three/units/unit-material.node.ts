@@ -39,10 +39,11 @@ import { hookSegments } from '../material-names';
 import { legacyBaseOf, legacyMaterialOf, type HasUserData } from '../twin-identity';
 import { teamMarkTerms, type TeamMarkMaths } from './team-mask.node';
 import { insigniaTerms, type InsigniaMaths } from './insignia.node';
-import { runningGearTerms, type RunningGearMaths } from './running-gear.node';
+import { runningGearInstancedTerms, runningGearTerms, type RunningGearMaths } from './running-gear.node';
 import { sootTerms, type SootMaths } from '../world-materials.node';
 import { rimTerms, type RimMaths } from './rain-rim.node';
 import { floorTerms, type FloorMaths } from './wounded-read.node';
+import { civilianHueTerms, type CivilianHueMaths } from './civilian-hue.node';
 
 /** The unit twin's shared maths, injected (`material-maths.ts`'s `MATERIAL_MATHS.unit`). */
 export interface UnitMaths {
@@ -53,6 +54,8 @@ export interface UnitMaths {
   readonly soot: SootMaths;
   readonly rim: RimMaths;
   readonly floor: FloorMaths;
+  /** GH-1438 E14: a civilian's clothing hue and chroma. */
+  readonly hue: CivilianHueMaths;
 }
 
 export interface NodeUnitDeps {
@@ -67,9 +70,9 @@ const NAME_PREFIX = 'rl-node-material-unit';
 /**
  * The legacy chain order (see the header), by program-key segment. Pinned literal by literal against the legacy constants
  * (`unit-material.node.test.ts`): `SOOT_PROGRAM_KEY`, `RG_PROGRAM_KEY`, `TEAM_MASK_PROGRAM_KEY`, `RAIN_RIM_PROGRAM_KEY`,
- * `WOUNDED_FLOOR_PROGRAM_KEY`.
+ * `WOUNDED_FLOOR_PROGRAM_KEY`, and `CIVILIAN_HUE_PROGRAM_KEY` (the map chunk's tail, so before the mark).
  */
-export const UNIT_TERM_ORDER = ['rl-soot', 'rl-running-gear-1', 'rl-unit-mark-3', 'rl-unit-rain-rim', 'rl-wounded-floor'] as const;
+export const UNIT_TERM_ORDER = ['rl-soot', 'rl-running-gear-1', 'rl-running-gear-i1', 'rl-civ-hue', 'rl-unit-mark-3', 'rl-unit-rain-rim', 'rl-wounded-floor'] as const;
 export type UnitSegment = (typeof UNIT_TERM_ORDER)[number];
 
 /** The census term a segment with no node term is named by. */
@@ -108,6 +111,12 @@ export interface UnitTsl {
   materialReference(name: string, type: string): UN;
   /** A sampled texture at `uv` (GH-1096 S1: the insignia's distance field). */
   texture(value: unknown, uv: N): UN;
+  /** A texel fetched by integer coordinate (no filtering, any stage): `texelFetch` on GLSL, `textureLoad` on WGSL (GH-2099: the gear state table). */
+  textureLoad(value: unknown, coord: N): UN;
+  ivec2(...a: Array<N | number>): UN;
+  normalize(a: N): UN;
+  /** The instance being drawn (`gl_InstanceID`). */
+  readonly instanceIndex: UN;
   vec2(...a: Array<N | number>): UN;
   fwidth(a: N): UN;
   abs(a: N): UN;
@@ -194,6 +203,8 @@ export function unitTermTable(maths: UnitMaths): ReadonlyArray<readonly [UnitSeg
   return [
     ['rl-soot', sootTerms(maths.soot)],
     ['rl-running-gear-1', runningGearTerms(maths.rg)],
+    ['rl-running-gear-i1', runningGearInstancedTerms(maths.rg)],
+    ['rl-civ-hue', civilianHueTerms(maths.hue)],
     ['rl-unit-mark-3', [...teamMarkTerms(maths.team), ...insigniaTerms(maths.insignia)]],
     ['rl-unit-rain-rim', rimTerms(maths.rim)],
     ['rl-wounded-floor', floorTerms(maths.floor)],

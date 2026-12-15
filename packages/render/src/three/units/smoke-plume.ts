@@ -206,6 +206,7 @@
  * did its job," not as a defect to chase.
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 import type { Ops } from '../fog-ops';
 import { gltfLoader } from './gltf-loader';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
@@ -782,7 +783,7 @@ export function rimFadeOps<T>(
  * WebGL1 does not have), no extra attribute.
  */
 export function createSmokePlumeMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  return writeTransmittance(new THREE.ShaderMaterial({
     // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
     name: 'rl-smoke-plume',
     uniforms: {
@@ -840,8 +841,8 @@ export function createSmokePlumeMaterial(): THREE.ShaderMaterial {
     // so there is no interior surface for a back face to reveal, and
     // culling them halves the blended fragment count.
     side: THREE.FrontSide,
-    blending: THREE.NormalBlending,
-  });
+    // NormalBlending's colour factors; the alpha writes transmittance (GH-1705 A1).
+  }), 'translucent');
 }
 
 /** Object-space height of the whole column: the largest local Y any zone

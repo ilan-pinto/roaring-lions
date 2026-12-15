@@ -4,6 +4,11 @@
 // A region's `unlock.after_mission` may name an unauthored mission (the campaign is written
 // front to back), but a TOWN's gate is stricter: the mission it names must be listed by some
 // town, because a town gated on a mission nothing can start is locked forever.
+//
+// A town may be gated on a mission of a LATER region (GH-1396 G-14: Act IV returns to the Marj, a region
+// the player has already opened, and its towns wait on the end of the Naharin). That is legal only
+// while the progression still advances: following every prerequisite of the gating mission's town
+// (its own gate, and the unlock of the region it stands in) must never lead back to this town.
 
 /**
  * "Listed" means listed by a town of this world, which is what `owner` below is built from; a
@@ -22,6 +27,29 @@ export function townGateFailures(world) {
     }
   });
   const gateOf = (town) => town.unlock?.after_mission;
+  // Every mission a town waits on: its own gate and the unlock of its region (a region the
+  // player must open before any of its towns can be reached).
+  const waitsOn = (town) => {
+    const regionGate = world.regions.find((r) => r.towns.some((t) => t.id === town.id))?.unlock?.after_mission;
+    return [gateOf(town), regionGate].filter((m) => m !== undefined);
+  };
+  // Does `from` (a town) need `target` (a town) opened first, through any chain of town and region gates?
+  const needs = (from, target) => {
+    const seen = new Set();
+    const stack = [from];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      if (seen.has(cur.id)) continue;
+      seen.add(cur.id);
+      for (const m of waitsOn(cur)) {
+        const next = owner.get(m)?.town;
+        if (next === undefined) continue;
+        if (next.id === target.id) return true;
+        stack.push(next);
+      }
+    }
+    return false;
+  };
 
   world.regions.forEach((region, ri) => {
     for (const town of region.towns) {
@@ -40,8 +68,10 @@ export function townGateFailures(world) {
         continue;
       }
       if (o.ri > ri) {
-        // (c) a later region
-        out.push(`${where}, which is in "${o.region}" -- that region is not earlier, so the progression cannot advance`);
+        // (c) a later region: legal (GH-1396 G-14) unless the later ground itself waits on this town.
+        if (needs(o.town, town)) {
+          out.push(`${where}, which is in "${o.region}" -- that region is not earlier and it waits on this town, so the progression cannot advance`);
+        }
         continue;
       }
       // (d) a cycle: walk gating mission -> its town -> that town's gate; refuse if this town comes back.

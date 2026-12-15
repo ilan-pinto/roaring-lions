@@ -14,12 +14,13 @@
  */
 import { fx, type Command } from '@lions/sim';
 import type { Seat, Stamped } from '@lions/net';
+import type { ComputerLevelId } from '@lions/data';
 import type { MatchWorld } from '../match-world';
 import { FogTracker } from './fog-tracker';
 import { OrderDesk } from './order-desk';
 import { REALTIME_EVERY_TICKS, rush } from './policy';
 import { sideView, type SideView } from './view';
-import type { CommanderPolicy } from './commander';
+import { aimOf, type CommanderPolicy } from './commander';
 import { zoneFacts } from './zones';
 
 /** A script the seat can run in place: it answers at once. (`rush` and `passive` do; a slow or external policy is the arena's.) */
@@ -34,6 +35,8 @@ export interface ComputerSeatOptions {
   commander?: CommanderPolicy;
   /** Ticks between decisions; default `REALTIME_EVERY_TICKS`. */
   every?: number;
+  /** GH-2202: the computer level the commander was built for (informational: the behaviour is the commander's own options). */
+  level?: ComputerLevelId;
 }
 
 /** The room's cap on ids in one command (GH-566), as `rush` keeps it. */
@@ -85,6 +88,12 @@ export class ComputerSeat {
   /** Decisions taken, for the tests and the console. */
   decisions = 0;
 
+  /** The computer level this seat was built for (GH-2202), or undefined for the commander with no level. For the tests and the console. */
+  get level(): ComputerLevelId | undefined { return this.o.level; }
+
+  /** Which seat this is: the commander (what the lobby offers, GH-1391 row 1) or a bare script (`rush`, the arena's control). For the tests and the console. */
+  get kind(): 'commander' | 'script' { return this.o.commander === undefined ? 'script' : 'commander'; }
+
   constructor(private readonly o: ComputerSeatOptions) {
     if (o.policy !== undefined && o.commander !== undefined) throw new Error('computer seat: give a policy or a commander, not both');
     this.policy = o.policy ?? (rush as SyncPolicy);
@@ -122,7 +131,8 @@ export class ComputerSeat {
         ? { commands: this.policy(view), keep: new Set<number>() as ReadonlySet<number> }
         : this.o.commander(view, { zones: zoneFacts(world, this.o.side) });
       for (const cmd of decided.commands) this.desk.submit(cmd, tick);
-      for (const cmd of sweepStragglers(view, decided.commands, decided.keep)) this.desk.submit(cmd, tick);
+      const aimed = 'target' in decided && decided.target !== undefined ? { ...view, contacts: aimOf(view, decided.target) } : view;
+      for (const cmd of sweepStragglers(aimed, decided.commands, decided.keep)) this.desk.submit(cmd, tick);
     }
     this.desk.onTick(tick);
     return this.out.splice(0).map((cmd) => ({ seat: this.o.seat, seq: this.seq++, cmd }));

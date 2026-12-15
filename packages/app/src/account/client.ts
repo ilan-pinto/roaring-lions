@@ -3,7 +3,7 @@
  * disabled no method calls `fetch` (GH-1075 A1, A1-11).
  */
 import type { AvatarView } from '@lions/data';
-import type { CampaignView, ClaimBody, ClaimResult, CoinAskWire, CoinsView, ConflictAnswer, EarnAward, MatchesView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
+import type { CampaignView, ClaimBody, ClaimResult, CoinAskWire, CoinsView, CreditAskWire, CreditSpendAnswer, CreditsView, ConflictAnswer, EarnAward, MatchesView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
 import type { OutboxOp } from './outbox';
 
 export interface IdentityView {
@@ -34,6 +34,9 @@ export interface VictoryAnswer {
   wallet: WalletView;
   campaign: CampaignView | { revision: number; digest: string } | null;
   conflict?: ConflictAnswer;
+  /** GH-1680 C3/C5: present while `flags.credits` is open. `granted` is what the server paid for this win (the debrief's
+   *  credit line is corrected to it); `row` is the member's credits after it (absent for a member with no row). */
+  credits?: { granted: number; balance: number | null; row?: CreditsView };
 }
 export interface CouponAnswer {
   result: 'ok' | 'unknown' | 'used';
@@ -51,6 +54,7 @@ export type CampaignOp = Extract<OutboxOp, { kind: 'campaign' }>;
 export type VictoryOp = Extract<OutboxOp, { kind: 'victory' }>;
 export type SlotPutOp = Extract<OutboxOp, { kind: 'slot.put' }>;
 export type SlotDeleteOp = Extract<OutboxOp, { kind: 'slot.delete' }>;
+export type CreditSettleOp = Extract<OutboxOp, { kind: 'credits.settle' }>;
 
 export interface AccountClient {
   enabled: boolean;
@@ -72,8 +76,15 @@ export interface AccountClient {
   slot(id: string): Promise<CallResult<{ slot: SlotMetaView; body: SaveSlot }>>;
   missionStart(missionId: string): Promise<CallResult<{ start: string; missionId: string; at: number }>>;
   victory(op: VictoryOp, base: number): Promise<CallResult<VictoryAnswer>>;
-  putCampaign(op: CampaignOp, base: number): Promise<CallResult<{ campaign: CampaignView | { revision: number; digest: string } }>>;
+  /** GH-1680 C6: `credits` is the member's row while `flags.credits` is open (seeded by this PUT when there was none). */
+  putCampaign(op: CampaignOp, base: number): Promise<CallResult<{ campaign: CampaignView | { revision: number; digest: string }; credits?: CreditsView }>>;
   spend(ask: CoinAskWire): Promise<CallResult<{ wallet: WalletView }>>;
+  /** GH-1680 C4: a credit Buy, sent only while the server holds the member's credits (`ServerState.credits`). No price. */
+  creditSpend(ask: CreditAskWire): Promise<CallResult<CreditSpendAnswer>>;
+  /** GH-1680 C5: "New campaign"'s credit half (clears `campaign_paid`), sent only while the server holds the credits. */
+  creditNewCampaign(): Promise<CallResult<CreditSpendAnswer>>;
+  /** GH-1680 C10: the credits work a claim leaves (the seed from the stored campaign), an outbox op. `credits` is the row, or null. */
+  creditSettle(op: CreditSettleOp): Promise<CallResult<{ credits: CreditsView | null }>>;
   coupon(code: string): Promise<CallResult<CouponAnswer>>;
   resetFree(): Promise<CallResult<ResetFreeAnswer>>;
   putSlot(op: SlotPutOp): Promise<CallResult<{ slot: SlotMetaView }>>;
@@ -228,6 +239,9 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
       result('POST', 'victory', { op_id: op.opId, missionId: op.missionId, stars: op.stars, start: op.start, base, campaign: op.campaign, challenge: op.challenge, credit: op.credit }),
     putCampaign: (op, base) => result('PUT', 'campaign', { op_id: op.opId, base, ...op.campaign }),
     spend: (ask) => result('POST', 'spend', { op_id: o.newOpId(), ...ask }),
+    creditSpend: (ask) => result('POST', 'credits/spend', { op_id: o.newOpId(), ...ask }),
+    creditNewCampaign: () => result('POST', 'credits/new-campaign', { op_id: o.newOpId() }),
+    creditSettle: (op) => result('POST', 'credits/settle', { op_id: op.opId }),
     coupon: (code) => result('POST', 'coupon', { op_id: o.newOpId(), code }),
     resetFree: () => result('POST', 'reset-free', { op_id: o.newOpId() }),
     putSlot: (op) =>

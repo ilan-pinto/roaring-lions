@@ -19,6 +19,9 @@ follows the ground and, because two neighbours share the rim point at their seam
 continuous across it. The mock tilts the piece linearly between the two (a z-shear in the
 along-edge direction); the loader would do the same to the positions at load.
 
+Sizes: any side that is a multiple of 16 tiles and at least 48 (GH-1402 S1: 48, 80, 96); a 48 map's output is the
+one the lead approved, byte for byte.
+
 The grammar: each side is cut into 16-tile slots. Far sides get a corner, then
 walls with a seeded variant per slot (never the same variant twice in a row), then
 a taper and an outer corner at each far/near corner. The north side is closed by the
@@ -117,6 +120,8 @@ def corner_terrace_lifts(percentile=CORNER_LIFT_PERCENTILE):
 
 
 def layout_ns(w=48, h=48, seed=7, rim=None, profile=None, corner_lifts=None):
+    if w % 16 or h % 16 or w < 48 or h < 48:
+        raise ValueError("layout_ns: the slot grammar needs both sides a multiple of 16 tiles and at least 48 (got %dx%d)" % (w, h))
     P = []
 
     def add(pid, at, rot, mirror=False, ys=1.0):
@@ -128,9 +133,10 @@ def layout_ns(w=48, h=48, seed=7, rim=None, profile=None, corner_lifts=None):
     for k, v in enumerate(_variants(nslots, seed, ["a", "b", "c"])):
         add("bd_wall_far_" + v, (0, 8 + 16 * k), 0)
     add("bd_taper", (0, h + 8), 0, mirror=True)
-    # far, north: the head wall, a wall, the taper
+    # far, north: the head wall (tiles 0-32), then a wall per 16-tile slot (one on a 48 map), then the taper
     add("bd_head_wall", (16, 0), 90)
-    add("bd_wall_far_" + _variants(1, seed + 3, ["a", "c"])[0], (40, 0), 90)
+    for k, v in enumerate(_variants((w - 32) // 16, seed + 3, ["a", "c"])):
+        add("bd_wall_far_" + v, (40 + 16 * k, 0), 90)
     add("bd_taper", (w + 8, 0), 90)
     # the two outer corners (SW and NE), where a far wall's taper meets a near side: one piece each,
     # starting at the taper's free end and continuing the spur round into the near foreground
@@ -165,19 +171,20 @@ def layout_ns(w=48, h=48, seed=7, rim=None, profile=None, corner_lifts=None):
     add("bd_terrace_a", (4, -sb), 90)
     add("bd_terrace_end", (12, -sb), 90)                  # closes against the slot (bank on +s)
     add("bd_terrace_end", (20, -sb), 90, mirror=True)     # and from the other side
-    for k, x in enumerate((28, 36, 44)):
-        add("bd_terrace_" + ("b", "a", "b")[k], (x, -sb), 90)
+    for k, x in enumerate(range(28, w, 8)):
+        add("bd_terrace_" + ("b", "a")[k % 2], (x, -sb), 90)
     for x in (w + 4, w + 12):
         add("bd_terrace_" + ("a", "b")[(x // 8) % 2], (x, -sb), 90)
-    # scree over the foot of the cliff band
-    add("bd_scree_a", (-7, 20), 0)
-    add("bd_scree_c", (-7, 42), 0)
-    add("bd_scree_b", (30, -8), 90)
-    # crests, staggered half a module behind the walls (no crest behind the slot)
-    for k, z in enumerate((0, 16, 32, 48)):
+    # scree over the foot of the cliff band, at a 22-tile pitch (two west and one north on a 48 map)
+    for k, z in enumerate(range(20, h, 22)):
+        add("bd_scree_" + "ac"[k % 2], (-7, z), 0)
+    for k, x in enumerate(range(30, w - 8, 22)):
+        add("bd_scree_" + "ba"[k % 2], (x, -8), 90)
+    # crests, staggered half a module behind the walls (no crest behind the slot: x 16 on the north side)
+    for k, z in enumerate(range(0, h + 1, 16)):
         add("bd_crest_" + "ab"[k % 2], (-28, z), 0)
     add("bd_crest_b", (-28, -16), 0)
-    for k, x in enumerate((0, 32, 48)):
+    for k, x in enumerate([0] + list(range(32, w + 1, 16))):
         add("bd_crest_" + "ab"[(k + 1) % 2], (x, -24), 90)
     # `lift`: metres above the floor under a vertex that a piece's local z = 0 stands at. A crest sits on top of
     # the walls; a scree fan lies on the wall's surface at its distance out (the profile there). Everything else

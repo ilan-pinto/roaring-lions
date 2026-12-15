@@ -1,0 +1,52 @@
+{
+  "id": "market_town",
+  "map": "market_town",
+  "capacity": 512,
+  "cap_minutes": 35,
+  "ends": {
+    "friendly": {
+      "camp": {
+        "at": [14, 79],
+        "size": [2, 2],
+        "exit": [16, 78]
+      }
+    },
+    "hostile": {
+      "camp": {
+        "at": [80, 15],
+        "size": [2, 2],
+        "exit": [79, 17]
+      }
+    }
+  },
+  "income_zones": [
+    {
+      "zone": "suq",
+      "rate_per_min": 100
+    },
+    {
+      "zone": "village_0",
+      "rate_per_min": 50
+    },
+    {
+      "zone": "village_1",
+      "rate_per_min": 50
+    },
+    {
+      "zone": "spur_0",
+      "rate_per_min": 25
+    },
+    {
+      "zone": "spur_1",
+      "rate_per_min": 25
+    },
+    {
+      "zone": "well_0",
+      "rate_per_min": 25
+    },
+    {
+      "zone": "well_1",
+      "rate_per_min": 25
+    }
+  ]
+}

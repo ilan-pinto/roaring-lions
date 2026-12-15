@@ -668,7 +668,8 @@ contract's rules 1–3. These bind both answers to Q1. Where A and B differ, it 
    grave. A civilian who is hit has *fallen* or is *down*; the word is said once, in the
    story voice, never in a label or a toast.
 4. **No execution, no harm to the taken.** Nobody taken is ever said to be hurt, used,
-   traded or threatened. The enemy's purpose for the taken is never stated.
+   traded or threatened. The enemy's purpose for the taken is never stated. (One named
+   exception, below the list.)
 5. **No glorification, no sermon.** A rescue line is a count and the next action. No hero,
    no "saved them all", no "innocent", no "monsters". ROE is billed, never preached.
 6. **Doctrine, never a people.** Ashwar Front, Sarim Brigades, Rif Cells are organisations
@@ -676,8 +677,8 @@ contract's rules 1–3. These bind both answers to Q1. Where A and B differ, it 
    with them, the tube, the eye, the technical*. Never a faith, ethnicity, nationality,
    dialect, slogan or real insignia. The `enemy` speaker never speaks about civilians.
 7. **The taken are fictional.** A captive is a count and a place, never a name, an age, a
-   job or a story, and never a paraphrase of a real person or a real event. D12's reference
-   is never repeated in content.
+   job or a story, and never a paraphrase of a real person or a real event. The opening is
+   the fiction's own (D12). (One named exception, below the list.)
 8. **No real place, people, operation, date or faith.** Places come from GDD §2 and
    `world.json` only.
 9. **Children are never in a casualty or a taken line.** No line says *child*, *children*,
@@ -689,6 +690,42 @@ contract's rules 1–3. These bind both answers to Q1. Where A and B differ, it 
     *families* only uncounted (*"the families in them have nowhere else to go"*).
 11. **Static text tells no outcome it cannot know** (D9). A `say` on completion states the
     threshold it fired at; a debrief states only what every such outcome makes true.
+
+**One named exception to rules 4 and 7: Idit's mother.** Ruled by the lead on 12 Dec 2026, for
+*The Count* (GH-2176), on finding A-24 of the naming audit (GH-2153). One of the taken is the
+mother of a speaking character, and the story says one thing about what became of her: she *did not
+live to the thaw*. That wording is fixed, in game text and in story prose. The exception admits
+this and no more:
+
+- she is Idit's mother, from the village by the post, divorced, with one child;
+- her identity card is found on a floor, and the family name on it is Idit's. Her first name is
+  never given;
+- she did not live to the thaw, and the word reaches Idit as a line on a brigade list after the
+  winter.
+
+Everything else in rules 1, 3, 4 and 7 still binds her. No first name, age or job. No method, no
+scene and no hand named. No place where she was held, no body and no remains. No purpose stated for
+the people who took her. Nobody who is freed brings word of her. No game line and no story passage
+says *killed*, *died* or *dead* of her: "did not live to the thaw" is the ceiling. D18 is
+untouched, because this is told and never shown.
+
+The exception covers this one captive. It is not a precedent. A second captive with a story, or a
+second line about harm to the taken, needs its own ruling from the lead.
+
+**A written test for rule 7: when a beat may keep a real operation's shape.** Ruled by the lead on
+13 Dec 2026, on finding A-8 of the naming audit (GH-2153). Rule 7 bars a paraphrase of a real event.
+The campaign-historian brief allows a beat whose operational shape echoes the record. Until this
+ruling nothing written said where the one ends and the other begins. A beat may keep a real
+operation's shape only if both of these hold:
+
+- (a) it changes at least two of the identifying particulars: the count of people, the building,
+  the time of day, its place in the campaign's order;
+- (b) it asserts nothing in a claim the record calls contested.
+
+A combination of particulars is a paraphrase even when no single string is. The test is a floor and
+not a licence: a beat that passes it can still be refused under any other rule in this list. The
+same test belongs in `.claude/agents/campaign-historian.md`; that edit is left to the audit's own
+PR (GH-2153).
 
 **Words to use.**
 
@@ -1591,6 +1628,7 @@ Order of work (the lead, 18 Nov): **step 0, the frame measurement** (the pilot's
 
 **E14: crowd variety and adult-only figures** · S · both (variety), A (adults) · `render-vfx`
 - **Does:** per-entity tint jitter from existing palette ramps (skin, cloth) keyed on entity id; under A, a mission field `civilians.figures: "adults"` makes the app draw the three adult variants only (the variant is `n % 4`, `mesh-catalogue.ts:218-243`; presentation only, no hash). **Tests:** the child variant is never drawn under `adults` (mutation: ignore the field); the tint is a pure function of the id (mutation: use `Math.random`; lint refuses it).
+- **As built (variety, 22 Nov 2026; adults shipped in PR 1653):** `packages/render/src/three/units/civilian-tint.ts`. `face` takes one of three tones of the `skin` ramp, `uniform` and `keffiyeh` one of three of the `water` ramp (the civilian cloth ramp), each a LINEAR ratio of two ramp points normalised so the middle tone is exactly 1 (a multiplier on the bake: skin about +/-18%, cloth +/-14-20%), picked by a 32-bit hash of the entity id (independent of the figure's `id % 4`): 36 looks. Built once per `civilian` template (`MeshUnitTemplate.civilianTint`, its own `owned` list), swapped in at `instantiateMeshUnit(…, entityId)`; no new asset, palette key or per-frame work. Lint does NOT refuse `Math.random` outside `@lions/sim`; the test does (mutation red). **Tests:** `civilian-tint.test.ts` (literal-hex oracle; same id same tint, different ids different tints, skin and cloth independent of the figure, a non-civilian template untouched, the four shipped GLBs).
 
 **E15: the capacity decision** · S now, M later · both · lead, `sim-guard`
 - **Decision proposed:** hold every mission to <= 160 authored entities (E10) and **do not raise 256** for the pilot (127 or 125 authored leaves 129 or 131). Overflow does not crash mid-mission (V11): a runtime `spawn`, `reinforce` or wave is skipped whole and a wounded man is killed outright, so the **Easier relief at 90 s and a late `reinforce` can silently not arrive**. Print lifetime `entityCount` in `playtest` (E11). Raising capacity (`main.ts:2403-2408`, `playtest-run.ts:348`, and arrays scaled by `side * capacity` such as `contact`, `sim.ts:~2325`) needs a hash and snapshot audit that is **UNREAD**; do it only if a mission needs more than 160. Fallback crowd sizes: 60, then 40.

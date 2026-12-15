@@ -41,6 +41,7 @@ import {
   spliceGround,
   spliceMask,
   SPLICE_RADIUS_TILES,
+  wholeBuilds,
   DECOR_SPLICE_RADIUS_TILES,
   spliceDecorPlacements,
   type ControlMap,
@@ -140,8 +141,8 @@ function walkCollapses(source: MapId | MapJson, structures: readonly number[]): 
     expect(spliced.rebuiltTiles).toBeLessThan(total / 10);
     expect(meshDiff(spliced.composed.ground, full.composed.ground), `${id} s${s}: ground`).toBeNull();
     expect(meshDiff(spliced.composed.scatter, full.composed.scatter), `${id} s${s}: scatter`).toBeNull();
-    expect(Array.from(spliced.state.ground.vertexStart)).toEqual(Array.from(full.state.ground.vertexStart));
-    expect(Array.from(spliced.state.scatter.indexStart)).toEqual(Array.from(full.state.scatter.indexStart));
+    expect(Array.from(wholeBuilds(spliced.state).ground.vertexStart)).toEqual(Array.from(wholeBuilds(full.state).ground.vertexStart));
+    expect(Array.from(wholeBuilds(spliced.state).scatter.indexStart)).toEqual(Array.from(wholeBuilds(full.state).scatter.indexStart));
     // Decor: the same placements in the same order, and really spliced -- most
     // of them the very objects the previous build placed, a few re-emitted.
     expect(spliced.composed.decorPlacements, `${id} s${s}: decor`).toEqual(full.composed.decorPlacements);
@@ -202,7 +203,7 @@ describe('the margins are no wider than the builders read (the falsification, ke
     const changed = changedTerrainTiles(before.state, input, surface) as Uint8Array;
     const tones = rendererOptionsFor(parseMap(maps[WITNESS.id]), HIGH, '/').terrainTones;
     const narrow = spliceGround(
-      before.state.ground,
+      wholeBuilds(before.state).ground,
       spliceMask(changed, input.width, input.height, SPLICE_RADIUS_TILES - 1),
       input,
       tones,

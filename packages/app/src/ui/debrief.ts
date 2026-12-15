@@ -64,6 +64,22 @@ export interface DebriefCoins {
   subscribe: (cb: (s: CoinLineState) => void) => () => void;
 }
 
+/**
+ * GH-1680 C5: a victory's credit line while the SERVER holds the member's credits. Built like the coin line: it opens on the
+ * local estimate (`provisional`, the improvement rule run against the server's own records) and is corrected in place to
+ * what the server granted (`saved`), or says the win is kept on this device (`willSync`). Its words are the report's own
+ * credit row and the coin line's three status strings (HOLD FOR LEAD: copy).
+ */
+export interface CreditLineState {
+  paid: number;
+  balance: number;
+  phase: 'provisional' | 'saved' | 'willSync';
+}
+export interface DebriefCredits {
+  initial: CreditLineState;
+  subscribe: (cb: (s: CreditLineState) => void) => () => void;
+}
+
 export interface DebriefOptions {
   result: 'victory' | 'defeat';
   stars: Stars;
@@ -84,6 +100,8 @@ export interface DebriefOptions {
   missionId: string;
   /** A signed-in victory's server-backed coin line; absent for a guest, whose awards ride in `report.changed`. */
   coins?: DebriefCoins;
+  /** GH-1680 C5: the live credit line while the server holds the credits; the report then carries no static credit row. */
+  credits?: DebriefCredits;
   /** The guest's "Save your progress" line (A2-13): whether to show it is `account/prompt.ts`'s call, made by the caller. */
   accountPrompt?: { onShown(): void; onSave(): void; onNever(): void };
   /** The rating prompt (GH-464), mounted in the foot above the nav. Built and
@@ -91,6 +109,12 @@ export interface DebriefOptions {
   prompt?: HTMLElement;
   /** GH-1394 (D11): a defeat's one line suggesting Easier, already worded (`ui/posture-ui.ts` decides whether). Words only. */
   suggestion?: string;
+  /** GH-2104: open the replay viewer on this mission (the run's own command log, kept in memory). Absent when the run was not recorded whole
+   *  (a resumed mission, the tutorial, a log that outgrew its cap), and then no button is drawn. */
+  watchReplay?: () => void;
+  /** GH-2104: the run was to be recorded and the recording had to be given up (too large, out of order). The report says there is no
+   *  replay of it, so that a missing "Watch replay" is explained. Ignored when `watchReplay` is given. */
+  replayLost?: boolean;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -201,6 +225,7 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
   }
   b.appendChild(verdict);
   if (!won && o.suggestion) b.appendChild(el('p', 'rl-aar__suggest', o.suggestion));
+  if (o.replayLost === true && o.watchReplay === undefined) b.appendChild(el('p', 'rl-aar__replay-lost', t('replay.lost')));
 
   // --- the ladder (a win) ---------------------------------------------------
   if (r.ladder.length > 0) {
@@ -267,6 +292,27 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
     }
     changedExtra.push(pr);
   }
+  let unsubscribeCredits: (() => void) | null = null;
+  if (o.credits) {
+    const line = el('p', 'rl-aar__credits');
+    line.setAttribute('aria-live', 'polite');
+    const n = el('span', 'rl-aar__credits-n');
+    const text = el('span', 'rl-aar__credits-text');
+    const status = el('small', 'rl-aar__credits-status');
+    line.append(n, text, status);
+    const draw = (s: CreditLineState): void => {
+      const paid = Math.max(0, s.paid);
+      const balance = Math.max(0, s.balance);
+      line.dataset.phase = s.phase;
+      n.dataset.value = String(paid);
+      n.textContent = `+${paid}`;
+      text.textContent = t(paid > 0 ? 'aar.changed.credits' : 'aar.changed.creditsNone', { n: balance });
+      status.textContent = t(s.phase === 'saved' ? 'debrief.coins.saved' : s.phase === 'willSync' ? 'debrief.coins.willSync' : 'debrief.coins.provisional');
+    };
+    draw(o.credits.initial);
+    unsubscribeCredits = o.credits.subscribe(draw);
+    changedExtra.push(line);
+  }
   let unsubscribeCoins: (() => void) | null = null;
   if (o.coins) {
     const line = el('p', 'rl-aar__coins');
@@ -331,24 +377,34 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
   const replay = footLink(t('debrief.replay', { result: o.result }), routes.mission(o.missionId), 'rl-btn rl-aar__replay');
   const campaign = footBack(t('nav.campaignMap'), routes.campaign());
   const menu = footLink(t('nav.menu'), routes.menu());
+  // GH-2104: "Watch replay" is a button, not a link: the replay is what this page held in memory, and the route reads it from there.
+  const watch: HTMLButtonElement[] = [];
+  if (o.watchReplay !== undefined) {
+    const open = o.watchReplay;
+    const b = el('button', 'rl-btn rl-aar__watch', t('replay.watch'));
+    b.type = 'button';
+    b.dataset.act = 'watch-replay';
+    b.addEventListener('click', () => open());
+    watch.push(b);
+  }
   let primary: HTMLAnchorElement;
   if (won && o.next) {
     primary = el('a', 'rl-btn rl-debrief__next rl-aar__primary');
     primary.href = routes.mission(o.next.id);
     primary.innerHTML = symbolLabel('next', t('debrief.next', { name: o.next.name }), { after: true });
     foot.start.append(campaign, menu);
-    foot.end.append(replay, primary);
+    foot.end.append(...watch, replay, primary);
   } else if (won) {
     // The campaign is done: the map is where the player goes on, so it is the
     // primary, and the main menu is the way back.
     primary = footLink(t('nav.campaignMap'), routes.campaign(), 'rl-btn rl-aar__primary');
     foot.start.append(footBack(t('nav.menu'), routes.menu()));
-    foot.end.append(replay, primary);
+    foot.end.append(...watch, replay, primary);
   } else {
     primary = replay;
     primary.classList.add('rl-aar__primary');
     foot.start.append(campaign, menu);
-    foot.end.append(primary);
+    foot.end.append(...watch, primary);
   }
   const nav = foot.el;
   // The onward action is the report's primary: the confirm cue marks it, as
@@ -364,6 +420,7 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
   const releaseTrap = focusTrap(p.el);
   return () => {
     unsubscribeCoins?.();
+    unsubscribeCredits?.();
     releaseTrap();
     releaseScroller();
     p.el.remove();

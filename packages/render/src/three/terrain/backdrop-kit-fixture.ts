@@ -67,6 +67,12 @@ function accessorArray(json: GltfJson, bin: Buffer, index: number): Float32Array
 
 export function readKitFixture(rel = KIT_GLB): KitSource & { json: GltfJson } {
   const { json, bin } = readGlb(rel);
+  // GH-1402: a prop is a piece some rl_props names (the loader's rule); it is instanced, not placed.
+  const named = new Set<string>();
+  for (const node of json.nodes) {
+    const raw = node.extras?.rl_props;
+    if (typeof raw === 'string') for (const k of Object.keys(JSON.parse(raw) as Record<string, unknown>)) named.add(k);
+  }
   const pieces = new Map<string, KitPieceSource>();
   const lod1 = new Map<string, KitGeometry>();
   const sc = (p: readonly number[]): [number, number, number] => [p[0] * MESH_SCALE, p[1] * MESH_SCALE, p[2] * MESH_SCALE];
@@ -86,7 +92,13 @@ export function readKitFixture(rel = KIT_GLB): KitSource & { json: GltfJson } {
     }
     const anchors = typeof node.extras?.rl_anchors === 'string' ? (JSON.parse(node.extras.rl_anchors) as { name: string; p: number[] }[]) : [];
     const olives = typeof node.extras?.rl_olives === 'string' ? (JSON.parse(node.extras.rl_olives) as number[][]) : [];
-    pieces.set(name, { name, ...geometry, anchors: anchors.map((a) => ({ name: a.name, p: sc(a.p) })), olives: olives.map(sc) });
+    // GH-1402: a prop node (`bp_*`) is instanced, not a piece; a piece's `rl_props` lists where its props stand.
+    if (named.has(name)) continue;
+    const props = typeof node.extras?.rl_props === 'string' ? (JSON.parse(node.extras.rl_props) as Record<string, number[][]>) : null;
+    pieces.set(name, {
+      name, ...geometry, anchors: anchors.map((a) => ({ name: a.name, p: sc(a.p) })), olives: olives.map(sc),
+      ...(props === null ? {} : { props: new Map(Object.entries(props).map(([k, list]): [string, [number, number, number][]] => [k, list.map(sc)])) }),
+    });
   }
   for (const [name, twin] of lod1) pieces.set(name, { ...(pieces.get(name) as KitPieceSource), lod1: twin });
   return { pieces, json };

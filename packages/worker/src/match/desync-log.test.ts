@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { openTestD1 } from '../test-d1';
 import { DESYNC_BUDGET, compactLog, purgeDesyncs, writeDesync, MAX_FRAMES_JSON_CHARS } from './desync-log';
-import worker from '../index';
+import { runCronPass } from '../cron';
 import type { Env } from '../d1';
 
 describe('compactLog', () => {
@@ -101,7 +101,7 @@ describe('purgeDesyncs', () => {
     await writeDesync(db, rec('OLDOLD', Date.now() - RETENTION_MS - DAY));
     await writeDesync(db, rec('FRESHH', Date.now() - DAY));
     const env = { DB: db, ASSETS: { fetch: async () => new Response('') } } as unknown as Env;
-    await worker.scheduled(null, env);
+    await runCronPass(env, Date.now(), 'main');
     expect(codes(db)).toEqual(['FRESHH']);
   });
 });

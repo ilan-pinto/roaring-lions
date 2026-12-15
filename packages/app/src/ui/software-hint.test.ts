@@ -143,6 +143,17 @@ describe('the line at boot (through watchQualityHint, as main.ts reaches it)', (
     expect(raf).not.toHaveBeenCalled(); // and the slow-frames probe is not run for it
   });
 
+  // GH-1750: literal wording, never read back from en.json.
+  it('the desktop build\'s line names the app and not a browser; the web build keeps its own', () => {
+    boot(settingsOver(memStore()), { env: { ...prodEnv, hostname: 'roaring-lions.local', protocol: 'app:' } });
+    expect(line()?.textContent).toContain('Roaring Lions is drawing without a graphics card');
+    expect(line()?.textContent).not.toMatch(/browser/i);
+    document.body.replaceChildren();
+    boot(settingsOver(memStore()));
+    expect(line()?.textContent).toContain('Your browser is drawing without a graphics card');
+    expect(line()?.textContent).not.toContain('Roaring Lions is drawing');
+  });
+
   it('a hardware renderer shows no line', () => {
     boot(settingsOver(memStore()), { renderer: () => METAL });
     expect(line()).toBeNull();

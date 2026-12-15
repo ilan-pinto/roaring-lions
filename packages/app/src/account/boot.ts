@@ -64,8 +64,9 @@ export async function bootAccount(o: BootAccountOptions): Promise<BootedAccount>
       return none(false);
     }
     if (got === null || !got.ok || binding === null) return none(true);
-    const { campaign, wallet, slots } = got.body;
-    writeCache(o.storage, { version: 1, publicId: binding.publicId, confirmed: { campaign, wallet, slots }, bodies: {} });
+    const { campaign, wallet, slots, credits } = got.body;
+    // GH-1680 C4: `credits` only when the server sent it (the flag is open), so a closed Worker's cache is as before.
+    writeCache(o.storage, { version: 1, publicId: binding.publicId, confirmed: { campaign, wallet, slots, ...(credits !== undefined ? { credits } : {}) }, bodies: {} });
     selected = o.reselect();
     if (selected.needsState) return none(true); // the cache could not be kept (storage refused): no store to build on
   }

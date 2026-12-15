@@ -77,4 +77,14 @@ export class NodeOutputVignette implements OutputVignetteLike {
     const scale = this.maths.scale(ops, this.nodes.strength, factor);
     return (roundTripHalf(TSL, rgb) as unknown as { mul(o: unknown): TslNode }).mul(scale);
   }
+
+  /**
+   * GH-1705 A1: the output stage's final colour, `rgb` with alpha 1 on every preset, as the legacy fold ends (`gl_FragColor.a = 1.0`,
+   * `vignette-pass.ts`). The FX write their transmittance into the scene alpha and `medium`/`low` run no AO stage to consume it; this
+   * canvas is `alpha: false`, but SMAA's input and every readback see what is written here.
+   */
+  output(rgb: TslNode): TslNode {
+    const TSL = this.TSL;
+    return TSL.vec4(rgb as never, TSL.float(1) as never) as unknown as TslNode;
+  }
 }

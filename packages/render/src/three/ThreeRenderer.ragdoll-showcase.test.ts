@@ -3,7 +3,8 @@
  * through the REAL renderer (WebGLRenderer stubbed), on the shipped `inf_squad` GLB and the real Rapier: two
  * renderer-only teams, one dying at sim time 0 and one at tick 292; at tick 300 the first is a frozen corpse and the
  * second is mid-fall -- in the same place, bit for bit, whatever the frame cadence; and the `ragdolls` layer hides
- * them all and stays hidden.
+ * them all and stays hidden. GH-2220: zoomed far out, the showcase figures leave the sun's depth pass like every other
+ * foot figure (GH-2067's far-shadow cut), and cast again at play zoom.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -75,9 +76,10 @@ beforeAll(async () => {
   await loadRapier();
 }, 60_000);
 
-async function showcase(framesPerTick: number, toTick: number, quality = ON) {
+async function showcase(framesPerTick: number, toTick: number, quality = ON, zoom = 1) {
   const sim = new Sim({ seed: 3, width: 40, height: 40, capacity: 2 });
   const r = new ThreeRenderer(sim, { ...makeOpts(quality), ragdollShowcase: { x: 5, y: 5 } });
+  r.camera.zoom = zoom;
   const p = r as unknown as Priv;
   p.meshUnitTemplates.set('inf_squad', [template]);
   await new Promise((res) => setTimeout(res, 0));
@@ -90,6 +92,17 @@ async function showcase(framesPerTick: number, toTick: number, quality = ON) {
     for (let k = 1; k <= framesPerTick; k++) r.frame(k / framesPerTick, 50 / framesPerTick);
   }
   return { sim, r, p };
+}
+
+/** The meshes under the showcase's roots that cast now. */
+function casting(roots: Iterable<THREE.Object3D>): number {
+  let k = 0;
+  for (const root of roots) {
+    root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && (o as THREE.Mesh).castShadow) k++;
+    });
+  }
+  return k;
 }
 
 function digest(roots: Iterable<THREE.Object3D>): string {
@@ -141,8 +154,37 @@ describe('the ragdoll showcase (the gated `ragdoll` scenario)', () => {
     r.dispose();
   });
 
-  it('with no ragdoll cap (every shipped preset), the showcase stands nothing', async () => {
-    const { r, p } = await showcase(1, 2, QUALITY_PRESETS.high);
+  it('zoomed far out, no showcase figure casts, stamped, falling or settled; at play zoom they cast again (GH-2220)', async () => {
+    const near = await showcase(1, 300);
+    const nearCasting = casting(near.p.ragdollRoots);
+    expect(nearCasting).toBeGreaterThan(0);
+    near.r.dispose();
+
+    // Stamped while far: the first frame already has them out, and so does tick 300 (one corpse, one mid-fall).
+    const far = await showcase(1, 0, ON, 0.5);
+    expect(far.p.ragdollRoots.size).toBe(2);
+    expect(casting(far.p.ragdollRoots)).toBe(0);
+    while (far.sim.tickCount < 300) {
+      far.sim.tick();
+      far.r.snapshot();
+      far.r.frame(1, 50);
+    }
+    expect(far.p.meshWrecks).toHaveLength(1);
+    expect(casting(far.p.ragdollRoots)).toBe(0);
+
+    // Back at play zoom, the same figures cast exactly as a showcase never zoomed out.
+    far.r.camera.zoom = 1;
+    far.r.frame(1, 16);
+    expect(casting(far.p.ragdollRoots)).toBe(nearCasting);
+    far.r.dispose();
+  });
+
+  it('with no ragdoll cap (`low`, or an explicit 0), the showcase stands nothing', async () => {
+    // GH-1400: `high` and `medium` ship a cap since RAGDOLL_PRESETS_LIVE, so the cap-0 case is `low` and an explicit 0.
+    const low = await showcase(1, 2, QUALITY_PRESETS.low);
+    expect(low.p.ragdollRoots.size).toBe(0);
+    low.r.dispose();
+    const { r, p } = await showcase(1, 2, { ...QUALITY_PRESETS.high, physics: { ragdolls: 0 } });
     expect(p.ragdollRoots.size).toBe(0);
     r.dispose();
   });

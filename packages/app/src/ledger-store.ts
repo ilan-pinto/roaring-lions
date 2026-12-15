@@ -190,7 +190,13 @@ export interface LedgerStore {
    *  ledger, wallet, account, all or none. A server-backed store queues ONE victory op instead and ignores
    *  `roar` (the server pays the coins). */
   recordVictory(v: VictoryRecord): VictoryWrite;
+  /** GH-1680 C5: true while the SERVER holds this store's credits (a signed-in store, `flags.credits` open, a row). A guest
+   *  store has no such method. `writeAccount` and `resetAccount` throw then; read it through `creditsOnServer`. */
+  serverCredits?(): boolean;
 }
+
+/** GH-1680 C5: whether the server holds the store's credits (never true for a guest store, which has no such method). */
+export const creditsOnServer = (store: LedgerStore): boolean => typeof store.serverCredits === 'function' && store.serverCredits();
 
 /** What `recordVictory` takes. `start` is the `mission/start` nonce (null until the mission has one); the guest store ignores it. */
 export interface VictoryRecord {

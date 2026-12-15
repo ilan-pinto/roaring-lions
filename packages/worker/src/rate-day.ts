@@ -18,7 +18,7 @@ export const dayOf = (now: number): number => Math.floor(now / DAY_MS);
 /** The secret the IP salt is derived from: the ticket secret, else the stats
  *  password. Null when neither is set; callers then skip their per-IP count
  *  (the per-minute binding still applies). */
-export function ipSecret(env: Env): string | null {
+export function ipSecret(env: Pick<Env, 'TICKET_SECRET' | 'STATS_PASSWORD'>): string | null {
   return env.TICKET_SECRET || env.STATS_PASSWORD || null;
 }
 

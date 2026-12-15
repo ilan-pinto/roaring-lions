@@ -4,7 +4,7 @@
 //
 // The design (`docs/superpowers/specs/2026-11-16-purse-binding-design.md`, sections 2, 9 and 10) found that the purse binds on none of
 // the 20 economy missions: with every build and support spend refused, all 20 winning plans still win. S0 makes that measurement
-// repeatable; `SPEND_BOUND` (empty until slice S1) is the set of missions that must LOSE under refusal.
+// repeatable; `SPEND_BOUND` is the set of missions that must LOSE under refusal.
 import { availableOf, bankedOver, spentOf, type Banking } from './banking';
 
 /** One winning plan's run, as the playtest harness records it (`runLog`) plus the spend calls the probe refused during it. */
@@ -51,9 +51,11 @@ export function spendRows(runs: readonly SpendRun[]): SpendRow[] {
   });
 }
 
-/** The missions whose plan must LOSE (or fail to win) with every spend refused: the ones the purse binds. EMPTY until S1 binds the
- *  first four (design section 10). A mission goes in here in the slice that makes the purse bind it, never before. */
-export const SPEND_BOUND: ReadonlySet<string> = new Set<string>();
+/** The missions whose plan must LOSE (or fail to win) with every spend refused: the ones the purse binds. `bir_tarsha_2_foothold` is the one
+ *  mission that already is (measured, PR 1668: with every spend refused it is DEFEAT, cause withdrawn, hold_the_gate still active). S1 adds the
+ *  pilot clearances as each is bound. A mission goes in here in the slice that makes the purse bind it, never before. `spend-oracle.test.ts` holds
+ *  the oracle for every member over several seeds. */
+export const SPEND_BOUND: ReadonlySet<string> = new Set<string>(['bir_tarsha_2_foothold']);
 
 /** The sentence for each reason the refusal run cannot be trusted or a bound mission still wins, or [] when it holds. */
 export function spendProbeFailures(rows: readonly SpendRow[], refusalOn: boolean, bound: ReadonlySet<string> = SPEND_BOUND): string[] {
@@ -102,12 +104,16 @@ export const SPEND_METHODS = ['requestBuild', 'requestSupport', 'requestConstruc
 
 /** Replaces each spend method on `proto` with one that refuses and counts, and returns the count's reader. It lives here, not in the
  *  preload, so a test can install it on a stand-in object: the preload patches the real `MissionRuntime` the moment it is imported. */
-export function installRefusal(proto: object, onRefuse: (rt: object, method: string) => void): () => number {
+export function installRefusal(proto: object, onRefuse: (rt: object, method: string) => void, passThrough?: () => boolean): () => number {
   let refused = 0;
   const p = proto as Record<string, unknown>;
   for (const name of SPEND_METHODS) {
     if (typeof p[name] !== 'function') throw new Error(`spend-probe: the runtime has no ${name} to refuse`);
-    p[name] = function (this: object): boolean {
+    const real = p[name] as (...a: unknown[]) => boolean;
+    p[name] = function (this: object, ...args: unknown[]): boolean {
+      // A call `passThrough` claims is made for real and not counted: the passive controls order a build on purpose, to prove their own
+      // premise (`passive-plans.ts` throws when its order is refused). Refusing those would stop the run; they are not a plan's spend.
+      if (passThrough?.() === true) return real.apply(this, args);
       refused++;
       onRefuse(this, name);
       return false;

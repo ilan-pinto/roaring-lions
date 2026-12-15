@@ -205,6 +205,94 @@ describe('the node AO stage', () => {
   });
 });
 
+/**
+ * GH-1705 A1: the node composite's ARITHMETIC, evaluated on the stage's own output graph. A small interpreter walks the node kinds
+ * the stage builds (var, join, split, the `*` operator, `mix`, constants and uniforms); the denoise node, the GPU's half, is replaced
+ * by a chosen AO value. Any node kind outside that set throws, so a graph this cannot read fails loudly instead of passing.
+ *
+ * Falsify (run red, then put back): weight the mix by `blendUniform` alone instead of `blendUniform * input.a` (the alpha rows go
+ * red); write `input.a` as the output alpha instead of 1 (the alpha-1 row goes red).
+ */
+describe('the node AO composite: rgb * mix(1, ao, blend * a), alpha 1 (GH-1705 A1)', () => {
+  type V = number[];
+  function evaluate(node: unknown, ao: number, denoise: unknown): V {
+    const n = node as Record<string, unknown> & { constructor: { name: string } };
+    if (node === denoise) return [ao, ao, ao, ao];
+    const kind = n.constructor.name;
+    const at = (v: V, c: string): number => v['xyzwrgba'.indexOf(c) % 4] ?? v[0];
+    switch (kind) {
+      case 'VarNode':
+        return evaluate(n.node, ao, denoise);
+      case 'JoinNode':
+        return (n.nodes as unknown[]).flatMap((x) => evaluate(x, ao, denoise));
+      case 'SplitNode': {
+        const v = evaluate(n.node, ao, denoise);
+        return [...(n.components as string)].map((c) => at(v, c));
+      }
+      case 'ConstNode':
+      case 'UniformNode': {
+        const value = n.value as number | { toArray(): number[] };
+        return typeof value === 'number' ? [value] : value.toArray();
+      }
+      case 'OperatorNode': {
+        expect(n.op, 'the composite multiplies and nothing else').toBe('*');
+        const a = evaluate(n.aNode, ao, denoise);
+        const b = evaluate(n.bNode, ao, denoise);
+        const len = Math.max(a.length, b.length);
+        return Array.from({ length: len }, (_, i) => (a.length === 1 ? a[0] : a[i]) * (b.length === 1 ? b[0] : b[i]));
+      }
+      case 'MathNode': {
+        expect(n.method).toBe('mix');
+        const [x, y, t] = [n.aNode, n.bNode, n.cNode].map((c) => evaluate(c, ao, denoise));
+        const len = Math.max(x.length, y.length, t.length);
+        const pick = (v: V, i: number): number => (v.length === 1 ? v[0] : v[i]);
+        return Array.from({ length: len }, (_, i) => pick(x, i) + (pick(y, i) - pick(x, i)) * pick(t, i));
+      }
+      default:
+        throw new Error(`the composite evaluator does not read a ${kind}`);
+    }
+  }
+
+  async function composite(rgb: number, a: number, ao: number, blend: number): Promise<V> {
+    const deps = await aoDeps();
+    const { TSL } = deps;
+    const stage = createNodeAoStage(deps);
+    const input = TSL.vec4(TSL.uniform(rgb), TSL.uniform(rgb), TSL.uniform(rgb), TSL.uniform(a));
+    const node = stage.factory({
+      input: input as never,
+      scenePass: {} as never,
+      TSL,
+      scene: new THREE.Scene(),
+      camera: new THREE.OrthographicCamera(),
+      quality: { ao: true, smaa: true, bloom: 'quarter' as const },
+    }).node;
+    stage.control.setBlend(blend);
+    const parts = stage.parts();
+    if (!parts) throw new Error('no parts');
+    return evaluate(node, ao, parts.denoise);
+  }
+
+  it('an opaque pixel (a = 1) takes the whole AO, as the legacy multiply always did', async () => {
+    const out = await composite(0.5, 1, 0.5, 1);
+    out.slice(0, 3).forEach((c) => expect(c).toBeCloseTo(0.25, 12));
+  });
+
+  it('the alpha is the weight: a pixel the FX hide (a = 0) takes none, a half-hidden one half', async () => {
+    (await composite(0.5, 0, 0.5, 1)).slice(0, 3).forEach((c) => expect(c).toBeCloseTo(0.5, 12));
+    (await composite(0.5, 0.5, 0.5, 1)).slice(0, 3).forEach((c) => expect(c).toBeCloseTo(0.5 * (1 - 0.5 * 0.5), 12));
+    // The layer's fade still scales it: blend 0.4 on an opaque pixel.
+    (await composite(0.5, 1, 0.5, 0.4)).slice(0, 3).forEach((c) => expect(c).toBeCloseTo(0.5 * (1 - 0.5 * 0.4), 12));
+  });
+
+  it('writes alpha 1 whatever the scene alpha was', async () => {
+    for (const a of [0, 0.3, 1]) {
+      const out = await composite(0.5, a, 0.5, 1);
+      expect(out).toHaveLength(4);
+      expect(out[3], `scene alpha ${a}`).toBe(1);
+    }
+  });
+});
+
 describe('the private fields the AO relies on, pinned against three 0.186.1', () => {
   it('GTAONode has _noiseNode / _noiseTexture, built the same in every process; DenoiseNode builds a Math.random one', async () => {
     // Falsify: bump three; this goes red the day r187 renames either field.

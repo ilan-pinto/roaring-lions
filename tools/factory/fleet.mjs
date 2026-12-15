@@ -1,0 +1,158 @@
+// The code factory's fleet-supervisor DRY RUN: REPORT ONLY (docs/superpowers/specs/2026-11-24-code-factory-design.md).
+//
+// Two questions: which workers are doing nothing useful (failed, disconnected, blocked a long time, or idle while holding an issue), and which
+// pull requests into dev have been green for a long time and not merged. It never sends a message, merges, or labels anything. Session state
+// is not readable from GitHub Actions, so there is no workflow: the PM or the supervisor session exports its session listing and runs this.
+//
+//   node tools/factory/fleet.mjs --workers=<path.json> [--green-min=60] [--idle-min=60] [--blocked-min=30]
+//
+// workers.json is an array of { name, status_bucket, updated_at, connection_status?, needs_action?, holds_issue? }. With GITHUB_TOKEN and
+// GITHUB_REPOSITORY the open PRs into dev and their check runs are read too; without them only the workers are reported.
+//
+// Node built-ins only (fetch is global in Node 22).
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+export const DEFAULTS = { blockedMin: 30, idleMin: 60, greenMin: 60 };
+const MIN_MS = 60_000;
+const GREEN_CONCLUSIONS = new Set(['success', 'skipped', 'neutral']);
+
+/**
+ * The PRs the steward must not auto-merge, as reasons. Marked, never dropped.
+ * @param {{ title?: string, labels?: string[], user?: string, base?: string }} pr
+ * @returns {string[]}
+ */
+export function holdReasons(pr) {
+  const reasons = [];
+  if ((pr.title ?? '').startsWith('HOLD FOR LEAD')) reasons.push('title says HOLD FOR LEAD');
+  if ((pr.labels ?? []).includes('factory:awaiting-ruling')) reasons.push('label factory:awaiting-ruling');
+  if (pr.user === 'github-actions[bot]') reasons.push('bot author');
+  if (pr.base === 'main') reasons.push('promotion PR (base main)');
+  return reasons;
+}
+
+/**
+ * When a PR's checks all went green, as ms, or null when it is not green. An empty list of check runs is NOT green.
+ * @param {{ status?: string, conclusion?: string | null, completed_at?: string | null }[]} checks
+ * @returns {number | null}
+ */
+export function greenSince(checks) {
+  if (!Array.isArray(checks) || checks.length === 0) return null;
+  let newest = -Infinity;
+  for (const c of checks) {
+    if (c.status !== 'completed' || !GREEN_CONCLUSIONS.has(c.conclusion ?? '')) return null;
+    const t = Date.parse(c.completed_at ?? '');
+    if (!Number.isFinite(t)) return null;
+    if (t > newest) newest = t;
+  }
+  return newest;
+}
+
+/**
+ * A worker's flag, with its reason, or null.
+ * @returns {string | null}
+ */
+export function workerFlag(w, nowMs, opts = {}) {
+  const blockedMin = opts.blockedMin ?? DEFAULTS.blockedMin;
+  const idleMin = opts.idleMin ?? DEFAULTS.idleMin;
+  const ageMin = Math.floor((nowMs - Date.parse(w.updated_at)) / MIN_MS);
+  if (w.status_bucket === 'failed') return 'failed: its last turn errored';
+  if (w.connection_status === 'disconnected') return 'disconnected: its worker died and it is doing no work';
+  if (w.status_bucket === 'blocked' && ageMin > blockedMin) {
+    return `blocked for ${ageMin} minutes (limit ${blockedMin})${w.needs_action ? `; needs: ${w.needs_action}` : ''}`;
+  }
+  if ((w.status_bucket === 'completed' || w.status_bucket === 'review_ready') && w.holds_issue && ageMin > idleMin) {
+    return `idle for ${ageMin} minutes (limit ${idleMin}) while holding ${w.holds_issue}`;
+  }
+  return null;
+}
+
+/**
+ * @param {{ workers: any[], prs: any[], nowMs: number, opts?: { blockedMin?: number, idleMin?: number, greenMin?: number } }} input
+ *   a pr is { number, title, draft, user, labels: string[], base, head_sha, created_at, checks: [{ status, conclusion, completed_at }] }
+ * @returns {{ idleWorkers: { name: string, reason: string }[], greenUnmergedPrs: { number: number, title: string, greenSince: string, greenMinutes: number, holds: string[] }[], markdown: string }}
+ */
+export function fleetReport({ workers, prs, nowMs, opts = {} }) {
+  const greenMin = opts.greenMin ?? DEFAULTS.greenMin;
+  const idleWorkers = [];
+  for (const w of workers) {
+    const reason = workerFlag(w, nowMs, opts);
+    if (reason) idleWorkers.push({ name: w.name, reason });
+  }
+  const greenUnmergedPrs = [];
+  for (const pr of prs) {
+    if (pr.draft) continue;
+    const since = greenSince(pr.checks);
+    if (since === null) continue;
+    const minutes = Math.floor((nowMs - since) / MIN_MS);
+    if (minutes <= greenMin) continue;
+    greenUnmergedPrs.push({ number: pr.number, title: pr.title, greenSince: new Date(since).toISOString(), greenMinutes: minutes, holds: holdReasons(pr) });
+  }
+  const md = ['# Fleet report (dry run: nothing was sent, merged or labelled)', ''];
+  md.push(`## Workers to look at (${idleWorkers.length} of ${workers.length})`, '');
+  if (idleWorkers.length === 0) md.push('None.');
+  for (const w of idleWorkers) md.push(`- ${w.name}: ${w.reason}`);
+  md.push('', `## Green pull requests not merged (${greenUnmergedPrs.length} of ${prs.length} open)`, '');
+  if (greenUnmergedPrs.length === 0) md.push('None.');
+  for (const p of greenUnmergedPrs) {
+    const hold = p.holds.length > 0 ? ` DO NOT AUTO-MERGE (${p.holds.join('; ')})` : '';
+    md.push(`- PR ${p.number} "${p.title}": green for ${p.greenMinutes} minutes (since ${p.greenSince}).${hold}`);
+  }
+  return { idleWorkers, greenUnmergedPrs, markdown: `${md.join('\n')}\n` };
+}
+
+async function github(path, token) {
+  const res = await fetch(`https://api.github.com${path}`, {
+    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
+  });
+  if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+async function openPrs(repo, token) {
+  const list = await github(`/repos/${repo}/pulls?state=open&per_page=100`, token);
+  const out = [];
+  for (const p of list) {
+    const checks = (await github(`/repos/${repo}/commits/${p.head.sha}/check-runs?per_page=100`, token)).check_runs ?? [];
+    out.push({
+      number: p.number,
+      title: p.title,
+      draft: Boolean(p.draft),
+      user: p.user?.login,
+      labels: (p.labels ?? []).map((l) => l.name),
+      base: p.base?.ref,
+      head_sha: p.head.sha,
+      created_at: p.created_at,
+      checks,
+    });
+  }
+  // The brief names PRs into dev; the promotion PR (base main) is read too so that it is marked, not dropped.
+  return out.filter((p) => p.base === 'dev' || p.base === 'main');
+}
+
+function numberFlag(argv, name, fallback) {
+  const a = argv.find((x) => x.startsWith(`--${name}=`));
+  const n = a ? Number(a.slice(name.length + 3)) : fallback;
+  if (!Number.isFinite(n) || n < 0) throw new Error(`--${name} must be a number of minutes`);
+  return n;
+}
+
+async function main(argv) {
+  const workersPath = argv.find((a) => a.startsWith('--workers='))?.slice('--workers='.length);
+  const workers = workersPath ? JSON.parse(readFileSync(workersPath, 'utf8')) : [];
+  if (!Array.isArray(workers)) throw new Error('the workers file must hold an array');
+  const opts = { greenMin: numberFlag(argv, 'green-min', DEFAULTS.greenMin), idleMin: numberFlag(argv, 'idle-min', DEFAULTS.idleMin), blockedMin: numberFlag(argv, 'blocked-min', DEFAULTS.blockedMin) };
+  const token = process.env.GITHUB_TOKEN;
+  const repo = process.env.GITHUB_REPOSITORY;
+  const prs = token && repo ? await openPrs(repo, token) : [];
+  process.stdout.write(fleetReport({ workers, prs, nowMs: Date.now(), opts }).markdown);
+  if (!token || !repo) console.log('fleet: no GITHUB_TOKEN/GITHUB_REPOSITORY, so no pull request was read (workers only).');
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main(process.argv.slice(2)).catch((err) => {
+    console.error(`fleet: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+}

@@ -14,15 +14,17 @@
 import { BUILD_PATTERN, ID_PATTERN, MISSION_PATTERN, TESTER_PATTERN } from '@lions/data/telemetry';
 
 export const FEEDBACK_VERSION = 1;
-export const FEEDBACK_SOURCES = ['pause', 'debrief', 'menu', 'match'] as const;
+export const FEEDBACK_SOURCES = ['pause', 'debrief', 'menu', 'privacy', 'match'] as const;
 export type FeedbackSource = (typeof FEEDBACK_SOURCES)[number];
 /** The five a player picks in the pause/menu form, plus `rating`, which only
  *  the debrief prompt sends. */
 export const FEEDBACK_KINDS = ['bug', 'balance', 'confusing', 'idea', 'praise'] as const;
-/** `report` (GH-1417 S3, the lead's D6) is a player reporting the other player's chat, sent from the match or the lobby with source `match`
+/** `privacy` (GH-1417 C2) is a private request from the Worker's own /privacy/request form: stored like a note,
+ *  readable only on /stats, never turned into a GitHub issue link. It travels with source `privacy` and no other.
+ *  `report` (GH-1417 S3, the lead's D6) is a player reporting the other player's chat, sent from the match or the lobby with source `match`
  *  and no other. Its evidence rides in `context` in one strict shape (`reportContextProblem`), is the reporter's own copy, and is NEVER
  *  verified. Readable on /stats only, never turned into a GitHub issue link. */
-export const FEEDBACK_CATEGORIES = [...FEEDBACK_KINDS, 'rating', 'report'] as const;
+export const FEEDBACK_CATEGORIES = [...FEEDBACK_KINDS, 'rating', 'privacy', 'report'] as const;
 export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
 
 /** Caps, in code points for text and bytes for everything else (spec §7). */
@@ -78,6 +80,9 @@ const KEYS = new Set([
   'player', 'session', 'tester', 'mission', 'map', 'tick', 'dev', 'context',
 ]);
 
+/** Fields a `privacy` request may not carry; `context` must also be `{}`. The schema says the same. */
+export const PRIVACY_FORBIDDEN = ['player', 'session', 'tester', 'mission', 'map', 'tick', 'commit', 'dev'] as const;
+
 const codePoints = (s: string): number => [...s].length;
 /** One reported line: the seat that said it (0 or 1), a colon and a space, then 1 to 280 code points with no control character. */
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
@@ -119,10 +124,15 @@ export function feedbackMetaProblem(x: unknown): string | null {
   if (!(FEEDBACK_SOURCES as readonly unknown[]).includes(e.source)) return 'source';
   if (!(FEEDBACK_CATEGORIES as readonly unknown[]).includes(e.category)) return 'category';
   const isRating = e.category === 'rating';
+  const isPrivacy = e.category === 'privacy';
   const isReport = e.category === 'report';
-  // The debrief prompt sends ratings and nothing else; the forms never do. A report comes from a match and from nothing else.
+  // The debrief prompt sends ratings and nothing else; the forms never do. The privacy form sends privacy and nothing else.
+  // A report comes from a match and from nothing else.
   if (isRating !== (e.source === 'debrief')) return 'category does not match source';
+  if (isPrivacy !== (e.source === 'privacy')) return 'category does not match source';
   if (isReport !== (e.source === 'match')) return 'category does not match source';
+  // A privacy request names no player, session or tester and carries no game context (GH-1417): nothing ties it to a person but what they write.
+  if (isPrivacy) for (const k of PRIVACY_FORBIDDEN) if (e[k] !== undefined) return k;
   // A report names no tester, no contact and no persistent player id (GH-1417 S3): the session the rate limit needs is all it carries.
   if (isReport) for (const k of REPORT_FORBIDDEN) if (e[k] !== undefined) return k;
   if (typeof e.text !== 'string' || TEXT_BAD.test(e.text)) return 'text';
@@ -143,6 +153,7 @@ export function feedbackMetaProblem(x: unknown): string | null {
   const c = e.context;
   if (typeof c !== 'object' || c === null || Array.isArray(c)) return 'context';
   if (Object.keys(c).length > 64) return 'context';
+  if (isPrivacy && Object.keys(c).length > 0) return 'context';
   if (utf8Bytes(JSON.stringify(c)) > CONTEXT_MAX_BYTES) return 'context over 8 KB';
   if (isReport) return reportContextProblem(c as Rec);
   return null;

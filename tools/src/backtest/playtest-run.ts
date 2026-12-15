@@ -205,6 +205,8 @@ export interface RunRecord extends IntelRun {
   lost: number;
   /** GH-1395: present only in a challenge child, on a mission with a challenge: whether this run beat it. */
   challenge?: { met: boolean; terms: readonly { term: ChallengeTerm; held: boolean }[] };
+  /** Civilians counted out over the run (`evacuated` events). Recorded only; `run()` prints nothing about it. */
+  evacuated?: number;
   /** GH-277: numbers a plan recorded for this run through `runNotes` (the forward camp's completion second), carried to the
    *  parent of a sweep with the rest of the record. Absent when the plan wrote none. */
   notes?: Record<string, number>;
@@ -219,6 +221,12 @@ export const runNotes: Record<string, number> = {};
 export function lastIntelRun(): IntelRun {
   const r = runLog[runLog.length - 1];
   return { endTick: r.endTick, intel: r.intel, spent: r.spent };
+}
+
+/** How many civilians the run `run()` just logged saw evacuated (0 when the log is empty or the run carried no count). */
+export function lastEvacuated(): number {
+  const r = runLog[runLog.length - 1];
+  return r?.evacuated ?? 0;
 }
 
 /** Set only by `setSweep` (`passive-sweep.ts`), for the duration of one swept run: the seed
@@ -545,6 +553,8 @@ export function run(
     }
   }
   let produced: LedgerData = {};
+  /** How many civilians the run saw counted out (`evacuated` mission events): read by the controls that must evacuate nobody. */
+  let evacuatedSeen = 0;
   // F1 Task 9: what the run EARNED in intel, read off the held total tick by tick rather than summed from
   // the `intelEarned` events, so a source that moves the total without announcing itself (the retired
   // per-minute trickle) is counted here and caught by the cross-check below. A rise is an earning, a
@@ -575,6 +585,7 @@ export function run(
     missionEventTap?.(mevs, rt, sim);
     for (const me of mevs) {
       if (me.kind === 'missionEnd') produced = me.ledger;
+      else if (me.kind === 'evacuated') evacuatedSeen++;
       else if (me.kind === 'intelEarned') intelEventSum += me.amount;
     }
     noteIntel();
@@ -632,7 +643,7 @@ export function run(
           met: rt.result === 'victory' && challengeMet(challenge.challenge.win, challengeRun, target),
           terms: challengeTerms(challenge.challenge.win, challengeRun, target),
         };
-  runLog.push({ id, label, posture, ...(challengeRow !== undefined ? { challenge: challengeRow } : {}), lost: rt.startingCount - rt.startingHome, expect, result: rt.result, stuck: t >= maxTicks && rt.result === 'ongoing', minutes: t / TICKS_PER_SECOND / 60, stars: rt.stars, roe: rt.roeScore, cause, endTick: sim.tickCount, intel, spent: intelSpentTotal, banking, maxQueue, ...(Object.keys(runNotes).length > 0 ? { notes: { ...runNotes } } : {}) });
+  runLog.push({ id, label, posture, ...(challengeRow !== undefined ? { challenge: challengeRow } : {}), lost: rt.startingCount - rt.startingHome, expect, result: rt.result, stuck: t >= maxTicks && rt.result === 'ongoing', minutes: t / TICKS_PER_SECOND / 60, stars: rt.stars, roe: rt.roeScore, cause, endTick: sim.tickCount, intel, spent: intelSpentTotal, banking, maxQueue, evacuated: evacuatedSeen, ...(Object.keys(runNotes).length > 0 ? { notes: { ...runNotes } } : {}) });
   if (rt.stars < expectStar) {
     console.error(`${label}: FAILED — expected ${expectStar} star(s), got ${rt.stars}`);
     process.exitCode = 1;

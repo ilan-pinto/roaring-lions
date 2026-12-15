@@ -51,7 +51,7 @@ function planeSurface(rise: number, terrace: ReadonlySet<number> = new Set()): T
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) field[y * W + x] = 4 + rise * x;
   const t = new Uint8Array(W * W);
   for (const i of terrace) t[i] = 1;
-  return { width: W, height: W, levels: null, terrace: t, field, flat: false };
+  return { width: W, height: W, levels: null, terrace: t, field, lightField: field, flat: false }; // GH-2007: the wet masks never read the light field; a plane is its own box mean
 }
 
 /** An east-west road along row 8 of the 16x16 map: its centreline is z = 8.5. */

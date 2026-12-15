@@ -228,6 +228,18 @@ describe('main.ts wires a room\'s exit copy', () => {
     const deps = main.slice(main.indexOf('const pauseMenuDeps = (): PauseDeps'), main.indexOf('onQuit: () => confirmQuit(),'));
     expect(deps).toContain("...(room !== null ? { quitLabel: t('pause.quit.match') } : {}),");
   });
+  // GH-2061: the three seams `main.ts` owns, pinned where the flow tests cannot reach (main.ts is not importable).
+  it('the desync Report is the extracted handler, its form is `desyncFeedback` sending the anonymous note, and the line is fed the seat\'s own outage', () => {
+    const report = main.slice(main.indexOf('const reportDesync = ('), main.indexOf('const resume = (): void'));
+    expect(report).toContain('rk().desyncReporter({');
+    const room = main.slice(main.indexOf('const roomPause = ('), main.indexOf('const reportDesync = ('));
+    expect(room).toContain('rk().desyncFeedback(menu.feedback, (sub, signal) => fb.send(rk().desyncNote(sub, fbWhere()), { signal }))');
+    // the ordinary menu's own send is untouched: it sends the contact the player typed
+    const deps = main.slice(main.indexOf('const pauseMenuDeps = (): PauseDeps'), main.indexOf('const pause = (): void =>'));
+    expect(deps).toContain('...(sub.contact === undefined ? {} : { contact: sub.contact }),');
+    expect(deps).not.toContain('desyncNote');
+    expect(main).toContain('versusRoom ? room?.outageSince() ?? null : null');
+  });
   it('confirmSurrender takes its words from surrenderCopy', () => {
     const sur = main.slice(main.indexOf('const confirmSurrender'), main.indexOf('const pauseMenuDeps'));
     expect(sur).toContain('const copy = surrenderCopy();');
@@ -491,15 +503,17 @@ describe('roomOrderSink: formations in versus rooms (GH-859 P1a)', () => {
     roomOrderSink(LIVE, tel.sink, () => {}, 'versus', true, 'tel_marum').queueCommand(move());
     expect(tel.got).toEqual([move()]);
   });
-  it('GH-859 (5 Nov): a Tel Marum ECONOMY room strips the formation (the sender); a Tel Marum mirror or placed room and a Wadi Tarfan economy room deliver it', () => {
-    const strip = collect();
-    roomOrderSink(LIVE, strip.sink, () => {}, 'versus', true, 'tel_marum', 'economy').queueCommand(move());
-    roomOrderSink(LIVE, strip.sink, () => {}, 'versus', undefined, 'tel_marum', 'economy').queueCommand(attackMove());
-    expect(strip.got).toEqual([
-      { kind: 'move', ids: [3, 4], x: 1 << 16, y: 2 << 16, append: true },
-      { kind: 'attackMove', ids: [3], x: 5 << 16, y: 6 << 16 },
-    ]);
-    for (const [map, kind] of [['tel_marum', 'mirror'], ['tel_marum', 'placed'], ['wadi_tarfan', 'economy']] as const) {
+  it('GH-859 (5 Nov), GH-2226 (14 Dec): a Tel Marum ECONOMY or PLACED room strips the formation (the sender); a Tel Marum mirror room and a Wadi Tarfan economy or placed room deliver it', () => {
+    for (const kind of ['economy', 'placed'] as const) {
+      const strip = collect();
+      roomOrderSink(LIVE, strip.sink, () => {}, 'versus', true, 'tel_marum', kind).queueCommand(move());
+      roomOrderSink(LIVE, strip.sink, () => {}, 'versus', undefined, 'tel_marum', kind).queueCommand(attackMove());
+      expect(strip.got, kind).toEqual([
+        { kind: 'move', ids: [3, 4], x: 1 << 16, y: 2 << 16, append: true },
+        { kind: 'attackMove', ids: [3], x: 5 << 16, y: 6 << 16 },
+      ]);
+    }
+    for (const [map, kind] of [['tel_marum', 'mirror'], ['wadi_tarfan', 'economy'], ['wadi_tarfan', 'placed']] as const) {
       const open = collect();
       roomOrderSink(LIVE, open.sink, () => {}, 'versus', true, map, kind).queueCommand(move());
       expect(open.got, `${map} ${kind}`).toEqual([move()]);

@@ -34,6 +34,17 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "required": ["id", "family", "cosmetic"],
+            "description": "A crest from the cosmetics shelf (GH-1416 C3a). Not a free preset: nobody may choose it until they own the cosmetic it names, and it is never in the default pool. Its name is the cosmetic's own label, so it has none here.",
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "family": { "const": "shelf" },
+              "cosmetic": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "required": ["id", "family", "side", "unit", "label"],
             "properties": {
               "id": { "$ref": "#/$defs/id" },

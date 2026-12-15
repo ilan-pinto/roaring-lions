@@ -192,12 +192,16 @@ describe('wall treatment (wall_tone, wall_self_lit)', () => {
     expect(() => rampForWallTone('nope.0')).toThrow();
   });
 
-  it('the shipped data reaches the renderer through the sim: the T-wall alone asks for a treatment', () => {
+  it('the shipped data reaches the renderer through the sim: the T-wall and the two compound gates ask for a treatment', () => {
     const sim = new Sim({ seed: 1, width: 4, height: 4, capacity: 2 });
     for (const json of Object.values(structures)) sim.addStructureType(json);
     const asked = sim.structureTypes
       .map((t) => [t.id, wallTreatmentOf(t)] as const)
       .filter(([, w]) => Object.keys(w).length > 0);
-    expect(asked).toEqual([['t_wall', { tone: 'gunmetal.0', selfLit: 0.08 }]]);
+    expect(asked).toEqual([
+      ['t_wall', { tone: 'gunmetal.0', selfLit: 0.08 }],
+      ['compound_gate', { tone: 'signal.1' }],
+      ['compound_gate_ns', { tone: 'signal.1' }],
+    ]);
   });
 });

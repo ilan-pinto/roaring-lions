@@ -30,7 +30,7 @@ import { maps } from '@lions/data/content';
 import { groundWorldY } from '../../packages/render/src/three/ground-height';
 import { terrainSurfaceFrom } from '../../packages/render/src/three/terrain/surface';
 import { placeKit, type BackdropSpec } from '../../packages/render/src/three/terrain/backdrop';
-import { lozengeIntrusions, type Intrusion } from '../../packages/render/src/three/terrain/backdrop-lozenge';
+import { lozengeIntrusions, OLIVE_TOP, type Intrusion } from '../../packages/render/src/three/terrain/backdrop-lozenge';
 import { readKitFixture } from '../../packages/render/src/three/terrain/backdrop-kit-fixture';
 
 const kit = readKitFixture();
@@ -48,7 +48,8 @@ function intrusions(map: ReturnType<typeof parseMap>, spec: BackdropSpec): Intru
   const rim = rimOf(map);
   return [
     ...lozengeIntrusions(placed, rim, map.width, map.height),
-    ...lozengeIntrusions({ ...placed, positions: placed.lod1.positions, olives: [], houses: [] }, rim, map.width, map.height),
+    // The LOD1 twin is the kit mesh only: the olives, houses and props are the same instances at every zoom, checked above.
+    ...lozengeIntrusions({ ...placed, positions: placed.lod1.positions, olives: [], houses: [], props: new Map() }, rim, map.width, map.height),
   ];
 }
 
@@ -127,4 +128,34 @@ describe('every piece id a map names is in the shipped kit', () => {
       expect(onDisk.backdrop?.kit).toBe('wadi_halam_kit');
     });
   }
+});
+
+// GH-1402: the K2 kit's props are checked like the olives, each to its own crown (the caller's, read off its mesh: an 18 m eucalyptus
+// is not a 3.25 m olive). A placed prop with no crown height is refused, never skipped.
+describe('the props are checked too, each to its own crown (GH-1402)', () => {
+  const map = parseMap(maps.wadi_halam_4 as MapJson);
+  const spec = map.backdrop as BackdropSpec;
+  const rim = rimOf(map);
+  const { placed } = placeKit(spec, kit, rim, map.width, map.height);
+  // A prop planted on every olive's own spot (Wadi Halam IV's terraces stand on its FAR sides, where no height can hide the map),
+  // and one six tiles past the NEAR east edge, on the ground there: under the hard line (0.8165 x 6 = 4.9 tiles) an olive-high
+  // crown clears it, a 20-tile one does not.
+  const near = { x: map.width + 6, y: rim(map.width, map.height / 2), z: map.height / 2, yaw: 0, scale: 1, scaleY: 1 };
+  const onOlives = { ...placed, props: new Map([['bp_test', [...placed.olives, near]]]) };
+  it('a prop as tall as an olive clears it, on the olives\' spots and on the near side', () => {
+    expect(lozengeIntrusions(placed, rim, map.width, map.height)).toEqual([]);
+    expect(lozengeIntrusions(onOlives, rim, map.width, map.height, new Map([['bp_test', OLIVE_TOP]]))).toEqual([]);
+  });
+  it('is red on a near-side prop whose crown stands over the line (20 tiles), and names it a prop', () => {
+    // Falsify (props not checked): nothing is reported, whatever their height.
+    const bad = lozengeIntrusions(onOlives, rim, map.width, map.height, new Map([['bp_test', 20]]));
+    expect(bad.length).toBeGreaterThan(0);
+    expect(bad.every((b) => b.what === 'prop')).toBe(true);
+    expect(bad.some((b) => b.kind === 'hard' && b.x === near.x)).toBe(true);
+  });
+  it('refuses a placed prop it has no crown height for', () => {
+    expect(() => lozengeIntrusions(onOlives, rim, map.width, map.height)).toThrow(/bp_test/);
+    // A prop type planted nowhere needs none.
+    expect(lozengeIntrusions({ ...placed, props: new Map([['bp_none', []]]) }, rim, map.width, map.height)).toEqual([]);
+  });
 });

@@ -16,7 +16,7 @@
  * Pure: a URLSearchParams and some ids in, strings out. No DOM, no console.
  */
 
-export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft';
+export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft' | 'gate';
 
 export interface UrlParam {
   name: string;
@@ -107,8 +107,15 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
   {
     name: 'soft',
     blurb:
-      'soft particles on for this boot (GH-1227): smoke fades where it meets the ground; sandbox only, off in every preset; inert on the node backend until its depth copy lands',
+      'soft particles on for this boot (GH-1227): smoke fades where it meets the ground; sandbox only, high has it on; inert on the node backend until its depth copy lands',
     labelKey: 'freePlay.option.soft',
+  },
+  {
+    // GH-1438 E2: no shipped map places a gate. Sandbox only (`main.ts`): a flag must never change a mission.
+    name: 'gate',
+    blurb:
+      'one compound gate across x and one across y on clear ground a few tiles ahead of the force (GH-1438 E2): walk a unit up to swing the leaves, shoot one to see the wreck',
+    labelKey: 'freePlay.option.gate',
   },
 ];
 
@@ -142,6 +149,12 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     // GH-1381. A value param like `tod`, not a SANDBOX_FLAGS boolean: it names one of two sides. Free play only
     // (`sandboxSideOf`): a mission is always the KDF's, and a room's sides come from its config.
     blurb: 'kdf | sarim — the side you command in Free play (GH-1381; default kdf): sarim fields the versus Sarim force against the versus KDF force; a mission or a room ignores it',
+  },
+  {
+    name: 'layout',
+    // GH-1360 S4. A value param like `side`, not a SANDBOX_FLAGS boolean: a dev instrument, not a Free play extra, so the picker does not offer it.
+    // Free play only (`sandboxLayoutOf`): a mission starts as its own file says, and a room's world is the config both machines share.
+    blurb: 'assembly | table — dev: where a Free play force stands at the start (GH-1360 S4; default assembly, the layout a mission uses): table keeps the spawn tables\' own offsets, which is what the visual gate\'s captures pass so their frames do not depend on the start layout; a mission or a room ignores it',
   },
   { name: 'net', blurb: 'new | <room code> — N0: run this sandbox in a two-seat lockstep room (both seats order the KDF force)' },
   { name: 'seat', blurb: '0 | 1 — written by the app after ?net=new; informational' },
@@ -241,6 +254,18 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: '<id>[:<strength 0-2>] | auto | 0 — the sandbox’s colour grade (GH-943; on by default): dawn, dusk, or auto for the time of day, =0 ungraded; a mission uses its own',
   },
   {
+    name: 'antitile',
+    // SPIKE (terrain realism, 22 Nov 2026). Not a SANDBOX_FLAGS entry: an A/B instrument for the lead, not a Free play extra, so
+    // the picker does not offer it. Sandbox only (`antitile-flag.ts`): a mission never reads it.
+    blurb: 'SPIKE: hex-tile the ground textures so their repeat stops reading as a grid (sandbox only; =0 is off; a mission draws today’s ground)',
+  },
+  {
+    name: 'terrain2',
+    // ON by default on arid and green maps at high and medium (lead ruling 22 Nov 2026, `terrain2-flag.ts`). Not a Free play
+    // extra: `=0` is the A/B switch on any boot; a bare `&terrain2` forces it on in a sandbox only.
+    blurb: '=0 draws today\'s ground: terrain2 (CC0 tiles with height, height-aware blend, soil patches, hex tiling) is on by default on arid and green maps at High and Medium; a bare &terrain2 forces it on in a sandbox',
+  },
+  {
     name: 'fitbuildings',
     // Lead ruling 7 Oct. Not a SANDBOX_FLAGS entry: it works on a mission
     // too, and it is a value flag like `tod`. `building-fit-flag.ts` reads it.
@@ -259,6 +284,12 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     // it works on a mission too, and it changes nothing in the battle --
     // only what an unrecorded line sounds like, and only in a dev build.
     blurb: 'dev builds only: a synth tick per voice line class where no line is recorded yet -- never shipped as a voice',
+  },
+  {
+    // GH-2064 (Performance C1): the 300-living cadence reading needs a sim that can hold that many lifetime spawns.
+    // Free play only (`sandboxCapacityOf`): a mission and a room always build the default sim.
+    name: 'cap',
+    blurb: '<256-1024> — dev: the Free play sim\u2019s unit capacity (lifetime spawns; default 256) so a perf probe can put 300 living units in the real loop (GH-2064); a mission or a room ignores it',
   },
   {
     name: 'testcoins',
@@ -313,6 +344,48 @@ export function sandboxSideOf(params: URLSearchParams, freePlay: boolean): { val
   if (!freePlay) return { value: 'kdf', warning: `&side=${raw} is ignored: only Free play picks a side` };
   if (raw === 'kdf' || raw === 'sarim') return { value: raw };
   return { value: 'kdf', warning: `&side=${raw} is not a side (kdf | sarim); playing the KDF` };
+}
+
+/** GH-1360 S4: where a Free play force stands at the start. `assembly` is the default (`startLayout`, as a mission's starting force does); `table` keeps
+ *  the spawn tables' own offsets, byte for byte what Free play drew before S4. */
+export type SandboxLayout = 'assembly' | 'table';
+
+/**
+ * Which start layout a boot uses (GH-1360 S4), from `&layout=`. Absent or `assembly` is the default. Free play only: a mission is placed by its own
+ * file and a room's world comes from the config both machines share, so anywhere else the value is ignored and said so, as an unknown one is. A dev
+ * instrument that never changes how a real mission scores: a mission never reads it.
+ */
+export function sandboxLayoutOf(params: URLSearchParams, freePlay: boolean): { value: SandboxLayout; warning?: string } {
+  const raw = params.get('layout');
+  if (raw === null) return { value: 'assembly' };
+  if (!freePlay) return { value: 'assembly', warning: `&layout=${raw} is ignored: only Free play picks a start layout` };
+  if (raw === 'assembly' || raw === 'table') return { value: raw };
+  return { value: 'assembly', warning: `&layout=${raw} is not a layout (assembly | table); using the assembly` };
+}
+
+/** The sim's unit capacity (lifetime spawns: `spawn` never reuses a dead slot) when no flag asks otherwise. Every mission, every room and every
+ *  Free play without `&cap` builds this; `main.ts` read the literal 256 before GH-2064. */
+export const SIM_CAPACITY_DEFAULT = 256;
+/** The bounds `&cap=` accepts (GH-2064): never below the default, so the flag can only add room, and 1024 is four times the default, past the
+ *  GDD's 300-unit target with room for a long fight's dead. */
+export const SIM_CAPACITY_MIN = 256;
+export const SIM_CAPACITY_MAX = 1024;
+
+/**
+ * The sim capacity a boot builds (GH-2064), from `&cap=`. Absent is `SIM_CAPACITY_DEFAULT`. Free play only: a mission's capacity is part of how it
+ * is fought (running out is a thrown error, not a cap), and a room's world comes from the config both machines share, so anywhere else the value is
+ * ignored and said so. A value that is not an integer in [SIM_CAPACITY_MIN, SIM_CAPACITY_MAX] is the default, said. A dev instrument that never
+ * changes how a real mission scores: a mission never reads it.
+ */
+export function sandboxCapacityOf(params: URLSearchParams, freePlay: boolean): { value: number; warning?: string } {
+  const raw = params.get('cap');
+  if (raw === null) return { value: SIM_CAPACITY_DEFAULT };
+  if (!freePlay) return { value: SIM_CAPACITY_DEFAULT, warning: `&cap=${raw} is ignored: only Free play sets the sim capacity` };
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(n) || n < SIM_CAPACITY_MIN || n > SIM_CAPACITY_MAX) {
+    return { value: SIM_CAPACITY_DEFAULT, warning: `&cap=${raw} is not a capacity (an integer ${SIM_CAPACITY_MIN}-${SIM_CAPACITY_MAX}); using ${SIM_CAPACITY_DEFAULT}` };
+  }
+  return { value: n };
 }
 
 /** The extras a side can take (GH-1381): every flag for the KDF, and none marked `kdfOnly` for
@@ -424,6 +497,9 @@ export function sandboxHelp(ctx: HelpContext): string {
   const engines = KNOWN_PARAMS.find((p) => p.name === 'engines');
   // `side` likewise (GH-1381): a value, on its own line, and the side this boot commands under the map.
   const side = KNOWN_PARAMS.find((p) => p.name === 'side');
+  // SPIKE (22 Nov 2026): `antitile` likewise, so the lead finds the A/B switch in `__lions.help()`.
+  const antitile = KNOWN_PARAMS.find((p) => p.name === 'antitile');
+  const terrain2 = KNOWN_PARAMS.find((p) => p.name === 'terrain2');
   return [
     `sandbox: ${ctx.mapId}`,
     `  side: ${ctx.side ?? 'kdf'}`,
@@ -433,6 +509,8 @@ export function sandboxHelp(ctx: HelpContext): string {
     ...(tod ? [`    &tod=<value>${' '.repeat(Math.max(0, width - 3))}  ${tod.blurb}`] : []),
     ...(engines ? [`    &engines=<a|b>${' '.repeat(Math.max(0, width - 5))}  ${engines.blurb}`] : []),
     ...(side ? [`    &side=<kdf|sarim>${' '.repeat(Math.max(0, width - 8))}  ${side.blurb}`] : []),
+    ...(antitile ? [`    &antitile${' '.repeat(Math.max(0, width - 8))}  ${antitile.blurb}`] : []),
+    ...(terrain2 ? [`    &terrain2${' '.repeat(Math.max(0, width - 8))}  ${terrain2.blurb}`] : []),
     `  maps: ${ctx.mapIds.join(', ')}`,
     `  console: __lions.help() · step(n) · goto(marker) · units() · sel([id]) · cursorKey() · voiceLog() · engines() · contentDigest()`,
   ].join('\n');

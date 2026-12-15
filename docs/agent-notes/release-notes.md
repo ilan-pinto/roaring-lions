@@ -59,6 +59,28 @@ and never approves it.
 6. **Commit `next.json` on its own branch and open a PR to `dev`.** Put "HOLD FOR LEAD: copy" in its title, like any
    other player-facing copy. The lead can reword it there or in the promotion PR.
 
+## Fragments (Q8, 24 Nov 2026)
+
+`next.json` is a hot file, so a PR may write its OWN note instead: `data/release-notes/next.d/GH-<issue>.json`.
+
+```json
+{ "units": [], "rules": ["Smoke now blocks sight for 30 seconds after it lands."], "fixes": [] }
+```
+
+- The same three sections and the same wording rules and filter gate as `next.json`. No `"version"` key (or
+  `"version": "next"`); an optional `"$comment"` string is allowed and never published. The file name must match
+  `GH-<digits>.json`: `pnpm validate:data` names a bad one, and runs the schema and the filter gate over every fragment.
+- **`next.json` still works, unchanged.** Use it, a fragment, or both. `factory:verify` accepts either as the release note.
+- **The fold** (`tools/ci/release-notes-fold.mjs`, pure): `next.json`'s entries first, then the fragments by issue
+  number ascending, numerically (GH-9 before GH-10), each section on its own. An entry word for word equal to an earlier
+  one in the same section is dropped (the first stays) and reported; text is never changed.
+- **Who reads the fold:** the cut (`release-notes-md.mjs cut` writes `v<X>.json` as the fold, deletes every fragment and keeps
+  `next.d/.gitkeep`; the `version` job stages that deletion with a path-scoped `git add -A data/release-notes/next.d`), the
+  version decision (`tools/decide_version.mjs`), the promotion PR's "Release notes" line (counts the fold and says how many
+  entries came from fragments) and `release:align` (a fragment left on `main` after the release is a false line).
+- The back-merge above still applies to `next.json`. A fragment is a new file with a unique name, so it cannot collide.
+- Never add a fragment by hand to a promotion; the first real fold is supervised by the lead.
+
 ## Never in an entry
 
 - **Ids, refs or hashes:** no PR or issue number ("PR 1547", "GH-1622", a hash sign and digits), no git hash, no

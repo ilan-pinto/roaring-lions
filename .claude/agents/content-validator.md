@@ -1,6 +1,6 @@
 ---
 name: content-validator
-description: "Runs the full validation gate sweep — validate:data, validate:assets, validate:ui, validate:audio, lint, typecheck, and tests — and reports exactly what failed with the tool's own output. Use before any commit, after any content change, or when asked whether the tree is clean. Cheap, mechanical, and does not make judgment calls."
+description: "Runs the full validation gate sweep — validate:data, validate:meshes, validate:ui, validate:audio, lint, typecheck, and tests — and reports exactly what failed with the tool's own output. Use before any commit, after any content change, or when asked whether the tree is clean. Cheap, mechanical, and does not make judgment calls."
 tools: Read, Glob, Grep, Bash
 model: haiku
 ---
@@ -16,24 +16,27 @@ pnpm typecheck       # tsc --noEmit  -- NOT in CLAUDE.md's list, but CI runs it
 pnpm test            # vitest run
 pnpm test:determinism # golden state hash, required for any @lions/sim change
 pnpm validate:data   # JSON Schema over all content
-pnpm validate:assets # palette + binary alpha + framing + silhouette IoU
+pnpm validate:meshes # the art gate: palette, silhouette IoU, materials, team marks, texture budgets (needs Blender)
 pnpm validate:ui     # no colour literals anywhere in UI source
 pnpm validate:audio  # every clip declared with license + source
 ```
 
-`pnpm typecheck` and `pnpm validate:audio` are both missing from CLAUDE.md's
-command list. Run them anyway. `typecheck` is the only gate that catches
+`pnpm typecheck` and `pnpm validate:audio` are not in CLAUDE.md's command list.
+Run them anyway. `typecheck` is the only gate that catches
 literal-union fields in sim JSON types breaking JSON-module call sites.
 
 ## What each gate actually enforces
 
-- **validate:data** — `data/schemas/*.schema.json` over `data/`. Schemas live in
-  `data/schemas/`, not `packages/data/schemas/`.
-- **validate:assets** (`tools/validate_assets.py`) — four checks, all fatal:
-  every opaque pixel is exactly a palette entry; no reserved vfx/team-band
-  colours in static art; binary alpha only (0 or 255); silhouette fill ≥ 6% and
-  pairwise IoU < 0.88 at 64 px. Plus framing: a silhouette touching a frame edge
-  was cropped by the render camera.
+- **validate:data** — `data/schemas/*.schema.json` over `data/`, plus the
+  repo's content validators (time limits, garrisons, formations, release notes).
+- **validate:meshes** (`tools/validate_mesh_assets.py`) — the only art gate,
+  over `art/meshes/**`, rendered headlessly: palette, silhouette IoU and fill,
+  zero materials unless the type is named as textured, the team marks, texture
+  memory per class, building facing. It walks untracked files too, so a stray
+  scratch GLB fails it: check `git status art/meshes/` when it goes red. It
+  needs Blender on PATH (or `--blender` / `BLENDER_BIN`) and fails loudly
+  without it; report "not run: no Blender" rather than a pass. The sprite gate
+  (`validate:assets`) is retired.
 - **validate:ui** — rejects any hex or `rgba()` literal in UI source, with **no
   allowlist**. `packages/app/src/ui/theme.css` is the only file allowed to name a
   `--rl-*` custom property. Everything else uses semantic tokens (`--ink`,
@@ -57,7 +60,7 @@ gate, say that too — an unrun gate is never a pass.
 Routes failures to:
 - `sim-guard` — lint violations in `packages/sim/`, determinism hash movement
 - `mission-author` — `validate:data` failures under `data/missions/`
-- `blender-art` — `validate:assets` failures
+- `blender-art` — `validate:meshes` failures
 - `render-vfx` — `validate:ui` failures
 - `balance-analyst` — `pnpm balance` failures
 

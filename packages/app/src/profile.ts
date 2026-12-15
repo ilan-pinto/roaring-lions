@@ -69,7 +69,9 @@ export function writeActive(store: LedgerStore, s: ActiveState): void {
   const before = store.snapshotCampaign();
   try {
     store.writeLedger(s.ledger);
-    store.writeAccount(s.account);
+    // GH-1680 C5, hole 4: a slot's brigade never comes back while the server holds the credits; only its ledger and flag do.
+    // (`creditsOnServer` in ledger-store.ts, inlined: ledger-store imports this module.)
+    if (!(typeof store.serverCredits === 'function' && store.serverCredits())) store.writeAccount(s.account);
     store.setTutorialDone(s.tutorialDone);
   } catch (err) {
     try {

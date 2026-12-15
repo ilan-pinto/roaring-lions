@@ -121,7 +121,18 @@ export const ELECTRON_VERSION = '45.2.1';
 export const ELECTRON_SHA256 = Object.freeze({
   'electron-v45.2.1-linux-x64.zip': '616efc1ae4784af1a4f3f0e8774e73e7030e7bd1708da9d09bcf543dfa499beb',
   'electron-v45.2.1-linux-arm64.zip': 'e04e635e7312f4b361664e18319aefddbcaaebfdee9c8d9a521e520aa8d385bb',
+  // darwin-arm64: the developer's own Apple Silicon Mac, unsigned and local only (hostSupported). Same SHASUMS256.txt.
+  'electron-v45.2.1-darwin-arm64.zip': 'a9a1a0a5b64df714957f83467c84823cb34792205922c6f136550b2403605922',
 });
+
+/**
+ * The hosts `build-local.mjs` builds on (and for: it packages for the host's own platform and arch). Linux x64 and arm64,
+ * and darwin-arm64 LOCAL ONLY (an unsigned bundle for the developer's own Mac; never signed, notarised or published).
+ * Windows and Intel macOS are refused, never silently built as something else.
+ */
+export function hostSupported(platform, arch) {
+  return (platform === 'linux' && (arch === 'x64' || arch === 'arm64')) || (platform === 'darwin' && arch === 'arm64');
+}
 
 /**
  * The Electron fuses every packaged binary is flipped to (`@electron/fuses`, `FuseV1Options` names; all nine are set, so

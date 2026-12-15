@@ -21,3 +21,4 @@ export declare const DEMO_CUT_FILE: 'demo-cut.json';
 export declare function checkBundleCut(demo: DemoConfig, text: string | null): void;
 export declare const ELECTRON_VERSION: string;
 export declare const ELECTRON_SHA256: Readonly<Record<string, string>>;
+export declare function hostSupported(platform: string, arch: string): boolean;

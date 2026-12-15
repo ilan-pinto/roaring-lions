@@ -27,6 +27,8 @@ export interface SandboxExtras {
   civ: boolean;
   /** `&works` (GH-277): the engineer squad that raises the field works. */
   works: boolean;
+  /** `&layout=` (GH-1360 S4): `table` keeps the spawn tables' own offsets (no start layout); absent or `assembly` is the default. */
+  layout?: 'assembly' | 'table';
 }
 
 /** The task force, as offsets from the friendly anchor. */

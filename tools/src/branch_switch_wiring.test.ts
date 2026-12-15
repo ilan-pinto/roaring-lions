@@ -46,8 +46,9 @@ function callArgs(src: string, name: string): string[][] {
 
 const FILES = sources(join(ROOT, 'packages')).map((f) => ({ file: relative(ROOT, f), src: readFileSync(f, 'utf8') }));
 /** The switch's own module, its readers' modules in data and economy, the resume record, the replay start (`replayStartPicks`),
- *  the room path's three readers (GH-1384, the net slice), the spend route's one read (the member coin path) and the account
- *  route table, which registers the member's Switch and Return only while the switch is open. */
+ *  the room path's three readers (GH-1384, the net slice), the spend route's one read (the member coin path), the credit
+ *  Buy's one read (GH-1680 C4) and the account route table, which registers the member's Switch and Return only while the
+ *  switch is open. */
 const MAY_NAME_THE_SWITCH = new Set([
   'packages/data/src/branches-open.ts',
   'packages/data/src/upgrades.ts',
@@ -57,18 +58,19 @@ const MAY_NAME_THE_SWITCH = new Set([
   'packages/economy/src/wallet.ts',
   'packages/app/src/mission-resume.ts',
   'packages/app/src/feedback/replay.ts',
-  // GH-1384, the net slice: the room claim (`roomClaim`), the seat world (`seatKitPicksOf`), and the Worker's one read
-  // for the room routes, meta and mint (`picksOpen`).
-  'packages/app/src/net/connect.ts',
-  'packages/app/src/net/match-world.ts',
-  'packages/worker/src/match/room-fields.ts',
   // GH-1384, the member coin path: the spend route reads `branch` off a body only while the switch is open.
   'packages/worker/src/account/spend.ts',
+  // GH-1680 C4, the credit Buy: `parseCreditAsk` reads `pick` off a body only while the switch is open (its default).
+  'packages/worker/src/account/credit-spend.ts',
   // GH-1384, the member's Switch and Return: the account route table registers them only while the switch is open.
   'packages/worker/src/account/routes.ts',
+  // GH-1680 C9, the branch-open settle: `settleRow` defaults its `open` to the switch, so a row is settled only once it opens.
+  'packages/worker/src/account/credit.ts',
+  // GH-1994, the icon's split corner star: `kitSummary` defaults its `open` to the switch, so no account has a branch to show until it opens.
+  'packages/app/src/ui/kit-sign.ts',
 ]);
 /** The most arguments a production call may pass: one fewer than the signature, so `open` is always the default. */
-const MAX_ARGS: Record<string, number> = { applyUpgrades: 3, tierPatch: 2, parseStartInputs: 1, replayStartPicks: 1, roomClaim: 2, seatKitPicksOf: 3 };
+const MAX_ARGS: Record<string, number> = { applyUpgrades: 3, tierPatch: 2, kitSummary: 4, parseStartInputs: 1, replayStartPicks: 1, parseCreditAsk: 1, settleRow: 1, branchesOneWay: 1 };
 
 describe('the branch switch reaches production through its default (GH-1384)', () => {
   it('no production call passes `open`', () => {

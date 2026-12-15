@@ -20,10 +20,10 @@ Conventions used throughout:
 1. [Scaling laws](#1-scaling-laws)
 2. [The shock wave](#2-the-shock-wave)
 3. [The fireball](#3-the-fireball)
-4. [Fragments and debris](#4-fragments-and-debris)
-5. [Craters](#5-craters)
+4. [Fragments and debris](#4-fragments-and-debris) (4.6: the first two seconds, jets and rays; 4.7: the curtain landing and the base surge)
+5. [Craters](#5-craters) (5.5: shape against angle and fuze)
 6. [Dust and smoke](#6-dust-and-smoke)
-7. [Building response](#7-building-response)
+7. [Building response](#7-building-response) (7.6: the shape of a breach and its heat marks; 7.6.1: what it looks like, from photographs)
 8. [Sources](#sources)
 
 ---
@@ -422,8 +422,9 @@ Soil thrown from a crater flies ballistically:
 range = v^2 · sin(2θ) / g          apex = v^2 · sin^2(θ) / (2g)          flight = 2 v sin θ / g
 ```
 
-Launch angles cluster around **45°** in the cratering literature [estimate: commonly cited value; I did
-not find it stated in an accessible source this session]. Launch speed falls steeply with launch
+Launch angles cluster around **45°**: it is the standard assumption of Housen & Holsapple's ejecta model
+[S53, via search], and impacts into sand measure about **50°** [S53, via search]. The angle is not
+constant: it falls with distance from the centre, then rises again near the rim [S54, via search]. Launch speed falls steeply with launch
 position: in gravity-regime scaling,
 
 ```
@@ -447,6 +448,100 @@ So the bulk of the soil lands within a metre or two, while a small fast fraction
 forms a column a few tens of metres high and scatters clods tens of metres out. Caveat: craters this small
 are partly in the strength regime, where velocities do not scale with `sqrt(gR)` [S17]; treat the table
 as the shape, not the exact numbers [estimate].
+
+### 4.6 The first two seconds: fingers, rays and the curtain (GH-1918)
+
+What a ground burst looks like before the dust rounds off. No source films a surface-laid charge or a
+shell landing in soil at high speed; the best explosion data is shallow **buried** charges [S51], and the
+rest is impact cratering used as an **analogue**, marked so.
+
+- **It breaks into fingers.** Buried charges of 0.15-0.45 kg at about 0.5 m, filmed at 300 fps: the
+  blast "initially produced a rounded dome that expanded to form discrete fingers having high particle
+  concentration" [S51 §3.1.1]. The jet is an upside-down trapezoid: material falls from its base while
+  its top still expands. The biggest lumps ride the finger tips, and the fingers land as **rays** running
+  out from the rim, about 10-20 cm apart at the rim of a 1.7 m crater [S51 §3.1, §4.1].
+  - That is about **27-53 rays** round that rim (π × 1.7 m / 0.1-0.2 m) [derived]: many thin fingers, not
+    six fat ones. A game cannot draw 40 at play zoom; 8-16 visible jets is a readable proxy [estimate].
+- **Why rays form (analogue).** A flat, even bed throws a smooth curtain with no rays; a bumpy surface
+  focuses the ejecta into rays, their number set by how many surface hollows the edge crosses [S52]
+  (lunar Kepler has 8 prominent rays). Coarse grains under the surface push ejecta along preferred paths,
+  so the curtain turns filamentary and lopsided [S55]. Buried charges in sand throw "spikes" up to about
+  30% faster than the main front [S56, via search]. So rough, stony ground makes the spikiest bursts
+  [estimate].
+- **The curtain is a cone opening upward,** about 45-50° from the horizontal, a little steeper near the
+  centre (§4.5) [S53, S54, via search]: a crown seen from the side, a star seen from above.
+- **Speed falls steeply with launch radius** (§4.5): `v ∝ (x/R)^(-1/μ)` with μ ≈ 0.4 in dry sand and
+  soil and 0.55 in wet soil and rock [S57 §3.2], so `k = 1/μ` is about 2.5 dry and 1.8 wet [derived].
+  - Material launched at half the crater radius leaves about **5.7× faster** than the rim's in dry sand
+    and 3.5× in wet soil, and climbs about 32× and 12× higher [derived].
+  - Only about **12%** of the mass is that fast (mass faster than v ∝ v^(-3μ) [S57 eq. 13]) [derived].
+  - So a thin, fast, high core rises over a heavy, low skirt, and wet ground gives a less extreme spike
+    [derived]. Water in the target can raise early ejecta speed by up to 50% [S58, hypervelocity analogue].
+- **A dark puff first.** The blast shows a black gas cloud from the explosive before the dense jet of
+  debris [S51 §3.2]. TNT is oxygen-short (oxygen balance −74%), so it leaves carbon soot [S59, via
+  search].
+- **Timing** [derived, ballistic, no drag]:
+  - bulk landing within 2 crater radii (about 1.5 m for a 155) is down in about **0.5 s**;
+  - a clod thrown 10 m up is aloft 2.9 s, 20 m up 4.0 s;
+  - the buried charges' coarse fallout took about 3 s, then a dilute dust cloud hovered [S51 §3.2].
+  - For a 155: about **2-3 s of jet phase** before the lingering cloud [derived; the buried-charge
+    craters match the 1.7-2.4 m live-fire 155 craters of S15].
+- **Angle of fall.** A low-angle round throws forward and to the sides in an arrow pointing back at the
+  gun [S48]. Low-speed impacts into sand throw up to **8×** more mass downrange than uprange, and at 20°
+  almost none uprange [S50]. A steep mortar bomb throws a near-even ring (§5.5).
+- **What is NOT sourced:** a count of visible jets, or a jet or column height measured on a real shell;
+  when the jets give way to a rounded cloud in a true surface burst; dry dust against wet clumps; and the
+  dust's colour beyond §6.4.
+
+**For VFX:** draw the first second as a crown of thin radial jets from the crater, fastest and highest
+from the centre, landing as rays; a low thick skirt within two crater radii; a dark puff at the core;
+then let the fine dust relax into the softer drifting cloud of §6. Count, length and height scale with
+`W^(1/3)` like everything else; jet count is the one free choice [estimate].
+
+### 4.7 The second phase: the curtain landing, the base surge, a second wave (GH-1918)
+
+What follows the jets, about 0.1-3 s after a ground burst, and how a dust ring along the ground arises.
+
+- **The curtain lands from the inside out.** In 0.45 kg buried-charge tests (crater about 2 m across)
+  coarse ejecta landed over about 3 s, starting at the jet's base and moving outward; then a dilute dust
+  cloud "hovered over the site" and left no deposit [S51 §3.1.1, §4.1]. Where poorly sorted fingers
+  landed, small fine-grained density currents spread SIDEWAYS from each finger's axis: local to each ray,
+  not a full ring [S51].
+- **A full base-surge ring needs the column to fall back.** In buried-charge experiments a radial,
+  fine-grained current runs outward only when the jet collapses back into the crater (deeper scaled
+  depths, or a charge fired through an existing crater) [S60 §2, Fig. 1; S61]. In nuclear shallow bursts
+  the surge comes from the falling "tailback" of the column dragging air and dust outward along the
+  ground; dry sandy ground particularly favours it, and "throwout crater formation is apparently always
+  accompanied by a base surge" [S62 §2.96-2.97]. Underwater surges (BAKER, WAHOO) are water-driven and
+  much larger [S62 §2.73, §2.84]: do not use them for HE in soil.
+- **Measured HE surges (buried, large):**
+  - Pre-Schooner II, 94.6 t TNT at 21.7 m in rhyolite, crater radius 29 m: crosswind surge radius 294 m
+    corrected to a neutral atmosphere (640 m as observed); an unstable, hot atmosphere can make it "as
+    much as a factor of two larger"; the representative height 128 m (the report also gives 323 m: it
+    contradicts itself) [S63 §7.3.1, §7.4.1, Table 3.2]. That is about **10 crater radii** neutral, 22 as
+    observed [derived].
+  - Dugout, five 20 t charges in a row: surge radius about 320 m reached in about 43 s (an average front
+    of 7.4 m/s [derived]); it rose to 350 m over about 8 min, buoyantly [S64 ch. 6, pp. 105-110].
+  - Sedan (nuclear): the surge dust reached about twice the range of the ballistic debris [S65 §3.6].
+- **Scaling.** At a constant scaled depth the surge's radius goes as `W^0.3` and its height as `W^0.2`,
+  corrected for the lapse rate [S63 §7.4.1; S64 p. 105]: close to the cube-root rule.
+- **A second, lower ejecta wave is NOT sourced for HE.** The buried charges leave a "subtle second rim"
+  as a deposit, untimed [S51 §3.1.1, §3.2.1]; buried HE has a late-venting gas sphere [S65 §4.2]; impact
+  tests disagree on whether late ejection angles rise toward 60 deg or fall toward 30 deg [via search,
+  uncertain].
+- **Not found:** a measured surge for a contact or surface HE burst; early HE surge front speeds; the
+  Teapot ESS and Jangle reports themselves.
+
+**For VFX** [estimate; extrapolated over about four orders of magnitude]:
+- A surface-detonating shell should show dust puffs where its rays land and a lingering, hovering cloud.
+  A strong rolling ring is physically a BURIED-charge effect; GH-1918 draws a faint one anyway (the lead's
+  "secondary wave bursting", 30 Nov), at 1.1 W^(1/3) tiles = 3.3 W^(1/3) m, which is about 0.8x the
+  ~10-crater-radius neutral surge (10 x 0.4 W^(1/3) m = 4 W^(1/3) m) [derived]: realistic in reach,
+  stylised in kind.
+- The second, lower wave of jets in GH-1918 is a stated stylisation with no HE source.
+- A surge front takes seconds, not milliseconds: about 10 s to full extent at 10 kg if it follows Dugout's
+  gravity-current timing (`t ∝ sqrt(R)`) [derived], so a game surge compressed to 2-5 s is about 0.3x real
+  time.
 
 ---
 
@@ -489,6 +584,68 @@ Wet, cohesive soil gives larger craters than dry loose soil [S15]. Rock and froz
 shallower ones, and cube-root scaling holds less well there; an exponent between 1/4 and 1/3 can fit
 better for larger craters in strong materials [S45]. Rough multipliers on the dry-soil diameter for game
 purposes: wet clay ×1.2-1.3, sand ×1.0, rock ×0.5-0.7 [estimate].
+
+### 5.5 Shape: impact angle, velocity and fuze (GH-1892)
+
+**A shell's crater is made by its charge, not its speed.** A 155 mm round arrives at a few hundred m/s
+with about 6.9 kg of TNT equivalent; the charge, not the projectile's kinetic energy, digs the hole
+[derived: ½ m v² for a 43 kg shell at 300-800 m/s is 2-14 MJ, about 0.4-3 kg of TNT, delivered over
+milliseconds into a column, not as a point blast]. So a fuze-quick shell crater is close to the surface
+formula (§5.1), whatever the angle, and nearly round. Planetary oblique-impact physics (a projectile
+whose speed IS its energy) is the wrong model for HE rounds; it is quoted below only because it is the
+literature that measures shape against angle.
+
+**What artillery crater analysis records** (US Army FM 6-121 / FM 3-09.12 Appendix B, *Crater
+analysis*; quoted via search, the page was not reachable from this session) [S48]:
+- **Fuze quick, low angle of fall** (gun fire): "the detonation ... causes an inner crater. The fuze
+  continues along the line of flight, creating a fuze furrow." The analyst stakes the crater centre and
+  the furrow to read the line of fire. The **spray of fragments** scars the ground to the sides and front
+  ("side spray"), not behind.
+- **Shape against angle of fall:** "If the angle of impact is small or moderate, the crater generally is
+  pear-shaped. The crater usually is wider than it is long. If the angle of impact is larger, the crater
+  generally is oval with the least diameter in the direction of flight." So the **bowl itself is not long
+  along the line of fire**; what is long is the bowl plus its furrow and its downrange spray.
+- **Mortar (high angle):** a near-round crater; "the turf at the forward edge (the direction away from
+  the hostile mortar) is undercut"; splinter grooves radiate from the burst, and their rearward ends lie
+  on a line perpendicular to the line of fire. Direction is read from the main axis, the splinter
+  grooves or the fuze tunnel; "judging the direction ... increases in difficulty with an increase in
+  angle of impact", and "least reliable directions are from deep craters".
+- **Fuze delay:** the round penetrates or ricochets before it functions. A buried burst leaves a
+  "mine action" crater with no furrow (no direction can be read from it), deeper and larger than a
+  surface burst (§5.2: up to about 2.5x the diameter for a penetrating bomb). At low angles a delay round
+  ricochets: one secondary account of the Finnish 1936 regulations gives "may ricochet" at 15-25° and
+  "will ricochet" below 15° [S49; forum post citing a manual, treat as unverified].
+- "Because of terrain irregularities and soil conditions, typical shell crater patterns are the
+  exception, not the rule" [S48]. Irregular outlines are the norm.
+
+**Oblique impacts (planetary, hypervelocity)** [S50, secondary accounts of Gault & Wedekind 1978,
+*Proc. Lunar Planet. Sci. Conf.* 9, 3843-3875]:
+- the crater **outline stays round down to about 15°** from the horizontal and becomes elliptical below it;
+- the **ejecta goes asymmetric first**: concentrated downrange from about 30-45°, with an uprange
+  **"forbidden zone"** with no ejecta below about 15-25°, and a **butterfly** (two side lobes) below
+  about 10°.
+So the ejecta pattern shows the arrival direction long before the bowl does.
+
+**Angles of fall the game's rounds arrive at** [estimate; no single source opened]: a mortar
+high-angle only, about 45-85° at the muzzle and steeper at the fall; howitzer and rocket artillery
+about 30-60° at usual ranges; an aircraft bomb 60-80° in a level or dive release; a ribbon-stabilised
+bomblet nearly vertical; a direct-fire round or an RPG a few degrees.
+
+**Where the game exaggerates (GH-1892)**, all presentation only:
+- **Elongation.** The game stretches the whole mark along the line of fire for a low, fast round (up to
+  1.75:1 at a grazing hit, round above about 55°). That reads the crater plus its furrow and spray as one
+  elongated scar. The bowl alone is pear-shaped and wider than long in the manuals, and an
+  outline stays round down to about 15° in the impact literature: **the elongation is a stylisation,
+  exaggerated by about 1.5x in aspect over the bowl's own.**
+- **The downrange fan.** The ejecta is thrown downrange as a fan below about 50° and is a full ring
+  above it. That is the hypervelocity pattern (asymmetric from 30-45°, forbidden zone below 15-25°) at
+  a gentler threshold, plus the manuals' side and front spray. It is directionally right and **stronger
+  than an HE shell's real asymmetry**.
+- **Size.** Every class is drawn 3-5x its `0.8 W^(1/3)` diameter (the table in GH-1892), against the
+  30% spread real craters show (§5.1). The per-impact spread the game draws (±15-25% by class) is inside
+  that real spread.
+- **The ejecta blanket** is drawn to 2 crater radii, which is the physics (§5.3), at the exaggerated
+  radius.
 
 ---
 
@@ -675,6 +832,175 @@ So the dense, view-blocking part of a collapse cloud lasts **seconds to a minute
 
 ---
 
+### 7.6 The shape of a breach and its heat marks (GH-1947)
+
+What a hit leaves in a wall or roof. The lead, 1 Dec 2026: "the damage should not be round. It should be the physics of
+the blast." Sourced where marked; the edge shapes are partly inferred from failure modes (marked).
+
+**Unreinforced masonry (brick, block, stone):**
+- **Charge against size.** The breaching formula is `P = R^3 K C`: P lb TNT, R the breaching radius in ft (for a contact
+  charge, R = the wall thickness [via search]), K the material factor (good masonry, block or rock 0.88 at or under
+  0.3 m and 0.48 from 0.3 to 0.9 m; dense concrete or first-class masonry 1.14), C the tamping factor (1.0-3.6) [S67]. A
+  0.3 m brick wall then takes about 1.8 lb TNT, for a hole about 2R = 0.6 m across [derived; the hole width an estimate].
+- **Field sizes** (unreinforced concrete, C4): 2 lb a mousehole (24 x 30 in), 5 lb a man-sized hole (50 x 30 in), 7 lb
+  two men, 10 lb a vehicle [S68 para 7-1k, 8-9a(3)]. **A breach is taller than wide or wide than tall, never a disc.**
+- **The edge follows the joints.** Masonry breaks mostly into whole bricks [S11]; a blast fails a wall out of plane with
+  bricks leaving whole [S69, via search]; stair-step cracking through the joints is masonry's shear mode [via search,
+  seismic literature]. So a toothed edge along the courses, with stair-step cracks running one to two hole radii out,
+  is the consistent picture [estimate].
+- **Weak and strong spots.** Aim 6-12 in from the side or bottom of a window; corners are reinforced and harder to
+  penetrate [S68 Table 7-10]. Lintels: nothing found.
+
+**Reinforced concrete** (300 mm slab, TNT in contact) [S70, Table 3]:
+
+| Charge | Damage | Front crater | Rear spall |
+|---|---|---|---|
+| 1.0 kg | medium spall | 45 cm | 77 cm |
+| 1.6 kg | severe spall | 67 cm | 78 cm |
+| 2.2 kg | perforation | 75 cm | 99 cm |
+| 5.0 kg | perforation | 108 cm | 109 cm |
+
+- **The far face is wider:** about 1.7x the front crater near the threshold, falling to about 1x at heavy overmatch
+  [derived]. Scaled thickness `T / W^(1/3)` about 0.30 m/kg^(1/3) for medium spall, 0.26 severe, 0.23 or less to perforate
+  [derived].
+- **The look:** a cone-shaped front crater; radial and circumferential cracks round both the crater and the spall; a
+  cross-shaped crack along the central rebar lines on the rear face; rebar pulled out, bent, sometimes broken [S70].
+- **Gun fire leaves the bars:** a "jail window" of bars about 3/4 in thick at 6-8 in; a 120 mm HEAT round does not cut
+  them all, a 105 mm HEP round cuts them and leaves a 20 in hole; a 45-degree impact shrinks a tank-round hole by about
+  a third [S68 para 7-10b, 7-11d].
+
+**Roofs and indirect fire:**
+- Indirect fire lands on roofs and upper storeys [S68 7-12a]. A 60 mm bomb is about 1-2 lb TNT; an 81 mm on delay
+  penetrates light roofs; a 120 mm is about 10 lb and penetrates deep [S68 7-9].
+- **155 mm:** penetrates up to 38 in of brick or 28 in of reinforced concrete; five rounds breach 1.5 m in a 1 m wall.
+  **A superquick fuze blows the rubble into the building; a delay fuze blows it out into the street** [S68 7-12c].
+  A delay fuze perforates the roof and bursts inside [S71].
+- A grenade bursting on a floor sends fragments and spall to the floor below; wooden floors suffer most [S68 7-8].
+- Tile-roof hole sizes and fragment patterns: not found.
+
+**Shaped charges (RPG, HEAT) on masonry** [S68 7-5a(1), 7-5d]:
+- The hole is "often too small to use as a loophole" (under 8 in); spall is limited, and only people in line with the
+  impact are hurt; heavy stone usually shows a surface crater only.
+- Brick takes 3-5 AT4 or Carl Gustaf rounds to breach; one tank HEAT round normally makes a breach (50 x 30 in) in all
+  but the thickest masonry, and demolishes brick veneer.
+- **So a light HEAT round leaves a small entry and a NARROW spall cone, not a wide breach.**
+
+**Placed charges cut clean:** a silhouette charge "makes entry hole to exact specifications"; a picket charge gave a hole
+about 4 ft wide and 8 ft high in unreinforced concrete: the hole follows the charge's shape [S68 ch. 8].
+
+**Heat:**
+- A 100 t TNT burst radiated 3.8-6.6% of its energy as heat, its pulse peaking near 20 ms, the fireball falling to about
+  2,500 K [S72, via search].
+- Visible charring of wood needs about 10-15 cal/cm^2, and very short pulses do less per unit energy [S4 §7.31, §7.38].
+- At 5% thermal yield from a point source [derived]: a 155 mm (6.9 kg TNT) gives about 2.7 cal/cm^2 at 1 m and 0.3 at
+  3 m; a 500 lb bomb (about 110 kg) about 5 cal/cm^2 at 3 m. All are under the charring threshold.
+- **So the marks are SOOT and dust, not burns.** Char or blistered paint needs a secondary fire or fuel [estimate].
+- Explosions leave soot even on distant surfaces [S73, via search]. The upward V of soot is a FIRE pattern, not an
+  explosion's [via search]. A radial soot halo centred on the seat, darker for TNT, smudged upward only where something
+  keeps burning, was the first estimate; the photographs (§7.6.1) show a lopsided FAN with streaks instead. The
+  fireball glows 0.1-0.4 s (§3.2), with no lasting glow.
+
+**Not found:** the UFC 3-340-02 spall and breach curves (front matter only), McVay's thresholds (DTIC 403), the Remennikov
+breach equation (abstract only), RPG-7 masonry data, the NFPA 921 explosion chapter, and any blast source for soot
+rising above a hole.
+
+**For VFX** [estimate unless marked]:
+- **Grenade:** no hole in brick or block (fragments do not penetrate, [S68]); pitting and a soot halo about 0.5-1 m.
+- **RPG (HEAT):** an entry under 20 cm [S68]; a far-face spall a narrow cone about 2x the entry; stone, a surface crater
+  only [S68].
+- **Tank HE (120 mm):** about 1.3 x 0.75 m in brick [S68: 50 x 30 in]; bars left across it in concrete [S68]; about a
+  third smaller at 45 degrees [S68].
+- **155 mm on a roof:** a hole about 1 m; a far-face (ceiling) spall 1.3-1.7x the entry; radial and rebar-cross cracks
+  [from S70]; superquick throws debris in, delay out [S68].
+- **Bomb:** no sourced hole size; a whole bay down is plausible.
+- **Placed charge:** a clean, charge-shaped outline [S68]; about 0.6 m per 0.3 m of brick [derived].
+- **Every masonry edge:** toothed along the courses, with stair-step cracks one to two radii out.
+- **Every heat mark:** soot, not char, and no lasting glow.
+
+#### 7.6.1 What it looks like: photographs (GH-1947)
+
+The lead, 1 Dec 2026, on the first crops: "no round cuts, search for real photos on how it should look". Studied for
+SHAPE only, in the photographs listed below: [S74]-[S81], viewed on Wikimedia Commons. No image is copied, traced or
+shipped; only the URL and what it shows are recorded here. Each finding is tagged with the photos it was read from. They
+are observations, not measurements, so they carry no precision beyond the words.
+
+**The outline is never a disc.**
+- **Masonry breaks along its joints** [S77]. The opening in a brick wall is a STACK OF COURSES:
+  - each course ends at a different brick, so both sides step in or out by a half or whole unit per course;
+  - the sill is flat where a course held, with the rubble lying on it;
+  - the head is corbelled, each course above a little shorter, so it steps up like a rough arch.
+  - The opening is wider than tall.
+  - Block walls (the region's 20 x 40 cm hollow concrete block) step the same way, in bigger units [estimate, from the
+    same failure mode].
+- **Cast concrete breaks in angular shards** [S74, S76]:
+  - Through holes are irregular polygons, with straight runs and sharp corners, some of them re-entrant.
+  - A hole is wider one way than the other.
+  - On a facade, a spall crater's edge often runs straight along a formwork joint [S74]. On a slab, it runs along a crack
+    [S76].
+- **A roof slab tears as a lumpy polygon with a deep notch, its rebar across the hole** [S76]:
+  - the mesh spans the opening along the slab's two axes;
+  - some bars are bent down and hang, some with concrete lumps still on them;
+  - a single straight crack runs on from one corner across the ceiling (not a radial burst).
+- **A roof hit at the edge bites the parapet** [S75]: the roof edge breaks over a length, with a jagged notch along the
+  top, not a round cut.
+
+**Around the opening:**
+- **Plaster spalls in big flat flakes** [S78, S74]. Irregular, angular patches of lighter exposed stone or aggregate,
+  much larger than the hole and lopsided, not a ring.
+- **Pocks** (fragments [S74, S75]; bullets [S78], the same look at this scale):
+  - a scatter of small dark marks, each irregular, dense near the hit and thinning out;
+  - the pocks are roughly round only at pit scale;
+  - on one side of a hit more than the other.
+- **Soot is a directional fan, not a ring** [S74, S75]:
+  - On a plastered house hit at the parapet [S75], a long dark smudge fans DOWN and to one side across the wall below
+    the hit, darkest at the hit and fading out.
+  - On a concrete facade [S74], an impact carries dark radial streaks fanning to one side.
+  - This corrects the "radial soot halo [estimate]" above: the photographs show a lopsided fan with streaks.
+- **Dust is pale and even** [S80]. Inside a house hit by a rocket, a uniform pale dust coats every horizontal surface
+  and object, with angular plaster chunks on the floor.
+
+**Read again against the photographs after the first reshaped crops** (RL Old Mac's sheets, 1 Dec):
+- **A small round's entry sits in a LIGHT crater** two to three times its size, fresh stone or concrete under the paint or
+  plaster, with stains running down the wall below [S74]. A dark notch alone barely reads.
+- **Masonry shows little or no cracking past the opening** [S74, S77]. Long straight black lines are wrong: what cracks
+  there is short, thin, broken and light.
+- **Rubble heaps on a breach's sill** [S77].
+- **The bars are few, bent, broken at the hole's edge, some hanging** [S76]: not a regular grid, which reads as a cage.
+- **Soot runs DOWN a wall in a wide, soft fan** [S75], not a tight patch.
+- [S79] is a glazed atrium roof, not a slab: it is no reference for a slab hole.
+
+**For VFX, the shape rules these give** [estimate, from the photographs]:
+- No opening is round. Every opening's outline is made of straight runs and corners. On a wall it steps by course, on a
+  slab it is an angular polygon with at least one re-entrant notch, and it is longer one way than the other.
+- **Circularity.**
+  - The test: the isoperimetric quotient `Q = 4 pi A / P^2` (a circle is 1, a square 0.785, a 2:1 ellipse 0.84).
+  - Every photographed opening reads well under a square [S74, S76, S77; estimate, by eye: the stepped brick breach
+    and the notched slab hole about 0.5-0.65].
+  - So the bar is **Q < 0.70 for every class, over seeds**: less compact than a square or any smooth oval up to about
+    3:1.
+- **A reinforced slab keeps SOME bars** [S76]: about 45% of them, one every 20 cm, thin, confined to the hole and its
+  broken rim: each a thin dark-steel stub from the edge, broken off, KINKED down into the hole. Never a light band across
+  the crater, never thick enough to fill the hole.
+- **The bars HANG, and read rust with a dark core** (GH-1971) [S76, S81]:
+  - from below [S76], the bars droop and curl DOWN out of the slab's edge, the thin mesh in tangles, a few thicker bars
+    straighter; every bar silhouettes dark against the light coming through;
+  - from above in sun [S81], a broken bar is a RUST line: its lit top a lighter rust-tan, its own shade dark brown, in long
+    bends with an occasional sharp kink, each casting a hard shadow line as readable as the bar;
+  - so at play zoom, seen from above at 30 degrees: a bar from the FAR rim sags toward the camera (its depth seen as a
+    shift down the screen), a bar from the NEAR rim hangs under the slab out of sight (only its broken end shows), and the
+    tone is rust at the edges with a near-black core, which reads against the black void and the light rim alike.
+- **A roof hole is DARK** [S76]: the room below shows through, near-black with debris (everything under the slab, seen
+  through the hole, is drawn so: its floors, its walls' inner faces, its back faces); the light spall is only a thin,
+  jagged rim of broken concrete.
+- **Soot is a lopsided SMEAR** [S74, S75], not a centred ring and not a soft gradient: near-black at its core (the palette's
+  shadow.1; luma about 20 on a lit limestone wall of 80), with a defined, streaky edge, that reads from a distance [S75];
+  on a wall it runs down and reaches about 2.5x its
+  radius that way [S75]; on a roof its direction is the hit's.
+- **The spall is the light crater** (one ramp step lighter than the wall) [S74]; an RPG's is about 3x its entry.
+- **Cracks are short, broken and light** on masonry [S74, S77]: under one extent past the edge, in dashes, at half alpha.
+- **A breach heaps rubble on its sill** [S77].
+- **Plaster loss is an angular flake field** larger than the hole [S78, S74], held to the same Q < 0.70; pocks are irregular [S74].
+
 ## Sources
 
 - [S1] Price, M. A. (2005). *Effects of Cylindrical Charge Geometry and Secondary Combustion Reactions on
@@ -776,6 +1102,83 @@ So the dense, view-blocking part of a collapse cloud lasts **seconds to a minute
   spreads (Crowl & Louvar tables) via https://ejournal.undip.ac.id/index.php/reaktor/article/downloadSuppFile/82563/24814
 - [S47] DTIC wall-debris test report (sheetrock at 1.7 psi, 70 mph at 3 ft), via search:
   https://apps.dtic.mil/sti/pdfs/ADA014957.pdf
+- [S48] US Army FM 6-121 Appendix B and FM 3-09.12 Appendix B, *Crater Analysis and Reporting*
+  (quoted via search; not reachable this session):
+  https://www.globalsecurity.org/military/library/policy/army/fm/6-121/fm612_9.htm ,
+  https://www.globalsecurity.org/military/library/policy/army/fm/3-09-12/appb.htm ; FM 7-90 Appendix D
+  (mortar crater analysis): https://www.globalsecurity.org/military/library/policy/army/fm/7-90/Appd.htm
+- [S49] Forum account of the Finnish 1936 artillery regulations on ricochet (unverified, secondary):
+  https://community.battlefront.com/topic/29593-ricochet-he-fire/page/2/
+- [S50] Oblique impact, secondary accounts of Gault & Wedekind (1978): EPSC2010-74
+  https://meetingorganizer.copernicus.org/EPSC2010/EPSC2010-74.pdf ; the azimuthal distribution of
+  ejecta from oblique impacts into sand, https://arxiv.org/html/2404.16677v2 ; Herrick & Forsberg-Taylor
+  (MAPS) https://journals.uair.arizona.edu/index.php/maps/article/download/14879/14850
+- [S51] Graettinger, A. H., Valentine, G. A., Sonder, I., Ross, P.-S., White, J. D. L. & Taddeucci, J.
+  (2014). Maar-diatreme geometry and deposits: subsurface blast experiments with variable explosion depth.
+  *Geochemistry, Geophysics, Geosystems* 15. https://inrs.ca/wp-content/uploads/2020/09/Graettinger-et-al-variable-depth-2014-web.pdf
+  (read: §3.1.1 dome to fingers; §3.2 black gas cloud, fallout about 3 s; §4.1 rays and tip clasts).
+- [S52] Sabuwala, T., Butcher, C., Gioia, G. & Chakraborty, P. (2018). Ray systems in granular cratering.
+  *Phys. Rev. Lett.* 120, 264501 (read: Figs 1, 3; rays from surface bumps, none on a flat bed).
+- [S53] Housen & Holsapple (2011), *Icarus* 211, ejecta model with a 45° launch, as used in
+  https://arxiv.org/abs/2205.06607 ; about 50° in sand (Anderson et al. 2003; Cintala et al. 1999), as
+  cited in https://arxiv.org/abs/1209.2210 (via search).
+- [S54] Cintala, M. J., Berthoud, L. & Hörz, F. (1999). Ejection-velocity distributions from impacts into
+  coarse-grained sand. *Meteoritics & Planetary Science* 34 (abstract, via search).
+- [S55] Wright, Argueta & Losert (2025). arXiv:2507.11691 (read: abstract, §3; coarse grains steer ejecta).
+- [S56] Kyner, Dharmasena, Williams, Deshpande & Wadley, buried charges in sand: spikes ahead of the front
+  (via search).
+- [S57] Holsapple, K. A. IMPACTS! arXiv:2203.07476 (read: §3.2 μ table; eq. 13 mass faster than v).
+- [S58] Schäfer et al., EGU2011-9377 (MEMIN): water in sandstone and early ejecta speed (read).
+- [S59] Wikipedia, "Oxygen balance" (TNT −74%) (via search).
+- [S60] Graettinger, A. H. et al. (2015). Facies distribution of ejecta in analog tephra rings from experiments
+  with single and multiple subsurface explosions. https://inrs.ca/wp-content/uploads/2020/09/Graettinger-et-al-facies-distribution-2015-web.pdf
+  (read: §2, Fig. 1; the collapse-driven radial current).
+- [S61] Valentine, G. A. et al., EGU2015-1896. https://meetingorganizer.copernicus.org/EGU2015/EGU2015-1896.pdf (read).
+- [S62] Glasstone, S. & Dolan, P. J. (1977), ch. II (§2.73, §2.84 underwater surges; §2.91, §2.93 the
+  sequence; §2.96-2.97 base surge from shallow bursts). https://www.atomicarchive.com/resources/documents/effects/glasstone-dolan/chapter2.html
+- [S63] Project Pre-Schooner II, PNE-507 (§7.3.1, §7.4.1, Table 3.2, Fig. 7.14; read by OCR).
+  https://www.osti.gov/servlets/purl/4465366
+- [S64] Project Dugout, PNE-600F, ch. 6, pp. 105-110 (read by OCR; Fig. 6.5's plotted values unreadable).
+  https://digital.library.unt.edu/ark:/67531/metadc714930/m2/1/high_res_d/metadc714930.pdf
+- [S65] Project Sedan, PNE-217P (§3.6 p. 27; §4.2 p. 30; read by OCR). https://www.osti.gov/servlets/purl/4715158
+- [S66] Moore, J. G. (1967). Base surge in recent volcanic eruptions (via search).
+  https://www.usgs.gov/publications/base-surge-recent-volcanic-eruptions
+- [S67] US Army breaching formula `P = R^3 K C`, Table 5-5 and Fig. 5-8 (as reproduced in a Ranger Handbook copy):
+  https://studfile.net/preview/1715212/page:10/
+- [S68] US Army FM 3-06.11, *Combined Arms Operations in Urban Terrain*, ch. 7 and 8 (paras 7-1k, 7-5, 7-8, 7-9, 7-10b,
+  7-11d, 7-12, Table 7-10, 8-9): https://www.theblackvault.com/documents/fm/fm30611/ch7.pdf ,
+  https://www.theblackvault.com/documents/fm/fm30611/ch8.pdf
+- [S69] Masonry wall blast failure modes (via search): https://clok.uclan.ac.uk/48559/1/computation-11-00165.pdf
+- [S70] Contact explosions on 300 mm reinforced concrete slabs, *Scientific Reports* (2024), Table 3:
+  https://doi.org/10.1038/s41598-024-74774-x (read via PMC11514225)
+- [S71] US Navy (1944), perforation of bombs and projectiles in shore installations, para 4:
+  https://www.ibiblio.org/hyperwar/NHC/NewPDFs/USN/USN%20Manuals%20and%20Reports/USN.Perf.Bombs.Project.v.Shore.Installations.1944-05-09.pdf
+- [S72] Thermal radiation from a 100-ton TNT burst (abstract, via search): https://www.osti.gov/biblio/4786722
+- [S73] "Bomb (Explosion) Investigations", encyclopedia.com (via search).
+- Photographs, viewed for shape only (§7.6.1); nothing copied or shipped:
+  - [S74] Holiday Inn, Beirut (Francisco Anzola, CC BY 2.0): a cast-concrete facade with heavy-calibre through holes, spall
+    craters, pocks and a streaked soot fan. https://commons.wikimedia.org/wiki/File:Holiday_Inn_Beirut_detail_(4694796782).jpg
+  - [S75] A plastered house in Kfar Vradim hit by a Katyusha at the parapet (2006; PikiWiki Israel, CC BY 2.5): the bitten
+    roof edge, a soot fan running down the wall, fragment pocks.
+    https://commons.wikimedia.org/wiki/File:113151_katyusha_hit_a_house_in_kfar-veradim_PikiWiki_Israel.jpg
+  - [S76] A concrete apartment ceiling holed by a shell, Mykolaiv (2022; National Police of Ukraine, CC BY 4.0), from below: a notched polygon, the rebar mesh
+    across it, hanging bars, a straight crack.
+    https://commons.wikimedia.org/wiki/File:Mykolaiv_after_Russian_shelling,_2022-07-12_(21).jpg
+  - [S77] A brick wall breached by a shell, Western Front (National Library of Scotland, no known restrictions): the
+    opening stepped course by course, a flat sill, a corbelled head. https://commons.wikimedia.org/wiki/File:It_just_missed_us_(4687962943).jpg
+  - [S78] A plastered stone building in Beirut, 1980s war damage (Elgaard, CC BY-SA 3.0): bullet holes and large flat
+    plaster flakes.
+    https://commons.wikimedia.org/wiki/File:BeirutWarBuilding.jpg
+  - [S79] A mall roof in Kiryat Shmona hit by a Katyusha (2006; David Lisbona, CC BY 2.0): a GLAZED atrium, the panes lost
+    whole within the frame. Not a slab: dropped as a slab reference (RL Old Mac's review).
+    https://commons.wikimedia.org/wiki/File:Roof_of_mall_damaged_by_Katyusha_(218530594).jpg
+  - [S80] A room in Sderot hit by a Qassam (Oren Rosenfeld, CC BY 2.0): pale, even dust over everything, angular plaster
+    chunks.
+    https://commons.wikimedia.org/wiki/File:A_house_in_sderot_hit_by_Qassam_rocket.jpg
+  - [S81] A broken concrete parking chock with its rebar exposed, Santa Fe (2017; Grendelkhan, CC BY-SA 3.0), from above in
+    hard sun: the broken bars splayed in long bends, one sharply kinked, rust-tan where lit and dark brown in their own shade,
+    each with a hard shadow line beside it (GH-1971: the bars' colour and light from above).
+    https://commons.wikimedia.org/wiki/File:Broken_concrete_parking_chock_with_exposed_rebar.jpg
 - Not opened (403 or not reachable this session, cited for orientation only): UFC 3-340-02
   https://www.wbdg.org/dod/ufc/ufc-3-340-02 ; Karlos & Solomos, JRC EUR 26456 (2013)
   https://publications.jrc.ec.europa.eu/repository/handle/JRC87200 ; Kinney & Graham, *Explosive Shocks in

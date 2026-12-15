@@ -3,8 +3,6 @@ export {
   CREDITS_PER_COIN,
   COIN_STEP,
   coinPrice,
-  COIN_PACKS,
-  packBonusPercent,
   CAMPAIGN_CREDITS,
   LADDER_MISSIONS,
   PLAY_MAX_CONDUCT,
@@ -20,10 +18,8 @@ export {
   coinCost,
   buyEnabled,
   buyWithCoins,
-  PURCHASES_OPEN,
 } from '@lions/economy';
 export type {
-  CoinPack,
   StoreInput,
   CoinHalf,
   StoreUnit,

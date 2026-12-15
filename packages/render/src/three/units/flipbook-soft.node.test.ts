@@ -20,8 +20,12 @@ import type { SoftDepthSource } from '../soft-depth';
 (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class ImageBitmapStub {};
 
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 16);
-/** The shipped twin's programs (smoke and fire compile alike: the pass is a uniform), hashed at 003d06941 before the soft twin. */
-const SHIPPED = Object.freeze({ glslV: '3330c0a48c766efa', glslF: 'bb5099bcf13043bf', wgslV: 'fd238bf5a1781a99', wgslF: 'd982f34589ab58a6' });
+/** The shipped twin's programs (smoke and fire compile alike: the pass is a uniform), hashed at 003d06941 before the soft twin;
+ *  re-hashed for GH-1705 D1, whose fire alpha gained the soot-less term `* (1 - step(0.5, tint) * cool)` (was glslV 3330c0a48c766efa,
+ *  glslF bb5099bcf13043bf, wgslV fd238bf5a1781a99, wgslF d982f34589ab58a6); re-hashed for GH-1918, whose vertex gained the streak
+ *  (`flipbookStreakOps`, read from `aAlphaStretch.y`) and whose dirt colour holds dark by its tint (was glslV a01bab517ca6004b, glslF b134c848e9e58962,
+ *  wgslV eddff2aeaa37f3cd, wgslF dfe549ff27333962). */
+const SHIPPED = Object.freeze({ glslV: '830582d62a70f6ec', glslF: 'c9eab27084face74', wgslV: '70cf72188d4d138a', wgslF: '4205952b141e79bb' });
 
 const source = (): SoftDepthSource => {
   const d = new THREE.DepthTexture(4, 4, THREE.UnsignedInt248Type);

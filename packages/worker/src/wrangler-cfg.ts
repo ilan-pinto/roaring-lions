@@ -40,11 +40,28 @@ export const declaresSqliteClass = (cfg: WranglerCfg, tag: string | null, cls: s
   (cfg.migrations ?? []).some((m) => (tag === null || m.tag === tag) && (m.new_sqlite_classes ?? []).includes(cls));
 
 /**
+ * Today's shape, derived from either shape (GH-1782, the cut PR): `ROOMS` without `script_name` and no
+ * `ROOMS_LEGACY`. Before the cut the committed config already is this; after it, this is what the pre-cut
+ * topology looks like, so a test that needs "today" keeps working once `wrangler.jsonc` carries the cut.
+ */
+export function uncutConfig(cfg: WranglerCfg): WranglerCfg {
+  const bindings = (cfg.durable_objects?.bindings ?? [])
+    .filter((b) => b.name !== 'ROOMS_LEGACY')
+    .map((b) => {
+      if (b.name !== 'ROOMS') return b;
+      return { name: b.name, class_name: b.class_name };
+    });
+  return { ...cfg, durable_objects: { ...cfg.durable_objects, bindings } };
+}
+
+/**
  * The cut (design §4, §5.3 step 3): `ROOMS` gains `script_name` (every room from the cut on is the relay's), and
  * the old namespace stays bound as `ROOMS_LEGACY`, the `ROOMS_NEW=0` lever's target. Nothing else changes: the
- * `net-v1` migration and the `MatchRoom` export stay. Pure: returns a new config.
+ * `net-v1` migration and the `MatchRoom` export stay. Pure: returns a new config, and cutting an already-cut
+ * config returns the same cut (it starts from `uncutConfig`).
  */
 export function cutConfig(game: WranglerCfg, relayName: string): WranglerCfg {
-  const bindings = (game.durable_objects?.bindings ?? []).map((b) => (b.name === 'ROOMS' ? { ...b, script_name: relayName } : b));
-  return { ...game, durable_objects: { ...game.durable_objects, bindings: [...bindings, { name: 'ROOMS_LEGACY', class_name: ROOM_CLASS }] } };
+  const today = uncutConfig(game);
+  const bindings = (today.durable_objects?.bindings ?? []).map((b) => (b.name === 'ROOMS' ? { ...b, script_name: relayName } : b));
+  return { ...today, durable_objects: { ...today.durable_objects, bindings: [...bindings, { name: 'ROOMS_LEGACY', class_name: ROOM_CLASS }] } };
 }

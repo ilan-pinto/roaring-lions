@@ -246,6 +246,11 @@ export class CivilianFlight {
         if (ptype.isAir) continue;
         if (ptype.transportSlots === 0) continue;
         if (sim.passengerCount(p) >= ptype.transportSlots) continue;
+        // GH-2206: only a hull whose seats would take him. A medic team's one seat is a stretcher (`can_carry:
+        // ["wounded"]`, and an ambulance's four are the same), which seating refuses a resident; choosing it sent him
+        // walking to the medic, and after it, before the re-order turned him for the refuge. The seating rule answers,
+        // never a copy of it.
+        if (!sim.wouldSeat(p, civ)) continue;
         const dx2 = (fx.sub(st.posX[civ], st.posX[p]) >> 8) | 0;
         const dy2 = (fx.sub(st.posY[civ], st.posY[p]) >> 8) | 0;
         if (dx2 * dx2 + dy2 * dy2 <= SHEPHERD_RADIUS_SQ) {

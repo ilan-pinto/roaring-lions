@@ -12,6 +12,11 @@ import { bump } from '../rate-day';
 import { ADMIN_READS_PER_DAY, FIND_MAX, FIND_NAME_MAX, FIND_NAME_MIN, JOURNAL_PAGE } from './config';
 import { adminActionInsert } from './admin-write';
 import { coinsRoute } from './coins';
+import { creditsRoute } from './credits';
+import { readBrigade } from '../account/credit';
+import { seedPreview } from '../account/credit-migrate';
+import { creditsOpen } from '../account/member';
+import { readCampaign, storedBrigade } from '../account/campaign';
 import { adminDb, adminOpen, adminWriteGate, gameSession, isAdmin, readAdminBody } from './gate';
 
 const PREFIX = '/stats/api/members/';
@@ -164,7 +169,25 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     .bind(m.id)
     .first<{ brigade: string; revision: number; updated_at: number }>();
   let credits: unknown = null;
-  if (camp !== null) {
+  if (await creditsOpen(db)) {
+    // GH-1680 C7: the server holds the credits. The card reads `brigade_state`; a member with no row yet reads as what the
+    // lazy seed WILL hold (`seedPreview`, written nowhere) at revision 0, which is what a correction seeds first.
+    // The seed's source is read exactly as the route reads it (`readCampaign`, `storedBrigade`), so the two agree.
+    // A member with no row and no campaign is not seeded by a correction (409 `no_campaign`): the card reads null, as before.
+    const row = await readBrigade(db, m.id);
+    const state = row ?? (camp === null ? null : seedPreview(storedBrigade(await readCampaign(db, m.id))));
+    const lastCredit = await db
+      .prepare('SELECT at, kind, delta FROM credit_journal WHERE member_id = ?1 ORDER BY id DESC LIMIT 1')
+      .bind(m.id)
+      .first<{ at: number; kind: string; delta: number }>();
+    credits = state === null ? null : {
+      held: true,
+      balance: state.balance,
+      earnedTotal: state.earned_total,
+      revision: row?.revision ?? 0,
+      lastChange: lastCredit === null ? null : { at: lastCredit.at, kind: lastCredit.kind, delta: lastCredit.delta },
+    };
+  } else if (camp !== null) {
     let raw: unknown = null;
     try {
       raw = JSON.parse(camp.brigade) as unknown;
@@ -266,11 +289,12 @@ export async function handleAdminApi(req: Request, env: Env, url: URL, now: numb
   if (rest === 'whoami') return whoami(req, env, now);
   if (rest === 'find') return find(req, env, url, now);
   if (rest === 'switch') return closeSwitch(req, env, now);
-  const m = /^([^/]+)(\/journal|\/coins)?$/.exec(rest);
+  const m = /^([^/]+)(\/journal|\/coins|\/credits)?$/.exec(rest);
   if (m !== null) {
     const publicId = (m[1] ?? '').toUpperCase();
     if (!PUBLIC_ID.test(publicId)) return accountJson(400, { error: 'bad_request' });
     if (m[2] === '/coins') return coinsRoute(req, env, publicId, now);
+    if (m[2] === '/credits') return creditsRoute(req, env, publicId, now);
     return m[2] === undefined ? card(req, env, publicId, now) : journal(req, env, url, publicId, now);
   }
   return accountJson(404, { error: 'not_found' });

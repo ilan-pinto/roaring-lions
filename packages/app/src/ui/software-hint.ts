@@ -114,6 +114,8 @@ export interface SoftwareHintDeps {
   settings: SettingsAccess;
   /** False while the player is in a mission (the line hides there). */
   inShell: () => boolean;
+  /** GH-1750: the page is the packaged desktop build (`shell/player-host.ts`'s `isDesktopPage`), so the line names the app, not a browser. */
+  desktop?: boolean;
   win?: Window;
 }
 
@@ -126,7 +128,7 @@ export function mountSoftwareHint(deps: SoftwareHintDeps): Disposer {
   line.setAttribute('role', 'status');
   const text = doc.createElement('p');
   text.className = 'rl-software-hint__text';
-  text.textContent = t('softwareHint.text');
+  text.textContent = deps.desktop === true ? t('softwareHint.desktopText') : t('softwareHint.text');
   const low = doc.createElement('button');
   low.type = 'button';
   low.className = 'rl-btn rl-software-hint__low';

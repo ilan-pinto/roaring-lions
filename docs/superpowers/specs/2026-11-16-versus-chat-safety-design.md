@@ -148,6 +148,7 @@ S1 and S4 are independent and cheap; S2 and S3 carry the work; none touches the 
 | D9 | Sanctions | **Out of scope.** The lead reads reports; there is no automated action. A member suspension needs a policy and a mechanism, to be designed with the lawyer. |
 | D10 | Public rooms | **Do not open public listing or matchmaking until S1 to S4 ship**; until then a posted code is the only public surface. |
 | D11 | Spectators | **RULED (16 Nov): no chat for spectators.** The client shows none, and the Worker no longer relays chat or quick chat to spectator sockets (a one-line change in `match-room.ts`'s `send`, with a worker test). Spectators are admitted only into bot-versus-bot rooms, so what had been exposed was bot chat. |
+| D11a | Advisors | **Advisors hear no chat either (GH-1822).** An advisor ticket is a bearer string, so the Worker no longer relays chat or quick chat to advisor sockets (`match-room.ts`'s `send`, with a worker test); every other broadcast to them is unchanged. **Out of scope here:** the advisor's own `t: 'advisor'` text channel, which is free text both ways between an advisor and its own human only. It goes through `cleanChat`, but not through the chat inbox's filter or mask, or Block and Report. It wants its own ruling. |
 | D12 | Quick chat | **Design it with S1** if D1 is accepted, since it is the one control that removes free-text risk in public rooms. |
 
 ---

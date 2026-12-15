@@ -28,6 +28,16 @@ describe('GET export', () => {
     expect(body.tables.profile?.[0]).toMatchObject({ avatar: 'p:crest-claw', avatar_rev: 2 });
   });
 
+  it('carries the brigade credits row and its journal (GH-1680 C1)', async () => {
+    const h = accountHarness({ now: NOW });
+    const { cookie } = await seedFullMember(h.db, NOW);
+    const body = (await (await h.call('GET', '/api/account/export', { cookie })).json()) as { tables: Record<string, Record<string, unknown>[]> };
+    expect(body.tables.brigade_state).toEqual([
+      { balance: 40, earned_total: 40, paid: '{"m":40}', campaign_paid: '{}', unlocks: '[]', upgrades: '{}', picks: '{}', legacy: '{}', revision: 0, updated_at: NOW },
+    ]);
+    expect(body.tables.credit_journal?.map((r) => [r.kind, r.delta, r.nonce])).toEqual([['grant', 40, 'start-1']]);
+  });
+
   it('names no secret', async () => {
     const h = accountHarness({ now: NOW });
     const { cookie } = await seedFullMember(h.db, NOW);

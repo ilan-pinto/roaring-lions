@@ -49,13 +49,24 @@ const HAND_GAP_MAX_M = 0.1;
 /** Eye above the bore on an aimed clip, metres. */
 const EYE_ABOVE_BORE: readonly [number, number] = [0.02, 0.12];
 /**
- * The Spike (spike-walk, 6 Oct) has no cheek weld: its command-launch unit
- * sits on top of the REAR of the tube, in front of the eye, so the cloud's
- * long axis runs above the bore and the eye reads just BELOW it -- -0.047 m
- * on every sample of fire, moveFire and kneel, the importer's own seat. The
- * chest carry it walks with puts that axis 0.25-0.26 m under the eye.
+ * The Spike has no cheek weld: its command-launch unit sits BESIDE the tube at the eye. GH-1847 seat B (the lead,
+ * 29 Nov 2026: "the spike should be placed on the shoulder of the soldier"): the tube lies ON the right shoulder, its
+ * canister resting on the plate carrier 9 cm behind the joint, the bore at chin height, so the eye reads ABOVE the
+ * cloud's long axis -- +0.051 m in fire, moveFire and kneel, on every sample. The band was [-0.14, -0.06] round the
+ * 29 Nov morning seat's -0.104 (the bore lifted clear of the shoulder top); re-centred on this one at the same 0.1 width.
+ * Falsified both ways: that seat (573a9aa48's at_team.glb) reads -0.104 and fails the bottom; this one with the bore
+ * 6 cm lower (`SPIKE_REST_GAP` 0.005 -> -0.055 in the importer, a one-line mutation, reverted) reads +0.106 / +0.105
+ * and fails the top.
+ * GH-1847 forward seat (the lead, 30 Nov: "B, further forward"): the Spike slid 0.15 m forward (SPIKE_REAR_BEHIND 0.35),
+ * so the rear housing, not the canister, rests on his shoulder and the bore rides 7 cm higher, at cheek height beside
+ * his head. The command-launch unit is still placed at his eye (its eyepiece at eye height, ahead of his face), so he
+ * still sights through it; what moved is the tube beside it: the eye now reads UNDER the cloud's long axis, -0.033 m in
+ * fire, moveFire and kneel, on every sample. Re-centred on it at the same 0.1 width. Falsified both ways: the shoulder
+ * re-cut's seat (2af1e2142's at_team.glb, the rear 0.50 behind) reads +0.048 and fails the top; this one with the bore
+ * 6 cm higher (`SPIKE_REST_GAP` 0.005 -> 0.065 in the importer, a one-line mutation, reverted) reads -0.087 and fails
+ * the bottom.
  */
-const EYE_AT_SPIKE: readonly [number, number] = [-0.1, 0.0];
+const EYE_AT_SPIKE: readonly [number, number] = [-0.083, 0.017];
 
 /**
  * A reading that fails for a REAL defect, named with its reading and a demotion (it must still fail, or the entry goes).

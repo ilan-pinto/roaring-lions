@@ -608,12 +608,31 @@ export const WOUND_DOWN = 1;
 export const WOUND_STABILISED = 2;
 export const WOUND_ADMITTED = 3;
 export const WOUND_GONE = 4;
+/** GH-1946 (the lead, 1 Dec 2026: a rescued man rejoins his squad without an aid post): ticks a friendly squad man waits
+ *  after a medic delivers him to an evacuation point (or an air medevac lifts him) before `dischargePatient`'s rule sends him
+ *  back to a squad -- the aid post's full `treat_s` (20 s), twice the stabilised man's 10 s at a post. 0 is today's
+ *  behaviour exactly: he leaves the fight alive (`woundEvacuated`) and nobody gets him back. */
+export const EVAC_REJOIN_TICKS = 200;
+/** `admittedAt` of a man held at the field (GH-1946), not at a structure: an index below any structure's. */
+export const ADMITTED_AT_FIELD = -2;
 /** `medState`: what a medic is doing. */
 export const MED_IDLE = 0;
 export const MED_TO_WOUNDED = 1;
 export const MED_TREATING = 2;
 export const MED_CARRYING = 3;
 export const MED_DELIVERING = 4;
+/** GH-1946 (the medic heal design, D3): walking to, then standing beside, a damaged friendly squad of its own accord ... */
+export const MED_TENDING = 5;
+/** ... or by a player's `tend` order (no give-up, and it ignores a patient's recent hit). */
+export const MED_TENDING_ORDERED = 6;
+/** A squad must have taken no damage for this long before an idle medic walks to it (D7: no walking into fire). 3 s. */
+export const TEND_QUIET_TICKS = 60;
+/** An idle medic looks for a patient every this many ticks (staggered by its id), not every tick. */
+export const TEND_PICK_EVERY = 10;
+/** A tending medic stops this close to its patient: 1.5 tiles squared, Q16.16. Inside the aura's 2.5. */
+export const TEND_STAND_SQ = 147456;
+/** A medic that has walked this long toward a patient without arriving gives the job up. 30 s. */
+export const TEND_WALK_GIVE_UP_TICKS = 600;
 /** Bleed, ticks, of a `wounded`-role unit spawned directly rather than shed by a fall: it has
  *  no parent `hull.wounds` to read `bleed_s` from. 60 s x 20 Hz. */
 export const WOUND_DEFAULT_BLEED_TICKS = 1200;

@@ -14,7 +14,8 @@ import { PARTICLE_QUAD_EDGE_PER_SCALE, ParticleInstancer, createParticleMaterial
 
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 16);
 /** The shipped particle programs, hashed before slice 4: the vertex text is shared by all four, the fragment by tier-normal / hot. */
-const SHIPPED = Object.freeze({ vertex: 'bf0fe6eaa2daf5b3', fragment: '07f9335436ccaf72', fragmentHot: 'fd8c0a3f62fc6db9' });
+// GH-1705 A1 review: the smoke_puff shape (`aShape`, `puffShape`) moved all three on purpose (was bf0fe6eaa2daf5b3 / 07f9335436ccaf72 / fd8c0a3f62fc6db9).
+const SHIPPED = Object.freeze({ vertex: '9da650c125a0d6aa', fragment: '7c38197088ed53fd', fragmentHot: 'bc83b6af8bbf47a4' });
 
 type Mat = THREE.ShaderMaterial;
 const source = (): SoftDepthSource => ({ depthTexture: new THREE.DepthTexture(4, 4), invSize: new THREE.Vector2(0.25, 0.25) });

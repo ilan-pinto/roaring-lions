@@ -26,6 +26,7 @@
  * `missiles` layer's shape).
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 import {
   bombFallFraction,
   isFirstRound,
@@ -114,13 +115,17 @@ export class SupportAircraftManager {
 
   constructor(glowColor: THREE.ColorRepresentation) {
     this.group.name = 'support-air';
-    this.glowMaterial = new THREE.MeshBasicMaterial({
-      color: glowColor,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    // AdditiveBlending's colour factors; the alpha adds none (GH-1705 A1: three's own additive alpha would climb above 1 in the
+    // HalfFloat target and over-darken the AO composite).
+    this.glowMaterial = writeTransmittance(
+      new THREE.MeshBasicMaterial({
+        color: glowColor,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      }),
+      'additive'
+    );
   }
 
   /** Loads both meshes. Either may fail alone: a call then flies what loaded. */

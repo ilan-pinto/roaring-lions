@@ -12,14 +12,15 @@
  * disagree with what was actually played and there is no second save file to migrate.
  */
 import { unlockReason, type LedgerData, type MissionResult, type UnlockGate } from '@lions/sim';
-import { gateRequirement, gateSentence } from './gate-sentence';
+import { gateSentence } from './gate-sentence';
 import { t } from './i18n/t';
 import { localizedUnit } from './unit-text';
-import { parseWorld, townProgress, type ParsedWorld, type WorldRegion, type WorldTown } from '@lions/economy';
+import { missionOpen, nextMissionOf, parseWorld, townProgress, type ParsedWorld, type WorldRegion, type WorldTown } from '@lions/economy';
 import { postureOf, type PostureId } from '@lions/data';
 
 // The world's types and parser live in the economy package (GH-1075 A0); every name stays importable from here.
-export { parseWorld, townProgress };
+// `missionOpen` and `nextMissionOf` joined them in GH-1680 C2, so the Worker reads the same scope rule.
+export { missionOpen, nextMissionOf, parseWorld, townProgress };
 export type { ParsedWorld, WorldRegion, WorldTown };
 
 /** `empty` is "unlocked, but nothing authored" -- distinct from `live`, which
@@ -113,16 +114,6 @@ export function regionProgress(
   return { status, done, total, lockedBecause };
 }
 
-/** The mission a town would start now: the first in authored order that is not done.
- *  Null when the town is finished, has nothing authored yet, or its own gate (G1) is
- *  closed. This is the ONE place a town gate is read: `missionOpen`, `nextMissionAfter`,
- *  `continueTarget`, `nextOperation` and both boards' walks all go through it. */
-export function nextMissionOf(town: WorldTown, ledger: LedgerData | undefined): string | null {
-  if (gateRequirement(town.unlock, ledger) !== null) return null;
-  const done = completed(ledger);
-  return town.missions.find((m) => !done.has(m)) ?? null;
-}
-
 /** Why a town's own gate (G1, GH-912) is closed, as a player-facing sentence, or null when
  *  it is open or has none. Always through `gateSentence`, never `unlockReason`, which would
  *  print the raw mission id. */
@@ -132,26 +123,6 @@ export function townLockedBecause(
   missionName: (id: string) => string | undefined = () => undefined
 ): string | null {
   return gateSentence(town.unlock, ledger, missionName);
-}
-
-/**
- * Is this mission OPEN in the campaign this ledger describes (GH-330, guard G-A)?
- * True when it is already done, or when it is its town's next mission in a region that
- * is not locked -- exactly the missions the campaign board offers. False for a later
- * mission of the same town, for anything in a locked region, and for an id outside
- * `world.json` (the tutorial). The mission route boots any `/mission/<id>` by address,
- * so a payout cannot assume the board was the way in; `campaign-pay.ts` measures a run
- * of a mission that is not open against the LIFETIME record, never the campaign's.
- */
-export function missionOpen(world: ParsedWorld, missionId: string, ledger: LedgerData | undefined): boolean {
-  for (const region of world.regions) {
-    const town = region.towns.find((t) => t.missions.includes(missionId));
-    if (!town) continue;
-    if (completed(ledger).has(missionId)) return true;
-    if (regionProgress(region, ledger).status === 'locked') return false;
-    return nextMissionOf(town, ledger) === missionId;
-  }
-  return false;
 }
 
 /**

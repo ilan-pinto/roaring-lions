@@ -1,0 +1,86 @@
+{
+  "amendments": {
+    "clean_hands": {
+      "label": "Clean hands",
+      "blurb": "The Conduct line rises by ten points."
+    },
+    "light_order": {
+      "label": "Light order",
+      "blurb": "One rifle squad fewer in the starting force."
+    },
+    "no_medic": {
+      "label": "Medics stay back",
+      "blurb": "No medic squad in the starting force."
+    },
+    "thin_purse": {
+      "label": "Thin purse",
+      "blurb": "Half the starting logistics, and half the rate."
+    },
+    "no_eyes": {
+      "label": "No eyes",
+      "blurb": "No intel at the start: no strike or sweep until it is earned."
+    },
+    "recon_no_drone": {
+      "label": "No drone",
+      "blurb": "The drone stays with the battalion: every position is found by the men on the ground."
+    },
+    "breach_no_jeep": {
+      "label": "No fast wheels",
+      "blurb": "The jeep stays with the relief column: the families come in on foot or in the carrier."
+    }
+  },
+  "challenges": {
+    "whole_picture": {
+      "label": "Whole Picture",
+      "blurb": "Without the drone, find the ATGM pair before the picture is complete."
+    },
+    "quiet_souk": {
+      "label": "Quiet Souk",
+      "blurb": "One squad short and with the medics held back, hold the west with no unit lost, inside the target time."
+    },
+    "clean_sweep": {
+      "label": "Clean Sweep",
+      "blurb": "With the Conduct line raised and one squad short, clear the town with Conduct at 80 or better."
+    },
+    "under_the_clinic": {
+      "label": "Under the Clinic",
+      "blurb": "With the Conduct line raised and the medics held back, bring the shaft down and lose no more than two units."
+    },
+    "thin_wire": {
+      "label": "Thin Wire",
+      "blurb": "Hold the yard one squad and the medics short, and lose no more than two units."
+    },
+    "blind_build": {
+      "label": "Blind Build",
+      "blurb": "On half the purse and with no intel at the start, take the crest inside the target time."
+    }
+  },
+  "src": {
+    "amendments.clean_hands.label": "67334c62",
+    "amendments.clean_hands.blurb": "29f79b84",
+    "amendments.light_order.label": "abd06110",
+    "amendments.light_order.blurb": "2b75bd9b",
+    "amendments.no_medic.label": "0bc175d3",
+    "amendments.no_medic.blurb": "66cf8308",
+    "amendments.thin_purse.label": "23a1c9db",
+    "amendments.thin_purse.blurb": "1c310b5d",
+    "amendments.no_eyes.label": "e6a9d916",
+    "amendments.no_eyes.blurb": "efe37fdd",
+    "amendments.recon_no_drone.label": "07ad54de",
+    "amendments.recon_no_drone.blurb": "1166ebac",
+    "amendments.breach_no_jeep.label": "af0ddc8d",
+    "amendments.breach_no_jeep.blurb": "bcaf541b",
+    "challenges.whole_picture.label": "0e30db55",
+    "challenges.whole_picture.blurb": "f8b7197d",
+    "challenges.quiet_souk.label": "90d8bfd4",
+    "challenges.quiet_souk.blurb": "7714f217",
+    "challenges.clean_sweep.label": "f50a3867",
+    "challenges.clean_sweep.blurb": "8553361d",
+    "challenges.under_the_clinic.label": "051c1007",
+    "challenges.under_the_clinic.blurb": "26a64490",
+    "challenges.thin_wire.label": "d1d4d1b1",
+    "challenges.thin_wire.blurb": "f37f8476",
+    "challenges.blind_build.label": "341e16c0",
+    "challenges.blind_build.blurb": "a4eb0ccc"
+  }
+}

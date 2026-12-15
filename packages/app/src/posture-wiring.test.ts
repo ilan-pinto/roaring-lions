@@ -126,6 +126,10 @@ describe('the challenge code stays off the entry chunk (main.ts static graph)', 
     ['./victory-settle', 'packages/app/src/victory-settle.ts'],
     ['./challenge', 'packages/app/src/challenge.ts'],
     ['@lions/economy/challenge-earn', 'packages/economy/src/challenge-earn.ts'],
+    // GH-1680 C3 (the steward's review of C2): the credit earn rule has its own subpath to keep it off the entry chunk.
+    ['@lions/economy/credit-earn', 'packages/economy/src/credit-earn.ts'],
+    // GH-1680 C6: the one-time migrate is the Worker's alone.
+    ['@lions/economy/credit-migrate', 'packages/economy/src/credit-migrate.ts'],
     ['./posture', 'packages/app/src/posture.ts'],
     // GH-1395 slice 2: the deploy panel and the board's mark. (The catalogue, `@lions/data`'s challenges.ts, IS in this
     // graph through the data barrel and is tree-shaken there; `webgpu:bundle`'s byte ceiling is its guard, not this walk.)
@@ -147,7 +151,7 @@ describe('the challenge code stays off the entry chunk (main.ts static graph)', 
 describe('the challenge UI wiring (main.ts, GH-1395 slice 2)', () => {
   it('judges the run’s ids once, after the posture chunk loads and before the posture is applied: a resume plays the save’s', () => {
     const load = at(/import\('\.\/posture'\)/);
-    const judge = at(/posture\.amendmentsForRun\(\{ mission, ledger, requested: req\.amendments, saved: resumed === null \? null : \(resumed\.inputs\.amendments \?\? \[\]\) \}\)/);
+    const judge = at(/posture\.amendmentsForRun\(\{ mission, ledger, requested: req\.amendments, saved: replay !== undefined \? replay\.inputs\.amendments : resumed === null \? null : \(resumed\.inputs\.amendments \?\? \[\]\) \}\)/);
     const apply = at(/mission = posture\.campaignMission\(mission, ledger, t\)/);
     const amend = at(/if \(mission !== undefined && runAmendments\.length > 0\) mission = posture\.amended\(mission, runAmendments\);/);
     expect(load).toBeGreaterThan(0);
@@ -161,7 +165,7 @@ describe('the challenge UI wiring (main.ts, GH-1395 slice 2)', () => {
   });
 
   it('draws the panel only on a new run the gate offered one to, and freezes it the moment Deploy is answered', () => {
-    expect(main).toMatch(/if \(resumed === null && amendmentRun\.offer !== null\) \{\s*const panel = posture\.amendmentPanel\(\{ offer: amendmentRun\.offer, chosen: runAmendments, onChange: \(next\) => req\.restart\(\{ amendments: next \}\) \}\);/);
+    expect(main).toMatch(/if \(resumed === null && !replaying && amendmentRun\.offer !== null\) \{\s*const panel = posture\.amendmentPanel\(\{ offer: amendmentRun\.offer, chosen: runAmendments, onChange: \(next\) => req\.restart\(\{ amendments: next \}\) \}\);/);
     expect(main).toMatch(/onDispose\(panel\.dispose\);\s*freezeAmendments = panel\.freeze;/);
     // Among the statements straight after `loading.done()` settles, before the abort check: the posture line's freeze
     // (GH-1394 slice 2) shares that run, in either order, and nothing but comments and the two freeze calls may stand there.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CUT_RIM_JITTER_TILES, CUT_RIM_WALL_TILES } from './building-cutaway';
-import { CUT_RIM_MARGIN_TILES, keptWallAbove, keptWallHeight, lowestSlabBottom, topFloorLevel } from './cut-rim';
+import { CUT_RIM_MARGIN_TILES, GARRISON_FIGURE_HEIGHT_TILES, keptWallAbove, keptWallHeight, lowestSlabBottom, topFloorLevel } from './cut-rim';
 
 /** A quad (two triangles) at height y over [0, w] x [0, d], facing down (ny < 0) or up. */
 function slab(y: number, w: number, d: number, down: boolean): number[] {
@@ -81,6 +81,34 @@ describe('topFloorLevel: where the top occupied floor stands (the garrison roof 
   });
   it('the kept wall above a floor stays under the next slab', () => {
     expect(keptWallAbove(1.68, 2.3)).toBeCloseTo(2.3 - 1.68 - CUT_RIM_MARGIN_TILES, 5);
+  });
+  describe('floorShare (GH-1704): an authored share of the deck, on the fallback only', () => {
+    /** The hall: a lone roof deck at 0.88 t on a 2-floor type, its ridge to 1.52. */
+    const hall = [...slab(0.88, 3, 3, true), ...slab(0.88, 3, 3, false), ...slab(1.52, 0.1, 0.1, false)];
+    it('replaces (floors-1)/floors where the mesh models no interior floor', () => {
+      expect(topFloorLevel(hall, null, 0, 2).floor).toBeCloseTo(0.44, 2);
+      expect(topFloorLevel(hall, null, 0, 2, 0.3).floor).toBeCloseTo(0.264, 3);
+    });
+    it('is a share, so the deck above it stays the ceiling and the figure then fits under it', () => {
+      const lv = topFloorLevel(hall, null, 0, 2, 0.3);
+      expect(lv.modelled).toBe(false);
+      expect(lv.ceiling).toBeCloseTo(0.88, 2);
+      expect(lv.ceiling - lv.floor).toBeGreaterThan(GARRISON_FIGURE_HEIGHT_TILES);
+    });
+    it('is ignored where the mesh models the floor (the drawn slab is the truth), on one floor, and when it is not a share', () => {
+      const house = [...slab(1.6, 4, 4, true), ...slab(1.68, 4, 4, false), ...slab(2.96, 4, 4, true), ...slab(3.08, 4, 4, false), ...slab(4.2, 0.1, 0.1, false)];
+      expect(topFloorLevel(house, null, 0, 2, 0.3).floor).toBeCloseTo(1.68, 1);
+      expect(topFloorLevel(hall, null, 0, 1, 0.3).floor).toBe(0);
+      for (const bad of [0, 1, -0.2, 1.5, NaN]) expect(topFloorLevel(hall, null, 0, 2, bad).floor, String(bad)).toBeCloseTo(0.44, 2);
+    });
+    it('reads the highest vertex when the mesh has no deck at all (the camp)', () => {
+      // Two vertical walls 4 t x 4 t, 1.3 t high, and not one horizontal triangle: a footprint, a highest vertex, no slab.
+      const camp = [0, 0, 0, 4, 0, 0, 4, 1.3, 0, 0, 0, 0, 0, 0, 4, 0, 1.3, 4];
+      const lv = topFloorLevel(camp, null, 0, 2, 0.4);
+      expect(lv.floor).toBeCloseTo(0.52, 5);
+      expect(lv.ceiling).toBe(Infinity);
+      expect(topFloorLevel(camp, null, 0, 2).floor).toBeCloseTo(0.65, 5);
+    });
   });
   it('modelled: true where the mesh has a slab at the top floor (the house), false on the fallback (the apartment deck, a lone roof)', () => {
     expect(topFloorLevel(house, null, 0, 2).modelled).toBe(true);

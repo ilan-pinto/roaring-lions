@@ -39,7 +39,7 @@ const CLAW_MORTAR = fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f
  */
 const HAND_CENSUS_EXEMPT: Readonly<Record<string, string>> = {
   at_nlos_team: 'open Meshy claws cut onto the forearm; nl_load is unarmed, nl_gun\'s launcher stands apart in the store',
-  at_team: 'open claws, half size (0.086 m); at_spot holds only a box of binoculars',
+  at_team: 'open claws, half size (0.086 m); at_spot holds the glasses and the slung carbine\'s grip in formula fists',
   atgm_cell: 'one claw per man on the audit\'s reading: the left hand is a 1.4 cm sliver',
   breach_team: 'one separable claw; the firing arm is fused into the torso',
   charge_squad: 'open claws, wide; chg0 holds nothing',

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { captureRefusalMessage, frameContentRefusal, frameContentStats, isContentRefusalLine, retriedValidationRefusal, validationErrorRefusal } from '../golden-diff/frame-content';
-import { contentVote, countPngs } from './content-vote';
+import { contentVote, countPngs, expectedLayerLines, votedLayerLines } from './content-vote';
 
 /**
  * GH-943 (the lead's ruling of 7 Nov): the `visual-backends` job gates on frame CONTENT only. The vote reads the gate's logs for the two
@@ -197,3 +197,45 @@ describe('a GPU validation error from a capture attempt that was retried', () =>
     expect(block).not.toMatch(/\bthrow\b/);
   });
 });
+
+// GH-1226 S7 (decision 11(a)): the height-blend layer checks vote on a node arm.
+describe('the voted layer checks (GH-1226 decision 11)', () => {
+  const pass = (scenario: string): string => `[three-baseline] scenario "${scenario}" layer "height-blend": hiding it moved 41234 px / 3.5000 (floor >=13744 px / 1.1) -> PASS [3 scene object(s) toggled -- diagnostic only, the verdict is the pixels]`;
+  const fail = (scenario: string): string => `[three-baseline] scenario "${scenario}" layer "height-blend": hiding it moved 0 px / 0.0000 (floor >=13744 px / 1.1) -> FAIL [3 scene object(s) toggled -- diagnostic only, the verdict is the pixels]`;
+  const ok = ['relief', 'aftermath', 'quiet'].map(pass);
+
+  it('expects three lines per node arm: relief and aftermath (the floor) and quiet (the zero check), read from the gate\'s own table', () => {
+    expect(expectedLayerLines()).toBe(3);
+  });
+
+  it('reads PASS and FAIL lines of the voted layer only, and ignores another layer\'s FAIL', () => {
+    const lines = [pass('relief'), fail('aftermath'), '[three-baseline] scenario "relief" layer "fog": hiding it moved 0 px / 0.0000 (floor >=1 px / 1) -> FAIL'];
+    expect(votedLayerLines(lines)).toEqual([
+      { scenario: 'relief', layer: 'height-blend', verdict: 'PASS' },
+      { scenario: 'aftermath', layer: 'height-blend', verdict: 'FAIL' },
+    ]);
+  });
+
+  it('a clean arm whose three height-blend checks read PASS passes', () => {
+    expect(contentVote({ logs: [{ name: 'gate-arm.log', lines: [...clean, ...ok] }], captures: 12, expectedLayerLines: 3 })).toEqual({ ok: true, failures: [] });
+  });
+
+  it('a FAIL on one of them fails the vote, naming the scenario and the log (the check that ships green otherwise)', () => {
+    const r = contentVote({ logs: [{ name: 'gate-arm.log', lines: [...clean, pass('relief'), fail('aftermath'), pass('quiet')] }], captures: 12, expectedLayerLines: 3 });
+    expect(r.ok).toBe(false);
+    expect(r.failures).toHaveLength(1);
+    expect(r.failures[0]).toContain('aftermath');
+    expect(r.failures[0]).toContain('gate-arm.log');
+  });
+
+  it('a vote that read FEWER of them than the arm is declared to run is a failure, not a pass (a check that never ran)', () => {
+    const r = contentVote({ logs: [{ name: 'gate-arm.log', lines: [...clean, pass('relief')] }], captures: 12, expectedLayerLines: 3 });
+    expect(r.ok).toBe(false);
+    expect(r.failures[0]).toContain('printed 1 line(s), fewer than the 3');
+  });
+
+  it('without `expectedLayerLines` the vote is today\'s (content only), so the existing callers are unchanged', () => {
+    expect(contentVote({ logs: [{ name: 'gate-arm.log', lines: [...clean, fail('relief')] }], captures: 12 })).toEqual({ ok: true, failures: [] });
+  });
+});
+

@@ -88,11 +88,20 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
     groveFamily: 'desert_tree',
     // N-18: the haze is dust, not fog -- the desert's own lightest dust.
     haze: paletteColor('dust.0'),
-    // GH-1226: the node ground's height and slope blend (design 2026-11-12, section 2.2, decision 4): pale limestone (karst.0 at
-    // 0.7) on slopes and crests, loess (limestone.4 at 0.6) in the hollows, and no joints: terra rossa is not this ground.
+    // GH-1226: the node ground's height and slope blend (design 2026-11-12, section 2.2, decision 4; tuned 4 Dec 2026, the lead): grey-buff
+    // limestone (karst.1 at 0.7, was karst.0: chalk) on slopes and crests, over a wider and softer slope band (8 to 26 degrees, not 10 to 22:
+    // the contour bands of milh_flats), loess (limestone.4 at 0.6) in the hollows, and no joints: terra rossa is not this ground.
     // `ground_blend: false` (Rujm Sawda) drops it (`terrainTonesFor`). Pinned against the render side's table by `height-blend-tones.test.ts`.
-    heightBlend: { rock: paletteColor('karst.0'), hollow: paletteColor('limestone.4'), aR: 0.7, aH: 0.6, kH: 0.5 },
+    heightBlend: { rock: paletteColor('karst.1'), hollow: paletteColor('limestone.4'), aR: 0.7, aH: 0.6, kH: 0.5, slope: { loDeg: 8, hiDeg: 26 } },
     decorColors: FOLIAGE_DECOR_COLORS,
+    // GH-1402 S1: the ground beyond the map's edge (no arid map carries a block yet: S6 and S8 bring them, after the D6
+    // mock). Loess and reg (limestone.3 to .6, materials-and-palette.md section 2) with darker dust in the swales, and
+    // the pasture's dust patches over it. Palette keys, resolved by the backdrop's own bake.
+    backdropFloor: {
+      ground: ['limestone.3', 'limestone.4', 'limestone.5', 'dust.3', 'limestone.6', 'dust.5'],
+      patch: ['dust.0', 'dust.1', 'dust.2', 'dust.3', 'dust.4', 'dust.5', 'dust.6'],
+      patchShare: 0.35,
+    },
   },
   green: {
     open: paletteColor('grass.2'),
@@ -188,15 +197,15 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
     groveFamily: 'cedar',
     // A cool pale-stone haze instead of the desert's dust.
     haze: paletteColor('karst.0'),
-    // GH-1226 (decision 3): grey limestone (karst.1 at 0.75) on slopes and crests, terra rossa (terracotta.1) in the joints at
-    // 0.6 over the rock and in the hollows at 0.45, with the open chips softened 40%.
+    // GH-1226 (decision 3; tuned 4 Dec 2026, the lead): grey limestone (karst.1 at 0.90) on slopes and crests, terra rossa (terracotta.1) in
+    // the joints at 0.6 over the rock and in the hollows at 0.25 (was 0.75 and 0.45), with the open chips softened 40%. Default 10 to 22 slope band.
     heightBlend: {
       rock: paletteColor('karst.1'),
       joint: paletteColor('terracotta.1'),
       hollow: paletteColor('terracotta.1'),
-      aR: 0.75,
+      aR: 0.9,
       aJ: 0.6,
-      aH: 0.45,
+      aH: 0.25,
       kH: 0.4,
     },
     // `karst` is `theme_only` in palette.json: only a theme that names it
@@ -230,6 +239,14 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
       sandKeep: 0,
     },
     macroHue: [paletteColor('karst.0'), paletteColor('terracotta.2')],
+    // GH-1402 S1: the ground beyond the map's edge (no highland map carries a block yet: S4, after the umm_zeitoun_4 mock,
+    // D6). Grey limestone and maquis (karst.1 and .2, scrub, olive) with terra rossa (terracotta.1 and .2, the dry and
+    // moist soil of materials-and-palette.md section 2) in the hollows: the Upper Galilee mosaic the ground blend uses.
+    backdropFloor: {
+      ground: ['karst.1', 'karst.2', 'scrub.0', 'olive.1', 'olive.2', 'scrub.1'],
+      patch: ['terracotta.1', 'terracotta.2'],
+      patchShare: 0.45,
+    },
   },
   // GH-871 P2: the wetland -- a Levantine valley in the early-spring flush,
   // rain and all (Free Play only). Spec 4.2 as revised by rev. 3: every value

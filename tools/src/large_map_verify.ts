@@ -42,6 +42,7 @@ import { builtShare } from '../../packages/app/src/ambience';
 import { standMapStructures } from '../../packages/app/src/map-sim';
 import { sandboxAnchors } from '../../packages/app/src/sandbox-anchors';
 import { versusForceOf, versusSpawns } from '../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../packages/app/src/net/versus-reserved';
 import { versusRulesFailures } from '../validate_versus_rules.mjs';
 import { contourWander, fatStairs } from './relief_census';
 import { measureVersus, type VersusVisibilitySpec } from './map_visibility';
@@ -111,6 +112,12 @@ export interface LargeMapSpec {
   lone?: readonly string[];
   /** A name the report prints. */
   label?: string;
+  /**
+   * The map is STAGED under an id that is not yet in validate_versus_rules.mjs's lists (MATCHUP_MAPS, MIRROR_RULES_MAPS,
+   * RULES_ONLY_MAPS): its rules file is checked by every other rule, but not for membership of a list it has not been
+   * offered into. Opening a map moves it into a list and drops this flag in the same commit.
+   */
+  unoffered?: boolean;
 }
 
 type Pt = readonly [number, number];
@@ -334,20 +341,12 @@ export function verifyLargeMap(json: MapJson, rules: VersusRulesJson, spec: Larg
     }
   }
   for (const [f0, f1] of PAIRINGS) {
-    // The real placer, on a fresh world per pairing: every unit lands on its formation tile.
+    // The real placer, on a fresh world per pairing: the mirror pairing's two ends are each other's half-turn twin.
+    // GH-1360 S4: `versusSpawns` lays each end out in the assembly, so a unit no longer stands on its formation tile; what stays checkable, and is checked above, is that
+    // every formation tile is open to wheels and off the camps, and (below) that the mirror pairing's two ends are each other's half-turn twin.
     const w = world(json);
-    const force = versusSpawns(w.sim, w.typeOf, anchors, [f0, f1]);
+    const force = versusSpawns(w.sim, w.typeOf, anchors, [f0, f1], undefined, [undefined, undefined], roomReserved(w.map, [f0, f1]));
     const tileOf = (e: number): Pt => [w.sim.state.posX[e] / 65536 - 0.5, w.sim.state.posY[e] / 65536 - 0.5];
-    let moved = 0;
-    for (const side of [0, 1] as const) {
-      const [ax, ay] = side === 0 ? seat0 : seat1;
-      const sgn = side === 0 ? 1 : -1;
-      versusForceOf(side === 0 ? f0 : f1).forEach(([, dx, dy], i) => {
-        const got = tileOf(force.bySide[side][i]);
-        if (got[0] !== ax + sgn * dx || got[1] !== ay + sgn * dy) moved++;
-      });
-    }
-    if (moved > 0) fail(`spawns: ${f0}/${f1}: ${moved} units were not placed on their formation tile`);
     if (f0 === f1) {
       force.bySide[0].forEach((e, i) => {
         const m = mirror(tileOf(e));
@@ -450,7 +449,9 @@ export function verifyLargeMap(json: MapJson, rules: VersusRulesJson, spec: Larg
   // 9. the rest of the rules file, by the data gate's own function
   const mapsById = new Map([[json.id, json as never]]);
   for (const line of versusRulesFailures([{ file: `data/versus/${rules.id}.json`, doc: rules }], mapsById)) {
-    if (!line.startsWith('data/versus: no rules file')) fail(`rules: ${line}`);
+    if (line.startsWith('data/versus: no rules file')) continue;
+    if (spec.unoffered && line.includes('is not a faction-matchup map')) continue;
+    fail(`rules: ${line}`);
   }
   const pops = { kdf: doctrines.kdf.pop_cap, sarim: doctrines.sarim.pop_cap };
   facts.pop_caps = `${pops.kdf}/${pops.sarim}`;
@@ -578,6 +579,41 @@ export const SPECS: Readonly<Record<string, () => LargeMapSpec>> = {
       { name: 'centre', zone: 'centre_ford' },
     ],
   }),
+  // GH-1802 (M2 of GH-974). The Long Crest, OFFERED since GH-2003 (read from the data registry like any shipped map; mirror only): one highland crest between the seats
+  // with three wheeled doors (the saddle village and two notches), so the cut has three crossings. `saddle_gate` stands beside
+  // `centre` on the seam, so both are alone. The hamlets are income zones (farm_*), so the 92% scoring cap binds them.
+  long_crest: () => ({
+    label: 'The Long Crest',
+    size: 96,
+    maxBuiltShare: 0.03,
+    visibility: { towns: ['town'] },
+    routesPerEnd: 0,
+    income: { zones: 11, perMin: 300 },
+    triangles: { window: 48, control: 'milh_flats' },
+    coverShare: [0.1, 0.14],
+    lone: ['centre', 'saddle_gate'],
+    crossings: [
+      { name: 'saddle', marker: 'saddle_gate', radius: 6 },
+      { name: 'notch_0', marker: 'notch_0' },
+      { name: 'notch_1', marker: 'notch_1' },
+    ],
+  }),
+  // GH-1802 (M2 of GH-974). The Market Town, STAGED (docs/campaign/staged_maps/market_town): a walled town at the centre that
+  // wheels can go round, so there is NO cut (no crossings, by design); the seats are on the anti-diagonal. The two flank villages
+  // are held as towns (85%, 25% built) and, being income zones, also to the 92% scoring cap (market_town.test.ts reads that).
+  market_town: () => ({
+    label: 'The Market Town',
+    size: 96,
+    maxBuiltShare: 0.03,
+    visibility: { towns: ['town', 'village_0', 'village_1'] },
+    routesPerEnd: 0,
+    income: { zones: 7, perMin: 300 },
+    triangles: { window: 48, control: 'milh_flats' },
+    coverShare: [0.1, 0.14],
+    antiDiagonal: true,
+    lone: ['centre'],
+    unoffered: true,
+  }),
 };
 
 /**
@@ -594,7 +630,7 @@ export async function verifyVersusVisibility(json: MapJson, rules: VersusRulesJs
 }
 
 /** The maps a large-map spec reads from docs/campaign/staged_maps instead of the data registry: authored, measured, NOT offered. */
-const STAGED_IDS: ReadonlySet<string> = new Set(['milh_flats_l_redo', 'rujm_sawda_redo', 'wadi_tarfan_l_redo']);
+const STAGED_IDS: ReadonlySet<string> = new Set(['milh_flats_l_redo', 'rujm_sawda_redo', 'wadi_tarfan_l_redo', 'market_town']);
 
 /** A STAGED large map (see STAGED_IDS): its map and rules as the generator wrote them, read from disk, never from `@lions/data`. */
 export function staged(id: string): { json: MapJson; rules: VersusRulesJson; spec: LargeMapSpec } {

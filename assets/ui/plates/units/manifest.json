@@ -31,9 +31,10 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        167,
-        255
-      ]
+        245,
+        229
+      ],
+      "glb_sha256": "39e9cd80e94e08fbbc1dac80a62ad9ac24587a65ace9eced0d013106af67ff0c"
     },
     "attack_drone": {
       "file": "attack_drone.jpg",
@@ -240,9 +241,10 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        309,
-        240
-      ]
+        304,
+        242
+      ],
+      "glb_sha256": "2e07cd10a1a823b33ff7066fefd47d7cda0aa6006a4aa35326e8462a44c8dc3f"
     },
     "at_nlos_team": {
       "file": "at_nlos_team.jpg",

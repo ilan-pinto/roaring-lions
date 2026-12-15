@@ -106,6 +106,7 @@
  * that survives the camera. An instanced world-space hull has both.
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 import { tileHash } from '../../tile-hash';
 import {
   COLLAPSE_SHROUD_SHADES,
@@ -604,7 +605,7 @@ export const COLLAPSE_SHROUD_SHADE_BREAKS: readonly [number, number] = [0.5, 1.5
  * different curves.
  */
 export function createCollapseShroudMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  return writeTransmittance(new THREE.ShaderMaterial({
     // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
     name: 'rl-collapse-shroud',
     uniforms: {
@@ -659,8 +660,8 @@ export function createCollapseShroudMaterial(): THREE.ShaderMaterial {
     // overlapping puffs stack their far walls rather than their near ones.
     // Either is one layer per puff; this one is the one that reads as volume.
     side: THREE.BackSide,
-    blending: THREE.NormalBlending,
-  });
+    // NormalBlending's colour factors; the alpha writes transmittance (GH-1705 A1).
+  }), 'translucent');
 }
 
 /** One live shroud. `x`/`y`/`z` are real three.js WORLD coordinates of the

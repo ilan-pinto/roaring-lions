@@ -1,0 +1,11 @@
+{
+  "id": "badge_crew_nameplates",
+  "kind": "badge",
+  "label": "shelf.item.badge_crew_nameplates.name",
+  "blurb": "shelf.item.badge_crew_nameplates.blurb",
+  "art": [
+    "plate-ari",
+    "plate-sahar",
+    "plate-set"
+  ]
+}

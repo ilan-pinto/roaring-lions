@@ -4,6 +4,7 @@
     { "id": "sniper", "key": "hud.hint.first.sniper", "selected_type": ["sniper_team"] },
     { "id": "drones", "key": "hud.hint.first.drones", "selected_type": ["recon_drone", "attack_drone"] },
     { "id": "mount_up", "key": "hud.hint.first.mount_up", "keys": { "load": "load", "unload": "unload" }, "carrier_empty_seat": true },
+    { "id": "rescue", "key": "hud.hint.first.rescue", "selected_type": ["inf_medic_squad"] },
     { "id": "pins", "key": "hud.hint.first.pins", "enemy_pinned": true },
     { "id": "armour_rear", "key": "hud.hint.first.armour_rear", "keys": { "smoke": "smoke" }, "selected_type": ["mbt_lavi"] },
     { "id": "income", "key": "hud.hint.first.income", "income_held": true },

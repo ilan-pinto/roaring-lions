@@ -297,4 +297,41 @@ describe('the texture: a placeholder until it lands, fail-soft', () => {
     err.mockRestore();
     shared.dispose();
   });
+
+  it('GH-1741: ready() resolves only after the real field replaces the placeholder; false on a failed load; true when none was asked', async () => {
+    let succeed: ((tex: THREE.Texture) => void) | undefined;
+    const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation((_url, ok) => {
+      succeed = ok as (tex: THREE.Texture) => void;
+      return new THREE.Texture();
+    });
+    const shared = new InsigniaShared();
+    await expect(shared.ready()).resolves.toBe(true); // nothing requested, nothing owed
+    const placeholder = shared.sdf.value;
+    void shared.load('/x/textures/insignia/roaring_lion_sdf.png');
+    let settled: boolean | null = null;
+    void shared.ready().then((v) => (settled = v));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(settled).toBeNull(); // still the placeholder
+    expect(shared.sdf.value).toBe(placeholder);
+    const real = new THREE.Texture();
+    succeed?.(real);
+    expect(await shared.ready()).toBe(true);
+    expect(settled).toBe(true);
+    expect(shared.sdf.value).toBe(real); // the field is bound by the time ready() resolved
+    load.mockRestore();
+    shared.dispose();
+
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const bad = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation((_url, _ok, _progress, fail) => {
+      fail?.(new Error('404') as unknown as ErrorEvent);
+      return new THREE.Texture();
+    });
+    const failed = new InsigniaShared();
+    void failed.load('/x/roaring_lion_sdf.png');
+    await expect(failed.ready()).resolves.toBe(false);
+    bad.mockRestore();
+    err.mockRestore();
+    failed.dispose();
+  });
 });

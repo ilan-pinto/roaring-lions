@@ -1,7 +1,7 @@
 /** Test-only kit for the sync loop's specs: a manual scheduler, a shared fake lock, and a fake Worker with its client. */
 import { canonicalSlot, emptyAccount, SAVE_VERSION } from '@lions/economy';
-import type { CampaignBody, CampaignView, ServerState, SaveSlot, SlotMetaView, WalletView } from '@lions/economy';
-import type { AccountClient, CallResult, CampaignOp, MeResult, SlotDeleteOp, SlotPutOp, VictoryOp } from './client';
+import type { CampaignBody, CampaignView, CreditsView, ServerState, SaveSlot, SlotMetaView, WalletView } from '@lions/economy';
+import type { AccountClient, CallResult, CampaignOp, CreditSettleOp, MeResult, SlotDeleteOp, SlotPutOp, VictoryOp } from './client';
 import { confirmedState } from './fixtures';
 import { sha256Hex } from './signed-in';
 
@@ -83,6 +83,11 @@ export class FakeServer {
   failWith = new Map<string, number>();
   corruptDigest = false;
   spendHold: Promise<void> | null = null;
+  /** GH-1680 C10: the member's server-held credits as `GET state` answers them (absent: the flag closed; null: no row yet). */
+  credits: CreditsView | null | undefined = undefined;
+  /** What `credits/settle` seeds the row to (null: nothing to migrate); `settleStatus` answers instead when set (a 404: closed). */
+  seedsTo: CreditsView | null = null;
+  settleStatus: number | null = null;
   private answers = new Map<string, CallResult<unknown>>();
   private clock = 5000;
   private ids = 0;
@@ -94,7 +99,7 @@ export class FakeServer {
   }
 
   snapshot(): ServerState {
-    return clone({ campaign: this.campaign, wallet: this.wallet, slots: [...this.slots.values()].map((s) => s.meta) });
+    return clone({ campaign: this.campaign, wallet: this.wallet, slots: [...this.slots.values()].map((s) => s.meta), ...(this.credits !== undefined ? { credits: this.credits } : {}) });
   }
   systemCount(except?: string): number {
     return [...this.slots.values()].filter((s) => s.meta.origin !== 'player' && s.meta.id !== except).length;
@@ -185,6 +190,13 @@ export class FakeServer {
       return ok({ ok: true as const });
     });
   }
+  async creditSettle(op: CreditSettleOp) {
+    return this.run({ name: 'POST credits/settle', opId: op.opId }, () => {
+      if (this.settleStatus !== null) return fail(this.settleStatus, { error: 'not_found' });
+      if (this.credits === null) this.credits = this.seedsTo;
+      return ok({ credits: this.credits === undefined ? null : clone(this.credits) });
+    });
+  }
   async state() {
     return this.run({ name: 'GET state' }, () => ok(this.snapshot()));
   }
@@ -231,6 +243,9 @@ export function clientFor(server: FakeServer, o: { me?: () => MeResult; gone?: '
       server.wallet = { ...server.wallet, free: server.wallet.free - 5, revision: server.wallet.revision + 1 };
       return ok({ wallet: clone(server.wallet) });
     },
+    creditSpend: never,
+    creditNewCampaign: never,
+    creditSettle: (op) => server.creditSettle(op),
     coupon: never,
     resetFree: never,
     putSlot: (op) => server.putSlot(op),

@@ -1941,7 +1941,7 @@ def _stamp_extras(path, team_id, figures, gun_tris, hand_tris):
     js, bin_ = _read_glb(path)
     names = {n.get("name"): i for i, n in enumerate(js["nodes"])}
     cache = {}
-    weapons, stations = {}, None
+    weapons, stations, figure_stations = {}, None, {}
     for prefix, J in figures.items():
         g = J["gun"]
         origin = _bl_to_gl(g["centre"]); ax = _bl_to_gl(g["axis"]); up = _bl_to_gl(g["up"]); side = np.cross(ax, up)
@@ -1951,24 +1951,28 @@ def _stamp_extras(path, team_id, figures, gun_tris, hand_tris):
         rt = root.to_translation(); rq = root.to_quaternion()
         weapons[prefix] = dict(origin=[round(float(x), 6) for x in origin], q=[round(float(x), 8) for x in q],
                                root=dict(t=[round(float(x), 6) for x in rt], r=[round(float(x), 8) for x in (rq.x, rq.y, rq.z, rq.w)]))
+        # GH-1573: every man's own stations (his fists are sculpted on HIS carbine, at his girth); `stations` stays the
+        # first man's, as before, for a reader that predates `figure_stations` (hands.ts reads the man's own row first)
+        own = {}
+        for key, side_ in (("grip", "R"), ("support", "L")):
+            hw = _node_world(js, names[f"{prefix}_hand_{RIG_SIDE[side_]}"], cache)
+            want = _bl_to_gl(J["wrist"][side_] + np.array(J["slot"]))
+            miss = float(np.linalg.norm(np.array(hw.to_translation()[:]) - want))
+            log(f"{prefix} hand {side_}: exported node at {np.round(hw.to_translation()[:], 4)}, measured wrist {np.round(want, 4)}, miss {miss * 1000:.2f} mm")
+            if miss > 0.002:
+                raise SystemExit("the exported hand bone is not where the wrist was measured: the axis conversion is wrong")
+            st = Wf.inverted() @ hw
+            R = st.to_3x3(); t = st.to_translation()
+            own[key] = dict(R=[[round(float(R[i][j]), 8) for j in range(3)] for i in range(3)],
+                            t=[round(float(x), 6) for x in t], ref=[0.0, 0.0, 0.0], x_ref=0.0, bone_side=RIG_SIDE[side_])
+        figure_stations[prefix] = own
         if stations is None:
-            stations = {}
-            for key, side_ in (("grip", "R"), ("support", "L")):
-                hw = _node_world(js, names[f"{prefix}_hand_{RIG_SIDE[side_]}"], cache)
-                want = _bl_to_gl(J["wrist"][side_] + np.array(J["slot"]))
-                miss = float(np.linalg.norm(np.array(hw.to_translation()[:]) - want))
-                log(f"{prefix} hand {side_}: exported node at {np.round(hw.to_translation()[:], 4)}, measured wrist {np.round(want, 4)}, miss {miss * 1000:.2f} mm")
-                if miss > 0.002:
-                    raise SystemExit("the exported hand bone is not where the wrist was measured: the axis conversion is wrong")
-                st = Wf.inverted() @ hw
-                R = st.to_3x3(); t = st.to_translation()
-                stations[key] = dict(R=[[round(float(R[i][j]), 8) for j in range(3)] for i in range(3)],
-                                     t=[round(float(x), 6) for x in t], ref=[0.0, 0.0, 0.0], x_ref=0.0, bone_side=RIG_SIDE[side_])
+            stations = own
     scene = js["scenes"][0]
     ex = scene.setdefault("extras", {})
     ex["rl_hands"] = dict(
         version=2, source="meshy", base="skinned-import", triangles={"living": hand_tris, "fist": None},
-        glove=list(GLOVE_TEXEL[team_id]), stations=stations, weapons=weapons,
+        glove=list(GLOVE_TEXEL[team_id]), stations=stations, figure_stations=figure_stations, weapons=weapons,
         part=dict(triangles=int(gun_tris), butt_x=round(-float(next(iter(figures.values()))["gun"]["length"]) / 2, 6)),
     )
     if "pocket" in SOURCES[team_id]:

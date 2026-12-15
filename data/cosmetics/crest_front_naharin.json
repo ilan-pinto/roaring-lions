@@ -1,0 +1,9 @@
+{
+  "id": "crest_front_naharin",
+  "kind": "crest",
+  "label": "shelf.item.crest_front_naharin.name",
+  "blurb": "shelf.item.crest_front_naharin.blurb",
+  "art": [
+    "front-naharin"
+  ]
+}

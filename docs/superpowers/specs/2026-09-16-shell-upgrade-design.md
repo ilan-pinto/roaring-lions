@@ -5,8 +5,7 @@ re-blessed at `495c1a4`); **Phase 1 landed on `main` 2026-09-18** (`274e35b5`, f
 no bless needed; released as v0.70.0 at `c12c16c4`); Phase 2 has no plan yet. Approved on the
 review's defaults by the project lead ("proceed with your defaults"). §10 carries the programme's status, what has landed
 beside it from other sessions, and the file boundary that lets them run in parallel. Source: the four-lens review of the menu screen and HUD
-(`.superpowers/ui-review-2026-09-16/`, synthesis and four reports; artifact
-https://claude.ai/artifact/LBdY8bdd9qAawgW61b3Bf2).
+(`.superpowers/ui-review-2026-09-16/`, synthesis and four reports; the lead's plan page, private).
 
 ## 1. What this is
 

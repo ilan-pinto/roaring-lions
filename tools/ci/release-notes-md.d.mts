@@ -7,3 +7,4 @@ export function emptyNotes(version: string): string;
 export function releasedText(raw: string, version: string): string;
 export function escapeMd(s: string): string;
 export function renderMarkdown(doc: unknown): string;
+export function symlinkProblems(dir: string): string[];

@@ -48,8 +48,39 @@ import {
 } from './mesh-anim';
 import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import { HULL_RENDER_ORDER } from './render-order';
+import { mergeRefusal, mergeRoleMeshes, planRoleMerge, type RolePart } from './role-merge';
 import { applyInfantryKit, INFANTRY_KIT_ENABLED, type InfantryKitTiers } from './infantry-kit';
 import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type SquadRig } from './squad-rig';
+import {
+  applyCivilianTint,
+  liftCivilianTintTable,
+  civilianTintAxis,
+  huedLook,
+  type CivilianTintAxis,
+  meshRoleOf,
+  MIDDLE_TONE,
+  tintedBase,
+  type CivilianTintTable,
+  type ForgedLook,
+  createCivilianTintTable,
+} from './civilian-tint';
+import { NEUTRAL_HUE } from './civilian-hue';
+import { liftWoundedInPlace, liftWoundedTemplate } from './wounded-read';
+
+/**
+ * GH-2066: a team's skinned role meshes are merged into one at template build (`role-merge.ts`). The switch exists for the census
+ * gate's falsification (set it false and `perf:census` reads today's count), never as a runtime option.
+ */
+export const ROLE_MERGE_ENABLED = true;
+
+/**
+ * The switch a template build reads: `ROLE_MERGE_ENABLED`, unless the page set `window.__rlRoleMerge = false` before it booted (a
+ * dev A/B only: `tools/src/perf/role-merge-ab.ts` injects it with `addInitScript` to draw the same frame merged and unmerged).
+ * Nothing in the app sets it, and the sim never reads it.
+ */
+export function roleMergeOn(): boolean {
+  return ROLE_MERGE_ENABLED && (globalThis as { __rlRoleMerge?: unknown }).__rlRoleMerge !== false;
+}
 
 /**
  * One loaded `art/meshes/<team_id>.glb`, kept as a clone source -- `root` is
@@ -97,6 +128,8 @@ export interface MeshUnitTemplate {
    *  versus room builds a second template for the other seat's kit only for
    *  a team that is kitted. */
   readonly kitted?: boolean;
+  /** GH-1438 E14: a `civilian` template's skin and cloth tones per role (`units/civilian-tint.ts`); absent on every other. */
+  readonly civilianTint?: CivilianTintTable;
 }
 
 /**
@@ -155,7 +188,9 @@ export function buildMeshUnitTemplate(
    * The surface table the renderer was built with (GH-871 P4 T5: the wet one
    * under rain). Defaults to the shipped `SURFACE_PARAMS`.
    */
-  surfaces: SurfaceTable = SURFACE_PARAMS
+  surfaces: SurfaceTable = SURFACE_PARAMS,
+  /** GH-2066: merge the skinned role meshes into one (`role-merge.ts`). Only a test that reads the role meshes passes `false`. */
+  mergeRoles: boolean = roleMergeOn()
 ): MeshUnitTemplate {
   const root = gltf.scene;
   root.scale.setScalar(MESH_SCALE);
@@ -166,14 +201,46 @@ export function buildMeshUnitTemplate(
 
   const materials: THREE.Material[] = [];
   const geometries: THREE.BufferGeometry[] = [];
+  // GH-2066: the skinned role meshes with the material each would draw with, and the textured bases they were cut from, for the merge below.
+  const roleParts: RolePart[] = [];
+  const texturedBases = new Set<THREE.Material>();
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();
+  // GH-1438 E14: a civilian's skin and cloth looks, forged on demand and owned by the template (`units/civilian-tint.ts`).
+  const tintRoles = new Map<string, { axis: CivilianTintAxis; forge: (tone: number, hue: number) => ForgedLook }>();
+  /** The forge for `role`, cut from its pre-surface `base`: 5 luminance tones x 5 hue steps, each made on its first use; `middle`
+   *  (the mesh's own material) is tone 2 at hue 2. */
+  const addTones = (role: string, base: THREE.MeshStandardMaterial, middle: THREE.Material): void => {
+    const axis = faction === 'civilian' ? civilianTintAxis(role) : null;
+    if (axis === null || tintRoles.has(role)) return;
+    tintRoles.set(role, {
+      axis,
+      forge: (k, h) => {
+        if (k === MIDDLE_TONE && h === NEUTRAL_HUE) return { look: middle, made: [] };
+        // Tinted BEFORE the surface pass, so the look keeps its class, rim and registry like any other base. The hue goes on the
+        // surface clone this look owns (one program for every hued material: `civilian-hue.ts`).
+        const tb = tintedBase(base, role, k);
+        const look = surfaceMaterialFor(tb, role, undefined, surfaces, figureRimFor(surfaces, faction));
+        huedLook(look as THREE.MeshStandardMaterial, role, h);
+        // The tinted base is only the surface clone's SOURCE (nothing draws it, and nothing holds it once the clone is cut): it is
+        // not owned, so it is collected rather than kept, half the materials a look used to cost. A role with no surface class
+        // draws the base itself, and that one is owned.
+        return { look, made: [look] };
+      },
+    });
+  };
+
+  const noteRolePart = (mesh: THREE.Mesh, material: THREE.Material): void => {
+    const std = material as THREE.MeshStandardMaterial;
+    if ((mesh as THREE.SkinnedMesh).isSkinnedMesh && std.isMeshStandardMaterial) {
+      roleParts.push({ mesh: mesh as THREE.SkinnedMesh, material: std });
+    }
+  };
 
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const extrasRole = (mesh.userData as { rl_role?: unknown }).rl_role;
-    const role = typeof extrasRole === 'string' && extrasRole.length > 0 ? extrasRole : mesh.name;
+    const role = meshRoleOf(mesh);
     // The per-MESH textured opt-out, checked BEFORE the role: a textured mesh
     // needs no ramp. Mirrors `buildVehicleMeshTemplate`'s identical block.
     const loaded = mesh.material as THREE.Material | undefined;
@@ -185,6 +252,7 @@ export function buildMeshUnitTemplate(
         return;
       }
       const base = texturedMaterial(loaded as THREE.Material);
+      texturedBases.add(base);
       if (!materials.includes(base)) materials.push(base);
       // GH-705 Task 6: the role's own surface clone (unit-surface.ts).
       const textured = surfaceMaterialFor(base, role, undefined, surfaces, figureRimFor(surfaces, faction));
@@ -194,25 +262,25 @@ export function buildMeshUnitTemplate(
       mesh.renderOrder = HULL_RENDER_ORDER;
       if (!materials.includes(textured)) materials.push(textured);
       geometries.push(mesh.geometry);
+      noteRolePart(mesh, textured);
+      addTones(role, base, textured);
       return;
     }
     if (!isMeshRole(role)) {
       unmapped.add(role || '(unnamed mesh)');
       return;
     }
-    const mat = surfaceMaterialFor(
-      rampMaterial(rampForRole(role, faction)),
-      role,
-      undefined,
-      surfaces,
-      figureRimFor(surfaces, faction)
-    );
+    const ramped = rampMaterial(rampForRole(role, faction));
+    const mat = surfaceMaterialFor(ramped, role, undefined, surfaces, figureRimFor(surfaces, faction));
     mesh.material = mat;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.renderOrder = HULL_RENDER_ORDER;
     materials.push(mat);
     geometries.push(mesh.geometry);
+    noteRolePart(mesh, mat);
+    // The palette path too (a figure with no bake, or a headless parse that decodes none), so the tone never depends on it.
+    addTones(role, ramped, mat);
   });
 
   if (smuggled.size > 0) {
@@ -224,6 +292,31 @@ export function buildMeshUnitTemplate(
   }
   if (unmapped.size > 0) {
     throw new Error(`mesh-unit: no ramp for rl_role ${[...unmapped].join(', ')}`);
+  }
+
+  // GH-2066: one skinned mesh per team (`role-merge.ts`). A civilian keeps its role meshes (its tones are a material per role per
+  // entity); a team the merge refuses keeps them too, which `role-merge.test.ts` shows no shipped team does.
+  if (mergeRoles && faction !== 'civilian' && mergeRefusal(roleParts) === null) {
+    for (const group of planRoleMerge(roleParts)) {
+      // A group of one is left as it was: nothing to merge.
+      if (group.length < 2) continue;
+      // The textured base the group's mapped parts sample (`planRoleMerge` has split a second bake into its own group).
+      const mappedPart = group.find((p) => p.material.map && p.mesh.geometry.getAttribute('uv'));
+      const base = mappedPart ? ([...texturedBases].find((b) => (b as THREE.MeshStandardMaterial).map === mappedPart.material.map) as THREE.MeshStandardMaterial | undefined) : undefined;
+      const merged = mergeRoleMeshes(group, base ?? null);
+      for (const part of group) {
+        const at = materials.indexOf(part.material);
+        if (at >= 0 && !texturedBases.has(part.material)) {
+          materials.splice(at, 1);
+          part.material.dispose();
+        }
+        const g = geometries.indexOf(part.mesh.geometry);
+        if (g >= 0) geometries.splice(g, 1);
+        part.mesh.geometry.dispose();
+      }
+      materials.push(merged.material);
+      geometries.push(merged.geometry);
+    }
   }
 
   const clips = new Map<ClipName, THREE.AnimationClip>();
@@ -261,6 +354,7 @@ export function buildMeshUnitTemplate(
     ...(gait !== undefined ? { gait } : {}),
     ...(fire !== undefined ? { fire } : {}),
     ...(kit.kitted ? { kitted: true } : {}),
+    ...(tintRoles.size > 0 ? { civilianTint: createCivilianTintTable(tintRoles) } : {}),
   };
 }
 
@@ -281,10 +375,12 @@ export async function loadMeshUnitTemplate(
   /** See `buildMeshUnitTemplate`: defaults to the shipped switch. */
   kitEnabled: boolean = INFANTRY_KIT_ENABLED,
   /** See `buildMeshUnitTemplate`: the renderer's surface table. */
-  surfaces: SurfaceTable = SURFACE_PARAMS
+  surfaces: SurfaceTable = SURFACE_PARAMS,
+  /** GH-2066: merge the skinned role meshes (`role-merge.ts`). The renderer passes false on a node boot, where the merge has no node twin. */
+  mergeRoles: boolean = roleMergeOn()
 ): Promise<MeshUnitTemplate> {
   const gltf = await (cold ? coldGltfLoader() : gltfLoader()).loadAsync(glbUrl);
-  return buildMeshUnitTemplate(gltf, faction, glbUrl, allowTextured, kitTiers, kitEnabled, surfaces);
+  return buildMeshUnitTemplate(gltf, faction, glbUrl, allowTextured, kitTiers, kitEnabled, surfaces, mergeRoles);
 }
 
 /** One living entity's mesh instance: an independent clone (own skeleton,
@@ -318,12 +414,18 @@ export interface MeshUnitEntity extends ClipPlayer {
  * "read `render-order.ts` before setting any `renderOrder`" is cheaper to
  * honour twice than to get wrong once.
  */
-export function instantiateMeshUnit(template: MeshUnitTemplate, typeId: string): MeshUnitEntity {
+export function instantiateMeshUnit(
+  template: MeshUnitTemplate,
+  typeId: string,
+  /** GH-1438 E14: the sim entity id, which picks a civilian's tones. Absent (a showcase or test clone) draws the middle ones. */
+  entityId?: number
+): MeshUnitEntity {
   const root = cloneSkinned(template.root);
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh) mesh.renderOrder = HULL_RENDER_ORDER;
   });
+  if (template.civilianTint !== undefined && entityId !== undefined) applyCivilianTint(root, template.civilianTint, entityId);
 
   const mixer = new THREE.AnimationMixer(root);
   const actions = new Map<ClipName, THREE.AnimationAction>();
@@ -333,6 +435,32 @@ export function instantiateMeshUnit(template: MeshUnitTemplate, typeId: string):
 
   const squad = buildSquadRig(root, mixer, template.figures ?? [], template.figureClips ?? null);
   return { typeId, root, mixer, actions, currentClip: null, clipScale: template.clipScale, fades: new Map(), squad };
+}
+
+/**
+ * GH-707 / GH-1438 E14: a WOUNDED type's template with the albedo floor on EVERY material it can draw. `liftWoundedTemplate` lifts
+ * only the template's own meshes' (middle-look) materials; a civilian's other tone and hue materials are cut beside them
+ * (`civilianTint`), so they take the same lift here, or a figure whose tone is not the middle one would draw without the floor.
+ * Returns a template whose `materials` and `civilianTint` carry the copies, so `disposeMeshUnitTemplate` frees them.
+ */
+export function liftWoundedMeshTemplate(t: MeshUnitTemplate): MeshUnitTemplate {
+  return {
+    ...t,
+    materials: [...t.materials, ...liftWoundedTemplate(t.root)],
+    ...(t.civilianTint !== undefined
+      ? { civilianTint: liftCivilianTintTable(t.civilianTint, liftWoundedInPlace) }
+      : {}),
+  };
+}
+
+/**
+ * Every material an entity cloned from `template` can draw with, for the environment registry (`material.envMap` per class):
+ * the template's own meshes' materials PLUS a civilian's tone materials (`civilianTint.owned`), which are not in
+ * `template.materials` and would otherwise draw without the sky light the middle tone gets. Each is then adopted under its own
+ * class tag (a tone clones its base's `userData`) else the caller's fallback, so a tone matches the material it was cut from.
+ */
+export function meshTemplateEnvMaterials(template: MeshUnitTemplate): THREE.Material[] {
+  return [...template.materials, ...(template.civilianTint?.owned ?? [])];
 }
 
 /** Releases everything a `MeshUnitEntity` owns for itself -- its mixer's
@@ -350,5 +478,6 @@ export function disposeMeshUnitEntity(entity: MeshUnitEntity): void {
  *  reference. */
 export function disposeMeshUnitTemplate(template: MeshUnitTemplate): void {
   for (const material of template.materials) material.dispose();
+  for (const material of template.civilianTint?.owned ?? []) material.dispose();
   for (const geometry of template.geometries) geometry.dispose();
 }

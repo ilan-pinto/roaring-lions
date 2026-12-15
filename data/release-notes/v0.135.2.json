@@ -1,0 +1,13 @@
+{
+  "version": "0.135.2",
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "The minimap no longer shows a stray pale line from a tunnel discovery.",
+    "A burning wreck no longer shows a black disc inside the smoke around it.",
+    "The desktop app's slow-graphics warning now points to your system's graphics settings, not browser settings.",
+    "Battles use less memory.",
+    "In a field-works match, raising and cancelling works over and over no longer ends the match; once no room is left, the order is refused and refunded.",
+    "The largest maps use up to about 38 MiB less memory in the default graphics mode."
+  ]
+}

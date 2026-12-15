@@ -35,7 +35,8 @@ const RIGID_YAHALOM = fileURLToPath(new URL('./fixtures/yahalom_squad_rigid_7dae
 const CLAW_MORTAR = fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f.glb', import.meta.url));
 
 const UNARMED_EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  at_team: { at_spot: 'spotter: only a box of binoculars (role metal), held by nothing' },
+  // at_team left 29 Nov 2026 (GH-1847, the lead: "the second soldier should hold a gun or a rifle"): the spotter carries
+  // the KDF carbine, slung on his own `at_spot_sling` bone. The constructed input below hands it to the gunner.
   atgm_cell: { atgm_crew0: 'gunner at the Kornet tripod (the shared prop): gear, no personal weapon', atgm_crew1: 'loader: nothing in hand' },
   charge_squad: { chg0: 'demolition man whose vest carries no charge part' },
   // demo_squad left 13 Nov 2026 (GH-826 unit 1): both Combat Engineers carry Meshy's carbine. The unarmed engineer, the
@@ -121,6 +122,11 @@ describe('G8 can fail (constructed inputs)', () => {
     const yah = readGlb(`${MESHES}yahalom_squad.glb`);
     expect(unarmedBuilds(yah)).toEqual([]);
     expect(unarmedBuilds(rebindVertices(yah, 'yah_a_weapon', 'yah_b_spine'))).toEqual(['yah_a']);
+  });
+  it('the Spike team\'s spotter is armed by his slung carbine, and reads unarmed when it is moved onto the gunner\'s spine (GH-1847)', () => {
+    const at = readGlb(`${MESHES}at_team.glb`);
+    expect(unarmedBuilds(at)).toEqual([]);
+    expect(unarmedBuilds(rebindVertices(at, 'at_spot_sling', 'at_fire_spine'))).toEqual(['at_spot']);
   });
   it('the frozen B7 mortar crew reads its two crewmen unarmed; the shipped three are armed, and a gunner stripped of his carbine and the tube reads unarmed', () => {
     expect(unarmedBuilds(readGlb(CLAW_MORTAR)).sort()).toEqual(['mtr_crew0', 'mtr_crew1']);

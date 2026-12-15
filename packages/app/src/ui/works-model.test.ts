@@ -187,6 +187,14 @@ describe('works rings, legend, chips, card, feed', () => {
     const refused = { kind: 'works', tick: 1, phase: 'refused', typeId: 'x', site: -1, builder: -1, refund: 100, reason: 'overlap' } as const;
     expect(worksEventNotice(refused, 'Tent')![0]).toContain('occupied');
   });
+
+  it('GH-1798: a full structure table reads as its own line, not a raw key', () => {
+    const refused = { kind: 'works', tick: 1, phase: 'refused', typeId: 'x', site: -1, builder: -1, refund: 100, reason: 'no_structure_slot' } as const;
+    const [html, tone] = worksEventNotice(refused, 'Tent')!;
+    expect(html).toContain('no room for more works');
+    expect(html).not.toContain('works.refuse');
+    expect(tone).toBe('bad');
+  });
 });
 
 describe('the works selection encoding', () => {

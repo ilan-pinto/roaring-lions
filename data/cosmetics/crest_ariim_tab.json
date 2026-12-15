@@ -1,0 +1,9 @@
+{
+  "id": "crest_ariim_tab",
+  "kind": "crest",
+  "label": "shelf.item.crest_ariim_tab.name",
+  "blurb": "shelf.item.crest_ariim_tab.blurb",
+  "art": [
+    "ariim-tab"
+  ]
+}

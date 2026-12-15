@@ -21,12 +21,16 @@
 //
 // Debug only: it allocates its answer, and nothing in `frame()` calls it.
 import * as THREE from 'three';
+import { attributeBytes } from './array-release';
 
 export interface InventoryGroup {
   label: string;
   objects: number;
   geometries: number;
+  /** Declared size of every array the group's geometries upload, a released one at the size it held: the GPU's half. */
   geometryBytes: number;
+  /** The part of `geometryBytes` whose JS array is still in the heap (GH-2177): what releasing arrays saves is the difference. */
+  heldBytes: number;
   textures: number;
   textureBytes: number;
   /** Largest textures in this group: `[name, w, h, bytes]`. */
@@ -113,7 +117,26 @@ export function geometryBytes(g: THREE.BufferGeometry, seen: Set<unknown> = new 
     const backing = 'isInterleavedBufferAttribute' in a && a.isInterleavedBufferAttribute ? a.data : a;
     if (seen.has(backing)) return;
     seen.add(backing);
-    n += (backing as { array: ArrayLike<number> & { byteLength: number } }).array.byteLength;
+    // `attributeBytes`: a chunk geometry's JS array is dropped after its upload (`array-release.ts`), but the bytes are
+    // still what the GPU holds, and this is the GPU half of the attribution.
+    n += attributeBytes(backing as THREE.BufferAttribute);
+  };
+  for (const a of Object.values(g.attributes)) add(a);
+  for (const list of Object.values(g.morphAttributes)) for (const a of list) add(a);
+  add(g.index);
+  return n;
+}
+
+/** Bytes of the arrays `g` still holds in the JS heap: `geometryBytes` less what `array-release.ts` has let go. */
+export function heldGeometryBytes(g: THREE.BufferGeometry, seen: Set<unknown> = new Set()): number {
+  let n = 0;
+  const add = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | null | undefined): void => {
+    if (!a) return;
+    const backing = ('isInterleavedBufferAttribute' in a && a.isInterleavedBufferAttribute ? a.data : a) as THREE.BufferAttribute;
+    if (seen.has(backing)) return;
+    seen.add(backing);
+    const arr = backing.array as ArrayBufferView | null;
+    if (arr !== null) n += arr.byteLength;
   };
   for (const a of Object.values(g.attributes)) add(a);
   for (const list of Object.values(g.morphAttributes)) for (const a of list) add(a);
@@ -150,12 +173,13 @@ export function buildInventory(
   const groups = new Map<string, InventoryGroup>();
   const seenGeo = new Set<unknown>();
   const seenBuf = new Set<unknown>();
+  const seenHeld = new Set<unknown>();
   const seenTex = new Set<unknown>();
   const seenMat = new Set<unknown>();
   const groupFor = (label: string): InventoryGroup => {
     let g = groups.get(label);
     if (!g) {
-      g = { label, objects: 0, geometries: 0, geometryBytes: 0, textures: 0, textureBytes: 0, topTextures: [] };
+      g = { label, objects: 0, geometries: 0, geometryBytes: 0, heldBytes: 0, textures: 0, textureBytes: 0, topTextures: [] };
       groups.set(label, g);
     }
     return g;
@@ -182,14 +206,17 @@ export function buildInventory(
         seenGeo.add(m.geometry);
         grp.geometries += 1;
         grp.geometryBytes += geometryBytes(m.geometry, seenBuf);
+        grp.heldBytes += heldGeometryBytes(m.geometry, seenHeld);
       }
       if (m.instanceMatrix && !seenBuf.has(m.instanceMatrix)) {
         seenBuf.add(m.instanceMatrix);
         grp.geometryBytes += m.instanceMatrix.array.byteLength;
+        grp.heldBytes += m.instanceMatrix.array.byteLength;
       }
       if (m.instanceColor && !seenBuf.has(m.instanceColor)) {
         seenBuf.add(m.instanceColor);
         grp.geometryBytes += m.instanceColor.array.byteLength;
+        grp.heldBytes += m.instanceColor.array.byteLength;
       }
       const boneTex = m.skeleton?.boneTexture;
       if (boneTex) addTex(boneTex);

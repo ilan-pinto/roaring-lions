@@ -1,0 +1,24 @@
+// Types for build.mjs, so tools/src/market_town.test.ts typechecks.
+export declare const ID: string;
+export declare const NAME: string;
+export declare const SIZE: number;
+export declare const STAGED: string;
+export declare const MAP_PATH: string;
+export declare const VERSUS_PATH: string;
+export declare const PLAIN: number;
+export declare const SPUR: number;
+export declare const TOWN: number[];
+export declare const STREET: number[];
+export declare const RING: number[];
+export declare const QUARTERS: [number, number, boolean][];
+export declare const VILLAGE_YARDS: number[][];
+export declare const VILLAGE_BUILDINGS: [number, number, string][];
+export declare const WELL: number[];
+export declare const RATES: Record<string, number>;
+export declare function tileMap(): { t: string[][]; el: number[][]; kerb: [number, number][]; before: string[] };
+export declare function kerbTiles(rows: string[][] | string[], seat: number[]): [number, number][];
+export declare function reachable(rows: string[][] | string[], seat: number[]): Uint8Array;
+export declare function wallPockets(rows: string[][] | string[], seat?: number[]): { pockets: number; walls: number };
+export declare function build(): { map: Record<string, unknown>; versus: Record<string, unknown> };
+export declare function outputs(dir?: string): [string, string][];
+export declare function serialise(doc: unknown): string;

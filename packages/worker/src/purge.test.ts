@@ -4,7 +4,7 @@
  * under load, and the per-player summaries were never aged out at all.
  */
 import { describe, expect, it } from 'vitest';
-import worker from './index';
+import { runCronPass } from './cron';
 import { EVENTS_RETENTION_MS, INGEST_DAY, PURGE_BATCH_SLICE, PURGE_BATCH_SLICES, handleIngest, purgeEvents, purgePlayers } from './ingest';
 import { openTestD1 } from './test-d1';
 import type { D1Like, Env } from './d1';
@@ -233,7 +233,7 @@ describe('the cron runs them', () => {
     h.batches(1, now - EVENTS_RETENTION_MS - 3 * DAY);
     h.batches(1, now - DAY);
     const env: Env = { DB: h.db, ASSETS: { fetch: async () => new Response('') } };
-    await worker.scheduled(undefined, env);
+    await runCronPass(env, now, 'main');
     expect([h.has('players', 1), h.has('accounts', 1)]).toEqual([false, false]);
     expect([h.has('players', 2), h.has('accounts', 2)]).toEqual([true, true]);
     expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);

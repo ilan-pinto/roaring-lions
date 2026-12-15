@@ -42,7 +42,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ensureDevServer, stopDevServer, readUnmaskedRenderer } from '../golden-diff/browser';
 import { CAPTURE_VIEWPORT, FREEZE_FRAME_LOOP_SCRIPT, hideHudExceptCanvas } from '../golden-diff/capture-protocol';
-import { musicOffInitScript, SILENT_AUDIO } from '../ui-review/music-off';
+import { SILENT_AUDIO, musicOffInitScript } from '../ui-review/music-off';
+import { conditionsLine, parseCaptureConditions, videoSeed, type CaptureConditions } from './hero-capture-conditions';
 import { tunnelRouteTiles, type TunnelRoute } from './tunnel-tiles';
 import { claimPort } from '../ui-review/port';
 import { gpuLaunchArgs, resolveGpuBackend, type GpuBackend } from '../ui-review/gpu';
@@ -104,6 +105,8 @@ interface Args {
   only: string[];
   out: string;
   gpu: GpuBackend;
+  /** `--quality=`, `--dpr=`, `--viewport=` (hero-capture-conditions.ts); absent is today's CAPTURE_VIEWPORT at DPR 1. */
+  cond: CaptureConditions;
 }
 
 function usage(msg: string): never {
@@ -124,6 +127,8 @@ function parseArgs(argv: readonly string[]): Args {
       only = SUBJECTS.filter((s) => ids.includes(s));
     } else if (a.startsWith('--out=')) {
       out = path.resolve(REPO_ROOT, a.slice('--out='.length));
+    } else if (a.startsWith('--quality=') || a.startsWith('--dpr=') || a.startsWith('--viewport=')) {
+      // Parsed (and refused when malformed) by `parseCaptureConditions` below.
     } else if (a.startsWith('--port=') || a.startsWith('--gpu=')) {
       // Parsed (and refused when malformed) by `claimPort` / `resolveGpuBackend`.
     } else usage(`unknown argument "${a}"`);
@@ -134,8 +139,17 @@ function parseArgs(argv: readonly string[]): Args {
   } catch (err) {
     usage(err instanceof Error ? err.message : String(err));
   }
-  return { only, out, gpu };
+  let cond: CaptureConditions;
+  try {
+    cond = parseCaptureConditions(argv, { viewport: CAPTURE_VIEWPORT });
+  } catch (err) {
+    usage(err instanceof Error ? err.message : String(err));
+  }
+  return { only, out, gpu, cond };
 }
+
+/** The photographing viewport: today's CAPTURE_VIEWPORT unless `--viewport=` says otherwise. */
+let VIEW: { readonly width: number; readonly height: number } = CAPTURE_VIEWPORT;
 
 // --------------------------------------------------------- page access ----
 
@@ -331,7 +345,7 @@ async function shoot(page: Page, cells: string, subjects: readonly Subject[], st
         [v.tile[0] + 0.5, v.tile[1] + 0.5, zoom] as [number, number, number]
       );
       const clip = { x: Math.round(sp.x - box.w / 2), y: Math.round(sp.y - box.lift - box.h / 2), width: box.w, height: box.h };
-      if (clip.x < 0 || clip.y < 0 || clip.x + clip.width > CAPTURE_VIEWPORT.width || clip.y + clip.height > CAPTURE_VIEWPORT.height) {
+      if (clip.x < 0 || clip.y < 0 || clip.x + clip.width > VIEW.width || clip.y + clip.height > VIEW.height) {
         throw new Error(`${v.id} z${zKey}: clip ${JSON.stringify(clip)} leaves the viewport`);
       }
       await page.screenshot({ path: path.join(cells, `${v.id}_z${zKey}_${state}.png`), clip });
@@ -396,8 +410,10 @@ async function frameMs(page: Page, n: number, blocks: number): Promise<number[]>
 }
 
 async function openBatch(browser: Browser, base: string, tilesWanted: number) {
-  const ctx = await browser.newContext({ viewport: { ...CAPTURE_VIEWPORT }, deviceScaleFactor: 1 });
-  await ctx.addInitScript(musicOffInitScript(SILENT_AUDIO));
+  VIEW = args.cond.viewport;
+  if (args.cond.quality !== null || args.cond.dpr !== 1) console.log(`[${TAG}] ${conditionsLine(args.cond)}`);
+  const ctx = await browser.newContext({ viewport: { ...VIEW }, deviceScaleFactor: args.cond.dpr });
+  await ctx.addInitScript(musicOffInitScript(SILENT_AUDIO, videoSeed(args.cond)));
   const page = await ctx.newPage();
   page.setDefaultTimeout(180_000);
   page.on('pageerror', (err) => console.log(`  page error: ${err.message}`));

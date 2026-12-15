@@ -228,6 +228,13 @@
           "maximum": 1,
           "default": 0
         },
+        "spawn_jitter_tiles": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 0,
+          "description": "GH-1705 A1 review: each particle starts up to this far (tiles, per axis) from the emitter's origin, from a hash of its spawn serial (deterministic). 0 spawns every particle on the origin, as before. Rotor wash sets it so its young puffs do not stack into one round core."
+        },
         "gravity_tiles_s2": {
           "type": "number",
           "default": 0
@@ -432,6 +439,10 @@
           "minimum": 0,
           "maximum": 1,
           "description": "smoke only: 0 soot, 1 dust."
+        },
+        "soot_tail": {
+          "type": "boolean",
+          "description": "fire only (GH-1705): false fades each instance out as it cools instead of turning it to soot. The fire pass draws over the depth-tested smoke, so a small fire's soot phase reads as a black disc on white HE smoke. Absent is the full curve (fire, ember, soot)."
         },
         "oil": {
           "type": "number",

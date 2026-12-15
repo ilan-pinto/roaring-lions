@@ -151,7 +151,9 @@ import { advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
 import { reassertHiddenFigures, stopSquadPlayers } from './squad-rig';
 import { carryTeamMark } from './team-mask';
+import { carryRoleMerge } from './role-merge';
 import { carrySunGlint, stripSunGlint } from './sun-glint';
+import { carryCivilianHue } from './civilian-hue';
 import { pickDeathClips } from './mesh-anim';
 import { legacyOf, recordLegacyBase } from '../twin-identity';
 
@@ -235,8 +237,12 @@ export function beginMeshDeathFade(root: THREE.Object3D, adopt?: AdoptQueue): Me
       // L3 (GH-943): a clone drops `onBeforeCompile`, so a team-marked hull would lose its mark for the 0.4 s of the
       // fade. Carry the hook (a no-op for a material that has none).
       carryTeamMark(fade, original);
+      // GH-2066: a merged team's per-vertex look hook, BEFORE the glint carry (the glint patch reads the mask the hook declares).
+      carryRoleMerge(fade, original);
       // GH-1361: and the sun glint, so a weapon does not lose its glint for the 0.4 s of the fade.
       carrySunGlint(fade, original);
+      // GH-1438 E14: and a civilian's clothing hue, so a figure does not change colour for the 0.4 s of its fade.
+      carryCivilianHue(fade, original);
       fade.transparent = true;
       // GH-943 P3 (T1): every entity's fade shares its base's node twin (opacity is per object, T3).
       recordLegacyBase(fade, original);

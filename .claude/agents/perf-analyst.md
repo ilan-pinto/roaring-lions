@@ -64,8 +64,8 @@ re-derive these; do challenge them with new measurements if you have reason to.
   do not compose — so N units is N x (meshes per team) draw calls.
 - The known way past the ceiling is a **vertex animation texture**: bake clips
   into a texture, drop runtime skinning, use `InstancedMesh` with a per-instance
-  time offset. VRAM cost is small (~22-130 MB against the existing 584 MB sprite
-  budget). **Unresolved before it could ship:** the "no band crawl" result was
+  time offset. VRAM cost is small (~22-130 MB; measured when the retired sprite sheets
+  still held 584 MB). **Unresolved before it could ship:** the "no band crawl" result was
   measured against continuous real-time skinning, not VAT's baked-and-lerped
   normals, and the toon ramp is indexed BY NORMAL — that needs re-verifying,
   not assuming.

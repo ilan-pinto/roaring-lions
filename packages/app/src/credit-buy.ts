@@ -4,9 +4,8 @@
  * and writes the answer. Kept out of `main.ts` so the stale-ask refusal can be tested.
  */
 import type { BranchPick } from '@lions/data';
-import { buyBranch, shippedBranched, type BranchedTable, type RoarWallet } from '@lions/economy';
-import { buyUpgradeRun, type BrigadeAccount } from './brigade-account';
-import { creditAsk } from './upgrade-pay';
+import { creditRunBuy, shippedBranched, type BranchedTable, type RoarWallet } from '@lions/economy';
+import type { BrigadeAccount } from './brigade-account';
 export { buildCoinHalf } from '@lions/economy';
 
 export interface CreditBuyRead {
@@ -32,21 +31,13 @@ export function buyTierWithCredits(
   // Recompute the ask from THIS read and refuse unless it is the one the button drew
   // (Review Focus 2): the draw may be stale (a coin Buy in another tab). Never trust
   // the button's price. `owned` is the single-player view, `earned` the account's own.
-  const earned = read.account.upgrades[unitId]?.[track] ?? 0;
-  const owned = Math.max(earned, read.owned[unitId]?.[track] ?? 0);
-  const ask = creditAsk(prices, earned, owned);
-  if (ask === null || ask.to !== to || ask.price !== price) {
-    return { account: read.account, ok: false, item: `${unitId}.${track}.${to}` };
-  }
+  // GH-1680 C4: the run itself is `creditRunBuy` (economy), the rule the Worker's `credits/spend` decides by; this
+  // wrapper adds only the drawn price's check, which the server never takes.
   // R0.5: the item names the tier the run ends on; `price` is the run's total.
   // GH-1384: a run onto a branched tier buys the branch the fork chose, and with no pick it is
   // refused (`buyBranch` refuses a pick that is not 1 or 2); every other run is the plain tier run.
-  const fork = branched[unitId]?.[track];
-  const { account, ok } =
-    fork !== undefined && ask.to >= fork.tier
-      ? pick === undefined
-        ? { account: read.account, ok: false }
-        : buyBranch(read.account, read.roar, unitId, track, ask.from, pick, prices, branched)
-      : buyUpgradeRun(read.account, unitId, track, ask.from, ask.to, prices, branched);
-  return { account, ok, item: `${unitId}.${track}.${to}` };
+  const item = `${unitId}.${track}.${to}`;
+  const out = creditRunBuy(read.account, read.roar, prices, unitId, track, to, read.owned[unitId]?.[track] ?? 0, pick, branched);
+  if (out.ask === null || out.ask.price !== price) return { account: read.account, ok: false, item };
+  return { account: out.account, ok: out.ok, item };
 }

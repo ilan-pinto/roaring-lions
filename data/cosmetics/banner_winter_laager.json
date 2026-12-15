@@ -1,0 +1,9 @@
+{
+  "id": "banner_winter_laager",
+  "kind": "banner",
+  "label": "shelf.item.banner_winter_laager.name",
+  "blurb": "shelf.item.banner_winter_laager.blurb",
+  "art": [
+    "menu_winter_laager"
+  ]
+}

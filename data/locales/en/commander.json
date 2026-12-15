@@ -1,0 +1,54 @@
+{
+  "ranks": {
+    "2": {
+      "rank": "Captain"
+    },
+    "3": {
+      "rank": "Major",
+      "promotion_line": "Third star. Nobody said promotion — they handed him a wider map and a longer list of towns."
+    },
+    "4": {
+      "rank": "Lieutenant Colonel",
+      "promotion_line": "Fourth star. The north has not been shelled in two days and he has not mentioned it once."
+    },
+    "5": {
+      "rank": "Colonel",
+      "promotion_line": "Five. They are giving me the brigade because the corridor is cut, and it is cut because you kept off the village."
+    }
+  },
+  "villains": {
+    "marj": {
+      "at_large": "The digger. Four years under the Marj, and still under it.",
+      "captured": "Taken at the shaft head with his hands empty.",
+      "killed": "Killed at the shaft head. The routes were his; so was the map of them."
+    },
+    "sur": {
+      "at_large": "He has never fired at us. He has seen every round that came back.",
+      "captured": "Taken on the crest. He gave us the road before he gave us his name.",
+      "killed": "Off the crest, with the basin still in front of him."
+    },
+    "naharin": {
+      "at_large": "Everything under the Marj and over Sur came up his road.",
+      "captured": "Taken at his own gate. He asks what happens to the road.",
+      "killed": "Dead at the gate he would not leave."
+    }
+  },
+  "src": {
+    "ranks.2.rank": "2e786c48",
+    "ranks.3.rank": "2bc58fcc",
+    "ranks.3.promotion_line": "da9af8e0",
+    "ranks.4.rank": "233d348c",
+    "ranks.4.promotion_line": "e1798c15",
+    "ranks.5.rank": "02577777",
+    "ranks.5.promotion_line": "25468cd9",
+    "villains.marj.at_large": "c3a775d8",
+    "villains.marj.captured": "87552484",
+    "villains.marj.killed": "3d864123",
+    "villains.sur.at_large": "4c19016e",
+    "villains.sur.captured": "a81f6515",
+    "villains.sur.killed": "095495a0",
+    "villains.naharin.at_large": "5d5c35f8",
+    "villains.naharin.captured": "b8e70d21",
+    "villains.naharin.killed": "b9b593f3"
+  }
+}

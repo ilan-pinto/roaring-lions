@@ -73,8 +73,15 @@ describe('sideView', () => {
     const [x0, y0, zw, zh] = zone.rect;
     w.sim.state.posX[mine] = (x0 + (zw >> 1)) * 65536;
     w.sim.state.posY[mine] = (y0 + (zh >> 1)) * 65536;
+    // GH-1360 S4: the Sarim end no longer happens to open standing on its own bluff (its force stands in the assembly layout, so no `atgm_cell` is on
+    // `bluff_near_1` at tick 0); the test puts one side-1 unit there, as it puts a side-0 unit in the ford, so the premise is written, not an accident.
+    const bluff = rt.incomeZones.find((z) => z.zone === 'bluff_near_1');
+    if (bluff === undefined) throw new Error('wadi_tarfan has bluff_near_1');
+    const theirs = w.bySide[1][0];
+    w.sim.state.posX[theirs] = (bluff.rect[0] + (bluff.rect[2] >> 1)) * 65536;
+    w.sim.state.posY[theirs] = (bluff.rect[1] + (bluff.rect[3] >> 1)) * 65536;
     matchTick(w);
-    // Premises, by literal (rates are the rules file's): side 0 holds the ford (60 a minute), side 1's spawn stands on bluff_near_1 (20).
+    // Premises, by literal (rates are the rules file's): side 0 holds the ford (60 a minute), side 1 stands on bluff_near_1 (20).
     expect(rt.incomeZones.map((z) => [z.zone, z.holder]).filter(([, h]) => h !== -1)).toEqual([['centre_ford', 0], ['bluff_near_1', 1]]);
     const v0 = sideView(w, 0, new FogTracker(w.sim, 0), null);
     const v1 = sideView(w, 1, new FogTracker(w.sim, 1), null);

@@ -505,7 +505,7 @@ describe('what a click does', () => {
     expect(r.rt.sent).toEqual([]);
     expect(r.notes).toHaveLength(1);
     expect(r.notes[0]).toMatchObject({ tone: 'mute' });
-    expect(r.notes[0].html).toContain('insufficient logistics');
+    expect(r.notes[0].html).toContain('the order was not accepted');
     expect(bought).toEqual([]);
     expect(denied).toBe(1);
   });
@@ -555,11 +555,30 @@ describe('what a click does', () => {
     expect(r.notes[0].html).not.toContain('requires');
   });
 
+  // Error-states K-10: the refusal used to say "insufficient logistics" for
+  // every refusal, a purse with plenty in it included. A short purse now names
+  // both numbers; any other refusal does not blame logistics.
+  it('names the price and the purse when logistics is what refused the build', () => {
+    const r = rig([dockUnit()], fakeRuntime({ buildOk: false, logistics: 150 }));
+    r.tile('inf_squad').click();
+    expect(r.rt.sent).toEqual([]);
+    expect(r.notes).toHaveLength(1);
+    expect(r.notes[0].tone).toBe('mute');
+    expect(r.notes[0].html).toContain('it costs 292 logistics and you have 150');
+  });
+
+  it('does not blame logistics for a refusal the purse could cover', () => {
+    const r = rig([dockUnit()], fakeRuntime({ buildOk: false, logistics: 292 }));
+    r.tile('inf_squad').click();
+    expect(r.notes[0].html).not.toContain('logistics');
+    expect(r.notes[0].html).toContain('the order was not accepted');
+  });
+
   it('explains a refused build rather than doing nothing', () => {
     const r = rig([dockUnit()], fakeRuntime({ buildOk: false }));
     r.tile('inf_squad').click();
     expect(r.notes[0].tone).toBe('mute');
-    expect(r.notes[0].html).toContain('insufficient logistics');
+    expect(r.notes[0].html).toContain('the order was not accepted');
   });
 
   // Shell upgrade Phase 3, Task 10. A dock note is `hud.note` HTML, and a
@@ -961,6 +980,22 @@ describe('destroy', () => {
   });
 });
 
+describe('the split corner star on a tile (GH-1994)', () => {
+  const fork = { track: 'firepower', pick: 2 as const, label: 'garage.branch.mbt_lavi.long_rod' };
+  it('splits the tile\'s corner star for a unit that owns a branch, and names it', () => {
+    const r = rig([dockUnit({ id: 'mbt_lavi', name: 'Lavi MBT', kit: 3, kitBranches: [fork] })]);
+    const sign = r.tile('mbt_lavi').querySelector<HTMLElement>(':scope > .rl-kit-icon');
+    expect(sign?.dataset.branch).toBe('2');
+    expect(sign?.querySelectorAll('path')).toHaveLength(4);
+    expect(sign?.getAttribute('aria-label')).toBe('Kit III, Long-rod round');
+  });
+  it('draws the same tile as before for no branch, an empty list, or a level 0 type', () => {
+    const plain = rig([dockUnit({ kit: 2 })]).tile('inf_squad').outerHTML;
+    expect(rig([dockUnit({ kit: 2, kitBranches: [] })]).tile('inf_squad').outerHTML).toBe(plain);
+    expect(rig([dockUnit({ kit: 0, kitBranches: [fork] })]).tile('inf_squad').querySelector('.rl-kit-icon')).toBeNull();
+  });
+});
+
 describe('the kit sign on a tile (WP-S3g plan 2b)', () => {
   it("signs a kitted type's tile with its level, as the tile's own child, and leaves the others alone", () => {
     const r = rig([
@@ -1222,7 +1257,7 @@ describe('population in the dock', () => {
       const r = rig([dockUnit()], fakeRuntime({ buildOk: false }), undefined, { onDeny });
       r.tile('inf_squad').click();
       expect(onDeny).toHaveBeenCalledTimes(1);
-      expect(r.notes[0].html).toContain('insufficient logistics');
+      expect(r.notes[0].html).toContain('the order was not accepted');
     });
 
     it('never plays for an accepted build', () => {

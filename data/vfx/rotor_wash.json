@@ -10,6 +10,7 @@
       "lifetime_ms": [380, 600],
       "speed_tiles_s": [1.2, 2.6],
       "cone_deg": 360,
+      "spawn_jitter_tiles": 0.5,
       "drag": 1.0,
       "size_px": [5, 9],
       "size_over_life": [0.5, 1.0, 1.5],

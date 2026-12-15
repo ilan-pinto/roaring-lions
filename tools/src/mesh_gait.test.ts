@@ -1786,11 +1786,25 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
  * beside the cheek, kept exactly: the bore is level, but the cloud carries
  * the command-launch unit, pistol grip and handle, which tilt its principal
  * axis to -2.51 (fire, moveFire and kneel alike, to 0.0002). Carried, the
- * hold turns that axis onto CARRY_ELEVATION_DEG.spike: -15.00 on every sample
- * of idle and move.
+ * hold turned that axis onto CARRY_ELEVATION_DEG.spike: -15.00 on every sample
+ * of idle and move. GH-1847 (the lead, 28 Nov): the Spike lies on the right
+ * shoulder and the carry is that seat turned 8 deg muzzle-up about the shoulder
+ * top, carried with the torso (hold.ts `SPIKE_CARRY`), so it rides the idle's
+ * own sway: the cloud reads 2.98 there (8 up, less the cloud's own tilt and the
+ * idle's lean). Aimed, the bore is still level, riding the shoulder; the cloud
+ * now carries the side CLU and the grip and handle of the right shoulder, which
+ * tilt it to -4.99 (fire, moveFire and kneel alike). Carried with the torso, the
+ * aim had read -9..-6.5 / -19..-16 / -13..-9: this pin is what caught it. Seat B (the lead, 29 Nov: the Spike slid
+ * 0.40 m back to rest on the shoulder by its own underside, the CLU 0.04 wider) moves the cloud's centre back past the
+ * grip and handle: aimed it reads -6.14 (was -5.02 on 573a9aa48), carried 1.85 (was 2.98); re-pinned on the new bytes.
+ * The shoulder re-cut (30 Nov: the joint at the humeral head, the support handle kept at seat B's foot, the rest solved
+ * on the aiming arm's own cap, the bore 3 mm higher): aimed -6.19, carried 1.81; re-pinned. The forward seat (the lead,
+ * 30 Nov, "B, further forward": the Spike 0.15 m forward, SPIKE_REAR_BEHIND 0.35, its rear housing on the shoulder and
+ * the bore 7 cm higher) brings the cloud's centre forward past the grip and handle, whose drop under the bore now tilts
+ * its axis further nose-down: aimed -6.59, carried 1.41; re-pinned. The bore itself is level as before.
  */
-const AIM_SPIKE_DEG = -2.51;
-const SPIKE_CARRY_DEG = -15;
+const AIM_SPIKE_DEG = -6.59;
+const SPIKE_CARRY_DEG = 1.41;
 
 /**
  * GH-826 step 2: the Rifle Squad's carbine is the reshaped `kdf_carbine` part (raked pistol grip, guard, magazine), and
@@ -1852,8 +1866,8 @@ const WEAPON_RIGS: readonly {
   { file: 'manpad_team.glb', role: 'weapon', joint: /_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 35 },
   // One armed figure: `at_fire` holds the Spike (spike-walk, 6 Oct: on its
   // own weapon bone, carried low in idle/move and aimed level -- the
-  // importer's seat -- in fire, moveFire and the kneel); `at_spot` holds
-  // binoculars bound to his HEAD.
+  // importer's seat -- in fire, moveFire and the kneel); `at_spot`'s carbine
+  // (GH-1847) rides `at_spot_sling`, slung, never aimed: `mesh_spotter.test.ts`.
   { file: 'at_team.glb', role: 'weapon', joint: /^at_fire_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
   // Not `moveFire`: the gunner walks on his D6 standing walker, and the
   // tube rides the kneeling body that walker stands in for -- scaled out of
@@ -2070,9 +2084,9 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   // the motion pass only aims them. Read 2026-10-05: 37.91 and 78.54.
   'rpg_team.glb rpg_fire_weapon': 37.91,
   'manpad_team.glb mpd_fire_weapon': 78.54,
-  // spike-walk (6 Oct): the Spike's `idle` is the hold's chest carry, 15 deg
-  // muzzle-down (hold.ts's CARRY_ELEVATION_DEG.spike). Before, -0.8 on the
-  // forearm: the gunner knelt with it shouldered in every clip, idle included.
+  // spike-walk (6 Oct): the Spike's `idle` was the hold's chest carry, 15 deg
+  // muzzle-down; since GH-1847 it is shouldered, 8 deg up (SPIKE_CARRY_DEG above).
+  // Before spike-walk, -0.8 on the forearm: the gunner knelt with it shouldered in every clip.
   'at_team.glb at_fire_weapon': SPIKE_CARRY_DEG,
   // Pitch 0 as before; the pistol grip and support handle hang under the
   // front half of a short fat tube and tilt its cloud's axis 5.2 deg down.

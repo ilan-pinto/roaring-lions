@@ -148,6 +148,7 @@ describe('the instruments name the grass (design 5.3, decision 12)', () => {
     'webgpu-units-probe-lib.ts': 'the subject table only (data): the probe that boots them, webgpu-units-probe.ts, hides the grass',
     'wounded-read-captures.ts': 'wound reads on one arm (no L-vs-G); it does not boot the node field comparison',
     'dusk-read-captures.ts': 'GH-1403 dusk read A/B on the legacy renderer (no L-vs-G); it does not boot the node field comparison',
+    'hero-sheet-frames.ts': 'GH-2057 hero sheet frame data on the legacy renderer (no &gpu=, so no grass field to hide); frame 07 names the map for its dusk grade, not for an L-vs-G comparison',
     'webgpu-grass-lib.ts': 'is the lib',
     'webgpu-grass-probe.ts': 'IS the grass column (G on against G off); it names the map for it',
   };

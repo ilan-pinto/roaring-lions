@@ -44,6 +44,10 @@ export interface SeatStart {
   logFile?: string;
   /** GH-954 W3: the seat's client keeps the frames it runs, so the arena can record the game (`AgentClient.framesRan`). */
   keepFrames?: boolean;
+  /** GH-1790: a client the caller already built, such as a seat that came back by snapshot (`AgentClient.connect`, which a
+   *  plain `new` cannot do). The player drives it; `server`, `origin`, `ticket` and `build` are then not read. Absent: the
+   *  player builds its own, as before. */
+  client?: AgentClient;
 }
 
 export interface PlayerReport {
@@ -66,6 +70,9 @@ export interface RunningPlayer {
   done: Promise<PlayerReport>;
   /** Stops the player and closes its client. Idempotent. */
   stop(): Promise<void>;
+  /** GH-1790: stops the player and drops the socket WITHOUT a `bye`, so the seat stays the room's and the same ticket
+   *  can take it back (a lost connection). Only an in-process player has it. */
+  release?(): Promise<void>;
 }
 
 export interface ArenaPlayer {
@@ -98,7 +105,7 @@ export function inProcess(name: string, policy: Policy, o: { log?: (line: string
 }
 
 function runInProcess(policy: Policy, s: SeatStart, log: (line: string) => void, snapshots?: AgentSnapshotOptions): RunningPlayer {
-  const client = new AgentClient({ server: s.server, code: s.code, ticket: s.ticket, build: s.build, role: 'seat', seat: s.seat, log, ...(s.winMode === undefined ? {} : { expectWinMode: s.winMode }), ...(snapshots === undefined ? {} : { snapshots }), ...(s.keepFrames === true ? { keepFrames: true } : {}) });
+  const client = s.client ?? new AgentClient({ server: s.server, code: s.code, ticket: s.ticket, build: s.build, role: 'seat', seat: s.seat, log, ...(s.winMode === undefined ? {} : { expectWinMode: s.winMode }), ...(snapshots === undefined ? {} : { snapshots }), ...(s.keepFrames === true ? { keepFrames: true } : {}) });
   const report: PlayerReport = { tokens: null, timeouts: 0, errors: [] };
   const error = (line: string): void => { if (report.errors.length < MAX_ERRORS) report.errors.push(line); };
   let finished = false;
@@ -120,7 +127,8 @@ function runInProcess(policy: Policy, s: SeatStart, log: (line: string) => void,
   };
 
   const begin = (paced: boolean, every: number, waitMs: number): void => {
-    let nextMark = every;
+    // A client that came back by snapshot starts at the room's tick, not at 0: its first mark is the next one.
+    let nextMark = (Math.floor(client.tick() / every) + 1) * every;
     const ask = (mark: number): void => {
       const token = ++tokens;
       const round = paced ? mark / every - 1 : null;
@@ -188,9 +196,18 @@ function runInProcess(policy: Policy, s: SeatStart, log: (line: string) => void,
   );
 
   let stopped: Promise<void> | null = null;
+  let released: Promise<void> | null = null;
   return {
     client,
     done,
+    release: () => {
+      released ??= (async () => {
+        finish();
+        client.release();
+        await done;
+      })();
+      return released;
+    },
     stop: () => {
       stopped ??= (async () => {
         finish();

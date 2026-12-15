@@ -152,9 +152,9 @@ export function createNodePostChain(
   const vignette = new NodeOutputVignette(TSL, deps.outputMaths.vignette);
   colour = TSL.renderOutput(colour, THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace);
   {
-    const encoded = colour as unknown as { rgb: TslNode; a: TslNode };
-    const rgb = grade.dither(vignette.apply(grade.lookup(encoded.rgb)));
-    colour = TSL.vec4(rgb as never, encoded.a as never) as unknown as TslNode;
+    const encoded = colour as unknown as { rgb: TslNode };
+    // `vignette.output`: alpha 1 on every preset (GH-1705 A1), the twin of the legacy fold's last line.
+    colour = vignette.output(grade.dither(vignette.apply(grade.lookup(encoded.rgb))));
   }
   names.push('OutputPass');
 
@@ -462,11 +462,13 @@ export function createNodeAoStage(deps: NodeAoDeps): NodeAoStage {
 
     last = { prePass, gtao, denoise: den };
 
-    // The multiply, as the legacy blend material: colour * mix(1, ao, intensity). The AO is a float in the red channel.
+    // The multiply, as the legacy composite (`AO_COMPOSITE_FRAGMENT`): colour * mix(1, ao, intensity * alpha), alpha 1. The alpha
+    // is the FX transmittance (GH-1705 A1, `fx-transmittance.ts`). The AO is a float in the red channel.
     const aoTerm = (den as unknown as Swizzled).r;
-    const factor = TSL.mix(TSL.float(1), aoTerm as never, blendUniform);
     const input = ctx.input as unknown as Swizzled;
-    const node = TSL.vec4(input.rgb.mul(factor as never) as never, input.a as never);
+    const aoWeight = TSL.mul(blendUniform as never, input.a as never);
+    const factor = TSL.mix(TSL.float(1), aoTerm as never, aoWeight as never);
+    const node = TSL.vec4(input.rgb.mul(factor as never) as never, TSL.float(1) as never);
     return {
       node,
       dispose() {

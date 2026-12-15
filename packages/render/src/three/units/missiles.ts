@@ -189,6 +189,11 @@ export interface MissileModel {
   /** GH-1197 P3: the round was fired at a BUILDING. Its hit throws masonry from the hit face
    *  (`ThreeRenderer`'s structure hit), so its landing throws no ground debris on top of that. */
   atStructure?: boolean;
+  /** GH-1957: the building it was fired at, so the `structureHit` that resolves it can ride it to its landing
+   *  (`claimLandingMissile`), as a direct round's does its bolt (GH-1930). */
+  structure?: number;
+  /** GH-1957: what its landing owes the building (the hole, the burst), set by the hit that resolved it. */
+  onLand?: () => void;
 }
 
 export interface TargetTrack {
@@ -212,6 +217,8 @@ export interface MissileLanding {
   munition?: Munition;
   /** GH-1197 P3: copied from the missile (a real landing only). */
   atStructure?: boolean;
+  /** GH-1957: copied from the missile (a real landing only); the caller runs it after the impact. */
+  onLand?: () => void;
 }
 
 /** A cheap, deterministic 32-bit hash mixing two integers into [0, 1). */
@@ -418,6 +425,18 @@ function landingFor(m: MissileModel, progress: number, scale: number, miss: bool
 }
 
 /**
+ * GH-1957: the missile in flight from `shooter` at `structure` that a `structureHit` resolves, or -1: the OLDEST such
+ * missile with no landing claimed yet, since the sim resolves a shooter's rounds in the order it fired them.
+ */
+export function claimLandingMissile(list: readonly MissileModel[], shooter: number, structure: number): number {
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m.shooter === shooter && m.structure === structure && m.onLand === undefined) return i;
+  }
+  return -1;
+}
+
+/**
  * Ages every missile in place and drops the ones that land this `dt`,
  * returning their landings. `out` is cleared (`length = 0`) and refilled, so
  * a caller stepping every frame passes one buffer it owns and allocates no
@@ -459,6 +478,7 @@ export function stepMissiles(
       const landing = landingFor(m, 1, 1);
       if (m.munition !== undefined) landing.munition = m.munition;
       if (m.atStructure === true) landing.atStructure = true;
+      if (m.onLand !== undefined) landing.onLand = m.onLand;
       landings.push(landing);
       // dropped: not copied forward
     } else {

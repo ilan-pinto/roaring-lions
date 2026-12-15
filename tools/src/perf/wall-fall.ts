@@ -18,6 +18,7 @@ import { fx } from '@lions/sim';
 import type { MapId } from '@lions/data';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { humanHeldOf, layoutOf, world, type Arrangement } from '../backtest/versus-probe';
 
 export interface WallFall {
@@ -41,7 +42,7 @@ export function wallFall(mapId: MapId, live: number, seed = 1): WallFall {
   const arr: Arrangement = ['kdf', 'kdf'];
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf('room', mapId, arr, seed));
   const { factions, ends } = layoutOf(arr);
-  versusSpawns(sim, typeOf, versusAnchors(map), factions, ends);
+  versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], roomReserved(map, factions));
   const rifle = typeOf.get('inf_squad');
   if (rifle === undefined) throw new Error('no inf_squad in the room roster');
   const open: number[] = [];

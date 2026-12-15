@@ -22,7 +22,7 @@
  * Presentation only. Nothing here is read by the sim.
  */
 import type { IntOps, Ops } from './fog-ops';
-import type { fogDim } from './fog-ops';
+import type { fogDim, fogFloored } from './fog-ops';
 import type { PostStageContext, PostStage, PostStageFactory } from './backend/backend';
 import type { FOG_OFFMAP_FADE_TILES, FogUniformTable } from './fog-spec';
 import type { HAZE_FORWARD, hazeAmountOps } from './haze';
@@ -154,6 +154,7 @@ export interface FogMaths {
   readonly hazeAmountOps: typeof hazeAmountOps;
   readonly shimmerOffsetOps: typeof shimmerOffsetOps;
   readonly fogDim: typeof fogDim;
+  readonly fogFloored: typeof fogFloored;
   readonly offMapFadeTiles: typeof FOG_OFFMAP_FADE_TILES;
   readonly shimmerMaxSites: typeof SHIMMER_MAX_SITES;
   readonly worldPerLevel: typeof WORLD_PER_LEVEL;
@@ -185,6 +186,7 @@ export function buildFogStage(ctx: PostStageContext, table: FogUniformTable, haz
   };
   const uNeverSeen = num(table.uNeverSeen);
   const uExplored = num(table.uExplored);
+  const uFloorOfExplored = num(table.uFloorOfExplored);
   const uTintGain = num(table.uTintGain);
   const uRevealAll = num(table.uRevealAll);
   const uOffMapSeen = num(table.uOffMapSeen);
@@ -197,6 +199,7 @@ export function buildFogStage(ctx: PostStageContext, table: FogUniformTable, haz
   const uShimmerTime = num(table.uShimmerTime);
   const uMapSize = TSL.uniform(table.uMapSize.value);
   const uTint = TSL.uniform(table.uTint.value);
+  const uNeverSeenFloor = TSL.uniform(table.uNeverSeenFloor.value);
   const uFocus = TSL.uniform(table.uFocus.value);
   const uHazeTint = TSL.uniform(table.uHazeTint.value);
   const uShimmerPx = TSL.uniform(table.uShimmerPx.value);
@@ -250,13 +253,15 @@ export function buildFogStage(ctx: PostStageContext, table: FogUniformTable, haz
       const dim = maths.fogDim(o, v, uNeverSeen, uExplored);
       const lum = TSL.dot(hazed, TSL.vec3(0.2126, 0.7152, 0.0722));
       const shrouded = uTint.mul(lum).mul(uTintGain);
-      out.assign(TSL.vec4(TSL.mix(hazed, shrouded, dim), color.a));
+      const mixed = TSL.mix(hazed, shrouded, dim);
+      // GH-2053: the never-seen floor, `fogFloored` (fog-ops.ts) over the vec3 colour.
+      out.assign(TSL.vec4(maths.fogFloored(o, mixed, hazed, shrouded, dim, uNeverSeen, uExplored, uNeverSeenFloor, uFloorOfExplored), color.a));
     });
     return out;
   })();
 
   const bound = {
-    uNeverSeen, uExplored, uTintGain, uRevealAll, uOffMapSeen, uHazeFar, uHazeRef, uHazeAmp,
+    uNeverSeen, uExplored, uFloorOfExplored, uTintGain, uRevealAll, uOffMapSeen, uHazeFar, uHazeRef, uHazeAmp,
     uShimmerCount, uShimmerAmp, uShimmerAspect, uShimmerTime,
   };
   return { node: stage as unknown as PostStage['node'], bound };

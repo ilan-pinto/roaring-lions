@@ -5,7 +5,7 @@
 
 import type { LedgerData } from '@lions/sim';
 import type { PostureId } from '@lions/data';
-import { run, lastIntelRun, setPosture, setSweep, sweepOutcome, type IntelRun } from './playtest-run';
+import { run, lastEvacuated, lastIntelRun, setPosture, setSweep, sweepOutcome, type IntelRun } from './playtest-run';
 import { controlPlan, type ControlPlan } from './passive-plans';
 
 export interface SweepJob {
@@ -27,6 +27,8 @@ export interface SweepReply {
   seed: number;
   result: string;
   intel: IntelRun;
+  /** Civilians the run saw counted out; the controls in `ZERO_EVACUATION` must read 0. */
+  evacuated: number;
 }
 
 if (process.send) {
@@ -40,7 +42,7 @@ if (process.send) {
     // A miss is the parent's to count and report (`drainPassiveSweeps`); this process's own exit
     // code is kept for a crash, which the parent reports as runs left unanswered.
     process.exitCode = 0;
-    const reply: SweepReply = { control: job.control, seed: job.seed, result: sweepOutcome(m.result, m.cause), intel: lastIntelRun() };
+    const reply: SweepReply = { control: job.control, seed: job.seed, result: sweepOutcome(m.result, m.cause), intel: lastIntelRun(), evacuated: lastEvacuated() };
     process.send?.(reply);
   });
 }

@@ -7,8 +7,8 @@
  * the wallet and, for a coupon or a reset, the campaign, and `sync.ts` has already written that answer into the view by
  * the time a promise below resolves. A guest never builds one of these.
  */
-import type { CoinAsk, CoinAskWire } from '@lions/economy';
-import type { CoinLineState, DebriefCoins } from '../ui/debrief';
+import type { CoinAsk, CoinAskWire, CreditAskWire } from '@lions/economy';
+import type { CoinLineState, CreditLineState, DebriefCoins, DebriefCredits } from '../ui/debrief';
 import type { NetState, SpendGate } from '../ui/spend-gate';
 import type { AccountLedgerStore } from './account-store';
 import type { VictoryAnswer } from './client';
@@ -27,6 +27,13 @@ export interface SpendFlow {
   gate: SpendGate;
   /** A coin Buy: resolves once the server has answered (or the barrier refused it). The view has moved by then. */
   buy(ask: CoinAsk): Promise<ServerOutcome>;
+  /**
+   * GH-1680 C4: a credit Buy while the server holds the member's credits (`store.serverCredits()`): a `credits/spend`
+   * barrier call, like a coin Buy. It names the item and the run's last tier, never a price, and never writes the
+   * local account: the server's answer moves the view. Its key is pending (both `pendingSpends` and the gate's
+   * `pendingCredits`) from the click until it is answered.
+   */
+  buyCredits(ask: CreditAskWire): Promise<ServerOutcome>;
   redeem(code: string): Promise<RedeemResult>;
   /** The brigade reset (reset-free). */
   reset(): Promise<ServerOutcome>;
@@ -42,6 +49,12 @@ export interface SpendFlow {
    * flush. A retried op is answered with the first answer's figures, so the line counts once.
    */
   coinLine(opId: string, initial: CoinLineState): DebriefCoins;
+  /**
+   * GH-1680 C5: the debrief's credit line for one queued victory, while the server holds the credits: opens on `initial`
+   * (the local estimate), becomes `saved` with what the server GRANTED and the balance it answered, and says `willSync`
+   * when the win is still queued after a flush. An answer with no `credits` (the flag closed meanwhile) granted nothing.
+   */
+  creditLine(opId: string, initial: CreditLineState): DebriefCredits;
 }
 
 /** The provisional line a victory opens on, or null: with no `mission/start` nonce the server pays no coins, so none are promised. */
@@ -70,6 +83,7 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
   const online = o.online ?? defaultOnline;
   const listeners = new Set<() => void>();
   let sync: SyncHandle | null = null;
+  const creditKeys = new Set<string>();
   // A coupon or a reset is a campaign-writing barrier (§0.39): while any is in flight the campaign-writing controls are frozen.
   let freezes = 0;
   const answers = new Map<string, VictoryAnswer>();
@@ -93,11 +107,50 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
       notify();
     }
   }
+  /** One live debrief line for a queued victory (the coin line, and since GH-1680 C5 the credit line): it opens on
+   *  `initial`, becomes `saved(answer)` when the op is answered, and `willSync` when a flush leaves the win queued. */
+  function liveLine<L extends { phase: 'provisional' | 'saved' | 'willSync' }>(
+    opId: string,
+    initial: L,
+    savedOf: (a: VictoryAnswer) => L
+  ): { initial: L; subscribe: (cb: (s: L) => void) => () => void } {
+    const subs = new Set<(s: L) => void>();
+    let last = initial;
+    const push = (st: L): void => {
+      last = st;
+      for (const cb of [...subs]) cb(st);
+    };
+    const saved = (a: VictoryAnswer): void => push(savedOf(a));
+    const set = watchers.get(opId) ?? new Set<(a: VictoryAnswer) => void>();
+    set.add(saved);
+    watchers.set(opId, set);
+    const known = answers.get(opId);
+    if (known !== undefined) saved(known);
+    else
+      void need()
+        .flush()
+        .catch(() => undefined)
+        .then(() => {
+          // Still queued after the flush ended: it is on this device and goes up when the connection does.
+          if (last.phase === 'provisional' && store.sync.ops().some((op) => op.opId === opId)) push({ ...last, phase: 'willSync' });
+        });
+    return {
+      initial,
+      subscribe: (cb) => {
+        subs.add(cb);
+        if (last !== initial) cb(last);
+        return () => void subs.delete(cb);
+      },
+    };
+  }
   return {
     gate: {
       pendingTracks: () => store.pendingSpends,
       campaignFrozen: () => freezes > 0,
       net,
+      // GH-1680 C4 (ruling Q6): a credit Buy waits for the network only while the server holds the credits.
+      creditNet: () => (store.serverCredits() ? net() : null),
+      pendingCredits: () => creditKeys,
       subscribe: (cb) => {
         listeners.add(cb);
         return () => void listeners.delete(cb);
@@ -121,39 +174,30 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
         notify();
       }
     },
+    async buyCredits(ask) {
+      const s = need();
+      const key = ask.item === 'unit' ? `unit:${ask.unitId}` : `${ask.unitId}.${ask.track}`;
+      store.sync.markPending(key);
+      creditKeys.add(key);
+      notify();
+      try {
+        return outcomeOf(await s.creditSpend(ask));
+      } finally {
+        creditKeys.delete(key);
+        store.sync.clearPending(key);
+        notify();
+      }
+    },
     onVictory(opId, answer) {
       answers.set(opId, answer);
       for (const cb of [...(watchers.get(opId) ?? [])]) cb(answer);
     },
     coinLine(opId, initial) {
-      const subs = new Set<(s: CoinLineState) => void>();
-      let last = initial;
-      const push = (st: CoinLineState): void => {
-        last = st;
-        for (const cb of [...subs]) cb(st);
-      };
-      const saved = (a: VictoryAnswer): void => push({ coins: a.coins, balance: a.wallet.free, phase: 'saved' });
-      const set = watchers.get(opId) ?? new Set<(a: VictoryAnswer) => void>();
-      set.add(saved);
-      watchers.set(opId, set);
-      const known = answers.get(opId);
-      if (known !== undefined) saved(known);
-      else
-        void need()
-          .flush()
-          .catch(() => undefined)
-          .then(() => {
-            // Still queued after the flush ended: it is on this device and goes up when the connection does.
-            if (last.phase === 'provisional' && store.sync.ops().some((op) => op.opId === opId)) push({ ...last, phase: 'willSync' });
-          });
-      return {
-        initial,
-        subscribe: (cb) => {
-          subs.add(cb);
-          if (last !== initial) cb(last);
-          return () => void subs.delete(cb);
-        },
-      };
+      return liveLine(opId, initial, (a) => ({ coins: a.coins, balance: a.wallet.free, phase: 'saved' }));
+    },
+    creditLine(opId, initial) {
+      const before = Math.max(0, initial.balance - initial.paid);
+      return liveLine(opId, initial, (a) => ({ paid: a.credits?.granted ?? 0, balance: a.credits?.balance ?? before, phase: 'saved' }));
     },
     async redeem(code) {
       const out = await frozen((s) => s.coupon(code));

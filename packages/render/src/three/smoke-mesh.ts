@@ -235,6 +235,7 @@
  * operative number on all of them).
  */
 import * as THREE from 'three';
+import { writeTransmittance } from './fx-transmittance';
 import { pushPolygon, hexToLinear } from './terrain/shared';
 import { tileGroundWorldY, type ElevationSource } from './ground-height';
 import { SMOKE_RENDER_ORDER } from './units/render-order';
@@ -955,7 +956,7 @@ export const SMOKE_LAYER_RISE = 0.5;
 function createSmokeMaterial(fxDetail: 0 | 1 | 2): THREE.ShaderMaterial {
   const [r, g, b] = hexToLinear(paletteHex(SMOKE_LIT_KEY));
   const [sr, sg, sb] = hexToLinear(paletteHex(SMOKE_SHADE_KEY));
-  return new THREE.ShaderMaterial({
+  return writeTransmittance(new THREE.ShaderMaterial({
     // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
     name: 'rl-smoke-screen',
     defines: { FX_DETAIL: fxDetail },
@@ -974,7 +975,8 @@ function createSmokeMaterial(fxDetail: 0 | 1 | 2): THREE.ShaderMaterial {
     depthTest: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-  });
+    // NormalBlending's colour factors; the alpha writes transmittance (GH-1705 A1).
+  }), 'translucent');
 }
 
 /**

@@ -13,6 +13,7 @@
  */
 import type { Sim } from '@lions/sim';
 import { structures as structureCatalogue, type ParsedMap } from '@lions/data';
+import { localizedStructure } from './structure-text';
 
 /**
  * Register every structure type the game knows against `sim`, then stand one
@@ -22,7 +23,9 @@ import { structures as structureCatalogue, type ParsedMap } from '@lions/data';
  */
 export function standMapStructures(sim: Sim, map: ParsedMap, economyRoom = false): ReadonlyMap<string, number> {
   const structTypeIdx = new Map<string, number>();
-  for (const [id, spec] of Object.entries(structureCatalogue)) {
+  for (const [id, source] of Object.entries(structureCatalogue)) {
+    // GH-1406: the type's DISPLAY name goes through the structure overlay, on a copy (`structure-text.ts`); nothing the sim hashes changes.
+    const spec = localizedStructure(source);
     // GH-707 (30 Oct 2026): in a versus economy room a type that declares `versus_aid` (the camp) takes it as
     // its `aid` block, so the camp is its side's drop-off for a carried wounded man. Nowhere else: a mission's
     // camp is registered exactly as before, and the type index is the same either way.

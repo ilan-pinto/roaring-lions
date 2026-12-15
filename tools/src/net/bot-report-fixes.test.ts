@@ -64,7 +64,9 @@ async function metEnemy(meet = true, onlyThree = false): Promise<{ loop: Loop; a
   const [enemy, hidden] = sideIds(w, 1).filter(inOpen);
   // `onlyThree` only: the one seat-0 unit left armed, the farthest from `mine`, so seat 0 is not annihilated for want of a gun
   // and nothing near the fight can shoot `enemy`.
-  const armed = sideIds(w, 0).filter((id) => id !== mine && id !== spare)
+  // The farthest ARMED unit (GH-1360 S4: each end now stands in the assembly layout, so the farthest unit is no longer always one with a gun; an unarmed one
+  // left seat 0 with nothing that can shoot, and the room ended in a loss at tick 20, which dropped the order under test).
+  const armed = sideIds(w, 0).filter((id) => id !== mine && id !== spare && st.alive[id] === 1 && w.sim.unitTypes[st.typeIdx[id]].weapons.length > 0)
     .sort((p, q) => Math.hypot(st.posX[q] - st.posX[mine], st.posY[q] - st.posY[mine]) - Math.hypot(st.posX[p] - st.posX[mine], st.posY[p] - st.posY[mine]))[0];
   if (!meet) return { loop, a, c, ctx, w, sims, mine, spare, enemy, metTile: [0, 0], metTick: a.client.tick(), hidden };
   for (const sim of sims) {
