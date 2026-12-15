@@ -194,7 +194,7 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 |---|---|---|
 | `GET /api/queue/ws` (game Worker) | **at most 7**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), the member's identity rows (1: `provider` and `subject`, to compute the lock key, §7 item 3), eligibility (1: band, agreed wins, account age, the queue lock, tester status and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `queue_lock`, `queue_tester`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
 | A message on the queue socket (object) | 0 | entries and cooldowns live in the object |
-| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), the Q3 sub-cap bump (1), and a give-back if the second bump refuses (1): 4 a mint, **at most 8 mints a wake** | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
+| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), and a give-back of that place when the mint fails (1): 2 a mint, 3 when it fails (slice 1 as built), **at most 8 mints a wake**, so at most 1 + 8 x 3 = 25 with every mint failing (`matchmaker.test.ts`, "a wake in which EVERY create-public fails") and 17 when all succeed | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
 | The room's end (relay) | A3's record, unchanged (`RECORD_ROWS` 4 plus its reads), plus a refund of 2 statements when a public room ends before tick 0 | already budget-tested; the refund is new (§3.4) |
 | A no-show, a face-off leave, or a public room's start or end (object asks the room, §3.5) | 0 | one `/state` subrequest about 45 s after each mint (one retry if unreachable), and one when a `busy` member joins; no binding in the relay |
 
@@ -209,6 +209,8 @@ started-count row (an HMAC and a number, which nothing links back to a deleted m
 `/privacy` paragraph says so. Entries never touch storage: they live in socket
 attachments (at most 2 KiB each). PR 1894's model pins at most 2 rows and 1 alarm a pairing for the entry side, with the "lazy
 alarm" rule: a pending alarm that is no later than the wanted moment is left alone.
+
+The post-mint check adds rows: about 2.35 a pairing for a room that never began and 4.35 for one that started (400 queuers, the alarm rows included), above PR 1894's 2; they are with the lead for a ruling, and `queue-budget.test.ts` reports them against a ceiling of 4.5 that is not the bound.
 
 ### 3.4 Charging a public place: on start, and failing closed
 

@@ -7,8 +7,6 @@ import { makeQueue, T0 } from './test-kit';
 async function run(n: number, o: { windowMs?: number; until?: number; started?: boolean } = {}) {
   const windowMs = o.windowMs ?? 60_000;
   const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
-  const members: { ws: ReturnType<Awaited<ReturnType<typeof q.join>>['ws']['asSocket']> | null }[] = [];
-  void members;
   q.rooms.setEvery(o.started === true ? { started: true } : { over: true });
   const waiting: Awaited<ReturnType<typeof q.join>>[] = [];
   for (let i = 0; i < n; i++) {
@@ -71,5 +69,12 @@ describe('rows and alarms per pairing, with the real object', () => {
     }
     console.info(rows.join('\n'));
     expect(rows).toHaveLength(4);
+    // A CEILING, for the lead to ratify: NOT the design's bound (PR 1894's 2 rows a pairing stands until the lead rules) and NOT set
+    // to fit what was measured (4.35 at 100 and 400 queuers; the 10-queuer run is a small sample whose alarms are 0.8 a pairing).
+    // It exists so a change that writes another row for every started room goes red here, which the print alone never would.
+    for (const n of [100, 400]) {
+      const c = await run(n, { started: true });
+      expect(c.rows / c.pairings, `${n} queuers, every room started`).toBeLessThanOrEqual(4.5);
+    }
   }, 60_000);
 });

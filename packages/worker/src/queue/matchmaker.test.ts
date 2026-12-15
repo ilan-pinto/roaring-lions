@@ -271,6 +271,33 @@ describe('a wake with 20 feasible pairs', () => {
   });
 });
 
+describe('a wake in which EVERY create-public fails', () => {
+  // What it measures: the worst case for the 34-statement bound when nothing succeeds. Each mint is still the re-check (1), the
+  // rooms/all bump (1) and now the GIVE-BACK of that place (1): 3 a mint, so 1 flag + 8 x 3 = 25, under 34 and under 50.
+  it.each([['a 400', { badRequest: true }], ['a 503 on every attempt', { serverError: 1_000_000 }]] as const)('%s: at most 34 D1 statements, 25 measured, and every place is given back', async (_name, fail) => {
+    const { openTestD1 } = await import('../test-d1');
+    const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
+    const { metered, newMeter } = await import('../test-d1-meter');
+    const raw = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+    const meter = newMeter();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ db: metered(raw, meter, { limit: 1_000_000 }), rooms: fakeRooms(fail) });
+    const pairs: [FakeSocket, FakeSocket][] = [];
+    for (let i = 0; i < 20; i++) {
+      const A = await q.join(2 * i + 1, { net: `na${i}` });
+      const B = await q.join(2 * i + 2, { net: `nb${i}` });
+      pairs.push([A.ws, B.ws]);
+    }
+    for (const [a, b] of pairs) for (const ws of [a, b]) { const x = att(ws) as Att; (x.offer as { accepted: boolean }).accepted = true; ws.serializeAttachment(x); }
+    meter.n = 0; meter.calls = 0; meter.log.length = 0;
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();
+    expect(meter.n).toBe(25);
+    expect(meter.n).toBeLessThanOrEqual(34);
+    expect((await raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n ?? 0).toBe(0);
+  });
+});
+
 describe('the room is POLLED: the post-mint check and the busy rejoin', () => {
   const POLL = 45_000;
   async function playOne(q: Queue, who: number, partner: number, opts: { newcomer?: boolean } = {}) {

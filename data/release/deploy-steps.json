@@ -13,7 +13,7 @@
     {
       "id": "gh687-d1-0008",
       "issue": "GH-687",
-      "text": "Apply migration 0008 (`packages/worker/migrations-accounts/0008_queue.sql`, one new table: `queue_tester`, the casual queue's tester allow-list, and one trigger, `queue_tester_member_gone`, which clears a deleted member's row and nulls `added_by`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0007. The queue stays closed: `/api/queue/ws` answers 503 until the `QUEUE` binding exists and `closed{switch}` until `flags.casual` reads 'testers' (the Durable Object migration tag `mm-v1`, the `QUEUE` binding and the limiter 1009 are separate steps)."
+      "text": "Apply migration 0008 (`packages/worker/migrations-accounts/0008_queue.sql`, one new table: `queue_tester`, the casual queue's tester allow-list, and one trigger, `queue_tester_member_gone`, which clears a deleted member's row and nulls `added_by`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0007. The queue stays closed: `/api/queue/ws` answers 503 until the `QUEUE` binding exists and `closed{switch}` until `flags.casual` reads 'testers' (the Durable Object migration tag `mm-v1`, the `QUEUE` binding and the limiter 1009 are separate steps). This is the accounts database's FIRST `CREATE TRIGGER`: dry-run it with `--local` first (`npx wrangler d1 migrations apply roaring-lions-accounts --local`). The member export tolerates the table being absent (it then has no `queue_tester` entry), including with the accounts switch closed, so the order against the code deploy cannot break an export."
     },
     {
       "id": "gh687-do-mm-v1",
@@ -29,6 +29,16 @@
       "id": "gh687-queue-limit-1009",
       "issue": "GH-687",
       "text": "Add the rate-limit binding `QUEUE_LIMIT` (`namespace_id` \"1009\", limit 6, period 60) to `wrangler.jsonc`, keyed per address (the /64 for IPv6). It is REQUIRED: with `QUEUE` bound and `QUEUE_LIMIT` not, `/api/queue/ws` answers 503 and the queue stays shut."
+    },
+    {
+      "id": "gh687-open-testers",
+      "issue": "GH-687",
+      "text": "OPENING the casual queue to testers, by hand, only after every step above is done: insert the testers into `queue_tester` in the PRODUCTION accounts D1 (`INSERT INTO queue_tester (member_id, added_at) VALUES ('<member id>', <epoch ms>)`, one row each; the admin UI is slice 2)."
+    },
+    {
+      "id": "gh687-open-flag",
+      "issue": "GH-687",
+      "text": "Then set the D1 `flags` row `casual` to 'testers' in the PRODUCTION accounts D1 (`INSERT INTO flags (name, value, updated_at) VALUES ('casual', 'testers', <epoch ms>) ON CONFLICT (name) DO UPDATE SET value = 'testers'`). Until slice 4, the value 'open' ALSO reads as 'testers': a hand-written 'open' does not open the queue to everyone. Any other value, or no row, keeps it closed. Closing it again is the same statement with 'closed'."
     }
   ]
 }
