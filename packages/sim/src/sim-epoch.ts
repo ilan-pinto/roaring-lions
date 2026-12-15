@@ -66,9 +66,14 @@
 // golden pin, `tuning.ts` export, snapshot row or data moved, so the fingerprint stays; but shipped missions play differently (Jurf Nadi II
 // ROE 79 -> 85, the credit ladder 11168 -> 11174), so a mission save made mid-mission on an older build would resume into other play, and
 // the epoch moves, as at epoch 7. It shares epoch 8 with GH-1387 (PR 2090): one bump per promotion (the lead, 14 Dec).
-// Epoch 8, fingerprint 1944868384: the turret pin world (GH-1889 T2, test only) ADDED `TURRET_WORLD_PIN` and moved none, and no snapshot
+// Epoch 8, fingerprint 1578195692: the opening's text (GH-2076 ruling 6, option b1, copy approved by the lead 14 Dec). Two player-text fields the content
+// pin reads, because `dispatch` and `aftermath` are not among its stripped text keys: `beit_sahwan_breach`'s `dispatch` and `wadi_halam_5_depot`'s
+// `aftermath` are reworded, along with briefing, `say` and section text the pin already strips. No wave, trigger, count, timer or other play field moved, and
+// no pin, `tuning.ts` export or snapshot row: every world plays byte for byte as before, so the fingerprint follows the content (186452421 -> 1578195692)
+// and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
+// Epoch 8, fingerprint 1969167457: the turret pin world (GH-1889 T2, test only) ADDED `TURRET_WORLD_PIN` and moved none, and no snapshot
 // row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `IDLE_WALL_WORLD_PIN` at epoch 7, the
-// epoch stays 8 and only the fingerprint follows the pin list (186452421 -> 1944868384). T3, the traverse itself, moves this pin and takes its own epoch.
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1944868384 } as const;
+// epoch stays 8 and only the fingerprint follows the pin list (1578195692 -> 1969167457, after dev's GH-2076 text, PR 2137). T3, the traverse itself, moves this pin and takes its own epoch.
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1969167457 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
