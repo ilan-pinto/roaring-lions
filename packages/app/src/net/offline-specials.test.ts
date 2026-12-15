@@ -140,6 +140,16 @@ describe('3. a room never fields a special, whatever its config carries', () => 
     expect(validateConfig(JSON.parse(JSON.stringify(forged({ matchId: 'OFFLINE', code: 'OFFLINE' }))))).toBeNull();
   });
 
+  it('an OFFLINE config forged with other ids fields only the Store specials among them (the world\'s clean-up, review M15)', () => {
+    const base = offlineConfig({ ...REQ, owned: ['spg_long_range'] });
+    const c: MatchConfig = { ...base, seats: [{ ...base.seats[HUMAN_SEAT], unlocks: ['drone_swarm', 'atgm_cell', 'mbt_lavi', 'spg_long_range'] }, base.seats[COMPUTER_SEAT]] };
+    expect(offlineSpecialsBySide(c)).toEqual([['spg_long_range'], []]);
+    const w = buildMatchWorld(c);
+    expect(w.sim.unitTypes).toHaveLength(ROOM_TYPES + 1);
+    expect(ids(w).at(-1)).toBe('spg_long_range');
+    expect(w.doctrineBySide[0].menu).toEqual([...KDF_MENU, 'spg_long_range']);
+  });
+
   it('a world built from it anyway is the room\'s: no special on any menu, today\'s roster, the economy pin', () => {
     for (const c of [forged(), forged({ matchId: 'OFFLINE', code: 'OFFLINE' })]) {
       expect(offlineSpecialsBySide(c)).toEqual([[], []]);

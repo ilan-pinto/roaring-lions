@@ -86,6 +86,8 @@ describe('validateConfig', () => {
     expect(validateConfig({ ...OFFLINE, code: 'offline', matchId: 'offline' })).toBeNull();
     // A friend room: two humans, even on the offline code.
     expect(validateConfig({ ...OFFLINE, seats: [OFFLINE.seats[0], { ...OFFLINE.seats[1], kind: 'human' }] })).toBeNull();
+    // Two bots on the offline code, the specials on the KDF BOT: refused (the "seat is human" clause, review M06).
+    expect(validateConfig({ ...OFFLINE, seats: [{ ...OFFLINE.seats[0], kind: 'bot' }, OFFLINE.seats[1]] })).toBeNull();
     // On the bot seat, on a Sarim human, in a mirror, in a win-mode match, in a sandbox: refused.
     expect(validateConfig({ ...OFFLINE, seats: [{ ...OFFLINE.seats[0], unlocks: [] }, { ...OFFLINE.seats[1], unlocks: ['spg_long_range'] }] })).toBeNull();
     expect(validateConfig({ ...OFFLINE, seats: [{ ...OFFLINE.seats[0], side: 1, faction: 'sarim' }, { ...OFFLINE.seats[1], side: 0, faction: 'kdf' }] })).toBeNull();
