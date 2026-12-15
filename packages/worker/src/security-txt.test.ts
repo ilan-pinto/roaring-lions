@@ -47,7 +47,7 @@ describe('HEAD /.well-known/security.txt', () => {
 });
 
 describe('any other method', () => {
-  for (const method of ['POST', 'PUT']) {
+  for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
     it(`${method} answers 405, allows GET and HEAD, and is never cached`, async () => {
       const res = await fetchTxt(method);
       expect(res.status).toBe(405);
