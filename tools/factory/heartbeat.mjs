@@ -6,8 +6,9 @@
 //
 // Without --apply it prints the comments it would post and posts nothing. It never merges, labels, approves, re-runs
 // or cancels anything. It never acts on main: only PRs whose base is dev, and never one whose head is main. A PR that
-// carries a hold (HOLD FOR LEAD, a blocking label, a bot author: fleet.mjs's holdReasons and the gatekeeper's
-// BLOCKING_LABELS) is skipped: it is unmerged on purpose.
+// carries a hold (HOLD FOR LEAD, NEXT RELEASE or PARKED anywhere in the title, a blocking label, a bot author:
+// fleet.mjs's holdReasons, which reads the gatekeeper's TITLE_HOLDS and BLOCKING_LABELS) is skipped: it is unmerged on
+// purpose.
 //
 // Dedupe, as ci-watch: each comment carries a marker for the PR AND its head sha, and a marker already on the PR is
 // never posted twice. A new push (a new head sha) may get a new heartbeat once it has been green that long.
@@ -37,7 +38,6 @@ export function skipReason(pr) {
   const blocking = (pr.labels ?? []).filter((l) => BLOCKING_LABELS.includes(l));
   if (blocking.length) return `blocking label ${blocking.join(', ')}`;
   const holds = holdReasons({ title: pr.title, labels: pr.labels, user: pr.user, base: pr.base });
-  if (/HOLD FOR LEAD|NEXT RELEASE|PARKED/i.test(pr.title ?? '')) holds.push('title holds it');
   if (holds.length) return `held: ${holds.join('; ')}`;
   return null;
 }

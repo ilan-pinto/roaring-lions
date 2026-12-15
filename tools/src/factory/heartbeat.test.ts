@@ -61,11 +61,11 @@ describe('skipReason: never on main, never on a PR held on purpose', () => {
     expect(skipReason(pr({ labels: [] }))).toBe('no factory:approved label');
     expect(skipReason(pr({ labels: ['factory:approved', 'parked'] }))).toBe('blocking label parked');
     expect(skipReason(pr({ user: 'github-actions[bot]' }))).toBe('held: bot author');
-    expect(skipReason(pr({ title: 'tools: x (HOLD FOR LEAD)' }))).toBe('held: title holds it');
-    expect(skipReason(pr({ title: 'HOLD FOR LEAD: x' }))).toBe('held: title says HOLD FOR LEAD; title holds it');
-    expect(skipReason(pr({ title: 'PARKED: x' }))).toBe('held: title holds it');
-    expect(skipReason(pr({ title: 'next release: x' }))).toBe('held: title holds it');
-    expect(skipReason(pr({ title: 'tools: parked work' }))).toBe('held: title holds it');
+    expect(skipReason(pr({ title: 'tools: x (HOLD FOR LEAD)' }))).toBe('held: title says HOLD FOR LEAD or NEXT RELEASE');
+    expect(skipReason(pr({ title: 'HOLD FOR LEAD: x' }))).toBe('held: title says HOLD FOR LEAD or NEXT RELEASE');
+    expect(skipReason(pr({ title: 'PARKED: x' }))).toBe('held: title says PARKED');
+    expect(skipReason(pr({ title: 'next release: x' }))).toBe('held: title says HOLD FOR LEAD or NEXT RELEASE');
+    expect(skipReason(pr({ title: 'tools: parked work' }))).toBe('held: title says PARKED');
   });
   it('and skips them in the plan', () => {
     expect(plan([pr({ base: 'main' }), pr({ number: 8, head: 'main' }), pr({ number: 9, labels: [] })])).toEqual([]);

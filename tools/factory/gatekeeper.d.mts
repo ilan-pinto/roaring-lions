@@ -6,6 +6,7 @@ export interface Pr {
 export interface Decision { action: 'merge' | 'disable' | 'none'; reasons: string[]; unlabel: boolean }
 export const APPROVED: string;
 export const BLOCKING_LABELS: readonly string[];
+export const TITLE_HOLDS: readonly { re: RegExp; says: string; why: string }[];
 export const FILE_CAP: number;
 export const MARK_ENABLED: string;
 export const MARK_DISABLED: string;

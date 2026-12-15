@@ -51,17 +51,50 @@ describe('green pull requests', () => {
   it('flags a HOLD FOR LEAD PR AND marks it, rather than dropping it', () => {
     const r = report([], [pr({ number: 9, title: 'HOLD FOR LEAD: promote' })]);
     expect(r.greenUnmergedPrs.map((p) => p.number)).toEqual([9]);
-    expect(r.greenUnmergedPrs[0]?.holds).toEqual(['title says HOLD FOR LEAD']);
+    expect(r.greenUnmergedPrs[0]?.holds).toEqual(['title says HOLD FOR LEAD or NEXT RELEASE']);
     expect(r.markdown).toContain('PR 9 "HOLD FOR LEAD: promote": green for 180 minutes');
-    expect(r.markdown).toContain('DO NOT AUTO-MERGE (title says HOLD FOR LEAD)');
+    expect(r.markdown).toContain('DO NOT AUTO-MERGE (title says HOLD FOR LEAD or NEXT RELEASE)');
   });
 
   it('marks each other kind of hold', () => {
     expect(holdReasons({ title: 'x', labels: ['factory:awaiting-ruling'], user: 'a', base: 'dev' })).toEqual(['label factory:awaiting-ruling']);
     expect(holdReasons({ title: 'x', labels: [], user: 'github-actions[bot]', base: 'dev' })).toEqual(['bot author']);
     expect(holdReasons({ title: 'x', labels: [], user: 'a', base: 'main' })).toEqual(['promotion PR (base main)']);
-    expect(holdReasons({ title: 'HOLD FOR LEADERS', labels: ['area:ui'], user: 'a', base: 'dev' })).toEqual(['title says HOLD FOR LEAD']);
+    expect(holdReasons({ title: 'HOLD FOR LEADERS', labels: ['area:ui'], user: 'a', base: 'dev' })).toEqual(['title says HOLD FOR LEAD or NEXT RELEASE']);
     expect(holdReasons({ title: 'plain', labels: ['area:ui'], user: 'a', base: 'dev' })).toEqual([]);
+  });
+});
+
+describe("holdReasons follows the gatekeeper's rules (GH-2407)", () => {
+  const held = (title: string, labels: string[] = []) => holdReasons({ title, labels, user: 'a', base: 'dev' });
+
+  it('a HOLD FOR LEAD at the end of a title holds it', () => {
+    expect(held('app: the deploy screen (GH-12) [HOLD FOR LEAD: copy]')).toEqual(['title says HOLD FOR LEAD or NEXT RELEASE']);
+    expect(held('tools: a thing (hold for lead)')).toEqual(['title says HOLD FOR LEAD or NEXT RELEASE']);
+  });
+
+  it('NEXT RELEASE at the start of a title holds it', () => {
+    expect(held('NEXT RELEASE: the night map')).toEqual(['title says HOLD FOR LEAD or NEXT RELEASE']);
+  });
+
+  it('PARKED in the middle of a title holds it', () => {
+    expect(held('render: grass PARKED until the budget fits')).toEqual(['title says PARKED']);
+  });
+
+  it('every blocking label holds it, each named', () => {
+    expect(held('x', ['factory:blocked'])).toEqual(['label factory:blocked']);
+    expect(held('x', ['parked'])).toEqual(['label parked']);
+    expect(held('x', ['plan:gate'])).toEqual(['label plan:gate']);
+    expect(held('x', ['factory:awaiting-ruling', 'factory:blocked'])).toEqual(['label factory:awaiting-ruling', 'label factory:blocked']);
+  });
+
+  it('a plain title with ordinary labels is not held', () => {
+    expect(held('app: the deploy screen (GH-12)', ['factory:approved', 'lane:A', 'risk:R1-app'])).toEqual([]);
+  });
+
+  it('the fleet report marks a PR held at the end of its title', () => {
+    const r = report([], [pr({ number: 4, title: 'data: a map (GH-5) [HOLD FOR LEAD: copy]' })]);
+    expect(r.markdown).toContain('DO NOT AUTO-MERGE (title says HOLD FOR LEAD or NEXT RELEASE)');
   });
 });
 

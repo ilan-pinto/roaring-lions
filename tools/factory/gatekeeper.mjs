@@ -28,6 +28,14 @@ import { fileURLToPath } from 'node:url';
 
 export const APPROVED = 'factory:approved';
 export const BLOCKING_LABELS = ['factory:awaiting-ruling', 'factory:blocked', 'parked', 'plan:gate'];
+/** The title rule: what in a PR's title holds it from an automatic merge, matched anywhere in the title and in any case.
+ *  `says` names the hit for a report, `why` is the gatekeeper's own refusal sentence. fleet.mjs's holdReasons (and through
+ *  it the heartbeat) read this same table, so the gatekeeper and the reports cannot drift apart (GH-2407). No `g` flag:
+ *  `test` must not carry a lastIndex from one title to the next. */
+export const TITLE_HOLDS = [
+  { re: /HOLD FOR LEAD|NEXT RELEASE/i, says: 'HOLD FOR LEAD or NEXT RELEASE', why: 'The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.' },
+  { re: /PARKED/i, says: 'PARKED', why: 'The title says PARKED.' },
+];
 export const FILE_CAP = 3000;
 export const MARK_ENABLED = '<!-- factory-gatekeeper:enabled -->';
 export const MARK_DISABLED = '<!-- factory-gatekeeper:disabled -->';
@@ -75,8 +83,7 @@ function exclusionsOf(pr, files) {
   if (pr.draft) why.push('The PR is a draft.');
   if (pr.baseRef !== 'dev') why.push(`The PR targets ${pr.baseRef}, not dev.`);
   if (!pr.headRepo || pr.headRepo.toLowerCase() !== pr.repo.toLowerCase()) why.push('The PR comes from a fork or an unknown head repository.');
-  if (/HOLD FOR LEAD|NEXT RELEASE/i.test(pr.title)) why.push('The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.');
-  if (/PARKED/i.test(pr.title)) why.push('The title says PARKED.');
+  for (const h of TITLE_HOLDS) if (h.re.test(pr.title)) why.push(h.why);
   for (const l of pr.labels) if (BLOCKING_LABELS.includes(l)) why.push(`The label ${l} blocks an automatic merge.`);
   if (/\[bot\]$/i.test(pr.author)) why.push(`The author ${pr.author} is a bot, and a human looks at bot PRs.`);
   if (pr.headRef === 'main') why.push('The head branch is main (the back-merge), which a human merges.');
