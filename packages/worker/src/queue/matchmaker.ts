@@ -477,7 +477,7 @@ export class Matchmaker {
       // The check is claimed in the SAME write that marks it done (`WHERE poll_at > 0`): of a poll and a busy rejoin that race,
       // exactly one is the claimant, and only the claimant credits or penalises (review F7).
       // `absent`: every seat the room names as missing or left, penalised or not: none of them takes a wait back (S2).
-      const absent = [...new Set([...p.missing, ...p.left])].reduce((m, seat) => m | (1 << seat), 0);
+      const absent = [...new Set([...p.missing, ...p.left])].reduce<number>((m, seat) => m | (1 << seat), 0);
       const claimed = this.store.finishOffer(o.id, now, KEEP_ENDED_MS, p.started ? ROOM_STARTED : ROOM_NOT_STARTED, p.over, p.started ? 0 : absent);
       if (claimed && p.started) {
         this.store.addStarted(o.s0, now, QUEUE_LIMITS.newcomerStarted);
