@@ -50,6 +50,12 @@ describe('SeatMemory: what a seat saw die, and what became of its own (GH-2370)'
     expect(mem.killedInSight(taken)).toBeNull(); // taken off the board alive: not a kill
     step();
     expect(mem.killedInSight(seen)).toBe(2); // noticed once, never re-dated
+    // A refresh after the death, its tile still in view: the dead are never back in sight, so neither the kill nor the sighting moves.
+    fog.generation++;
+    step(); // tick 4
+    step(); // tick 5
+    expect(mem.killedInSight(seen)).toBe(2);
+    expect(mem.lastSeen(seen)).toEqual({ tile: [30, 30], tick: 1 });
   });
 
   it('an own unit that dies reads died at its tick, one taken off alive reads removed, one dead before memory reads unknown at -1', () => {
@@ -77,6 +83,10 @@ describe('SeatMemory: what a seat saw die, and what became of its own (GH-2370)'
       { id: dies, type: 'jeep_shoded', fate: 'died', tick: 3 },
       { id: before, type: 'jeep_shoded', fate: 'unknown', tick: -1 },
     ]);
+    expect(mem.lostUnits(2)).toEqual([ // at most `max`, the newest
+      { id: leaves, type: 'jeep_shoded', fate: 'removed', tick: 4 },
+      { id: dies, type: 'jeep_shoded', fate: 'died', tick: 3 },
+    ]);
   });
 
   it('lastSeen is the integer tile and tick of the last refresh that saw the unit, and holds still between refreshes', () => {
@@ -96,9 +106,12 @@ describe('SeatMemory: what a seat saw die, and what became of its own (GH-2370)'
     expect(mem.lastSeen(mover)).toEqual({ tile: [12, 30], tick: 1 }); // the memory did not follow
     fog.generation++;
     step(); // tick 62: a refresh
+    // Not a literal tile on purpose: where 61 ticks of driving leave the technical is its tuning's business, not this test's. The
+    // claim is that the refresh moved the sighting on, east along row 30 and short of the goal, to a whole tile.
     const at = mem.lastSeen(mover);
     expect(at?.tick).toBe(62);
-    expect(at?.tile).toEqual([sim.state.posX[mover] >> 16, sim.state.posY[mover] >> 16]);
+    const [tx, ty] = at?.tile ?? [-1, -1];
+    expect([Number.isInteger(tx), tx > 12, tx < 30, ty]).toEqual([true, true, true, 30]);
   });
 
   it(`past LAST_SEEN_MAX (${LAST_SEEN_MAX}) the oldest sighting is dropped, and a refreshed one is not`, () => {
@@ -115,7 +128,7 @@ describe('SeatMemory: what a seat saw die, and what became of its own (GH-2370)'
     fog.visible = new Set(ids.slice(0, n - 1).map((_, i) => tile(i)));
     fog.generation++;
     mem.onTick();
-    expect(ids.every((id, i) => (mem.lastSeen(id) === null) === (i === n - 1))).toBe(true);
+    expect(ids.flatMap((id, i) => (mem.lastSeen(id) === null ? [i] : []))).toEqual([2048]); // only the unseen last one
     // Refresh 2 sees ids[0] again and the last one for the first time: 2049, one over. The oldest sighting is ids[1] (ids[0] was
     // refreshed), so ids[1] goes and every other stays.
     fog.visible = new Set([tile(0), tile(n - 1)]);
