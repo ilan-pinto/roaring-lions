@@ -55,6 +55,7 @@ import { GATE_WORLD_TICKS, gateWorld, runGateWorld } from './gate-world.test-hel
 import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fire-world.test-helper';
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
+import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -1991,5 +1992,51 @@ describe('determinism of an idle unit beside a wall (1,800-tick replay, GH-2008)
 
   it('the pinned hash', () => {
     expect(idleWallWorldRun().hash).toBe(IDLE_WALL_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// TURRET_WORLD_PIN (GH-1889 T2): a NEW pin, not a moved one. No other replay in this file is built for the turret traverse slice (T3,
+// "B+C held"): its latch would move every pin at tick 0 and none of them would say what the traverse did. The world is
+// `turret-world.test-helper.ts`'s, 400 ticks: a standing Lavi (HOLD) and a marching one (MARCH), and a flanker crossing their front. On dev it
+// reads today's play, where the gun fires on its cooldown whatever the hull points at. The test asserts, from the events and the state, that
+// the three things T3 changes are on the path, so a world edit that quietly drops one fails here and not only on the number:
+// - a GATED SHOT: HOLD's first 120 round leaves with the target more than 30 degrees off its hull, and at least two Lavi rounds leave more
+//   than the fire tolerance off it (T3 holds those until the turret is on);
+// - a SLEW: the bearing to HOLD's held target sweeps more than 45 degrees;
+// - a HULL TURN UNDER THE FREE HOLD: HOLD's hull turns more than 45 degrees on its combat aim while it holds a target (the turn F3's clamp
+//   bounds), and MARCH's hull turns at least 45 degrees on the move while it holds one (the `stepMovement` turn of F5).
+//
+// Falsification, run and watched (each a one-line edit of the helper, then restored), all red:
+// - the flanker started one tile east (25.5 for 24.5): the pin reads 719492647;
+// - HOLD spawned facing the flanker's entry bearing (315 degrees): `holdFirstGunOffDeg` 1.4, and THE PIN STAYS GREEN. On dev a hull's
+//   bearing changes nothing a gun does, which is the point of this world and why its assertions, not its number, prove the gated shot;
+// - MARCH's appended leg removed: `marchTurnEngagedDeg` 0 (pin 2965823106);
+// - the flanker driven at (16.5, 9.5), toward HOLD, not across it: `holdSlewDeg` 2.9 (pin 2898992626);
+// - the flanker given no order: HOLD never fires (pin 759879820);
+// - the reader's gate read at 90 degrees for the tolerance: `gatedGunShots` 1.
+
+// TURRET_WORLD_PIN: born 2026-12-15 (GH-1889 T2), read from the first run on dev. T3 moves it on purpose (the traverse, its latch and its
+// column); say why in the commit that moves it.
+const TURRET_WORLD_PIN = 2691758853;
+
+describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
+  it('two runs agree, and the run holds a gated shot, a slew and a hull turn under a held target', () => {
+    const a = turretWorldRun();
+    const b = turretWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(a.holdFirstGunTick).toBeGreaterThan(0);
+    expect(a.holdFirstGunOffDeg).toBeGreaterThan(30);
+    expect(a.gatedGunShots).toBeGreaterThanOrEqual(2);
+    expect(a.gatedGunShots).toBeLessThanOrEqual(a.gunShots);
+    expect(TURRET_WORLD_FIRE_TOL_DEG).toBe(3);
+    expect(a.holdSlewDeg).toBeGreaterThan(45);
+    expect(a.holdTurnEngagedDeg).toBeGreaterThan(45);
+    expect(a.marchTurnEngagedDeg).toBeGreaterThanOrEqual(45);
+    expect(a.flankerAlive).toBe(true);
+  });
+
+  it('the pinned hash', () => {
+    expect(turretWorldRun().hash).toBe(TURRET_WORLD_PIN);
   });
 });

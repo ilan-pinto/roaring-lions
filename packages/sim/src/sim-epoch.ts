@@ -66,6 +66,9 @@
 // golden pin, `tuning.ts` export, snapshot row or data moved, so the fingerprint stays; but shipped missions play differently (Jurf Nadi II
 // ROE 79 -> 85, the credit ladder 11168 -> 11174), so a mission save made mid-mission on an older build would resume into other play, and
 // the epoch moves, as at epoch 7. It shares epoch 8 with GH-1387 (PR 2090): one bump per promotion (the lead, 14 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 186452421 } as const;
+// Epoch 8, fingerprint 1944868384: the turret pin world (GH-1889 T2, test only) ADDED `TURRET_WORLD_PIN` and moved none, and no snapshot
+// row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `IDLE_WALL_WORLD_PIN` at epoch 7, the
+// epoch stays 8 and only the fingerprint follows the pin list (186452421 -> 1944868384). T3, the traverse itself, moves this pin and takes its own epoch.
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1944868384 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
