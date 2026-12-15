@@ -66,12 +66,17 @@
 // golden pin, `tuning.ts` export, snapshot row or data moved, so the fingerprint stays; but shipped missions play differently (Jurf Nadi II
 // ROE 79 -> 85, the credit ladder 11168 -> 11174), so a mission save made mid-mission on an older build would resume into other play, and
 // the epoch moves, as at epoch 7. It shares epoch 8 with GH-1387 (PR 2090): one bump per promotion (the lead, 14 Dec).
-// Epoch 8, fingerprint 2612166391: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Epoch 8, fingerprint 1578195692: the opening's text (GH-2076 ruling 6, option b1, copy approved by the lead 14 Dec). Two player-text fields the content
+// pin reads, because `dispatch` and `aftermath` are not among its stripped text keys: `beit_sahwan_breach`'s `dispatch` and `wadi_halam_5_depot`'s
+// `aftermath` are reworded, along with briefing, `say` and section text the pin already strips. No wave, trigger, count, timer or other play field moved, and
+// no pin, `tuning.ts` export or snapshot row: every world plays byte for byte as before, so the fingerprint follows the content (186452421 -> 1578195692)
+// and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
+// Epoch 8, fingerprint 3320621597: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
 // Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
 // both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
 // waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line. A mid-mission save of that
 // mission from an older build would resume into other rules, so the epoch moves; it shares epoch 8 with GH-2206 (one bump per promotion, the lead, 14 Dec). No golden pin, `tuning.ts` export or snapshot row moved;
-// the fingerprint follows the content pin alone (186452421 -> 2612166391).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 2612166391 } as const;
+// the fingerprint follows the content pin alone (186452421 -> 2612166391 on its own; 3320621597 merged over GH-2076's text, 1578195692).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 3320621597 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

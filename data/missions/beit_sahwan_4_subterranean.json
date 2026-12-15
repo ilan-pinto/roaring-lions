@@ -19,9 +19,9 @@
     }
   },
   "aftermath": "Four routes under Beit Sahwan, and the man who dug them came up out of the last one with his hands empty. Brigade took the file and said nothing else about it. The perimeter is ours. The enclave is not.",
-  "briefing": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the first morning. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets. Get the people out first, then take the ground he stands on and bring every route down. Those sheltering stay put until a soldier gets close enough to walk them out. Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission.",
+  "briefing": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the road was cut. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets. Get the people out first, then take the ground he stands on and bring every route down. Those sheltering stay put until a soldier gets close enough to walk them out. Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission.",
   "briefing_sections": [
-    {"id": "situation", "text": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the first morning. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets."},
+    {"id": "situation", "text": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the road was cut. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets."},
     {"id": "mission", "text": "Get the people out first, then take the ground he stands on and bring every route down."},
     {"id": "execution", "text": "Those sheltering stay put until a soldier gets close enough to walk them out."},
     {"id": "notes", "text": "Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission."}
