@@ -51,6 +51,12 @@ describe('settleAccountPicks', () => {
       legacy: {},
     });
   });
+  it('a tier above the branched one keeps its pick, as the branched tier does', () => {
+    expect(settleAccountPicks({ fx_tank: { firepower: 4 } }, { fx_tank: { firepower: 2 } }, {}, TABLE)).toStrictEqual({
+      picks: { fx_tank: { firepower: 2 } },
+      legacy: {},
+    });
+  });
   it('a unit with no upgrades entry holds nothing', () => {
     expect(settleAccountPicks({}, {}, {}, TABLE)).toStrictEqual({ picks: {}, legacy: {} });
   });
@@ -97,6 +103,14 @@ describe('settleEntitlement', () => {
     expect(Object.hasOwn(e, 'legacy')).toBe(false);
     expect(e).toStrictEqual({ tier: 3, paidTiers: 3, branch: 1 });
   });
+  it('above the branched tier, branch 2 is kept', () => {
+    expect(settleEntitlement({ tier: 4, paidTiers: 4, branch: 2 }, 3)).toStrictEqual({ tier: 4, paidTiers: 4, branch: 2 });
+  });
+  it('a branch that is not 1 or 2 is replaced by branch 1 and the marker', () => {
+    // A stored 3 is what a hand-edited or newer wallet could hold; the type cannot say it, so the cast is the point.
+    const stored = { tier: 3, paidTiers: 0, branch: 3 } as unknown as { tier: number; paidTiers: number; branch?: 1 | 2 };
+    expect(settleEntitlement(stored, 3)).toStrictEqual({ tier: 3, paidTiers: 0, branch: 1, legacy: true });
+  });
   it('with branch 2 and legacy true, it keeps both', () => {
     expect(settleEntitlement({ tier: 3, paidTiers: 0, branch: 2, legacy: true }, 3)).toStrictEqual({ tier: 3, paidTiers: 0, branch: 2, legacy: true });
   });
@@ -109,6 +123,9 @@ describe('accountPick', () => {
   it('is the stored pick at the tier, 1 or 2', () => {
     expect(accountPick({ upgrades: { fx_tank: { firepower: 3 } }, picks: { fx_tank: { firepower: 2 } } }, 'fx_tank', 'firepower', 3)).toBe(2);
     expect(accountPick({ upgrades: { fx_tank: { firepower: 3 } }, picks: { fx_tank: { firepower: 1 } } }, 'fx_tank', 'firepower', 3)).toBe(1);
+  });
+  it('is the stored pick above the tier too', () => {
+    expect(accountPick({ upgrades: { fx_tank: { firepower: 4 } }, picks: { fx_tank: { firepower: 2 } } }, 'fx_tank', 'firepower', 3)).toBe(2);
   });
   it('is undefined for a unit with no upgrades', () => {
     expect(accountPick({ upgrades: {}, picks: { fx_tank: { firepower: 2 } } }, 'fx_tank', 'firepower', 3)).toBeUndefined();
