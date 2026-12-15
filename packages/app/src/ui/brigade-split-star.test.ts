@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-// GH-1994: the garage rail's icon sign with the branch switch CLOSED (the production default): a unit holding a branched last tier and a pick still draws today's
-// star, because `kitSummary` reads `BRANCHES_OPEN` and answers no branch. The open case is `brigade-split-star-open.test.ts` (it mocks the switch).
-import { describe, expect, it } from 'vitest';
+// GH-1994: the garage rail's icon sign with the branch switch CLOSED (`BRANCHES_OPEN` mocked false; the shipped switch is open since GH-2248, and this keeps the closed path covered): a unit holding a branched last tier and a pick still draws today's
+// star, because `kitSummary` reads `BRANCHES_OPEN` and answers no branch. The open case is `brigade-split-star-open.test.ts` (the shipped switch, unmocked).
+import { describe, expect, it, vi } from 'vitest';
 import { showBrigade, type BrigadeOptions, type BrigadeUnit } from './brigade';
+
+vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: false }));
 
 const BASE_JSON = { id: 'fork_unit', hull: { hp: 100, armor: { front: 10, side: 10, rear: 10 } }, sensors: { optics: 1, sight_tiles: 7 }, weapons: [] };
 const unit: BrigadeUnit = {
@@ -47,7 +49,7 @@ function rail(picks: Record<string, Record<string, 1 | 2>>): HTMLElement {
 }
 const sign = (host: HTMLElement): HTMLElement | null => host.querySelector('.rl-garage__card[data-unit="fork_unit"] .rl-kit-icon');
 
-describe('the rail with branching shipped OFF', () => {
+describe('the rail with branching OFF (mocked closed)', () => {
   it('draws the plain kit-III star on a unit that owns a branch: no data-branch, one whole star', () => {
     const s = sign(rail({ fork_unit: { firepower: 2 } }));
     expect(s?.dataset.kit).toBe('3');

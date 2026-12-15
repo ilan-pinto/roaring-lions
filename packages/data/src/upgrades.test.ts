@@ -348,7 +348,7 @@ describe('kitLevel (garage uplift §3.1, §6: ceil(3 × owned ÷ available))', (
 // GH-1384: the branched-tier readers. The fixture is literal and inline (an oracle takes literals); the
 // guard test proper, over the stores, is packages/economy/src/branch-exclusive.test.ts.
 describe('branched tiers (GH-1384)', () => {
-  // `true` below is the branch switch passed open: the shipped default (`BRANCHES_OPEN`) is closed, tested at the end.
+  // `true` below is the branch switch passed open: the shipped default (`BRANCHES_OPEN`) is open too, tested at the end beside the closed path.
   const tank: UpgradableUnit = {
     id: 'fx_tank',
     hull: { hp: 2000, armor: { front: 600 } },
@@ -417,13 +417,25 @@ describe('branched tiers (GH-1384)', () => {
     expect(isBranchedTier(tiers[1])).toBe(false);
   });
 
-  it('closed (the shipped default), a branched tier reads its envelope whatever the pick: the old linear tier 3', () => {
-    expect(BRANCHES_OPEN).toBe(false);
+  // GH-2248: the shipped switch is now OPEN, so the closed (envelope) reading is asserted by passing `open = false`
+  // explicitly, which is what the closed path is: `tierPatch` and `applyUpgrades` take it as a trailing argument.
+  it('closed (open = false), a branched tier reads its envelope whatever the pick: the old linear tier 3', () => {
     for (const picks of [{}, { firepower: 1 }, { firepower: 2 }] as Record<string, 1 | 2>[]) {
-      const [a, p] = fire(applyUpgrades(tank, { firepower: 3 }, picks));
+      const [a, p] = fire(applyUpgrades(tank, { firepower: 3 }, picks, false));
       expect(a).toBeCloseTo(0.95, 9);
       expect(p).toBe(1625);
     }
-    expect(tierPatch((tank.upgrades?.firepower.tiers ?? [])[2], undefined)).toEqual({ 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325 });
+    expect(tierPatch((tank.upgrades?.firepower.tiers ?? [])[2], undefined, false)).toEqual({ 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325 });
+  });
+
+  it('open (the shipped default): the switch reads true, and a branched tier reads the PICK, with no pick not applied', () => {
+    expect(BRANCHES_OPEN).toBe(true);
+    const tiers = tank.upgrades?.firepower.tiers ?? [];
+    expect(tierPatch(tiers[2], 2)).toEqual({ 'weapons[0].accuracy': 0.06, 'weapons[0].penetration': 325 });
+    expect(tierPatch(tiers[2], undefined)).toBeUndefined();
+    const [, pen] = fire(applyUpgrades(tank, { firepower: 3 }, { firepower: 2 }));
+    expect(pen).toBe(1625);
+    const [, unpicked] = fire(applyUpgrades(tank, { firepower: 3 }, {}));
+    expect(unpicked).toBe(1300 + 208); // stops below the unpicked branched tier: tier 2's patch
   });
 });

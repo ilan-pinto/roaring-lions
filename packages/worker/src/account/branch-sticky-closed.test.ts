@@ -1,12 +1,15 @@
 /**
- * GH-1384 §4.4 with the branch switch as shipped (closed): the campaign PUT and the victory write dev's bytes. A body's `picks` and
+ * GH-1384 §4.4 with the branch switch CLOSED (mocked false: the shipped switch is open since GH-2248): the campaign PUT and the victory write dev's bytes. A body's `picks` and
  * `legacy` are dropped by the migration as they always were, and no pick is kept, made or marked. `branch-sticky.test.ts` holds the
  * switch open.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalCampaign } from '@lions/economy';
 import { body, member, put, revision, setup, stored, victory, walletFirepower, walletHolds } from './branch-sticky-kit';
+
+// GH-2248: the shipped switch is now OPEN; this file keeps the CLOSED path covered by mocking the one module that holds it.
+vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: false }));
 
 describe('the switch closed: the campaign write is dev\'s', () => {
   it('the switch is closed', () => {

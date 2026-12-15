@@ -1,11 +1,9 @@
 /**
- * GH-1384, the member's coin path with the branch switch FLIPPED OPEN (`vi.mock` of the one module that holds it): the spend route
+ * GH-1384, the member's coin path with the branch switch OPEN (the shipped switch, unmocked since GH-2248): the spend route
  * and the claim take a `branch` on a BRANCHED tier, and only there. A fresh branch buy is final and writes no legacy marker.
- * `branch-coin-closed.test.ts` holds the switch as shipped to dev's bytes.
+ * `branch-coin-closed.test.ts` holds the switch mocked closed, to dev's bytes.
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
 const { claim, deviceLavi, free, lavi, member, rows, setup, spend, sum, tier, walletEntitlements } = await import('./branch-coin-kit');

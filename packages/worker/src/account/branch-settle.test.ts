@@ -1,5 +1,5 @@
 /**
- * GH-1680 C9, the `BRANCHES_OPEN` prerequisites, with the switch FLIPPED OPEN (`vi.mock` of the one module that holds it, as
+ * GH-1680 C9, the `BRANCHES_OPEN` prerequisites, with the switch OPEN (the shipped switch, unmocked since GH-2248, as
  * `credit-routes-branched.test.ts` does; the shipped switch stays false, `branch-settle-closed.test.ts`):
  *   - the branch-open settle (nonce `'branches'`): a row's pre-branching top tier is settled ONCE, lazily, on the first read
  *     after open, and persisted as one journal row by the first write or guard; a second settle is a no-op on the journal;
@@ -10,9 +10,7 @@
  *     the first credits route of a start with no row).
  * Literals: the Lavi's firepower forks at tier 3, and its branched tier costs 950 credits.
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
 const { migrateRoar, parseWorld, shippedBranched, worldMissionIds } = await import('@lions/economy');

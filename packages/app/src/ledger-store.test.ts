@@ -327,11 +327,12 @@ describe('ledger store: a new campaign pays again (GH-330)', () => {
     expect(store.readAccount().campaign_paid).toEqual({ a: 310 });
   });
 
-  it('startCampaign clears the campaign record, keeps everything else, and persists version 2', () => {
+  it('startCampaign clears the campaign record, keeps everything else, and persists the current version (3 since GH-2248)', () => {
     const store = memoryLedgerStore({ [ACCOUNT_KEY]: V1, [LEDGER_KEY]: LEDGER_A });
     store.startCampaign();
     const saved = JSON.parse(store.raw(ACCOUNT_KEY)!);
-    expect(saved.version).toBe(2);
+    // GH-2248: 3, `ACCOUNT_VERSION` with branched tiers open (2 while closed). The test is about what startCampaign keeps, not the number.
+    expect(saved.version).toBe(3);
     expect(saved.campaign_paid).toEqual({});
     expect(saved.paid).toEqual({ a: 310, b: 160 });
     expect(saved.balance).toBe(470);
