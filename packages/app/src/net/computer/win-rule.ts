@@ -85,7 +85,7 @@ export interface WinFacts {
 function airOnlyLine(f: WinFacts): string {
   const s = f.airOnlySeconds ?? 0;
   if (s <= 0) return '';
-  return ` AIRCRAFT ONLY: a side whose only living units have been aircraft for ${s} s in a row loses, whatever they are armed with; a living ground unit anywhere stops that clock (a passenger aboard counts, a wounded man does not).`;
+  return ` AIRCRAFT ONLY: a side whose only living units have been aircraft for ${s} s in a row loses (both sides at once: a draw), whatever they are armed with; a living ground unit anywhere resets that clock to 0 (a passenger aboard counts, a wounded man does not).`;
 }
 
 /**

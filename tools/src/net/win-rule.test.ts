@@ -7,8 +7,8 @@ import { FogTracker } from './fog-tracker';
 import { sideView } from './view';
 import { winConditionOf } from './win-rule';
 
-const AIR_60 = ' AIRCRAFT ONLY: a side whose only living units have been aircraft for 60 s in a row loses, whatever they are armed with; a living ground unit anywhere stops that clock (a passenger aboard counts, a wounded man does not).';
-const AIR_45 = ' AIRCRAFT ONLY: a side whose only living units have been aircraft for 45 s in a row loses, whatever they are armed with; a living ground unit anywhere stops that clock (a passenger aboard counts, a wounded man does not).';
+const AIR_60 = ' AIRCRAFT ONLY: a side whose only living units have been aircraft for 60 s in a row loses (both sides at once: a draw), whatever they are armed with; a living ground unit anywhere resets that clock to 0 (a passenger aboard counts, a wounded man does not).';
+const AIR_45 = ' AIRCRAFT ONLY: a side whose only living units have been aircraft for 45 s in a row loses (both sides at once: a draw), whatever they are armed with; a living ground unit anywhere resets that clock to 0 (a passenger aboard counts, a wounded man does not).';
 
 /** Today's paragraphs at a 25-minute cap, byte for byte. */
 const ANNIHILATION = 'ANNIHILATION. You win when the enemy has no combat unit left. At the time limit (25 minutes; an arena match may stop sooner), or if no unit on either side can move, the larger surviving force value wins; equal values draw.';
