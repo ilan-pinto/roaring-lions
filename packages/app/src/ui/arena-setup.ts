@@ -340,7 +340,7 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
   // would describe the run as it was (a stale "running" re-enabled Stop).
   let asked = 0;
   let floor = 1;
-  let out: { seq: number; ac: AbortController } | null = null;
+  let out: { seq: number; ac: AbortController; deadline: unknown } | null = null;
   const poll = async (force = false): Promise<void> => {
     if (disposed) return;
     if (out !== null) {
@@ -349,11 +349,11 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
     }
     const seq = ++asked;
     const req = new AbortController();
-    const mine = { seq, ac: req };
+    const mine: { seq: number; ac: AbortController; deadline: unknown } = { seq, ac: req, deadline: null };
     out = mine;
     // Past the deadline the request is given up, as a server that did not answer is (the same words), its answer may no longer
     // paint, and the next tick may ask again even if a fetch ignores the abort.
-    const deadline = setTo(() => {
+    mine.deadline = setTo(() => {
       if (out !== mine) return;
       out = null;
       floor = Math.max(floor, seq + 1);
@@ -367,11 +367,12 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
       status = s;
       paint();
     } catch (err) {
-      // A request the page dropped (a newer one replaced it, or the page left) says nothing; one past its deadline is a server
-      // that did not answer.
-      if (!disposed && seq >= floor && !(out !== mine && req.signal.aborted) && !(err instanceof DOMException)) refused(err);
+      // A request the page dropped says nothing: a stale one (asked before a Stop, a refused Start or the answer painted after it,
+      // or given up at its deadline, which says so itself) is below `floor`, and the page that left is `disposed`. `call()` turns
+      // an abort into a SetupRefused, never a DOMException, so `floor` is what keeps "no server" off the page here.
+      if (!disposed && seq >= floor && !(err instanceof DOMException)) refused(err);
     } finally {
-      clearTo(deadline);
+      clearTo(mine.deadline);
       if (out === mine) out = null;
     }
   };
@@ -437,7 +438,7 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
     disposed = true;
     clearIv(timer);
     ac.abort();
-    out?.ac.abort();
+    if (out !== null) { clearTo(out.deadline); out.ac.abort(); }
     // The token is never left in a page that is gone.
     token.value = '';
     // GH-2523: its own root only, never the host's other nodes.

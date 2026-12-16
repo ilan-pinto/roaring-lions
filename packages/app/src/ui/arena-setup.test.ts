@@ -614,6 +614,59 @@ describe('GH-2523: one status request at a time, never an older answer painted, 
     expect(q<HTMLButtonElement>(r.host, '.rl-arena-setup__stop').disabled).toBe(true);
   });
 
+  it('a stale request aborted by the post-Stop refresh, rejecting as a real fetch does, says nothing: no "no server" after Stop', async () => {
+    const r = rig();
+    const held: { answer(body: unknown): void }[] = [];
+    const base = r.deps.fetch;
+    // As a real fetch: an abort rejects it (and call() turns that into SetupRefused(0), not a DOMException).
+    r.deps.fetch = ((url: string, init?: RequestInit) => {
+      if (url !== '/arena/api/status') return base(url, init);
+      r.calls.push({ method: 'GET', url, headers: {}, body: undefined, signal: init?.signal ?? undefined });
+      return new Promise<Response>((res, rej) => {
+        init?.signal?.addEventListener('abort', () => { rej(new DOMException('aborted', 'AbortError')); });
+        held.push({ answer: (b) => res(Response.json(b)) });
+      });
+    }) as unknown as typeof fetch;
+    showArenaSetup(r.host, r.deps);
+    await settle();
+    held[0].answer(RUNNING);
+    await settle();
+    await r.tick(); // held[1], out when Stop is pressed
+    q<HTMLButtonElement>(r.host, '.rl-arena-setup__stop').click();
+    await settle();
+    expect(held).toHaveLength(3);
+    const message = q(r.host, '.rl-arena-setup__message');
+    expect(message.textContent).toBe('');
+    expect(message.classList.contains('rl-bad')).toBe(false);
+    held[2].answer({ ...RUNNING, state: 'stopping' });
+    await settle();
+    expect(message.textContent).toBe('');
+  });
+
+  it('an answer that lands in time clears its own deadline', async () => {
+    const clearedTo: unknown[] = [];
+    let n = 0;
+    const { r, held } = heldStatus({ setTimeout: () => ++n, clearTimeout: (h) => { clearedTo.push(h); } });
+    showArenaSetup(r.host, r.deps);
+    await settle();
+    held[0].answer(IDLE);
+    await settle();
+    expect(clearedTo).toEqual([1]);
+  });
+
+  it('leaving while a status request is out aborts it and clears its deadline', async () => {
+    const timeouts: unknown[] = [];
+    const clearedTo: unknown[] = [];
+    const { r, held } = heldStatus({ setTimeout: () => { timeouts.push(timeouts.length + 1); return timeouts.length; }, clearTimeout: (h) => { clearedTo.push(h); } });
+    const dispose = showArenaSetup(r.host, r.deps);
+    await settle();
+    expect(held).toHaveLength(1);
+    expect(clearedTo).toEqual([]);
+    dispose();
+    expect(held[0].signal?.aborted).toBe(true);
+    expect(clearedTo).toEqual([1]);
+  });
+
   it('each status request has a deadline: past STATUS_DEADLINE_MS it is aborted, and the next tick asks again', async () => {
     const timeouts: { fn: () => void; ms: number }[] = [];
     const { r, held } = heldStatus({ setTimeout: (fn, ms) => { timeouts.push({ fn, ms }); return timeouts.length; }, clearTimeout: () => {} });
