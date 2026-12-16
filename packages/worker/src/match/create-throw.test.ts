@@ -9,6 +9,7 @@ import type { D1Like, Env } from '../d1';
 import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS } from '../account/test-kit';
 import { handleMatch } from './routes';
+import { ipKey } from '../rate-day';
 import { ROOM_BUDGET_KEY, ROOM_BUDGET_SCOPE, ROOM_IP_SCOPE } from './room-budget';
 
 const NOW = 1_790_000_000_000;
@@ -17,26 +18,37 @@ const IP = '203.0.113.9';
 const post = (body: unknown) => new Request(`${ORIGIN}/api/match`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': IP }, body: JSON.stringify(body) });
 const versus = { player: 'p1', callsign: 'A', build: 'b1', mode: 'versus', map: 'tel_marum' };
 
-type Answer = 'throw' | 'error' | 'ok';
+type Answer = 'throw' | 'sync-throw' | 'error' | 'ok';
 /** A rooms namespace whose create answers as `answer()` says; `throw` rejects as a reset object's stub does. */
 function world(answer: () => Answer) {
   const d = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
   let statements = 0;
-  // Every statement the create route prepares on the accounts database (the D1 budget: one invocation's queries).
-  const counting: D1Like = { prepare: (sql: string) => { statements++; return d.prepare(sql); }, batch: (ss) => d.batch(ss) };
+  let ipBumps = 0;
+  // Every statement the create route prepares on the accounts database (the D1 budget: one invocation's queries); and how
+  // many bound the address's HMAC key, so the address check above cannot pass on a row that was never written.
+  const counting: D1Like = {
+    prepare: (sql: string) => {
+      statements++;
+      const st = d.prepare(sql);
+      return { ...st, bind: (...v: unknown[]) => { if (v.includes(ROOM_IP_SCOPE) && /INSERT/i.test(sql)) ipBumps++; return st.bind(...v); } } as ReturnType<D1Like['prepare']>;
+    },
+    batch: (ss) => d.batch(ss),
+  };
   const rooms = {
     idFromName: (n: string) => n,
     get: () => ({
-      fetch: async (): Promise<Response> => {
+      // Not `async`: a `sync-throw` throws before any promise exists, as a broken binding would.
+      fetch: (): Promise<Response> => {
         const a = answer();
-        if (a === 'throw') throw new Error('Durable Object reset');
-        return new Response('', { status: a === 'error' ? 500 : 201 });
+        if (a === 'sync-throw') throw new Error('Durable Object binding broken');
+        if (a === 'throw') return Promise.reject(new Error('Durable Object reset'));
+        return Promise.resolve(new Response('', { status: a === 'error' ? 500 : 201 }));
       },
     }),
   };
   const env = { DB: {} as Env['DB'], ASSETS: { fetch: async () => new Response('') }, TICKET_SECRET: 'secret', ROOMS: rooms, ACCOUNTS: counting, ROOM_DAY_CAP: '1' } as unknown as Env;
   const count = (scope: string, key: string): number => (d.raw.prepare('SELECT n FROM rate_day WHERE scope = ? AND key = ?').get(scope, key) as { n: number } | undefined)?.n ?? 0;
-  return { env, count, statements: () => statements, reset: () => { statements = 0; } };
+  return { env, count, statements: () => statements, ipBumps: () => ipBumps, reset: () => { statements = 0; } };
 }
 
 describe('a create whose Durable Object fetch throws (GH-2514)', () => {
@@ -48,12 +60,26 @@ describe('a create whose Durable Object fetch throws (GH-2514)', () => {
     expect(first.status).toBe(502);
     expect(await first.text()).toBe('room');
     expect(w.count(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY)).toBe(0); // the total place came back
-    expect(w.count(ROOM_IP_SCOPE, IP)).toBe(0); // and the address's
+    // The address's row is keyed by its HMAC (`ipKey`), never the raw address: read it under that key, and see it was there.
+    expect(w.count(ROOM_IP_SCOPE, await ipKey('secret', IP, NOW))).toBe(0); // and the address's
+    expect(w.ipBumps()).toBe(1);
     a = 'ok';
     expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
     expect(w.count(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY)).toBe(1);
     expect(errors.mock.calls.some((c) => c[0] === 'match create: the room did not answer')).toBe(true);
     errors.mockRestore();
+  });
+
+  it('a synchronous throw from the stub takes the same path: 502, refunded, the next admitted', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let a: Answer = 'sync-throw';
+    const w = world(() => a);
+    expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(502);
+    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY)).toBe(0);
+    expect(w.count(ROOM_IP_SCOPE, await ipKey('secret', IP, NOW))).toBe(0);
+    a = 'ok';
+    expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
+    vi.restoreAllMocks();
   });
 
   it('control: a create whose object answers an error takes the same path (502, refunded, the next admitted)', async () => {

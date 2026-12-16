@@ -144,10 +144,12 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
       const c = mintCode();
       // GH-1797: the room's instance id, independent of the code; the room keeps it and every ticket for it carries it.
       const inst = mintInst();
-      const res = await rooms.get(rooms.idFromName(c)).fetch(new Request('https://room/create', {
+      const res = await (async () => rooms.get(rooms.idFromName(c)).fetch(new Request('https://room/create', {
         method: 'POST', body: JSON.stringify({ code: c, matchId: c, inst, map, build, mode, player, callsign, matchup, kind, pace, member, ...(botModel === null ? {} : { botModel }), ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }), ...(fieldWorks.on === true ? { fieldWorks: true } : {}) }),
-      })).catch((e: unknown): null => {
-        // GH-2514: an object that throws (overloaded, reset) made no room, exactly as one that answered an error: same path.
+      })))().catch((e: unknown): null => {
+        // GH-2514: an object that throws (overloaded, reset; a synchronous throw too, through the async wrapper) gave no room
+        // we can hand out, so it takes the error answer's path. It may have written something before it threw: refunding is
+        // still right, at worst one place under-counted per event, never one over.
         console.error('match create: the room did not answer', e);
         return null;
       });
