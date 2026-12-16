@@ -921,6 +921,135 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
   });
 });
 
+describe('openRoom: the POST and the first lobby have a deadline (GH-2517)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const deps = (over: Partial<OpenDeps> = {}): OpenDeps => ({
+    fetch: noSocket as never, origin: 'http://x', openSocket: noSocket, store: { getItem: () => 'pid-d', setItem: () => {} }, session: memory(), ...over,
+  });
+  /** A POST that never answers, as a real fetch does: it rejects only when its signal aborts. */
+  const hanging = () => {
+    const signals: AbortSignal[] = [];
+    const f = ((_url: string, init?: RequestInit) => new Promise((_, reject) => {
+      const s = init?.signal;
+      if (s) { signals.push(s); s.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }
+    })) as unknown as typeof fetch;
+    return { f, signals };
+  };
+  const created = (async () => Response.json({ code: 'ABCDEF', seat: 0, ticket: 'tk-d' }, { status: 201 })) as unknown as typeof fetch;
+  /** A socket that can never open: every one the transport makes is closed by the network, so it reconnects each second. */
+  const neverOpens = () => {
+    const socks: ReturnType<typeof fakeSocket>[] = [];
+    const open = () => { const s = fakeSocket(); socks.push(s); return s; };
+    const drop = () => { const s = socks[socks.length - 1] as unknown as { onclose: null | ((e: { code: number }) => void) }; s.onclose?.({ code: 1006 }); };
+    return { socks, open, drop };
+  };
+  const settle = <T>(p: Promise<T>) => {
+    const out: { done: boolean; value?: T; err?: unknown } = { done: false };
+    p.then((v) => { out.done = true; out.value = v; }, (e: unknown) => { out.done = true; out.err = e; });
+    return out;
+  };
+
+  it('a POST with no answer is refused as failed at 10 s, and its request is aborted', async () => {
+    vi.useFakeTimers();
+    const { f, signals } = hanging();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: f })));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.done).toBe(true);
+    expect(r.err).toBeInstanceOf(RoomRefused);
+    expect((r.err as RoomRefused).reason).toBe('failed');
+    expect((r.err as RoomRefused).message).toBe('match create failed: no answer within 10000 ms');
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a join whose POST has no answer is refused as failed too', async () => {
+    vi.useFakeTimers();
+    const r = settle(openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'B' }, 'b', deps({ fetch: hanging().f })));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((r.err as RoomRefused).reason).toBe('failed');
+  });
+
+  it('a POST answered 201 whose body never arrives is refused as failed at the same deadline', async () => {
+    vi.useFakeTimers();
+    const stalled = (async () => new Response(new ReadableStream({ start() { /* never enqueues, never closes */ } }), { status: 201 })) as unknown as typeof fetch;
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: stalled })));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((r.err as RoomRefused).reason).toBe('failed');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaving during the POST, before its deadline, is still aborted and not failed', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: hanging().f, signal: ac.signal })));
+    await vi.advanceTimersByTimeAsync(5_000);
+    ac.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.done).toBe(true);
+    expect(r.err).not.toBeInstanceOf(RoomRefused);
+    expect((r.err as DOMException).name).toBe('AbortError');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a socket that never opens is refused as failed at 15 s, and the transport is closed with no reconnect left', async () => {
+    vi.useFakeTimers();
+    const net = neverOpens();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: created, openSocket: net.open })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(net.socks).toHaveLength(1);
+    // The transport reconnects each second while the socket cannot open: the wait keeps going until the deadline.
+    for (let s = 0; s < 14; s++) { net.drop(); await vi.advanceTimersByTimeAsync(1_000); }
+    expect(r.done).toBe(false);
+    expect(net.socks.length).toBeGreaterThan(10);
+    net.drop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(r.done).toBe(true);
+    expect(r.err).toBeInstanceOf(RoomRefused);
+    expect((r.err as RoomRefused).reason).toBe('failed');
+    expect((r.err as RoomRefused).stale).toBe(false);
+    // Closed: no reconnect timer, and no socket opened after the refusal.
+    expect(vi.getTimerCount()).toBe(0);
+    const opened = net.socks.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(net.socks).toHaveLength(opened);
+  });
+
+  it('leaving while the socket cannot open, before the deadline, is still aborted and not failed', async () => {
+    vi.useFakeTimers();
+    const net = neverOpens();
+    const ac = new AbortController();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: created, openSocket: net.open, signal: ac.signal })));
+    await vi.advanceTimersByTimeAsync(0);
+    for (let s = 0; s < 5; s++) { net.drop(); await vi.advanceTimersByTimeAsync(1_000); }
+    ac.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.done).toBe(true);
+    expect(r.err).not.toBeInstanceOf(RoomRefused);
+    expect((r.err as DOMException).name).toBe('AbortError');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a lobby that arrives before the deadline resolves, and leaves no deadline running', async () => {
+    vi.useFakeTimers();
+    const sock = fakeSocket();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: created, openSocket: () => sock })));
+    await vi.advanceTimersByTimeAsync(14_000);
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'A', connected: true, ready: false }], you: 0, map: 'tel_marum' }) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.done).toBe(true);
+    expect(r.err).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(r.err).toBeUndefined();
+  });
+});
+
 describe('requestAdvisorTicket (N4a Task 9, decision D1)', () => {
   const asking = (status: number, body: unknown = { ticket: 'adv-tk' }) => {
     const calls: { url: string; init: RequestInit }[] = [];
