@@ -3057,6 +3057,10 @@ export class ThreeRenderer implements Renderer {
   /** Garrison floor caps: a slab under the troops of a cut building whose mesh models no floor at the top-floor height. Scene children, never clone children (the cut skin would re-skin them). */
   private readonly garrisonFloors = new Map<number, THREE.Mesh>();
   private readonly garrisonFloorGroup = new THREE.Group();
+  /** GH-1869: the buildings that want a floor cap this frame, refilled by `placeGarrisonStations`; a field, so no frame allocates one. */
+  private readonly garrisonFloorsWanted = new Set<number>();
+  /** GH-1869: the empty want, for every caller that takes all the caps down (never written to). */
+  private static readonly NO_GARRISON_FLOORS: ReadonlySet<number> = new Set<number>();
   /** World Y lift of each garrisoned unit drawn in a CUT building: its top floor (`placeGarrisonStations`). Empty when nothing is cut. */
   private readonly garrisonStationLift = new Map<number, number>();
   private readonly cutTriggers: CutTrigger[] = [];
@@ -4819,7 +4823,9 @@ export class ThreeRenderer implements Renderer {
     this.keptWallByStructure.clear();
     this.topFloorByStructure.clear();
     this.garrisonStationLift.clear();
-    this.syncGarrisonFloors(new Set());
+    this.syncGarrisonFloors(ThreeRenderer.NO_GARRISON_FLOORS);
+    // GH-1869: the group itself leaves the scene too (empty by now: the line above disposed its caps).
+    this.garrisonFloorGroup.removeFromParent();
     this.cutaway.clear();
     this.garrisonStationAt.clear();
     this.garrisonCutTriggers = [];
@@ -13336,7 +13342,7 @@ export class ThreeRenderer implements Renderer {
     if (triggers.length === 0 && this.cutaway.size === 0 && this.buildingCuts.size === 0) {
       this.garrisonStationAt.clear();
       this.garrisonStationLift.clear();
-      this.syncGarrisonFloors(new Set());
+      this.syncGarrisonFloors(ThreeRenderer.NO_GARRISON_FLOORS);
       this.demoteIdleClones();
       return;
     }
@@ -13471,7 +13477,8 @@ export class ThreeRenderer implements Renderer {
   private placeGarrisonStations(): void {
     this.garrisonStationAt.clear();
     this.garrisonStationLift.clear();
-    const capped = new Set<number>();
+    const capped = this.garrisonFloorsWanted;
+    capped.clear();
     if (this.buildingCuts.size === 0) {
       this.syncGarrisonFloors(capped);
       return;
@@ -17842,10 +17849,10 @@ export class ThreeRenderer implements Renderer {
    * make a box disappear, only to make one appear correctly shaped
    * elsewhere) when this structure had one (un-arted only, see
    * `structureBoxes`'s own doc comment), then flags a full `rebuildTerrain`
-   * for the ground/scatter/grove retessellation ANY structure's death owes:
-   * those three layers read every LIVE structure's raw `blocked` state
+   * for the ground/scatter retessellation ANY structure's death owes:
+   * those layers read every LIVE structure's raw `blocked` state
    * UNCONDITIONALLY, arted or not (`composeTerrain`'s own comment; the
-   * `underBuilding` ground wash and scatter/grove's own "skip blocked
+   * `underBuilding` ground wash and scatter's own "skip blocked
    * tiles" branches all read `sim.blocked` directly, never `structureBoxes`
    * or `structureFootprintTiles`), and have no per-structure invalidation
    * of their own (see this module's own `dirty.ts` top comment). Death is a
@@ -18400,9 +18407,9 @@ export function composeTerrainFrom(
   const ground = groundTiled?.mesh ?? NO_MESH;
   const scatter = scatterTiled?.mesh ?? NO_MESH;
   // Grove tiles draw real tree meshes from `decor-place.ts`'s `tree` family,
-  // in the decor batch (ground Task 7). `buildGroves` is not called; ground
-  // plan 2, Task 7 retired the empty `groves` layer this used to return and
-  // the wind material that drew it. `grove.ts` itself stays (R-11).
+  // in the decor batch (ground Task 7). Ground plan 2, Task 7 retired the
+  // empty `groves` layer this used to return and the wind material that drew
+  // it, and GH-2257 deleted the procedural builder (`grove.ts`) itself.
 
   const footprints = walkStructureFootprints(sim);
   const residualInput: TerrainInput = { ...input, blocked: withoutLiveStructures(sim, footprints) };

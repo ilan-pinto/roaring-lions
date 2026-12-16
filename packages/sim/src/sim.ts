@@ -8158,11 +8158,19 @@ export class Sim {
           // and yahalom_squad carries mark_tunnel with sight 8
           // (stepDetection runs before stepTunnelCharge inside a tick, and
           // tunnels.test.ts's "live visibility" suite pins the lone-team
-          // charge). A carrier with EVERY line to its route blocked is not
-          // covered by a test and would stall — clock held below
-          // identified — rather than complete, with no player cue yet. A
-          // handover CAN also lapse mid-walk — accepted: the team re-finds
-          // the route itself as it closes to within its own sight of it.
+          // charge). A carrier with EVERY line to its route blocked holds
+          // nothing and works on the handover alone, and the hysteresis
+          // decides it: the state stays identified until the contact falls
+          // below LOST_AT (~322 ticks from the handover), not IDENTIFIED_AT
+          // (~71). Its charge completes if the walk plus the 160 charge
+          // ticks fits inside those ~322; otherwise the clock is zeroed
+          // part-way when the route is lost, with no player cue yet. An
+          // order given after the loss (scripted only: tunnelAt offers the
+          // route to the player at identified alone) never runs, its clock
+          // held at 0. The same suite pins both ends ("a carrier blind to
+          // its route", GH-2452). A handover CAN also lapse mid-walk —
+          // accepted: the team re-finds the route itself as it closes to
+          // within its own sight of it.
           this.tnContact[k] = fx.mul(this.tnContact[k], CONTACT_DECAY);
         }
         const c = this.tnContact[k];

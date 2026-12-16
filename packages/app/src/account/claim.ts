@@ -37,6 +37,19 @@ export interface BuiltClaim {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
+/** An inventory entry finishClaim can read: a device id and one of the two statuses (GH-2519). */
+const isItem = (v: unknown): v is InventoryItem => isRecord(v) && typeof v.deviceId === 'string' && (v.status === 'stored' || v.status === 'rejected');
+/** The server state finishClaim writes to the cache: the shape `readCache` (cache.ts) accepts back (GH-2519). */
+const isStateShape = (v: unknown): boolean => isRecord(v) && isRecord(v.wallet) && Array.isArray(v.slots) && (v.campaign === null || isRecord(v.campaign));
+/**
+ * GH-2519: a 200 the claim can be finished from. `slots` is an array of items, `campaign` an item or null, and `state` what
+ * `readCache` reads back (a wallet object, a slots array, a campaign object or null). Anything else (a 200 whose body is not JSON comes back as body null) is NOT a result: the server may still have
+ * stored the claim, so the caller treats it as a status-0 answer.
+ */
+function isClaimResult(v: unknown): v is ClaimResult {
+  return isRecord(v) && Array.isArray(v.slots) && v.slots.every(isItem) && (v.campaign === null || isItem(v.campaign)) && isStateShape(v.state);
+}
+
 /** True when the device holds anything a claim would move: a campaign key or the save slots. */
 export function hasGuestProgress(store: LedgerStore): boolean {
   const s = store.snapshotCampaign();
@@ -342,6 +355,7 @@ export async function runClaim(o: RunClaimOptions): Promise<ClaimOutcome> {
       clearClaiming(o.storage);
       return 'kept';
     }
+    if (!isClaimResult(r.body)) return 'retry'; // as status 0: the marker stays, since the claim may be stored (GH-2519)
     const fin = await finishClaim({ result: r.body, sent: built.sent, damaged: built.damaged, storage: o.storage, snapshot, now });
     if (fin !== 'stale') return fin;
     // A new id for the same device; the marker is rewritten by the next beginClaim.

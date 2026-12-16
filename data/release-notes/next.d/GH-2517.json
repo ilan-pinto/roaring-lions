@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Opening or joining a versus room no longer waits forever when the room cannot be reached: it says so, and you can try again."]
+}

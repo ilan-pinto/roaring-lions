@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Changing a key in Controls now waits for the real key, instead of binding Shift, Ctrl or an accent key pressed on the way to it."]
+}

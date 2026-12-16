@@ -58,6 +58,18 @@ describe('ledgerLine', () => {
   });
 });
 
+describe("the header's sample line is what ledgerLine prints (GH-2447)", () => {
+  it('reads the sample from the file header and matches ledgerLine on the same literal inputs: 2 red, 29 green, 7 days to 2026-11-15', () => {
+    const header = readFileSync(new URL('./main-red-share.ts', import.meta.url), 'utf8').split('\n');
+    const samples = header.filter((l) => l.startsWith('//   CI red share on main,'));
+    expect(samples).toHaveLength(1);
+    const sample = (samples[0] ?? '').slice('//   '.length);
+    expect(sample).toBe(ledgerLine({ red: 2, green: 29, ignored: 0, share: 2 / 31 }, Date.parse('2026-11-15T12:00:00Z'), 7));
+    // The literal it must be, so a change to ledgerLine and the header together still shows here.
+    expect(sample).toBe('CI red share on main, 7 days to 2026-11-15: 2 of 31 finished `ci` runs red (6.5%; target under 3%, over).');
+  });
+});
+
 describe('utcDays', () => {
   it('lists each UTC date from the first day to the last, inclusive', () => {
     expect(utcDays(Date.parse('2026-11-08T23:59:00Z'), Date.parse('2026-11-10T00:01:00Z'))).toEqual(['2026-11-08', '2026-11-09', '2026-11-10']);
