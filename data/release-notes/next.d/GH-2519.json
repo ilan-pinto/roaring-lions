@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Moving your progress to your account tries again when the server's answer cannot be read, instead of stopping with saving paused."]
+}

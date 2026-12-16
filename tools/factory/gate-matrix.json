@@ -20,6 +20,11 @@
       "cost": 5,
       "where": "any"
     },
+    "sim-epoch": {
+      "cmd": "npx vitest run tools/src/sim_epoch.test.ts",
+      "cost": 6,
+      "where": "any"
+    },
     "lint": {
       "cmd": "pnpm lint",
       "cost": 10,
@@ -96,6 +101,104 @@
         "validate:data"
       ],
       "why": "CLAUDE.md: content is JSON validated against data/schemas"
+    },
+    {
+      "glob": "data/units/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/structures.json",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/maps/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/missions/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/formations/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/doctrines/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/versus/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/difficulty/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/challenges/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/computer/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "data/layouts/**",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
+      "glob": "packages/sim/src/tuning.ts",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: tuning exports fold into the sim epoch fingerprint by value"
+    },
+    {
+      "glob": "packages/sim/src/determinism.test.ts",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the golden pins fold into the sim epoch fingerprint"
+    },
+    {
+      "glob": "packages/sim/src/sim-epoch.ts",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the epoch record and its history line are what sim_epoch.test.ts checks"
     },
     {
       "glob": "packages/app/src/ui/**",

@@ -31,12 +31,22 @@ permissions:
   # keys a check's newest run on, so another workflow's job of the same name cannot stand in for ci.yml's.
   actions: read
 
-concurrency:
-  group: factory-gatekeeper-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
+# Concurrency is per JOB, and the approval has its own group (GH-2403). GitHub keeps at most one pending run in a group
+# and cancels the older pending one when a newer one queues, so with every event of a PR in one group a pending approval
+# run was lost to any later label or edit. Now an event that cannot concern an approval (its label is not
+# factory:approved and the PR's labels in the payload do not carry it) starts no job; every event type stays admitted
+# whenever the PR carries the label, so a push, draft or edit on an approved PR still reaches decide() to withdraw it.
+# The factory:approved `labeled` event queues in factory-gatekeeper-approval-<PR>, which no other event enters; the rest
+# share factory-gatekeeper-<PR>, serialised as before. A run of the shared group may now overlap an approval run: it
+# never merges (only the labelling event can), and the merge stays pinned to the labelled sha (expectedHeadOid).
+# No workflow-level group: a run whose only job is skipped would still enter it.
 
 jobs:
   gatekeeper:
+    if: github.event.label.name == 'factory:approved' || contains(github.event.pull_request.labels.*.name, 'factory:approved')
+    concurrency:
+      group: ${{ github.event.action == 'labeled' && github.event.label.name == 'factory:approved' && format('factory-gatekeeper-approval-{0}', github.event.pull_request.number) || format('factory-gatekeeper-{0}', github.event.pull_request.number) }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -783,16 +783,40 @@ describe('review F4: every outside await is bounded and fails closed', () => {
     expect(lastOf(B.ws, 'closed')?.reason).toBe('unavailable');
     expect(q.state.storage.dump().offer).toEqual([]);
   });
-  it('a hung /state for a busy member is closed{busy} within the timeout', async () => {
-    const q = await makeQueue();
+  /** GH-2570: real macrotasks (setTimeout is faked) until the join has made its /state call, which is the same synchronous step
+   *  that arms its timeout (`fetchState` -> `withTimeout`). One macrotask was a guess: the join hashes the member first
+   *  (`crypto.subtle`, on the thread pool), and under load that took longer, the timeout was armed after the flush, and the
+   *  test read no `closed`. Bounded, and it says so if the call never comes. */
+  async function untilStateCall(q: Queue, before: number): Promise<void> {
+    for (let i = 0; i < 500 && q.rooms.stateCalls.length === before; i++) await new Promise((r) => setImmediate(r));
+    expect(q.rooms.stateCalls.length, 'the join never reached its /state').toBe(before + 1);
+  }
+  async function hungBusyRejoin(q: Queue): Promise<unknown> {
     const { B } = await pairAccepting(q);
     await q.send(B.ws, { t: 'accept' });
     q.rooms.setHangState(true);
     let again: Awaited<ReturnType<typeof q.join>> | null = null;
+    const before = q.rooms.stateCalls.length;
     void q.join(1).then((c) => { again = c; });
-    await new Promise((r) => setImmediate(r));   // let the join reach its /state (real macrotask: setTimeout is faked)
+    await untilStateCall(q, before);
     await flush(2500);
-    expect(lastOf((again as unknown as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason).toBe('busy');
+    return again === null ? undefined : lastOf((again as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason;
+  }
+  it('a hung /state for a busy member is closed{busy} within the timeout', async () => {
+    expect(await hungBusyRejoin(await makeQueue())).toBe('busy');
+  });
+  it('the same when hashing is slow, as under load (GH-2570: the wait is for the /state call, not one macrotask)', async () => {
+    const q = await makeQueue();
+    const sign = crypto.subtle.sign.bind(crypto.subtle);
+    const spy = vi.spyOn(crypto.subtle, 'sign').mockImplementation(async (...a: Parameters<typeof crypto.subtle.sign>) => {
+      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+      return sign(...a);
+    });
+    try {
+      expect(await hungBusyRejoin(q)).toBe('busy');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
