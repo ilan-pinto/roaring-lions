@@ -74,7 +74,7 @@ import { challengeDifference, withChallengeFlags } from '@lions/economy/challeng
 import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { brigadeBody, CampaignUnreadable, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade } from './campaign';
+import { brigadeBody, CampaignUnreadable, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade, STORAGE_BODY, STORAGE_STATUS } from './campaign';
 import { creditsFactsOf, creditsViewOf, isDeviceClaimTaken, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
 import { seedPreview } from './credit-migrate';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
@@ -128,7 +128,8 @@ function parseClaim(raw: unknown): ClaimIn | 'op_id' | 'body' {
  * not read back (not JSON, or JSON that is not an object: null, 42, "x", []) is reported, never replaced: a JSON 500
  * `storage`, thrown as an `OpReject`, so `budgetedOp` writes nothing and stores no answer, and the route sends it with the
  * session cookie. The claim is not in the app's sync loop: the app reads a 500 as `retry` (`runClaim`), which the profile
- * panel shows as its Retry button; a 500 is the convention GH-2482 set for a stored row that does not read back.
+ * panel shows as its Retry button. The status and body are GH-2482's own constants (`STORAGE_STATUS`, `STORAGE_BODY`,
+ * campaign.ts), the one answer for a stored row that does not read back.
  */
 function storedClaimResult(text: string, memberId: string, deviceId: string): Record<string, unknown> {
   let parsed: unknown;
@@ -142,7 +143,7 @@ function storedClaimResult(text: string, memberId: string, deviceId: string): Re
   if (why !== null) {
     // What went wrong and the row's length only: a JSON.parse message quotes the stored text, which is the member's data.
     console.error('device_claim result does not read back', memberId, deviceId, why, text.length);
-    throw new OpReject(500, { error: 'storage' });
+    throw new OpReject(STORAGE_STATUS, STORAGE_BODY);
   }
   return parsed as Record<string, unknown>;
 }
