@@ -93,16 +93,23 @@ export function showArenaWatch(host: HTMLElement, deps: ArenaWatchDeps): Dispose
     onEnd: () => { read(); },
   });
 
+  /** The stage elements this screen put in `host`: its disposer removes these and nothing else (GH-2524). */
+  const stages = new Set<HTMLElement>();
   let stopWatch: Disposer = () => {};
   if (deps.key !== null) {
     const key = deps.key;
     stopWatch = runWatch({
       fetchLive: (): Promise<Live> => fetchLive({ fetch: deps.fetch, key }),
-      boot: async (live, hooks) => {
+      boot: async (live, hooks, signal) => {
         const ac = new AbortController();
+        // GH-2524: the watch disposed mid-boot aborts this boot too, so the battlefield opens no socket.
+        if (signal.aborted) ac.abort();
+        else signal.addEventListener('abort', () => ac.abort(), { once: true });
         const stage = document.createElement('div');
         stage.className = 'rl-arena-stage';
         host.appendChild(stage);
+        stages.add(stage);
+        const drop = (): void => { stage.remove(); stages.delete(stage); };
         handle = null;
         reading = null;
         const spectate: SpectateRequest = {
@@ -115,11 +122,11 @@ export function showArenaWatch(host: HTMLElement, deps: ArenaWatchDeps): Dispose
           return () => {
             ac.abort();
             handle = null;
-            try { dispose(); } finally { stage.remove(); }
+            try { dispose(); } finally { drop(); }
           };
         } catch (err) {
           ac.abort();
-          stage.remove();
+          drop();
           throw err;
         }
       },
@@ -140,6 +147,7 @@ export function showArenaWatch(host: HTMLElement, deps: ArenaWatchDeps): Dispose
     clearIv(timer);
     stopWatch();
     strip.dispose();
-    host.replaceChildren();
+    for (const stage of stages) stage.remove();
+    stages.clear();
   };
 }

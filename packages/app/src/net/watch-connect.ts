@@ -102,20 +102,39 @@ export interface FetchLiveDeps {
   signal?: AbortSignal;
 }
 
+/** How long one poll may take, answer body included (GH-2524). Past it the request is aborted and the poll is no
+ *  answer (`WatchRefused(0)`), so the loop schedules the next one: a request that hangs never stops the watch. */
+export const LIVE_FETCH_DEADLINE_MS = 5_000;
+
 /** One poll. Throws `WatchRefused` for a non-200 or an answer that is not a live response. */
 export async function fetchLive(deps: FetchLiveDeps): Promise<Live> {
-  let res: Response;
+  // GH-2524: the request carries its own signal, aborted by the caller's or by the deadline, and races the deadline.
+  const ctl = new AbortController();
+  const onOuter = (): void => ctl.abort();
+  if (deps.signal?.aborted === true) ctl.abort();
+  deps.signal?.addEventListener('abort', onOuter, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    // Rejected BEFORE the abort, so the deadline wins the race.
+    timer = setTimeout(() => { reject(new WatchRefused(0)); ctl.abort(); }, LIVE_FETCH_DEADLINE_MS);
+  });
   try {
-    res = await deps.fetch('/arena/api/live', { method: 'GET', headers: { 'x-arena-token': deps.key }, cache: 'no-store', ...(deps.signal ? { signal: deps.signal } : {}) });
-  } catch {
-    throw new WatchRefused(0);
+    let res: Response;
+    try {
+      res = await Promise.race([deps.fetch('/arena/api/live', { method: 'GET', headers: { 'x-arena-token': deps.key }, cache: 'no-store', signal: ctl.signal }), late]);
+    } catch {
+      throw new WatchRefused(0);
+    }
+    if (res.status !== 200) throw new WatchRefused(res.status);
+    let body: unknown;
+    try { body = await Promise.race([res.json(), late]); } catch { throw new WatchRefused(0); }
+    const live = parseLive(body);
+    if (live === null) throw new WatchRefused(0);
+    return live;
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', onOuter);
   }
-  if (res.status !== 200) throw new WatchRefused(res.status);
-  let body: unknown;
-  try { body = await res.json(); } catch { throw new WatchRefused(0); }
-  const live = parseLive(body);
-  if (live === null) throw new WatchRefused(0);
-  return live;
 }
 
 export interface ConnectWatchDeps {
