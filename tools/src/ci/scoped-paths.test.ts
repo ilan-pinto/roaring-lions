@@ -69,8 +69,9 @@ describe('guard 1: every file in the static import closure of what the job runs,
     const missed = files.filter((f) => !scopeRuns(key, [f]));
     expect(missed, `${key}: these files are read by the job but would not run it; add them to the \`${key}\` list of the \`filter\` step`).toEqual([]);
   });
-  it('the heldout and sim closures resolve every import (nothing they read escapes the walk)', () => {
-    for (const key of ['heldout', 'simgates'] as const) expect(importClosure(SCOPES[key].entries).unresolved, key).toEqual([]);
+  // GH-2548 (8): memory too, which this once left out; its closure runs through the app's vite config.
+  it.each(KEYS)('the %s closure resolves every import (nothing it reads escapes the walk)', (key) => {
+    expect(importClosure(SCOPES[key].entries).unresolved, key).toEqual([]);
   });
   it('every entry file exists', () => {
     for (const key of KEYS) for (const e of SCOPES[key].entries) expect(existsSync(new URL(`../../../${e}`, import.meta.url)), e).toBe(true);
