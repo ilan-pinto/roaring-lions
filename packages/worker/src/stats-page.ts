@@ -87,7 +87,7 @@ const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s??'').replace(/[&<>"]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=(n,d=1)=>n==null?'—':Number(n).toFixed(d);
 const qs=()=>{const p=new URLSearchParams({range:$('range').value,who:$('who').value});if($('tester').value)p.set('tester',$('tester').value);return p};
-const get=(path,p=qs())=>fetch('/stats/api/'+path+'?'+p).then((r)=>r.json());
+const get=(path,p=qs())=>fetch('/stats/api/'+path+'?'+p).then((r)=>r.ok?r.json():Promise.reject(new Error('stats '+path+': '+r.status)));
 const getOr=(path,fallback)=>Promise.resolve().then(()=>get(path)).catch(()=>fallback);
 const table=(el,head,rows)=>{el.innerHTML='<tr>'+head.map((h)=>'<th>'+h+'</th>').join('')+'</tr>'+rows.join('')};
 const VERBS=${JSON.stringify(TELEMETRY_ORDER_VERBS)};
