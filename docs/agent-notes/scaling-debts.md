@@ -178,6 +178,38 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   (`trailStrengthFor`), on top of detection's existing O(N²) — and `markerSeeingRoute`
   is the same shape again for `mark_tunnel` carriers, though it stops scanning a
   route once identified. At the largest authored
-  mission (65 units) that is ~10⁵ extra array probes a tick — immaterial now, real at the
-  GDD's 300-unit target, and it wants staggering at the same time detection does.
+  mission (65 units) that is ~10⁵ extra array probes a tick.
   `drawTrail` is O(width × height × routes) at 5 Hz and belongs in the same sweep.
+  **Measured (GH-2377, 15 Dec 2026), a measurement, not a rule.** `npx tsx src/perf/tunnel-scan-cost.ts`
+  (run in `tools/`) wraps both scans on the Sim instance from outside, with no sim edit.
+  - **The world.** `three-units.ts`'s: `beit_sahwan_outskirts` with its 4 authored routes, the sandbox
+    roster (`recon_drone` carries `mark_tunnel`) and seed 20260827. Each run is 20 warmup plus 200
+    timed ticks, over 3 replicates; the wrapped and bare runs end on the same hash.
+  - **Two worlds, because the trail scan has two costs.**
+    - **none** is the map as shipped. Three routes are `pre_dug` and nothing digs the fourth, so the
+      trail grid is empty and every call takes the no-spoil skip: the window probe alone.
+    - **spoil** is a fixture and the upper bound on spoil, not on placement (the force is parked in rings; a spread force puts other route tiles in its windows). Every tile under every route (44 tiles) is written to
+      `TRAIL_MAX` before each tick, as if every route had just been dug its whole length. Each unit then
+      pays a Set lookup and a line-of-sight ray per route tile in its window.
+  - **The machine.** An Apple M5 Pro (18 cores), Node 26, CPU only, at load average 4.5-9.3 (1 min).
+    Quote the shares, not the microseconds.
+
+  | world | living at start | tick mean | trail scan mean / p95 | trail share | marker scan mean / p95 | marker share |
+  |---|---|---|---|---|---|---|
+  | none | 65 | 0.15-0.16 ms | 57-64 / 64-84 µs | 37-41% | 14-17 / 22-39 µs | 9-10% |
+  | none | 152 | 0.51-0.55 ms | 106-117 / 135-167 µs | 20-23% | 15-22 / 22-43 µs | 3-4% |
+  | none | 299 | 1.60-1.73 ms | 205-212 / 258-280 µs | 12-13% | 25-34 / 38-48 µs | 1.5-2.0% |
+  | spoil | 65 | 0.25-0.44 ms | 170-244 / 201-328 µs | 65-66% | 13-29 / 17-47 µs | 5-8% |
+  | spoil | 152 | 0.74-0.95 ms | 350-408 / 475-602 µs | 46-47% | 21-30 / 34-48 µs | 3% |
+  | spoil | 299 | 2.11-2.31 ms | 725-811 / 960-1083 µs | 34% | 33-41 / 41-59 µs | 1.6-1.7% |
+
+  - **Against the budget.** At 300 the trail scan is about 0.4% of the 50 ms budget with no spoil, and
+    about 1.5-1.6% with every route fresh. The marker scan is under 0.1%.
+  - **Against the tick.** The trail scan grows about linearly with the force, one sight-square window
+    per living unit of the side per route reaching it. Its share of the tick falls as the force grows,
+    because detection's O(N²) grows faster. With spoil it is still a third of the tick at 300.
+  - **One side only.** The split is by side, every tick: KDF's `recon_drone` sees all 4 routes, so KDF
+    never reaches the trail scan, and Sarim trail-scans all 4. That is the "4 calls a tick" in the
+    output. A mission where neither side holds a carrier near a route about doubles the trail cost.
+  - **Unmeasured:** more routes (cost is linear in routes; `sim-scaling.ts --stress-routes` pads to 16),
+    and a force spread over the map rather than parked in rings.
