@@ -20,7 +20,7 @@
  * WHAT IT DOES NOT HOLD. No player id, callsign, room code or match id: `scrubbedConfig` replaces them (none of them reaches the
  * sim, and the test proves the replay's hash is the same with and without them), and the two labels are the factions.
  */
-import { matchCapTicksOf, type Frame, type MatchConfig, type Stamped } from '@lions/net';
+import { matchCapTicksOf, OFFLINE_MATCH_CODE, type Frame, type MatchConfig, type Stamped } from '@lions/net';
 import { REPLAY_FILE_VERSION, REPLAY_MAX_TICKS, checkCount, serializeReplay, sparseFrames, type ReplayChecks, type ReplayDigest, type ReplayFile, type ReplayHeader, type SparseFrame } from './replay-file';
 
 export class RecorderError extends Error {
@@ -30,11 +30,16 @@ export class RecorderError extends Error {
   }
 }
 
-/** The config with every field that names a person or a room replaced by a fixed word. None of them is read by the sim. */
+/** The config with every field that names a person or a room replaced by a fixed word. None of them is read by the sim.
+ *  GH-2362: an offline match whose human seat fields Store specials keeps its fixed offline word (`OFFLINE_MATCH_CODE`, which
+ *  names no person and no room) instead, because the world fields those specials only under it (`offlineSpecialsAllowed`): a
+ *  replay scrubbed to `REPLAY` would be refused by `validateConfig`, and rebuilt without them would part at the first build. Every
+ *  other match, an offline one with no special included, is scrubbed exactly as before. */
 export function scrubbedConfig(config: MatchConfig): MatchConfig {
   const c = structuredClone(config);
-  c.matchId = 'replay';
-  c.code = 'REPLAY';
+  const fieldsSpecials = c.seats.some((s) => s.unlocks.length > 0);
+  c.matchId = fieldsSpecials ? OFFLINE_MATCH_CODE : 'replay';
+  c.code = fieldsSpecials ? OFFLINE_MATCH_CODE : 'REPLAY';
   c.seats[0] = { ...c.seats[0], player: 'seat-0', callsign: 'Seat 0' };
   c.seats[1] = { ...c.seats[1], player: 'seat-1', callsign: 'Seat 1' };
   return c;

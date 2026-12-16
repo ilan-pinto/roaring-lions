@@ -44,10 +44,14 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
   const lead = document.createElement('p');
   lead.className = 'rl-dim';
   lead.textContent = t('skirmish.lead');
+  // GH-2362 (the lead's ruling of 15 Dec 2026): owned Store specials join the KDF camp menu here, and in no room. HOLD FOR LEAD: copy.
+  const specials = document.createElement('p');
+  specials.className = 'rl-dim rl-skirmish__specials';
+  specials.textContent = t('skirmish.specials');
   const msg = document.createElement('p');
   msg.className = 'rl-skirmish__msg';
   msg.setAttribute('role', 'status');
-  p.body.append(lead, msg);
+  p.body.append(lead, specials, msg);
 
   // GH-2202 (Multiplayer B2b): the computer's level, one of three, chosen before the map and side. A radio group, so a keyboard walks it.
   let level: ComputerLevel = DEFAULT_SKIRMISH_LEVEL;

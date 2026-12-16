@@ -112,3 +112,13 @@ describe('the skirmish setup offers the computer level', () => {
     expect(playComputer).toHaveBeenLastCalledWith(expect.objectContaining({ map: 'wadi_tarfan', matchup: 'kdf', level: id }));
   });
 });
+
+describe('GH-2362: the skirmish screen says where owned Store specials go', () => {
+  it('one line, from the catalogue, beside the lead', () => {
+    const { stage } = mount();
+    const line = stage.querySelectorAll<HTMLElement>('.rl-skirmish__specials');
+    expect(line).toHaveLength(1);
+    expect(line[0].textContent).toBe(t('skirmish.specials'));
+    expect(line[0].textContent).toMatch(/Stores/);
+  });
+});
