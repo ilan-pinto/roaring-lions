@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["A credit purchase in the Garage or the Stores that could not be saved now buys nothing and leaves the Buy button working, instead of greying it out."]
+}

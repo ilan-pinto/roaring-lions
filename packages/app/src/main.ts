@@ -185,8 +185,7 @@ import { pauseMenu, type PauseDeps, type SaveOutcome } from './ui/pause';
 import { advance as advanceClock, type Clock } from './shell/clock';
 import { applySettings, loadSettings, saveSettings, settingsBus, type Settings } from './settings';
 import { anyArmed, bindingsFrom, escapeTarget, heldAction, isAction, isTextEntry, keyLabel, overridesOf, passesThroughModal, resolveKey, shouldYieldSpace, supportKeyTarget, unloadPress } from './input/keymap';
-import { buyUnlock } from './brigade-account';
-import { buyTierWithCredits } from './credit-buy';
+import { creditTierBuy, creditUnitBuy, type GarageWrites } from './garage-writes';
 import { legacyOffers, legacyOnStore } from './garage-legacy';
 import { coinHalfFor, storeInputFor } from '@lions/economy';
 import { redeemOnStore } from './coupon-redeem';
@@ -1383,53 +1382,39 @@ async function main(): Promise<void> {
         redeem: (code) => flow.redeem(code).then((out) => ({ state: now(), ...out })),
       }),
     });
+    const garageWrites: GarageWrites<GarageState> = {
+      // Read at the click, as the handlers it replaced did: `ledgerStore` is reassigned once the account boots.
+      get store() {
+        return ledgerStore;
+      },
+      now,
+      purchased: (account, item, price) => telemetry().account('purchase', account, { item, price }),
+    };
     // GH-1680 C4: the two credit Buys. A guest's are these local ones, unchanged; a member's are too while the credits are
     // local (the flag closed), and `credits/spend` barrier calls while the server holds them (never a local write then).
     const creditCtl = creditControls<GarageState>(
       garageMode,
       now,
       {
-        unit: (unitId, price) => {
-          const { account, ok } = buyUnlock(ledgerStore.readAccount(), unitId, price);
-          // A refusal here is only reachable with a stale account (e.g. two
-          // tabs on the same origin both showing this row as affordable) --
-          // the control disabled itself against the balance THIS render
-          // read, so `!ok` means the account on disk has since moved.
-          // Answering `now()` re-renders off the true, current state instead
-          // of leaving the row showing a purchase that did not happen.
-          // `landed` is THIS ask's own outcome (final review M1): the
-          // current state can own the tier a refused ask asked for (another
-          // tab bought it), so the screen must not read it off the account.
-          if (!ok) return { ...now(), landed: false };
-          ledgerStore.writeAccount(account);
-          telemetry().account('purchase', account, { item: unitId, price });
-          return { ...now(), landed: true };
-        },
-        tier: (unitId, track, tier, price, pick) => {
-          // A credit Buy pays the run `creditAsk` states, recomputed from a FRESH read of the
-          // account and the single-player view (Review Focus 2): the button's price is checked,
-          // never trusted.
-          const prices = garageUnits(accountState().boughtUnits)
-            .find((g) => g.id === unitId)
-            ?.upgrades?.[track]?.tiers.map((x) => x.price);
-          if (prices === undefined) return { ...now(), landed: false };
-          const { account, ok } = buyTierWithCredits(
-            { account: ledgerStore.readAccount(), owned: accountState().ownedTiers, roar: ledgerStore.readRoar() },
-            prices,
+        // GH-2444: `garage-writes.ts`, where a refused account write answers not landed.
+        unit: (unitId, price) => creditUnitBuy(garageWrites, unitId, price),
+        tier: (unitId, track, tier, price, pick) =>
+          creditTierBuy(
+            garageWrites,
+            {
+              prices: () =>
+                garageUnits(accountState().boughtUnits)
+                  .find((g) => g.id === unitId)
+                  ?.upgrades?.[track]?.tiers.map((x) => x.price),
+              owned: () => accountState().ownedTiers,
+              label: (account) => tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]),
+            },
             unitId,
             track,
             tier,
             price,
             pick
-          );
-          // Same reasoning as `onBuy` above: the control disabled itself
-          // against a stale read, so answer with the true state instead of
-          // returning silently. `landed` as above (M1).
-          if (!ok) return { ...now(), landed: false };
-          ledgerStore.writeAccount(account);
-          telemetry().account('purchase', account, { item: tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]), price });
-          return { ...now(), landed: true };
-        },
+          ),
       },
       (item, price) => telemetry().account('purchase', ledgerStore.readAccount(), { item, price })
     );
