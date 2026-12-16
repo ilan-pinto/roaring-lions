@@ -377,6 +377,7 @@ import { sceneHost } from './ui/scene-host';
 import { loadDioramaSceneOptions } from './front/diorama';
 import { initTutorial, advance, productionInputs, fieldCensus, type TutorialState, type StepJson } from './tutorial/runtime';
 import { tutorialPanel, type TutorialPanel } from './tutorial/panel';
+import { finishTutorial } from './tutorial/complete';
 import { hudVisibility, type MissionHudJson, type TutorialHudJson } from './tutorial/hud-visibility';
 import type { HudElement } from './ui/hud-elements';
 import { fireState, type FireState } from './ui/fire-state';
@@ -7392,14 +7393,20 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           renderer.clearTutorialFocus();
         }
         if (tut.done) {
-          ledgerStore.setTutorialDone(true);
-          hud.note(t('main.note.tutorialComplete'), 'good');
-          if (stepList?.completes !== undefined) runtime.completeObjective(stepList.completes);
-          tut = null;
-          refreshHudShown();
-          tutPanel?.destroy();
-          tutPanel = null;
-          renderer.clearTutorialFocus();
+          // GH-2443: a refused flag write is logged there, and the tutorial still ends.
+          finishTutorial({
+            store: ledgerStore,
+            note: () => hud.note(t('main.note.tutorialComplete'), 'good'),
+            completes: stepList?.completes,
+            completeObjective: (id) => void runtime.completeObjective(id),
+            end: () => {
+              tut = null;
+              refreshHudShown();
+              tutPanel?.destroy();
+              tutPanel = null;
+              renderer.clearTutorialFocus();
+            },
+          });
         }
       }
     }
