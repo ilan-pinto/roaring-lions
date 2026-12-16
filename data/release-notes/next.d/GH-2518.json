@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Sending feedback no longer sticks on Sending when the server does not answer: your note is kept, and you can send it again."]
+}
