@@ -60,21 +60,27 @@ export async function summary(db: D1Like, f: StatsFilter) {
     )
     .bind(...w.args)
     .first<{ players: number; sessions: number; beats: number | null }>();
+  // GH-2477: the per-player figures in SQL, ONE row back (it was one row per player in the window, folded here). Each
+  // player's beats ranked in one pass: the median is the middle row for an odd count, the mean of the two middle rows for
+  // an even one (rows (n + 1) / 2 and (n + 2) / 2, integer division: the same rule as `median`).
   const perPlayer = await db
     .prepare(
-      `SELECT player, SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats,
-              COUNT(DISTINCT date(t / 1000, 'unixepoch')) AS days
-       FROM events_all WHERE ${w.sql} GROUP BY player`
+      `SELECT COALESCE(SUM(days >= 2), 0) AS returned,
+              AVG(CASE WHEN rn IN ((n + 1) / 2, (n + 2) / 2) THEN beats END) AS median
+       FROM (SELECT beats, days, ROW_NUMBER() OVER (ORDER BY beats) AS rn, COUNT(*) OVER () AS n
+             FROM (SELECT SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats,
+                          COUNT(DISTINCT date(t / 1000, 'unixepoch')) AS days
+                   FROM events_all WHERE ${w.sql} GROUP BY player))`
     )
     .bind(...w.args)
-    .all<{ player: string; beats: number; days: number }>();
+    .first<{ returned: number; median: number | null }>();
   const players = row?.players ?? 0;
-  const returnedDay2 = perPlayer.results.filter((r) => r.days >= 2).length;
+  const returnedDay2 = perPlayer?.returned ?? 0;
   return {
     players,
     sessions: row?.sessions ?? 0,
     hoursPlayed: ((row?.beats ?? 0) * 60) / 3600,
-    medianMinutesPerPlayer: median(perPlayer.results.map((r) => r.beats)) ?? 0,
+    medianMinutesPerPlayer: perPlayer?.median ?? 0,
     returnedDay2,
     returnRate: players > 0 ? returnedDay2 / players : 0,
   };
