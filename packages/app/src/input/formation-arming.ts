@@ -14,7 +14,10 @@
  * The arm note ("column -- click open ground (Esc cancels)") is a promise about the NEXT click, so it is taken
  * back the moment that stops being true: on the click that spends it, on every way of putting it down, and when
  * another formation takes its place (`retire`). A key that cannot arm (an inert button) says why and leaves
- * whatever was armed armed; a key with no row at all says nothing.
+ * whatever OTHER formation was armed armed; if it is the armed one's own button, gone inert since it was armed (its units
+ * boarded, garrisoned or routed, so too few are free), it also puts it down, because the click it promised would no longer
+ * form (GH-2291, M-8).
+ * A key with no row at all says nothing.
  */
 import type { FormationClosedReason } from '../net/versus-formations';
 import { formationArmNote, formationReason, type FormationId, type FormationView } from '../ui/formation-model';
@@ -45,7 +48,8 @@ export interface FormationArming {
   /** The armed formation, or null. */
   armed(): FormationId | null;
   /** A formation key: arms it (or, pressed again, puts it down). An inert button arms nothing, says why and leaves
-   *  any other formation armed; a key with no row says nothing. Returns the id now armed, or null. */
+   *  any other formation armed; the armed one's own button gone inert says why and puts it down (M-8). A key with no
+   *  row says nothing. Returns the id now armed, or null. */
   press(action: Action): FormationId | null;
   /** The row's button for `id` (same rules as its key). */
   activate(id: FormationId): FormationId | null;
@@ -74,10 +78,13 @@ export function createFormationArming(deps: FormationArmingDeps): FormationArmin
     return was;
   };
 
-  /** An inert button is drawn dim but still answers: the reason is the answer (the order row's rule). */
-  const say = (view: FormationView): void => {
+  /** An inert button is drawn dim but still answers: the reason is the answer (the order row's rule). When it is the
+   *  ARMED formation's own button, gone inert since it was armed, the arm note's promise is void, so it is put down
+   *  too (GH-2291, M-8); any other inert button leaves the armed formation armed. */
+  const refuse = (view: FormationView): void => {
     const why = formationReason(view);
     if (why !== null) deps.sink.note(why, 'mute');
+    if (view.id === armed) putDown();
   };
 
   const activate = (id: FormationId): FormationId | null => {
@@ -88,7 +95,7 @@ export function createFormationArming(deps: FormationArmingDeps): FormationArmin
       return null;
     }
     if (view.inert) {
-      say(view);
+      refuse(view);
       return null;
     }
     if (armed === id) {
@@ -113,7 +120,7 @@ export function createFormationArming(deps: FormationArmingDeps): FormationArmin
       if (id !== null) return activate(id);
       const view = row.find((v) => v.key === action);
       if (view === undefined) putDown();
-      else say(view);
+      else refuse(view);
       return null;
     },
     disarm: putDown,

@@ -515,25 +515,26 @@ describe('the lines go through t(): bracketed under the pseudo-locale, and read 
 // ---------------------------------------------------------------------------------------------
 describe('M10: the arming (inert keys, the arm note)', () => {
   /** Two gunships: Column and Attack are open to them, the Ambush is inert (no ground to ring the zone). */
-  function airRig(squads = 0): { arming: ReturnType<typeof createFormationArming>; notes: string[]; retired: string[]; w: World } {
+  function airRig(squads = 0): { arming: ReturnType<typeof createFormationArming>; notes: string[]; retired: string[]; w: World; sel: number[]; close: () => void } {
     const w = world();
     const sel = [0, 1].map((k) => spawn(w, w.t.heli, 0, 22 + k * 2, 40));
     // GH-859: the Attack leaves aircraft out, so it needs two ground units of its own to be an active key.
     for (let k = 0; k < squads; k++) sel.push(spawn(w, w.t.inf, 0, 22 + k * 2, 42));
     const notes: string[] = [];
     const retired: string[] = [];
+    let open = true;
     const sink: OrderSink = { dispatch: () => undefined, note: (text) => notes.push(text), marker: () => undefined, deny: () => undefined };
     const arming = createFormationArming({
-      row: (armed) => formationRow({ formationsOpen: true, units: formationUnitFacts(w.sim, sel) }, armed),
+      row: (armed) => formationRow({ formationsOpen: open, units: formationUnitFacts(w.sim, sel) }, armed),
       ids: () => sel,
       world: simIntentWorld(w.sim, () => false),
       sink,
-      open: () => true,
+      open: () => open,
       onArmed: () => undefined,
       classOf: (i) => formationClassOfUnit(w.sim, i),
       retire: (text) => retired.push(text),
     });
-    return { arming, notes, retired, w };
+    return { arming, notes, retired, w, sel, close: () => void (open = false) };
   }
 
   it('a press on an inert key says why and leaves the other armed formation armed', () => {
@@ -550,6 +551,56 @@ describe('M10: the arming (inert keys, the arm note)', () => {
     expect(a.notes).toHaveLength(3);
     // Nothing was taken back: the column's arm note is still the live promise.
     expect(a.retired).toEqual([]);
+  });
+
+  // GH-2291 (M-8): the ARMED formation's own button, pressed after its view went inert, put nothing down: the arm note kept
+  // promising a click that would only degrade. It now says why AND puts the formation down; any other inert button still leaves it armed.
+  it('M-8: pressing the armed formation after it went inert says why, puts it down and retires the arm note; another inert one leaves it armed', () => {
+    const ARM = 'column — click open ground (Esc cancels)';
+    const causes: { name: string; inert: (a: ReturnType<typeof airRig>) => void; why: string }[] = [
+      { name: 'room closed', inert: (a) => a.close(), why: 'Formations are not in versus rooms yet' },
+      // One gunship counts as carried (`free` tests only `carriedBy < 0`, so any id will do; here the other gunship): one free unit
+      // left, under the Column's two (the row still draws: two placeable selected). This is the cause seen in play (units boarded,
+      // garrisoned, routed); a room cannot close after arming, so `room closed` exercises the same refusal at the unit level only.
+      { name: 'too few', inert: (a) => void (a.w.sim.state.carriedBy[a.sel[1]] = 0), why: 'Needs 2 free units' },
+    ];
+    const paths: { name: string; column: (a: ReturnType<typeof airRig>) => unknown; other: (a: ReturnType<typeof airRig>) => unknown }[] = [
+      { name: 'button', column: (a) => a.arming.activate('column'), other: (a) => a.arming.activate('ambush') },
+      { name: 'key', column: (a) => a.arming.press('formationColumn' as never), other: (a) => a.arming.press('formationAmbush' as never) },
+    ];
+    let ran = 0;
+    for (const cause of causes) {
+      for (const path of paths) {
+        const at = `${cause.name} / ${path.name}`;
+        const a = airRig();
+        expect(a.arming.press('formationColumn' as never), at).toBe('column');
+        cause.inert(a);
+        // The Column's own view is inert now (the precondition, read off the row, not assumed).
+        expect(formationRow({ formationsOpen: cause.name !== 'room closed', units: formationUnitFacts(a.w.sim, a.sel) }, 'column').find((v) => v.id === 'column')?.inert, at).toBe(true);
+        // The companion: a different inert button (the Ambush, inert for want of ground in both causes) says why and leaves the
+        // Column armed. Every note is read as the slice that press added, not the feed's last line: the Ambush's reason and the
+        // Column's are the same string in both causes, so `at(-1)` would read a stale line (the fresh review of GH-2291).
+        let n = a.notes.length;
+        expect(path.other(a), at).toBeNull();
+        expect(a.notes.slice(n), at).toEqual([cause.why]);
+        expect(a.arming.armed(), at).toBe('column');
+        expect(a.retired, at).toEqual([]);
+        // The armed one's own button or key: the reason, then down, and the arm note taken back.
+        n = a.notes.length;
+        expect(path.column(a), at).toBeNull();
+        expect(a.notes.slice(n), at).toEqual([cause.why]);
+        expect(a.arming.armed(), at).toBeNull();
+        expect(a.retired, at).toEqual([ARM]);
+        // Down means down: no click is spent, and a second press says why again and retires nothing more.
+        expect(a.arming.spend(24.5, 20.5, false), at).toBeNull();
+        n = a.notes.length;
+        expect(path.column(a), at).toBeNull();
+        expect(a.notes.slice(n), at).toEqual([cause.why]);
+        expect(a.retired, at).toEqual([ARM]);
+        ran++;
+      }
+    }
+    expect(ran).toBe(4);
   });
 
   it('R, T and Y with no row at all post nothing', () => {

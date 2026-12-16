@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Pressing an armed formation's button or key again after it can no longer form (for example, its units boarded or garrisoned) now cancels it."
+  ]
+}
