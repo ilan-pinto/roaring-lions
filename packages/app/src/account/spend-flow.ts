@@ -79,11 +79,12 @@ function outcomeOf(o: BarrierOutcome<unknown>): ServerOutcome {
 }
 
 /**
- * GH-2493: how many victory answers a flow remembers, newest first by insertion. The memory only serves a debrief line
- * opened AFTER its op was answered. A line is opened by the debrief of the victory that queued the op, in the same
- * moment, so that is the latest win, or the latest few when a connection comes back and a queue of wins is answered in
- * one flush (oldest first, so the newest is the last to land). Sixteen keeps a deep offline queue's worth with room to
- * spare, and stays a fixed handful for a tab signed in all day. A line for an op evicted past it opens on its initial
+ * GH-2493: how many victory answers a flow remembers, newest first by insertion. In shipped play the memory is not what
+ * delivers an answer: the debrief opens its lines in the same moment the victory queues its op (main.ts), before any
+ * answer can land, and each line's watcher (set up when the line is made) catches the answer. The memory serves only a
+ * line made or re-subscribed AFTER its op was answered, which no shipped screen does today; it is kept so such a line
+ * still opens on the server's figures. Sixteen is a small fixed handful for a tab signed in all day: nothing needs more,
+ * and nothing caps the outbox, so no figure is derived from it. A line for an op evicted past it opens on its initial
  * value, exactly like one never answered.
  */
 export const ANSWERS_KEPT = 16;

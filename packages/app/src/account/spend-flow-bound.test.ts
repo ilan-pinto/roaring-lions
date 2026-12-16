@@ -91,4 +91,27 @@ describe('spendFlow keeps its victory answers and watchers bounded (GH-2493)', (
     expect(back).toEqual([{ coins: 9, balance: 900, phase: 'saved' }]);
     expect(spendFlowSizes(flow).watchers).toBe(0);
   });
+
+  it('an answer that lands before the first subscribe and is then evicted still reaches the line (the watcher made with it)', () => {
+    const flow = flowFor();
+    const line = flow.coinLine('quiet', opening);
+    flow.onVictory('quiet', answer(5, 500));
+    for (let i = 0; i < 16; i++) flow.onVictory(`after-${i}`, answer(i, i));
+    const seen: CoinLineState[] = [];
+    line.subscribe((s) => seen.push(s));
+    expect(seen).toEqual([{ coins: 5, balance: 500, phase: 'saved' }]);
+  });
+
+  it('a subscriber returning after its answer was delivered and evicted holds no watcher', () => {
+    const flow = flowFor();
+    const line = flow.coinLine('done', opening);
+    const off = line.subscribe(() => undefined);
+    flow.onVictory('done', answer(6, 600));
+    off();
+    for (let i = 0; i < 16; i++) flow.onVictory(`after-${i}`, answer(i, i));
+    const seen: string[] = [];
+    line.subscribe((s) => seen.push(s.phase));
+    expect(seen).toEqual(['saved']);
+    expect(spendFlowSizes(flow).watchers).toBe(0);
+  });
 });
