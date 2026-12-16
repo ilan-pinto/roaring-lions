@@ -424,9 +424,11 @@ P-tm-KS Sarim 76.0%); a data-only template tune (still fails 3 cells: P-wt-SK 62
   assertions that pin `viewBox 0 0 24 24` and 32x32. A question for the lead.
 - **Lavi chip precedence.** `chipStatus` ranks APS and the combat states above formation, so a Lavi MBT chip reads
   "APS 6/6" and never a formation. As designed.
-- **Nit, deferred.** The arm note ("attack formation - click the objective (Esc cancels)") stays in the feed for
-  the normal lifetime after the click spent it, and repeats merge into "xN", so it reads as a pending
-  instruction. Suspect `formation-arming.ts` or the `issueFormation` note: retire the line on spend or disarm.
+- **Nit, closed (GH-859 P1b, PR 910).** The arm note ("attack formation - click the objective (Esc cancels)") no
+  longer outlives its promise: `putDown()` in `packages/app/src/input/formation-arming.ts` retires it through the
+  HUD's `retireNote` on a spend, a disarm, a drag and when another formation replaces it. Held by
+  `packages/app/src/ui/formation-march-hud.test.ts`, "the arm note is taken back on a spend, on a disarm, on a
+  drag and when another formation replaces it": dropping the `deps.retire` call turns it red.
 - **Unreproduced.** In run 1 one Column click after an ambush queued nothing; two clean re-runs worked every time
   (suspected partial box-select, not proved).
 
