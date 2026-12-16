@@ -343,7 +343,7 @@ describe('GH-2522: the disposer removes only its own nodes, and a failed boot ta
       },
       clearInterval: (h) => { cleared.push(h); },
     });
-    showArenaReplay(r.host, r.deps);
+    const dispose = showArenaReplay(r.host, r.deps);
     await settle();
     const tr = (await r.boots[0].spectate.connect(r.boots[0].signal)).transport as ReplayTransport;
     expect(strip()).not.toBeNull();
@@ -355,6 +355,14 @@ describe('GH-2522: the disposer removes only its own nodes, and a failed boot ta
     expect(tr.status()).toEqual({ kind: 'closed', reason: 'left' });
     expect(r.host.querySelector('.rl-arena-stage')).toBeNull();
     expect(r.host.textContent).toContain('The battlefield could not be shown');
+    // Leaving afterwards undoes nothing twice: the interval is not cleared again, the strip and stage stay gone, and the
+    // notice goes.
+    const closeSpy = vi.spyOn(tr, 'close');
+    dispose();
+    expect(cleared).toEqual([1]);
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(strip()).toBeNull();
+    expect(r.host.childElementCount).toBe(0);
     warn.mockRestore();
   });
 });

@@ -232,6 +232,13 @@ describe('the list', () => {
 });
 
 describe('GH-2522: the disposer removes only its own root, and Refresh never paints an older answer', () => {
+  /** The Refresh button, by its words, not by its place among the buttons. */
+  const refreshOf = (host: HTMLElement): HTMLButtonElement => {
+    const b = [...host.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent === en['arena.results.refresh']);
+    if (b === undefined) throw new Error('no Refresh button');
+    return b;
+  };
+
   it('a node a newer screen put in the host survives the disposer', async () => {
     const r = rig();
     const dispose = showArenaResults(r.host, r.deps);
@@ -256,7 +263,7 @@ describe('GH-2522: the disposer removes only its own root, and Refresh never pai
     }) as unknown as typeof fetch;
     showArenaResults(r.host, r.deps);
     await settle();
-    const refresh = r.host.querySelectorAll<HTMLButtonElement>('button')[1];
+    const refresh = refreshOf(r.host);
     refresh.click();
     refresh.click();
     expect(pending).toHaveLength(2);
@@ -268,6 +275,30 @@ describe('GH-2522: the disposer removes only its own root, and Refresh never pai
     await settle();
     const titles = [...r.host.querySelectorAll('.rl-arena-results__runtitle')].map((e) => e.textContent);
     expect(titles).toEqual(['second']);
+  });
+
+  it('an older request that FAILS after the newer one painted says nothing over the newest list', async () => {
+    const bodyOf = (id: string): unknown => ({ ...BODY, runs: [{ ...BODY.runs[0], id }] });
+    const pending: { ok(b: unknown): void; fail(): void }[] = [];
+    let calls = 0;
+    const r = rig();
+    r.deps.fetch = (() => {
+      if (calls++ === 0) return Promise.resolve(Response.json(bodyOf('initial')));
+      return new Promise<Response>((res, rej) => { pending.push({ ok: (b) => res(Response.json(b)), fail: () => rej(new TypeError('down')) }); });
+    }) as unknown as typeof fetch;
+    showArenaResults(r.host, r.deps);
+    await settle();
+    const refresh = refreshOf(r.host);
+    refresh.click();
+    refresh.click();
+    pending[1].ok(bodyOf('second'));
+    await settle();
+    pending[0].fail();
+    await settle();
+    const message = r.host.querySelector('.rl-arena-setup__message') as HTMLElement;
+    expect(message.textContent).toBe('');
+    expect(message.classList.contains('rl-bad')).toBe(false);
+    expect([...r.host.querySelectorAll('.rl-arena-results__runtitle')].map((e) => e.textContent)).toEqual(['second']);
   });
 });
 
