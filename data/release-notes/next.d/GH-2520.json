@@ -1,5 +1,5 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["Clicking a link and then pressing Back straight away no longer opens both screens at once."]
+  "fixes": ["Clicking a link and then Back, or a second link, straight away no longer opens two screens at once while a slow screen such as a mission is loading."]
 }

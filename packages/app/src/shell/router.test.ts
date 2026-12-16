@@ -819,4 +819,49 @@ describe('a navigation overtaken during its leave transition (GH-2520)', () => {
       stage.remove();
     }
   });
+
+  it('the overtaken call leaves the leave class alone: a later animated navigation keeps its fade', async () => {
+    vi.useFakeTimers();
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    window.history.replaceState(null, '', '/');
+    const mounts: string[] = [];
+    const screen = (name: string) => (host: HTMLElement): Disposer => {
+      mounts.push(name);
+      const el = document.createElement('section');
+      el.dataset.screen = name;
+      host.appendChild(el);
+      return () => el.remove();
+    };
+    const router = new Router({
+      base: '/',
+      stage,
+      transitionMs: 200,
+      routes: [
+        { name: 'menu', pattern: '/', mount: screen('menu') },
+        { name: 'a', pattern: '/a', mount: screen('a') },
+        { name: 'b', pattern: '/b', mount: screen('b') },
+        { name: 'c', pattern: '/c', mount: screen('c') },
+      ],
+      notFound: screen('404'),
+    });
+    try {
+      await router.start();
+      void router.navigate('/a'); // t=0: animated, waits until t=200
+      await vi.advanceTimersByTimeAsync(50);
+      window.history.pushState(null, '', '/b');
+      window.dispatchEvent(new PopStateEvent('popstate')); // t=50: B mounts at once
+      await vi.advanceTimersByTimeAsync(10);
+      const toC = router.navigate('/c'); // t=60: animated, fading out until t=260
+      await vi.advanceTimersByTimeAsync(150); // t=210: A's wait has ended
+      expect(stage.classList.contains('rl-stage--leave')).toBe(true);
+      await vi.advanceTimersByTimeAsync(100); // t=310: C's wait has ended
+      await toC;
+      expect(stage.classList.contains('rl-stage--leave')).toBe(false);
+      expect(mounts).toEqual(['menu', 'b', 'c']);
+    } finally {
+      router.dispose();
+      stage.remove();
+    }
+  });
 });
