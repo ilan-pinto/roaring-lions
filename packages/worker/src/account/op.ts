@@ -28,12 +28,12 @@ export interface OpAnswer {
  * inserted in the same batch as the op's own writes, so its presence proves the op was applied: re-running `build` could
  * only fail on the row's primary key, or, were the row ever missing from that batch, apply the op a second time.
  */
-function answerOf(text: string): OpAnswer {
+function answerOf(text: string, memberId: string, opId: string): OpAnswer {
   let v: unknown;
   try {
     v = JSON.parse(text) as unknown;
   } catch (err) {
-    console.error('account_op answer does not read back', err);
+    console.error('account_op answer does not read back', memberId, opId, err);
     return { status: 503, body: { error: 'storage' } };
   }
   if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
@@ -49,7 +49,7 @@ export async function storedAnswer(db: D1Like, memberId: string, opId: string): 
     .prepare('SELECT response FROM account_op WHERE member_id = ?1 AND op_id = ?2')
     .bind(memberId, opId)
     .first<{ response: string }>();
-  return row === null ? null : answerOf(row.response);
+  return row === null ? null : answerOf(row.response, memberId, opId);
 }
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
