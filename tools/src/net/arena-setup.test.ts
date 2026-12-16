@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { judgeLabel, parseArgs, parseServeOnly, nameOf, rearm, resolvePlayer, runArena, stopRun, type ArenaRun } from './arena';
@@ -127,13 +127,35 @@ function filesUnder(dir: string): [string, string][] {
   });
 }
 
-/** Polls the status until the run ends, sweeping the temp root for `needle` the whole time. */
+/** The seat files a sweep must have read, as paths under the temp root: a seat's directory with its ticket and its MCP
+ *  config (external-player.ts writes both before the child starts, and removes the directory when it ends). */
+const SEAT_FILES = [/^lions-arena-[^/]+\/ticket$/, /^lions-arena-[^/]+\/mcp\.json$/];
+
+/** Polls the status until the run ends, sweeping the temp root for `needle` the whole time. A sweep that read none of
+ *  the seat files the run wrote proved nothing (GH-2412: `filesUnder` is empty for a missing or empty directory), so
+ *  it fails, naming what it did read. */
 async function waitDone(t: Rig, needle: string | null, ms = 150_000): Promise<Record<string, unknown>> {
   const end = Date.now() + ms;
+  const swept = new Set<string>();
   for (;;) {
-    if (needle !== null) for (const [p, text] of filesUnder(t.tmpRoot)) expect(text.includes(needle), `the token is in ${p} while the run is going`).toBe(false);
+    if (needle !== null) {
+      for (const [p, text] of filesUnder(t.tmpRoot)) {
+        // Only a file with content counts as read: a poll can land between a seat's `wx` create and its write.
+        if (text.length > 0) swept.add(relative(t.tmpRoot, p).split(sep).join('/'));
+        expect(text.includes(needle), `the token is in ${p} while the run is going`).toBe(false);
+      }
+    }
     const s = JSON.parse((await t.get('/arena/api/status')).text) as Record<string, unknown>;
-    if (s.state !== 'running' && s.state !== 'stopping') return s;
+    if (s.state !== 'running' && s.state !== 'stopping') {
+      if (needle !== null) {
+        const read = `it read: ${[...swept].join(', ') || 'nothing'}`;
+        for (const want of SEAT_FILES) expect([...swept].some((p) => want.test(p)), `the sweep read a seat's ${String(want)} (${read})`).toBe(true);
+        // Every seat carries the token: the sweep saw at least two seats' directories, not one.
+        const seats = new Set([...swept].filter((p) => SEAT_FILES.some((w) => w.test(p))).map((p) => p.split('/')[0]));
+        expect(seats.size, `the sweep read two seats' files (${read})`).toBeGreaterThanOrEqual(2);
+      }
+      return s;
+    }
     if (Date.now() > end) throw new Error(`the run did not end: ${JSON.stringify(s)}`);
     await new Promise((res) => setTimeout(res, 100));
   }

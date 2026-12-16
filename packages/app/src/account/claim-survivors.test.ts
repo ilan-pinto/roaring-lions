@@ -247,6 +247,23 @@ describe('the quiet claim and the retry rule', () => {
   });
 });
 
+describe('GH-2519: a claim answered 200 with no usable claim result is a retry', () => {
+  it('body null, {}, bad slots, a bad campaign and a state readCache would refuse each resolve retry, the marker kept as a status-0 answer keeps it', async () => {
+    const good = { coins: 0, earned: 0, coupons: [], carried: [], notCarried: [], campaign: null, slots: [], state: confirmedState() };
+    const bodies: unknown[] = [null, {}, { ...good, slots: 'x' }, { ...good, campaign: 'x' }, { ...good, campaign: {} }, { ...good, campaign: { deviceId: 'campaign' } }, { ...good, slots: [7] }, { ...good, slots: [{ status: 'rejected', reason: 'cap' }] }, { ...good, state: undefined }, { ...good, state: {} }, { ...good, state: { ...confirmedState(), wallet: null } }, { ...good, state: { ...confirmedState(), slots: {} } }, { ...good, state: { ...confirmedState(), campaign: 'x' } }];
+    for (const body of bodies) {
+      const storage = memStorage();
+      storage.map.set(ACCOUNT_BINDING_KEY, JSON.stringify({ version: 1, publicId: 'pub1', deviceId: DEV }));
+      const guest = memoryLedgerStore({ [LEDGER_KEY]: '{}' });
+      const c = { ...unusedA2Client, claim: async () => ({ ok: true, status: 200, body }) } as unknown as AccountClient;
+      await expect(runClaim({ client: c, guest, storage }), JSON.stringify(body)).resolves.toBe('retry');
+      expect(storage.map.has(CLAIMING_KEY), JSON.stringify(body)).toBe(true);
+      expect(storage.map.get(ACCOUNT_CACHE_KEY), JSON.stringify(body)).toBeUndefined(); // nothing of the answer was taken
+      expect(guest.map.has(LEDGER_KEY), JSON.stringify(body)).toBe(true); // the guest progress stays
+    }
+  });
+});
+
 describe('the debrief coin line', () => {
   it('is promised only when the mission start left a nonce', () => {
     expect(provisionalLine(null, 40, 100)).toBeNull();

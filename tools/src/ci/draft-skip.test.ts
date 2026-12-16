@@ -22,7 +22,7 @@ const envExpr = (id: string, name: string) => strip(new RegExp(`\\n {6}${name}: 
 type Ctx = Record<string, unknown>;
 const pr = (draft: boolean | undefined, outputs: Record<string, string> = {}): Ctx => ({
   github: { event_name: 'pull_request', ref: 'refs/pull/7/merge', event: { pull_request: draft === undefined ? { number: 7 } : { number: 7, draft } } },
-  needs: { changes: { outputs: { sim: 'true', runtime: 'true', heldout: 'true', simgates: 'true', memory: 'true', ...outputs } } },
+  needs: { changes: { outputs: { sim: 'true', runtime: 'true', heldout: 'true', simgates: 'true', memory: 'true', visual: 'true', ...outputs } } },
 });
 const DRAFT = pr(true);
 const READY = pr(false);
