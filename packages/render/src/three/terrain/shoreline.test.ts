@@ -20,8 +20,7 @@ const WET: TerrainTones = {
   open: '#7F9F57', cover: ['#4F6732', '#3E5C2E', '#2E4421'],
   blocked: '#656B70', underBuilding: '#23241F', road: '#725944', rut: '#413327',
   rock: '#4A4F54', rockLit: '#656B70', earth: '#584535', low: '#4F6732',
-  trunk: '#413327', trunkLit: '#584535', leafDark: '#2E4421', leafMid: '#3E5C2E',
-  leafLit: '#7F9F57', bladeLit: '#9FB26A', bladeShade: '#4F6732', spoil: '#413327',
+  bladeLit: '#9FB26A', bladeShade: '#4F6732', spoil: '#413327',
   crownRatio: 0.8, scatter: 'sward', groveFamily: 'oak', haze: '#C4C8C9',
   paletteRamps: ['fen', 'mud', 'overcast'], marsh: '#584535',
 };

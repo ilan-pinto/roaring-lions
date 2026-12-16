@@ -51,8 +51,7 @@ const TONES: TerrainTones = {
   open: p('limestone.3'), cover: [p('olive.0'), p('olive.1'), p('olive.2')],
   blocked: p('gunmetal.3'), underBuilding: p('shadow.0'), road: p('limestone.1'), rut: p('olive.2'),
   rock: p('gunmetal.1'), rockLit: p('limestone.0'), earth: p('olive.1'), low: p('olive.0'),
-  trunk: p('olive.2'), trunkLit: p('olive.0'), leafDark: p('olive.3'), leafMid: p('olive.2'),
-  leafLit: p('olive.1'), bladeLit: p('olive.0'), bladeShade: p('olive.2'), spoil: p('olive.1'),
+  bladeLit: p('olive.0'), bladeShade: p('olive.2'), spoil: p('olive.1'),
   crownRatio: 0.52, scatter: 'stone', groveFamily: 'desert_tree', haze: p('dust.0'),
 };
 

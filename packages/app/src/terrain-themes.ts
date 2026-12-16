@@ -36,8 +36,8 @@ import type { GroveFamily, TerrainTones } from '@lions/render';
  * decor ramp's lift, `olive.1` -- the KDF uniform's own albedo, so a squad in a grove was olive
  * on olive, and a Namer's olive bake sat within ΔE2000 2.0-3.6 of arid
  * foliage. A theme `decorColors` tint is an instance tone (+0 draw calls, the
- * channel GH-322's highland already used). `leafDark/Mid/Lit` stay: they feed
- * `grove.ts`, which draws nothing since the mesh trees, and the mock left them.
+ * channel GH-322's highland already used). The old canopy tones (`trunk`, `trunkLit`,
+ * `leafDark/Mid/Lit`) fed `grove.ts` alone, and went with it (GH-2257, GH-2285).
  * GREEN is left as it was (the lead's ruling): the Wadi Halam frames were
  * mixed, the Eitan reads worse on scrub, so green carries no `decorColors` and
  * its `low` stays `scrub.0`.
@@ -68,11 +68,6 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
     rockLit: paletteColor('limestone.3'),
     earth: paletteColor('terracotta.2'),
     low: FOLIAGE,
-    trunk: paletteColor('dust.5'),
-    trunkLit: paletteColor('dust.3'),
-    leafDark: paletteColor('olive.2'),
-    leafMid: paletteColor('olive.1'),
-    leafLit: paletteColor('olive.0'),
     // The stone branch never reads these; the type is total, so it needs values.
     bladeLit: paletteColor('limestone.2'),
     bladeShade: paletteColor('limestone.5'),
@@ -123,11 +118,6 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
     rockLit: paletteColor('limestone.3'),
     earth: paletteColor('dust.5'),
     low: paletteColor('scrub.0'),
-    trunk: paletteColor('dust.5'),
-    trunkLit: paletteColor('dust.3'),
-    leafDark: paletteColor('scrub.1'),
-    leafMid: paletteColor('grass.4'),
-    leafLit: paletteColor('grass.2'),
     bladeLit: paletteColor('grass.0'),
     // grass.4, not grass.3. The shade blade sits on a grass.2 wash, and
     // grass.3 is only 16 luma below it -- close enough that half the marks
@@ -184,11 +174,6 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
     rockLit: paletteColor('karst.1'),
     earth: paletteColor('terracotta.2'),
     low: FOLIAGE,
-    trunk: paletteColor('dust.5'),
-    trunkLit: paletteColor('dust.3'),
-    leafDark: paletteColor('olive.3'),
-    leafMid: paletteColor('scrub.1'),
-    leafLit: paletteColor('olive.1'),
     bladeLit: paletteColor('limestone.2'),
     bladeShade: paletteColor('limestone.5'),
     spoil: paletteColor('terracotta.1'),
@@ -272,14 +257,9 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
     earth: paletteColor('mud.2'),
     spoil: paletteColor('mud.3'),
     // mud.2, one ramp step up from the first cut's mud.3, whose lit mean read
-    // near-black on screen; rut, spoil and trunk stay mud.3 (GH-871 P2 S-6).
+    // near-black on screen; rut and spoil stay mud.3 (GH-871 P2 S-6). The decor trunks are `decorColors`' `*:trunk` below.
     marsh: paletteColor('mud.2'),
     low: paletteColor('fen.1'),
-    trunk: paletteColor('mud.3'),
-    trunkLit: paletteColor('mud.2'),
-    leafDark: paletteColor('olive.3'),
-    leafMid: paletteColor('scrub.1'),
-    leafLit: paletteColor('fen.0'),
     bladeLit: paletteColor('grass.3'),
     bladeShade: paletteColor('fen.1'),
     scatter: 'sward',

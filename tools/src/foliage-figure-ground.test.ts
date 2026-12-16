@@ -12,8 +12,8 @@
  * prototype (`terrainTonesFor` writing all five families plus `low`).
  *
  * `leafDark`/`leafMid`/`leafLit` are NOT moved, because the mock did not move
- * them: they feed `grove.ts`, whose layer has drawn nothing since the mesh
- * trees (CLAUDE.md). Highland `cover` (a ground tint) is not moved either.
+ * them: they fed `grove.ts`, whose layer drew nothing after the mesh trees and
+ * which GH-2257 deleted. Highland `cover` (a ground tint) is not moved either.
  *
  * The oracle takes LITERALS: the uniform key and the untinted decor lift are
  * written here, not imported from the renderer, so a change on either side
@@ -145,10 +145,7 @@ describe('VR-05: foliage is scrub.1, off the KDF olive (arid and highland)', () 
     });
   }
 
-  it('leaves the procedural canopy and highland cover where the mock left them', () => {
-    expect([TERRAIN_THEMES.arid.leafDark, TERRAIN_THEMES.arid.leafMid, TERRAIN_THEMES.arid.leafLit]).toEqual(
-      ['olive.2', 'olive.1', 'olive.0'].map(paletteColor)
-    );
+  it('leaves the highland cover where the mock left it (the procedural canopy\'s leaf tones went with grove.ts: GH-2257, GH-2285)', () => {
     expect(TERRAIN_THEMES.highland.cover).toEqual(['olive.1', 'olive.2', 'olive.3'].map(paletteColor));
   });
 

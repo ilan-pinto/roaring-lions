@@ -58,11 +58,6 @@ export interface TerrainTones {
   earth: string;
   /** The sparse low plant on open ground: dry bush, or tussock. */
   low: string;
-  trunk: string;
-  trunkLit: string;
-  leafDark: string;
-  leafMid: string;
-  leafLit: string;
   /** The blade tick used by the `sward` scatter — distinct from canopy tones. */
   bladeLit: string;
   bladeShade: string;

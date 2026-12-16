@@ -370,7 +370,7 @@ export const GROUND_ALBEDOS = {
    */
   rough_scrub_tile: { tiles: 2, gain: 2, mean: [109.1, 93.8, 75.2] },
   /**
-   * An `o` olive grove's floor, under the trees `grove.ts` draws.
+   * An `o` olive grove's floor, under the trees `decor-place.ts` places.
    *
    * 2, sizing the source's plough furrows (a ~128 px pitch in 1024) to about
    * 16 screen pixels at zoom 1. The furrows are strongly directional -- row
