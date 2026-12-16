@@ -373,9 +373,12 @@ export class Router {
     if (animate && hadPrevious && this.transitionMs > 0) {
       this.stage.classList.add('rl-stage--leave');
       await new Promise((r) => setTimeout(r, this.transitionMs));
-      // A newer navigation may have taken over while this one was waiting;
-      // only the current call may still touch the shared stage class list.
-      if (seq === this.seq) this.stage.classList.remove('rl-stage--leave');
+      // A newer navigation may have taken over while this one was waiting. It
+      // owns the stage, its class list and `inflight` now, so this call leaves
+      // before it makes a controller or calls a mount (GH-2520): mounting here
+      // put a second screen beside the winner and took the winner's `inflight`.
+      if (seq !== this.seq) return;
+      this.stage.classList.remove('rl-stage--leave');
     }
     let abort = new AbortController();
     this.inflight = abort;
