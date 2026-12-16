@@ -34,6 +34,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const THEME = 'packages/app/src/ui/theme.css';
@@ -318,6 +319,7 @@ function main() {
   console.log(`UI palette gate: ${files.length} file(s) clean, ${known.size} token(s) known.`);
 }
 
-if (fileURLToPath(import.meta.url) === process.argv[1]) {
+// tools/is-main.mjs (GH-2576): real paths, so a symlinked folder still runs the gate.
+if (isMain(import.meta.url, process.argv[1])) {
   main();
 }
