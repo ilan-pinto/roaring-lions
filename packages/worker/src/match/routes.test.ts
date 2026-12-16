@@ -859,3 +859,19 @@ describe('a seat\'s member comes from the cookie (GH-1075 A3 Task 3.3)', () => {
     expect(w.calls.length).toBe(before);
   });
 });
+
+describe('GH-687 slice 1: the internal create-public path', () => {
+  it('create-public is refused from outside: every public shape of it is a 404 and no room stub is asked', async () => {
+    const { env, calls } = fakeRooms();
+    const publicBody = { code: 'ABCDEF', matchId: 'ABCDEF', inst: '0123456789abcdef0123456789abcdef', offerId: 'o1', map: 'tel_marum', matchup: 'mirror', build: 'b1', seats: [] };
+    for (const url of [`${ORIGIN}/api/match/ABCDEF/create-public`, `${ORIGIN}/api/match/abcdef/create-public`, `${ORIGIN}/api/match/create-public`, `${ORIGIN}/api/match/ABCDEF/create-public/`]) {
+      const res = await handleMatch(post(url, publicBody), env, NOW);
+      expect([url, res.status]).toEqual([url, 404]);
+      const get = await handleMatch(new Request(url, { headers: { origin: ORIGIN, 'cf-connecting-ip': '203.0.113.9' } }), env, NOW);
+      expect([url, get.status]).toEqual([url, 404]);
+    }
+    expect(calls).toEqual([]);
+  });
+  // Mutation: add `create-public` to the action alternation in handleMatch's path rule: the POST answers 405 and the GET reaches the
+  // room's /ws, so the status and the empty `calls` both go red.
+});

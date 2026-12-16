@@ -1,0 +1,20 @@
+{
+  "version": "0.138.0",
+  "units": [],
+  "rules": [
+    "Skirmish now lets you choose the computer's level: Easy marches straight at your camp, Medium sends a scout, and Hard scouts and pulls a losing group back.",
+    "Every campaign briefing is rewritten in three short parts: what is happening, your orders, and one tip. Counts and timers now sit in the objective list.",
+    "The tutorial now explains Conduct, Logistics and Broken where you first meet them, and the first intel hint says how intel is earned.",
+    "The opening mission's briefing now tells of the night the Beit Sahwan road was cut.",
+    "Formations are off in KDF-against-Sarim rooms on Tel Marum while we fix how tanks take their places; same-faction rooms keep them."
+  ],
+  "fixes": [
+    "The computer's fast vehicles no longer race ahead of its infantry and raze your camp on their own: at every level its force now marches together.",
+    "Big infantry fights are drawn with fewer graphics calls.",
+    "Zoomed far out, foot soldiers no longer cast their tiny shadows.",
+    "Vehicle gun barrels no longer flash a long white streak in sunlight: the sun now catches them as a thin line along the top of the barrel.",
+    "The Load button no longer shows for the medevac helicopter and the ambulance, which carry only the wounded.",
+    "Fleeing residents no longer walk over to your medic team, which cannot carry them: they head straight for safety, or board a vehicle that can take them.",
+    "The first vehicle death and the first explosion of a battle no longer cause a brief stutter."
+  ]
+}

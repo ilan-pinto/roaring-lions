@@ -1,0 +1,70 @@
+/**
+ * GH-687 slice 1 (casual queue design sections 2.2 and 7 item 5): the ONE statement that decides whether a member may queue and
+ * what the entry carries. It reads, for the member the session cookie named:
+ *   - the account age (`member.created_at`): under 24 hours is `closed{new}`;
+ *   - tester status (`queue_tester`): while the switch reads `testers`, a non-tester is `closed{switch}`;
+ *   - the member's AGREED versus record, as `memberRecord` counts it (`match_seat` joined to `match_record` with `agreed = 1`):
+ *     games and wins decide the newcomer pool; the same three counts are the seat's `SeatMemberInfo.record`, so the record is
+ *     read once;
+ *   - the service record in credits, `brigade_state.paid` (the server-held lifetime best of each mission) or, when the member has
+ *     no such row (credits closed), the stored campaign's brigade `paid`, summed in SQL and cut into bands 0 to 4 here;
+ *   - the identity fields of `SeatMemberInfo` (public id, display name, show-record).
+ * Slice 2 owns the day's public count and cap read; slice 4 owns the identity-lock read (`queue_lock`): both are LEFT OUT of this
+ * statement on purpose, so it stays one statement and the upgrade stays inside its seven.
+ */
+import type { D1Like } from '../d1';
+import type { SeatMemberInfo } from '../account/seat-member';
+import { QUEUE_LIMITS } from './protocol';
+
+/** A twin of `LADDER_CREDITS` in tools/src/backtest/playtest.ts (the whole ladder's pay, pinned there). The band is a soft
+ *  preference, so a drift moves a tie-break and nothing else; the Worker cannot import tools. */
+export const QUEUE_LADDER_CREDITS = 11174;
+export const ACCOUNT_MIN_AGE_MS = 24 * 3_600_000;
+
+export const ELIGIBILITY_SQL = `
+WITH rec AS (
+  SELECT COALESCE(SUM(CASE WHEN r.winner_seat = s.seat THEN 1 ELSE 0 END), 0) AS won,
+         COALESCE(SUM(CASE WHEN r.winner_seat IS NOT NULL AND r.winner_seat <> s.seat THEN 1 ELSE 0 END), 0) AS lost,
+         COALESCE(SUM(CASE WHEN r.winner_seat IS NULL THEN 1 ELSE 0 END), 0) AS drawn
+  FROM match_seat s JOIN match_record r ON r.code = s.code AND r.started_at = s.started_at
+  WHERE s.member_id = ?1 AND r.agreed = 1),
+src AS (
+  SELECT COALESCE((SELECT paid FROM brigade_state WHERE member_id = ?1), (SELECT CASE WHEN json_valid(brigade) THEN json_extract(brigade, '$.paid') END FROM campaign_state WHERE member_id = ?1), '{}') AS j),
+pay AS (
+  SELECT COALESCE(SUM(CASE WHEN typeof(e.value) IN ('integer', 'real') AND e.value > 0 THEN e.value ELSE 0 END), 0) AS credits
+  FROM src, json_each(CASE WHEN json_valid(src.j) AND json_type(src.j) = 'object' THEN src.j ELSE '{}' END) e)
+SELECT m.created_at AS created_at, m.public_id AS public_id, p.display_name AS display_name, p.show_record AS show_record,
+       EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = ?1) AS tester,
+       rec.won AS won, rec.lost AS lost, rec.drawn AS drawn, pay.credits AS credits
+FROM member m LEFT JOIN profile p ON p.member_id = m.id, rec, pay
+WHERE m.id = ?1`;
+
+interface Row {
+  created_at: number; public_id: string; display_name: string | null; show_record: number | null;
+  tester: number; won: number; lost: number; drawn: number; credits: number;
+}
+
+export interface Eligibility {
+  createdAt: number;
+  tester: boolean;
+  band: number;
+  newcomer: boolean;
+  member: SeatMemberInfo;
+}
+
+/** Credits of service record, cut into five bands 0 to 4 (the PM design's section 1.1). */
+export const bandOf = (credits: number): number => Math.max(0, Math.min(4, Math.floor((5 * credits) / QUEUE_LADDER_CREDITS)));
+
+/** The member's eligibility facts, or null when the member no longer exists. A failing read THROWS (the caller refuses the join). */
+export async function readEligibility(db: D1Like, memberId: string): Promise<Eligibility | null> {
+  const r = await db.prepare(ELIGIBILITY_SQL).bind(memberId).first<Row>();
+  if (r === null) return null;
+  const games = r.won + r.lost + r.drawn;
+  return {
+    createdAt: r.created_at,
+    tester: r.tester === 1,
+    band: bandOf(r.credits),
+    newcomer: games < QUEUE_LIMITS.newcomerStarted && r.won < QUEUE_LIMITS.newcomerWins,
+    member: { memberId, publicId: r.public_id, name: r.display_name ?? '', showRecord: r.show_record === 1, record: { won: r.won, lost: r.lost, drawn: r.drawn } },
+  };
+}
