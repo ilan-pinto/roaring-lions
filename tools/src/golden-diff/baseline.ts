@@ -136,6 +136,11 @@ export interface LayerCheckSpec {
    *  and restores them in reverse). For a check whose question is about one layer alone: the bloom ZERO check holds `glint` hidden,
    *  because the sun glint is the one deliberate HDR source in the quiet frames. */
   holdHidden?: readonly string[];
+  /** GH-2170: REPORT-ONLY, and why. The check is asked and printed on every run, with what it WOULD read against its provisional
+   *  floors, and votes on nothing (`evaluateLayerCheck` marks the verdict `gated: false`; the gate takes `votingFailures`). For a
+   *  floor that must come from three CI readings no run has taken yet: a gated scenario does not go red on a guess meanwhile.
+   *  The reason names what ends it (`baseline.test.ts` lists every report-only check by hand). */
+  reportOnly?: string;
   /** Measured signal, sample size, and what the floor is a fraction OF.
    *  Printed on every run. */
   rationale: string;
@@ -1197,7 +1202,8 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'WATCHED GOING RED: bloom strength 0 every frame reads 0 px / 0.0000, and every glint gain at 0 reads 0 px / 0.0000. Was: ' +
           'POSITIVE bloom floor (GH-1361): with the glint ON, hiding bloom moves `vehicle` 485 px / 0.0800 x3 (the glint\'s halo), so a dead ' +
           'bloom pass cannot hide behind the zero checks, which a bloom that draws nothing passes. Floors are a third of the smallest, rounded ' +
-          'down, from local SwiftShader runs; CI re-measures at the bless. `kitted` (55 px, under the 100 px convention) carries none.',
+          'down, from local SwiftShader runs; CI re-measures at the bless. `kitted` read 55 px then, under the 100 px convention, and carried ' +
+          'none; PR 2163 re-read it at 127 px / 0.0267, so it now carries one, REPORT-ONLY until three CI readings set its floor (GH-2170).',
       },
       {
         layer: 'glint',
@@ -1335,6 +1341,21 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     maxDiffPixels: 40,
     maxMeanAbsChannelDelta: 0.004,
     layerChecks: [
+      {
+        layer: 'bloom',
+        // Provisional, a third of RL Old Mac's reading rounded down (127 / 3 = 42.3; 0.0267 / 3 = 0.0089). It votes on nothing.
+        minDiffPixels: 42,
+        minMeanAbsChannelDelta: 0.0089,
+        reportOnly:
+          'GH-2170: the floor must come from three CI readings of this check (the `visual` job prints one every run), and none exists ' +
+          'yet: CI has only ever asked `kitted` the bloom ZERO question, with the glint held hidden. Once three are in, the floor is a third ' +
+          'of the smallest, rounded down, this field goes, and the check is watched red with bloom strength 0 on that run\'s frame.',
+        rationale:
+          GH1361_GLINT +
+          'GH-2170, the POSITIVE bloom question on the kitted frame (glint ON; the zero check below asks it with the glint hidden): a dead ' +
+          'bloom pass passes every zero check. PR 2163\'s floor re-derivation read 127 px / 0.0267 here (RL Old Mac, headless SwiftShader, ' +
+          '3 bit-identical runs), over the 100 px convention it once fell under at 55 px. Not a CI reading, hence report-only.',
+      },
       {
         layer: 'environment',
         minDiffPixels: 514,
@@ -2423,7 +2444,7 @@ export function evaluateLayerCheck(summary: DiffSummary, check: LayerCheckSpec):
           `${summary.diffPixels} px perceptually / meanAbsChannelDelta ${summary.meanAbsChannelDelta.toFixed(4)}`
       );
     }
-    return { ok: failures.length === 0, gated: true, failures };
+    return { ok: failures.length === 0, gated: check.reportOnly === undefined, failures };
   }
   if (summary.meanAbsChannelDelta < check.minMeanAbsChannelDelta) {
     failures.push(
@@ -2435,7 +2456,19 @@ export function evaluateLayerCheck(summary: DiffSummary, check: LayerCheckSpec):
   if (summary.diffPixels < check.minDiffPixels) {
     failures.push(`hiding "${check.layer}" changed diffPixels ${summary.diffPixels} < ${check.minDiffPixels}`);
   }
-  return { ok: failures.length === 0, gated: true, failures };
+  // GH-2170: a report-only check keeps its failures (the log says what it WOULD read) and votes none of them.
+  return { ok: failures.length === 0, gated: check.reportOnly === undefined, failures };
+}
+
+/** GH-2170: the failures a layer verdict VOTES: all of a gated one's, none of a report-only one's. The gate's one reader. */
+export function votingFailures(v: BaselineVerdict): string[] {
+  return v.gated ? v.failures : [];
+}
+
+/** GH-2170: the word the gate prints after a layer reading. */
+export function layerVerdictWord(v: BaselineVerdict): string {
+  if (!v.gated) return `REPORT-ONLY (would ${v.ok ? 'PASS' : 'FAIL'}; votes on nothing)`;
+  return v.ok ? 'PASS' : 'FAIL';
 }
 
 /** The tone-collapse verdict. Takes the two footprints as counts of pixels

@@ -353,6 +353,17 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 - **`fogged`** (`FOGGED_SCENARIO`) is `vehicle`'s map and tick at zoom 0.5 panned east of the force, so the frame holds the shroud, the haze and the off-map fade. Its checks are `environment`, `fog` (350407 px / 29.3152: the frame really is shrouded), `haze` (285 / 0.9784) and `units` (9036 / 0.6724). Its ceilings (40 px / 0.004) are `vehicle`'s, carried over until a baseline exists. Its falsifier, `tools/src/perf/env-doublecount.ts`, doubles every `envMapIntensity`: 87 px / 0.3183, past both ceilings. **No baseline yet**: exit 1 in an existing manifest until the post-merge bless (the `aftermath` and `kitted` precedent). Do not bless it from the branch.
 - The ground is the class that must NOT change: with units, buildings, decor and props hidden, toggling the environment moves 0 px, and giving the ground an `envMap` moves it millions (`look-l1-captures.ts --only=probe`).
 
+## Report-only layer checks (GH-2170)
+
+- A `LayerCheckSpec` with `reportOnly: '<why, and what ends it>'` is asked and printed on every run, with what it WOULD read
+  against its provisional floors (`-> REPORT-ONLY (would PASS; votes on nothing)`), and votes on nothing: `evaluateLayerCheck`
+  marks the verdict `gated: false`, and the gate pushes only `votingFailures`. Use it for a floor that must come from three CI
+  readings on a scenario that is already gated, where `PENDING`'s infinite floors would turn every `visual` run red.
+- Today: `kitted`'s POSITIVE bloom check (glint on), provisional 42 px / 0.0089 from RL Old Mac's 127 px / 0.0267 (PR 2163). Its
+  `zero` twin, asked with the glint held hidden, still gates. To end it: read the `layer "bloom": hiding it moved ...` line of
+  the `kitted` block in three CI `visual` logs, set the floor to a third of the smallest, rounded down, delete `reportOnly`
+  (and its entry in `baseline.test.ts`'s `REPORT_ONLY`), and watch it red with bloom strength 0 on that frame.
+
 ## The `rubble` scenario (GH-1197 P5)
 
 - **`rubble`** (`RUBBLE_SCENARIO`) is `qarn_hadid` under the sandbox flag `&rubble` (NOT `&decals`, so `aftermath` does not
