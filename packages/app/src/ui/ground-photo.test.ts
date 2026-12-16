@@ -85,12 +85,13 @@ describe('withGroundPhoto, a readback the conversion refuses (GH-2492)', () => {
       process.off('unhandledRejection', unhandled);
       vi.unstubAllGlobals();
     }
+    const warned = [...warn.mock.calls];
+    warn.mockRestore();
     expect(unhandled).not.toHaveBeenCalled();
     expect(then).toHaveBeenCalledTimes(1);
     expect(then).toHaveBeenCalledWith(null);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(DOMException);
-    warn.mockRestore();
+    expect(warned).toHaveLength(1);
+    expect(warned[0]?.[1]).toBeInstanceOf(DOMException);
   });
 
   it('a good readback under the same strict ImageData still yields the photograph, rows flipped, with no warning', async () => {
@@ -103,11 +104,29 @@ describe('withGroundPhoto, a readback the conversion refuses (GH-2492)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+    const warned = [...warn.mock.calls];
+    warn.mockRestore();
     expect(then).toHaveBeenCalledTimes(1);
     const photo = then.mock.calls[0]?.[0] as ImageData;
     expect([...photo.data]).toEqual([0, 0, 255, 255, 255, 0, 0, 255]);
-    expect(warn).not.toHaveBeenCalled();
+    expect(warned).toEqual([]);
+  });
+
+  it('an async capture that answers null is a null with no warning, not a throw', async () => {
+    vi.stubGlobal('ImageData', StrictImageData);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const then = vi.fn();
+    try {
+      withGroundPhoto({ backendInfo: () => ({ kind: 'node-webgpu' }), captureGroundAlbedoAsync: () => Promise.resolve(null) }, 210, () => false, then);
+      await tick();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const warned = [...warn.mock.calls];
     warn.mockRestore();
+    expect(then).toHaveBeenCalledTimes(1);
+    expect(then).toHaveBeenCalledWith(null);
+    expect(warned).toEqual([]);
   });
 
   it('a screen disposed while a refused readback flew writes nothing, and still rejects nothing', async () => {
