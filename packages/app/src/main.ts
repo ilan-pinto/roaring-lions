@@ -185,7 +185,7 @@ import { pauseMenu, type PauseDeps, type SaveOutcome } from './ui/pause';
 import { advance as advanceClock, type Clock } from './shell/clock';
 import { applySettings, loadSettings, saveSettings, settingsBus, type Settings } from './settings';
 import { anyArmed, bindingsFrom, escapeTarget, heldAction, isAction, isTextEntry, keyLabel, overridesOf, passesThroughModal, resolveKey, shouldYieldSpace, supportKeyTarget, unloadPress } from './input/keymap';
-import { creditTierBuy, creditUnitBuy, type GarageWrites } from './garage-writes';
+import { creditTierBuy, creditUnitBuy, guestReset, type GarageWrites } from './garage-writes';
 import { legacyOffers, legacyOnStore } from './garage-legacy';
 import { coinHalfFor, storeInputFor } from '@lions/economy';
 import { redeemOnStore } from './coupon-redeem';
@@ -1361,10 +1361,8 @@ async function main(): Promise<void> {
           }
           return now();
         },
-        reset: () => {
-          telemetry().account('reset', ledgerStore.resetAccount());
-          return now();
-        },
+        // GH-2445: a refused reset is logged in `guestReset` and still answers the true state.
+        reset: () => guestReset(ledgerStore, now, (account) => telemetry().account('reset', account)),
         redeem: (code) => {
           const out = redeemOnStore(ledgerStore, code, coupons, sha256Hex, Date.now());
           return { state: now(), ...out };

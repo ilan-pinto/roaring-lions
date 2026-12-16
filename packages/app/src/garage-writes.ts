@@ -1,7 +1,8 @@
 /**
  * The Garage's and the Stores' local writes to the brigade account (`lions.brigade.account`), as `main.ts`'s brigade
- * screen hands them to `creditControls`: a guest's two credit Buys, and a member's while the credits are local. Cut out
- * of `main.ts` (as `coupon-redeem.ts` was) so a refused write can be tested.
+ * screen hands them to `creditControls` (a guest's two credit Buys, and a member's while the credits are local) and to
+ * `serverControls` (a guest's Reset, GH-2445). Cut out of `main.ts` (as `coupon-redeem.ts` was) so a refused write can
+ * be tested.
  *
  * A refused write (a full quota, or the claim marker `lions.account.claiming` under the guest store's
  * `refusingWhileClaiming`) buys nothing, as the coin Buy beside them and `coupon-redeem.ts` already answer (GH-2444):
@@ -82,4 +83,22 @@ export function creditTierBuy<S extends { landed?: boolean }>(
   if (!ok || !wrote(w.store, account)) return { ...w.now(), landed: false };
   w.purchased(account, read.label(account), price);
   return { ...w.now(), landed: true };
+}
+
+/** A guest's Reset on the brigade screen: the account removed and the wallet's free half cleared (`resetAccount`), then
+ *  the reset event (`telemetry().account('reset', ...)`), then the screen's state.
+ *
+ *  A refused reset (GH-2445) is logged, sends no reset event, and still answers `now()`: `resetAccount` has put the
+ *  wallet back (both or neither), so the screen re-renders off the true state. Unguarded, the throw skipped the answer,
+ *  and the Reset control the screen had already disabled (its Keep button hidden) stayed that way. */
+export function guestReset<S>(store: Pick<LedgerStore, 'resetAccount'>, now: () => S, wasReset: (account: BrigadeAccount) => void): S {
+  let account: BrigadeAccount;
+  try {
+    account = store.resetAccount();
+  } catch (err) {
+    console.error('the brigade account reset was refused:', err);
+    return now();
+  }
+  wasReset(account);
+  return now();
 }

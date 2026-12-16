@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyAccount, type BrigadeAccount } from './brigade-account';
-import { creditTierBuy, creditUnitBuy, type GarageWrites, type TierRead } from './garage-writes';
+import { creditTierBuy, creditUnitBuy, guestReset, type GarageWrites, type TierRead } from './garage-writes';
 import { memoryLedgerStore, type MemoryLedgerStore } from './ledger-store';
+import { emptyRoar } from './roar-wallet';
 
 // Literal keys (oracles take literals): the claim marker and the brigade account.
 const CLAIMING = 'lions.account.claiming';
 const ACCOUNT = 'lions.brigade.account';
+const ROAR = 'lions.roar';
 
 interface Sent {
   account: BrigadeAccount;
@@ -96,6 +98,61 @@ describe('a credit Buy whose account write is refused answers not landed (GH-244
     expect(store.readAccount().balance).toBe(700);
     expect(store.readAccount().upgrades).toEqual({ inf_squad: { armour: 2 } });
     expect(sent.map((s) => [s.item, s.price, s.account.balance])).toEqual([['tier label', 300, 700]]);
+    expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('the guest Reset survives a refused storage write (GH-2445)', () => {
+  /** The reset as `main.ts` hands it in: the screen's state, and every reset event sent. */
+  function reset(store: MemoryLedgerStore): { out: () => { balance: number }; resets: BrigadeAccount[] } {
+    const resets: BrigadeAccount[] = [];
+    return { resets, out: () => guestReset(store, () => ({ balance: store.readAccount().balance }), (a) => void resets.push(a)) };
+  }
+
+  it('precondition: under the claim marker resetAccount throws, with and without a wallet stored', () => {
+    expect(() => stored(true).resetAccount()).toThrow();
+    const withWallet = stored(false);
+    withWallet.writeRoar(emptyRoar());
+    withWallet.map.set(CLAIMING, '1');
+    expect(() => withWallet.resetAccount()).toThrow();
+  });
+
+  it('no wallet stored: the Reset returns the state, logs, sends no reset event, and leaves the account unchanged', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = stored(true);
+    const before = store.raw(ACCOUNT);
+    const { out, resets } = reset(store);
+    let state: { balance: number } | undefined;
+    expect(() => (state = out())).not.toThrow();
+    expect(state).toEqual({ balance: 1000 });
+    expect(store.raw(ACCOUNT)).toBe(before);
+    expect(resets).toEqual([]);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('a wallet stored: the same, and the wallet is unchanged too', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = stored(false);
+    store.writeRoar(emptyRoar());
+    store.map.set(CLAIMING, '1');
+    const account = store.raw(ACCOUNT);
+    const wallet = store.raw(ROAR);
+    expect(wallet).not.toBeNull();
+    const { out, resets } = reset(store);
+    expect(() => out()).not.toThrow();
+    expect(store.raw(ACCOUNT)).toBe(account);
+    expect(store.raw(ROAR)).toBe(wallet);
+    expect(resets).toEqual([]);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('unrefused, the Reset clears the account and sends one reset event, as today', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = stored(false);
+    const { out, resets } = reset(store);
+    expect(out()).toEqual({ balance: 0 });
+    expect(store.raw(ACCOUNT)).toBeNull();
+    expect(resets.map((a) => a.balance)).toEqual([0]);
     expect(error).not.toHaveBeenCalled();
   });
 });
