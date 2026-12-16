@@ -157,6 +157,10 @@ describe('decide: who applied the label, and which commit', () => {
     const d = decideG(LABELED, { ...CLEAN, headSha: OTHER_SHA }, FILES);
     expect(d).toEqual({ action: 'disable', reasons: ['New commits since approval; re-review and re-label.'], unlabel: true });
   });
+  it('a labelling event whose label is gone from the live PR does not merge (GH-2403: an un-approve before a queued run starts)', () => {
+    const d = decide(LABELED, { ...CLEAN, labels: [] }, FILES, GREEN, WHO);
+    expect(d).toEqual({ action: 'disable', reasons: ['The factory:approved label is no longer on the PR (it was removed after this labelling event), so the event does not count.'], unlabel: false });
+  });
   it('refuses when the event carries no sha', () => {
     expect(decideG({ ...LABELED, sha: undefined }, CLEAN, FILES).action).toBe('disable');
   });
