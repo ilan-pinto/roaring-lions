@@ -38,7 +38,8 @@ export const HEALTH_ROW_CAP = 20_000;
 /** Newest first: by the event's own `t`, the time the window filters on, so an old event that arrives late (an offline
  *  client) stays old; but never later than its receipt, because ingest stores the client's `t` as sent, and a clock set
  *  years ahead must not fill the cap for every window. Rows tied on that key at the cap's edge are kept in an order
- *  SQLite chooses: the view has no unique column to break the tie. */
+ *  SQLite chooses: the view has no unique column to break the tie. That order is unspecified behaviour, observed on
+ *  SQLite 3.54.x (node:sqlite and the sqlite3 CLI), not checked on D1's own version. */
 const NEWEST_FIRST = 'ORDER BY MIN(t, received_at) DESC';
 
 interface PayloadRow {
@@ -70,7 +71,9 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
 
   // `o` numbers the rows in the order the scan meets them, the order this fold met them in before the read took the newest
   // first: a crash shows the name and message of the first of its rows met, as it did (the hash is of the stack alone, so
-  // one hash can carry several messages).
+  // one hash can carry several messages). Neither order is specified by SQLite: that ROW_NUMBER() OVER () follows the
+  // plain read's scan order (the legacy table first, then the batches by id) is unspecified behaviour, observed on SQLite
+  // 3.54.x, not checked on D1's own version; field-health-newest.test.ts pins it here.
   const errRows = await db
     .prepare(
       `SELECT session, payload, o FROM (

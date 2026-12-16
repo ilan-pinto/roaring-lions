@@ -21,14 +21,17 @@ async function seeded() {
   const db = openTestD1();
   const env: Env = { DB: db, ASSETS: { fetch: async () => new Response('') } };
   // Legacy rows, in the table the view reads first: the oldest crash, and two crashes a later batch shares a stack with.
-  const legacy = (t: number, hash: string, message: string) =>
+  const legacy = (t: number, hash: string, message: string, receivedAt = t) =>
     db
       .prepare('INSERT INTO events (type, player, session, tester, build, mission, t, received_at, dev, payload) VALUES (?, ?, ?, NULL, ?, NULL, ?, ?, 0, ?)')
-      .bind('client_error', id(1), id(1001), '1.0.0', t, t, JSON.stringify({ type: 'client_error', name: 'Error', message, hash }))
+      .bind('client_error', id(1), id(1001), '1.0.0', t, receivedAt, JSON.stringify({ type: 'client_error', name: 'Error', message, hash }))
       .run();
   await legacy(T0 - 100, 'dddddddd', 'legacy');
   await legacy(T0 - 90, 'ffffffff', 'legacy f');
   await legacy(T0 - 80, 'abababab', 'legacy ab');
+  // A legacy row stamped as received late, whose stack a batch stored after it shares with an earlier receipt: storage
+  // order and receipt order disagree, and the name shown follows storage, the legacy row's.
+  await legacy(T0 - 70, 'efefefef', 'legacy ef', T0 + 500);
   const FUTURE = T0 + 400 * 86_400_000; // a client clock more than a year ahead
   const arrivals: [Record<string, unknown>, number][] = [
     [err(1, T0, 'aaaaaaaa', 'first message'), T0],
@@ -43,23 +46,24 @@ async function seeded() {
     // The name shown stays the one storage meets first, the legacy row's, as before.
     [err(6, T0 - 95, 'ffffffff', 'offline f'), T0 + 100],
     [err(6, T0 - 80, 'abababab', 'batch ab'), T0 + 100],
+    [err(8, T0 - 75, 'efefefef', 'batch ef'), T0 - 300],
     // Stamped a year ahead by a wrong clock, received before everything else: old, not newest.
     [err(7, FUTURE, 'cdcdcdcd', 'future'), T0 - 200], [perf(FUTURE, 50), T0 - 200], [boot(FUTURE, 5000), T0 - 200],
   ];
   // A player of its own per request: one player's requests a day are budgeted, and the ingest answers 204 when it drops one;
-  // so every row is counted in below (the three legacy rows too).
+  // so every row is counted in below (the four legacy rows too).
   for (const [i, [e, now]] of arrivals.entries()) {
     await handleIngest(new Request('https://g.dev/api/events', { method: 'POST', body: JSON.stringify({ events: [{ ...e, player: id(100 + i) }] }) }), env, now);
   }
   const stored = (await db.prepare('SELECT COUNT(*) AS n FROM events_all').first<{ n: number }>())?.n;
-  expect(stored).toBe(arrivals.length + 3);
+  expect(stored).toBe(arrivals.length + 4);
   return db;
 }
 
 describe('field health reads the newest rows under its cap (GH-2528)', () => {
   it('below the cap: the answer, byte for byte, as before (this literal is what the code before GH-2528 answers)', async () => {
     expect(JSON.stringify(await fieldHealth(await seeded(), ALL))).toBe(
-      '{"sessions":8,"crashedSessions":7,"crashFreeRate":0.125,"topErrors":[{"hash":"aaaaaaaa","name":"TypeError","message":"first message","count":2,"sessions":2},{"hash":"abababab","name":"Error","message":"legacy ab","count":2,"sessions":2},{"hash":"ffffffff","name":"Error","message":"legacy f","count":2,"sessions":2},{"hash":"bbbbbbbb","name":"RangeError","message":"b","count":1,"sessions":1},{"hash":"cccccccc","name":"TypeError","message":"c","count":1,"sessions":1},{"hash":"cdcdcdcd","name":"TypeError","message":"future","count":1,"sessions":1},{"hash":"dddddddd","name":"Error","message":"legacy","count":1,"sessions":1},{"hash":"eeeeeeee","name":"TypeError","message":"late","count":1,"sessions":1}],"frames":[{"family":"Apple M3","samples":6,"sessions":1,"p50":35,"p95":36,"p99":37,"medianUnits":100}],"boot":{"n":6,"medianMs":3500,"p95Ms":9000},"capped":false}'
+      '{"sessions":9,"crashedSessions":8,"crashFreeRate":0.1111111111111111,"topErrors":[{"hash":"aaaaaaaa","name":"TypeError","message":"first message","count":2,"sessions":2},{"hash":"abababab","name":"Error","message":"legacy ab","count":2,"sessions":2},{"hash":"efefefef","name":"Error","message":"legacy ef","count":2,"sessions":2},{"hash":"ffffffff","name":"Error","message":"legacy f","count":2,"sessions":2},{"hash":"bbbbbbbb","name":"RangeError","message":"b","count":1,"sessions":1},{"hash":"cccccccc","name":"TypeError","message":"c","count":1,"sessions":1},{"hash":"cdcdcdcd","name":"TypeError","message":"future","count":1,"sessions":1},{"hash":"dddddddd","name":"Error","message":"legacy","count":1,"sessions":1},{"hash":"eeeeeeee","name":"TypeError","message":"late","count":1,"sessions":1}],"frames":[{"family":"Apple M3","samples":6,"sessions":1,"p50":35,"p95":36,"p99":37,"medianUnits":100}],"boot":{"n":6,"medianMs":3500,"p95Ms":9000},"capped":false}'
     );
   });
 
@@ -73,7 +77,7 @@ describe('field health reads the newest rows under its cap (GH-2528)', () => {
     expect(h.boot).toEqual({ n: 2, medianMs: 3500, p95Ms: 4000 });
     expect(h.capped).toBe(true);
     // The window's counts are not capped.
-    expect(h).toMatchObject({ sessions: 8, crashedSessions: 7 });
+    expect(h).toMatchObject({ sessions: 9, crashedSessions: 8 });
   });
 
   it('at a cap of 3 the third newest is the newer aaaaaaaa row alone, so its message is the one shown', async () => {
