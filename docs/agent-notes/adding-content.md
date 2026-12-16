@@ -52,7 +52,10 @@ stop anyone forgetting: the only text a mission can show is `name`, `briefing`,
 `objectives[].text` and a trigger's `label` (≤ 48 characters, no full stop) --
 what the player reads in the feed when it fires. An unlabelled trigger shows
 nothing, `remove` triggers are silent, and `validate:data` refuses a shipped
-non-`remove` trigger without one.
+non-`remove` trigger without one. The locale catalogue keys that text by id, so
+`validate:data` also refuses a trigger with a label or a `say` line and no id, of any
+kind (the feed shows a `remove` trigger's label too, when it has one), and an
+objective or trigger id used twice in one mission (`narrativeIdFailures`, GH-2455).
 
 ---
 
