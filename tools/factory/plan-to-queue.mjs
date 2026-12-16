@@ -1,7 +1,8 @@
 // The bridge from the PM's plan page to the factory queue (design §0.1.1, "The plan page, the queue and the status").
 //
 // The PM writes a JSON file from the plan page; this script files or updates ONE slice issue per item, labelled
-// factory:ready-to-build. It never deletes or closes anything, and never moves an issue past ready-to-build.
+// factory:ready-to-build. An issue still before the queue (intake, triaged or ruled) moves to ready-to-build; one in
+// any later state keeps it. It never deletes or closes anything, and never moves an issue past ready-to-build.
 //
 //   node tools/factory/plan-to-queue.mjs --plan=<file>            # dry run: print what would happen
 //   node tools/factory/plan-to-queue.mjs --plan=<file> --apply    # create and update issues (needs GITHUB_TOKEN and GITHUB_REPOSITORY)
@@ -149,6 +150,9 @@ export function refreshBody(existing, item) {
   return `${body}\n\n${markerOf(item.key)}`;
 }
 
+/** The factory states an issue holds before it is queued; planning it moves it to ready-to-build. */
+export const PRE_QUEUE = ['factory:intake', 'factory:triaged', 'factory:ruled'];
+
 const wantedLabels = (item) => [`lane:${item.lane}`, `prio:${item.prio}`, RISKS[item.risk], ...(item.locks ?? [])];
 
 function assertPublicSafe(text, what) {
@@ -190,8 +194,14 @@ export function planSync(items, existingIssues) {
     const have = issue.labels;
     const kept = have.filter((l) => !MANAGED_PREFIXES.some((p) => l.startsWith(p)));
     const labels = [...kept, ...want];
-    // Only an issue with no factory:* label gets ready-to-build; any existing state label is left exactly as it is.
-    if (!have.some((l) => l.startsWith('factory:'))) labels.push('factory:ready-to-build');
+    // An issue with no factory:* label, or only states BEFORE the queue (intake, triaged, ruled), gets ready-to-build:
+    // putting it in the plan is the step after its ruling (the lead, 15 Dec: the queue is never empty). Any other
+    // state label (designing, awaiting-ruling, building and on) is left exactly as it is.
+    const states = have.filter((l) => l.startsWith('factory:'));
+    if (states.every((l) => PRE_QUEUE.includes(l))) {
+      for (const l of states) labels.splice(labels.indexOf(l), 1);
+      labels.push('factory:ready-to-build');
+    }
     const body = refreshBody(issue.body ?? '', item);
     assertPublicSafe(body, 'the body');
     const changes = {};

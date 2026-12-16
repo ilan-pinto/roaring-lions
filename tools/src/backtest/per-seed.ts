@@ -46,6 +46,9 @@ export interface PerSeedFile {
    *  uncommitted changes. Absent on a file played before T0: the formation arm of the gate does not read it, and the
    *  build arm refuses a file without it. */
   build?: string;
+  /** GH-2298: `true` when the placed-force world played the aircraft-only end rule (`--air-only`); absent when it did not (every file
+   *  before it). An economy or tunnel file plays the rule whatever this says: its world is a room's own. */
+  airOnly?: true;
   cells: PerSeedCell[];
 }
 
@@ -54,7 +57,7 @@ export function perSeedFileOf(f: Omit<PerSeedFile, 'schema' | 'build'>, build: s
   return { schema: PER_SEED_SCHEMA, ...f, build };
 }
 
-const FINISHES: readonly string[] = ['annihilation', 'mutual', 'stalemate', 'cap'];
+const FINISHES: readonly string[] = ['annihilation', 'mutual', 'stalemate', 'cap', 'airOnly'];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -79,6 +82,7 @@ export function parsePerSeed(raw: unknown, where: string): { file: PerSeedFile; 
     } else bad('formation is neither null nor {id, ends: [boolean, boolean]}');
   }
   if (raw.build !== undefined && (typeof raw.build !== 'string' || raw.build.trim() === '')) bad('build is neither absent nor a non-empty string');
+  if (raw.airOnly !== undefined && raw.airOnly !== true) bad('airOnly is neither absent nor true');
   const cells: PerSeedCell[] = [];
   if (!Array.isArray(raw.cells)) bad('cells is not an array');
   else {
@@ -102,7 +106,7 @@ export function parsePerSeed(raw: unknown, where: string): { file: PerSeedFile; 
   return {
     file: faults.length > 0 ? empty : {
       schema: PER_SEED_SCHEMA, seedFrom: raw.seedFrom as number, seeds: raw.seeds as number, rules: raw.rules as 'room' | 'default',
-      capSeconds: raw.capSeconds as number, formation, ...(typeof raw.build === 'string' ? { build: raw.build } : {}), cells,
+      capSeconds: raw.capSeconds as number, formation, ...(typeof raw.build === 'string' ? { build: raw.build } : {}), ...(raw.airOnly === true ? { airOnly: true as const } : {}), cells,
     },
     faults,
   };

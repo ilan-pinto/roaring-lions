@@ -28,12 +28,26 @@ import { fileURLToPath } from 'node:url';
 
 export const APPROVED = 'factory:approved';
 export const BLOCKING_LABELS = ['factory:awaiting-ruling', 'factory:blocked', 'parked', 'plan:gate'];
+/** The title rule: what in a PR's title holds it from an automatic merge, matched anywhere in the title and in any case.
+ *  `says` names the hit for a report, `why` is the gatekeeper's own refusal sentence. fleet.mjs's holdReasons (and through
+ *  it the heartbeat) read this same table, so the gatekeeper and the reports cannot drift apart (GH-2407). No `g` flag:
+ *  `test` must not carry a lastIndex from one title to the next. */
+export const TITLE_HOLDS = [
+  { re: /HOLD FOR LEAD|NEXT RELEASE/i, says: 'HOLD FOR LEAD or NEXT RELEASE', why: 'The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.' },
+  { re: /PARKED/i, says: 'PARKED', why: 'The title says PARKED.' },
+];
 export const FILE_CAP = 3000;
 export const MARK_ENABLED = '<!-- factory-gatekeeper:enabled -->';
 export const MARK_DISABLED = '<!-- factory-gatekeeper:disabled -->';
 export const MARK_APPROVED_RE = /<!-- factory-gatekeeper:approved sha=([0-9a-f]{40}) -->/;
 export const markApproved = (sha) => `<!-- factory-gatekeeper:approved sha=${sha} -->`;
 export const SIM_GUARD = 'sim-guard:approved';
+/** The end of the refusal posted when CI is not finished and green: the label is gone and the steward labels again later.
+ *  The heartbeat reads it back to find a PR whose approval waits only on CI (GH-2406). */
+export const CI_WAIT_TAIL = ' The factory:approved label was removed: the steward labels the PR again once CI is finished and green.';
+/** The reason given when the approval label is removed. The gatekeeper's own unlabel after a CI refusal fires this too, so
+ *  the refusal is always followed by this echo; the heartbeat reads past it (GH-2406). */
+export const UNLABELED_REASON = 'The factory:approved label was removed, so auto-merge is turned off.';
 /** The app's own login: the approved-sha marker counts only in its comments (any other bot, or a person, can write one). */
 export const APP_LOGIN = 'lions-gatekeeper[bot]';
 /** The sha in the app's LAST approved marker, or null. Pure: `comments` are `{ user: { login }, body }`. */
@@ -41,8 +55,34 @@ export const approvedShaFrom = (comments, appLogin = APP_LOGIN) => {
   const mine = comments.filter((c) => (c.user?.login ?? '').toLowerCase() === appLogin.toLowerCase() && MARK_APPROVED_RE.test(c.body ?? ''));
   return mine.length ? (MARK_APPROVED_RE.exec(mine[mine.length - 1].body)?.[1] ?? null) : null;
 };
+/**
+ * Every comment on an issue or PR, ALL pages, each kept whole (`approvedShaFrom` needs the author's login, so ci-watch's
+ * body-only `fetchAllCommentBodies` will not do). A first-100-only read missed the approved marker and the last word on a
+ * long thread (GH-2404). `getJson` is the REST GET, injected so a test can hand it literal pages.
+ * @param {(path: string) => Promise<any[]>} getJson
+ * @param {string} repo
+ * @param {number} number
+ * @param {number} [maxPages] a safety stop: a thread is read in full up to maxPages * 100 comments
+ */
+export async function fetchAllComments(getJson, repo, number, maxPages = 50) {
+  const rows = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await getJson(`/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`);
+    rows.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return rows;
+}
+/** The sha in the app's last approved marker anywhere in the thread (every page), or null. */
+export const approvedShaOf = async (getJson, repo, number, appLogin = APP_LOGIN) => approvedShaFrom(await fetchAllComments(getJson, repo, number), appLogin);
+/** Would posting `mark` + `text` repeat the gatekeeper's last word (its last enabled or disabled comment)? Pure. */
+export function repeatsLastWord(comments, mark, text) {
+  const last = [...comments].reverse().find((c) => (c.body ?? '').includes(MARK_ENABLED) || (c.body ?? '').includes(MARK_DISABLED));
+  return Boolean(last && last.body.includes(mark) && last.body.endsWith(text));
+}
 const SIM_PREFIX = 'packages/sim/';
 // Runs that must be present and succeed; the macos and windows determinism legs must be present and may be skipped.
+// Exported for tools/ci/macos-retry.mjs (GH-2259), which retries only when these are the run's only red: one list, read in both places.
 export const REQUIRED_RUNS = ['gates', 'memory', 'visual', 'determinism (ubuntu-latest)'];
 export const SKIPPABLE_RUNS = ['determinism (macos-latest)', 'determinism (windows-latest)'];
 const GREEN = ['success', 'skipped', 'neutral'];
@@ -75,8 +115,7 @@ function exclusionsOf(pr, files) {
   if (pr.draft) why.push('The PR is a draft.');
   if (pr.baseRef !== 'dev') why.push(`The PR targets ${pr.baseRef}, not dev.`);
   if (!pr.headRepo || pr.headRepo.toLowerCase() !== pr.repo.toLowerCase()) why.push('The PR comes from a fork or an unknown head repository.');
-  if (/HOLD FOR LEAD|NEXT RELEASE/i.test(pr.title)) why.push('The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.');
-  if (/PARKED/i.test(pr.title)) why.push('The title says PARKED.');
+  for (const h of TITLE_HOLDS) if (h.re.test(pr.title)) why.push(h.why);
   for (const l of pr.labels) if (BLOCKING_LABELS.includes(l)) why.push(`The label ${l} blocks an automatic merge.`);
   if (/\[bot\]$/i.test(pr.author)) why.push(`The author ${pr.author} is a bot, and a human looks at bot PRs.`);
   if (pr.headRef === 'main') why.push('The head branch is main (the back-merge), which a human merges.');
@@ -146,6 +185,9 @@ export function mergeMutation(pr, sha, headline, body) {
   };
 }
 
+const NO_APPROVAL_RECORD = 'The gatekeeper has no record of deciding this approval (its labelling run may not have run); label the PR factory:approved again.';
+const HEAD_MOVED = 'The head commit is not the one that was approved (new commits since approval; re-review and re-label).';
+
 /**
  * @param {{ action: string, label?: string, sender?: string, sha?: string }} event the pull_request_target action and, for labeled/unlabeled, the label
  * @param {Pr} pr
@@ -159,8 +201,11 @@ export function decide(event, pr, files, verdict, who = { approvers: [] }) {
   const labelNow = event.action === 'labeled' && event.label === APPROVED;
   const approved = pr.labels.includes(APPROVED) || labelNow;
   if (event.action === 'unlabeled' && event.label === APPROVED) {
-    return { action: 'disable', reasons: ['The factory:approved label was removed, so auto-merge is turned off.'], unlabel: false };
+    return { action: 'disable', reasons: [UNLABELED_REASON], unlabel: false };
   }
+  // GH-2403: the labelling event counts only while the label is still on the PR as read now (`pr.labels` is the live PR, not
+  // the payload). A run queued behind another approval run of the same PR can start after an un-approve; it must not merge.
+  if (labelNow && !pr.labels.includes(APPROVED)) return { action: 'disable', reasons: ['The factory:approved label is no longer on the PR (it was removed after this labelling event), so the event does not count.'], unlabel: false };
   if (!approved) return { action: 'none', reasons: ['The PR is not approved (no factory:approved label).'], unlabel: false };
   if (event.action === 'synchronize') {
     return { action: 'disable', reasons: ['New commits were pushed after approval, so the PR needs a fresh review.'], unlabel: true };
@@ -170,10 +215,10 @@ export function decide(event, pr, files, verdict, who = { approvers: [] }) {
   }
   const why = exclusionsOf(pr, files);
   if (!labelNow) {
-    // Never a merge: only the labeling event merges. A moved head (or no recorded approval) withdraws the label.
-    if (!who.approvedSha || who.approvedSha !== pr.headSha) {
-      return { action: 'disable', reasons: ['The head commit is not the one that was approved (new commits since approval; re-review and re-label).'], unlabel: true };
-    }
+    // Never a merge: only the labeling event merges. No recorded approval, or a moved head, withdraws the label; the two
+    // are different facts and say so (GH-2404): with no marker at all nothing says any commits came.
+    if (!who.approvedSha) return { action: 'disable', reasons: [NO_APPROVAL_RECORD], unlabel: true };
+    if (who.approvedSha !== pr.headSha) return { action: 'disable', reasons: [HEAD_MOVED], unlabel: true };
     if (why.length > 0) return { action: 'disable', reasons: why, unlabel: false };
     return { action: 'none', reasons: ['Only the factory:approved labeling event can merge.'], unlabel: false };
   }
@@ -278,9 +323,8 @@ async function mintAppToken(repo, appId, pem) {
 }
 
 async function comment(repo, number, token, mark, text) {
-  const rows = await api('GET', `/repos/${repo}/issues/${number}/comments?per_page=100`, token);
-  const last = [...rows].reverse().find((c) => c.body.includes(MARK_ENABLED) || c.body.includes(MARK_DISABLED));
-  if (last && last.body.includes(mark) && last.body.endsWith(text)) return; // the same word twice running adds nothing
+  const rows = await fetchAllComments((path) => api('GET', path, token), repo, number);
+  if (repeatsLastWord(rows, mark, text)) return; // the same word twice running adds nothing
   await api('POST', `/repos/${repo}/issues/${number}/comments`, token, { body: `${mark}\n${text}` });
 }
 
@@ -333,9 +377,8 @@ async function main() {
   const approvers = parseApprovers(FACTORY_APPROVERS);
   const who = { approvers, simGuardBy: null, approvedSha: null };
   if (pr.labels.includes(APPROVED)) {
-    const rows = await api('GET', `/repos/${repo}/issues/${number}/comments?per_page=100`, GITHUB_TOKEN);
-    // Only the app's own comments count: anyone, any other bot included, can write a marker.
-    who.approvedSha = approvedShaFrom(rows, process.env.STEWARD_APP_LOGIN || APP_LOGIN);
+    // Every page, and only the app's own comments count: anyone, any other bot included, can write a marker.
+    who.approvedSha = await approvedShaOf((path) => api('GET', path, GITHUB_TOKEN), repo, number, process.env.STEWARD_APP_LOGIN || APP_LOGIN);
   }
   if (touchesSim(files) && pr.labels.includes(SIM_GUARD)) {
     try {
@@ -362,7 +405,7 @@ async function main() {
     }
     if (d.unlabel) await unlabel(repo, number, token);
     const tail = d.action === 'none'
-      ? ' The factory:approved label was removed: the steward labels the PR again once CI is finished and green.'
+      ? CI_WAIT_TAIL
       : d.unlabel ? ' The factory:approved label was removed.' : '';
     await comment(repo, number, token, MARK_DISABLED, `Not merged. ${d.reasons.join(' ')}${tail}`);
     return;

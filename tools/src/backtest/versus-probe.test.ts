@@ -14,7 +14,7 @@ import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import {
   CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, SEEDS_DEFAULT,
   MEDIC_STATION_BACK_TILES, MEDIC_STATION_SLACK_TILES, RESCUE_BUY_DEFAULT, RESCUE_FRONT_MARGIN_TILES, RESCUE_RESERVE_SECONDS, RESCUE_SAFE_TILES, reserveOf, candidateMaps, cellName, centroid, economySelfCheck, forceMixOf, humanHeldOf, layoutOf, loneSurvivorOf, main, marchersOf, order, parseArrangements, parsePair, planRescueBuy, planRound, play,
-  rescueRound, reading, roomConfig, seedOf, selfCheck, tally, withOverrides, world, type Played, type PlayFn,
+  rescueRound, reading, roomConfig, seedOf, selfCheck, tally, withOverrides, world, finish, bothAirLost, type Played, type PlayFn,
   TUNNEL_CELLS, playTunnelCells, tunnelSelfCheck, withoutVersusRoutes,
 } from './versus-probe';
 import { PER_SEED_SCHEMA, parsePerSeed, type PerSeedFile } from './per-seed';
@@ -168,11 +168,11 @@ describe('centroid (wounds on in versus, 23 Oct 2026)', () => {
 
 describe('tally', () => {
   it('counts wins by side, draws, how the games ended and their length', () => {
-    const t = tally([game(0), game(0, 'cap', 12000), game(1, 'stalemate', 600), game(null, 'mutual', 400), game(null, 'cap', 12000)]);
-    expect(t).toEqual({ seeds: 5, wins: [2, 1], draws: 2, by: { annihilation: 1, mutual: 1, stalemate: 1, cap: 2 }, ticks: 1200 + 12000 + 600 + 400 + 12000 });
+    const t = tally([game(0), game(0, 'cap', 12000), game(1, 'stalemate', 600), game(null, 'mutual', 400), game(null, 'cap', 12000), game(1, 'airOnly', 1200)]);
+    expect(t).toEqual({ seeds: 6, wins: [2, 2], draws: 2, by: { annihilation: 1, mutual: 1, stalemate: 1, cap: 2, airOnly: 1 }, ticks: 1200 + 12000 + 600 + 400 + 12000 + 1200 });
   });
   it('an empty cell is zero everywhere', () => {
-    expect(tally([])).toEqual({ seeds: 0, wins: [0, 0], draws: 0, by: { annihilation: 0, mutual: 0, stalemate: 0, cap: 0 }, ticks: 0 });
+    expect(tally([])).toEqual({ seeds: 0, wins: [0, 0], draws: 0, by: { annihilation: 0, mutual: 0, stalemate: 0, cap: 0, airOnly: 0 }, ticks: 0 });
   });
 });
 
@@ -1013,4 +1013,83 @@ describe('the rescue arm on the shipped menu (GH-707, 3 Nov 2026)', () => {
     expect(logged.some((l) => l.includes('the default is opening'))).toBe(true);
     expect(doctrines.kdf.menu).toEqual(menu);
   }, 240_000);
+});
+
+describe('the aircraft-only end rule in the placed-force world (GH-2298)', () => {
+  // The constructed stall: the friendly end keeps only its aircraft (the KDF force's heli_peten and recon drones) and nobody is ordered, so
+  // nothing closes the distance and nothing but a rule can end the game. 1,200 is the room's grace (`AIR_ONLY_GRACE_TICKS`), a literal here.
+  const stall = { capTicks: 1600, airOnlyEnd: 0 as const, orders: false };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('under the flag the aircraft-only end loses at the grace, as airOnly; without it the same board runs to the cap', () => {
+    const on = play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnly: true });
+    expect(on.winner).toBe(1);
+    expect(on.by).toBe('airOnly');
+    expect(on.ticks).toBeGreaterThanOrEqual(1200);
+    expect(on.ticks).toBeLessThanOrEqual(1200 + DECIDE_EVERY_TICKS);
+    expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), stall)).toMatchObject({ by: 'cap', ticks: 1600 });
+    // The hostile end the same way round: the END is read back, not the side.
+    expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 1, airOnly: true })).toMatchObject({ winner: 0, by: 'airOnly' });
+    // Both ends aircraft-only: both clocks run out on the same tick, `outcomeOf` reads a mutual draw, and the probe names the rule.
+    const both = play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 'both', airOnly: true });
+    expect(both).toMatchObject({ winner: null, by: 'airOnly' });
+    expect(both.ticks).toBeLessThanOrEqual(1200 + DECIDE_EVERY_TICKS);
+    expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 'both' })).toMatchObject({ by: 'cap', ticks: 1600 });
+  }, FULL_GAMES_TIMEOUT_MS);
+
+  it('the control refuses an end with no aircraft to keep (the Sarim force has none)', () => {
+    expect(() => play('tel_marum', ['sarim', 'kdf'], seedOf(0), { ...stall, airOnly: true })).toThrow(/no aircraft/);
+  });
+
+  it('finish names the rule: a win with cause air_only, and a mutual draw only when both clocks ran out', () => {
+    const ends = [0, 1] as const;
+    expect(finish({ kind: 'won', side: 1, by: 'annihilation', cause: 'air_only' }, 1200, ends)).toEqual({ winner: 1, by: 'airOnly', ticks: 1200 });
+    expect(finish({ kind: 'won', side: 1, by: 'annihilation' }, 900, ends)).toEqual({ winner: 1, by: 'annihilation', ticks: 900 });
+    expect(finish({ kind: 'draw', by: 'mutual' }, 1220, ends, true)).toEqual({ winner: null, by: 'airOnly', ticks: 1220 });
+    expect(finish({ kind: 'draw', by: 'mutual' }, 1220, ends, false)).toEqual({ winner: null, by: 'mutual', ticks: 1220 });
+    // Both clocks, not either: one side's alone is not the rule deciding a draw.
+    const lost = (sides: (0 | 1)[]) => ({ airOnlyLost: (side: 0 | 1) => sides.includes(side) });
+    expect([bothAirLost(lost([0, 1])), bothAirLost(lost([0])), bothAirLost(lost([1])), bothAirLost(lost([]))]).toEqual([true, false, false, false]);
+  });
+
+  it('--air-only names the column and marks the per-seed file; a default run does neither; --economy refuses it', () => {
+    const lines: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((m: unknown) => { lines.push(String(m)); });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dir = mkdtempSync(join(tmpdir(), 'versus-probe-air-'));
+    try {
+      const on = join(dir, 'on.json');
+      const off = join(dir, 'off.json');
+      // The flag rides on every game, the controls included: a spy sees it on each call.
+      const seen: (boolean | undefined)[] = [];
+      const spy: PlayFn = (m, a, sd, o) => { seen.push(o?.airOnly); return play(m, a, sd, o); };
+      expect(main(['--maps=tel_marum', '--arr=kdf/kdf', '--seeds=1', '--air-only', `--per-seed=${on}`], spy)).toBe(0);
+      expect(seen.length).toBeGreaterThan(1);
+      expect(seen.every((x) => x === true)).toBe(true);
+      expect(lines.some((l) => l.includes('annih/stale/cap/mutual/air'))).toBe(true);
+      expect(lines.some((l) => l.startsWith('aircraft-only rule: on'))).toBe(true);
+      const read = (p: string) => parsePerSeed(JSON.parse(readFileSync(p, 'utf8')) as unknown, p);
+      expect(read(on).file.airOnly).toBe(true);
+      lines.length = 0;
+      const seenOff: (boolean | undefined)[] = [];
+      expect(main(['--maps=tel_marum', '--arr=kdf/kdf', '--seeds=1', `--per-seed=${off}`], (m, a, sd, o) => { seenOff.push(o?.airOnly); return play(m, a, sd, o); })).toBe(0);
+      expect(seenOff.every((x) => x === undefined)).toBe(true);
+      expect(lines.some((l) => l.includes('/air') || l.includes('aircraft-only'))).toBe(false);
+      expect('airOnly' in read(off).file).toBe(false);
+      expect(read(off).faults).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(() => main(['--economy', '--air-only'])).toThrow(/plays it already/);
+  }, FULL_GAMES_TIMEOUT_MS);
+
+  it('the per-seed reader accepts the airOnly finish and the file mark, and refuses any other mark', () => {
+    const raw = { schema: PER_SEED_SCHEMA, seedFrom: 0, seeds: 1, rules: 'room', capSeconds: 600, formation: null, cells: [{ key: 'k', map: 'tel_marum', arr: 'kdf/kdf', world: 'placed', rows: [{ n: 0, seed: 1000, winner: 1, by: 'airOnly', ticks: 1200 }] }] };
+    expect(parsePerSeed(raw, 'x').faults).toEqual([]);
+    expect(parsePerSeed(raw, 'x').file.cells[0].rows[0].by).toBe('airOnly');
+    expect(parsePerSeed({ ...raw, airOnly: true }, 'x').file.airOnly).toBe(true);
+    expect(parsePerSeed({ ...raw, airOnly: false }, 'x').faults.join('\n')).toContain('airOnly');
+    const unknown = { ...raw, cells: [{ ...raw.cells[0], rows: [{ ...raw.cells[0].rows[0], by: 'airborne' }] }] };
+    expect(parsePerSeed(unknown, 'x').faults).toHaveLength(1);
+  });
 });

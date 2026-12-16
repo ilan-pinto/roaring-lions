@@ -66,7 +66,9 @@ describe('desktop.yml: the artifact, the timeout, the privileges', () => {
     expect(up).toContain('uses: actions/upload-artifact@');
     expect(up).toContain('dist-desktop/roaring-lions-linux-x64.tar.gz');
     expect(up).toContain('dist-desktop/smoke.json');
-    expect(up).toContain('if: always()');
+    // GH-2546 (storage): pushes and dispatches only, one day; still after a failed smoke on those.
+    expect(up).toContain("if: ${{ always() && github.event_name != 'pull_request' }}");
+    expect(up).toMatch(/\n {10}retention-days: 1\n/);
     // The packager's own name for the file is the same text.
     expect(builder).toContain('`roaring-lions-${platform}-${arch}.${isMac ? \'zip\' : \'tar.gz\'}`');
   });

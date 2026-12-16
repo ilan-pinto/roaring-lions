@@ -5,12 +5,13 @@ import { STATS_HTML } from './stats-page';
 import { loginPageHtml } from './login-page';
 import { FEEDBACK_HTML, FEEDBACK_PAGE_CSP } from './feedback-page';
 import { MEMBERS_HTML } from './members-page';
-import { fieldHealth } from './field-health';
+import { fieldHealth, HEALTH_ROW_CAP } from './field-health';
 import { crashSummary } from './crash-ingest';
 import { handleFeedbackApi } from './feedback-triage';
 import { handleAdminApi } from './admin/api';
 import { SESSION_COOKIE, readCookie, verifySession, sessionCookieHeader, clearedSessionCookieHeader, passwordsMatch } from './auth';
 import { cleanCallsign } from '@lions/net';
+import { readCapped } from './read-capped';
 import type { TelemetryOrderVerb } from '@lions/data/telemetry';
 
 export interface StatsFilter {
@@ -21,6 +22,10 @@ export interface StatsFilter {
 }
 
 const TICKS_PER_MINUTE = 20 * 60;
+/** The campaign list bound as ONE value, a JSON array read by `IN_CAMPAIGN`, so a read keeps only campaign missions in
+ *  SQL however long the campaign grows (one bound value, never near D1's 100 a statement). GH-2478. */
+const CAMPAIGN_JSON = JSON.stringify(CAMPAIGN_ORDER);
+const IN_CAMPAIGN = 'mission IN (SELECT value FROM json_each(?))';
 const DAY_MS = 86_400_000;
 
 export function parseFilter(url: URL, now: number): StatsFilter {
@@ -60,21 +65,27 @@ export async function summary(db: D1Like, f: StatsFilter) {
     )
     .bind(...w.args)
     .first<{ players: number; sessions: number; beats: number | null }>();
+  // GH-2477: the per-player figures in SQL, ONE row back (it was one row per player in the window, folded here). Each
+  // player's beats ranked in one pass: the median is the middle row for an odd count, the mean of the two middle rows for
+  // an even one (rows (n + 1) / 2 and (n + 2) / 2, integer division: the same rule as `median`).
   const perPlayer = await db
     .prepare(
-      `SELECT player, SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats,
-              COUNT(DISTINCT date(t / 1000, 'unixepoch')) AS days
-       FROM events_all WHERE ${w.sql} GROUP BY player`
+      `SELECT COALESCE(SUM(days >= 2), 0) AS returned,
+              AVG(CASE WHEN rn IN ((n + 1) / 2, (n + 2) / 2) THEN beats END) AS median
+       FROM (SELECT beats, days, ROW_NUMBER() OVER (ORDER BY beats) AS rn, COUNT(*) OVER () AS n
+             FROM (SELECT SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats,
+                          COUNT(DISTINCT date(t / 1000, 'unixepoch')) AS days
+                   FROM events_all WHERE ${w.sql} GROUP BY player))`
     )
     .bind(...w.args)
-    .all<{ player: string; beats: number; days: number }>();
+    .first<{ returned: number; median: number | null }>();
   const players = row?.players ?? 0;
-  const returnedDay2 = perPlayer.results.filter((r) => r.days >= 2).length;
+  const returnedDay2 = perPlayer?.returned ?? 0;
   return {
     players,
     sessions: row?.sessions ?? 0,
     hoursPlayed: ((row?.beats ?? 0) * 60) / 3600,
-    medianMinutesPerPlayer: median(perPlayer.results.map((r) => r.beats)) ?? 0,
+    medianMinutesPerPlayer: perPlayer?.median ?? 0,
     returnedDay2,
     returnRate: players > 0 ? returnedDay2 / players : 0,
   };
@@ -102,9 +113,9 @@ export async function funnel(db: D1Like, f: StatsFilter) {
       `SELECT mission,
               COUNT(DISTINCT CASE WHEN type = 'mission_start' THEN player END) AS started,
               COUNT(DISTINCT CASE WHEN type = 'mission_end' AND json_extract(payload, '$.result') = 'victory' THEN player END) AS won
-       FROM events_all WHERE ${w.sql} AND mission IS NOT NULL GROUP BY mission`
+       FROM events_all WHERE ${w.sql} AND ${IN_CAMPAIGN} GROUP BY mission`
     )
-    .bind(...w.args)
+    .bind(...w.args, CAMPAIGN_JSON)
     .all<{ mission: string; started: number; won: number }>();
   const by = new Map(rows.results.map((r) => [r.mission, r]));
   return CAMPAIGN_ORDER.map((mission) => ({ mission, started: by.get(mission)?.started ?? 0, won: by.get(mission)?.won ?? 0 }));
@@ -123,44 +134,70 @@ export async function tutorialFunnel(db: D1Like, f: StatsFilter) {
   return labelTutorialRows(rows.results.map((r) => ({ id: r.beat, step: r.step, steps: r.steps, players: r.players })));
 }
 
+/** GH-2479: every read is grouped per campaign mission (the list filtered in SQL), none a row per event. Three statements,
+ *  as before: the per-mission counts and the top loss cause from one scan; the median win from a window that keeps at most
+ *  the two middle wins of each mission; the most failed objective. A tie between causes goes to the cause seen first (the
+ *  earliest event), then the name: the fold this replaced kept the first one its unordered scan met. */
 export async function missions(db: D1Like, f: StatsFilter) {
   const w = where(f);
-  const ends = await db
+  const counts = await db
     .prepare(
-      `SELECT mission, json_extract(payload, '$.result') AS result, json_extract(payload, '$.cause') AS cause,
-              json_extract(payload, '$.tick') AS tick, json_extract(payload, '$.roe') AS roe
-       FROM events_all WHERE ${w.sql} AND type = 'mission_end'`
+      `WITH e AS MATERIALIZED (
+         -- A start's payload is never read: a legacy row with a malformed one must not fail the panel (the Opus read).
+         SELECT mission, type, t,
+                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.result') END AS result,
+                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.cause') END AS cause,
+                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.roe') END AS roe
+         FROM events_all WHERE ${w.sql} AND type IN ('mission_start', 'mission_end') AND ${IN_CAMPAIGN}
+       ),
+       causes AS (
+         SELECT mission, cause, ROW_NUMBER() OVER (PARTITION BY mission ORDER BY COUNT(*) DESC, MIN(t), cause) AS rank
+         FROM e WHERE type = 'mission_end' AND cause IS NOT NULL AND cause <> '' GROUP BY mission, cause
+       )
+       SELECT a.mission, a.attempts, a.ends, a.wins, a.roe, c.cause AS topCause
+       FROM (SELECT mission, SUM(type = 'mission_start') AS attempts, SUM(type = 'mission_end') AS ends,
+                    SUM(type = 'mission_end' AND result = 'victory') AS wins,
+                    TOTAL(CASE WHEN type = 'mission_end' THEN roe END) AS roe
+             FROM e GROUP BY mission) a
+       LEFT JOIN causes c ON c.mission = a.mission AND c.rank = 1`
     )
-    .bind(...w.args)
-    .all<{ mission: string; result: string; cause: string | null; tick: number; roe: number }>();
-  const starts = await db
-    .prepare(`SELECT mission, COUNT(*) AS n FROM events_all WHERE ${w.sql} AND type = 'mission_start' GROUP BY mission`)
-    .bind(...w.args)
-    .all<{ mission: string; n: number }>();
+    .bind(...w.args, CAMPAIGN_JSON)
+    .all<{ mission: string; attempts: number; ends: number; wins: number; roe: number; topCause: string | null }>();
+  const middle = await db
+    .prepare(
+      `SELECT mission, tick FROM (
+         SELECT mission, json_extract(payload, '$.tick') AS tick,
+                ROW_NUMBER() OVER (PARTITION BY mission ORDER BY json_extract(payload, '$.tick')) AS rn,
+                COUNT(*) OVER (PARTITION BY mission) AS n
+         FROM events_all
+         WHERE ${w.sql} AND type = 'mission_end' AND json_extract(payload, '$.result') = 'victory' AND ${IN_CAMPAIGN}
+       ) WHERE rn IN ((n + 1) / 2, (n + 2) / 2)`
+    )
+    .bind(...w.args, CAMPAIGN_JSON)
+    .all<{ mission: string; tick: number }>();
   const failedObj = await db
     .prepare(
       `SELECT mission, json_extract(payload, '$.objective') AS objective, COUNT(*) AS n
-       FROM events_all WHERE ${w.sql} AND type = 'objective' AND json_extract(payload, '$.status') = 'failed'
+       FROM events_all WHERE ${w.sql} AND type = 'objective' AND json_extract(payload, '$.status') = 'failed' AND ${IN_CAMPAIGN}
        GROUP BY mission, objective ORDER BY n DESC`
     )
-    .bind(...w.args)
+    .bind(...w.args, CAMPAIGN_JSON)
     .all<{ mission: string; objective: string; n: number }>();
-  const attempts = new Map(starts.results.map((r) => [r.mission, r.n]));
-  return CAMPAIGN_ORDER.filter((m) => attempts.has(m)).map((mission) => {
-    const mine = ends.results.filter((e) => e.mission === mission);
-    const wins = mine.filter((e) => e.result === 'victory');
-    const causes = new Map<string, number>();
-    for (const e of mine) if (e.cause) causes.set(e.cause, (causes.get(e.cause) ?? 0) + 1);
-    const topCause = [...causes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const byMission = new Map(counts.results.map((r) => [r.mission, r]));
+  return CAMPAIGN_ORDER.filter((m) => (byMission.get(m)?.attempts ?? 0) > 0).map((mission) => {
+    const c = byMission.get(mission);
+    const ends = c?.ends ?? 0;
+    const wins = c?.wins ?? 0;
     return {
       mission,
-      attempts: attempts.get(mission) ?? 0,
-      wins: wins.length,
-      winRate: mine.length ? wins.length / mine.length : null,
-      medianWinMinutes: median(wins.map((e) => e.tick / TICKS_PER_MINUTE)),
+      attempts: c?.attempts ?? 0,
+      wins,
+      winRate: ends ? wins / ends : null,
+      // The two middle wins (one for an odd count): the median of the wins' minutes, as it was computed before.
+      medianWinMinutes: median(middle.results.filter((r) => r.mission === mission).map((r) => r.tick / TICKS_PER_MINUTE)),
       targetMinutes: MISSION_TARGET_MINUTES[mission] ?? null,
-      topCause,
-      meanRoe: mine.length ? mine.reduce((a, e) => a + e.roe, 0) / mine.length : null,
+      topCause: c?.topCause ?? null,
+      meanRoe: ends ? (c?.roe ?? 0) / ends : null,
       mostFailedObjective: failedObj.results.find((r) => r.mission === mission)?.objective ?? null,
     };
   });
@@ -183,8 +220,10 @@ export async function testers(db: D1Like, f: StatsFilter) {
   // F5: "furthest won" is the CAMPAIGN_ORDER-highest mission among a tester's
   // own campaign_progress events, not MAX(last_won) (alphabetical, and blind
   // to a later win followed by an earlier replay).
+  // GH-2478: one row per (tester, campaign mission), not one per progress event ever sent.
   const progress = await db
-    .prepare(`SELECT tester, mission FROM events_all WHERE type = 'campaign_progress' AND tester IS NOT NULL`)
+    .prepare(`SELECT tester, mission FROM events_all WHERE type = 'campaign_progress' AND tester IS NOT NULL AND ${IN_CAMPAIGN} GROUP BY tester, mission`)
+    .bind(CAMPAIGN_JSON)
     .all<{ tester: string; mission: string }>();
   const order = new Map(CAMPAIGN_ORDER.map((m, i) => [m, i]));
   const furthestByTester = new Map<string, string>();
@@ -239,16 +278,24 @@ interface LoadoutMissionAcc {
   orders: Map<TelemetryOrderVerb, number>;
 }
 
+/** The most mission_start/mission_end rows the loadouts fold reads: field health's cap (GH-2480). */
+export const LOADOUT_ROW_CAP = HEALTH_ROW_CAP;
+
 /** Per-mission loadout and order means, folded in TypeScript from raw
  *  `mission_start`/`mission_end` payloads (spec S4, D3). An old client sends
  *  neither `deployed` nor `orders`; that run still counts in `runs`, but never
  *  contributes a zero to a mean -- `loadoutRuns`/`endedRuns` are the
- *  denominators, counted from the runs that actually carry the fields. */
-export async function loadouts(db: D1Like, f: StatsFilter) {
+ *  denominators, counted from the runs that actually carry the fields.
+ *  GH-2480: the fold reads at most `cap` rows of campaign missions, the newest first, and `capped` says it stopped there
+ *  (a full read, exactly `cap` rows, counts as capped, as field health's does). */
+export async function loadouts(db: D1Like, f: StatsFilter, cap = LOADOUT_ROW_CAP) {
   const w = where(f);
   const rows = await db
-    .prepare(`SELECT mission, type, payload FROM events_all WHERE ${w.sql} AND type IN ('mission_start','mission_end') AND mission IS NOT NULL`)
-    .bind(...w.args)
+    .prepare(
+      `SELECT mission, type, payload FROM events_all WHERE ${w.sql} AND type IN ('mission_start','mission_end') AND ${IN_CAMPAIGN}
+       ORDER BY t DESC LIMIT ?`
+    )
+    .bind(...w.args, CAMPAIGN_JSON, cap)
     .all<{ mission: string; type: string; payload: string }>();
 
   const byMission = new Map<string, LoadoutMissionAcc>();
@@ -299,7 +346,7 @@ export async function loadouts(db: D1Like, f: StatsFilter) {
     }
   }
 
-  return CAMPAIGN_ORDER.filter((m) => byMission.has(m)).map((mission) => {
+  const missions = CAMPAIGN_ORDER.filter((m) => byMission.has(m)).map((mission) => {
     const a = byMission.get(mission)!;
     const units = [...a.units.entries()]
       .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
@@ -313,6 +360,7 @@ export async function loadouts(db: D1Like, f: StatsFilter) {
     for (const [verb, sum] of a.orders) orders[verb] = sum / a.endedRuns;
     return { mission, runs: a.runs, loadoutRuns: a.loadoutRuns, endedRuns: a.endedRuns, units, orders };
   });
+  return { missions, capped: rows.results.length >= cap };
 }
 
 export async function timeline(db: D1Like, tester: string) {
@@ -352,12 +400,13 @@ async function handleLogin(req: Request, env: Env, secret: string, now: number):
   if (contentLength !== null && Number(contentLength) > MAX_LOGIN_BODY_BYTES) {
     return new Response('Payload too large', { status: 413, headers: NO_STORE });
   }
-  const text = await req.text();
-  // Measured in bytes, not JS string length: a multi-byte character makes those
-  // diverge, and the 4 KB cap is a wire-size limit.
-  if (new TextEncoder().encode(text).length > MAX_LOGIN_BODY_BYTES) {
+  // GH-2416: read under the cap, so a streamed body with no content-length is never buffered whole first. Measured in
+  // bytes, not JS string length: a multi-byte character makes those diverge, and the 4 KB cap is a wire-size limit.
+  const bytes = await readCapped(req, MAX_LOGIN_BODY_BYTES);
+  if (bytes === null) {
     return new Response('Payload too large', { status: 413, headers: NO_STORE });
   }
+  const text = new TextDecoder().decode(bytes);
 
   const password = new URLSearchParams(text).get('password') ?? '';
   if (!(await passwordsMatch(password, secret))) {
@@ -386,8 +435,9 @@ const MAX_BLANK_BODY_BYTES = 1024;
 async function handleBlank(req: Request, env: Env, kind: 'member' | 'bot'): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { allow: 'POST', ...NO_STORE } });
   if (req.headers.get('origin') !== new URL(req.url).origin) return new Response('Forbidden', { status: 403, headers: NO_STORE });
-  const text = await req.text();
-  if (new TextEncoder().encode(text).length > MAX_BLANK_BODY_BYTES) return new Response('Payload too large', { status: 413, headers: NO_STORE });
+  const bytes = await readCapped(req, MAX_BLANK_BODY_BYTES); // GH-2416: under the cap, never buffered whole first
+  if (bytes === null) return new Response('Payload too large', { status: 413, headers: NO_STORE });
+  const text = new TextDecoder().decode(bytes);
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -443,34 +493,42 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
     if (path === '/stats/api/members' || path.startsWith('/stats/api/members/')) return handleAdminApi(req, env, url, now); // GH-695
     if (path === '/stats/api/bots/blank') return handleBlank(req, env, 'bot');
     const f = parseFilter(url, now);
-    switch (path) {
-      case '/stats/api/summary':
-        return json(await summary(env.DB, f));
-      case '/stats/api/per-day':
-        return json(await perDay(env.DB, f));
-      case '/stats/api/funnel':
-        return json({ campaign: await funnel(env.DB, f), tutorial: await tutorialFunnel(env.DB, f) });
-      case '/stats/api/missions':
-        return json(await missions(env.DB, f));
-      case '/stats/api/testers':
-        return json(await testers(env.DB, f));
-      case '/stats/api/timeline':
-        return json(await timeline(env.DB, url.searchParams.get('tester') ?? ''));
-      case '/stats/api/accounts':
-        return json(await accounts(env.DB, f));
-      case '/stats/api/loadouts':
-        return json(await loadouts(env.DB, f));
-      case '/stats/api/health':
-        return json(await fieldHealth(env.DB, f)); // GH-1410
-      case '/stats/api/crashes':
-        // GH-1414. Before migration 0008 is applied there is no table: say so, and the page leaves the panel empty.
-        try {
-          return json(await crashSummary(env, f.since));
-        } catch {
-          return json({ error: 'unavailable' }, 503);
-        }
-      default:
-        return new Response('Not found', { status: 404, headers: NO_STORE });
+    // GH-2484: a panel whose read throws (a D1 error, a timeout, a missing table) answers a no-store JSON 503, not the
+    // runtime's bare 500. The crashes panel keeps its own 'unavailable' answer; an unknown path is still 404. The switch
+    // stays in handleStats: the route table test (GH-2273) reads its paths from this function's body.
+    try {
+      switch (path) {
+        case '/stats/api/summary':
+          return json(await summary(env.DB, f));
+        case '/stats/api/per-day':
+          return json(await perDay(env.DB, f));
+        case '/stats/api/funnel':
+          return json({ campaign: await funnel(env.DB, f), tutorial: await tutorialFunnel(env.DB, f) });
+        case '/stats/api/missions':
+          return json(await missions(env.DB, f));
+        case '/stats/api/testers':
+          return json(await testers(env.DB, f));
+        case '/stats/api/timeline':
+          return json(await timeline(env.DB, url.searchParams.get('tester') ?? ''));
+        case '/stats/api/accounts':
+          return json(await accounts(env.DB, f));
+        case '/stats/api/loadouts':
+          return json(await loadouts(env.DB, f));
+        case '/stats/api/health':
+          return json(await fieldHealth(env.DB, f)); // GH-1410
+        case '/stats/api/crashes':
+          // GH-1414. Before migration 0008 is applied there is no table: say so, and the page leaves the panel empty.
+          try {
+            return json(await crashSummary(env, f.since));
+          } catch {
+            return json({ error: 'unavailable' }, 503);
+          }
+        default:
+          return new Response('Not found', { status: 404, headers: NO_STORE });
+      }
+    } catch (e) {
+      console.error(`stats: ${path} failed`, e);
+      return json({ error: 'storage' }, 503);
     }
   }
 
