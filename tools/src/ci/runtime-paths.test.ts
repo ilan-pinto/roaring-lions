@@ -257,12 +257,22 @@ describe('what the filter does not touch', () => {
     expect(head).toContain('run: pnpm lint');
     expect(head).toContain('run: pnpm typecheck');
   });
-  it("gates-core's last step is the twin check, on a pull request, unless cancelled (its fallback may check out the PR head)", () => {
+  // The twin check's GH-1939 fallback may check out the PR head, which must not change what the audio and sim parts test,
+  // so nothing but ONE named step may follow it: the epoch-history check (GH-2278), which reads the merge-base the twin
+  // check has just fetched. Under the fallback that step reads the PR head against merge-base(base, PR head), the same
+  // "what did this PR change" the twin check itself diffs, so its verdict on an append-only history does not move.
+  it("gates-core's twin check is last but for the epoch-history check, on a pull request, unless cancelled (its fallback may check out the PR head)", () => {
     const all = steps(job('gates-core'));
-    const last = all[all.length - 1];
-    expect(last).toContain('- name: Twin check (same-PR rule)');
-    expect(last).toContain("\n        if: ${{ !cancelled() && github.event_name == 'pull_request' }}\n");
+    const at = all.findIndex((s) => s.includes('- name: Twin check (same-PR rule)'));
+    expect(at).toBeGreaterThan(0);
+    const twin = all[at];
+    expect(twin).toContain("\n        if: ${{ !cancelled() && github.event_name == 'pull_request' }}\n");
     expect(all.filter((s) => s.includes('twin-check.ts')).length).toBe(1);
+    const after = all.slice(at + 1).map((s) => /- name: ([^\n]*)/.exec(s)?.[1] ?? s);
+    expect(after).toEqual(['Epoch history (append-only)']);
+    const epoch = all[at + 1];
+    expect(epoch).toContain('run: pnpm --filter @lions/tools exec tsx src/ci/epoch-history-check.ts --base=');
+    expect(epoch).not.toMatch(/\n {8}if: /);
   });
   it('the required aggregate `gates` still needs every slow slice by name', () => {
     const needs = /\n {4}needs: \[([^\]]*)\]\n/.exec(job('gates'))?.[1].split(',').map((s) => s.trim()) ?? [];
