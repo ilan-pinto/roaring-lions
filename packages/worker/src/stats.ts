@@ -493,34 +493,42 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
     if (path === '/stats/api/members' || path.startsWith('/stats/api/members/')) return handleAdminApi(req, env, url, now); // GH-695
     if (path === '/stats/api/bots/blank') return handleBlank(req, env, 'bot');
     const f = parseFilter(url, now);
-    switch (path) {
-      case '/stats/api/summary':
-        return json(await summary(env.DB, f));
-      case '/stats/api/per-day':
-        return json(await perDay(env.DB, f));
-      case '/stats/api/funnel':
-        return json({ campaign: await funnel(env.DB, f), tutorial: await tutorialFunnel(env.DB, f) });
-      case '/stats/api/missions':
-        return json(await missions(env.DB, f));
-      case '/stats/api/testers':
-        return json(await testers(env.DB, f));
-      case '/stats/api/timeline':
-        return json(await timeline(env.DB, url.searchParams.get('tester') ?? ''));
-      case '/stats/api/accounts':
-        return json(await accounts(env.DB, f));
-      case '/stats/api/loadouts':
-        return json(await loadouts(env.DB, f));
-      case '/stats/api/health':
-        return json(await fieldHealth(env.DB, f)); // GH-1410
-      case '/stats/api/crashes':
-        // GH-1414. Before migration 0008 is applied there is no table: say so, and the page leaves the panel empty.
-        try {
-          return json(await crashSummary(env, f.since));
-        } catch {
-          return json({ error: 'unavailable' }, 503);
-        }
-      default:
-        return new Response('Not found', { status: 404, headers: NO_STORE });
+    // GH-2484: a panel whose read throws (a D1 error, a timeout, a missing table) answers a no-store JSON 503, not the
+    // runtime's bare 500. The crashes panel keeps its own 'unavailable' answer; an unknown path is still 404. The switch
+    // stays in handleStats: the route table test (GH-2273) reads its paths from this function's body.
+    try {
+      switch (path) {
+        case '/stats/api/summary':
+          return json(await summary(env.DB, f));
+        case '/stats/api/per-day':
+          return json(await perDay(env.DB, f));
+        case '/stats/api/funnel':
+          return json({ campaign: await funnel(env.DB, f), tutorial: await tutorialFunnel(env.DB, f) });
+        case '/stats/api/missions':
+          return json(await missions(env.DB, f));
+        case '/stats/api/testers':
+          return json(await testers(env.DB, f));
+        case '/stats/api/timeline':
+          return json(await timeline(env.DB, url.searchParams.get('tester') ?? ''));
+        case '/stats/api/accounts':
+          return json(await accounts(env.DB, f));
+        case '/stats/api/loadouts':
+          return json(await loadouts(env.DB, f));
+        case '/stats/api/health':
+          return json(await fieldHealth(env.DB, f)); // GH-1410
+        case '/stats/api/crashes':
+          // GH-1414. Before migration 0008 is applied there is no table: say so, and the page leaves the panel empty.
+          try {
+            return json(await crashSummary(env, f.since));
+          } catch {
+            return json({ error: 'unavailable' }, 503);
+          }
+        default:
+          return new Response('Not found', { status: 404, headers: NO_STORE });
+      }
+    } catch (e) {
+      console.error(`stats: ${path} failed`, e);
+      return json({ error: 'storage' }, 503);
     }
   }
 
