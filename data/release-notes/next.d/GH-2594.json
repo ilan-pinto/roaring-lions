@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Rejoining an online match that had only just started no longer leaves it stuck waiting for you."]
+}
