@@ -12,7 +12,7 @@
  * `desync`, with both hashes.
  */
 import { parseReplay, ReplayRefused, type ReplayDigest, type ReplayFile, type ReplayRefusal } from '../../../packages/app/src/net/replay-file';
-import { replayToEnd, type ReplayRunOptions } from './arena-replay';
+import { replayToEndWithEconomy, type ReplayRunOptions } from './arena-replay';
 
 /** Where a replay first left its recording. `atTick` is the checkpoint (ticks run) whose hash differs; the departure is in `(afterTick, atTick]`. */
 export interface Divergence {
@@ -65,9 +65,11 @@ export function verifyFile(file: ReplayFile, o: ReplayRunOptions = {}): Recordin
       else st.last = tick;
     };
   }
-  const replayed = replayToEnd(file, run);
+  const { economy, ...replayed } = replayToEndWithEconomy(file, run);
   const recorded = file.end.referee;
-  const ends = replayed.tick === recorded.tick && replayed.hash === recorded.hash;
+  // GH-2316: where the file and the replayed room both carry an economy word, it must agree too (the viewer's rule).
+  const economyAgrees = file.end.economy === undefined || economy === undefined || economy === file.end.economy;
+  const ends = replayed.tick === recorded.tick && replayed.hash === recorded.hash && economyAgrees;
   // Every checkpoint matched and the end does not: the departure is in the last window.
   if (!ends && checks !== undefined && st.divergence === null) st.divergence = { atTick: recorded.tick, afterTick: st.last, recorded: recorded.hash, replayed: replayed.hash, atEnd: true };
   if (!ends || st.divergence !== null) return { kind: 'desync', file, recorded, replayed, checked: st.checked, divergence: st.divergence };

@@ -4,7 +4,7 @@
  *
  *     {"kind":"header","v":1|2,"build":"0.129.30+<sha>","game":{...},"labels":["rush","passive"],"config":{...}}
  *     {"t":0,"c":[{"seat":0,"seq":0,"cmd":{...}}]}      one line for each tick that carried a command, ascending
- *     {"kind":"end","ticks":1200,"referee":{"tick":1200,"hash":123},"watcher":{...}|null,"outcome":"seat0","by":"annihilation"[,"checks":{"every":20,"hashes":[...]}]}
+ *     {"kind":"end","ticks":1200,"referee":{"tick":1200,"hash":123},"watcher":{...}|null,"outcome":"seat0","by":"annihilation"[,"checks":{"every":20,"hashes":[...]}][,"economy":456]}
  *
  * A tick with no command has no line: the `end` line's `ticks` is how many frames there were, so a replay
  * rebuilds the empty ones. The whole file is what the REFEREE's sim ran (the frames it applied, in order, up to the
@@ -44,6 +44,9 @@ export const REPLAY_MAX_TICKS = 100_000;
 
 /** A sim's state at a tick: `sim.hash()`. */
 export interface ReplayDigest { tick: number; hash: number }
+/** GH-2316: what a replay's end is judged by: the sim's digest and, where the world has an economy runtime, its `economyHash()` (absent
+ *  where it has none). The viewer builds the recorded one from `end.referee` and `end.economy`. */
+export interface EndDigest extends ReplayDigest { economy?: number }
 
 export interface ReplayHeader {
   kind: 'header';
@@ -74,6 +77,14 @@ export interface ReplayEnd {
   by: string;
   /** v2 only; absent in every v1 file and in a recording made with no sim to hash. */
   checks?: ReplayChecks;
+  /**
+   * GH-2316: the room's or mission's `MissionRuntime.economyHash()` after the last tick (the purses, the production lines, the zones, the
+   * population), which `referee.hash` (`sim.hash()`) does not hold. Absent, never null or 0, when the recorded world had no runtime (an
+   * annihilation mirror room; a points, flag or field-works room has one and writes the word) and in every file written before it; the
+   * viewer compares it only when both the file and its own replay have one.
+   * PRESENTATION ONLY: read from the runtime after the match, never fed back into the sim or the runtime (invariant 4).
+   */
+  economy?: number;
 }
 
 /** How many checkpoints a game of `ticks` ticks holds at one per `every`: the multiples of `every` strictly before the end. */
@@ -182,6 +193,10 @@ function bodyOf(text: string, version: number): { frames: SparseFrame[]; end: Re
     if (c.hashes.length !== checkCount(end.ticks, c.every)) throw bad(`the checks hold ${c.hashes.length} hashes, ${checkCount(end.ticks, c.every)} expected for ${end.ticks} ticks every ${c.every}`);
     end.checks = { every: c.every, hashes: c.hashes as number[] };
   }
+  if (last.economy !== undefined) {
+    if (!isInt(last.economy)) throw bad('the economy digest is malformed');
+    end.economy = last.economy;
+  }
   const frames: SparseFrame[] = [];
   let prev = -1;
   for (let i = 1; i < lines.length - 1; i++) {
@@ -234,6 +249,7 @@ export function serializeReplay(file: ReplayDoc): string {
   if (isMissionReplay(file) && JSON.stringify(file.header.mission.start).length > MISSION_START_MAX_CHARS) throw new Error('serializeReplay: the mission start is over the cap a reader accepts');
   const c = file.end.checks;
   if (c !== undefined && (file.header.v < 2 || c.every < 1 || c.hashes.length !== checkCount(file.end.ticks, c.every))) throw new Error('serializeReplay: the checks do not fit a version 2 file of this length');
+  if (file.end.economy !== undefined && !Number.isInteger(file.end.economy)) throw new Error('serializeReplay: the economy digest is not a whole number');
   return [file.header, ...file.frames, file.end].map((v) => JSON.stringify(v)).join('\n') + '\n';
 }
 

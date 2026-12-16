@@ -10,7 +10,8 @@
  *   transport has nowhere to send one, and the HUD is the spectator's. The camera is free: pan and zoom as in a match, and a unit can
  *   be selected to read its card but never ordered.
  * - At the end it compares its own `sim.hash()` with the one the match wrote (`end.referee`) and SAYS whether the replay ended in the
- *   same state, in words and not only in a colour. A replay that does not is shown as one that does not.
+ *   same state, in words and not only in a colour. A replay that does not is shown as one that does not. GH-2316: in a room or mission
+ *   with an economy runtime it also compares the runtime's `economyHash()` with the file's `end.economy`, when both are there.
  * - A file from another build is refused before a frame is read, with both builds named (`parseReplay`).
  * - The speed buttons name the speed ASKED for. A machine that cannot step the sim that fast is not hidden: once a second the page
  *   measures the ticks it really ran and, when that is under 90% of the speed asked, says so.
@@ -19,7 +20,7 @@
  *
  * Every string goes through `t()`; the factions and the numbers are data. No colour literal: the classes are `theme.css`'s.
  */
-import { denseFrames, isMissionReplay, parseAnyReplay, ReplayRefused, serializeReplay, type MissionReplayFile, type ReplayDigest, type ReplayDoc, type ReplayFile } from '../net/replay-file';
+import { denseFrames, isMissionReplay, parseAnyReplay, ReplayRefused, serializeReplay, type EndDigest, type MissionReplayFile, type ReplayDoc, type ReplayFile } from '../net/replay-file';
 import { inputsOf, type MissionReplayHandle, type MissionReplayRun } from '../net/mission-replay';
 import { parseStartInputs } from '../mission-resume';
 import { SPECTATOR_SHOWN, spectatorSink } from '../net/spectator';
@@ -77,12 +78,20 @@ export function viewerErrorKey(code: string): string {
 
 const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
 
-/** The line at the end: whether the page's sim ended where the match did (GH-2104: or the mission, in its own words). */
-export function viewerDigestText(replay: Readonly<ReplayDigest>, recorded: Readonly<ReplayDigest>, mission = false): { same: boolean; text: string } {
-  const same = replay.tick === recorded.tick && replay.hash === recorded.hash;
+/** The line at the end: whether the page's sim ended where the match did (GH-2104: or the mission, in its own words). GH-2316: where BOTH
+ *  ends carry an economy word (the runtime's `economyHash()`), it must agree too, so a replay whose purses or lines left the recording
+ *  reads as different although the sim hash agrees; where either has none (an old file, an annihilation mirror room), the line is what it always was. */
+export function viewerDigestText(replay: Readonly<EndDigest>, recorded: Readonly<EndDigest>, mission = false): { same: boolean; text: string } {
+  const economySame = replay.economy === undefined || recorded.economy === undefined || replay.economy === recorded.economy;
+  const same = replay.tick === recorded.tick && replay.hash === recorded.hash && economySame;
+  // The check code shown: where both ends carry an economy word, one that folds it in, so a replay whose economy alone left the
+  // recording shows two DIFFERENT codes rather than one code twice beside "differs" (the review of GH-2316). The multiplier is odd,
+  // so with the sim hash equal, a different word always gives a different code.
+  const both = replay.economy !== undefined && recorded.economy !== undefined;
+  const code = (d: Readonly<EndDigest>): string => hex(both && d.economy !== undefined ? (d.hash ^ Math.imul(d.economy, 0x9e3779b1)) >>> 0 : d.hash);
   return same
     ? { same, text: t(mission ? 'replay.digest.same.mission' : 'replay.digest.same') }
-    : { same, text: t(mission ? 'replay.digest.differs.mission' : 'replay.digest.differs', { time: matchClock(replay.tick), code: hex(replay.hash), refTime: matchClock(recorded.tick), refCode: hex(recorded.hash) }) };
+    : { same, text: t(mission ? 'replay.digest.differs.mission' : 'replay.digest.differs', { time: matchClock(replay.tick), code: code(replay), refTime: matchClock(recorded.tick), refCode: code(recorded) }) };
 }
 
 /** "Seat 1 (KDF)": the seats of a recording are scrubbed to numbers, so the faction is what tells them apart. */
@@ -101,6 +110,10 @@ function verdictText(file: ReplayFile): string {
   if (o === 'seat0' || o === 'seat1') return t('replay.verdict.won', { name: seatName(file, o === 'seat0' ? 0 : 1) });
   return o === 'draw' ? t('replay.verdict.draw') : t('replay.verdict.void');
 }
+
+/** What a file says its replay must end in: the referee's digest and, when the file carries one, its economy word (GH-2316). */
+const recordedDigest = (doc: ReplayDoc): EndDigest =>
+  doc.end.economy === undefined ? doc.end.referee : { ...doc.end.referee, economy: doc.end.economy };
 
 const viewLabel = (c: ViewChoice, file: ReplayFile): string =>
   c === 'all' ? t('replay.view.all') : t('replay.view.seat', { name: seatName(file, c === 'a' ? 0 : 1) });
@@ -344,7 +357,7 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
       // The match is over on the page (the recorded result, or the last frame): its sim is where the replay ended.
       onEnd: () => {
         ended = true;
-        if (handle !== null) result = viewerDigestText(handle.digest(), replay.end.referee);
+        if (handle !== null) result = viewerDigestText(handle.digest(), recordedDigest(replay));
         read();
       },
     };
@@ -356,7 +369,7 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
       },
       onEnd: (): void => {
         ended = true;
-        if (missionHandle !== null) result = viewerDigestText(missionHandle.digest(), replay.end.referee, true);
+        if (missionHandle !== null) result = viewerDigestText(missionHandle.digest(), recordedDigest(replay), true);
         read();
       },
     };

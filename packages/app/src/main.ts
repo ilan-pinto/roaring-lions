@@ -3667,7 +3667,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       startInputs = sk?.startInputsJson({ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null ? null : picks.chosen, amendments: runAmendments }) ?? null;
       // GH-2104: the same descriptor, plus the sim's seed and this build, is the header of the replay of this mission.
       if (sk !== null && startInputs !== null && typeof startInputs === 'object' && !Array.isArray(startInputs) && resumed === null && !replaying && !isTutorialMission) {
-        missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim });
+        missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim, runtime });
       }
       if (resumed !== null && sk !== null) {
         // The world stands at tick 0, built as for a new mission. The save is written onto it, proved (sim hash and runtime digest equal
@@ -7747,7 +7747,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     advisorPanel?.onPresence(null);
     const endPoints = pointsViewNow();
     // GH-2062: the match as it ran, closed on the sim's own tick and hash and held for the viewer. Null when it was not whole (a rejoin).
-    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig) : null;
+    // GH-2316: with the room's runtime, whose economy hash the file keeps (read only; an annihilation mirror room has none and its file no word).
+    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig, versusWorld?.runtime ?? null) : null;
     netEnd = rk().showNetEnd(document.body, result, me, {
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
@@ -8439,13 +8440,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   };
   rafId = requestAnimationFrame(loop);
   // GH-2104: the viewer reads the replayed sim through these two and nothing else.
-  replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash() }) });
+  // GH-2316: and the runtime's economy hash, which the file's `end.economy` is read against; a read, like the other two.
+  replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash(), ...(runtime === null ? {} : { economy: runtime.economyHash() }) }) });
   if (spectate !== undefined && netConfig !== null) {
     const cfg: MatchConfig = netConfig;
     spectate.hooks.onReady({
       setViewer: (v) => renderer.setViewer(v),
       read: () => ({ config: cfg, tick: sim.tickCount, behind: room?.behind() ?? 0, score: rk().scoreOf(sim), over: netEnd !== null }),
-      digest: () => ({ tick: sim.tickCount, hash: sim.hash() }),
+      digest: () => ({ tick: sim.tickCount, hash: sim.hash(), ...(versusWorld?.runtime == null ? {} : { economy: versusWorld.runtime.economyHash() }) }),
     });
   }
   // The load-bearing line of this whole teardown, and the one the route walk

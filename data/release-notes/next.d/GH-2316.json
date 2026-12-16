@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A replay now says it differs from the match when only the logistics or the units being built came out differently, instead of reading the same."
+  ]
+}

@@ -11,7 +11,7 @@
  * only, and a per-second `sim.hash()` is work the match does not need to do.
  *
  * The viewer's own check is the same one the arena's replay page makes: its sim's `hash()` at the last frame against the one written
- * here (`ReplayFile.end.referee`).
+ * here (`ReplayFile.end.referee`), and (GH-2316) in a room with an economy runtime, its runtime's `economyHash()` against `end.economy`.
  */
 import type { Frame, MatchConfig } from '@lions/net';
 import type { MatchResult } from './outcome';
@@ -57,13 +57,17 @@ export class LiveRecording {
   /**
    * Close the recording at the sim's tick and hash and hold it for the viewer. Returns it, or null when it was not whole or does not
    * fit the sim (the sim ran other frames than were recorded). Once: a second call finds nothing to close.
+   *
+   * `runtime` (GH-2316) is the room's economy runtime, or null in a room without one: its `economyHash()` is read once here, after the
+   * match, and written as `end.economy`, so a replay whose purses or lines left the match's reads as different although the sim hash
+   * agrees. A read for the record only: nothing here writes to the runtime or the sim (invariant 4).
    */
-  finish(sim: { readonly tickCount: number; hash(): number }, result: MatchResult, config: MatchConfig): ReplayFile | null {
+  finish(sim: { readonly tickCount: number; hash(): number }, result: MatchResult, config: MatchConfig, runtime?: { economyHash(): number } | null): ReplayFile | null {
     const recorder = this.recorder;
     if (recorder === null) return null;
     this.recorder = null;
     try {
-      const file = recorder.finish({ digest: { tick: sim.tickCount, hash: sim.hash() }, ...recordedEnd(result, config) });
+      const file = recorder.finish({ digest: { tick: sim.tickCount, hash: sim.hash() }, ...recordedEnd(result, config), ...(runtime == null ? {} : { economy: runtime.economyHash() }) });
       holdReplay(file);
       return file;
     } catch (err) {

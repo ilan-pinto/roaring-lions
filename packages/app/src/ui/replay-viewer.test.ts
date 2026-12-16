@@ -11,7 +11,7 @@ import { runFrames, seatWorldFor } from '../net/frame-step';
 import { buildMatchWorld, matchTick } from '../net/match-world';
 import { parseReplay, serializeReplay, type ReplayDoc, type ReplayFile } from '../net/replay-file';
 import { ReplayTransport } from '../net/replay-transport';
-import { SCRIPT_BUILD, SCRIPT_TICKS, playScriptedMatch } from '../net/replay-game.test-helper';
+import { ECONOMY_MATCH_TICKS, SCRIPT_BUILD, SCRIPT_TICKS, playEconomyMatch, playScriptedMatch } from '../net/replay-game.test-helper';
 import { MISSION_ID, buildMissionWorld, missionTick, playScriptedMission } from '../net/mission-game.test-helper';
 import { isMissionReplay, parseAnyReplay, type MissionReplayFile } from '../net/replay-file';
 import type { MissionReplayRun } from '../net/mission-replay';
@@ -66,7 +66,7 @@ function rig(o: { held?: ReplayDoc | null; picked?: (string | null | Error)[]; m
       const w = buildMissionWorld({ missionId: run.missionId, seed: run.seed, inputs: run.inputs });
       world = w;
       step = { transport: run.transport, sim: w.sim, seatWorld: seatWorldFor(null, w.sim), config: null, runTick: () => { missionTick(w); } };
-      run.hooks.onReady({ read: () => ({ tick: w.sim.tickCount }), digest: () => ({ tick: w.sim.tickCount, hash: w.sim.hash() }) });
+      run.hooks.onReady({ read: () => ({ tick: w.sim.tickCount }), digest: () => ({ tick: w.sim.tickCount, hash: w.sim.hash(), economy: w.runtime.economyHash() }) });
       const dispose = (): void => { r.disposed++; };
       return o.manualBoot === true ? new Promise((res) => { landIt = () => res(dispose); }) : dispose;
     },
@@ -82,7 +82,8 @@ function rig(o: { held?: ReplayDoc | null; picked?: (string | null | Error)[]; m
       const handle: SpectatorHandle = {
         setViewer: r.setViewer,
         read: () => ({ config, tick: w.sim.tickCount, behind: 0, score: [] as never, over: w.sim.tickCount >= spectate.capTicks }),
-        digest: () => ({ tick: w.sim.tickCount, hash: w.sim.hash() }),
+        // As main.ts hands it: the room's economy word only when the room has a runtime (GH-2316).
+        digest: () => ({ tick: w.sim.tickCount, hash: w.sim.hash(), ...(w.runtime === null ? {} : { economy: w.runtime.economyHash() }) }),
       };
       spectate.hooks.onReady(handle);
       const dispose = (): void => { r.disposed++; };
@@ -110,9 +111,9 @@ const q = <T extends HTMLElement>(sel: string): T => {
 };
 const paint = (r: Rig): void => r.timers.forEach((f) => f());
 /** Runs the replay to its last frame at the speed asked, in 16 ms animation frames; returns the animation frames it took. */
-function runOut(r: Rig, max = 5000): number {
+function runOut(r: Rig, max = 5000, ticks = SCRIPT_TICKS): number {
   let frames = 0;
-  while (r.tick() < SCRIPT_TICKS && frames < max) { r.pump(16); frames++; }
+  while (r.tick() < ticks && frames < max) { r.pump(16); frames++; }
   paint(r);
   return frames;
 }
@@ -247,6 +248,19 @@ describe('a replay held by the app plays at once', () => {
     expect(viewerDigestText({ tick: 10, hash: 3 }, { tick: 10, hash: 3 }).same).toBe(true);
     expect(viewerDigestText({ tick: 10, hash: 3 }, { tick: 10, hash: 4 }).same).toBe(false);
     expect(viewerDigestText({ tick: 9, hash: 3 }, { tick: 10, hash: 3 }).same).toBe(false);
+  });
+
+  it('the pure digest line (GH-2316): an economy word that differs is a different replay, read only when BOTH ends have one', () => {
+    // The codes fold the word in where both ends carry one, so the two codes differ (literals: 3 ^ imul(7, 0x9e3779b1), and 8).
+    const differs = 'The replay differs from the match: it ended at 0:00 with check code 538453d4, the match at 0:00 with f1bbcd8b';
+    // Same tick, same sim hash, the purse alone moved: different, in the existing words.
+    expect(viewerDigestText({ tick: 10, hash: 3, economy: 7 }, { tick: 10, hash: 3, economy: 8 })).toEqual({ same: false, text: differs });
+    expect(viewerDigestText({ tick: 10, hash: 3, economy: 7 }, { tick: 10, hash: 3, economy: 8 }, true).same).toBe(false);
+    expect(viewerDigestText({ tick: 10, hash: 3, economy: 7 }, { tick: 10, hash: 3, economy: 7 })).toEqual({ same: true, text: 'The replay ended in the same state as the match' });
+    // One end without a word (an old file, a mirror room, a battlefield with no runtime): read exactly as before.
+    expect(viewerDigestText({ tick: 10, hash: 3, economy: 7 }, { tick: 10, hash: 3 }).same).toBe(true);
+    expect(viewerDigestText({ tick: 10, hash: 3 }, { tick: 10, hash: 3, economy: 8 }).same).toBe(true);
+    expect(viewerDigestText({ tick: 10, hash: 3, economy: 7 }, { tick: 10, hash: 4 }).same).toBe(false);
   });
 
   it('a view choice reaches the renderer through the handle, by the seat\'s side; the camera is the battlefield\'s own', async () => {
@@ -524,7 +538,8 @@ describe('a replayed mission', () => {
     const d = q('.rl-replay-bar__digest');
     expect(d.classList.contains('rl-bad')).toBe(true);
     expect(d.classList.contains('rl-good')).toBe(false);
-    const recorded = (sp.live.hash >>> 0).toString(16).padStart(8, '0');
+    // Both ends carry an economy word, so the shown code folds it in (GH-2316): the sim hash XOR the word times 0x9e3779b1, mod 2^32.
+    const recorded = ((sp.live.hash ^ Math.imul(sp.economy, 0x9e3779b1)) >>> 0).toString(16).padStart(8, '0');
     expect(d.textContent).toMatch(/^The replay differs from the mission: it ended at \d+:\d\d with check code [0-9a-f]{8}, the mission at \d+:\d\d with [0-9a-f]{8}$/);
     expect(d.textContent).toContain(`the mission at ${d.textContent?.match(/the mission at (\d+:\d\d)/)?.[1]} with ${recorded}`);
     expect(d.textContent).not.toContain(`check code ${recorded}`);
@@ -641,5 +656,52 @@ describe('a replayed mission', () => {
     warn.mockRestore();
     expect(bar()).toBeNull();
     expect(r.host.textContent).toContain('The battlefield could not be shown');
+  });
+});
+
+// GH-2316: an economy room's purses and lines are not in `sim.hash()`; the file's end line carries the runtime's `economyHash()`, and the
+// viewer reads it against its own runtime's.
+describe('a replayed economy room', () => {
+  const econ = playEconomyMatch();
+  /** A literal economy word no real run of this stream ends on (guarded below): the recording with its purse alone made different. */
+  const OTHER_ECONOMY = 0x0badf00d;
+  const purseOnly: ReplayFile = { ...econ.file, end: { ...econ.file.end, economy: OTHER_ECONOMY } };
+  const ending = async (held: ReplayDoc, ticks: number): Promise<HTMLElement> => {
+    const r = rig({ held });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    q<HTMLButtonElement>('.rl-replay-bar__speeds [data-speed="4"]').click();
+    runOut(r, 20_000, ticks);
+    expect(r.tick()).toBe(ticks);
+    r.boots[0].spectate.hooks.onEnd('cap');
+    return q('.rl-replay-bar__digest');
+  };
+
+  it('a replay that matches says so: the same tick, the same hash and the same economy word', async () => {
+    expect(econ.economy).not.toBe(OTHER_ECONOMY);
+    const d = await ending(econ.file, ECONOMY_MATCH_TICKS);
+    expect(d.textContent).toBe('The replay ended in the same state as the match');
+    expect(d.classList.contains('rl-good')).toBe(true);
+  });
+
+  it('a recording whose economy alone differs (same tick, same sim hash) reads different, in the existing words', async () => {
+    expect(purseOnly.end.referee).toEqual(econ.live);
+    const d = await ending(purseOnly, ECONOMY_MATCH_TICKS);
+    expect(d.classList.contains('rl-bad')).toBe(true);
+    expect(d.classList.contains('rl-good')).toBe(false);
+    expect(d.textContent).toMatch(/^The replay differs from the match: it ended at 0:15 with check code [0-9a-f]{8}, the match at 0:15 with [0-9a-f]{8}$/);
+  });
+
+  it('the same recording without the word (an old file) reads as it did before: same', async () => {
+    const oldEnd = { ...econ.file.end };
+    delete oldEnd.economy;
+    expect('economy' in oldEnd).toBe(false);
+    const d = await ending({ ...econ.file, end: oldEnd }, ECONOMY_MATCH_TICKS);
+    expect(d.textContent).toBe('The replay ended in the same state as the match');
+  });
+
+  it('a mirror room, whose replay has no runtime, never reads the word: a file that carries one still reads same', async () => {
+    const d = await ending({ ...match.file, end: { ...match.file.end, economy: OTHER_ECONOMY } }, SCRIPT_TICKS);
+    expect(d.textContent).toBe('The replay ended in the same state as the match');
   });
 });
