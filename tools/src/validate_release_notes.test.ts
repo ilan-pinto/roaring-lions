@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
-import { DENYLIST, entryHits, releaseNotesFailures } from '../validate_release_notes.mjs';
+import { DENYLIST, entryHits, foldEntry, releaseNotesFailures } from '../validate_release_notes.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 const DIR = join(ROOT, 'data', 'release-notes');
@@ -138,10 +138,10 @@ describe('the filter gate: one constructed entry per rule class goes red', () =>
     // The Latin letter in the middle or at the end, and a Greek omicron (U+03BF) for a Latin o.
     expect(entryHits('A n\u0435w tank.')).toEqual(['a word mixing Latin with Cyrillic or Greek letters "n\u0435w"']);
     expect(entryHits('T\u03BFken rules.')).toEqual(['a word mixing Latin with Cyrillic or Greek letters "T\u03BFken"']);
-    // An invisible combining grapheme joiner (U+034F) or variation selector (U+FE00), or a visible combining grave
-    // (U+0300), inside the word does not split it into two single-script words.
-    expect(entryHits('Runs on \u0421\u034Floudflare.')).toEqual(['a word mixing Latin with Cyrillic or Greek letters "\u0421\u034Floudflare"']);
-    expect(entryHits('Runs on \u0421\uFE00loudflare.')).toEqual(['a word mixing Latin with Cyrillic or Greek letters "\u0421\uFE00loudflare"']);
+    // An invisible combining grapheme joiner (U+034F) or variation selector (U+FE00) is dropped by the fold (GH-2427), and
+    // a visible combining grave (U+0300) counts as part of the word: neither splits it into two single-script words.
+    expect(entryHits('Runs on \u0421\u034Floudflare.')).toEqual(['a word mixing Latin with Cyrillic or Greek letters "\u0421loudflare"']);
+    expect(entryHits('Runs on \u0421\uFE00loudflare.')).toEqual(['a word mixing Latin with Cyrillic or Greek letters "\u0421loudflare"']);
     expect(entryHits('Runs on \u0421\u0300loudflare.')).toEqual(['a word mixing Latin with Cyrillic or Greek letters "\u0421\u0300loudflare"']);
     // Hidden by a fullwidth Latin letter: the fold makes it plain Latin, and the word is still mixed.
     expect(entryHits('\uFF23\u043B\u043E\u0443\u0434 here.')).toEqual(['a word mixing Latin with Cyrillic or Greek letters "C\u043B\u043E\u0443\u0434"']);
@@ -152,6 +152,27 @@ describe('the filter gate: one constructed entry per rule class goes red', () =>
     expect(entryHits('Alpha-\u0391\u03BB\u03C6\u03B1 holds.')).toEqual([]);
     // Accented Latin, composed or with a combining acute, is Latin alone.
     expect(entryHits('Caf\u00E9 and cafe\u0301 and na\u00EFve stay.')).toEqual([]);
+  });
+  it('a denylisted word hidden by an invisible non-format mark (GH-2427): the fold strips every default-ignorable code point', () => {
+    // The combining grapheme joiner U+034F, the variation selectors (U+FE00, U+FE0F, U+E0100, U+E01EF, the Mongolian
+    // U+180B and U+180F), a Khmer inherent vowel (U+17B4) and a Hangul filler (U+3164, which NFKC maps to U+1160) are not
+    // format characters, so they are not refused for themselves; the fold drops them and the word they hid is read.
+    expect(one('Runs on C\u034Floudflare.')).toEqual([
+      'data/release-notes/next.json: fixes[1] holds the denylisted word "Cloudflare" (Cloudflare): "Runs on C\u034Floudflare."',
+    ]);
+    expect(entryHits('The C\uFE00I is faster.')).toEqual(['the denylisted word "CI" (CI)']);
+    expect(entryHits('Dep\uFE0Floy faster.')).toEqual(['the denylisted word "Deploy" (deploy)']);
+    expect(entryHits('A new tok\u{E0100}en.')).toEqual(['the denylisted word "token" (token)']);
+    expect(entryHits('A new tok\u{E01EF}en.')).toEqual(['the denylisted word "token" (token)']);
+    expect(entryHits('Runs on C\u180Bloudflare.')).toEqual(['the denylisted word "Cloudflare" (Cloudflare)']);
+    expect(entryHits('Runs on C\u180Floudflare.')).toEqual(['the denylisted word "Cloudflare" (Cloudflare)']);
+    expect(entryHits('An ad\u17B4min fix.')).toEqual(['the denylisted word "admin" (admin)']);
+    expect(entryHits('An ad\u3164min fix.')).toEqual(['the denylisted word "admin" (admin)']);
+    // The fold's own output, written out.
+    expect(foldEntry('C\u034Fl\uFE00o\uFE0Fu\u{E0100}d\u{E01EF}')).toBe('Cloud');
+    // Not default-ignorable, so kept: U+034E (a visible combining mark) and U+FE10 (a vertical comma, NFKC's ",").
+    expect(foldEntry('a\u034Eb')).toBe('a\u034Eb');
+    expect(foldEntry('a\uFE10b')).toBe('a,b');
   });
   it('an @', () => {
     expect(entryHits('Thanks @someone.')).toEqual(['an @ (a handle or an address) "@someone."']);
