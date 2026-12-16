@@ -23,6 +23,15 @@ describe('classify', () => {
     expect(cls('select * from events limit ?1')).toBe('limit');
     expect(cls('SELECT * FROM events LIMIT -1')).toBe('unbounded');
     expect(cls('SELECT * FROM events LIMIT -1 OFFSET 5')).toBe('unbounded');
+    // SQLite's `LIMIT offset, count`: the count is the bound, not the offset.
+    expect(cls('SELECT * FROM events LIMIT 10, 5')).toBe('limit');
+    expect(cls('SELECT * FROM events LIMIT 10, -1')).toBe('unbounded');
+    expect(cls('SELECT * FROM events LIMIT ?1, ?2')).toBe('limit');
+    expect(cls('SELECT * FROM events LIMIT 5 OFFSET ?1')).toBe('limit');
+    // An expression can come out negative: only a literal count or a bound value is a bound.
+    expect(cls('SELECT * FROM events LIMIT 0 - 1')).toBe('unbounded');
+    expect(cls('SELECT * FROM events LIMIT (SELECT -1)')).toBe('unbounded');
+    expect(cls('SELECT * FROM events LIMIT abs(?1) - 2')).toBe('unbounded');
   });
 
   it('a LIMIT only inside a subquery bounds nothing, unless the read is that subquery alone', () => {
@@ -88,12 +97,38 @@ describe('classify', () => {
     expect(cls('SELECT "limit" FROM events')).toBe('unbounded');
     expect(cls('SELECT id AS [limit] FROM events WHERE type = `limit`')).toBe('unbounded');
     expect(cls('SELECT id AS "limit 5" FROM events')).toBe('unbounded');
+    // A quoted name is opaque: its parenthesis or its OR is not the statement's.
+    expect(cls('SELECT id AS "a(" FROM member WHERE id = ?1')).toBe('key');
+    expect(cls('SELECT id FROM member WHERE id = ?1 AND [x or y] = 1')).toBe('key');
   });
 
   it('a partial unique index pins only under its own WHERE literal, compared exactly as SQLite does', () => {
     expect(cls("SELECT id FROM member_identity WHERE member_id = ?1 AND provider = 'google'")).toBe('key');
     expect(cls("SELECT id FROM member_identity WHERE member_id = ?1 AND provider = 'steam'")).toBe('unbounded');
     expect(cls("SELECT id FROM member_identity WHERE member_id = ?1 AND provider = 'GOOGLE'")).toBe('unbounded');
+  });
+
+  it('an OR at the top of a JOIN ... ON pins nothing either', () => {
+    expect(cls('SELECT m.id FROM member m JOIN profile p ON p.member_id = ?2 AND p.rowid > 0 OR 1 = 1 WHERE m.id = ?1')).toBe('unbounded');
+    expect(cls('SELECT m.id FROM member m LEFT JOIN profile p ON p.member_id = m.id AND 1 = 1 OR p.rowid > 0 WHERE m.id = ?1')).toBe('unbounded');
+  });
+
+  it('a fragment with unbalanced parentheses says so, never a bound', () => {
+    const r = classify('SELECT COUNT(*) FROM events WHERE id IN (', KEYS);
+    expect(r.cls).toBe('unbounded');
+    expect(r.why).toMatch(/unbalanced/);
+    expect(cls('SELECT id FROM member WHERE id = ?1)')).toBe('unbounded');
+  });
+
+  it('a CTE that shadows a table name has none of its keys', () => {
+    expect(cls('WITH member AS (SELECT * FROM events) SELECT * FROM member WHERE id = ?1')).toBe('unbounded');
+    expect(cls('WITH x(id) AS (VALUES (1)), member AS (SELECT * FROM events) SELECT * FROM member WHERE id = ?1')).toBe('unbounded');
+    expect(cls('WITH RECURSIVE member(id) AS (SELECT 1) SELECT * FROM member WHERE id = ?1')).toBe('unbounded');
+    // The shadow holds in a compound's branches and in a subquery read alone.
+    expect(cls('WITH member AS (SELECT * FROM events) SELECT id FROM member WHERE id = ?1 UNION ALL SELECT id FROM member WHERE id = ?2')).toBe('unbounded');
+    expect(cls('WITH member AS (SELECT * FROM events) SELECT * FROM (SELECT * FROM member WHERE id = ?1)')).toBe('unbounded');
+    // A CTE of another name leaves the real table its keys.
+    expect(cls('WITH x AS (SELECT 1) SELECT * FROM member WHERE id = ?1')).toBe('key');
   });
 
   it('an OR at the top of the WHERE pins nothing', () => {

@@ -204,16 +204,34 @@ function fromItems(fromClause: string): FromItem[] | null {
 /** Classify one SELECT by what bounds its rows. Pure: `keys` is the only outside fact it reads. */
 export function classify(sql: string, keys: KeyTable): Classified {
   const { text, lits } = normalise(sql);
-  return classifyText(text, lits, keys, 0);
+  return classifyText(text, lits, keys, 0, new Set());
 }
 
 const BOUNDED_RANK: Record<ReadClass, number> = { key: 0, aggregate: 1, limit: 2, unbounded: 3 };
 
-function classifyText(text: string, lits: readonly string[], keys: KeyTable, depth: number): Classified {
+/** The count of a top-level `LIMIT` clause (`LIMIT n`, `LIMIT n OFFSET m`, SQLite's `LIMIT m, n`) when it is a bound:
+ *  a non-negative integer, a bound value, or '' (an unresolved `${...}`); null when there is no LIMIT or its count is
+ *  anything else (a negative number is no limit, and an expression can come out negative). */
+function limitCount(main: string): string | null {
+  const at = /\blimit\b/.exec(main);
+  if (at === null) return null;
+  const clause = main.slice(at.index + 5).trim();
+  const offset = /\boffset\b/.exec(clause);
+  const count = (offset !== null ? clause.slice(0, offset.index) : clause.includes(',') ? clause.slice(clause.indexOf(',') + 1) : clause).trim();
+  return /^(\d+|\?\d*|[:@$][a-z0-9_]+|)$/.test(count) ? count : null;
+}
+
+function classifyText(text: string, lits: readonly string[], keys: KeyTable, depth: number, shadowed: ReadonlySet<string>): Classified {
+  // A fragment cut mid-group (an unresolved `${...}` inside parentheses) is no statement: never call it bounded.
+  if ((text.match(/\(/g) ?? []).length !== (text.match(/\)/g) ?? []).length) {
+    return { cls: 'unbounded', tables: [], scans: [], why: 'unbalanced parentheses: a fragment, not a whole statement' };
+  }
   const { top, groups } = topLevel(text);
   const sel = /\bselect\b/.exec(top);
   if (sel === null) return { cls: 'unbounded', tables: [], scans: [], why: 'no top-level SELECT found' };
   const main = top.slice(sel.index);
+  // A CTE named like a table is the CTE, not the table: it takes none of the table's keys.
+  const ctes = new Set([...shadowed, ...[...top.slice(0, sel.index).matchAll(/(?:\bwith(?:\s+recursive)?|,)\s*([a-z_][a-z0-9_]*)\s*(?:\(g\d+\)\s*)?as\b/g)].map((m) => m[1] ?? '')]);
   const flat = noSubqueries(text);
   const flatSel = /\bselect\b/.exec(flat);
   const flatMain = flatSel === null ? '' : flat.slice(flatSel.index);
@@ -233,6 +251,7 @@ function classifyText(text: string, lits: readonly string[], keys: KeyTable, dep
   // inner JOIN's ON terms, and a LEFT JOIN's ON terms about the joined table only (they never filter the left side).
   const facts: { term: string; only: string | null }[] = [];
   for (const it of items ?? []) {
+    if (/\bor\b/.test(it.on)) continue; // an OR at the top of an ON drops every equality in it, as in a WHERE
     if (it.kind === 'inner') for (const term of it.on.split(/\band\b/)) facts.push({ term, only: null });
     if (it.kind === 'left') for (const term of it.on.split(/\band\b/)) facts.push({ term, only: it.alias });
   }
@@ -284,7 +303,7 @@ function classifyText(text: string, lits: readonly string[], keys: KeyTable, dep
     grew = false;
     for (const it of items ?? []) {
       if (pinned.has(it.alias) || it.table.startsWith('(')) continue;
-      const key = (keys.get(it.table) ?? []).find(
+      const key = (ctes.has(it.table) ? [] : (keys.get(it.table) ?? [])).find(
         (k) => k.cols.every((c) => bound(`${it.alias}.${c}`)) && Object.entries(k.where ?? {}).every(([c, v]) => consts.get(`${it.alias}.${c}`)?.lit === v)
       );
       if (key !== undefined) {
@@ -297,11 +316,11 @@ function classifyText(text: string, lits: readonly string[], keys: KeyTable, dep
   const scans = items === null ? ['(a FROM item it cannot read)'] : items.filter((x) => !pinned.has(x.alias) && !x.table.startsWith('(')).map((x) => x.table);
   const out = (cls: ReadClass, why: string, s = scans): Classified => ({ cls, tables: named, scans: s, why });
 
-  const limit = /\blimit\s+(-\s*\d+|[^\s,]*)/.exec(main);
-  if (limit !== null && !/^-/.test(limit[1] ?? '')) return out('limit', `LIMIT ${limit[1] === '' ? '{expr}' : expand(limit[1] ?? '', groups)} at the top level`);
+  const limit = limitCount(main);
+  if (limit !== null) return out('limit', `LIMIT ${limit === '' ? '{expr}' : limit} at the top level`);
   if (/\b(union|intersect|except)\b/.test(main)) {
     // A compound is bounded when every branch is (a UNION is at most their sum; INTERSECT and EXCEPT at most that).
-    const branches = depth > 3 ? [] : main.split(/\b(?:union(?:\s+all)?|intersect|except)\b/).map((b) => classifyText(expand(b, groups), lits, keys, depth + 1));
+    const branches = depth > 3 ? [] : main.split(/\b(?:union(?:\s+all)?|intersect|except)\b/).map((b) => classifyText(expand(b, groups), lits, keys, depth + 1, ctes));
     const worst = branches.reduce<Classified | null>((w, b) => (w === null || BOUNDED_RANK[b.cls] > BOUNDED_RANK[w.cls] ? b : w), null);
     if (worst === null || worst.cls === 'unbounded') return out('unbounded', `a compound SELECT with an unbounded branch${worst === null ? '' : ` (${worst.why})`}`);
     return out(worst.cls, `a compound SELECT every branch of which is bounded (the loosest: ${worst.why})`, [...new Set(branches.flatMap((b) => b.scans))]);
@@ -313,7 +332,7 @@ function classifyText(text: string, lits: readonly string[], keys: KeyTable, dep
   const derived = items.filter((x) => x.table.startsWith('('));
   if (derived.length > 0) {
     // One subquery and nothing else: the read has no more rows than it.
-    const only = items.length === 1 && depth <= 3 ? classifyText(groups[Number(/\d+/.exec(items[0]?.table ?? '')?.[0])] ?? '', lits, keys, depth + 1) : null;
+    const only = items.length === 1 && depth <= 3 ? classifyText(groups[Number(/\d+/.exec(items[0]?.table ?? '')?.[0])] ?? '', lits, keys, depth + 1, ctes) : null;
     if (only !== null && only.cls !== 'unbounded') return out(only.cls, `reads one bounded subquery (${only.why})`, only.scans);
     return out('unbounded', 'reads from a subquery');
   }
