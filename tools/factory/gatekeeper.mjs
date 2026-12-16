@@ -42,6 +42,12 @@ export const MARK_DISABLED = '<!-- factory-gatekeeper:disabled -->';
 export const MARK_APPROVED_RE = /<!-- factory-gatekeeper:approved sha=([0-9a-f]{40}) -->/;
 export const markApproved = (sha) => `<!-- factory-gatekeeper:approved sha=${sha} -->`;
 export const SIM_GUARD = 'sim-guard:approved';
+/** The end of the refusal posted when CI is not finished and green: the label is gone and the steward labels again later.
+ *  The heartbeat reads it back to find a PR whose approval waits only on CI (GH-2406). */
+export const CI_WAIT_TAIL = ' The factory:approved label was removed: the steward labels the PR again once CI is finished and green.';
+/** The reason given when the approval label is removed. The gatekeeper's own unlabel after a CI refusal fires this too, so
+ *  the refusal is always followed by this echo; the heartbeat reads past it (GH-2406). */
+export const UNLABELED_REASON = 'The factory:approved label was removed, so auto-merge is turned off.';
 /** The app's own login: the approved-sha marker counts only in its comments (any other bot, or a person, can write one). */
 export const APP_LOGIN = 'lions-gatekeeper[bot]';
 /** The sha in the app's LAST approved marker, or null. Pure: `comments` are `{ user: { login }, body }`. */
@@ -195,7 +201,7 @@ export function decide(event, pr, files, verdict, who = { approvers: [] }) {
   const labelNow = event.action === 'labeled' && event.label === APPROVED;
   const approved = pr.labels.includes(APPROVED) || labelNow;
   if (event.action === 'unlabeled' && event.label === APPROVED) {
-    return { action: 'disable', reasons: ['The factory:approved label was removed, so auto-merge is turned off.'], unlabel: false };
+    return { action: 'disable', reasons: [UNLABELED_REASON], unlabel: false };
   }
   // GH-2403: the labelling event counts only while the label is still on the PR as read now (`pr.labels` is the live PR, not
   // the payload). A run queued behind another approval run of the same PR can start after an un-approve; it must not merge.
@@ -399,7 +405,7 @@ async function main() {
     }
     if (d.unlabel) await unlabel(repo, number, token);
     const tail = d.action === 'none'
-      ? ' The factory:approved label was removed: the steward labels the PR again once CI is finished and green.'
+      ? CI_WAIT_TAIL
       : d.unlabel ? ' The factory:approved label was removed.' : '';
     await comment(repo, number, token, MARK_DISABLED, `Not merged. ${d.reasons.join(' ')}${tail}`);
     return;
