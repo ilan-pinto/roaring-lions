@@ -188,13 +188,15 @@ describe('ci.yml and the bless workflow', () => {
     return ci.slice(at, next < 0 ? undefined : at + 1 + next);
   };
 
-  it('`visual` needs exactly the slices the script checks, runs after a cancel except on dev, and runs the check', () => {
+  it('`visual` needs exactly the slices the script checks (and `changes`, for --frame), runs after a cancel except on dev, and runs the check', () => {
     const v = job('visual');
     const needs = /needs: \[([^\]]*)\]/.exec(v)?.[1]?.split(',').map((s) => s.trim());
-    expect(needs?.slice().sort()).toEqual([...SLICES].sort());
+    expect(needs?.slice().sort()).toEqual(['changes', ...SLICES].sort());
     // GH-2108: `always()` on a PR or main run, cancelled on a dev run (tools/src/ci/dev-push-release.test.ts evaluates the condition).
     expect(v).toMatch(/\n {4}if: \$\{\{ !cancelled\(\) \|\| /);
-    expect(v).toContain('node tools/ci/visual-aggregate.mjs check --records-dir=visual-records --draft=${{ github.event.pull_request.draft == true }}');
+    expect(v).toContain(
+      "node tools/ci/visual-aggregate.mjs check --records-dir=visual-records --draft=${{ github.event.pull_request.draft == true }} --frame=${{ github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false' }}",
+    );
     expect(v).toContain('pattern: visual-record-*');
   });
 
