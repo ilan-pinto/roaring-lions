@@ -240,7 +240,7 @@ describe('the cron runs them', () => {
   });
 });
 
-describe('GH-2487: a failed step of a purge no longer skips the deletes after it; the purge still rejects with the first error', () => {
+describe('GH-2487: a failed step of a purge no longer skips the deletes after it; the purge still rejects, with every step\'s error', () => {
   /** The double, with its Nth batch call (1-based) rejecting: the heal is a purge's first batch, the first retention slice its second. */
   function batchFails(inner: D1Like, nth: number, err: Error): D1Like {
     let calls = 0;
@@ -290,10 +290,34 @@ describe('GH-2487: a failed step of a purge no longer skips the deletes after it
     expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(3);
   });
 
-  it('when two steps fail, the purge rejects with the FIRST one\'s error', async () => {
+  it('when two steps fail, the purge rejects with an AggregateError of both errors, in step order, its message naming each step', async () => {
     const h = setup();
     const first = new Error('event_batch first');
-    const failing = tableFails(tableFails(h.db, 'events', new Error('events second')), 'event_batch', first);
-    await expect(purgeEvents(failing, NOW)).rejects.toBe(first);
+    const second = new Error('events second');
+    const failing = tableFails(tableFails(h.db, 'events', second), 'event_batch', first);
+    const err = await purgeEvents(failing, NOW).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(AggregateError);
+    expect((err as AggregateError).errors).toEqual([first, second]);
+    expect((err as Error).message).toBe('purgeEvents: 2 steps failed -- batch slices: event_batch first; legacy delete: events second');
+  });
+
+  it('when all three player steps fail, the AggregateError carries all three, and one failing step still rejects with its own error', async () => {
+    const h = setup();
+    const errs = [new Error('heal'), new Error('slice'), new Error('orphans')];
+    let batches = 0;
+    const failing: D1Like = {
+      prepare: (sql) => {
+        if (!sql.includes('NOT IN (SELECT player FROM players)')) return h.db.prepare(sql);
+        const w = { bind: () => w, run: () => Promise.reject(errs[2]), all: () => Promise.reject(errs[2]), first: () => Promise.reject(errs[2]) };
+        return w as unknown as ReturnType<D1Like['prepare']>;
+      },
+      batch: () => Promise.reject(errs[batches++ === 0 ? 0 : 1]),
+    };
+    const err = await purgePlayers(failing, NOW).then(() => null, (e: unknown) => e);
+    expect((err as AggregateError).errors).toEqual(errs);
+    expect((err as Error).message).toBe('purgePlayers: 3 steps failed -- heal: heal; retention slices: slice; orphan delete: orphans');
+    const one = new Error('only the heal');
+    const alone = await purgePlayers(batchFails(setup().db, 1, one), NOW).then(() => null, (e: unknown) => e);
+    expect(alone).toBe(one);
   });
 });
