@@ -531,7 +531,10 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   queue) except in a halt row (above).
 - **The return.** `stepFormationMarch` counts `fgQuiet` up for a CONTACT or SPRUNG row. At `quiet_s` x 20 ticks with
   `fgCalled === 1`, `fmRecall` sends every OUT aircraft home (`fmReturnHome`: goal = `fmHome`, `attackMove` 0, duty
-  RETURN, since a gunship flying home as an attack-mover would stop at every target) and sets `fgCalled = 0`.
+  RETURN, since a gunship flying home as an attack-mover would stop at every target) and sets `fgCalled = 0`. An OUT
+  aircraft that has been mobility-killed is not sent (GH-2415): no `return` event, duty NONE and `fgAway--`, the halt
+  drill's release of a RETURN member. It stays in the row, as a downed ground hull does, and is not called out again:
+  that leans on `fmCanBeCalled` leaving a downed aircraft out (GH-2297), which a test pins.
   `finishLeg` on a RETURN member sets duty NONE, `fgAway--` and `attackMove` = the formation's verb, then runs the
   ordinary march logic. A medic is not recalled: he comes home through `medicIdle` (rescue done, not routed, nobody
   carried) or from `stepMedics`' idle pick. Residual: a contact while the only aircraft are RETURN raises the bit on

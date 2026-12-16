@@ -8321,6 +8321,14 @@ export class Sim {
     this.fgCalled[g] = 0;
     for (let i = 0; i < this.count; i++) {
       if (this.fmGroup[i] !== g || this.fmDuty[i] !== FM_DUTY_OUT || this.alive[i] === 0 || !this.unitTypes[this.typeIdx[i]].isAir) continue;
+      // GH-2415: one brought down while out cannot fly home, so it is not sent (no `return`). Its sortie ends where it
+      // lies, released as the halt drill releases a member coming home: no duty, no longer away. It stays a member, as a
+      // downed ground hull does.
+      if (this.mobilityKilled[i] === 1) {
+        this.fmDuty[i] = FM_DUTY_NONE;
+        if (this.fgAway[g] > 0) this.fgAway[g]--;
+        continue;
+      }
       this.fmReturnHome(i);
     }
   }
