@@ -17,10 +17,42 @@ are read from; every exporter goes through it. Cases:
      hold such literals are named in ALLOWED_HOME_LITERALS.
   5. the scanner, and the tree loop that drives it, on fixtures -> red on each shape, quiet on
      the legitimate ones
+  6. every tracked tools/**/*.py that reads art/blend goes through the helper (GH-2470). Outside
+     docstrings and comments, "reads art/blend" is: a string literal naming art/blend, or
+     "art", "blend" as a run of path segments (os.path.join / posixpath.join, any `.join` of
+     one list or tuple such as os.sep.join, Path(...), .joinpath(...), a Path `/` chain, `+`
+     string concatenation, or any call's string arguments). Three rules:
+       - such a file must call blend_source or blend_source_root, imported from
+         blend_source_root (a local def, assignment or parameter of that name does not count);
+       - every blend_source(...) call whose arguments name art/blend must have its joined
+         arguments START at art/blend: blend_source(REPO, "art", "blend") and a REPO-rooted
+         join, f-string or `+` inside it all resolve under REPO, because os.path.join drops
+         the root at an absolute part;
+       - every art/blend path it BUILDS (a join, chain or literal with art/blend as segments)
+         must (a) be an argument of blend_source(...), (b) be rooted at the helper's own answer
+         (a helper call, or a name EVERY binding of which is one: a tuple unpack, a for or with
+         target, a parameter or an import that rebinds it breaks this), or (c) be relative
+         ("art", "blend", ...) and assigned to a name the file passes as the FIRST argument of
+         blend_source(...).
+     So an exporter that swaps blend_source("art", "blend", ...) for
+     os.path.join(REPO, "art", "blend", ...) is red even when it keeps another helper call.
+     Files allowed to skip it are named in ALLOWED_BLEND_READERS, and MUST_READ_ART_BLEND must
+     still be SEEN reading art/blend, so a rule that goes blind is red rather than quiet.
+  7. tools/import_meshy_yahalom.py's `yahalom_src_dir`, compiled alone: RL_YAHALOM_SRC wins over
+     RL_BLEND_SOURCE_ROOT, verbatim; unset, the helper decides.
 
 Known gaps, not caught: a home path assembled from pieces (`os.path.join("/", "Users", ...)`,
 `"/" + "Users"`), `/root/`, and a path read from a config file or argv. The scanner is a
-tripwire for the shape that shipped (a literal), not a proof.
+tripwire for the shape that shipped (a literal), not a proof. The art/blend rule is a tripwire
+too. It does not catch:
+  - a relative name fed to blend_source (rule c) that is ALSO joined to REPO elsewhere;
+  - segments spread from a tuple (`REL = ("art", "blend"); os.path.join(REPO, *REL)`);
+  - `+` concatenation it cannot see as one segment ("art" + sep + "blend" through a name);
+  - a variable holding "art" or "blend", or a path built by `.format` or `%`;
+  - case variants ("Art/Blend") and paths passed as subprocess list arguments;
+  - in a file Python cannot parse, anything beyond a regex for "names art/blend and never
+    calls the helper";
+  - whether the built path is OPENED through require_blend_source: it checks construction only.
 """
 import ast
 import importlib.util
@@ -334,6 +366,558 @@ class TrackedToolsHaveNoHomePaths(unittest.TestCase):
             "home-directory paths in tracked tools (resolve sources through tools/blend_source_root.py; "
             f"set {VAR} for a checkout elsewhere):\n  " + "\n  ".join(hits),
         )
+
+
+# --- GH-2470: every tracked tool that reads art/blend goes through the helper -------------------
+
+#: The helper's two path-building functions. A file that reads `art/blend` must call one of them,
+#: imported from `blend_source_root` (a same-named local function does not count).
+HELPER_MODULE = "blend_source_root"
+HELPER_NAMES = ("blend_source", "blend_source_root")
+
+#: Tracked files allowed to mention art/blend without the helper, each named with its reason.
+#: Nothing else is exempt. Docstrings and comments are never read by the rule, so the many
+#: exporters that describe their sources in prose need no entry.
+ALLOWED_BLEND_READERS = {
+    "tools/blend_source_root.py": "the helper itself: it defines blend_source and names art/blend only in its "
+    "missing-source message",
+    "tools/test_blend_source_root.py": "this check's own oracles (expected paths built from literals) and its "
+    "scanner fixtures",
+}
+
+#: `art/blend` as a PATH: at the start of the text or after a separator, and ending there or at
+#: one. "sources under art/blend/ are" (prose, a space before it) is a mention, not a path.
+_ART_BLEND_PATH = re.compile(r"(?:^|[/\\])art[/\\]blend(?:[/\\]|$)")
+_ART_BLEND_TEXT = re.compile(r"(?<![A-Za-z0-9_])art[/\\]blend(?![A-Za-z0-9_])")
+_ART_BLEND_RELATIVE = re.compile(r"art[/\\]blend(?:[/\\]|$)")
+#: Callables that build a path from segments: os.path.join, posixpath.join, "/".join([...]),
+#: Path(...), PurePath(...), Path(...).joinpath(...).
+_PATH_CALLS = ("join", "joinpath", "Path", "PurePath", "PosixPath", "PurePosixPath", "WindowsPath", "PureWindowsPath")
+_HOLE = "\0"  # a segment whose value the scan cannot know (a name, a call, an interpolation)
+
+
+def _helper_aliases(tree):
+    """`(names, modules)`: local names bound to the helper's functions, and to its module."""
+    names, modules = {}, set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == HELPER_MODULE:
+            for alias in node.names:
+                if alias.name in HELPER_NAMES:
+                    names[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == HELPER_MODULE:
+                    modules.add(alias.asname or alias.name)
+    # A name the file rebinds anywhere (a def, an assignment, a parameter) is not the helper.
+    shadowed = _locally_bound(tree)
+    return {k: v for k, v in names.items() if k not in shadowed}, modules - shadowed
+
+
+def _locally_bound(tree):
+    bound = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound.add(node.id)
+        elif isinstance(node, ast.arg):
+            bound.add(node.arg)
+    return bound
+
+
+def _helper_call(node, aliases):
+    """The helper function `node` calls (`"blend_source"` / `"blend_source_root"`), else None."""
+    if not isinstance(node, ast.Call):
+        return None
+    names, modules = aliases
+    func = node.func
+    if isinstance(func, ast.Name):
+        return names.get(func.id)
+    if (
+        isinstance(func, ast.Attribute)
+        and func.attr in HELPER_NAMES
+        and isinstance(func.value, ast.Name)
+        and func.value.id in modules
+    ):
+        return func.attr
+    return None
+
+
+def _segments(node, aliases):
+    """The path segments `node` builds, as `[(text_or_HOLE, node), ...]`, or None if `node` is
+    not a path construction. Nested constructions are flattened into their parent."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [(node.value, node)]
+    if isinstance(node, ast.JoinedStr):
+        text = "".join(
+            part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else _HOLE
+            for part in node.values
+        )
+        return [(text, node)]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return _flat(node.left, aliases) + _flat(node.right, aliases)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        # String concatenation: the left's last segment and the right's first are ONE segment,
+        # kept on the left's node so `blend_source_root() + "/art/blend"` keeps its root.
+        left, right = _flat(node.left, aliases), _flat(node.right, aliases)
+        return left[:-1] + [(left[-1][0] + right[0][0], left[-1][1])] + right[1:]
+    if isinstance(node, ast.Call) and _helper_call(node, aliases) is None and _call_name(node.func) in _PATH_CALLS:
+        func = node.func
+        name = _call_name(func)
+        if name == "join" and len(node.args) == 1 and isinstance(node.args[0], (ast.List, ast.Tuple)):
+            # "/".join([a, b]), os.sep.join([...]), os.path.sep.join((...)): the one list's items.
+            return [seg for item in node.args[0].elts for seg in _flat(item, aliases)]
+        head = _flat(func.value, aliases) if name == "joinpath" and isinstance(func, ast.Attribute) else []
+        return head + [seg for arg in node.args for seg in _flat(arg, aliases)]
+    return None
+
+
+def _flat(node, aliases):
+    return _segments(node, aliases) or [(_HOLE, node)]
+
+
+def _path_text(segments):
+    return "/".join(text for text, _ in segments)
+
+
+def _documentation(tree):
+    """ids of string constants that are documentation: any bare string statement (docstrings,
+    and the attribute docstrings some tools write after an assignment)."""
+    return {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+    }
+
+
+def _parents(tree):
+    parents = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parents[id(child)] = node
+    return parents
+
+
+def _inside_blend_source_args(node, parents, aliases):
+    """True when `node` sits in the arguments (not the callee) of a `blend_source(...)` call."""
+    child = node
+    parent = parents.get(id(child))
+    while parent is not None:
+        if _helper_call(parent, aliases) == "blend_source" and child is not parent.func:
+            return True
+        child, parent = parent, parents.get(id(parent))
+    return False
+
+
+def _bindings(tree, parents):
+    """`{name: [value node, or None]}` over EVERY binding of a name in the file: a plain
+    assignment or walrus records its value; a tuple unpack, a `for` or `with` target, an
+    augmented assignment, a parameter, a def or an import records None (value unknown)."""
+    out = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            parent = parents.get(id(node))
+            if isinstance(parent, ast.Assign) and any(t is node for t in parent.targets):
+                value = parent.value
+            elif isinstance(parent, (ast.AnnAssign, ast.NamedExpr)) and parent.target is node:
+                value = parent.value
+            else:
+                value = None
+            out.setdefault(node.id, []).append(value)
+        elif isinstance(node, ast.arg):
+            out.setdefault(node.arg, []).append(None)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            out.setdefault(node.name, []).append(None)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                out.setdefault(alias.asname or alias.name.split(".")[0], []).append(None)
+    return out
+
+
+def _names_fed_first_to_blend_source(tree, aliases):
+    """Names passed as the FIRST argument of `blend_source(...)`: a relative path after another
+    argument (`blend_source(REPO, REL)`) is rooted by that argument, not by the helper."""
+    used = set()
+    for node in ast.walk(tree):
+        if _helper_call(node, aliases) == "blend_source":
+            first = node.args[0] if node.args else None
+            if isinstance(first, ast.Name):
+                used.add(first.id)
+    return used
+
+
+def _blend_source_call_rooted_elsewhere(call, aliases):
+    """For a `blend_source(...)` call whose arguments name art/blend: True unless the joined
+    arguments START at art/blend. `blend_source(REPO, "art", "blend")`, a join or f-string or
+    `+` rooted at REPO, all resolve under REPO: os.path.join drops the root at an absolute part."""
+    text = "/".join(_path_text(_flat(arg, aliases)) for arg in call.args)
+    return bool(_ART_BLEND_PATH.search(text)) and not _ART_BLEND_RELATIVE.match(text)
+
+
+def _construction_ok(node, segments, ctx):
+    """An art/blend construction goes through the helper when (a) it is an argument of
+    `blend_source(...)` (whose joined arguments must then start at art/blend), (b) its root is
+    the helper's own answer (a helper call, or a name every binding of which is one), or (c) it
+    is RELATIVE ("art", "blend", ...) and assigned to a name that the file passes as the first
+    argument of `blend_source(...)`."""
+    tree, parents, aliases, bindings, fed = ctx
+    if _inside_blend_source_args(node, parents, aliases):
+        return True  # the call itself is judged by _blend_source_call_rooted_elsewhere
+    root = segments[0][1]
+    if _helper_call(root, aliases) is not None:
+        return True
+    if isinstance(root, ast.Name) and bindings.get(root.id):
+        if all(v is not None and _helper_call(v, aliases) is not None for v in bindings[root.id]):
+            return True
+    if _ART_BLEND_RELATIVE.match(_path_text(segments)):  # relative: starts at art/blend
+        parent = parents.get(id(node))
+        targets = []
+        if isinstance(parent, ast.Assign) and parent.value is node:
+            targets = parent.targets
+        elif isinstance(parent, ast.AnnAssign) and parent.value is node:
+            targets = [parent.target]
+        if targets and all(isinstance(t, ast.Name) and t.id in fed for t in targets):
+            return True
+    return False
+
+
+def _mentions_in_args(call):
+    """True when a call's string arguments name art/blend, whole ("art/blend/x") or as a run of
+    segments ("art", "blend") -- whatever the callee, the helper's own calls included."""
+    texts = [a.value if isinstance(a, ast.Constant) and isinstance(a.value, str) else _HOLE for a in call.args]
+    return bool(_ART_BLEND_TEXT.search("/".join(texts)))
+
+
+def _blend_read_ast(tree):
+    """`(hits, reads)`: the art/blend reads that skip the helper, and whether the file reads
+    art/blend at all (outside documentation)."""
+    aliases = _helper_aliases(tree)
+    docs = _documentation(tree)
+    parents = _parents(tree)
+    ctx = (tree, parents, aliases, _bindings(tree, parents), _names_fed_first_to_blend_source(tree, aliases))
+    hits, reads, calls = [], False, False
+    constructions = []
+    for node in ast.walk(tree):
+        if id(node) in docs:
+            continue
+        if isinstance(node, ast.Call):
+            calls = calls or _helper_call(node, aliases) is not None
+            reads = reads or _mentions_in_args(node)
+            if _helper_call(node, aliases) == "blend_source" and _blend_source_call_rooted_elsewhere(node, aliases):
+                shown = "/".join(_path_text(_flat(a, aliases)) for a in node.args).replace(_HOLE, "<expr>")[:90]
+                hits.append((node.lineno, f"blend_source(...) arguments do not start at art/blend: {shown!r}"))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and _ART_BLEND_TEXT.search(node.value):
+            reads = True
+        segments = _segments(node, aliases)
+        if segments and _ART_BLEND_PATH.search(_path_text(segments)):
+            constructions.append((node, segments))
+    # Judge the outermost construction only: a join's literal segment is part of the join.
+    inner = set()
+    for node, _ in constructions:
+        inner.update(id(sub) for sub in ast.walk(node) if sub is not node)
+    for node, segments in constructions:
+        reads = True
+        if id(node) in inner or _construction_ok(node, segments, ctx):
+            continue
+        shown = _path_text(segments).replace(_HOLE, "<expr>")[:90]
+        hits.append((node.lineno, f"art/blend path built without blend_source(...): {shown!r}"))
+    if reads and not calls:
+        hits.append((1, "reads art/blend but never calls blend_source or blend_source_root"))
+    return hits, reads
+
+
+#: For a file Python cannot parse: a quoted art/blend path, or "art", "blend" as join or `/`
+#: segments, in a line that is not a comment, with no call of the helper anywhere in the text.
+_BLEND_FALLBACK = (
+    re.compile(r"""['"](?:[^'"\n]*[/\\])?art[/\\]blend(?:[/\\'"])"""),
+    re.compile(r"""['"]art['"]\s*[,/]\s*['"]blend['"]"""),
+)
+_HELPER_CALL_TEXT = re.compile(r"\bblend_source(?:_root)?\s*\(")
+
+
+def _blend_read_text(text):
+    lines = [
+        (n, line)
+        for n, line in enumerate(text.splitlines(), 1)
+        if not line.lstrip().startswith("#") and any(rx.search(line) for rx in _BLEND_FALLBACK)
+    ]
+    if not lines or _HELPER_CALL_TEXT.search(text):
+        return [], bool(lines)
+    n, line = lines[0]
+    return [(n, f"(unparsed file) art/blend without the helper: {line.strip()[:70]!r}")], True
+
+
+def _blend_read(text, name):
+    try:
+        return _blend_read_ast(ast.parse(text, name))
+    except SyntaxError:
+        return _blend_read_text(text)
+
+
+def reads_art_blend(text, name="<fixture>"):
+    """Whether one file reads art/blend at all (documentation and comments aside)."""
+    return _blend_read(text, name)[1]
+
+
+def scan_blend_source(text, name="<fixture>"):
+    """Every place one file reads art/blend without the helper, as `name:line: what` strings."""
+    hits, _ = _blend_read(text, name)
+    return [f"{name}:{line}: {what}" for line, what in sorted(set(hits))]
+
+
+def scan_blend_tree(root, files, allowed=ALLOWED_BLEND_READERS):
+    """Every hit in `files` (paths relative to `root`), skipping only the `allowed` ones."""
+    hits = []
+    for rel in files:
+        if rel in allowed:
+            continue
+        with open(os.path.join(root, rel), encoding="utf-8") as fh:
+            hits.extend(scan_blend_source(fh.read(), rel))
+    return hits
+
+
+class BlendScannerFixtures(unittest.TestCase):
+    """The art/blend rule on literal inputs (GH-2470): each way to skip the helper, and the
+    helper-going shapes the converted tree uses."""
+
+    _H = "import os\nfrom blend_source_root import blend_source\nKEPT = blend_source('art', 'blend', 'kept')\n"
+    RED = {
+        # A file that never calls the helper.
+        "join from REPO": 'import os\nSRC = os.path.join(REPO, "art", "blend", "KDF")\n',
+        "helper imported, never called": 'from blend_source_root import blend_source\nSRC = os.path.join(REPO, "art", "blend")\n',
+        "a local blend_source is not the helper": (
+            "import os\ndef blend_source(*p):\n    return os.path.join(REPO, *p)\nSRC = blend_source('art', 'blend', 'x')\n"
+        ),
+        "prose mention, no helper": 'MSG = "the sources under art/blend/ are local"\n',
+        # A file that calls the helper once and builds a second path without it.
+        "dropped helper beside a kept one": _H + 'SRC = os.path.join(REPO, "art", "blend", "KDF", "x")\n',
+        "posixpath.join": _H + 'import posixpath\nSRC = posixpath.join(REPO, "art", "blend")\n',
+        "Path / chain": _H + 'from pathlib import Path\nSRC = Path(REPO) / "art" / "blend" / "x"\n',
+        "Path(...) args": _H + 'from pathlib import Path\nSRC = Path(REPO, "art", "blend")\n',
+        "joinpath": _H + 'from pathlib import Path\nSRC = Path(REPO).joinpath("art", "blend", "x")\n',
+        "str join of a list": _H + 'SRC = "/".join([REPO, "art", "blend", "x"])\n',
+        "one literal segment": _H + 'SRC = os.path.join(REPO, "art/blend", "x")\n',
+        "split literal segment": _H + 'SRC = os.path.join(REPO, "art", "blend/KDF")\n',
+        "nested join": _H + 'SRC = os.path.join(os.path.join(REPO, "art"), "blend")\n',
+        "absolute literal": _H + 'SRC = REPO + "/art/blend/KDF/x.blend"\n',
+        "f-string": _H + 'SRC = f"{REPO}/art/blend/KDF"\n',
+        "relative literal opened directly": _H + 'open("art/blend/KDF/x.blend")\n',
+        "relative name never fed to blend_source": _H + 'REL = os.path.join("art", "blend", "x")\nSRC = os.path.join(REPO, REL)\n',
+        "root name not only from the helper": (
+            _H + "from blend_source_root import blend_source_root\nROOT = blend_source_root()\nROOT = REPO\n"
+            'SRC = os.path.join(ROOT, "art", "blend")\n'
+        ),
+        # An absolute root smuggled THROUGH the helper: os.path.join drops the root at it.
+        "helper given a join rooted at REPO": _H + 'SRC = blend_source(os.path.join(REPO, "art", "blend", "x"))\n',
+        "helper given REPO first": _H + 'SRC = blend_source(REPO, "art", "blend")\n',
+        "helper given an f-string from REPO": _H + 'SRC = blend_source(f"{REPO}/art/blend")\n',
+        "helper given REPO + a literal": _H + 'SRC = blend_source(REPO + "/art/blend")\n',
+        "relative name fed after REPO": _H + 'REL = os.path.join("art", "blend", "x")\nSRC = blend_source(REPO, REL)\n',
+        "os.sep.join": _H + 'SRC = os.sep.join([REPO, "art", "blend"])\n',
+        "os.path.sep.join": _H + 'SRC = os.path.sep.join((REPO, "art", "blend"))\n',
+        # The root name rebound by something other than a plain assignment.
+        "root name rebound by a for loop": (
+            _H + "from blend_source_root import blend_source_root\nROOT = blend_source_root()\n"
+            'for ROOT in (REPO,):\n    pass\nSRC = os.path.join(ROOT, "art", "blend")\n'
+        ),
+        "root name rebound by a tuple unpack": (
+            _H + "from blend_source_root import blend_source_root\nROOT = blend_source_root()\n"
+            'ROOT, X = REPO, 1\nSRC = os.path.join(ROOT, "art", "blend")\n'
+        ),
+        "root name is a parameter": (
+            _H + "from blend_source_root import blend_source_root\nROOT = blend_source_root()\n"
+            'def f(ROOT):\n    return os.path.join(ROOT, "art", "blend")\n'
+        ),
+        # Calls that are not the helper.
+        "local def shadows the imported helper": (
+            "import os\nfrom blend_source_root import blend_source\ndef blend_source(*p):\n"
+            "    return os.path.join(REPO, *p)\nSRC = blend_source('art', 'blend', 'x')\n"
+        ),
+        "blend_source from another module": "from other_paths import blend_source\nSRC = blend_source('art', 'blend', 'x')\n",
+        "blend_source on another module": "import other_paths as mod\nSRC = mod.blend_source('art', 'blend', 'x')\n",
+        "require_blend_source is not the helper": (
+            "from blend_source_root import require_blend_source\nSRC = require_blend_source(SRC_DIR)\n"
+            "DOC = 'the sources under art/blend/ are local'\n"
+        ),
+        "unparsable file, join": 'prose that is not python\nSRC = os.path.join(REPO, "art", "blend")\n',
+        "unparsable file, literal": 'prose that is not python\nSRC = REPO + "/art/blend/KDF"\n',
+    }
+    GREEN = {
+        "blend_source args": "from blend_source_root import blend_source\nSRC = blend_source('art', 'blend', 'KDF', 'building 3 ')\n",
+        "module import": "import blend_source_root as bsr\nSRC = bsr.blend_source('art', 'blend', 'x')\n",
+        "aliased import": "from blend_source_root import blend_source as bs\nSRC = bs('art', 'blend', 'x')\n",
+        "join inside blend_source": "import os\nfrom blend_source_root import blend_source\nSRC = blend_source(os.path.join('art', 'blend'), 'x')\n",
+        "relative name fed to blend_source": (
+            "import os\nfrom blend_source_root import blend_source\nREL = os.path.join('art', 'blend', 'x')\nSRC = blend_source(REL)\n"
+        ),
+        "relative name fed in a function": (
+            "import os\nfrom blend_source_root import blend_source\nSRC_DIR = os.path.join('art', 'blend', 'KDF')\n"
+            "def f(name):\n    return blend_source(SRC_DIR, name)\n"
+        ),
+        "root from blend_source_root": (
+            "import os\nfrom blend_source_root import blend_source_root\nROOT = blend_source_root()\n"
+            "SRC = os.path.join(ROOT, 'art', 'blend', 'x')\n"
+        ),
+        "root call inline": "import os\nfrom blend_source_root import blend_source_root\nSRC = os.path.join(blend_source_root(), 'art', 'blend')\n",
+        "root from a walrus": (
+            "import os\nfrom blend_source_root import blend_source_root\nif (ROOT := blend_source_root()):\n"
+            "    SRC = os.path.join(ROOT, 'art', 'blend')\n"
+        ),
+        "root + a literal": "from blend_source_root import blend_source_root\nSRC = blend_source_root() + '/art/blend/x'\n",
+        "docstrings and comments": '"""Reads art/blend/KDF/x."""\n# os.path.join(REPO, "art", "blend")\ndef f():\n    """art/blend/x"""\nX = 1\n"""art/blend/KDF/x is local"""\n',
+        "other art directories": "import os\nA = os.path.join(REPO, 'art', 'meshes')\nB = 'art/blender/x'\nC = 'part/blend/x'\n",
+        "unparsable file with the helper": "prose that is not python\nSRC = blend_source('art', 'blend')\n",
+        "unparsable file, comment": "prose that is not python\n# SRC = os.path.join(REPO, 'art', 'blend')\n",
+    }
+
+    def test_each_shape_is_caught(self):
+        for label, text in self.RED.items():
+            with self.subTest(label):
+                self.assertTrue(scan_blend_source(text, label), f"guard missed: {label}")
+
+    def test_helper_shapes_are_quiet(self):
+        for label, text in self.GREEN.items():
+            with self.subTest(label):
+                self.assertEqual(scan_blend_source(text, label), [])
+
+    def test_reads_is_seen_on_every_fixture_that_names_art_blend(self):
+        # The quiet fixtures that do read art/blend are quiet because they use the helper, not
+        # because the guard looked away: `reads_art_blend` still sees them.
+        for label in ("blend_source args", "relative name fed to blend_source", "root from blend_source_root"):
+            with self.subTest(label):
+                self.assertTrue(reads_art_blend(self.GREEN[label], label))
+        for label in ("docstrings and comments", "other art directories"):
+            with self.subTest(label):
+                self.assertFalse(reads_art_blend(self.GREEN[label], label))
+
+
+class BlendTreeLoop(unittest.TestCase):
+    """`scan_blend_tree`, the loop the real check runs, over a temp-dir tree with known contents."""
+
+    def test_reports_every_bad_file_and_only_skips_the_allowed_one(self):
+        files = {
+            "tools/clean.py": "from blend_source_root import blend_source\nSRC = blend_source('art', 'blend', 'x')\n",
+            "tools/bad_top.py": "import os\nSRC = os.path.join(REPO, 'art', 'blend', 'x')\n",
+            "tools/sub/bad_nested.py": (
+                "import os\nfrom blend_source_root import blend_source\nA = blend_source('art', 'blend', 'a')\n"
+                "B = os.path.join(REPO, 'art', 'blend', 'b')\n"
+            ),
+            "tools/allowed.py": "SRC = REPO + '/art/blend/x'\n",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(tmp, rel)), exist_ok=True)
+                with open(os.path.join(tmp, rel), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            hits = scan_blend_tree(tmp, sorted(files), allowed={"tools/allowed.py": "fixture"})
+        self.assertEqual(
+            sorted({h.split(":")[0] for h in hits}), ["tools/bad_top.py", "tools/sub/bad_nested.py"], "\n".join(hits)
+        )
+
+
+#: Files that read art/blend today, through the helper: the guard must SEE each as a reader, so
+#: a rule that goes blind reads as red here and not as a quiet tree. One of each shape.
+MUST_READ_ART_BLEND = (
+    "tools/import_meshy_soldier.py",
+    "tools/import_meshy_soldier_irregular.py",
+    "tools/import_meshy_civilians.py",
+    "tools/units/import_meshy_rpg_team.py",
+    "tools/import_meshy_yahalom.py",
+    "tools/export_meshy_sniper.py",  # blend_source("art", "blend", ...)
+    "tools/vehicles/export_meshy_d9.py",  # REL = os.path.join("art", "blend", ...); blend_source(REL)
+    "tools/export_mesh_vfx.py",  # os.path.join(blend_source_root(), "art", "blend", ...)
+)
+
+
+class TrackedToolsReadArtBlendThroughTheHelper(unittest.TestCase):
+    def test_every_tracked_reader_calls_the_helper(self):
+        files = tracked_tool_sources()
+        for must in MUST_LIST:
+            self.assertIn(must, files, f"git ls-files missed {must}: the walk itself is broken")
+        self.assertGreaterEqual(len(files), MIN_TRACKED_TOOLS, "git ls-files found too few tools")
+        for allowed in ALLOWED_BLEND_READERS:
+            self.assertTrue(os.path.isfile(os.path.join(REPO, allowed)), f"allow-list names no file: {allowed}")
+        for reader in MUST_READ_ART_BLEND:
+            self.assertIn(reader, files)
+            with open(os.path.join(REPO, reader), encoding="utf-8") as fh:
+                self.assertTrue(reads_art_blend(fh.read(), reader), f"the guard no longer sees {reader} read art/blend")
+        hits = scan_blend_tree(REPO, files)
+        self.assertEqual(
+            hits,
+            [],
+            "tracked tools that read art/blend without tools/blend_source_root.py (build the path with "
+            'blend_source("art", "blend", ...) and open it through require_blend_source):\n  ' + "\n  ".join(hits),
+        )
+
+
+YAHALOM = "tools/import_meshy_yahalom.py"
+#: Where the Yahalom delivery sat under the root before GH-2470, as literals.
+YAHALOM_PARTS = (
+    "art", "blend", "KDF", "Yaalom", "Meshy_AI_combat_engineer_soldi_biped", "Meshy_AI_combat_engineer_soldi_biped",
+)
+
+
+def _yahalom_resolver():
+    """`yahalom_src_dir`, compiled alone out of the importer: the script imports bpy at the top,
+    so it cannot be imported here. The function may use only `os` and the real helper."""
+    with open(os.path.join(REPO, YAHALOM), encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), YAHALOM)
+    found = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "yahalom_src_dir"]
+    if len(found) != 1:
+        raise AssertionError(f"{YAHALOM} must define yahalom_src_dir once at module level, found {len(found)}")
+    namespace = {"os": os, "blend_source": bsr.blend_source}
+    exec(compile(ast.Module(body=found, type_ignores=[]), YAHALOM, "exec"), namespace)
+    return namespace["yahalom_src_dir"]
+
+
+class YahalomSource(unittest.TestCase):
+    """RL_YAHALOM_SRC, when set, wins over RL_BLEND_SOURCE_ROOT, verbatim; else the helper decides."""
+
+    def test_override_wins_over_the_root(self):
+        resolve = _yahalom_resolver()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(resolve({"RL_YAHALOM_SRC": "/some/delivery", VAR: tmp}), "/some/delivery")
+            self.assertEqual(resolve({"RL_YAHALOM_SRC": "rel/delivery"}), "rel/delivery")
+            # Set but empty still wins, exactly as `os.environ.get("RL_YAHALOM_SRC", default)` did.
+            self.assertEqual(resolve({"RL_YAHALOM_SRC": "", VAR: tmp}), "")
+
+    def test_the_script_takes_its_source_from_the_resolver(self):
+        # The resolver tests above are only about the script if the script USES the resolver:
+        # exactly one module-level SRC_DIR, assigned from a bare `yahalom_src_dir()`.
+        with open(os.path.join(REPO, YAHALOM), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), YAHALOM)
+        values = [
+            node.value
+            for node in tree.body
+            if isinstance(node, (ast.Assign, ast.AnnAssign))
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            if isinstance(target, ast.Name) and target.id == "SRC_DIR"
+        ]
+        self.assertEqual(len(values), 1, f"{YAHALOM} must assign SRC_DIR once at module level")
+        value = values[0]
+        self.assertTrue(
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id == "yahalom_src_dir"
+            and not value.args
+            and not value.keywords,
+            f"{YAHALOM}: SRC_DIR must be yahalom_src_dir(), found {ast.dump(value)[:120]}",
+        )
+
+    def test_unset_override_reads_under_the_root(self):
+        resolve = _yahalom_resolver()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(resolve({VAR: tmp}), os.path.join(os.path.abspath(tmp), *YAHALOM_PARTS))
+        self.assertEqual(resolve({}), os.path.join(REPO, *YAHALOM_PARTS))
+
+    def test_reads_the_process_environment_by_default(self):
+        resolve = _yahalom_resolver()
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {k: v for k, v in os.environ.items() if k not in (VAR, "RL_YAHALOM_SRC")}
+            with mock.patch.dict(os.environ, dict(env, **{VAR: tmp}), clear=True):
+                self.assertEqual(resolve(), os.path.join(os.path.abspath(tmp), *YAHALOM_PARTS))
+            with mock.patch.dict(os.environ, dict(env, **{VAR: tmp, "RL_YAHALOM_SRC": "/d"}), clear=True):
+                self.assertEqual(resolve(), "/d")
 
 
 if __name__ == "__main__":
