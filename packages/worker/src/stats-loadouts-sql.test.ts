@@ -77,6 +77,21 @@ describe('loadouts (GH-2480)', () => {
     expect(r.reads[0]?.rows).toBe(3);
   });
 
+  it('called without a cap, the read is limited at 20,000 rows', async () => {
+    const bound: unknown[][] = [];
+    const stub = {
+      prepare: () => ({
+        bind(...args: unknown[]) {
+          bound.push(args);
+          return { all: async () => ({ results: [] }) };
+        },
+      }),
+    } as unknown as Parameters<typeof loadouts>[0];
+    expect(await loadouts(stub, all)).toEqual({ missions: [], capped: false });
+    expect(bound.length).toBe(1);
+    expect(bound[0]?.at(-1)).toBe(20_000);
+  });
+
   it('the page shows a muted note when the answer capped, naming the cap', () => {
     expect(STATS_HTML).toContain('<p class="muted" id="loadout-capped" hidden>Showing the newest 20,000 mission starts and ends.</p>');
     expect(STATS_HTML).toContain("$('loadout-capped').hidden=!loads.capped;");
