@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["The server now reads brigade saves more strictly, so a malformed save cannot affect other players' accounts."]
+}
