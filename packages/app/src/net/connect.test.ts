@@ -931,7 +931,11 @@ describe('openRoom: the POST and the first lobby have a deadline (GH-2517)', () 
     const signals: AbortSignal[] = [];
     const f = ((_url: string, init?: RequestInit) => new Promise((_, reject) => {
       const s = init?.signal;
-      if (s) { signals.push(s); s.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }
+      if (s) {
+        signals.push(s);
+        if (s.aborted) reject(new DOMException('aborted', 'AbortError'));
+        else s.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }
     })) as unknown as typeof fetch;
     return { f, signals };
   };
@@ -983,6 +987,27 @@ describe('openRoom: the POST and the first lobby have a deadline (GH-2517)', () 
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('a screen already left before the POST is aborted at once, not at the deadline', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    ac.abort();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: hanging().f, signal: ac.signal })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.done).toBe(true);
+    expect((r.err as DOMException).name).toBe('AbortError');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('an openSocket that throws rejects with its error and leaves no deadline behind', async () => {
+    vi.useFakeTimers();
+    const boom = new Error('socket refused');
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: created, openSocket: () => { throw boom; } })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.err).toBe(boom);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(15_000);
+  });
+
   it('leaving during the POST, before its deadline, is still aborted and not failed', async () => {
     vi.useFakeTimers();
     const ac = new AbortController();
@@ -1004,10 +1029,11 @@ describe('openRoom: the POST and the first lobby have a deadline (GH-2517)', () 
     expect(net.socks).toHaveLength(1);
     // The transport reconnects each second while the socket cannot open: the wait keeps going until the deadline.
     for (let s = 0; s < 14; s++) { net.drop(); await vi.advanceTimersByTimeAsync(1_000); }
-    expect(r.done).toBe(false);
     expect(net.socks.length).toBeGreaterThan(10);
     net.drop();
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     expect(r.done).toBe(true);
     expect(r.err).toBeInstanceOf(RoomRefused);
     expect((r.err as RoomRefused).reason).toBe('failed');
