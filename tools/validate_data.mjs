@@ -10,7 +10,8 @@
 //                    data/vfx/munitions.json, against vfx_munitions.schema.json (GH-1197)
 //   data/maps/**     against data/schemas/map.schema.json, plus grid
 //                    dimensions and marker/zone bounds
-//   data/tutorial/** against data/schemas/tutorial.schema.json
+//   data/tutorial/** against data/schemas/tutorial.schema.json, plus every predicate's
+//                    trigger, objective and unit names in tools/validate_tutorial_refs.mjs (GH-2454)
 //   data/doctrines/*.json against data/schemas/doctrine.schema.json, plus the
 //                    menu and budget rules in tools/validate_doctrine.mjs (picks/ skipped: it is not a base)
 //   data/doctrines/picks/** against data/schemas/doctrine_pick.schema.json (GH-1383), plus P1-P10 in
@@ -57,6 +58,7 @@ import { musterZoneFailures, sealedCompoundFailures } from './validate_muster.mj
 import { entityBudgetFailures } from './validate_entity_budget.mjs';
 import { civFireFailures } from './validate_civ_fire.mjs';
 import { triggerZoneFailures } from './validate_trigger_zone.mjs';
+import { tutorialPredicateRefFailures } from './validate_tutorial_refs.mjs';
 import { abductFailures } from './validate_abduct.mjs';
 import { popCapFailures } from './validate_pop_cap.mjs';
 import { incomeFailures } from './validate_income.mjs';
@@ -1109,8 +1111,15 @@ const garrisonableSymbols = new Set(
 // A tutorial step list's `mission` must name a real mission, and every
 // focus.marker / focus.zone it points the camera at must exist on that
 // mission's map — a typo here is a tutorial step that silently points at
-// nothing, same failure shape as the mission->map check above.
+// nothing, same failure shape as the mission->map check above. GH-2454: and every
+// predicate's trigger, objective and unit names resolve (tools/validate_tutorial_refs.mjs),
+// since an unsatisfied step does not advance and a typo there stalls the tutorial.
 {
+  const tutorialUnitIds = new Set();
+  for (const file of jsonFilesIn(join(ROOT, 'data/units'))) {
+    const u = loadJson(file);
+    if (typeof u?.id === 'string') tutorialUnitIds.add(u.id);
+  }
   const missionsById = new Map();
   for (const file of jsonFilesIn(join(ROOT, 'data/missions'))) {
     const mi = loadJson(file);
@@ -1129,6 +1138,7 @@ const garrisonableSymbols = new Set(
       failures.push(`${rel(file)}: mission "${tu.mission}" is not a mission in data/missions`);
       continue;
     }
+    failures.push(...tutorialPredicateRefFailures(tu, mission, tutorialUnitIds, rel(file)));
     const map = mapsById.get(mission.map?.file);
     if (!map) continue; // already reported by the mission cross-check above
     const markerNames = new Set(Object.keys(map.markers ?? {}));

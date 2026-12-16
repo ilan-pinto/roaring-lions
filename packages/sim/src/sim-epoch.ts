@@ -75,10 +75,13 @@
 // `data/versus/tel_marum.json`'s `formations_closed_in` goes from ["economy"] to ["economy", "placed"], data only: no pin, `tuning.ts`
 // export or snapshot row moved, and no mission reads a versus rules file, so no mission save resumes differently; the fingerprint
 // follows the content (1578195692 -> 2793779568, on top of the opening text above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
-// Epoch 8, fingerprint 1354126115: the content pin strips a mission's display-only lines (GH-2236): `dispatch`, `aftermath`, `hostages_place`
+// Epoch 8, fingerprint 2506141809: the turret pin world (GH-1889 T2, test only) ADDED `TURRET_WORLD_PIN` and moved none, and no snapshot
+// row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `IDLE_WALL_WORLD_PIN` at epoch 7, the
+// epoch stays 8 and only the fingerprint follows the pin list (2793779568 -> 2506141809, after dev's GH-2076 text, PR 2137, and the Tel Marum closure, PR 2229). T3, the traverse itself, moves this pin and takes its own epoch.
+// Epoch 8, fingerprint 3898997058: the content pin strips a mission's display-only lines (GH-2236): `dispatch`, `aftermath`, `hostages_place`
 // and `briefing_video` join `MISSION_TEXT_KEYS` in tools/src/sim_epoch.test.ts, so a copy-only rewrite of one no longer moves the record. No
 // code in packages/sim reads any of the four, and no data, pin, `tuning.ts` export or snapshot row changed: every world plays byte for byte as
-// before, so only the fingerprint follows the narrower pin (2793779568 -> 1354126115) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1354126115 } as const;
+// before, so only the fingerprint follows the narrower pin (2506141809 -> 3898997058, on top of the turret pin above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 3898997058 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
