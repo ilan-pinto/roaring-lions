@@ -1,10 +1,16 @@
-gh1907.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1907 (the unordered-enemy
-breach fix, PR 1937; sim epoch 7), with the hashes of the same run carried on unbroken for
+gh2206.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-2206 (a fleeing civilian
+never takes a medic team's stretcher seat; sim epoch 8), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
+History. GH-2206 (a fleeing civilian is no longer sent to a medic team's stretcher seat, which never takes him) moved no snapshot
+row, pin or tuning export, but shipped missions play differently (Jurf Nadi II among them), so the epoch moved to 8 and every
+epoch-7 save is refused as `older_version`. The gh1907 pair was retired and re-made here with the build string `GH-2206, civilian
+stretcher fix`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (neither mission puts a
+fleeing resident beside a medic team in its first 2,800 ticks). Epoch 8 is shared with GH-1387 (PR 2090), which re-makes this pair
+too: whichever lands second keeps the first's files if its own hashes agree, and says so here.
+The pair before that: GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
 moved no snapshot row, but eleven playtest missions change outcome, so the epoch moved to 7 and every epoch-6 save is refused as
 `older_version`. The gh1946-s1 pair was retired and re-made here with the build string `GH-1907, unordered-enemy breach fix`.
 Wadi Halam I's `hashAtSave` and `after` hashes are byte for byte the retired pair's. Beit Sahwan II's SIM hashes moved

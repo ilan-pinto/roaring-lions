@@ -35,13 +35,67 @@ export interface ManifestSource {
   readonly folder: string | null;
   readonly generator: string | null;
 }
+/** A Meshy-origin file made from Meshy tasks of its own: it is verified (or pending) on its own sources. */
 export interface ManifestEntry {
   readonly verified: boolean;
   readonly sources: readonly ManifestSource[];
   readonly todo?: string;
 }
+/**
+ * GH-2017: a file DERIVED from another manifest file by our own code (a LOD twin decimated from it, say), with no Meshy task
+ * of its own. It is not a new Meshy source, so it is never pending on its own: it resolves to its parent's entry, carries the
+ * parent's stamp when the parent is complete, and nothing while the parent is pending. The parent must be a source entry
+ * (not itself derived) of a Meshy-origin file (`derivedProblems`).
+ */
+export interface DerivedEntry {
+  readonly derived_from: string;
+  readonly how: string;
+}
+export type AnyEntry = ManifestEntry | DerivedEntry;
 export interface SourceManifest {
-  readonly files: Readonly<Record<string, ManifestEntry>>;
+  readonly files: Readonly<Record<string, AnyEntry>>;
+}
+
+export function isDerived(e: AnyEntry): e is DerivedEntry {
+  return typeof (e as { derived_from?: unknown }).derived_from === 'string';
+}
+
+/** The source entry `rel` resolves to: its own, or its parent's when derived; null when the parent is not a source entry. */
+export function resolveEntry(files: Readonly<Record<string, AnyEntry>>, rel: string): ManifestEntry | null {
+  const e = files[rel];
+  if (e === undefined) return null;
+  if (!isDerived(e)) return e;
+  const parent = files[e.derived_from];
+  return parent === undefined || isDerived(parent) ? null : parent;
+}
+
+/** The stamp `rel` must carry: its resolved entry's, or null (pending, or a derived entry whose parent is not usable). */
+export function stampFor(files: Readonly<Record<string, AnyEntry>>, rel: string): Stamp | null {
+  const e = resolveEntry(files, rel);
+  return e === null ? null : stampOf(e);
+}
+
+/**
+ * Every way a derived entry can be wrong, one line each: a parent with no manifest entry, a parent the register does not
+ * call Meshy-origin, a parent that is itself derived (no chains: provenance names its source in one step), a parent file
+ * missing on disk, and an empty `how`.
+ */
+export function derivedProblems(
+  files: Readonly<Record<string, AnyEntry>>,
+  meshyOrigin: ReadonlySet<string>,
+  exists: (rel: string) => boolean
+): string[] {
+  const out: string[] = [];
+  for (const [rel, e] of Object.entries(files)) {
+    if (!isDerived(e)) continue;
+    const p = e.derived_from;
+    if (!meshyOrigin.has(p)) out.push(`${rel}: derived_from ${p} is not Meshy-origin in the register`);
+    else if (files[p] === undefined) out.push(`${rel}: derived_from ${p} has no manifest entry`);
+    else if (isDerived(files[p])) out.push(`${rel}: derived_from ${p} is itself derived (name the source)`);
+    if (!exists(p)) out.push(`${rel}: derived_from ${p} is missing on disk`);
+    if (typeof e.how !== 'string' || e.how.trim() === '') out.push(`${rel}: derived entry has no \`how\``);
+  }
+  return out;
 }
 
 /** What a GLB must carry: the distinct generators, and the tasks. */
@@ -215,10 +269,11 @@ function main(): number {
   let stamped = 0;
   let pending = 0;
   const problems: string[] = [];
-  for (const [rel, entry] of Object.entries(manifest.files)) {
-    const stamp = stampOf(entry);
+  for (const rel of Object.keys(manifest.files)) {
+    const stamp = stampFor(manifest.files, rel);
     if (stamp === null) {
-      pending++;
+      // A derived entry is not a pending source of its own (it waits on its parent's), so only source entries count.
+      if (!isDerived(manifest.files[rel])) pending++;
       continue;
     }
     for (const file of [rel, twinOf(rel)]) {

@@ -23,8 +23,21 @@ export interface OpAnswer {
   body: unknown;
 }
 
-function answerOf(text: string): OpAnswer {
-  const v = JSON.parse(text) as unknown;
+/**
+ * GH-2483: a stored answer that does not read back answers a JSON 500 `storage` (a 500, not a 503: the app's sync loop counts a
+ * 500 as a strike and files the op as refused after five, where a 503 is retried for ever; the manager's contract, GH-2482
+ * review); it is never read as a missing one. The row is
+ * inserted in the same batch as the op's own writes, so its presence proves the op was applied: re-running `build` could
+ * only fail on the row's primary key, or, were the row ever missing from that batch, apply the op a second time.
+ */
+function answerOf(text: string, memberId: string, opId: string): OpAnswer {
+  let v: unknown;
+  try {
+    v = JSON.parse(text) as unknown;
+  } catch (err) {
+    console.error('account_op answer does not read back', memberId, opId, err);
+    return { status: 500, body: { error: 'storage' } };
+  }
   if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
     const { s, b } = v as { s?: unknown; b?: unknown };
     if (typeof s === 'number' && 'b' in v) return { status: s, body: b };
@@ -38,7 +51,7 @@ export async function storedAnswer(db: D1Like, memberId: string, opId: string): 
     .prepare('SELECT response FROM account_op WHERE member_id = ?1 AND op_id = ?2')
     .bind(memberId, opId)
     .first<{ response: string }>();
-  return row === null ? null : answerOf(row.response);
+  return row === null ? null : answerOf(row.response, memberId, opId);
 }
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

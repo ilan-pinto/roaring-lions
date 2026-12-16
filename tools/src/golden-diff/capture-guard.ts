@@ -156,6 +156,50 @@ export async function dismissDeployGate(
   }
 }
 
+// ----------------------------------------------------------------------------
+// The same dismissal by STATE, for an instrument that wants one click (GH-2057)
+// ----------------------------------------------------------------------------
+//
+// `dismissDeployGate` clicks until the screen is gone, and its log says the early clicks "landed before the handler was
+// attached and were lost". Since PA-27 that is no longer true: `loading.ts` attaches the click listener where the button
+// is MADE, and a click before `done()` runs is remembered (`deployQueued`) and shown as answered at once
+// (`data-state="deploying"`). The count is therefore a retry count, not a measure of lost clicks, and it reads as a
+// race on the hero sheet's Metal run (3 "lost" of 4). This version waits for what is observable instead: the button
+// enabled (a deploy roster that is not complete leaves it `disabled`, and a click on it does nothing), ONE click, then
+// the handler's own answer (`data-state="deploying"`, or the screen already gone), then the screen leaving the DOM.
+
+/** The slice of Playwright's `Page` the state-based dismissal uses. Structural, so a stub page can drive it. */
+export interface DeployStatePage {
+  waitForSelector(selector: string, options?: { timeout?: number; state?: 'attached' | 'detached' | 'visible' | 'hidden' }): Promise<unknown>;
+  click(selector: string, options?: { timeout?: number }): Promise<void>;
+  waitForFunction(pageFunction: () => unknown, arg?: unknown, options?: { timeout?: number }): Promise<unknown>;
+}
+
+/** Runs in the page: true once the deploy handler has answered the click, or the loading screen is already gone. */
+export const DEPLOY_HANDLED = (): boolean => {
+  const wrap = document.querySelector('.rl-loading');
+  if (wrap === null) return true;
+  const btn = wrap.querySelector('.rl-loading__deploy') as HTMLElement | null;
+  return btn !== null && btn.dataset.state === 'deploying';
+};
+
+export async function dismissDeployGateByState(
+  page: DeployStatePage,
+  label = 'capture',
+  opts: { timeoutMs?: number; log?: (line: string) => void } = {}
+): Promise<DeployGateResult> {
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const log = opts.log ?? ((line: string) => console.log(line));
+  const started = Date.now();
+  await page.waitForSelector('.rl-loading__deploy:not([disabled])', { state: 'attached', timeout: timeoutMs });
+  await page.click('.rl-loading__deploy', { timeout: timeoutMs });
+  await page.waitForFunction(DEPLOY_HANDLED, undefined, { timeout: timeoutMs });
+  await page.waitForSelector('.rl-loading', { state: 'detached', timeout: timeoutMs });
+  const elapsedMs = Date.now() - started;
+  log(`[${label}] deploy gate cleared after ${elapsedMs} ms with 1 click, once the handler had answered`);
+  return { clicks: 1, elapsedMs };
+}
+
 /** The outcome of one guarded capture. `ok: false` is only ever reachable for
  *  a scenario that cannot vote -- a gated failure throws instead. */
 export type GuardedCapture<T> = { ok: true; value: T } | { ok: false; error: Error };

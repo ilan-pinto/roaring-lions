@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["On your profile, a failed move of your progress, avatar list or match history now says so and lets you try again, instead of freezing."]
+}

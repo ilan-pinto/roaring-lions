@@ -73,13 +73,20 @@ export interface Env {
    *  relay (`tools/src/net/local-relay.ts`), never in `wrangler.jsonc` and never as a secret: without it the
    *  route answers 404 and the Worker cannot be watched. */
   ARENA_WATCH?: string;
-  /** GH-687 P0: the most rooms a UTC day (friend rooms included; default 38), and the count past which a PUBLIC room is refused first (default 30). Whole numbers as text, like every `vars` value; a bad one is the default. */
+  /** GH-687 P0: the most rooms a UTC day (friend rooms included; default 37, GH-2154), and the count past which a PUBLIC room is refused first (default 30). Whole numbers as text, like every `vars` value; a bad one is the default. */
   ROOM_DAY_CAP?: string;
   ROOM_DAY_PUBLIC_CAP?: string;
   /** GH-687 P0: the most versus rooms one address makes a UTC day (default 10); the address is hashed with a daily key and never stored. */
   ROOM_DAY_IP_CAP?: string;
   /** GH-687 P0: the pepper of `pidOf` (the anonymous player id the server may keep). A secret of its own, never `TICKET_SECRET`. Unset: no pid is made. */
   RATING_PEPPER?: string;
+  /** GH-687 slice 1: the `Matchmaker` Durable Object namespace (the casual queue, one object `mm:casual`, `queue/contract.ts`).
+   *  Unbound until the lead's production step (migration tag `mm-v1`, binding `QUEUE`): the one queue path, `/api/queue/ws`,
+   *  answers 503 (`handleQueue`). The relay Worker has NO such binding: the room never calls the object, the object polls it. */
+  QUEUE?: DurableObjectNamespaceLike;
+  /** GH-687 slice 1: the queue socket's upgrade, keyed on the address's `ipBudgetAddress` (the /64 for IPv6; 6 a minute; namespace
+   *  1009, the lead's step). Bound `QUEUE` with this unbound answers 503: a queue with no limiter is never open. */
+  QUEUE_LIMIT?: RateLimiter;
   /** GH-1075 A1: the accounts database. Unbound answers 503 on every /api/account/* path. */
   ACCOUNTS?: D1Like;
   /** GH-1075: deletion tombstones (90 days). */

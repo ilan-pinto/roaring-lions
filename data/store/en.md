@@ -3,14 +3,14 @@
   DRAFT. HOLD FOR LEAD: store copy is the lead's call. Nothing here has been published.
   Rules it keeps (GH-1378 rulings, 16 Nov 2026): the fiction (KDF, Kedem, the Sarim) plus the line "inspired by modern Middle East conflicts";
   no real war, person, place, operation or faith named; nothing claimed that the build on main cannot back (evidence per claim: data/store/README.md);
-  brigade credits are earned and never sold; Roar coins buy new units and upgrade tiers (the lead's rule, 18 Nov 2026).
+  brigade credits are earned and never sold; the game is bought once and nothing in it is sold for money (the lead's premium ruling, 4 Dec 2026, which replaces the 18 Nov wording); Roar coins are earned in play and buy new units and upgrade tiers.
   This file is the SOURCE. de.md, fr.md and es-ES.md are AI translations (Claude, in-house), not proofread by a human.
 -->
 
 # Roaring Lions
 
 ## Short description
-Hold the ground without losing your restraint. A realistic real-time strategy game of short missions, with a combat model that counts every shell, wall and civilian. Command the KDF in the fictional land of Kedem, inspired by modern Middle East conflicts. Free to play.
+Hold the ground without losing your restraint. A realistic real-time strategy game of short missions, with a combat model that counts every shell, wall and civilian. Command the KDF in the fictional land of Kedem, inspired by modern Middle East conflicts. Buy it once.
 
 ## About this game
 Roaring Lions is a real-time strategy game about doing the job without becoming the problem.
@@ -35,7 +35,7 @@ You command a Kedem Defence Forces battalion in the fictional land of Kedem, ins
 
 **Yours to set up.** Remappable keys, colour-vision modes, adjustable text and interface size, reduced motion, three quality presets, and a save you can resume in the middle of a mission.
 
-**Free to play.** Roar coins buy new units and upgrade tiers, the same ones credits buy. You earn them as you play.
+**Buy it once.** Nothing in the game is sold for money, and there are no coin packs. Roar coins, earned as you play, buy new units and upgrade tiers, the same ones credits buy.
 
 ## Key features
 - A realistic combat model: armour facing, cover, line of sight, height and suppression
@@ -46,7 +46,7 @@ You command a Kedem Defence Forces battalion in the fictional land of Kedem, ins
 - A persistent brigade with credits, upgrades and a garage
 - Free play on 56 maps, friend matches with a room code, and a match against the computer
 - Accessibility options: remappable keys, colour-vision modes, text size, reduced motion
-- Free to play, with Roar coins for new units and upgrade tiers
+- Buy it once, with no in-game purchases; Roar coins earned in play buy new units and upgrade tiers
 
 ## Languages
 English. [LEAD: add each language here when it ships; the five planned (Simplified Chinese, Russian, German, French, Spanish) are not claimed until then.]

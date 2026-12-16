@@ -54,6 +54,20 @@ describe('validateConfig', () => {
     expect(validateConfig(versus({ kind: 'bot', withhold: [2] }))).toBeNull();
     expect(validateConfig(versus({ kind: 'bot', withhold: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`u${i}`, 1])) }))).toBeNull();
   });
+  it('GH-2202: a computer level (`level`) rides a BOT seat of a versus config only, as one of easy, medium and hard', () => {
+    const versus = (seat1: Record<string, unknown>, mode = 'versus') => ({ ...CONFIG, mode, map: 'tel_marum', seats: [CONFIG.seats[0], { ...CONFIG.seats[1], ...seat1 }] });
+    for (const level of ['easy', 'medium', 'hard']) {
+      const bot = { kind: 'bot', level };
+      expect(validateConfig(JSON.parse(JSON.stringify(versus(bot)))), level).toEqual(versus(bot));
+    }
+    // A level names a computer, so a human seat carrying one is refused, and so is a sandbox room.
+    expect(validateConfig(versus({ kind: 'human', level: 'hard' }))).toBeNull();
+    expect(validateConfig(versus({ kind: 'bot', level: 'hard' }, 'sandbox'))).toBeNull();
+    // Only the three names: no other string, no case variant, no number.
+    for (const level of ['', 'Easy', 'expert', 'normal', 1, null, true, ['easy']]) expect(validateConfig(versus({ kind: 'bot', level })), String(level)).toBeNull();
+    // Absent is a config with no level, as every match before the picker.
+    expect(validateConfig(versus({ kind: 'bot' }))).not.toBeNull();
+  });
 });
 
 describe('fnv1a32', () => {

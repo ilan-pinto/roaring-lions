@@ -47,7 +47,9 @@ import {
   evaluateToneCheck,
   glFamily,
   isGated,
+  layerVerdictWord,
   specFor,
+  votingFailures,
 } from './baseline';
 import type { GpuArm } from './backend';
 import { computeDiff, type DiffSummary } from './diff';
@@ -919,9 +921,12 @@ describe('BASELINES layerChecks', () => {
         // 3 fresh-page runs, bit-identical.
         'unit-surface': { px: 43, mean: 0.0202 },
         // GH-1361 slice 1, 16 Nov 2026: relief-read-signal.ts --layers=glint, 3 fresh-page runs, bit-identical (SwiftShader).
-        glint: { px: 552, mean: 0.0869 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured after the barrel tier's deliberate cut (gain 0.45), the same tool, 3 fresh-page runs,
+        // bit-identical, SwiftShader; equal to ci.yml's red run. Was 552 / 0.0869.
+        glint: { px: 154, mean: 0.028 },
         // GH-1361: the positive bloom floor, hiding bloom with the glint ON; the same tool, 3 fresh-page runs, bit-identical (SwiftShader).
-        bloom: { px: 485, mean: 0.08 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured with the glint above; equal to ci.yml's red run. Was 485 / 0.08.
+        bloom: { px: 126, mean: 0.0259 },
         // L3 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=team-mask, 3 fresh-page runs, bit-identical.
         'team-mask': { px: 283, mean: 0.0132 },
         // GH-984 N2, 2026-11-03: `nature:capture --phase=signal`, 3 fresh loads, bit-identical, ANGLE Metal (CI re-measures at the bless).
@@ -939,10 +944,14 @@ describe('BASELINES layerChecks', () => {
         kit: { px: 6460, mean: 0.4278 },
         'unit-surface': { px: 40, mean: 0.0258 },
         // GH-1361 slice 1, 16 Nov 2026: the same tool, 3 fresh-page runs, bit-identical.
-        glint: { px: 117, mean: 0.0463 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured with `vehicle`'s glint, the same tool, 3 fresh-page runs, bit-identical. Was 117 / 0.0463.
+        glint: { px: 147, mean: 0.0279 },
         environment: { px: 1542, mean: 0.4733 },
         // GH-943 P3 (T5) Step A, 9 Nov 2026: ci.yml run 42584225531 attempts 1-3 (SwiftShader), bit-identical.
         outline: { px: 306, mean: 0.0142 },
+        // GH-2170: the POSITIVE bloom question (glint on). PR 2163's re-derivation on RL Old Mac, SwiftShader, 3 bit-identical runs.
+        // NOT a CI reading: the check is REPORT-ONLY until three CI readings replace this and set its floor.
+        bloom: { px: 127, mean: 0.0267 },
       },
       // L2 (GH-943), 2 Nov 2026: relief-read-signal.ts --scenario=graded --layers=grade,units,environment, 3 fresh-page runs, bit-identical.
       graded: {
@@ -1349,7 +1358,8 @@ describe('the `bloom` zero check (GH-943 P1 T5)', () => {
         expect(hits.length, id).toBe(1);
         // The sun glint is a deliberate HDR point: the zero question is asked with it held hidden.
         expect(hits[0].holdHidden, id).toEqual(['glint']);
-        expect(all.length, id).toBe(id === 'vehicle' ? 2 : 1);
+        // GH-2170: `kitted` carries a report-only positive one too.
+        expect(all.length, id).toBe(id === 'vehicle' || id === 'kitted' ? 2 : 1);
       } else {
         expect(all.length, id).toBe(0);
         // aftermath fires muzzle-flash lights past 1.0 on purpose; combat and dusk are not gated.
@@ -1442,3 +1452,58 @@ describe('the height-blend layer checks (GH-1226 S7)', () => {
   });
 });
 
+
+// GH-2170: a REPORT-ONLY layer check is measured and printed on every run and votes on nothing, so a floor can wait for three CI
+// readings without a gated scenario going red on a guess. Leaving this list is a deliberate edit: the check then gates.
+describe('report-only layer checks (GH-2170)', () => {
+  const REPORT_ONLY = new Set<string>(['kitted/bloom']);
+  const positiveKittedBloom = () => (BASELINES.kitted.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
+  it('only the checks listed here are report-only, and each says what ends it', () => {
+    const found: string[] = [];
+    for (const [id, spec] of Object.entries(BASELINES)) {
+      for (const c of spec.layerChecks ?? []) if (c.reportOnly !== undefined) found.push(`${id}/${c.layer}`);
+    }
+    expect(new Set(found)).toEqual(REPORT_ONLY);
+    for (const [id, spec] of Object.entries(BASELINES)) {
+      for (const c of spec.layerChecks ?? []) if (c.reportOnly !== undefined) expect(c.reportOnly, `${id}/${c.layer}`).toMatch(/three CI readings/);
+    }
+  });
+  it('`kitted` asks the positive bloom question with the glint ON, at a provisional floor a third of RL Old Mac\'s 127 px / 0.0267', () => {
+    const c = positiveKittedBloom();
+    expect(c).toBeDefined();
+    expect(c?.holdHidden).toBeUndefined();
+    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([42, 0.0089]);
+  });
+  it('a report-only verdict carries its failures but none of them vote; a gated one votes them all', () => {
+    const c = positiveKittedBloom();
+    if (!c) throw new Error('kitted has no positive bloom check');
+    const dead = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), c);
+    expect(dead.gated).toBe(false);
+    expect(dead.ok).toBe(false);
+    expect(dead.failures.length).toBeGreaterThan(0);
+    expect(votingFailures(dead)).toEqual([]);
+    expect(layerVerdictWord(dead)).toBe('REPORT-ONLY (would FAIL; votes on nothing)');
+    const live = evaluateLayerCheck(summary({ diffPixels: 127, meanAbsChannelDelta: 0.0267 }), c);
+    expect(layerVerdictWord(live)).toBe('REPORT-ONLY (would PASS; votes on nothing)');
+    const gated = { ...c, reportOnly: undefined };
+    const voted = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), gated);
+    expect(voted.gated).toBe(true);
+    expect(votingFailures(voted)).toEqual(voted.failures);
+    expect(votingFailures(voted).length).toBeGreaterThan(0);
+    expect(layerVerdictWord(voted)).toBe('FAIL');
+  });
+  it('the gate script votes a layer check only through `votingFailures` (read as text: the script runs a browser)', () => {
+    const gate = readFileSync(fileURLToPath(new URL('../ci/three-baseline-gate.ts', import.meta.url)), 'utf8');
+    expect(gate).toContain('for (const f of votingFailures(verdict)) failures.push(f);');
+    expect(gate).toContain('-> ${layerVerdictWord(verdict)} ');
+    // The one other verdict PUSHED into the run's failures is the fog floor's own, which has no report-only form.
+    expect(gate.match(/for \(const f of verdict\.failures\) failures\.push\(f\);/g)).toHaveLength(1);
+    expect(gate).toContain('const verdict = evaluateFogFloor(reading, spec.fogFloor);');
+    expect(gate).toContain('checks.length - reportOnly + toneChecks');
+  });
+  it('the `vehicle` bloom rationale no longer says `kitted` carries none', () => {
+    const v = (BASELINES.vehicle.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
+    expect(v?.rationale).not.toMatch(/carries none/);
+    expect(v?.rationale).toMatch(/GH-2170/);
+  });
+});

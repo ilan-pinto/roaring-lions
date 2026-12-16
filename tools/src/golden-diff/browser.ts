@@ -202,7 +202,9 @@ export async function capture(
   outFile: string,
   label: string,
   needsDeploy = false,
-  arm: GpuArm = 'legacy'
+  arm: GpuArm = 'legacy',
+  /** How a mission's deploy gate is dismissed. The default is the gate's click-until-gone; the hero sheet passes the by-state one. */
+  dismiss: (page: Page, label: string) => Promise<unknown> = dismissDeployGate
 ): Promise<CaptureResult> {
   const pageErrors: string[] = [];
   const onPageError = (err: Error): void => void pageErrors.push(`pageerror: ${err.message}`);
@@ -220,7 +222,7 @@ export async function capture(
     bootFrozenPages.add(page);
   }
   try {
-    const result = await captureAttempts(page, url, script, outFile, label, needsDeploy, pageErrors, arm);
+    const result = await captureAttempts(page, url, script, outFile, label, needsDeploy, pageErrors, arm, dismiss);
     // GH-943 P1: a node capture must be a PICTURE, and one the GPU accepted. Outside the retry loop on purpose: a black frame or a
     // validation error is the code's answer, and a second attempt would give it again (`frame-content.ts` has the history).
     if (arm !== 'legacy') {
@@ -255,7 +257,8 @@ async function captureAttempts(
   label: string,
   needsDeploy: boolean,
   pageErrors: string[],
-  arm: GpuArm
+  arm: GpuArm,
+  dismiss: (page: Page, label: string) => Promise<unknown>
 ): Promise<CaptureResult> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
@@ -275,7 +278,7 @@ async function captureAttempts(
       await page.goto(url, { waitUntil: 'load', timeout: 40_000 });
       lap('goto');
       if (needsDeploy) {
-        await dismissDeployGate(page, label);
+        await dismiss(page, label);
         // Move the real pointer off the spot the deploy button was at; the
         // capture script then parks the app's own hover (PARK_POINTER_STATEMENTS).
         await page.mouse.move(0, 0);

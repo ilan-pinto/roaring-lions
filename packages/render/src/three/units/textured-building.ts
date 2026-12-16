@@ -42,4 +42,6 @@ export const TEXTURED_BUILDING_TYPES: ReadonlySet<string> = new Set([
   // GH-974: the house's LOD1 twin (a FILE id, not a structure type: `loadBuildingMesh` asks `${id}_lod1`). It ships
   // its own 512 px bake of `house.glb`.
   'house_lod1',
+  // GH-2017: the shed's LOD1 twin, likewise a FILE id. It ships its own 512 px copy of `shanty.glb`'s base colour.
+  'shanty_lod1',
 ]);

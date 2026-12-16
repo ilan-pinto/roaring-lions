@@ -6,7 +6,7 @@
 # Roaring Lions
 
 ## Short description
-Mantenga el terreno sin perder la contención. Un juego de estrategia en tiempo real realista: misiones cortas y un modelo de combate que cuenta cada proyectil, muro y civil. Dirija a las KDF en la tierra ficticia de Kedem, inspirada en los conflictos modernos de Oriente Medio. Gratis para jugar.
+Mantenga el terreno sin perder la contención. Un juego de estrategia en tiempo real realista: misiones cortas y un modelo de combate que cuenta cada proyectil, muro y civil. Dirija a las KDF en la tierra ficticia de Kedem, inspirada en los conflictos modernos de Oriente Medio. Compra única.
 
 ## About this game
 Roaring Lions es un juego de estrategia en tiempo real sobre cumplir la misión sin convertirse uno mismo en el problema.
@@ -31,7 +31,7 @@ Usted manda un batallón de las Kedem Defence Forces en la tierra ficticia de Ke
 
 **A su medida.** Teclas reasignables, modos de visión del color, tamaño de texto e interfaz ajustables, animaciones reducidas, tres niveles de calidad y una partida guardada que se puede reanudar en mitad de la misión.
 
-**Gratis para jugar.** Las monedas Roar compran unidades nuevas y niveles de mejora, los mismos que compran los créditos. Se ganan jugando.
+**Compra única.** Nada en el juego se vende por dinero, y no hay paquetes de monedas. Las monedas Roar, que se ganan jugando, compran unidades nuevas y niveles de mejora, los mismos que compran los créditos.
 
 ## Key features
 - Un modelo de combate realista: orientación del blindaje, cobertura, línea de visión, altura y supresión
@@ -42,7 +42,7 @@ Usted manda un batallón de las Kedem Defence Forces en la tierra ficticia de Ke
 - Una brigada persistente con créditos, mejoras y garaje
 - Partida libre en 56 mapas, partidas con amigos mediante código de sala y una partida contra el ordenador
 - Accesibilidad: teclas reasignables, modos de visión del color, tamaño de texto, animaciones reducidas
-- Gratis para jugar, con monedas Roar para unidades nuevas y niveles de mejora
+- Compra única, sin compras dentro del juego; las monedas Roar que se ganan jugando compran unidades nuevas y niveles de mejora
 
 ## Languages
 Inglés. [LEAD: añadir cada idioma aquí cuando se publique; los cinco previstos (chino simplificado, ruso, alemán, francés, español) no se anuncian hasta entonces.]

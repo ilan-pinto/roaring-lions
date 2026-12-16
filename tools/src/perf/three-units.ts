@@ -41,6 +41,7 @@
 import {
   Sim,
   fx,
+  DOMAIN_VEHICLE,
   HALF_TURN,
   TICKS_PER_SECOND,
   type SimConfig,
@@ -65,6 +66,7 @@ import { maps } from '@lions/data/content';
 import type { Renderer, RendererOptions, TerrainTones } from '../../../packages/render/src/api';
 import type { EmitterSpec } from '../../../packages/render/src/vfx';
 import { QUALITY_PRESETS } from '../../../packages/render/src/quality';
+import { longFrames, type LongFrame } from './long-frames';
 
 /** A shipped quality preset by name (`packages/render/src/quality.ts`). */
 export type BenchQuality = keyof typeof QUALITY_PRESETS;
@@ -618,7 +620,32 @@ export interface CheckpointReport {
   synced: SampleStats | null;
   /** The draw-call census of `CENSUS_FRAMES` consecutive frames, read by hand (`readCensus`). */
   census: DrawCensus;
+  /** GH-2067: the same checkpoint read again with the camera zoomed out to `FAR_CENSUS_ZOOM`, where foot figures leave the
+   *  sun's shadow pass. Census-only runs, at `FAR_CENSUS_TARGET` alone (a SwiftShader frame costs seconds). */
+  farCensus?: DrawCensus;
+  /** GH-2215: every timed frame over `LONG_FRAME_MS`, both phases, with the programs it compiled. Report-only. Absent in a
+   *  census-only run, which draws no timed frames. */
+  longFrames?: LongFrame[];
+  /** GH-2215: programs the renderer had compiled by the end of this checkpoint (`programCount`): the reader of `newPrograms`
+   *  above is live only when this is above 0. */
+  programsCompiled?: number;
+  /** GH-2215: the one readPixels between the submit phase and the synced phase, which waits for whatever the submit phase left
+   *  queued on the GPU. Reported apart so it is never read as synced frame 0. */
+  syncDrainMs?: number;
+  /** GH-2215 (`traceDrawStates`): each timed frame that drew a state never drawn before, and how many. */
+  firstDrawFrames?: { frame: string; draws: number; labels: string[] }[];
+  /** GH-2217: every timed frame, long or not, that compiled a program, with each program's label (`programsSince`). The
+   *  sim is held still while frames are timed, so a compile here is the frame clock reaching something never drawn before:
+   *  a death playing out into a wreck. Empty when everything a checkpoint can show was warmed. */
+  compiledFrames?: { frame: string; programs: string[] }[];
+  /** GH-2217: what the renderer's program warm-up has compiled by the end of this checkpoint, and its main-thread cost, summed
+   *  (`ThreeRenderer.programWarmStats`), and the blast pools' share (`fx`, absent before it existed). Absent on a renderer without it. */
+  programWarm?: { programs: number; ms: number; fx?: { programs: number; ms: number } };
 }
+
+/** GH-2067: the zoom of the far census, below `FAR_SHADOW_ZOOM` (0.6) with room to spare, and the one checkpoint it is read at. */
+export const FAR_CENSUS_ZOOM = 0.5;
+export const FAR_CENSUS_TARGET = 300;
 
 /** One frame's submissions: `renderer.info.render` summed over every pass of one `frame()` (shadow, AO pre-pass, scene,
  *  post), with `autoReset` off -- the method `low-end.ts` and `fx-cost.ts` use. three's default auto-reset zeroes the
@@ -651,8 +678,15 @@ export interface BenchOptions {
   quality?: BenchQuality;
   /** Draw `CENSUS_FRAMES` frames a checkpoint and no timed ones: the CI gate's mode (`backend-curve-gate.ts --only=census`). */
   censusOnly?: boolean;
+  /** GH-2295: the REPORT-ONLY moving-force reading. The curve walks 65, 150 and 300 with ticks alone (no frames), then orders every
+   *  living hull to move and draws a census of the force on the move (`measureMovingCensus`); it never reaches the 400 checkpoint.
+   *  Read in a page of its own, so no parked page's world is touched. Needs `censusOnly`. */
+  movingCensus?: boolean;
   /** Override both timed frame counts (default 180 submit, 90 synced): a smoke run on SwiftShader, `--frames=`. */
   timedFrames?: number;
+  /** GH-2215 (`--trace-draw-states`): note every draw STATE seen for the first time since boot, and name those a long frame
+   *  drew. Off by default: it costs a lookup a draw inside the timed frames. */
+  traceDrawStates?: boolean;
 }
 
 const SETTLE_WARMUP_TICKS = 5;
@@ -672,6 +706,8 @@ interface InfoLike {
   autoReset: boolean;
   reset(): void;
   render: { calls: number; triangles: number };
+  /** three's program cache: one entry per compiled GPU program (GH-2215 counts it per timed frame). */
+  programs?: readonly unknown[] | null;
 }
 interface GlRendererLike {
   info: InfoLike;
@@ -680,6 +716,10 @@ interface GlRendererLike {
   /** Every draw of every pass goes through this own-property function (`camera, scene, geometry, material, object, group`). */
   renderBufferDirect: (...args: unknown[]) => unknown;
   getPixelRatio(): number;
+  /** GH-2215: three's per-object property store (`currentProgram` is the program a material last drew with). */
+  properties?: { get(o: object): { currentProgram?: { id?: number } } };
+  /** GH-2215: the bound target, null for the canvas. */
+  getRenderTarget?(): { samples?: number; texture?: { format?: number; type?: number } } | null;
   /** The canvas: its `width`/`height` are the drawing buffer, in device pixels. */
   domElement: { width: number; height: number; getContext(kind: 'webgl2'): WebGL2RenderingContext | null };
 }
@@ -689,6 +729,109 @@ interface GlRendererLike {
 function glRendererOf(renderer: Renderer): GlRendererLike | null {
   const r = (renderer as unknown as { renderer?: GlRendererLike }).renderer;
   return r !== undefined && r !== null && typeof r.info === 'object' ? r : null;
+}
+
+/**
+ * GH-2215: how many GPU programs the legacy renderer has COMPILED so far: the highest `WebGLProgram.id` in its cache (three numbers
+ * every program it creates, from 0, and never reuses an id), plus one. Not `info.programs.length`: a frame that deletes a program
+ * and compiles another (a material disposed, then drawn again) leaves the length where it was and would read as no compile.
+ * 0 when it cannot be read.
+ */
+function programCount(renderer: Renderer): number {
+  const programs = glRendererOf(renderer)?.info.programs;
+  if (!programs) return 0;
+  let top = -1;
+  for (const p of programs) {
+    const id = (p as { id?: unknown }).id;
+    if (typeof id === 'number' && id > top) top = id;
+  }
+  return top + 1;
+}
+
+/** GH-2217: the renderer's warm-up totals, as a spread (`{}` on a renderer without `programWarmStats`). */
+function programWarmOf(renderer: Renderer): { programWarm?: { programs: number; ms: number; fx?: { programs: number; ms: number } } } {
+  const stats = (renderer as unknown as { programWarmStats?: () => { programs: number; ms: number; fx?: { programs: number; ms: number } } })
+    .programWarmStats;
+  return typeof stats === 'function' ? { programWarm: stats.call(renderer) } : {};
+}
+
+/** GH-2215: a short label for every program in the cache whose id is `fromId` or above (compiled since that count): its material
+ *  name, its shader id and the tail of its cache key (where `customProgramCacheKey` lands), so a hitch names what it compiled. */
+function programsSince(renderer: Renderer, fromId: number): string[] {
+  const programs = glRendererOf(renderer)?.info.programs;
+  if (!programs) return [];
+  const out: string[] = [];
+  for (const p of programs) {
+    const prog = p as { id?: unknown; name?: unknown; cacheKey?: unknown };
+    if (typeof prog.id !== 'number' || prog.id < fromId) continue;
+    const key = typeof prog.cacheKey === 'string' ? prog.cacheKey : '';
+    const shaderId = key.split(',', 1)[0];
+    const tail = key.length > 40 ? key.slice(-40) : key;
+    out.push(`${String(prog.name ?? '') || '(unnamed)'}:${shaderId}:...${tail}`);
+  }
+  return out;
+}
+
+/**
+ * GH-2215: notes each draw STATE the first time the renderer submits it -- the program, the blend (opaque, or the blending
+ * mode when transparent), the colour write, the geometry's vertex layout and the target's format. A GPU driver builds a
+ * pipeline object per such combination (ANGLE on Metal: one `MTLRenderPipelineState`), off the CPU thread this page times,
+ * so a frame that pays for one shows up when the frame is synced and compiles no new three.js program. Wraps
+ * `renderBufferDirect` for the whole run, from before the first frame, so "first" means first since boot; `readCensus`'s own
+ * wrap chains through it.
+ */
+export interface DrawStateTracer {
+  /** The first-seen states since the last call, labelled, and clears them. */
+  take(): string[];
+  restore(): void;
+}
+
+function installDrawStateTracer(renderer: Renderer): DrawStateTracer | null {
+  const gl = glRendererOf(renderer);
+  if (gl === null || gl.properties === undefined) return null;
+  const props = gl.properties;
+  const original = gl.renderBufferDirect;
+  const layouts = new WeakMap<object, string>();
+  const seen = new Set<string>();
+  let fresh: string[] = [];
+  const layoutOf = (geometry: { attributes?: Record<string, { itemSize?: number; normalized?: boolean; array?: { constructor: { name: string } } }>; index?: unknown } | undefined): string => {
+    if (geometry === undefined) return '?';
+    const known = layouts.get(geometry);
+    if (known !== undefined) return known;
+    const attrs = geometry.attributes ?? {};
+    const sig =
+      Object.keys(attrs)
+        .sort()
+        .map((n) => `${n}:${attrs[n].itemSize ?? '?'}${attrs[n].normalized === true ? 'n' : ''}:${attrs[n].array?.constructor.name ?? '?'}`)
+        .join(' ') + (geometry.index ? ' idx' : '');
+    layouts.set(geometry, sig);
+    return sig;
+  };
+  gl.renderBufferDirect = function (this: unknown, ...args: unknown[]): unknown {
+    const out = original.apply(this, args);
+    const material = args[3] as { transparent?: boolean; blending?: number; colorWrite?: boolean; type?: string } | undefined;
+    if (material === undefined || material === null) return out;
+    const program = props.get(material).currentProgram?.id ?? -1;
+    const rt = gl.getRenderTarget?.() ?? null;
+    const target = rt === null ? 'canvas' : `rt${rt.texture?.format ?? '?'}/${rt.texture?.type ?? '?'}x${rt.samples ?? 0}`;
+    const blend = material.transparent === true ? `blend${material.blending ?? '?'}` : 'opaque';
+    const key = `${program}|${blend}|${material.colorWrite === false ? 'nocolour' : 'colour'}|${target}|${layoutOf(args[2] as never)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      fresh.push(`${drawKey('colour', (args[4] ?? {}) as DrawnObject, material).slice(7)} | p${program} ${blend} ${target}`);
+    }
+    return out;
+  };
+  return {
+    take() {
+      const t = fresh;
+      fresh = [];
+      return t;
+    },
+    restore() {
+      gl.renderBufferDirect = original;
+    },
+  };
 }
 
 function readCanvas(renderer: Renderer, host: HTMLElement): CanvasConditions {
@@ -843,20 +986,10 @@ export function readCensus(renderer: Renderer, frames: number, dtMs: number): Dr
   return census;
 }
 
-/** One checkpoint: settle (timed ticks, sim state advances -- this is the
- *  in-browser cross-check of `measureTicks`'s Node numbers) then render
- *  (timed frames, sim state held FIXED). The two phases never overlap, so
- *  "render cost" cannot include a tick and "tick cost" cannot include a
- *  frame -- the brief's "separate the two clocks" requirement, structurally
- *  rather than by convention. The census frames come after the warm-up
- *  frames and before the timed ones, so they never land inside a timed sample. */
-async function measureCheckpoint(
-  renderer: Renderer,
-  sim: Sim,
-  target: number,
-  censusOnly: boolean,
-  timedFrames: number | undefined
-): Promise<CheckpointReport> {
+/** The settle half of a checkpoint: `SETTLE_WARMUP_TICKS` untimed ticks, then `SETTLE_TIMED_TICKS` timed ones, each followed by
+ *  the renderer's `snapshot` and `onEvents`. Returns the timed ticks' samples. Shared by `measureCheckpoint` and the moving
+ *  pass's walk to the 300 checkpoint (`runBackendCurve`, `movingCensus`), so both advance the sim by the same ticks. */
+function settleTicks(renderer: Renderer, sim: Sim): number[] {
   for (let i = 0; i < SETTLE_WARMUP_TICKS; i++) {
     const events = sim.tick();
     renderer.snapshot();
@@ -870,35 +1003,102 @@ async function measureCheckpoint(
     renderer.snapshot();
     renderer.onEvents(events);
   }
+  return tickSamples;
+}
+
+/** One checkpoint: settle (timed ticks, sim state advances -- this is the
+ *  in-browser cross-check of `measureTicks`'s Node numbers) then render
+ *  (timed frames, sim state held FIXED). The two phases never overlap, so
+ *  "render cost" cannot include a tick and "tick cost" cannot include a
+ *  frame -- the brief's "separate the two clocks" requirement, structurally
+ *  rather than by convention. The census frames come after the warm-up
+ *  frames and before the timed ones, so they never land inside a timed sample. */
+async function measureCheckpoint(
+  renderer: Renderer,
+  sim: Sim,
+  target: number,
+  censusOnly: boolean,
+  timedFrames: number | undefined,
+  tracer: DrawStateTracer | null = null
+): Promise<CheckpointReport> {
+  const tickSamples = settleTicks(renderer, sim);
 
   const livingAtMeasure = livingCount(sim);
   const dtMs = 1000 / 60;
   const warmup = censusOnly ? 2 : RENDER_WARMUP_FRAMES;
   for (let i = 0; i < warmup; i++) renderer.frame(1, dtMs);
   const census = readCensus(renderer, CENSUS_FRAMES, dtMs);
+  let farCensus: DrawCensus | undefined;
+  if (censusOnly && target === FAR_CENSUS_TARGET) {
+    // The same world, only the camera pulled back; put it back afterwards so the next checkpoint reads at play zoom.
+    const cam = renderer.camera;
+    const zoom = cam.zoom;
+    cam.zoom = FAR_CENSUS_ZOOM;
+    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+    farCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
+    cam.zoom = zoom;
+    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+  }
   let render: SampleStats | null = null;
   let synced: SampleStats | null = null;
+  let long: LongFrame[] | undefined;
+  let syncDrainMs: number | undefined;
+  const compiledIn = new Map<string, string[]>();
+  const firstDraws = new Map<string, string[]>();
+  let firstDrawFrames: { frame: string; draws: number; labels: string[] }[] | undefined;
+  let compiledFrames: { frame: string; programs: string[] }[] | undefined;
+  // Everything first seen in the settle and warm-up frames is not a timed frame's: drop it before timing.
+  tracer?.take();
   if (!censusOnly) {
     const renderFrames = timedFrames ?? RENDER_TIMED_FRAMES;
     const syncedFrames = timedFrames ?? SYNCED_TIMED_FRAMES;
+    tracer?.take();
     const renderSamples: number[] = new Array<number>(renderFrames);
+    const renderPrograms: number[] = [programCount(renderer)];
     for (let i = 0; i < renderFrames; i++) {
       const t0 = performance.now();
       renderer.frame(1, dtMs);
       renderSamples[i] = performance.now() - t0;
+      renderPrograms.push(programCount(renderer));
+      if (renderPrograms[i + 1] > renderPrograms[i]) compiledIn.set(`render#${i}`, programsSince(renderer, renderPrograms[i]));
+      const fresh = tracer?.take() ?? [];
+      if (fresh.length > 0) firstDraws.set(`render#${i}`, fresh);
     }
     render = summarize(renderSamples);
     const gl = glRendererOf(renderer)?.domElement.getContext('webgl2') ?? null;
     if (gl === null) throw new Error('three-units: no webgl2 context to sync on');
     const px = new Uint8Array(4);
+    // GH-2215: the submit loop above never waits on the GPU, so work can still be queued when it ends. One untimed-into-the-
+    // samples readPixels drains it here and is reported on its own (`syncDrainMs`), so it never lands in synced frame 0.
+    const d0 = performance.now();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    syncDrainMs = performance.now() - d0;
+    tracer?.take();
     const syncedSamples: number[] = new Array<number>(syncedFrames);
+    const syncedPrograms: number[] = [programCount(renderer)];
     for (let i = 0; i < syncedFrames; i++) {
       const t0 = performance.now();
       renderer.frame(1, dtMs);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       syncedSamples[i] = performance.now() - t0;
+      syncedPrograms.push(programCount(renderer));
+      if (syncedPrograms[i + 1] > syncedPrograms[i]) compiledIn.set(`synced#${i}`, programsSince(renderer, syncedPrograms[i]));
+      const fresh = tracer?.take() ?? [];
+      if (fresh.length > 0) firstDraws.set(`synced#${i}`, fresh);
     }
     synced = summarize(syncedSamples);
+    long = [...longFrames('render', renderSamples, renderPrograms), ...longFrames('synced', syncedSamples, syncedPrograms)].map((f) => {
+      const id = `${f.phase}#${f.index}`;
+      const compiled = compiledIn.get(id);
+      const fresh = firstDraws.get(id);
+      return {
+        ...f,
+        ...(compiled !== undefined && compiled.length > 0 ? { compiled } : {}),
+        ...(fresh !== undefined ? { firstDraws: fresh } : {}),
+      };
+    });
+    compiledFrames = [...compiledIn.entries()].map(([frame, programs]) => ({ frame, programs }));
+    if (tracer !== null) firstDrawFrames = [...firstDraws.entries()].map(([frame, draws]) => ({ frame, draws: draws.length, labels: draws }));
   }
 
   return {
@@ -908,6 +1108,105 @@ async function measureCheckpoint(
     tick: summarize(tickSamples),
     render,
     synced,
+    census,
+    ...(farCensus === undefined ? {} : { farCensus }),
+    ...(long !== undefined ? { longFrames: long, programsCompiled: programCount(renderer) } : {}),
+    ...(syncDrainMs !== undefined ? { syncDrainMs } : {}),
+    ...(firstDrawFrames !== undefined ? { firstDrawFrames } : {}),
+    ...(compiledFrames !== undefined ? { compiledFrames } : {}),
+    ...programWarmOf(renderer),
+  };
+}
+
+/** GH-2295: the force on the move, read at `MOVING_CENSUS_TARGET` after every living ground hull (air excluded) was ordered to move. Report-only. */
+export interface MovingCensusReport {
+  target: number;
+  /** Living ground hulls (`moveDomain === DOMAIN_VEHICLE`, not air) when the orders were issued, and the orders queued. */
+  hullsOrdered: number;
+  /** Of those hulls, the living ones whose renderer `entitySpeed` is above 0 at the census frame. */
+  hullsMoving: number;
+  /** Of the same hulls, those the sim's last tick displaced, read from the sim's own positions: the cross-check on `hullsMoving`. */
+  hullsDisplaced: number;
+  /** Living hulls at the census frame (a hull can die in the settle ticks). */
+  hullsLiving: number;
+  livingAtMeasure: number;
+  tickCount: number;
+  /** Ticks run between the orders and the census frames. */
+  ticksAfterOrder: number;
+  census: DrawCensus;
+}
+
+/** The checkpoint the moving pass reads: the one the gate reads (`CENSUS_BUDGET.target`). */
+export const MOVING_CENSUS_TARGET = 300;
+/** Two sim seconds at 20 Hz. Measured in Node on this world (300 spawned, tick 135): after the orders only about 30 of 111 hulls are
+ *  displaced a tick for the first 20 ticks, then about 100 from the 21st on and for 120 ticks after (a second of the hulls turning
+ *  or waiting for their field); so the frames are drawn at tick 40 after the orders, well inside the steady 100. */
+export const MOVING_SETTLE_TICKS = 40;
+/** How far (tiles) along the map's short axis each hull is sent: past the settle ticks' reach, so it is still on its way. */
+export const MOVING_ORDER_TILES = 20;
+
+/** Pure: the tile a hull at (x, y) is sent to, `MOVING_ORDER_TILES` along y toward the edge it has more room to, clamped inside the
+ *  map. Orders go to distinct, far goals so no crowd forms at one point and no hull arrives inside the settle ticks. */
+export function movingGoalY(y: number, height: number): number {
+  const down = height - 1 - y;
+  const dest = down >= y ? y + MOVING_ORDER_TILES : y - MOVING_ORDER_TILES;
+  return Math.min(height - 1.5, Math.max(1.5, dest));
+}
+
+/** Orders every living ground hull to move (through `sim.queueCommand`, a `move` Command each: the sim API every order here
+ *  uses), runs `MOVING_SETTLE_TICKS`, then draws `CENSUS_FRAMES` frames. The sim is held still across the frames, as the parked
+ *  census holds it, so `entitySpeed` (set per tick from the last tick's displacement) is what the frames drew. */
+function measureMovingCensus(renderer: Renderer, sim: Sim, target: number): MovingCensusReport {
+  const st = sim.state;
+  const hulls: number[] = [];
+  for (let i = 0; i < sim.entityCount; i++) {
+    if (st.alive[i] !== 1) continue;
+    const ut = sim.unitTypes[st.typeIdx[i]];
+    if (!ut.isAir && ut.moveDomain === DOMAIN_VEHICLE) hulls.push(i);
+  }
+  for (const id of hulls) {
+    const y = fx.toNumber(st.posY[id]);
+    sim.queueCommand({ kind: 'move', ids: [id], x: st.posX[id], y: fx.from(movingGoalY(y, sim.height)) });
+  }
+  const beforeX = new Float64Array(hulls.length);
+  const beforeY = new Float64Array(hulls.length);
+  for (let i = 0; i < MOVING_SETTLE_TICKS; i++) {
+    if (i === MOVING_SETTLE_TICKS - 1) {
+      hulls.forEach((id, k) => {
+        beforeX[k] = fx.toNumber(st.posX[id]);
+        beforeY[k] = fx.toNumber(st.posY[id]);
+      });
+    }
+    const events = sim.tick();
+    renderer.snapshot();
+    renderer.onEvents(events);
+  }
+  // The sim's own answer, apart from the renderer's: which hulls the LAST tick displaced (what `entitySpeed` reads).
+  let hullsDisplaced = 0;
+  hulls.forEach((id, k) => {
+    if (st.alive[id] === 1 && (fx.toNumber(st.posX[id]) !== beforeX[k] || fx.toNumber(st.posY[id]) !== beforeY[k])) hullsDisplaced++;
+  });
+  const dtMs = 1000 / 60;
+  for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+  const census = readCensus(renderer, CENSUS_FRAMES, dtMs);
+  const speed = (renderer as unknown as { entitySpeed?: Float64Array }).entitySpeed;
+  if (speed === undefined) throw new Error('three-units: the renderer has no entitySpeed, so no hull can be called moving');
+  let hullsMoving = 0;
+  let hullsLiving = 0;
+  for (const id of hulls) {
+    if (st.alive[id] !== 1) continue;
+    hullsLiving++;
+    if (speed[id] > 0) hullsMoving++;
+  }
+  return {
+    target,
+    hullsOrdered: hulls.length,
+    hullsMoving,
+    hullsDisplaced,
+    hullsLiving,
+    livingAtMeasure: livingCount(sim),
+    tickCount: sim.tickCount,
+    ticksAfterOrder: MOVING_SETTLE_TICKS,
     census,
   };
 }
@@ -920,6 +1219,8 @@ export interface BackendReport {
    *  against, so the gate's per-unit figure is the units' own submissions, not the map's. */
   emptyCensus: DrawCensus;
   checkpoints: CheckpointReport[];
+  /** GH-2295: present only on a `movingCensus` page. Report-only. */
+  movingCensus?: MovingCensusReport;
 }
 
 /** Runs the full curve: one world, one renderer, one mesh load, `CHECKPOINTS.length` measured checkpoints, then dispose. Reusing
@@ -965,6 +1266,8 @@ export async function runBackendCurve(
 
   // GH-2004: every load above has landed; from here the page's presentation randomness is a seeded stream.
   const random = installSeededRandom(CENSUS_RANDOM_SEED);
+  const tracer = bench.traceDrawStates === true ? installDrawStateTracer(renderer) : null;
+  if (bench.traceDrawStates === true && tracer === null) onProgress?.(`[${backend}] note: no WebGLRenderer to trace draw states on`);
   try {
     const dtMs = 1000 / 60;
     renderer.snapshot();
@@ -973,14 +1276,35 @@ export async function runBackendCurve(
     const canvas = readCanvas(renderer, host);
 
     const checkpoints: CheckpointReport[] = [];
+    if (bench.movingCensus === true) {
+      // GH-2295: the same world as the parked pages up to the 300 checkpoint (same spawns, same ticks), reached with ticks alone.
+      if (!censusOnly) throw new Error('three-units: movingCensus needs censusOnly');
+      let moving: MovingCensusReport | undefined;
+      for (const target of CHECKPOINTS) {
+        random.reseed(CENSUS_RANDOM_SEED + target);
+        spawnUpTo(sim, spawner, target);
+        onProgress?.(`[${backend}] moving pass: settling at target=${target} living=${livingCount(sim)}...`);
+        settleTicks(renderer, sim);
+        if (target === MOVING_CENSUS_TARGET) {
+          moving = measureMovingCensus(renderer, sim, target);
+          break;
+        }
+      }
+      if (moving === undefined) throw new Error(`three-units: no checkpoint at ${MOVING_CENSUS_TARGET} for the moving pass`);
+      tracer?.restore();
+      (renderer as unknown as { dispose(): void }).dispose();
+      host.remove();
+      return { backend, quality, canvas, emptyCensus, checkpoints, movingCensus: moving };
+    }
     for (const target of CHECKPOINTS) {
       random.reseed(CENSUS_RANDOM_SEED + target);
       spawnUpTo(sim, spawner, target);
       onProgress?.(`[${backend}] measuring at target=${target} living=${livingCount(sim)}...`);
-      const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames);
+      const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames, tracer);
       checkpoints.push(report);
     }
 
+    tracer?.restore();
     (renderer as unknown as { dispose(): void }).dispose();
     host.remove();
 

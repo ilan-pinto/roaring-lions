@@ -11,6 +11,8 @@ export interface ReportMetrics {
   leadItems: LeadItem[];
   mainRedLine: string | null;
   stuck: StuckSummary | null;
+  /** A UTC day whose ci.yml runs were over GitHub's filtered-list cap: metrics 2 and 5 then print no figure. */
+  ciRunsOverCap?: { day: string; total: number } | null;
 }
 export function p90(values: number[]): number | null;
 export function greenToMerge(prs: ReportPr[]): { p90Min: number; n: number } | null;
@@ -19,3 +21,9 @@ export function openLeadItems(items: LeadInput[]): LeadItem[];
 export function stuckRuns(entries: { run: ReportRun; jobs: { conclusion?: string | null }[]; supersededByNewerRun?: boolean }[], nowMs: number): StuckSummary | null;
 export function renderReport(metrics: ReportMetrics): string;
 export function collectPages<T>(getJson: (path: string) => Promise<unknown>, path: string, pick: (doc: unknown) => T[], opts?: { maxPages?: number; stop?: (batch: T[]) => boolean }): Promise<T[]>;
+export const RETRY_STATUSES: number[];
+export const FETCH_TIMEOUT_MS: number;
+export function github(path: string, token: string, opts?: { tries?: number; backoffMs?: number; timeoutMs?: number; fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void> }): Promise<unknown>;
+export const FILTERED_QUERY_CAP: number;
+export function utcDays(sinceMs: number, untilMs: number): string[];
+export function fetchCiRuns(getJson: (path: string) => Promise<unknown>, repo: string, sinceMs: number, untilMs: number): Promise<{ runs: ReportRun[]; overCap: { day: string; total: number } | null }>;

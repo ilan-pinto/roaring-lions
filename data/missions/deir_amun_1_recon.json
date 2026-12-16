@@ -13,12 +13,12 @@
     "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions"]
   },
   "dispatch": "Everything that ever came into the Marj came through Deir Amun. The people left it in the first week of the war; the district's routes did not, and all six of them join the road east under nine empty houses.",
-  "briefing": "Deir Amun is nine houses and a pump yard on the lip of a dry watercourse, and nobody lives in any of it now. What is left is the junction: every route in this district joins the road east under that village. A crew is working the western route this morning. Find them, find where it runs, and put it down inside four minutes. I have his routes on paper and paper is not identification. A route is on the board only while somebody with a detector is looking at it, and it goes back to a rumour the moment they stop. This one is being dug now, so it is throwing spoil along the gully floor, and disturbed earth is something any soldier can read. The ones he finished before the war throw nothing at all. Two ways west and they are not the same road. The bed is twenty-seven tiles on foot and nothing on the terrace can see into it; the shoulder is thirty-seven for anything on wheels. The engineers set a charge standing still in the open, two tiles from the route, for eight seconds. Get them there with something that can shoot, and bring the west route down.",
+  "briefing": "Deir Amun is nine empty houses and a pump yard on a dry watercourse, and every route in the district joins the road east under them. A crew is digging the western route this morning, and fresh spoil on the gully floor shows where it runs. Find the crew, then get the engineers onto the route and bring it down. The bed is the short way on foot and nothing on the terrace sees into it; the shoulder is the long way, and the only one for wheels. An engineer sets the charge standing still in the open, two tiles from the route, for eight seconds. Send something with him that can shoot.",
   "briefing_sections": [
-    {"id": "situation", "text": "Deir Amun is nine houses and a pump yard on the lip of a dry watercourse, and nobody lives in any of it now. What is left is the junction: every route in this district joins the road east under that village."},
-    {"id": "mission", "text": "A crew is working the western route this morning. Find them, find where it runs, and put it down inside four minutes."},
-    {"id": "execution", "text": "I have his routes on paper and paper is not identification. A route is on the board only while somebody with a detector is looking at it, and it goes back to a rumour the moment they stop. This one is being dug now, so it is throwing spoil along the gully floor, and disturbed earth is something any soldier can read. The ones he finished before the war throw nothing at all. Two ways west and they are not the same road. The bed is twenty-seven tiles on foot and nothing on the terrace can see into it; the shoulder is thirty-seven for anything on wheels. The engineers set a charge standing still in the open, two tiles from the route, for eight seconds."},
-    {"id": "notes", "text": "Get them there with something that can shoot, and bring the west route down."}
+    {"id": "situation", "text": "Deir Amun is nine empty houses and a pump yard on a dry watercourse, and every route in the district joins the road east under them. A crew is digging the western route this morning, and fresh spoil on the gully floor shows where it runs."},
+    {"id": "mission", "text": "Find the crew, then get the engineers onto the route and bring it down."},
+    {"id": "execution", "text": "The bed is the short way on foot and nothing on the terrace sees into it; the shoulder is the long way, and the only one for wheels."},
+    {"id": "notes", "text": "An engineer sets the charge standing still in the open, two tiles from the route, for eight seconds. Send something with him that can shoot."}
   ],
   "briefing_image": "ui/plates/units/yahalom_squad.jpg",
   "starting_force": [
@@ -70,18 +70,18 @@
   },
   "triggers": [
     { "id": "the_crew_stops_digging_and_turns_round",
-      "label": "Digging crew turns to fight",
+      "label": "Digging crew climbs to the shoulder to fight",
       "on": { "kind": "zone_entered", "zone": "da_west" },
       "do": { "kind": "commit", "group": "da_diggers", "to": "da_west_head" },
       "say": { "speaker": "net", "text": "The crew has stopped digging. They are coming up onto the shoulder with the section that was covering them." } },
     { "id": "the_bed_is_a_road_and_it_is_theirs",
-      "label": "Militia appears in the wadi bed",
+      "label": "Militia moves up the wadi bed from the bend",
       "on": { "kind": "first_contact" },
       "do": { "kind": "spawn", "units": [{ "unit": "militia_cell", "count": 1, "marker": "wadi_bend" }] },
       "say": { "speaker": "idit", "text": "There is a section in the bed behind you. That watercourse is not dead ground for them — it is a road, and it is theirs." } }
   ],
   "debrief": {
     "victory": { "speaker": "shai", "text": "One route down and the crew with it. Five more on a sheet of paper written by a man who has been in a cell for a week." },
-    "defeat": { "speaker": "idit", "text": "The route is still open and the crew is still working it. Nobody has told them to stop and there is nobody left who can." }
+    "defeat": { "speaker": "idit", "text": "Not today. Whatever we leave open in the west goes on growing, and nobody is going to tell that crew to stop." }
   }
 }

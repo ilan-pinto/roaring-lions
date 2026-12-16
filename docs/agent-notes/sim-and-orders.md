@@ -265,7 +265,7 @@ settled and opened by GH-945 (re-seated at its own markers (10,10)/(37,37), ever
 the formation amplifies a base lean about 2.5 to 5 times, so a map needs a LEVEL base, not one merely inside 60/40). **3 Nov (GH-913): the same S4 on the three
 large maps, seeds 30000-30383 that no choice had seen** (shipped Attack, A+B pooled where a RERUN or the tunnels cell asks): Rujm Sawda (mirror, 0 TRIP of 3) and
 Milh Flats (large) (mirror, 0 TRIP of 3) OPENED; Wadi Tarfan (large) (21 cells) tripped one, placed Attack-on-both-ends Sarim friendly (the KDF end 60.4% pooled
-against a 56.5% base, bar 60), and was closed through `VERSUS_FORMATIONS_CLOSED_MAPS` until the 6 Nov re-run (0 TRIP of 21) and the lead's ruling of 7 Nov (GH-859): the list is empty since, and only the tel_marum economy room is closed (data). The tests that witness the CLOSED path inject the gate
+against a 56.5% base, bar 60), and was closed through `VERSUS_FORMATIONS_CLOSED_MAPS` until the 6 Nov re-run (0 TRIP of 21) and the lead's ruling of 7 Nov (GH-859): the list is empty since, and only Tel Marum's economy and placed rooms are closed (data; placed since GH-2226, below). The tests that witness the CLOSED path inject the gate
 (`seatWorldFor(cfg, sim, false)`, `roomOrderSink(..., false)`) or use the closed room (`mcp-tools.test.ts` runs its refusal on a tel_marum economy room once PR 1106 lands). The text below is the
 history of the closed gate; its mechanism is unchanged.
 
@@ -281,6 +281,18 @@ the 16 cells of the 5 Nov re-run, base and the three arms): **1 TRIP of 48**, `w
 (S above 65 goes straight to the baseline clause, so set B is not asked; pooled A+B it reads 63.0% against a 60.4% base, +2.6). `tel_marum` KDF-friendly ECONOMY, the cell the 5 Nov
 re-run tripped on seeds 0-383 (64.6% against 51.3%), was a RERUN at set A (60.4%) and PASSES pooled here (58.9% against 56.0%, p 0.45): the exclusion is the lead's call and stays, and
 the cell goes on the watch list. The other tunnels cells at the bar: `wadi_tarfan` KDF-friendly (c) hostile 62.8 pooled, `tel_marum` KDF-friendly (b) 62.0 pooled with a 60.4 base.
+
+**14 Dec (the lead's ruling "B2" on GH-2226): Tel Marum's PLACED rooms close too** (`formations_closed_in: ["economy", "placed"]`).
+- **Why.** Fresh-seed S4 (b), dev f7df96a1e, set A 31000-31191, set B 31192-31383: both Tel Marum placed cells TRIP.
+  - Sarim friendly: 43.2 → 87.5%, flips 92/7.
+  - KDF friendly, pooled: 52.1 → 66.4%, flips 104/49.
+- **The cause is a slot-assignment defect** (`assignTemplate` seats a rank by entity id, not by where a hull stands).
+  - From the north seat the KDF armour crosses the rank, jams, and is pinned by the ZU-23 screen.
+  - It is its own design slice. The obvious fix, seating by lateral order, read 4 TRIP on set A, so it is not a patch.
+- **Beit Sahwan outskirts and Milh Flats (large) need no closure:** their KDF-v-Sarim cells are probe-only. Only `FACTION_MATCHUP_MAPS` offers that pairing, and neither map has a rules file.
+- **What it costs.** The open set is now the mirror on every fair map, plus the faction rooms on the two Wadi Tarfans.
+  - Every cell of it this run read passes: 12 cells, 8 mirror and 4 Wadi Tarfan placed. The economy and tunnel cells were not re-read.
+  - `shippedContentDigest()` moves (-1336373087 to -1803610488); no sim pin moves.
 
 ### (History) Versus: formations were OFF (lead's ruling, 29 Oct, GH-859; still off after P1b, S4 failed)
 
@@ -412,9 +424,11 @@ P-tm-KS Sarim 76.0%); a data-only template tune (still fails 3 cells: P-wt-SK 62
   assertions that pin `viewBox 0 0 24 24` and 32x32. A question for the lead.
 - **Lavi chip precedence.** `chipStatus` ranks APS and the combat states above formation, so a Lavi MBT chip reads
   "APS 6/6" and never a formation. As designed.
-- **Nit, deferred.** The arm note ("attack formation - click the objective (Esc cancels)") stays in the feed for
-  the normal lifetime after the click spent it, and repeats merge into "xN", so it reads as a pending
-  instruction. Suspect `formation-arming.ts` or the `issueFormation` note: retire the line on spend or disarm.
+- **Nit, closed (GH-859 P1b, PR 910).** The arm note ("attack formation - click the objective (Esc cancels)") no
+  longer outlives its promise: `putDown()` in `packages/app/src/input/formation-arming.ts` retires it through the
+  HUD's `retireNote` on a spend, a disarm, a drag and when another formation replaces it. Held by
+  `packages/app/src/ui/formation-march-hud.test.ts`, "the arm note is taken back on a spend, on a disarm, on a
+  drag and when another formation replaces it": dropping the `deps.retire` call turns it red.
 - **Unreproduced.** In run 1 one Column click after an ambush queued nothing; two clean re-runs worked every time
   (suspected partial box-select, not proved).
 
@@ -652,9 +666,26 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   Beit Attack and Beit Ambush are unchanged, and Qarn Hadid III is unchanged (Attack 0/30 withdrawn, the open-loop
   plan). **New: Beit Sahwan IV Column loses 3 of 30 seeds on `get_them_out`** (it won 30/30 before). The review-fix
   commit is behaviour-neutral (no pin moved), the `none` variant is unchanged, so the loss comes from the merge,
-  most likely the loaned medic joining the Column's march; it was not investigated. Read it before the P1b PR: it is a report-only
+  most likely the loaned medic joining the Column's march; it was not investigated then (it now has been: see "Beit Sahwan IV
+  Column, traced" just below). Read it before the P1b PR: it is a report-only
   variant, nothing was retuned, and the lead decides whether a Column that loses 10% of a campaign mission is a P1b
   blocker or a P2 note.
+- **Beit Sahwan IV Column, traced (GH-2330, dev `ab0fb0bfb`, 15 Dec 2026; report only, nothing retuned).** The 3-of-30
+  loss above became 6 of 30 at P1c and is now **20 of 30**. The 20 are all on `get_them_out` (the four-minute clock on
+  nine people out), and every one of those seeds wins with no formation. None, Attack and Ambush read 30/30, 30/30 and
+  29/30; Ambush's one loss is `force_destroyed`. The cause, traced on seed 2 against the same seed with no formation:
+  - The plan's first infantry order (t = 0, the three rifle squads up the yard's lane) carries the Column.
+  - The group reports contact inside the start yard: tick 7 on seed 2, and between tick 4 and tick 34 on every seed.
+  - The Column's `halt` drill then holds all three still under the souk garrison's fire until the t = 8 s attack-move
+    takes them out of the group.
+  - The souk shepherd (`inf.slice(2)`) is pinned and routed there in every Column run and in no run with no formation.
+    On seed 2 it falls back to (26, 38.5) with 106 of 400 hp.
+  - So the souk's three residents are never walked out, in any Column run, wins included. A Column run wins only when
+    9 of the other 12 still get out. The losses end with 6 to 8 out.
+  - The jump from 6 to 20 is most likely `0f81bbf57` (GH-1438, PR 1610). It moved the civilians onto musters that only
+    a nearby ground soldier walks out, so losing the shepherd now costs its muster. This is not bisected.
+  - Whether a Column should halt on contact in its own start yard is P2 design. The numbers and the seed-2 trace are
+    on GH-859.
 - **`s4:gate` was not re-run after the merge**, although `packages/sim` moved. S4 already failed at L0 and versus stays
   closed, so there is no verdict to protect; the versus pins are unchanged on the merged tree (`test:determinism` and
   the full suite are green).
@@ -693,8 +724,8 @@ model. The S4 re-run and the decision to open versus are written up separately.
   member's goal and waypoints equal to its rotated twin's, first Attack order on wadi_tarfan and milh_flats, both ends, three seeds
   (15 of 15 differed before, 0 after). No determinism pin moved (the formation world is blind to it); the literals that read it in
   `formation-calls.test.ts` and `formation-march.test.ts` were re-derived in the same change. Alone it turns the wadi mirror (b) from 64.1% TRIP to
-  50.5% PASS at 384 seeds, and is not enough on Beit. The P0 plain-order centroid is still floored (a base-game chirality; touching
-  it moves every pin, not P1c).
+  50.5% PASS at 384 seeds, and is not enough on Beit. The P0 plain-order centroid was still floored then (a base-game chirality, believed to move every pin, so not P1c);
+  GH-1807 fixed it later; the golden hash did not move, but several test literals and scenario seeds did (see "The plain group-order origin" below).
 - **The Attack has no march pace (lead ruling Q1, `data/formations/attack.json` `pace: none`).** Checkpoints (`legs`, `leg_tiles` 8)
   and the 3 s dress stay. Column and Ambush keep `slowest_ground`. In S4's probe every unit is in the one Attack order, so KDF marched
   at the D9's 0.6 t/s (mortar 0.65) and Sarim at the Grad battery's 0.5 t/s, and D4 held that pace through contact: first ground
@@ -711,7 +742,7 @@ model. The S4 re-run and the decision to open versus are written up separately.
   shipped formation files: the mirror seed went 2 -> 1) were re-derived. The golden canaries (flat, relief, orders), the economy,
   runtime-digest and wounded pins and `LADDER_CREDITS` did not move. `pnpm balance` on this branch (HEAD `acc51a850`, `_coord/formations-p1c/gates/balance.txt`): only the two "Attack formation buys no ratio step"
   rows move (base 3:1 93% / 2:1 28%, max tier 100% / 12%), and both pass. `pnpm formations:playtest` (30 seeds): Qarn Hadid III Attack 0/30 -> 30/30 (3.7 min);
-  **Beit Sahwan IV Column 27/30 -> 24/30** (6 lost on `get_them_out`, the centroid moved the Column's checkpoints; not investigated); Tel Marum II unchanged.
+  **Beit Sahwan IV Column 27/30 -> 24/30** (6 lost on `get_them_out`, the centroid moved the Column's checkpoints; traced later, at 20 of 30, in "Beit Sahwan IV Column, traced" above); Tel Marum II unchanged.
 - **S4 after P1c (192 seeds paired, set B for the RERUN cells, all four groups including tunnels cell 3; HEAD `acc51a850`).**
   The no-formation mirror replay is byte-identical to T8's. **11 of 48 cell-arm verdicts TRIP** (L0: 13 of 36, tunnels unplayed), so
   versus stays CLOSED (`VERSUS_FORMATIONS_OPEN` false). Tel Marum's six: (b) mirror 60.7% for end 0 (the south start), placed and economy Sarim-friendly
@@ -736,6 +767,50 @@ model. The S4 re-run and the decision to open versus are written up separately.
     their aircraft inside one order, the (c) arm's loose end orders them apart.
   - The P0 plain-order floored centroid (base-game chirality, moves every pin); the alternative comparator above was the diagnosis's `ZZ_AIR_PLAIN`
     hunk (`_coord/formations-p1c/scripts/zz-air-plain-alt.patch`, on top of `acc51a850`).
+
+
+## The plain group-order origin (GH-1807)
+
+A plain group order (and the loose units of a formation order) is framed from an ORIGIN tile: `assignFormation` reads
+`dx = click - from`, quantises the approach by `adx >= ady`, and lays the slot grid on that frame. The origin used to be the mean
+of each member's FLOORED tile, divided with truncation (`(sum - sum % n) / n`), which rounds toward low x and y in both ends of a
+point-symmetric map: the half-turned group was framed a tile off the exact image, and on a near-diagonal approach its axis flipped.
+It is now `tileOfMean(sumOfRawFx, n, extent)` in `sim.ts`: the tile that holds the mean raw position (floor of the mean), with a tie
+rule that is also end-symmetric. A mean that is exactly a whole number sits on the edge between two tiles and plain `floor` takes the
+higher one in both worlds (one tile off in the turned world); there the tile nearer the map centre wins (`2 * q > extent ? q - 1 : q`).
+A mean exactly at the map centre has no symmetric answer (the half-turn maps the group onto itself) and takes the higher tile. This
+extends GH-859 P1c, which fixed the same rounding for the template centroid (`tSumX`, summed in raw Fx and floored once), without that
+branch's own tie.
+
+- **The witness is `packages/sim/src/group-origin-equivariance.test.ts`**: B's goal tiles are the half-turn image of A's, as SETS (which id
+  takes which slot mirrors laterally by design), on a square and on a 30 x 20 map (so a swapped x/y extent is seen), for the plain
+  branch, for a mean on a tile edge and for the loose units. 9 of its 10 cases were red on `dev` before the fix (the loose-units tie case read green there).
+- **The golden hash did not move.** The replay has no plain group order whose origin the change touches. Other pins did (GH-2164 corrects
+  the earlier "one literal"):
+  - `tools/src/backtest/versus-probe.test.ts`, the wadi_tarfan game the two rule tables decide differently: the room's table still plays
+    the same game at `seedOf(0)` (side 1 by annihilation, 3240 ticks) and the single-player table's game went from 2920 to 2980 ticks;
+  - `FLAG_V1_GAME_PIN` in `versus-modes.test.ts`: the tick-1000 state hash on wadi_tarfan and rujm_sawda (and rujm_sawda's digest);
+    both games' results are unchanged;
+  - the scenario seeds: the flag bell test (`seedOf(2)` to `seedOf(7)`) and, in `commander-scenarios.test.ts`, the defend switch
+    (seeds 4 and 6 to 4 and 14) and the guard (seed 6 to 4);
+  - one campaign of pay, `CAMPAIGN_CREDITS`, from 11,128 to 11,148 (Wadi Halam I and II +10 each on seed 424242), and the literals that
+    quote it;
+  - the bought-unit playtest (`playtest.ts`), whose cost and rounds pins now read from a separate sample run, and the Bir Tarsha III
+    plan's stand-off (`plans/bir_tarsha_3.ts`, 6.5 to 7.6 tiles).
+- **What it does on the lean (GH-1807, Market Town, villages `(15,14)` and `(80,81)`, armour left, 192 fresh seeds):** the splitter at the
+  west seat 80.2% and at the east seat 42.2% (gap +38.0) before, 84.9% and 74.5% (+10.4) after; spawned second, +31.3 before and -3.7 after.
+  The Long Crest armour-left cell is unmoved (65.1 / 77.1 before, 66.1 / 77.6 after, about -11.5), so that east lean has another cause.
+  Rujm Sawda read a 0.0 gap before and -3.2 after at 96 seeds (noise at that size).
+- **`pnpm versus:twin` cannot show this fix.** Its first divergence does not move (Market Town tick 1 at `--tol=256`, tick 12 at 16384, tick
+  347 at 32768; Rujm tick 188), because other asymmetries diverge first (the `fx.mul` floor, a unit's turn and path), long before an
+  origin could matter. Use the equivariance test above for the origin, and `versus:factor` for the lean.
+- **Left as it was:** `mission.ts` `fxMean` (scripted missions; already raw-then-floor) and `start-layout.ts` use the same idiom for
+  other purposes and are not group-order origins. **Two group-order sites still lean low,** both out of scope here: the template
+  centroid (`cenX`, floor of the raw mean with no tie rule, GH-859 P1c: a whole-number mean takes the higher tile in both worlds) and
+  `airLoadOrder`'s landing tile for an air carrier's `load` (~11686, the truncating mean of floored tiles). Moving the first touches
+  formation-order frames only, so it could move the "golden formations" census row and the literals in `formation-calls.test.ts` and
+  `formation-march.test.ts` and needs an `s4:gate` re-read; neither move was run. `assignFormation`'s `dx < 0 ? -1 : 1` sends a
+  group already at its click forward in both worlds (it should mirror), a measure-zero case left alone.
 
 
 ## Versus win modes (GH-976 P1)
@@ -1010,6 +1085,20 @@ component repair), the two existing aura blocks. Art: it draws `buildings/camp.g
   `--camps=rules --camp-wipe=after_camp` screens a map with no camp block with its economy-rules camps, in memory. A survivor that cannot hurt a
   camp (one mortar team left, seed 18175 of milh_flats, defend east) runs to the cap: G5's "never razed" count is what sees it.
 
+- **wadi_tarfan camp, passive west: 8% of games run to the cap (GH-2376, part of GH-1626; report only, 16 Dec 2026, dev ab0fb0bfb).**
+  `pnpm versus:probe -- --mode=camp --maps=wadi_tarfan --seeds=N --seed-from=F`: KDF mirror, passive west, cap 30,000 ticks, shipped camps, `after_camp`. Block
+  3000..3029 (GH-1626's) reproduces 4 of 30. Fresh: 41000..41029 0 of 30 (east 1); 42000..42191 **16 of 192** west, 14 of 192 east, every one a passive win. 5 Nov read 0 of 192
+  (28000..28191): a rate change, far outside sampling noise. Camp data and map are unchanged since 7e0c922cc; 53 commits touched `packages/sim/src` since (GH-1963's pivot
+  rate is one candidate); not bisected, so what moved it is unknown. The probe's own G5 line sees it ("17 wipes, 1 razed, 16 never razed"), and so does the `after_camp` bullet above.
+  **Mechanism, seed index 42005:** the attacker is wiped and nobody razes. Light units run in (drone 245, infantry 779, IFV 794) while the Lavis stop to fight at gun standoff
+  (in reach only at 1176, 1196); the defenders kill them piecemeal, the camp loses 262 of 1,200 hp, and at tick 4520 the last three hulls are `firepowerKilled`, so
+  `armedStanding` (`outcome.ts:166`) reads a wipe. Units fire on a structure only with no unit target (`sim.ts:9129`). Under `after_camp` a wipe ends nothing (`razeOn`,
+  `outcome.ts:321`), the passive seat gives no order (`versus-modes.ts:188`), and the cap goes to it (`armedWins`, `outcome.ts:325`) 25,480 ticks later, camp at 938 hp. All 16 cap
+  games share it (wipe at 3160 to 10140, camp at 162 to 1,200 hp). Cap games lost more attackers by tick 2000 (9.8 against 6.7); who wins the opening exchange differs per game.
+  **Directions (none tried):** (a) read it as the gate's finding; (b1) the probe's passive arm scores an attacker wipe as a loss (probe only, a measurement change); (b2) `outcome.ts` ends the
+  match at a wipe (reverses the lead's 5 Nov rule A, "wipe, then raze"); (c) the passive seat attack-moves on the camp after the wipe, as the G4 defender does; (d) camps further forward;
+  (e) bisect. Tracer: `cd tools && npx tsx src/backtest/camp-cap-trace.ts --scan=42000:192` or `--seed=42005`.
+
 - **The set-up phase (GH-976, WP2 of capture-the-flag v2).** `Sim.beginSetup({ untilTick, region })` before tick 0, once; it latches `setupLive`
   and every other piece hangs off it (`hash()` folds `'SU'`, `setupUntil`, `readyMask` and the region only behind it, so no other pin moved; the new pin is
   `SETUP_WORLD_PIN`). `setupActive` is `tickCount < setupUntil`; `setupReady` (the command) sets a side's bit, and with both set `setupUntil =
@@ -1050,7 +1139,7 @@ component repair), the two existing aura blocks. Art: it draws `buildings/camp.g
   and picks the side that went on to win in 93-94% of the games play would have decided later. `tools/src/net/cap.ts`'s `capOutcome` is unchanged and still reads
   the room's own cap: a harness that settles a set-up room on the cap tick instead of through `hashTickOutcome` does not see the backstop.
 
-- **Save and resume mid-mission, the library (GH-1393 slice 1; design `docs/superpowers/specs/2026-11-15-mid-mission-save-design.md`).** `packages/app/src/mission-save.ts` turns a running mission into one JSON record (`suspendMission`, `serializeSuspended`) and a record back into a restored world (`parseSuspended`, `prepareResume`, `restoreMission`). It is `encodeSim`/`restoreSim` plus a shell: no second serialiser, no UI, no storage, nothing imports it yet. **The version rule is the lead's: a save survives every update that did not change the sim, so the BUILD string is recorded and never compared.** It is refused (`older_version`) when the record version, `SIM_EPOCH`, `SNAPSHOT_FORMAT` or a schema digest differs. Changed shipped data (`shippedContentDigest()`) is NOT a refusal: `prepareResume` reports `contentChanged` for the UI to word. A world restored onto must be built from the record's frozen inputs and is proven before its first tick: sim hash and runtime digest equal `hashAtSave`, else `damaged`. A refusal leaves the world half-written; build another and keep the record. `SIM_EPOCH` (`packages/sim/src/sim-epoch.ts`) is bumped by hand with its fingerprint in ONE literal; `tools/src/sim_epoch.test.ts` hashes the pin constants in `determinism.test.ts` and goes red when a pin moves without the record. Moving a golden pin is therefore also the moment to bump the epoch. Measured (S0, economy room at tick 900, `wadi_tarfan`): 234 KB raw, 6.2 KB gzipped, 8.8 KB as stored text; the 128 KiB cap is provisional until a campaign mission at capacity 256 is measured. Not yet built: extracting `buildMissionWorld` from `bootBattlefield` (S2), the storage key and its single reader/writer, the UI, and the three-mission parity witness.
+- **Save and resume mid-mission, the library (GH-1393 slice 1; design `docs/superpowers/specs/2026-11-15-mid-mission-save-design.md`).** `packages/app/src/mission-save.ts` turns a running mission into one JSON record (`suspendMission`, `serializeSuspended`) and a record back into a restored world (`parseSuspended`, `prepareResume`, `restoreMission`). It is `encodeSim`/`restoreSim` plus a shell: no second serialiser, no UI, no storage, nothing imports it yet. **The version rule is the lead's: a save survives every update that did not change the sim, so the BUILD string is recorded and never compared.** It is refused (`older_version`) when the record version, `SIM_EPOCH`, `SNAPSHOT_FORMAT` or a schema digest differs. Changed shipped data (`shippedContentDigest()`) is NOT a refusal: `prepareResume` reports `contentChanged`, and nothing reads it. **Since GH-2208 the epoch's fingerprint folds the shipped sim content** (units, structures, maps, missions minus their text, formations, the versus files, postures, challenges, computer levels, start layouts; `contentPin` in `tools/src/sim_epoch.test.ts`), so a data-only PR turns that test red until it writes the new fingerprint AND a `// Epoch N, fingerprint F: why` history line in `sim-epoch.ts`, bumping the epoch when the data changes play. A world restored onto must be built from the record's frozen inputs and is proven before its first tick: sim hash and runtime digest equal `hashAtSave`, else `damaged`. A refusal leaves the world half-written; build another and keep the record. `SIM_EPOCH` (`packages/sim/src/sim-epoch.ts`) is bumped by hand with its fingerprint in ONE literal; `tools/src/sim_epoch.test.ts` hashes the pin constants in `determinism.test.ts` and goes red when a pin moves without the record. Moving a golden pin is therefore also the moment to bump the epoch. Measured (S0, economy room at tick 900, `wadi_tarfan`): 234 KB raw, 6.2 KB gzipped, 8.8 KB as stored text; the 128 KiB cap is provisional until a campaign mission at capacity 256 is measured. Not yet built: extracting `buildMissionWorld` from `bootBattlefield` (S2), the storage key and its single reader/writer, the UI, and the three-mission parity witness.
 
 ## The match recorder (GH-1398, slice 1)
 
@@ -1218,7 +1307,7 @@ never ends a match against a lone `heli_peten`; the cap was the only way out (mi
 - **Win-mode rooms** (flag, camp, points) never switch it on: a side with only aircraft can still play for the goal.
 - **Witnesses:** `air-only-rule.test.ts` (the clock), `AIR_ONLY_WORLD_PIN` in `determinism.test.ts`, the snapshot witness world `aircraft-only end rule`
   (the one world in which `airOnlySince` moves), and `air-only-end.test.ts` (the check, the constructed stall, campaigns unchanged).
-- **Reviewed (sim-guard, Opus), and what it left open.** (a) The grace is 1,200 to 1,219 ticks and not latched: `outcomeOf` reads it only on hash ticks, so a ground unit fielded between expiry and the next hash tick cancels the loss (the same on both seats). (b) Passengers inside a carrier aircraft count as ground units, and so does a wounded man on the field (finite: `bleed_s`); the air carriers are held out of versus (`VERSUS_HELD_UNITS`), so revisit when one opens. (c) **The rule removes a side even if its production could field a ground unit** (`production.canField`): an economy room where the enemy parks on the camp exit pauses the production clock, so a paid squad never spawns and the side loses at 1,200 ticks. That is the ruling's literal "fields a ground unit"; it is the lead's to rule on if it should count a queued build. (d) **No probe plays the rule**: `versus:probe`, `playCamps` and the helper worlds never call `setAirOnlyRule`, so a stall that is a probe reading ends at the cap there and at about 1,200 ticks in a room. (e) `restoreSim` refuses a clock that is below -1, after the match's tick, or set with the rule off in the target (a different non-zero grace cannot be seen: config rows are not encoded, only the hash fold of the grace catches it).
+- **Reviewed (sim-guard, Opus), and what it left open.** (a) The grace is 1,200 to 1,219 ticks and not latched: `outcomeOf` reads it only on hash ticks, so a ground unit fielded between expiry and the next hash tick cancels the loss (the same on both seats). (b) Passengers inside a carrier aircraft count as ground units, and so does a wounded man on the field (finite: `bleed_s`); the air carriers are held out of versus (`VERSUS_HELD_UNITS`), so revisit when one opens. (c) **The rule removes a side even if its production could field a ground unit** (`production.canField`): an economy room where the enemy parks on the camp exit pauses the production clock, so a paid squad never spawns and the side loses at 1,200 ticks. That is the ruling's literal "fields a ground unit"; it is the lead's to rule on if it should count a queued build. (d) **The placed-force probe plays the rule on request** (GH-2298, 15 Dec 2026): `pnpm versus:probe -- --air-only` calls `setAirOnlyRule(AIR_ONLY_GRACE_TICKS)` in the placed-force world, and a game the rule ends is its own finish, `airOnly` (the table's `air` column, the per-seed file's `by`, and the file's `airOnly: true` mark, which the S4 gate will not pair with an unmarked file). Without the flag that world is unchanged and a stall still ends at the cap. The economy and tunnel arms are a room's own world (`buildMatchWorld`) and always played the rule; they now name its finish too, after the line, instead of counting it as annihilation. The field-works arm (`versus-works.ts`) is a room's world too and plays the rule, but still counts its finish as annihilation; `playCamps` (`versus-breach.ts`) and the other placed-force helper worlds never call it; a win-mode room (`versus-modes.ts`) never plays it, as in a real room. (e) `restoreSim` refuses a clock that is below -1, after the match's tick, or set with the rule off in the target (a different non-zero grace cannot be seen: config rows are not encoded, only the hash fold of the grace catches it).
 
 ## The medic's TEND job (GH-1946 slice 2, medic heal design D3 to D8, D11)
 

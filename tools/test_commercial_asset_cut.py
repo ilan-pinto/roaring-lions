@@ -136,6 +136,18 @@ def main():
     gate = {"assets/audio/" + f for f in mod.audio_mod.commercial_manifest(real_audio)[1]}
     expect("the audio gate's files are all cut", sorted(gate - set(real["excluded"])), [])
 
+    # GH-2156: the theme and its two beds are marked "licence unconfirmed (item 3)" in BOTH records, so a commercial
+    # build leaves out exactly these five files, and the two records agree about them.
+    music = sorted("assets/audio/music/holding_the_perimeter" + x for x in ("_battle.m4a", "_battle.ogg", "_calm.m4a", "_calm.ogg", ".mp3"))
+    expect("the audio gate strips the theme and its two beds", sorted(f for f in gate if "holding_the_perimeter" in f), music)
+    expect("the register cuts the same five", sorted(f for f in real["excluded"] if "holding_the_perimeter" in f), music)
+    expect("the register and data/audio.json agree about every audio file", real["disagree"], [])
+    # The free browser build keeps them: the manifest the game reads still lists all three entries, untouched.
+    expect("the browser manifest still lists the theme", [t["file"] for t in real_audio["music"]["tracks"]], ["music/holding_the_perimeter.mp3"])
+    expect("the browser manifest still lists both beds", sorted(real_audio["music"]["beds"]), ["battle", "calm"])
+    expect("the commercial manifest lists none of them", [t["file"] for t in mod.audio_mod.commercial_manifest(real_audio)[0]["music"]["tracks"]], [])
+    expect("the commercial manifest lists no bed", mod.audio_mod.commercial_manifest(real_audio)[0]["music"]["beds"], {})
+
     if bad:
         print("test_commercial_asset_cut: FAIL\n  " + "\n  ".join(bad))
         return 1

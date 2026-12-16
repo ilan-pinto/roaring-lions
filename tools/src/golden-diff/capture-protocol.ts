@@ -106,6 +106,7 @@
  *  camera still frames the boulder corridor. `browser.ts` re-exports it, so
  *  every existing importer is unaffected. */
 import { urlGpuParam, type GpuArm } from './backend';
+import { frameClockAdvanceStatements } from './frame-clock';
 
 export const CAPTURE_VIEWPORT = { width: 1400, height: 900 } as const;
 
@@ -234,6 +235,12 @@ export interface Scenario {
    *  encoding (`Math.round(n * 65536)`) the same way
    *  `.superpowers/d-combat-diff-report.md`'s console commands did. */
   orders?: { atTick: number; commands: string[] };
+  /** GH-2141: advance to `targetTick` with the FRAME clock running beside the sim clock (`frame-clock.ts`), for a scenario whose
+   *  frame has combat, blast lights, smoke or a collapse in it. `step(n)` renders one frame at its end, so the effects of every
+   *  tick since the last frame are all at age 0 in the photograph (six white blast discs, a collapse still standing). Needs
+   *  `targetTick`. Report-only scenarios only: the helper's last frame time is latched from the real loop and differs process to
+   *  process, which a gated pixel budget cannot absorb. Omitted, the scenario's `step(n)` line is byte for byte what it was. */
+  frameClock?: boolean;
   /** Camera zoom to set after `goto()`, before stepping. `goto()` itself
    *  never touches zoom (only x/y), so omitting this leaves the camera at
    *  whatever zoom the app booted with (1, i.e. its default). */
@@ -541,6 +548,9 @@ export const COMBAT_SCENARIO: Scenario = {
   cameraTile: [21, 21],
   ticks: 600, // unused when targetTick is set; kept as documentation of the intended advance
   targetTick: 600,
+  // GH-2141: the advance runs frame by frame (`frame-clock.ts`). `step(580)` renders ONE frame, so the flash lights of the whole
+  // fight were at age 0 in the photograph. Report-only (see the `Scenario.frameClock` note), so no baseline or threshold moves.
+  frameClock: true,
   zoom: 1.5,
   orders: {
     atTick: 20,
@@ -1435,8 +1445,18 @@ export function captureScript(scenario: Scenario = QUIET_SCENARIO, arm: GpuArm =
   // comment for why relative step(ticks) is not safe for a scenario with
   // tick-phase-sensitive content). Falls back to the plain relative step for
   // every scenario that omits it.
+  if (scenario.frameClock === true && scenario.targetTick === undefined) {
+    throw new Error(`captureScript: scenario "${scenario.id}" sets frameClock without a targetTick`);
+  }
+  // GH-2141 follow-up: the WebGPU arm keeps the plain `step(n)`. On SwiftShader's WebGPU a frame costs seconds, so the ~125 frames
+  // of the advance took 12.5 minutes a `combat` attempt (run 48114205224: three attempts, each ending in "settled-frame: two
+  // zero-time repaints ... different encoded sizes", then the job's 1h10 limit), and the node path's live effects do not hold still
+  // for the settled-frame check the way the legacy and WebGL2 ones do. The webgl2 arm took the advance without trouble.
+  const frameClockArm = arm !== 'webgpu';
   const stepLine =
-    scenario.targetTick !== undefined
+    scenario.frameClock === true && scenario.targetTick !== undefined && frameClockArm
+      ? `${frameClockAdvanceStatements(scenario.targetTick)}\nconst tick = window.__lions.sim.tickCount;`
+      : scenario.targetTick !== undefined
       ? `const _cur = window.__lions.sim.tickCount; const tick = window.__lions.step(Math.max(0, ${scenario.targetTick} - _cur));`
       : `const tick = window.__lions.step(${scenario.ticks});`;
   // orders: align to atTick FIRST (same absolute-tick mechanism as

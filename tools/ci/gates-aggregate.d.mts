@@ -7,4 +7,11 @@ export function decide(opts: {
   counts: Record<string, string>;
   slices?: readonly string[];
 }): { ok: boolean; problems: string[]; summary: string[] };
+/** The first problem of every draft verdict. */
+export const DRAFT_REASON: string;
+export function decideDraft(opts: {
+  needs: Record<string, { result?: string }> | null | undefined;
+  slices: readonly string[];
+}): { ok: boolean; problems: string[]; summary: string[] };
+export function draftFlag(argv: readonly string[]): boolean | null;
 export function isEntry(moduleUrl: string, argv1: string | undefined): boolean;

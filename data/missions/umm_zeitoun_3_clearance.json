@@ -7,12 +7,12 @@
   "time_limit_s": 840,
   "start_layout": "assembly",
   "start_front": "N",
-  "briefing": "Both horns sit eighteen tiles from the crest and they are not the same job: the western is scree, and nothing on wheels or tracks gets up it. The eastern is a bare glacis with a Kornet team lying on it at ten tiles. Kill both posts. You have one force, it will not take the western horn in vehicles, and you decide which half of it walks before anything moves. Six families are in the hamlet on the floor between them, eleven tiles from the wadi. Nobody inside that block can see out of it and nothing outside it can see in — the houses do that in both directions. Get four of them to the wadi inside five minutes. The block is flagged: rifles, the remote gun and the sniper's rifle work in there, and autocannon, tank fire or anything from the tubes is billed against a floor of forty-five. His battery is west of the basin and reaches neither the hamlet nor the road out of it from there. Press him off that ground and it goes south, and the eye on the stone knoll can hand it both. You will not be billed for a rocket he fires. You will lose this all the same if four of them do not reach the wadi.",
+  "briefing": "Each horn holds a post: the western is scree that nothing on wheels or tracks can climb, and an anti-tank team lies on the bare glacis of the eastern. Six people are in the hamlet between them, and nobody inside it can see out. Kill both posts, and decide which half of the force walks to the western horn before anything moves. Walk four of the six out of the hamlet to the wadi, eleven tiles south. Rifles may work in the hamlet; autocannon, tank fire and the tubes are billed against a Conduct floor of forty-five. Hit him hard and his battery comes south, where it reaches the hamlet and the road out of it.",
   "briefing_sections": [
-    {"id": "situation", "text": "Both horns sit eighteen tiles from the crest and they are not the same job: the western is scree, and nothing on wheels or tracks gets up it. The eastern is a bare glacis with a Kornet team lying on it at ten tiles."},
-    {"id": "mission", "text": "Kill both posts."},
-    {"id": "execution", "text": "You have one force, it will not take the western horn in vehicles, and you decide which half of it walks before anything moves. Six families are in the hamlet on the floor between them, eleven tiles from the wadi. Nobody inside that block can see out of it and nothing outside it can see in — the houses do that in both directions. Get four of them to the wadi inside five minutes. The block is flagged: rifles, the remote gun and the sniper's rifle work in there, and autocannon, tank fire or anything from the tubes is billed against a floor of forty-five. His battery is west of the basin and reaches neither the hamlet nor the road out of it from there. Press him off that ground and it goes south, and the eye on the stone knoll can hand it both. You will not be billed for a rocket he fires."},
-    {"id": "notes", "text": "You will lose this all the same if four of them do not reach the wadi."}
+    {"id": "situation", "text": "Each horn holds a post: the western is scree that nothing on wheels or tracks can climb, and an anti-tank team lies on the bare glacis of the eastern. Six people are in the hamlet between them, and nobody inside it can see out."},
+    {"id": "mission", "text": "Kill both posts, and decide which half of the force walks to the western horn before anything moves."},
+    {"id": "execution", "text": "Walk four of the six out of the hamlet to the wadi, eleven tiles south."},
+    {"id": "notes", "text": "Rifles may work in the hamlet; autocannon, tank fire and the tubes are billed against a Conduct floor of forty-five. Hit him hard and his battery comes south, where it reaches the hamlet and the road out of it."}
   ],
   "briefing_image": "ui/plates/units/inf_squad.jpg",
   "debrief": {
@@ -22,7 +22,7 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "Conduct went under forty-five inside the block. He did not have to be in it — he only had to be able to reach it."
+      "text": "The floor is still his and the hamlet is still between us. He never had to be in that block; he only had to be able to reach it."
     }
   },
   "map": {
@@ -93,14 +93,14 @@
       "target": "refuge_wadi",
       "count": 4,
       "seconds": 300,
-      "text": "Get four families out of the hamlet to the wadi inside five minutes",
+      "text": "Get four people out of the hamlet to the wadi inside five minutes",
       "say": {
         "speaker": "shai",
         "text": "Four out of the block. Nothing else in there is worth a round from the tubes."
       },
       "say_on_fail": {
         "speaker": "shai",
-        "text": "Clock is out on the hamlet. They are under his rockets now and we are not going back through them."
+        "text": "Clock is out on the hamlet. Whoever is still inside stays there, and we are not going back in for them."
       }
     },
     {
@@ -232,14 +232,14 @@
         "at_seconds": 330,
         "to": "hamlet_square",
         "units": [{ "unit": "sarim_rifles", "count": 2, "from": "sarim_north" }],
-        "say": { "speaker": "idit", "text": "He is putting rifles into the square while the families are still walking out of it." }
+        "say": { "speaker": "idit", "text": "Two rifle sections off the north, walking into the hamlet square." }
       }
     ]
   },
   "triggers": [
     {
       "id": "he_brings_the_tube_south",
-      "label": "Battery displaces south",
+      "label": "The rocket battery comes south",
       "on": { "kind": "casualties_pct", "value": 35 },
       "do": { "kind": "withdraw_to", "group": "battery", "to": "battery_south" },
       "say": {
@@ -249,7 +249,7 @@
     },
     {
       "id": "the_house_was_the_section",
-      "label": "Garrison moves into the street",
+      "label": "Rifles leave the houses for the square",
       "on": { "kind": "zone_entered", "zone": "hamlet" },
       "do": { "kind": "commit", "group": "hamlet_garrison", "to": "hamlet_square" },
       "say": {

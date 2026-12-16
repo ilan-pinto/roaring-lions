@@ -119,6 +119,9 @@ const tris = (t: MeshUnitTemplate, role: string): number => {
   t.root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh && m.name === role) n = (m.geometry.index?.count ?? 0) / 3;
+    // GH-2066: a team's role meshes are one merged mesh, which records each part's triangles.
+    const merged = (m.userData as { rl_merged_tris?: Record<string, number> }).rl_merged_tris;
+    if (m.isMesh && merged?.[role] !== undefined) n = merged[role];
   });
   return n;
 };

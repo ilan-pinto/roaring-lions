@@ -353,6 +353,17 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 - **`fogged`** (`FOGGED_SCENARIO`) is `vehicle`'s map and tick at zoom 0.5 panned east of the force, so the frame holds the shroud, the haze and the off-map fade. Its checks are `environment`, `fog` (350407 px / 29.3152: the frame really is shrouded), `haze` (285 / 0.9784) and `units` (9036 / 0.6724). Its ceilings (40 px / 0.004) are `vehicle`'s, carried over until a baseline exists. Its falsifier, `tools/src/perf/env-doublecount.ts`, doubles every `envMapIntensity`: 87 px / 0.3183, past both ceilings. **No baseline yet**: exit 1 in an existing manifest until the post-merge bless (the `aftermath` and `kitted` precedent). Do not bless it from the branch.
 - The ground is the class that must NOT change: with units, buildings, decor and props hidden, toggling the environment moves 0 px, and giving the ground an `envMap` moves it millions (`look-l1-captures.ts --only=probe`).
 
+## Report-only layer checks (GH-2170)
+
+- A `LayerCheckSpec` with `reportOnly: '<why, and what ends it>'` is asked and printed on every run, with what it WOULD read
+  against its provisional floors (`-> REPORT-ONLY (would PASS; votes on nothing)`), and votes on nothing: `evaluateLayerCheck`
+  marks the verdict `gated: false`, and the gate pushes only `votingFailures`. Use it for a floor that must come from three CI
+  readings on a scenario that is already gated, where `PENDING`'s infinite floors would turn every `visual` run red.
+- Today: `kitted`'s POSITIVE bloom check (glint on), provisional 42 px / 0.0089 from RL Old Mac's 127 px / 0.0267 (PR 2163). Its
+  `zero` twin, asked with the glint held hidden, still gates. To end it: read the `layer "bloom": hiding it moved ...` line of
+  the `kitted` block in three CI `visual` logs, set the floor to a third of the smallest, rounded down, delete `reportOnly`
+  (and its entry in `baseline.test.ts`'s `REPORT_ONLY`), and watch it red with bloom strength 0 on that frame.
+
 ## The `rubble` scenario (GH-1197 P5)
 
 - **`rubble`** (`RUBBLE_SCENARIO`) is `qarn_hadid` under the sandbox flag `&rubble` (NOT `&decals`, so `aftermath` does not
@@ -377,6 +388,14 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   post-merge bless, after the lead has looked. Do not capture or bless it from the branch.
 - The showcase waits for Rapier and a warm `inf_squad` template; because every incident is dated on the sim clock,
   WHEN it is stamped does not change what tick 300 shows (a late stamp catches its steps up).
+
+## Advancing a capture on the frame clock (GH-2141)
+
+`window.__lions.step(n)` runs n sim ticks and renders ONE frame at its end. Every presentation clock that runs on the FRAME clock sees one small step however many ticks went by: the flash lights spawn from the events of all n ticks in one frame, none ages, and a full pool of eight admits no later flash (six white discs bigger than a tank, identical at ticks 300, 420 and 600, GH-2057); a collapse shroud (2.4 s) and the wreck swap hold (420 ms) have not run, so a collapsed house is still the standing house with debris frozen in the air; smoke and dust are the same. The shipped loop renders a frame every tick, so none of that is how the game looks.
+
+`tools/src/golden-diff/frame-clock.ts` is the one helper: `frameClockAdvanceStatements(targetTick)` advances to an absolute tick in chunks of 5 ticks followed by a 250 ms frame, and the last 10 ticks one by one with a 50 ms frame each; `frameClockSettleStatements(frames, ms)` runs frames with no tick for what finishes after a one-off event (a demolition). A `Scenario` opts in with `frameClock: true` (needs `targetTick`); a scenario that does not opt in keeps its exact `step(n)` line. **Only report-only scenarios opt in** (today `combat`): `step()` ends with a frame at `lastFrameMs`, latched from the real loop and different process to process, so the result is not a pixel-stable gated frame. Measured on `combat` (SwiftShader, 1400x900): two runs of the new advance agree to meanAbsChannelDelta 0.0008 (0 differing pixels), and the old advance differs from it by 18.6 (the blown white discs against a crater and an aircraft shadow). `combat`'s committed baseline PNG is stale until a CI bless; it is report-only and votes on nothing. **The WebGPU arm does not take the advance** (`captureScript`'s `arm` argument; legacy and webgl2 do): on SwiftShader's WebGPU a frame costs seconds, so the ~125 frames took 12.5 minutes a `combat` attempt and each attempt failed the settled-frame check (run 48114205224, three attempts, then the job's 1h10 limit). That arm keeps its plain `step(n)` line, as before the helper.
+
+Audit of the other captures that step through a fight: `perf/art-captures.ts` (`step(520)`) and `perf/wreck-damage-captures.ts` (`step(1300)`) run the real rAF loop, not a frozen one, and wreck-damage pumps 360 frames after; the artifact exists only in a capture that kills the loop and steps. The hero sheet (`perf/hero-sheet-frames.ts`) takes both from the helper (GH-2258): frame 08's advance and frame 10's two demolition settles. The statement text is not the inline copy's (the helper reads the tick into a local and throws on a step that does not advance; its settle names `window.__lions.renderer`), so `perf/hero-sheet-frames.pre-2258.test.ts` pins the rest against literals from before the move: every frame script is byte-identical to its old script once the helper's statements are put back, and the old and new statements make the same `step` and `frame` calls on a recording page from every start tick the sheet reaches them at. No capture was re-run for the move.
 
 ## The unit value gate (GH-2048, A1 of the commercial-readiness plan): `pnpm value:census`
 

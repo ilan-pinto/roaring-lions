@@ -233,6 +233,9 @@ TEXTURED_BUILDING_EXEMPT = {
     # tools/buildings/author_house_lod1.py), so it is a textured building. A FILE id, not a structure type: it is
     # let off the palette check exactly like the full house, and the silhouette IoU (LOD_TWINS) still runs on it.
     "house_lod1",
+    # GH-2017: the shed's LOD1 twin, a collapse decimate of shanty.glb shipping its own 512 px copy of the shed's
+    # base colour (tools/buildings/author_shanty_lod1.py). A FILE id; the silhouette IoU (LOD_TWINS) still runs on it.
+    "shanty_lod1",
 }
 
 # 2026-09-07: the identical override, extended by the project lead to six
@@ -520,7 +523,7 @@ def load_mesh_masks(out_dir, palette_path):
 #      is really swapped in and not a stray file hiding behind an exemption;
 #   2. it is a twin: its silhouette still matches the full mesh's at or above LOD_TWIN_MIN_IOU, so
 #      an asset that drifted into a different shape cannot ride on the exemption.
-LOD_TWINS = {"wall_lod1": "wall", "house_lod1": "house"}
+LOD_TWINS = {"wall_lod1": "wall", "house_lod1": "house", "shanty_lod1": "shanty"}
 LOD_TWIN_MIN_IOU = 0.90
 MESH_CATALOGUE_TS = os.path.join(REPO, "packages", "app", "src", "mesh-catalogue.ts")
 
