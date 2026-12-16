@@ -84,7 +84,8 @@ export async function readCampaign(db: D1Like, memberId: string): Promise<Campai
     const body = { ledger: JSON.parse(r.ledger), brigade: JSON.parse(r.brigade), tutorialDone: r.tutorial_done === 1 } as CampaignBody;
     return { revision: r.revision, body, text: canonicalCampaign(body) };
   } catch (err) {
-    console.error('campaign_state row does not read back', memberId, err);
+    // The error's name and the columns' lengths only: a JSON.parse message quotes the stored text, which is the member's data.
+    console.error('campaign_state row does not read back', memberId, err instanceof Error ? err.name : typeof err, r.ledger.length, r.brigade.length);
     throw new CampaignUnreadable();
   }
 }

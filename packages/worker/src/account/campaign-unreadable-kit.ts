@@ -17,14 +17,14 @@ export async function snapshot(h: H): Promise<Record<string, unknown[]>> {
   return out;
 }
 
-export async function corrupted(field: Field, opts: { credits?: boolean; claimed?: string } = {}) {
+export async function corrupted(field: Field, opts: { credits?: boolean; claimed?: string; bad?: string } = {}) {
   const h = accountHarness({ handler: (req, e) => worker.fetch(req, e) });
   const now = Date.now();
   const { cookie } = await seedWalletMember(h.db, 'm1', now, { free: 500 });
   const good = { ledger: '{}', brigade: JSON.stringify(emptyAccount()) };
   await h.db
     .prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?1, ?2, 10, 3, ?3)")
-    .bind(field === 'ledger' ? '{' : good.ledger, field === 'brigade' ? '{' : good.brigade, now)
+    .bind(field === 'ledger' ? (opts.bad ?? '{') : good.ledger, field === 'brigade' ? (opts.bad ?? '{') : good.brigade, now)
     .run();
   // The session was last seen yesterday, so this request slides it and its answer must carry the refreshed cookie.
   await h.db.prepare("UPDATE session SET last_seen_day = last_seen_day - 1 WHERE member_id = 'm1'").run();

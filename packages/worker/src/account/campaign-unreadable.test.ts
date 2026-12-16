@@ -13,7 +13,7 @@
  */
 import { emptyAccount, parseWorld, worldMissionIds } from '@lions/economy';
 import { world } from '@lions/data';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { corrupted, op, snapshot } from './campaign-unreadable-kit';
 import { SESSION_COOKIE } from './config';
 import { adminKit, addMember, gameCookie } from '../admin/kit';
@@ -71,6 +71,19 @@ describe('an unreadable campaign_state row answers a JSON 500 and writes nothing
       });
     }
   }
+
+  it('the log names the member, the failure and the lengths, never the stored text', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // Not JSON from its first character: V8's message then quotes the input ('"secret-ledger-name" is not valid JSON').
+    const { h, cookie } = await corrupted('ledger', { bad: 'secret-ledger-name' });
+    expect((await h.call('GET', '/api/account/state', { cookie })).status).toBe(500);
+    const line = errors.mock.calls.find((c) => c[0] === 'campaign_state row does not read back');
+    expect(line?.slice(0, 4)).toEqual(['campaign_state row does not read back', 'm1', 'SyntaxError', 18]);
+    // Every logged argument as text (an Error's own message included: JSON.stringify would read one as {}).
+    const logged = errors.mock.calls.flat().map((a) => (a instanceof Error ? `${a.name}: ${a.message}` : String(a))).join('\n');
+    expect(logged).not.toContain('secret-ledger-name');
+    errors.mockRestore();
+  });
 
   it('a retry with the same op id after the row is repaired runs (the 500 was never stored as the answer)', async () => {
     const { h, cookie } = await corrupted('brigade');
