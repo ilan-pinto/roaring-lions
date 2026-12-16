@@ -271,7 +271,8 @@ describe('what the filter does not touch', () => {
     const after = all.slice(at + 1).map((s) => /- name: ([^\n]*)/.exec(s)?.[1] ?? s);
     expect(after).toEqual(['Epoch history (append-only)']);
     const epoch = all[at + 1];
-    expect(epoch).toContain('run: pnpm --filter @lions/tools exec tsx src/ci/epoch-history-check.ts --base=');
+    // GH-2570: it runs the base's copy of the checker, written out beside the original (epoch-history-check.test.ts runs the step).
+    expect(epoch).toContain('\n          pnpm --filter @lions/tools exec tsx src/ci/.epoch-history-check.run.ts --base="$base"\n');
     expect(epoch).not.toMatch(/\n {8}if: /);
   });
   it('the required aggregate `gates` still needs every slow slice by name', () => {

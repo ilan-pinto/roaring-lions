@@ -1,9 +1,10 @@
 // GH-2278: sim-epoch.ts's history is append-only. The verdict on constructed edits of the REAL file, the CLI, a real git repository
 // (the merge-base, and a base that moved after the branch was cut), and the ci.yml step itself, run through bash with `pnpm` stubbed.
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { EPOCH_FILE, historyLines, historyVerdict, realIo, runEpochHistoryCheck, type EpochHistoryIo } from './epoch-history-check';
 
@@ -210,10 +211,19 @@ describe('on a real git repository (GH-2278)', () => {
   });
 });
 
-describe('the ci.yml step (GH-2278)', () => {
+describe('the ci.yml step (GH-2278, GH-2570)', () => {
   const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  const at = ci.split('\n').findIndex((l) => l.trim() === '- name: Epoch history (append-only)');
-  const step = ci.split('\n').slice(at, at + 4);
+  const ciLines = ci.split('\n');
+  const at = ciLines.findIndex((l) => l.trim() === '- name: Epoch history (append-only)');
+  const end = ciLines.findIndex((l, i) => i > at && l.trim() === '');
+  const step = ciLines.slice(at, end);
+  /** The step's `run:`, a block (`run: |`) dedented, or its one line. */
+  const run = ((): string => {
+    const r = step.findIndex((l) => l.trim().startsWith('run: '));
+    const first = (step[r] ?? '').trim().slice('run: '.length);
+    if (first !== '|') return first;
+    return step.slice(r + 1).map((l) => l.slice(10)).join('\n');
+  })();
 
   it('runs on every event (no `if:`), after the twin check has fetched the base', () => {
     expect(at).toBeGreaterThan(0);
@@ -221,16 +231,104 @@ describe('the ci.yml step (GH-2278)', () => {
     expect(ci.indexOf('- name: Twin check (same-PR rule)')).toBeLessThan(ci.indexOf('- name: Epoch history (append-only)'));
   });
 
-  it('hands the tool origin/<base> on a pull request and an empty base on a push (its run line, through bash, pnpm stubbed)', () => {
-    const run = step.find((l) => l.trim().startsWith('run: '))?.trim().slice('run: '.length);
-    expect(run).toBeDefined();
-    const bin = mkdtempSync(path.join(os.tmpdir(), 'epoch-step-'));
-    writeFileSync(path.join(bin, 'pnpm'), '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done\n');
-    chmodSync(path.join(bin, 'pnpm'), 0o755);
-    const argsWith = (baseRef: string): string[] =>
-      execFileSync('bash', ['-c', run ?? ''], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, BASE_REF: baseRef } }).trim().split('\n');
-    expect(argsWith('dev').at(-1)).toBe('--base=origin/dev');
-    expect(argsWith('').at(-1)).toBe('--base=');
-    expect(argsWith('dev')).toContain('src/ci/epoch-history-check.ts');
+  it('the checker imports only node: modules, so the base copy the step writes out runs on its own (GH-2570)', () => {
+    const src = readFileSync(new URL('./epoch-history-check.ts', import.meta.url), 'utf8');
+    const from = [...src.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+    expect(from.length).toBeGreaterThan(0);
+    expect(from.filter((m) => !(m ?? '').startsWith('node:'))).toEqual([]);
+    expect(src).not.toMatch(/\bimport\(/);
+  });
+
+  // GH-2570: the step on a real repository, `pnpm` stubbed to run the real tsx from `tools/`, the way `pnpm --filter @lions/tools exec`
+  // does. The case that took nine approved pull requests red: dev moved during the run, the twin check's GH-1939 fallback checked out the
+  // PR head, and a branch cut before PR 2319 has no checker in its tree (ERR_MODULE_NOT_FOUND).
+  const TSX = fileURLToPath(new URL('../../node_modules/.bin/tsx', import.meta.url));
+  const CHECKER = 'tools/src/ci/epoch-history-check.ts';
+  const checkerSrc = readFileSync(new URL('./epoch-history-check.ts', import.meta.url), 'utf8');
+  const g = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const put = (dir: string, file: string, text: string): void => { mkdirSync(path.join(dir, path.dirname(file)), { recursive: true }); writeFileSync(path.join(dir, file), text); };
+  const commitAll = (dir: string, msg: string): void => { g(dir, 'add', '-A'); g(dir, 'commit', '-q', '-m', msg); };
+  /** `pre`: a commit from before the checker (a tools/ package, the history, no checker). `dev`: the checker lands. */
+  function fixture(): string {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'epoch-step-'));
+    g(dir, 'init', '-q', '-b', 'dev');
+    g(dir, 'config', 'user.email', 'test@example.invalid');
+    g(dir, 'config', 'user.name', 'test');
+    g(dir, 'config', 'commit.gpgsign', 'false');
+    put(dir, 'tools/package.json', '{"name":"@lions/tools","private":true,"type":"module"}\n');
+    put(dir, EPOCH_FILE, real);
+    commitAll(dir, 'before the checker');
+    g(dir, 'branch', 'pre');
+    put(dir, CHECKER, checkerSrc);
+    commitAll(dir, 'the checker lands');
+    return dir;
+  }
+  const bin = mkdtempSync(path.join(os.tmpdir(), 'epoch-step-bin-'));
+  // `pnpm --filter @lions/tools exec tsx <file> <args...>`: drop the first four words and run the real tsx from tools/.
+  writeFileSync(path.join(bin, 'pnpm'), `#!/bin/sh\n[ "$1 $2 $3 $4" = "--filter @lions/tools exec tsx" ] || { echo "pnpm stub: unexpected $*" >&2; exit 98; }\nshift 4\ncd tools || exit 97\nexec "${TSX}" "$@"\n`);
+  chmodSync(path.join(bin, 'pnpm'), 0o755);
+  /** Runs the step's `run:` as Actions does (bash -eo pipefail) in `dir`, the base ref named `baseRef` (empty on a push). */
+  const step$ = (dir: string, baseRef: string): { status: number | null; out: string } => {
+    const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, BASE_REF: baseRef },
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+
+  it('a pull request cut before the checker existed, with dev moved on: runs the BASE\'s checker, green on an append, red on a rewrite', () => {
+    const dir = fixture();
+    g(dir, 'update-ref', 'refs/remotes/origin/dev', 'dev');
+    g(dir, 'checkout', '-q', '-b', 'old', 'pre'); // the PR head, as the GH-1939 fallback leaves it: no checker in the tree
+    put(dir, EPOCH_FILE, appended);
+    commitAll(dir, 'the old branch appends');
+    expect(existsSync(path.join(dir, CHECKER))).toBe(false);
+    const ok = step$(dir, 'dev');
+    expect(ok.out).not.toMatch(/ERR_MODULE_NOT_FOUND/);
+    expect(ok.out).toMatch(/running the checker from origin\/dev/);
+    expect(ok.out).toMatch(/\[epoch-history\] PASS/);
+    expect(ok.status).toBe(0);
+    expect(g(dir, 'status', '--porcelain', '-uall')).toBe(''); // the copy it wrote out is gone again (checked before the next commit, which adds everything)
+    put(dir, EPOCH_FILE, editedLast);
+    commitAll(dir, 'the old branch rewrites the last entry');
+    const bad = step$(dir, 'dev');
+    expect(bad.out).toMatch(/\[epoch-history\] FAIL/);
+    expect(bad.status).toBe(1);
+    expect(g(dir, 'status', '--porcelain', '-uall')).toBe(''); // and on a red run too
+  });
+
+  it('it is the base\'s checker that judges: a branch that weakens its own copy is still red on a rewrite', () => {
+    const dir = fixture();
+    g(dir, 'update-ref', 'refs/remotes/origin/dev', 'dev');
+    g(dir, 'checkout', '-q', '-b', 'weak', 'dev');
+    put(dir, CHECKER, "console.log('[epoch-history] PASS: weakened');\n");
+    put(dir, EPOCH_FILE, editedLast);
+    commitAll(dir, 'weaken the checker and rewrite the history');
+    const r = step$(dir, 'dev');
+    expect(r.out).not.toMatch(/weakened/);
+    expect(r.status).toBe(1);
+  });
+
+  it('a base that predates the checker (main before the promotion): the workspace copy, said out loud; and neither: a notice, not a crash', () => {
+    const dir = fixture();
+    g(dir, 'update-ref', 'refs/remotes/origin/main', 'pre');
+    g(dir, 'checkout', '-q', '-b', 'promote', 'dev');
+    put(dir, EPOCH_FILE, appended);
+    commitAll(dir, 'dev appends');
+    const ws = step$(dir, 'main');
+    expect(ws.out).toMatch(/::notice::.*origin\/main has no tools\/src\/ci\/epoch-history-check\.ts.*this pull request's own copy/);
+    expect(ws.out).toMatch(/\[epoch-history\] PASS/);
+    expect(ws.status).toBe(0);
+    g(dir, 'checkout', '-q', '-b', 'old', 'pre');
+    const none = step$(dir, 'main');
+    expect(none.out).toMatch(/::notice::epoch history check skipped: neither origin\/main nor this tree has/);
+    expect(none.status).toBe(0);
+  });
+
+  it('a push (no base): the workspace copy, which skips and says so', () => {
+    const dir = fixture();
+    const r = step$(dir, '');
+    expect(r.out).toMatch(/running the checker from the workspace/);
+    expect(r.out).toMatch(/::notice::epoch history check skipped: no pull request base/);
+    expect(r.status).toBe(0);
   });
 });
