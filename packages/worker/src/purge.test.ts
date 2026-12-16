@@ -239,3 +239,61 @@ describe('the cron runs them', () => {
     expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
   });
 });
+
+describe('GH-2487: a failed step of a purge no longer skips the deletes after it; the purge still rejects with the first error', () => {
+  /** The double, with its Nth batch call (1-based) rejecting: the heal is a purge's first batch, the first retention slice its second. */
+  function batchFails(inner: D1Like, nth: number, err: Error): D1Like {
+    let calls = 0;
+    return { prepare: (sql) => inner.prepare(sql), batch: (ss) => (++calls === nth ? Promise.reject(err) : inner.batch(ss)) };
+  }
+  /** The double, with every statement on `table` throwing when it runs. */
+  function tableFails(inner: D1Like, table: string, err: Error): D1Like {
+    const touches = new RegExp(`\\bFROM ${table}\\b`);
+    return {
+      prepare: (sql) => {
+        if (!touches.test(sql)) return inner.prepare(sql);
+        const w = { bind: () => w, run: () => Promise.reject(err), all: () => Promise.reject(err), first: () => Promise.reject(err) };
+        return w as unknown as ReturnType<D1Like['prepare']>;
+      },
+      batch: (ss) => inner.batch(ss),
+    };
+  }
+
+  it('the heal batch rejects: a players row past the retention, its account and an old orphan account are still deleted, and the purge rejects with the heal\'s error', async () => {
+    const h = setup();
+    h.player(1, NOW - EVENTS_RETENTION_MS - DAY);
+    h.account(1, NOW - EVENTS_RETENTION_MS - DAY);
+    h.account(2, NOW - EVENTS_RETENTION_MS - DAY); // an orphan
+    h.player(3, NOW - DAY); // active: kept
+    const heal = new Error('heal batch failed');
+    await expect(purgePlayers(batchFails(h.db, 1, heal), NOW)).rejects.toBe(heal);
+    expect([h.has('players', 1), h.has('accounts', 1), h.has('accounts', 2), h.has('players', 3)]).toEqual([false, false, false, true]);
+  });
+
+  it('the first retention slice rejects: the orphan delete still runs, and the purge rejects with the slice\'s error', async () => {
+    const h = setup();
+    h.player(1, NOW - EVENTS_RETENTION_MS - DAY);
+    h.account(2, NOW - EVENTS_RETENTION_MS - DAY); // an orphan
+    const slice = new Error('slice batch failed');
+    await expect(purgePlayers(batchFails(h.db, 2, slice), NOW)).rejects.toBe(slice);
+    expect([h.has('players', 1), h.has('accounts', 2)]).toEqual([true, false]);
+  });
+
+  it('the event_batch delete rejects: an old legacy events row is still deleted, and the purge rejects with that error', async () => {
+    const h = setup();
+    h.batches(3, NOW - EVENTS_RETENTION_MS - DAY);
+    h.db.raw.prepare("INSERT INTO events (type, player, session, build, t, received_at, payload) VALUES ('heartbeat', 'p', 's', 'b', 0, ?, '{}')").run(NOW - EVENTS_RETENTION_MS - DAY);
+    h.db.raw.prepare("INSERT INTO events (type, player, session, build, t, received_at, payload) VALUES ('heartbeat', 'p', 's', 'b', 0, ?, '{}')").run(NOW - DAY);
+    const gone = new Error('event_batch delete failed');
+    await expect(purgeEvents(tableFails(h.db, 'event_batch', gone), NOW)).rejects.toBe(gone);
+    expect(h.n('SELECT COUNT(*) AS n FROM events')).toBe(1);
+    expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(3);
+  });
+
+  it('when two steps fail, the purge rejects with the FIRST one\'s error', async () => {
+    const h = setup();
+    const first = new Error('event_batch first');
+    const failing = tableFails(tableFails(h.db, 'events', new Error('events second')), 'event_batch', first);
+    await expect(purgeEvents(failing, NOW)).rejects.toBe(first);
+  });
+});
