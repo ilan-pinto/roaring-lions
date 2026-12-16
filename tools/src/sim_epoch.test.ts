@@ -70,10 +70,13 @@ function jsonFiles(rel: string): string[] {
   if (!statSync(abs).isDirectory()) return rel.endsWith('.json') ? [rel] : [];
   return readdirSync(abs).sort().flatMap((f) => jsonFiles(`${rel}/${f}`));
 }
-/** Keys a mission shows and the sim never plays: its name, briefing, objective text, a trigger's label and a `say` line's text.
+/** Keys a mission shows and the sim never plays: its name, briefing, objective text, a trigger's label and a `say` line's text,
+ *  and (GH-2236) the story-voice `dispatch` and `aftermath`, the board's `hostages_place` and the deploy screen's `briefing_video`.
  *  Stripped by NAME at any depth when the value is a string (sim-guard, GH-2208 review F4): every such path is presentation today
- *  (checked against mission.schema.json); a future play field with one of these names would need a by-path strip instead. */
-const MISSION_TEXT_KEYS = new Set(['name', 'briefing', 'briefing_image', 'label', 'text']);
+ *  (checked against mission.schema.json); a future play field with one of these names would need a by-path strip instead.
+ *  The four GH-2236 names are top-level `MissionJson` fields that no code in packages/sim reads (no property access, no
+ *  destructuring; the runtime snapshot holds the mission as a `ref` row, never its text); only packages/app and packages/data do. */
+const MISSION_TEXT_KEYS = new Set(['name', 'briefing', 'briefing_image', 'label', 'text', 'dispatch', 'aftermath', 'hostages_place', 'briefing_video']);
 function stripMissionText(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stripMissionText);
   if (typeof v !== 'object' || v === null) return v;
@@ -172,6 +175,26 @@ describe('the sim epoch follows the golden pins (GH-1393 G9)', () => {
     expect(contentPin({ ...files, 'data/units/kdf/zz_new.json': { id: 'zz_new' } })).not.toBe(base);
     // Key order and formatting are not a change (the files are parsed and written canonically).
     expect(contentPin(Object.fromEntries(Object.entries(files).reverse()))).toBe(base);
+  });
+
+  it('the content pin ignores a mission\'s display-only lines (GH-2236) and still reads a wave\'s count', () => {
+    const files = shippedFiles();
+    const base = contentPin(files);
+    // Mina Sahil IV authors all three display-only lines and a wave with counts, so one file exercises both halves.
+    const mission = 'data/missions/mina_sahil_4_clearance.json';
+    type Ms = { dispatch?: string; aftermath?: string; hostages_place?: string; briefing_video?: string; enemy: { waves: { units: { count: number }[] }[] } };
+    const shipped = files[mission] as Ms;
+    for (const k of ['dispatch', 'aftermath', 'hostages_place'] as const) expect(typeof shipped[k], `${mission} authors ${k}`).toBe('string');
+    // A copy-only edit to each display-only line leaves the pin, so a dispatch or aftermath rewrite needs no epoch record.
+    for (const k of ['dispatch', 'aftermath', 'hostages_place', 'briefing_video'] as const) {
+      const ms = structuredClone(shipped);
+      ms[k] = `${ms[k] ?? ''} (reworded)`;
+      expect(contentPin({ ...files, [mission]: ms }), k).toBe(base);
+    }
+    // ...but one more body in one wave is play, and moves it.
+    const mw = structuredClone(shipped);
+    mw.enemy.waves[0].units[0].count += 1;
+    expect(contentPin({ ...files, [mission]: mw })).not.toBe(base);
   });
 
   it('the epoch is a positive integer and is the one the record holds', () => {

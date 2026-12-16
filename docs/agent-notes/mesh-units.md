@@ -796,6 +796,7 @@ assertion that it STILL fails: the day its art lands the assertion goes red and 
 list compare the exact set). Adding a name is a design call. When you fix a team, delete its rows and give it a `HOLDS` entry
 (G3), and expect its G1 / G4 rows to be the first to go. The shared readers live in `mesh_figures.ts` and `mesh_hand_gates.ts`,
 which register no tests: a test file that exports a helper re-registers its tests in every importer.
+`tools/src/no-test-imports.test.ts` refuses a static import, re-export or literal `import()` of a test file, tracked or not yet added (GH-2411).
 
 `rebindVertices` makes the constructed failing input (a copy of a file with one bone's vertices moved to another); it throws
 if it moved nothing, so a mutation cannot silently be the shipped file.
