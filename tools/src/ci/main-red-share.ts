@@ -4,7 +4,7 @@
 //
 // Reads the workflow's runs through `gh api` (REST; GraphQL is not used), one query per UTC day (a filtered query is capped at 1,000 results), counts the runs that FINISHED on main, and prints one line:
 //
-//   CI red share on main, 7 days to 2026-11-15: 2 of 31 finished `ci` runs red (6.5%; target under 3%).
+//   CI red share on main, 7 days to 2026-11-15: 2 of 31 finished `ci` runs red (6.5%; target under 3%, over).
 //
 // What counts. A run is RED when its conclusion is `failure` or `timed_out`, GREEN when it is `success`. A `cancelled` or `skipped` run is
 // neither (a superseded push is not a verdict), and a run still in progress has no conclusion yet. The share is red / (red + green).
