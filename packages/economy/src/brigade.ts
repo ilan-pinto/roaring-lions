@@ -23,6 +23,7 @@
 import { BRANCHES_OPEN } from '@lions/data';
 import type { RoarWallet } from './wallet';
 import {
+  inheritedKey,
   isPick,
   migrateLegacy,
   migratePicks,
@@ -137,9 +138,11 @@ function migrateUpgrades(raw: unknown): Record<string, Record<string, number>> {
   if (raw === null || typeof raw !== 'object') return {};
   const out: Record<string, Record<string, number>> = {};
   for (const [unit, tracks] of Object.entries(raw as Record<string, unknown>)) {
-    if (tracks === null || typeof tracks !== 'object') continue;
+    // GH-2557: `__proto__` here would set the result's prototype, and `constructor` would become an own key that a later
+    // `??=` reads as the Object function (`inheritedKey`).
+    if (inheritedKey(unit) || tracks === null || typeof tracks !== 'object') continue;
     const t: Record<string, number> = {};
-    for (const [track, tier] of Object.entries(tracks as Record<string, unknown>)) if (isNonNegInt(tier)) t[track] = tier;
+    for (const [track, tier] of Object.entries(tracks as Record<string, unknown>)) if (isNonNegInt(tier) && !inheritedKey(track)) t[track] = tier;
     out[unit] = t;
   }
   return out;

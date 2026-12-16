@@ -185,10 +185,10 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     expect(next, w.meter.log.join('\n')).toBe(40);
   });
 
-  it('GH-1530: one member whose delete always fails, among 39 good ones: two runs delete nobody, the third records it alone, the fourth deletes the 39; every run under 50', async () => {
+  it('GH-1530: one member whose delete always fails, among 39 good ones: two runs delete nobody, the bisection (GH-2275) isolates it and records it alone, the next run deletes the 39; every run under 50', async () => {
     // Every telemetry backlog at its worst as well, so the account fallback is metered against a full run, not an idle one.
     const w = await world({ ...WORST, idleMembers: 0, deadTombstones: 0, liveTombstones: DUE_MEMBERS_MAX });
-    // 'zlive0' sorts first on the tombstone page and every day is the same, so live0 is the oldest queued: the first one tried alone.
+    // 'zlive0' sorts first on the tombstone page and every day is the same, so live0 is the oldest queued: in every older half.
     w.acc.exec("CREATE TRIGGER stuck BEFORE DELETE ON member WHEN OLD.id = 'live0' BEGIN SELECT RAISE(ABORT, 'stuck member'); END");
     const live = () => (w.acc.prepare("SELECT COUNT(*) AS n FROM member WHERE id LIKE 'live%'").get() as { n: number }).n;
     const shared = (log: string[]) => log.filter((s) => / batch\(19\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\), /.test(s)).length;
@@ -204,17 +204,25 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
       expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
       runs.push({ n: w.meter.n, live: live(), shared: shared(w.meter.log), alone: alone(w.meter.log), union: union(w.meter.log), threw });
     };
-    for (let i = 0; i < 4; i++) await once();
+    for (let i = 0; i < 9; i++) await once();
     expect(runs.map((r) => [r.live, r.shared, r.alone, r.threw])).toEqual([
       [40, 1, 0, true], // the shared batch of 40 fails
       [40, 1, 0, true], // again: the threshold (2)
+      [40, 1, 0, true], // the bisection: the older 20 (live0 among them) fail as one batch
+      [40, 1, 0, true], // 10
+      [40, 1, 0, true], // 5
+      [40, 1, 0, true], // 3
+      [40, 1, 0, true], // 2
       [40, 0, 1, true], // live0 alone: it fails, and is recorded
       [1, 1, 0, true], // the 39 in one shared batch; live0 is left out, and the run still fails so it is seen
     ]);
     for (const r of runs) expect(r.n).toBeLessThan(LIMIT);
-    // The alone run costs what a shared run does (one 19-statement batch): the fallback adds KV calls, never a D1 statement.
-    expect(runs.map((r) => r.n)).toEqual([47, 43, 43, 43]);
-    expect(runs.map((r) => r.union)).toEqual([0, 0, 0, 1]); // run 4 has a record: its existence check rode the idle select
+    // A half and an alone run cost what a shared run does (one 19-statement batch): the fallback adds KV calls, never a D1 statement.
+    // The fall from 43 to 40 at run 5 is the telemetry backlogs draining (40 = a quiet day's 20, the batch's 19, one listing page).
+    expect(runs.map((r) => r.n)).toEqual([47, 43, 43, 43, 40, 40, 40, 40, 40]);
+    // From run 2 the carry (GH-2275 B1: the members of the failed batches) is checked for existence, and from run 9 the record too: both
+    // ride the idle select, so it stays ONE statement.
+    expect(runs.map((r) => r.union)).toEqual([0, 1, 1, 1, 1, 1, 1, 1, 1]);
     expect(w.acc.prepare("SELECT id FROM member WHERE id LIKE 'live%'").all()).toEqual([{ id: 'live0' }]);
     expect(await w.kv.get('tomb:zlive0')).not.toBeNull(); // its deletion is still on record
     expect(await w.tombs('tomb:zlive')).toBe(DUE_MEMBERS_MAX); // the 39 keep theirs too: dead ones, for `gone`
@@ -228,14 +236,14 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     } finally {
       vi.useRealTimers();
     }
-    expect(runs[4]).toMatchObject({ live: 1, shared: 0, alone: 1, union: 1, threw: true });
-    expect(runs[4]?.n).toBe(40);
+    expect(runs[9]).toMatchObject({ live: 1, shared: 0, alone: 1, union: 1, threw: true });
+    expect(runs[9]?.n).toBe(40);
     // The way out, metered: live0's rows go by another path (the route), and the next run is green and drops the record.
     w.acc.exec('DROP TRIGGER stuck');
     w.acc.exec("DELETE FROM member WHERE id = 'live0'");
     await once();
-    expect(runs[5]).toMatchObject({ live: 0, shared: 0, alone: 0, union: 1, threw: false });
-    expect(runs[5]?.n).toBe(21); // the backlogs are drained by now: a quiet day (20) plus one page of the 40 dead tombstones
+    expect(runs[10]).toMatchObject({ live: 0, shared: 0, alone: 0, union: 1, threw: false });
+    expect(runs[10]?.n).toBe(21); // the backlogs are drained by now: a quiet day (20) plus one page of the 40 dead tombstones
     expect(await w.kv.get('reconcile:failing')).toBeNull();
   });
 
@@ -403,6 +411,60 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
         const keys = (db.prepare('SELECT key FROM rate_day ORDER BY key').all() as { key: string }[]).map((r) => r.key);
         expect(keys, `${pass} pass, ${name}: the two-day-old counter goes, yesterday's stays`).toEqual(['young']);
       }
+    }
+  });
+});
+
+describe('GH-2486: every failed sweep of a pass is logged by name; two or more fail the run with all of them', () => {
+  const NONE: Seeds = { feedback: 0, eventBatches: 0, legacyEvents: 0, players: 0, idleMembers: 0, deadTombstones: 0, liveTombstones: 0 };
+  const caught = async (p: Promise<unknown>): Promise<unknown> => p.then(() => 'resolved', (e: unknown) => e);
+
+  it('two sweeps reject: two console.error lines, each naming its sweep, and an AggregateError of both reasons; the other sweeps still ran', async () => {
+    const w = await world({ ...NONE, feedback: 3 });
+    w.tel.exec('DROP TABLE match_desync');
+    w.tel.exec('DROP TABLE match_snap_mismatch');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const err = await caught(runCronPass(w.env, NOW, 'main'));
+      expect(err).toBeInstanceOf(AggregateError);
+      const reasons = (err as AggregateError).errors.map((e: unknown) => (e as Error).message);
+      expect(reasons).toHaveLength(2);
+      expect(reasons[0]).toMatch(/no such table: match_desync/);
+      expect(reasons[1]).toMatch(/no such table: match_snap_mismatch/);
+      expect((err as Error).message).toMatch(/^cron: 2 sweeps failed -- purgeDesyncs: .*match_desync.*; purgeSnapMismatches: .*match_snap_mismatch/);
+      expect(logged).toHaveBeenCalledTimes(2);
+      expect(logged.mock.calls.map((c) => c[0])).toEqual(['cron: purgeDesyncs failed', 'cron: purgeSnapMismatches failed']);
+      expect(logged.mock.calls[0]?.[1]).toBe((err as AggregateError).errors[0]);
+      expect(w.left().feedback, 'the feedback purge ran beside the failures').toBe(0);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('one sweep rejects: the run rejects with that reason itself, not an AggregateError, logged once', async () => {
+    const w = await world(NONE);
+    w.tel.exec('DROP TABLE match_desync');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const err = await caught(runCronPass(w.env, NOW, 'main'));
+      expect(err).not.toBeInstanceOf(AggregateError);
+      expect((err as Error).message).toMatch(/no such table: match_desync/);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0]?.[0]).toBe('cron: purgeDesyncs failed');
+      expect(logged.mock.calls[0]?.[1]).toBe(err);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('no sweep rejects: nothing is logged and the run resolves', async () => {
+    const w = await world(NONE);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(runCronPass(w.env, NOW, 'main')).resolves.toBeUndefined();
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
     }
   });
 });

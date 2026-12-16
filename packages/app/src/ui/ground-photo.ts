@@ -31,7 +31,9 @@ export function withGroundPhoto(r: GroundPhotoSource, px: number, isDisposed: ()
     then(photo);
     return;
   }
-  void r.captureGroundAlbedoAsync(px).then(topDown, failed).then((photo) => {
+  // GH-2492: `.catch` after `topDown`, not `then`'s second argument, so a throw in the conversion (`new ImageData` refuses a
+  // zero-width or mis-sized readback) takes the same warning-and-null path as a failed capture, never an unhandled rejection.
+  void r.captureGroundAlbedoAsync(px).then(topDown).catch(failed).then((photo) => {
     if (isDisposed()) return;
     then(photo);
   });

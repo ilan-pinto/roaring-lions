@@ -2,7 +2,8 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { markerOf, planHeartbeat, skipReason, type HeartbeatPr } from '../../factory/heartbeat.mjs';
+import { CI_WAIT_TAIL, UNLABELED_REASON } from '../../factory/gatekeeper.mjs';
+import { gatekeeperLastWord, markerOf, planHeartbeat, skipReason, withdrawnMarkerOf, withdrawnSkipReason, type HeartbeatComment, type HeartbeatPr } from '../../factory/heartbeat.mjs';
 
 const NOW = Date.parse('2026-11-25T12:00:00Z');
 const SHA = 'a'.repeat(40);
@@ -61,14 +62,127 @@ describe('skipReason: never on main, never on a PR held on purpose', () => {
     expect(skipReason(pr({ labels: [] }))).toBe('no factory:approved label');
     expect(skipReason(pr({ labels: ['factory:approved', 'parked'] }))).toBe('blocking label parked');
     expect(skipReason(pr({ user: 'github-actions[bot]' }))).toBe('held: bot author');
-    expect(skipReason(pr({ title: 'tools: x (HOLD FOR LEAD)' }))).toBe('held: title holds it');
-    expect(skipReason(pr({ title: 'HOLD FOR LEAD: x' }))).toBe('held: title says HOLD FOR LEAD; title holds it');
-    expect(skipReason(pr({ title: 'PARKED: x' }))).toBe('held: title holds it');
-    expect(skipReason(pr({ title: 'next release: x' }))).toBe('held: title holds it');
-    expect(skipReason(pr({ title: 'tools: parked work' }))).toBe('held: title holds it');
+    expect(skipReason(pr({ title: 'tools: x (HOLD FOR LEAD)' }))).toBe('held: title says HOLD FOR LEAD or NEXT RELEASE');
+    expect(skipReason(pr({ title: 'HOLD FOR LEAD: x' }))).toBe('held: title says HOLD FOR LEAD or NEXT RELEASE');
+    expect(skipReason(pr({ title: 'PARKED: x' }))).toBe('held: title says PARKED');
+    expect(skipReason(pr({ title: 'next release: x' }))).toBe('held: title says HOLD FOR LEAD or NEXT RELEASE');
+    expect(skipReason(pr({ title: 'tools: parked work' }))).toBe('held: title says PARKED');
   });
   it('and skips them in the plan', () => {
     expect(plan([pr({ base: 'main' }), pr({ number: 8, head: 'main' }), pr({ number: 9, labels: [] })])).toEqual([]);
+  });
+});
+
+describe('an approval withdrawn only because CI was still running (GH-2406)', () => {
+  const APP = 'lions-gatekeeper[bot]';
+  // The gatekeeper's refusal as it posts it (marker, "Not merged.", the verdict's reasons, the tail), written out.
+  const STILL_RUNNING =
+    '<!-- factory-gatekeeper:disabled -->\nNot merged. visual is still running. memory is still running. The factory:approved label was removed: the steward labels the PR again once CI is finished and green.';
+  const RED_CI =
+    '<!-- factory-gatekeeper:disabled -->\nNot merged. visual failed. The factory:approved label was removed: the steward labels the PR again once CI is finished and green.';
+  const HOLD_TITLE =
+    '<!-- factory-gatekeeper:disabled -->\nNot merged. The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it. The factory:approved label was removed.';
+  // The gatekeeper's other disabled comment, which quotes GitHub's own words: it may say "still running" with no tail.
+  const GITHUB_REFUSED = '<!-- factory-gatekeeper:disabled -->\nGitHub refused the merge: Required status check "visual" is still running.';
+  // What the gatekeeper posts on the `unlabeled` event its own unlabel fires: it follows every CI refusal (PR 1774).
+  const ECHO = '<!-- factory-gatekeeper:disabled -->\nNot merged. The factory:approved label was removed, so auto-merge is turned off.';
+  const MOVED_HEAD =
+    '<!-- factory-gatekeeper:disabled -->\nNot merged. New commits were pushed after approval, so the PR needs a fresh review. The factory:approved label was removed.';
+  const said = (body: string, at = '2026-11-25T09:30:00Z', login = APP): HeartbeatComment => ({ user: { login }, body, created_at: at });
+  // The head's checks: started before the refusal (09:30), all green since 10:30, so green for 90 minutes at NOW.
+  const checks = [
+    { status: 'completed', conclusion: 'success', started_at: '2026-11-25T09:00:00Z', completed_at: '2026-11-25T10:00:00Z' },
+    { status: 'completed', conclusion: 'success', started_at: '2026-11-25T09:05:00Z', completed_at: '2026-11-25T10:30:00Z' },
+  ];
+  const withdrawn = (over: Partial<HeartbeatPr> = {}) => pr({ labels: ['lane:A'], checks, ...over });
+  const planW = (p: HeartbeatPr, comments: HeartbeatComment[], greenMin?: number) =>
+    planHeartbeat({ prs: [p], markersByPr: {}, commentsByPr: { [p.number]: comments }, nowMs: NOW, greenMin });
+
+  it('the qualifying case gets one comment, with its own marker for the PR and head', () => {
+    const out = planW(withdrawn(), [said('looks good', '2026-11-25T09:10:00Z', 'someone'), said(STILL_RUNNING)]);
+    expect(out.map((c) => c.number)).toEqual([7]);
+    expect(out[0].marker).toBe(`<!-- factory-steward-heartbeat:ci-withdrawn:pr=7:sha=${SHA} -->`);
+    expect(withdrawnMarkerOf(7, SHA)).toBe(out[0].marker);
+    expect(out[0].body.startsWith(out[0].marker)).toBe(true);
+    expect(out[0].body).toContain('green for 90 minutes');
+    expect(out[0].body).toContain('the approval can be applied again');
+    expect(out[0].body).toContain('_Generated by [Claude Code](https://claude.ai/code)_');
+  });
+
+  it('the refusal followed by its own unlabel echo, as the gatekeeper really posts it, still qualifies', () => {
+    expect(planW(withdrawn(), [said(STILL_RUNNING), said(ECHO, '2026-11-25T09:33:00Z')]).length).toBe(1);
+  });
+
+  it('an echo after anything but a CI refusal is the last word, and gets nothing', () => {
+    expect(planW(withdrawn(), [said(RED_CI), said(ECHO, '2026-11-25T09:33:00Z')])).toEqual([]);
+    expect(planW(withdrawn(), [said(ECHO, '2026-11-25T09:33:00Z')])).toEqual([]);
+    // As a last word, the echo stands unless a CI refusal is right before it.
+    expect(gatekeeperLastWord([said(RED_CI), said(ECHO, '2026-11-25T09:33:00Z')], APP)?.body).toBe(ECHO);
+    expect(gatekeeperLastWord([said(STILL_RUNNING), said(ECHO, '2026-11-25T09:33:00Z')], APP)?.body).toBe(STILL_RUNNING);
+    // A later word after the echo (a relabel refused for a hold) supersedes the refusal.
+    expect(planW(withdrawn(), [said(STILL_RUNNING), said(ECHO, '2026-11-25T09:33:00Z'), said(HOLD_TITLE, '2026-11-25T09:40:00Z')])).toEqual([]);
+  });
+
+  it("the tail and the echo it matches are the gatekeeper's own", () => {
+    expect(CI_WAIT_TAIL).toBe(' The factory:approved label was removed: the steward labels the PR again once CI is finished and green.');
+    expect(UNLABELED_REASON).toBe('The factory:approved label was removed, so auto-merge is turned off.');
+  });
+
+  it('a refusal for any other reason gets nothing', () => {
+    expect(planW(withdrawn(), [said(RED_CI)])).toEqual([]);
+    expect(planW(withdrawn(), [said(HOLD_TITLE)])).toEqual([]);
+    expect(planW(withdrawn(), [said(MOVED_HEAD)])).toEqual([]);
+    expect(planW(withdrawn(), [said(GITHUB_REFUSED)])).toEqual([]);
+    expect(planW(withdrawn(), [])).toEqual([]);
+  });
+
+  it("only the gatekeeper app's LAST word counts, and only the app's", () => {
+    // A later gatekeeper comment of another kind supersedes the refusal.
+    expect(planW(withdrawn(), [said(STILL_RUNNING), said(MOVED_HEAD, '2026-11-25T09:40:00Z')])).toEqual([]);
+    // The same text from anyone else is not the gatekeeper's word.
+    expect(planW(withdrawn(), [said(STILL_RUNNING, '2026-11-25T09:30:00Z', 'someone')])).toEqual([]);
+    // An ordinary person's comment after the refusal does not supersede it.
+    expect(planW(withdrawn(), [said(STILL_RUNNING), said('any news?', '2026-11-25T09:45:00Z', 'someone')]).length).toBe(1);
+  });
+
+  it('a push after the refusal gets nothing: every check of the head started after it', () => {
+    const pushed = [
+      { status: 'completed', conclusion: 'success', started_at: '2026-11-25T09:31:00Z', completed_at: '2026-11-25T10:00:00Z' },
+      { status: 'completed', conclusion: 'success', started_at: '2026-11-25T09:32:00Z', completed_at: '2026-11-25T10:30:00Z' },
+    ];
+    expect(planW(withdrawn({ checks: pushed }), [said(STILL_RUNNING)])).toEqual([]);
+  });
+
+  it('a hold gets nothing: a blocking label, a held title, a bot author', () => {
+    expect(planW(withdrawn({ labels: ['factory:blocked'] }), [said(STILL_RUNNING)])).toEqual([]);
+    expect(planW(withdrawn({ labels: ['parked'] }), [said(STILL_RUNNING)])).toEqual([]);
+    expect(planW(withdrawn({ title: 'tools: a thing [HOLD FOR LEAD: copy]' }), [said(STILL_RUNNING)])).toEqual([]);
+    expect(planW(withdrawn({ title: 'NEXT RELEASE: a thing' }), [said(STILL_RUNNING)])).toEqual([]);
+    expect(planW(withdrawn({ user: 'github-actions[bot]' }), [said(STILL_RUNNING)])).toEqual([]);
+  });
+
+  it('not into main, not a draft, not with factory:approved (the approved heartbeat covers that)', () => {
+    expect(planW(withdrawn({ base: 'main' }), [said(STILL_RUNNING)])).toEqual([]);
+    expect(planW(withdrawn({ draft: true }), [said(STILL_RUNNING)])).toEqual([]);
+    const approved = planW(withdrawn({ labels: ['factory:approved'] }), [said(STILL_RUNNING)]);
+    expect(approved.map((c) => c.marker)).toEqual([markerOf(7, SHA)]);
+    expect(withdrawnSkipReason(withdrawn({ labels: ['factory:approved'] }))).toBe('carries factory:approved');
+    expect(withdrawnSkipReason(withdrawn())).toBeNull();
+  });
+
+  it('not before green-min, nor while CI is unfinished or red', () => {
+    expect(planW(withdrawn(), [said(STILL_RUNNING)], 120)).toEqual([]);
+    const running = [checks[0], { status: 'in_progress', conclusion: null, started_at: '2026-11-25T09:05:00Z', completed_at: null }];
+    expect(planW(withdrawn({ checks: running }), [said(STILL_RUNNING)])).toEqual([]);
+    const red = [checks[0], { status: 'completed', conclusion: 'failure', started_at: '2026-11-25T09:05:00Z', completed_at: '2026-11-25T10:30:00Z' }];
+    expect(planW(withdrawn({ checks: red }), [said(STILL_RUNNING)])).toEqual([]);
+  });
+
+  it('a second run posts nothing: the marker dedupes, and a new head may get its own', () => {
+    const first = planW(withdrawn(), [said(STILL_RUNNING)]);
+    expect(first.length).toBe(1);
+    expect(planW(withdrawn(), [said(STILL_RUNNING), said(first[0].body, '2026-11-25T12:00:00Z', 'github-actions[bot]')])).toEqual([]);
+    expect(planW(withdrawn(), [said(STILL_RUNNING), said(withdrawnMarkerOf(7, 'b'.repeat(40)), '2026-11-25T12:00:00Z', 'github-actions[bot]')]).length).toBe(1);
   });
 });
 
