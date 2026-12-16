@@ -1,6 +1,6 @@
 // GH-2378: the flow-field peak tracker, on literal series. Every expected value is typed out.
 import { describe, expect, it } from 'vitest';
-import { notePeak, peakOf } from './flowfield-peak';
+import { notePeak, peakOf, rebuildSummary } from './flowfield-peak';
 
 describe('peakOf (GH-2378)', () => {
   it('peak 9 at tick 40: the first tick to hold the largest count, not a later tick that holds it again', () => {
@@ -25,5 +25,13 @@ describe('peakOf (GH-2378)', () => {
     expect(notePeak({ peak: 4, tick: 7 }, 4, 9)).toEqual({ peak: 4, tick: 7 });
     expect(notePeak({ peak: 4, tick: 7 }, 5, 9)).toEqual({ peak: 5, tick: 9 });
     expect(notePeak({ peak: 4, tick: 7 }, 3, 9)).toEqual({ peak: 4, tick: 7 });
+  });
+});
+
+describe('rebuildSummary (GH-2432)', () => {
+  it('count, median, and how many inside 20 and 100 ticks (1 s and 5 s), from literal delays', () => {
+    expect(rebuildSummary([120, 3, 20, 21, 100, 101])).toEqual({ n: 6, median: 60.5, within1s: 2, within5s: 4 });
+    expect(rebuildSummary([7, 400, 2])).toEqual({ n: 3, median: 7, within1s: 2, within5s: 2 });
+    expect(rebuildSummary([])).toEqual({ n: 0, median: null, within1s: 0, within5s: 0 });
   });
 });
