@@ -20,13 +20,14 @@ const dani = { tester: 'dani' };
 
 const EVENTS: Ev[] = [
   // Breach: four starts; three wins (ticks 3600, 6000, 7200: an odd count, median 6000 ticks = 5 minutes) and two
-  // losses whose causes tie 1-1 (objective:evac first, so it is the top cause); ROE 80, 60, 100, 40, 20 (mean 60).
+  // losses whose causes tie 1-1: wiped is seen first and sorts after objective:evac by name, so the earliest event, not
+  // the name, makes wiped the top cause; ROE 80, 60, 100, 40, 20 (mean 60).
   start('a', B, dani), start('b', B, dani), start('c', B), start('d', B),
   end('a', B, { result: 'victory', tick: 6000, roe: 80 }, dani),
   end('b', B, { result: 'victory', tick: 7200, roe: 60 }, dani),
   end('c', B, { result: 'victory', tick: 3600, roe: 100 }),
-  end('d', B, { result: 'defeat', cause: 'objective:evac', tick: 900, roe: 40 }),
-  end('e', B, { result: 'defeat', cause: 'wiped', tick: 950, roe: 20 }),
+  end('d', B, { result: 'defeat', cause: 'wiped', tick: 900, roe: 40 }),
+  end('e', B, { result: 'defeat', cause: 'objective:evac', tick: 950, roe: 20 }),
   failed('d', B, 'evac_settlements'), failed('d', B, 'evac_settlements'), failed('a', B, 'hold', dani),
   // Recon: two starts, two wins (ticks 2400 and 4800: an even count, median (2 + 4) / 2 = 3 minutes), ROE 90 and 70.
   start('f', R), start('g', R),
@@ -51,7 +52,7 @@ const EVENTS: Ev[] = [
 describe('missions (GH-2479)', () => {
   it('per mission: attempts, wins, win rate, median win minutes (odd and even), the top cause of a tie, mean ROE, the most failed objective', async () => {
     expect(await missions(seedEvents(EVENTS), all)).toEqual([
-      { mission: B, attempts: 4, wins: 3, winRate: 0.6, medianWinMinutes: 5, targetMinutes: 5, topCause: 'objective:evac', meanRoe: 60, mostFailedObjective: 'evac_settlements' },
+      { mission: B, attempts: 4, wins: 3, winRate: 0.6, medianWinMinutes: 5, targetMinutes: 5, topCause: 'wiped', meanRoe: 60, mostFailedObjective: 'evac_settlements' },
       { mission: R, attempts: 2, wins: 2, winRate: 1, medianWinMinutes: 3, targetMinutes: 7, topCause: null, meanRoe: 80, mostFailedObjective: null },
       { mission: F, attempts: 1, wins: 0, winRate: 0, medianWinMinutes: null, targetMinutes: 7, topCause: 'wiped', meanRoe: 12, mostFailedObjective: null },
     ]);
@@ -68,6 +69,9 @@ describe('missions (GH-2479)', () => {
     await missions(r.db, all);
     expect(r.reads.length).toBe(3);
     for (const x of r.reads) expect(x.rows, x.sql).toBeLessThanOrEqual(8);
+    // The median read keeps the middle wins alone: breach's one of three, recon's two of two, clearance's one of one (all
+    // six wins would pass the bound above and leave every median unchanged).
+    expect(r.reads.find((x) => x.sql.includes('ROW_NUMBER() OVER (PARTITION BY mission ORDER BY json_extract'))?.rows).toBe(4);
   });
 });
 
