@@ -263,6 +263,10 @@ describe('the pairing guard (exit 2)', () => {
   it('refuses a different seat table or cap, no cells, no games, and a cell twice', () => {
     expect(gate(input({ baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, { rules: 'default' }) }] })).code).toBe(2);
     expect(gate(input({ baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, { capSeconds: 300 }) }] })).code).toBe(2);
+    // GH-2298: a file played under the aircraft-only rule does not pair with one played without it.
+    const mixedAir = gate(input({ baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, { airOnly: true }) }] }));
+    expect(mixedAir.code).toBe(2);
+    expect(mixedAir.faults.join('\n')).toContain('aircraft-only rule');
     expect(gate(input({ baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, { cells: [] }) }], armA: [{ name: 'arm-a', file: file(KEY, ok.arm, FORMED.both, { cells: [] }) }] })).code).toBe(2);
     const noGames = file(KEY, [], null);
     expect(gate(input({ baseA: [{ name: 'base-a', file: noGames }], armA: [{ name: 'arm-a', file: file(KEY, [], FORMED.both) }] })).code).toBe(2);

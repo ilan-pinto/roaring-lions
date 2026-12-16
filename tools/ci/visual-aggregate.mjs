@@ -12,7 +12,7 @@
 //
 //   node tools/ci/visual-aggregate.mjs group --shard=<k> --total=<N>                 prints group k as id,id,...
 //   node tools/ci/visual-aggregate.mjs record --log=<f> --exit=<code> --shard=<k> --total=<N> --out=<f>
-//   node tools/ci/visual-aggregate.mjs check --records-dir=<dir> [--draft=true]      (env NEEDS_JSON = toJSON(needs))
+//   node tools/ci/visual-aggregate.mjs check --records-dir=<dir> [--draft=true] [--frame=false]   (env NEEDS_JSON = toJSON(needs))
 //
 // `check` is red unless every slice succeeded AND every shard 1..N wrote a record that:
 //   - ran exactly the scenarios of its group (a shard that ran something else, or nothing, is red);
@@ -21,13 +21,18 @@
 // The one soft case is the gate's exit 3, "no baseline for this capture environment": every shard shares one environment,
 // so it is soft (green, with the warning each shard already wrote) only when EVERY shard says it. Shards that disagree
 // about whether a baseline exists are red.
+//
+// GH-2546 round 3 (the lead, 16 Dec): a pull request that changes nothing that can change a frame skips the slices (ci.yml's
+// `changes` job, its `visual` output). `check --frame=false` says so, and is green when every slice is present in `needs` and
+// none failed or was cancelled (skipped or success), with no records required. Only exactly `false` does this: absent or
+// `true` is the full check, and any other value is a usage error (exit 2). A draft (`--draft=true`) is red whatever --frame says.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { decideDraft, draftFlag, isEntry } from './gates-aggregate.mjs';
 
 export const SHARDS_PATH = new URL('./visual-shards.json', import.meta.url);
 
-/** The slices `visual` must `need`. tools/src/ci/visual-aggregate.test.ts pins this against ci.yml's `needs:` list. */
+/** The slices `visual` must `need` (with `changes`, for --frame). tools/src/ci/visual-aggregate.test.ts pins this against ci.yml's `needs:` list. */
 export const SLICES = ['visual-scenes', 'visual-engines', 'visual-routes'];
 
 export const EXIT_OK = 0;
@@ -171,9 +176,16 @@ function main(argv) {
       console.error(`::error::--draft must be true or false, not "${arg(argv, 'draft')}"`);
       return 2;
     }
+    const frame = frameFlag(argv);
+    if (frame === null) {
+      console.error(`::error::--frame must be true or false, not "${arg(argv, 'frame')}"`);
+      return 2;
+    }
     const v = draft
       ? { ...decideDraft({ needs, slices: SLICES }), noBaseline: false }
-      : decide({ needs, records: readRecords(arg(argv, 'records-dir') ?? 'visual-records'), groups: readGroups() });
+      : !frame
+        ? { ...decideNoFrame({ needs, slices: SLICES }), noBaseline: false }
+        : decide({ needs, records: readRecords(arg(argv, 'records-dir') ?? 'visual-records'), groups: readGroups() });
     for (const line of v.summary) console.log(line);
     if (v.ok && v.noBaseline) console.log('::warning::every visual-scenes shard found no baseline for this runner, so nothing was compared (see the shards).');
     for (const p of v.problems) console.error(`::error::${p}`);
@@ -181,6 +193,31 @@ function main(argv) {
   }
   console.error('usage: visual-aggregate.mjs group|record|check ...');
   return 2;
+}
+
+/**
+ * The verdict on a ready pull request that changes nothing that can change a frame, whose slices skipped by design: green when
+ * every slice is present in `needs` with result skipped or success. A failed, cancelled or missing slice is red.
+ */
+export function decideNoFrame({ needs, slices = SLICES }) {
+  const problems = [];
+  const summary = ['this pull request changes nothing that can change a frame (ci.yml `changes`, output `visual`): the slices did not run'];
+  for (const id of slices) {
+    const result = needs && needs[id] ? needs[id].result : undefined;
+    summary.push(`${id}: ${result ?? 'MISSING'}`);
+    if (result !== 'skipped' && result !== 'success') problems.push(`${id}: ${result ?? 'missing from needs'} (skipped or success expected when no frame path changed)`);
+  }
+  return { ok: problems.length === 0, problems, summary };
+}
+
+/** The `--frame=` flag: false only for exactly `false`; absent or `true` is true; anything else is null (a usage error). */
+export function frameFlag(argv) {
+  const hit = argv.find((a) => a.startsWith('--frame='));
+  if (hit === undefined) return true;
+  const v = hit.slice('--frame='.length);
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  return null;
 }
 
 if (isEntry(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));

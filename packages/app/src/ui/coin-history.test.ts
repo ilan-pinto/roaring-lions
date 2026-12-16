@@ -145,6 +145,40 @@ describe('paging (D7)', () => {
     expect(retry?.hidden).toBe(true);
   });
 
+  it('GH-2489: a 200 with no rows array, or no cursor-or-null next, shows Retry and the needs-connection line, never a throw', async () => {
+    const seen: unknown[] = [];
+    const on = (e: unknown): void => void seen.push(e);
+    process.on('unhandledRejection', on);
+    try {
+      for (const bad of [null, {}, { rows: 'x', next: null }, { rows: [] }, { rows: [], next: 7 }]) {
+        const asked: (string | undefined)[] = [];
+        const box = coinHistory({
+          load: async (b) => (asked.push(b), asked.length === 1 ? ({ ok: true, status: 200, body: bad } as unknown as CallResult<CoinsView>) : okPage([earn(10, 'welcome')], null)),
+          names,
+          isDisposed: () => false,
+        });
+        document.body.appendChild(box);
+        await flush();
+        const retry = box.querySelector<HTMLButtonElement>('.rl-profile__coin-retry');
+        expect(retry?.hidden).toBe(false);
+        expect(retry?.disabled).toBe(false);
+        expect(box.querySelector('.rl-profile__coin-status')?.textContent).toBe(t('profile.coins.needsConnection'));
+        expect(box.querySelectorAll('tbody tr').length).toBe(0);
+        // A well-formed page after Retry still renders its rows.
+        retry?.click();
+        await flush();
+        expect(asked).toEqual([undefined, undefined]);
+        expect(box.querySelectorAll('tbody tr').length).toBe(1);
+        expect(retry?.hidden).toBe(true);
+        box.remove();
+      }
+      await new Promise((res) => setTimeout(res, 5));
+      expect(seen).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', on);
+    }
+  });
+
   it('ignores a late answer after the screen was disposed', async () => {
     let gone = false;
     const box = coinHistory({ load: async () => ((gone = true), okPage([earn(10, 'welcome')], null)), names, isDisposed: () => gone });

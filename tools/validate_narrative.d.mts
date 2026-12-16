@@ -44,3 +44,5 @@ export const MAX_COMMANDER_LINE: number;
 export function buildEnglishCommander(commander: object): { ranks: Record<string, object>; villains: Record<string, object>; src: Record<string, string> };
 export function englishCommanderFailures(file: string, catalogue: unknown, commander: object): string[];
 export function commanderOverlayFailures(file: string, overlay: unknown, commander: object, opts?: { staged?: boolean; lag?: string[] }): string[];
+export function englishMissionText(mission: object): Record<string, unknown>;
+export function narrativeIdFailures(mission: object, file: string): string[];

@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Your profile's coin history offers Retry when the server's answer cannot be read, instead of going blank."]
+}
