@@ -59,6 +59,7 @@ describe('keymap', () => {
     const b = bindingsFrom({ halt: 'f', nope: 'x' });
     expect(b.halt).toBe('h');
     expect(b.smoke).toBe('f');
+    expect(Object.keys(b).sort()).toEqual(ACTIONS.map((a) => a.id).sort());
   });
   it('bindingsFrom keeps an override onto a key a LATER action was moved off (GH-2560)', () => {
     const b = bindingsFrom({ halt: 'm', mute: 'k' });

@@ -225,7 +225,9 @@ describe('the key capture waits past a bare modifier or dead key (GH-2561)', () 
   });
 
   it('every modifier-only or composing key is passed over, and the next real key is the one bound', () => {
-    for (const key of ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'Dead', 'Process', 'Unidentified']) {
+    const keys = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'Super', 'Hyper', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock'];
+    keys.push('Symbol', 'SymbolLock', 'Dead', 'Process', 'Compose', 'Unidentified'); // every NOT_A_BINDING entry
+    for (const key of keys) {
       const d = deps();
       const { table } = mount(d);
       changeBtn(rowFor(table, 'Halt')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -245,12 +247,39 @@ describe('the key capture waits past a bare modifier or dead key (GH-2561)', () 
     window.addEventListener('keydown', spy);
     try {
       changeBtn(rowFor(table, 'Halt')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', cancelable: true }));
+      const shift = new KeyboardEvent('keydown', { key: 'Shift', cancelable: true });
+      window.dispatchEvent(shift);
+      expect(shift.defaultPrevented).toBe(true);
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
       expect(seen).toEqual([]);
     } finally {
       window.removeEventListener('keydown', spy);
     }
+  });
+
+  it('a second Change after a skipped modifier still captures once, onto the newest row', () => {
+    const d = deps();
+    const { table } = mount(d);
+    changeBtn(rowFor(table, 'Halt')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    changeBtn(rowFor(table, 'Halt')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    expect(d.set.mock.calls.map((c) => c[0].halt)).toEqual(['j']);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k' }));
+    expect(d.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('dispose after a skipped modifier cancels the capture: a later key binds nothing', () => {
+    const d = deps();
+    const { table, rows } = mount(d);
+    const row = rowFor(table, 'Halt');
+    changeBtn(row).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    rows.dispose();
+    expect(row.querySelector('kbd')?.textContent).toBe('H');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    expect(d.set).not.toHaveBeenCalled();
   });
 
   it('Escape after a bare Shift still cancels, with nothing changed', () => {
