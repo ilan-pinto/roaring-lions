@@ -75,12 +75,16 @@
 // `data/versus/tel_marum.json`'s `formations_closed_in` goes from ["economy"] to ["economy", "placed"], data only: no pin, `tuning.ts`
 // export or snapshot row moved, and no mission reads a versus rules file, so no mission save resumes differently; the fingerprint
 // follows the content (1578195692 -> 2793779568, on top of the opening text above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
-// Epoch 8, fingerprint 1945305234: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Epoch 8, fingerprint 2506141809: the turret pin world (GH-1889 T2, test only) ADDED `TURRET_WORLD_PIN` and moved none, and no snapshot
+// row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `IDLE_WALL_WORLD_PIN` at epoch 7, the
+// epoch stays 8 and only the fingerprint follows the pin list (2793779568 -> 2506141809, after dev's GH-2076 text, PR 2137, and the Tel Marum closure, PR 2229). T3, the traverse itself, moves this pin and takes its own epoch.
+// Epoch 8, fingerprint 2594385747: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
 // Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
 // both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
 // waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line. A mid-mission save of that
 // mission from an older build would resume into other rules, so the epoch moves; it shares epoch 8 with GH-2206 (one bump per promotion, the lead, 14 Dec). No golden pin, `tuning.ts` export or snapshot row moved;
-// the fingerprint follows the content pin alone (186452421 -> 2612166391 on its own; 3320621597 merged over GH-2076's text; 1945305234 merged over GH-2226's rules file, 2793779568).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1945305234 } as const;
+// the fingerprint follows the content pin alone (186452421 -> 2612166391 on its own; 3320621597 merged over GH-2076's text; 1945305234 merged over GH-2226's rules file, 2793779568; 2594385747 merged over GH-1889 T2's pin world, 2506141809).
+// NOTE: v0.138.0 shipped epoch 8 without this change; whether it takes epoch 9 is the factory manager's call (PR 2090).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 2594385747 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
