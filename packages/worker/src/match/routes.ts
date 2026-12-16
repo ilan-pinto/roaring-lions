@@ -146,9 +146,13 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
       const inst = mintInst();
       const res = await rooms.get(rooms.idFromName(c)).fetch(new Request('https://room/create', {
         method: 'POST', body: JSON.stringify({ code: c, matchId: c, inst, map, build, mode, player, callsign, matchup, kind, pace, member, ...(botModel === null ? {} : { botModel }), ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }), ...(fieldWorks.on === true ? { fieldWorks: true } : {}) }),
-      }));
-      if (res.status === 409) continue;   // that code is taken
-      if (!res.ok) {
+      })).catch((e: unknown): null => {
+        // GH-2514: an object that throws (overloaded, reset) made no room, exactly as one that answered an error: same path.
+        console.error('match create: the room did not answer', e);
+        return null;
+      });
+      if (res !== null && res.status === 409) continue;   // that code is taken
+      if (res === null || !res.ok) {
         if (counted !== null) await refundRoom(env, counted.ticket, now);   // GH-687 P0: a room that was never made gives its place back
         return new Response('room', { status: 502 });
       }
