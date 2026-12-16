@@ -889,8 +889,10 @@ class TrackedToolsReadArtBlendThroughTheHelper(unittest.TestCase):
         self.assertEqual(
             hits,
             [],
-            "tracked tools that read art/blend without tools/blend_source_root.py (build the path with "
-            'blend_source("art", "blend", ...) and open it through require_blend_source):\n  ' + "\n  ".join(hits),
+            "tracked tools that build an art/blend path without tools/blend_source_root.py: build it with "
+            'blend_source("art", "blend", ...). This guard checks how the path is BUILT, not how it is opened; '
+            "opening it through require_blend_source is the convention (a missing source then names the variable), "
+            "unchecked here:\n  " + "\n  ".join(hits),
         )
 
 
