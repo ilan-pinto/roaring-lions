@@ -59,3 +59,27 @@ describe('GH-2485: a route that throws answers the Worker\'s own 500', () => {
     await expect(worker.fetch(new Request(`${ORIGIN}/index.html`), env)).rejects.toThrow('assets down');
   });
 });
+
+describe('GH-2485: the log line names the method and the path, and nothing the client sent beyond them', () => {
+  it('a throw on a request carrying a query string and a session cookie logs "worker: GET <pathname> threw" and the error, with no query, cookie or header', async () => {
+    const cookie = (await sessionCookieHeader(SECRET, Date.now())).split(';')[0] ?? '';
+    const sessionValue = cookie.split('=').slice(1).join('=');
+    expect(sessionValue.length).toBeGreaterThan(8);
+    const req = new Request(`${ORIGIN}/stats/api/summary?tester=query-secret-42`, { headers: { cookie, 'user-agent': 'ua-secret-17' } });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const res = await worker.fetch(req, envWithThrowingDb());
+      expect(res.status).toBe(500);
+      expect(logged).toHaveBeenCalledTimes(1);
+      const args = logged.mock.calls[0] ?? [];
+      expect(args).toHaveLength(2);
+      expect(args[0]).toBe('worker: GET /stats/api/summary threw');
+      expect(args[1]).toBeInstanceOf(Error);
+      expect((args[1] as Error).message).toBe('D1_ERROR: the test database is gone');
+      const text = args.map((a) => (a instanceof Error ? `${a.message} ${a.stack ?? ''}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+      for (const secret of ['query-secret-42', 'tester=', '?', sessionValue, 'ua-secret-17', ORIGIN]) expect(text, secret).not.toContain(secret);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+});

@@ -51,7 +51,8 @@ export default {
     try {
       res = await ownRoute(req, env, ctx, pathname);
     } catch (err) {
-      // GH-2485: one log line, and the Worker's own 500 rather than the platform's page.
+      // GH-2485: one log line, and the Worker's own 500 rather than the platform's page. The line names the method and the PATHNAME
+      // only: never the query string, a cookie or any header (uncaught-500.test.ts pins it).
       console.error(`worker: ${req.method} ${pathname} threw`, err);
       res = internalError();
     }
