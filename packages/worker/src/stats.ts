@@ -112,9 +112,9 @@ export async function funnel(db: D1Like, f: StatsFilter) {
       `SELECT mission,
               COUNT(DISTINCT CASE WHEN type = 'mission_start' THEN player END) AS started,
               COUNT(DISTINCT CASE WHEN type = 'mission_end' AND json_extract(payload, '$.result') = 'victory' THEN player END) AS won
-       FROM events_all WHERE ${w.sql} AND mission IS NOT NULL GROUP BY mission`
+       FROM events_all WHERE ${w.sql} AND ${IN_CAMPAIGN} GROUP BY mission`
     )
-    .bind(...w.args)
+    .bind(...w.args, CAMPAIGN_JSON)
     .all<{ mission: string; started: number; won: number }>();
   const by = new Map(rows.results.map((r) => [r.mission, r]));
   return CAMPAIGN_ORDER.map((mission) => ({ mission, started: by.get(mission)?.started ?? 0, won: by.get(mission)?.won ?? 0 }));
@@ -133,44 +133,67 @@ export async function tutorialFunnel(db: D1Like, f: StatsFilter) {
   return labelTutorialRows(rows.results.map((r) => ({ id: r.beat, step: r.step, steps: r.steps, players: r.players })));
 }
 
+/** GH-2479: every read is grouped per campaign mission (the list filtered in SQL), none a row per event. Three statements,
+ *  as before: the per-mission counts and the top loss cause from one scan; the median win from a window that keeps at most
+ *  the two middle wins of each mission; the most failed objective. A tie between causes goes to the cause seen first (the
+ *  earliest event), then the name: the fold this replaced kept the first one its unordered scan met. */
 export async function missions(db: D1Like, f: StatsFilter) {
   const w = where(f);
-  const ends = await db
+  const counts = await db
     .prepare(
-      `SELECT mission, json_extract(payload, '$.result') AS result, json_extract(payload, '$.cause') AS cause,
-              json_extract(payload, '$.tick') AS tick, json_extract(payload, '$.roe') AS roe
-       FROM events_all WHERE ${w.sql} AND type = 'mission_end'`
+      `WITH e AS MATERIALIZED (
+         SELECT mission, type, t, json_extract(payload, '$.result') AS result, json_extract(payload, '$.cause') AS cause,
+                json_extract(payload, '$.roe') AS roe
+         FROM events_all WHERE ${w.sql} AND type IN ('mission_start', 'mission_end') AND ${IN_CAMPAIGN}
+       ),
+       causes AS (
+         SELECT mission, cause, ROW_NUMBER() OVER (PARTITION BY mission ORDER BY COUNT(*) DESC, MIN(t), cause) AS rank
+         FROM e WHERE type = 'mission_end' AND cause IS NOT NULL AND cause <> '' GROUP BY mission, cause
+       )
+       SELECT a.mission, a.attempts, a.ends, a.wins, a.roe, c.cause AS topCause
+       FROM (SELECT mission, SUM(type = 'mission_start') AS attempts, SUM(type = 'mission_end') AS ends,
+                    SUM(type = 'mission_end' AND result = 'victory') AS wins,
+                    TOTAL(CASE WHEN type = 'mission_end' THEN roe END) AS roe
+             FROM e GROUP BY mission) a
+       LEFT JOIN causes c ON c.mission = a.mission AND c.rank = 1`
     )
-    .bind(...w.args)
-    .all<{ mission: string; result: string; cause: string | null; tick: number; roe: number }>();
-  const starts = await db
-    .prepare(`SELECT mission, COUNT(*) AS n FROM events_all WHERE ${w.sql} AND type = 'mission_start' GROUP BY mission`)
-    .bind(...w.args)
-    .all<{ mission: string; n: number }>();
+    .bind(...w.args, CAMPAIGN_JSON)
+    .all<{ mission: string; attempts: number; ends: number; wins: number; roe: number; topCause: string | null }>();
+  const middle = await db
+    .prepare(
+      `SELECT mission, tick FROM (
+         SELECT mission, json_extract(payload, '$.tick') AS tick,
+                ROW_NUMBER() OVER (PARTITION BY mission ORDER BY json_extract(payload, '$.tick')) AS rn,
+                COUNT(*) OVER (PARTITION BY mission) AS n
+         FROM events_all
+         WHERE ${w.sql} AND type = 'mission_end' AND json_extract(payload, '$.result') = 'victory' AND ${IN_CAMPAIGN}
+       ) WHERE rn IN ((n + 1) / 2, (n + 2) / 2)`
+    )
+    .bind(...w.args, CAMPAIGN_JSON)
+    .all<{ mission: string; tick: number }>();
   const failedObj = await db
     .prepare(
       `SELECT mission, json_extract(payload, '$.objective') AS objective, COUNT(*) AS n
-       FROM events_all WHERE ${w.sql} AND type = 'objective' AND json_extract(payload, '$.status') = 'failed'
+       FROM events_all WHERE ${w.sql} AND type = 'objective' AND json_extract(payload, '$.status') = 'failed' AND ${IN_CAMPAIGN}
        GROUP BY mission, objective ORDER BY n DESC`
     )
-    .bind(...w.args)
+    .bind(...w.args, CAMPAIGN_JSON)
     .all<{ mission: string; objective: string; n: number }>();
-  const attempts = new Map(starts.results.map((r) => [r.mission, r.n]));
-  return CAMPAIGN_ORDER.filter((m) => attempts.has(m)).map((mission) => {
-    const mine = ends.results.filter((e) => e.mission === mission);
-    const wins = mine.filter((e) => e.result === 'victory');
-    const causes = new Map<string, number>();
-    for (const e of mine) if (e.cause) causes.set(e.cause, (causes.get(e.cause) ?? 0) + 1);
-    const topCause = [...causes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const byMission = new Map(counts.results.map((r) => [r.mission, r]));
+  return CAMPAIGN_ORDER.filter((m) => (byMission.get(m)?.attempts ?? 0) > 0).map((mission) => {
+    const c = byMission.get(mission);
+    const ends = c?.ends ?? 0;
+    const wins = c?.wins ?? 0;
     return {
       mission,
-      attempts: attempts.get(mission) ?? 0,
-      wins: wins.length,
-      winRate: mine.length ? wins.length / mine.length : null,
-      medianWinMinutes: median(wins.map((e) => e.tick / TICKS_PER_MINUTE)),
+      attempts: c?.attempts ?? 0,
+      wins,
+      winRate: ends ? wins / ends : null,
+      // The two middle wins (one for an odd count): the median of the wins' minutes, as it was computed before.
+      medianWinMinutes: median(middle.results.filter((r) => r.mission === mission).map((r) => r.tick / TICKS_PER_MINUTE)),
       targetMinutes: MISSION_TARGET_MINUTES[mission] ?? null,
-      topCause,
-      meanRoe: mine.length ? mine.reduce((a, e) => a + e.roe, 0) / mine.length : null,
+      topCause: c?.topCause ?? null,
+      meanRoe: ends ? (c?.roe ?? 0) / ends : null,
       mostFailedObjective: failedObj.results.find((r) => r.mission === mission)?.objective ?? null,
     };
   });
