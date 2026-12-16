@@ -3,7 +3,7 @@
 // (counts, the unit unlock column, the versus map table, the pause and forfeit rules, the scripts, the links and images); the prose claims
 // each carry their evidence in the pull request that last rewrote the file.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FACTION_MATCHUP_MAPS, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, PAUSES_PER_SEAT, PAUSE_MS, FORFEIT_MS, VERSUS_FAIR_MAPS, winModesOffered, type WinMode } from '@lions/net';
 import { maps as shippedMaps } from '@lions/data/content';
@@ -190,20 +190,31 @@ describe('README: what is and is not in the build', () => {
     expect(ids).toEqual(['en']);
     expect(README).toContain('**English is the only language you can choose today.**');
   });
-  it('claims no AI stand-in voice while no ElevenLabs voice file ships, and does not call the few lines anything but recorded (GH-2080, GH-2073)', () => {
-    const audio = json<{ voices: { lines: Record<string, { variants: { file: string; source: string }[] }> } }>('data/audio.json');
-    const variants = Object.values(audio.voices.lines).flatMap((l) => l.variants);
-    const elevenLabsVoiceShips = variants.some((v) => /elevenlabs/i.test(v.source));
-    const row = README.split('\n').find((l) => l.startsWith('| **Language**')) ?? '';
-    // Every voice file that ships has a variant record (a take on disk that data/audio.json does not name would hide its source here).
-    const onDisk = readdirSync(join(ROOT, 'assets/audio/voice/he'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.ogg'));
+  it('says how many voice takes ship and who made them, counted from data/audio.json and the files on disk (GH-2080, GH-2073)', () => {
+    const audio = json<{ voices: { languages: Record<string, string>; lines: Record<string, { variants: { file: string; generator: string; source: string }[] }> } }>('data/audio.json');
+    const lines = Object.values(audio.voices.lines);
+    const variants = lines.flatMap((l) => l.variants);
+    // data/audio.json names exactly the voice takes on disk, so its counts are the game's (a take it did not name would hide its maker).
+    const onDisk = readdirSync(join(ROOT, 'assets/audio/voice'), { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.ogg'))
+      .map((e) => relative(join(ROOT, 'assets/audio'), join(e.parentPath, e.name)).split(sep).join('/'))
+      .sort();
     expect(onDisk.length, 'the voice directory has files').toBeGreaterThan(0);
-    expect(variants.length, 'data/audio.json names the voices that ship').toBeGreaterThanOrEqual(onDisk.length);
-    if (!elevenLabsVoiceShips) {
-      expect(row, 'no ElevenLabs voice file ships, so the README may not claim an AI stand-in voice').not.toMatch(/stand-in|elevenlabs|AI-generated/i);
-    }
-    expect(row).toContain('The few lines in the game are recorded by the lead, and most voice slots are still silent.');
-    expect(row).not.toMatch(/only some lines are recorded so far/);
+    expect(variants.map((v) => v.file).sort()).toEqual(onDisk);
+    // Every take is one of the two kinds docs/ASSET_PROVENANCE.md records: the lead's own voice, or an AI placeholder, which is
+    // what the commercial gate calls a take whose licence is unconfirmed (tools/validate_audio.py UNCONFIRMED_LICENCE, copied
+    // here as a literal). A licensed ElevenLabs take (a paid plan) is neither, so it fails below until the README says what it is.
+    const lead = variants.filter((v) => /^none \(human voice, recorded by the project lead\)/.test(v.generator)).length;
+    const ai = variants.filter((v) => /elevenlabs/i.test(v.generator) && /licen[cs]e (not (yet )?confirmed|unconfirmed)/i.test(v.source)).length;
+    expect(lead + ai, 'a take that is neither the lead nor an unlicensed placeholder: say what it is in the README Language row').toBe(variants.length);
+    // "Most voice slots are still silent": more declared keys with no take than with one.
+    expect(lines.filter((l) => l.variants.length === 0).length * 2, 'most voice slots have a take now: reword the README').toBeGreaterThan(lines.length);
+    // "for the KDF only": the KDF speaks Hebrew, and no other side's language has a take.
+    expect(audio.voices.languages.kdf).toBe('he');
+    expect(Object.keys(audio.voices.lines).filter((k) => !k.startsWith('he.') && audio.voices.lines[k].variants.length > 0)).toEqual([]);
+    const row = README.split('\n').find((l) => l.startsWith('| **Language**')) ?? '';
+    expect(row).toContain(`Most voice slots are still silent; of the ${variants.length} takes in the game, ${lead} are recorded by the lead and ${ai} are AI-generated placeholders (ElevenLabs).`);
+    expect(row).not.toMatch(/only some lines are recorded so far|The few lines in the game are recorded by the lead/);
   });
   it('claims only the voices that ship: Hebrew for the KDF, and no Arabic until a voice/ar directory exists (GH-2080)', () => {
     const shipped = readdirSync(join(ROOT, 'assets/audio/voice')).sort();
