@@ -414,3 +414,57 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
     }
   });
 });
+
+describe('GH-2486: every failed sweep of a pass is logged by name; two or more fail the run with all of them', () => {
+  const NONE: Seeds = { feedback: 0, eventBatches: 0, legacyEvents: 0, players: 0, idleMembers: 0, deadTombstones: 0, liveTombstones: 0 };
+  const caught = async (p: Promise<unknown>): Promise<unknown> => p.then(() => 'resolved', (e: unknown) => e);
+
+  it('two sweeps reject: two console.error lines, each naming its sweep, and an AggregateError of both reasons; the other sweeps still ran', async () => {
+    const w = await world({ ...NONE, feedback: 3 });
+    w.tel.exec('DROP TABLE match_desync');
+    w.tel.exec('DROP TABLE match_snap_mismatch');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const err = await caught(runCronPass(w.env, NOW, 'main'));
+      expect(err).toBeInstanceOf(AggregateError);
+      const reasons = (err as AggregateError).errors.map((e: unknown) => (e as Error).message);
+      expect(reasons).toHaveLength(2);
+      expect(reasons[0]).toMatch(/no such table: match_desync/);
+      expect(reasons[1]).toMatch(/no such table: match_snap_mismatch/);
+      expect((err as Error).message).toMatch(/^cron: 2 sweeps failed -- purgeDesyncs: .*match_desync.*; purgeSnapMismatches: .*match_snap_mismatch/);
+      expect(logged).toHaveBeenCalledTimes(2);
+      expect(logged.mock.calls.map((c) => c[0])).toEqual(['cron: purgeDesyncs failed', 'cron: purgeSnapMismatches failed']);
+      expect(logged.mock.calls[0]?.[1]).toBe((err as AggregateError).errors[0]);
+      expect(w.left().feedback, 'the feedback purge ran beside the failures').toBe(0);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('one sweep rejects: the run rejects with that reason itself, not an AggregateError, logged once', async () => {
+    const w = await world(NONE);
+    w.tel.exec('DROP TABLE match_desync');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const err = await caught(runCronPass(w.env, NOW, 'main'));
+      expect(err).not.toBeInstanceOf(AggregateError);
+      expect((err as Error).message).toMatch(/no such table: match_desync/);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0]?.[0]).toBe('cron: purgeDesyncs failed');
+      expect(logged.mock.calls[0]?.[1]).toBe(err);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('no sweep rejects: nothing is logged and the run resolves', async () => {
+    const w = await world(NONE);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(runCronPass(w.env, NOW, 'main')).resolves.toBeUndefined();
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+});
