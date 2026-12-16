@@ -96,3 +96,26 @@ describe('funnel (GH-2479)', () => {
     expect(r.reads[0]?.rows).toBe(4);
   });
 });
+
+describe('missions (GH-2479, the Opus read)', () => {
+  const T = Date.UTC(2026, 9, 1);
+  const lossAt = (t: number, cause: string): Ev => ({ type: 'mission_end', player: 'q', mission: B, t, payload: { result: 'defeat', cause, tick: 100, roe: 50 } });
+
+  it('a legacy mission_start row whose payload is not JSON still counts as an attempt, and the panel answers', async () => {
+    const db = seedEvents([lossAt(T + 1, 'wiped')]) as ReturnType<typeof seedEvents> & { raw: { prepare(sql: string): { run(...a: unknown[]): unknown } } };
+    db.raw
+      .prepare('INSERT INTO events (type, player, session, tester, build, mission, t, received_at, dev, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run('mission_start', 'q', 's-q', null, '0.0.0', B, T, T, 0, '{not json');
+    expect(await missions(db, all)).toEqual([
+      { mission: B, attempts: 1, wins: 0, winRate: 0, medianWinMinutes: null, targetMinutes: 5, topCause: 'wiped', meanRoe: 50, mostFailedObjective: null },
+    ]);
+  });
+
+  it('a tie goes to the cause whose FIRST event is earliest, not its last: A at t 1 and 10, B at t 5 and 6, so A', async () => {
+    // Names chosen so the name order (a_first < b_second) cannot decide it alone: reversed, it would pick the later one.
+    const events = [lossAt(T + 1, 'z_seen_first'), lossAt(T + 5, 'a_seen_second'), lossAt(T + 6, 'a_seen_second'), lossAt(T + 10, 'z_seen_first'), start('q', B)];
+    const [row] = await missions(seedEvents(events), all);
+    expect(row?.topCause).toBe('z_seen_first');
+  });
+});
+

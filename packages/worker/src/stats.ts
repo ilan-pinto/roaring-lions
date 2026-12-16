@@ -142,8 +142,11 @@ export async function missions(db: D1Like, f: StatsFilter) {
   const counts = await db
     .prepare(
       `WITH e AS MATERIALIZED (
-         SELECT mission, type, t, json_extract(payload, '$.result') AS result, json_extract(payload, '$.cause') AS cause,
-                json_extract(payload, '$.roe') AS roe
+         -- A start's payload is never read: a legacy row with a malformed one must not fail the panel (the Opus read).
+         SELECT mission, type, t,
+                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.result') END AS result,
+                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.cause') END AS cause,
+                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.roe') END AS roe
          FROM events_all WHERE ${w.sql} AND type IN ('mission_start', 'mission_end') AND ${IN_CAMPAIGN}
        ),
        causes AS (
