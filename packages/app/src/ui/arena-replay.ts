@@ -16,7 +16,9 @@
  * - At the end it compares the page's own `sim.hash()` with the one the referee recorded and says whether the
  *   replay ended in the referee's state.
  * - The disposer contract: leaving aborts a fetch in flight, disposes the battlefield (a boot that lands after the
- *   page is gone is disposed the moment it lands), removes the strip and the stage and empties the host.
+ *   page is gone is disposed the moment it lands), removes the strip, the stage and the notice -- its OWN nodes, never the
+ *   host's others, which may be a newer screen's on the router's stale path (GH-2522). A battlefield that fails to boot takes
+ *   down the strip, the read interval, the transport and the stage, and leaves the notice saying so.
  *
  * Every string goes through `t()`; player names, the map and the numbers are data.
  */
@@ -118,7 +120,7 @@ export function showArenaReplay(host: HTMLElement, deps: ArenaReplayDeps): Dispo
     try { disposeBattlefield(); } finally {
       stage?.remove();
       transport?.close();
-      host.replaceChildren();
+      root.remove();
     }
   };
 
@@ -257,6 +259,16 @@ export function showArenaReplay(host: HTMLElement, deps: ArenaReplayDeps): Dispo
       // The replay stops exactly where the referee did.
       capTicks: replay.end.ticks,
     };
+    // GH-2522: a boot that fails takes down everything `start` put up, as replay-viewer.ts's giveUp does; the notice says why.
+    const giveUp = (): void => {
+      if (timer !== null) { clearIv(timer); timer = null; }
+      strip?.dispose();
+      strip = null;
+      st.remove();
+      stage = null;
+      tr.close();
+      transport = null;
+    };
     paint();
     timer = setIv(read, STRIP_MS);
     deps.boot(st, ac.signal, spectate, replay.header.game.map).then((d) => {
@@ -265,6 +277,7 @@ export function showArenaReplay(host: HTMLElement, deps: ArenaReplayDeps): Dispo
     }, (err: unknown) => {
       if (disposed || (err instanceof DOMException && err.name === 'AbortError')) return;
       console.warn('arena replay: the battlefield could not be shown', err);
+      giveUp();
       host.appendChild(root);
       say(t('arena.replay.err.boot'), true);
     });
