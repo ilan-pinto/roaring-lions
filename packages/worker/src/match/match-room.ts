@@ -109,6 +109,9 @@ const SIM_SEED_N0 = 20260727;
 export const BATCH_TICKS = 20;
 /** R38: the watchdog alarm's period. 5 s, not 1 s: each `setAlarm` is a row written (R-N12). */
 export const WATCHDOG_MS = 5000;
+/** GH-2513: the most distinct clock failure kinds one instance logs; past it a new kind is dropped, so a message carrying a
+ *  per-tick detail cannot log every 50 ms either. */
+export const CLOCK_FAILURE_KINDS = 8;
 /**
  * #559 H-1: how long an ended room keeps its tombstone before `deleteAll`
  * wipes it -- the meta, the state and every frame row. Two minutes, the same
@@ -315,6 +318,8 @@ export class MatchRoom {
   private meta: RoomMeta | null = null;
   private loading: Promise<RoomState | null> | null = null;
   private clock: ReturnType<typeof setInterval> | null = null;
+  /** GH-2513: the clock's failure kinds already logged by this instance. */
+  private readonly clockFailures = new Set<string>();
   /** The batch not yet closed: memory only, until it closes or the state is written. */
   private open: Frame[] = [];
   /** Each socket's message budget (#559 M-1): memory only, so a woken room starts every socket full. */
@@ -368,10 +373,14 @@ export class MatchRoom {
   // --- storage --------------------------------------------------------------
 
   /** Once per instance; memoised so two handlers racing a cold start cannot
-   *  each read their own copy and lose the other's writes. */
+   *  each read their own copy and lose the other's writes. A load that THROWS
+   *  is forgotten (GH-2513): the callers racing it share its rejection, and the
+   *  next caller tries again, instead of every later request awaiting the same
+   *  rejected promise for the life of the instance. */
   private load(): Promise<RoomState | null> {
     if (this.st) return Promise.resolve(this.st);
-    this.loading ??= (async () => {
+    if (this.loading) return this.loading;
+    const loading = (async () => {
       const stored = (await this.ctx.storage.get<Partial<RoomMeta>>('meta')) ?? null;
       const st = (await this.ctx.storage.get<RoomState>('state')) ?? null;
       this.meta = stored === null ? null : legacyMeta(stored, st);
@@ -400,7 +409,11 @@ export class MatchRoom {
       if (gone.length > 0) await this.apply(gone);
       return this.st;
     })();
-    return this.loading;
+    this.loading = loading;
+    // Registered before any caller's own handler, so a caller that retries in its catch already finds no memo. Only this
+    // load's own memo is cleared, never a later one.
+    loading.catch(() => { if (this.loading === loading) this.loading = null; });
+    return loading;
   }
   /** A revived instance's persisted `connected` can be stale. An EVICTION
    *  keeps hibernated sockets listed, but a deploy or reset drops every
@@ -722,7 +735,16 @@ export class MatchRoom {
     const st = this.st;
     const live = st !== null && wantsClock(st);
     if (live && this.clock === null) {
-      this.clock = setInterval(() => { void this.onClock(); }, this.tickMs);
+      // GH-2513: a tick that throws (a load or an apply) is caught here, never an unhandled rejection every 50 ms; each
+      // failure kind is logged once per instance, at most CLOCK_FAILURE_KINDS of them.
+      this.clock = setInterval(() => {
+        this.onClock().catch((e: unknown) => {
+          const kind = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+          if (this.clockFailures.has(kind) || this.clockFailures.size >= CLOCK_FAILURE_KINDS) return;
+          this.clockFailures.add(kind);
+          console.error('MatchRoom: clock tick failed', kind, e);
+        });
+      }, this.tickMs);
       this.armAlarm();
     } else if (!live && this.clock !== null) {
       clearInterval(this.clock);
