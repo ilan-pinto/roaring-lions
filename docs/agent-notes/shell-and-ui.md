@@ -40,7 +40,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   earned today"; sessions and the 30-day request log; the ID clean-up; the view log; the feedback purge): `cron-budget.test.ts` pins each as running on
   both day kinds, and `cron-trigger.test.ts` pins `wrangler.jsonc`'s trigger as exactly one daily cron. Same one trigger, no `wrangler.jsonc` change, no limit
   raised; each pass is metered alone, strictly under 50 (main 49, retention 26, 27 with the report delete). What is halved is only the unbounded
-  desync and snapshot deletes, the idle-member sweep (20 a run) and the tombstone reconcile (2 pages of 90 a run); `cron.ts`'s header has the numbers.
+  desync and snapshot deletes, the idle-member sweep (20 a run) and the tombstone reconcile (2 pages of 1,000 keys a run, at most 180 live tombstones acted on, GH-2310); `cron.ts`'s header has the numbers.
   A new promised-daily delete goes in `runCronPass`'s daily set and in `PROMISED` in `cron-budget.test.ts`.
   Each is a few big `DELETE ... LIMIT` statements, never a loop of small ones: the Free plan allows 50 D1 queries per invocation and
   `purge.test.ts` counts them. **The whole run is held under the 50 (GH-1432), counted PER STATEMENT, as a deliberate conservative
