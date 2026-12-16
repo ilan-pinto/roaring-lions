@@ -74,7 +74,7 @@ import { challengeDifference, withChallengeFlags } from '@lions/economy/challeng
 import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade } from './campaign';
+import { brigadeBody, CampaignUnreadable, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade } from './campaign';
 import { creditsFactsOf, creditsViewOf, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
 import { seedPreview } from './credit-migrate';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
@@ -487,7 +487,13 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
   if (out.status === 200 && isRec(out.body)) {
     const k = known as CreditsFacts | null; // assigned inside the build closure, which the compiler cannot see
     const credits = k === null || !k.open ? undefined : k.row === null ? null : creditsViewOf(k.row, k.row.revision);
-    return sessionJson(200, { ...out.body, state: await stateOf(db, memberId, k?.open, credits) }, setCookie);
+    try {
+      return sessionJson(200, { ...out.body, state: await stateOf(db, memberId, k?.open, credits) }, setCookie);
+    } catch (err) {
+      // GH-2482: a stored campaign that does not read back; the session cookie still goes out.
+      if (err instanceof CampaignUnreadable) return sessionJson(err.status, err.body, setCookie);
+      throw err;
+    }
   }
   return sessionJson(out.status, out.body, setCookie);
 }
