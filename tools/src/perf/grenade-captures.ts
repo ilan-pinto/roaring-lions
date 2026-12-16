@@ -7,6 +7,8 @@
  *   pnpm --filter @lions/tools exec tsx src/perf/grenade-captures.ts --label=before --port=5243
  *   pnpm grenade:capture -- --label=after --out=glint-after   (any output directory under grenade/)
  *
+ * Output lands in `.superpowers/art-captures/grenade/<--out or the label>` under the repo root.
+ *
  * A sibling of `atgm-captures.ts`, with its method (frozen frame loop, the sim
  * stepped in lockstep by hand, subjects spawned, one flip page a subject) and
  * its pure helpers (`lockstepPlan`, `flipHtml`). `--label=before` turns the
@@ -87,7 +89,8 @@ const FIRE_TICK_CAP = 1200;
 const FIXED = 65536;
 const STEP_TIMEOUT_MS = 120_000;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const OUT_ROOT = '/Users/ilpinto/dev/roaring-lions-ep/_coord/special-units-p3/grenade';
+/** Under the repo root's `.superpowers` (git-ignored), as atgm-captures.ts and support-captures.ts do, never a path on one machine (GH-2448). */
+const OUT_ROOT = path.join(REPO_ROOT, '.superpowers', 'art-captures', 'grenade');
 
 const SUBJECT = { shooter: 'inf_grenadier', target: 'militia_cell', x: 4, y: 3, gapTiles: 6, weaponId: 'gl_40' } as const;
 

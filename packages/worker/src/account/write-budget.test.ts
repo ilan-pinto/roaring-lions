@@ -139,6 +139,6 @@ describe('every budgeted write route stays under 50 D1 queries per invocation, p
   });
 
   it('every non-GET route is pinned or named exempt, and no list names a route that does not exist', () => {
-    expect(unpinned(PINS)).toEqual({ unlisted: [], ghosts: [] });
+    expect(unpinned(PINS, 'write')).toEqual({ unlisted: [], ghosts: [] });
   });
 });
