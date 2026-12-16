@@ -303,6 +303,16 @@ describe('decide: each exclusion alone refuses (and removes the label on the lab
       expect(d.reasons.length).toBeGreaterThan(0);
     });
   }
+  it('a held title refuses in the same words as before the title rule became a table (GH-2407)', () => {
+    expect(decideG(LABELED, { ...CLEAN, title: 'app: a thing [HOLD FOR LEAD: copy]' }, FILES).reasons).toEqual([
+      'The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.',
+    ]);
+    expect(decideG(LABELED, { ...CLEAN, title: 'app: a thing (parked)' }, FILES).reasons).toEqual(['The title says PARKED.']);
+    expect(decideG(LABELED, { ...CLEAN, title: 'NEXT RELEASE: parked work' }, FILES).reasons).toEqual([
+      'The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.',
+      'The title says PARKED.',
+    ]);
+  });
   it('an exclusion that appears later disables but keeps the label', () => {
     const d = decideG(EDITED, { ...CLEAN, title: 'HOLD FOR LEAD: x' }, FILES);
     expect(d.action).toBe('disable');

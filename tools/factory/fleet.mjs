@@ -9,24 +9,26 @@
 // workers.json is an array of { name, status_bucket, updated_at, connection_status?, needs_action?, holds_issue? }. With GITHUB_TOKEN and
 // GITHUB_REPOSITORY the open PRs into dev and their check runs are read too; without them only the workers are reported.
 //
-// Node built-ins only (fetch is global in Node 22).
+// Node built-ins only (fetch is global in Node 22), plus gatekeeper.mjs's hold rules.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { BLOCKING_LABELS, TITLE_HOLDS } from './gatekeeper.mjs';
 
 export const DEFAULTS = { blockedMin: 30, idleMin: 60, greenMin: 60 };
 const MIN_MS = 60_000;
 const GREEN_CONCLUSIONS = new Set(['success', 'skipped', 'neutral']);
 
 /**
- * The PRs the steward must not auto-merge, as reasons. Marked, never dropped.
+ * The PRs the steward must not auto-merge, as reasons. Marked, never dropped. The title rule and the blocking labels are
+ * the gatekeeper's own (`TITLE_HOLDS`, `BLOCKING_LABELS`), read from gatekeeper.mjs rather than copied (GH-2407).
  * @param {{ title?: string, labels?: string[], user?: string, base?: string }} pr
  * @returns {string[]}
  */
 export function holdReasons(pr) {
   const reasons = [];
-  if ((pr.title ?? '').startsWith('HOLD FOR LEAD')) reasons.push('title says HOLD FOR LEAD');
-  if ((pr.labels ?? []).includes('factory:awaiting-ruling')) reasons.push('label factory:awaiting-ruling');
+  for (const h of TITLE_HOLDS) if (h.re.test(pr.title ?? '')) reasons.push(`title says ${h.says}`);
+  for (const l of pr.labels ?? []) if (BLOCKING_LABELS.includes(l)) reasons.push(`label ${l}`);
   if (pr.user === 'github-actions[bot]') reasons.push('bot author');
   if (pr.base === 'main') reasons.push('promotion PR (base main)');
   return reasons;
