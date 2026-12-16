@@ -158,7 +158,9 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     try { disposeBattlefield(); } finally {
       stage?.remove();
       transport?.close();
-      host.replaceChildren();
+      // GH-2521: only this screen's own nodes, never the host's other children. On the router's stale path the host
+      // already holds the winner's screen when this runs.
+      root.remove();
     }
   };
 
