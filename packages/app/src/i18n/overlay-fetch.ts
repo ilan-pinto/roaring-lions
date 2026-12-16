@@ -19,8 +19,9 @@
 
 /**
  * GH-2526: how long a locale file may take, the response and its body together. The largest file today, `ru/missions.json`, is about
- * 290 KB uncompressed; fifteen seconds lets even a slow mobile connection bring it in, and still ends a hung request's hold on the boot
- * well before a player gives up on a blank screen.
+ * 290 KB uncompressed; fifteen seconds lets even a slow mobile connection bring it in. It bounds ONE request: the boot (main.ts) awaits
+ * the chrome catalogue and six overlays one after another, so a network that hangs every request holds it up to seven deadlines, and a
+ * mission's overlay adds one more. Bounded, where it used to be for ever; fetching the overlays together is a separate change.
  */
 export const OVERLAY_DEADLINE_MS = 15_000;
 
