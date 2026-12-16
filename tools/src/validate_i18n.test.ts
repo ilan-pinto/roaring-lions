@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { bareStringFailures, walkChromeFiles } from '../validate_i18n.mjs';
+import { bareStringFailures, isMain, walkChromeFiles } from '../validate_i18n.mjs';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -91,5 +93,40 @@ describe('the whole walked tree', () => {
     const fixturePath = 'packages/app/src/ui/whatever.test.ts';
     expect(bareStringFailures(fixturePath, fixtureSource)).toHaveLength(1);
     expect(walkChromeFiles(REPO)).not.toContain(fixturePath);
+  });
+});
+
+// GH-2564: the entry guard compared import.meta.url (percent-encoded) with a hand-built `file://` + argv[1] (raw), so
+// under a repo path with a space, a hash, a percent sign or a non-ASCII letter the gate did nothing and exited 0.
+describe('the gate runs as a script from any repo path (GH-2564)', () => {
+  it('isMain reads a path with a space, and one with a hash, as the entry script', () => {
+    expect(isMain('file:///work/my%20repo/tools/validate_i18n.mjs', '/work/my repo/tools/validate_i18n.mjs')).toBe(true);
+    expect(isMain('file:///work/repo%232/tools/validate_i18n.mjs', '/work/repo#2/tools/validate_i18n.mjs')).toBe(true);
+  });
+  it('isMain reads another script, or no script, as not the entry', () => {
+    expect(isMain('file:///work/repo/tools/validate_i18n.mjs', '/work/repo/tools/validate_ui_palette.mjs')).toBe(false);
+    expect(isMain('file:///work/repo/tools/validate_i18n.mjs', undefined)).toBe(false);
+  });
+  it('run from a directory whose path has a space and a hash, it checks the tree: a bare string fails, a clean tree passes', () => {
+    // The REAL path: node resolves symlinks for import.meta.url but not for argv[1], so a symlinked folder (macOS's
+    // /var is /private/var) is a different mismatch, out of this test's scope.
+    const dir = join(realpathSync(mkdtempSync(join(tmpdir(), 'rl-gh2564-'))), 'my repo #2');
+    try {
+      mkdirSync(join(dir, 'tools'), { recursive: true });
+      mkdirSync(join(dir, 'packages', 'app', 'src'), { recursive: true });
+      const script = join(dir, 'tools', 'validate_i18n.mjs');
+      copyFileSync(fileURLToPath(new URL('../validate_i18n.mjs', import.meta.url)), script);
+      const chrome = join(dir, 'packages', 'app', 'src', 'chrome.ts');
+      writeFileSync(chrome, "el.textContent = 'Deploy now';\n");
+      const bad = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+      expect(bad.status).toBe(1); // it looked, and found the string (dev: exit 0, nothing checked)
+      expect(bad.stderr).toContain('packages/app/src/chrome.ts');
+      writeFileSync(chrome, "el.textContent = t('menu.campaign');\n");
+      const good = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+      expect(good.status).toBe(0);
+      expect(good.stdout).toContain('validate:i18n OK -- 1 file(s)');
+    } finally {
+      rmSync(join(dir, '..'), { recursive: true, force: true });
+    }
   });
 });
