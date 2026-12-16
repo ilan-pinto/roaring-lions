@@ -11,7 +11,8 @@
  * leaving the screen empties it too (the disposer). The server holds it in memory for that run only.
  *
  * Every string the screen shows goes through `t()`. Map and player names are data (the catalogue's and the presets
- * file's own words). The disposer removes the poll, aborts what is in flight and empties the host.
+ * file's own words). The disposer removes the poll, aborts what is in flight and removes its own root, never the host's
+ * other nodes. The status poll asks one request at a time, each with a deadline, and never paints an older answer (GH-2523).
  */
 import { flagSetupFor, flagSetupRoom, matchCapTicksOf, matchupAllowed, MATCHUPS, winModeField, winModesOffered, type Matchup } from '@lions/net';
 import { flagBlockOf, versusModes } from '@lions/data';
@@ -33,9 +34,13 @@ export interface ArenaSetupDeps {
   /** For a spec. */
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (h: unknown) => void;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (h: unknown) => void;
 }
 
 export const STATUS_MS = 1000;
+/** GH-2523: how long one status request may take before it is given up; the next tick asks again. */
+export const STATUS_DEADLINE_MS = 5000;
 export const SETUP_DEFAULTS = { seeds: 1, pace: 60, roundWallMs: 120_000, capTicks: 12_000 } as const;
 
 const MATCHUP_KEY: Readonly<Record<Matchup, string>> = {
@@ -86,6 +91,8 @@ let nextId = 0;
 export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Disposer {
   const setIv = deps.setInterval ?? ((fn: () => void, ms: number): unknown => setInterval(fn, ms));
   const clearIv = deps.clearInterval ?? ((h: unknown): void => { clearInterval(h as ReturnType<typeof setInterval>); });
+  const setTo = deps.setTimeout ?? ((fn: () => void, ms: number): unknown => setTimeout(fn, ms));
+  const clearTo = deps.clearTimeout ?? ((h: unknown): void => { clearTimeout(h as ReturnType<typeof setTimeout>); });
   const ac = new AbortController();
   let disposed = false;
   let timer: unknown = null;
@@ -117,7 +124,8 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
 
   if (deps.key === null) {
     say(t('arena.setup.noKey'), true);
-    return () => { if (!disposed) { disposed = true; host.replaceChildren(); } };
+    // GH-2523: its own root only, never the host's other nodes (a newer screen's, on the router's stale path).
+    return () => { if (!disposed) { disposed = true; root.remove(); } };
   }
   const key = deps.key;
   const api = { fetch: deps.fetch, key, signal: ac.signal };
@@ -326,17 +334,49 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
     else say(t('arena.setup.err.noServer'), true);
   };
 
-  const poll = async (): Promise<void> => {
+  // GH-2523: one status request at a time, each with a deadline, and never an older answer painted. A tick while a request is out
+  // is skipped (on a slow server they used to pile up and answer out of order). `floor` is the oldest request whose answer may
+  // still paint: it moves past each answer painted, and past every request asked before a Stop or a refused Start, whose answer
+  // would describe the run as it was (a stale "running" re-enabled Stop).
+  let asked = 0;
+  let floor = 1;
+  let out: { seq: number; ac: AbortController } | null = null;
+  const poll = async (force = false): Promise<void> => {
     if (disposed) return;
+    if (out !== null) {
+      if (!force) return;
+      out.ac.abort();
+    }
+    const seq = ++asked;
+    const req = new AbortController();
+    const mine = { seq, ac: req };
+    out = mine;
+    // Past the deadline the request is given up, as a server that did not answer is (the same words), its answer may no longer
+    // paint, and the next tick may ask again even if a fetch ignores the abort.
+    const deadline = setTo(() => {
+      if (out !== mine) return;
+      out = null;
+      floor = Math.max(floor, seq + 1);
+      req.abort();
+      if (!disposed) say(t('arena.setup.err.noServer'), true);
+    }, STATUS_DEADLINE_MS);
     try {
-      const s = await fetchStatus(api);
-      if (disposed) return;
+      const s = await fetchStatus({ ...api, signal: req.signal });
+      if (disposed || seq < floor) return;
+      floor = seq + 1;
       status = s;
       paint();
     } catch (err) {
-      if (!disposed && !(err instanceof DOMException)) refused(err);
+      // A request the page dropped (a newer one replaced it, or the page left) says nothing; one past its deadline is a server
+      // that did not answer.
+      if (!disposed && seq >= floor && !(out !== mine && req.signal.aborted) && !(err instanceof DOMException)) refused(err);
+    } finally {
+      clearTo(deadline);
+      if (out === mine) out = null;
     }
   };
+  /** Every request asked so far describes the run as it was: none of their answers may paint. */
+  const staleSoFar = (): void => { floor = asked + 1; };
 
   startBtn.addEventListener('click', () => {
     if (disposed || busy) return;
@@ -362,7 +402,8 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
       busy = false;
       if (disposed) return;
       refused(err);
-      void poll();
+      staleSoFar();
+      void poll(true);
     });
   });
   stopBtn.addEventListener('click', () => {
@@ -370,7 +411,7 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
     busy = true;
     say(t('arena.setup.stopping'));
     paint();
-    stopRun(api).then(() => { busy = false; say(''); void poll(); }, (err: unknown) => { busy = false; if (!disposed) { refused(err); void poll(); } });
+    stopRun(api).then(() => { busy = false; say(''); staleSoFar(); void poll(true); }, (err: unknown) => { busy = false; if (!disposed) { refused(err); staleSoFar(); void poll(true); } });
   });
   watchBtn.addEventListener('click', () => { if (!disposed) deps.watch(); });
 
@@ -396,8 +437,10 @@ export function showArenaSetup(host: HTMLElement, deps: ArenaSetupDeps): Dispose
     disposed = true;
     clearIv(timer);
     ac.abort();
+    out?.ac.abort();
     // The token is never left in a page that is gone.
     token.value = '';
-    host.replaceChildren();
+    // GH-2523: its own root only, never the host's other nodes.
+    root.remove();
   };
 }

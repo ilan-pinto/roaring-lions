@@ -6,7 +6,7 @@ import { FLAG_SETUP_MAPS, WIN_MODE_FAIR_MAPS } from '@lions/net';
 import en from '../i18n/en.json';
 import { pseudo } from '../i18n/pseudo';
 import { missingKeys, setCatalogue } from '../i18n/t';
-import { errorKey, resultText, showArenaSetup, usageCells, type ArenaSetupDeps } from './arena-setup';
+import { errorKey, resultText, showArenaSetup, STATUS_DEADLINE_MS, usageCells, type ArenaSetupDeps } from './arena-setup';
 
 afterEach(() => { setCatalogue('en', en); document.body.replaceChildren(); vi.useRealTimers(); });
 
@@ -536,6 +536,114 @@ describe('the disposer contract', () => {
     const before = r.calls.length;
     await r.tick();
     expect(r.calls.length).toBe(before);
+  });
+});
+
+describe('GH-2523: one status request at a time, never an older answer painted, and the disposer keeps the stage', () => {
+  /** The rig, with every status request held until the test answers it (and the signal it was sent with recorded). */
+  function heldStatus(o: Partial<ArenaSetupDeps> = {}): { r: Rig; held: { answer(body: unknown): void; signal: AbortSignal | undefined }[] } {
+    const r = rig(o);
+    const held: { answer(body: unknown): void; signal: AbortSignal | undefined }[] = [];
+    const base = r.deps.fetch;
+    // A fetch that ignores its signal, the worst case: only the page can drop the older answer.
+    r.deps.fetch = ((url: string, init?: RequestInit) => {
+      if (url !== '/arena/api/status') return base(url, init);
+      r.calls.push({ method: 'GET', url, headers: {}, body: undefined, signal: init?.signal ?? undefined });
+      return new Promise<Response>((res) => { held.push({ answer: (b) => res(Response.json(b)), signal: init?.signal ?? undefined }); });
+    }) as unknown as typeof fetch;
+    return { r, held };
+  }
+  const statusCalls = (r: Rig): number => r.calls.filter((c) => c.url === '/arena/api/status').length;
+
+  it('two ticks while the first answer is still out start ONE request; the next tick after it lands starts the next', async () => {
+    const { r, held } = heldStatus();
+    showArenaSetup(r.host, r.deps);
+    await settle();
+    expect(statusCalls(r)).toBe(1); // the first load's poll, still out
+    await r.tick();
+    await r.tick();
+    expect(statusCalls(r)).toBe(1);
+    held[0].answer(IDLE);
+    await settle();
+    await r.tick();
+    expect(statusCalls(r)).toBe(2);
+  });
+
+  it('a running answer asked for before Stop, landing after it, does not re-enable Stop', async () => {
+    const { r, held } = heldStatus();
+    showArenaSetup(r.host, r.deps);
+    await settle();
+    held[0].answer(RUNNING);
+    await settle();
+    const stop = q<HTMLButtonElement>(r.host, '.rl-arena-setup__stop');
+    expect(stop.disabled).toBe(false);
+    await r.tick(); // held[1]: asked while the run was going
+    expect(held).toHaveLength(2);
+    stop.click();
+    await settle();
+    // After the stop the page asks again; the server now says the run is stopping.
+    expect(held).toHaveLength(3);
+    expect(held[1].signal?.aborted).toBe(true);
+    held[2].answer({ ...RUNNING, state: 'stopping' });
+    await settle();
+    expect(stop.disabled).toBe(true);
+    expect(q(r.host, '.rl-arena-setup__state').textContent).not.toBe('A run is going');
+    // The older answer lands last.
+    held[1].answer(RUNNING);
+    await settle();
+    expect(stop.disabled).toBe(true);
+    expect(q(r.host, '.rl-arena-setup__state').textContent).not.toBe('A run is going');
+  });
+
+  it('the same, when the older answer lands BEFORE the post-Stop one: it is dropped, not painted, and the fresh one paints', async () => {
+    const { r, held } = heldStatus();
+    showArenaSetup(r.host, r.deps);
+    await settle();
+    held[0].answer(RUNNING);
+    await settle();
+    await r.tick(); // held[1]: asked while the run was going
+    q<HTMLButtonElement>(r.host, '.rl-arena-setup__stop').click();
+    await settle();
+    expect(held).toHaveLength(3);
+    // The older answer, from a later game of the run, lands first: painted, it would read "Game 3 of 4".
+    held[1].answer({ ...RUNNING, game: { n: 3, of: 4 } });
+    await settle();
+    expect(q(r.host, '.rl-arena-setup__run').textContent).not.toContain('Game 3 of 4');
+    held[2].answer({ ...RUNNING, state: 'stopping' });
+    await settle();
+    expect(q<HTMLButtonElement>(r.host, '.rl-arena-setup__stop').disabled).toBe(true);
+  });
+
+  it('each status request has a deadline: past STATUS_DEADLINE_MS it is aborted, and the next tick asks again', async () => {
+    const timeouts: { fn: () => void; ms: number }[] = [];
+    const { r, held } = heldStatus({ setTimeout: (fn, ms) => { timeouts.push({ fn, ms }); return timeouts.length; }, clearTimeout: () => {} });
+    showArenaSetup(r.host, r.deps);
+    await settle();
+    expect(timeouts.map((x) => x.ms)).toEqual([STATUS_DEADLINE_MS]);
+    expect(STATUS_DEADLINE_MS).toBe(5000);
+    expect(held[0].signal?.aborted).toBe(false);
+    timeouts[0].fn();
+    await settle();
+    expect(held[0].signal?.aborted).toBe(true);
+    expect(q(r.host, '.rl-arena-setup__message').textContent).toBe(en['arena.setup.err.noServer']);
+    await r.tick();
+    expect(statusCalls(r)).toBe(2);
+    // The given-up request's answer, landing late, paints nothing.
+    held[0].answer(RUNNING);
+    await settle();
+    expect(q<HTMLButtonElement>(r.host, '.rl-arena-setup__stop').disabled).toBe(true);
+  });
+
+  it('the disposer removes its own root and leaves a node a newer screen put in the host, with and without a key', async () => {
+    for (const key of [KEY, null]) {
+      const r = rig({ key });
+      const dispose = showArenaSetup(r.host, r.deps);
+      await settle();
+      const newer = document.createElement('div');
+      r.host.appendChild(newer);
+      dispose();
+      expect([...r.host.children], String(key)).toEqual([newer]);
+    }
   });
 });
 
