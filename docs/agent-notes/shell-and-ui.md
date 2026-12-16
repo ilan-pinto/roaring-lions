@@ -209,6 +209,13 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   both call `closeOpenDialog()`. Skipping that left an orphaned capture-phase
   `keydown` guard on `window` that swallowed every game key for the rest of the
   session — reachable in two clicks from the main menu, and invisible.
+  `pnpm listeners:census` (GH-2410, `tools/src/app/listener-census.ts`) is the
+  report-only reading: every listener on `window`, `document` and
+  `document.body` in `packages/app/src` (and on a name the file types or
+  initialises as a window or document), paired with a removal in the same file
+  (a capture-phase add needs a capture-phase remove), a `signal`, `once: true`
+  or `onWindow`, else listed unmatched with its line. One file at a time; it
+  exits 0 whatever it finds.
 - `pnpm ui:routes` (`tools/src/ui-review/routes-check.ts`) is the instrument
   for all of the above, and the only one: it boots its own dev server, plays
   two missions and a soft-booted third in ONE page, and asks four
