@@ -14,7 +14,7 @@ describe('canonicalJson: keys sorted in UTF-16 code-unit order, at every depth',
   });
 
   it('UTF-16 code-unit order, not code-point order: an astral key (a surrogate pair, 0xD83D...) sorts before U+FF61', () => {
-    expect(canonicalJson({ '｡': 1, '\u{1F600}': 2 })).toBe('{"\u{1F600}":2,"｡":1}');
+    expect(canonicalJson({ '\uff61': 1, '\u{1F600}': 2 })).toBe('{"\u{1F600}":2,"\uff61":1}');
   });
 
   it('sorts nested objects too, inside objects and inside arrays', () => {
@@ -51,7 +51,7 @@ describe('canonicalJson: numbers as ECMAScript writes them', () => {
 
 describe('canonicalJson: strings escaped as JSON escapes them', () => {
   it('a quote, a backslash, a newline, a tab and a control character are escaped; U+2028 and é pass through', () => {
-    expect(canonicalJson('q"b\\n\nt\t\u0001 é')).toBe('"q\\"b\\\\n\\nt\\t\\u0001 é"');
+    expect(canonicalJson('q"b\\n\nt\t\u0001\u2028é')).toBe('"q\\"b\\\\n\\nt\\t\\u0001\u2028é"');
   });
 
   it('a lone surrogate is written as its escape, so the text stays well-formed', () => {
@@ -88,11 +88,11 @@ describe('canonicalJson: refuses what JSON content cannot hold, at the top level
   });
 
   // GH-2527 found a disagreement with the header ("throws on anything JSON content cannot hold"): an array HOLE is skipped by
-  // Array.prototype.map and written as nothing, so [1, , 2] becomes the invalid text "[1,,2]" instead of a throw. Reported, not fixed
-  // (the issue forbids a source change). This case is expected to FAIL while the function writes "[1,,2]"; when it starts to throw,
-  // vitest turns this red: delete `.fails` then.
-  it.fails('KNOWN DISAGREEMENT: a sparse array throws, as the header promises (today it writes "[1,,2]")', () => {
+  // Array.prototype.map and written as nothing, so [1, , 2] becomes the INVALID text "[1,,2]" instead of a throw. Reported, not
+  // fixed (the issue forbids a source change). This pins today's output exactly, so ANY change to it goes red here: when the
+  // function is made to throw, as its header promises, replace this case with a refusal.
+  it('KNOWN DISAGREEMENT, pinned as it is today: a sparse array is written as the invalid text "[1,,2]", not refused', () => {
     // eslint-disable-next-line no-sparse-arrays
-    expect(() => canonicalJson([1, , 2])).toThrow(/^canonicalJson: /);
+    expect(canonicalJson([1, , 2])).toBe('[1,,2]');
   });
 });
