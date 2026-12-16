@@ -24,7 +24,9 @@ export interface OpAnswer {
 }
 
 /**
- * GH-2483: a stored answer that does not read back answers 503 `storage`; it is never read as a missing one. The row is
+ * GH-2483: a stored answer that does not read back answers a JSON 500 `storage` (a 500, not a 503: the app's sync loop counts a
+ * 500 as a strike and files the op as refused after five, where a 503 is retried for ever; the manager's contract, GH-2482
+ * review); it is never read as a missing one. The row is
  * inserted in the same batch as the op's own writes, so its presence proves the op was applied: re-running `build` could
  * only fail on the row's primary key, or, were the row ever missing from that batch, apply the op a second time.
  */
@@ -34,7 +36,7 @@ function answerOf(text: string, memberId: string, opId: string): OpAnswer {
     v = JSON.parse(text) as unknown;
   } catch (err) {
     console.error('account_op answer does not read back', memberId, opId, err);
-    return { status: 503, body: { error: 'storage' } };
+    return { status: 500, body: { error: 'storage' } };
   }
   if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
     const { s, b } = v as { s?: unknown; b?: unknown };

@@ -59,7 +59,7 @@ export async function getSlot(ctx: AccountCtx): Promise<Response> {
   } catch (err) {
     // GH-2483: a stored body that does not read back is reported, never answered as something else.
     console.error('save_slot body does not read back', r.slot_id, err);
-    return sessionJson(503, { error: 'storage' }, setCookie);
+    return sessionJson(500, { error: 'storage' }, setCookie); // a strike to the app, never a retry for ever (GH-2482 review)
   }
   return sessionJson(200, { slot: toMeta(r), body }, setCookie);
 }
