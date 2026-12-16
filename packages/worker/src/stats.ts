@@ -5,7 +5,7 @@ import { STATS_HTML } from './stats-page';
 import { loginPageHtml } from './login-page';
 import { FEEDBACK_HTML, FEEDBACK_PAGE_CSP } from './feedback-page';
 import { MEMBERS_HTML } from './members-page';
-import { fieldHealth } from './field-health';
+import { fieldHealth, HEALTH_ROW_CAP } from './field-health';
 import { crashSummary } from './crash-ingest';
 import { handleFeedbackApi } from './feedback-triage';
 import { handleAdminApi } from './admin/api';
@@ -278,16 +278,24 @@ interface LoadoutMissionAcc {
   orders: Map<TelemetryOrderVerb, number>;
 }
 
+/** The most mission_start/mission_end rows the loadouts fold reads: field health's cap (GH-2480). */
+export const LOADOUT_ROW_CAP = HEALTH_ROW_CAP;
+
 /** Per-mission loadout and order means, folded in TypeScript from raw
  *  `mission_start`/`mission_end` payloads (spec S4, D3). An old client sends
  *  neither `deployed` nor `orders`; that run still counts in `runs`, but never
  *  contributes a zero to a mean -- `loadoutRuns`/`endedRuns` are the
- *  denominators, counted from the runs that actually carry the fields. */
-export async function loadouts(db: D1Like, f: StatsFilter) {
+ *  denominators, counted from the runs that actually carry the fields.
+ *  GH-2480: the fold reads at most `cap` rows of campaign missions, the newest first, and `capped` says it stopped there
+ *  (a full read, exactly `cap` rows, counts as capped, as field health's does). */
+export async function loadouts(db: D1Like, f: StatsFilter, cap = LOADOUT_ROW_CAP) {
   const w = where(f);
   const rows = await db
-    .prepare(`SELECT mission, type, payload FROM events_all WHERE ${w.sql} AND type IN ('mission_start','mission_end') AND mission IS NOT NULL`)
-    .bind(...w.args)
+    .prepare(
+      `SELECT mission, type, payload FROM events_all WHERE ${w.sql} AND type IN ('mission_start','mission_end') AND ${IN_CAMPAIGN}
+       ORDER BY t DESC LIMIT ?`
+    )
+    .bind(...w.args, CAMPAIGN_JSON, cap)
     .all<{ mission: string; type: string; payload: string }>();
 
   const byMission = new Map<string, LoadoutMissionAcc>();
@@ -338,7 +346,7 @@ export async function loadouts(db: D1Like, f: StatsFilter) {
     }
   }
 
-  return CAMPAIGN_ORDER.filter((m) => byMission.has(m)).map((mission) => {
+  const missions = CAMPAIGN_ORDER.filter((m) => byMission.has(m)).map((mission) => {
     const a = byMission.get(mission)!;
     const units = [...a.units.entries()]
       .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
@@ -352,6 +360,7 @@ export async function loadouts(db: D1Like, f: StatsFilter) {
     for (const [verb, sum] of a.orders) orders[verb] = sum / a.endedRuns;
     return { mission, runs: a.runs, loadoutRuns: a.loadoutRuns, endedRuns: a.endedRuns, units, orders };
   });
+  return { missions, capped: rows.results.length >= cap };
 }
 
 export async function timeline(db: D1Like, tester: string) {
