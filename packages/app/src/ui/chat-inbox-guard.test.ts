@@ -72,14 +72,37 @@ describe('the chat inbox is the only door (GH-1417 S1)', () => {
     expect(main).toContain('req.settings.get().chat.enabled');
   });
 
+  // GH-1417 S3: the block list has one door, and the report evidence has one source.
+  it('nothing but chat/block-list.ts names `lions.chat.blocked`', () => {
+    const hits = scan(/lions\.chat\.blocked/).map((h) => h.file);
+    expect(new Set(hits)).toEqual(new Set(['chat/block-list.ts']));
+  });
+
+  it('a report dialog is opened on ONE snapshot of the inbox and nothing in ui/chat-report.ts asks the ring a second time', () => {
+    const src = readFileSync(join(SRC, 'ui/chat-report.ts'), 'utf8');
+    expect(src).toMatch(/const snap = o\.inbox\.snapshot\(\);/);
+    // the send and the retries use the snapshot's fitted lines, never a fresh read of the ring
+    expect(src.match(/\.recent\(\)/g) ?? []).toEqual([]);
+    expect(src).toMatch(/lines: fit\.lines, reportedPublicId/);
+    // and only the two screens open a report
+    expect(new Set(scan(/\bopenChatReport\(/).filter((h) => !/export function/.test(h.text)).map((h) => h.file))).toEqual(new Set(['main.ts', 'ui/versus.ts']));
+  });
+
+  it('both screens hand the inbox the SAME identity source shape, so a block made in the lobby holds in the match', () => {
+    const versus = readFileSync(join(SRC, 'ui/versus.ts'), 'utf8');
+    const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
+    expect(versus).toMatch(/blocks: deps\.blocks \?\? browserBlockList\(\)/);
+    expect(main).toMatch(/blocks: rk\(\)\.browserBlockList\(\)/);
+  });
+
   it('GH-1417 S2: both sinks hand the inbox the mask setting, read through the settings object, and this player\'s seat (CR4: its own echo is not masked); nothing names a hide setting', () => {
     const versus = readFileSync(join(SRC, 'ui/versus.ts'), 'utf8');
     const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
-    expect(main).toContain('inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat)');
+    expect(main).toContain('inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat, {');
     expect(main).toContain('chatMask: () => settingsDeps.get().chat.mask');
     // The lobby's typed lines and its preset phrases (S1b's onQuick), and its NetChat.
-    expect(versus.match(/inboxOf\(room\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, room\.seat\)/g)?.length).toBe(2);
-    expect(versus.match(/inboxOf\(r\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, r\.seat\)/g)?.length).toBe(1);
+    expect(versus.match(/inboxOf\(room\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, room\.seat, \{ who: whoOf\(room, deps\) \}\)/g)?.length).toBe(2);
+    expect(versus.match(/inboxOf\(r\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, r\.seat, \{ who: whoOf\(r, deps\) \}\)/g)?.length).toBe(1);
     // every call names a seat: one left without it would mask this player's own lines on whichever screen asked last
     expect(versus.match(/inboxOf\(/g)?.length).toBe(3);
     expect(main.match(/inboxOf\(/g)?.length).toBe(1);
@@ -98,3 +121,4 @@ describe('the chat inbox is the only door (GH-1417 S1)', () => {
     expect(label.match(/shown\(/g)?.length, 'the model, member, bot, guest and fallback names').toBe(5);
   });
 });
+

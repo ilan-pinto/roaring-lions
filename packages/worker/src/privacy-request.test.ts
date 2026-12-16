@@ -278,7 +278,7 @@ describe('a privacy request is private', () => {
   });
 
   it('the triage page hides the GitHub button and the issue preview when there is no link', () => {
-    expect(FEEDBACK_HTML).toContain('if(d.issue&&(can(');
+    expect(FEEDBACK_HTML).toContain("if(d.issue&&d.issue.url!==''&&(can("); // GH-2249: no link (privacy), or an empty one (a report)
     expect(FEEDBACK_HTML).toContain('never turned into a GitHub issue link');
   });
 

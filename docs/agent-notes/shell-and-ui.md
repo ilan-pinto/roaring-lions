@@ -34,7 +34,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   full day of ingest; the old 2,000 a day fell behind), `purgePlayers` (a `players` row by `last_seen`, with its `accounts` row in the
   same batch, plus any orphan `accounts` row by its own `t`; strict `<`, so a row at exactly 180 days is kept) and `purgeRateDays`.
   **GH-1417 (lead, 27 Nov): the cron is two passes on alternate UTC days (`cron.ts`, `passOf`).** ODD days run the retention pass: the privacy trim
-  (`purgePrivacyRequests`, at most 2 statements; PR 1502's report delete joins it) plus the DAILY SET. EVEN days run the main pass: the DAILY SET plus the
+  (`purgePrivacyRequests`, at most 2 statements) and the report delete (`purgeReports`, 1 statement, GH-2249) plus the DAILY SET. EVEN days run the main pass: the DAILY SET plus the
   sweeps nothing promises daily (desync and snapshot evidence, the idle-member sweep, the tombstone reconcile). The DAILY SET runs on BOTH, so every
   delete the public /privacy page promises daily still runs every day (the day counters and the daily IP hash, "deleted after two days"; "credits
   earned today"; sessions and the 30-day request log; the ID clean-up; the view log; the feedback purge): `cron-budget.test.ts` pins each as running on
@@ -209,8 +209,37 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   third place hooks `onChat` or a sink stops going through `.deliver(`. Quick chat (S1b, the lead's D12): a select of twelve
   preset phrases (`QUICK_CHAT_IDS` in `@lions/net`, words in `net.quick.<id>`). The wire carries the ID (`quick` messages, parsed against the
   list, relayed by the room under the chat rate limit), and each client draws the phrase in its OWN language, through the same inbox
-  (`onQuick` is hooked in the same two places, guarded the same way). Not in this slice, waiting for the lead: word filter, persistent block,
-  report, kill switch, and a room mode that allows quick chat only.
+  (`onQuick` is hooked in the same two places, guarded the same way). Not in this slice, waiting for the lead: kill switch, and a room mode that allows
+  quick chat only (the word filter is S2, block and report S3, below).
+- **Block and Report (GH-1417 S3; the lead's D5, D6, D7, D9 on PR 1476).** *Block* is for MEMBERS only and persists on this device:
+  `chat/block-list.ts` is the only module that names `lions.chat.blocked` (a list of 8-character public ids, capped at 200, junk in
+  storage dropped on read, `safeStorage` so blocked site data cannot throw). The inbox learns who sits in a seat through `inboxOf(...,
+  who)` (`InboxWho`: the list and each seat's `SeatLabel.publicId`, which is null for a guest or a bot), so a block made in the lobby holds
+  in the match and in every later room; a guest has no id, the Block button is hidden for them and they are muted per room instead.
+  *Report* posts to the existing `POST /api/feedback` with category `report`, source `match` (Worker twin `feedback-meta.ts`, schema
+  `feedback.schema.json`, limits in `feedback-ingest.ts`: 5 reports per session per 10 minutes, a session-less ceiling of 20; a report
+  is never filed as a GitHub issue). Its evidence is the reporter's OWN copy: `ChatInbox.recent()` keeps the last ten lines received
+  (muted and blocked lines included, chat-off lines not) and the dialog (`ui/chat-report.ts`) shows exactly those lines before they are
+  sent. It is sent as the session id alone (`FeedbackSession.sendReport`): never the tester label, a contact, the player id, the room
+  code or a seat token, and a guest is named by seat only. The stats page labels the lines unverified because nothing proves the other
+  seat said them (server-held lines are the v2 if forgery appears). No automated action follows a report (D9); the dialog says so. The
+  Report button appears once the other seat has spoken and only where feedback is offered (`ChatReportPort.offered`). The D1 CHECKs for
+  the new values arrived with migration 0007 (PR 1481), so the tests open the real migrations (the stand-in fixture is gone, GH-2249).
+  **Review fixes (the 17 Nov review).** The dialog works on ONE snapshot (`ChatInbox.snapshot()`, taken in `openChatReport`): the preview and
+  every send and retry carry exactly those lines, and the lines are fitted to the Worker's 8 KB `context` cap (`fitReportLines`: the OLDEST
+  go first, measured for the longest reason, said in the dialog before sending). `inboxOf(transport, enabled, mask, own, opts)`: S2 (PR 1492)
+  landed its mask and seat as positional parameters first, so S3's options object (`{ who, preview }`) is the fifth. The dialog's
+  `preview` defaults to the inbox's own word filter (`ChatInbox.snapshot()`: a line the filter would hide, or any line before the filter
+  has loaded, is null and reads "[hidden by your word filter; still sent]", and a mask word is masked unless it is this seat's own echo),
+  so the dialog never shows a line the chat itself would not; the raw line is still what is sent as evidence. A block holds after a reload in the middle of a match:
+  `chat/seat-ids.ts` keeps each seat's member id per room in `sessionStorage` (the lobby's labels are in memory only). A report the server
+  stored mutes the reported seat for the rest of the room. The report is deleted WHOLE at 180 days (GH-2249: `purgeReports`, ONE statement, on the
+  RETENTION pass only, which reads 27 at worst; the main pass stays at 49, because `purgeExpired` runs on both passes and skips reports, and the
+  ordinary note's sweep only strips its ids), because its context holds another player's words. A report waits at most one day past 180. `/privacy` has one paragraph on it (the lead's
+  wording, approved 17 Nov 2026). `room-core.test.ts` pins that a room relays chat and keeps no text. Not here: Report on each received line
+  and in the pause and end menus (design 3.4), and the 5-a-session limit is keyed on a session id the client chooses (the per-IP
+  daily budget bounds a rotating id; the session-less 20 is shared by every opted-out reporter). The lead can link a report to a person
+  through `/stats`'s session timeline (the session id also joins that session's other notes), which the design's rulings allow.
 - **Settings wears the account page (GH-1510).** `ui/settings-panel.ts` draws each section as one of the profile's
   cards (`ui/page-card.ts`, which `ui/profile.ts` uses too). The shared classes were renamed to neutral ones in their
   own change (GH-1510 Q4): `rl-profile__card` -> `rl-page-card`, `__card-title` -> `rl-page-card__title`,

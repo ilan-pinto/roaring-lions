@@ -24,7 +24,8 @@ import { describe, expect, it, vi } from 'vitest';
 import worker from './index';
 import { passOf, runCronPass } from './cron';
 import { PURGE_BATCH_SLICE, PURGE_BATCH_SLICES, PURGE_PLAYER_SLICE, PURGE_PLAYER_SLICES } from './ingest';
-import { PURGE_EXPIRED_BATCHES, PURGE_EXPIRED_SLICE, PURGE_EXPIRED_STATEMENTS, PURGE_PRIVACY_BATCHES, PURGE_PRIVACY_STATEMENTS, RETENTION_MS } from './feedback-triage';
+import { PURGE_EXPIRED_BATCHES, PURGE_EXPIRED_SLICE, PURGE_EXPIRED_STATEMENTS, PURGE_PRIVACY_BATCHES, PURGE_PRIVACY_STATEMENTS, PURGE_REPORT_LIMIT, PURGE_REPORT_STATEMENTS, RETENTION_MS } from './feedback-triage';
+import { FEEDBACK_LIMITS } from './feedback-ingest';
 import { ACCOUNT_CRON_STATEMENTS, MEMBER_IDLE_DAYS, SWEEP_MEMBERS_PER_RUN } from './account/sweep';
 import { DUE_MEMBERS_MAX } from './account/delete';
 import { accountHarness } from './account/test-kit';
@@ -248,6 +249,9 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
   });
 });
 
+/** GH-2249 (review S2): the retention pass's cost against every worst backlog at once, as MEASURED (a literal, not a sum of constants). */
+const MEASURED_RETENTION_WORST = 27;
+
 describe('GH-1417: each pass is metered on its own and stays strictly under 50; every delete the privacy page promises daily runs on both', () => {
   const ODD = 20_001 * DAY + 3_600_000; // dayOf 20001: odd
   const EVEN = ODD + DAY;
@@ -275,7 +279,7 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
     return w.meter.n;
   };
 
-  it('the static worst case of each pass: the main pass is the old 49; the retention pass is the daily set plus the trim; both strictly under the limit', () => {
+  it('the static worst case of each pass: the main pass is the old 49; the retention pass is the daily set, the trim and the report delete; both strictly under the limit', () => {
     // The daily set (run on both passes): feedback purge 6, events 4, players 7, rate_day 1, the accounts expiry batch 5, admin views 1.
     const daily = PURGE_EXPIRED_BATCHES * PURGE_EXPIRED_STATEMENTS + (PURGE_BATCH_SLICES + 1) + (2 + 2 * PURGE_PLAYER_SLICES + 1) + 1 + 5 + 1;
     const trim = PURGE_PRIVACY_BATCHES * PURGE_PRIVACY_STATEMENTS;
@@ -283,8 +287,10 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
     expect(daily).toBe(24);
     expect(trim).toBe(2);
     expect(main).toBe(49);
-    expect(daily + trim + 1).toBe(27); // + PR 1502's report delete, one statement a run, once it lands
-    expect(daily + trim + 1).toBeLessThan(LIMIT);
+    // GH-2249: the report delete (`purgeReports`, GH-1417 S3) is the retention pass's alone, one statement a run: 26 + 1.
+    expect(PURGE_REPORT_STATEMENTS).toBe(1);
+    expect(daily + trim + PURGE_REPORT_STATEMENTS).toBe(27);
+    expect(daily + trim + PURGE_REPORT_STATEMENTS).toBeLessThan(LIMIT);
     expect(main).toBeLessThan(LIMIT);
   });
 
@@ -363,6 +369,96 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
       }
       expect(w.meter.n).toBeLessThan(LIMIT);
     }
+  });
+
+  // GH-2249: a chat report is deleted WHOLE at 180 days by ONE statement on the retention pass, and never by the main pass, whose worst
+  // case is already 49. The meter logs a statement's first 60 characters: the report delete reads as this.
+  const REPORT_DELETE = /DELETE FROM feedback WHERE id IN \(SELECT id FROM feedback/;
+  /** `count` expired chat reports, each with its session (the main pass's slice would strip it if it ever selected a report). */
+  const seedReports = (tel: DatabaseSync, count: number) => {
+    const ins = tel.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, session, context, updated_at) VALUES (?1, 1, 'b', 'match', 'report', '', 's' || ?2, '{"lines":["1: x"],"seat":0,"reported_seat":1,"reason":"abuse"}', 1)`);
+    tel.exec('BEGIN');
+    for (let i = 0; i < count; i++) ins.run(OLD, i);
+    tel.exec('COMMIT');
+  };
+  const reportsLeft = (tel: DatabaseSync) => (tel.prepare("SELECT COUNT(*) AS n FROM feedback WHERE category = 'report'").get() as { n: number }).n;
+
+  it('the report delete is the retention pass\'s ONE extra statement, whatever the backlog, and it drains a backlog past its limit on the next run', async () => {
+    const backlog = PURGE_REPORT_LIMIT + 500;
+    const w = await world(NONE);
+    seedPrivacy(w.tel, 1200);
+    seedReports(w.tel, backlog);
+    reset(w);
+    await runCronPass(w.env, NOW, 'retention');
+    expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
+    expect(w.meter.log.filter((l) => REPORT_DELETE.test(l)), w.meter.log.join('\n')).toHaveLength(PURGE_REPORT_STATEMENTS);
+    expect(w.meter.n).toBeLessThan(LIMIT);
+    expect(reportsLeft(w.tel)).toBe(500);
+    // The delete runs whether or not anything is due (one bounded DELETE that may select nothing), so the pass costs the same with no
+    // report at all: the backlog never adds a statement. The next run drains the rest.
+    const bare = await world(NONE);
+    seedPrivacy(bare.tel, 1200);
+    reset(bare);
+    await runCronPass(bare.env, NOW, 'retention');
+    expect(bare.meter.n).toBe(w.meter.n);
+    reset(w);
+    await runCronPass(w.env, NOW, 'retention');
+    expect(reportsLeft(w.tel)).toBe(0);
+  });
+
+  // GH-2249 (review S2): the retention pass METERED at its worst, not only summed from constants. Every telemetry and account backlog
+  // at its worst (WORST), 1,200 privacy requests (both trim batches) and a report backlog past one run's limit, all at once.
+  it('the retention pass against every worst backlog at once costs exactly 27 statements, measured, and stays under 50', async () => {
+    const w = await world(WORST);
+    seedPrivacy(w.tel, 1200);
+    seedReports(w.tel, PURGE_REPORT_LIMIT + 500);
+    reset(w);
+    await runCronPass(w.env, NOW, 'retention');
+    expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
+    expect(w.meter.n, w.meter.log.join('\n')).toBe(MEASURED_RETENTION_WORST);
+    expect(w.meter.n).toBeLessThan(LIMIT);
+    // Each backlog was really there and really worked on: the trim ran both batches, and the report delete took a full limit.
+    expect(w.meter.log.filter((l) => /UPDATE feedback SET contact = NULL, player = NULL/.test(l))).toHaveLength(PURGE_PRIVACY_BATCHES);
+    expect(reportsLeft(w.tel)).toBe(500);
+  });
+
+  it('the main pass never selects a report: against the worst backlogs plus expired reports it costs exactly what it does without them, and every report stays whole', async () => {
+    const plain = await costOf('main', WORST);
+    const w = await world(WORST);
+    seedReports(w.tel, 300);
+    reset(w);
+    await runCronPass(w.env, NOW, 'main');
+    expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
+    expect(w.meter.n).toBe(plain);
+    expect(w.meter.n).toBeLessThan(LIMIT);
+    expect(w.meter.log.filter((l) => REPORT_DELETE.test(l))).toHaveLength(0);
+    expect(reportsLeft(w.tel)).toBe(300);
+    // ...and its slices did not spend themselves on them: no report lost its session.
+    expect((w.tel.prepare("SELECT COUNT(*) AS n FROM feedback WHERE category = 'report' AND session IS NULL").get() as { n: number }).n).toBe(0);
+  });
+
+  it('scheduled() deletes an expired report on an odd day and keeps it on an even day', async () => {
+    for (const day of [ODD, EVEN]) {
+      const w = await world(NONE);
+      seedReports(w.tel, 2);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(day);
+        reset(w);
+        await worker.scheduled(undefined, w.env);
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(reportsLeft(w.tel), day === ODD ? 'odd day: the retention pass deleted them' : 'even day: the main pass kept them').toBe(day === ODD ? 0 : 2);
+      expect(w.meter.n).toBeLessThan(LIMIT);
+    }
+  });
+
+  it('one run\'s report limit covers the two days between retention passes at the ingest ceiling, twice over, so a missed run is caught up', () => {
+    // Reports ride the global feedback bucket (every category but `privacy`), so at most `global.max` arrive a day; the pass runs every
+    // other day. Two days of the ceiling is the floor; the limit is twice that, so one missed or failed run drains on the next.
+    expect(FEEDBACK_LIMITS.global.windowMs).toBe(DAY);
+    expect(PURGE_REPORT_LIMIT).toBeGreaterThanOrEqual(2 * 2 * FEEDBACK_LIMITS.global.max);
   });
 
   // The public /privacy page (`privacy-page.ts`) promises these on a daily schedule. A pass that skipped one would let a row outlive its
