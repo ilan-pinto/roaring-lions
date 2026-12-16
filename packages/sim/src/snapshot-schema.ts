@@ -426,6 +426,10 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
   { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
+  // GH-2029 (turret traverse), APPENDED. The turret's absolute azimuth per entity and the latch that folds it into hash(): both state,
+  // read on the next tick by the slew and the fire gate.
+  { name: 'turretFacing', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'turretLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

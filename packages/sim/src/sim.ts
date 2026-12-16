@@ -155,6 +155,7 @@ import {
   VET_SUPP_BONUS,
   DEFAULT_TURN_DEG_S,
   AIM_OFF_HEADING_MAX,
+  TURRET_FIRE_TOL,
   KNEEL_DROP_TICKS,
   KNEEL_RISE_TICKS,
   BOUND_FIRE_TICKS,
@@ -385,6 +386,8 @@ export interface UnitTypeJson {
   mobility: {
     speed_tiles_s: number;
     turn_rate_deg_s?: number;
+    /** GH-2029: the turret's slew rate. Absent means the type has no sim turret (today's behaviour, to the bit). */
+    turret_traverse_deg_s?: number;
     domain?: string;
     /** Rides on wheels or tracks, so a boulder field stops it. Absent means
      *  `!FOOT_ROLES.has(role)` — see UnitType.wheeled for why role alone is
@@ -856,6 +859,8 @@ export interface UnitType {
   speed: Fx;
   stepPerTick: Fx;
   turnPerTick: Fx; // turns/tick
+  /** GH-2029: the turret's slew, turns/tick, computed as `turnPerTick` is. 0 means no sim turret: every turret rule is skipped for the type. */
+  turretPerTick: Fx;
   optics: Fx;
   sight: Fx;
   sightSq: Fx;
@@ -1082,6 +1087,10 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
   const turnDeg = json.mobility.turn_rate_deg_s ?? DEFAULT_TURN_DEG_S;
   // deg/s → turns/tick: deg/360 * DT
   const turnPerTick = fx.mul(fx.div(fx.from(turnDeg), fx.fromInt(360)), DT);
+  // GH-2029: the same arithmetic for the turret; a rate that rounds to nothing stays a turret (at least one unit a tick).
+  const turretDeg = json.mobility.turret_traverse_deg_s ?? 0;
+  const turretRaw = turretDeg > 0 ? fx.mul(fx.div(fx.from(turretDeg), fx.fromInt(360)), DT) : 0;
+  const turretPerTick = turretDeg > 0 && turretRaw <= 0 ? 1 : turretRaw;
   const abilities = json.abilities ?? [];
   const isAir = json.mobility.domain === 'air';
   const foot = json.mobility.footprint;
@@ -1160,6 +1169,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     speed,
     stepPerTick: fx.mul(speed, DT),
     turnPerTick: turnPerTick > 0 ? turnPerTick : ONE,
+    turretPerTick,
     optics: fx.from(json.sensors.optics),
     sight,
     sightSq: fx.mul(sight, sight),
@@ -1919,6 +1929,12 @@ export class Sim {
   private readonly posX: Int32Array;
   private readonly posY: Int32Array;
   private readonly facing: Int32Array;
+  /** GH-2029 (turret traverse): the turret's ABSOLUTE azimuth, a u16 angle like `facing`. A turning hull does not drag it (stabilised, D5).
+   *  Written by `stepCombat`'s slew and seeded with the hull's facing in `spawn` and `placeAtStart`. Hashed behind `turretLive`. */
+  private readonly turretFacing: Int32Array;
+  /** GH-2029: true once `addUnitType` registers a type with a `turretPerTick`. hash() folds `turretFacing` only while set (the `woundLive`
+   *  shape), so a world that registers no traversing type hashes as before. Never cleared. */
+  private turretLive = false;
   private readonly hp: Int32Array;
   private readonly suppression: Int32Array;
   /** Where the last HOSTILE suppression on this unit came from (Q16.16), and
@@ -2534,6 +2550,8 @@ export class Sim {
     readonly posX: Int32Array;
     readonly posY: Int32Array;
     readonly facing: Int32Array;
+    /** GH-2029: the turret's absolute azimuth (read-only; the renderer draws the turret here for a type with a rate). */
+    readonly turretFacing: Int32Array;
     readonly hp: Int32Array;
     readonly suppression: Int32Array;
     readonly suppFromX: Int32Array;
@@ -2724,6 +2742,7 @@ export class Sim {
     this.posX = new Int32Array(n);
     this.posY = new Int32Array(n);
     this.facing = new Int32Array(n);
+    this.turretFacing = new Int32Array(n);
     this.hp = new Int32Array(n);
     this.suppression = new Int32Array(n);
     this.suppFromX = new Int32Array(n);
@@ -2923,6 +2942,7 @@ export class Sim {
       posX: this.posX,
       posY: this.posY,
       facing: this.facing,
+      turretFacing: this.turretFacing,
       hp: this.hp,
       suppression: this.suppression,
       suppFromX: this.suppFromX,
@@ -3013,6 +3033,8 @@ export class Sim {
     if (type.isAirCarrier) this.airLive = true;
     // GH-884: the first type with an APS reserve turns the stock fold on. Never `hasAps`.
     if (type.apsReserve >= 0) this.apsStockLive = true;
+    // GH-2029: the first type with a turret traverse rate turns the turret fold on.
+    if (type.turretPerTick > 0) this.turretLive = true;
     // GH-707: the first wound-related type turns the wound block's hash fold on.
     if (type.wounds !== null || type.rescue !== null || type.canCarry !== null || type.isWounded) {
       this.woundLive = true;
@@ -4643,6 +4665,7 @@ export class Sim {
     this.posX[id] = x;
     this.posY[id] = y;
     this.facing[id] = facing & 0xffff;
+    this.turretFacing[id] = facing & 0xffff; // GH-2029: a turret starts laid on the hull's heading
     this.hp[id] = type.hp;
     this.suppression[id] = 0;
     this.suppFromX[id] = 0;
@@ -4933,6 +4956,7 @@ export class Sim {
     this.posX[id] = x;
     this.posY[id] = y;
     this.facing[id] = facing & 0xffff;
+    this.turretFacing[id] = facing & 0xffff; // GH-2029
     if (this.passengers[id] > 0) {
       for (let i = 0; i < this.count; i++) {
         if (this.carriedBy[i] !== id) continue;
@@ -9008,6 +9032,31 @@ export class Sim {
     this.facing[id] = (this.facing[id] + step) & 0xffff;
   }
 
+  /** GH-1889 (B+C held, spec section 10.9.1): slew `id`'s turret toward the absolute azimuth `desired`. The traverse is RELATIVE to
+   *  the hull: this tick's combat hull turn `h` (from `hullFrom`, the facing at the top of this unit's combat step, a local of the
+   *  caller, F4) carries the turret ring, and the turret adds up to `turretPerTick` either way. The stabiliser can always HOLD the
+   *  world azimuth (F3, the free hold), so the absolute step lies in [min(0, h - cap), max(0, h + cap)]: a hull that turns faster than
+   *  its turret never drags the gun past its target. The shortest arc, fixed point only. Called at most once per turreted unit per
+   *  tick, from `stepCombat`, in unit index order. A hull turn made later in the tick (`stepFormationFacing`, `stepMovement`) is not
+   *  credited, so under it the turret keeps its world azimuth for free (F5).
+   *  Known unrealism, accepted by the ruling: the free hold lets the Lavi's hull turn at 40 deg/s under a turret that traverses at only
+   *  30 deg/s against it, so the ring counter-rotates faster than its own rate. No real ring does that; it keeps a turning hull from
+   *  ever dragging the gun off a target, which is what the lead chose B+C held for. */
+  private slewTurret(id: number, desired: Fx, hullFrom: Fx): void {
+    const cap = this.unitTypes[this.typeIdx[id]].turretPerTick;
+    const h = fx.angleDiff(this.facing[id], hullFrom);
+    const lo = h - cap < 0 ? h - cap : 0;
+    const hi = h + cap > 0 ? h + cap : 0;
+    this.turretFacing[id] = (this.turretFacing[id] + fx.clamp(fx.angleDiff(desired, this.turretFacing[id]), lo, hi)) & 0xffff;
+  }
+
+  /** GH-2029 (`turretHolds` there): does the turret block a shot at `bearing` (the bearing to the weapon's OWN target)? Tested after this tick's slew. An
+   *  air target and an indirect weapon are never gated in v1 (design D1, D8). */
+  private turretBlocks(id: number, w: WeaponStats, target: number, bearing: Fx): boolean {
+    if (w.isIndirect || (target >= 0 && this.unitTypes[this.typeIdx[target]].isAir)) return false;
+    return fx.abs(fx.angleDiff(bearing, this.turretFacing[id])) > TURRET_FIRE_TOL;
+  }
+
   private stepCombat(): void {
     this.aimTurned.fill(0);
     this.braceWant.fill(0);
@@ -9081,6 +9130,19 @@ export class Sim {
         this.carriedBy[i] < 0;
       let anyTarget = false;
       let breaching = false;
+      // GH-1889 (B+C held): a turreted vehicle slews once a tick and a direct weapon fires only inside TURRET_FIRE_TOL of the bearing
+      // to its OWN target. Who claims the slew, in order: slot 0's unit target; slot 0's structure or breach target; slot 1's ground
+      // target (section 10.9.1: a coax's man in the open never pulls the gun off the house it is shelling); the hull's facing (D6, the
+      // stow). An air target never claims it (F6) and is never gated (D8). A type with no `turretPerTick` skips every line of it, and
+      // so does a garrisoned or a carried unit. A firepower-killed, pinned, ambushing or below-ground unit never reaches here, so its
+      // turret stays where it stands (F7).
+      const turreted = type.turretPerTick > 0 && this.garrisonedIn[i] < 0 && this.carriedBy[i] < 0;
+      const hullFrom = this.facing[i];
+      let turretSlewed = false;
+      // Slot 1's ground target while slot 0 has no unit target: its slew and its shot wait until the structure and breach paths below
+      // have had slot 0's claim (turreted units only; every other unit fires in today's order).
+      let coaxTarget = -1;
+      let coaxBearing: Fx = 0;
 
       // `engaging` (which halts an attack-mover) only latches once the primary
       // target is inside EFFECTIVE range — advancing units keep closing instead
@@ -9109,16 +9171,31 @@ export class Sim {
 
         // Hull turns toward the primary threat. Stationary, always; on the
         // move, only where facing cannot cost anything — see aimHullAt.
-        if (slot === 0) {
-          this.aimHullAt(i, fx.atan2(fx.sub(this.posY[target], oy), fx.sub(this.posX[target], ox)));
+        let bearing: Fx = 0;
+        if (slot === 0 || turreted) bearing = fx.atan2(fx.sub(this.posY[target], oy), fx.sub(this.posX[target], ox));
+        if (slot === 0) this.aimHullAt(i, bearing);
+        if (turreted && !turretSlewed && !this.unitTypes[this.typeIdx[target]].isAir) {
+          if (slot === 1 && this.curTarget[i] < 0 && w.beam === null) {
+            coaxTarget = target;
+            coaxBearing = bearing;
+            continue;
+          }
+          this.slewTurret(i, bearing, hullFrom);
+          turretSlewed = true;
         }
 
         if (w.beam !== null) {
-          // A beam keeps no rate of fire: dwell, heat and lockout are its clock.
-          if (!holdFire) this.stepBeam(i, slot, w, w.beam, target);
+          // A beam keeps no rate of fire: dwell, heat and lockout are its clock. GH-2029: a turreted beam is gated at the START of a
+          // dwell only (D8); a dwell already running on this target is not cut.
+          if (!holdFire) {
+            const k = i * 2 + slot;
+            const dwelling = this.beamAt[k] === this.tickCount - 1 && this.beamTgt[k] === target;
+            if (!(turreted && !dwelling && this.turretBlocks(i, w, target, bearing))) this.stepBeam(i, slot, w, w.beam, target);
+          }
           continue;
         }
         if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
+        if (turreted && this.turretBlocks(i, w, target, bearing)) continue; // GH-2029: the turret is not on this weapon's target yet
         this.fireAt(i, slot, w, target);
         if (this.alive[i] === 0) break; // E6: a swarm's last dive ends it; nothing further fires or is written
       }
@@ -9146,12 +9223,22 @@ export class Sim {
           if (this.structDistSq(s, sox, soy) <= this.effSq(i, w)) {
             engagedClose = true;
           }
+          // GH-1889: slot 1 with a man in the open fires at him below, not at this wall; it keeps the wall's `anyTarget` and `engagedClose`
+          // above (they steer movement, as on dev) and gives up only the slew claim and the shot.
+          if (slot === 1 && coaxTarget >= 0) continue;
           if (slot === 0) this.curStructure[i] = s;
           const [tx, ty] = this.nearestStructTile(s, sox, soy);
+          let sBearing: Fx = 0;
+          if (slot === 0 || turreted) sBearing = fx.atan2(fx.sub(ty, soy), fx.sub(tx, sox));
           if (slot === 0) {
-            this.aimHullAt(i, fx.atan2(fx.sub(ty, soy), fx.sub(tx, sox)));
+            this.aimHullAt(i, sBearing);
+          }
+          if (turreted && !turretSlewed) {
+            this.slewTurret(i, sBearing, hullFrom);
+            turretSlewed = true;
           }
           if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
+          if (turreted && this.turretBlocks(i, w, -1, sBearing)) continue; // GH-2029
           this.fireAtStructure(i, slot, w, s, tx, ty);
           if (this.alive[i] === 0) break;
         }
@@ -9185,11 +9272,19 @@ export class Sim {
               if (dSq > this.reachSq(i, w) || dSq < w.minRangeSq) continue;
               engagedClose = true;
               breaching = true;
+              if (slot === 1 && coaxTarget >= 0) continue; // GH-1889: as in the structure path (the brace flags stay, the claim and shot go)
               if (slot === 0) this.curStructure[i] = s;
+              let bBearing: Fx = 0;
+              if (slot === 0 || turreted) bBearing = fx.atan2(fx.sub(ty, this.posY[i]), fx.sub(tx, this.posX[i]));
               if (slot === 0) {
-                this.aimHullAt(i, fx.atan2(fx.sub(ty, this.posY[i]), fx.sub(tx, this.posX[i])));
+                this.aimHullAt(i, bBearing);
+              }
+              if (turreted && !turretSlewed) {
+                this.slewTurret(i, bBearing, hullFrom);
+                turretSlewed = true;
               }
               if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
+              if (turreted && this.turretBlocks(i, w, -1, bBearing)) continue; // GH-2029
               this.fireAtStructure(i, slot, w, s, tx, ty);
               if (this.alive[i] === 0) break;
             }
@@ -9197,6 +9292,21 @@ export class Sim {
         }
       }
       if (this.alive[i] === 0) continue;
+      // GH-1889: slot 1's deferred ground target. It claims the slew only if slot 0's structure or breach did not, and it fires only if
+      // the turret is on it, after the slew, beside the same guards as every other shot.
+      if (coaxTarget >= 0) {
+        if (!turretSlewed) {
+          this.slewTurret(i, coaxBearing, hullFrom);
+          turretSlewed = true;
+        }
+        const w1 = type.weapons[1];
+        if (this.cooldown[i * 2 + 1] <= 0 && !holdFire && !this.turretBlocks(i, w1, coaxTarget, coaxBearing)) {
+          this.fireAt(i, 1, w1, coaxTarget);
+          if (this.alive[i] === 0) continue;
+        }
+      }
+      // GH-2029 (D6): a turret with no target in any slot stows toward the hull's facing.
+      if (turreted && !turretSlewed) this.slewTurret(i, this.facing[i], hullFrom);
       this.engaging[i] = engagedClose ? 1 : 0;
 
       // What stepBrace needs from this tick's target selection (spec §2):
@@ -15026,6 +15136,12 @@ export class Sim {
       h = hashArray(h, this.kitStructType);
       h = hashWord(h, this.kitBans.length);
       for (let i = 0; i < this.kitBans.length; i++) h = hashWord(h, this.kitBans[i]);
+    }
+    // GH-2029: the turret block, deferred like the others. `turretLive` is latched by registering a type with a traverse rate, so a
+    // world that registers none hashes as before. Last, so it is the only thing a pre-turret pin lacks.
+    if (this.turretLive) {
+      h = hashWord(h, 0x54520029); // 'TR' GH-2029
+      h = hashArray(h, this.turretFacing);
     }
     return h >>> 0;
   }

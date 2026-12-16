@@ -75,6 +75,15 @@
 // `data/versus/tel_marum.json`'s `formations_closed_in` goes from ["economy"] to ["economy", "placed"], data only: no pin, `tuning.ts`
 // export or snapshot row moved, and no mission reads a versus rules file, so no mission save resumes differently; the fingerprint
 // follows the content (1578195692 -> 2793779568, on top of the opening text above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 2793779568 } as const;
+// Epoch 8, fingerprint 2506141809: the turret pin world (GH-1889 T2, test only) ADDED `TURRET_WORLD_PIN` and moved none, and no snapshot
+// row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `IDLE_WALL_WORLD_PIN` at epoch 7, the
+// epoch stays 8 and only the fingerprint follows the pin list (2793779568 -> 2506141809, after dev's GH-2076 text, PR 2137, and the Tel Marum closure, PR 2229). T3, the traverse itself, moves this pin and takes its own epoch.
+// Epoch 9, fingerprint 3296974454: the turret traverse (GH-1889 T3, "B+C held", the lead's ruling of 14 Dec). The two Lavis author
+// `turret_traverse_deg_s: 30`, so their gun waits until a turret, slewing at 30 deg/s on top of the hull's own combat turn, is within 3
+// degrees (`TURRET_FIRE_TOL`, a new `tuning.ts` export) of the target. Two snapshot rows (`turretFacing`, `turretLive`) move the snapshot
+// schema digest, every world that fields a Lavi plays differently from its first engagement, and `TURRET_WORLD_PIN` moved on purpose
+// (2691758853 -> 2677074479): the epoch moves, and every epoch-8 save is refused as `older_version` (the gh2206 old-save pair is retired
+// and re-made at this build). 2506141809 -> 3296974454.
+export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3296974454 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

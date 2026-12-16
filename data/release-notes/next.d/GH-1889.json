@@ -1,0 +1,8 @@
+{
+  "$comment": "GH-1889 T3, the turret traverse (B+C held). Player-facing copy: the lead may reword it.",
+  "units": [
+    "Lavi MBT and Lavi Ambush Tank: the main gun now waits for its turret, which swings at 30 degrees a second, so a tank hit from the flank is slower to answer."
+  ],
+  "rules": [],
+  "fixes": []
+}
