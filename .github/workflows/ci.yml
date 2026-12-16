@@ -1743,6 +1743,8 @@ jobs:
               - 'tools/src/net/**'
               - 'tools/src/perf/**'
               - 'tools/validate_balance.py'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
             memory:
               - 'docs/campaign/special_units/**'
               - 'docs/campaign/staged_maps/**'
@@ -1756,6 +1758,8 @@ jobs:
               - 'tools/src/perf/**'
               - 'tools/src/golden-diff/**'
               - 'tools/src/ui-review/**'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
             # GH-2546 round 3 (the lead, 16 Dec): what can change a frame, so the three `visual` slices run. The lead's list
             # first; then what the slices' commands import from tools/ (tools/src/ci/visual-paths.test.ts holds the closure).
             # Everything else outside the `unsafe` step's `visual` safe set runs them too (packages/net and packages/economy,
@@ -1785,6 +1789,8 @@ jobs:
               - 'tools/src/ci/three-baseline-gate.ts'
               - 'tools/src/net/two-engine.ts'
               - 'tools/src/net/two-engine-verdict.ts'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
       # `every`: a file counts only if it matches ALL of these, so each filter here is "a changed file outside every safe glob"
       # of its own safe set. Every safe set holds the `runtime` one, and every reads list above holds the `runtime` one.
       - id: unsafe
