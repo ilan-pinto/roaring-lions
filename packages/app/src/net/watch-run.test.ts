@@ -149,7 +149,7 @@ describe('runWatch (GH-954 W1)', () => {
     expect(polls).toBe(0);
   });
 
-  it('dispose aborts the signal of a boot still in flight, and only that boot\'s (GH-2524)', async () => {
+  it('dispose aborts the signal of a boot still in flight (GH-2524)', async () => {
     vi.useFakeTimers();
     const r = rig();
     const signals: AbortSignal[] = [];

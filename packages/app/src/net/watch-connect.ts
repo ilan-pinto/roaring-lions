@@ -115,7 +115,7 @@ export async function fetchLive(deps: FetchLiveDeps): Promise<Live> {
   deps.signal?.addEventListener('abort', onOuter, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    // Rejected BEFORE the abort, so the deadline wins the race.
+    // Either order ends as `WatchRefused(0)`: the aborted request is caught as no answer too.
     timer = setTimeout(() => { reject(new WatchRefused(0)); ctl.abort(); }, LIVE_FETCH_DEADLINE_MS);
   });
   try {

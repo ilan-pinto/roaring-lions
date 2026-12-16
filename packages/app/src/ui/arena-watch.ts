@@ -102,9 +102,9 @@ export function showArenaWatch(host: HTMLElement, deps: ArenaWatchDeps): Dispose
       fetchLive: (): Promise<Live> => fetchLive({ fetch: deps.fetch, key }),
       boot: async (live, hooks, signal) => {
         const ac = new AbortController();
-        // GH-2524: the watch disposed mid-boot aborts this boot too, so the battlefield opens no socket.
-        if (signal.aborted) ac.abort();
-        else signal.addEventListener('abort', () => ac.abort(), { once: true });
+        // GH-2524: the watch disposed mid-boot aborts this boot too, so the battlefield opens no socket. `runWatch`
+        // makes the signal fresh for each boot, so it cannot be aborted yet here.
+        signal.addEventListener('abort', () => ac.abort(), { once: true });
         const stage = document.createElement('div');
         stage.className = 'rl-arena-stage';
         host.appendChild(stage);
