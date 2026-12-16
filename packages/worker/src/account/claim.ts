@@ -133,7 +133,8 @@ function storedClaimResult(text: string, memberId: string, deviceId: string): un
   try {
     return JSON.parse(text) as unknown;
   } catch (err) {
-    console.error('device_claim result does not read back', memberId, deviceId, err);
+    // The error's name and the row's length only: a JSON.parse message quotes the stored text, which is the member's data.
+    console.error('device_claim result does not read back', memberId, deviceId, err instanceof Error ? err.name : typeof err, text.length);
     throw new OpReject(500, { error: 'storage' });
   }
 }

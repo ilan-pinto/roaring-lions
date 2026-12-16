@@ -5,7 +5,7 @@
  * answer is stored, so a retry after the row is repaired answers it. The day counters (`rate_day`) and the session's own
  * slide are not member data, as in GH-2482. A sound stored result still answers 200 with it, byte for byte.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import worker from '../index';
 import { SESSION_COOKIE } from './config';
 import { accountHarness, seedWalletMember } from './test-kit';
@@ -43,6 +43,19 @@ describe('an unreadable stored device_claim result (GH-2515)', () => {
       expect(r.headers.get('set-cookie')).toMatch(new RegExp(`^${SESSION_COOKIE}=`));
     });
   }
+
+  it('the log names the member, the device and the failure, never the stored text', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // Not JSON from its first character: V8's message then quotes the input ('"secret-slot-name" is not valid JSON').
+    const m = await member('secret-slot-name');
+    expect((await m.claim(3)).status).toBe(500);
+    const line = errors.mock.calls.find((c) => c[0] === 'device_claim result does not read back');
+    expect(line?.slice(0, 5)).toEqual(['device_claim result does not read back', 'm1', DEVICE, 'SyntaxError', 16]);
+    // Every logged argument as text (an Error's own message included: JSON.stringify would read one as {}).
+    const logged = errors.mock.calls.flat().map((a) => (a instanceof Error ? `${a.name}: ${a.message}` : String(a))).join('\n');
+    expect(logged).not.toContain('secret-slot-name');
+    errors.mockRestore();
+  });
 
   it('the 500 is never stored as the op answer: the same op id after the row is repaired answers the stored result', async () => {
     const m = await member('{');
