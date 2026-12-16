@@ -664,9 +664,26 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   Beit Attack and Beit Ambush are unchanged, and Qarn Hadid III is unchanged (Attack 0/30 withdrawn, the open-loop
   plan). **New: Beit Sahwan IV Column loses 3 of 30 seeds on `get_them_out`** (it won 30/30 before). The review-fix
   commit is behaviour-neutral (no pin moved), the `none` variant is unchanged, so the loss comes from the merge,
-  most likely the loaned medic joining the Column's march; it was not investigated. Read it before the P1b PR: it is a report-only
+  most likely the loaned medic joining the Column's march; it was not investigated then (it now has been: see "Beit Sahwan IV
+  Column, traced" just below). Read it before the P1b PR: it is a report-only
   variant, nothing was retuned, and the lead decides whether a Column that loses 10% of a campaign mission is a P1b
   blocker or a P2 note.
+- **Beit Sahwan IV Column, traced (GH-2330, dev `ab0fb0bfb`, 15 Dec 2026; report only, nothing retuned).** The 3-of-30
+  loss above became 6 of 30 at P1c and is now **20 of 30**. The 20 are all on `get_them_out` (the four-minute clock on
+  nine people out), and every one of those seeds wins with no formation. None, Attack and Ambush read 30/30, 30/30 and
+  29/30; Ambush's one loss is `force_destroyed`. The cause, traced on seed 2 against the same seed with no formation:
+  - The plan's first infantry order (t = 0, the three rifle squads up the yard's lane) carries the Column.
+  - The group reports contact inside the start yard: tick 7 on seed 2, and between tick 4 and tick 34 on every seed.
+  - The Column's `halt` drill then holds all three still under the souk garrison's fire until the t = 8 s attack-move
+    takes them out of the group.
+  - The souk shepherd (`inf.slice(2)`) is pinned and routed there in every Column run and in no run with no formation.
+    On seed 2 it falls back to (26, 38.5) with 106 of 400 hp.
+  - So the souk's three residents are never walked out, in any Column run, wins included. A Column run wins only when
+    9 of the other 12 still get out. The losses end with 6 to 8 out.
+  - The jump from 6 to 20 is most likely `0f81bbf57` (GH-1438, PR 1610). It moved the civilians onto musters that only
+    a nearby ground soldier walks out, so losing the shepherd now costs its muster. This is not bisected.
+  - Whether a Column should halt on contact in its own start yard is P2 design. The numbers and the seed-2 trace are
+    on GH-859.
 - **`s4:gate` was not re-run after the merge**, although `packages/sim` moved. S4 already failed at L0 and versus stays
   closed, so there is no verdict to protect; the versus pins are unchanged on the merged tree (`test:determinism` and
   the full suite are green).
@@ -723,7 +740,7 @@ model. The S4 re-run and the decision to open versus are written up separately.
   shipped formation files: the mirror seed went 2 -> 1) were re-derived. The golden canaries (flat, relief, orders), the economy,
   runtime-digest and wounded pins and `LADDER_CREDITS` did not move. `pnpm balance` on this branch (HEAD `acc51a850`, `_coord/formations-p1c/gates/balance.txt`): only the two "Attack formation buys no ratio step"
   rows move (base 3:1 93% / 2:1 28%, max tier 100% / 12%), and both pass. `pnpm formations:playtest` (30 seeds): Qarn Hadid III Attack 0/30 -> 30/30 (3.7 min);
-  **Beit Sahwan IV Column 27/30 -> 24/30** (6 lost on `get_them_out`, the centroid moved the Column's checkpoints; not investigated); Tel Marum II unchanged.
+  **Beit Sahwan IV Column 27/30 -> 24/30** (6 lost on `get_them_out`, the centroid moved the Column's checkpoints; traced later, at 20 of 30, in "Beit Sahwan IV Column, traced" above); Tel Marum II unchanged.
 - **S4 after P1c (192 seeds paired, set B for the RERUN cells, all four groups including tunnels cell 3; HEAD `acc51a850`).**
   The no-formation mirror replay is byte-identical to T8's. **11 of 48 cell-arm verdicts TRIP** (L0: 13 of 36, tunnels unplayed), so
   versus stays CLOSED (`VERSUS_FORMATIONS_OPEN` false). Tel Marum's six: (b) mirror 60.7% for end 0 (the south start), placed and economy Sarim-friendly
