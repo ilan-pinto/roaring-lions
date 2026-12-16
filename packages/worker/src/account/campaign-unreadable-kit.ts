@@ -26,6 +26,8 @@ export async function corrupted(field: Field, opts: { credits?: boolean; claimed
     .prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?1, ?2, 10, 3, ?3)")
     .bind(field === 'ledger' ? '{' : good.ledger, field === 'brigade' ? '{' : good.brigade, now)
     .run();
+  // The session was last seen yesterday, so this request slides it and its answer must carry the refreshed cookie.
+  await h.db.prepare("UPDATE session SET last_seen_day = last_seen_day - 1 WHERE member_id = 'm1'").run();
   if (opts.credits === true) await h.db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
   if (opts.claimed !== undefined) await h.db.prepare("INSERT INTO device_claim VALUES ('m1', ?1, ?2, '{}')").bind(opts.claimed, now).run();
   return { h, cookie };

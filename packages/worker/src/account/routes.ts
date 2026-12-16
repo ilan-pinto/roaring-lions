@@ -178,8 +178,9 @@ export async function handleAccount(req: Request, env: Env, now: number, deps?: 
     try {
       return await route.handler({ req, env, now, deps: deps ?? DEFAULT_DEPS, path, params });
     } catch (err) {
-      // GH-2482: a stored campaign that does not read back, met outside `budgetedOp` (the state read, the claim's answer).
-      if (err instanceof CampaignUnreadable) return accountJson(503, { error: 'storage' });
+      // GH-2482: the backstop for a stored campaign that does not read back. The two reads outside `budgetedOp` answer it
+      // themselves, with the session cookie; this answer has none to send.
+      if (err instanceof CampaignUnreadable) return accountJson(err.status, err.body);
       throw err;
     }
   }

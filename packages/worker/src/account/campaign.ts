@@ -55,15 +55,22 @@ export interface CampaignRead {
   text: string;
 }
 
+/** GH-2482: the answer to a stored row that does not read back: a JSON 500 with a generic body. Not a 503: the app's sync
+ *  loop backs off from a 503 and retries for ever, each retry charging the member's day op budget; a 500 is a strike, so the
+ *  op is filed as `refused` after five and the queue moves on (the lead's contract, via the manager, GH-2482 review). */
+export const STORAGE_STATUS = 500;
+export const STORAGE_BODY = { error: 'storage' } as const;
+
 /**
  * GH-2482: a stored campaign row that does not read back (its ledger or brigade is not JSON, or not a shape `canonicalCampaign`
  * takes). It is REPORTED, never replaced with a default: a route that read it as empty would write that default over the
- * stored text. Inside `budgetedOp` it answers 503 `storage` and writes nothing (an `OpReject`, never stored as the op's
- * answer, so a retry after the row is repaired runs); outside it, `handleAccount` answers the same.
+ * stored text. Inside `budgetedOp` it answers `STORAGE_STATUS` `storage` and writes nothing (an `OpReject`, never stored as the
+ * op's answer, so a retry after the row is repaired runs); the two reads outside it (`getState`, the claim's answer) answer the
+ * same with the session cookie, and `handleAccount` is the backstop.
  */
 export class CampaignUnreadable extends OpReject {
   constructor() {
-    super(503, { error: 'storage' });
+    super(STORAGE_STATUS, STORAGE_BODY);
   }
 }
 
@@ -307,7 +314,12 @@ export async function getState(ctx: AccountCtx): Promise<Response> {
   if (got instanceof Response) return got;
   const db = ctx.env.ACCOUNTS;
   if (db === undefined) return accountJson(503, { error: 'accounts are not configured' });
-  return sessionJson(200, await stateOf(db, got.session.memberId), got.setCookie);
+  try {
+    return sessionJson(200, await stateOf(db, got.session.memberId), got.setCookie);
+  } catch (err) {
+    if (err instanceof CampaignUnreadable) return sessionJson(err.status, err.body, got.setCookie);
+    throw err;
+  }
 }
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

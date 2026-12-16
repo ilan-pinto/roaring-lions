@@ -490,6 +490,18 @@ describe('a credit change, end to end (GH-1680 C7, GH-695 S6)', () => {
     expect(t.$('d-title').textContent).toBe('Grant 5 Roar coins?');
   });
 
+  it('GH-2482: open, no row, and a stored campaign that does not read back: the card keeps the coins and says the credits cannot be read', async () => {
+    const t = await boot();
+    await t.k.db.prepare("INSERT INTO flags VALUES ('credits', 'open', 1)").run();
+    await t.k.db.prepare("UPDATE campaign_state SET brigade = '{' WHERE member_id = 'm1'").run();
+    await t.openCard();
+    const cards = t.$('cards').textContent ?? '';
+    expect(cards).toContain('wallet revision4');
+    expect(cards).toContain('The stored campaign cannot be read: credits cannot be shown or set.');
+    expect(cards).not.toContain('No campaign on the server yet');
+    expect(t.$('cy').hidden).toBe(true); // no credits toggle: nothing to correct from
+  });
+
   it('open: the card reads brigade_state, and a deduction sends exactly what the credits route requires', async () => {
     const t = await boot({ credits: true });
     await t.openCard();

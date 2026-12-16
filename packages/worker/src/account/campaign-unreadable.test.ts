@@ -1,17 +1,21 @@
 /**
  * GH-2482: one `campaign_state` row whose ledger or brigade is not JSON. Every account route that reads it answers a JSON
- * 503 `storage` through the Worker's own `fetch` (never an uncaught throw, which is the platform's error page), and writes
+ * 500 `storage` through the Worker's own `fetch` (never an uncaught throw, which is the platform's error page), and writes
  * nothing to the member's data in that request: the row reads back byte-identical, so no later write can lay a default
  * over the stored text. The day budget (`rate_day`) and the session's own refresh are not member data and are left out of
  * the comparison: an `OpReject` from a build has always been charged the op budget.
  *
  * The branch routes are shut in shipped code (`BRANCHES_OPEN`): `campaign-unreadable-branch.test.ts` opens them.
- * The admin card keeps every other field and says the credits cannot be read; the admin credits correction is the same 503.
+ * The status is 500, not 503 (the manager's contract, GH-2482 review): the app's sync loop backs off from a 503 for ever,
+ * charging the day op budget each time, but counts a 500 as a strike and files the op as refused after five
+ * (`packages/app/src/account/sync.test.ts` pins that for this exact answer).
+ * The admin card keeps every other field and says the credits cannot be read; the admin credits correction is the same 500.
  */
 import { emptyAccount, parseWorld, worldMissionIds } from '@lions/economy';
 import { world } from '@lions/data';
 import { describe, expect, it } from 'vitest';
 import { corrupted, op, snapshot } from './campaign-unreadable-kit';
+import { SESSION_COOKIE } from './config';
 import { adminKit, addMember, gameCookie } from '../admin/kit';
 
 const [M1 = ''] = worldMissionIds(parseWorld(world));
@@ -42,7 +46,7 @@ const CASES: Case[] = [
   { name: 'credits/settle', method: 'POST', path: 'credits/settle', body: { op_id: op(11) }, credits: true },
 ];
 
-describe('an unreadable campaign_state row answers a JSON 503 and writes nothing (GH-2482)', () => {
+describe('an unreadable campaign_state row answers a JSON 500 and writes nothing (GH-2482)', () => {
   for (const field of ['brigade', 'ledger'] as const) {
     for (const c of CASES) {
       it(`${c.name}, ${field} is '{'`, async () => {
@@ -59,17 +63,19 @@ describe('an unreadable campaign_state row answers a JSON 503 and writes nothing
           expect(after.account_op).toHaveLength(1);
         }
         // The no-write check runs first, so a route that read the row as a default and wrote shows as a write, not a status.
-        expect(r.status).toBe(503);
+        expect(r.status).toBe(500);
         expect(r.headers.get('content-type')).toMatch(/^application\/json/);
         expect(await r.json()).toEqual({ error: 'storage' });
+        // The session slid (its day is yesterday): the answer still carries the refreshed cookie, as every route's own answer does.
+        expect(r.headers.get('set-cookie')).toMatch(new RegExp(`^${SESSION_COOKIE}=`));
       });
     }
   }
 
-  it('a retry with the same op id after the row is repaired runs (the 503 was never stored as the answer)', async () => {
+  it('a retry with the same op id after the row is repaired runs (the 500 was never stored as the answer)', async () => {
     const { h, cookie } = await corrupted('brigade');
     const body = { op_id: op(1), missionId: M1 };
-    expect((await h.call('POST', '/api/account/mission/start', { cookie, body })).status).toBe(503);
+    expect((await h.call('POST', '/api/account/mission/start', { cookie, body })).status).toBe(500);
     await h.db.prepare("UPDATE campaign_state SET brigade = ?1 WHERE member_id = 'm1'").bind(JSON.stringify(emptyAccount())).run();
     expect((await h.call('POST', '/api/account/mission/start', { cookie, body })).status).toBe(200);
   });
@@ -96,7 +102,7 @@ describe('the admin pages with an unreadable campaign_state row (GH-2482)', () =
     expect(d.credits).toEqual({ unreadable: true });
   });
 
-  it('a credits correction answers 503 storage and writes nothing', async () => {
+  it('a credits correction answers 500 storage and writes nothing', async () => {
     const { k, game } = await admin();
     const row = async () => k.db.prepare("SELECT * FROM campaign_state WHERE member_id = 'm1'").first();
     const was = await row();
@@ -104,7 +110,7 @@ describe('the admin pages with an unreadable campaign_state row (GH-2482)', () =
       game,
       body: { op_id: '00000000-0000-4000-8000-000000000001', mode: 'grant', amount: 100, reason: 'compensation for a lost campaign', revision: 0 },
     });
-    expect(r.status).toBe(503);
+    expect(r.status).toBe(500);
     expect(await r.json()).toEqual({ error: 'storage' });
     expect(await row()).toEqual(was);
     expect((await k.db.prepare('SELECT COUNT(*) AS n FROM brigade_state').first<{ n: number }>())?.n).toBe(0);
