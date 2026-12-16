@@ -433,8 +433,10 @@ export class Router {
    *   - whatever the screen put up before it threw is taken down, the disposer contract's half the router can reach: its
    *     `req.signal` is aborted (teardowns hung on it run) and the stage's children are removed. Anything else it made it
    *     had no disposer to hand back for, exactly as before;
-   *   - the failure card (`chunkFailed`) is mounted as this route's screen, or, with none configured, the not-found screen
-   *     under a fresh signal. If that throws too, it is logged, the stage is emptied again and nothing is mounted.
+   *   - the failure card (`chunkFailed`) is mounted as this route's screen under a fresh signal, or, with none configured,
+   *     the not-found screen. If that throws too, it is logged, the stage is emptied again and nothing is mounted. A
+   *     not-found screen that is still mounting when a newer navigation lands is aborted by it (`inflight`) and leaves
+   *     quietly, whatever it does after.
    * Returns the screen to register, or null when there is none (the caller then returns quietly).
    */
   private async mountFailure(
@@ -448,7 +450,13 @@ export class Router {
     this.stage.replaceChildren();
     const next = new AbortController();
     if (this.chunkFailed !== undefined) {
-      return { req: { ...req, signal: next.signal }, dispose: this.chunkFailed(this.stage, err), abort: next };
+      try {
+        return { req: { ...req, signal: next.signal }, dispose: this.chunkFailed(this.stage, err), abort: next };
+      } catch (again) {
+        console.error('the failure card failed to mount too:', again);
+        this.stage.replaceChildren();
+        return null;
+      }
     }
     this.inflight = next;
     const fallback: RouteRequest = { ...req, name: '404', signal: next.signal };
