@@ -14,7 +14,21 @@ const withLines = (f: (ls: string[]) => void): string => { const ls = [...lines]
 /** The real file with the first number in its last history line changed: the edit F2 is about. */
 const editedLast = withLines((ls) => { ls[lastAt] = (ls[lastAt] ?? '').replace(/\d+/, (n) => String(Number(n) + 1)); });
 const NEW_LINE = '// Epoch 9, fingerprint 123: a constructed line, appended.';
+const NEW_WORDS = 8; // the words of NEW_LINE after its `//`
 const appended = withLines((ls) => { ls.splice(lastAt + 1, 0, NEW_LINE); });
+const historyAt = lines.findIndex((l) => l.startsWith('// History.'));
+/** GH-2570: the real history's words re-wrapped at `width` characters, every line `// `-prefixed: a reflow, no word changed. */
+const reflowed = (width: number, extra: string[] = []): string => {
+  const words = lines.slice(historyAt, lastAt + 1).map((l) => l.replace(/^\/\/ ?/, '')).join(' ').split(/\s+/).filter((w) => w !== '');
+  const out: string[] = [];
+  let cur = '//';
+  for (const w of words) {
+    if (cur !== '//' && `${cur} ${w}`.length > width) { out.push(cur); cur = '//'; }
+    cur = `${cur} ${w}`;
+  }
+  out.push(cur);
+  return [...lines.slice(0, historyAt), ...out, ...extra, ...lines.slice(lastAt + 1)].join('\n');
+};
 
 describe('historyVerdict (GH-2278)', () => {
   it('reads the real history: from "// History." to the line before the record, every line a comment', () => {
@@ -26,30 +40,53 @@ describe('historyVerdict (GH-2278)', () => {
   });
 
   it('the history against itself passes, with nothing appended', () => {
-    expect(historyVerdict(real, real)).toEqual({ problems: [], appended: 0 });
+    expect(historyVerdict(real, real)).toEqual({ problems: [], appendedWords: 0 });
   });
 
   it('RED: the number in the last history line edited', () => {
     expect(editedLast).not.toBe(real);
     const v = historyVerdict(real, editedLast);
     expect(v?.problems).toHaveLength(1);
-    expect(v?.problems[0]).toMatch(new RegExp(`^history line ${lastAt - lines.findIndex((l) => l.startsWith('// History.')) + 1} was changed`));
+    // Named by the base's history line it falls on, counted from `// History.` as 1.
+    expect(v?.problems[0]).toMatch(new RegExp(`^the history changed at word \\d+ \\(base history line ${lastAt - historyAt + 1}\\)`));
   });
 
   it('an appended line passes, and so does a new record with its new line (what a pull request that moves the epoch writes)', () => {
-    expect(historyVerdict(real, appended)).toEqual({ problems: [], appended: 1 });
+    expect(historyVerdict(real, appended)).toEqual({ problems: [], appendedWords: NEW_WORDS });
     const moved = appended.replace(/export const SIM_EPOCH_RECORD = \{ epoch: \d+, fingerprint: \d+ \}/, 'export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 123 }');
     expect(moved).not.toBe(appended);
-    expect(historyVerdict(real, moved)).toEqual({ problems: [], appended: 1 });
+    expect(historyVerdict(real, moved)).toEqual({ problems: [], appendedWords: NEW_WORDS });
   });
 
-  it('RED: a line removed, a line inserted above the end, a line re-wrapped, a trailing space', () => {
-    const first = lines.findIndex((l) => l.startsWith('// History.'));
+  it('a reflow passes (GH-2570): the same words re-wrapped, at a narrower or a wider width, with or without an entry appended', () => {
+    for (const width of [72, 100, 200]) {
+      const head = reflowed(width);
+      expect(head.split('\n').length, `width ${width}`).not.toBe(lines.length); // it really is wrapped differently
+      expect(historyVerdict(real, head), `width ${width}`).toEqual({ problems: [], appendedWords: 0 });
+      expect(historyVerdict(real, reflowed(width, [NEW_LINE])), `width ${width} + appended`).toEqual({ problems: [], appendedWords: NEW_WORDS });
+      // ...and the base reflowed against the real file is the same history too.
+      expect(historyVerdict(head, real), `width ${width}, reversed`).toEqual({ problems: [], appendedWords: 0 });
+    }
+    // A trailing space and words added to the end of the last line lose nothing either.
+    expect(historyVerdict(real, withLines((ls) => { ls[historyAt + 3] = `${ls[historyAt + 3] ?? ''} `; }))?.problems).toEqual([]);
+    expect(historyVerdict(real, withLines((ls) => { ls[lastAt] = `${ls[lastAt] ?? ''} And one more clause.`; }))).toEqual({ problems: [], appendedWords: 4 });
+  });
+
+  it('RED through a reflow: a reflowed history with one word changed, or a word dropped, is still a change', () => {
+    const changed = reflowed(100).replace('fingerprint 1875494945', 'fingerprint 1875494946');
+    expect(changed).not.toBe(reflowed(100));
+    expect(historyVerdict(real, changed)?.problems[0]).toMatch(/^the history changed at word 5 \(base history line 1\)/);
+    const dropped = reflowed(100).replace(' the compound gate', ' the gate');
+    expect(historyVerdict(real, dropped)?.problems.length).toBe(1);
+    // A word glued to the next is not the same word.
+    expect(historyVerdict(real, reflowed(100).replace('the compound gate', 'the compoundgate'))?.problems.length).toBe(1);
+  });
+
+  it('RED: a line removed, a line inserted above the end, the history cut short', () => {
     const removed = withLines((ls) => { ls.splice(lastAt, 1); });
-    const inserted = withLines((ls) => { ls.splice(first + 1, 0, '// an inserted line'); });
-    const rewrapped = withLines((ls) => { ls[lastAt - 1] = `${ls[lastAt - 1] ?? ''} ${(ls[lastAt] ?? '').slice(3)}`; ls.splice(lastAt, 1); });
-    const spaced = withLines((ls) => { ls[first + 3] = `${ls[first + 3] ?? ''} `; });
-    for (const head of [removed, inserted, rewrapped, spaced]) expect(historyVerdict(real, head)?.problems.length).toBeGreaterThan(0);
+    const inserted = withLines((ls) => { ls.splice(historyAt + 1, 0, '// an inserted line'); });
+    for (const head of [removed, inserted]) expect(historyVerdict(real, head)?.problems.length).toBe(1);
+    expect(historyVerdict(real, removed)?.problems[0]).toMatch(/^the history was cut short/);
   });
 
   it('fails closed: a file whose markers cannot be found, or with a non-comment line inside the block, has no verdict', () => {
@@ -78,14 +115,17 @@ describe('runEpochHistoryCheck (GH-2278)', () => {
     expect(runEpochHistoryCheck(['--base=origin/dev'], fakeIo(real, editedLast))).toBe(1);
     const io = fakeIo(real, appended);
     expect(runEpochHistoryCheck(['--base=origin/dev'], io)).toBe(0);
-    expect(io.out.at(-1)).toBe('[epoch-history] PASS: the base\'s history is unchanged; 1 line(s) appended');
+    expect(io.out.at(-1)).toBe(`[epoch-history] PASS: the base's history is unchanged, word for word; ${NEW_WORDS} word(s) appended`);
   });
 
-  it('RED: the last line extended rather than a new line appended, and the FAIL line says to append a new // line', () => {
-    const extended = withLines((ls) => { ls[lastAt] = `${ls[lastAt] ?? ''} And one more clause.`; });
-    const io = fakeIo(real, extended);
+  it('the FAIL line says what is allowed: the base\'s words as they were, new text after them, a reflow is fine', () => {
+    const io = fakeIo(real, editedLast);
     expect(runEpochHistoryCheck(['--base=origin/dev'], io)).toBe(1);
-    expect(io.out.at(-1)).toMatch(/append a new \/\/ line after the last one; do not extend the last one\.$/);
+    expect(io.out.at(-1)).toMatch(/put the base's words back as they were, in order, and add new text after the last of them \(re-wrapping the lines is fine\)\.$/);
+  });
+
+  it('a reflowed history passes the CLI (GH-2570)', () => {
+    expect(runEpochHistoryCheck(['--base=origin/dev'], fakeIo(real, reflowed(90, [NEW_LINE])))).toBe(0);
   });
 
   it('no base (a push): skipped, out loud, as a notice on the run', () => {
@@ -128,6 +168,33 @@ describe('on a real git repository (GH-2278)', () => {
     r.write(appended);
     r.commit('append a line');
     expect(runEpochHistoryCheck(['--base=dev'], quiet(r.dir))).toBe(0);
+  });
+
+  it('a branch that reflows the history and appends an entry is green (GH-2570): what dev reflowing its own history looks like', () => {
+    const r = repo();
+    git(r.dir, 'checkout', '-q', '-b', 'reflow');
+    r.write(reflowed(110, [NEW_LINE]));
+    r.commit('reflow and append');
+    expect(runEpochHistoryCheck(['--base=dev'], quiet(r.dir))).toBe(0);
+  });
+
+  it('dev reflows its history after a branch appended an entry (GH-2570): the PR head and the merged result are both green', () => {
+    const r = repo();
+    git(r.dir, 'checkout', '-q', '-b', 'branch');
+    r.write(appended);
+    r.commit('the branch appends an entry');
+    git(r.dir, 'checkout', '-q', 'dev');
+    r.write(reflowed(100));
+    r.commit('dev reflows the history');
+    git(r.dir, 'checkout', '-q', 'branch'); // the PR head (twin-check's GH-1939 fallback): its merge-base is where it left dev
+    expect(runEpochHistoryCheck(['--base=dev'], quiet(r.dir))).toBe(0);
+    git(r.dir, 'checkout', '-q', '-b', 'merged', 'dev'); // CI's merge commit: dev's reflow with the branch's entry after it
+    r.write(reflowed(100, [NEW_LINE]));
+    r.commit('the merge result');
+    expect(runEpochHistoryCheck(['--base=dev'], quiet(r.dir))).toBe(0);
+    r.write(reflowed(100, [NEW_LINE]).replace('fingerprint 1875494945', 'fingerprint 1875494946'));
+    r.commit('the merge result, with an old fingerprint rewritten');
+    expect(runEpochHistoryCheck(['--base=dev'], quiet(r.dir))).toBe(1);
   });
 
   it('a base that appended its own line after the branch was cut is not charged to the branch: the merge-base is the base', () => {
