@@ -93,9 +93,15 @@ describe('account snapshot (GH-254)', () => {
       expect(ev.tierLabel('fx_tank', 'firepower', 3, undefined, FORK)).toBe('fx_tank.firepower.3');
       expect(ev.tierLabel('fx_tank', 'firepower', 3, 1, FORK)).toBe('fx_tank.firepower.3a');
     });
-    it('closed (the shipped table is empty), the strings are dev\'s whatever the picks say', () => {
-      expect(ev.accountSnapshot(held).tiers).toEqual(['fx_tank.armour.3', 'fx_tank.firepower.3', 'fx_tank.sensors.2']);
-      expect(ev.tierLabel('mbt_lavi', 'firepower', 3, 2)).toBe('mbt_lavi.firepower.3');
+    // GH-2248: the shipped table is the roster's now the switch is open, so an empty table (what the closed switch gave) is passed explicitly.
+    it('closed (an EMPTY branched table, as the closed switch gave), the strings are dev\'s whatever the picks say', () => {
+      expect(ev.accountSnapshot(held, {}).tiers).toEqual(['fx_tank.armour.3', 'fx_tank.firepower.3', 'fx_tank.sensors.2']);
+      expect(ev.tierLabel('mbt_lavi', 'firepower', 3, 2, {})).toBe('mbt_lavi.firepower.3');
+    });
+    it('open (the shipped table, no argument): the Lavi\'s branched firepower tier 3 is lettered by the pick', () => {
+      expect(ev.tierLabel('mbt_lavi', 'firepower', 3, 2)).toBe('mbt_lavi.firepower.3b');
+      expect(ev.tierLabel('mbt_lavi', 'firepower', 3, 1)).toBe('mbt_lavi.firepower.3a');
+      expect(ev.tierLabel('mbt_lavi', 'firepower', 3, undefined)).toBe('mbt_lavi.firepower.3');
     });
     it('the contract accepts the lettered strings as a tier and as a purchase item, and still refuses a letter that is not a or b', () => {
       const s = ev.accountSnapshot(held, FORK);

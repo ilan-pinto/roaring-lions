@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
-// GH-1994: the garage rail's icon sign with the branch switch OPEN (mocked: the lead's 27 Dec flip is the only thing that ships it): the corner star is split
+// GH-1994: the garage rail's icon sign with the branch switch OPEN (the shipped switch since GH-2248, unmocked): the corner star is split
 // for the owned branch, and the copy stays aria-hidden (the rail's pips already name the level).
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { showBrigade, type BrigadeOptions, type BrigadeUnit } from './brigade';
-
-vi.mock('@lions/data', async (orig) => ({ ...(await orig<typeof import('@lions/data')>()), BRANCHES_OPEN: true }));
 
 const BASE_JSON = { id: 'fork_unit', hull: { hp: 100, armor: { front: 10, side: 10, rear: 10 } }, sensors: { optics: 1, sight_tiles: 7 }, weapons: [] };
 const unit: BrigadeUnit = {

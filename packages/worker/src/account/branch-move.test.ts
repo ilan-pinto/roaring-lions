@@ -1,11 +1,9 @@
 /**
  * GH-1384 §4.2, §4.3, the member's one-time Switch and Return, with the branch switch FLIPPED OPEN (`vi.mock` of the one module that
  * holds it). Every oracle is a literal: the Lavi's firepower forks at tier 3 and costs 950 credits, `coinPrice(950)` is 95 coins.
- * `branch-move-closed.test.ts` holds the switch as shipped: the routes do not exist.
+ * `branch-move-closed.test.ts` holds the switch mocked closed: the routes do not exist.
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
 const { accountHarness, seedWalletMember } = await import('./test-kit');

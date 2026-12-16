@@ -1,11 +1,9 @@
 /**
- * GH-1384 §4.4, case 8 at the routes, the branch switch FLIPPED OPEN: the campaign PUT and the victory's campaign half keep a member's
+ * GH-1384 §4.4, case 8 at the routes, the branch switch OPEN (the shipped switch since GH-2248): the campaign PUT and the victory's campaign half keep a member's
  * stored pick over a body from a build that predates branching (which strips `picks` and `legacy`). `branch-sticky-closed.test.ts`
- * holds the switch as shipped; `packages/economy/src/branch-sticky.test.ts` holds the rule itself, per track.
+ * holds the switch mocked closed; `packages/economy/src/branch-sticky.test.ts` holds the rule itself, per track.
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
 const { body, member, offerNow, put, revision, setup, stored, victory, walletFirepower, walletHolds } = await import('./branch-sticky-kit');

@@ -1,12 +1,10 @@
 /**
- * GH-1384: the branch switch FLIPPED (`vi.mock` of the one module that holds it), so this file shows exactly which pins move
+ * GH-1384: the branch switch OPEN (the shipped switch since GH-2248), so this file shows exactly which pins move
  * when the lead opens it, and that nothing else does. `branch-switch.test.ts` holds the closed build to dev; the open rules
  * themselves are `branch-exclusive.test.ts`'s. Literals from data/units/kdf/mbt_lavi.json (firepower base 0.85 / 1300,
  * tier 2 +0.06 / +208, branch 1 accuracy +0.10, branch 2 penetration +325) and at_team.json (firepower is not branched).
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { applyUpgrades, BRANCHES_OPEN, maxTiers, units } = await import('@lions/data');
 const { shippedBranched } = await import('./branches');

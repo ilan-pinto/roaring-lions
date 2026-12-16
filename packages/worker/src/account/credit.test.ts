@@ -73,7 +73,9 @@ describe('creditWrite (GH-1680 C1)', () => {
     const h = await seed();
     const after: BrigadeState = {
       balance: 120, earned_total: 300, paid: { m_a: 200 }, campaign_paid: { m_a: 100 }, unlocks: ['dozer_d9'],
-      upgrades: { mbt_lavi: { armour: 2 } }, picks: { mbt_lavi: { armour: 1 } }, legacy: { mbt_lavi: { armour: true } },
+      // GH-2248: the fixture holds a SETTLED branch state (the branch-open settle, C9, runs on every read now the switch is open and
+      // strips a pick or marker on a track that is not branched): the Lavi's firepower forks at tier 3, owned at tier 3 as pick 1 with a legacy marker.
+      upgrades: { mbt_lavi: { armour: 2, firepower: 3 } }, picks: { mbt_lavi: { firepower: 1 } }, legacy: { mbt_lavi: { firepower: true } },
     };
     await h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, after, [entry('migrate', 120, 'migrate')], T0));
     expect(await readBrigade(h.db, 'm1')).toEqual({ ...after, memberId: 'm1', revision: 1 });

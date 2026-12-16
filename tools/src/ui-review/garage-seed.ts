@@ -49,9 +49,10 @@ export const GARAGE_SEED_ACCOUNT: BrigadeAccount = {
   },
   grants: [{ source: 'granted', amount: 5000, at: 1 }],
   coupons: [],
-  // GH-1384: with branched tiers open, a seeded branched tier 3 takes branch 1 (and a legacy marker)
-  // on the app's first read; with them closed the account carries neither field, as on dev.
-  ...(BRANCHES_OPEN ? { picks: {}, legacy: {} } : {}),
+  // GH-1384, GH-2248: with branched tiers open, a seeded branched tier 3 (the Lavi's firepower) takes branch 1 and a legacy
+  // marker on the app's first read (`migrateAccount`), so the seed is written already settled and stays a fixed point of it;
+  // with them closed the account carries neither field, as on dev.
+  ...(BRANCHES_OPEN ? { picks: { mbt_lavi: { firepower: 1 as const } }, legacy: { mbt_lavi: { firepower: true as const } } } : {}),
 };
 
 /** Three Beit Sahwan missions logged at 3 stars, the breach at 2 (11 total --

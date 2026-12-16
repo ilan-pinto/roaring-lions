@@ -1,7 +1,7 @@
 /**
  * GH-1680 C9 (the steward's constraint on GH-1680): the branch-open settle and the migrate's wallet alignment add NO read to
  * the claim path. The claim's worst case (`claim-budget.test.ts`: a claim that loses its batch twice and lands on the third
- * try) is re-run here with `BRANCHES_OPEN` flipped open (`vi.mock`), and it stays at or under the `calls` pinned there, in the
+ * try) is re-run here with `BRANCHES_OPEN` open (the shipped switch since GH-2248), and it stays at or under the `calls` pinned there, in the
  * two shapes C9 touches:
  *   - a claim by an UNMIGRATED member whose stored campaign holds a branched tier (the claim prices against what the seed will
  *     hold, settled and aligned with the wallet it already read: `seedPreview`, pure);
@@ -11,9 +11,7 @@
  * GH-1680 C10 (the claim split): the claim persists neither. The seed, settled and aligned, and the unsettled row's settle are
  * persisted ONCE by the follow-up `credits/settle`, whose cost is compared the same way.
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
 const { CAS_TRIES } = await import('./config');

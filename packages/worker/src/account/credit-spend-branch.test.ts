@@ -1,11 +1,9 @@
 /**
- * GH-1680 C4 with the branch switch FLIPPED OPEN (`vi.mock` of the one module that holds it, as `branch-coin.test.ts`
+ * GH-1680 C4 with the branch switch OPEN (the shipped switch, unmocked since GH-2248, as `branch-coin.test.ts`
  * does): `credits/spend` reads `pick` only here, and a run onto the Lavi's branched firepower 3 (950 credits, its last
- * tier) buys exactly the branch named. `credit-spend.test.ts` holds the switch as shipped: the pick is never read.
+ * tier) buys exactly the branch named. `credit-spend-closed.test.ts` holds the switch mocked closed: the pick is never read.
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
 const { handleAccount } = await import('./routes');

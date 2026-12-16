@@ -1,16 +1,13 @@
 // @vitest-environment jsdom
 /**
- * GH-1384 slice 2: the Garage fork with the branch switch OPEN (`vi.mock` of the one module that holds it, as
- * economy's `branch-switch-open.test.ts` does), so the cards read each branch through the same `tierPatch` the sim's
+ * GH-1384 slice 2: the Garage fork with the branch switch OPEN (the shipped switch, unmocked since GH-2248), so the cards read each branch through the same `tierPatch` the sim's
  * `applyUpgrades` reads. The closed build is `garage-fork-closed.test.ts`'s.
  *
  * Literals from data/units/kdf/mbt_lavi.json, firepower: base accuracy 0.85 and penetration 1300; tier 2 +0.06 / +208
  * (91%, 1508); tier 3 (950 credits) branch 1 `fire_control` +0.10 / +208 (95%, 1508), branch 2 `long_rod` +0.06 / +325
  * (91%, 1625). Tier prices 455, 680, 950. The en.json names: "Fire-control computer", "Long-rod round".
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { units, branchedTable } = await import('@lions/data');
 const { emptyAccount, emptyRoar } = await import('@lions/economy');

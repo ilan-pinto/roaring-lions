@@ -193,23 +193,7 @@ describe('credits/spend, open', () => {
     expect(await q(s, 'SELECT * FROM credit_journal')).toEqual([]);
   });
 
-  it('while BRANCHES_OPEN is false a pick is never read: the run onto firepower 3 is the plain run, and no pick is written', async () => {
-    const s = setup();
-    const cookie = await member(s);
-    await setFlag(s, 'open');
-    await s.h.db
-      .prepare("INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', 2000, 2000, '{}', '{}', '[\"mbt_lavi\"]', '{\"mbt_lavi\":{\"firepower\":2}}', '{}', '{}', 1, 1)")
-      .run();
-    await s.h.db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'migrate', 2000, '{}', 'seed', 'migrate')").run();
-    for (const pick of [2, 7, 'x']) {
-      const r = await creditBuy(s, cookie, { item: 'tier', unitId: 'mbt_lavi', track: 'firepower', to: 3, pick });
-      expect(r.status, String(pick)).toBe(pick === 2 ? 200 : 409); // the first lands; the others find the track maxed
-    }
-    expect(await balanced(s)).toBe(1050); // firepower 3 is 950
-    expect(JSON.parse(String((await row(s))?.picks))).toEqual({});
-    expect((await spends(s))[0]).toMatchObject({ detail: { item: 'tier', to: 3, price: 950 } });
-    expect((await spends(s))[0]).not.toHaveProperty('detail.pick');
-  });
+  // GH-2248: the switch is open as shipped, so the closed reading (a pick never read) moved to credit-spend-closed.test.ts, which mocks it false.
 
   it('needs a session', async () => {
     const { s } = await open(1000);

@@ -1,5 +1,5 @@
 /**
- * GH-1680 C10 with the branch switch FLIPPED OPEN (`vi.mock`, as `branch-settle.test.ts` does): hole 3 across a claim the
+ * GH-1680 C10 with the branch switch OPEN (the shipped switch, unmocked since GH-2248, as `branch-settle.test.ts` does): hole 3 across a claim the
  * split no longer seeds. A member with NO row and a stored campaign whose Lavi firepower is at its branched tier on pick 1:
  * a device whose coin wallet holds that tier on branch 2 (and whose own brigade stops at tier 2) claims. The claim prices the device's coin entitlements against what
  * the seed WILL hold (`seedPreview`: pick 1), so the branch-2 tier is not carried, and the settle seeds pick 1, agreeing with
@@ -9,9 +9,7 @@
  */
 import { worldMissionIds, parseWorld } from '@lions/economy';
 import { world } from '@lions/data';
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
 const { accountHarness, seedWalletMember, setWalletEntitlements } = await import('./test-kit');

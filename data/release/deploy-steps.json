@@ -1,3 +1,9 @@
 {
-  "steps": []
+  "steps": [
+    {
+      "id": "gh2248-credits-open-before-branches",
+      "issue": "GH-2248",
+      "text": "Lead confirms `flags.credits` is open in production before this deploy: the branched tiers (PR 2304) may open only once it is (the precondition in `packages/worker/src/account/branch.ts`)."
+    }
+  ]
 }

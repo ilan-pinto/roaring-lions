@@ -1,12 +1,10 @@
 /**
- * GH-1680 C5 with the branch switch FLIPPED OPEN (`vi.mock` of the one module that holds it, as branch-move.test.ts does):
+ * GH-1680 C5 with the branch switch OPEN (the shipped switch, unmocked since GH-2248, as branch-move.test.ts does):
  * the slice's hole-1 test, and Switch and Return on `brigade_state`. `BRANCHES_OPEN` stays false in the shipped build, so the
  * branch routes are unregistered there (branch-move-closed.test.ts); their code paths are what is tested here.
  * Literals: the Lavi's firepower forks at tier 3 and its branched tier costs 950 credits.
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
+import { describe, expect, it } from 'vitest';
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
 const { accountHarness, seedWalletMember } = await import('./test-kit');

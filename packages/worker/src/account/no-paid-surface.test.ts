@@ -63,6 +63,9 @@ const LEGACY_ZERO_PATHS: ReadonlySet<string> = new Set([
   '.state.wallet.receipts[].coins.paid',
   '.tables.wallet[].paid', // export
   '.tables.coin_journal[].paid_delta',
+  // GH-2248: a Return's answer (`branch/return`) carries the coins it refunded as the wallet's own `{ free, paid }` pair; `paid` is
+  // the number 0 (the route refuses a refund that would put a paid coin in the wallet, branch.ts), so it is a legacy zero like a receipt's.
+  '.refund.coins.paid',
   // A track entitlement's `paidTiers` (economy's TrackEntitlement): how many tiers a paid coin bought, always 0 now. The
   // upgrades of a wallet are keyed by unit, then by track. `entitlements.units.<id>.paid` is NOT here: it stays refused.
   '.wallet.entitlements.upgrades.*.*.paidTiers',
@@ -100,8 +103,6 @@ const NOT_WALKED_TO_SUCCESS: ReadonlySet<string> = new Set([
   'POST google/start',
   'GET google/return',
   'DELETE identity/:id', // needs a linked identity; answered here with its error shape
-  'POST branch/switch', // BRANCHES_OPEN is false: absent from the table today
-  'POST branch/return',
 ]);
 
 // ---- The walker ---------------------------------------------------------------------------------------------------
@@ -246,6 +247,15 @@ async function walkEveryRoute(): Promise<Walked[]> {
   await hit('POST', 'reset-free', { cookie, body: { op_id: op() } });
   await hit('POST', 'credits/new-campaign', { cookie, body: { op_id: op() } });
   await hit('POST', 'credits/settle', { cookie, body: { op_id: op() } });
+  // GH-2248: the branch pair is in the table now the switch is open. Each is driven to a 200 by a member of its own who holds the
+  // Lavi's old linear firepower tier 3 in the wallet and in the campaign's account (a legacy tier: Switch moves it, Return refunds it).
+  for (const [who, which] of [['m4', 'switch'], ['m5', 'return']] as const) {
+    const legacy = await seedWalletMember(h.db, who, T0, { free: 200 });
+    await setWalletEntitlements(h.db, who, { units: { mbt_lavi: { free: true } }, upgrades: { mbt_lavi: { firepower: { tier: 3, paidTiers: 0 } } } });
+    const acct = { balance: 0, earned_total: 2000, grants: [{ source: 'earned', amount: 2000, missionId: M1, at: 1 }], upgrades: { mbt_lavi: { firepower: 3 } } };
+    await h.db.prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES (?1, '{}', ?2, 10, 1, 1)").bind(who, JSON.stringify(acct)).run();
+    await hit('POST', `branch/${which}`, { cookie: legacy.cookie, body: { op_id: op(), unitId: 'mbt_lavi', track: 'firepower' } });
+  }
   await hit('DELETE', 'identity/nope', { cookie, body: { op_id: op() } });
   await hit('POST', 'steam/start', { body: {} });
   await hit('GET', 'steam/return');
@@ -274,6 +284,7 @@ describe('no route under /api/account/ serves a paid field or a purchase path (G
     for (const key of [
       'GET open', 'GET me', 'GET state', 'GET matches', 'GET coins', 'GET export', 'POST spend', 'POST coupon', 'POST reset-free', 'POST victory',
       'POST claim', 'POST credits/spend', 'POST credits/new-campaign', 'POST credits/settle', 'PUT campaign', 'PATCH profile',
+      'POST branch/switch', 'POST branch/return',
     ]) expect(status(key), key).toContain(200);
     // Each legacy zero path is reached by some answer (an allow-list entry nothing reaches is dead and hides a drift).
     const reached = new Set(walked.flatMap((w) => leaves(w.body).filter((l) => isPaidKey(l.key)).map((l) => l.path)));
@@ -290,14 +301,12 @@ describe('no route under /api/account/ serves a paid field or a purchase path (G
     expect(table.filter((k) => !seen.has(k) && !NOT_WALKED_TO_SUCCESS.has(k))).toEqual([]);
     // Every call of the walk was a real route (a typo would walk nothing).
     expect([...seen].filter((k) => k.endsWith('(no such route)'))).toEqual([]);
-    // The exemptions are all in the table, except the branch pair, which is exempt only while BRANCHES_OPEN keeps it out of
-    // the table: the day the switch opens, those two routes are in the table and must be walked, so this goes red.
-    for (const k of NOT_WALKED_TO_SUCCESS) {
-      if (k.includes('branch/')) {
-        expect(BRANCHES_OPEN, `${k} is exempt only while BRANCHES_OPEN is false: walk it`).toBe(false);
-        expect(table, k).not.toContain(k);
-      } else expect(table, k).toContain(k);
-    }
+    // The exemptions are all in the table. (Until GH-2248 the branch pair was exempt while BRANCHES_OPEN kept it out of the
+    // table, and this went red the day the switch opened: it is now walked to a 200 below.)
+    for (const k of NOT_WALKED_TO_SUCCESS) expect(table, k).toContain(k);
+    expect(BRANCHES_OPEN).toBe(true);
+    expect(table).toContain('POST branch/switch');
+    expect(table).toContain('POST branch/return');
   });
 
   it('no path of the router table is a purchase word, and the dispatcher answers a purchase path with its own 404', async () => {

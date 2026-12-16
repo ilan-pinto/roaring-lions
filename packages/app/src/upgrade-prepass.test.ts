@@ -110,17 +110,19 @@ describe('upgradePrepass', () => {
     expect(registered.find((u) => u.id === 'mbt_lavi')?.hull.hp).toBe(3750);
   });
 
-  // GH-1384: the picks go where the tiers go, and while the branch switch is closed a branched tier is fielded as the
-  // linear tier 3 it replaced, whatever they say. Literals from data/units/kdf/mbt_lavi.json: base 1300, the old tier 3 +325.
-  it('hands applyUpgrades the picks, and with the switch closed a branched tier 3 is the old tier 3 whatever they are', () => {
+  // GH-1384, GH-2248: the picks go where the tiers go, and with the branch switch OPEN (shipped) a branched tier 3 is fielded as
+  // the PICKED branch; with no pick it is not applied at all (the track stops below it, at tier 2). Literals from
+  // data/units/kdf/mbt_lavi.json: base penetration 1300; tier 2 +208; tier 3 branch 1 (fire_control) +208, branch 2 (long_rod) +325.
+  // The closed reading (the envelope, 1625 whatever the picks) is held by upgrades.test.ts (`open = false`) and branch-switch.test.ts.
+  it('hands applyUpgrades the picks, and with the switch open a branched tier 3 is the picked branch', () => {
     seen.length = 0;
     const tiers = { mbt_lavi: { firepower: 3 } };
     const registered = (picks: Record<string, Record<string, 1 | 2>>) => upgradePrepass(roster, tiers, picks).registered;
     const pen = (picks: Record<string, Record<string, 1 | 2>>): number | undefined =>
       (registered(picks).find((u) => u.id === 'mbt_lavi') as { weapons: { penetration: number }[] }).weapons[0].penetration;
     expect(pen({ mbt_lavi: { firepower: 2 } })).toBe(1625);
-    expect(pen({ mbt_lavi: { firepower: 1 } })).toBe(1625);
-    expect(pen({})).toBe(1625);
+    expect(pen({ mbt_lavi: { firepower: 1 } })).toBe(1508);
+    expect(pen({})).toBe(1508); // no pick: the branched tier is not applied, the track resolves at tier 2
     expect(seen.some((x) => x.id === 'mbt_lavi' && JSON.stringify(x.picks) === JSON.stringify({ firepower: 2 }))).toBe(true);
   });
 });

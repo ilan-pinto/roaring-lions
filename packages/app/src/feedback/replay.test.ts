@@ -60,19 +60,25 @@ describe('ReplayRecorder', () => {
 });
 
 // GH-1384, the PR 1584 review's N2: the replay start's `picks` come only through `replayStartPicks`, whose default is the
-// branch switch. Closed (as shipped), the start the battlefield begins is dev's: no `picks` key, byte for byte.
+// branch switch. GH-2248: the switch is OPEN as shipped, so the start the battlefield begins carries the picks by default; the
+// closed start (dev's bytes: no `picks` key) is held with `open = false`, which is what the switch's default would give.
 describe('replayStartPicks (GH-1384)', () => {
   const owned = { mbt_lavi: { firepower: 2 } };
-  it('closed, as shipped: adds nothing, so the recorded start is dev\'s bytes', () => {
-    expect(replayStartPicks(owned)).toEqual({});
+  it('open, as shipped: carries the picks as the prepass read them', () => {
+    expect(replayStartPicks(owned)).toEqual({ picks: { mbt_lavi: { firepower: 2 } } });
     const r = new ReplayRecorder();
     r.begin({ ...start(), ...replayStartPicks(owned) });
     expect(r.log(0, 0)).toBe(
-      '{"v":1,"start":{"mission":"beit_sahwan_2_foothold","build":"0.122.0","seed":20260727,"ledger":{},"tiers":{},"unlocks":[],"deploy":null},"commands":[],"hash":0,"tick":0}'
+      '{"v":1,"start":{"mission":"beit_sahwan_2_foothold","build":"0.122.0","seed":20260727,"ledger":{},"tiers":{},"unlocks":[],"deploy":null,"picks":{"mbt_lavi":{"firepower":2}}},"commands":[],"hash":0,"tick":0}'
     );
   });
-  it('open (a test passes the switch): carries the picks as the prepass read them', () => {
-    expect(replayStartPicks(owned, true)).toEqual({ picks: { mbt_lavi: { firepower: 2 } } });
+  it('closed (open = false): adds nothing, so the recorded start is dev\'s bytes', () => {
     expect(replayStartPicks(owned, false)).toEqual({});
+    const r = new ReplayRecorder();
+    r.begin({ ...start(), ...replayStartPicks(owned, false) });
+    expect(r.log(0, 0)).toBe(
+      '{"v":1,"start":{"mission":"beit_sahwan_2_foothold","build":"0.122.0","seed":20260727,"ledger":{},"tiers":{},"unlocks":[],"deploy":null},"commands":[],"hash":0,"tick":0}'
+    );
+    expect(replayStartPicks(owned, true)).toEqual({ picks: { mbt_lavi: { firepower: 2 } } });
   });
 });
