@@ -973,10 +973,14 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
   // member arrives (day 0, 80, 150) and whether stuck idle members compete, no owed tombstone expires while its member row remains, no
   // key is written twice in a run, and every tombstone is written with the full `TOMB_TTL_S`. 252 worlds of 150 runs (300 days).
   // GH-2310: each world runs twice, the listing in one page of 1,000 keys and in three of 90 (a KV that returns 90 keys a list, as PR
-  // 2302 ran it), so the mark and the cursor across pages are both in the grid. THE WRAP LIMIT: every world here lists 270 keys, which the
-  // scan wraps in a few runs, so the grid cannot see the limit the premise rests on, a listing the scan wraps inside 90 days (90,000
+  // 2302 ran it), so the mark and the cursor across pages are both in the grid. One test a page size: the two together took 628 s on
+  // CI, over the 600 s timeout; each alone is the size the grid was before this PR. THE WRAP LIMIT: every world here lists 270 keys,
+  // which the scan wraps in a few runs, so the grid cannot see the limit the premise rests on, a listing the scan wraps inside 90 days (90,000
   // tombstones, two pages of 1,000 a run, every other day). The wrap-limit test below pins it from both sides.
-  it('the invariant, over a grid of worlds: no owed tombstone ever expires while its member row remains', async () => {
+  it.each([
+    ['listed in one page of 1,000 keys', undefined],
+    ['listed in three pages of 90 keys', 90],
+  ] as const)('the invariant, over a grid of worlds %s: no owed tombstone ever expires while its member row remains', async (_, pageSize) => {
     const broken: string[] = [];
     const twice: string[] = [];
     const short: string[] = [];
@@ -986,7 +990,7 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
     for (const k of [0, 1, 2, 8, 40, 41, 60]) {
       for (const place of ['first', 'spread', 'last'] as const) {
         for (const arrive of [0, 40, 75]) {
-          for (const [idle, pageSize] of [false, true].flatMap((i) => [[i, undefined], [i, 90]] as const)) {
+          for (const idle of [false, true]) {
             const w = await invariantWorld(k, place, arrive, idle, 150, pageSize);
             const tag = `k=${k} ${place} arrive=${arrive} idle=${idle} page=${String(pageSize ?? LIST_PAGE)}: `;
             broken.push(...w.broken.map((b) => tag + b));
