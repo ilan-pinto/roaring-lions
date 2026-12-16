@@ -31,10 +31,15 @@ function where(f: StatsFilter): { sql: string; args: unknown[] } {
   return { sql: parts.join(' AND '), args };
 }
 
-/** The most rows a panel reads; the page says so when it was reached. Each capped read takes the NEWEST rows (GH-2528):
- *  ordered by the event's own `t`, the column the window filters on (ingest caps it at receipt), so newest means the same
- *  thing as the window does. A batch row has no other time of its own: its `received_at` is the batch's. */
+/** The most rows a panel reads; the page says so when it was reached. Each capped read takes the NEWEST rows (GH-2528),
+ *  by `NEWEST_FIRST`. */
 export const HEALTH_ROW_CAP = 20_000;
+
+/** Newest first: by the event's own `t`, the time the window filters on, so an old event that arrives late (an offline
+ *  client) stays old; but never later than its receipt, because ingest stores the client's `t` as sent, and a clock set
+ *  years ahead must not fill the cap for every window. Rows tied on that key at the cap's edge are kept in an order
+ *  SQLite chooses: the view has no unique column to break the tie. */
+const NEWEST_FIRST = 'ORDER BY MIN(t, received_at) DESC';
 
 interface PayloadRow {
   session: string;
@@ -63,23 +68,27 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
   const sessions = counts?.sessions ?? 0;
   const crashedSessions = counts?.crashed ?? 0;
 
+  // `o` numbers the rows in the order the scan meets them, the order this fold met them in before the read took the newest
+  // first: a crash shows the name and message of the first of its rows met, as it did (the hash is of the stack alone, so
+  // one hash can carry several messages).
   const errRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'client_error' ORDER BY t DESC LIMIT ?`)
+    .prepare(
+      `SELECT session, payload, o FROM (
+         SELECT session, payload, t, received_at, ROW_NUMBER() OVER () AS o
+         FROM events_all WHERE ${w.sql} AND type = 'client_error'
+       ) ${NEWEST_FIRST} LIMIT ?`
+    )
     .bind(...w.args, cap)
-    .all<PayloadRow>();
+    .all<PayloadRow & { o: number }>();
   const byHash = new Map<string, { hash: string; name: string; message: string; count: number; sessions: Set<string> }>();
-  for (const r of errRows.results) {
+  for (const r of [...errRows.results].sort((x, y) => x.o - y.o)) {
     const p = parse(r);
     if (p === null || typeof p.hash !== 'string') continue;
     let a = byHash.get(p.hash);
     if (!a) {
-      a = { hash: p.hash, name: '', message: '', count: 0, sessions: new Set() };
+      a = { hash: p.hash, name: String(p.name ?? ''), message: String(p.message ?? ''), count: 0, sessions: new Set() };
       byHash.set(p.hash, a);
     }
-    // Rows come newest first, so the last one met is the oldest: its name and message are the ones shown, as when rows came
-    // oldest first (the hash is of the stack alone, so one hash can carry more than one message).
-    a.name = String(p.name ?? '');
-    a.message = String(p.message ?? '');
     a.count++;
     a.sessions.add(r.session);
   }
@@ -89,7 +98,7 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
     .map((a) => ({ hash: a.hash, name: a.name, message: a.message, count: a.count, sessions: a.sessions.size }));
 
   const perfRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'perf_sample' ORDER BY t DESC LIMIT ?`)
+    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'perf_sample' ${NEWEST_FIRST} LIMIT ?`)
     .bind(...w.args, cap)
     .all<PayloadRow>();
   const fam = new Map<string, { p50: number[]; p95: number[]; p99: number[]; units: number[]; sessions: Set<string> }>();
@@ -122,7 +131,7 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
     .sort((a, b) => b.samples - a.samples || a.family.localeCompare(b.family));
 
   const bootRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'boot' ORDER BY t DESC LIMIT ?`)
+    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'boot' ${NEWEST_FIRST} LIMIT ?`)
     .bind(...w.args, cap)
     .all<PayloadRow>();
   const ttff: number[] = [];
