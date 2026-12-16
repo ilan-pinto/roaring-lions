@@ -41,6 +41,31 @@ export const approvedShaFrom = (comments, appLogin = APP_LOGIN) => {
   const mine = comments.filter((c) => (c.user?.login ?? '').toLowerCase() === appLogin.toLowerCase() && MARK_APPROVED_RE.test(c.body ?? ''));
   return mine.length ? (MARK_APPROVED_RE.exec(mine[mine.length - 1].body)?.[1] ?? null) : null;
 };
+/**
+ * Every comment on an issue or PR, ALL pages, each kept whole (`approvedShaFrom` needs the author's login, so ci-watch's
+ * body-only `fetchAllCommentBodies` will not do). A first-100-only read missed the approved marker and the last word on a
+ * long thread (GH-2404). `getJson` is the REST GET, injected so a test can hand it literal pages.
+ * @param {(path: string) => Promise<any[]>} getJson
+ * @param {string} repo
+ * @param {number} number
+ * @param {number} [maxPages] a safety stop: a thread is read in full up to maxPages * 100 comments
+ */
+export async function fetchAllComments(getJson, repo, number, maxPages = 50) {
+  const rows = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await getJson(`/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`);
+    rows.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return rows;
+}
+/** The sha in the app's last approved marker anywhere in the thread (every page), or null. */
+export const approvedShaOf = async (getJson, repo, number, appLogin = APP_LOGIN) => approvedShaFrom(await fetchAllComments(getJson, repo, number), appLogin);
+/** Would posting `mark` + `text` repeat the gatekeeper's last word (its last enabled or disabled comment)? Pure. */
+export function repeatsLastWord(comments, mark, text) {
+  const last = [...comments].reverse().find((c) => (c.body ?? '').includes(MARK_ENABLED) || (c.body ?? '').includes(MARK_DISABLED));
+  return Boolean(last && last.body.includes(mark) && last.body.endsWith(text));
+}
 const SIM_PREFIX = 'packages/sim/';
 // Runs that must be present and succeed; the macos and windows determinism legs must be present and may be skipped.
 // Exported for tools/ci/macos-retry.mjs (GH-2259), which retries only when these are the run's only red: one list, read in both places.
@@ -147,6 +172,9 @@ export function mergeMutation(pr, sha, headline, body) {
   };
 }
 
+const NO_APPROVAL_RECORD = 'The gatekeeper has no record of deciding this approval (its labelling run may not have run); label the PR factory:approved again.';
+const HEAD_MOVED = 'The head commit is not the one that was approved (new commits since approval; re-review and re-label).';
+
 /**
  * @param {{ action: string, label?: string, sender?: string, sha?: string }} event the pull_request_target action and, for labeled/unlabeled, the label
  * @param {Pr} pr
@@ -174,10 +202,10 @@ export function decide(event, pr, files, verdict, who = { approvers: [] }) {
   }
   const why = exclusionsOf(pr, files);
   if (!labelNow) {
-    // Never a merge: only the labeling event merges. A moved head (or no recorded approval) withdraws the label.
-    if (!who.approvedSha || who.approvedSha !== pr.headSha) {
-      return { action: 'disable', reasons: ['The head commit is not the one that was approved (new commits since approval; re-review and re-label).'], unlabel: true };
-    }
+    // Never a merge: only the labeling event merges. No recorded approval, or a moved head, withdraws the label; the two
+    // are different facts and say so (GH-2404): with no marker at all nothing says any commits came.
+    if (!who.approvedSha) return { action: 'disable', reasons: [NO_APPROVAL_RECORD], unlabel: true };
+    if (who.approvedSha !== pr.headSha) return { action: 'disable', reasons: [HEAD_MOVED], unlabel: true };
     if (why.length > 0) return { action: 'disable', reasons: why, unlabel: false };
     return { action: 'none', reasons: ['Only the factory:approved labeling event can merge.'], unlabel: false };
   }
@@ -282,9 +310,8 @@ async function mintAppToken(repo, appId, pem) {
 }
 
 async function comment(repo, number, token, mark, text) {
-  const rows = await api('GET', `/repos/${repo}/issues/${number}/comments?per_page=100`, token);
-  const last = [...rows].reverse().find((c) => c.body.includes(MARK_ENABLED) || c.body.includes(MARK_DISABLED));
-  if (last && last.body.includes(mark) && last.body.endsWith(text)) return; // the same word twice running adds nothing
+  const rows = await fetchAllComments((path) => api('GET', path, token), repo, number);
+  if (repeatsLastWord(rows, mark, text)) return; // the same word twice running adds nothing
   await api('POST', `/repos/${repo}/issues/${number}/comments`, token, { body: `${mark}\n${text}` });
 }
 
@@ -337,9 +364,8 @@ async function main() {
   const approvers = parseApprovers(FACTORY_APPROVERS);
   const who = { approvers, simGuardBy: null, approvedSha: null };
   if (pr.labels.includes(APPROVED)) {
-    const rows = await api('GET', `/repos/${repo}/issues/${number}/comments?per_page=100`, GITHUB_TOKEN);
-    // Only the app's own comments count: anyone, any other bot included, can write a marker.
-    who.approvedSha = approvedShaFrom(rows, process.env.STEWARD_APP_LOGIN || APP_LOGIN);
+    // Every page, and only the app's own comments count: anyone, any other bot included, can write a marker.
+    who.approvedSha = await approvedShaOf((path) => api('GET', path, GITHUB_TOKEN), repo, number, process.env.STEWARD_APP_LOGIN || APP_LOGIN);
   }
   if (touchesSim(files) && pr.labels.includes(SIM_GUARD)) {
     try {

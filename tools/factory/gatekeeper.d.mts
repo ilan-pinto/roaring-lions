@@ -30,3 +30,7 @@ export function commitBody(pr: Pick<Pr, 'body'>): string;
 export function appJwt(appId: string, pem: string, nowSec: number): string;
 export const APP_LOGIN: string;
 export function approvedShaFrom(comments: readonly { user?: { login?: string } | null; body?: string | null }[], appLogin?: string): string | null;
+export interface CommentRow { user?: { login?: string } | null; body?: string | null }
+export function fetchAllComments<T = CommentRow>(getJson: (path: string) => Promise<T[]>, repo: string, number: number, maxPages?: number): Promise<T[]>;
+export function approvedShaOf(getJson: (path: string) => Promise<CommentRow[]>, repo: string, number: number, appLogin?: string): Promise<string | null>;
+export function repeatsLastWord(comments: readonly CommentRow[], mark: string, text: string): boolean;
