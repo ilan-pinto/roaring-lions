@@ -1,0 +1,51 @@
+/**
+ * GH-687 slice 1: what the game Worker hands the object with an upgrade (design section 3.1): the member's id, the address key
+ * and the entry data read from ACCOUNTS ONCE. It travels in ONE header of a request the Worker builds from FRESH headers
+ * (`upgrade.ts`), never in a copy of the client's, and the object rebuilds it field by field (`decodeHead`). Unreachable from the
+ * internet: the object is bound only in the Workers that hold the binding.
+ */
+import { seatMemberShape, type SeatMemberInfo } from '../account/seat-member';
+
+export const HEAD_HEADER = 'x-queue-entry';
+const NAME_MAX = 40;
+
+export interface QueueHead {
+  memberId: string;
+  /** The day's keyed hash of the address (the /64 for IPv6): never stored, held in the entry while it waits. */
+  netKey: string;
+  /** The service record's band, 0 to 4; a soft preference in the first 30 s. */
+  band: number;
+  /** Fewer than 5 agreed versus games and fewer than 3 agreed wins (the object also counts its own started matches). */
+  newcomer: boolean;
+  member: SeatMemberInfo;
+}
+
+function b64urlJson(v: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(v));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function encodeHead(h: QueueHead): string {
+  return b64urlJson({ ...h, member: { ...h.member, name: h.member.name.slice(0, NAME_MAX) } });
+}
+
+export function decodeHead(raw: string | null): QueueHead | null {
+  if (raw === null || raw.length > 1500) return null;
+  let v: unknown;
+  try {
+    const pad = raw.length % 4 === 0 ? '' : '='.repeat(4 - (raw.length % 4));
+    const bin = atob(raw.replace(/-/g, '+').replace(/_/g, '/') + pad);
+    v = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+  } catch {
+    return null;
+  }
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  const member = seatMemberShape(o.member);
+  if (member === null || typeof o.memberId !== 'string' || o.memberId === '' || typeof o.netKey !== 'string' || o.netKey === '') return null;
+  if (member.memberId !== o.memberId) return null;
+  if (typeof o.band !== 'number' || !Number.isInteger(o.band) || o.band < 0 || o.band > 4 || typeof o.newcomer !== 'boolean') return null;
+  return { memberId: o.memberId, netKey: o.netKey, band: o.band, newcomer: o.newcomer, member: { ...member, name: member.name.slice(0, NAME_MAX) } };
+}
