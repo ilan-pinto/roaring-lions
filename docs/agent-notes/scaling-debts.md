@@ -153,7 +153,35 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   cap is a FLOOR, not a hard ceiling: `packages/sim/src/sim.test.ts`'s
   `flow-field cache` tests pin that the pool may still exceed it when every
   field is live, or when the only unreferenced fields were issued this tick.
-  No shipped mission has been measured to reach it.
+  **Measured (GH-2378, 15 Dec 2026), a measurement, not a rule: two shipped missions reach the cap, and
+  none goes past it.**
+  - **The tool.** `npx tsx src/backtest/flowfield-peak.ts --seed=<n>` (run in `tools/`) runs `playtest.ts`
+    as a plan-sweep seed child, with a per-tick tap on `sim.flowFieldCount`: the winning plans down
+    their chained ledgers at the standard posture, 69 runs a seed, covering 48 of the 49 shipped
+    missions. The tutorial has no winning plan there.
+  - **What it read, on seeds 424242, 1 and 2:**
+
+  | mission | peak (of 128) | plan | seed | first tick |
+  |---|---|---|---|---|
+  | `bir_tarsha_4_clearance` | 128 on all three seeds | the plan | 424242 | 2741 (137 s); 3001 and 2901 on seeds 1 and 2 |
+  | `wadi_halam_2_laager` | 128 on 424242; 125 and 124 | the plan | 424242 | 7201 (360 s) |
+  | `bir_tarsha_3_clearance` | 93 | the plan | 1 | 6401 (320 s) |
+  | `umm_zeitoun_4_clearance` | 89 | forward camp | 1 | 6001 (300 s) |
+  | `jurf_nadi_4_subterranean` | 84 | the plan | 1 | 4001 (200 s) |
+  | `wadi_halam_5_depot` | 83 | bought | 2 | 6201 (310 s) |
+  | `beit_sahwan_4_subterranean` | 83 | bought | 1 | 3201 (160 s) |
+
+  - **The rest.** Every other mission peaks at 78 or below; the lowest is `qasr_liwan_1_recon`, at 9.
+  - **What a 128 means.** Because `fields` never shrinks, the peak is also the last tick's count, and a
+    growth past the cap, even inside one tick, would show in that tick's sample. A run at exactly 128
+    filled the pool and never grew past it: any later miss was served by reuse (`evictableField`).
+  - **Unmeasured.** None of these were run, and Harder brings more enemies, so it may need more fields:
+    - how often a full pool evicts and recomputes;
+    - the passive controls;
+    - the max-tier and bought-track replays;
+    - the Easier and Harder postures, the relief-join runs and the challenge plans (a seed child at its
+      defaults skips them all);
+    - a human player's orders, which a scripted plan does not bound.
 - **A flow field is cheaper to make and to keep right, since GH-913 (L1, L2).** Both are EXACT: no pin moved.
   - **L1, the compute.** `FlowField.compute` runs on a bucket ring (Dial's algorithm) instead of a binary heap.
     The old heap broke cost ties by tile index and `dirs` kept the first parent to reach a tile's final cost,
