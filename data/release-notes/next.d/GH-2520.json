@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Clicking a link and then pressing Back straight away no longer opens both screens at once."]
+}
