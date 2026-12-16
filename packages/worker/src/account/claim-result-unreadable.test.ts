@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import worker from '../index';
-import { SESSION_COOKIE } from './config';
+import { CLAIMS_PER_DAY, SESSION_COOKIE } from './config';
 import { accountHarness, seedWalletMember } from './test-kit';
 
 const op = (n: number): string => `${String(n).padStart(8, '0')}-5555-4555-8555-555555555555`;
@@ -27,11 +27,12 @@ async function member(result: string) {
   };
   const claim = (n: number) =>
     h.call('POST', '/api/account/claim', { cookie, body: { op_id: op(n), device_id: DEVICE, campaign: null, slots: [], wallet: { coins: { free: 1_000_000, paid: 0 } }, coupons: [] } });
-  return { h, snapshot, claim };
+  return { h, snapshot, claim, cookie };
 }
 
 describe('an unreadable stored device_claim result (GH-2515)', () => {
-  for (const bad of ['{', 'not json', '{"wallet":']) {
+  // Not JSON, and JSON that is not an object (the claim only ever stores an object).
+  for (const bad of ['{', 'not json', '{"wallet":', 'null', '42', '"x"', '[]']) {
     it(`a result of ${JSON.stringify(bad)}: a JSON 500 storage with the session cookie, and nothing written`, async () => {
       const m = await member(bad);
       const before = await m.snapshot();
@@ -55,6 +56,19 @@ describe('an unreadable stored device_claim result (GH-2515)', () => {
     const logged = errors.mock.calls.flat().map((a) => (a instanceof Error ? `${a.name}: ${a.message}` : String(a))).join('\n');
     expect(logged).not.toContain('secret-slot-name');
     errors.mockRestore();
+  });
+
+  it('spends none of the day\'s budgets: rate_day is untouched, and after more retries than CLAIMS_PER_DAY another device still claims', async () => {
+    const m = await member('{');
+    const counters = async (): Promise<string[]> => (await m.h.db.prepare('SELECT * FROM rate_day').all()).results.map((r) => JSON.stringify(r)).sort();
+    const before = await counters();
+    for (let n = 1; n <= CLAIMS_PER_DAY + 2; n++) expect((await m.claim(n)).status).toBe(500);
+    expect(await counters()).toEqual(before);
+    const other = await m.h.call('POST', '/api/account/claim', {
+      cookie: m.cookie,
+      body: { op_id: op(99), device_id: 'dddddddd-0002-4ddd-8ddd-dddddddddddd', campaign: null, slots: [], wallet: { coins: { free: 0, paid: 0 } }, coupons: [] },
+    });
+    expect(other.status).toBe(200);
   });
 
   it('the 500 is never stored as the op answer: the same op id after the row is repaired answers the stored result', async () => {

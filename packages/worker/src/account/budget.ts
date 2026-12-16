@@ -24,6 +24,12 @@ export interface OpSpec {
   kind: string;
   /** A read (the claim's `acct-claim` count) before the member's budget, and the bump after it. */
   extra?: { check: (db: D1Like) => Promise<boolean>; bump: (db: D1Like) => Promise<boolean> };
+  /**
+   * GH-2515: a read that runs after the stored-answer replay and BEFORE any budget is checked or charged (the route's own
+   * first read, moved, never an extra one). An `OpReject` it throws is answered as the build's would be: nothing charged,
+   * nothing written, nothing stored.
+   */
+  before?: (db: D1Like) => Promise<void>;
   /** R24: a tripped slot guard re-runs `build` (within `CAS_TRIES`) instead of answering 409 `cap`; the re-read decides. */
   retryOnCap?: boolean;
   /** The error a tripped cap guard answers; `cap` unless a route says otherwise (`claim_cap`). */
@@ -58,6 +64,14 @@ export async function budgetedOp(ctx: AccountCtx, s: OpSpec, build: () => Promis
   if (!validOpId(s.opId)) return { status: 400, body: { error: 'op_id' } };
   const hit = await storedAnswer(db, s.memberId, s.opId);
   if (hit !== null) return hit;
+  if (s.before !== undefined) {
+    try {
+      await s.before(db);
+    } catch (err) {
+      if (err instanceof OpReject) return { status: err.status, body: err.body };
+      throw err;
+    }
+  }
   if (s.extra !== undefined && !(await s.extra.check(db))) return { status: 429, body: { error: 'limit' } };
   if (!(await opBudget(db, s.memberId, ctx.now))) return { status: 429, body: { error: 'limit' } };
   if (s.extra !== undefined && !(await s.extra.bump(db))) return { status: 429, body: { error: 'limit' } };

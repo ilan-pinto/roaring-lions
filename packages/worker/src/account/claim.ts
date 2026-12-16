@@ -124,19 +124,27 @@ function parseClaim(raw: unknown): ClaimIn | 'op_id' | 'body' {
 }
 
 /**
- * GH-2515: a device's stored claim result, as it was answered. One that does not read back is reported, never replaced: a
- * JSON 500 `storage` (500, not 503: the app's sync loop counts a 500 as a strike and files the op, where a 503 is retried for
- * ever, each retry charging the day's budgets; the manager's ruling on GH-2482), thrown as an `OpReject`, so `budgetedOp`
- * writes nothing and stores no answer, and the route sends it with the session cookie.
+ * GH-2515: a device's stored claim result, as it was answered: a JSON object, as the claim always stores one. One that does
+ * not read back (not JSON, or JSON that is not an object: null, 42, "x", []) is reported, never replaced: a JSON 500
+ * `storage`, thrown as an `OpReject`, so `budgetedOp` writes nothing and stores no answer, and the route sends it with the
+ * session cookie. The claim is not in the app's sync loop: the app reads a 500 as `retry` (`runClaim`), which the profile
+ * panel shows as its Retry button; a 500 is the convention GH-2482 set for a stored row that does not read back.
  */
-function storedClaimResult(text: string, memberId: string, deviceId: string): unknown {
+function storedClaimResult(text: string, memberId: string, deviceId: string): Record<string, unknown> {
+  let parsed: unknown;
+  let why: string | null = null;
   try {
-    return JSON.parse(text) as unknown;
+    parsed = JSON.parse(text) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) why = parsed === null ? 'null' : Array.isArray(parsed) ? 'array' : typeof parsed;
   } catch (err) {
-    // The error's name and the row's length only: a JSON.parse message quotes the stored text, which is the member's data.
-    console.error('device_claim result does not read back', memberId, deviceId, err instanceof Error ? err.name : typeof err, text.length);
+    why = err instanceof Error ? err.name : typeof err;
+  }
+  if (why !== null) {
+    // What went wrong and the row's length only: a JSON.parse message quotes the stored text, which is the member's data.
+    console.error('device_claim result does not read back', memberId, deviceId, why, text.length);
     throw new OpReject(500, { error: 'storage' });
   }
+  return parsed as Record<string, unknown>;
 }
 
 /** A name the slot route would accept: control and format characters dropped, cut to `SLOT_NAME_MAX` code points. */
@@ -217,6 +225,16 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
   // GH-1680 C10: the credits facts the last build read (the flag, the row, the migrate mark), folded into its first read, so the
   // claim spends no query on them; the state answer reuses them. Null when no build ran (a replayed op id).
   let known: CreditsFacts | null = null;
+  // The claim's one first read (the query budget, `claim-budget.test.ts`): the device's stored result, the count, and
+  // (GH-1680 C10) the credits facts, each gated on `flags.credits` inside the SQL, so a closed Worker reads no credit.
+  const readClaim = (d: D1Like) =>
+    d
+      .prepare(`SELECT (SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2) AS result, (SELECT COUNT(*) FROM device_claim WHERE member_id = ?1) AS n, ${CREDITS_FACTS_SQL}`)
+      .bind(memberId, body.deviceId)
+      .first<{ result: string | null; n: number; credits: string | null; brigade: string | null; migrated: number | null }>();
+  // GH-2515: that read runs BEFORE the claim and op budgets are charged (`before`), so a stored result that does not read back
+  // answers its 500 having spent none of the day's budgets. The first build uses it; a re-run after a lost race reads afresh.
+  let first: { row: Awaited<ReturnType<typeof readClaim>> } | null = null;
 
   const out = await budgetedOp(
     ctx,
@@ -232,15 +250,16 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       },
       // R24: a racing slot guard re-reads (the overflow becomes `rejected: cap`) and answers 200, never 409 `cap`.
       retryOnCap: true,
+      before: async (d: D1Like) => {
+        const row = await readClaim(d);
+        if (row !== null && row.result !== null) storedClaimResult(row.result, memberId, body.deviceId);
+        first = { row };
+      },
     },
     async () => {
       // 1. This device claimed before: its stored result, nothing else.
-      // One read for all of it (the claim's query budget, `claim-budget.test.ts`): the device's stored result, the count, and
-      // (GH-1680 C10) the credits facts, each gated on `flags.credits` inside the SQL, so a closed Worker reads no credit.
-      const dc = await db
-        .prepare(`SELECT (SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2) AS result, (SELECT COUNT(*) FROM device_claim WHERE member_id = ?1) AS n, ${CREDITS_FACTS_SQL}`)
-        .bind(memberId, body.deviceId)
-        .first<{ result: string | null; n: number; credits: string | null; brigade: string | null; migrated: number | null }>();
+      const dc = first !== null ? first.row : await readClaim(db);
+      first = null;
       const facts = creditsFactsOf(memberId, dc);
       known = facts;
       if (dc !== null && dc.result !== null) return { statements: [], status: 200, response: storedClaimResult(dc.result, memberId, body.deviceId) };
