@@ -60,7 +60,7 @@ const report = (over: Partial<Report> = {}): Report => ({
 describe('the commands are gates-sim\'s balance lines, each curve check with --report', () => {
   it('pnpm balance and the six validate_balance.py lines, in ci.yml\'s order', () => {
     const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-    const lines = [...ci.matchAll(/^\s+- run: (python tools\/validate_balance\.py .+|pnpm balance)$/gm)].map((m) => m[1]);
+    const lines = [...ci.matchAll(/^\s+(?:- )?run: (python tools\/validate_balance\.py .+|pnpm balance)$/gm)].map((m) => m[1]); // a step may open with `if:` (GH-2546)
     expect(lines).toHaveLength(7);
     const ours = COMMANDS.map((c) => c.argv.join(' ').replace(/ --report$/, ''));
     expect(new Set(ours)).toEqual(new Set(lines));
@@ -100,7 +100,7 @@ describe('the comment (GH-33\'s falsification: a curve broken by a unit-data cha
     expect(body).toContain('off the curve: inf_squad +42.6%. Largest deviations (limit ±18%):');
     expect(body).toContain('| inf_squad | 1.1 | 420 | 295 | **+42.6%** |');
     expect(body).toContain('| attack_drone | 0.9 | 300 | 266 | +12.9% |');
-    expect(body).toContain('| **FAIL** | urban ratio | 3.9:1 | 2:1-3:1 |');
+    expect(body).toContain('| **FAIL** | urban ratio | 3.9\u22361 | 2\u22361-3\u22361 |');
     expect(body).toContain('**base**: 1 target(s) missed');
     expect(body).toContain('**max tier**: all targets met');
     expect(body).toContain('### Cost curve: shipped roster (exit 1)');
@@ -121,9 +121,22 @@ describe('the comment (GH-33\'s falsification: a curve broken by a unit-data cha
     // Outside the code blocks (where GitHub neither renders markup nor notifies a mention), no row carries a mention or a tag.
     const outside = body.split(/^```text$[\s\S]*?^```$/m).join('');
     expect(outside).not.toMatch(/@|<b>|<img/);
-    expect(body).toContain('| **FAIL** | x?y ?someone | ‹b›1‹/b› | ?2? |');
+    expect(body).toContain('| **FAIL** | x?y ?someone | ‹b›1‹\u2215b› | ?2? |');
     expect(cellSafe('x|y @a <b>')).toBe('x?y ?a ‹b›');
     expect(body).toContain('**base ?x**');
+  });
+  it('a cell cannot carry a link: `:` and `/` come out as look-alikes, so no `://` survives (GH-33)', () => {
+    const hostile = 'https://evil.example/login';
+    const cell = cellSafe(hostile);
+    expect(cell).not.toContain('://');
+    expect(cell).toBe('https\u2236\u2215\u2215evil.example\u2215login');
+    // a real target keeps its ratios readable, not as '?'
+    expect(cellSafe('1:1 fails, 2:1 unreliable')).toBe('1\u22361 fails, 2\u22361 unreliable');
+    const body = renderComment(report({ runs: [{ exit: 0, output: `GDD §5.7 validation targets — base\nPASS  ${hostile}  measured ${hostile}  (target ${hostile})\n` }, ...report().runs.slice(1)] }));
+    // Outside the code blocks, where GitHub would auto-link it (inside one, it links nothing): no `://` at all.
+    const outside = body.split(/^```text$[\s\S]*?^```$/m).join('');
+    expect(outside).toContain('https\u2236\u2215\u2215evil.example\u2215login'); // the row is there, defanged
+    expect(outside).not.toContain('://');
   });
   it('caps a run that prints without end, keeping its end (the verdict)', () => {
     const long = `${'noise\n'.repeat(5000)}balance gate passed: 47 units within +/-18%`;

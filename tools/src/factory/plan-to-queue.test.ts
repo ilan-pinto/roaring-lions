@@ -158,6 +158,24 @@ describe('planSync', () => {
     }
   });
 
+  it('queues an issue still before the queue: intake, triaged or ruled become ready-to-build (the lead, 15 Dec)', () => {
+    for (const before of [['factory:intake'], ['factory:triaged'], ['factory:ruled'], ['factory:triaged', 'factory:ruled']]) {
+      const r = planSync([ITEM], [{ number: 8, title: 'Add the thing', state: 'open', labels: [...before, 'lane:B', 'area:ui'], body: marked('X1') }]);
+      const labels = r.update[0]?.labels ?? [];
+      expect([...labels].sort(), before.join('+')).toEqual(['area:ui', 'factory:ready-to-build', 'lane:A', 'lock:main-ts', 'prio:p1', 'risk:R5-server']);
+    }
+  });
+
+  it('leaves a ruled issue alone while it also awaits a ruling, is being designed, or is past the queue', () => {
+    for (const other of ['awaiting-ruling', 'designing', 'building', 'blocked']) {
+      const r = planSync([ITEM], [{ number: 9, title: 'Add the thing', state: 'open', labels: ['factory:ruled', `factory:${other}`], body: marked('X1') }]);
+      const labels = r.update[0]?.labels ?? [];
+      expect(labels, other).toContain('factory:ruled');
+      expect(labels, other).toContain(`factory:${other}`);
+      expect(labels, other).not.toContain('factory:ready-to-build');
+    }
+  });
+
   it('reports a marker issue whose key left the plan, and touches nothing about it', () => {
     const gone = { number: 9, title: 'Gone', state: 'open', labels: ['factory:building'], body: marked('OLD') };
     const r = planSync([ITEM], [gone]);

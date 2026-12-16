@@ -63,9 +63,16 @@ export function fenceSafe(text, cap = OUTPUT_CAP) {
   return clean.length > cap ? `[... ${clean.length - cap} earlier characters cut]\n${clean.slice(clean.length - cap)}` : clean;
 }
 
-/** A table cell from free text: a closed character set (no markup, no mention, no link), `|` escaped, capped. Pure. */
+/** A table cell from free text: a closed character set (no markup, no mention, no link), `|` escaped, capped. `:` and `/`
+ *  come out as look-alikes (U+2236 ratio, U+2215 division slash), so no `scheme://` an artifact plants can be auto-linked,
+ *  while a target's `2:1` still reads. Pure. */
 export function cellSafe(text, cap = 80) {
-  const s = String(text).replace(/[^A-Za-z0-9 .,:;%+\-/()=~'§_×±≤≥·<>]/g, '?').replace(/</g, '‹').replace(/>/g, '›');
+  const s = String(text)
+    .replace(/[^A-Za-z0-9 .,:;%+\-/()=~'§_×±≤≥·<>]/g, '?')
+    .replace(/</g, '‹')
+    .replace(/>/g, '›')
+    .replace(/:/g, '\u2236')
+    .replace(/\//g, '\u2215');
   return s.length > cap ? `${s.slice(0, cap - 1)}…` : s;
 }
 

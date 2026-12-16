@@ -204,36 +204,85 @@ jobs:
   # only when it finishes), so it runs here, in parallel with the shards, and still gates every PR through `gates`.
   # vitest exits 1 on "No test files found", so a renamed file fails here rather than passing on nothing.
   gates-heldout:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # ~15 min of games + ~3 min setup; floor 18, ~1.4x
     timeout-minutes: 25
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "gates-heldout: runs (${{ github.event_name }}, runtime paths changed: ${{ needs.changes.outputs.runtime || 'not filtered' }})"
+          else
+            echo "::notice title=gates-heldout skipped::this pull request changes no path this job reads (the changes job's runtime filter)"
+            {
+              echo "### gates-heldout: skipped"
+              echo ""
+              echo "Skipped: this pull request changes only docs, factory or CI tooling, or other workflows (the \`changes\` job's \`runtime\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       - name: Tel Marum held-out gate
+        if: env.RUN_SLOW == 'true'
         run: pnpm exec vitest run tools/src/tel_marum_heldout.test.ts --reporter=default
 
   gates-meshes:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # slowest ~17 min (setup 3.5, validate:meshes 12.7 with Blender from cache); floor 22, ~1.6x
     timeout-minutes: 28
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "gates-meshes: runs (${{ github.event_name }}, runtime paths changed: ${{ needs.changes.outputs.runtime || 'not filtered' }})"
+          else
+            echo "::notice title=gates-meshes skipped::this pull request changes no path this job reads (the changes job's runtime filter)"
+            {
+              echo "### gates-meshes: skipped"
+              echo ""
+              echo "Skipped: this pull request changes only docs, factory or CI tooling, or other workflows (the \`changes\` job's \`runtime\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install numpy==2.5.4 pillow==12.3.0
-      - run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: pip install numpy==2.5.4 pillow==12.3.0
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is
@@ -241,7 +290,8 @@ jobs:
       # that silently does not draw. `--check` writes nothing; it compares a
       # content hash of each source against `assets/meshes/manifest.json` and
       # fails naming the files, in both directions.
-      - run: pnpm encode:meshes -- --check
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm encode:meshes -- --check
       # Phase G (docs/superpowers/specs/2026-08-26-three-renderer-design.md):
       # tools/validate_mesh_assets.py renders every mesh headlessly
       # (tools/render_mesh_gate.py, inside this Blender) at the locked dimetric
@@ -257,11 +307,13 @@ jobs:
       # mirrored file that is not byte-identical is rejected. 14 Nov: three PRs
       # red on `curl: (22) ... 403` from download.blender.org, no code at fault.
       - name: Cache Blender archive (mesh gate)
+        if: env.RUN_SLOW == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/blender-cache
           key: blender-5.2.0-linux-x64-96f6c181a30f
       - name: Install Blender (mesh gate)
+        if: env.RUN_SLOW == 'true'
         run: |
           set -u
           ARCHIVE="$HOME/blender-cache/blender-5.2.0-linux-x64.tar.xz"
@@ -299,26 +351,52 @@ jobs:
           sudo mkdir -p /opt/blender
           sudo tar -xf "$ARCHIVE" -C /opt/blender --strip-components=1
           echo "/opt/blender" >> "$GITHUB_PATH"
-      - run: pnpm validate:meshes
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm validate:meshes
 
   gates-audio:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # A healthy run is ~6 min (setup 3.5, ffmpeg 0.5, validate:audio 1.2, Playwright + audio:mix 0.6). The slowest seen is a slow
     # Ubuntu mirror (26 Nov, PR 1815): ffmpeg alone took 9 min and the job hit its old 12 and was cancelled, which turned `gates`
     # red and stopped every merge. Measured floor 14 (job-timeouts.test.ts); 20 is the hang guard over it.
     timeout-minutes: 20
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "gates-audio: runs (${{ github.event_name }}, runtime paths changed: ${{ needs.changes.outputs.runtime || 'not filtered' }})"
+          else
+            echo "::notice title=gates-audio skipped::this pull request changes no path this job reads (the changes job's runtime filter)"
+            {
+              echo "### gates-audio: skipped"
+              echo ""
+              echo "Skipped: this pull request changes only docs, factory or CI tooling, or other workflows (the \`changes\` job's \`runtime\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install numpy==2.5.4 pillow==12.3.0
-      - run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: pip install numpy==2.5.4 pillow==12.3.0
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       # Polish pass F, A11: the audio gate decodes every ambience bed (both
       # encodings) and measures its loop length, channels, true peak,
       # loudness as heard and seam, and re-measures the theme's true peak --
@@ -335,6 +413,7 @@ jobs:
       # checks would otherwise each be a named skip. `-q`, not `-qq`, so "Fetched N MB in T s" says whether it was the mirror.
       # Run for real, stubbed only at apt, by tools/src/ci/ffmpeg-step.test.ts.
       - name: Install ffmpeg (audio gate)
+        if: env.RUN_SLOW == 'true'
         timeout-minutes: 12
         run: |
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60"
@@ -361,7 +440,8 @@ jobs:
           fi
           echo "::error::ffmpeg and ffprobe are not both installed after $TRIES tries: the audio gate cannot measure anything"
           exit 1
-      - run: pnpm validate:audio
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm validate:audio
       # AU-4's rendered mix check (tools/src/audio/mix-check.ts): scripted
       # scenes through the shipped mixer in a headless Chromium's
       # OfflineAudioContext, measured with the ffmpeg installed above. Offline
@@ -374,14 +454,17 @@ jobs:
       # five caches carry it for consistency. (`env.ImageOS` is not visible to the
       # env context, hence the os-release read.)
       - name: Runner Ubuntu release (Playwright cache key)
+        if: env.RUN_SLOW == 'true'
         id: osrel
         run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers (mix check)
+        if: env.RUN_SLOW == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium (mix check)
+        if: env.RUN_SLOW == 'true'
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
@@ -391,26 +474,54 @@ jobs:
             sleep 30
           done
           exit 1
-      - run: pnpm audio:mix
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm audio:mix
 
   gates-sim:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # slowest ~13 min (setup 3.5, balance 3.1, snapshot:witness 3.2, perf:units + six validate_balance.py under 1 each); floor 17, ~1.5x
     timeout-minutes: 20
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "gates-sim: runs (${{ github.event_name }}, runtime paths changed: ${{ needs.changes.outputs.runtime || 'not filtered' }})"
+          else
+            echo "::notice title=gates-sim skipped::this pull request changes no path this job reads (the changes job's runtime filter)"
+            {
+              echo "### gates-sim: skipped"
+              echo ""
+              echo "Skipped: this pull request changes only docs, factory or CI tooling, or other workflows (the \`changes\` job's \`runtime\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install numpy==2.5.4 pillow==12.3.0
-      - run: pnpm install --frozen-lockfile
-      - run: python tools/validate_balance.py --units data/units
-      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382
+      - if: env.RUN_SLOW == 'true'
+        run: pip install numpy==2.5.4 pillow==12.3.0
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: python tools/validate_balance.py --units data/units
+      - if: env.RUN_SLOW == 'true'
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382
       # Brigade economy Task 5: the same cost-curve check, run again against every
       # KDF unit patched to its own maximum tiers (tools/validate_balance.py's
       # `--max-tier`), cost bumped by `--upgrade-cost-factor K` * that unit's own
@@ -421,37 +532,67 @@ jobs:
       # replaces the other.
       # GH-1384: a branched tier needs a pick, so each max-tier line runs once per uniform
       # branch vector (`--branch=1`, `--branch=2`); without one the pass refuses (exit 2).
-      - run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=1
-      - run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=2
-      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=1
-      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=2
-      - run: pnpm balance
+      - if: env.RUN_SLOW == 'true'
+        run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=1
+      - if: env.RUN_SLOW == 'true'
+        run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=2
+      - if: env.RUN_SLOW == 'true'
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=1
+      - if: env.RUN_SLOW == 'true'
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=2
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm balance
       # The full snapshot witness (tools/src/net/snapshot-witness.ts, net sim snapshot S1): restore a
       # fresh world from a snapshot at ~25 cut ticks of every versus world and demand the same
       # hash, the same canonical encoding and the same runtime data 1,200 ticks on; the coverage
       # census (a state row no world ever moved must carry a reason); and with --self-check the
       # three mutations that must turn it red. No browser, no GPU: sim only.
-      - run: pnpm snapshot:witness -- --self-check
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm snapshot:witness -- --self-check
       # The sim tick-cost gate (tools/src/perf/three-units.ts's Node-CLI half):
       # no browser/GPU involved, so it can run headless here exactly like `pnpm balance`
       # above it. Fails the build if sim.tick() cost regresses past a generous budget at
       # 65/150/300/400 units -- see that file's Node-CLI section for what this does and
       # does not cover (render cost stays a manual browser gate).
-      - run: pnpm perf:units
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm perf:units
 
   # Its own slice: at ~25 min it is the longest single step and the critical path of the whole run.
   gates-playtest:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # slowest ~29 min (setup 3 without Python, playtest 25.1); floor 37, ~1.5x
     timeout-minutes: 45
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "gates-playtest: runs (${{ github.event_name }}, runtime paths changed: ${{ needs.changes.outputs.runtime || 'not filtered' }})"
+          else
+            echo "::notice title=gates-playtest skipped::this pull request changes no path this job reads (the changes job's runtime filter)"
+            {
+              echo "### gates-playtest: skipped"
+              echo ""
+              echo "Skipped: this pull request changes only docs, factory or CI tooling, or other workflows (the \`changes\` job's \`runtime\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       # Headless mission playtests (tools/src/backtest/playtest.ts): each Beit Sahwan/
       # Wadi Halam mission must be winnable by a sensible scripted plan inside its time
       # budget. This was a manual `npx tsx` script, wired into neither `pnpm test` nor
@@ -461,7 +602,8 @@ jobs:
       # involved and it finishes in ~3s, so -- unlike the golden-diff gate in its own
       # workflow -- it costs nothing to run on every push rather than being gated
       # behind a schedule or a label.
-      - run: pnpm playtest
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm playtest
 
   # The REQUIRED check. Its name is a ruleset literal: do not rename it. It fails unless every slice succeeded
   # (a skipped, cancelled or failed slice is red) and every test shard reports a non-zero file count
@@ -649,8 +791,14 @@ jobs:
       # checks; this one is a convenience. Kept three days, not fourteen, to
       # stay inside the private-repository quota: a triager reads a failed
       # run's diff the day it fails.
+      #
+      # GH-2546 (storage): on a pull request it uploads only when a step
+      # failed (455 of these held 45 GB). A green PR's frames are not kept:
+      # re-capture on the branch (`pnpm golden-baseline` with `--out-dir`),
+      # or read a dev or nightly run, which still uploads every time, so
+      # `combat`'s frame stays reachable there.
       - name: Upload captures and diffs
-        if: always()
+        if: ${{ always() && (failure() || github.event_name != 'pull_request') }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -817,9 +965,10 @@ jobs:
 
   # REPORT ONLY: every step is continue-on-error, and `visual` does not wait for this job.
   visual-shots:
-    # GH-2168: off pull requests. A dev push, the nightly's dispatch, a main push and a manual dispatch still run it; a PR run skips it, and the
-    # gatekeeper reads a skipped run outside REQUIRED_RUNS as green (tools/src/ci/report-only-off-prs.test.ts pins both halves).
-    if: github.event_name != 'pull_request'
+    # GH-2168: off pull requests, and GH-2546 cut 2: off dev pushes too. The nightly's dispatch, a main push and a manual dispatch still run
+    # it; a PR run and a dev push skip it, and the gatekeeper reads a skipped run outside REQUIRED_RUNS as green
+    # (tools/src/ci/report-only-off-prs.test.ts pins both halves).
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     # REPORT-ONLY JOB, so EVERY step is `continue-on-error` (setup included), never the job: a job-level `continue-on-error` can still
     # leave this job's check run `failure` in the Checks API, and the gatekeeper reads check runs and needs every one green. An install or
     # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
@@ -922,8 +1071,9 @@ jobs:
           path: ui-shots-index.html
           archive: false
           if-no-files-found: ignore
-          retention-days: 3
-      # GH-1409: the shell captures. Same three-day retention and same `continue-on-error` as the upload above, for the same reason (the
+          # GH-2546 (storage): the three ui:shots artifacts keep one day; the next nightly writes fresh ones.
+          retention-days: 1
+      # GH-1409: the shell captures. Same retention (one day since GH-2546) and same `continue-on-error` as the upload above, for the same reason (the
       # private repository's artifact quota); PNGs are already compressed, so the level is 0 rather than spending time re-deflating them.
       - name: Upload the shell captures
         if: always()
@@ -933,7 +1083,7 @@ jobs:
           name: ui-shots
           path: ui-shots-output
           if-no-files-found: warn
-          retention-days: 3
+          retention-days: 1
           compression-level: 0
       - name: Upload the ui:shots diagnosis (report-only)
         if: always()
@@ -943,7 +1093,7 @@ jobs:
           name: ui-shots-diag
           path: ui-shots-diag
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 1
 
   # The check the gatekeeper requires BY NAME (REQUIRED_RUNS): do not rename it. It fails unless every slice succeeded
   # and every scene shard ran exactly its group and compared at least one scenario (tools/ci/visual-aggregate.mjs,
@@ -992,9 +1142,10 @@ jobs:
   # Each arm is also timed (the wall-clock line in the step summary), because design section 4 turns this from per-PR to
   # nightly-only if the wgpu arm needs more than 3x the legacy arm's time.
   visual-backends:
-    # GH-2168: off pull requests (both arms), like visual-shots and visual-parity. A render PR that names the webgpu arm as its witness gets a
-    # manual dispatch of this workflow on its branch before merge. Pinned by tools/src/ci/report-only-off-prs.test.ts.
-    if: github.event_name != 'pull_request'
+    # GH-2168: off pull requests (both arms), like visual-shots and visual-parity; GH-2546 cut 2: off dev pushes too (the nightly's dispatch
+    # runs it on dev, and a main push runs it). A render PR that names the webgpu arm as its witness gets a manual dispatch of this workflow on
+    # its branch before merge. Pinned by tools/src/ci/report-only-off-prs.test.ts.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # last 20 runs 9-44 min (webgpu arm slowest); 1.6x the slowest
     timeout-minutes: 70
@@ -1086,8 +1237,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit 0
+      # GH-2546 (storage): on a pull request, only when a step failed, as visual-baseline-output. The job itself does not run on a pull
+      # request today (its `if:` above), so this holds only if that ever changes.
       - name: Upload captures
-        if: always()
+        if: ${{ always() && (failure() || github.event_name != 'pull_request') }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1125,8 +1278,9 @@ jobs:
   # votes the bands in at the P1 sheet. Nothing here can turn the PR red.
   visual-parity:
     needs: visual-backends
-    # GH-2168: off pull requests. `!cancelled()` alone would still run it on a PR, after its skipped `needs`, so the event is named here too.
-    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    # GH-2168 and GH-2546 cut 2: off pull requests and dev pushes. `!cancelled()` alone would still run it after its skipped `needs`, so the
+    # events are named here too.
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     # GH-2168: the JOB limit must never be the one that fires. A job that hits its own `timeout-minutes` ends "cancelled", which
     # `continue-on-error` does not cover, so the whole dev run read cancelled and was re-run (runs 48402531033, 48440974153,
@@ -1219,7 +1373,8 @@ jobs:
           name: visual-parity-legacy-matched
           path: visual-parity-legacy
           if-no-files-found: ignore
-          retention-days: 3
+          # GH-2546 (storage): one day; the next nightly writes a fresh one.
+          retention-days: 1
 
   # GH-469. What one JS realm holds at the menu, the campaign board and the
   # three heaviest missions after two minutes of sim time each, and whether
@@ -1239,17 +1394,40 @@ jobs:
   # the visual gate there is nothing to bless, a budget is a number in
   # `memory-budgets.ts` measured on this runner type.
   memory:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # last 20 runs 9-23 min; 1.5x the slowest
     timeout-minutes: 35
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "memory: runs (${{ github.event_name }}, runtime paths changed: ${{ needs.changes.outputs.runtime || 'not filtered' }})"
+          else
+            echo "::notice title=memory skipped::this pull request changes no path this job reads (the changes job's runtime filter)"
+            {
+              echo "### memory: skipped"
+              echo ""
+              echo "Skipped: this pull request changes only docs, factory or CI tooling, or other workflows (the \`changes\` job's \`runtime\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       # Key the browser cache by Ubuntu release as well as runner.os (which is only
       # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
       # restored onto 26.04, `playwright install` found the directory and fetched
@@ -1258,14 +1436,17 @@ jobs:
       # five caches carry it for consistency. (`env.ImageOS` is not visible to the
       # env context, hence the os-release read.)
       - name: Runner Ubuntu release (Playwright cache key)
+        if: env.RUN_SLOW == 'true'
         id: osrel
         run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
+        if: env.RUN_SLOW == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
+        if: env.RUN_SLOW == 'true'
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
@@ -1283,11 +1464,13 @@ jobs:
       # 2 min on an M3 Pro's SwiftShader. Exit 1 over or under the band, 2 the instrument failing (pages that disagree,
       # a page error, a world that did not fight).
       - name: perf -- the 300-unit draw-call census
+        if: env.RUN_SLOW == 'true'
         run: pnpm perf:census -- --port=5183 --out=memory-output/census.json
       - name: memory -- the walk, and the leave
+        if: env.RUN_SLOW == 'true'
         run: pnpm perf:memory -- --gate --port=5179 --out=memory-output/memory.json
       - name: Upload the readings
-        if: always()
+        if: ${{ always() && env.RUN_SLOW == 'true' }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1307,6 +1490,16 @@ jobs:
   # on it so that a CI edit runs everything. tools/src/ci/determinism-paths.test.ts
   # pins what matches. Only a pull_request is filtered: the paths-filter API
   # lists the PR's whole diff against its base, not the last push's.
+  #
+  # `runtime` (GH-2546 cut 3): does this pull request change anything the slow gates read? It is 'false' only when EVERY
+  # changed file is in the safe set below (docs, root-level markdown, .claude, .github, tools/factory, tools/ci and
+  # tools/src/ci) AND none is one of the few safe-set files a skipped gate does read (the `runtime` list in the first step:
+  # the staged units and maps gates-sim and the playtest load from docs/campaign, the provenance register the audio gate's
+  # tests read, and ci.yml itself). So a path nobody listed RUNS everything: the filter fails toward running. When it is
+  # 'false', gates-heldout, gates-meshes, gates-audio, gates-sim, gates-playtest and memory skip every step but their
+  # first and report success under their own names (`gates` and `memory` are required checks). gates-static, the
+  # gates-test shards, every visual job and determinism are not filtered by it. tools/src/ci/runtime-paths.test.ts pins
+  # what is safe and what is not, with literal paths.
   changes:
     runs-on: ubuntu-latest
     # last 20 runs under 1 min
@@ -1316,6 +1509,7 @@ jobs:
       pull-requests: read
     outputs:
       sim: ${{ steps.filter.outputs.sim }}
+      runtime: ${{ (steps.filter.outputs.runtime != 'false' || steps.unsafe.outputs.runtime != 'false') && 'true' || 'false' }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -1339,6 +1533,26 @@ jobs:
               - 'tsconfig.json'
               - 'tsconfig.base.json'
               - '.github/workflows/ci.yml'
+            runtime:
+              - 'docs/campaign/special_units/**'
+              - 'docs/campaign/staged_maps/**'
+              - 'docs/ASSET_PROVENANCE.md'
+              - '.github/workflows/ci.yml'
+      # `every`: a file counts only if it matches ALL of these, so `runtime` here is "a changed file outside every safe glob".
+      - id: unsafe
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            runtime:
+              - '!docs/**'
+              - '!*.md'
+              - '!.claude/**'
+              - '!.github/**'
+              - '!tools/factory/**'
+              - '!tools/ci/**'
+              - '!tools/src/ci/**'
 
   # The matrix stays static, so the three checks keep the same three names on
   # every run and none can sit pending. A macOS or Windows leg that a PR does
