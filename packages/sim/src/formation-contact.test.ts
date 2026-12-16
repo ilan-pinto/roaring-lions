@@ -237,6 +237,26 @@ describe('halt: a Column hit on the march stops, whole', () => {
     expect(seen.has(BRACE_DROPPING)).toBe(true);
     expect(seen.has(BRACE_KNEELING)).toBe(true);
   });
+  it('a row freed between its contact mark and the drill runs no drill and frees every member (GH-2453)', () => {
+    // fmPend's accepted gap: every member ordered away after the mark and before stepFormationContact frees the
+    // row with the mark unconsumed. The event was pushed (a contact did happen); no drill may follow it.
+    const { w, ids } = hit();
+    const p = priv(w.sim);
+    expect([p.fgState[0], p.fgPending[0]]).toEqual([1, 3]); // the mark is set and not yet acted on
+    const to: [number, number] = [10, 40]; // south-west, away from the post
+    w.sim.queueCommand({ kind: 'move', ids, x: at(to[0]), y: at(to[1]) });
+    tick(w);
+    expect(ids.map((id) => w.sim.formationGroupOf(id))).toEqual([-1, -1, -1, -1, -1, -1]);
+    expect([w.sim.formationTypeOfGroup(0), w.sim.formationMembersOfGroup(0), p.fgPending[0]]).toEqual([-1, 0, 0]);
+    // No drill held anyone: every member is walking its own order, with no rest facing a halt would have written.
+    expect(ids.map((id) => p.moving[id])).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(ids.map((id) => p.restFacing[id])).toEqual([0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff]); // FM_FACING_NONE
+    const dist = (id: number): number => Math.abs(p.posX[id] - at(to[0])) + Math.abs(p.posY[id] - at(to[1]));
+    const before = ids.map(dist);
+    tick(w, 40);
+    expect(ids.map((id, k) => dist(id) < before[k])).toEqual([true, true, true, true, true, true]);
+    expect(kinds(w, 'formationContact')).toHaveLength(1); // the one the mark pushed, and no other
+  });
   it('the march does not resume: 30 seconds on, nobody has moved and the state is still 3 (D9)', () => {
     const { w, ids, post } = hit();
     tick(w);

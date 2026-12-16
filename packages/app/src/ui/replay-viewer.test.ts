@@ -342,6 +342,21 @@ describe('with nothing held it asks for a file', () => {
     expect(r.host.textContent).toContain('No replay is held');
   });
 
+  it('GH-2491: a cancelled picker leaves Open working: a second click asks the picker again', async () => {
+    const r = rig({ held: null, picked: [null, null] });
+    let asked = 0;
+    const pickFile = r.deps.pickFile;
+    showReplayViewer(r.host, { ...r.deps, pickFile: () => (asked++, pickFile()) });
+    const open = r.host.querySelector('[data-act="open"]') as HTMLButtonElement;
+    open.click();
+    await settle();
+    open.click();
+    await settle();
+    expect(asked).toBe(2);
+    expect(r.boots).toHaveLength(0);
+    expect(r.host.textContent).toContain('No replay is held');
+  });
+
   it('a file that cannot be read says so and leaves Open working: the next pick plays (it used to leave Open dead)', async () => {
     const r = rig({ held: null, picked: [new Error('read failed'), textOf] });
     showReplayViewer(r.host, r.deps);
@@ -641,5 +656,64 @@ describe('a replayed mission', () => {
     warn.mockRestore();
     expect(bar()).toBeNull();
     expect(r.host.textContent).toContain('The battlefield could not be shown');
+  });
+});
+
+// GH-2521: on the router's stale path (a mount that resolves after a newer navigation won is disposed at once), the
+// stage already holds the winner's screen. The disposer used to end in host.replaceChildren(), which wiped the winner
+// too. It now removes only what the viewer put there: the notice, the battlefield's stage and the bar on the body.
+describe('the disposer removes only its own nodes (GH-2521)', () => {
+  const sibling = (host: HTMLElement): HTMLElement => {
+    const el = document.createElement('section');
+    el.dataset.screen = 'winner';
+    host.appendChild(el);
+    return el;
+  };
+
+  it('the notice (nothing held): the winner stays, the notice goes', async () => {
+    const r = rig({ held: null });
+    const winner = sibling(r.host);
+    const dispose = showReplayViewer(r.host, r.deps);
+    await settle();
+    expect(r.host.querySelector('.rl-replay-notice')).not.toBeNull();
+    dispose();
+    expect([...r.host.children]).toEqual([winner]);
+  });
+
+  it('a replay playing: the winner stays, the battlefield stage and the bar go', async () => {
+    const r = rig();
+    const winner = sibling(r.host);
+    const dispose = showReplayViewer(r.host, r.deps);
+    await settle();
+    expect(r.host.querySelector('.rl-replay-stage')).not.toBeNull();
+    expect(bar()).not.toBeNull();
+    dispose();
+    expect([...r.host.children]).toEqual([winner]);
+    expect(bar()).toBeNull();
+  });
+
+  it('a boot that fails after the page was left puts nothing back', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const r = rig({ failBoot: true });
+    const winner = sibling(r.host);
+    const dispose = showReplayViewer(r.host, r.deps);
+    dispose(); // the router's stale path: disposed before the boot has settled
+    await settle();
+    const warned = warn.mock.calls.length;
+    warn.mockRestore();
+    expect([...r.host.children]).toEqual([winner]);
+    expect(warned).toBe(0);
+  });
+
+  it('a battlefield that could not be shown: the winner stays, the notice it put back goes', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const r = rig({ failBoot: true });
+    const winner = sibling(r.host);
+    const dispose = showReplayViewer(r.host, r.deps);
+    await settle();
+    warn.mockRestore();
+    expect(r.host.querySelector('.rl-replay-notice')).not.toBeNull();
+    dispose();
+    expect([...r.host.children]).toEqual([winner]);
   });
 });
