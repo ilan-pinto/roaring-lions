@@ -55,14 +55,31 @@ export interface CampaignRead {
   text: string;
 }
 
+/**
+ * GH-2482: a stored campaign row that does not read back (its ledger or brigade is not JSON, or not a shape `canonicalCampaign`
+ * takes). It is REPORTED, never replaced with a default: a route that read it as empty would write that default over the
+ * stored text. Inside `budgetedOp` it answers 503 `storage` and writes nothing (an `OpReject`, never stored as the op's
+ * answer, so a retry after the row is repaired runs); outside it, `handleAccount` answers the same.
+ */
+export class CampaignUnreadable extends OpReject {
+  constructor() {
+    super(503, { error: 'storage' });
+  }
+}
+
 export async function readCampaign(db: D1Like, memberId: string): Promise<CampaignRead | null> {
   const r = await db
     .prepare('SELECT ledger, brigade, tutorial_done, revision FROM campaign_state WHERE member_id = ?1')
     .bind(memberId)
     .first<CampaignSql>();
   if (r === null) return null;
-  const body = { ledger: JSON.parse(r.ledger), brigade: JSON.parse(r.brigade), tutorialDone: r.tutorial_done === 1 } as CampaignBody;
-  return { revision: r.revision, body, text: canonicalCampaign(body) };
+  try {
+    const body = { ledger: JSON.parse(r.ledger), brigade: JSON.parse(r.brigade), tutorialDone: r.tutorial_done === 1 } as CampaignBody;
+    return { revision: r.revision, body, text: canonicalCampaign(body) };
+  } catch (err) {
+    console.error('campaign_state row does not read back', memberId, err);
+    throw new CampaignUnreadable();
+  }
 }
 
 /**

@@ -9,7 +9,7 @@ import { exportAccount } from './export';
 import { claim } from './claim';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { branchReturn, branchSwitch } from './branch';
-import { getState, putCampaign } from './campaign';
+import { CampaignUnreadable, getState, putCampaign } from './campaign';
 import { coins } from './coin-history';
 import { matches } from './matches';
 import { me, patchProfile } from './profile';
@@ -175,7 +175,13 @@ export async function handleAccount(req: Request, env: Env, now: number, deps?: 
     if (params === null) continue;
     // The signed-in class (everything but the sign-in class, which limits itself) shares ACCOUNT_OP_LIMIT.
     if (!UNLIMITED_HERE.has(route.pattern) && (await perMinute(req, env.ACCOUNT_OP_LIMIT))) return accountJson(429, { error: 'limit' });
-    return route.handler({ req, env, now, deps: deps ?? DEFAULT_DEPS, path, params });
+    try {
+      return await route.handler({ req, env, now, deps: deps ?? DEFAULT_DEPS, path, params });
+    } catch (err) {
+      // GH-2482: a stored campaign that does not read back, met outside `budgetedOp` (the state read, the claim's answer).
+      if (err instanceof CampaignUnreadable) return accountJson(503, { error: 'storage' });
+      throw err;
+    }
   }
   return accountJson(404, { error: 'not_found' });
 }
