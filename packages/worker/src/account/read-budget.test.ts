@@ -40,21 +40,21 @@ const PINS: Readonly<Record<string, Pin>> = {
   'GET matches': ONCE(200, 4, 5),
   'GET coins': ONCE(200, 3, 4),
   'GET slots/:id': ONCE(200, 3, 4),
-  'GET export': ONCE(200, 16, 17),
+  'GET export': ONCE(200, 17, 18),
   'POST logout': ONCE(200, 3, 4),
   'POST logout-all': ONCE(200, 3, 4),
   'POST gone': ONCE(404, 0, 0),
   // One batch: a sign-in racing it once is all a race can do (the guard holds the batch back, 503 retry).
   'POST delete': { status: [200, 503], calls: [5, 7], statements: 32 },
 };
-/** The most expensive: `GET export`, 16 of 50. */
-const WORST = 16;
+/** The most expensive: `GET export`, 17 of 50 (16 until GH-687 added `queue_tester` to the export). */
+const WORST = 17;
 const worldFor = (key: string) => () => writeWorld({ race: key === DELETE_ROW.key ? SIGN_IN : [], full: true, seed: FULL_ROWS });
 
 describe('every GET route, and delete, gone, logout and logout-all, stays under 50 D1 queries, pinned exactly (GH-2271)', () => {
   it('the worst pin is the stated one, far under 50', () => {
     expect(Math.max(...Object.values(PINS).flatMap((p) => p.calls))).toBe(WORST);
-    expect(LIMIT - WORST).toBe(34);
+    expect(LIMIT - WORST).toBe(33);
   });
 
   it('the meter is not blind: with 45 queries already spent, export throws past 50 and the throw is recorded', async () => {

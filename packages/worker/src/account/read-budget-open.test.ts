@@ -31,14 +31,14 @@ const PINS: Readonly<Record<string, Pin>> = {
   'GET matches': ONCE(200, 4, 5),
   'GET coins': ONCE(200, 3, 4),
   'GET slots/:id': ONCE(200, 3, 4),
-  'GET export': ONCE(200, 16, 17),
+  'GET export': ONCE(200, 17, 18),
   'POST logout': ONCE(200, 3, 4),
   'POST logout-all': ONCE(200, 3, 4),
   'POST gone': ONCE(404, 0, 0),
   // One batch: a sign-in racing it once is all a race can do (the guard holds the batch back, 503 retry).
   'POST delete': { status: [200, 503], calls: [5, 7], statements: 32 },
 };
-const WORST = 16;
+const WORST = 17;
 
 describe('the GET routes and delete, gone, logout and logout-all with the branch switch open, pinned exactly (GH-2271)', () => {
   it('the flip reached the Worker', () => {

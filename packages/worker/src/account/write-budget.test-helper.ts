@@ -1,6 +1,6 @@
 /**
  * The budgeted write routes' query-budget world (GH-2270), shared by `write-budget.test.ts` (the shipped switch, the pins) and
- * `write-budget-open.test.ts` (the same routes with `BRANCHES_OPEN` flipped open by `vi.mock`, which a module imported after
+ * `write-budget-open.test.ts` (the same routes with the branch switch flipped open by `vi.mock`, which a module imported after
  * the mock sees). The claim and `credits/settle` keep their own world (`claim-budget.test-helper.ts`); this one serves every
  * other row of `budget.test.ts`'s BUDGETED table.
  *
@@ -235,7 +235,7 @@ export const WRITE_ROWS: readonly WriteRow[] = [
   { key: 'POST credits/new-campaign', call: (w) => w.call('POST', 'credits/new-campaign', {}) },
 ];
 
-/** The two routes that exist only with `BRANCHES_OPEN` (the open file's), on the branched world: the Lavi's firepower. */
+/** The two routes that exist only while the branch switch is open (the open file's), on the branched world: the Lavi's firepower. */
 export const BRANCH_ROWS: readonly WriteRow[] = [
   { key: 'POST branch/switch', call: (w) => w.call('POST', 'branch/switch', { unitId: 'mbt_lavi', track: 'firepower' }) },
   { key: 'POST branch/return', call: (w) => w.call('POST', 'branch/return', { unitId: 'mbt_lavi', track: 'firepower' }) },

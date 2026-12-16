@@ -1,7 +1,7 @@
 // GH-2168: the report-only jobs leave pull request runs. On 8 Dec dev's push run 48109602143 took 4h20m because every one of its jobs
 // waited in the shared queue behind about 20 PR runs; visual-shots, both visual-backends arms and visual-parity are report-only (nothing
-// they read can fail a PR), so a PR run no longer queues them. A dev push, the nightly's dispatch, a main push and a manual dispatch
-// keep them.
+// they read can fail a PR), so a PR run no longer queues them. GH-2546 cut 2 (16 Dec) moved them off dev pushes as well (about 136 of a
+// dev push's 330 job-minutes): the nightly's dispatch, a main push and a manual dispatch keep them.
 //
 // Two halves, both pinned here:
 //  1. ci.yml: each job's job-level `if:` is read out and EVALUATED (GitHub's `==`/`!=`/`&&`/`||` as JavaScript's) over every event the
@@ -43,8 +43,12 @@ function evaluate(expr: string, github: Ctx, cancelled: boolean): boolean {
 }
 
 const prRun: Ctx = { event_name: 'pull_request', ref: 'refs/pull/2168/merge' };
+const OFF: Record<string, Ctx> = {
+  'a pull request run': prRun,
+  'a pull request into main (the promotion)': { event_name: 'pull_request', ref: 'refs/pull/2200/merge' },
+  'a dev push (GH-2546 cut 2)': { event_name: 'push', ref: 'refs/heads/dev' },
+};
 const KEEP: Record<string, Ctx> = {
-  'a dev push': { event_name: 'push', ref: 'refs/heads/dev' },
   "the nightly's dispatch": { event_name: 'workflow_dispatch', ref: 'refs/heads/dev' },
   'a main push': { event_name: 'push', ref: 'refs/heads/main' },
   'a manual dispatch on a PR branch': { event_name: 'workflow_dispatch', ref: 'refs/heads/claude/some-render-pr' },
@@ -52,15 +56,15 @@ const KEEP: Record<string, Ctx> = {
 
 const OFF_PRS = ['visual-shots', 'visual-backends', 'visual-parity'] as const;
 
-describe.each(OFF_PRS)('ci.yml `%s` runs off pull requests only (GH-2168)', (id) => {
+describe.each(OFF_PRS)('ci.yml `%s` runs on the nightly, main and a dispatch only (GH-2168, GH-2546)', (id) => {
   const expr = condition(id);
   it('has a job-level condition', () => {
     expect(expr).not.toBeNull();
   });
-  it('is false on a pull request run, cancelled or not', () => {
+  it.each(Object.keys(OFF))('is false on %s, cancelled or not', (name) => {
     if (!expr) throw new Error('no condition');
-    expect(evaluate(expr, prRun, false)).toBe(false);
-    expect(evaluate(expr, prRun, true)).toBe(false);
+    expect(evaluate(expr, OFF[name], false)).toBe(false);
+    expect(evaluate(expr, OFF[name], true)).toBe(false);
   });
   it.each(Object.keys(KEEP))('is true on %s', (name) => {
     if (!expr) throw new Error('no condition');
@@ -73,7 +77,7 @@ describe('the jobs keep their own shape', () => {
     const expr = condition('visual-parity');
     if (!expr) throw new Error('no condition');
     expect(expr).toContain('!cancelled()');
-    expect(evaluate(expr, KEEP['a dev push'], true)).toBe(false);
+    expect(evaluate(expr, KEEP['a main push'], true)).toBe(false);
     expect(job('visual-parity')).toContain('\n    needs: visual-backends\n');
   });
   it('visual-backends keeps both arms (the skip is the whole job, never one arm)', () => {
