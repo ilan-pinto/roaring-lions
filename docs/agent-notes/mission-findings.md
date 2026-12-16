@@ -392,8 +392,9 @@ it had before (pinned by literals recorded on `main` before the change, `mission
   R6 never an escort, a ceiling or a score, R7 the starts-inside fault is for an escort without an `until` only (protect-in-place is legal).
 - **A guard nothing can reach.** `present > 0` in the verdict is the design's backstop: with R3 the limit is at most the tagged total, so an escort whose
   every unit has died has already failed, and a mutation removing the guard cannot be seen by any loadable mission.
-- **Older gap, not touched here:** the validator's "needs a tag on a starting_force placement" does not accept a tag carried only by a `passengers`
-  entry, which the runtime does.
+- **Older gap, closed (GH-1439 follow-up, PR 1495):** the validator's "needs a tag on a starting_force placement" now accepts a tag carried only by a
+  `passengers` entry, as the runtime does (`tools/validate_objectives.mjs`, the `tagged` filter). Held by `tools/src/validate_objectives.test.ts`,
+  "an escort whose tag only a passenger carries": dropping the passengers clause turns three of its cases red.
 
 
 ## Jurf Nadi I to IV: what authoring the plans measured (GH-1438, 22 Nov 2026)
