@@ -29,6 +29,11 @@ export const STANCES = Object.keys(STANCE_NAMES) as StanceName[];
 export type StanceNow = 'free' | 'ambush' | 'patrol';
 
 export interface UnitLine {
+  /** `flags` (in this order, each only when it holds): moving, pinned, routed, garrisoned, carried, buried, immobile, disarmed,
+   *  engaging, idle, smoke, then GH-2414's two: `aircraft` when its TYPE flies (`sim.isAircraft`: a helicopter or a drone, landed
+   *  or not), and `airborne` while it is in the air right now (`sim.isAirborne`: false while it is landing or landed -- a
+   *  carrier set down at an LZ, or an aircraft brought down by a mobility kill -- when it is a ground target and only ground weapons
+   *  reach it). A unit with neither is a ground unit. */
   id: number; type: string; tile: [number, number]; hp: number; flags: string[];
   /** Own units only (GH-954). */
   stance: StanceNow;
@@ -75,6 +80,11 @@ export function heldReasonOf(sim: MatchWorld['sim'], i: number): HeldReason | un
  */
 export interface ContactLine {
   id: number; type: string; tile: [number, number]; hp: number; inSight: true; seenTick: number;
+  /** GH-2414: present (true) only on an aircraft by type (`sim.isAircraft`), landed or not; absent on a ground contact. */
+  aircraft?: true;
+  /** GH-2414: present (true) only while that aircraft is in the air (`sim.isAirborne`); absent on a landed one and on every
+   *  ground contact. Only an anti-air weapon reaches an airborne contact. */
+  airborne?: true;
   /** GH-1097: the cover and elevation of the tile it stands on, as `UnitLine`'s (the map is public; the contact is in sight). */
   cover?: number;
   elev?: number;
@@ -230,6 +240,9 @@ export function sideView(w: MatchWorld, side: 0 | 1, fog: FogTracker, result: st
       }, side)) flags.push('idle');
       // GH-1097: a unit that carries smoke (its type's `smoke` ability; one screen a unit every 45 s, within about 9 tiles).
       if (type.canSmoke) flags.push('smoke');
+      // GH-2414: an aircraft by type, and whether it is in the air this tick (see `UnitLine`).
+      if (sim.isAircraft(i)) flags.push('aircraft');
+      if (sim.isAirborne(i)) flags.push('airborne');
       const unit: UnitLine = { id: i, type: type.id, tile, hp, flags, stance: 'free' };
       const held = heldReasonOf(sim, i);
       if (held !== undefined) unit.held = held;
@@ -247,7 +260,11 @@ export function sideView(w: MatchWorld, side: 0 | 1, fog: FogTracker, result: st
     // The renderer's draw gate, with this seat's fog: hidden inside a
     // building, a carrier or a tunnel, and fog-gated in the open.
     if (!inSightOf(sim, i, side, visibleAt)) continue;
-    contacts.push(groundOf<ContactLine>(sim, tile, { id: i, type: type.id, tile, hp, inSight: true, seenTick: fog.refreshedTick }));
+    const contact: ContactLine = { id: i, type: type.id, tile, hp, inSight: true, seenTick: fog.refreshedTick };
+    // GH-2414: the two optional markers, on an aircraft only (see `ContactLine`), before the ground's, in the interface's order.
+    if (sim.isAircraft(i)) contact.aircraft = true;
+    if (sim.isAirborne(i)) contact.airborne = true;
+    contacts.push(groundOf(sim, tile, contact));
   }
   const held: HeldLine[] = [];
   for (const b of heldBuildings(sim, sim.entityCount)) {
