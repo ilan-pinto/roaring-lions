@@ -10,14 +10,23 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `pnpm golden-baseline` (`tools/src/ci/three-baseline-gate.ts`). Playwright
   captures three.js at a fixed scenario/tick/camera and diffs it against a PNG
   in `tools/golden-baselines/<envKey>/`. It runs in **ci.yml's `visual` job on
-  every PR and every push to main** — **39.2–40.0 s** wall clock for what were
+  every PR that can change a frame, and on every push to dev and main** —
+  **39.2–40.0 s** wall clock for what were
   then **five** scenarios including booting its own dev server and running the ten
   reference-free toggle checks (34.1–35.4 s without them; 3 runs each, same
   machine, 2026-09-03 — the 32.0–32.9 s this line used to carry predates them;
   NOT re-timed since the sixth scenario, `aftermath`, and twelve more checks landed)
   — plus a nightly that files a GitHub issue on failure. **Six scenarios since
   WP-A2 plan 1 (2026-09-25)**: `quiet`, `open-ground`, `vehicle`, `relief` and
-  `aftermath` vote; `combat` is report-only. Read
+  `aftermath` vote; `combat` is report-only. **Which PRs skip it** (GH-2546
+  round 3): one that touches only docs, agent config, other workflows, non-frame
+  `tools/`, the Worker or the release-notes drafts skips the three `visual`
+  slices, and the required `visual` check reports green for the skip; the paths
+  are the `changes` job's `visual` filter, pinned by
+  `tools/src/ci/visual-paths.test.ts`. **The report-only jobs `visual-backends`,
+  `visual-parity` and `visual-shots` run on neither a PR nor a dev push**
+  (GH-2168, GH-2546 cut 2): only on a push to main and on a dispatch, the
+  nightly's run on dev included, so a green dev push says nothing about them. Read
   `tools/src/golden-diff/baseline.ts` before touching a threshold; the things
   below are counter-intuitive and every one was measured.
   **`meanAbsChannelDelta` is the PRIMARY metric and pixelmatch's pixel count is

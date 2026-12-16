@@ -27,6 +27,9 @@ permissions:
   pull-requests: read
   checks: read
   statuses: read
+  # GH-2548: the workflow file of each Actions run with a check on the head (GET /actions/runs/<id>), which the gatekeeper
+  # keys a check's newest run on, so another workflow's job of the same name cannot stand in for ci.yml's.
+  actions: read
 
 concurrency:
   group: factory-gatekeeper-${{ github.event.pull_request.number }}
