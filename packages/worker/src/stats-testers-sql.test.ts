@@ -1,6 +1,7 @@
 // GH-2478: /stats/api/testers reads furthest-won from a query grouped by tester and mission and filtered to the campaign
 // list in SQL, so the rows it returns are bounded by testers x campaign missions, not by every progress event ever sent.
 // The answer is unchanged, on literal players and events with literal expected values.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { testers, type StatsFilter } from './stats';
 import { recorded, seedEvents, type Ev } from './stats-reads.test-helper';
@@ -49,5 +50,22 @@ describe('testers (GH-2478)', () => {
     expect(r.reads.length).toBe(2);
     const read = r.reads.find((x) => x.sql.includes('campaign_progress'));
     expect(read?.rows).toBe(3);
+  });
+
+  it('the SQL filter keeps every campaign mission: progress on each of the 49 returns 49 rows, the last of them furthest', async () => {
+    // The list from the data file itself, read here, not from the code under test.
+    const world = JSON.parse(readFileSync(new URL('../../../data/campaign/world.json', import.meta.url), 'utf8')) as {
+      regions: { towns: { missions: string[] }[] }[];
+    };
+    const every = ['beit_sahwan_0_tutorial', ...world.regions.flatMap((r) => r.towns.flatMap((t) => t.missions))];
+    expect(every.length).toBe(49);
+    const db = seedEvents(every.map((m, i) => progress('dee', m, T0 + i))) as D1Like & {
+      raw: { prepare(sql: string): { run(...a: unknown[]): unknown } };
+    };
+    db.raw.prepare('INSERT INTO players (player, first_seen, last_seen, seconds_played, missions_won, tester) VALUES (?, ?, ?, ?, ?, ?)').run('p-dee', T0, T0 + 1, 0, 49, 'dee');
+    const r = recorded(db);
+    const [dee] = await testers(r.db, all);
+    expect(dee?.furthestWon).toBe('wadi_halam_5_depot');
+    expect(r.reads.find((x) => x.sql.includes('campaign_progress'))?.rows).toBe(49);
   });
 });
