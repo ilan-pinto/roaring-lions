@@ -131,7 +131,7 @@ describe('rectCorners: the unified 4-bound form reproduces both pre-consolidatio
     }
   });
 
-  it('reproduces grove.ts real call sites unchanged (grove.ts already used this exact signature)', () => {
+  it('reproduces grove.ts real call sites unchanged (grove.ts, deleted by GH-2257, used this exact signature)', () => {
     // grove.ts's trunk highlight rect: rectCorners(-tw*0.15, tw*0.35, th-1, th+1).
     const tw = 3.2;
     const th = 6.5;
