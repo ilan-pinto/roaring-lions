@@ -18,7 +18,7 @@ const ERR={signed_out:'Sign in to the game in this browser first.',not_admin:'Th
   moved:'The balance changed since the card was drawn.',range:'That would leave the balance outside 0 to 1,000,000.',limit:'A daily limit was reached.',
   forbidden:'Refused.',origin:'Refused (origin).',unauthorized:'Your stats session ended. Reload the page to sign in again.',not_found:'No such member.',
   no_wallet:'This member has no wallet.',no_change:'That changes nothing.',reason:'The reason must be 8 to 200 characters.',amount:'That amount is not allowed.',
-  busy:'The balance is busy. Try again.',credits_closed:'Credit writes are closed.',no_campaign:'No campaign on the server yet: credits cannot be set.',migrated:'This member\'s credits were set up on the server before and cannot be set up again.',q:'Type a Player ID, or at least 3 letters of a name.'};
+  busy:'The balance is busy. Try again.',credits_closed:'Credit writes are closed.',no_campaign:'No campaign on the server yet: credits cannot be set.',migrated:'This member\'s credits were set up on the server before and cannot be set up again.',storage:'The stored campaign cannot be read.',q:'Type a Player ID, or at least 3 letters of a name.'};
 const say=(m)=>{$('msg').textContent=m;$('err').textContent=''};
 const fail=(e)=>{$('err').textContent=ERR[e.message]||('Failed: '+e.message);$('msg').textContent=''};
 const clean=(s)=>{const f=(x)=>x.replace(/[\p{Cc}\u2028\u2029]/gu,' ').replace(/[\p{Cf}\p{Co}\p{Cs}]/gu,'');return f(f(s).normalize('NFKC')).replace(/\s+/gu,' ').trim()};
@@ -101,6 +101,7 @@ function paintCard(){
     ['last change',c.lastChange?stamp(c.lastChange.at)+', '+c.lastChange.kind+' '+sgn(c.lastChange.delta):'none']]));
   const k=d.credits;
   if(k===null)card.append(el('section',{class:'bal'},el('h3',{text:'Brigade credits'}),el('p',{class:'muted',text:'No campaign on the server yet: credits cannot be set.'})));
+  else if(k.unreadable)card.append(el('section',{class:'bal'},el('h3',{text:'Brigade credits'}),el('p',{class:'muted',text:'The stored campaign cannot be read: credits cannot be shown or set.'})));
   else if(k.held)card.append(block('c-cr','Brigade credits',el('div',{class:'big',text:fmt(k.balance)}),[
     ['earned total',fmt(k.earnedTotal)],['credits revision',k.revision===0?'0 (not yet on the server)':String(k.revision)],
     ['last change',k.lastChange?stamp(k.lastChange.at)+', '+k.lastChange.kind+' '+sgn(k.lastChange.delta):'none']]));

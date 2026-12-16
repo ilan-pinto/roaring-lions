@@ -10,10 +10,13 @@ import { handlePrivacyRequest, PRIVACY_REQUEST_PATH } from './privacy-request';
 import { handleSecurityTxt } from './security-txt';
 import { accountDepsFor, handleAccount, type WaitUntilCtx } from './account/routes';
 import { handleMatch } from './match/routes';
+import { handleQueue, QUEUE_PATH } from './queue/upgrade';
 import { passOf, runCronPass } from './cron';
 
 /** N0: the one Durable Object class; wrangler.jsonc's `net-v1` migration names it. */
 export { MatchRoom } from './match/match-room';
+/** GH-687 slice 1: the casual queue's Durable Object (migration tag `mm-v1`, binding `QUEUE`: the lead's production steps). */
+export { Matchmaker } from './queue/matchmaker';
 
 /** GH-2485: what a Worker route that throws answers -- a D1 error, a bad stored row. Without it the platform's own HTML error page went
  *  out, with no security headers and no cache-control. The body names nothing: the error goes to the log, never to the client. */
@@ -32,6 +35,8 @@ async function ownRoute(req: Request, env: Env, ctx: WaitUntilCtx | undefined, p
   if (pathname === '/api/crash') return handleCrash(req, env, Date.now());
   if (pathname.startsWith('/api/account/')) return handleAccount(req, env, Date.now(), accountDepsFor(ctx));
   if (pathname === '/api/match' || pathname.startsWith('/api/match/')) return handleMatch(req, env, Date.now());
+  // GH-687 slice 1: the casual queue's socket. Closed (every join answers closed{switch}) until the lead opens flags.casual.
+  if (pathname === QUEUE_PATH) return handleQueue(req, env, Date.now());
   // GH-1075 A1: the privacy page. No D1, no cookie; closed (503) until the lead supplies the contact and age.
   if (pathname === '/privacy') return handlePrivacy(req);
   // GH-1417 C1/C2: the private request form; it posts to /api/feedback. C5: security.txt. No D1, no cookie.

@@ -5,7 +5,10 @@ export interface Pr {
 }
 export interface Decision { action: 'merge' | 'disable' | 'none'; reasons: string[]; unlabel: boolean }
 export const APPROVED: string;
+export const REQUIRED_RUNS: readonly string[];
+export const SKIPPABLE_RUNS: readonly string[];
 export const BLOCKING_LABELS: readonly string[];
+export const TITLE_HOLDS: readonly { re: RegExp; says: string; why: string }[];
 export const FILE_CAP: number;
 export const MARK_ENABLED: string;
 export const MARK_DISABLED: string;
@@ -13,6 +16,8 @@ export interface CheckRun { name: string; status: string; conclusion: string | n
 export function checkRunOf(r: { name: string; status: string; conclusion: string | null; app?: { slug?: string } | null }): CheckRun;
 export interface Verdict { ok: boolean; reasons: string[] }
 export const SIM_GUARD: string;
+export const CI_WAIT_TAIL: string;
+export const UNLABELED_REASON: string;
 export const MARK_APPROVED_RE: RegExp;
 export function markApproved(sha: string): string;
 export interface Who { approvers: string[]; simGuardBy?: string | null; approvedSha?: string | null }
@@ -28,3 +33,7 @@ export function commitBody(pr: Pick<Pr, 'body'>): string;
 export function appJwt(appId: string, pem: string, nowSec: number): string;
 export const APP_LOGIN: string;
 export function approvedShaFrom(comments: readonly { user?: { login?: string } | null; body?: string | null }[], appLogin?: string): string | null;
+export interface CommentRow { user?: { login?: string } | null; body?: string | null }
+export function fetchAllComments<T = CommentRow>(getJson: (path: string) => Promise<T[]>, repo: string, number: number, maxPages?: number): Promise<T[]>;
+export function approvedShaOf(getJson: (path: string) => Promise<CommentRow[]>, repo: string, number: number, appLogin?: string): Promise<string | null>;
+export function repeatsLastWord(comments: readonly CommentRow[], mark: string, text: string): boolean;

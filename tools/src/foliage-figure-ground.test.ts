@@ -12,8 +12,8 @@
  * prototype (`terrainTonesFor` writing all five families plus `low`).
  *
  * `leafDark`/`leafMid`/`leafLit` are NOT moved, because the mock did not move
- * them: they feed `grove.ts`, whose layer has drawn nothing since the mesh
- * trees (CLAUDE.md). Highland `cover` (a ground tint) is not moved either.
+ * them: they fed `grove.ts`, whose layer drew nothing after the mesh trees and
+ * which GH-2257 deleted. Highland `cover` (a ground tint) is not moved either.
  *
  * The oracle takes LITERALS: the uniform key and the untinted decor lift are
  * written here, not imported from the renderer, so a change on either side

@@ -54,28 +54,55 @@ export type CronPass = 'main' | 'retention';
 /** Which pass a UTC day runs: odd days the retention pass, even days the main pass. */
 export const passOf = (now: number): CronPass => (dayOf(now) % 2 === 1 ? 'retention' : 'main');
 
+/** One sweep of a pass: its name, for the log, and its run. */
+type Sweep = readonly [name: string, run: Promise<unknown>];
+
+/**
+ * Every sweep settled, then every failure logged by name, then the run failed (GH-2486). One failure rejects with its own reason, as
+ * `scheduled()` always did; two or more reject with an AggregateError of all of them, whose message carries each one's, so a second
+ * failing sweep on the same day (a missed privacy delete behind the first) still reaches the log.
+ */
+async function settleSweeps(sweeps: readonly Sweep[]): Promise<void> {
+  const runs = await Promise.allSettled(sweeps.map(([, run]) => run));
+  const failed: unknown[] = [];
+  const named: string[] = [];
+  runs.forEach((r, i) => {
+    if (r.status === 'fulfilled') return;
+    const name = sweeps[i][0];
+    console.error(`cron: ${name} failed`, r.reason);
+    failed.push(r.reason);
+    named.push(`${name}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
+  });
+  if (failed.length === 1) throw failed[0];
+  if (failed.length > 1) throw new AggregateError(failed, `cron: ${failed.length} sweeps failed -- ${named.join('; ')}`);
+}
+
 /**
  * One pass, every sweep of it settled before any failure is raised (a missing table on one side must not keep the other's data, and a
- * failure still fails the run, as `scheduled()` always did).
+ * failure still fails the run, as `scheduled()` always did). Each sweep is started here, in this order, before any is awaited.
  */
 export async function runCronPass(env: Env, now: number, pass: CronPass): Promise<void> {
   const accountDb = env.ACCOUNTS;
   const tombs = env.ACCOUNT_TOMBSTONES;
   // The daily set, on BOTH passes: the telemetry side...
-  const daily: Promise<unknown>[] = [purgeExpired(env, now), purgeEvents(env.DB, now), purgePlayers(env.DB, now), purgeRateDays(env.DB, now)];
-  let runs: PromiseSettledResult<unknown>[];
+  const daily: Sweep[] = [
+    ['purgeExpired', purgeExpired(env, now)],
+    ['purgeEvents', purgeEvents(env.DB, now)],
+    ['purgePlayers', purgePlayers(env.DB, now)],
+    ['purgeRateDays', purgeRateDays(env.DB, now)],
+  ];
   if (pass === 'retention') {
     // ...and the accounts side (its expiry batch carries the day counter, "credits earned today", and the sessions; the admin view log),
     // then the trim. PR 1502's report delete (one statement a run) joins the trim here, not in the main pass.
-    if (accountDb !== undefined) daily.push(accountExpiry(accountDb, now), sweepAdminViews(accountDb, now));
-    runs = await Promise.allSettled([...daily, purgePrivacyRequests(env, now)]);
+    if (accountDb !== undefined) daily.push(['accountExpiry', accountExpiry(accountDb, now)], ['sweepAdminViews', sweepAdminViews(accountDb, now)]);
+    await settleSweeps([...daily, ['purgePrivacyRequests', purgePrivacyRequests(env, now)]]);
   } else {
     // GH-1432: the sweep and the reconciler share ONE member delete batch (a delete is 19 statements), and the reconciler's scan runs
     // even if the sweep fails. Every share of the 50 D1 queries an invocation may make is pinned by `cron-budget.test.ts`. A member
     // whose delete keeps failing is isolated by `accountCron`'s fallback (GH-1530), whose runs reject here while it is recorded, so it is seen.
     // `accountCron` starts with the same expiry batch `accountExpiry` is, so the main pass does not run it twice.
-    const accounts = accountDb !== undefined && tombs !== undefined ? [accountCron(accountDb, now, tombs), sweepAdminViews(accountDb, now)] : [];
-    runs = await Promise.allSettled([...daily, purgeDesyncs(env.DB, now), purgeSnapMismatches(env.DB, now), ...accounts]);
+    const accounts: Sweep[] =
+      accountDb !== undefined && tombs !== undefined ? [['accountCron', accountCron(accountDb, now, tombs)], ['sweepAdminViews', sweepAdminViews(accountDb, now)]] : [];
+    await settleSweeps([...daily, ['purgeDesyncs', purgeDesyncs(env.DB, now)], ['purgeSnapMismatches', purgeSnapMismatches(env.DB, now)], ...accounts]);
   }
-  for (const r of runs) if (r.status === 'rejected') throw r.reason;
 }

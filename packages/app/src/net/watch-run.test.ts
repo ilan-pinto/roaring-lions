@@ -149,6 +149,38 @@ describe('runWatch (GH-954 W1)', () => {
     expect(polls).toBe(0);
   });
 
+  it('dispose aborts the signal of a boot still in flight (GH-2524)', async () => {
+    vi.useFakeTimers();
+    const r = rig();
+    const signals: AbortSignal[] = [];
+    let land: (d: () => void) => void = () => {};
+    r.deps.boot = (l, _h, signal) => new Promise((res) => { r.log.push(`boot ${l.game.n}`); signals.push(signal); land = res; });
+    r.live.next = running(1);
+    const stop = runWatch(r.deps);
+    await tick(0);
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+    stop();
+    expect(signals[0].aborted).toBe(true);
+    land(() => { r.log.push('dispose 1'); });
+    await tick(0);
+    expect(r.log).toEqual(['boot 1', 'dispose 1']);
+  });
+
+  it('a boot that has landed keeps its signal: disposing the game on screen is its disposer\'s job (GH-2524)', async () => {
+    vi.useFakeTimers();
+    const r = rig();
+    const signals: AbortSignal[] = [];
+    const inner = r.deps.boot;
+    r.deps.boot = (l, h, signal) => { signals.push(signal); return inner(l, h, signal); };
+    r.live.next = running(1);
+    const stop = runWatch(r.deps);
+    await tick(0);
+    stop();
+    expect(r.log).toEqual(['boot 1', 'dispose 1']);
+    expect(signals[0].aborted).toBe(false);
+  });
+
   it('does not poll while a boot is in flight (a slow boot is not booted over)', async () => {
     vi.useFakeTimers();
     const r = rig();

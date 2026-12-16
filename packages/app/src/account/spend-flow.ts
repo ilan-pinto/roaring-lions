@@ -78,6 +78,25 @@ function outcomeOf(o: BarrierOutcome<unknown>): ServerOutcome {
   return o.kind === 'ok' ? 'ok' : o.kind;
 }
 
+/**
+ * GH-2493: how many victory answers a flow remembers, newest first by insertion. In shipped play the memory is not what
+ * delivers an answer: the debrief opens its lines in the same moment the victory queues its op (main.ts), before any
+ * answer can land, and each line's watcher (set up when the line is made) catches the answer. The memory serves only a
+ * line made or re-subscribed AFTER its op was answered, which no shipped screen does today; it is kept so such a line
+ * still opens on the server's figures. Sixteen is a small fixed handful for a tab signed in all day: nothing needs more,
+ * and nothing caps the outbox, so no figure is derived from it. A line for an op evicted past it opens on its initial
+ * value, exactly like one never answered.
+ */
+export const ANSWERS_KEPT = 16;
+
+/** GH-2493, test-only: the sizes of a flow's victory-answer and watcher maps, which no screen reads. */
+const mapSizes = new WeakMap<SpendFlow, () => { answers: number; watchers: number }>();
+export function spendFlowSizes(flow: SpendFlow): { answers: number; watchers: number } {
+  const read = mapSizes.get(flow);
+  if (read === undefined) throw new Error('spendFlowSizes: not a flow built by spendFlow()');
+  return read();
+}
+
 export function spendFlow(o: SpendFlowOptions): SpendFlow {
   const { store } = o;
   const online = o.online ?? defaultOnline;
@@ -90,6 +109,18 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
   const watchers = new Map<string, Set<(a: VictoryAnswer) => void>>();
   const notify = (): void => {
     for (const cb of [...listeners]) cb();
+  };
+  /** GH-2493: a line's watcher on one op, kept only while it waits for that op's answer AND someone reads the line. */
+  const watch = (opId: string, cb: (a: VictoryAnswer) => void): void => {
+    const set = watchers.get(opId) ?? new Set<(a: VictoryAnswer) => void>();
+    set.add(cb);
+    watchers.set(opId, set);
+  };
+  const unwatch = (opId: string, cb: (a: VictoryAnswer) => void): void => {
+    const set = watchers.get(opId);
+    if (set === undefined) return;
+    set.delete(cb);
+    if (set.size === 0) watchers.delete(opId);
   };
   const net = (): NetState => (!online() ? 'offline' : store.outboxSize() > 0 ? 'syncing' : 'ok');
   const need = (): SyncHandle => {
@@ -120,10 +151,15 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
       last = st;
       for (const cb of [...subs]) cb(st);
     };
-    const saved = (a: VictoryAnswer): void => push(savedOf(a));
-    const set = watchers.get(opId) ?? new Set<(a: VictoryAnswer) => void>();
-    set.add(saved);
-    watchers.set(opId, set);
+    // Watching from the start, so an answer that lands before the debrief subscribes is not missed; dropped once the answer
+    // is delivered, and when the line's last subscriber leaves (taken up again if one comes back still waiting).
+    let answered = false;
+    const saved = (a: VictoryAnswer): void => {
+      answered = true;
+      unwatch(opId, saved);
+      push(savedOf(a));
+    };
+    watch(opId, saved);
     const known = answers.get(opId);
     if (known !== undefined) saved(known);
     else
@@ -137,13 +173,21 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
     return {
       initial,
       subscribe: (cb) => {
+        if (!answered && subs.size === 0) {
+          watch(opId, saved);
+          const now = answers.get(opId);
+          if (now !== undefined) saved(now);
+        }
         subs.add(cb);
         if (last !== initial) cb(last);
-        return () => void subs.delete(cb);
+        return () => {
+          if (!subs.delete(cb)) return;
+          if (subs.size === 0) unwatch(opId, saved);
+        };
       },
     };
   }
-  return {
+  const flow: SpendFlow = {
     gate: {
       pendingTracks: () => store.pendingSpends,
       campaignFrozen: () => freezes > 0,
@@ -189,7 +233,12 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
       }
     },
     onVictory(opId, answer) {
+      answers.delete(opId); // a retried op moves to the newest end
       answers.set(opId, answer);
+      for (const oldest of answers.keys()) {
+        if (answers.size <= ANSWERS_KEPT) break;
+        answers.delete(oldest);
+      }
       for (const cb of [...(watchers.get(opId) ?? [])]) cb(answer);
     },
     coinLine(opId, initial) {
@@ -210,5 +259,7 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
       return outcomeOf(await frozen((s) => s.resetFree()));
     },
   };
+  mapSizes.set(flow, () => ({ answers: answers.size, watchers: watchers.size }));
+  return flow;
 }
 

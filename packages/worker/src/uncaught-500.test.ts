@@ -32,11 +32,9 @@ function envWithThrowingDb(): Env {
 afterEach(() => vi.restoreAllMocks());
 
 describe('GH-2485: a route that throws answers the Worker\'s own 500', () => {
-  it('on an /api/account route and on a /stats route: 500, JSON internal, no-store, the security headers, one console.error', async () => {
-    const cookie = (await sessionCookieHeader(SECRET, Date.now())).split(';')[0];
+  it('on an /api/account route: 500, JSON internal, no-store, the security headers, one console.error', async () => {
     const cases: [string, Request][] = [
       ['GET /api/account/open', new Request(`${ORIGIN}/api/account/open`, { headers: { 'x-rl-account': '1' } })],
-      ['GET /stats/api/summary', new Request(`${ORIGIN}/stats/api/summary`, { headers: { cookie } })],
     ];
     for (const [name, req] of cases) {
       const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -54,6 +52,18 @@ describe('GH-2485: a route that throws answers the Worker\'s own 500', () => {
     }
   });
 
+  it('a /stats panel whose read throws answers its own 503 (GH-2484), and still carries the security headers', async () => {
+    // GH-2484 catches a panel's D1 error inside handleStats, so a /stats panel no longer reaches this catch: the merge with dev
+    // moved this file's /stats case here, and the throwing route above (and the log line below) to /api/account.
+    const cookie = (await sessionCookieHeader(SECRET, Date.now())).split(';')[0];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await worker.fetch(new Request(`${ORIGIN}/stats/api/summary`, { headers: { cookie } }), envWithThrowingDb());
+    expect(res.status).toBe(503);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+    logged.mockRestore();
+  });
+
   it('the game\'s own files are not the Worker\'s to catch: an ASSETS fetch that throws still throws', async () => {
     const env = { ...envWithThrowingDb(), ASSETS: { fetch: async () => { throw new Error('assets down'); } } } as unknown as Env;
     await expect(worker.fetch(new Request(`${ORIGIN}/index.html`), env)).rejects.toThrow('assets down');
@@ -65,7 +75,7 @@ describe('GH-2485: the log line names the method and the path, and nothing the c
     const cookie = (await sessionCookieHeader(SECRET, Date.now())).split(';')[0] ?? '';
     const sessionValue = cookie.split('=').slice(1).join('=');
     expect(sessionValue.length).toBeGreaterThan(8);
-    const req = new Request(`${ORIGIN}/stats/api/summary?tester=query-secret-42`, { headers: { cookie, 'user-agent': 'ua-secret-17' } });
+    const req = new Request(`${ORIGIN}/api/account/open?tester=query-secret-42`, { headers: { cookie, 'user-agent': 'ua-secret-17', 'x-rl-account': '1' } });
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const res = await worker.fetch(req, envWithThrowingDb());
@@ -73,7 +83,7 @@ describe('GH-2485: the log line names the method and the path, and nothing the c
       expect(logged).toHaveBeenCalledTimes(1);
       const args = logged.mock.calls[0] ?? [];
       expect(args).toHaveLength(2);
-      expect(args[0]).toBe('worker: GET /stats/api/summary threw');
+      expect(args[0]).toBe('worker: GET /api/account/open threw');
       expect(args[1]).toBeInstanceOf(Error);
       expect((args[1] as Error).message).toBe('D1_ERROR: the test database is gone');
       const text = args.map((a) => (a instanceof Error ? `${a.message} ${a.stack ?? ''}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
