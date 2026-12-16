@@ -79,6 +79,27 @@ describe('a cold load that throws is retried (GH-2513)', () => {
     expect((await cold.fetch(new Request('https://room/state'))).status).toBe(200);
   });
 
+  it('three requests arriving together after the hold share one new load: exactly one more meta read', async () => {
+    const state = new FakeState();
+    await created(state);
+    const cold = roomOn(state);
+    const real = state.storage.get.bind(state.storage);
+    let metaReads = 0;
+    let failing = true;
+    vi.spyOn(state.storage, 'get').mockImplementation(async <T,>(key: string): Promise<T | undefined> => {
+      if (key === 'meta') metaReads++;
+      if (failing) throw new Error('storage unavailable');
+      return real<T>(key);
+    });
+    await expect(cold.fetch(new Request('https://room/state'))).rejects.toThrow('storage unavailable');
+    expect(metaReads).toBe(1);
+    failing = false;
+    vi.setSystemTime(NOW + LOAD_RETRY_MS);
+    const answers = await Promise.all([0, 1, 2].map(() => cold.fetch(new Request('https://room/state'))));
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(metaReads).toBe(2);
+  });
+
   it('a load that fails every time is re-run at most once a LOAD_RETRY_MS, however many requests arrive', async () => {
     const state = new FakeState();
     await created(state);
