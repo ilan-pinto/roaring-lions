@@ -25,6 +25,13 @@ describe('account limits', () => {
     for (let i = 0; i < 6; i++) expect(await newAccountBudget(h.db, h.env, req('198.51.100.2'), NOW)).toBe(true);
   });
 
+  it('no secret, at 500 new accounts today: refused, and rate_day holds exactly the seeded row (GH-2570)', async () => {
+    const h = accountHarness();
+    await h.db.prepare("INSERT INTO rate_day VALUES ('acct-new-all', '', ?1, 500)").bind(Math.floor(NOW / 86_400_000)).run();
+    expect(await newAccountBudget(h.db, h.env, req('198.51.100.63'), NOW)).toBe(false);
+    expect(h.db.raw.prepare('SELECT scope, key, n FROM rate_day').all()).toEqual([{ scope: 'acct-new-all', key: '', n: 500 }]);
+  });
+
   it('IPv6 addresses in one /64 share the per-ip account budget (A1 follow-up 3)', async () => {
     const h = accountHarness();
     const env = { ...h.env, TICKET_SECRET: 's' };
