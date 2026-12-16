@@ -75,7 +75,7 @@ import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade } from './campaign';
-import { creditsFactsOf, creditsViewOf, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
+import { creditsFactsOf, creditsViewOf, isDeviceClaimTaken, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
 import { seedPreview } from './credit-migrate';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { CAMPAIGN_MAX_BYTES, CLAIMS_PER_DAY, CLAIM_BODY_MAX, CLAIM_COUPON_COINS_CAP, DEVICE_CLAIMS_MAX, PLAYER_SLOTS, SLOT_NAME_MAX } from './config';
@@ -252,7 +252,7 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       retryOnCap: true,
       // F2: another request for the same device stored its result first (its row took the key): re-run, and the re-read
       // answers that stored result.
-      lostRace: (err: unknown) => /UNIQUE constraint failed: device_claim\.member_id, device_claim\.device_id/.test(err instanceof Error ? err.message : String(err)),
+      lostRace: isDeviceClaimTaken,
       before: async (d: D1Like) => {
         const row = await readClaim(d);
         if (row !== null && row.result !== null) storedClaimResult(row.result, memberId, body.deviceId);

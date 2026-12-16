@@ -71,6 +71,21 @@ describe('an unreadable stored device_claim result (GH-2515)', () => {
     expect(other.status).toBe(200);
   });
 
+  it('M15: a repeated device\'s claim reads the device row once (the early read), never again in the build', async () => {
+    const m = await member(JSON.stringify({ wallet: { free: 7, paid: 0 }, campaign: null, slots: [], coupons: [] }));
+    const inner = m.h.db;
+    const reads: string[] = [];
+    m.h.env.ACCOUNTS = {
+      prepare: (sql: string) => {
+        if (/FROM device_claim WHERE member_id = \?1 AND device_id = \?2/.test(sql)) reads.push(sql);
+        return inner.prepare(sql);
+      },
+      batch: (ss) => inner.batch(ss),
+    };
+    expect((await m.claim(50)).status).toBe(200);
+    expect(reads).toHaveLength(1);
+  });
+
   it('an op answered before its row went bad replays its stored answer, 200: the early read runs after the replay', async () => {
     const m = await member(JSON.stringify({ wallet: { free: 7, paid: 0 }, campaign: null, slots: [], coupons: [] }));
     const first = await m.claim(40);
