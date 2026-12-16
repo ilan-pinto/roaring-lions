@@ -102,6 +102,45 @@ describe('buildIssueLink', () => {
     expect(l.body).toContain(`| Renderer | three, (too long), ${'a'.repeat(160)} |`);
   });
 
+  // The probes from 2629's review: an e-mail pattern run BEFORE the secrets eats a comma or a dot and the first word of a
+  // private value with it, so the private value's second word stood alone and was written.
+  it('a private value right after an e-mail is redacted whole, in a context field and in the note', () => {
+    for (const probe of ['dana@x.io,Dana Cohen', 'x@y.Dana Cohen']) {
+      const typed: IssueInput = { ...BASE, contact: 'Dana Cohen', text: `see ${probe} here`, context: { ...BASE.context, gpu: probe } };
+      const text = decoded(buildIssueLink(typed, ORIGIN).url).toLowerCase();
+      expect(text, probe).not.toContain('cohen');
+      expect(text, probe).not.toContain('x.io');
+    }
+  });
+
+  it('an e-mail whose user part or domain is itself a private value is redacted whole', () => {
+    for (const probe of ['dana_k@mail.org', 'dana@dana_k.org']) {
+      const typed: IssueInput = { ...BASE, text: `see ${probe} here`, context: { ...BASE.context, gpu: probe } };
+      const text = decoded(buildIssueLink(typed, ORIGIN).url).toLowerCase();
+      expect(text, probe).not.toContain('mail.org');
+      expect(text, probe).not.toContain('dana@');
+      expect(text, probe).not.toMatch(/\bdana\b/);
+    }
+  });
+
+  it('the plain text is redacted again in full, before the row is cut (a separator variant past 150 characters)', () => {
+    const typed: IssueInput = { ...BASE, contact: 'Dana Cohen', context: { ...BASE.context, gpu: `${'x'.repeat(150)} Dana  Cohen` } };
+    const l = buildIssueLink(typed, ORIGIN);
+    expect(decoded(l.url).toLowerCase()).not.toContain('dana');
+    expect(l.body).toContain(`| Renderer | three, high, ${'x'.repeat(150)} redacted |`);
+  });
+
+  it('each row keeps its own length cap', () => {
+    const l = buildIssueLink(
+      { ...BASE, mission: 'm'.repeat(100), build: 'b'.repeat(100), commit: 'c'.repeat(100), context: { ...BASE.context, renderer: 'r'.repeat(100), quality: 'q'.repeat(100), gpu: 'g'.repeat(200), locale: 'l'.repeat(100) } },
+      ORIGIN,
+    );
+    expect(l.body).toContain(`| Mission | ${'m'.repeat(64)}, 0:23 on the clock (tick 467) |`);
+    expect(l.body).toContain(`| Build | ${'b'.repeat(20)} (${'c'.repeat(40)}) |`);
+    expect(l.body).toContain(`| Renderer | ${'r'.repeat(16)}, ${'q'.repeat(16)}, ${'g'.repeat(160)} |`);
+    expect(l.body).toContain(`| Screen | 1920x1080, DPR 2, ${'l'.repeat(16)} |`);
+  });
+
   it('a number in a context field still reads as itself, and a non-finite one as nothing', () => {
     const l = buildIssueLink({ ...BASE, context: { ...BASE.context, dpr: Number.NaN, viewport: [1280, Number.POSITIVE_INFINITY] } }, ORIGIN);
     expect(l.body).toContain('| Screen | 1280x, DPR , en |');

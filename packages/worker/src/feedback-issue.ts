@@ -56,18 +56,26 @@ export interface IssueLink {
 }
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const EMAIL = /[^\s@<>()[\]]+@[^\s@<>()[\]]+\.[^\s@<>()[\]]+/g;
+const REDACTED = '[redacted]';
+/** One e-mail character, or a whole `[redacted]` (the secrets are replaced first, so an address may already hold one). */
+const E = String.raw`(?:\[redacted\]|[^\s@<>()[\]])+`;
+const EMAIL = new RegExp(`${E}@${E}\\.${E}`, 'g');
 
 /** Removes the private values (and e-mail addresses) from free text. Values
  *  under three characters are not matched -- they would shred ordinary words
- *  -- and are protected by never being written instead. */
+ *  -- and are protected by never being written instead. The private values go
+ *  FIRST (GH-2615): the e-mail pattern takes in `,` and `.`, so run first it ate
+ *  the first word of a private value written right after an address and left the
+ *  rest standing (`dana@x.io,Dana Cohen` kept `Cohen`). An address that holds a
+ *  private value is still taken whole, because the pattern reads `[redacted]` as
+ *  part of an address (`dana_k@mail.org` for the tester `dana_k`). */
 export function redact(s: string, secrets: (string | null)[]): string {
-  let out = s.replace(EMAIL, '[redacted]');
+  let out = s;
   for (const v of secrets) {
     if (v === null || v.trim().length < 3) continue;
-    out = out.replace(new RegExp(escapeRe(v.trim()), 'gi'), '[redacted]');
+    out = out.replace(new RegExp(escapeRe(v.trim()), 'gi'), REDACTED);
   }
-  return out;
+  return out.replace(EMAIL, REDACTED);
 }
 
 /** A client value as text: a string as it is, a finite number as its digits, anything else as nothing. */
