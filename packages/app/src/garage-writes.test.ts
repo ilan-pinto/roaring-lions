@@ -39,9 +39,11 @@ function writes(store: MemoryLedgerStore): { w: GarageWrites<{ balance: number; 
 
 const TIER: TierRead = {
   prices: () => [100, 200, 300],
-  // Tier 1 owned through coins, so the credit run is tiers 1 and 2 (`creditAsk`).
+  // The account has earned no tier; the single-player view owns tier 1 through coins. A credit run starts at the
+  // first tier the ACCOUNT lacks and ends one past the view (`creditAsk`), so it buys tiers 1 and 2, for 100 + 200.
   owned: () => ({ inf_squad: { armour: 1 } }),
-  label: () => 'tier label',
+  // Built from the account it is handed, so the item pins that the label reads the account AS WRITTEN.
+  label: (account) => `tier label at ${account.balance}`,
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -97,7 +99,7 @@ describe('a credit Buy whose account write is refused answers not landed (GH-244
     expect(creditTierBuy(w, TIER, 'inf_squad', 'armour', 2, 300)).toEqual({ balance: 700, landed: true });
     expect(store.readAccount().balance).toBe(700);
     expect(store.readAccount().upgrades).toEqual({ inf_squad: { armour: 2 } });
-    expect(sent.map((s) => [s.item, s.price, s.account.balance])).toEqual([['tier label', 300, 700]]);
+    expect(sent.map((s) => [s.item, s.price, s.account.balance])).toEqual([['tier label at 700', 300, 700]]);
     expect(error).not.toHaveBeenCalled();
   });
 });

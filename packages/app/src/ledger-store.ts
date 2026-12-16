@@ -41,7 +41,7 @@
  * a victory is three writes to the guest store and ONE op to a server-backed one, and only the door can tell.)
  * `clearLedger` and
  * `resetAccount` are the two REMOVALS the app already performed -- "New
- * campaign" (`main.ts`'s `purgeCampaign`) and the brigade screen's reset -- and
+ * campaign" (`purgeCampaign`, below) and the brigade screen's reset -- and
  * they are here rather than expressed as `writeLedger({})` /
  * `writeAccount(emptyAccount())` so that nothing changes on disk: the key is
  * removed, exactly as before. They are also real operations of the seam rather
@@ -453,7 +453,7 @@ memoryLedgerStore.blocked = function blockedMemoryLedgerStore(): MemoryLedgerSto
 
 /**
  * "New campaign" (the menu button and the `?fresh` landing, both through
- * `main.ts`'s `purgeCampaign`): the ledger key and the tutorial flag are
+ * `purgeCampaign` below): the ledger key and the tutorial flag are
  * REMOVED, as before, and the brigade account's per-campaign improvement record
  * is cleared (GH-330), so every mission pays in full again the first time it is
  * won in the new campaign. The account itself -- balance, purchases, the
