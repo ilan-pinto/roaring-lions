@@ -7,7 +7,7 @@ import { setImmediate as realImmediate } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../d1';
 import { FakeState, openSocket, type FakeSocket } from './fake-do';
-import { CLOCK_FAILURE_KINDS, MatchRoom, TICK_MS } from './match-room';
+import { CLOCK_FAILURE_KINDS, LOAD_RETRY_MS, MatchRoom, TICK_MS } from './match-room';
 import { signTicket } from './ticket';
 
 const NOW = 1_790_000_000_000;
@@ -50,6 +50,7 @@ describe('a cold load that throws is retried (GH-2513)', () => {
       return real<T>(key);
     });
     await expect(cold.fetch(new Request('https://room/state'))).rejects.toThrow('storage unavailable');
+    vi.setSystemTime(NOW + LOAD_RETRY_MS);
     const again = await cold.fetch(new Request('https://room/state'));
     expect(again.status).toBe(200);
     expect(await again.json()).toEqual(before);
@@ -70,7 +71,30 @@ describe('a cold load that throws is retried (GH-2513)', () => {
     const [a, b] = await Promise.allSettled([cold.fetch(new Request('https://room/state')), cold.fetch(new Request('https://room/state'))]);
     expect([a.status, b.status]).toEqual(['rejected', 'rejected']);
     expect(calls).toBe(1); // the memo held for the race: one read, one shared failure
+    // Inside the hold the failure is still answered, with no read; the first request after it loads again.
+    vi.setSystemTime(NOW + LOAD_RETRY_MS - 1);
+    await expect(cold.fetch(new Request('https://room/state'))).rejects.toThrow('storage unavailable');
+    expect(calls).toBe(1);
+    vi.setSystemTime(NOW + LOAD_RETRY_MS);
     expect((await cold.fetch(new Request('https://room/state'))).status).toBe(200);
+  });
+
+  it('a load that fails every time is re-run at most once a LOAD_RETRY_MS, however many requests arrive', async () => {
+    const state = new FakeState();
+    await created(state);
+    const cold = roomOn(state);
+    let loads = 0;
+    vi.spyOn(state.storage, 'get').mockImplementation(async (key: string) => {
+      if (key === 'meta') loads++;
+      throw new Error('bad row');
+    });
+    // 100 requests, one every 30 ms: 3 s of a broken room.
+    for (let i = 0; i < 100; i++) {
+      vi.setSystemTime(NOW + i * 30);
+      await expect(cold.fetch(new Request('https://room/state'))).rejects.toThrow('bad row');
+    }
+    expect(loads).toBeGreaterThan(1); // it does retry
+    expect(loads).toBeLessThanOrEqual(Math.ceil((99 * 30) / LOAD_RETRY_MS) + 1);
   });
 });
 
@@ -99,7 +123,7 @@ describe('the 50 ms clock catches a throwing tick (GH-2513)', () => {
     }
   });
 
-  it(`at most ${CLOCK_FAILURE_KINDS} kinds are logged, so a message that changes every tick cannot log every tick`, async () => {
+  it(`at most ${CLOCK_FAILURE_KINDS} kinds are logged, then one suppressed line, so a message that changes every tick cannot log every tick`, async () => {
     const state = new FakeState();
     const room = await created(state);
     const ws0 = await hello(room, 0);
@@ -113,5 +137,7 @@ describe('the 50 ms clock catches a throwing tick (GH-2513)', () => {
     await realImmediate();
     expect(n).toBeGreaterThan(CLOCK_FAILURE_KINDS);
     expect(errors.mock.calls.filter((c) => c[0] === 'MatchRoom: clock tick failed')).toHaveLength(CLOCK_FAILURE_KINDS);
+    // One line says the rest are dropped, once.
+    expect(errors.mock.calls.filter((c) => c[0] === 'MatchRoom: further clock failure kinds suppressed')).toHaveLength(1);
   });
 });
