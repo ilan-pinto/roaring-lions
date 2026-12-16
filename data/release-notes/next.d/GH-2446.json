@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Starting a new campaign when it could not be saved now takes you back to the menu instead of doing nothing."]
+}

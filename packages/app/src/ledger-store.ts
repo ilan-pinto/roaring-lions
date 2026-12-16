@@ -465,6 +465,25 @@ export function newCampaign(store: LedgerStore): void {
   store.startCampaign();
 }
 
+/**
+ * `newCampaign` as the menu's New campaign and the `?fresh` landing run it (`main.ts`). Through the store, never the
+ * global: `window.localStorage` can throw on the PROPERTY ACCESS itself in a private window or with site data
+ * blocked, and the `?fresh` landing runs this at boot.
+ *
+ * A refused write is logged, never thrown (GH-2446): the menu's New campaign still navigates to the menu, and the
+ * `?fresh` landing still reaches it instead of throwing out of `main()` at boot. What a refusal leaves is not undone:
+ * refused at `clearLedger` (the claim marker refuses every write, so this is where it stops), nothing is removed;
+ * refused at `setTutorialDone(false)`, the ledger is gone and the flag and the per-campaign pay record stay; refused
+ * at `startCampaign` (a quota on the account write), the ledger and the flag are gone and the pay record stays.
+ */
+export function purgeCampaign(store: LedgerStore): void {
+  try {
+    newCampaign(store);
+  } catch (err) {
+    console.error('the new-campaign purge was refused:', err);
+  }
+}
+
 /** What `writeVictory` managed: every key written; refused and put back; or
  *  no durable storage to write to at all (a blocked store, never a refusal). */
 export type VictoryWrite = 'saved' | 'refused' | 'unavailable';

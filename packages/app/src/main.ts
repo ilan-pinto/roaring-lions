@@ -408,7 +408,7 @@ import { creditControls, garageServerMode, serverControls } from './account/gara
 import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
-import { creditsOnServer, newCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
+import { creditsOnServer, purgeCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -807,19 +807,6 @@ function shellContextInput(s: Settings): ContextInput {
   };
 }
 
-function purgeCampaign(): void {
-  // Minor 5: through the store, not the global. `window.localStorage` can throw
-  // on the PROPERTY ACCESS itself in a private window or with site data blocked
-  // (`safeStorage()`'s own doc comment), and this one runs on the `fresh`
-  // landing -- so a player in that state met a thrown boot error instead of a
-  // menu, for a store that has nothing in it to purge. Both calls REMOVE their
-  // key rather than writing an empty value, exactly as before.
-  // `newCampaign` (ledger-store.ts): the ledger key and the tutorial flag removed,
-  // and since GH-330 the account's per-campaign improvement record cleared, so a
-  // new campaign pays again. Balance, purchases and the lifetime record stay.
-  newCampaign(ledgerStore);
-}
-
 /**
  * A unit type's portrait for the brigade screen: its Blender portrait
  * (`unitIcon`, GH-153), whole team -- every brigade slot is larger than a
@@ -1046,7 +1033,7 @@ async function main(): Promise<void> {
   const landingSearch = window.location.search;
   const landingPath = legacyRedirect(landingSearch)?.path ?? stripBase(BASE, window.location.pathname);
   const landingIsMission = landingPath.startsWith('/mission/');
-  if (new URLSearchParams(landingSearch).has('fresh') && !landingIsMission) purgeCampaign();
+  if (new URLSearchParams(landingSearch).has('fresh') && !landingIsMission) purgeCampaign(ledgerStore);
 
   /** The landing. The one screen that defines no `window.__lions`. */
   function mountMenu(host: HTMLElement): Disposer {
@@ -1098,7 +1085,7 @@ async function main(): Promise<void> {
       newCampaignFrozen: () => spendFlowRef?.gate.campaignFrozen() ?? false,
       newCampaign: () => {
         if (spendFlowRef?.gate.campaignFrozen() === true) return;
-        purgeCampaign();
+        purgeCampaign(ledgerStore);
         void router.navigate(routes.menu(), { replace: true, force: true });
       },
       // GH-464: the menu's feedback modal -- the pause form without a picture
