@@ -12,7 +12,7 @@
 //
 //   node tools/ci/visual-aggregate.mjs group --shard=<k> --total=<N>                 prints group k as id,id,...
 //   node tools/ci/visual-aggregate.mjs record --log=<f> --exit=<code> --shard=<k> --total=<N> --out=<f>
-//   node tools/ci/visual-aggregate.mjs check --records-dir=<dir>                     (env NEEDS_JSON = toJSON(needs))
+//   node tools/ci/visual-aggregate.mjs check --records-dir=<dir> [--draft=true]      (env NEEDS_JSON = toJSON(needs))
 //
 // `check` is red unless every slice succeeded AND every shard 1..N wrote a record that:
 //   - ran exactly the scenarios of its group (a shard that ran something else, or nothing, is red);
@@ -23,7 +23,7 @@
 // about whether a baseline exists are red.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { isEntry } from './gates-aggregate.mjs';
+import { decideDraft, draftFlag, isEntry } from './gates-aggregate.mjs';
 
 export const SHARDS_PATH = new URL('./visual-shards.json', import.meta.url);
 
@@ -165,7 +165,15 @@ function main(argv) {
       console.error('::error::NEEDS_JSON is not JSON');
       return 2;
     }
-    const v = decide({ needs, records: readRecords(arg(argv, 'records-dir') ?? 'visual-records'), groups: readGroups() });
+    // GH-2546 round 2: on a draft pull request no slice runs, and the verdict is red by design (gates-aggregate.mjs's decideDraft, shared).
+    const draft = draftFlag(argv);
+    if (draft === null) {
+      console.error(`::error::--draft must be true or false, not "${arg(argv, 'draft')}"`);
+      return 2;
+    }
+    const v = draft
+      ? { ...decideDraft({ needs, slices: SLICES }), noBaseline: false }
+      : decide({ needs, records: readRecords(arg(argv, 'records-dir') ?? 'visual-records'), groups: readGroups() });
     for (const line of v.summary) console.log(line);
     if (v.ok && v.noBaseline) console.log('::warning::every visual-scenes shard found no baseline for this runner, so nothing was compared (see the shards).');
     for (const p of v.problems) console.error(`::error::${p}`);
