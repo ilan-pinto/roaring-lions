@@ -16,7 +16,7 @@ import { creditsRoute } from './credits';
 import { readBrigade } from '../account/credit';
 import { seedPreview } from '../account/credit-migrate';
 import { creditsOpen } from '../account/member';
-import { readCampaign, storedBrigade } from '../account/campaign';
+import { CampaignUnreadable, readCampaign, storedBrigade } from '../account/campaign';
 import { adminDb, adminOpen, adminWriteGate, gameSession, isAdmin, readAdminBody } from './gate';
 
 const PREFIX = '/stats/api/members/';
@@ -175,12 +175,13 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     // The seed's source is read exactly as the route reads it (`readCampaign`, `storedBrigade`), so the two agree.
     // A member with no row and no campaign is not seeded by a correction (409 `no_campaign`): the card reads null, as before.
     const row = await readBrigade(db, m.id);
-    const state = row ?? (camp === null ? null : seedPreview(storedBrigade(await readCampaign(db, m.id))));
+    // GH-2482: a stored campaign that does not read back leaves the rest of the card readable and says so here.
+    const state = row ?? (camp === null ? null : await previewOrUnreadable(db, m.id));
     const lastCredit = await db
       .prepare('SELECT at, kind, delta FROM credit_journal WHERE member_id = ?1 ORDER BY id DESC LIMIT 1')
       .bind(m.id)
       .first<{ at: number; kind: string; delta: number }>();
-    credits = state === null ? null : {
+    credits = state === 'unreadable' ? { unreadable: true } : state === null ? null : {
       held: true,
       balance: state.balance,
       earnedTotal: state.earned_total,
@@ -215,6 +216,16 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     },
     viewer?.setCookie ?? null,
   );
+}
+
+/** The lazy seed's preview from the stored campaign, or 'unreadable' when that row does not read back (GH-2482). */
+async function previewOrUnreadable(db: D1Like, memberId: string): Promise<ReturnType<typeof seedPreview> | 'unreadable'> {
+  try {
+    return seedPreview(storedBrigade(await readCampaign(db, memberId)));
+  } catch (err) {
+    if (err instanceof CampaignUnreadable) return 'unreadable';
+    throw err;
+  }
 }
 
 const CURSOR = /^(\d{1,16})\.([ac])\.(\d{1,15})$/;

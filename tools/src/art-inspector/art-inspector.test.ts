@@ -731,7 +731,9 @@ describe('the roster: classes, exposure, and the committed ledger', () => {
     expect(wreck / house).toBeCloseTo(0.25, 6);
   });
   const ledgerFile = path.join(ROOT, 'docs/art/roster-ledger.json');
-  it.skipIf(!existsSync(ledgerFile))('the committed ledger is parseable, names no asset that is not shipped, and every row carries a verdict, a class and its measures', () => {
+  // The ledger is committed (GH-2412): a missing file is a failure, never a skip, or deleting it would pass silently.
+  it('the committed ledger exists, is parseable, names no asset that is not shipped, and every row carries a verdict, a class and its measures', () => {
+    expect(existsSync(ledgerFile), 'docs/art/roster-ledger.json is committed').toBe(true);
     const ledger = JSON.parse(readFileSync(ledgerFile, 'utf8')) as { rows: { id: string; file: string; class: string; verdict: string; looVerdict: string; lowSample: boolean; measures: object }[]; referenceSet: { class: string; reference: string[]; lowSample: boolean }[] };
     expect(ledger.rows.length).toBeGreaterThan(300);
     for (const r of ledger.rows) {

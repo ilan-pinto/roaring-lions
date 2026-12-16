@@ -153,7 +153,72 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   cap is a FLOOR, not a hard ceiling: `packages/sim/src/sim.test.ts`'s
   `flow-field cache` tests pin that the pool may still exceed it when every
   field is live, or when the only unreferenced fields were issued this tick.
-  No shipped mission has been measured to reach it.
+  **Measured (GH-2378, 15 Dec 2026), a measurement, not a rule: two shipped missions reach the cap, and
+  none goes past it.**
+  - **The tool.** `npx tsx src/backtest/flowfield-peak.ts --seed=<n>` (run in `tools/`) runs `playtest.ts`
+    as a plan-sweep seed child, with a per-tick tap on `sim.flowFieldCount`: the winning plans down
+    their chained ledgers at the standard posture, 69 runs a seed, covering 48 of the 49 shipped
+    missions. The tutorial has no winning plan there.
+  - **What it read, on seeds 424242, 1 and 2:**
+
+  | mission | peak (of 128) | plan | seed | first tick |
+  |---|---|---|---|---|
+  | `bir_tarsha_4_clearance` | 128 on all three seeds | the plan | 424242 | 2741 (137 s); 3001 and 2901 on seeds 1 and 2 |
+  | `wadi_halam_2_laager` | 128 on 424242; 125 and 124 | the plan | 424242 | 7201 (360 s) |
+  | `bir_tarsha_3_clearance` | 93 | the plan | 1 | 6401 (320 s) |
+  | `umm_zeitoun_4_clearance` | 89 | forward camp | 1 | 6001 (300 s) |
+  | `jurf_nadi_4_subterranean` | 84 | the plan | 1 | 4001 (200 s) |
+  | `wadi_halam_5_depot` | 83 | bought | 2 | 6201 (310 s) |
+  | `beit_sahwan_4_subterranean` | 83 | bought | 1 | 3201 (160 s) |
+
+  - **The rest.** Every other mission peaks at 78 or below; the lowest is `qasr_liwan_1_recon`, at 9.
+  - **What a 128 means.** Because `fields` never shrinks, the peak is also the last tick's count, and a
+    growth past the cap, even inside one tick, would show in that tick's sample. A run at exactly 128
+    filled the pool and never grew past it: any later miss was served by reuse (`evictableField`).
+  - **Unmeasured.** None of these were run (the postures are read below, GH-2432):
+    - the passive controls;
+    - the max-tier and bought-track replays;
+    - the relief-join runs and the challenge plans (a seed child at its defaults skips them);
+    - a human player's orders, which a scripted plan does not bound.
+  **What a full pool does (GH-2432, 16 Dec 2026), a measurement, not a rule: at the cap, no keyed goal was
+  evicted.**
+  - **The tool.** The same tool, with `--posture=easier|standard|harder` and
+    `--evictions=bir_tarsha_4_clearance,wadi_halam_2_laager` (both off by default; without them the output
+    is byte for byte 2419's). It wraps the private `evictableField` and `fieldFor` on `Sim.prototype` from
+    outside (`flowfield-pool-watch.ts`, restored after the run). A slot `evictableField` hands back either
+    still held a goal (an EVICTION) or had been unkeyed by `recomputeFields` after a terrain change (an
+    UNKEYED REUSE, nothing lost). `evictableField` never takes a field a living unit follows, so an
+    eviction drops a KEYED goal: a cached field nothing follows, recomputed if it is asked for again. A
+    later request for an evicted goal is a REBUILD.
+  - **The two missions,** on all three postures and seeds 424242, 1 and 2 (18 runs):
+
+  | mission | posture | peak | ticks at the cap (over it) | evictions | unkeyed reuses |
+  |---|---|---|---|---|---|
+  | `bir_tarsha_4_clearance` | easier | 128 on all three seeds | 712-864 (0) | 0 | 23-37 |
+  | `bir_tarsha_4_clearance` | standard | 128 on all three seeds | 660-796 (0) | 0 | 22-37 |
+  | `bir_tarsha_4_clearance` | harder | 128 on all three seeds | 712-1385 (0) | 0 | 36-57 |
+  | `wadi_halam_2_laager` | easier | 128 (424242); 122, 127 | 1356 on 424242, 0 on the others (0) | 0 | 0-8 |
+  | `wadi_halam_2_laager` | standard | 128 (424242); 125, 124 | 1466 on 424242, 0 on the others (0) | 0 | 0-1 |
+  | `wadi_halam_2_laager` | harder | 128 (424242); 125, 124 | 1466 on 424242, 0 on the others (0) | 0 | 0-1 |
+
+  - **What it shows.** A full pool sat at the cap for up to 1,466 ticks (73 s) and never went over it, on
+    any posture. Every slot it took had already lost its goal to a terrain change (`recomputeFields`: a
+    structure added, removed or collapsed; which one here was not read). `evictableField` picks the
+    least-recently-issued unfollowed slot, and an unkeyed slot keeps the issue tick it had. Nothing
+    guarantees that slot is the oldest: a field still followed at the terrain change stays keyed, and once
+    its unit takes a new order it can be older than every unkeyed slot, and is evicted first. In these runs
+    every reuse found an unkeyed slot older than any unfollowed keyed one. No keyed goal was evicted, so
+    nothing was rebuilt, and there is no rebuild delay to read. The counter was watched red on a constructed world
+    (`flowfield-pool-watch.test.ts`): one jeep ordered to a new tile a tick evicts 12 goals past 128, and
+    re-ordering the first is a rebuild 12 ticks on.
+  - **No other mission can evict.** Eviction needs a full pool. On every posture and seed read, no other
+    mission reached 120 (every row of 120 or more is one of these two).
+  - **"A floor, not a ceiling" still holds as the code's rule, untouched.** The pool may still pass 128
+    when every field is live, or when the only unreferenced fields were issued this tick
+    (`sim.test.ts`'s `flow-field cache` tests). In shipped play, on these readings, it never did: no
+    tick over the cap in any run. The cap is unchanged.
+  - **Still unmeasured:** a full pool with no unkeyed slots left (the first real eviction, and its
+    rebuild), the replays and challenge plans above, and a human player's orders.
 - **A flow field is cheaper to make and to keep right, since GH-913 (L1, L2).** Both are EXACT: no pin moved.
   - **L1, the compute.** `FlowField.compute` runs on a bucket ring (Dial's algorithm) instead of a binary heap.
     The old heap broke cost ties by tile index and `dirs` kept the first parent to reach a tile's final cost,
@@ -178,6 +243,38 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   (`trailStrengthFor`), on top of detection's existing O(N²) — and `markerSeeingRoute`
   is the same shape again for `mark_tunnel` carriers, though it stops scanning a
   route once identified. At the largest authored
-  mission (65 units) that is ~10⁵ extra array probes a tick — immaterial now, real at the
-  GDD's 300-unit target, and it wants staggering at the same time detection does.
+  mission (65 units) that is ~10⁵ extra array probes a tick.
   `drawTrail` is O(width × height × routes) at 5 Hz and belongs in the same sweep.
+  **Measured (GH-2377, 15 Dec 2026), a measurement, not a rule.** `npx tsx src/perf/tunnel-scan-cost.ts`
+  (run in `tools/`) wraps both scans on the Sim instance from outside, with no sim edit.
+  - **The world.** `three-units.ts`'s: `beit_sahwan_outskirts` with its 4 authored routes, the sandbox
+    roster (`recon_drone` carries `mark_tunnel`) and seed 20260827. Each run is 20 warmup plus 200
+    timed ticks, over 3 replicates; the wrapped and bare runs end on the same hash.
+  - **Two worlds, because the trail scan has two costs.**
+    - **none** is the map as shipped. Three routes are `pre_dug` and nothing digs the fourth, so the
+      trail grid is empty and every call takes the no-spoil skip: the window probe alone.
+    - **spoil** is a fixture and the upper bound on spoil, not on placement (the force is parked in rings; a spread force puts other route tiles in its windows). Every tile under every route (44 tiles) is written to
+      `TRAIL_MAX` before each tick, as if every route had just been dug its whole length. Each unit then
+      pays a Set lookup and a line-of-sight ray per route tile in its window.
+  - **The machine.** An Apple M5 Pro (18 cores), Node 26, CPU only, at load average 4.5-9.3 (1 min).
+    Quote the shares, not the microseconds.
+
+  | world | living at start | tick mean | trail scan mean / p95 | trail share | marker scan mean / p95 | marker share |
+  |---|---|---|---|---|---|---|
+  | none | 65 | 0.15-0.16 ms | 57-64 / 64-84 µs | 37-41% | 14-17 / 22-39 µs | 9-10% |
+  | none | 152 | 0.51-0.55 ms | 106-117 / 135-167 µs | 20-23% | 15-22 / 22-43 µs | 3-4% |
+  | none | 299 | 1.60-1.73 ms | 205-212 / 258-280 µs | 12-13% | 25-34 / 38-48 µs | 1.5-2.0% |
+  | spoil | 65 | 0.25-0.44 ms | 170-244 / 201-328 µs | 65-66% | 13-29 / 17-47 µs | 5-8% |
+  | spoil | 152 | 0.74-0.95 ms | 350-408 / 475-602 µs | 46-47% | 21-30 / 34-48 µs | 3% |
+  | spoil | 299 | 2.11-2.31 ms | 725-811 / 960-1083 µs | 34% | 33-41 / 41-59 µs | 1.6-1.7% |
+
+  - **Against the budget.** At 300 the trail scan is about 0.4% of the 50 ms budget with no spoil, and
+    about 1.5-1.6% with every route fresh. The marker scan is under 0.1%.
+  - **Against the tick.** The trail scan grows about linearly with the force, one sight-square window
+    per living unit of the side per route reaching it. Its share of the tick falls as the force grows,
+    because detection's O(N²) grows faster. With spoil it is still a third of the tick at 300.
+  - **One side only.** The split is by side, every tick: KDF's `recon_drone` sees all 4 routes, so KDF
+    never reaches the trail scan, and Sarim trail-scans all 4. That is the "4 calls a tick" in the
+    output. A mission where neither side holds a carrier near a route about doubles the trail cost.
+  - **Unmeasured:** more routes (cost is linear in routes; `sim-scaling.ts --stress-routes` pads to 16),
+    and a force spread over the map rather than parked in rings.

@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Closing the file picker without choosing a file no longer leaves the replay viewer's Open button dead."]
+}

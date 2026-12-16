@@ -424,9 +424,11 @@ P-tm-KS Sarim 76.0%); a data-only template tune (still fails 3 cells: P-wt-SK 62
   assertions that pin `viewBox 0 0 24 24` and 32x32. A question for the lead.
 - **Lavi chip precedence.** `chipStatus` ranks APS and the combat states above formation, so a Lavi MBT chip reads
   "APS 6/6" and never a formation. As designed.
-- **Nit, deferred.** The arm note ("attack formation - click the objective (Esc cancels)") stays in the feed for
-  the normal lifetime after the click spent it, and repeats merge into "xN", so it reads as a pending
-  instruction. Suspect `formation-arming.ts` or the `issueFormation` note: retire the line on spend or disarm.
+- **Nit, closed (GH-859 P1b, PR 910).** The arm note ("attack formation - click the objective (Esc cancels)") no
+  longer outlives its promise: `putDown()` in `packages/app/src/input/formation-arming.ts` retires it through the
+  HUD's `retireNote` on a spend, a disarm, a drag and when another formation replaces it. Held by
+  `packages/app/src/ui/formation-march-hud.test.ts`, "the arm note is taken back on a spend, on a disarm, on a
+  drag and when another formation replaces it": dropping the `deps.retire` call turns it red.
 - **Unreproduced.** In run 1 one Column click after an ambush queued nothing; two clean re-runs worked every time
   (suspected partial box-select, not proved).
 
@@ -1083,6 +1085,20 @@ component repair), the two existing aura blocks. Art: it draws `buildings/camp.g
   `--defend` arm), the report-only G1b contested share, and `passiveLost` now reads `cleanWins` (goal or wipe only; it counted cap wins before).
   `--camps=rules --camp-wipe=after_camp` screens a map with no camp block with its economy-rules camps, in memory. A survivor that cannot hurt a
   camp (one mortar team left, seed 18175 of milh_flats, defend east) runs to the cap: G5's "never razed" count is what sees it.
+
+- **wadi_tarfan camp, passive west: 8% of games run to the cap (GH-2376, part of GH-1626; report only, 16 Dec 2026, dev ab0fb0bfb).**
+  `pnpm versus:probe -- --mode=camp --maps=wadi_tarfan --seeds=N --seed-from=F`: KDF mirror, passive west, cap 30,000 ticks, shipped camps, `after_camp`. Block
+  3000..3029 (GH-1626's) reproduces 4 of 30. Fresh: 41000..41029 0 of 30 (east 1); 42000..42191 **16 of 192** west, 14 of 192 east, every one a passive win. 5 Nov read 0 of 192
+  (28000..28191): a rate change, far outside sampling noise. Camp data and map are unchanged since 7e0c922cc; 53 commits touched `packages/sim/src` since (GH-1963's pivot
+  rate is one candidate); not bisected, so what moved it is unknown. The probe's own G5 line sees it ("17 wipes, 1 razed, 16 never razed"), and so does the `after_camp` bullet above.
+  **Mechanism, seed index 42005:** the attacker is wiped and nobody razes. Light units run in (drone 245, infantry 779, IFV 794) while the Lavis stop to fight at gun standoff
+  (in reach only at 1176, 1196); the defenders kill them piecemeal, the camp loses 262 of 1,200 hp, and at tick 4520 the last three hulls are `firepowerKilled`, so
+  `armedStanding` (`outcome.ts:166`) reads a wipe. Units fire on a structure only with no unit target (`sim.ts:9129`). Under `after_camp` a wipe ends nothing (`razeOn`,
+  `outcome.ts:321`), the passive seat gives no order (`versus-modes.ts:188`), and the cap goes to it (`armedWins`, `outcome.ts:325`) 25,480 ticks later, camp at 938 hp. All 16 cap
+  games share it (wipe at 3160 to 10140, camp at 162 to 1,200 hp). Cap games lost more attackers by tick 2000 (9.8 against 6.7); who wins the opening exchange differs per game.
+  **Directions (none tried):** (a) read it as the gate's finding; (b1) the probe's passive arm scores an attacker wipe as a loss (probe only, a measurement change); (b2) `outcome.ts` ends the
+  match at a wipe (reverses the lead's 5 Nov rule A, "wipe, then raze"); (c) the passive seat attack-moves on the camp after the wipe, as the G4 defender does; (d) camps further forward;
+  (e) bisect. Tracer: `cd tools && npx tsx src/backtest/camp-cap-trace.ts --scan=42000:192` or `--seed=42005`.
 
 - **The set-up phase (GH-976, WP2 of capture-the-flag v2).** `Sim.beginSetup({ untilTick, region })` before tick 0, once; it latches `setupLive`
   and every other piece hangs off it (`hash()` folds `'SU'`, `setupUntil`, `readyMask` and the region only behind it, so no other pin moved; the new pin is

@@ -94,6 +94,7 @@ import {
 import {
   commanderRankFailures,
   narrativeTextFailures,
+  narrativeIdFailures,
   objectiveRepeatFailures,
   challengeOverlayFailures,
   englishCatalogueFailures,
@@ -1064,6 +1065,9 @@ const garrisonableSymbols = new Set(
     // human label. T1-a: `(mission, file)`, matching removeTriggerFailures/
     // narrativeTextFailures above -- this call had the two reversed.
     failures.push(...triggerLabelFailures(mi, rel(file)));
+    // GH-2455: a labelled or speaking trigger has an id, and objective and trigger ids are unique, or the locale
+    // catalogue (keyed by id) silently drops or merges the line.
+    failures.push(...narrativeIdFailures(mi, rel(file)));
     // #540: the time limit, twice the target and clear of every primary deadline.
     failures.push(...timeLimitFailures(mi, rel(file)));
     // GH-1438 E10: at most 160 authored entities, so the sim's 256 lifetime slots keep 96 for runtime spawns.

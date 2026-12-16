@@ -342,6 +342,21 @@ describe('with nothing held it asks for a file', () => {
     expect(r.host.textContent).toContain('No replay is held');
   });
 
+  it('GH-2491: a cancelled picker leaves Open working: a second click asks the picker again', async () => {
+    const r = rig({ held: null, picked: [null, null] });
+    let asked = 0;
+    const pickFile = r.deps.pickFile;
+    showReplayViewer(r.host, { ...r.deps, pickFile: () => (asked++, pickFile()) });
+    const open = r.host.querySelector('[data-act="open"]') as HTMLButtonElement;
+    open.click();
+    await settle();
+    open.click();
+    await settle();
+    expect(asked).toBe(2);
+    expect(r.boots).toHaveLength(0);
+    expect(r.host.textContent).toContain('No replay is held');
+  });
+
   it('a file that cannot be read says so and leaves Open working: the next pick plays (it used to leave Open dead)', async () => {
     const r = rig({ held: null, picked: [new Error('read failed'), textOf] });
     showReplayViewer(r.host, r.deps);
