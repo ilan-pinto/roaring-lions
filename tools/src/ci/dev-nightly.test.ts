@@ -145,7 +145,10 @@ describe('dev-nightly-verdict.yml', () => {
 describe('ci.yml', () => {
   it('can be dispatched (the nightly starts it), and keeps its push and PR triggers', () => {
     const code = wf('ci.yml');
-    expect(code).toMatch(/^on:\n {2}push:\n {4}branches: \[main, dev\]\n {2}pull_request:\n {2}workflow_dispatch: \{\}\n/m);
+    // GH-2546 round 2: the pull_request trigger lists its types (ready_for_review added), with comments between the keys.
+    expect(code).toMatch(/^on:\n {2}push:\n {4}branches: \[main, dev\]\n/m);
+    expect(code).toMatch(/^ {2}pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review\]\n/m);
+    expect(code).toMatch(/^ {2}workflow_dispatch: \{\}\n/m);
   });
   it('is named ci, the name the verdict workflow listens for', () => {
     expect(wf('ci.yml')).toMatch(/^name: ci$/m);

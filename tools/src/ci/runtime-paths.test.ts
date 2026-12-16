@@ -1,6 +1,7 @@
-// GH-2546 cut 3: a pull request that changes only docs, factory or CI tooling, or other workflows skips the steps of the six slow
-// jobs (gates-heldout, gates-meshes, gates-audio, gates-sim, gates-playtest, memory), and each job still reports success under its
-// own name, because `gates` and `memory` are required checks. The decision is ci.yml's `changes` job's `runtime` output:
+// GH-2546 cut 3: a pull request that changes only docs, factory or CI tooling, or other workflows skips the steps of the slow
+// gates (since round 2: gates-meshes, gates-playtest and gates-core's audio part read this filter; gates-heldout, gates-core's sim
+// part and memory read finer ones, tools/src/ci/scoped-paths.test.ts), and each job still reports success under its own name,
+// because `gates` and `memory` are required checks. The decision is ci.yml's `changes` job's `runtime` output:
 //
 //   runtime = (a changed file is in the `filter` step's `runtime` list)        -- safe-set files a skipped gate does read
 //          OR (a changed file is outside every glob of the `unsafe` step)      -- predicate-quantifier: every, all negated
@@ -186,8 +187,16 @@ describe('the `runtime` output fails toward running', () => {
   });
 });
 
-const SLOW = ['gates-heldout', 'gates-meshes', 'gates-audio', 'gates-sim', 'gates-playtest', 'memory'] as const;
-const RUN_SLOW = "github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false'";
+// GH-2546 round 2: gates-meshes and gates-playtest still read `runtime`; gates-heldout and memory read finer filters of their own
+// (tools/src/ci/scoped-paths.test.ts), and gates-audio and gates-sim are parts of gates-core (its audio part reads `runtime`,
+// its sim part `simgates`). All four jobs keep the shape pinned here: they always run, and skip steps, never themselves.
+const SLOW = {
+  'gates-heldout': { output: 'heldout', jobIf: '${{ !cancelled() && github.event.pull_request.draft != true }}' },
+  'gates-meshes': { output: 'runtime', jobIf: '${{ !cancelled() && github.event.pull_request.draft != true }}' },
+  'gates-playtest': { output: 'runtime', jobIf: '${{ !cancelled() && github.event.pull_request.draft != true }}' },
+  memory: { output: 'memory', jobIf: '${{ !cancelled() }}' },
+} as const;
+const runSlowFor = (output: string) => `github.event_name != 'pull_request' || needs.changes.outputs.${output} != 'false'`;
 
 /** The job's steps, each as its own text, split at the 6-space `- `. */
 function steps(text: string): string[] {
@@ -195,13 +204,16 @@ function steps(text: string): string[] {
   return body.split(/\n(?= {6}- )/).filter((s) => s.startsWith('      - '));
 }
 
-describe.each(SLOW)('`%s` skips its steps, never itself', (id) => {
+describe.each(Object.keys(SLOW) as (keyof typeof SLOW)[])('`%s` skips its steps, never itself', (id) => {
   const text = job(id);
-  it('needs `changes`, runs unless the run was cancelled, and reads the output one way', () => {
+  const { output, jobIf } = SLOW[id];
+  it('needs `changes`, runs unless the run was cancelled (or, for a slice, the PR is a draft), and reads its output one way', () => {
     expect(text).not.toBe('');
     expect(text).toContain('\n    needs: changes\n');
-    expect(text).toContain('\n    if: ${{ !cancelled() }}\n');
-    expect(text).toContain(`\n      RUN_SLOW: \${{ ${RUN_SLOW} }}\n`);
+    expect(text).toContain(`\n    if: ${jobIf}\n`);
+    const runSlow = /\n {6}RUN_SLOW: \$\{\{ (.+) \}\}\n/.exec(text)?.[1] ?? '';
+    // memory also folds in the draft check (it is a required check, so it runs on a draft and skips its steps)
+    expect(runSlow === runSlowFor(output) || runSlow === `github.event.pull_request.draft != true && (${runSlowFor(output)})`, runSlow).toBe(true);
   });
   it('its first step always runs and says why; every other step is gated on RUN_SLOW', () => {
     const all = steps(text);
@@ -216,6 +228,7 @@ describe.each(SLOW)('`%s` skips its steps, never itself', (id) => {
 });
 
 describe('RUN_SLOW', () => {
+  const RUN_SLOW = runSlowFor('runtime');
   const evaluate = (event: string, out: string) =>
     Boolean(new Function('github', 'needs', `return (${RUN_SLOW.replace(/ != /g, ' !== ')});`)({ event_name: event }, { changes: { outputs: { runtime: out } } }));
   it('is false only on a pull request whose filter said "false"', () => {
@@ -228,14 +241,31 @@ describe('RUN_SLOW', () => {
 });
 
 describe('what the filter does not touch', () => {
-  it.each(['gates-static', 'gates-test', 'visual-scenes', 'visual-engines', 'visual-routes', 'determinism', 'gates', 'visual'])('`%s` never reads it', (id) => {
+  it.each(['gates-test', 'visual-scenes', 'visual-engines', 'visual-routes', 'determinism', 'gates', 'visual'])('`%s` never reads it', (id) => {
     const text = job(id);
     expect(text).not.toBe('');
     expect(text).not.toContain('RUN_SLOW');
     expect(text).not.toContain('outputs.runtime');
   });
+  it("gates-core's static part (what was gates-static) is gated on nothing: every step before the audio part runs", () => {
+    const core = job('gates-core');
+    const head = core.slice(0, core.indexOf('# ---- audio part'));
+    const all = steps(head);
+    expect(all.length).toBeGreaterThanOrEqual(15);
+    const gated = all.filter((s) => /(?:^ {6}- |\n {8})if: /.test(s));
+    expect(gated).toEqual([]);
+    expect(head).toContain('run: pnpm lint');
+    expect(head).toContain('run: pnpm typecheck');
+  });
+  it("gates-core's last step is the twin check, on a pull request, unless cancelled (its fallback may check out the PR head)", () => {
+    const all = steps(job('gates-core'));
+    const last = all[all.length - 1];
+    expect(last).toContain('- name: Twin check (same-PR rule)');
+    expect(last).toContain("\n        if: ${{ !cancelled() && github.event_name == 'pull_request' }}\n");
+    expect(all.filter((s) => s.includes('twin-check.ts')).length).toBe(1);
+  });
   it('the required aggregate `gates` still needs every slow slice by name', () => {
     const needs = /\n {4}needs: \[([^\]]*)\]\n/.exec(job('gates'))?.[1].split(',').map((s) => s.trim()) ?? [];
-    for (const id of SLOW.filter((j) => j !== 'memory')) expect(needs).toContain(id);
+    for (const id of ['gates-core', 'gates-heldout', 'gates-meshes', 'gates-playtest']) expect(needs).toContain(id);
   });
 });

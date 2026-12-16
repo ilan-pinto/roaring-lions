@@ -90,9 +90,9 @@ describe('the determinism job reads the filter one way', () => {
     expect(runLeg).toBe(runsOn);
   });
 
-  it('runs all three off a pull request, Linux always, and fails safe on an empty filter', () => {
+  it('runs all three off a pull request, Linux always, and fails safe on an empty filter; a draft runs none (GH-2546 round 2)', () => {
     expect(runLeg).toBe(
-      "github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false'",
+      "github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false')",
     );
   });
 });
