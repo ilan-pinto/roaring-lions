@@ -47,6 +47,10 @@ function commit(dir: string, subject: string): string {
  *  starts with `v`. The scratch-repo cases below put the same question to git's own matcher. */
 const matchesVStar = (name: string): boolean => name.startsWith('v');
 
+// GH-2570: these build real git repositories: up to 4.6 s a test alone, so near vitest's 5 s default, and past it under load
+// (a full `pnpm test`; 8 runs at once measured up to 10.7 s). 60 s is that worst case with margin; nothing below asserts on time.
+const GIT_REPO_TIMEOUT_MS = 60_000;
+
 describe('cutTagName (a)', () => {
   it('names the cut after the release', () => {
     expect(cutTagName('v0.135.0')).toBe('cut/v0.135.0');
@@ -68,7 +72,7 @@ describe('cutTagName (a)', () => {
   });
 });
 
-describe("decide_version's last-release lookup ignores cut tags (b)", () => {
+describe("decide_version's last-release lookup ignores cut tags (b)", { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('returns v0.1.0 on the older commit, not the cut tag on the newer one', () => {
     const dir = repo();
     commit(dir, 'feat: first');
@@ -133,7 +137,7 @@ describe('warning', () => {
   });
 });
 
-describe('cutTag (c)', () => {
+describe('cutTag (c)', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('tags the merge commit\'s SECOND parent, annotated, and pushes it; no v* tag moves', () => {
     const p = promotion();
     const before = vTags(p.origin);
