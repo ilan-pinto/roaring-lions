@@ -398,9 +398,6 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
   const wsUrl = `${deps.origin.replace(/^http/, 'ws')}/api/match/${encodeURIComponent(code)}/ws`;
   return new Promise<OpenedRoom>((resolve, reject) => {
     let settled = false;
-    // GH-2517: a socket that never answers is given up at the deadline (`fail` closes the transport, and with it
-    // the reconnect timer). Armed once the transport exists: an `openSocket` that throws leaves no timer behind.
-    let deadline: ReturnType<typeof setTimeout> | undefined;
     const fail = (err: Error, bye = true): void => {
       if (settled) return;
       settled = true;
@@ -426,7 +423,10 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
       },
       onEnded: (reason) => fail(new RoomRefused('failed', `room ended before the lobby: ${reason}`, true)),
     });
-    deadline = setTimeout(() => fail(new RoomRefused('failed', `no lobby from room ${code} within ${LOBBY_DEADLINE_MS} ms`)), LOBBY_DEADLINE_MS);
+    // GH-2517: a socket that never answers is given up at the deadline (`fail` closes the transport, and with it
+    // the reconnect timer). Armed once the transport exists, like `transport` itself, which `fail` and the hooks
+    // read only after construction: an `openSocket` that throws leaves no timer behind.
+    const deadline = setTimeout(() => fail(new RoomRefused('failed', `no lobby from room ${code} within ${LOBBY_DEADLINE_MS} ms`)), LOBBY_DEADLINE_MS);
     deps.signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
