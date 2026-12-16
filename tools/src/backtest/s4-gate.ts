@@ -313,6 +313,8 @@ export function pairingFaults(inp: GateInput): string[] {
     for (const x of both) {
       if (x.file.rules !== both[0].file.rules) faults.push(`${s.label}: ${x.name} is on the ${x.file.rules} seat table, ${both[0].name} on the ${both[0].file.rules}`);
       if (x.file.capSeconds !== both[0].file.capSeconds) faults.push(`${s.label}: ${x.name} has a ${x.file.capSeconds} s cap, ${both[0].name} a ${both[0].file.capSeconds} s`);
+      // GH-2298: a file played under the aircraft-only rule (`--air-only`) is a different game from one without it.
+      if ((x.file.airOnly === true) !== (both[0].file.airOnly === true)) faults.push(`${s.label}: ${x.name} was played ${x.file.airOnly === true ? 'with' : 'without'} the aircraft-only rule, ${both[0].name} ${both[0].file.airOnly === true ? 'with' : 'without'} it`);
     }
     const b = merge(s.base, faults);
     const a = merge(s.arm, faults);

@@ -49,6 +49,9 @@ export interface PerSeedFile {
   /** The probe's in-memory overrides the file was played under (GH-2294, M-6). Absent on a file played before GH-2294:
    *  that file is UNRECORDED, and the gate pairs it only with files that record no override at all. */
   overrides?: PerSeedOverrides;
+  /** GH-2298: `true` when the placed-force world played the aircraft-only end rule (`--air-only`); absent when it did not (every file
+   *  before it). An economy or tunnel file plays the rule whatever this says: its world is a room's own. */
+  airOnly?: true;
   cells: PerSeedCell[];
 }
 
@@ -78,7 +81,7 @@ export function perSeedFileOf(f: Omit<PerSeedFile, 'schema' | 'build' | 'overrid
   return { schema: PER_SEED_SCHEMA, ...f, build };
 }
 
-const FINISHES: readonly string[] = ['annihilation', 'mutual', 'stalemate', 'cap'];
+const FINISHES: readonly string[] = ['annihilation', 'mutual', 'stalemate', 'cap', 'airOnly'];
 /** `--rescue-buy`'s modes, as `versus-probe.ts`'s `RescueBuy` spells them. */
 const RESCUE_BUYS: readonly RescueBuy[] = ['reserve', 'after', 'before', 'save', 'opening', 'off'];
 
@@ -128,6 +131,7 @@ export function parsePerSeed(raw: unknown, where: string): { file: PerSeedFile; 
       }
     }
   }
+  if (raw.airOnly !== undefined && raw.airOnly !== true) bad('airOnly is neither absent nor true');
   const cells: PerSeedCell[] = [];
   if (!Array.isArray(raw.cells)) bad('cells is not an array');
   else {
@@ -152,7 +156,7 @@ export function parsePerSeed(raw: unknown, where: string): { file: PerSeedFile; 
     file: faults.length > 0 ? empty : {
       schema: PER_SEED_SCHEMA, seedFrom: raw.seedFrom as number, seeds: raw.seeds as number, rules: raw.rules as 'room' | 'default',
       capSeconds: raw.capSeconds as number, formation, ...(typeof raw.build === 'string' ? { build: raw.build } : {}),
-      ...(overrides !== undefined ? { overrides } : {}), cells,
+      ...(raw.airOnly === true ? { airOnly: true as const } : {}), ...(overrides !== undefined ? { overrides } : {}), cells,
     },
     faults,
   };

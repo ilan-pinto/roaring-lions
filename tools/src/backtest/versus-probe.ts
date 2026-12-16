@@ -98,6 +98,10 @@
 //          --seed-from=<n>  --tunnel-cell=<off|noAnswer|answer|turtle>  --per-seed=<file>
 //          --mode=<camp|points|flag|all>  the win-mode arm (GH-976, versus-modes.ts): its own flags, --maps  --seeds  --seed-from  --passive=<on|off>
 //          --field-works  the field-works arm (versus-works.ts): KDF v KDF annihilation, the option on against off, --maps  --seeds
+//          --air-only  the placed-force world plays a room's aircraft-only end rule (GH-1896) at the room's grace; a game it ends
+//                      is counted under its own finish, "air" (`airOnly` in the per-seed file). GH-2298. The economy and tunnel worlds
+//                      are a room's own and play the rule anyway, so it is refused with --economy; a cell of theirs the rule decided
+//                      shows "(+N by the aircraft-only rule)" after its line.
 //
 // Seed sets, one tunnel cell, per-seed files (GH-859 P1b Task 7; the instruments of the S4 gate, `s4-gate.ts`).
 // `--seed-from=<n>` plays seeds n .. n+seeds-1 (`seedOf` is unchanged: `seedOf(n)` is the n-th game), so set A
@@ -187,7 +191,7 @@ import { versusForceOf, versusSpawns } from '../../../packages/app/src/net/versu
 import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { outcomeOf, productionOf, unitCost, type MatchResult, type OutcomeProduction } from '../../../packages/app/src/net/outcome';
 import { versusRoster } from '../../../packages/app/src/net/versus-roster';
-import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
+import { AIR_ONLY_GRACE_TICKS, buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { modeMain } from './versus-modes';
 import { worksMain } from './versus-works';
 import { perSeedFileOf, type PerSeedCell, type PerSeedOverrides } from './per-seed';
@@ -230,8 +234,11 @@ export function layoutOf(arrangement: Arrangement): Layout {
   ends[sideOfEnd[1]] = 'hostile';
   return { sideOfEnd, factions, ends };
 }
-/** How a probe game ended: `cap` is the 10-minute limit, decided on surviving value. */
-export type Finish = 'annihilation' | 'mutual' | 'stalemate' | 'cap';
+/** How a probe game ended: `cap` is the 10-minute limit, decided on surviving value. `airOnly` is the aircraft-only end rule
+ *  (GH-1896, `outcomeOf`'s `cause: 'air_only'`): a side whose every living unit was an aircraft for the room's grace lost, or both
+ *  did on one hash tick (a mutual draw with both sides' clocks run out). Only a world that plays the rule ends one: an economy or
+ *  tunnel game (`buildMatchWorld` switches it on for every annihilation room) and a placed-force game under `--air-only` (GH-2298). */
+export type Finish = 'annihilation' | 'mutual' | 'stalemate' | 'cap' | 'airOnly';
 
 /** What an economy game spent and fielded, by FACTION (`[kdf, sarim]`). */
 export interface EconomyRead {
@@ -298,6 +305,15 @@ export interface PlayOptions {
    *  combat purchases while it is wanted and unaffordable; `after` (the ruled rule of 30 Oct) buys it after the combat
    *  purchases, if the purse covers it, which it never does; `off` never buys one. The header says what each reads. */
   rescueBuy?: RescueBuy;
+  /** GH-2298: the placed-force world plays a room's aircraft-only end rule (`setAirOnlyRule(AIR_ONLY_GRACE_TICKS)`, as `buildMatchWorld`
+   *  does for an annihilation room). Absent or false: the rule is off, the game it always was. An economy or tunnel game is a room's own
+   *  world and plays the rule whatever this says. */
+  airOnly?: boolean;
+  /** CONTROL ONLY (GH-2298): kill every unit at this END (or at both) that is not an aircraft (`UnitType.isAir`) before the first tick, so
+   *  that end is aircraft-only from tick 0. Placed-force games. */
+  airOnlyEnd?: 0 | 1 | 'both';
+  /** CONTROL ONLY (GH-2298): false sends no orders, so the two forces stand on their spawns and nothing closes the distance. Default true. */
+  orders?: boolean;
 }
 
 /** See `PlayOptions.rescueBuy`. */
@@ -417,11 +433,19 @@ export function livingOf(sim: Sim, side: 0 | 1): number[] {
   return out;
 }
 
-/** A decided result, in the probe's terms: the winning side read back as its END. */
-function finish(o: MatchResult, ticks: number, sideOfEnd: readonly [0 | 1, 0 | 1]): Played {
-  const by: Finish = o.by === 'annihilation' || o.by === 'mutual' || o.by === 'stalemate' ? o.by : 'cap';
+/** A decided result, in the probe's terms: the winning side read back as its END. A win the aircraft-only rule decided (`cause:
+ *  'air_only'`) is `airOnly`, not `annihilation`; so is a mutual draw on a tick when both sides' aircraft-only clocks had run out
+ *  (`bothAirLost`, read from the sim: `outcomeOf` names no cause on a draw). Known edge: a mutual draw that the ordinary rule decided
+ *  (neither side has anything armed) on a hash tick when both clocks had also run out reads `airOnly` too; it needs both sides' last
+ *  armed units to die inside the same 20-tick window as both clocks expire. */
+export function finish(o: MatchResult, ticks: number, sideOfEnd: readonly [0 | 1, 0 | 1], bothAirLost = false): Played {
+  const air = ('cause' in o && o.cause === 'air_only') || (o.kind === 'draw' && o.by === 'mutual' && bothAirLost);
+  const by: Finish = air ? 'airOnly' : o.by === 'annihilation' || o.by === 'mutual' || o.by === 'stalemate' ? o.by : 'cap';
   return { winner: o.kind === 'won' ? (sideOfEnd[0] === o.side ? 0 : 1) : null, by, ticks };
 }
+
+/** Whether both sides of a sim have lost by the aircraft-only rule (always false with the rule off). */
+export const bothAirLost = (sim: Pick<Sim, 'airOnlyLost'>): boolean => sim.airOnlyLost(0) && sim.airOnlyLost(1);
 
 /** The unit a cut side keeps (GH-421): the first INFANTRY-role unit in placement order, which is a
  *  KDF `inf_squad` or a Sarim `sarim_rifles`. It used to be the first unit placed, a Lavi on the
@@ -441,6 +465,8 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
   const capTicks = opts.capTicks ?? CAP_TICKS_DEFAULT;
   const roomCap = matchCapTicks(mapId);
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf(opts.rules ?? 'room', mapId, arrangement, seed));
+  // GH-2298: a room's aircraft-only end rule, with the room's grace, set before the first tick as `buildMatchWorld` sets it.
+  if (opts.airOnly === true) sim.setAirOnlyRule(AIR_ONLY_GRACE_TICKS);
   const { sideOfEnd, factions, ends } = layoutOf(arrangement);
   const force = versusSpawns(sim, typeOf, opts.anchors ?? versusAnchors(map), factions, ends, [undefined, undefined], opts.reserved !== undefined ? opts.reserved : roomReserved(map, factions));
   if (opts.cutSide !== undefined) {
@@ -448,19 +474,24 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
     const keep = loneSurvivorOf(placed, (id) => roleOfType(sim, id));
     for (const id of placed) if (id !== keep) sim.debugKill(id);
   }
+  for (const end of opts.airOnlyEnd === undefined ? [] : opts.airOnlyEnd === 'both' ? [0, 1] as const : [opts.airOnlyEnd]) {
+    const placed = force.bySide[sideOfEnd[end]];
+    for (const id of placed) if (!sim.unitTypes[sim.state.typeIdx[id]].isAir) sim.debugKill(id);
+    if (!placed.some((id) => sim.state.alive[id] === 1)) throw new Error('versus probe: the aircraft-only control left that end nothing alive (its force has no aircraft)');
+  }
   for (let t = 0; t < capTicks; t++) {
-    if (t % ORDER_EVERY_TICKS === 0) order(sim, (side) => force.bySide[side], sideOfEnd, opts.formation);
+    if (t % ORDER_EVERY_TICKS === 0 && opts.orders !== false) order(sim, (side) => force.bySide[side], sideOfEnd, opts.formation);
     sim.tick();
     if (sim.tickCount % DECIDE_EVERY_TICKS === 0) {
       const o = outcomeOf(sim, sim.tickCount, unitCost, undefined, roomCap);
-      if (o.kind !== 'ongoing') return finish(o, sim.tickCount, sideOfEnd);
+      if (o.kind !== 'ongoing') return finish(o, sim.tickCount, sideOfEnd, bothAirLost(sim));
     }
   }
   // The cap: the real rule, asked as if the real cap had come -- the higher
   // surviving value wins, equal values draw. Never 'ongoing' there.
   const o = outcomeOf(sim, roomCap, unitCost, undefined, roomCap);
   if (o.kind === 'ongoing') throw new Error('the cap rule left a game ongoing');
-  return finish(o, sim.tickCount, sideOfEnd);
+  return finish(o, sim.tickCount, sideOfEnd, bothAirLost(sim));
 }
 
 // ---------------------------------------------------------------------------
@@ -784,7 +815,7 @@ export function playEconomy(mapId: MapId, arrangement: Arrangement, seed: number
     const kdf = w.factions[0] === 'kdf' ? 0 : 1;
     const sarim = kdf === 0 ? 1 : 0;
     return {
-      ...finish(o, w.sim.tickCount, sideOfEnd),
+      ...finish(o, w.sim.tickCount, sideOfEnd, bothAirLost(w.sim)),
       econ: { built: [builtBySide[kdf], builtBySide[sarim]], purse: [runtime.logisticsOf(kdf), runtime.logisticsOf(sarim)], rescue: [rescue[0], rescue[1], rescue[2]] },
       ...(tp ? { tun: tp.read() } : {}),
     };
@@ -1255,7 +1286,7 @@ export interface Tally {
 
 /** The games of one cell, counted. */
 export function tally(games: readonly Played[]): Tally {
-  const t: Tally = { seeds: games.length, wins: [0, 0], draws: 0, by: { annihilation: 0, mutual: 0, stalemate: 0, cap: 0 }, ticks: 0 };
+  const t: Tally = { seeds: games.length, wins: [0, 0], draws: 0, by: { annihilation: 0, mutual: 0, stalemate: 0, cap: 0, airOnly: 0 }, ticks: 0 };
   for (const g of games) {
     if (g.winner === null) t.draws++; else t.wins[g.winner]++;
     t.by[g.by]++;
@@ -1463,10 +1494,15 @@ export function main(args: readonly string[] = process.argv.slice(2), playFn: Pl
   const rescueArg = flag(args, 'rescue-buy');
   if (rescueArg !== undefined && rescueArg !== 'reserve' && rescueArg !== 'after' && rescueArg !== 'before' && rescueArg !== 'save' && rescueArg !== 'opening' && rescueArg !== 'off') throw new Error(`--rescue-buy: "${rescueArg}" is not reserve, after, before, save, opening or off`);
   if (rescueArg !== undefined && !economy) throw new Error('--rescue-buy buys a medic team: it needs --economy');
-  const withFormation: PlayFn = formation === undefined ? playFn : (m, a, sd, o) => playFn(m, a, sd, { ...o, formation });
+  // GH-2298: `--air-only` plays a room's aircraft-only end rule in the placed-force world. The economy and tunnel worlds are a room's own and play it
+  // already, so the flag would change nothing there: refused rather than silently ignored.
+  const airOnly = args.includes('--air-only');
+  if (airOnly && economy) throw new Error('--air-only switches the aircraft-only rule on in the placed-force world: the economy world is a room\'s own and plays it already');
+  const withAir: PlayFn = airOnly ? (m, a, sd, o) => playFn(m, a, sd, { ...o, airOnly: true }) : playFn;
+  const withFormation: PlayFn = formation === undefined ? withAir : (m, a, sd, o) => withAir(m, a, sd, { ...o, formation });
   const armed: PlayFn = rescueArg === undefined ? withFormation : (m, a, sd, o) => withFormation(m, a, sd, { ...o, rescueBuy: rescueArg });
   if (formation !== undefined) console.log(`formation arm: ${formation.id} on ${endArg === undefined ? 'both ends' : `the ${endArg} end only`}`);
-  const run = (): number => withOverrides(overrides, () => report({ economy, tunnels, rules, mapIds, arrangements, seeds, seedFrom, tunnelCell, perSeed, formation, capTicks, overrides, rescueBuy: rescueArg, playFn: armed }));
+  const run = (): number => withOverrides(overrides, () => report({ economy, tunnels, rules, mapIds, arrangements, seeds, seedFrom, tunnelCell, perSeed, formation, capTicks, overrides, rescueBuy: rescueArg, airOnly, playFn: armed }));
   if (rescueArg !== undefined) console.log(`rescue arm: ${rescueArg} (the default is ${RESCUE_BUY_DEFAULT})`);
   return run();
 }
@@ -1488,6 +1524,8 @@ interface ReportArgs {
   overrides: Overrides;
   /** `--rescue-buy`, as given: undefined when the flag was not (the probe then plays `RESCUE_BUY_DEFAULT`). */
   rescueBuy: RescueBuy | undefined;
+  /** `--air-only` (GH-2298): the placed-force world played the aircraft-only end rule. */
+  airOnly: boolean;
   playFn: PlayFn;
 }
 
@@ -1501,6 +1539,13 @@ export function perSeedOverridesOf(o: Overrides, rescueBuy: RescueBuy | undefine
     rescueBuy: rescueBuy ?? null,
   };
 }
+
+/** The finish column's heading and a cell's counts. With `--air-only` the column carries the rule's own count; without it a placed-force
+ *  game cannot end by the rule, and an economy or tunnel cell that did shows the count after the line (`airNote`), so a default table
+ *  reads as it always did unless the rule decided a game. */
+const finishHead = (air: boolean): string => (air ? 'annih/stale/cap/mutual/air' : 'annih/stale/cap/mutual');
+const finishCounts = (t: Tally, air: boolean): string => `${t.by.annihilation}/${t.by.stalemate}/${t.by.cap}/${t.by.mutual}${air ? `/${t.by.airOnly}` : ''}`;
+const airNote = (t: Tally, air: boolean): string => (!air && t.by.airOnly > 0 ? `  (+${t.by.airOnly} by the aircraft-only rule)` : '');
 
 /** The per-seed rows of one cell's games, which are games `from`, `from + 1`, ... */
 function rowsOf(games: readonly Played[], from: number): PerSeedCell['rows'] {
@@ -1520,6 +1565,7 @@ function writePerSeed(r: ReportArgs, cells: PerSeedCell[]): void {
       id: r.formation.id, ends: [r.formation.ends[0], r.formation.ends[1]],
       ...(r.formation.ends[0] !== r.formation.ends[1] ? { looseAir: 'separate' as const } : {}),
     },
+    ...(r.airOnly ? { airOnly: true as const } : {}),
     // Always written (GH-2294): the S4 gate refuses a base and an arm played under different overrides.
     overrides: perSeedOverridesOf(r.overrides, r.rescueBuy),
     cells,
@@ -1535,6 +1581,7 @@ function report(r: ReportArgs): number {
   console.log(rules === 'room'
     ? 'seat table: room (humanHeld [true, true], seatRules of a versus config)'
     : 'control: single-player seat table (humanHeld [true, false]: side 1 auto-breaches) -- NOT a room\'s reading');
+  if (r.airOnly) console.log(`aircraft-only rule: on (GH-1896, grace ${AIR_ONLY_GRACE_TICKS} ticks, as an annihilation room plays it); a game it ends is counted under "air"`);
   if (economy) {
     const d = doctrines;
     const rate = r.overrides.rateScalePercent;
@@ -1553,7 +1600,7 @@ function report(r: ReportArgs): number {
     : `self-check: ${mapIds.length} map(s), 2 controls and a repeat each -- passed`);
   if (r.tunnels) return tunnelReport(r);
 
-  console.log(`${pad('map', 24)}${pad('cell', 16)}${pad('west', 6)}${pad('east', 6)}${pad('draw', 6)}${pad('annih/stale/cap/mutual', 24)}${pad('mean min', 10)}${economy ? `${pad('built K/S', 14)}${pad('purse K/S', 14)}${pad('med/adm/rej', 14)}` : ''}reading`);
+  console.log(`${pad('map', 24)}${pad('cell', 16)}${pad('west', 6)}${pad('east', 6)}${pad('draw', 6)}${pad(finishHead(r.airOnly), r.airOnly ? 28 : 24)}${pad('mean min', 10)}${economy ? `${pad('built K/S', 14)}${pad('purse K/S', 14)}${pad('med/adm/rej', 14)}` : ''}reading`);
   const perSeedCells: PerSeedCell[] = [];
   for (const id of mapIds) {
     for (const arr of arrangements) {
@@ -1570,8 +1617,8 @@ function report(r: ReportArgs): number {
         : '';
       console.log(
         `${pad(id, 24)}${pad(cellName(arr), 16)}${pad(t.wins[0], 6)}${pad(t.wins[1], 6)}${pad(t.draws, 6)}` +
-          `${pad(`${t.by.annihilation}/${t.by.stalemate}/${t.by.cap}/${t.by.mutual}`, 24)}${pad((t.ticks / seeds / (60 * TICKS_PER_SECOND)).toFixed(1), 10)}${econ}` +
-          `${lean}  ${rd.within ? `within ${FAIR_MAX_PERCENT}/${100 - FAIR_MAX_PERCENT}` : `OUTSIDE ${FAIR_MAX_PERCENT}/${100 - FAIR_MAX_PERCENT}`}${t.seeds < SEEDS_DEFAULT ? `  (only ${t.seeds} seeds: the bar is ${SEEDS_DEFAULT})` : ''}`,
+          `${pad(finishCounts(t, r.airOnly), r.airOnly ? 28 : 24)}${pad((t.ticks / seeds / (60 * TICKS_PER_SECOND)).toFixed(1), 10)}${econ}` +
+          `${lean}  ${rd.within ? `within ${FAIR_MAX_PERCENT}/${100 - FAIR_MAX_PERCENT}` : `OUTSIDE ${FAIR_MAX_PERCENT}/${100 - FAIR_MAX_PERCENT}`}${t.seeds < SEEDS_DEFAULT ? `  (only ${t.seeds} seeds: the bar is ${SEEDS_DEFAULT})` : ''}${airNote(t, r.airOnly)}`,
       );
     }
   }
@@ -1676,7 +1723,7 @@ function tunnelReport(r: ReportArgs): number {
       console.log(
         `${pad(mapId, 14)}${pad(cellName(arr), 16)}${pad(TUNNEL_CELL_NAME[c], 18)}${pad(rd.wins[0], 5)}${pad(rd.wins[1], 7)}${pad(t.draws, 6)}` +
           `${pad(`${t.by.annihilation}/${t.by.stalemate}/${t.by.cap}/${t.by.mutual}`, 21)}${pad((t.ticks / seeds / (60 * TICKS_PER_SECOND)).toFixed(1), 10)}` +
-          `${pad(`${lean} ${rd.within ? 'within' : 'OUTSIDE'}`, 28)}${p.entered}/${p.stalled}/${p.surfaced}/${p.raids}/${p.exits}/${p.identified}/${p.charges}/${p.collapsed}/${p.collapseKills}`,
+          `${pad(`${lean} ${rd.within ? 'within' : 'OUTSIDE'}`, 28)}${p.entered}/${p.stalled}/${p.surfaced}/${p.raids}/${p.exits}/${p.identified}/${p.charges}/${p.collapsed}/${p.collapseKills}${airNote(t, false)}`,
       );
     }
     const where = `${mapId} ${cellName(arr)}`;
