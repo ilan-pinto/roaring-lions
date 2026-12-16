@@ -368,13 +368,35 @@ jobs:
           fi
           pnpm --filter @lions/tools exec tsx src/ci/twin-check.ts --base="${base}"
       # GH-2278 (PR 2214's review, F2): packages/sim/src/sim-epoch.ts's history is append-only. tools/src/ci/epoch-history-check.ts compares
-      # its `// History.` lines with merge-base(PR base, HEAD), which the twin check above has already fetched, and fails when a line the
-      # base has was changed or removed; appended lines pass. Not limited to pull requests on purpose: on a push there is no base, and the
+      # its `// History.` words with merge-base(PR base, HEAD), which the twin check above has already fetched, and fails when a word the
+      # base has was changed, moved or removed; appended text and re-wrapped lines pass (GH-2570). Not limited to pull requests on purpose: on a push there is no base, and the
       # step says so in a notice rather than passing silently. Tested by tools/src/ci/epoch-history-check.test.ts, on a real git repository.
+      # GH-2570: it runs the BASE's copy of the checker, never the workspace's. When dev moves during the run the GH-1939 fallback checks
+      # out the PR head, and a branch cut before PR 2319 has no checker in its tree (ERR_MODULE_NOT_FOUND took nine approved PRs red); a
+      # branch could also weaken its own copy. The copy is written beside the original so its own REPO_ROOT (three levels up) still holds,
+      # and the checker imports only node: modules (pinned by its test), so the one file runs alone. A base with no checker yet (main
+      # before the promotion that brings it) falls back to the workspace copy, out loud; with neither, a notice and nothing to check.
       - name: Epoch history (append-only)
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: pnpm --filter @lions/tools exec tsx src/ci/epoch-history-check.ts --base="${BASE_REF:+origin/${BASE_REF}}"
+        run: |
+          checker=tools/src/ci/epoch-history-check.ts
+          copy=tools/src/ci/.epoch-history-check.run.ts
+          trap 'rm -f "$copy"' EXIT
+          mkdir -p "$(dirname "$copy")"
+          base="${BASE_REF:+origin/${BASE_REF}}"
+          if [ -n "$base" ] && git cat-file -e "${base}:${checker}" 2>/dev/null; then
+            git show "${base}:${checker}" > "$copy"
+            echo "[epoch-history] running the checker from ${base}"
+          elif [ -f "$checker" ]; then
+            [ -n "$base" ] && echo "::notice::epoch history: ${base} has no ${checker} yet, so this pull request's own copy runs"
+            cp "$checker" "$copy"
+            echo "[epoch-history] running the checker from the workspace"
+          else
+            echo "::notice::epoch history check skipped: neither ${base:-the base} nor this tree has ${checker}, so there is nothing to check with"
+            exit 0
+          fi
+          pnpm --filter @lions/tools exec tsx src/ci/.epoch-history-check.run.ts --base="$base"
 
   # `pnpm test`, split by vitest's own --shard over the file list. N is the length of the matrix list below (and nothing
   # else: the shard spec reads `strategy.job-total`). To compare N=3/4/6, change only that list and compare the slowest
