@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["When the server stops answering, a purchase on your account now fails after a few seconds and can be retried, instead of waiting forever."]
+}
