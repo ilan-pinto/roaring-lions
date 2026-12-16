@@ -44,8 +44,8 @@ export const LIST_PAGE = 1000;
 /** GH-2310: the LIVE tombstones (their member row still there, and not already queued this run) the scan acts on in a run at most:
  *  one get each, and at most one put or delete. Most tombstones are dead (kept for `gone`) and cost the scan no KV operation; a live
  *  one costs two. 180, the most a run's two pages of 90 could hold, so the run's KV bounds are the ones PR 2302 stated: the widening buys
- *  reach over dead tombstones, never more KV work a run. A page that meets this cap, or `RECONCILE_PER_RUN`, is CUT where the scan
- *  stopped (`scanTombstones`), so the cursor still moves past what was acted on. */
+ *  reach over dead tombstones, never more KV work a run. A page that meets this cap, or `RECONCILE_PER_RUN`, is MARKED where the
+ *  scan stopped (`scanTombstones`), so the cursor still moves past what was acted on. */
 export const SCAN_LIVE_MAX = 180;
 /** Tombstones acted on (pruned or queued for deletion) per run at most. Pruning costs no D1 query, so this cap bounds it. */
 export const RECONCILE_PER_RUN = 40;
@@ -170,6 +170,27 @@ interface Scan { due: Due[]; pruned: string[]; refreshed: string[]; save: (settl
 
 const FINISHED = Symbol('finished');
 
+/** GH-2310: the saved cursor. A plain KV cursor (the start of the next page), or a MARK, `{"from": cursor or null, "after": key}`: the
+ *  page that starts at `from` (null: the listing's start), whose keys up to `after` an earlier run judged. A plain cursor is never JSON
+ *  that opens with `{"from"` (KV's cursors are opaque tokens; `memoryKV`'s are key names), and nothing else writes the key. */
+function readMark(saved: string | null): { from?: string; after?: string } {
+  if (saved?.startsWith('{"from"') === true) {
+    try {
+      const v = JSON.parse(saved) as { from?: unknown; after?: unknown };
+      if (typeof v.after === 'string' && (v.from === null || typeof v.from === 'string')) return { from: v.from ?? undefined, after: v.after };
+    } catch {
+      // not a mark: read as a plain cursor, as before
+    }
+  }
+  return { from: saved ?? undefined };
+}
+
+/** What to save for the page that starts at `from`, judged up to the key `after`: a mark, or with nothing judged on it, its start. */
+function markOf(from: string | undefined, after: string | undefined): string | typeof FINISHED {
+  if (after !== undefined) return JSON.stringify({ from: from ?? null, after });
+  return from ?? FINISHED; // the listing's start: the same as a finished listing, read from the top
+}
+
 /** Reads up to `RECONCILE_PAGES` pages of tombstones from the saved cursor, prunes a tombstone whose deletion a later sign-in cancelled,
  *  and queues each member whose deletion a tombstone records (up to `room`, skipping ids in `known`). Most tombstones are DEAD ones, kept
  *  for `gone` after their member is deleted, so a page can find nothing: the scan is RESUMABLE through `RECONCILE_CURSOR_KEY` (not under
@@ -178,10 +199,11 @@ const FINISHED = Symbol('finished');
  *  page is not pinned by it.
  *
  *  GH-2310: a page is `LIST_PAGE` keys, and the scan stops at `SCAN_LIVE_MAX` live tombstones or `RECONCILE_PER_RUN` acted on. A page it
- *  stops on is CUT: the same cursor is listed again for just the keys before the first live member it did not act on, and that shorter
- *  page's cursor becomes the page's `next`, so the cursor passes what was acted on and the rest is read next run. One more `list`, no D1
- *  statement. If the second listing does not return exactly those keys (a key written or expired in between), the page is not passed at
- *  all and is read again whole: the cursor never passes a key the select did not judge.
+ *  stops on is MARKED: the cursor saved is the page's own start with the name of the last key judged on it (`{ from, after }`), and the
+ *  next run lists that page again and skips every key up to that name (KV lists keys in byte order). So the cursor passes what was
+ *  acted on, and the rest is read next run, with no second `list` and no D1 statement. A key deleted or expired meanwhile changes
+ *  nothing (the security review of this PR: a second listing to cut the page, as first written, failed whenever the scan had pruned a key
+ *  before the cut, or a key had just expired, and the page then stayed pinned behind a full queue).
  *
  *  GH-2310: a member in `recorded` (a recorded member confirmed owed this run, GH-1530) is passed over: the record queues its retry and
  *  refreshes its tombstone, it never joins the shared batch, and it settles its page (B1b). Queued from here it only took the queue's room, so on
@@ -193,8 +215,8 @@ async function scanTombstones(
   const due: Due[] = [];
   const pruned: string[] = [];
   const refreshed: string[] = [];
-  // Each page read to its end (or to its cut): the cursor after it, and every member queued from it (or found on it already queued, in
-  // `known`).
+  // Each page read to its end (or to where the scan stopped on it): the cursor after it, and every member queued from it (or found on it
+  // already queued, in `known`).
   const pages: { next: string | typeof FINISHED; ids: string[] }[] = [];
   let acted = 0;
   let live = 0;
@@ -202,14 +224,21 @@ async function scanTombstones(
   // this read sees yesterday's `save()`; an invocation within a minute of the last (a retry, a manual trigger) may read the cursor before
   // it, or the key it deleted. That only re-reads pages already read: their deletions are guarded and idempotent, and nothing is skipped.
   const saved = await kv.get(RECONCILE_CURSOR_KEY);
-  let cursor: string | undefined = saved ?? undefined;
+  const mark = readMark(saved);
+  let cursor: string | undefined = mark.from;
+  /** The last key judged on the first page by an earlier run (GH-2310): that page's keys up to it are skipped. */
+  let after: string | undefined = mark.after;
   // GH-2275 (the re-review's B1): the scan reads on when the queue is full. A member it has no room to queue has its tombstone re-put
   // with a fresh `TOMB_TTL_S` and its page is passed: the listing comes back to it at its next wrap, inside those 90 days on a listing
   // the scan wraps in 45 runs or fewer (the wrap limit, `accountCron`). So a full queue (stuck members and the ones waiting on them) no
   // longer stops the scan reaching an owed tombstone further down the listing.
   for (let read = 0; read < RECONCILE_PAGES && acted < RECONCILE_PER_RUN; read++) {
     const page = await kv.list({ prefix: 'tomb:', cursor, limit: LIST_PAGE });
-    const hashes = page.keys.map((k) => k.name.slice('tomb:'.length));
+    const skip = after;
+    after = undefined;
+    // `tomb:` keys are `'tomb:' + id_hash`, hex, so JavaScript's string order is KV's byte order here.
+    const keys = skip === undefined ? page.keys : page.keys.filter((k) => k.name > skip);
+    const hashes = keys.map((k) => k.name.slice('tomb:'.length));
     const ids: string[] = [];
     /** The live members on this page the scan did not act on, the first the one it stopped at: set when it stopped on this page. */
     let unacted: { id: string; id_hash: string }[] | undefined;
@@ -221,7 +250,7 @@ async function scanTombstones(
         .prepare('SELECT id, id_hash, last_seen_day FROM member WHERE id_hash IN (SELECT value FROM json_each(?1)) ORDER BY id_hash')
         .bind(JSON.stringify(hashes))
         .all<{ id: string; id_hash: string; last_seen_day: number }>();
-      // In LISTING order, not the select's: the cut below is a place on the listing, so every member before it must be one the scan has
+      // In LISTING order, not the select's: the mark below is a place on the listing, so every member before it must be one the scan has
       // judged. (SQLite's `ORDER BY id_hash` agrees with KV's byte order for hex keys; this does not rely on it.)
       const rows = [...found.results].sort((a, b) => (place.get(a.id_hash) ?? 0) - (place.get(b.id_hash) ?? 0));
       for (const [i, m] of rows.entries()) {
@@ -259,7 +288,7 @@ async function scanTombstones(
             // Not counted against `RECONCILE_PER_RUN` (the PR 2302 re-review, B1a): that cap is on what a run QUEUES. Counted, a page with
             // more than 40 owed members behind a full queue refreshed the same first 40 every run and stopped there, so the rest of it
             // expired on day 90. Uncounted, the scan refreshes the owed members it reaches, up to `SCAN_LIVE_MAX` (GH-2310), and passes
-            // them; a page with more is cut after them, so the next run refreshes the next ones.
+            // them; a page with more is marked after them, so the next run refreshes the next ones.
             acted--;
             try {
               await kv.put('tomb:' + m.id_hash, raw, { expirationTtl: TOMB_TTL_S }); // as read: no room, so kept alive to the next wrap
@@ -276,15 +305,12 @@ async function scanTombstones(
       }
     }
     if (unacted !== undefined) {
-      // GH-2310: the cut. Keep the keys before the member the scan stopped at: every one of them was judged, dead or acted on (the rows
-      // are in listing order, so a member already queued that sits before it has already been added to `ids`).
-      const cut = place.get(unacted[0]?.id_hash ?? '') ?? 0;
-      if (cut > 0) {
-        const head = await kv.list({ prefix: 'tomb:', cursor, limit: cut });
-        if (head.keys.length === cut && head.keys.every((k, j) => k.name === page.keys[j]?.name)) {
-          pages.push({ next: head.list_complete || head.cursor === undefined ? FINISHED : head.cursor, ids });
-        }
-      }
+      // GH-2310: the mark. Every key before the member the scan stopped at was judged, dead or acted on (the rows are in listing order,
+      // so a member already queued that sits before it is already in `ids`): this page from its start, skipping up to the last of them.
+      // A stop at a page's first key (only on the second page: a run acts on the first live member it meets) marks nothing: that page's
+      // start, which is where the first page's `next` already put the cursor.
+      const stop = place.get(unacted[0]?.id_hash ?? '') ?? 0;
+      pages.push({ next: markOf(cursor, keys[stop - 1]?.name), ids });
       break;
     }
     const last = page.list_complete || page.cursor === undefined;
@@ -494,10 +520,10 @@ async function settleRecords(
  *  listing the scan wraps inside 90 days, the limit every owed tombstone has always rested on (PR 1540): a tombstone the scan has not
  *  reached yet, and that no record, carry or idle find refreshes, lives only if the listing wraps inside its 90 days. GH-2310, THE WRAP
  *  LIMIT IN DAYS: a run passes two pages of `LIST_PAGE` (1,000) keys, or at least 40 live tombstones (`SCAN_LIVE_MAX` and
- *  `RECONCILE_PER_RUN`, the page cut where it stopped), so with the cursor never waiting a wrap takes at most `keys / 2,000 + live / 40`
+ *  `RECONCILE_PER_RUN`, the page marked where it stopped), so with the cursor never waiting a wrap takes at most `keys / 2,000 + live / 40`
  *  runs, every other day: inside 90 days while that is 45 or fewer, 90,000 tombstones with no live ones (8,100 at pages of 90). A cursor
  *  waiting on a page slows the wrap further. The grid's listing is 270 keys; the wrap-limit test pins both sides of 90,000. The price is
- *  a run's KV work: at most 838 operations and 328 puts by construction (633 and 284 measured), under 1,000 with the main pass's D1
+ *  a run's KV work: at most 837 operations and 328 puts by construction (632 and 284 measured), under 1,000 with the main pass's D1
  *  statements, and a third of the Free plan's 1,000 KV writes a day. */
 export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<number> {
   let failure: unknown;
@@ -712,7 +738,10 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
   // deletion the route cancelled meanwhile (its tombstone dropped) stays cancelled (N2), and a newer tombstone from the route keeps its
   // own value. What remains is KV's lack of a conditional put, the GH-1534 class.
   const gone = committed ? new Set(batch.map((d) => d.idHash)) : new Set<string>();
-  for (const d of [...queue, ...overflow, ...owedRecorded.filter((o) => state.failing[o.idHash] !== undefined)]) {
+  // Every recorded member `settleRecords` confirmed owed, still on the record or not (GH-2310): the scan passes over them now, so one
+  // the cap pushed off the record this run is refreshed here, and carried below. One whose retry committed is in `gone`; one whose
+  // deletion the scan found cancelled has no tombstone left to re-put.
+  for (const d of [...queue, ...overflow, ...owedRecorded]) {
     if (gone.has(d.idHash) || refreshed.has(d.idHash)) continue;
     refreshed.add(d.idHash);
     try {
@@ -734,6 +763,11 @@ export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<
     const owedOn = (d: Due): boolean => !d.tombFresh && !gone.has(d.idHash) && state.failing[d.idHash] === undefined;
     for (const d of [...queue, ...overflow]) if (!fromScan.has(d.idHash) && owedOn(d)) next.set(d.idHash, d.id);
     for (const h of carryKept) if (!next.has(h)) next.set(h, '');
+    // GH-2310 (the security review): a recorded member confirmed owed that the cap pushed off the record this run, after the carry's own
+    // (the re-review: ahead of them, a carried member whose read failed could fall past 40) and before the scan's new ones. The scan passed
+    // over it as recorded, so only the carry brings it back (before this PR the scan had queued it, and the carry took it from the queue).
+    // Confirmed owed, it was passed over by the scan, so it cannot have been pruned this run.
+    for (const d of owedRecorded) if (owedOn(d)) next.set(d.idHash, d.id);
     for (const d of queue) if (fromScan.has(d.idHash) && owedOn(d)) next.set(d.idHash, d.id);
     const carried = [...next].slice(0, DUE_MEMBERS_MAX);
     if (carried.length > 0) await kv.put(CARRY_KEY, JSON.stringify(carried.map(([h]) => h)), { expirationTtl: BATCH_FAIL_TTL_S });
