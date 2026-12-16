@@ -121,8 +121,10 @@ describe('the skirmish disposer removes only its own nodes (GH-2521)', () => {
     const winner = document.createElement('section');
     stage.appendChild(winner);
     const dispose = showSkirmish(stage, { maps: versusMaps(), playComputer: vi.fn(async () => 'armed-token'), callsign: () => '', navigate: vi.fn(), back: '/' });
+    const after = document.createElement('section');
+    stage.appendChild(after); // a node put after it, so "remove the last child" is not mistaken for "remove its own"
     expect(stage.querySelector('.rl-menu--skirmish')).not.toBeNull();
     dispose();
-    expect([...stage.children]).toEqual([winner]);
+    expect([...stage.children]).toEqual([winner, after]);
   });
 });

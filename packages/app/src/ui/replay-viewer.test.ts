@@ -677,6 +677,19 @@ describe('the disposer removes only its own nodes (GH-2521)', () => {
     expect(bar()).toBeNull();
   });
 
+  it('a boot that fails after the page was left puts nothing back', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const r = rig({ failBoot: true });
+    const winner = sibling(r.host);
+    const dispose = showReplayViewer(r.host, r.deps);
+    dispose(); // the router's stale path: disposed before the boot has settled
+    await settle();
+    const warned = warn.mock.calls.length;
+    warn.mockRestore();
+    expect([...r.host.children]).toEqual([winner]);
+    expect(warned).toBe(0);
+  });
+
   it('a battlefield that could not be shown: the winner stays, the notice it put back goes', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const r = rig({ failBoot: true });
