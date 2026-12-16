@@ -407,6 +407,12 @@ binding.
   its tab's outbox key only when it is that member's (or the old unowned shape).
 - **Privacy and telemetry.** The page at `/privacy` lists the A2 data (A2-32). Telemetry and the feedback context carry
   neither the public id nor the device id (`account/unlinked.test.ts`, A1-10 extended).
+- **Audit gate B6 cannot be checked from this repository** (GH-2589). GH-205's "done means" asks that "gate B6 passes", and
+  cites the audit of 15 Nov 2026 in `_coord/audit-2026-11-15/roadmap-80.md`. That file is not in this repository or in its
+  git history (searched on 16 Dec 2026), so nobody here can say what B6 asks. The `B6` at
+  `docs/superpowers/plans/2026-12-04-commercial-readiness-plan.md` is a different item, the replay viewer. Do not cite
+  B6 as passed or failed: ask the manager, who routes it to the lead, for the gate's text first. GH-2565's ledger gaps design
+  (row L7) records the same finding.
 
 ## Accounts A1: bindings, the switch and the runbook (GH-1075)
 
