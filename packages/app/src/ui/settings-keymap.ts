@@ -59,6 +59,18 @@ export interface KeymapDeps {
 
 const CONFLICT_HINT_MS = 2000;
 
+/**
+ * `KeyboardEvent.key` values that are never a binding on their own (GH-2561): the modifiers and locks, and the
+ * composing or unknown keys (`Dead` is the first half of an accented letter, `Process` an IME step, `Unidentified` a
+ * key the browser cannot name). The capture passes over them and binds the next real key. The modifier names are the
+ * UI Events spec's, including the legacy ones some browsers still send (`OS`, `Super`, `Hyper`).
+ */
+const NOT_A_BINDING: ReadonlySet<string> = new Set([
+  'Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'Super', 'Hyper', 'Fn', 'FnLock',
+  'CapsLock', 'NumLock', 'ScrollLock', 'Symbol', 'SymbolLock',
+  'Dead', 'Process', 'Compose', 'Unidentified',
+]);
+
 export function keymapRows(deps: { bindings(): Bindings; set(next: Bindings): void }): KeymapDeps {
   /** Cancels whichever capture is currently armed, if any. Set when a
    *  capture starts, cleared when it resolves (a key lands or Escape
@@ -144,6 +156,11 @@ export function keymapRows(deps: { bindings(): Bindings; set(next: Bindings): vo
             // -- a running battlefield's keydown listener is exactly that.
             ev.stopPropagation();
             ev.stopImmediatePropagation();
+            // GH-2561: a key that is only a modifier or a composing step (Shift on the way to Shift+H, Control on the
+            // way to Ctrl+B, a dead key on AZERTY or German layouts) is swallowed and the capture stays armed for the
+            // real key. Bound, it made every Ctrl press select the whole force. Not a refusal: that would name the
+            // row's own action as the key's holder.
+            if (NOT_A_BINDING.has(ev.key)) return;
             window.removeEventListener('keydown', capture, true);
             cancelPending = null;
             if (ev.key === 'Escape') {

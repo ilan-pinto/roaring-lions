@@ -14,6 +14,7 @@
  * the sheet needs a non-default light, and says so in `proves`).
  */
 import { captureScript, type Scenario } from '../golden-diff/capture-protocol';
+import { frameClockAdvanceStatements, frameClockSettleStatements } from '../golden-diff/frame-clock';
 
 /** The plan bar a frame is evidence for (GH-2057's four bars, (a) to (d)). */
 export type PlanBar = 'a-lead-sheet' | 'b-three-seconds' | 'c-value' | 'd-one-look';
@@ -140,9 +141,9 @@ export function demolitionStatements(box: DemolitionBox): string {
     `const alive = () => ids.filter((i) => s.structures.alive[i] === 1).length; ` +
     `const standing = () => ids.filter((i) => s.structures.alive[i] !== 1 && (r.buildingMeshIdleEntities.has(i) || r.structureInstances.hasIdle(i))).length; ` +
     `const aliveBefore = alive(); for (const i of ids) s.debugDestroyStructure(i); L.step(1); const aliveAfter = alive(); ` +
-    `for (let k = 0; k < 100; k++) r.frame(1, 50); ` +
+    `${frameClockSettleStatements(100, 50)} ` +
     `let waitedMs = 0; while (standing() > 0 && waitedMs < 20000) { await new Promise((res) => setTimeout(res, 100)); waitedMs += 100; r.frame(1, 50); } ` +
-    `for (let k = 0; k < 100; k++) r.frame(1, 50); ` +
+    `${frameClockSettleStatements(100, 50)} ` +
     `const at = (i) => ({ type: s.structureTypes[s.structures.typeIdx[i]].id, x: Math.round(s.structures.cx[i] / 655.36) / 100, y: Math.round(s.structures.cy[i] / 655.36) / 100 }); ` +
     `const near = []; for (let i = 0; i < s.structureCount; i++) { if (ids.includes(i) || s.structures.alive[i] !== 1) continue; const x = s.structures.cx[i] / 65536, y = s.structures.cy[i] / 65536; ` +
     `if (x >= ${box.minX} - 10 && x <= ${box.maxX} + 10 && y >= ${box.minY} - 10 && y <= ${box.maxY} + 10) near.push(i); } ` +
@@ -291,12 +292,9 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
           FIRE_HOOK_STATEMENTS,
           // The advance to the capture tick is done HERE, frame by frame, and not by the generic `step(n)`: `step(n)` runs n sim ticks
           // and renders ONE frame, so every flash the fight spawned is still at age 0 when it is photographed, and a full pool of
-          // eight lights admits no later flash (flash-light.ts). That is the six bloom discs the Metal run saw. Here the frame clock
-          // runs with the sim clock (5 ticks, then 250 ms of frames; the last 10 ticks one by one, 50 ms each), as the shipped loop does.
-          '{ const L = window.__lions; const T = ' +
-            String(FIREFIGHT_TICK) +
-            '; while (L.sim.tickCount < T - 10) { L.step(Math.min(5, T - 10 - L.sim.tickCount)); L.renderer.frame(1, 250); } ' +
-            'while (L.sim.tickCount < T) { L.step(1); L.renderer.frame(1, 50); } }',
+          // eight lights admits no later flash (flash-light.ts). That is the six bloom discs the Metal run saw. The gate's one helper
+          // runs the frame clock with the sim clock, as the shipped loop does (GH-2258: it was written inline here until then).
+          frameClockAdvanceStatements(FIREFIGHT_TICK),
         ],
       },
     },

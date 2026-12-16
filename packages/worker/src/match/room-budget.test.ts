@@ -121,6 +121,74 @@ describe('admitRoom', () => {
   });
 });
 
+describe('a fail-open admission is never refunded (GH-2457)', () => {
+  const ipCountOf = (d: ReturnType<typeof db>): number => (d.raw.prepare('SELECT n FROM rate_day WHERE scope = ?').get(ROOM_IP_SCOPE) as { n: number } | undefined)?.n ?? 0;
+  /** The real in-memory database, with a switch that makes `prepare` throw, and a hook that fires on every bind. */
+  function flaky(d: ReturnType<typeof db>, onBind?: (scope: unknown, sql: string) => void) {
+    const state = { down: false };
+    const wrapped = {
+      prepare: (sql: string) => {
+        if (state.down) throw new Error('d1 down');
+        const st = d.prepare(sql);
+        return { ...st, bind: (...a: unknown[]) => { onBind?.(a[0], sql); return st.bind(...a); } };
+      },
+      batch: d.batch.bind(d),
+    } as unknown as D1Like;
+    return { wrapped, state };
+  }
+
+  it('a counted room, then a fail-open admission (prepare throws): the second one\'s refund leaves the day count at 1', async () => {
+    const d = db();
+    const f = flaky(d);
+    const env = { ACCOUNTS: f.wrapped, ROOM_DAY_CAP: '5' };
+    const first = await admitRoom(env, 'friend', NOW);
+    expect(first.ticket.total).toBe(true);
+    f.state.down = true;
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const open = await admitRoom(env, 'friend', NOW);
+    spy.mockRestore();
+    expect(open.ok).toBe(true);
+    expect(open.ticket).toEqual({ ip: null, total: false });
+    f.state.down = false;
+    await refundRoom(env, open.ticket, NOW);
+    expect(countOf(d)).toBe(1);
+  });
+
+  it('a timed-out admission likewise: its refund leaves the day count at 1', async () => {
+    vi.useFakeTimers();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const d = db();
+    expect((await admitRoom({ ACCOUNTS: d, ROOM_DAY_CAP: '5' }, 'friend', NOW)).ticket.total).toBe(true);
+    const hung = { prepare: () => ({ bind: () => ({ first: () => new Promise(() => undefined), run: () => new Promise(() => undefined) }) }) } as unknown as D1Like;
+    const p = admitRoom({ ACCOUNTS: hung, ROOM_DAY_CAP: '5' }, 'friend', NOW);
+    await vi.advanceTimersByTimeAsync(ROOM_BUDGET_TIMEOUT_MS + 1);
+    const open = await p;
+    vi.useRealTimers();
+    spy.mockRestore();
+    expect(open.ok).toBe(true);
+    await refundRoom({ ACCOUNTS: d }, open.ticket, NOW);
+    expect(countOf(d)).toBe(1);
+  });
+
+  it('the address counted and the total then thrown: the address count is back at its prior value, and the room is admitted holding nothing', async () => {
+    const d = db();
+    let thrown = false;
+    const f = flaky(d, (scope) => { if (scope === ROOM_BUDGET_SCOPE && !thrown) { thrown = true; throw new Error('d1 down'); } });   // once, exactly between the two bumps: the give-back that follows goes through
+    const env = { ACCOUNTS: f.wrapped, TICKET_SECRET: 'secret', ROOM_DAY_CAP: '5' };
+    const prior = await admitRoom({ ACCOUNTS: d, TICKET_SECRET: 'secret', ROOM_DAY_CAP: '5' }, 'friend', NOW, '203.0.113.9');
+    expect(prior.ticket.ip).not.toBeNull();
+    expect(ipCountOf(d)).toBe(1);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const open = await admitRoom(env, 'friend', NOW, '203.0.113.9');
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+    expect(open).toEqual({ ok: true, ticket: { ip: null, total: false } });
+    expect(thrown).toBe(true);
+    expect(ipCountOf(d)).toBe(1);
+    expect(countOf(d)).toBe(1);
+  });
+});
+
 describe('POST /api/match with the breaker', () => {
   function world(cap: string) {
     const created: string[] = [];

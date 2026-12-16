@@ -1,0 +1,6 @@
+{
+  "$comment": "GH-2493: an internal memory bound with no visible effect; the gate asks for a line, and the lead may strike it.",
+  "units": [],
+  "rules": [],
+  "fixes": ["Staying signed in for a long session no longer uses a little more memory with every win."]
+}

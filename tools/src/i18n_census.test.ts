@@ -121,5 +121,7 @@ describe('GH-2283: the en.json census', () => {
     const all = Object.values(green.byClass).flat();
     expect(all.length).toBe(green.total);
     expect(new Set(all).size).toBe(green.total);
-  });
+    // It reads the whole catalogue and every app source, then runs the census twice: about 6 s on a laptop and 8 s on CI,
+    // past vitest's 5 s default.
+  }, 60_000);
 });
