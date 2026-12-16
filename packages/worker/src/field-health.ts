@@ -31,7 +31,9 @@ function where(f: StatsFilter): { sql: string; args: unknown[] } {
   return { sql: parts.join(' AND '), args };
 }
 
-/** The most rows a panel reads; the page says so when it was reached. */
+/** The most rows a panel reads; the page says so when it was reached. Each capped read takes the NEWEST rows (GH-2528):
+ *  ordered by the event's own `t`, the column the window filters on (ingest caps it at receipt), so newest means the same
+ *  thing as the window does. A batch row has no other time of its own: its `received_at` is the batch's. */
 export const HEALTH_ROW_CAP = 20_000;
 
 interface PayloadRow {
@@ -48,7 +50,7 @@ function parse(row: PayloadRow): Record<string, unknown> | null {
   }
 }
 
-export async function fieldHealth(db: D1Like, f: StatsFilter) {
+export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_CAP) {
   const w = where(f);
   const counts = await db
     .prepare(
@@ -62,8 +64,8 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
   const crashedSessions = counts?.crashed ?? 0;
 
   const errRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'client_error' LIMIT ${HEALTH_ROW_CAP}`)
-    .bind(...w.args)
+    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'client_error' ORDER BY t DESC LIMIT ?`)
+    .bind(...w.args, cap)
     .all<PayloadRow>();
   const byHash = new Map<string, { hash: string; name: string; message: string; count: number; sessions: Set<string> }>();
   for (const r of errRows.results) {
@@ -71,9 +73,13 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
     if (p === null || typeof p.hash !== 'string') continue;
     let a = byHash.get(p.hash);
     if (!a) {
-      a = { hash: p.hash, name: String(p.name ?? ''), message: String(p.message ?? ''), count: 0, sessions: new Set() };
+      a = { hash: p.hash, name: '', message: '', count: 0, sessions: new Set() };
       byHash.set(p.hash, a);
     }
+    // Rows come newest first, so the last one met is the oldest: its name and message are the ones shown, as when rows came
+    // oldest first (the hash is of the stack alone, so one hash can carry more than one message).
+    a.name = String(p.name ?? '');
+    a.message = String(p.message ?? '');
     a.count++;
     a.sessions.add(r.session);
   }
@@ -83,8 +89,8 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
     .map((a) => ({ hash: a.hash, name: a.name, message: a.message, count: a.count, sessions: a.sessions.size }));
 
   const perfRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'perf_sample' LIMIT ${HEALTH_ROW_CAP}`)
-    .bind(...w.args)
+    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'perf_sample' ORDER BY t DESC LIMIT ?`)
+    .bind(...w.args, cap)
     .all<PayloadRow>();
   const fam = new Map<string, { p50: number[]; p95: number[]; p99: number[]; units: number[]; sessions: Set<string> }>();
   for (const r of perfRows.results) {
@@ -116,8 +122,8 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
     .sort((a, b) => b.samples - a.samples || a.family.localeCompare(b.family));
 
   const bootRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'boot' LIMIT ${HEALTH_ROW_CAP}`)
-    .bind(...w.args)
+    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'boot' ORDER BY t DESC LIMIT ?`)
+    .bind(...w.args, cap)
     .all<PayloadRow>();
   const ttff: number[] = [];
   for (const r of bootRows.results) {
@@ -132,6 +138,6 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
     topErrors,
     frames,
     boot: { n: ttff.length, medianMs: median(ttff), p95Ms: ttff.length === 0 ? null : [...ttff].sort((a, b) => a - b)[Math.min(ttff.length - 1, Math.ceil(0.95 * ttff.length) - 1)] },
-    capped: errRows.results.length >= HEALTH_ROW_CAP || perfRows.results.length >= HEALTH_ROW_CAP || bootRows.results.length >= HEALTH_ROW_CAP,
+    capped: errRows.results.length >= cap || perfRows.results.length >= cap || bootRows.results.length >= cap,
   };
 }
