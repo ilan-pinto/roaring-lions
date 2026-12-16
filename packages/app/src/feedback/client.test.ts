@@ -136,7 +136,11 @@ describe('the send and the probe have a deadline (GH-2518)', () => {
     const signals: AbortSignal[] = [];
     const fetch = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
       const s = init.signal;
-      if (s) { signals.push(s); s.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }
+      if (s) {
+        signals.push(s);
+        if (s.aborted) reject(new DOMException('aborted', 'AbortError'));
+        else s.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }
     }));
     return { fetch, signals };
   };
@@ -177,6 +181,36 @@ describe('the send and the probe have a deadline (GH-2518)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(r.value).toEqual({ kind: 'aborted' });
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a caller that left before the send started is aborted at once, not at the deadline', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    ac.abort();
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch: hanging().fetch, signal: ac.signal }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.value).toEqual({ kind: 'aborted' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a keepalive send (the rating sent on leave) is failed at 30 s but its request is let land, not aborted', async () => {
+    vi.useFakeTimers();
+    const { fetch, signals } = hanging();
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch, keepalive: true }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(r.value).toEqual({ kind: 'failed', status: null });
+    expect(signals[0].aborted).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a 429 whose body never arrives is busy with the default wait, at 30 s', async () => {
+    vi.useFakeTimers();
+    const stalled = vi.fn(async () => new Response(new ReadableStream({ start() { /* never enqueues, never closes */ } }), { status: 429 }));
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch: stalled }));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.value).toEqual({ kind: 'busy', retryAfter: 60 });
   });
 
   it('a 201 whose body never arrives is sent (the note was stored) with no reference, at 30 s', async () => {

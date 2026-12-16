@@ -95,8 +95,9 @@ function droppedOf(v: unknown): Dropped | undefined {
   return out.picture === undefined && out.replay === undefined ? undefined : out;
 }
 
-/** How long a send may take, answer included (GH-2518). Past it the request is aborted and the send is `failed`
- *  with no status, so the form leaves Sending, keeps the draft and offers Retry. */
+/** How long a send may take, answer included (GH-2518). Past it the send is `failed` with no status, so the form
+ *  leaves Sending, keeps the draft and offers Retry, and the request is aborted -- except a `keepalive` one (the
+ *  debrief's rating sent on leave, `ui/feedback-prompt.ts`), which nobody waits on and which is let land. */
 export const FEEDBACK_SEND_DEADLINE_MS = 30_000;
 
 export async function sendFeedback(note: FeedbackNote, d: ClientDeps): Promise<SendResult> {
@@ -110,7 +111,7 @@ export async function sendFeedback(note: FeedbackNote, d: ClientDeps): Promise<S
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<'late'>((resolve) => {
     // Resolved BEFORE the abort: an aborting fetch rejects at once, and the race must be won by the deadline.
-    timer = setTimeout(() => { resolve('late'); ctl.abort(); }, FEEDBACK_SEND_DEADLINE_MS);
+    timer = setTimeout(() => { resolve('late'); if (d.keepalive !== true) ctl.abort(); }, FEEDBACK_SEND_DEADLINE_MS);
   });
   /** A body that does not arrive by the deadline reads as an unreadable one: `{}`. */
   const bodyOf = async (res: Response): Promise<Record<string, unknown>> => {
@@ -167,7 +168,7 @@ export function feedbackOpen(d: Pick<ClientDeps, 'sends' | 'url' | 'fetch'>): Pr
   if (probed === null) {
     const ctl = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Resolved BEFORE the abort, so the deadline wins the race (GH-2518).
+    // GH-2518. The order matches the send's; here either order answers open, since an aborted probe is caught as open.
     const late = new Promise<boolean>((resolve) => {
       timer = setTimeout(() => { resolve(true); ctl.abort(); }, FEEDBACK_PROBE_DEADLINE_MS);
     });
