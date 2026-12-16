@@ -475,6 +475,27 @@ describe('/api/match', () => {
       expect(snapKeys).toEqual(['198.51.100.7', '198.51.100.7']);   // SNAP_LIMIT counted both, by IP
     });
 
+    it('GH-2481: every snapshot answer says cache-control: no-store: the GET success, 401, 403, 429, 405, 413 and the POST', async () => {
+      const { env } = fakeRooms();
+      const auth = `Bearer ${await seatTicket('ABCDEF')}`;
+      const answers: [string, Response][] = [
+        ['GET 200', await handleMatch(snapReq(SNAP, 'GET', auth), env, NOW)],
+        ['POST 201', await handleMatch(snapReq(SNAP, 'POST', auth, { tick: '1200', body: BYTES }), env, NOW)],
+        ['401 no ticket', await handleMatch(snapReq(SNAP, 'GET', null), env, NOW)],
+        ['403 another code', await handleMatch(snapReq(SNAP, 'GET', `Bearer ${await seatTicket('ZZZZZZ')}`), env, NOW)],
+        ['403 an advisor ticket', await handleMatch(snapReq(SNAP, 'GET', `Bearer ${await seatTicket('ABCDEF', { role: 'advisor' })}`), env, NOW)],
+        ['429', await handleMatch(snapReq(SNAP, 'GET', auth), { ...env, SNAP_LIMIT: { limit: async () => ({ success: false }) } } as Env, NOW)],
+        ['405', await handleMatch(snapReq(SNAP, 'PUT', auth), env, NOW)],
+        ['413', await handleMatch(new Request(SNAP, { method: 'POST', headers: { origin: ORIGIN, authorization: auth, 'content-length': String(10_000_000) }, body: BYTES }), env, NOW)],
+      ];
+      expect(answers.map(([k, r]) => [k, r.status])).toEqual([
+        ['GET 200', 200], ['POST 201', 201], ['401 no ticket', 401], ['403 another code', 403], ['403 an advisor ticket', 403], ['429', 429], ['405', 405], ['413', 413],
+      ]);
+      for (const [k, r] of answers) expect([k, r.headers.get('cache-control')]).toEqual([k, 'no-store']);
+      // The room's own headers come through the copy untouched.
+      expect(answers[0]?.[1].headers.get('x-snapshot-tick')).toBe('1200');
+    });
+
     it('a missing or foreign Origin is 403 and no stub is called', async () => {
       const { env, calls } = fakeRooms();
       const auth = `Bearer ${await seatTicket('ABCDEF')}`;

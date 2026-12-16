@@ -26,8 +26,10 @@ const ORIGIN = 'https://roaring-lions.pint12.workers.dev';
  *  payloads, `Bearer` headers), are equal once `inst` is removed from them, so nothing else in today's bytes moved.
  *  GH-2045 (deliberate): the room's create body loses `"kit":"matched","tiers":{},"specials":[]` and every join body loses `"tiers":{},"specials":[]`
  *  (the brigade kit and its claim are gone, so the routes forward neither). The old digest was `d349bf07...b47345`; the two
- *  transcripts, decoded, differ in exactly those keys and nothing else. */
-const TODAY_TRANSCRIPT_SHA256 = 'ba537978232064c2a2b7ea58014090029b40de7b802fc4ff2ac5c207859f802c';
+ *  transcripts, decoded, differ in exactly those keys and nothing else.
+ *  GH-2481 (deliberate): every snapshot answer says `cache-control: no-store`. The old digest was `ba537978...59f802c`; the two
+ *  transcripts differ in exactly three added headers (snapshot POST, snapshot GET, snapshot GET (absent)) and nothing else. */
+const TODAY_TRANSCRIPT_SHA256 = '34406bca7126722856b6b9007579ba1baaede567b0afa8d863ceaf88ee36346b';
 
 interface Call { ns: string; id: string; method: string; url: string; headers: [string, string][]; body: string }
 const hex = (b: ArrayBuffer): string => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
