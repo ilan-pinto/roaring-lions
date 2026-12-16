@@ -81,6 +81,8 @@ export class FakeServer {
   loseResponse = new Set<string>();
   /** Answer this status for the opId, always. */
   failWith = new Map<string, number>();
+  /** The body a `failWith` answer carries for the opId; default `{ error: 'busy' }` for a 409, else `{ error: 'boom' }`. */
+  failBody = new Map<string, unknown>();
   corruptDigest = false;
   spendHold: Promise<void> | null = null;
   /** GH-1680 C10: the member's server-held credits as `GET state` answers them (absent: the flag closed; null: no row yet). */
@@ -142,7 +144,7 @@ export class FakeServer {
       const opId = call.opId;
       if (opId !== undefined) {
         const forced = this.failWith.get(opId);
-        if (forced !== undefined) return fail(forced, { error: forced === 409 ? 'busy' : 'boom' });
+        if (forced !== undefined) return fail(forced, this.failBody.get(opId) ?? { error: forced === 409 ? 'busy' : 'boom' });
         const stored = this.answers.get(opId);
         if (stored !== undefined) return this.reduce(stored as CallResult<T>);
       }

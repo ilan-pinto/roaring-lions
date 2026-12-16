@@ -51,8 +51,9 @@ export const secondsToReset = (now: number): number => Math.max(1, Math.ceil(((d
 
 type BudgetEnv = Pick<Env, 'ACCOUNTS' | 'ROOM_DAY_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_IP_CAP' | 'TICKET_SECRET' | 'STATS_PASSWORD'>;
 
-/** What a counted room holds, so a failed create can give its place back. */
-export interface RoomTicket { ip: string | null }
+/** What a counted room actually holds, so a failed create gives back exactly that and no more (GH-2457): `total` is true only when
+ *  the day's total was bumped, `ip` is the address key only when the address was bumped. A fail-open admission holds neither. */
+export interface RoomTicket { ip: string | null; total: boolean }
 
 /**
  * Counts one room against today and answers whether it may be made, and what to give back if the create then fails.
@@ -60,7 +61,7 @@ export interface RoomTicket { ip: string | null }
  * nothing at the total. The whole thing gives up after `ROOM_BUDGET_TIMEOUT_MS` and admits (a slow database never holds a create).
  */
 export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?: string): Promise<{ ok: boolean; ticket: RoomTicket }> {
-  const none: RoomTicket = { ip: null };
+  const none: RoomTicket = { ip: null, total: false };
   const db = env.ACCOUNTS;
   if (db === undefined) return { ok: true, ticket: none };
   const { cap, publicCap, ipCap } = roomCaps(env);
@@ -71,7 +72,16 @@ export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?
       held = await ipKey(secret, ip, now);
       if (!(await bump(db, ROOM_IP_SCOPE, held, now, ipCap))) return { ok: false, ticket: none };
     }
-    if (await bump(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now, kind === 'public' ? publicCap : cap)) return { ok: true, ticket: { ip: held } };
+    let counted: boolean;
+    try {
+      counted = await bump(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now, kind === 'public' ? publicCap : cap);
+    } catch (e) {
+      // GH-2457: the address was counted and the total threw. Give the address back (best effort), then admit fail-open holding nothing.
+      console.error('room budget: total count failed, room admitted', e instanceof Error ? e.message : String(e));
+      if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now).catch((g: unknown) => console.error('room budget: address give-back failed', g instanceof Error ? g.message : String(g)));
+      return { ok: true, ticket: none };
+    }
+    if (counted) return { ok: true, ticket: { ip: held, total: true } };
     if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now);
     return { ok: false, ticket: none };
   })();
@@ -92,13 +102,13 @@ async function giveBack(db: NonNullable<Env['ACCOUNTS']>, scope: string, key: st
   await db.prepare(GIVE_BACK_SQL).bind(scope, key, dayOf(now)).run();
 }
 
-/** A create that failed after its room was counted (the relay answered an error, or every code was taken) gives both places back.
+/** A create that failed after its room was counted (the relay answered an error, or every code was taken) gives back what it counted: a fail-open admission counted nothing and gives nothing back (GH-2457).
  *  Best effort: a failing database loses at most one place and says so. */
 export async function refundRoom(env: Pick<Env, 'ACCOUNTS'>, t: RoomTicket, now: number): Promise<void> {
   const db = env.ACCOUNTS;
   if (db === undefined) return;
   try {
-    await giveBack(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now);
+    if (t.total) await giveBack(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now);
     if (t.ip !== null) await giveBack(db, ROOM_IP_SCOPE, t.ip, now);
   } catch (e) {
     console.error('room budget: refund failed', e instanceof Error ? e.message : String(e));
