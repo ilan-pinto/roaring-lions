@@ -5,7 +5,8 @@
  *
  * What it mirrors, in the order of the legacy material's `GROUND_BLEND_GLSL`:
  *   1. `wallAlbedo` and `groundUv` as attributes, the world xz from `positionWorld`;
- *   2. five UNCONDITIONAL slot taps, each a ratio to its image's mean, mixed from 1 by its strength;
+ *   2. five UNCONDITIONAL slot taps (`GROUND_SLOTS`: sand, rock, scrub, the grove's orchard floor, knoll), each a ratio to its
+ *      image's mean, mixed from 1 by its strength;
  *   3. control A and B at `worldXZ / uMapSize`; `rlTop = step(wallAlbedo, -0.5)`; a wall takes its rock weight;
  *   4. the height bias and the rescale (`ground-maths.ts`'s `heightBiased`, `rescaleWeights`);
  *   5. the road, BRANCH-FREE: the legacy material skips the block where control B's road distance saturates, and every band is

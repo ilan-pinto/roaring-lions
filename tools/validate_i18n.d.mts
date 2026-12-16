@@ -6,3 +6,4 @@
 // exists only for the test's benefit.
 export function bareStringFailures(file: string, source: string): string[];
 export function walkChromeFiles(root: string): string[];
+export function isMain(metaUrl: string, argv1: string | undefined): boolean;

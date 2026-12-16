@@ -11,6 +11,7 @@
 import { missions } from '@lions/data/content';
 import type { MissionJson, SimEvent } from '@lions/sim';
 import { missionWorld } from '../mission-harness';
+import { firstContactExitCode, probeMissionIds } from './probe-guards';
 
 const arg = (name: string, d: string): string => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? d;
 const SEEDS = arg('seeds', '1,2,3,4,5').split(',').map(Number);
@@ -26,10 +27,12 @@ interface Row {
   loose: string;
   strict: string;
   world: string;
+  /** GH-2456: the world did not build; the row is reported and fails the run. */
+  unbuilt?: true;
 }
 
 const rows: Row[] = [];
-const ids = Object.keys(missions).filter((id) => ONLY.length === 0 || ONLY.includes(id)).sort();
+const ids = probeMissionIds(ONLY, Object.keys(missions));
 for (const id of ids) {
   const mission = (missions as Record<string, MissionJson>)[id];
   const fc = (mission.triggers ?? []).map((t, i) => ({ t, i })).filter(({ t }) => t.on.kind === 'first_contact');
@@ -39,7 +42,7 @@ for (const id of ids) {
     try {
       w = missionWorld(id, {}, seed);
     } catch (e) {
-      rows.push({ mission: id, trigger: '*', seed, tick: null, loose: `world did not build: ${(e as Error).message.slice(0, 80)}`, strict: '', world: '' });
+      rows.push({ mission: id, trigger: '*', seed, tick: null, loose: `world did not build: ${(e as Error).message.slice(0, 80)}`, strict: '', world: '', unbuilt: true });
       continue;
     }
     const { sim, runtime } = w;
@@ -107,5 +110,6 @@ for (const r of rows) console.log(`${r.mission} | ${r.trigger} | ${r.seed} | ${r
 const early = rows.filter((r) => r.tick !== null && r.tick < EARLY);
 const loosely = rows.filter((r) => /^\d+:/.test(r.loose) && Number(r.loose.split(':')[0]) < EARLY);
 const mismatch = rows.filter((r) => r.strict.includes('MISMATCH'));
-console.log(`\n${rows.length} (trigger, seed) rows; ${early.length} fire inside ${EARLY} ticks (${EARLY / 20} s) under the runtime's rule; the LOOSE rule would fire ${loosely.length}; ${mismatch.length} MISMATCH.`);
-process.exitCode = early.length > 0 || mismatch.length > 0 ? 1 : 0;
+const unbuilt = rows.filter((r) => r.unbuilt === true);
+console.log(`\n${rows.length} (trigger, seed) rows; ${early.length} fire inside ${EARLY} ticks (${EARLY / 20} s) under the runtime's rule; the LOOSE rule would fire ${loosely.length}; ${mismatch.length} MISMATCH.${unbuilt.length > 0 ? ` ${unbuilt.length} (mission, seed) world(s) did not build.` : ''}`);
+process.exitCode = firstContactExitCode({ early: early.length, mismatch: mismatch.length, unbuilt: unbuilt.length });

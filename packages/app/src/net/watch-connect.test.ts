@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MatchConfig } from '@lions/net';
 import { WatchRefused, connectWatch, fetchLive, isRunning, keyFromHash, parseLive, type RunningLive } from './watch-connect';
 
@@ -70,6 +70,77 @@ describe('fetchLive', () => {
       expect(err).toBeInstanceOf(WatchRefused);
       expect((err as WatchRefused).status).toBe(status);
     }
+  });
+});
+
+describe('fetchLive: a poll that gets no answer gives up (GH-2524)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  /** A request that never answers, as a real fetch does: it rejects only when its signal aborts. */
+  const hanging = () => {
+    const signals: AbortSignal[] = [];
+    const f = ((_url: string, init?: RequestInit) => new Promise((_, reject) => {
+      const s = init?.signal;
+      if (s) {
+        signals.push(s);
+        if (s.aborted) reject(new DOMException('aborted', 'AbortError'));
+        else s.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }
+    })) as unknown as typeof fetch;
+    return { f, signals };
+  };
+  const settle = <T>(p: Promise<T>) => {
+    const out: { done: boolean; err?: unknown } = { done: false };
+    p.then(() => { out.done = true; }, (e: unknown) => { out.done = true; out.err = e; });
+    return out;
+  };
+  it('is no answer, WatchRefused 0, at 5 s, and its request is aborted', async () => {
+    vi.useFakeTimers();
+    const { f, signals } = hanging();
+    const r = settle(fetchLive({ fetch: f, key: 'k'.repeat(10) }));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.err).toBeInstanceOf(WatchRefused);
+    expect((r.err as WatchRefused).status).toBe(0);
+    expect(signals[0].aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('a request that ignores its signal, or a 200 whose body never arrives, is no answer at 5 s too', async () => {
+    vi.useFakeTimers();
+    const deaf = (() => new Promise(() => {})) as unknown as typeof fetch;
+    const stalled = (async () => new Response(new ReadableStream({ start() { /* never enqueues, never closes */ } }), { status: 200 })) as unknown as typeof fetch;
+    for (const f of [deaf, stalled]) {
+      const r = settle(fetchLive({ fetch: f, key: 'k'.repeat(10) }));
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(r.done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((r.err as WatchRefused).status).toBe(0);
+    }
+  });
+  it('the caller\'s own signal still ends it at once, aborted mid-request or before it starts', async () => {
+    vi.useFakeTimers();
+    const mid = new AbortController();
+    const a = hanging();
+    const r = settle(fetchLive({ fetch: a.f, key: 'k'.repeat(10), signal: mid.signal }));
+    await vi.advanceTimersByTimeAsync(1_000);
+    mid.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((r.err as WatchRefused).status).toBe(0);
+    expect(a.signals[0].aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    const before = new AbortController();
+    before.abort();
+    const b = hanging();
+    const q = settle(fetchLive({ fetch: b.f, key: 'k'.repeat(10), signal: before.signal }));
+    expect(b.signals[0].aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(q.done).toBe(true);
+  });
+
+  it('an answer before the deadline leaves no deadline running', async () => {
+    vi.useFakeTimers();
+    await fetchLive({ fetch: (async () => Response.json(RUNNING)) as unknown as typeof fetch, key: 'k'.repeat(10) });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
