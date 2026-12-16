@@ -250,6 +250,9 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       },
       // R24: a racing slot guard re-reads (the overflow becomes `rejected: cap`) and answers 200, never 409 `cap`.
       retryOnCap: true,
+      // F2: another request for the same device stored its result first (its row took the key): re-run, and the re-read
+      // answers that stored result.
+      lostRace: (err: unknown) => /UNIQUE constraint failed: device_claim\.member_id, device_claim\.device_id/.test(err instanceof Error ? err.message : String(err)),
       before: async (d: D1Like) => {
         const row = await readClaim(d);
         if (row !== null && row.result !== null) storedClaimResult(row.result, memberId, body.deviceId);

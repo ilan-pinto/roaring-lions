@@ -71,6 +71,17 @@ describe('an unreadable stored device_claim result (GH-2515)', () => {
     expect(other.status).toBe(200);
   });
 
+  it('an op answered before its row went bad replays its stored answer, 200: the early read runs after the replay', async () => {
+    const m = await member(JSON.stringify({ wallet: { free: 7, paid: 0 }, campaign: null, slots: [], coupons: [] }));
+    const first = await m.claim(40);
+    expect(first.status).toBe(200);
+    const answered = await first.json();
+    await m.h.db.prepare("UPDATE device_claim SET result = '{' WHERE device_id = ?1").bind(DEVICE).run();
+    const again = await m.claim(40);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(answered);
+  });
+
   it('the 500 is never stored as the op answer: the same op id after the row is repaired answers the stored result', async () => {
     const m = await member('{');
     expect((await m.claim(1)).status).toBe(500);
