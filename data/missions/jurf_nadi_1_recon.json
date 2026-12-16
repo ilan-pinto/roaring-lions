@@ -49,7 +49,7 @@
       "text": "The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not."
     }
   ],
-  "dispatch": "Naharin is closed, the brigade is yours, and on the net you are Ari Actual now. It goes back to the Marj, to the camp quarter north of Beit Sahwan that it took in the first month, and the quarter has filled again.",
+  "dispatch": "Naharin is closed, the brigade is yours, and on the net you are Ari Actual. It goes back to the Marj for the taken who are still out, to the camp quarter north of Beit Sahwan that it took in the first month. The quarter has filled again.",
   "debrief": {
     "victory": {
       "speaker": "idit",
@@ -356,7 +356,7 @@
       "label": "Residents are gathering on the order road",
       "on": {
         "kind": "timer_s",
-        "value": 2
+        "value": 10
       },
       "do": {
         "kind": "withdraw_to",
@@ -371,6 +371,7 @@
     {
       "id": "jn1_gather_south",
       "label": "More residents are gathering further south",
+      "say": { "speaker": "gal", "text": "I have the south crowd on the board. Idit, do they go up as a number now, or once they are through?" },
       "on": {
         "kind": "timer_s",
         "value": 2

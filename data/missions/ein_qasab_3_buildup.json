@@ -9,6 +9,7 @@
   "start_front": "N",
   "briefing": "Below the hamlet the fen is two reed channels with one causeway over them, and every vehicle crosses on it. Hallaq's man on the winter road is in the yard at the causeway head, with the stock barn beside him. Burn the stock, hold the causeway head and take him, and buy feet: a squad wades where wheels cannot. Set foot on the north end of the mill islet and he runs up through the hamlet, so have something on the lip before he does. Reed cells wade out for the camp's door, and while one stands at it the camp builds nothing. Stop him beyond the hamlet, or chase him through it and pay for every shot.",
   "briefing_image": "ui/plates/units/at_team.jpg",
+  "aftermath": "Idit wanted the column on the north road that night, while Hallaq's yard was still full. \"When the water goes down,\" Shai said. \"Not before.\" She marked the yard and did not ask again. The village came first.",
   "debrief": {
     "victory": {
       "speaker": "shai",

@@ -115,6 +115,6 @@
       "label": "Battery displaces onto the square",
       "on": { "kind": "casualties_pct", "value": 40 },
       "do": { "kind": "withdraw_to", "group": "tube", "to": "village_square" },
-      "say": { "speaker": "net", "text": "Battery is displacing onto the village square. It will not be where the drone last had it and it still reaches both gates." } }
+      "say": { "speaker": "net", "text": "Three reports the battery displacing onto the village square. It will not be where the drone last had it, and it still reaches both gates." } }
   ]
 }

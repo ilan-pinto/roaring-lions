@@ -92,7 +92,7 @@
       "say": { "speaker": "shai", "text": "Charge squad in the lanes, and your engineers are the only thing on this map that has to stand still. Cover them or move them." } }
   ],
   "debrief": {
-    "victory": { "speaker": "idit", "text": "All four, and the file on this district closes tonight. Taking the man never stopped any of it — the ground was the thing he was, and there is none of it left under here now." },
+    "victory": { "speaker": "idit", "text": "All four, and the file on this district closes tonight. Taking the man never stopped any of it — the ground was the thing he was. The stock in those routes came in along the road east, and I am opening a file on whoever sent it: FERRY." },
     "defeat": { "speaker": "shai", "text": "We are going home with the work under that village unfinished. Whatever is still open down there works tomorrow the way it worked yesterday." }
   },
   "aftermath": "Six routes under the junction, and by morning none of them went anywhere. The brigades went home in the spring, and one battalion stayed on the Cut. The Marj was quiet until the autumn."

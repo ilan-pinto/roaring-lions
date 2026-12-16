@@ -10,6 +10,7 @@
   "briefing": "With the fords under water, the corridor's traffic has come down to two causeways over the marsh, and a truck on one cannot leave it. Four people who carry the loads are out there, two on the south causeway and two in the hamlet yard. Put the sniper on the west ridge and identify four positions covering the causeways, then get three carriers to the refuge before the next load moves. Keep the drone off the east crest, where a gun truck owns the sky out to eleven tiles. Wheels reach them fastest and drive past whatever lies in the reeds; on foot is slower and spends men the picture needs. Every round into those reeds is billed where it lands, and the carriers stand beside them.",
   "briefing_image": "ui/plates/units/sniper_team.jpg",
   "dispatch": "The rains came the week after the cattle track, and both fords went under. Jubran Hallaq does not stop for weather. His loads went down to the old marsh causeways, and where a truck cannot go, the people beside the marsh carry them.",
+  "aftermath": "Gal asked whether the carriers went into the count. \"The count is the first week,\" Idit said. \"These are the ones we reached.\" The number at the top of the board stayed where it had been since the Marj.",
   "debrief": {
     "victory": {
       "speaker": "idit",

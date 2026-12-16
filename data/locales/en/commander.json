@@ -5,7 +5,7 @@
     },
     "3": {
       "rank": "Major",
-      "promotion_line": "Third star. Nobody said promotion — they handed him a wider map and a longer list of towns."
+      "promotion_line": "Third star. Nobody said promotion — they handed him a wider map and a battalion he already knew by voice, and he told its company commanders to bring him anything they heard at night. The Marj's names stayed on the board."
     },
     "4": {
       "rank": "Lieutenant Colonel",
@@ -36,7 +36,7 @@
   "src": {
     "ranks.2.rank": "2e786c48",
     "ranks.3.rank": "2bc58fcc",
-    "ranks.3.promotion_line": "da9af8e0",
+    "ranks.3.promotion_line": "73ae8d76",
     "ranks.4.rank": "233d348c",
     "ranks.4.promotion_line": "e1798c15",
     "ranks.5.rank": "02577777",

@@ -32,7 +32,7 @@
   "objectives": [
     { "id": "find_the_crew", "type": "locate", "primary": true, "target": "da_diggers",
       "text": "Find the crew working the western route",
-      "say": { "speaker": "idit", "text": "That is the crew, and they are still working. Nobody has told them to stop, and the man who would have is in a cell at brigade." } },
+      "say": { "speaker": "idit", "text": "That is the crew, and they are still working. Nobody has told them to stop, and the man who would have is answering questions at brigade." } },
     { "id": "bring_down_the_west", "type": "collapse", "primary": true, "target": "da_west", "seconds": 240,
       "text": "Collapse the western route inside four minutes",
       "say": { "speaker": "shai", "text": "West route down. One of six, and the other five are on a piece of paper that has never been checked against the ground." },
@@ -81,7 +81,7 @@
       "say": { "speaker": "idit", "text": "There is a section in the bed behind you. That watercourse is not dead ground for them — it is a road, and it is theirs." } }
   ],
   "debrief": {
-    "victory": { "speaker": "shai", "text": "One route down and the crew with it. Five more on a sheet of paper written by a man who has been in a cell for a week." },
+    "victory": { "speaker": "shai", "text": "One route down and the crew with it. Five more on a sheet of paper written by a man who is answering questions at brigade." },
     "defeat": { "speaker": "idit", "text": "Not today. Whatever we leave open in the west goes on growing, and nobody is going to tell that crew to stop." }
   }
 }

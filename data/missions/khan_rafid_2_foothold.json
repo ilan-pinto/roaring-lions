@@ -108,6 +108,7 @@
       "do": { "kind": "spawn", "units": [{ "unit": "charge_squad", "count": 1, "marker": "souk_alley" }] },
       "say": { "speaker": "shai", "text": "One charge squad, out of the souk, coming at the gate. That is the only thing on this map that can reach anyone inside the wall, and it does not care which side of it he dies on." } }
   ],
+  "aftermath": "That night the block commander moved into the civic hall, the one building in Khan Rafid that nothing of the brigade's would touch.",
   "debrief": {
     "victory": { "speaker": "idit", "text": "Four inside the wall and the wall held. That is the first compound in this district we have stood in without taking it apart." },
     "defeat": { "speaker": "shai", "text": "Not today. The ward stays a compound on a mound, and the next time we go in, he knows how." }

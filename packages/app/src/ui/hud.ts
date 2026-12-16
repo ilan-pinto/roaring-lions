@@ -143,6 +143,8 @@ export type { OrderId } from './selection-model';
 export interface HudCommanderInfo {
   shai: ResolvedCommander;
   idit: { name: string; plate: string; portrait?: string };
+  /** Gal Sela (GH-2176): a plate, and no portrait until hers is made, which shows the hatch. */
+  gal?: { name: string; plate: string; portrait?: string };
   enemy?: { portrait?: string };
 }
 

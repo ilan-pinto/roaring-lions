@@ -7,6 +7,7 @@
   "time_limit_s": 840,
   "start_layout": "assembly",
   "start_front": "N",
+  "aftermath": "With both horns blind, every report left in the basin went one way: north, to the crest over the depot, where Adhal was. It was the crest the battalion's night had been called from.",
   "briefing": "Each horn holds a post: the western is scree that nothing on wheels or tracks can climb, and an anti-tank team lies on the bare glacis of the eastern. Six people are in the hamlet between them, and nobody inside it can see out. Kill both posts, and decide which half of the force walks to the western horn before anything moves. Walk four of the six out of the hamlet to the wadi, eleven tiles south. Rifles may work in the hamlet; autocannon, tank fire and the tubes are billed against a Conduct floor of forty-five. Hit him hard and his battery comes south, where it reaches the hamlet and the road out of it.",
   "briefing_sections": [
     {"id": "situation", "text": "Each horn holds a post: the western is scree that nothing on wheels or tracks can climb, and an anti-tank team lies on the bare glacis of the eastern. Six people are in the hamlet between them, and nobody inside it can see out."},
@@ -120,7 +121,7 @@
       "type": "eliminate_hvt",
       "primary": false,
       "target": "uz_eye_knoll",
-      "text": "Kill the eye on the stone knoll that overlooks the wadi road",
+      "text": "Kill the eye they have put back on the stone knoll over the wadi road",
       "say": {
         "speaker": "idit",
         "text": "Knoll is clear. Nothing left in this basin can put a round on the wadi road by looking at it."

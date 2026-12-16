@@ -53,7 +53,7 @@
       "text": "The square is held and the south quay is level. That is the harbour, and there is no more of the city behind it to go into."
     },
     "defeat": {
-      "speaker": "idit",
+      "speaker": "gal",
       "text": "Not today. The harbour is still theirs, and it has seen how we come into it."
     }
   },
@@ -273,7 +273,7 @@
         "text": "The south quay is level. That was the blade's last job in this harbour."
       },
       "say_on_fail": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Six minutes, and the works on the south quay are still standing. The harbour stays theirs for as long as they do."
       }
     },
@@ -296,7 +296,7 @@
       "carries": true,
       "text": "Identify whoever holds the harbour mouth",
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Two in the harbour mouth, a rifle cell and a missile team, sitting where nobody looks. They are on the board now, wherever they go next."
       }
     },
@@ -313,11 +313,11 @@
       ],
       "text": "Get eight residents off the north quay to the refuge inside five and a half minutes",
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Eight from the north quay are at the refuge. They had been on that quay through the whole of it."
       },
       "say_on_fail": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "Five and a half minutes. Whoever is still on the north quay is where they have always been, and I have the count."
       }
     }
@@ -503,7 +503,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Four up the coast road from the south, for the square. One of them is a charge squad."
         }
       },
@@ -525,7 +525,7 @@
           }
         ],
         "say": {
-          "speaker": "idit",
+          "speaker": "gal",
           "text": "Three more up the coast road, for the south quay this time. The blade is what they are walking at."
         }
       }
@@ -583,7 +583,7 @@
         ]
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The quay was hollow: a cellar at its south end, and two cells coming up behind the works."
       }
     },
@@ -600,7 +600,7 @@
         "to": "square_point"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The square's garrison is out of its firing position, and the mortar behind it has the square laid."
       }
     },
@@ -615,7 +615,7 @@
         "kind": "spawn"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "That is the square's mortar, behind the firing position. Anything of ours near the quay residents gives it a reason to fire there."
       }
     },
@@ -645,7 +645,7 @@
         "kind": "spawn"
       },
       "say": {
-        "speaker": "idit",
+        "speaker": "gal",
         "text": "The harbour office has been shut since the first winter. Nobody has used the north quay for anything but living on it since."
       }
     }

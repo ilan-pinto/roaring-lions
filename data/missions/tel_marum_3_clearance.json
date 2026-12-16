@@ -205,6 +205,7 @@
     {
       "id": "the_yanshuf_comes_up",
       "label": "Transport helicopter comes up to the start line",
+      "say": { "speaker": "net", "text": "One and Two are on the start line. Three is bringing the Yanshuf up behind them. The battalion is all up." },
       "on": { "kind": "timer_s", "value": 45 },
       "do": { "kind": "reinforce", "units": [{ "unit": "heli_yanshuf", "count": 1, "marker": "start_line" }] }
     }
