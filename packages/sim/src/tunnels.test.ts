@@ -404,10 +404,12 @@ describe('live visibility', () => {
     const scout = sim.addUnitType(SCOUT_TYPE);
     sim.spawn(scout, 0, fx.from(7.5), fx.from(7.5));
     sim.trail[2 * 16 + 2] = TRAIL_MAX; // one spoil tile at the mouth (2,2)
+    sim.recountTrail(); // GH-2451: a direct write to `trail` keeps the lit count in step
     let level: number = 0;
     for (let t = 0; t < 600 && level < 1; t++) {
       sim.tick();
       sim.trail[2 * 16 + 2] = TRAIL_MAX; // hold the spoil fresh while watched
+      sim.recountTrail(); // GH-2451: a direct write to `trail` keeps the lit count in step
       level = sim.tunnelContactLevel(0, idx);
     }
     expect(level).toBe(1); // suspected, and never identified in one leap
@@ -827,6 +829,7 @@ function chargeScenario(opts: { revealed: boolean; surfaced?: boolean }) {
   sim.putInTunnel(occupant, idx);
   sim.trail[6 * sim.width + 10] = TRAIL_MAX;
   sim.trail[6 * sim.width + 11] = TRAIL_MAX;
+  sim.recountTrail(); // GH-2451: a direct write to `trail` keeps the lit count in step
   if (opts.surfaced === true) {
     sim.tnProgress[idx] = sim.tnLength[idx];
     sim.tnVentOpen[idx] = 1;
@@ -879,6 +882,7 @@ describe('collapsing a route', () => {
     const idx = sim.addTunnel({ id: 'tn', points: [[4, 6], [12, 6]] as const, dig_tiles_per_s: 1 });
     sim.trail[6 * sim.width + 10] = TRAIL_MAX;
     sim.trail[6 * sim.width + 11] = TRAIL_MAX;
+    sim.recountTrail(); // GH-2451: a direct write to `trail` keeps the lit count in step
     sim.identifyTunnelTo(0, idx);
     const houseType = sim.addStructureType({ id: 'tn_house', name: 'House', hp_per_tile: 260, garrison_slots: 2, rubble_cover: 2 });
     const house = sim.addStructure(houseType, [7 * sim.width + 11]);
@@ -912,6 +916,7 @@ describe('collapsing a route', () => {
     sim.setBlocked(11, 7, true);
     sim.trail[6 * sim.width + 11] = TRAIL_MAX; // buried spoil — the team's nearest
     sim.trail[6 * sim.width + 5] = TRAIL_MAX; // open spoil far west, for the spotter
+    sim.recountTrail(); // GH-2451: a direct write to `trail` keeps the lit count in step
     sim.identifyTunnelTo(0, idx);
     // The scout is the watch: under live visibility its view of the open
     // spoil at (5,6) holds the contact while the team takes the long way
@@ -1211,6 +1216,7 @@ describe('containment is structural: no step or command reaches a buried unit', 
     // Spoil on the surface and the route identified, so only containment can
     // refuse the charge order rather than the trail or the identified gate.
     sim.trail[6 * sim.width + 10] = TRAIL_MAX;
+    sim.recountTrail(); // GH-2451: a direct write to `trail` keeps the lit count in step
     sim.identifyTunnelTo(0, idx);
     const at = sim.state.posX[u];
     sim.queueCommand({ kind: 'garrison', ids: [u], structure: house });
@@ -1401,6 +1407,7 @@ describe('presentation reads', () => {
     const idx = sim.addTunnel(ROUTE); // (2,2) -> (8,2)
     const scout = sim.spawn(sim.addUnitType(SCOUT_TYPE), 0, fx.from(4.5), fx.from(4.5)); // no mark_tunnel
     sim.trail[2 * 16 + 4] = TRAIL_MAX; // fresh spoil two tiles up (the caller brings the dirt; this read is pure sight)
+    sim.recountTrail(); // GH-2451: a direct write to `trail` keeps the lit count in step
 
     expect(sim.sideSeesTile(0, 4, 2)).toBe(true); // the squad sees the dirt...
     expect(sim.markerSeesTile(0, 4, 2)).toBe(false); // ...but is no detector
