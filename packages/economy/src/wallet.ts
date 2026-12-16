@@ -443,8 +443,12 @@ export function coinPicks(w: RoarWallet): PicksMap {
 export function coinTiers(w: RoarWallet): Tiers {
   const out: Tiers = {};
   for (const [unit, tracks] of Object.entries(w.entitlements.upgrades)) {
-    out[unit] = {};
-    for (const [track, v] of Object.entries(tracks)) out[unit][track] = v.tier;
+    // GH-2580 (5): the guard `coinPicks` has. A migrated wallet holds no inherited-member key, but assigned, `__proto__`
+    // would reset `out`'s prototype and `constructor` would land beside the built-in.
+    if (inheritedKey(unit)) continue;
+    const row: Record<string, number> = {};
+    for (const [track, v] of Object.entries(tracks)) if (!inheritedKey(track)) row[track] = v.tier;
+    out[unit] = row;
   }
   return out;
 }
