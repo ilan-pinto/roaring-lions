@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Leaving the replay viewer or the skirmish screen quickly no longer leaves a blank page or a stray list behind."]
+}
