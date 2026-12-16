@@ -94,6 +94,28 @@ describe('chatFilterFailures, one fixture per rule', () => {
     expect(run(d).failures.join('\n')).toMatch(/third_party\/other is not named in data\/chat\/LICENSES\.md/);
   });
 
+  // GH-2602: the folder is matched whole, as the backticked `third_party/<name>/` a licence record writes, so a folder whose name
+  // is a prefix of a named one, or the tail of a longer named path, is not named. Each case is its own scratch folder with its own LICENSES.md.
+  it.each([
+    ['third_party/fakeword/', 'fake'],
+    ['third_party/ldnoobw/', 'ldno'],
+    ['vendor/third_party/fake/', 'fake'],
+  ])('refuses a folder named only as part of a longer path (%s names, %s sources)', (named, sourced) => {
+    const own = mkdtempSync(join(tmpdir(), 'rl-chat-prefix-'));
+    try {
+      mkdirSync(join(own, 'third_party', sourced), { recursive: true });
+      writeFileSync(join(own, 'third_party', sourced, 'en'), UPSTREAM);
+      writeFileSync(join(own, 'LICENSES.md'), `# licences\n\n- \`${named}\`: invented, CC BY 4.0\n`);
+      const d = good();
+      d.source = { ...d.source, file: `third_party/${sourced}/en` };
+      expect(chatFilterFailures([{ file: 'data/chat/filter.en.json', doc: d }], own).failures).toEqual([
+        `data/chat/filter.en.json: data/chat/third_party/${sourced} is not named in data/chat/LICENSES.md`,
+      ]);
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+    }
+  });
+
   it('refuses a missing source file', () => {
     const d = good();
     d.source = { ...d.source, file: 'third_party/fake/nope' };
