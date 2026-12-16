@@ -695,14 +695,20 @@ jobs:
   # can all change what is on screen without touching packages/render, and a
   # path list that has to enumerate them is a list that goes stale silently --
   # the SPRITE_MAP failure mode this repo already knows.
+  # GH-2546 round 3 (the lead, 16 Dec, replacing "visual on every PR"): a pull request runs the three slices only when it
+  # changes something that can change a frame. The list goes stale toward RUNNING, never toward skipping: the `changes`
+  # job lists what is SAFE (docs, agent and workflow config, tools/ outside its frame paths, the Worker), and any path
+  # it does not name runs them. A push to main or dev and the nightly's dispatch still run the full set.
   # The visual gate, split (25 Nov): one 63-min job (run 45558010457: golden-baseline 19.2, ui:routes 21.5, ui:shots 19,
   # net:engines 1.5, setup ~1.5) is now parallel slices behind the `visual` aggregate below. Each scene shard captures its
   # group of tools/ci/visual-shards.json under the SAME job definition (one matrix: same runner image, Playwright, port,
   # viewport and freeze), and diffs it against the same committed baseline. The bless workflow is untouched: it still
   # captures every scenario, three runs byte-identical.
   visual-scenes:
-    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. (Draft only: which paths run visual is unchanged.)
-    if: github.event.pull_request.draft != true
+    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. Round 3 (the lead, 16 Dec): so does a ready PR that
+    # changes nothing that can draw (the `visual` output of `changes`); `!cancelled()`, so a failed `changes` (an empty output) runs it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false') }}
     runs-on: ubuntu-latest
     # golden-baseline 19.2 / 2 shards ~9.6 + gate start-up and screens ~1 + setup ~1.5 on run 45558010457; at the slowest healthy
     # run's scale (93/63) ~17; floor 22 (job-timeouts.test.ts)
@@ -859,8 +865,10 @@ jobs:
           retention-days: 3
 
   visual-engines:
-    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. (Draft only: which paths run visual is unchanged.)
-    if: github.event.pull_request.draft != true
+    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. Round 3 (the lead, 16 Dec): so does a ready PR that
+    # changes nothing that can draw (the `visual` output of `changes`); `!cancelled()`, so a failed `changes` (an empty output) runs it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false') }}
     runs-on: ubuntu-latest
     # measured 8.6 on its first run (45665337206; the one-job estimate was ~5); floor 12 (job-timeouts.test.ts)
     timeout-minutes: 20
@@ -943,8 +951,10 @@ jobs:
         run: xvfb-run -a pnpm net:engines -- --port=5183 --firefox-headed --require=chromium,firefox,webkit
 
   visual-routes:
-    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. (Draft only: which paths run visual is unchanged.)
-    if: github.event.pull_request.draft != true
+    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. Round 3 (the lead, 16 Dec): so does a ready PR that
+    # changes nothing that can draw (the `visual` output of `changes`); `!cancelled()`, so a failed `changes` (an empty output) runs it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false') }}
     runs-on: ubuntu-latest
     # ui:routes 21.5 + setup ~1.5: ~23, the visual critical path; at 93/63 ~34; floor 43
     timeout-minutes: 45
@@ -1181,7 +1191,7 @@ jobs:
   # and every scene shard ran exactly its group and compared at least one scenario (tools/ci/visual-aggregate.mjs,
   # tested by tools/src/ci/visual-aggregate.test.ts, whose pin also holds this `needs` list).
   visual:
-    needs: [visual-scenes, visual-engines, visual-routes]
+    needs: [changes, visual-scenes, visual-engines, visual-routes]
     # GH-2108: a dev push run that a newer push cancels must leave the `dev-push` group at once. The group is held until the run COMPLETES, and an
     # `if: always()` job still runs after a cancel, so this aggregate waited for a runner behind the PR jobs (an hour or two on 6 Dec) while the next dev run sat
     # pending. On a dev run (push or the nightly's dispatch) a cancel now ends it here, with this job cancelled in 0 s. A PULL REQUEST and a main push keep
@@ -1205,7 +1215,9 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
         # GH-2546 round 2: on a draft PR every slice is skipped by design, and `--draft=true` reports that as RED (see `on:`).
-        run: node tools/ci/visual-aggregate.mjs check --records-dir=visual-records --draft=${{ github.event.pull_request.draft == true }}
+        # Round 3: `--frame=false` (a pull request whose `visual` filter said exactly 'false') is GREEN when every slice was
+        # skipped or succeeded; anything else is the full check. A push or a dispatch always reads `--frame=true`.
+        run: node tools/ci/visual-aggregate.mjs check --records-dir=visual-records --draft=${{ github.event.pull_request.draft == true }} --frame=${{ github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false' }}
 
   # GH-943 WebGPU-primary migration, P0: the node backends' capture arms. They gate on FRAME CONTENT and nothing else (the lead, 7 Nov).
   #
@@ -1615,10 +1627,15 @@ jobs:
   # tools/src/ci) AND none is one of the few safe-set files a skipped gate does read (the `runtime` list in the first step:
   # the staged units and maps gates-sim and the playtest load from docs/campaign, the provenance register the audio gate's
   # tests read, and ci.yml itself). So a path nobody listed RUNS everything: the filter fails toward running. When it is
-  # 'false', gates-heldout, gates-meshes, gates-audio, gates-sim, gates-playtest and memory skip every step but their
-  # first and report success under their own names (`gates` and `memory` are required checks). gates-static, the
-  # gates-test shards, every visual job and determinism are not filtered by it. tools/src/ci/runtime-paths.test.ts pins
-  # what is safe and what is not, with literal paths.
+  # 'false', the slow gates skip every step but their first and report success under their own names (`gates` and
+  # `memory` are required checks). tools/src/ci/runtime-paths.test.ts pins what is safe and what is not, with literal paths.
+  # Since GH-2546 round 2 `runtime` drives gates-meshes, gates-playtest and gates-core's audio part; gates-heldout,
+  # gates-core's sim part and memory read the finer `heldout`, `simgates` and `memory` outputs (scoped-paths.test.ts);
+  # gates-core's static part, the gates-test shards and determinism read none of these.
+  # `visual` (round 3, the lead, 16 Dec): does this pull request change anything that can change a frame? When it is
+  # 'false', the three `visual` slices are skipped and the required `visual` aggregate reports green with --frame=false
+  # (visual-paths.test.ts). Every output fails toward running: an empty one (a skipped or failed step) reads 'true'. The
+  # action lists a renamed file under its old name AND its new one, so moving a frame file out of a frame path still runs.
   changes:
     runs-on: ubuntu-latest
     # last 20 runs under 1 min
@@ -1632,6 +1649,7 @@ jobs:
       heldout: ${{ (steps.filter.outputs.heldout != 'false' || steps.unsafe.outputs.heldout != 'false') && 'true' || 'false' }}
       simgates: ${{ (steps.filter.outputs.simgates != 'false' || steps.unsafe.outputs.simgates != 'false') && 'true' || 'false' }}
       memory: ${{ (steps.filter.outputs.memory != 'false' || steps.unsafe.outputs.memory != 'false') && 'true' || 'false' }}
+      visual: ${{ (steps.filter.outputs.visual != 'false' || steps.unsafe.outputs.visual != 'false') && 'true' || 'false' }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -1730,6 +1748,35 @@ jobs:
               - 'tools/src/perf/**'
               - 'tools/src/golden-diff/**'
               - 'tools/src/ui-review/**'
+            # GH-2546 round 3 (the lead, 16 Dec): what can change a frame, so the three `visual` slices run. The lead's list
+            # first; then what the slices' commands import from tools/ (tools/src/ci/visual-paths.test.ts holds the closure).
+            # Everything else outside the `unsafe` step's `visual` safe set runs them too (packages/net and packages/economy,
+            # which the app imports, a new top-level directory, any root file).
+            visual:
+              - 'packages/render/**'
+              - 'packages/app/**'
+              - 'packages/sim/**'
+              - 'data/**'
+              - 'art/**'
+              - 'assets/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - 'package.json'
+              - 'packages/*/package.json'
+              - 'packages/*/tsconfig*.json'
+              - 'tools/package.json'
+              - 'tools/tsconfig*.json'
+              - 'tsconfig*.json'
+              - '.github/workflows/ci.yml'
+              - 'tools/ci/**'
+              - 'tools/golden-baselines/**'
+              - 'tools/src/perf/**'
+              - 'tools/src/golden-diff/**'
+              - 'tools/src/ui-review/**'
+              - 'tools/src/ci/three-baseline-gate.ts'
+              - 'tools/src/net/two-engine.ts'
+              - 'tools/src/net/two-engine-verdict.ts'
       # `every`: a file counts only if it matches ALL of these, so each filter here is "a changed file outside every safe glob"
       # of its own safe set. Every safe set holds the `runtime` one, and every reads list above holds the `runtime` one.
       - id: unsafe
@@ -1783,6 +1830,15 @@ jobs:
               - '!tools/factory/**'
               - '!tools/ci/**'
               - '!tools/src/ci/**'
+              - '!tools/**'
+              - '!packages/worker/**'
+            # GH-2546 round 3: only what cannot change a frame: docs, agent and workflow config (ci.yml is in the reads),
+            # tools/ (its frame paths are in the reads) and the Worker, which no visual slice serves or imports.
+            visual:
+              - '!docs/**'
+              - '!*.md'
+              - '!.claude/**'
+              - '!.github/**'
               - '!tools/**'
               - '!packages/worker/**'
 
