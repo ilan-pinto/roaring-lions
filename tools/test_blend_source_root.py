@@ -396,10 +396,20 @@ _PATH_CALLS = ("join", "joinpath", "Path", "PurePath", "PosixPath", "PurePosixPa
 _HOLE = "\0"  # a segment whose value the scan cannot know (a name, a call, an interpolation)
 
 
+def _walk(tree):
+    """`ast.walk(tree)` once per tree: every helper of the art/blend rule walks the whole module, and a list it walked once is
+    the same nodes in the same order (the tree is never changed). The cost is what devops measured on PR 2476."""
+    nodes = getattr(tree, "_rl_nodes", None)
+    if nodes is None:
+        nodes = list(ast.walk(tree))
+        tree._rl_nodes = nodes
+    return nodes
+
+
 def _helper_aliases(tree):
     """`(names, modules)`: local names bound to the helper's functions, and to its module."""
     names, modules = {}, set()
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == HELPER_MODULE:
             for alias in node.names:
                 if alias.name in HELPER_NAMES:
@@ -415,7 +425,7 @@ def _helper_aliases(tree):
 
 def _locally_bound(tree):
     bound = set()
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             bound.add(node.name)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -485,14 +495,14 @@ def _documentation(tree):
     and the attribute docstrings some tools write after an assignment)."""
     return {
         id(node.value)
-        for node in ast.walk(tree)
+        for node in _walk(tree)
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
     }
 
 
 def _parents(tree):
     parents = {}
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         for child in ast.iter_child_nodes(node):
             parents[id(child)] = node
     return parents
@@ -514,7 +524,7 @@ def _bindings(tree, parents):
     assignment or walrus records its value; a tuple unpack, a `for` or `with` target, an
     augmented assignment, a parameter, a def or an import records None (value unknown)."""
     out = {}
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             parent = parents.get(id(node))
             if isinstance(parent, ast.Assign) and any(t is node for t in parent.targets):
@@ -538,7 +548,7 @@ def _names_fed_first_to_blend_source(tree, aliases):
     """Names passed as the FIRST argument of `blend_source(...)`: a relative path after another
     argument (`blend_source(REPO, REL)`) is rooted by that argument, not by the helper."""
     used = set()
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if _helper_call(node, aliases) == "blend_source":
             first = node.args[0] if node.args else None
             if isinstance(first, ast.Name):
@@ -597,7 +607,7 @@ def _blend_read_ast(tree):
     ctx = (tree, parents, aliases, _bindings(tree, parents), _names_fed_first_to_blend_source(tree, aliases))
     hits, reads, calls = [], False, False
     constructions = []
-    for node in ast.walk(tree):
+    for node in _walk(tree):
         if id(node) in docs:
             continue
         if isinstance(node, ast.Call):
@@ -665,14 +675,31 @@ def scan_blend_source(text, name="<fixture>"):
     return [f"{name}:{line}: {what}" for line, what in sorted(set(hits))]
 
 
+#: The text prefilter (devops on PR 2476: the guard went from about 1.3 s to 5.7 s, most of it parsing files that cannot read
+#: art/blend). Every hit above needs a string that names art/blend: "art/blend" (or art\blend) itself, or an "art" segment
+#: ending in a quote AND a "blend" segment starting after a quote, a slash or a backslash. A file with neither cannot be hit,
+#: so it is not parsed. A variable holding "art" or "blend" is already a known gap of the rule, not a new one here.
+_MAY_READ_WHOLE = re.compile(r"art[/\\]blend")
+_MAY_READ_ART = re.compile(r"""art["']""")
+_MAY_READ_BLEND = re.compile(r"""["'/\\]blend""")
+
+
+def may_read_art_blend(text):
+    """False only for a text no rule above could hit (the prefilter, never the judgement)."""
+    return bool(_MAY_READ_WHOLE.search(text) or (_MAY_READ_ART.search(text) and _MAY_READ_BLEND.search(text)))
+
+
 def scan_blend_tree(root, files, allowed=ALLOWED_BLEND_READERS):
-    """Every hit in `files` (paths relative to `root`), skipping only the `allowed` ones."""
+    """Every hit in `files` (paths relative to `root`), skipping only the `allowed` ones, and parsing only the files the
+    prefilter lets through."""
     hits = []
     for rel in files:
         if rel in allowed:
             continue
         with open(os.path.join(root, rel), encoding="utf-8") as fh:
-            hits.extend(scan_blend_source(fh.read(), rel))
+            text = fh.read()
+        if may_read_art_blend(text):
+            hits.extend(scan_blend_source(text, rel))
     return hits
 
 
@@ -789,6 +816,23 @@ class BlendScannerFixtures(unittest.TestCase):
         for label in ("docstrings and comments", "other art directories"):
             with self.subTest(label):
                 self.assertFalse(reads_art_blend(self.GREEN[label], label))
+
+    def test_the_prefilter_lets_every_red_shape_through(self):
+        # The tree loop parses only what `may_read_art_blend` passes: a red shape it dropped would go quiet on the real tree
+        # while every fixture above still went red through `scan_blend_source`.
+        for label, text in self.RED.items():
+            with self.subTest(label):
+                self.assertTrue(may_read_art_blend(text), f"prefilter hides: {label}")
+
+    def test_the_prefilter_skips_what_cannot_read_art_blend(self):
+        # It must actually filter (the point is the cost): Blender files, other art folders, a bare "art" or "blend".
+        for text in (
+            "import bpy\nbpy.ops.wm.open_mainfile(filepath=name + '.blend')\n",
+            "import os\nA = os.path.join(REPO, 'art', 'meshes')\n",
+            "BLEND_MODE = 'blend'\nPARTS = 3\n",
+        ):
+            with self.subTest(text):
+                self.assertFalse(may_read_art_blend(text))
 
 
 class BlendTreeLoop(unittest.TestCase):
