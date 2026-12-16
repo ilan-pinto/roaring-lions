@@ -21,6 +21,10 @@ export interface StatsFilter {
 }
 
 const TICKS_PER_MINUTE = 20 * 60;
+/** The campaign list bound as ONE value, a JSON array read by `IN_CAMPAIGN`, so a read keeps only campaign missions in
+ *  SQL however long the campaign grows (one bound value, never near D1's 100 a statement). GH-2478. */
+const CAMPAIGN_JSON = JSON.stringify(CAMPAIGN_ORDER);
+const IN_CAMPAIGN = 'mission IN (SELECT value FROM json_each(?))';
 const DAY_MS = 86_400_000;
 
 export function parseFilter(url: URL, now: number): StatsFilter {
@@ -189,8 +193,10 @@ export async function testers(db: D1Like, f: StatsFilter) {
   // F5: "furthest won" is the CAMPAIGN_ORDER-highest mission among a tester's
   // own campaign_progress events, not MAX(last_won) (alphabetical, and blind
   // to a later win followed by an earlier replay).
+  // GH-2478: one row per (tester, campaign mission), not one per progress event ever sent.
   const progress = await db
-    .prepare(`SELECT tester, mission FROM events_all WHERE type = 'campaign_progress' AND tester IS NOT NULL`)
+    .prepare(`SELECT tester, mission FROM events_all WHERE type = 'campaign_progress' AND tester IS NOT NULL AND ${IN_CAMPAIGN} GROUP BY tester, mission`)
+    .bind(CAMPAIGN_JSON)
     .all<{ tester: string; mission: string }>();
   const order = new Map(CAMPAIGN_ORDER.map((m, i) => [m, i]));
   const furthestByTester = new Map<string, string>();
