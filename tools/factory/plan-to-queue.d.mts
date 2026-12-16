@@ -25,6 +25,7 @@ export const LANES: readonly string[];
 export const PRIOS: readonly string[];
 export const RISKS: Record<string, string>;
 export const PLAN_DIR: string;
+export const PRE_QUEUE: readonly string[];
 export function markerOf(key: string): string;
 export function keyOf(body: string | null | undefined): string | null;
 export function privacyProblem(s: string): string | null;

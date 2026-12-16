@@ -582,7 +582,7 @@ formations on: in the same commit, either re-run S4 on fresh seeds (`pnpm s4:gat
 `milh_flats_l` to `VERSUS_FORMATIONS_CLOSED_MAPS`.
 
 Design checks (design section 4) NOT yet run on the redo, all before opening: the lane probe (armour left, infantry right, against
-the blob, equal from both seats); `pnpm net:budget` at the town's structure count (172 wall tiles and 70 building tiles in the
+the blob, equal from both seats; now run, GH-2358, read below); `pnpm net:budget` at the town's structure count (172 wall tiles and 70 building tiles in the
 redo, against 32 structures today); the tick probe for `recomputeFields('opened')` when a wall tile is destroyed; the seat-shift
 report. The court (`bir_milh`) reads exactly 0.92 against its 92% scoring cap: one tile of its furniture moved flips it, and
 `milh_flats_l_redo.test.ts` pins it.
@@ -594,6 +594,19 @@ per-tile structures, design decision 7) and the JS ceiling, then re-read perf an
 +2.90, medium z1 +3.15; the seats +0.60 and +0.85; JS 153.9 MiB against 153. What is left is TRIANGLES: the redo draws 5.2 M more
 than the 48x48 (walls 1.59 M of them: 3,010 a tile, three passes), at about 0.65 ns each. The levers are a wall LOD, fewer or
 cheaper houses and sheds, and the 0.9 MiB of JS, in that order of size; none is done.
+
+**First lane-probe reading, with the spawn-order arm (GH-2358, 15 Dec 2026; report only).** The lane probe had not been run on Milh Flats (large) before this; this is its first reading, on the shipped map and on this staged redo, and it carries the opt-in spawn-order arm. `lane-probe.ts --spawn-order=swapped` spawns the EAST seat's force before the west's (entity ids swapped, every placement, offset, facing and layout call unchanged: `tools/src/backtest/spawn-order.ts`, pinned against `versusSpawns` by `spawn-order.test.ts`), and `--staged=milh_flats_l_redo` plays the staged redo in memory under its shipped id (`staged-map.ts`). The shipped map has the markers `lane_nw` (32, 32) and `lane_se` (63, 63); the staged redo names its fords as zones, so the probe adds `lane_nw` (33, 30) and `lane_se` (62, 65), the tiles at the two ford zones' centres and an exact half-turn pair on the 96-tile grid. Per-entity RNG streams are keyed by entity id, so a swap hands each unit the stream of its new id and the arm does not re-key it; the streams are iid. With the flag off every read is byte-identical to `origin/dev`. Seeds 900000..900191, 192 a cell, cap 600 s shipped and 2,100 s staged, four processes of 148 to 191 s. Splitter share, west / east, gap = west minus east in points, z of the gap; the change is swapped minus normal, z unpooled over the four proportions:
+
+| Map, arm | Normal | Swapped | Change in gap |
+|---|---|---|---|
+| Shipped, armour left | 74.0 / 66.7, +7.3, z 1.56 | 75.5 / 60.4, +15.1, z 3.17 | +7.8, z 1.18 |
+| Shipped, armour right | 75.0 / 77.6, -2.6, z -0.60 | 76.0 / 74.0, +2.1, z 0.47 | +4.7, z 0.76 |
+| Staged redo, armour left | 65.1 / 69.3, -4.2, z -0.87 | 74.0 / 68.8, +5.2, z 1.13 | +9.4, z 1.41 |
+| Staged redo, armour right | 60.4 / 64.6, -4.2, z -0.84 | 60.4 / 65.1, -4.7, z -0.95 | -0.5, z -0.07 |
+| Shipped, both arms (384) | 74.5 / 72.1, +2.3, z 0.73 | 75.8 / 67.2, +8.6, z 2.64 | +6.2, z 1.38 |
+| Staged, both arms (384) | 62.8 / 66.9, -4.2, z -1.21 | 67.2 / 66.9, +0.3, z 0.08 | +4.4, z 0.92 |
+
+One of the eight cells, the shipped map with armour left and infantry right and the east force spawned first, reads a +15.1-point gap (z 3.17), over the 10-point bar; the other seven are inside it. That cell is in the swapped arm, which no real room plays: the same shipped cell in the normal order reads +7.3. It is one cell of eight at 192 games, not a verdict on the map. No change in gap from swapping is above z 1.41. A change in gap is a difference of four proportions, so its standard error is about 4.4 to 4.8 points at 384 games: about 9 points is detectable at z 1.96 and about 13 at 80% power, and a single 192-game cell's change needs about 12.7 (1.96 times its standard error). Across all eight arm changes of this read and the Rujm read there is no consistent sign: Milh moved positive (pooled +6.2 and +4.4), Rujm negative (pooled -1.6 and -2.6). The whole read is report only: nothing about either map's status changes.
 
 ## Rujm Sawda, REDONE (GH-974, 4 Nov 2026): STAGED, not offered
 
@@ -744,6 +757,19 @@ The unfixed probe on the fresh ranges read +26.0 and +27.1 (armour left) and +1.
 
 **Unchased residual.** With the fix the redo leans EAST by 4-5 points in both arms (pooled z about -2.4 in the armour-left arm) and the shipped map leans WEST by about 5. Both are inside the 10-point bar and neither was chased. Two suspects, unchecked: unit-id order (side 0 spawns first, so ties in targeting and movement go to the west) and `centroid`'s `Math.round` of raw coordinates, which is not half-turn equivariant. `lane-probe.ts` is report-only and exits 0.
 
+**Spawn-order read (GH-2358, 15 Dec 2026; report only): the unit-id suspect, tested.** `lane-probe.ts --spawn-order=swapped` spawns the EAST seat's force before the west's (entity ids swapped, every placement, offset, facing and layout call unchanged: `tools/src/backtest/spawn-order.ts`, pinned against `versusSpawns` by `spawn-order.test.ts`), and `--staged=rujm_sawda_redo` plays the staged redo in memory under its shipped id `rujm_sawda` (`staged-map.ts`; it already carries `ford_ne` and `ford_sw`, so the probe adds no marker). Per-entity RNG streams are keyed by entity id, so a swap hands each unit the stream of its new id and the arm does not re-key it; the streams are iid and fresh seeds average that out. With the flag off every read is byte-identical to `origin/dev`. Default lanes `ford_ne,ford_sw`, seeds 900000..900191 (192 a cell, a range this section has not used), cap 600 s shipped and 2,100 s (35 minutes) for the redo, four processes of 123 to 149 s. Splitter share, west / east, gap = west minus east in points, z of the gap; the change is swapped minus normal, z unpooled over the four proportions:
+
+| Map, arm | Normal | Swapped | Change in gap |
+|---|---|---|---|
+| Shipped, armour left | 75.5 / 80.7, -5.2, z -1.23 | 72.9 / 80.7, -7.8, z -1.81 | -2.6, z -0.43 |
+| Shipped, armour right | 69.8 / 74.5, -4.7, z -1.02 | 69.3 / 74.5, -5.2, z -1.14 | -0.5, z -0.08 |
+| Redo, armour left | 68.2 / 69.3, -1.0, z -0.22 | 64.6 / 74.5, -9.9, z -2.11 | -8.9, z -1.33 |
+| Redo, armour right | 70.8 / 74.0, -3.1, z -0.68 | 69.3 / 68.8, +0.5, z 0.11 | +3.6, z 0.56 |
+| Shipped, both arms (384) | 72.7 / 77.6, -4.9, z -1.59 | 71.1 / 77.6, -6.5, z -2.07 | -1.6, z -0.35 |
+| Redo, both arms (384) | 69.5 / 71.6, -2.1, z -0.63 | 66.9 / 71.6, -4.7, z -1.41 | -2.6, z -0.56 |
+
+If ids drove a lean toward the first-spawned seat, swapping would move the gap negative (toward the east). It moved negative in three arms of four (-2.6, -0.5, -8.9) and positive in the fourth (+3.6); pooled it moved -1.6 (z -0.35) and -2.6 (z -0.56), the sign the hypothesis predicts but nowhere near significant, and a change in gap, a difference of four proportions, has a standard error of about 4.4 to 4.8 points at 384 games (about 9 points detectable at z 1.96, about 13 at 80% power; a single 192-game cell's change needs about 12.7). Across all eight arm changes of this read and the Milh read there is no consistent sign: Rujm moved negative (pooled -1.6 and -2.6), Milh positive (pooled +6.2 and +4.4). The NORMAL order already reads east on both maps (shipped -4.9, redo -2.1 pooled), which a bias toward the first-spawned west seat would push the other way, so ids do not explain an east lean. On this block the shipped map did not read the west lean of about 5 recorded above. Answer to GH-2358's question: no evidence that the lean follows spawn order, and not excluded either. The second suspect, `centroid`'s `Math.round` of raw coordinates (not half-turn equivariant), is UNCHECKED: nothing here read it. No verdict on either map changes.
+
 What the redo needs before it opens: a wall LOD or fewer wall tiles in the centre window (+1.3 ms to under +0.5), and then a swap commit with the 14 pins listed above. S4, `net:budget`, the tick probe, `perf:memory` and the seat shifts need no further work.
 
 ## The Long Crest (`long_crest`): OFFERED for the mirror (GH-2003, 2 Dec 2026)
@@ -756,6 +782,30 @@ A 96x96 highland map, ridge-led (design note A of GH-1791, `docs/campaign/versus
 - Check that cannot go red here: `validate_versus_rules.test.ts`'s "derived camp exit" input (delete the hostile exit and expect "not point mirrors") cannot fail for this map, because its authored hostile exit (79,79) is exactly the tile the NW scan derives; the test asserts that instead and goes red if the derived tile moves.
 
 Reads on the opened bytes (headless, seeds 70000-70591, none used before; 48 screen, 192 held-out twice): KDF v KDF east 52.1% (48), 55.2% and 56.3% (192 each); Sarim v Sarim east 53.6% (192). KDF v Sarim, placed: KDF friendly KDF 53.1% and 49.5%, Sarim friendly Sarim 51.0% and 53.1%; economy: 53.6% and 51.0%. With PR 1992's tracked pivot merged in a scratch tree: placed KDF friendly Sarim 54.2%, Sarim friendly KDF 58.3% (1.7 points inside), economy KDF friendly Sarim 55.7%, Sarim friendly Sarim 52.6%. `net:budget` (42,000 ticks): idle 2,562 rows at real-time pacing (measured 2,163), 8,004 B gzip held; heavy 2,637 rows, 291,624 command characters (10.4%), 9,271 B gzip; rush ends at 4,100 ticks, 10,334 B gzip. All inside design 4.5.
+
+**KDF v Sarim re-read on dev's tip (GH-2357, 15 Dec 2026; report-only).** dev at `ab0fb0bfb`, which carries PR 1992's tracked pivot
+(`1f9a57cf7`) and everything merged since the scratch tree, sim changes among it (GH-1807's end-symmetric group-order origin, GH-1907's
+idle units that never cut a wall, GH-24's detection grid, byte-identical), so this is not a pure seed resample of the scratch-tree read.
+Headless, room seat table, cap 600 s, seeds 80000-80191 (`--seed-from=80000 --seeds=192`), one block shared by all four cells as the
+earlier reads shared theirs; no long_crest read had used it. `pnpm versus:probe -- --maps=long_crest --arr=<kdf/sarim|sarim/kdf>
+[--economy] --seeds=192 --seed-from=80000 --per-seed=<file>`, one cell an invocation, every self-check passed, build stamp clean.
+Share is the leading faction's wins over all 192 games (a draw is no one's), as the probe reads it. p(in) is the exact one-sided
+binomial P(X <= wins | 192, 0.6), the chance of a share this low if the cell truly sat ON the bar (small: significantly inside);
+p(out) is P(X >= wins | 192, 0.6) (small: significantly outside); the sign test is s4-gate's `signTestP` over KDF and Sarim wins,
+two-sided at 1/2 (small: a real lean). The scratch-tree column is the read recorded above, its p(in) from wins recovered as share x 192.
+
+| Cell | KDF / Sarim / draw | Share | p(in) | p(out) | Sign test (1/2) | 60/40 | Scratch tree (PR 1992 merged) |
+|---|---|---|---|---|---|---|---|
+| placed, KDF friendly | 93 / 98 / 1 | Sarim 51.0% | 0.0073 | 0.995 | 0.77 | inside | Sarim 54.2%, p(in) 0.058 |
+| placed, Sarim friendly | 89 / 103 / 0 | Sarim 53.6% | 0.043 | 0.969 | 0.35 | inside | KDF 58.3%, p(in) 0.34 |
+| economy, KDF friendly | 71 / 121 / 0 | Sarim 63.0% | 0.82 | 0.22 | 0.00038 | **OUTSIDE, 3.0 over** | Sarim 55.7%, p(in) 0.13 |
+| economy, Sarim friendly | 84 / 108 / 0 | Sarim 56.3% | 0.16 | 0.87 | 0.097 | inside | Sarim 52.6%, p(in) 0.022 |
+
+Reading. Placed is even in both spawn orders (Sarim 52.3% pooled over 384) and the scratch tree's KDF 58.3% Sarim-friendly cell did not
+reproduce (KDF now 46.4% there). Economy leans Sarim in BOTH spawn orders, which is the probe's signature of a faction edge rather
+than a spawn edge: pooled Sarim 229 of 384, 59.6%. The KDF-friendly economy cell reads outside 60/40 on these seeds, but not
+significantly (p(out) 0.22): 6 games past 115, the most a 192-seed cell can win and stay inside, and the scratch tree read the same cell at 55.7%. Nothing changed:
+`FACTION_MATCHUP_MAPS`, the versus rules and every pin are as they were, and opening the faction cells stays the lead's decision.
 
 ## Milh Flats (large) redo: where the draw calls are (GH-2017, 3 Dec 2026)
 
