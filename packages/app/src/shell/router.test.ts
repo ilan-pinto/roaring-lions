@@ -1,6 +1,6 @@
 // packages/app/src/shell/router.test.ts
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Router,
   interceptLinks,
@@ -8,8 +8,10 @@ import {
   matchPath,
   stripBase,
   type Disposer,
+  type Mount,
   type RouteRequest,
 } from './router';
+import { chunkFailedCard } from './chunk-card';
 
 describe('matchPath', () => {
   it('matches a literal path and no other', () => {
@@ -477,5 +479,223 @@ describe('Router transition', () => {
     await router.navigate('/campaign');
     expect(log.length).toBe(after); // the carried key did not make it look like a change
     router.dispose();
+  });
+});
+// GH-2490: a screen whose mount throws (a bug, not a chunk that failed to load) used to leave an empty stage and an
+// unhandled rejection: mountLocation rethrew after unmount() had emptied the stage, and neither the popstate handler nor
+// interceptLinks catches. It now logs the error, takes down whatever the screen put up before it threw (its stage nodes
+// and anything it hung on req.signal), and mounts the failure card -- or the not-found screen when none is configured.
+// Every router here is disposed after its test, so no popstate listener outlives it, and nothing awaits idle(): awaiting
+// it would handle the very rejection the unhandledRejection listener is there to see.
+describe('a screen whose mount throws (GH-2490)', () => {
+  const made: Router[] = [];
+  afterEach(() => {
+    for (const r of made.splice(0)) r.dispose();
+  });
+
+  const screen = (name: string) => (host: HTMLElement): Disposer => {
+    const el = document.createElement('section');
+    el.dataset.screen = name;
+    host.appendChild(el);
+    return () => el.remove();
+  };
+
+  /** A route "boom" that puts a node on the stage and a teardown on its signal, then throws. */
+  function boomRouter(opts: { card?: (stage: HTMLElement, err: unknown) => Disposer; notFound?: Mount }) {
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    window.history.replaceState(null, '', '/');
+    const abortedSignals: string[] = [];
+    const router = new Router({
+      base: '/',
+      stage,
+      transitionMs: 0,
+      routes: [
+        { name: 'menu', pattern: '/', mount: screen('menu') },
+        {
+          name: 'boom',
+          pattern: '/boom',
+          mount: async (host, req) => {
+            const half = document.createElement('section');
+            half.dataset.screen = 'half-built';
+            host.appendChild(half);
+            req.signal.addEventListener('abort', () => abortedSignals.push('boom'));
+            await Promise.resolve();
+            throw new Error('boom');
+          },
+        },
+      ],
+      notFound: opts.notFound ?? screen('404'),
+      ...(opts.card !== undefined ? { chunkFailed: opts.card } : {}),
+    });
+    made.push(router);
+    return { router, stage, abortedSignals };
+  }
+
+  /** Runs `act` with console.error and unhandled rejections recorded, then lets the rejection queue drain. */
+  async function watched(act: () => void | Promise<void>): Promise<{ errors: unknown[][]; unhandled: unknown[] }> {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    let errors: unknown[][];
+    try {
+      await act();
+      for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      errors = [...err.mock.calls]; // read before mockRestore(), which clears them
+      err.mockRestore();
+    }
+    return { errors, unhandled };
+  }
+  const isBoom = (args: unknown[]): boolean => args.some((x) => x instanceof Error && x.message === 'boom');
+
+  it('a link click to it shows the failure card, logs the error once, takes down what it built, and rejects nothing', async () => {
+    const { router, stage, abortedSignals } = boomRouter({ card: chunkFailedCard('/') });
+    await router.start();
+    const off = interceptLinks(document, router);
+    const a = document.createElement('a');
+    a.href = '/boom';
+    document.body.appendChild(a);
+    const { errors, unhandled } = await watched(() => {
+      a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    });
+    off();
+    a.remove();
+    expect(unhandled).toEqual([]);
+    expect(stage.querySelector('.rl-boot-error')).not.toBeNull();
+    expect(stage.querySelector('[data-screen="half-built"]')).toBeNull();
+    expect(abortedSignals).toEqual(['boom']);
+    expect(errors).toHaveLength(1);
+    expect(isBoom(errors[0] ?? [])).toBe(true);
+    expect(router.current()?.name).toBe('boom');
+    expect(router.current()?.signal.aborted).toBe(false); // the card's own, fresh signal
+    // the card is that route's screen: the next navigation takes it down like any other
+    await router.navigate('/');
+    expect(stage.querySelector('.rl-boot-error')).toBeNull();
+    expect(stage.querySelectorAll('[data-screen]')).toHaveLength(1);
+  });
+
+  it('back/forward onto it (popstate) does the same', async () => {
+    const { router, stage, abortedSignals } = boomRouter({ card: chunkFailedCard('/') });
+    await router.start();
+    const { errors, unhandled } = await watched(() => {
+      window.history.pushState(null, '', '/boom');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(unhandled).toEqual([]);
+    expect(stage.querySelector('.rl-boot-error')).not.toBeNull();
+    expect(stage.querySelector('[data-screen="half-built"]')).toBeNull();
+    expect(abortedSignals).toEqual(['boom']);
+    expect(errors).toHaveLength(1);
+    expect(isBoom(errors[0] ?? [])).toBe(true);
+  });
+
+  it('with no card configured it shows the not-found screen under a fresh signal, and navigate() resolves', async () => {
+    const { router, stage } = boomRouter({});
+    await router.start();
+    const { errors, unhandled } = await watched(async () => {
+      await expect(router.navigate('/boom')).resolves.toBeUndefined();
+    });
+    expect(unhandled).toEqual([]);
+    expect(stage.querySelector('[data-screen="404"]')).not.toBeNull();
+    expect(stage.querySelector('[data-screen="half-built"]')).toBeNull();
+    expect(errors).toHaveLength(1);
+    expect(router.current()?.name).toBe('404');
+    expect(router.current()?.signal.aborted).toBe(false);
+  });
+
+  it('when the not-found screen throws too, both are logged and nothing rejects; the stage is left empty', async () => {
+    const { router, stage } = boomRouter({
+      notFound: () => {
+        throw new Error('the 404 screen is broken too');
+      },
+    });
+    await router.start();
+    const { errors, unhandled } = await watched(async () => {
+      await expect(router.navigate('/boom')).resolves.toBeUndefined();
+    });
+    expect(unhandled).toEqual([]);
+    expect(errors).toHaveLength(2);
+    expect(stage.children).toHaveLength(0);
+    expect(router.current()).toBeNull();
+  });
+
+  it('when the card throws, it is logged after the error and nothing rejects; the stage is left empty', async () => {
+    const { router, stage } = boomRouter({
+      card: () => {
+        throw new Error('the card is broken too');
+      },
+    });
+    await router.start();
+    const { errors, unhandled } = await watched(async () => {
+      await expect(router.navigate('/boom')).resolves.toBeUndefined();
+    });
+    expect(unhandled).toEqual([]);
+    expect(errors).toHaveLength(2);
+    expect(isBoom(errors[0] ?? [])).toBe(true);
+    expect(stage.children).toHaveLength(0);
+    expect(router.current()).toBeNull();
+  });
+
+  it('a navigation that lands while the not-found screen is still mounting wins: that mount is aborted, and its later throw is quiet', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const fallbackSignals: AbortSignal[] = [];
+    const { router, stage } = boomRouter({
+      notFound: async (_host, req) => {
+        fallbackSignals.push(req.signal);
+        await gate;
+        throw new Error('the 404 screen gave up late');
+      },
+    });
+    await router.start();
+    const { errors, unhandled } = await watched(async () => {
+      const slow = router.navigate('/boom');
+      await new Promise((r) => setTimeout(r, 0)); // the boom mount has thrown; the fallback is waiting on the gate
+      expect(fallbackSignals).toHaveLength(1);
+      await router.navigate('/');
+      release();
+      await slow;
+    });
+    expect(unhandled).toEqual([]);
+    expect(fallbackSignals[0]?.aborted).toBe(true);
+    expect(errors).toHaveLength(1); // the boom, never the late throw
+    expect(stage.querySelectorAll('[data-screen="menu"]')).toHaveLength(1);
+    expect(router.current()?.name).toBe('menu');
+  });
+
+  it('a navigation that supersedes the failing mount wins quietly: no card, nothing logged', async () => {
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    window.history.replaceState(null, '', '/');
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const router = new Router({
+      base: '/',
+      stage,
+      transitionMs: 0,
+      routes: [
+        { name: 'menu', pattern: '/', mount: screen('menu') },
+        { name: 'boom', pattern: '/boom', mount: async () => { await gate; throw new Error('boom'); } },
+      ],
+      notFound: () => () => {},
+      chunkFailed: chunkFailedCard('/'),
+    });
+    made.push(router);
+    await router.start();
+    const { errors, unhandled } = await watched(async () => {
+      const slow = router.navigate('/boom');
+      await router.navigate('/');
+      release();
+      await slow;
+    });
+    expect(unhandled).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(stage.querySelector('.rl-boot-error')).toBeNull();
+    expect(router.current()?.name).toBe('menu');
   });
 });
