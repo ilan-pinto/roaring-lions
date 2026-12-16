@@ -33,6 +33,7 @@
     "computer:ladder": "pnpm --filter @lions/tools computer:ladder",
     "computer:levels": "pnpm --filter @lions/tools computer:levels",
     "commander:probe": "pnpm --filter @lions/tools commander:probe",
+    "commander:census": "pnpm --filter @lions/tools commander:census",
     "s4:gate": "pnpm --filter @lions/tools s4:gate",
     "versus:factor": "pnpm --filter @lions/tools versus:factor",
     "versus:twin": "pnpm --filter @lions/tools versus:twin",
