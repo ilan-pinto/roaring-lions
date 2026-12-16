@@ -57,7 +57,54 @@ describe('buildIssueLink', () => {
     };
     const text = decoded(buildIssueLink(typed, ORIGIN).url).toLowerCase();
     for (const secret of [BASE.tester, BASE.contact, BASE.player, BASE.session, 'other@mail.org']) expect(text).not.toContain(String(secret).toLowerCase());
+    // GH-2615: not only the address as written, but its parts: an @ turned into a space must not leave them standing.
+    for (const part of ['dana', 'example.com', 'other', 'mail.org']) expect(text).not.toContain(part);
     expect(text).toContain('[redacted]');
+  });
+
+  // GH-2615: a context value is redacted BEFORE it is reduced to plain characters. The other way round, plain turned the
+  // @ into a space first, so the e-mail pattern could never match and both halves of the address reached the issue.
+  // plain then strips the brackets of [redacted], so the row reads the bare word `redacted` where the address was.
+  it('an e-mail typed into a context field is redacted whole, the user part and the domain both', () => {
+    const typed: IssueInput = { ...BASE, contact: null, tester: null, context: { ...BASE.context, gpu: 'mail other@mail.org', locale: 'dana.k+test@example.com' } };
+    const l = buildIssueLink(typed, ORIGIN);
+    const text = decoded(l.url).toLowerCase();
+    for (const part of ['other', 'mail.org', 'dana.k', 'example.com']) expect(text).not.toContain(part);
+    expect(l.body).toContain('| Renderer | three, high, mail redacted |');
+    expect(l.body).toContain('| Screen | 1920x1080, DPR 2, redacted |');
+  });
+
+  it('a private value holding a character plain removes is redacted in a context field', () => {
+    const typed: IssueInput = { ...BASE, tester: 'dana#7', contact: null, context: { ...BASE.context, gpu: 'by DANA#7 today' } };
+    const l = buildIssueLink(typed, ORIGIN);
+    expect(decoded(l.url).toLowerCase()).not.toContain('dana');
+    expect(l.body).toContain('| Renderer | three, high, by redacted today |');
+  });
+
+  it('a private value typed with another separator is still redacted in a context field (as before GH-2615)', () => {
+    const typed: IssueInput = { ...BASE, contact: 'Dana Cohen', context: { ...BASE.context, gpu: 'by Dana  Cohen', locale: 'Dana\tCohen', quality: 'Dana<Cohen' } };
+    const l = buildIssueLink(typed, ORIGIN);
+    expect(decoded(l.url).toLowerCase()).not.toContain('cohen');
+    expect(l.body).toContain('| Renderer | three, redacted, by redacted |');
+    expect(l.body).toContain('| Screen | 1920x1080, DPR 2, redacted |');
+  });
+
+  it('a context value over 512 characters is not written at all, so no secret can hide behind padding past a cut', () => {
+    const typed: IssueInput = { ...BASE, contact: 'Dana Cohen', context: { ...BASE.context, gpu: `${' '.repeat(504)}Dana Cohen`, locale: `${'<'.repeat(504)}Dana Cohen` } };
+    const l = buildIssueLink(typed, ORIGIN);
+    expect(decoded(l.url).toLowerCase()).not.toContain('dana');
+    expect(l.body).toContain('| Renderer | three, high, (too long) |');
+    expect(l.body).toContain('| Screen | 1920x1080, DPR 2, (too long) |');
+  });
+
+  it('a context value of exactly 512 characters is still written, cut to its row', () => {
+    const l = buildIssueLink({ ...BASE, context: { ...BASE.context, gpu: 'a'.repeat(512), quality: 'b'.repeat(513) } }, ORIGIN);
+    expect(l.body).toContain(`| Renderer | three, (too long), ${'a'.repeat(160)} |`);
+  });
+
+  it('a number in a context field still reads as itself, and a non-finite one as nothing', () => {
+    const l = buildIssueLink({ ...BASE, context: { ...BASE.context, dpr: Number.NaN, viewport: [1280, Number.POSITIVE_INFINITY] } }, ORIGIN);
+    expect(l.body).toContain('| Screen | 1280x, DPR , en |');
   });
 
   it('puts the note in a fence it cannot close, so it cannot mention, link or embed', () => {

@@ -24,6 +24,10 @@ export const ISSUE_NEW_URL = 'https://github.com/ilan-pinto/roaring-lions/issues
 export const ISSUE_URL_MAX = 7000;
 const TITLE_SNIPPET = 60;
 const TICKS_PER_SECOND = 20;
+/** The longest raw client value that is redacted and written: over three times the longest row (160), and short enough
+ *  that the quadratic e-mail pattern stays cheap on a planted 8 KB value (GH-2615). A longer one reads TOO_LONG. */
+const CLEAN_RAW_MAX = 512;
+const TOO_LONG = '(too long)';
 
 export interface IssueInput {
   id: number;
@@ -66,9 +70,11 @@ export function redact(s: string, secrets: (string | null)[]): string {
   return out;
 }
 
+/** A client value as text: a string as it is, a finite number as its digits, anything else as nothing. */
+const asText = (x: unknown): string => (typeof x === 'string' ? x : typeof x === 'number' && Number.isFinite(x) ? String(x) : '');
+
 /** A context value reduced to characters with no meaning in GitHub markdown. */
-function plain(x: unknown, max = 160): string {
-  const s = typeof x === 'string' ? x : typeof x === 'number' && Number.isFinite(x) ? String(x) : '';
+function plain(s: string, max = 160): string {
   const cleaned = s.replace(/[^A-Za-z0-9 _.,:;()/+=-]/g, ' ').replace(/\s+/g, ' ').trim();
   return [...cleaned].slice(0, max).join('');
 }
@@ -97,7 +103,17 @@ function title(id: number, note: string, category: string, rating: number | null
  *  for the link back to the private detail page. */
 export function buildIssueLink(r: IssueInput, origin: string): IssueLink {
   const secrets = [r.tester, r.contact, r.player, r.session];
-  const clean = (x: unknown, max?: number): string => redact(plain(x, max), secrets);
+  // Redact FIRST (GH-2615): plain turns `@` and every other mark into a space, after which no e-mail, and no private value
+  // holding such a mark, can be matched any more. Then redact AGAIN on the plain text, which catches a private value
+  // typed with another separator (`Dana  Cohen`, `Dana<Cohen` for `Dana Cohen`), as the old order did; the last plain
+  // strips the brackets of [redacted]. A raw value over CLEAN_RAW_MAX is not written at all, because the e-mail pattern
+  // is quadratic on a long run with no match and the context may hold 8 KB; it is never CUT, because a cut can leave a
+  // secret's prefix that plain then pulls to the front of the row from behind padding it collapses.
+  const clean = (x: unknown, max?: number): string => {
+    const raw = asText(x);
+    if (raw.length > CLEAN_RAW_MAX) return TOO_LONG;
+    return plain(redact(plain(redact(raw, secrets), Number.POSITIVE_INFINITY), secrets), max);
+  };
   const ref = feedbackRef(r.id);
   const detail = `${origin.replace(/\/+$/, '')}/stats/feedback/${r.id}`;
   const mission = r.mission === null ? '(menu)' : clean(r.mission, 64);
