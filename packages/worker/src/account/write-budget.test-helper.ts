@@ -47,8 +47,12 @@ const BALANCE = 1000;
 const brigadeFields = { balance: BALANCE, earned_total: BALANCE, paid: {}, campaign_paid: {}, unlocks: [] as string[], upgrades: { inf_squad: { armour: 1 } } };
 const mirror = { version: 2, ...brigadeFields, grants: [{ source: 'earned', amount: BALANCE, missionId: M1, at: 1 }], coupons: [] };
 const slotOf = (id: string) => ({ version: SAVE_VERSION, id, name: 'n', savedAt: 5, build: 'b1', ledger: ledgerOf([M1]), account: emptyAccount(), tutorialDone: true });
-/** The player slots a member may hold (`PUT slots/:id`'s cap is 12): the world fills all but one, so a new slot counts the room. */
+/** The player slots a member may hold (`PUT slots/:id`'s cap is 12): the world fills all but one, so a new slot counts the room
+ *  (the full world fills all 12, and the 4 system slots). */
 const PLAYER_SLOTS = 11;
+const SYSTEM_SLOTS = 4;
+/** `COINS_PAGE_MAX` and `MATCHES_PAGE_MAX`. */
+export const FULL_PAGE = 50;
 
 export interface Run {
   status: number;
@@ -60,6 +64,8 @@ export interface Run {
   raced: number;
   over: number;
   log: string[];
+  /** The answer's body, as text. */
+  body: string;
 }
 
 export interface WriteWorld {
@@ -90,7 +96,9 @@ const db0 = (h: { db: unknown }): DatabaseSync => (h.db as { raw: DatabaseSync }
 /** A fresh member in the worst-case world described above. With `branched` (the open file), every store holds the Lavi's
  *  firepower at the legacy tier 3, unsettled: the wallet's entitlement, the `brigade_state` row and the campaign mirror, so
  *  every route that settles a branched tier on its way (`settleRow`) does, and `branch/switch` and `branch/return` land. */
-export async function writeWorld(o: { race: readonly string[]; branched?: boolean; unmigrated?: boolean }): Promise<WriteWorld> {
+/** With `full` (GH-2271, the read routes), the member is the largest the limits allow where a read's size could grow: every
+ *  player and system slot, more coin-history rows and matches than a full page, every identity and a stored campaign. */
+export async function writeWorld(o: { race: readonly string[]; branched?: boolean; unmigrated?: boolean; full?: boolean; seed?: (db: DatabaseSync) => void }): Promise<WriteWorld> {
   const meter: Meter = newMeter();
   const clock = { now: T0 };
   let metering = false;
@@ -98,29 +106,27 @@ export async function writeWorld(o: { race: readonly string[]; branched?: boolea
   let raced = 0;
   let opBatches = 0;
   let raw: DatabaseSync | null = null;
+  const meterOpts = {
+    limit: LIMIT,
+    by: 'calls' as const,
+    beforeBatch: () => {
+      // The meter logs the batch before this hook runs, so its line is the last one.
+      if (REFRESH.test(meter.log.at(-1) ?? '')) return;
+      opBatches++;
+      if (raced < fails && raw !== null) {
+        raced++;
+        for (const sql of o.race) raw.prepare(sql).run();
+      }
+    },
+  };
   const h = accountHarness({
     now: T0,
     handler: (req, env) =>
       handleAccount(
         req,
-        metering
-          ? {
-              ...env,
-              ACCOUNTS: metered(env.ACCOUNTS, meter, {
-                limit: LIMIT,
-                by: 'calls',
-                beforeBatch: () => {
-                  // The meter logs the batch before this hook runs, so its line is the last one.
-                  if (REFRESH.test(meter.log.at(-1) ?? '')) return;
-                  opBatches++;
-                  if (raced < fails && raw !== null) {
-                    raced++;
-                    for (const sql of o.race) raw.prepare(sql).run();
-                  }
-                },
-              }),
-            }
-          : env,
+        // Both databases on ONE meter (GH-2271): the platform's limit is per invocation, and `POST delete` also writes the
+        // telemetry database (`env.DB`). No other account route touches it.
+        metering ? { ...env, ACCOUNTS: metered(env.ACCOUNTS, meter, meterOpts), DB: metered(env.DB, meter, meterOpts) } : env,
         clock.now,
         { fetch: async () => new Response('no', { status: 500 }), minWinSeconds: { [M1]: 60, [M2]: 60 }, coupons: testCouponTable(CODE) },
       ),
@@ -150,9 +156,18 @@ export async function writeWorld(o: { race: readonly string[]; branched?: boolea
     db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'migrate', ?, '{}', 'seed', 'migrate')").run(BALANCE);
   }
   db.prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?, ?, 10, 1, 1)").run(JSON.stringify(ledgerOf([M1])), JSON.stringify(camp));
-  for (let i = 0; i < PLAYER_SLOTS; i++) {
+  for (let i = 0; i < PLAYER_SLOTS + (o.full === true ? 1 : 0); i++) {
     db.prepare("INSERT INTO save_slot (member_id, slot_id, name, saved_at, build, origin, body, bytes) VALUES ('m1', ?, 'x', 1, 'b', 'player', '{}', 2)").run(`p${i}`);
   }
+  if (o.full === true) {
+    for (let i = 0; i < SYSTEM_SLOTS; i++) {
+      db.prepare("INSERT INTO save_slot (member_id, slot_id, name, saved_at, build, origin, body, bytes) VALUES ('m1', ?, 'x', 1, 'b', 'claim', '{}', 2)").run(`c${i}`);
+    }
+    // The coin rows and matches (more than a full page of 50 each) are the caller's `seed`, test files' literals: the single-writer
+    // guards (`coin.test.ts`'s A2-27, `record.test.ts`'s one_record_writer) read every non-test source for a coin_journal or a
+    // match_record write.
+  }
+  o.seed?.(db);
   const ctx: Ctx = {
     call: (method, path, body) => h.call(method, `/api/account/${path}`, { cookie, body: { op_id: op(), ...body } }),
     later: (ms) => void (clock.now += ms),
@@ -172,7 +187,9 @@ export async function writeWorld(o: { race: readonly string[]; branched?: boolea
       metering = true;
       try {
         const r = await row.call(ctx).catch((e: unknown) => new Response(String(e), { status: 599 }));
-        return { status: r.status, calls: meter.calls, statements: meter.n, opBatches, raced, over: meter.over, log: [...meter.log] };
+        const out = { status: r.status, calls: meter.calls, statements: meter.n, opBatches, raced, over: meter.over, log: [...meter.log] };
+        metering = false;
+        return { ...out, body: await r.text() };
       } finally {
         metering = false;
       }
@@ -234,23 +251,27 @@ export interface Pin {
 }
 export const FLAT = (calls: number, statements: number): Pin => ({ status: [200, 200, 200, 200], calls: [calls, calls, calls, calls], statements });
 export const RACED = (calls: readonly number[], statements: number): Pin => ({ status: [200, 200, 200, 409], calls, statements });
+/** A route no race can reach (a read, a logout, gone): run once, with nothing lost. */
+export const ONCE = (status: number, calls: number, statements: number): Pin => ({ status: [status], calls: [calls], statements });
 
-/** Pinned in `claim-budget.test.ts` (GH-1432, GH-1680 C10). */
-const PINNED_ELSEWHERE = new Set(['POST claim', 'POST credits/settle']);
-/** Not budgeted writes, by name, with the reason. GH-2271 pins the four that touch D1 on a member's behalf. */
+/** Write routes pinned in another file: the claim and its settle in `claim-budget.test.ts` (GH-1432, GH-1680 C10), and the
+ *  four unbudgeted ones in `read-budget.test.ts` (GH-2271), which pins them with the reads. */
+export const READ_FILE_WRITES = ['POST delete', 'POST gone', 'POST logout', 'POST logout-all'] as const;
+const PINNED_ELSEWHERE = new Set(['POST claim', 'POST credits/settle', ...READ_FILE_WRITES]);
+/** Named exemptions, with the reason: the OAuth hand-offs (GH-2271 names them). */
 const EXEMPT: Readonly<Record<string, string>> = {
-  'POST delete': 'not budgeted; GH-2271 pins it',
-  'POST gone': 'not budgeted; GH-2271 pins it',
-  'POST logout': 'not budgeted; GH-2271 pins it',
-  'POST logout-all': 'not budgeted; GH-2271 pins it',
-  'POST steam/start': 'the OAuth start: GH-2271 names it',
-  'POST google/start': 'the OAuth start: GH-2271 names it',
+  'POST steam/start': 'the OAuth start',
+  'POST google/start': 'the OAuth start',
+  'GET steam/return': 'the OAuth return',
+  'GET google/return': 'the OAuth return',
 };
 
-/** The pin a run is checked against: the exact row, the non-vacuity of the race, and the gate. */
+/** The pin a run is checked against: the exact row, the non-vacuity of the race, and the gate. The pin's length says how many
+ *  losses are run (0 to `calls.length - 1`): a write that retries runs to `CAS_TRIES`, a route no race reaches runs once. */
 export async function checkRow(row: WriteRow, pin: Pin, world: () => ReturnType<typeof writeWorld>, ceiling: number): Promise<void> {
   const runs = [];
-  for (let fails = 0; fails <= CAS_TRIES; fails++) {
+  expect(pin.calls.length - 1, `${row.key}: a pin cannot lose more batches than budgetedOp retries`).toBeLessThanOrEqual(CAS_TRIES);
+  for (let fails = 0; fails < pin.calls.length; fails++) {
     const r = await (await world()).run(row, fails);
     const why = `${row.key}, ${fails} lost:\n${r.log.join('\n')}`;
     expect(r.over, why).toBe(0);
@@ -266,14 +287,33 @@ export async function checkRow(row: WriteRow, pin: Pin, world: () => ReturnType<
   expect(worst.statements, worst.log.join('\n')).toBe(pin.statements);
 }
 
-/** The sweep: every non-GET route is pinned (here or in the claim's file) or named exempt, and no list names a route that is
- *  not there, so a new write route cannot ship unmetered and a renamed one cannot hide. */
-export function unpinned(pins: Readonly<Record<string, unknown>>): { unlisted: string[]; ghosts: string[] } {
+/** The sweep: every route of its kind (`write`: every non-GET; `read`: every GET) is pinned (here, or for a write in another
+ *  file) or named exempt, and no list names a route that is not there, so a new route cannot ship unmetered and a renamed one
+ *  cannot hide. */
+export function unpinned(pins: Readonly<Record<string, unknown>>, kind: 'write' | 'read'): { unlisted: string[]; ghosts: string[] } {
   const listed = new Set([...Object.keys(pins), ...PINNED_ELSEWHERE, ...Object.keys(EXEMPT)]);
   const real = new Set(ACCOUNT_ROUTES.map((r) => `${r.method} ${r.pattern}`));
   return {
-    unlisted: [...real].filter((k) => !k.startsWith('GET ') && !listed.has(k)),
+    unlisted: [...real].filter((k) => k.startsWith('GET ') === (kind === 'read') && !listed.has(k)),
     ghosts: [...listed].filter((k) => !real.has(k)),
   };
 }
+
+/** The GET routes and the four unbudgeted writes (GH-2271), each on the full world. A GET's path carries its query. */
+export const READ_ROWS: readonly WriteRow[] = [
+  { key: 'GET open', call: (w) => w.call('GET', 'open', {}) },
+  { key: 'GET me', call: (w) => w.call('GET', 'me', {}) },
+  { key: 'GET state', call: (w) => w.call('GET', 'state', {}) },
+  { key: 'GET matches', call: (w) => w.call('GET', `matches?limit=${FULL_PAGE}`, {}) },
+  { key: 'GET coins', call: (w) => w.call('GET', `coins?limit=${FULL_PAGE}`, {}) },
+  { key: 'GET slots/:id', call: (w) => w.call('GET', 'slots/p0', {}) },
+  { key: 'GET export', call: (w) => w.call('GET', 'export', {}) },
+  { key: 'POST logout', call: (w) => w.call('POST', 'logout', {}) },
+  { key: 'POST logout-all', call: (w) => w.call('POST', 'logout-all', {}) },
+  // No session and no D1 table of its own: it reads the tombstone from KV.
+  { key: 'POST gone', call: (w) => w.call('POST', 'gone', { idHash: 'a'.repeat(64) }) },
+];
+/** `POST delete` with the telemetry box ticked (its batch on `env.DB`, then the member batch). Its race is a sign-in raising
+ *  `last_seen_day` after the route read it, so the guard holds the batch back: the 503 `retry` path, the worst case. */
+export const DELETE_ROW: WriteRow = { key: 'POST delete', call: (w) => w.call('POST', 'delete', { telemetryPlayer: '0123abcd-0000-4000-8000-00000000abcd' }) };
 

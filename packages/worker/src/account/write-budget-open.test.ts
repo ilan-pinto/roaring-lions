@@ -91,6 +91,6 @@ describe('every budgeted write route with the branch switch open stays under 50 
   }
 
   it('every non-GET route open (the branch routes included) is pinned or named exempt, and no list names a ghost', () => {
-    expect(unpinned(PINS)).toEqual({ unlisted: [], ghosts: [] });
+    expect(unpinned(PINS, 'write')).toEqual({ unlisted: [], ghosts: [] });
   });
 });
