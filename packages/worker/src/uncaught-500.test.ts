@@ -1,0 +1,61 @@
+/**
+ * GH-2485: a Worker route that throws (a D1 error, a bad stored row) answers a plain 500 the Worker wrote itself:
+ * the security headers, `cache-control: no-store` and a JSON `{ error: 'internal' }`, with the error logged once.
+ * Before, nothing caught it, so the platform's own HTML error page went out with none of them.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import worker from './index';
+import { sessionCookieHeader } from './auth';
+import type { Env } from './d1';
+
+const ORIGIN = 'https://game.example.workers.dev';
+const SECRET = 'pw-for-test';
+
+/** A D1 binding whose every query throws, as a dropped database or a bad stored row does. */
+const THROWING_DB = {
+  prepare: () => {
+    throw new Error('D1_ERROR: the test database is gone');
+  },
+  batch: () => {
+    throw new Error('D1_ERROR: the test database is gone');
+  },
+};
+const LIMIT = { limit: async () => ({ success: true }) };
+
+function envWithThrowingDb(): Env {
+  return {
+    DB: THROWING_DB, ACCOUNTS: THROWING_DB, ACCOUNT_LIMIT: LIMIT, ACCOUNT_OP_LIMIT: LIMIT, STATS_PASSWORD: SECRET, TICKET_SECRET: 't',
+    ASSETS: { fetch: async () => new Response('asset') },
+  } as unknown as Env;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('GH-2485: a route that throws answers the Worker\'s own 500', () => {
+  it('on an /api/account route and on a /stats route: 500, JSON internal, no-store, the security headers, one console.error', async () => {
+    const cookie = (await sessionCookieHeader(SECRET, Date.now())).split(';')[0];
+    const cases: [string, Request][] = [
+      ['GET /api/account/open', new Request(`${ORIGIN}/api/account/open`, { headers: { 'x-rl-account': '1' } })],
+      ['GET /stats/api/summary', new Request(`${ORIGIN}/stats/api/summary`, { headers: { cookie } })],
+    ];
+    for (const [name, req] of cases) {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const res = await worker.fetch(req, envWithThrowingDb());
+      expect(res.status, name).toBe(500);
+      expect(res.headers.get('cache-control'), name).toBe('no-store');
+      expect(res.headers.get('content-type'), name).toBe('application/json; charset=utf-8');
+      expect(await res.json(), name).toEqual({ error: 'internal' });
+      expect(res.headers.get('x-content-type-options'), name).toBe('nosniff');
+      expect(res.headers.get('referrer-policy'), name).toBe('same-origin');
+      expect(res.headers.get('x-frame-options'), name).toBe('DENY');
+      expect(res.headers.get('content-security-policy'), name).toBe("default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      expect(logged, name).toHaveBeenCalledTimes(1);
+      logged.mockRestore();
+    }
+  });
+
+  it('the game\'s own files are not the Worker\'s to catch: an ASSETS fetch that throws still throws', async () => {
+    const env = { ...envWithThrowingDb(), ASSETS: { fetch: async () => { throw new Error('assets down'); } } } as unknown as Env;
+    await expect(worker.fetch(new Request(`${ORIGIN}/index.html`), env)).rejects.toThrow('assets down');
+  });
+});
