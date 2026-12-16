@@ -1,0 +1,66 @@
+/**
+ * GH-2515: a device that claimed before and whose stored `device_claim.result` does not read back. Its claim, through the
+ * Worker's own `fetch`, answers a JSON 500 `{ error: 'storage' }` (500, not 503: the manager's ruling on GH-2482) with the
+ * session-refresh cookie, and writes nothing to the member's data: every such table reads back byte-identical and no op
+ * answer is stored, so a retry after the row is repaired answers it. The day counters (`rate_day`) and the session's own
+ * slide are not member data, as in GH-2482. A sound stored result still answers 200 with it, byte for byte.
+ */
+import { describe, expect, it } from 'vitest';
+import worker from '../index';
+import { SESSION_COOKIE } from './config';
+import { accountHarness, seedWalletMember } from './test-kit';
+
+const op = (n: number): string => `${String(n).padStart(8, '0')}-5555-4555-8555-555555555555`;
+const DEVICE = 'dddddddd-0001-4ddd-8ddd-dddddddddddd';
+const DATA = ['campaign_state', 'wallet', 'coin_journal', 'account_op', 'save_slot', 'brigade_state', 'credit_journal', 'device_claim', 'coupon_use'];
+
+async function member(result: string) {
+  const h = accountHarness({ handler: (req, e) => worker.fetch(req, e) });
+  const now = Date.now();
+  const { cookie } = await seedWalletMember(h.db, 'm1', now, { free: 500 });
+  await h.db.prepare("UPDATE session SET last_seen_day = last_seen_day - 1 WHERE member_id = 'm1'").run(); // this request slides it
+  await h.db.prepare("INSERT INTO device_claim VALUES ('m1', ?1, ?2, ?3)").bind(DEVICE, now, result).run();
+  const snapshot = async (): Promise<Record<string, string[]>> => {
+    const out: Record<string, string[]> = {};
+    for (const t of DATA) out[t] = (await h.db.prepare(`SELECT * FROM ${t}`).all()).results.map((r) => JSON.stringify(r)).sort();
+    return out;
+  };
+  const claim = (n: number) =>
+    h.call('POST', '/api/account/claim', { cookie, body: { op_id: op(n), device_id: DEVICE, campaign: null, slots: [], wallet: { coins: { free: 1_000_000, paid: 0 } }, coupons: [] } });
+  return { h, snapshot, claim };
+}
+
+describe('an unreadable stored device_claim result (GH-2515)', () => {
+  for (const bad of ['{', 'not json', '{"wallet":']) {
+    it(`a result of ${JSON.stringify(bad)}: a JSON 500 storage with the session cookie, and nothing written`, async () => {
+      const m = await member(bad);
+      const before = await m.snapshot();
+      const r = await m.claim(1);
+      expect(await m.snapshot()).toEqual(before); // first, so a route that wrote shows as a write
+      expect(r.status).toBe(500);
+      expect(r.headers.get('content-type')).toMatch(/^application\/json/);
+      expect(await r.json()).toEqual({ error: 'storage' });
+      expect(r.headers.get('set-cookie')).toMatch(new RegExp(`^${SESSION_COOKIE}=`));
+    });
+  }
+
+  it('the 500 is never stored as the op answer: the same op id after the row is repaired answers the stored result', async () => {
+    const m = await member('{');
+    expect((await m.claim(1)).status).toBe(500);
+    await m.h.db.prepare("UPDATE device_claim SET result = '{\"ok\":1}' WHERE device_id = ?1").bind(DEVICE).run();
+    const r = await m.claim(1);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ ok: 1 });
+  });
+
+  it('control: a sound stored result answers 200 with it, byte for byte (beside the state)', async () => {
+    const stored = { wallet: { free: 7, paid: 0 }, campaign: null, slots: [{ id: 's1', status: 'stored' }], coupons: [], note: 'é ' };
+    const m = await member(JSON.stringify(stored));
+    const r = await m.claim(2);
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as Record<string, unknown>;
+    expect(Object.keys(body).at(-1)).toBe('state'); // the route lays the state after the stored result
+    delete body.state;
+    expect(JSON.stringify(body)).toBe(JSON.stringify(stored));
+  });
+});

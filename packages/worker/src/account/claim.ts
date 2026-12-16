@@ -80,7 +80,7 @@ import { seedPreview } from './credit-migrate';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { CAMPAIGN_MAX_BYTES, CLAIMS_PER_DAY, CLAIM_BODY_MAX, CLAIM_COUPON_COINS_CAP, DEVICE_CLAIMS_MAX, PLAYER_SLOTS, SLOT_NAME_MAX } from './config';
 import { accountJson, readAccountBody } from './http';
-import { validOpId } from './op';
+import { OpReject, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
 import { slotCounts, validSlotName } from './slots';
@@ -121,6 +121,21 @@ function parseClaim(raw: unknown): ClaimIn | 'op_id' | 'body' {
     ids.push(c);
   }
   return { opId: raw.op_id, deviceId: raw.device_id, campaign: raw.campaign ?? null, slots, wallet: raw.wallet, coupons: ids };
+}
+
+/**
+ * GH-2515: a device's stored claim result, as it was answered. One that does not read back is reported, never replaced: a
+ * JSON 500 `storage` (500, not 503: the app's sync loop counts a 500 as a strike and files the op, where a 503 is retried for
+ * ever, each retry charging the day's budgets; the manager's ruling on GH-2482), thrown as an `OpReject`, so `budgetedOp`
+ * writes nothing and stores no answer, and the route sends it with the session cookie.
+ */
+function storedClaimResult(text: string, memberId: string, deviceId: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (err) {
+    console.error('device_claim result does not read back', memberId, deviceId, err);
+    throw new OpReject(500, { error: 'storage' });
+  }
 }
 
 /** A name the slot route would accept: control and format characters dropped, cut to `SLOT_NAME_MAX` code points. */
@@ -227,7 +242,7 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
         .first<{ result: string | null; n: number; credits: string | null; brigade: string | null; migrated: number | null }>();
       const facts = creditsFactsOf(memberId, dc);
       known = facts;
-      if (dc !== null && dc.result !== null) return { statements: [], status: 200, response: JSON.parse(dc.result) as unknown };
+      if (dc !== null && dc.result !== null) return { statements: [], status: 200, response: storedClaimResult(dc.result, memberId, body.deviceId) };
       const devices = dc?.n ?? 0;
       if (devices >= DEVICE_CLAIMS_MAX) return { statements: [], status: 409, response: { error: 'claim_cap' } };
 
