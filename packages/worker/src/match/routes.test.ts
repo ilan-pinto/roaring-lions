@@ -3,6 +3,7 @@ import { handleMatch } from './routes';
 import { signTicket, verifyTicket } from './ticket';
 import type { D1Like, Env, RateLimiter } from '../d1';
 import { openTestD1 } from '../test-d1';
+import { metered, newMeter } from '../test-d1-meter';
 import { ACCOUNTS_MIGRATIONS, seedWalletMember } from '../account/test-kit';
 
 const NOW = 1_790_000_000_000;
@@ -885,11 +886,11 @@ describe('GH-2458: every /api/match 405 names its Allow, and every ticket answer
   // The router has no table (an inline regex and if-chain), so the routes are listed as literals here: a new action
   // must be added to this list, and the first case fails if the router's action regex gains one this list misses.
   const ROUTES: { name: string; path: string; allow: string; wrong: string[] }[] = [
-    { name: 'create', path: '/api/match', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE'] },
-    { name: 'join', path: '/api/match/ABCDEF/join', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE'] },
-    { name: 'ws', path: '/api/match/ABCDEF/ws', allow: 'GET', wrong: ['POST', 'PUT', 'DELETE'] },
-    { name: 'advisor', path: '/api/match/ABCDEF/advisor', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE'] },
-    { name: 'watch', path: '/api/match/ABCDEF/watch', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE'] },
+    { name: 'create', path: '/api/match', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'join', path: '/api/match/ABCDEF/join', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'ws', path: '/api/match/ABCDEF/ws', allow: 'GET', wrong: ['POST', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'advisor', path: '/api/match/ABCDEF/advisor', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'watch', path: '/api/match/ABCDEF/watch', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE', 'HEAD'] },
     { name: 'snapshot', path: '/api/match/ABCDEF/snapshot', allow: 'GET, POST', wrong: ['PUT', 'DELETE', 'HEAD'] },
   ];
 
@@ -948,4 +949,95 @@ describe('GH-687 slice 1: the internal create-public path', () => {
   });
   // Mutation: add `create-public` to the action alternation in handleMatch's path rule: the POST answers 405 and the GET reaches the
   // room's /ws, so the status and the empty `calls` both go red.
+});
+
+describe('GH-2469: the 405 guard, the session cookie on create and join, and what each route costs the accounts database', () => {
+  it('every 405 in routes.ts is notAllowed\'s: the file has exactly one `status: 405`, inside notAllowed, so a bare one with no Allow cannot come back', async () => {
+    const src = (await import('node:fs')).readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+    const hits = [...src.matchAll(/status\s*:\s*405\b/g)].map((h) => h.index);
+    expect(hits).toHaveLength(1);
+    const open = src.indexOf('function notAllowed(');
+    const close = src.indexOf('\n}', open);
+    expect(open).toBeGreaterThan(-1);
+    expect(hits[0]).toBeGreaterThan(open);
+    expect(hits[0]).toBeLessThan(close);
+  });
+  // Mutation: in the join branch, `return notAllowed('POST')` -> `return new Response('method', { status: 405, headers: { allow: 'POST' } })`.
+  // Every request answers the same, so only this guard goes red (2 hits, not 1).
+
+  const MS_DAY = 86_400_000;
+  /** A member whose session was last seen YESTERDAY, so today's first read renews it and the route must hand the renewed cookie on. The
+   *  accounts database is metered from here on (the seed is not counted); the rooms are `fakeRooms`, or a relay that fails every create. */
+  async function world(opts: { relay?: 'ok' | 'fail' } = {}) {
+    const db = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+    const a = await seedWalletMember(db, 'idA', NOW - MS_DAY);
+    const meter = newMeter();
+    const rooms = fakeRooms();
+    const env = { ...rooms.env, ACCOUNTS: metered(db, meter), ARENA_WATCH: '1' } as Env;
+    if (opts.relay === 'fail') Object.assign(env, { ROOMS: { idFromName: (n: string) => n, get: () => ({ fetch: async () => new Response('', { status: 500 }) }) } });
+    return { env, a, meter, db, reset: () => Object.assign(meter, newMeter()) };
+  }
+  const send = (path: string, body: unknown, cookie?: string) =>
+    new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9', ...(cookie === undefined ? {} : { cookie }) }, body: JSON.stringify(body) });
+  const versus = { player: 'p1', callsign: 'A', build: 'b1', mode: 'versus', map: 'tel_marum', kind: 'bot' };
+  /** The renewed cookie, spelled out: the token the member holds, the attributes, and 30 days of idle life from NOW. */
+  const renewed = (cookie: string): string => `__Host-rl_session=${cookie.slice(cookie.indexOf('=') + 1)}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`;
+
+  it('create hands the renewed session cookie on, with the ticket', async () => {
+    const w = await world();
+    const res = await handleMatch(send('/api/match', versus, w.a.cookie), w.env, NOW);
+    expect(res.status).toBe(201);
+    expect(res.headers.get('set-cookie')).toBe(renewed(w.a.cookie));
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('join hands the renewed session cookie on, with the ticket', async () => {
+    const w = await world();
+    const { code } = (await (await handleMatch(send('/api/match', versus), w.env, NOW)).json()) as { code: string };
+    const res = await handleMatch(send(`/api/match/${code}/join`, { player: 'p2', kind: 'bot' }, w.a.cookie), w.env, NOW);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toBe(renewed(w.a.cookie));
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+  // Mutations: `ticketHeaders` returns `{ ...NO_STORE }` only: both cases go red; join passes `ticketHeaders(null)`: the join case goes red.
+
+  // The D1 bill, in the worst case each route has: a versus room (both counters bumped), a member's cookie, and that cookie last seen
+  // yesterday (so the session is renewed, a batch of two). `n` counts a statement of a batch each, `calls` counts a batch once (the
+  // platform's own count; test-d1-meter.ts). Counted by hand from the code, then measured:
+  //   session read 1, renewal batch 2 (one call), member read 1, record read 1   -> the cookie: n 5, calls 4
+  //   address bump 1, total bump 1                                               -> the room budget: n 2, calls 2
+  //   address give-back 1, total give-back 1                                     -> a refund: n 2, calls 2
+  it('create costs n 7 / calls 6 when the room is made, and n 9 / calls 8 when the relay fails and the place is given back', async () => {
+    const ok = await world();
+    expect((await handleMatch(send('/api/match', versus, ok.a.cookie), ok.env, NOW)).status).toBe(201);
+    expect({ n: ok.meter.n, calls: ok.meter.calls, over: ok.meter.over }).toEqual({ n: 7, calls: 6, over: 0 });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const bad = await world({ relay: 'fail' });
+    expect((await handleMatch(send('/api/match', versus, bad.a.cookie), bad.env, NOW)).status).toBe(502);
+    spy.mockRestore();
+    expect({ n: bad.meter.n, calls: bad.meter.calls, over: bad.meter.over }).toEqual({ n: 9, calls: 8, over: 0 });
+    // The refund gave back both counters: nothing is left counted.
+    expect(bad.db.raw.prepare('SELECT scope, n FROM rate_day ORDER BY scope').all()).toEqual([{ scope: 'rooms', n: 0 }, { scope: 'rooms-ip', n: 0 }]);
+  });
+
+  it('join costs n 5 / calls 4: the cookie and nothing else', async () => {
+    const w = await world();
+    const { code } = (await (await handleMatch(send('/api/match', versus), w.env, NOW)).json()) as { code: string };
+    w.reset();
+    expect((await handleMatch(send(`/api/match/${code}/join`, { player: 'p2', kind: 'bot' }, w.a.cookie), w.env, NOW)).status).toBe(200);
+    expect({ n: w.meter.n, calls: w.meter.calls, over: w.meter.over }).toEqual({ n: 5, calls: 4, over: 0 });
+  });
+
+  it('advisor and watch cost nothing: not one D1 query, with a member\'s cookie sent and the accounts database bound', async () => {
+    const w = await world();
+    const created = (await (await handleMatch(send('/api/match', versus), w.env, NOW)).json()) as { code: string; ticket: string };
+    expect((await handleMatch(send(`/api/match/${created.code}/join`, { player: 'p2', kind: 'bot' }), w.env, NOW)).status).toBe(200);
+    w.reset();
+    expect((await handleMatch(send(`/api/match/${created.code}/advisor`, { ticket: created.ticket, scope: 'assist' }, w.a.cookie), w.env, NOW)).status).toBe(200);
+    expect({ n: w.meter.n, calls: w.meter.calls }).toEqual({ n: 0, calls: 0 });
+    expect((await handleMatch(send(`/api/match/${created.code}/watch`, { ticket: created.ticket }, w.a.cookie), w.env, NOW)).status).toBe(200);
+    expect({ n: w.meter.n, calls: w.meter.calls }).toEqual({ n: 0, calls: 0 });
+  });
+  // Mutations, each watched red: a second `await seatMemberOf(req, env, now);` in create and in join, one in advisorTicket and one
+  // in watchTicket; `refundRoom` deleted from the relay-error path; either counter's give-back doubled or dropped in `refundRoom`.
 });
