@@ -80,7 +80,7 @@ export const VERSUS_SARIM: readonly SandboxPlacement[] = [
  * clusters and the trucks, MANPADS and rocket batteries one compact rear cluster 8 tiles behind the front, so each class stands where its doctrine wants it.
  *
  * GH-2023 (the lead's ruling of 3 Dec on GH-1963, "ship, re-tune later"): the fourteen Kornet teams stand in TWO lines of seven (dx 3, dy -10..-4 and 4..10, the
- * lines 8 tiles apart so they stay two assemblies) where GH-1900 had three clusters of 5, 4 and 5 at dx 1; the two rifle sections stay on the outer ends (dx 2,
+ * lines 8 tiles apart so they stay two assemblies; GH-2678 moved the second line to dy 6..12) where GH-1900 had three clusters of 5, 4 and 5 at dx 1; the two rifle sections stay on the outer ends (dx 2,
  * dy +-12), and the rear cluster and the rocket batteries are GH-1963's, unmoved. The previous table, after GH-1963's slower tracked pivot, read KDF 67.7% on the
  * placed kdf/sarim cell over seedOf(73000..73287), outside 60/40. About 90 tables of positions (no unit tuned) were read on tuning blocks (seedOf(2000..), seedOf(3000..)
  * and seedOf(4000..), 96 to 192 games a cell): moves of the old structure (front, rear, rocket and rifle positions, a sideways shift, the trucks forward, back or on the
@@ -92,6 +92,16 @@ export const VERSUS_SARIM: readonly SandboxPlacement[] = [
  * 46.2% and 44.8%. Every offered cell is inside 60/40 on both, so the bound is the D12 band again (`start_layout_s4.test.ts`; the held-out reads are
  * `tel_marum_heldout.test.ts`). It is still a tuned point on a sharp landscape, as `VERSUS_SEATS`' own notes say of the seats: a change to the map, to either force or to
  * the sim's movement re-opens it.
+ *
+ * GH-2678 (the lead's ruling of 17 Dec on PR 1915: hold, and keep the D12 band at 0.60): with `VEHICLE_TO_INFANTRY_GAP` at 2 (GH-1360 S5b) every mixed group
+ * dresses one row deeper, and this table read KDF 62.5% (kdf/sarim) / 55.7% (sarim/kdf) on seedOf(0..191). The second Kornet line now stands two tiles further
+ * out, dy 6..12 (the first stays at -10..-4, both at dx 3); nothing else moves. About 115 tables were read with the gap at 2 on tuning blocks seedOf(0..), (2000..),
+ * (3000..) and (4000..), 192 games a cell, and 82 of them were refused for standing two bodies inside each other at tick 0 (both lines one tile further apart, the
+ * best-reading family, is one of them: a foot team 0.35 tiles inside a vehicle on the sarim/kdf cell). The placed sarim/kdf cell answers only to the lines and the rear
+ * cluster, in coarse steps, so this move leaves it where it was (55.7%, 64.1%, 55.7% and 51.0% over the four blocks, the previous table's own reads) and brings the
+ * kdf/sarim cell back: 50.0%, 55.2%, 51.6% and 52.1%; economy 43.2% to 49.5%. Read once on a fresh block, seedOf(76000..76287), 288 games a cell: placed 50.0% /
+ * 53.8%, economy 42.7% / 43.4%; and on seedOf(75000..) 53.5%, 50.7%, 49.7%, 47.6% and on GH-2023's seedOf(73000..) 53.1%, 46.2%, 43.1%, 47.2%. Every offered
+ * cell is inside 60/40 on all three. It is still a tuned point on a sharp landscape: the first line moved one tile out as well reads 85.9% on sarim/kdf.
  */
 export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['sarim_rifles', 2, -12],
@@ -103,13 +113,13 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['atgm_cell', 3, -6],
   ['atgm_cell', 3, -5],
   ['atgm_cell', 3, -4],
-  ['atgm_cell', 3, 4],
-  ['atgm_cell', 3, 5],
   ['atgm_cell', 3, 6],
   ['atgm_cell', 3, 7],
   ['atgm_cell', 3, 8],
   ['atgm_cell', 3, 9],
   ['atgm_cell', 3, 10],
+  ['atgm_cell', 3, 11],
+  ['atgm_cell', 3, 12],
   ['gun_truck', -8, -4],
   ['manpad_team', -8, -3],
   ['gun_truck', -8, -2],

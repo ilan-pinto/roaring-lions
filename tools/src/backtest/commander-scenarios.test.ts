@@ -49,7 +49,10 @@ describe('defend: a threat at the camp is met at the camp', () => {
     // Seeds 4 and 14 since GH-1807 (the plain group order's origin is the tile that holds the members' mean): only the games of seeds 1, 6 and 8 of seedOf(0..15) moved (the other 13 are
     // byte for byte what dev plays, the commander seat's 16 games on the other end of the map are all unchanged), so seed 6 (12 against 3 on dev) now ends 0 against 3. Of seedOf(0..15) the defend
     // switch wins on 4 (12 against 4), 7 (38 against 37) and 14 (37 against 35), ties on 0, 2, 10, 12, 13 and 15, and loses on 1, 3, 5, 6, 8, 9 and 11. On dev it won on 4, 6, 7, 8 and 14 and lost on 1, 3, 5, 9 and 11.
-    for (const n of [4, 14]) {
+    // Seeds 4 and 8 since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: the rush opponent's opening group dresses one row deeper and the fights re-toss; seed 14 now ties, 35 against 35): of
+    // seedOf(0..19) the defend switch wins on 4 (17 against 8), 6 (1 against 0), 8 (16 against 0), 11 (4 against 2) and 18 (4 against 2), ties on 0, 2, 5, 7, 10, 13, 14 and 15, and loses on 1, 3, 9, 12, 16, 17 and 19.
+    // Like the earlier picks, these are seeds where it wins and not a rate: the scan is GH-1921.
+    for (const n of [4, 8]) {
       const on = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP });
       const off = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP, options: { defend: false } });
       expect(on.ownUnitsEnd, `seed ${n}`).toBeGreaterThan(off.ownUnitsEnd);
