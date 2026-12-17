@@ -171,7 +171,9 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
   tokens already allows, and a spend would be a row a join (one socket re-sending `join` with each fresh token would write one row a
   message). No row, alarm or D1 statement is added; it is signed at the join. A matched token's nonce is spent after the join's last
   await, so a join refused meanwhile does not burn it. **Two limits, stated:** the token cannot tell a deploy from a voluntary `leave`,
-  so a player who leaves keeps the wait for up to 10 minutes if they rejoin with it; and the client must not present a waiting token
+  so a player who leaves while only WAITING keeps the wait for up to 10 minutes if they rejoin with it (one who goes while holding an
+  open offer does not: GH-2668 writes the member's `at` then, with no cooldown, which voids the token; so a deploy that drops a socket
+  holding an offer costs that wait too, if the close reaches the object, which is unverified); and the client must not present a waiting token
   after `closed{idle}` (the ceiling ended that search, and the token would restore its age).
 - **One object, `mm:casual`.** Ranked later gets `mm:ranked`, the same class: one migration tag (`mm-v1`,
   `new_sqlite_classes: ["Matchmaker"]`), one binding (`QUEUE`). Both are the lead's production steps.
@@ -400,7 +402,7 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | Two entries from one address are never paired | object (`netKey`, the day's keyed hash; never stored) | stops a member farming W-L with a second account on the same line. LAN friends use a friend room |
 | No immediate rematch with the same member, unless nobody else has been feasible for 60 s | object | |
 | Decline, lapse, no-show, face-off leave | object | cooldown 1, 2, 4, 8, then 15 minutes; forgiven after an hour without one; `closed{cooldown, until}` |
-| Leaving at `found` (closing the socket or `leave` before answering) | not penalised (slice 1 as built) | `found` names no opponent and no map, so a leave there dodges nothing; the decline cooldown binds a `decline`, a lapse while connected, a no-show and a face-off leave |
+| Leaving at `found` (closing the socket or `leave` before answering) | not penalised: no cooldown (slice 1 as built); but no wait back (GH-2668): the member's `at` is set to then, so no requeue token issued before (waiting or matched) restores the wait, and a second socket's join that replaces the offered entry starts at now | `found` names no opponent and no map, so a leave there dodges nothing; the decline cooldown binds a `decline`, a lapse while connected, a no-show and a face-off leave |
 | A void | not penalised | a void cannot be pinned on one seat (either can cause it), so voids are counted per member for review, never auto-punished |
 | A report from a public match | the chat-safety design's report path (`category: "report"`), keyed on the member's public id; built in slice 4 | the lead or an admin can lock an IDENTITY out of the queue (§7, slice 4) |
 | Lock or deletion during a wait | re-checked at each mint (§3.3) | a locked member's entry is closed `closed{locked}` at the next wake |

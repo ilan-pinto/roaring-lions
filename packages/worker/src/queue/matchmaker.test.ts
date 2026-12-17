@@ -1223,3 +1223,215 @@ describe('review S3: both tokens are signed before either seat is told', () => {
     expect(q.state.storage.dump().offer).toEqual([]);
   });
 });
+
+describe('GH-2668: a dodge at found (a close, a second socket, a leave) costs the wait, and no cooldown', () => {
+  const tokenOf = (ws: FakeSocket): string => (lastOf(ws, 'queued')?.requeue as string | undefined) ?? '';
+  /** A waits from T0; B joins 5 s later, both are offered, and 2 s pass. B's waiting token carries B's enqueue time, T0 + 5 s. */
+  async function offered() {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    q.clock.t += 5_000;
+    const B = await q.join(2);
+    const tokB = tokenOf(B.ws);
+    expect(tokB, 'a run with no token proves nothing').not.toBe('');
+    expect(lastOf(B.ws, 'found'), 'B holds an open offer').toBeDefined();
+    q.clock.t += 2_000;
+    return { q, A, B, tokB };
+  }
+  /** B is back: queued, never refused, at `now`, its partner A requeued with its own wait kept. */
+  function noWaitBack(q: Queue, A: { ws: FakeSocket }, B2: { ws: FakeSocket }): void {
+    expect(lastOf(B2.ws, 'closed'), 'no cooldown: leaving at found is not penalised').toBeUndefined();
+    expect(lastOf(B2.ws, 'queued')).toBeDefined();
+    expect(att(B2.ws)?.q?.at, 'no wait back').toBe(q.clock.t);
+    expect(lastOf(A.ws, 'requeued')).toBeDefined();
+    expect(att(A.ws)?.q?.at, 'the partner keeps its wait').toBe(T0);
+  }
+
+  it('close and rejoin: the waiting token restores no wait', async () => {
+    const { q, A, B, tokB } = await offered();
+    await q.mm.webSocketClose(B.ws as unknown as WebSocket);
+    q.clock.t += 1_000;
+    noWaitBack(q, A, await q.join(2, { requeue: tokB }));
+  });
+
+  it('a second socket: the join that replaces the offered entry gets no wait back, and the old token is void after it', async () => {
+    const { q, A, B, tokB } = await offered();
+    const B2 = await q.join(2, { requeue: tokB });
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('replaced');
+    noWaitBack(q, A, B2);
+    expect(lastOf(B2.ws, 'queued')?.requeue, 'no token is handed out for the wait it did not get').toBeUndefined();
+    // The second socket without a token, then that socket dropped with no close callback (as a deploy drops it, so only the replace
+    // can have voided anything), and a rejoin with the first socket's token: still no wait back.
+    const r = await offered();
+    const B3 = await r.q.join(2);
+    B3.ws.disconnected = true;
+    B3.ws.serializeAttachment(null);
+    r.q.clock.t += 1_000;
+    expect(att((await r.q.join(2, { requeue: r.tokB })).ws)?.q?.at, 'the first socket\'s token is void').toBe(r.q.clock.t);
+  });
+
+  it('a leave or a junk message at found: no wait back either (the same dodge by another door)', async () => {
+    const l = await offered();
+    await l.q.send(l.B.ws, { t: 'leave' });
+    l.q.clock.t += 1_000;
+    noWaitBack(l.q, l.A, await l.q.join(2, { requeue: l.tokB }));
+    const j = await offered();
+    await j.q.send(j.B.ws, { t: 'nonsense' });
+    expect(lastOf(j.B.ws, 'closed')?.reason).toBe('bad');
+    j.q.clock.t += 1_000;
+    noWaitBack(j.q, j.A, await j.q.join(2, { requeue: j.tokB }));
+  });
+
+  it('controls: a close while only WAITING keeps the wait (the deploy case), and an error while offered voids it', async () => {
+    const q = await makeQueue();
+    const C = await q.join(3);
+    const tokC = tokenOf(C.ws);
+    q.clock.t += 5_000;
+    await q.mm.webSocketClose(C.ws as unknown as WebSocket);
+    expect(att((await q.join(3, { requeue: tokC })).ws)?.q?.at, 'no offer, nothing dodged').toBe(T0);
+    const e = await offered();
+    await e.q.mm.webSocketError(e.B.ws as unknown as WebSocket);
+    e.q.clock.t += 1_000;
+    noWaitBack(e.q, e.A, await e.q.join(2, { requeue: e.tokB }));
+  });
+
+  it('a dodger who already has a row (an earlier decline) is voided too: the write UPDATES `at`', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(B.ws, { t: 'decline' });                        // B's row now exists: the cooldown, at = T0
+    await q.advance(61_000);
+    const B2 = await q.join(2);
+    const tokB2 = tokenOf(B2.ws);
+    expect(lastOf(B2.ws, 'found'), 'B is offered again (to A)').toBeDefined();
+    expect(tokB2).not.toBe('');
+    q.clock.t += 2_000;
+    await q.mm.webSocketClose(B2.ws as unknown as WebSocket);
+    q.clock.t += 1_000;
+    noWaitBack(q, A, await q.join(2, { requeue: tokB2 }));
+  });
+
+  it('a race: a join awaiting its token check while the offered socket closes gets no wait back (Opus read)', async () => {
+    const { q, A, B, tokB } = await offered();
+    const C = await q.connect(2);
+    // C's join runs to its first await (the token's MAC); the offered socket B closes meanwhile; then C resumes.
+    const pending = q.send(C.ws, { t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'], requeue: tokB });
+    await q.mm.webSocketClose(B.ws as unknown as WebSocket);
+    await pending;
+    noWaitBack(q, A, C);
+    expect(lastOf(C.ws, 'queued')?.requeue, 'no token is handed out for the old wait').toBeUndefined();
+  });
+
+  it('the same millisecond: a token issued in the very ms of the dodge is void too', async () => {
+    const q = await makeQueue();
+    const B = await q.join(2);                                    // B waits from T0
+    q.clock.t += 5_000;
+    const B2 = await q.join(2, { requeue: tokenOf(B.ws) });       // a second socket while only WAITING: the wait is kept
+    expect(att(B2.ws)?.q?.at).toBe(T0);
+    const tok = tokenOf(B2.ws);                                   // issued now, carrying T0
+    const A = await q.join(1);                                    // the same ms: A and B2 are offered
+    expect(lastOf(B2.ws, 'found')).toBeDefined();
+    await q.mm.webSocketClose(B2.ws as unknown as WebSocket);    // the same ms again
+    const B3 = await q.join(2, { requeue: tok });
+    expect(att(B3.ws)?.q?.at, 'no wait back, even with no clock tick between').toBe(q.clock.t);
+    void A;
+  });
+
+  it('a matched token kept back is no way round: join without it, dodge, then rejoin with it, and no wait back (Opus re-read)', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    q.clock.t += 5_000;
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    const tokM = matchedOf(A.ws).requeue;                         // A's wait from T0, for a room that never starts
+    q.rooms.setPublic(q.rooms.requests[0]?.body.code ?? '', { over: true });
+    q.clock.t += 60_000;
+    const A2 = await q.join(1);                                    // A keeps the token back: admitted at now
+    await q.join(3);
+    expect(lastOf(A2.ws, 'found'), 'A is offered to C').toBeDefined();
+    q.clock.t += 2_000;
+    await q.mm.webSocketClose(A2.ws as unknown as WebSocket);     // the dodge
+    q.clock.t += 1_000;
+    const A3 = await q.join(1, { requeue: tokM });
+    expect(lastOf(A3.ws, 'closed'), 'no cooldown').toBeUndefined();
+    expect(att(A3.ws)?.q?.at, 'no wait back from the matched token either').toBe(q.clock.t);
+  });
+
+  it('the matched token in the race: a join awaiting its token check while the offered socket closes gets no wait back', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    q.clock.t += 5_000;
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    const tokM = matchedOf(A.ws).requeue;
+    q.rooms.setPublic(q.rooms.requests[0]?.body.code ?? '', { over: true });
+    q.clock.t += 60_000;
+    const A2 = await q.join(1);
+    await q.join(3);
+    expect(lastOf(A2.ws, 'found')).toBeDefined();
+    q.clock.t += 2_000;
+    const A3 = await q.connect(1);
+    const pending = q.send(A3.ws, { t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'], requeue: tokM });
+    await q.mm.webSocketClose(A2.ws as unknown as WebSocket);
+    await pending;
+    expect(lastOf(A3.ws, 'queued'), 'admitted, no cooldown').toBeDefined();
+    expect(att(A3.ws)?.q?.at, 'no wait back').toBe(q.clock.t);
+  });
+
+  it('a sweep that deletes the member row during a join is no write: an innocent keeps the wait (re-read is `>`, not `!==`)', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(B.ws, { t: 'decline' });                        // B's row: at = T0, the cooldown 60 s
+    void A;
+    q.clock.t += 2 * 3_600_000;                                   // the row is sweepable (started 0, cooldown over, an hour old)
+    await q.send(A.ws, { t: 'leave' });
+    const B2 = await q.join(2);
+    const tok = tokenOf(B2.ws);
+    expect(att(B2.ws)?.q?.at).toBe(q.clock.t);
+    const waitFrom = q.clock.t;
+    q.clock.t += 5_000;
+    const B3 = await q.connect(2);
+    const pending = q.send(B3.ws, { t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'], requeue: tok });
+    // The alarm's sweep lands during the join's awaits (reached directly: the store is the object's own).
+    expect((q.mm as unknown as { store: { sweep(now: number): boolean } }).store.sweep(q.clock.t)).toBeDefined();
+    expect(q.state.storage.dump().member ?? [], 'the row is gone').toEqual([]);
+    await pending;
+    expect(att(B3.ws)?.q?.at, 'the wait is kept').toBe(waitFrom);
+  });
+
+  it('a dodge writes ONE member row, and its cooldown is 0', async () => {
+    const { q, B } = await offered();
+    const rows0 = q.state.storage.rowsWritten - q.state.storage.alarmsSet;
+    await q.mm.webSocketClose(B.ws as unknown as WebSocket);
+    expect(q.state.storage.rowsWritten - q.state.storage.alarmsSet - rows0).toBe(1);
+    const member = (q.state.storage.dump().member ?? []) as { cd_until: number }[];
+    expect(member.map((m) => m.cd_until)).toEqual([0]);
+  });
+});
+
+describe('GH-2668 (final read): the partner of a dodger is released at once, not at the next settle', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('while a hung mint holds the settle chain, the partner is requeued by the dodge itself, and its own drop then is no dodge', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);                                    // A and B are offered
+    const C = await q.join(3);
+    const D = await q.join(4);                                    // C and D are offered
+    expect(lastOf(A.ws, 'found')).toBeDefined();
+    expect(lastOf(C.ws, 'found')).toBeDefined();
+    await q.send(C.ws, { t: 'accept' });
+    q.rooms.setHangCreate(true);
+    void q.send(D.ws, { t: 'accept' });                          // C and D's mint hangs: the next settle waits behind it
+    void q.mm.webSocketClose(B.ws as unknown as WebSocket);      // B dodges
+    expect(att(A.ws)?.offer, 'A is released by the dodge itself').toBeUndefined();
+    expect(lastOf(A.ws, 'requeued')).toBeDefined();
+    void q.mm.webSocketClose(A.ws as unknown as WebSocket);      // A, innocent, drops in the window
+    const rows = (q.state.storage.dump().member ?? []) as { h: string }[];
+    expect(rows.map((r) => r.h), 'only the dodger has a row').toEqual([(await q.connect(2)).h]);
+    await vi.advanceTimersByTimeAsync(12_500);                    // the mint gives up; nothing is left hanging
+  });
+});
