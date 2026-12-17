@@ -220,10 +220,9 @@ one a toon ramp wants.
 
 ## PROCESS
 
-`art/blend/` is gitignored and does not exist inside a worktree checkout, so
-`SRC_DIR` is the absolute path in the main repo rather than being derived from
-`REPO` -- `export_meshy_house.py` documents exactly this and its comment is
-the pattern copied here.
+`art/blend/` is gitignored and local-only, so `SRC_DIR` is resolved by
+`tools/blend_source_root.py`: under RL_BLEND_SOURCE_ROOT when that is set, else
+under this repository (GH-2449).
 """
 import json
 import os
@@ -239,14 +238,13 @@ sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
 import kit as building_kit  # noqa: E402 -- tools/buildings/kit.py, ROLES
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 
 REPO = os.path.dirname(TOOLS)
 
-# `art/blend/` is gitignored (blanket rule, too large for git) and therefore
-# does not exist inside a worktree checkout at all -- these sources live only
-# in the main repo's own local, untracked working directory. NOT derived from
-# REPO for that reason. Same note as export_meshy_house.py's own SRC_DIR.
-SRC_DIR = "/Users/ilpinto/dev/roaring-lions/art/blend/KDF/KDF camp"
+# `art/blend/` is gitignored and local-only: `blend_source` reads it under
+# RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
+SRC_DIR = blend_source("art", "blend", "KDF", "KDF camp")
 SRC_INTACT = os.path.join(SRC_DIR, "Meshy_AI_intact_field_camp_spl_0830174309_part-segmentation.blend")
 SRC_DESTR = os.path.join(SRC_DIR, "Meshy_AI_destroyed_field_camp__0830174654_part-segmentation.blend")
 
@@ -610,7 +608,7 @@ def _drop_non_meshes(label):
 
 
 def _one(label, src, family_roles, census, expect_ring, expect_pads, mpu, out_path):
-    bpy.ops.wm.open_mainfile(filepath=src)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(src))
     _drop_non_meshes(label)
     for ob in _meshes():
         if ob.modifiers:
@@ -652,7 +650,7 @@ def export():
     # The intact source's own longest axis-aligned extent, matching
     # export_meshy_tank.py's `_extent_of` convention and metres_per_unit's own
     # "real_metres is the unit's longest dimension on any axis".
-    bpy.ops.wm.open_mainfile(filepath=SRC_INTACT)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SRC_INTACT))
     pts = [o.matrix_world @ v.co for o in _meshes() for v in o.data.vertices]
     extent = max(max(p.x for p in pts) - min(p.x for p in pts),
                  max(p.y for p in pts) - min(p.y for p in pts),

@@ -26,12 +26,11 @@
 // Nothing here asserts a level: `vehicle-overlap-probe.test.ts` checks the INSTRUMENT
 // (literal geometry, a counted pair, an uncounted pair) and never the defect, so CI stays
 // green before and after the fix. The numbers are printed, not gated.
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 import { Sim, fx, TICKS_PER_SECOND, type Command, type UnitTypeJson } from '@lions/sim';
 import { units, structures as structureCatalogue, parseMap, applyTerrain, formations } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { unitFootprintTable } from '../perf/unit-footprints';
+import { isMain } from '../../is-main.mjs';
 
 /** A pair counts once its boxes interpenetrate by more than this, in tiles (6 cm). */
 export const CONTACT_EPS = 0.02;
@@ -401,7 +400,7 @@ export function formatReading(r: Reading): string {
   );
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   const hulls = measuredHulls();
   const arm = process.argv.slice(2).find((a) => a.startsWith('--formation='));
   const formation = arm === undefined ? undefined : arm.slice('--formation='.length);

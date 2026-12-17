@@ -44,9 +44,9 @@
 //                  the same vehicles on a plain move.
 // `--probe=<ambush|medic|air|ashwar|all>` picks one (default all); `--seeds=<n>` is the seed count of each.
 
-import { fileURLToPath } from 'node:url';
 import { Sim, fx, MED_TREATING, type FormationJson, type SimEvent } from '@lions/sim';
 import { formations, units } from '@lions/data';
+import { isMain } from '../../is-main.mjs';
 
 /** The facing arc an `impact` event carries (the sim's own type, not exported by name). */
 export type FacingArc = Extract<SimEvent, { kind: 'impact' }>['arc'];
@@ -1180,4 +1180,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

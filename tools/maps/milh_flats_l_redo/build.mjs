@@ -39,11 +39,12 @@
 // capacity 512 and a 35-minute cap; the two tell rocks at their native four tiles; no tunnels (a mirror room has no economy).
 // What changed: sketch.mjs keeps only the 48x48 original's skeleton, and this file draws the rest at tile level.
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { halfTurn, halfTurnOf, hash, runCli, serialise, sortedByKey } from '../lib/common.mjs';
 import { farmAt, scatterPatches, stampChain } from '../lib/shapes.mjs';
 import { chainPath, components, interpElevation, placeShape, straightenStairs } from '../lib/upscale.mjs';
 import { N, sketch } from './sketch.mjs';
+import { isMain } from '../../is-main.mjs';
 
 export { serialise };
 
@@ -389,7 +390,7 @@ export function build() {
   return { map, versus };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { map, versus } = build();
   if (process.argv.includes('--print')) {
     console.log('   ' + [...Array(SIZE).keys()].map((i) => String(Math.floor(i / 10) % 10)).join(''));

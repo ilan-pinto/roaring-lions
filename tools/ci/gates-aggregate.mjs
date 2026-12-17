@@ -20,16 +20,17 @@
 // Slice map (old `gates` step -> new home):
 //   gates-core     three parts, one job since GH-2546 round 2:
 //                  static: pnpm audit, lint, typecheck, validate:data, portrait manifest, provenance register, commercial
-//                          cut test, encode:meshes --check, validate:ui, build, webgpu:bundle, twin check (was gates-static)
+//                          cut test, blend source root test (GH-2449), encode:meshes --check, validate:ui, build,
+//                          webgpu:bundle, twin check (was gates-static)
 //                  audio:  ffmpeg, validate:audio, Playwright Chromium, audio:mix (was gates-audio)
 //                  sim:    the six validate_balance.py runs, pnpm balance, snapshot:witness --self-check, perf:units (was gates-sim)
 //   gates-test     pnpm test, as `vitest run --shard=k/N` (minus the files gates-heldout runs)
 //   gates-heldout  tools/src/tel_marum_heldout.test.ts alone (GH-2032: ~15 min of versus games, too long for a shard)
 //   gates-meshes   Blender install, validate:meshes
 //   gates-playtest pnpm playtest (alone: the longest single step)
-import { readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 /** The slices `gates` must `need`. tools/src/ci/gates-aggregate.test.ts pins this against ci.yml's `needs:` list. */
 export const SLICES = ['gates-core', 'gates-test', 'gates-heldout', 'gates-meshes', 'gates-playtest'];
@@ -188,18 +189,4 @@ function main(argv) {
   return 2;
 }
 
-/**
- * True when this module is the script node was asked to run. Compares real paths, so a symlinked path or one with a
- * space (which `file://${argv[1]}` spells differently from import.meta.url) still runs: that comparison used to exit 0
- * doing nothing, which for a required check is a silent green.
- */
-export function isEntry(moduleUrl, argv1) {
-  if (!argv1) return false;
-  try {
-    return realpathSync(fileURLToPath(moduleUrl)) === realpathSync(argv1);
-  } catch {
-    return false;
-  }
-}
-
-if (isEntry(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));

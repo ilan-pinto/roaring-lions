@@ -100,6 +100,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { walkChromeFiles } from '../validate_i18n.mjs';
+import { isMain } from '../is-main.mjs';
 
 /** A property ASSIGNED a value that the DOM renders as text. */
 export const SINK_PROPERTIES: ReadonlySet<string> = new Set([
@@ -454,7 +455,7 @@ export function formatReport(reports: FileReport[], list: boolean): string {
   return out.join('\n');
 }
 
-if (process.argv[1] && process.argv[1].endsWith('i18n_variable_census.ts')) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     const rootArg = process.argv.find((a) => a.startsWith('--root='));
     const root = rootArg ? rootArg.slice('--root='.length) : ROOT;

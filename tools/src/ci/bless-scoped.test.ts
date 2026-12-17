@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyScopedBless, blessedSet, changedPaths, main } from '../../ci/bless-scoped.mjs';
+import { fileURLToPath } from 'node:url';
 
 const ENV = 'linux-x64-swiftshader';
 
@@ -120,7 +121,7 @@ describe('applyScopedBless writes only the blessed set onto dev', () => {
 });
 
 describe('the CLI as an entry point and its refusals (GH-1927 review follow-up)', { timeout: 60_000 }, () => {
-  const REAL_DIR = path.dirname(new URL('../../ci/bless-scoped.mjs', import.meta.url).pathname);
+  const REAL_DIR = path.dirname(fileURLToPath(new URL('../../ci/bless-scoped.mjs', import.meta.url)));
   it('runs when invoked through a symlinked path (macOS /var -> /private/var): with no arguments it prints the usage and exits 1, it does not fall silent with 0', () => {
     const link = path.join(mkdtempSync(path.join(os.tmpdir(), 'bless-link-')), 'ci-link');
     symlinkSync(REAL_DIR, link);

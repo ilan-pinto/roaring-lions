@@ -7,6 +7,7 @@ import { Sim, fx, TICKS_PER_SECOND, type UnitTypeJson } from '@lions/sim';
 import { structures } from '@lions/data';
 import { units } from './harness';
 import { urbanAssault, urbanBandPass, type UrbanHooks } from './targets';
+import { isMain } from '../../is-main.mjs';
 
 const WEST = fx.from(0.5);
 type StructureJson = Parameters<Sim['addStructureType']>[0];
@@ -334,7 +335,7 @@ export const PROBES: readonly (readonly [string, () => ProbeResult])[] = [
   ['fw-workshop-pk', workshopPkProbe],
 ];
 
-if (process.argv[1]?.endsWith('field-works-probes.ts')) {
+if (isMain(import.meta.url, process.argv[1])) {
   const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
   let red = 0;
   for (const [id, run] of PROBES) {

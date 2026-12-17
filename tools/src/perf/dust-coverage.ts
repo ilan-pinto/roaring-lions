@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 import { claimPort } from '../ui-review/port';
+import { isMain } from '../../is-main.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const PORT = 5194;
@@ -640,7 +641,7 @@ async function main(): Promise<void> {
   process.exit(exit);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   // `process.exit()` takes `process.exitCode`: a refusal returns through the `finally` with exit code 2 and must not wait on a lingering handle.
   main().then(() => process.exit(), (err: unknown) => {
     console.error(err);
