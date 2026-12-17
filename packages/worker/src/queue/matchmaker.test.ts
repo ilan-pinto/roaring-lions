@@ -2,7 +2,7 @@
 // and a clock the test drives. Oracles are literals.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { afterEach } from 'vitest';
-import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, type Queue } from './test-kit';
+import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, until, type Queue } from './test-kit';
 import { verifyTicket } from '../match/ticket';
 import { memberHash, signRequeue } from './keys';
 import { QUEUE_LIMITS } from './protocol';
@@ -739,14 +739,13 @@ describe('review F5: the mint is atomic against socket events during its awaits'
 });
 
 describe('GH-2234 N1: a restart that lands mid-mint never penalises a seat that was never told', () => {
-  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
   it('the room is made, `matched` never goes out (the object dies signing), and the check 45 s later finds no row to penalise', async () => {
     const q = await makeQueue({ signRequeue: () => new Promise<string>(() => undefined) });   // the object dies here: after the room, before `matched`
     const A = await q.join(1);
     const B = await q.join(2);
     void q.send(A.ws, { t: 'accept' });
     void q.send(B.ws, { t: 'accept' });
-    for (let i = 0; i < 10; i++) await tick();
+    await until(() => q.rooms.made.size > 0, 'the room was made');   // GH-2692: wait for the event, not ten turns
     expect(q.rooms.made.size, 'the room was made: a run with no room proves nothing').toBe(1);
     const code = [...q.rooms.made.keys()][0] as string;
     expect(lastOf(A.ws, 'matched')).toBeUndefined();
@@ -863,7 +862,7 @@ describe('GH-2234 eviction gap: a member of a mint the object died in is free at
     const B = await q.join(2);
     void q.send(A.ws, { t: 'accept' });
     void q.send(B.ws, { t: 'accept' });
-    for (let i = 0; i < 10; i++) await tick();
+    await until(() => q.rooms.made.size > 0, 'the room was made');   // GH-2692: wait for the event, not ten turns
     expect(q.rooms.made.size, 'the room was made').toBe(1);
     A.ws.disconnected = true; B.ws.disconnected = true;
     q.clock.t += 5_000;
