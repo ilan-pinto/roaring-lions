@@ -1,0 +1,50 @@
+{
+  "request": {
+    "mode": "preview",
+    "prompt": "A single game-ready infantry rifleman, an irregular fighter of a fictional militia: dark olive surplus trousers, a plain dark brown long-sleeved cloth tunic, worn dark brown boots, a plain single-colour sand headwrap with no pattern. Lean build. His AK-pattern rifle has a wooden stock and handguard and a curved magazine, 0.88 m long. He holds it in BOTH hands at low ready, a hand's width in front of his chest: butt at the front of his right shoulder, in view, right hand closed round the pistol grip, left hand closed under the handguard, muzzle down at the ground ahead. Both hands on the gun, in clear view. Standing still and upright, feet flat, side by side. 1.72 m tall. Even lighting, no base, one figure. No chest rig, belt, pouches or backpack. No insignia or text.",
+    "negative_prompt": "checked pattern, keffiyeh pattern, fishnet pattern, camouflage pattern, insignia, flag, text, logo, chest rig, backpack, belt pouches, helmet",
+    "model_type": "standard",
+    "ai_model": "meshy-6",
+    "topology": "triangle",
+    "target_polycount": 30000,
+    "target_formats": [
+      "glb"
+    ],
+    "origin_at": "bottom"
+  },
+  "response": {
+    "task_id": "01a28587-76cc-71d2-a45b-c6911b37c666",
+    "resource": "text-to-3d",
+    "endpoint": "/openapi/v2/text-to-3d",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": null,
+    "created_at": 1797536579680,
+    "started_at": 1797536579701,
+    "finished_at": 1797536679223,
+    "expires_at": 1797795879223,
+    "face_count": null,
+    "consumed_credits": 20,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a28587-76cc-71d2-a45b-c6911b37c666/output/model.glb?Expires=1797795879&Signature=kK3WVy7Whr1A8OlvsrfyIiz9YjxE~BQDF-2WqLjIYUpt23OmA6pEUjnNgooRMXeUOYxo2dCRVlBw2vWB23k2vFNlceWHn7WAgJrpEtZ4g8b7dt0X8S59hRkT-bsMZzG45IZPnODaPrZeZcBHbmDGpxNIZJQ5yiDn5v5NH9F5LTq0~J-k-joHa6vGfGZVP73yUewf0gz7oVOy9Wqj~dbGwySOkkkLZ72SaO1grlvSuKMDlmLTtSJtW3aox1pL0IerViM21Ir-RMsmEREV8n3iqPP6tObKCB6DJTje84XGcl-lb5R4euFASel6K-Qp8vt~ekf3kXbQmEyUmwgurdPNbw__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "image_urls": [],
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a28587-76cc-71d2-a45b-c6911b37c666/output/preview.png?Expires=1797795879&Signature=NEp4RDYXC7g2wl3xSkWmKKydTzl9qs0PzD-UhJQzZQmVGzCWgZeKFIOS7EwZ5jztVlF81EDDRAwacKt3wq8yP7toOcTzdhkIBGOQ~8u1BbEKUS4R8gQTrEFJXTNsJ3UHOlizUhl2ZDiXGjDxb2qnX1fWOSAPO1KQ777EkV-4siAcmDtTdxd4K3eYJMjtdfhG1u83D7wwyFzpoO5A3giHzMMRe6Do-p~f-127GCUzKRXlJee4b6NFR9ltUtYvscEtO5dbMsyxV1MtCy8PPhebgnyHv-WxBbZUsQkobKpLM0nPlSoE1GjMhaPxe2H6DohtlHXJ1JtKk2wgjgQvy1v2LA__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "thumbnail_urls": null,
+    "alpha_thumbnail_url": null,
+    "depth_map_url": null,
+    "result": null,
+    "printability": null,
+    "task_error": null
+  },
+  "consumed_credits": 20,
+  "timestamps": {
+    "created": "2026-12-17T19:42:59.680Z",
+    "started": "2026-12-17T19:42:59.701Z",
+    "finished": "2026-12-17T19:44:39.223Z"
+  },
+  "usd_estimated": 0.4
+}
