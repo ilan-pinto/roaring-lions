@@ -16,6 +16,8 @@ describe('closingProblem', () => {
     expect(closingProblem('Closes none: a dependency bump')).toBeNull();
     expect(closingProblem('Closes: none')).toMatch(/needs its reason/);
     expect(closingProblem('Closes: none ()')).toMatch(/needs its reason/);
+    expect(closingProblem('Closes: none (deps)')).toBeNull();
+    expect(closingProblem('Closes: none (ok)')).toMatch(/needs its reason/);
   });
   it('refuses "Part of" or "Refs" alone, naming why (GH-687 and its slices stayed in progress)', () => {
     expect(closingProblem('Part of GH-2201')).toMatch(/"Part of" or "Refs"/);
@@ -54,6 +56,8 @@ describe('skillsSection and skillsProblem', () => {
     expect(skillsProblem('## Summary\n\nCloses GH-1', ['levant-terrain'])).toMatch(/no "## Domain skills consulted" section/);
     expect(skillsProblem(TEMPLATE, ['levant-terrain'])).toMatch(/call for levant-terrain/);
     expect(skillsProblem(body('vehicle-movement'), ['levant-terrain'])).toMatch(/call for levant-terrain/);
+    expect(skillsProblem(body('not-levant-terrain-notes'), ['levant-terrain'])).toMatch(/call for levant-terrain/);
+    expect(skillsProblem(body('Opened levant-terrain, basalt ramp'), ['levant-terrain'])).toBeNull();
   });
 });
 

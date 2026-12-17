@@ -20,7 +20,7 @@ import { isMain } from '../is-main.mjs';
 /** A body with its HTML comments (the template's guidance) and its code removed, so neither counts as a claim. Pure. */
 export const plainBody = (body) => stripCode(String(body ?? '').replace(/<!--[\s\S]*?-->/g, ''));
 
-/** `Closes: none (why)` with a reason of at least eight characters. */
+/** `Closes: none (why)` with a reason of at least four letters or digits ("deps" is enough). */
 export const CLOSES_NONE = /^[ \t]*closes:?[ \t]+none\b[^\n]*$/im;
 
 /**
@@ -31,7 +31,7 @@ export function closingProblem(body) {
   const text = plainBody(body);
   if (closingRefsOf(text).length > 0) return null;
   const none = text.match(CLOSES_NONE)?.[0] ?? null;
-  if (none && none.replace(/^[ \t]*closes:?[ \t]+none\b/i, '').replace(/[^a-z0-9]/gi, '').length >= 8) return null;
+  if (none && none.replace(/^[ \t]*closes:?[ \t]+none\b/i, '').replace(/[^a-z0-9]/gi, '').length >= 4) return null;
   if (none) return 'Closes: none needs its reason, e.g. "Closes: none (tooling asked for in session; no issue)".';
   const part = /\b(?:part of|refs?|towards?|step \d+ of)\b[^\n]*GH-\d+/i.test(text);
   return part
@@ -59,7 +59,7 @@ export function skillsProblem(body, advised) {
   const list = advised.join(', ');
   const section = skillsSection(body);
   if (section === null) return `The paths call for ${list}, and the body has no "## Domain skills consulted" section.`;
-  if (advised.some((s) => section.includes(s))) return null;
+  if (advised.some((s) => new RegExp(`(^|[^a-z-])${s}($|[^a-z-])`, 'i').test(section))) return null;
   const none = /^none\b[\s:.,;—-]*(.*)$/is.exec(section);
   if (none && none[1].replace(/[^a-z0-9]/gi, '').length >= 12) return null;
   return `The paths call for ${list}. Name the one(s) you opened and the numbers you took in "Domain skills consulted", or write "None: <why none applies>".`;
