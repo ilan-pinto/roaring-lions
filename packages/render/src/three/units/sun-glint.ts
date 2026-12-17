@@ -40,8 +40,8 @@
  * `glint` debug layer; `stepSunGlint` is the per-frame write (ThreeRenderer, every frame) and CONSULTS the flag, so a hide holds
  * across a repaint however many writers there are.
  *
- * **Slice 2 seam.** Water glitter (W) on the THEME_WET ground reads this same flag and gain through `sunGlintGainNow()`; it is a
- * separate hook in `terrain/mesh.ts` and is not built here. The WebGPU twin of G is not built either: the segment is declared in
+ * **Slice 2 (GH-2251).** Water glitter (W) on the THEME_WET ground reads this same flag through `waterGlitterGainNow()`, at its own
+ * gain (`HDR_GAINS.waterGlitter`); it is a separate hook in `terrain/mesh.ts` (`WetProgram.glitter`), not built here. The WebGPU twin of G is not built either: the segment is declared in
  * `UNIT_HOOK_SEGMENTS` with no node term, so the node census names it (`rl-unit: rl-sun-glint`) rather than hiding it.
  *
  * **The barrel tier (GH-2158, decided 8 Dec 2026: option B with D, on vehicle `gunmetal` only).** A straight tube lined up with the
@@ -170,9 +170,18 @@ export function sunGlintUniforms(tier: SunGlintTier = 'point'): SunGlintUniforms
   return shared[tier];
 }
 
-/** What a `tier` shader reads now: the gain is 0 while the `glint` layer is hidden. (The seam water glitter reads `point` in slice 2.) */
+/** What a `tier` shader reads now: the gain is 0 while the `glint` layer is hidden. (The water glitter reads `waterGlitterGainNow`.) */
 export function sunGlintGainNow(tier: SunGlintTier = 'point'): number {
   return passOn ? TIER_NUMBERS[tier].gain() : 0;
+}
+
+/**
+ * GH-2251: the water glitter's gain now (`terrain/mesh.ts`, W): `HDR_GAINS.waterGlitter` while the `glint` layer shows, 0 while it
+ * is hidden. The SAME flag as the lobe's (the design's section 7: one layer for G and W), consulted by the renderer's per-frame
+ * write, so a hide holds across a repaint.
+ */
+export function waterGlitterGainNow(): number {
+  return passOn ? HDR_GAINS.waterGlitter : 0;
 }
 
 /** The per-frame write, both tiers. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */

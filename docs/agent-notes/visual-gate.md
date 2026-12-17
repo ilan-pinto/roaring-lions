@@ -398,6 +398,30 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 - The showcase waits for Rapier and a warm `inf_squad` template; because every incident is dated on the sim clock,
   WHEN it is stamped does not change what tick 300 shows (a late stamp catches its steps up).
 
+## The `wetland` scenario (GH-2251, the sun-glint design's D9)
+
+- **`wetland`** (`WETLAND_SCENARIO`) is the first frame in the gate on a wetland map, **REPORT-ONLY until its floors exist**: `ein_qasab` (it rains, so the wet terms draw:
+  they key on `RendererOptions.weather === 'rain'`, never on a map id) with no flags, at (14, 42.5), the marsh's western edge,
+  between the road puddles of row 43 and column 13 and the `~` band that starts at x 15. Zoom 1.6, tick 200, no orders.
+  Ceilings 40 px / 0.004, `aftermath`'s, carried for when it is gated.
+- **The framing must be in sight.** The water glitter is fog-gated (it draws only where the shroud reads in sight), so a frame
+  in the shroud witnesses nothing. `wetland.test.ts` spawns the real sandbox force (`sandboxSpawns`, the table layout the gate's
+  URLs carry), ticks once and runs the renderer's own `computeFog` over it (line of sight over ridges and buildings included,
+  not a distance), and holds every framed water tile and its four neighbours at "in sight" (the shroud is blurred); the
+  northern causeway is the negative control. Move the camera and that test says whether the glitter can still show.
+- **Five checks, all LEGACY arm, all PENDING** (infinite floors, `baseline.test.ts`'s `PENDING` set): `glint`, `wet`, `marsh`,
+  `ripples` and `rain`. The node ground draws the dry graph on a wet map (its wet terms are unported, `GROUND_WET_TERM`), so a
+  node arm would ask a different question. `glint` is asked with **`units` held hidden** (`holdHidden`): the layer also hides
+  slice 1's lobe on unit metal and the force stands in the frame, so without the hold a glitter broken while the lobe works
+  would still clear a floor set from the combined reading.
+- **Why report-only, and until when.** A gated scenario whose checks cannot pass would hold shard 2 red after the bless until a
+  second PR wrote the floors, and a red shard 2 hides any regression in `open-ground`, `kitted`, `graded`, `aftermath` and
+  `ragdoll` behind the colour. Report-only (`gated: false`, as `combat` and `dusk` are, for a different and permanent reason)
+  CI captures it on every run and prints the five readings (`hiding it moved N px / M`), and nothing votes. **The follow-up**:
+  write three CI readings into `MEASURED`, set each floor at a third of the smallest, remove the five from `PENDING`, drop
+  `gated: false`, and bless the baseline from CI after the lead has looked (D10); its falsification is the glitter's gain forced
+  to 0 with the lobe still on, watched red on the `glint` check. Do not capture or bless it from the branch.
+
 ## Advancing a capture on the frame clock (GH-2141)
 
 `window.__lions.step(n)` runs n sim ticks and renders ONE frame at its end. Every presentation clock that runs on the FRAME clock sees one small step however many ticks went by: the flash lights spawn from the events of all n ticks in one frame, none ages, and a full pool of eight admits no later flash (six white discs bigger than a tank, identical at ticks 300, 420 and 600, GH-2057); a collapse shroud (2.4 s) and the wreck swap hold (420 ms) have not run, so a collapsed house is still the standing house with debris frozen in the air; smoke and dust are the same. The shipped loop renders a frame every tick, so none of that is how the game looks.

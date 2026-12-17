@@ -810,6 +810,31 @@ export const SOFT_SMOKE_SCENARIO: Scenario = {
   },
 };
 
+/** GH-2251 (the sun-glint design's decision D9, ruled 16 Nov 2026): the first wetland frame in the gate. No scenario framed a
+ *  wetland map before it, so the water glitter (GH-1361 W) and the four wet layers (`wet`, `marsh`, `ripples`, `rain`) had no check.
+ *
+ *  `ein_qasab` (wetland, so it rains: `RendererOptions.weather === 'rain'`, the only key the wet terms read) with no flags, at the
+ *  marsh's western edge by the sandbox force: (14, 42.5) is between the road puddles of row 43 and column 13 and the marsh, which
+ *  starts at x 15. The force stands on `kdf_start` (4, 44); its recon drone (offset (4, 0), sight 16) and both Lavi (sight 12) see the
+ *  framed water at boot, and the glitter is drawn in sight ONLY (its fog gate), so a framing in the shroud would witness nothing:
+ *  `wetland.test.ts` holds the framing to the force's sight. Zoom 1.6, the cost run's middle zoom. Tick 200 (the ripples, the rain
+ *  and the glitter all read the sim clock, so a fixed tick is one picture). No orders.
+ *
+ *  REPORT-ONLY until its floors exist (`BASELINES.wetland`, `gated: false`): CI captures it and prints its five layer readings on
+ *  every run, and nothing votes. A follow-up sets the floors from three readings, gates it and blesses the baseline from CI after
+ *  the lead has looked (D10). Do not bless from the branch. */
+export const WETLAND_SCENARIO: Scenario = {
+  id: 'wetland',
+  description:
+    'ein_qasab (rain) @ (14,42.5), the marsh edge by the sandbox force, zoom 1.6, tick 200 -- road puddles and marsh water in ' +
+    "the force's sight: the water glitter's witness and the wet layers' first check (GH-2251, D9).",
+  sandboxMap: 'ein_qasab',
+  cameraTile: [14, 42.5],
+  ticks: 20, // unused when targetTick is set
+  targetTick: 200,
+  zoom: 1.6,
+};
+
 /** `QUIET_SCENARIO`'s own map/camera/tick, replayed under the dusk preset
  *  (ground plan 2, Task 11, spec §3.6). Deliberately not a new framing: the
  *  whole point of this scenario is to let a human compare the SAME shot
@@ -860,6 +885,7 @@ export const SCENARIOS: readonly Scenario[] = [
   RUBBLE_SCENARIO,
   RAGDOLL_SCENARIO,
   SOFT_SMOKE_SCENARIO,
+  WETLAND_SCENARIO,
   DUSK_SCENARIO,
   COMBAT_SCENARIO,
 ];

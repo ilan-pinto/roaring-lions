@@ -71,6 +71,7 @@ import {
   PROGRAM_PROBES,
   RAIN_PROBES,
   RAIN_SHADER_PROBES,
+  resolveProbe,
   resolveWetConfigs,
   wetConfigList,
   type Resolution,
@@ -358,7 +359,9 @@ async function installWetHarness(page: Page, frames: number, probeNames: readonl
     for (const name of probes) {
       const key = `probe:${name}`;
       if (name in programProbes) {
-        if (!facts.wetGround || typeof r.debugSetWetProgram !== 'function') throw new Error(`fx-cost: probe ${name}: no wet ground program to swap`);
+        // A dry map (the pair's reference) has no wet program: the probe is n/a there (`resolveProbe`), not an error.
+        if (!facts.wetGround) continue;
+        if (typeof r.debugSetWetProgram !== 'function') throw new Error(`fx-cost: probe ${name}: no wet ground program to swap`);
         const want = programProbes[name];
         const orig = r.debugWetProgram();
         const keyOf = (): string => {
@@ -366,7 +369,7 @@ async function installWetHarness(page: Page, frames: number, probeNames: readonl
           if (!prog || typeof prog.cacheKey !== 'string') throw new Error('fx-cost: probe: the ground material has no current program to read a cacheKey from');
           return prog.cacheKey as string;
         };
-        const same = want.rim === orig.rim && want.ripples === orig.ripples && want.roughness === orig.roughness;
+        const same = want.rim === orig.rim && want.ripples === orig.ripples && want.roughness === orig.roughness && want.glitter === orig.glitter;
         let origKey = '';
         cfgs[key] = {
           off: () => {
@@ -588,7 +591,7 @@ async function runWet(): Promise<void> {
       await reportCadence(page, ` map=${mapId} quality=${quality}`);
       const install = await installWetHarness(page, FRAMES, COST.probes, COST.pairs);
       const res: Record<string, Resolution> = { [BASELINE]: { resolves: true }, ...resolveWetConfigs(install.facts) };
-      for (const pr of COST.probes) res[`${PROBE_PREFIX}${pr}`] = { resolves: true };
+      for (const pr of COST.probes) res[`${PROBE_PREFIX}${pr}`] = resolveProbe(pr, install.facts);
       booted.set(mapId, { page, gpu, install, res });
     }
     const schedule = buildSchedule({ maps: COST.maps, rounds: ROUNDS, views: COST.views, configs });

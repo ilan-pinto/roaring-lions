@@ -58,21 +58,25 @@ export interface ProgramProbe {
   readonly rim: 'gradient' | 'mask' | 'off';
   readonly ripples: boolean;
   readonly roughness: 'full' | 'water';
+  /** GH-2251: the water glitter (`high`'s `full` program only). */
+  readonly glitter: boolean;
 }
 export const PROGRAM_PROBES: Readonly<Record<string, ProgramProbe>> = {
-  full: { rim: 'gradient', ripples: true, roughness: 'full' },
-  'rim-mask': { rim: 'mask', ripples: true, roughness: 'full' },
-  'rim-off': { rim: 'off', ripples: true, roughness: 'full' },
-  'no-ripples': { rim: 'gradient', ripples: false, roughness: 'full' },
+  full: { rim: 'gradient', ripples: true, roughness: 'full', glitter: true },
+  // GH-2251: the shipped `full` program without the water glitter: `probe:no-glitter - baseline` is what the glitter's code costs.
+  'no-glitter': { rim: 'gradient', ripples: true, roughness: 'full', glitter: false },
+  'rim-mask': { rim: 'mask', ripples: true, roughness: 'full', glitter: false },
+  'rim-off': { rim: 'off', ripples: true, roughness: 'full', glitter: false },
+  'no-ripples': { rim: 'gradient', ripples: false, roughness: 'full', glitter: false },
   // NOT the shipped `lite` tier (that is `mask-rw-rip`): no ripple code and the full roughness table.
-  'mask-norip': { rim: 'mask', ripples: false, roughness: 'full' },
+  'mask-norip': { rim: 'mask', ripples: false, roughness: 'full', glitter: false },
   // The cost-ladder candidates: each drops the ripple code (low draws none) and varies rim and roughness.
-  'mask-rw': { rim: 'mask', ripples: false, roughness: 'water' },
-  'off-rw': { rim: 'off', ripples: false, roughness: 'water' },
-  'off-rfull': { rim: 'off', ripples: false, roughness: 'full' },
-  'grad-rw': { rim: 'gradient', ripples: false, roughness: 'water' },
-  'mask-rw-rip': { rim: 'mask', ripples: true, roughness: 'water' },
-  'off-rw-rip': { rim: 'off', ripples: true, roughness: 'water' },
+  'mask-rw': { rim: 'mask', ripples: false, roughness: 'water', glitter: false },
+  'off-rw': { rim: 'off', ripples: false, roughness: 'water', glitter: false },
+  'off-rfull': { rim: 'off', ripples: false, roughness: 'full', glitter: false },
+  'grad-rw': { rim: 'gradient', ripples: false, roughness: 'water', glitter: false },
+  'mask-rw-rip': { rim: 'mask', ripples: true, roughness: 'water', glitter: false },
+  'off-rw-rip': { rim: 'off', ripples: true, roughness: 'water', glitter: false },
 };
 /** Rain probes: the instance count the batch is set to (still drawn). */
 export const RAIN_PROBES: Readonly<Record<string, number>> = { 'rain-n0': 0, 'rain-n1': 1, 'rain-n100': 100, 'rain-n300': 300, 'rain-n1000': 1000, 'rain-n2000': 2000 };
@@ -395,6 +399,14 @@ export function resolveWetConfigs(f: WetFacts): Record<WetConfigName, Resolution
           : YES;
   const wetProgram: Resolution = !wetGround ? no('dry-map') : !f.wetDefine ? no('no-wet-define') : YES;
   return { rain, wet: layer(YES), marsh: layer(YES), ripples, 'wet-all': layer(YES), 'wet-program': wetProgram, 'shadow-full': shadowFull };
+}
+
+/** Whether a `--probes=` entry can run on a map. A program probe swaps the wet ground's program, so on a map with no wet ground
+ *  (the pair's dry reference, `wadi_halam_basin`) it is n/a, as the wet configs are; every other probe resolves (each throws in
+ *  the page if its own target is missing). */
+export function resolveProbe(name: string, f: WetFacts): Resolution {
+  if (name in PROGRAM_PROBES) return f.rainMap && f.wetGround ? YES : no('dry-map');
+  return YES;
 }
 
 // ---------------------------------------------------------------------------

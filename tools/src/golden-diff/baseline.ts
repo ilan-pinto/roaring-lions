@@ -2167,6 +2167,83 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       'on a fixed 16 ms frame: smoke billows on the ground, the soft-particle fade\'s witness (GH-1400). Ceilings carried ' +
       'from aftermath; NO baseline yet: the first comes from CI at the post-merge bless, after the lead has seen it.',
   },
+  wetland: {
+    // GH-2251 (the sun-glint design's D9), `WETLAND_SCENARIO`: the first wetland frame in the gate. REPORT-ONLY until its floors
+    // exist (`combat` and `dusk` are the precedent for report-only; the reason here is different and temporary): its five checks
+    // are PENDING, with infinite floors, and a gated scenario with a check that cannot pass would hold shard 2 red after the bless
+    // until a second PR, hiding any regression in `open-ground`, `kitted`, `graded`, `aftermath` and `ragdoll` behind the colour.
+    // Report-only, CI captures it on every run and prints all five readings (`hiding it moved N px / M`), and nothing votes. The
+    // follow-up writes three CI readings into `MEASURED`, sets each floor at a third of the smallest, drops `gated: false` and
+    // blesses the baseline after the lead has looked (D10). Do not bless from the branch.
+    //
+    // 40 px / 0.004 is `aftermath`'s ceiling, carried for that follow-up: everything that moves in this frame (the rain, the
+    // ripples, the glitter, the sway) reads the SIM clock and the tick is fixed, so two captures of one commit must agree.
+    region: null,
+    maxDiffPixels: 40,
+    maxMeanAbsChannelDelta: 0.004,
+    gated: false,
+    layerChecks: [
+      {
+        layer: 'glint',
+        arms: ['legacy'],
+        // The `glint` layer also hides slice 1's lobe on unit metal and glass, and the sandbox force stands in this frame: with the
+        // units held hidden the reading is the water glitter's alone, so a glitter broken while the lobe still works reads ~0.
+        holdHidden: ['units'],
+        minDiffPixels: Number.POSITIVE_INFINITY,
+        minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
+        rationale:
+          'GH-2251 (GH-1361 W): hiding the `glint` layer zeroes the water glitter (the same flag as the unit lobe, `waterGlitterGainNow`) ' +
+          'and the lobe on unit metal; asked with `units` held hidden, so the reading is the round sun dots on the puddles and the ' +
+          'marsh in the force\'s sight alone.' +
+          ' PENDING: infinite floors until three CI readings are written into `MEASURED` (`baseline.test.ts`), then a third of the ' +
+          'smallest. LEGACY arm only: the node ground draws the dry graph on a wet map (its wet terms are unported).',
+      },
+      {
+        layer: 'wet',
+        arms: ['legacy'],
+        minDiffPixels: Number.POSITIVE_INFINITY,
+        minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
+        rationale:
+          'D9: hiding `wet` (`uWetAmp` to 0) takes the puddles and the marsh water off the ground: the frame is half water.' +
+          ' PENDING: infinite floors until three CI readings are written into `MEASURED` (`baseline.test.ts`), then a third of the ' +
+          'smallest. LEGACY arm only: the node ground draws the dry graph on a wet map (its wet terms are unported).',
+      },
+      {
+        layer: 'marsh',
+        arms: ['legacy'],
+        minDiffPixels: Number.POSITIVE_INFINITY,
+        minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
+        rationale:
+          'D9: hiding `marsh` (`uMarshAmp` to 0) takes the marsh water off and leaves the road puddles.' +
+          ' PENDING: infinite floors until three CI readings are written into `MEASURED` (`baseline.test.ts`), then a third of the ' +
+          'smallest. LEGACY arm only: the node ground draws the dry graph on a wet map (its wet terms are unported).',
+      },
+      {
+        layer: 'ripples',
+        arms: ['legacy'],
+        minDiffPixels: Number.POSITIVE_INFINITY,
+        minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
+        rationale:
+          'D9: hiding `ripples` (a flag the per-frame amplitude write consults) stills the rings on the water.' +
+          ' PENDING: infinite floors until three CI readings are written into `MEASURED` (`baseline.test.ts`), then a third of the ' +
+          'smallest. LEGACY arm only: the node ground draws the dry graph on a wet map (its wet terms are unported).',
+      },
+      {
+        layer: 'rain',
+        arms: ['legacy'],
+        minDiffPixels: Number.POSITIVE_INFINITY,
+        minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
+        rationale:
+          'D9: hiding `rain` (a flag the per-frame visibility write consults) takes the falling rain\'s streaks out of the frame.' +
+          ' PENDING: infinite floors until three CI readings are written into `MEASURED` (`baseline.test.ts`), then a third of the ' +
+          'smallest. LEGACY arm only: the node ground draws the dry graph on a wet map (its wet terms are unported).',
+      },
+    ],
+    rationale:
+      'REPORT-ONLY until its floors exist. Whole frame, ein_qasab (rain) @ (14,42.5), the marsh edge by the sandbox force, zoom ' +
+      "1.6, tick 200 -- road puddles and marsh water in the force's sight, so the fog-gated water glitter draws (GH-2251, D9). " +
+      'Five legacy checks print their readings on every run; a follow-up sets the floors from three of them and gates it.',
+  },
   dusk: {
     // NOT GATED, deliberately and from birth (spec §3.6: "`dusk` is a
     // report-only capture"), the same way `combat` is NOT GATED as a finding

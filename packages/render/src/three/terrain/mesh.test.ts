@@ -23,7 +23,9 @@ import * as THREE from 'three';
 import type { WetGroundTier } from '../../quality';
 import {
   GroundMaterial,
+  FULL_WET_PROGRAM,
   WET_PROGRAM_TIERS,
+  wetProgramId,
   vertexColorMaterial,
   toGeometry,
   GROUND_ALBEDOS,
@@ -761,6 +763,8 @@ const stripWet = (src: string): string => src.replace(/\n#ifdef THEME_WET\n[\s\S
 
 const WET_UNIFORM_NAMES = [
   'uControlC', 'uMarshAmp', 'uMarshReflect', 'uPuddleReflect', 'uRippleAmp', 'uRippleTimeSec', 'uWetAmp', 'uWetRim', 'uWetSky',
+  // GH-2251, the water glitter's.
+  'uGlitGain', 'uGlitReveal', 'uGlitShroud', 'uGlitSun',
 ];
 
 describe('the wet program tiers (GH-871 cheap-wet follow-up): what each compiles', () => {
@@ -778,19 +782,21 @@ describe('the wet program tiers (GH-871 cheap-wet follow-up): what each compiles
 
   it('the tier table is exactly this (literals): full is P4\'s, lite and minimal drop terms', () => {
     expect(WET_PROGRAM_TIERS).toEqual({
-      full: { rim: 'gradient', ripples: true, roughness: 'full' },
-      lite: { rim: 'mask', ripples: true, roughness: 'water' },
-      minimal: { rim: 'off', ripples: false, roughness: 'water' },
+      full: { rim: 'gradient', ripples: true, roughness: 'full', glitter: true },
+      lite: { rim: 'mask', ripples: true, roughness: 'water', glitter: false },
+      minimal: { rim: 'off', ripples: false, roughness: 'water', glitter: false },
     });
   });
 
   it('full is byte-identical to a wet ground built with no program named (P4\'s), and keeps the derivative rim, the ripples and the roughness table', () => {
     expect(full.frag).toBe(compiled(new GroundMaterial({ wet: true })).fragmentShader);
     expect(full.m.customProgramCacheKey()).toBe('rl-ground-wet');
-    expect(blocks(full.frag)).toBe(4);
-    for (const word of ['rlRipple(', 'rlWetOff', 'roughnessFactor = rlWetRough;', 'rlRoadSurf);']) expect(full.frag, word).toContain(word);
-    // Four wet derivatives (dFdx and dFdy of the world xz and of the mask), on top of the dry source's own.
-    expect(derivs(full.frag) - derivs(dryFrag)).toBe(6);
+    // GH-2251: five, the glitter's sun wrapper after <lights_physical_pars_fragment> the fifth.
+    expect(blocks(full.frag)).toBe(5);
+    for (const word of ['rlRipple(', 'rlWetOff', 'roughnessFactor = rlWetRough;', 'rlRoadSurf);', 'rlGlitter(', 'RE_Direct_Glitter']) expect(full.frag, word).toContain(word);
+    // The rim's wet derivatives (six), plus GH-2251's two (the glitter's footprint fade: dFdx and dFdy of the world xz), on top
+    // of the dry source's own.
+    expect(derivs(full.frag) - derivs(dryFrag)).toBe(8);
   });
 
   it('lite: the rim has no derivatives (it ASSUMES a gradient of one texel in 8 tiles, 0.06 x 8 = 0.48: an approximation of the gradient form, not the same band), the ripples stay, the roughness is the water\'s alone', () => {
@@ -801,12 +807,14 @@ describe('the wet program tiers (GH-871 cheap-wet follow-up): what each compiles
     expect(lite.frag).toContain('roughnessFactor = mix(0.62000, 0.08000, rlWetCov);');
     expect(lite.frag).not.toContain('rlWetRough');
     expect(blocks(lite.frag)).toBe(4);
+    // GH-2251: the glitter is `high`'s alone (D3).
+    for (const word of ['rlGlit', 'uGlitGain', 'RE_Direct_Glitter']) expect(lite.frag, word).not.toContain(word);
     expect(lite.m.customProgramCacheKey()).toBe('rl-ground-wet-rim-mask-rip1-rough-water');
   });
 
   it('minimal: no bank, no ripple code, no normal tilt; the water\'s roughness and the coverage mix remain', () => {
     expect(derivs(minimal.frag)).toBe(derivs(dryFrag));
-    for (const word of ['rlRipple', 'rlRipHash', 'rlWetOff', 'rlWetSwing', 'rlWetRim', 'uWetRim, rlWetRim']) expect(minimal.frag, word).not.toContain(word);
+    for (const word of ['rlRipple', 'rlRipHash', 'rlWetOff', 'rlWetSwing', 'rlWetRim', 'uWetRim, rlWetRim', 'rlGlit', 'RE_Direct_Glitter']) expect(minimal.frag, word).not.toContain(word);
     expect(minimal.frag).toContain('diffuseColor.rgb = mix(diffuseColor.rgb, rlWetWater, rlWetCov);');
     expect(minimal.frag).toContain('roughnessFactor = mix(0.62000, 0.08000, rlWetCov);');
     // header, colour, roughness: the normal block is gone with the ripples.
@@ -884,7 +892,8 @@ describe('GroundMaterial({ wet: true }) -- the THEME_WET program', () => {
   it('changes nothing outside its own #ifdef blocks: stripped, the wet source is the dry source', () => {
     expect(stripWet(wetC.fragmentShader)).toBe(dryC.fragmentShader);
     expect(wetC.vertexShader).toBe(dryC.vertexShader);
-    expect(wetC.fragmentShader.match(/#ifdef THEME_WET/g)).toHaveLength(4);
+    // GH-2251: five on the default (full) program, the glitter's sun wrapper the fifth.
+    expect(wetC.fragmentShader.match(/#ifdef THEME_WET/g)).toHaveLength(5);
     // Non-vacuous: the wet source is much longer than the dry one.
     expect(wetC.fragmentShader.length).toBeGreaterThan(dryC.fragmentShader.length + 3000);
   });
@@ -1034,5 +1043,83 @@ describe('controlTextureC', () => {
     expect(tex!.minFilter).toBe(THREE.LinearMipmapLinearFilter);
     expect(tex!.flipY).toBe(false);
     expect(tex!.generateMipmaps).toBe(true);
+  });
+});
+
+// GH-2251 (GH-1361 W, ruling D3): the water glitter in the full wet program. Literal oracles: the ruling's 2 %, the design's 0.07-tile
+// cell, the 0.3 s epoch and its 0.2 attack, the dot's 0.3-cell radius, the fog pass's levels.
+describe('the water glitter (GH-2251): what the full wet program compiles', () => {
+  const m = new GroundMaterial({ wet: true });
+  const frag = compiled(m).fragmentShader;
+
+  it("carries the mirror's numbers, never retyped: the cell, the density, the epoch, the attack, the dot and the sun test", () => {
+    for (const lit of [
+      'floor(p / 0.07000)',
+      '>= 0.02000) return 0.0;',
+      't / 0.30000 + rlRipHash(',
+      'smoothstep(0.0, 0.20000, rlGu) * (1.0 - smoothstep(0.20000, 1.0, rlGu))',
+      'smoothstep(0.15000, 0.30000, length(rlGd))',
+      '+ vec2(0.30000) + 0.40000 * vec2(rlGhx, rlGhz)',
+      '> 0.99990 )',
+    ]) {
+      expect(frag, lit).toContain(lit);
+    }
+  });
+
+  it('gates the dot by the fog of war: the shroud at the fragment, the reveal, the explored-to-seen ramp, the map bounds', () => {
+    expect(frag).toContain('float rlGlitV = texture2D(uGlitShroud, rlCtlUv).r;');
+    expect(frag).toContain('rlGlitV = mix(rlGlitV, 1.0, uGlitReveal);');
+    expect(frag).toContain(
+      'float rlGlitSeen = clamp((rlGlitV - 0.50200) / 0.49800, 0.0, 1.0) * step(0.0, min(rlCtlUv.x, rlCtlUv.y)) * step(max(rlCtlUv.x, rlCtlUv.y), 1.0);'
+    );
+    // The dot the wrapper reads is the gate times the coverage times the glitter: remove the gate and this line changes.
+    expect(frag).toContain('rlGlit = rlWetCov * rlGlitSeen * rlGlitFade * rlGlitter(vRlWorldXZ, uRippleTimeSec);');
+    // Behind the uniform gain branch, so the hidden layer fetches nothing.
+    expect(frag.indexOf('if (uGlitGain > 0.0) {')).toBeLessThan(frag.indexOf('float rlGlitV'));
+  });
+
+  it('fades a sub-pixel dot by its pixel footprint, with the derivatives in the uniform branch, never under the coverage test', () => {
+    expect(frag).toContain('float rlGlitFp = max(length(dFdx(vRlWorldXZ)), length(dFdy(vRlWorldXZ))) / 0.07000;');
+    expect(frag).toContain('float rlGlitFade = 1.0 - smoothstep(0.50000, 1.00000, rlGlitFp);');
+    const gain = frag.indexOf('if (uGlitGain > 0.0) {');
+    const fp = frag.indexOf('float rlGlitFp');
+    const cov = frag.indexOf('if (rlWetCov > 0.0 && rlGlitSeen > 0.0 && rlGlitFade > 0.0)');
+    expect(gain).toBeGreaterThan(-1);
+    expect(fp).toBeGreaterThan(gain);
+    expect(cov).toBeGreaterThan(fp);
+  });
+
+  it("adds it on the SUN's direct light only, after three's physical term, and in place of RE_Direct", () => {
+    const anchor = frag.indexOf('#include <lights_physical_pars_fragment>');
+    const wrapper = frag.indexOf('void RE_Direct_Glitter(');
+    expect(anchor).toBeGreaterThan(0);
+    expect(wrapper).toBeGreaterThan(anchor);
+    // Before the light loop that calls RE_Direct, and after the colour block that writes rlGlit.
+    expect(wrapper).toBeLessThan(frag.indexOf('#include <lights_fragment_begin>'));
+    expect(frag.indexOf('rlGlit = rlWetCov')).toBeLessThan(frag.indexOf('#include <lights_fragment_begin>'));
+    const body = frag.slice(wrapper, frag.indexOf('#define RE_Direct RE_Direct_Glitter'));
+    expect(body).toContain('RE_Direct_Physical( directLight,');
+    expect(body).toContain('dot( directLight.direction, normalize( ( viewMatrix * vec4( uGlitSun, 0.0 ) ).xyz ) ) > 0.99990');
+    expect(body).toContain('reflectedLight.directSpecular += directLight.color * ( uGlitGain * rlGlit );');
+    expect(frag).toContain('#undef RE_Direct\n#define RE_Direct RE_Direct_Glitter');
+    // No nested conditional inside a wet block (the strip is a lazy match to the first #endif), so no NUM_DIR_LIGHTS test.
+    expect(body).not.toContain('#if');
+  });
+
+  it('starts dark: gain 0 and a NEVER-SEEN shroud until the renderer binds the fog pass\'s own', () => {
+    expect(m.uniforms.uGlitGain.value).toBe(0);
+    expect(m.uniforms.uGlitReveal.value).toBe(0);
+    expect(Array.from((m.uniforms.uGlitShroud.value as THREE.DataTexture).image.data as Uint8Array)).toEqual([0, 0, 0, 255]);
+  });
+
+  it('is the full program\'s alone: a lite or minimal ground declares the uniforms and compiles none of it', () => {
+    for (const tier of ['lite', 'minimal'] as const) {
+      const g = new GroundMaterial({ wet: true, wetProgram: WET_PROGRAM_TIERS[tier] });
+      const src = compiled(g).fragmentShader;
+      expect(src, tier).not.toContain('rlGlit');
+      expect(src, tier).not.toContain('RE_Direct_Glitter');
+    }
+    expect(m.customProgramCacheKey()).toBe('rl-ground-wet');
+    expect(wetProgramId(FULL_WET_PROGRAM)).toBe('rim-gradient-rip1-rough-full-glit1');
   });
 });
