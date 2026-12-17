@@ -41,6 +41,11 @@ export function valueExports(file: string, read: Read, seen: Set<string> = new S
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, declaration ? ts.ScriptKind.TS : ts.ScriptKind.JS);
   const typeOnly = new Set<string>();
   for (const st of sf.statements) if (ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st)) typeOnly.add(st.name.text);
+  // A name declared as a value too (`interface X` beside `declare const X`) is not type-only: `export { X }` exports the value.
+  for (const st of sf.statements) {
+    if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st)) && st.name !== undefined) typeOnly.delete(st.name.text);
+    if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) { const out: string[] = []; bindingNames(d.name, out); out.forEach((n) => typeOnly.delete(n)); }
+  }
   for (const st of sf.statements) {
     if (ts.isExportDeclaration(st)) {
       if (st.isTypeOnly) continue;
@@ -48,7 +53,7 @@ export function valueExports(file: string, read: Read, seen: Set<string> = new S
       if (st.exportClause === undefined) {
         if (declaration || from === null) { problems.push(`export * from '${from ?? '?'}': name each export`); continue; }
         const r = valueExports(resolve(dirname(file), from), read, seen);
-        r.names.forEach((n) => names.add(n));
+        r.names.forEach((n) => { if (n !== 'default') names.add(n); }); // `export *` never carries a default (ES semantics)
         problems.push(...r.problems);
       } else if (ts.isNamespaceExport(st.exportClause)) {
         names.add(st.exportClause.name.text);
@@ -71,15 +76,16 @@ export function valueExports(file: string, read: Read, seen: Set<string> = new S
   return { names, problems };
 }
 
-/** Every `typeof import('<spec>').<name>` in a declaration, with the file it resolves to. */
-function typeofImports(file: string, text: string): { target: string; name: string; spec: string }[] {
+/** Every `typeof import('<spec>')[.<name>...]` in a declaration: the file it resolves to and the export it names, which is the
+ *  FIRST segment of the qualifier (`.a.b` reads export `a`), or null for the whole module. */
+function typeofImports(file: string, text: string): { target: string; name: string | null; spec: string }[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const out: { target: string; name: string; spec: string }[] = [];
+  const out: { target: string; name: string | null; spec: string }[] = [];
+  const first = (q: ts.EntityName): string => (ts.isIdentifier(q) ? q.text : first(q.left));
   const visit = (n: ts.Node): void => {
     if (ts.isImportTypeNode(n) && n.isTypeOf && ts.isLiteralTypeNode(n.argument) && ts.isStringLiteral(n.argument.literal)) {
       const spec = n.argument.literal.text;
-      const name = n.qualifier === undefined ? 'default' : ts.isIdentifier(n.qualifier) ? n.qualifier.text : n.qualifier.right.text;
-      out.push({ target: resolve(dirname(file), spec), name, spec });
+      out.push({ target: resolve(dirname(file), spec), name: n.qualifier === undefined ? null : first(n.qualifier), spec });
     }
     ts.forEachChild(n, visit);
   };
@@ -97,9 +103,9 @@ export function disagreements(dmts: string, read: Read): string[] {
   for (const n of [...d.names].sort()) if (!m.names.has(n)) out.push(`${dmts}: declares ${n}, which the module does not export`);
   for (const n of [...m.names].sort()) if (!d.names.has(n)) out.push(`${dmts}: does not declare ${n}, which the module exports`);
   for (const t of typeofImports(dmts, read(dmts) ?? '')) {
-    const target = t.target.endsWith('.mjs') ? t.target : `${t.target}.mjs`;
-    if (read(target) === null) out.push(`${dmts}: typeof import('${t.spec}') names a module that does not exist`);
-    else if (!valueExports(target, read).names.has(t.name)) out.push(`${dmts}: typeof import('${t.spec}').${t.name}: that module does not export ${t.name}`);
+    if (!/^\.\.?\//.test(t.spec) || !t.spec.endsWith('.mjs')) out.push(`${dmts}: typeof import('${t.spec}'): only a relative .mjs module can be checked`);
+    else if (read(t.target) === null) out.push(`${dmts}: typeof import('${t.spec}') names a module that does not exist`);
+    else if (t.name !== null && !valueExports(t.target, read).names.has(t.name)) out.push(`${dmts}: typeof import('${t.spec}').${t.name}: that module does not export ${t.name}`);
   }
   return out;
 }
@@ -154,6 +160,29 @@ describe('disagreements reads each way a declaration and its module can part (GH
     expect(disagreements('/t/a.d.mts', tree({ ...files, '/t/b.mjs': 'export function walk() {}\n', '/t/a.mjs': 'export const run = 1;\n' }))).toEqual([
       "/t/a.d.mts: typeof import('./b.mjs').run: that module does not export run",
     ]);
+  });
+  it('reads a whole-module typeof import, a nested one by its first name, and refuses a spec it cannot check (review)', () => {
+    const files = {
+      '/t/a.d.mts': "export declare const all: typeof import('./b.mjs');\nexport declare const deep: typeof import('./b.mjs').cfg.depth;\n",
+      '/t/a.mjs': 'export const all = 1, deep = 2;\n',
+      '/t/b.mjs': 'export const cfg = { depth: 1 };\n',
+    };
+    expect(disagreements('/t/a.d.mts', tree(files))).toEqual([]);
+    expect(disagreements('/t/a.d.mts', tree({ ...files, '/t/b.mjs': 'export const depth = 1;\n' }))).toEqual([
+      "/t/a.d.mts: typeof import('./b.mjs').cfg: that module does not export cfg",
+    ]);
+    expect(disagreements('/t/a.d.mts', tree({ ...files, '/t/a.d.mts': "export declare const all: typeof import('node:fs');\nexport declare const deep: typeof import('./b.js').x;\n" }))).toEqual([
+      "/t/a.d.mts: typeof import('node:fs'): only a relative .mjs module can be checked",
+      "/t/a.d.mts: typeof import('./b.js'): only a relative .mjs module can be checked",
+    ]);
+  });
+  it('does not carry a default through export *, and reads `export { X }` as a value when X is both an interface and a value (review)', () => {
+    const read = tree({
+      '/t/a.d.mts': 'export function sub(): void;\ninterface Opts { n: number }\ndeclare const Opts: Opts;\nexport { Opts };\n',
+      '/t/a.mjs': "export * from './b.mjs';\nexport const Opts = { n: 1 };\n",
+      '/t/b.mjs': 'export function sub() {}\nexport default 1;\n',
+    });
+    expect(disagreements('/t/a.d.mts', read)).toEqual([]);
   });
 });
 
