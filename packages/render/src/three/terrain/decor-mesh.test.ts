@@ -292,10 +292,10 @@ describe('the foliage batch sways (Task 7)', () => {
     const shader = { uniforms: {}, vertexShader: 'void main(){}', fragmentShader: '' };
     expect(() => m.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer)).toThrow(/project_vertex/);
   });
-  it('is the foliage and the trunk (GH-984 N1): rock and sand keep the plain ramp material', () => {
+  it('is the foliage and the trunk (GH-984 N1): sand keeps the plain ramp material, the rock its detail layer (GH-2647)', () => {
     const group = buildDecorMesh(placementsOfEveryRole(), geometrySetOfEveryRole(), sway);
     expect(group.children.map((c) => c.name).sort()).toEqual(['decor-foliage', 'decor-rock', 'decor-sand', 'decor-trunk']);
-    const keys: Record<string, string> = { 'decor-foliage': 'rl-foliage-sway', 'decor-trunk': 'rl-trunk-sway' };
+    const keys: Record<string, string> = { 'decor-foliage': 'rl-foliage-sway', 'decor-trunk': 'rl-trunk-sway', 'decor-rock': 'rl-rock-detail' };
     for (const child of group.children) {
       const mat = (child as THREE.BatchedMesh).material as THREE.Material;
       expect(mat.customProgramCacheKey()).toBe(keys[child.name] ?? PLAIN_KEY);
@@ -484,9 +484,9 @@ describe('the wet foliage batch (GH-871 P4 T5): the direct witness', () => {
     expect(compiled(wet).uniforms.uSwayTime).toBe(sway.time);
   });
 
-  it('a wet batch is the foliage and the trunk: rock and sand keep the plain ramp', () => {
+  it('a wet batch is the foliage and the trunk: sand keeps the plain ramp, the rock its (dry, one) detail program (GH-2647)', () => {
     const group = build(true);
-    const keys: Record<string, string> = { 'decor-foliage': 'rl-foliage-sway-wet', 'decor-trunk': 'rl-trunk-sway-wet' };
+    const keys: Record<string, string> = { 'decor-foliage': 'rl-foliage-sway-wet', 'decor-trunk': 'rl-trunk-sway-wet', 'decor-rock': 'rl-rock-detail' };
     for (const child of group.children) {
       const key = ((child as THREE.BatchedMesh).material as THREE.Material).customProgramCacheKey();
       if (keys[child.name] !== undefined) expect(key).toBe(keys[child.name]);

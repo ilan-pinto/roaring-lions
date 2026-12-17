@@ -406,6 +406,7 @@ import {
   type SwayRecord,
   type SwayUniforms,
 } from './terrain/decor-mesh';
+import { makeRockDetailUniforms, type RockDetailUniforms } from './terrain/rock-detail';
 import {
   DECOR_SPLICE_RADIUS_TILES,
   SCATTER_DENSITY,
@@ -2133,6 +2134,9 @@ export class ThreeRenderer implements Renderer {
    * only the `wind` debug layer writes it; nothing in `frame()` does.
    */
   private readonly sway: SwayUniforms = { time: { value: 0 }, amp: { value: 1 }, wind: this.windU, disturb: this.disturbU };
+  /** GH-2647: the rock detail layer's strength, shared BY REFERENCE with every rebuild's rock batch (and its node twin), so the
+   *  `rock-detail` debug layer holds across a terrain rebuild. Nothing per frame writes it. */
+  private readonly rockDetail: RockDetailUniforms = makeRockDetailUniforms();
   /**
    * GH-1167 S5: the 3D grass field (design 2026-11-11, sections 3.1-3.5), built ONLY on a node boot of a map whose tones carry
    * `grassField`, by the node backend's own builder (`RenderBackend.grassField`, `terrain/grass-field.node.ts`), which is the only
@@ -5348,6 +5352,14 @@ export class ThreeRenderer implements Renderer {
         const next = visible ? 1 : 0;
         const changed = this.sway.amp.value === next ? 0 : 1;
         this.sway.amp.value = next;
+        return changed;
+      }
+      case 'rock-detail': {
+        // GH-2647: the rock detail layer's strength to 0 and back, `wind`'s shape: 1 when it changed. A uniform write nothing per
+        // frame re-asserts, so it holds across the gate's repaint; hidden draws the plain ramp tone (`mix(tone, detailed, 0)`).
+        const next = visible ? 1 : 0;
+        const changed = this.rockDetail.strength.value === next ? 0 : 1;
+        this.rockDetail.strength.value = next;
         return changed;
       }
       case 'disturb': {
@@ -17728,7 +17740,8 @@ export class ThreeRenderer implements Renderer {
       this.decorSet,
       this.sway,
       this.opts.terrainTones.decorColors,
-      this.opts.weather === 'rain'
+      this.opts.weather === 'rain',
+      this.rockDetail
     );
     this.scene.add(freezeStatic(this.decorGroup));
     // GH-943 P2 (T1): the decor is rebuilt wholesale on every rebuild, with new sway materials: adopted here, before the

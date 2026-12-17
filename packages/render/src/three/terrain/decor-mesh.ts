@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import { memoizeBatchCulling } from './batch-cull';
 import { liftTone, rampMaterial } from '../world-materials';
-import { rampForDecorRole, type DecorMeshRole } from './decor-role';
+import { rampForDecorRole, takesDetailLayer, type DecorMeshRole } from './decor-role';
+import { ROCK_HEIGHT_ATTRIBUTE, addRockHeightAttribute, makeRockDetailUniforms, rockDetailMaterial, type RockDetailUniforms } from './rock-detail';
 import type { DecorPlacement } from './decor-place';
 import { WIND_UNIFORM_DECLS, windClassOfKey, windLeanGlsl, windVertexChunk } from './wind';
 import { legacyWindUniforms, type WindUniformSet } from './wind-uniforms';
@@ -121,7 +122,7 @@ export interface DecorGeometrySet {
 
 /**
  * The only vertex attributes a decor batch may carry: `position` and `normal`, plus the wind's
- * `rlNature` (below) on a swaying batch.
+ * `rlNature` (below) on a swaying batch and the rock detail's `rlRockH` (`rock-detail.ts`, GH-2647) on the rock batch.
  *
  * `BatchedMesh` takes its attribute set from the FIRST geometry added and then
  * requires every later one to match (`_validateGeometry`: "Added geometry
@@ -140,7 +141,7 @@ export interface DecorGeometrySet {
  * the sun shades it by -- so nothing that survives this strip is ever missed.
  */
 export const NATURE_ATTRIBUTE = 'rlNature';
-const BATCH_ATTRIBUTES: ReadonlySet<string> = new Set(['position', 'normal', NATURE_ATTRIBUTE]);
+const BATCH_ATTRIBUTES: ReadonlySet<string> = new Set(['position', 'normal', NATURE_ATTRIBUTE, ROCK_HEIGHT_ATTRIBUTE]);
 
 /**
  * Strips every attribute a decor batch cannot use, IN PLACE, returning the
@@ -215,13 +216,19 @@ const TAU = Math.PI * 2;
  * would have carried (instance colour multiplies material colour). +0 draw
  * calls. A batch with no keyed family is built exactly as before, with no
  * instance-colour attribute at all.
+ *
+ * GH-2647: a role in `DETAIL_LAYER_ROLES` (the rock) draws through `rockDetailMaterial`, the M2 detail layer, whose strength is
+ * `rockDetail` (the renderer's record, shared by reference so the `rock-detail` debug layer holds across a rebuild). Absent, the
+ * batch gets a record of its own at full strength: the detail is the shipped look, the record only switches it for the debug layer.
+ * Its rock parts take `rlRockH` once (`addRockHeightAttribute`). Still one batch, no texture.
  */
 export function buildDecorMesh(
   placements: readonly DecorPlacement[],
   set: DecorGeometrySet,
   sway?: SwayUniforms,
   decorColors?: Readonly<Record<string, string>>,
-  wet = false
+  wet = false,
+  rockDetail: RockDetailUniforms = makeRockDetailUniforms()
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'decor';
@@ -249,6 +256,7 @@ export function buildDecorMesh(
   }
   if (live.length === 0) return group;
   if (sway !== undefined) for (const [key, parts] of used) addNatureAttribute(key, parts);
+  for (const parts of used.values()) addRockHeightAttribute(parts);
 
   const byRole = new Map<
     string,
@@ -302,7 +310,9 @@ export function buildDecorMesh(
       acc.idx,
       (role === 'foliage' || role === 'trunk') && sway !== undefined
         ? swayingFoliageMaterial(ramp, sway, wet, role === 'trunk')
-        : rampMaterial(ramp)
+        : takesDetailLayer(role)
+          ? rockDetailMaterial(ramp, rockDetail)
+          : rampMaterial(ramp)
     );
     mesh.name = `decor-${role}`;
     const tinted = tintsForRole(decorColors, role, acc.parts);

@@ -1706,6 +1706,24 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'against a baseline and passed the old self-check.',
       },
       {
+        layer: 'rock-detail',
+        // Provisional, a third of RL Old Mac's reading rounded down (319 / 3 = 106.3; 0.2737 / 3 = 0.0912). It votes on nothing.
+        minDiffPixels: 106,
+        minMeanAbsChannelDelta: 0.0912,
+        reportOnly:
+          'GH-2647: the floor must come from three CI readings of this check (the `visual` job prints one every run), and none exists ' +
+          'yet: the layer is new. Once three are in, the floor is a third of the smallest, rounded down, this field goes, and the check ' +
+          'is watched red on that run\'s frame with the rock batch on the plain ramp material.',
+        rationale:
+          'GH-2647: the decor rock batch\'s M2 detail layer (grain, edge chips, cracks, the foot, tint jitter), strength 1 -> 0. This ' +
+          'frame is the T1-C boulder field, the gate\'s one framing with rocks large on screen. RL Old Mac, ANGLE Metal (M3 Pro), the ' +
+          'gate\'s own capture of this scenario (1400x900, tick 500, zoom 2, frozen loop, music off): hiding it moved 319 px / 0.2737, ' +
+          'and the zero-time repaint control 0 px / 0.0000. The pixel count is small against the mean because the layer is a texture of ' +
+          'small brightness steps, most below pixelmatch\'s 0.1. Hidden is the plain ramp tone to the pixel: the detail material against ' +
+          'a plain clone (dev\'s program) moved the same 319 px / 0.2737. WATCHED GOING RED: with the rock batch on that plain clone, ' +
+          'the same toggle read 0 px / 0.0000, under both floors.',
+      },
+      {
         layer: 'ground-albedo',
         minDiffPixels: 0,
         minMeanAbsChannelDelta: 0.63,

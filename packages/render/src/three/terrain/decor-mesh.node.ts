@@ -37,6 +37,10 @@
  * Imports the backend's own addon-free modules and TYPES of the legacy files: the maths arrives as values (`FoliageMaths`), or the
  * node chunk would statically load the ThreeRenderer chunk (`MATERIAL_MATHS_MARKER`, `tools/src/perf/bundle-census.ts`).
  *
+ * **GH-2647: the rock twin.** `createRockTwinFactory` below is the node twin of the decor rock batch's M2 detail layer
+ * (`rock-detail.ts`), the second twin in this file because the rock batch is built beside the foliage ones in `buildDecorMesh`. It
+ * runs the SAME body the legacy GLSL is generated from (`rockDetailOps`, injected), on TSL nodes, after three's own colour stage.
+ *
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as THREE from 'three';
@@ -47,6 +51,7 @@ import type { NATURE_ATTRIBUTE, SwayRecord, SwayingFoliageMaterial } from './dec
 import type { DisturbUniformSet } from './disturb-uniforms';
 import type { disturbBendOps, disturbSlotPushOps } from './disturb';
 import type { foliageLeanOps } from './wind';
+import type { RockDetailMaterial, RockDetailUniforms, rockDetailOps, rockFbmOps, rockHashOps, rockNoiseOps, ROCK_HEIGHT_ATTRIBUTE } from './rock-detail';
 
 /** The foliage twin's shared maths, injected (`material-maths.ts`'s `MATERIAL_MATHS.foliage`). */
 export interface FoliageMaths {
@@ -383,4 +388,153 @@ export function createFoliageTwinFactory(deps: NodeFoliageDeps): MaterialTwinFac
     const sway = recordOf(legacy);
     return createNodeFoliageMaterial(deps, legacy, sway, { wet: sway.wet, trunk: sway.trunk });
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// GH-2647: the rock twin.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** The rock detail's shared maths, injected (`material-maths.ts`'s `MATERIAL_MATHS.rock`). */
+export interface RockMaths {
+  readonly rockHashOps: typeof rockHashOps;
+  readonly rockNoiseOps: typeof rockNoiseOps;
+  readonly rockFbmOps: typeof rockFbmOps;
+  readonly rockDetailOps: typeof rockDetailOps;
+  readonly heightAttribute: typeof ROCK_HEIGHT_ATTRIBUTE;
+}
+
+export interface NodeRockDeps {
+  readonly W: typeof import('three/webgpu');
+  readonly TSL: typeof import('three/tsl');
+  readonly maths: RockMaths;
+}
+
+/** The TSL members the rock twin uses, as a structural handle, cast once. */
+interface RockTsl {
+  Fn(body: (args: N[]) => N, layout: Record<string, string>): (...a: N[]) => N;
+  Fn(body: (builder: BuilderLike) => N): () => N;
+  attribute(name: string, type: string): N;
+  varying(n: N): N;
+  fwidth(n: N): N;
+  length(n: N): N;
+  float(a: N | number): N;
+  int(a: N | number): N;
+  ivec2(a: N, b: N): N;
+  vec3(...a: Array<N | number>): N;
+  vec4(...a: Array<N | number>): N;
+  uniform(v: unknown): N;
+  textureLoad(tex: unknown, uv?: N): N;
+  textureSize(tex: N, level: number): N;
+  readonly positionGeometry: N;
+  readonly normalGeometry: N;
+  readonly diffuseColor: N & { readonly rgb: N & { assign(v: N): void } };
+  readonly batchIndirectIndex: N;
+}
+
+/** The record's value as the rock twin holds it (re-read every render). Exposed for the record gate. */
+export interface RockBindings {
+  readonly uRockDetail: N;
+}
+
+const ROCK_BINDINGS = new WeakMap<Material, RockBindings>();
+
+/** The uniform node a rock twin reads (null for any other material). */
+export function nodeRockBindings(twin: Material): RockBindings | null {
+  return ROCK_BINDINGS.get(twin) ?? null;
+}
+
+/** The record a legacy rock material carries; a material without one is not a rock detail material, and adoption is a bug. */
+function rockRecordOf(legacy: THREE.MeshStandardMaterial): RockDetailUniforms {
+  const rec = (legacy as Partial<RockDetailMaterial>).rlRockDetail;
+  if (rec === undefined) throw new Error('createNodeRockMaterial: the legacy material carries no rlRockDetail record (not a rockDetailMaterial)');
+  return rec;
+}
+
+/** The twin's `name`: the prefix, then the legacy key without its `rl-` (`rl-node-material-rock-detail`). */
+export const ROCK_TWIN_NAME = `${NAME_PREFIX}rock-detail`;
+
+/**
+ * The twin of one legacy rock detail material. Its colour stage is three's own (`setupDiffuseColor`: the material colour, then the
+ * batch colour a tinted theme writes), and the detail runs on the result, exactly where the legacy splice runs it (after
+ * `#include <color_fragment>`, which is where three's legacy batch colour lands). The three noise levels are real functions in the
+ * program (`Fn` with a layout), as they are in the generated GLSL.
+ */
+export function createNodeRockMaterial(deps: NodeRockDeps, legacy: THREE.MeshStandardMaterial, rec: RockDetailUniforms): THREE.Material {
+  const { W, maths } = deps;
+  const T = deps.TSL as unknown as RockTsl;
+  const o = tslOps(deps.TSL as unknown as Tsl);
+
+  const twin = new W.MeshStandardNodeMaterial();
+  twin.name = ROCK_TWIN_NAME;
+  // The ramp material's look, field by field (the foliage twin's list). The colour is SHARED.
+  twin.color = legacy.color;
+  twin.roughness = legacy.roughness;
+  twin.metalness = legacy.metalness;
+  twin.emissive.copy(legacy.emissive);
+  twin.emissiveIntensity = legacy.emissiveIntensity;
+  twin.flatShading = legacy.flatShading;
+  twin.side = legacy.side;
+  twin.shadowSide = legacy.shadowSide;
+  twin.transparent = legacy.transparent;
+  twin.opacity = legacy.opacity;
+  twin.alphaTest = legacy.alphaTest;
+  twin.depthTest = legacy.depthTest;
+  twin.depthWrite = legacy.depthWrite;
+  twin.fog = legacy.fog;
+  twin.envMapIntensity = legacy.envMapIntensity;
+  twin.userData = { ...(legacy.userData as Record<string, unknown>) };
+
+  // The record, by reference: re-read every render (the `rock-detail` debug layer writes it).
+  const uRockDetail = T.uniform(rec.strength.value);
+  uRockDetail.onRenderUpdate(() => {
+    uRockDetail.value = rec.strength.value;
+  });
+  ROCK_BINDINGS.set(twin, { uRockDetail });
+
+  const F = { x: 'float', y: 'float', z: 'float', return: 'float' };
+  const hash = T.Fn(([x, y, z]) => maths.rockHashOps(o, x, y, z), { ...F });
+  const noise = T.Fn(([x, y, z]) => maths.rockNoiseOps(o, (a, b, c) => hash(a, b, c), x, y, z), { ...F });
+  const fbm = T.Fn(([x, y, z]) => maths.rockFbmOps(o, (a, b, c) => noise(a, b, c), x, y, z), { ...F });
+
+  // The instance origin: the batching matrix's translation, fetched in the VERTEX stage (`batchIndirectIndex` is a vertex value)
+  // and carried to the fragment as a varying. BATCH-LOCAL, exactly the legacy chunk's `batchingMatrix[ 3 ].xyz`: the hash is
+  // discontinuous, so the two backends must hash the same space (the decor batches sit at identity, but nothing here relies on it).
+  const origin = T.varying(
+    T.Fn((builder) => {
+      const obj = builder.object;
+      const matrices = obj?.isBatchedMesh === true ? obj._matricesTexture : undefined;
+      return matrices !== undefined ? batchOriginLocal(T as unknown as FoliageTsl, matrices) : T.vec3(0, 0, 0);
+    })()
+  );
+  // The UNBATCHED part-local position and normal (the raw attributes, as the legacy `position` / `normal`), and the part height.
+  const pos = T.varying(T.positionGeometry);
+  const nrm = T.varying(T.normalGeometry);
+  const height = T.varying(T.attribute(maths.heightAttribute, 'float'));
+
+  const base = twin.setupDiffuseColor.bind(twin);
+  twin.setupDiffuseColor = (builder: Parameters<typeof base>[0]): void => {
+    base(builder);
+    const d = T.diffuseColor;
+    const rgb = T.vec3(d.rgb).toVar();
+    const out = maths.rockDetailOps(
+      o,
+      { hash: (a, b, c) => hash(a, b, c), fbm: (a, b, c) => fbm(a, b, c) },
+      {
+        rgb: [rgb.x, rgb.y, rgb.z],
+        pos: [pos.x, pos.y, pos.z],
+        normalRate: T.length(T.fwidth(nrm)),
+        height,
+        origin: [origin.x, origin.y, origin.z],
+        strength: uRockDetail,
+      },
+      (v) => v.toVar()
+    );
+    d.rgb.assign(T.vec3(out[0], out[1], out[2]));
+  };
+  return twin;
+}
+
+/** The backend's `rock` factory: the twin of a legacy rock detail material, from its own record. */
+export function createRockTwinFactory(deps: NodeRockDeps): MaterialTwinFactory<THREE.MeshStandardMaterial> {
+  return (legacy) => createNodeRockMaterial(deps, legacy, rockRecordOf(legacy));
 }
