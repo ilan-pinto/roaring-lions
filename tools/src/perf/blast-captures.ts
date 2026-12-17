@@ -92,6 +92,7 @@ import {
 import { musicOffInitScript } from '../ui-review/music-off';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 import { claimPort } from '../ui-review/port';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------------------
 // The pure half. Imported by `blast-captures.test.ts`, which must not pull
@@ -3778,7 +3779,7 @@ function mdSafe(s: string): string {
 // and a module that boots a browser on import would make `pnpm test` start a
 // dev server.
 const invokedDirectly =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  isMain(import.meta.url, process.argv[1]);
 if (invokedDirectly) {
   main().then(
     // `process.exitCode`, not a hard 0. A run whose toggle readings fell below

@@ -12,7 +12,7 @@
 // Node built-ins only (fetch is global in Node 22), so the workflow needs no `pnpm install`.
 
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const DEFAULTS = { noProgressMin: 25, queuedMin: 15 };
 const MIN_MS = 60_000;
@@ -220,7 +220,7 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`factory-ci-watch: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

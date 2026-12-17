@@ -13,6 +13,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const SKILLS = ['explosion-physics', 'infantry-movement', 'levant-terrain', 'rts-art-direction', 'vehicle-movement'];
 export const LANES = ['A', 'B', 'C', 'D'];
@@ -308,7 +309,7 @@ async function main(argv) {
   console.log(`plan-to-queue: created ${plan.create.length}, updated ${plan.update.length}, closed 0.`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`plan-to-queue: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

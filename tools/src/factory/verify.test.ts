@@ -213,7 +213,7 @@ describe('a path with shell syntax stays one literal argument', () => {
       const seen: unknown[][] = [];
       runGate({ cmd: 'x', argv: ['npx', 'vitest', 'run', hostile] }, (...a: unknown[]) => { seen.push(a); return { status: 0 }; });
       expect(seen[0]).toEqual(['npx', ['vitest', 'run', hostile], { shell: false, stdio: 'inherit' }]);
-      const r = runGate({ cmd: 'x', argv: ['node', '-e', 'process.stdout.write(process.argv[1])', `$(touch ${dir}/PWNED)`] }, (f: string, a: string[], o: object) =>
+      const r = runGate({ cmd: 'x', argv: ['node', '-e', 'process.stdout.write(process.argv.at(1))', `$(touch ${dir}/PWNED)`] }, (f: string, a: string[], o: object) =>
         execFileSync(f, a, { ...o, stdio: 'pipe', cwd: dir }));
       expect(String(r)).toBe(`$(touch ${dir}/PWNED)`);
       expect(existsSync(join(dir, 'PWNED'))).toBe(false);

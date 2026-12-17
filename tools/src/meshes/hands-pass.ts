@@ -41,6 +41,7 @@ import {
   addVertex, bindTo, columnsOf, dominant, loftEllipses, orthoFrame, qfromColumns, readParts, readPrim, removeFaces, vert, vertexCount,
   writePrim, type PartMesh,
 } from './hands-geometry';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -548,7 +549,7 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e) => {
     console.error(e);
     process.exit(1);

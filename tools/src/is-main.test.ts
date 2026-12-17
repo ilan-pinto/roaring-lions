@@ -17,6 +17,11 @@ describe('isMain (tools/is-main.mjs)', () => {
     expect(isMain('file:///work/my%20repo/tools/x.mjs', '/work/my repo/tools/x.mjs')).toBe(true);
     expect(isMain('file:///work/repo%232/tools/x.mjs', '/work/repo#2/tools/x.mjs')).toBe(true);
   });
+  it('reads a path with a percent sign, and one with a non-ASCII letter, as the entry script (GH-2591)', () => {
+    expect(isMain('file:///work/100%25/tools/x.mjs', '/work/100%/tools/x.mjs')).toBe(true);
+    expect(isMain('file:///work/r%C3%A9po/tools/x.mjs', '/work/r\u00e9po/tools/x.mjs')).toBe(true);
+    expect(isMain('file:///work/%D7%A9%D7%9C%D7%95%D7%9D/x.mjs', '/work/\u05e9\u05dc\u05d5\u05dd/x.mjs')).toBe(true);
+  });
   it('reads another script, or no script, as not the entry', () => {
     expect(isMain('file:///work/repo/tools/x.mjs', '/work/repo/tools/y.mjs')).toBe(false);
     expect(isMain('file:///work/repo/tools/x.mjs', undefined)).toBe(false);
@@ -70,6 +75,21 @@ describe('each script runs its work when reached through a path with a space, a 
     expect(r.out).toContain('validate:i18n OK --');
     expect(r.status).toBe(0);
   });
+  it('ci/gates-aggregate.mjs (the required check, swept in GH-2591) runs its CLI: with no command it says how to call it and exits 2', () => {
+    const r = run(process.execPath, 'tools/ci/gates-aggregate.mjs');
+    expect(r.out).toContain('usage: gates-aggregate.mjs');
+    expect(r.status).toBe(2); // was: realpath on both sides, so this one already ran; it now goes through the shared isMain
+  });
+  it('ci/epoch-history-check.ts (its own inline guard: CI runs the base copy, so it imports nothing) asks for its base and exits 2', () => {
+    const r = run(TSX, 'tools/src/ci/epoch-history-check.ts');
+    expect(r.out).toContain('[epoch-history] pass --base=<ref>');
+    expect(r.status).toBe(2); // a guard that read "not main" would exit 0 with no output
+  }, 30_000);
+  it('net/relay-capacity.ts (a basename guard before GH-2591) prints its report', () => {
+    const r = run(TSX, 'tools/src/net/relay-capacity.ts');
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('net:capacity: per match');
+  }, 30_000);
   it('golden-diff/diff.ts runs its CLI: with no images it says how to call it and exits 2', () => {
     const r = run(TSX, 'tools/src/golden-diff/diff.ts');
     expect(r.out).toContain('usage: tsx tools/src/golden-diff/diff.ts');

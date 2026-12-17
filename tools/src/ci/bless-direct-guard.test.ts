@@ -7,6 +7,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 
 const WORKFLOW = readFileSync(new URL('../../../.github/workflows/visual-baseline-bless.yml', import.meta.url), 'utf8');
 
@@ -173,7 +174,7 @@ describe('the bless commit step, run for real against a local remote (GH-1780)',
       writeFileSync(join(work, 'tools/golden-baselines/env/a.png'), 'captured');
       // GH-1927: the dispatched ref carries the scoped-write script the step parks and runs (it ships with the workflow).
       mkdirSync(join(work, 'tools/ci'), { recursive: true });
-      copyFileSync(new URL('../../ci/bless-scoped.mjs', import.meta.url).pathname, join(work, 'tools/ci/bless-scoped.mjs'));
+      copyFileSync(fileURLToPath(new URL('../../ci/bless-scoped.mjs', import.meta.url)), join(work, 'tools/ci/bless-scoped.mjs'));
       writeFileSync(join(dir, 'stub.sh'), 'gh() { echo https://example.invalid/pull/1; }\nsource "$STUBDIR/script.sh"\n');
       writeFileSync(join(dir, 'script.sh'), script);
       const r = spawnSync('bash', [join(dir, 'stub.sh')], {

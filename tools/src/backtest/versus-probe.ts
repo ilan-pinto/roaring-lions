@@ -179,7 +179,6 @@
 // self-check's controls (versus-probe.test.ts), and nothing reads its output.
 
 import { writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { Sim, WOUND_DOWN, WOUND_STABILISED, MED_IDLE, fx, type SimEvent } from '@lions/sim';
 import { applyTerrain, doctrines, formations, parseMap, units, versusCapacityOf, versusRules, type DoctrineJson, type MapId, type VersusRulesJson } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -196,6 +195,7 @@ import { modeMain } from './versus-modes';
 import { worksMain } from './versus-works';
 import { perSeedFileOf, type PerSeedCell, type PerSeedOverrides } from './per-seed';
 import { buildStamp } from './build-stamp';
+import { isMain } from '../../is-main.mjs';
 
 /** 20 Hz, like the sim. */
 const TICKS_PER_SECOND = 20;
@@ -1748,4 +1748,4 @@ function tunnelReport(r: ReportArgs): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

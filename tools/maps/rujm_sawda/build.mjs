@@ -32,9 +32,10 @@
 // What the generator will not do is decide fairness. Seats, purses, rates and tunnel capacities
 // are provisional until L5 sweeps them at 96 seeds (docs: _coord/net-large-map/design.md 3.1).
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { halfTurn, halfTurnOf, hash, runCli, serialise, sortedByKey } from '../lib/common.mjs';
 import { farmAt, ringTiles, scatterPatches, shelfSteps, stampChain } from '../lib/shapes.mjs';
+import { isMain } from '../../is-main.mjs';
 
 // The helpers below this line's imports lived in this file until GH-920 B1 (the large-map library,
 // tools/maps/lib/). `node tools/maps/rujm_sawda/build.mjs --check` is the witness that moving them
@@ -472,7 +473,7 @@ export function build() {
 export const MAP_PATH = join(ROOT, 'data', 'maps', `${ID}.json`);
 export const VERSUS_PATH = join(ROOT, 'data', 'versus', `${ID}.json`);
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { map, versus } = build();
   runCli(process.argv, [[MAP_PATH, serialise(map)], [VERSUS_PATH, serialise(versus)]], 'tools/maps/rujm_sawda/build.mjs');
 }

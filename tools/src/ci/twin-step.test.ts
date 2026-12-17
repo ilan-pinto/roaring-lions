@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { realIo, runTwinCheck } from './twin-check';
+import { pathToFileURL } from 'node:url';
 
 const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const FOG = 'packages/render/src/three/fog-pass.ts';
@@ -106,7 +107,7 @@ function world(opts: { prTouchesLegacy?: boolean; devAfter?: number; unrelatedBa
   const clone = path.join(dir, 'clone');
   mkdirSync(clone);
   git(clone, 'init', '-q');
-  git(clone, 'remote', 'add', 'origin', `file://${origin}`);
+  git(clone, 'remote', 'add', 'origin', pathToFileURL(origin).href);
   git(clone, 'fetch', '-q', '--no-tags', '--depth=1', 'origin', '+refs/pull/1/merge:refs/remotes/pull/1/merge');
   git(clone, 'checkout', '-q', '--detach', 'refs/remotes/pull/1/merge');
   if (opts.staleMerge === true) {

@@ -29,6 +29,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { isMain } from '../../is-main.mjs';
 
 export type ReadClass = 'limit' | 'key' | 'aggregate' | 'unbounded';
 /** A key of a table: its columns, and for a partial unique index the `col = 'literal'` its WHERE requires. */
@@ -617,7 +618,7 @@ function main(): void {
   }
 }
 
-const invoked = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const invoked = isMain(import.meta.url, process.argv[1]);
 if (invoked) {
   try {
     main();

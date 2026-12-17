@@ -23,6 +23,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Browser, CDPSession, Page } from 'playwright';
+import { isMain } from '../../is-main.mjs';
 
 export const SAMPLES_FILE = 'samples.jsonl';
 export const DEV_SERVER_LOG = 'dev-server.log';
@@ -350,7 +351,7 @@ export function summariseDiag(records: readonly DiagRecord[]): string {
   return `${lines.join('\n')}\n`;
 }
 
-if (process.argv[1] && /shots-diag\.ts$/.test(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   const hit = process.argv.slice(2).find((a) => a.startsWith('--summary='));
   const dir = hit?.slice('--summary='.length);
   let text = '';

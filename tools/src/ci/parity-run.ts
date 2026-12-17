@@ -11,9 +11,9 @@
 // would pass vacuously. The CI job is report-only, so 1 and 2 only colour the log; the numbers are the product.
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { BANDS, parityVerdict, type ParityVerdict } from '../golden-diff/parity';
 import { PARITY_ROWS, type ParityRow } from '../golden-diff/parity-bands';
+import { isMain } from '../../is-main.mjs';
 
 interface ReadingJson {
   readonly layer?: string;
@@ -141,6 +141,6 @@ export function runParity(argv: readonly string[], log: (l: string) => void = co
   return code;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exitCode = runParity(process.argv.slice(2));
 }
