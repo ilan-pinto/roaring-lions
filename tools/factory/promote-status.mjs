@@ -26,7 +26,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const IN_PROGRESS = 'status:in-progress';
 export const DONE = 'status:done';
@@ -231,7 +231,7 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`promote-status: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

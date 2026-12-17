@@ -27,6 +27,9 @@ permissions:
   pull-requests: read
   checks: read
   statuses: read
+  # GH-2548: the workflow file of each Actions run with a check on the head (GET /actions/runs/<id>), which the gatekeeper
+  # keys a check's newest run on, so another workflow's job of the same name cannot stand in for ci.yml's.
+  actions: read
 
 # Concurrency is per JOB, and the approval has its own group (GH-2403). GitHub keeps at most one pending run in a group
 # and cancels the older pending one when a newer one queues, so with every event of a PR in one group a pending approval

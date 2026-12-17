@@ -74,12 +74,12 @@
 // across arms) are pinned in air-assault-probe.test.ts, each check seen red under a one-line
 // mutation of this file (listed in the commit message).
 
-import { fileURLToPath } from 'node:url';
 import { Sim, fx } from '@lions/sim';
 import { applyTerrain, parseMap, units, type MapId } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { AIR_AIRBORNE, AIR_LANDED, AIR_LANDING, AIR_LAND_TICKS, AIR_LIFT_TICKS } from '../../../packages/sim/src/tuning';
 import { standMapStructures } from '../../../packages/app/src/map-sim';
+import { isMain } from '../../is-main.mjs';
 
 export const TICKS_PER_SECOND = 20;
 /** Six minutes: far more than any arm needs on either map. */
@@ -507,4 +507,4 @@ export function main(argv: readonly string[]): number {
   return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

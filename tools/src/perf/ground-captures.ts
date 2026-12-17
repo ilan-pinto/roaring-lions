@@ -212,6 +212,7 @@ import {
   type VehicleMotion,
   type VehicleRoadPick,
 } from './ground-captures-plan';
+import { isMain } from '../../is-main.mjs';
 
 const TAG = 'ground-capture';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1670,7 +1671,7 @@ async function main(): Promise<void> {
 // pure half, and a module that boots a browser on import would make
 // `pnpm test` start a dev server (the same guard `blast-captures.ts` uses).
 const invokedDirectly =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  isMain(import.meta.url, process.argv[1]);
 if (invokedDirectly) {
   main().catch((err: unknown) => {
     console.error(err);

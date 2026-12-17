@@ -38,7 +38,7 @@
  * proceeds on their rows until the rollback is designed. Reads (`GET state`, the admin card) still answer.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
-import { settleAccountPicks, shippedBranched, type BranchedTable, type CreditsView, type LegacyMap, type PicksMap } from '@lions/economy';
+import { migratePaid, settleAccountPicks, shippedBranched, type BranchedTable, type CreditsView, type LegacyMap, type PicksMap } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
 import { OpReject } from './op';
 
@@ -194,8 +194,10 @@ function rowOf(memberId: string, r: BrigadeSql): BrigadeRow {
     memberId,
     balance: r.balance,
     earned_total: r.earned_total,
-    paid: parseObject<Record<string, number>>(r.paid, {}),
-    campaign_paid: parseObject<Record<string, number>>(r.campaign_paid, {}),
+    // GH-2580 (3): through the account's own migration, as the device's copy is: a non-integer or an inherited-member key
+    // is dropped. A row this Worker wrote holds neither, so it reads exactly as before.
+    paid: migratePaid(parseObject<unknown>(r.paid, {})),
+    campaign_paid: migratePaid(parseObject<unknown>(r.campaign_paid, {})),
     unlocks: parseObject<string[]>(r.unlocks, []),
     upgrades: parseObject<Record<string, Record<string, number>>>(r.upgrades, {}),
     picks: parseObject<PicksMap>(r.picks, {}),

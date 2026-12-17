@@ -15,8 +15,8 @@
 // only (the workflow checks the repository out), so the workflow needs no install.
 // Workflow: .github/workflows/ci-macos-retry.yml, which runs from the DEFAULT branch's copy (workflow_run).
 import { appendFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { REQUIRED_RUNS, SKIPPABLE_RUNS } from '../factory/gatekeeper.mjs';
+import { isMain } from '../is-main.mjs';
 
 /** The workflow whose runs are read: its `name:` and its path. */
 export const CI_NAME = 'ci';
@@ -146,7 +146,7 @@ async function main(runId) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const runId = process.argv.slice(2).find((a) => a.startsWith('--run='))?.slice('--run='.length);
   main(runId).catch((err) => {
     console.error(`macos-retry: ${err instanceof Error ? err.message : String(err)}`);

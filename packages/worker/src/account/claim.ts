@@ -48,7 +48,6 @@ import {
   coinCost,
   couponGrant,
   earnDifference,
-  emptyAccount,
   maxRecord,
   migrateRoar,
   parseSlot,
@@ -74,7 +73,7 @@ import { challengeDifference, withChallengeFlags } from '@lions/economy/challeng
 import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { brigadeBody, CampaignUnreadable, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade, STORAGE_BODY, STORAGE_STATUS } from './campaign';
+import { brigadeBody, CampaignUnreadable, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade, storedLedger, STORAGE_BODY, STORAGE_STATUS } from './campaign';
 import { creditsFactsOf, creditsViewOf, isDeviceClaimTaken, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
 import { seedPreview } from './credit-migrate';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
@@ -389,8 +388,9 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
 
       // 4. Entitlements, charged against this claim's own coins on a scratch wallet.
       const credits = earned + couponCoins;
-      const ledger = sentBody?.ledger ?? serverCamp?.body.ledger ?? {};
-      const sentBrigade = sentBody?.brigade ?? serverCamp?.body.brigade ?? emptyAccount();
+      const ledger = sentBody?.ledger ?? storedLedger(serverCamp);
+      // GH-2573: the stored campaign in its canonical form (`storedBrigade`), as `sentBody` already is.
+      const sentBrigade = sentBody?.brigade ?? storedBrigade(serverCamp);
       const brigade = priced === null ? sentBrigade : projectCredits(sentBrigade, priced);
       let scratch: RoarWallet = { ...asRoar(wallet, []), coins: { free: credits, paid: 0 }, };
       // The Stores' items are rebuilt only after a purchase (a refusal leaves the scratch wallet unchanged).

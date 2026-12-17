@@ -9,8 +9,8 @@
 // and awaiting-ruling, and ends with the queue's health against its floor (`--floor=<n>`, default QUEUE_FLOOR).
 // Node built-ins only (fetch is global in Node 22).
 
-import { fileURLToPath } from 'node:url';
 import { BUILDER_CAP } from './pace.mjs';
+import { isMain } from '../is-main.mjs';
 
 export const SKILLS = ['explosion-physics', 'infantry-movement', 'levant-terrain', 'rts-art-direction', 'vehicle-movement'];
 
@@ -216,7 +216,7 @@ async function main(argv) {
   if (health.staleBuilding.length) console.log(`building but merged to dev (rebuilding, or a stale label?): ${gh(health.staleBuilding)}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`queue: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

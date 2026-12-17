@@ -44,6 +44,7 @@ import { zoneFacts } from '../../../packages/app/src/net/computer/zones';
 import { createCommander, type CommanderOptions, type CommanderPolicy } from '../../../packages/app/src/net/computer/commander';
 import { antiArmourPenetrationOf, classOf, roleOf } from '../../../packages/app/src/net/computer/composition';
 import { isIdle } from '../../../packages/app/src/ui/idle';
+import { isMain } from '../../is-main.mjs';
 
 /** 60 s of 20 Hz ticks: the brief's stall window. */
 export const STALL_TICKS = 60 * 20;
@@ -553,6 +554,6 @@ async function main(argv: readonly string[]): Promise<void> {
   console.log(`\n${records.length} games, ${records.filter((r) => r.status === 'played').length} played, ${records.filter((r) => r.status === 'unsupported').length} unsupported, ${records.filter((r) => r.status === 'error').length} errors; ${(records.reduce((a, r) => a + r.wallMs, 0) / 1000).toFixed(0)} s of game time`);
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((e) => { console.error(e); process.exitCode = 2; });
 }

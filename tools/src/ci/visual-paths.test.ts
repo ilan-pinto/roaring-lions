@@ -8,13 +8,16 @@
 //   - a push (main, dev) and the nightly's dispatch run the full set.
 // The reads list is held against what the slices' commands import (the static closure, tools/src/ci/import-closure.ts), so a
 // capture tool that starts importing a file the filter calls safe turns this red.
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SLICES, decideNoFrame, frameFlag } from '../../ci/visual-aggregate.mjs';
 import { changesStep, evaluate, filterGlobs, job, scopeRuns } from './ci-yml';
 import { importClosure } from './import-closure';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('../../ci/visual-aggregate.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../ci/visual-aggregate.mjs', import.meta.url));
 
 describe('the `visual` filter: what can change a frame runs the slices', () => {
   it('is found in both steps, its safe set all negated, its reads list holding the lead\'s frame paths', () => {
@@ -26,7 +29,6 @@ describe('the `visual` filter: what can change a frame runs the slices', () => {
       'packages/render/**',
       'packages/app/**',
       'packages/sim/**',
-      'data/**',
       'art/**',
       'assets/**',
       'pnpm-lock.yaml',
@@ -104,6 +106,54 @@ describe('the `visual` filter: what can change a frame runs the slices', () => {
   it('a whole PR runs them when any one file does', () => {
     expect(scopeRuns('visual', ['packages/worker/src/index.ts', 'docs/x.md', 'tools/factory/x.mjs'])).toBe(false);
     expect(scopeRuns('visual', ['packages/worker/src/index.ts', 'data/palette.json'])).toBe(true);
+  });
+});
+
+// GH-2548 (11): the release-notes DRAFTS skip `visual`. The lead's `data/**` moved out of the reads list into the `unsafe` step,
+// whose safe set names only data/release-notes/next.json and next.d/**: the app's What's new panel globs `v*.json` alone
+// (packages/app/src/ui/whats-new-notes.ts), so a draft never reaches a frame, while a shipped v<X.Y.Z>.json, every other
+// data/ file and any new data/ directory still run the slices.
+describe('the release-notes drafts skip the slices, and nothing a frame reads does', () => {
+  it.each(['data/release-notes/next.json', 'data/release-notes/next.d/GH-2548.json'])('skips for %s', (path) => {
+    expect(scopeRuns('visual', [path])).toBe(false);
+  });
+  it.each([
+    'data/release-notes/v0.138.0.json',
+    'data/release-notes/next.d.json',
+    'data/release-notes/README.md',
+    'data/release-notes/x.json',
+    'data/units/mbt_lavi.json',
+    'data/locales/he/missions.json',
+    'data/a-new-dir/x.json',
+  ])('runs for %s', (path) => {
+    expect(scopeRuns('visual', [path])).toBe(true);
+  });
+  it('a release-notes PR that also touches a unit runs them', () => {
+    expect(scopeRuns('visual', ['data/release-notes/next.json', 'data/release-notes/next.d/GH-1.json'])).toBe(false);
+    expect(scopeRuns('visual', ['data/release-notes/next.json', 'data/units/mbt_lavi.json'])).toBe(true);
+  });
+  it('the app loads only shipped notes: its one glob is `v*.json`, and no frame source names a draft', () => {
+    const notes = readFileSync(new URL('../../../packages/app/src/ui/whats-new-notes.ts', import.meta.url), 'utf8');
+    expect([...notes.matchAll(/import\.meta\.glob\(\s*'([^']+)'/g)].map((m) => m[1])).toEqual(['../../../../data/release-notes/v*.json']);
+    // every tracked source the slices could bundle or run: the four app-side packages and the capture tools
+    const sources = execFileSync('git', ['ls-files', '--', 'packages/app', 'packages/render', 'packages/sim', 'packages/data', 'packages/net', 'packages/economy',
+      'tools/src/ui-review', 'tools/src/golden-diff', 'tools/src/perf', 'tools/src/ci/three-baseline-gate.ts', 'tools/src/net/two-engine.ts'],
+    { cwd: new URL('../../..', import.meta.url), encoding: 'utf8' }).split('\n').filter((f) => /\.(ts|mts|mjs|js|html)$/.test(f) && !/\.test\.ts$/.test(f));
+    expect(sources.length).toBeGreaterThan(200);
+    const text = (f: string) => readFileSync(new URL(`../../../${f}`, import.meta.url), 'utf8');
+    // a draft named in code (comments aside), outright or by a piece a path could be built from (`RELEASE_NOTES_DIR + 'next.json'`)
+    const code = (f: string) => text(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(sources.filter((f) => /release-notes\/next|\bnext\.d\b|\bnext\.json\b/.test(code(f)))).toEqual([]);
+    // and no glob anywhere in them that a draft would match (`data/**/*.json` would): each pattern resolved from its own file
+    const globs = sources.flatMap((f) =>
+      [...text(f).matchAll(/import\.meta\.glob(?:<[^>]*>)?\(\s*(\[[^\]]*\]|'[^']*'|"[^"]*"|`[^`]*`)/g)].flatMap((m) =>
+        [...m[1].matchAll(/['"`]([^'"`]+)['"`]/g)].map((q) => ({ file: f, glob: posix.join(posix.dirname(f), q[1].replace(/^!/, '')) })),
+      ),
+    );
+    expect(globs.length).toBeGreaterThanOrEqual(5);
+    expect(globs).toContainEqual({ file: 'packages/app/src/ui/whats-new-notes.ts', glob: 'data/release-notes/v*.json' });
+    const drafts = ['data/release-notes/next.json', 'data/release-notes/next.d/GH-2548.json'];
+    expect(globs.filter(({ glob }) => drafts.some((d) => posix.matchesGlob(d, glob)))).toEqual([]);
   });
 });
 
