@@ -98,7 +98,9 @@ const appOf = (r) => (typeof r.app === 'string' ? r.app : (r.app && typeof r.app
 const isOwnRun = (r) => r.name === OWN_CHECK && appOf(r) === OWN_APP;
 /** A check run as the API returns it, in the one shape `checksVerdict` reads (the app's slug kept, null if the API gave none). */
 export const checkRunOf = (r) => ({ name: r.name, status: r.status, conclusion: r.conclusion, app: r.app?.slug ?? null });
-const PROTECTED_PATHS = ['data/arena/results.json'];
+// tools/is-main.mjs (GH-2591): every factory tool and the required aggregates take their entry test from it, so an edit there
+// can make a gate a silent no-op: protected as tools/factory/ is.
+const PROTECTED_PATHS = ['data/arena/results.json', 'tools/is-main.mjs', 'tools/is-main.d.mts'];
 // Risk class R7: every workflow, label list and issue form, and every factory tool.
 const PROTECTED_PREFIXES = ['.github/', 'tools/factory/'];
 

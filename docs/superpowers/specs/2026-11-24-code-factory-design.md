@@ -123,8 +123,8 @@ exclusion the gatekeeper squash-merges NOW, as the GitHub App `lions-gatekeeper`
 nothing more). With a not-ok verdict it comments the reasons ("visual is still running", "memory failed", "visual is
 missing") and removes `factory:approved`; the steward labels again once CI is green. It fails closed: no merge for a draft, a
 fork, a bot author, a HOLD FOR LEAD, NEXT RELEASE or PARKED title, a blocking label, a head of `main` or `visual-bless/`, more
-than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs` or
-`data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
+than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs`,
+`tools/is-main.mjs` (every gate's entry test, GH-2591) or `data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
 (sim-guard reviewed it: invariants, determinism, golden hash). New commits, a draft conversion, an unlabel or a newly
 applicable exclusion stops the merge (new commits and a draft also remove the label); auto-merge is never armed (see the ruling below).
 
