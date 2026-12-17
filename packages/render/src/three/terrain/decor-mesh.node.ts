@@ -426,7 +426,6 @@ interface RockTsl {
   textureLoad(tex: unknown, uv?: N): N;
   textureSize(tex: N, level: number): N;
   readonly positionGeometry: N;
-  readonly normalGeometry: N;
   readonly diffuseColor: N & { readonly rgb: N & { assign(v: N): void } };
   readonly batchIndirectIndex: N;
 }
@@ -494,7 +493,8 @@ export function createNodeRockMaterial(deps: NodeRockDeps, legacy: THREE.MeshSta
   const F = { x: 'float', y: 'float', z: 'float', return: 'float' };
   const hash = T.Fn(([x, y, z]) => maths.rockHashOps(o, x, y, z), { ...F });
   const noise = T.Fn(([x, y, z]) => maths.rockNoiseOps(o, (a, b, c) => hash(a, b, c), x, y, z), { ...F });
-  const fbm = T.Fn(([x, y, z]) => maths.rockFbmOps(o, (a, b, c) => noise(a, b, c), x, y, z), { ...F });
+  // The fbm's fourth argument is its footprint (input units per pixel), which fades its top octaves (`rock-detail.ts`, departure 4).
+  const fbm = T.Fn(([x, y, z, w]) => maths.rockFbmOps(o, (a, b, c) => noise(a, b, c), x, y, z, w), { x: 'float', y: 'float', z: 'float', w: 'float', return: 'float' });
 
   // The instance origin: the batching matrix's translation, fetched in the VERTEX stage (`batchIndirectIndex` is a vertex value)
   // and carried to the fragment as a varying. BATCH-LOCAL, exactly the legacy chunk's `batchingMatrix[ 3 ].xyz`: the hash is
@@ -506,9 +506,8 @@ export function createNodeRockMaterial(deps: NodeRockDeps, legacy: THREE.MeshSta
       return matrices !== undefined ? batchOriginLocal(T as unknown as FoliageTsl, matrices) : T.vec3(0, 0, 0);
     })()
   );
-  // The UNBATCHED part-local position and normal (the raw attributes, as the legacy `position` / `normal`), and the part height.
+  // The UNBATCHED part-local position (the raw attribute, as the legacy `position`), and the part height.
   const pos = T.varying(T.positionGeometry);
-  const nrm = T.varying(T.normalGeometry);
   const height = T.varying(T.attribute(maths.heightAttribute, 'float'));
 
   const base = twin.setupDiffuseColor.bind(twin);
@@ -518,11 +517,12 @@ export function createNodeRockMaterial(deps: NodeRockDeps, legacy: THREE.MeshSta
     const rgb = T.vec3(d.rgb).toVar();
     const out = maths.rockDetailOps(
       o,
-      { hash: (a, b, c) => hash(a, b, c), fbm: (a, b, c) => fbm(a, b, c) },
+      { hash: (a, b, c) => hash(a, b, c), fbm: (a, b, c, w) => fbm(a, b, c, w) },
       {
         rgb: [rgb.x, rgb.y, rgb.z],
         pos: [pos.x, pos.y, pos.z],
-        normalRate: T.length(T.fwidth(nrm)),
+        // The legacy `length( fwidth( vRockPos ) )`: object units per pixel, taken here as there.
+        posRate: T.length(T.fwidth(pos)),
         height,
         origin: [origin.x, origin.y, origin.z],
         strength: uRockDetail,

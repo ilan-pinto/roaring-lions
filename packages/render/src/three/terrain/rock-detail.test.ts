@@ -34,7 +34,7 @@ import { PORTED_MATERIAL_KEYS } from '../backend/unported';
 
 const hash = (x: number, y: number, z: number): number => rockHashOps(NUMBER_OPS, x, y, z);
 const noise = (x: number, y: number, z: number): number => rockNoiseOps(NUMBER_OPS, hash, x, y, z);
-const fbm = (x: number, y: number, z: number): number => rockFbmOps(NUMBER_OPS, noise, x, y, z);
+const fbm = (x: number, y: number, z: number, w = 0): number => rockFbmOps(NUMBER_OPS, noise, x, y, z, w);
 
 function box(h: number): THREE.BufferGeometry {
   return stripToBatchAttributes(new THREE.BoxGeometry(1, h, 1).translate(0, h / 2, 0));
@@ -68,7 +68,9 @@ describe('the mock`s numbers, verbatim (GH-1998: the lead picked the picture)', 
     expect([ROCK_DETAIL.grainBase, ROCK_DETAIL.grainGain]).toEqual([0.72, 0.56]);
     expect([ROCK_DETAIL.speckFreq, ROCK_DETAIL.speckOffset, ROCK_DETAIL.speckLo, ROCK_DETAIL.speckHi, ROCK_DETAIL.speckGain]).toEqual([3.7, 11.0, 0.62, 0.8, 1.25]);
     expect([ROCK_DETAIL.crackFreq, ROCK_DETAIL.crackWidth, ROCK_DETAIL.crackDark]).toEqual([1.3, 0.015, 0.35]);
-    expect([ROCK_DETAIL.edgeGain, ROCK_DETAIL.edgeTint, ROCK_DETAIL.edgeMix]).toEqual([2.2, [1.5, 1.45, 1.3], 0.45]);
+    // GH-2647 review: the mock's edge chip read `fwidth(normal)`, exactly 0 on a faceted rock, so it never drew; it is gone.
+    expect(Object.keys(ROCK_DETAIL).filter((k) => k.startsWith('edge'))).toEqual([]);
+    expect([ROCK_DETAIL.fadeLo, ROCK_DETAIL.fadeHi, ROCK_DETAIL.crackWidthFloor]).toEqual([0.25, 0.5, 0.001]);
     expect([ROCK_DETAIL.footBand, ROCK_DETAIL.footTint, ROCK_DETAIL.footMix]).toEqual([0.16, [0.55, 0.47, 0.38], 0.65]);
     expect([ROCK_DETAIL.jitterFreq, ROCK_DETAIL.jitterBase, ROCK_DETAIL.jitterGain, ROCK_DETAIL.jitterTint]).toEqual([3.1, 0.9, 0.2, [0.92, 1.0, 1.06]]);
   });
@@ -84,16 +86,30 @@ describe('the noise, against literals from an independent transcription of the m
     expect(noise(0.3, 1.7, -2.2)).toBeCloseTo(0.18643658221396506, 9);
     expect(fbm(0.3, 1.7, -2.2)).toBeCloseTo(0.36756993371058455, 9);
   });
-  it('the whole layer: the mock`s colour for the same fragment (foot height as a fraction of the part)', () => {
-    // Mock inputs: rgb, pos, |fwidth(n)|, y, the map's tallest rock part (RL_MOCK_EXT), origin. Here y / ext is the part fraction.
-    const a = rockDetailRgb({ rgb: [0.2, 0.18, 0.15], pos: [0.11, 0.05, -0.23], normalRate: 0.3, height: 0.05 / 0.5, origin: [12.5, 0.4, 30.25], strength: 1 });
-    [0.21132506527435893, 0.191921617149172, 0.15492150865382504].forEach((v, i) => expect(a[i]).toBeCloseTo(v, 9));
-    const b = rockDetailRgb({ rgb: [0.6, 0.55, 0.5], pos: [1.3, 2.0, 0.7], normalRate: 0, height: 2.0 / 2.5, origin: [3, 0, 4], strength: 1 });
+  it('the whole layer at zero footprint: the mock`s colour for the same fragment, as the mock drew a faceted rock (no chip)', () => {
+    // Mock inputs: rgb, pos, |fwidth(n)| = 0 (a faceted rock: departure 3), y, the map's tallest rock part, origin. y / ext is the
+    // part fraction here.
+    const a = rockDetailRgb({ rgb: [0.2, 0.18, 0.15], pos: [0.11, 0.05, -0.23], posRate: 0, height: 0.05 / 0.5, origin: [12.5, 0.4, 30.25], strength: 1 });
+    [0.1840009275353582, 0.1692953002683121, 0.14224727633259115].forEach((v, i) => expect(a[i]).toBeCloseTo(v, 9));
+    const b = rockDetailRgb({ rgb: [0.6, 0.55, 0.5], pos: [1.3, 2.0, 0.7], posRate: 0, height: 2.0 / 2.5, origin: [3, 0, 4], strength: 1 });
     [0.6322168890395807, 0.5992114663710585, 0.5581554135769458].forEach((v, i) => expect(b[i]).toBeCloseTo(v, 9));
+  });
+  it('the octave fade (review): literals from an independent transcription of the spec, small, mid and total footprints', () => {
+    const a = (posRate: number): number[] => rockDetailRgb({ rgb: [0.2, 0.18, 0.15], pos: [0.11, 0.05, -0.23], posRate, height: 0.1, origin: [12.5, 0.4, 30.25], strength: 1 });
+    [0.18401565579112913, 0.16930885142001856, 0.14225866243969723].forEach((v, i) => expect(a(0.01)[i]).toBeCloseTo(v, 9));
+    [0.15828222518426835, 0.14563207478700352, 0.12236468438452543].forEach((v, i) => expect(a(0.03)[i]).toBeCloseTo(v, 9));
+    const b = (posRate: number): number[] => rockDetailRgb({ rgb: [0.6, 0.55, 0.5], pos: [1.3, 2.0, 0.7], posRate, height: 0.8, origin: [3, 0, 4], strength: 1 });
+    [0.6321567579724502, 0.5991544744976454, 0.5581023266043815].forEach((v, i) => expect(b(0.01)[i]).toBeCloseTo(v, 9));
+    // Every octave gone: grain 1, no speckle, no crack (not a crack everywhere); the jitter and the foot alone remain.
+    [0.627939924759288, 0.595157784663972, 0.554379477172673].forEach((v, i) => expect(b(1)[i]).toBeCloseTo(v, 9));
+  });
+  it('a faded fbm is its mean, and a footprint far past Nyquist leaves no octave', () => {
+    expect(fbm(0.3, 1.7, -2.2, 10)).toBe(0.5);
+    expect(fbm(0.3, 1.7, -2.2, 0)).toBeCloseTo(0.36756993371058455, 9);
   });
   it('strength 0 is the plain tone exactly (the debug layer hidden)', () => {
     const rgb: [number, number, number] = [0.2, 0.18, 0.15];
-    expect(rockDetailRgb({ rgb, pos: [0.11, 0.05, -0.23], normalRate: 0.3, height: 0.02, origin: [12.5, 0.4, 30.25], strength: 0 })).toEqual(rgb);
+    expect(rockDetailRgb({ rgb, pos: [0.11, 0.05, -0.23], posRate: 0.02, height: 0.02, origin: [12.5, 0.4, 30.25], strength: 0 })).toEqual(rgb);
   });
 });
 
@@ -109,7 +125,7 @@ describe('it stays mid-grey: the colour family holds over a field of fragments',
       const out = rockDetailRgb({
         rgb: tone,
         pos: [(s % 1) * 2, ((s * 7) % 1) * 2, ((s * 13) % 1) * 2],
-        normalRate: (k % 5) * 0.1,
+        posRate: 0,
         height: (k % 11) / 10,
         origin: [k % 37, 0, (k * 3) % 41],
         strength: 1,
@@ -126,7 +142,7 @@ describe('it stays mid-grey: the colour family holds over a field of fragments',
     expect(mean).toBeGreaterThan(0.8);
     expect(mean).toBeLessThan(1.15);
     expect(min).toBeLessThan(0.6); // the foot and the cracks darken
-    expect(max).toBeGreaterThan(1.3); // the chips and the speckle lift
+    expect(max).toBeGreaterThan(1.3); // the grain and the speckle lift
   });
 });
 
@@ -137,18 +153,24 @@ describe('the generated GLSL is the body above', () => {
     expect(at('float rlRockHash(')).toBeGreaterThanOrEqual(0);
     expect(at('float rlRockHash(')).toBeLessThan(at('float rlRockNoise('));
     expect(at('float rlRockNoise(')).toBeLessThan(at('float rlRockFbm('));
+    // The fbm takes its footprint as a fourth parameter (the octave fade).
+    expect(src).toContain('float rlRockFbm( float x, float y, float z, float w )');
     expect(src.match(/rlRockHash\( /g)?.length).toBe(1 + 8); // its definition and the eight lattice corners
     expect(src.match(/rlRockNoise\( /g)?.length).toBe(1 + 3); // its definition and the three octaves
     for (const lit of ['0.3183099', '17.0', '2.1', '4.3']) expect(src).toContain(lit);
   });
   it('the fragment block: reads the varyings, the derivative and the strength, writes diffuseColor once', () => {
     const src = rockDetailFragmentGlsl();
-    for (const s of ['vRockPos.x', 'vRockOrigin.z', 'vRockH', 'length( fwidth( vRockNrm ) )', 'uRockDetail']) expect(src).toContain(s);
+    for (const s of ['vRockPos.x', 'vRockOrigin.z', 'vRockH', 'length( fwidth( vRockPos ) )', 'uRockDetail']) expect(src).toContain(s);
+    // No chip: nothing reads a normal derivative, and the vertex stage no longer carries one.
+    expect(src).not.toContain('vRockNrm');
     expect(src.match(/diffuseColor\.rgb = /g)?.length).toBe(1);
     expect(src.match(/rlRockFbm\( /g)?.length).toBe(3);
     expect(src.match(/rlRockHash\( /g)?.length).toBe(1);
     // No reversed smoothstep edges (undefined in GLSL and WGSL): the crack is 1 - smoothstep(0, w, x).
-    expect(src).toContain('smoothstep( 0.0, 0.015,');
+    // The width is 0.015 times the surviving amplitude (the fade), so edge1 is a temporary, never below edge0 (the floor).
+    expect(src).toContain('0.015 * ');
+    expect(src).toMatch(/smoothstep\( 0\.0, rlR\d+, rlR\d+ \)/);
   });
   it('splices after the three chunks it names, and throws when one is gone', () => {
     const std = THREE.ShaderLib.standard;

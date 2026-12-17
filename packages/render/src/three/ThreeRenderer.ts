@@ -122,7 +122,7 @@ import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
-import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
+import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf, rockDetailQualityOf } from '../quality';
 import { PRESET_SWITCHES, liveRendererOptions } from './preset-live';
 import type { GrassFieldTones } from '../api';
 import { EmitterLibrary, ParticleSystem, firePower, type EmitterSpec, type ParticleSpec } from '../vfx';
@@ -17741,7 +17741,7 @@ export class ThreeRenderer implements Renderer {
       this.sway,
       this.opts.terrainTones.decorColors,
       this.opts.weather === 'rain',
-      this.rockDetail
+      rockDetailQualityOf(this.opts.quality) ? this.rockDetail : null
     );
     this.scene.add(freezeStatic(this.decorGroup));
     // GH-943 P2 (T1): the decor is rebuilt wholesale on every rebuild, with new sway materials: adopted here, before the

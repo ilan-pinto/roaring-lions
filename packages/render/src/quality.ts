@@ -151,6 +151,11 @@ export interface RenderQuality {
    * `high`'s (`groundBlendQualityOf`). The legacy path never reads it.
    */
   groundBlend?: 'full' | 'tone';
+  /**
+   * GH-2647: the decor rock batch's M2 detail layer (`three/terrain/rock-detail.ts`). `false` draws the rock on the plain ramp
+   * material with no `rlRockH`, dev's batch exactly, so `low` is untouched by the layer. Absent means `high`'s (`rockDetailQualityOf`).
+   */
+  rockDetail?: boolean;
 }
 
 /** `RenderQuality.debris`: see there. */
@@ -184,7 +189,7 @@ export type WetGroundTier = 'full' | 'lite' | 'minimal';
 export const QUALITY_PRESETS: Readonly<Record<'low' | 'medium' | 'high', RenderQuality>> = {
   // Was drops 900 (and 1500 before it): the P4 final-tip cost run read NET (total wet) 0.5 / 0.5 / 0.4 ms against low's +0.4 budget (z1 / z1.6 / z2.5) at load 3-5 (GH-871).
   // The first step, 1500 -> 900, followed 0.7 and 0.9 ms at zoom 2.5, twice.
-  low: { grade: false, ao: false, smaa: false, shadowMapSize: 1024, bloom: 'off', shadowFit: 'view', fxDetail: 0, rain: { drops: 525, ripples: false, ground: 'minimal' }, nature: { slots: 8, wakes: false, foot: false }, debris: { pool: 0, shadows: false }, grass: 'off', groundBlend: 'tone', physics: { ragdolls: 0 } },
+  low: { grade: false, ao: false, smaa: false, shadowMapSize: 1024, bloom: 'off', shadowFit: 'view', fxDetail: 0, rain: { drops: 525, ripples: false, ground: 'minimal' }, nature: { slots: 8, wakes: false, foot: false }, debris: { pool: 0, shadows: false }, grass: 'off', groundBlend: 'tone', physics: { ragdolls: 0 }, rockDetail: false },
   medium: { grade: true, ao: false, smaa: true, shadowMapSize: 2048, bloom: 'off', shadowFit: 'view', fxDetail: 1, rain: { drops: 3500, ripples: true, ground: 'lite' }, nature: { slots: 16, wakes: true, foot: false }, debris: { pool: 512, shadows: false }, grass: 'coarse', groundBlend: 'full', physics: { ragdolls: 0 } },
   high: {
     grade: true,
@@ -213,6 +218,11 @@ export function grassQualityOf(q: RenderQuality | undefined): 'full' | 'coarse' 
 /** A preset's debris pool, `high`'s when it names none. */
 export function debrisQualityOf(q: RenderQuality | undefined): DebrisQuality {
   return q?.debris ?? (QUALITY_PRESETS.high.debris as DebrisQuality);
+}
+
+/** A preset's rock detail layer, on when it names none (GH-2647: `high` and `medium` draw it, `low` does not). */
+export function rockDetailQualityOf(q: RenderQuality | undefined): boolean {
+  return q?.rockDetail ?? true;
 }
 
 /** A preset's ground blend, `high`'s when it names none (GH-1226 S5). */

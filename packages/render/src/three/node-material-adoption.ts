@@ -33,9 +33,10 @@ import { copyRenderState, isTwin, legacyBaseOf, markTwin, recordAdoption, TWIN_L
 export type TwinSlot = keyof MaterialKit;
 
 const FOLIAGE_KEYS: ReadonlySet<string> = new Set([FOLIAGE_SWAY_KEY, FOLIAGE_SWAY_WET_KEY, TRUNK_SWAY_KEY, TRUNK_SWAY_WET_KEY]);
-/** The P2 slots: adopted exactly as in P2 (one twin per legacy object, no render-state copy). GH-2647's `rock` is adopted the same
- *  way: one opaque batch material per rebuild, a sibling of the foliage batches. */
-const P2_SLOTS: ReadonlySet<TwinSlot> = new Set<TwinSlot>(['ground', 'foliage', 'ring', 'rock']);
+/** The P2 slots: adopted exactly as in P2 (one twin per legacy object, no render-state copy). GH-2647's `rock` is NOT one: it is a
+ *  new twin, so it takes the P3 default, its legacy render state copied whole (`copyRenderState`), and a legacy field the twin's
+ *  factory does not name (a polygon offset, a stencil) still reaches it. `rock-twin.node.test.ts` pins that. */
+const P2_SLOTS: ReadonlySet<TwinSlot> = new Set<TwinSlot>(['ground', 'foliage', 'ring']);
 const ONE_SEGMENT_SLOTS: ReadonlyMap<string, TwinSlot> = new Map<string, TwinSlot>([
   [OUTLINE_HOOK_KEY, 'outline'],
   [BANNER_HOOK_KEY, 'banner'],

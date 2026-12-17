@@ -220,7 +220,8 @@ const TAU = Math.PI * 2;
  * GH-2647: a role in `DETAIL_LAYER_ROLES` (the rock) draws through `rockDetailMaterial`, the M2 detail layer, whose strength is
  * `rockDetail` (the renderer's record, shared by reference so the `rock-detail` debug layer holds across a rebuild). Absent, the
  * batch gets a record of its own at full strength: the detail is the shipped look, the record only switches it for the debug layer.
- * Its rock parts take `rlRockH` once (`addRockHeightAttribute`). Still one batch, no texture.
+ * Its rock parts take `rlRockH` once (`addRockHeightAttribute`). Still one batch, no texture. `null` is the `low` preset
+ * (`RenderQuality.rockDetail` false): the rock takes the plain ramp material and no `rlRockH`, dev's batch exactly.
  */
 export function buildDecorMesh(
   placements: readonly DecorPlacement[],
@@ -228,7 +229,7 @@ export function buildDecorMesh(
   sway?: SwayUniforms,
   decorColors?: Readonly<Record<string, string>>,
   wet = false,
-  rockDetail: RockDetailUniforms = makeRockDetailUniforms()
+  rockDetail: RockDetailUniforms | null = makeRockDetailUniforms()
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'decor';
@@ -256,7 +257,7 @@ export function buildDecorMesh(
   }
   if (live.length === 0) return group;
   if (sway !== undefined) for (const [key, parts] of used) addNatureAttribute(key, parts);
-  for (const parts of used.values()) addRockHeightAttribute(parts);
+  if (rockDetail !== null) for (const parts of used.values()) addRockHeightAttribute(parts);
 
   const byRole = new Map<
     string,
@@ -310,7 +311,7 @@ export function buildDecorMesh(
       acc.idx,
       (role === 'foliage' || role === 'trunk') && sway !== undefined
         ? swayingFoliageMaterial(ramp, sway, wet, role === 'trunk')
-        : takesDetailLayer(role)
+        : rockDetail !== null && takesDetailLayer(role)
           ? rockDetailMaterial(ramp, rockDetail)
           : rampMaterial(ramp)
     );

@@ -3,22 +3,38 @@
  * "props M1, rocks M2, no M3").
  *
  * What it draws, on the flat limestone ramp tone every rock, slab and boulder already takes (`decor-role.ts`), all of it a per-channel
- * multiplier, so the stone keeps its colour family ("light chips and surface detail, staying mid-grey"):
+ * multiplier, so the stone keeps its colour family (the lead's "surface detail, staying mid-grey"):
  *   - grain: object-space value noise, 0.72 to 1.28 of the tone;
  *   - faint cracks: a thin dark line where a third noise octave crosses 0.5 (35% darker at its centre);
- *   - light edge chips: a lift where the object-space normal turns fast on screen (a curvature proxy, `fwidth`);
  *   - a darker foot: the lowest 16% of each part's own height, warm-dark (the dirt band);
  *   - per-instance tint jitter: each copy 0.9 to 1.1 of the tone, a touch cooler or warmer, keyed off its origin.
  * NO M3 dark banding: the strata of real Golan basalt come with the real rocks (GH-2049), not from a stripe here.
  *
  * THE NUMBERS ARE THE MOCK'S, VERBATIM. The lead picked a picture, so nothing is retuned: every constant in `ROCK_DETAIL` is the
  * one the throwaway branch `mock/gh2049-2051` (f96dcdfb0, `visual-mock.ts`, `GENERIC` + `X2_EXTRAS`, decor level 2) drew on rocks.
- * Two deliberate departures, both forced:
+ * Four deliberate departures, all forced:
  *   1. The foot band's height. The mock scaled it by the tallest rock part placed on the MAP (`RL_MOCK_EXT`), so the same rock got a
  *      0.4 m foot on a map with boulders and a 0.09 m one without, and the program text changed per map. Here it is 16% of each
  *      part's OWN height, through `rlRockH` (below): identical to the mock on the tallest part, the same rule on the rest.
  *   2. The crack's `smoothstep(0.015, 0.0, x)` is written `1 - smoothstep(0.0, 0.015, x)`. The two are the same function for every
  *      x, but GLSL and WGSL leave `smoothstep` undefined when edge0 >= edge1, and the node twin compiles to WGSL.
+ *   3. NO EDGE CHIPS (GH-2647 review, tech-artist). The mock's chip was `clamp(|fwidth(objectNormal)| * 2.2)`, a curvature proxy, and
+ *      every decor rock is faceted: inside a triangle the normal is constant, and a derivative is never taken across two triangles, so
+ *      it is exactly 0 on every fragment and the chip never drew, in the mock or here. The term is removed rather than kept inert. A
+ *      baked per-vertex convexity is the follow-up that would make chips real.
+ *   4. THE TOP OCTAVES FADE WITH THE PIXEL FOOTPRINT (same review). At zoom 1 and DPR 1 the speckle's top octave is about half a pixel
+ *      a cycle, so it crawls on a pan. Each octave `i` of each fbm fades to its mean, 0.5, as its frequency in cycles per pixel
+ *      (`footprint * f_i`) goes from `fadeLo` to `fadeHi` (`rockOctaveFadeOps`); `footprint` is `length(fwidth(pos)) * freq` in the
+ *      fbm's own units, each backend taking its own derivative. The crack, a level set of its fbm, keeps its line area as octaves fade
+ *      by scaling its width by the surviving amplitude, and its darkness by the same amplitude, so a field with nothing left resolved
+ *      draws no crack instead of one everywhere. With a zero footprint all of it is the mock to the bit (the oracles pin that).
+ *
+ * ## Why the tints are ratios, not palette keys
+ *
+ * `footTint` and `jitterTint` are per-channel MULTIPLIERS on the palette-derived ramp tone the rock already draws (the decor role's
+ * ramp, liftTone'd, linear), not colours. A palette key names an absolute colour; expressing "60% as bright, warmer" as a key would
+ * pin it to one ramp and change meaning the moment the theme's rock tone moves. As ratios the stone stays in the palette's colour
+ * family on every theme, which is what "staying mid-grey" means. The palette is still the source of every authored colour here.
  *
  * ## One body, three interpreters
  *
@@ -80,10 +96,11 @@ export const ROCK_DETAIL = Object.freeze({
   crackFreq: 1.3,
   crackWidth: 0.015,
   crackDark: 0.35,
-  /** Edge chips: `clamp(|fwidth(normal)| * gain, 0, 1)`, mixing `mix` of the way toward `tone * tint`. */
-  edgeGain: 2.2,
-  edgeTint: Object.freeze([1.5, 1.45, 1.3]) as readonly [number, number, number],
-  edgeMix: 0.45,
+  /** The octave fade (departure 4): an octave fades to 0.5 between these cycles per pixel (4 px and 2 px a cycle). */
+  fadeLo: 0.25,
+  fadeHi: 0.5,
+  /** The crack width's floor as a fraction of its own width, so the smoothstep keeps edge0 < edge1 when every octave has faded. */
+  crackWidthFloor: 0.001,
   /** The foot: `1 - smoothstep(0, band, h)`, mixing `mix` of the way toward `tone * tint`. */
   footBand: 0.16,
   footTint: Object.freeze([0.55, 0.47, 0.38]) as readonly [number, number, number],
@@ -138,12 +155,28 @@ export function rockNoiseOps<T>(o: Ops<T>, hash: F3<T>, x: T, y: T, z: T): T {
   return o.mix(z0, z1, uz);
 }
 
-/** Three octaves of `noise`, weights summing to 1. */
-export function rockFbmOps<T>(o: Ops<T>, noise: F3<T>, x: T, y: T, z: T): T {
+/** How far an octave of frequency `f` has faded at `footprint` (input units per pixel): 0 resolved, 1 gone to its mean. */
+export function rockOctaveFadeOps<T>(o: Ops<T>, footprint: T, f: number): T {
+  return o.smoothstep(o.lit(ROCK_DETAIL.fadeLo), o.lit(ROCK_DETAIL.fadeHi), o.mul(footprint, o.lit(f)));
+}
+
+/** Three octaves of `noise`, weights summing to 1, each faded to 0.5 by its footprint `w` (input units per pixel; 0 is the mock). */
+export function rockFbmOps<T>(o: Ops<T>, noise: F3<T>, x: T, y: T, z: T, w: T): T {
   let sum: T | null = null;
-  for (const [w, f] of ROCK_DETAIL.fbm) {
+  for (const [a, f] of ROCK_DETAIL.fbm) {
     const n = noise(o.mul(x, o.lit(f)), o.mul(y, o.lit(f)), o.mul(z, o.lit(f)));
-    const term = o.mul(o.lit(w), n);
+    const term = o.mul(o.lit(a), o.mix(n, o.lit(0.5), rockOctaveFadeOps(o, w, f)));
+    sum = sum === null ? term : o.add(sum, term);
+  }
+  if (sum === null) throw new Error('rock-detail: no fbm octave');
+  return sum;
+}
+
+/** The fbm's surviving amplitude at footprint `w`: 1 with nothing faded, 0 with every octave gone. */
+export function rockFbmAmplitudeOps<T>(o: Ops<T>, w: T): T {
+  let sum: T | null = null;
+  for (const [a, f] of ROCK_DETAIL.fbm) {
+    const term = o.mul(o.lit(a), o.sub(o.lit(1), rockOctaveFadeOps(o, w, f)));
     sum = sum === null ? term : o.add(sum, term);
   }
   if (sum === null) throw new Error('rock-detail: no fbm octave');
@@ -156,8 +189,9 @@ export interface RockDetailInput<T> {
   readonly rgb: readonly [T, T, T];
   /** The part-local (unbatched) position. */
   readonly pos: readonly [T, T, T];
-  /** `length(fwidth(objectNormal))`: each backend takes its own derivative and hands it in (`Ops` has none by design). */
-  readonly normalRate: T;
+  /** `length(fwidth(pos))`, object units per pixel: each backend takes its own derivative and hands it in (`Ops` has none by
+   *  design). 0 is the mock exactly (no octave fades). */
+  readonly posRate: T;
   /** `rlRockH`: the height in the part's own box, 0 at the foot. */
   readonly height: T;
   /** The instance origin (the batching matrix's translation), world. */
@@ -166,10 +200,12 @@ export interface RockDetailInput<T> {
   readonly strength: T;
 }
 
-/** The three levels a backend hands in (functions in its own program). */
+type F4<T> = (x: T, y: T, z: T, w: T) => T;
+
+/** The levels a backend hands in (functions in its own program). `fbm`'s fourth argument is its footprint. */
 export interface RockNoiseFns<T> {
   readonly hash: F3<T>;
-  readonly fbm: F3<T>;
+  readonly fbm: F4<T>;
 }
 
 /**
@@ -187,27 +223,31 @@ export function rockDetailOps<T>(o: Ops<T>, fns: RockNoiseFns<T>, i: RockDetailI
     o.add(o.mul(qy, lit(f)), lit(off)),
     o.add(o.mul(qz, lit(f)), lit(off)),
   ];
+  // The footprint in q units per pixel, and in each fbm's own units (departure 4).
+  const wq = bind(o.mul(i.posRate, lit(k.freq)));
+  const wc = bind(o.mul(wq, lit(k.crackFreq)));
   // GENERIC: grain, speckle, cracks.
-  const n1 = fns.fbm(qx, qy, qz);
+  const n1 = fns.fbm(qx, qy, qz, wq);
   const [sx, sy, sz] = scaled(k.speckFreq, k.speckOffset);
-  const n2 = fns.fbm(sx, sy, sz);
+  const n2 = fns.fbm(sx, sy, sz, o.mul(wq, lit(k.speckFreq)));
   const [cx, cy, cz] = scaled(k.crackFreq, 0);
-  const n3 = fns.fbm(cx, cy, cz);
+  const n3 = fns.fbm(cx, cy, cz, wc);
+  const amp = bind(rockFbmAmplitudeOps(o, wc));
   const grain = o.add(lit(k.grainBase), o.mul(lit(k.grainGain), n1));
   const speck = o.smoothstep(lit(k.speckLo), lit(k.speckHi), n2);
-  const crack = o.sub(lit(1), o.smoothstep(lit(0), lit(k.crackWidth), o.abs(o.sub(n3, lit(0.5)))));
-  const generic = o.mul(o.mul(grain, o.sub(lit(1), o.mul(lit(k.crackDark), crack))), o.mix(lit(1), lit(k.speckGain), speck));
-  // X2: jitter (clamped), edge chips, foot.
+  const crackWidth = o.mul(lit(k.crackWidth), o.max(amp, lit(k.crackWidthFloor)));
+  const crack = o.sub(lit(1), o.smoothstep(lit(0), crackWidth, o.abs(o.sub(n3, lit(0.5)))));
+  const crackDark = o.mul(o.mul(lit(k.crackDark), amp), crack);
+  const generic = o.mul(o.mul(grain, o.sub(lit(1), crackDark)), o.mix(lit(1), lit(k.speckGain), speck));
+  // X2: jitter (clamped), foot. (No edge chips: departure 3.)
   const jit = bind(fns.hash(o.mul(i.origin[0], lit(k.jitterFreq)), o.mul(i.origin[1], lit(k.jitterFreq)), o.mul(i.origin[2], lit(k.jitterFreq))));
   const jitGain = o.add(lit(k.jitterBase), o.mul(lit(k.jitterGain), jit));
   const jitT = o.sub(jit, lit(0.5));
-  const edge = o.clamp01(o.mul(i.normalRate, lit(k.edgeGain)));
   const foot = o.sub(lit(1), o.smoothstep(lit(0), lit(k.footBand), i.height));
   const shared = bind(o.mul(generic, jitGain));
   const out = (ch: 0 | 1 | 2): T => {
     const jittered = o.clamp01(o.mul(o.mul(i.rgb[ch], shared), o.mix(lit(1), lit(k.jitterTint[ch]), jitT)));
-    const chipped = o.mul(jittered, o.mix(lit(1), lit(k.edgeTint[ch]), o.mul(lit(k.edgeMix), edge)));
-    const footed = o.mul(chipped, o.mix(lit(1), lit(k.footTint[ch]), o.mul(lit(k.footMix), foot)));
+    const footed = o.mul(jittered, o.mix(lit(1), lit(k.footTint[ch]), o.mul(lit(k.footMix), foot)));
     return o.mix(i.rgb[ch], footed, i.strength);
   };
   return [out(0), out(1), out(2)];
@@ -217,7 +257,7 @@ export function rockDetailOps<T>(o: Ops<T>, fns: RockNoiseFns<T>, i: RockDetailI
 export function rockDetailRgb(i: RockDetailInput<number>): [number, number, number] {
   const hash: F3<number> = (x, y, z) => rockHashOps(NUMBER_OPS, x, y, z);
   const noise: F3<number> = (x, y, z) => rockNoiseOps(NUMBER_OPS, hash, x, y, z);
-  const fbm: F3<number> = (x, y, z) => rockFbmOps(NUMBER_OPS, noise, x, y, z);
+  const fbm: F4<number> = (x, y, z, w) => rockFbmOps(NUMBER_OPS, noise, x, y, z, w);
   return rockDetailOps(NUMBER_OPS, { hash, fbm }, i);
 }
 
@@ -234,7 +274,7 @@ function glslFloat(n: number): string {
 
 /** An `Ops<string>` that writes each operation as its own `float` statement into `lines` (and returns the temporary's name), and
  *  `call`, which does the same for a call to one of the generated functions: so nothing is evaluated twice. */
-export function glslOps(lines: string[], prefix: string): Ops<string> & { call(name: string): F3<string> } {
+export function glslOps(lines: string[], prefix: string): Ops<string> & { call(name: string): (...args: string[]) => string } {
   let n = 0;
   const emit = (expr: string): string => {
     const name = `${prefix}${n++}`;
@@ -242,7 +282,7 @@ export function glslOps(lines: string[], prefix: string): Ops<string> & { call(n
     return name;
   };
   return {
-    call: (name) => (x, y, z) => emit(`${name}( ${x}, ${y}, ${z} )`),
+    call: (name) => (...args) => emit(`${name}( ${args.join(', ')} )`),
     lit: glslFloat,
     add: (a, b) => emit(`${a} + ${b}`),
     sub: (a, b) => emit(`${a} - ${b}`),
@@ -270,19 +310,19 @@ export function glslOps(lines: string[], prefix: string): Ops<string> & { call(n
   };
 }
 
-/** A `float name( float x, float y, float z )` whose body is `body` run on `glslOps`. */
-function glslFunction(name: string, body: (o: ReturnType<typeof glslOps>, x: string, y: string, z: string) => string): string {
+/** A `float name( float p0, ... )` whose body is `body` run on `glslOps`, its parameters named `params`. */
+function glslFunction(name: string, params: readonly string[], body: (o: ReturnType<typeof glslOps>, ...p: string[]) => string): string {
   const lines: string[] = [];
-  const result = body(glslOps(lines, 't'), 'x', 'y', 'z');
-  return `float ${name}( float x, float y, float z ) {\n${lines.join('\n')}\n  return ${result};\n}`;
+  const result = body(glslOps(lines, 't'), ...params);
+  return `float ${name}( ${params.map((p) => `float ${p}`).join(', ')} ) {\n${lines.join('\n')}\n  return ${result};\n}`;
 }
 
 /** The three function definitions, in dependency order. */
 export function rockFunctionsGlsl(): string {
   return [
-    glslFunction('rlRockHash', (o, x, y, z) => rockHashOps(o, x, y, z)),
-    glslFunction('rlRockNoise', (o, x, y, z) => rockNoiseOps(o, o.call('rlRockHash'), x, y, z)),
-    glslFunction('rlRockFbm', (o, x, y, z) => rockFbmOps(o, o.call('rlRockNoise'), x, y, z)),
+    glslFunction('rlRockHash', ['x', 'y', 'z'], (o, x, y, z) => rockHashOps(o, x as string, y as string, z as string)),
+    glslFunction('rlRockNoise', ['x', 'y', 'z'], (o, x, y, z) => rockNoiseOps(o, o.call('rlRockHash'), x as string, y as string, z as string)),
+    glslFunction('rlRockFbm', ['x', 'y', 'z', 'w'], (o, x, y, z, w) => rockFbmOps(o, o.call('rlRockNoise'), x as string, y as string, z as string, w as string)),
   ].join('\n');
 }
 
@@ -298,7 +338,7 @@ export function rockDetailFragmentGlsl(): string {
     {
       rgb: ['diffuseColor.r', 'diffuseColor.g', 'diffuseColor.b'],
       pos: ['vRockPos.x', 'vRockPos.y', 'vRockPos.z'],
-      normalRate: 'length( fwidth( vRockNrm ) )',
+      posRate: 'length( fwidth( vRockPos ) )',
       height: 'vRockH',
       origin: ['vRockOrigin.x', 'vRockOrigin.y', 'vRockOrigin.z'],
       strength: STRENGTH_UNIFORM,
@@ -308,7 +348,6 @@ export function rockDetailFragmentGlsl(): string {
 }
 
 const VARYINGS = `varying vec3 vRockPos;
-varying vec3 vRockNrm;
 varying vec3 vRockOrigin;
 varying float vRockH;`;
 
@@ -317,7 +356,6 @@ export const ROCK_VERTEX_DECLS = `${VARYINGS}\nattribute float ${ROCK_HEIGHT_ATT
 
 /** After `#include <begin_vertex>` (the batching matrix is declared by `batching_vertex`, which three runs before it). */
 export const ROCK_VERTEX_CHUNK = `vRockPos = position;
-vRockNrm = normal;
 vRockH = ${ROCK_HEIGHT_ATTRIBUTE};
 #ifdef USE_BATCHING
 vRockOrigin = batchingMatrix[ 3 ].xyz;

@@ -11,7 +11,8 @@ import { makeRockDetailUniforms, type RockDetailMaterial, type RockDetailUniform
 import { createRockTwinFactory, nodeRockBindings, ROCK_TWIN_NAME } from './decor-mesh.node';
 import { MATERIAL_MATHS } from '../material-maths';
 import { censusUnported, PORTED_MATERIAL_KEYS } from '../backend/unported';
-import { legacyTwinSlot } from '../node-material-adoption';
+import { adoptMaterials, createTwinCache, legacyTwinSlot, NULL_P3_SLOTS } from '../node-material-adoption';
+import type { MaterialKit } from '../backend/backend';
 
 type W = typeof import('three/webgpu');
 
@@ -95,6 +96,21 @@ describe('GH-2647: the rock twin', () => {
     expect(censusUnported(scene).map((h) => h.key)).toContain('rl-rock-detail');
   });
 
+  it('adoption copies the legacy render state WHOLE: the rock is a P3-default twin, not a P2 slot (review)', async () => {
+    const f = await fixture();
+    // Fields the twin's factory does not name: only `copyRenderState` can carry them.
+    f.legacy.polygonOffset = true;
+    f.legacy.polygonOffsetFactor = 3;
+    f.legacy.stencilWrite = true;
+    f.legacy.stencilRef = 7;
+    const TSL = await import('three/tsl');
+    const kit: MaterialKit = { ...NULL_P3_SLOTS, ground: null, foliage: null, ring: null, rock: createRockTwinFactory({ W: f.W, TSL, maths: MATERIAL_MATHS.rock }) };
+    expect(adoptMaterials(f.group, kit, createTwinCache())).toBeGreaterThan(0);
+    const twin = f.mesh.material as THREE.MeshStandardMaterial;
+    expect(twin.name).toBe(ROCK_TWIN_NAME);
+    expect([twin.polygonOffset, twin.polygonOffsetFactor, twin.stencilWrite, twin.stencilRef]).toEqual([true, 3, true, 7]);
+  });
+
   it('carries the ramp look: the colour object shared, roughness, metalness', async () => {
     const f = await fixture();
     const t = f.twin as THREE.MeshStandardMaterial;
@@ -105,8 +121,9 @@ describe('GH-2647: the rock twin', () => {
   it('the program: three noise functions, the part height attribute, the derivative, the strength uniform', async () => {
     const f = await fixture();
     const b = compile(f, f.twin);
-    // Three generated functions (hash, noise, fbm), each with three float parameters.
-    expect(b.fragment.match(/float\s+\w+\s*\(\s*float\s+\w+\s*,\s*float\s+\w+\s*,\s*float\s+\w+\s*\)\s*\{/g)?.length).toBe(3);
+    // Three generated functions: hash and noise with three float parameters, the fbm with four (its footprint, the octave fade).
+    expect(b.fragment.match(/float\s+\w+\s*\(\s*float\s+\w+\s*,\s*float\s+\w+\s*,\s*float\s+\w+\s*\)\s*\{/g)?.length).toBe(2);
+    expect(b.fragment.match(/float\s+\w+\s*\(\s*float\s+\w+\s*,\s*float\s+\w+\s*,\s*float\s+\w+\s*,\s*float\s+\w+\s*\)\s*\{/g)?.length).toBe(1);
     expect(b.vertex).toMatch(/\brlRockH\b/);
     expect(b.fragment).toMatch(/\b(fwidth|dFdx)\b/);
     const bound = nodeRockBindings(f.twin);
@@ -114,6 +131,13 @@ describe('GH-2647: the rock twin', () => {
     expect(b.fragmentUniforms.has(bound.uRockDetail)).toBe(true);
     // The hash's own constants reach the program.
     for (const lit of ['0.3183099', '17.0']) expect(b.fragment).toContain(lit);
+    // The inputs, pinned: the RAW part-local position (the legacy `position`, not a batched or world one) feeds the noise AND the
+    // footprint (`fwidth` of that same varying, the octave fade); no normal is carried (no chip).
+    const posVarying = /\b(nodeVarying\d+) = position;/.exec(b.vertex)?.[1];
+    expect(posVarying).toBeDefined();
+    expect(b.fragment).toContain(`fwidth( ${String(posVarying)} )`);
+    expect(b.vertex).not.toMatch(/\bnodeVarying\d+ = normal;/);
+    expect(b.vertex).toMatch(/\bnodeVarying\d+ = rlRockH;/);
   });
 
   it('a write to the record reaches the node on the next render update (the `rock-detail` debug layer)', async () => {
