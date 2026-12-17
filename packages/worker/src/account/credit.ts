@@ -40,7 +40,7 @@
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { migratePaid, settleAccountPicks, shippedBranched, type BranchedTable, type CreditsView, type LegacyMap, type PicksMap } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
-import { OpReject } from './op';
+import { OpReject, StorageUnreadable } from './op';
 
 /** The kinds `credit_journal`'s CHECK allows (`reset`: the lead's ruling on Q1). */
 export type CreditKind = 'grant' | 'spend' | 'refund' | 'migrate' | 'admin' | 'reset';
@@ -136,14 +136,24 @@ interface BrigadeSql {
   revision: number;
 }
 
-function parseObject<T>(text: string, empty: T): T {
+/** GH-2592: a `brigade_state` row whose column is not JSON, or not the container this Worker writes there (an object, or
+ *  the unlocks' array). Read as empty, as it was, a lost `paid` would let a mission pay its credits again within the day's
+ *  cap, and the next write would lay the default over the stored text. Now the GH-2482 contract: 500 `storage`, nothing
+ *  written, and every route that reads the row answers it (a `StorageUnreadable`, op.ts). */
+export class BrigadeUnreadable extends StorageUnreadable {}
+
+function column<T>(memberId: string, name: string, text: string, empty: T): T {
+  let v: unknown;
+  let why = 'shape';
   try {
-    const v = JSON.parse(text) as unknown;
-    if (v !== null && typeof v === 'object' && Array.isArray(v) === Array.isArray(empty)) return v as T;
-  } catch {
-    // fall through
+    v = JSON.parse(text) as unknown;
+  } catch (err) {
+    why = err instanceof Error ? err.name : typeof err;
   }
-  return empty;
+  if (v !== null && typeof v === 'object' && Array.isArray(v) === Array.isArray(empty)) return v as T;
+  // The error's name and the column's length only: a JSON.parse message quotes the stored text, which is the member's data.
+  console.error('brigade_state row does not read back', memberId, name, why, typeof text === 'string' ? text.length : typeof text);
+  throw new BrigadeUnreadable();
 }
 
 /** The member's row, or null when the member has never been migrated (no row yet: §4's lazy seed creates it). Settled for
@@ -196,12 +206,12 @@ function rowOf(memberId: string, r: BrigadeSql): BrigadeRow {
     earned_total: r.earned_total,
     // GH-2580 (3): through the account's own migration, as the device's copy is: a non-integer or an inherited-member key
     // is dropped. A row this Worker wrote holds neither, so it reads exactly as before.
-    paid: migratePaid(parseObject<unknown>(r.paid, {})),
-    campaign_paid: migratePaid(parseObject<unknown>(r.campaign_paid, {})),
-    unlocks: parseObject<string[]>(r.unlocks, []),
-    upgrades: parseObject<Record<string, Record<string, number>>>(r.upgrades, {}),
-    picks: parseObject<PicksMap>(r.picks, {}),
-    legacy: parseObject<LegacyMap>(r.legacy, {}),
+    paid: migratePaid(column<unknown>(memberId, 'paid', r.paid, {})),
+    campaign_paid: migratePaid(column<unknown>(memberId, 'campaign_paid', r.campaign_paid, {})),
+    unlocks: column<string[]>(memberId, 'unlocks', r.unlocks, []),
+    upgrades: column<Record<string, Record<string, number>>>(memberId, 'upgrades', r.upgrades, {}),
+    picks: column<PicksMap>(memberId, 'picks', r.picks, {}),
+    legacy: column<LegacyMap>(memberId, 'legacy', r.legacy, {}),
     revision: r.revision,
   });
 }
