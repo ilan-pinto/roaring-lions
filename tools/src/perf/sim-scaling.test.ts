@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
 import { units } from '@lions/data';
-import { orderConverge } from './sim-scaling';
+import { TARGET_SCAN, orderConverge, parseArgs } from './sim-scaling';
 
 describe('orderConverge', () => {
   it('names every living ground unit once, exact, counted by class; an aircraft is not ordered', () => {
@@ -19,5 +19,18 @@ describe('orderConverge', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     const cmd = spy.mock.calls[0][0];
     expect(cmd).toMatchObject({ kind: 'move', ids, exact: true });
+  });
+});
+
+describe('--select-target (GH-2276)', () => {
+  it('is off unless asked for, and on when asked for', () => {
+    // mutation: the flag read as always on (or never)
+    expect(parseArgs(['--checkpoints=300,400']).selectTarget).toBe(false);
+    expect(parseArgs(['--checkpoints=300,400', '--select-target']).selectTarget).toBe(true);
+  });
+  it('names a method the Sim really has, so the wrapper times the scan and does not throw', () => {
+    // mutation: a misspelt or renamed method (instrument() throws on a missing name at run time; this catches it in CI)
+    expect(TARGET_SCAN).toBe('selectTarget');
+    expect(typeof (Sim.prototype as unknown as Record<string, unknown>)[TARGET_SCAN]).toBe('function');
   });
 });

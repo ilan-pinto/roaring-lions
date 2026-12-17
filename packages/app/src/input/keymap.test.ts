@@ -52,10 +52,46 @@ describe('keymap', () => {
     expect(rebind(b, 'halt', 'ArrowUp').ok).toBe(false);
     expect(rebind(b, 'halt', 'arrowdown').ok).toBe(false);
   });
+  // GH-2560: this case used to read `{ halt: 'f', nope: 'x', smoke: 'k' }` and expect halt back on H. That table has no
+  // collision (Smoke has moved off F), and it is exactly what the Controls screen stores after Smoke to K, then Halt
+  // to F: the old expectation pinned the bug. The collision here is real (Smoke is still on F).
   it('bindingsFrom drops an override that collides or names an unknown action', () => {
-    const b = bindingsFrom({ halt: 'f', nope: 'x', smoke: 'k' });
+    const b = bindingsFrom({ halt: 'f', nope: 'x' });
     expect(b.halt).toBe('h');
-    expect(b.smoke).toBe('k');
+    expect(b.smoke).toBe('f');
+    expect(Object.keys(b).sort()).toEqual(ACTIONS.map((a) => a.id).sort());
+  });
+  it('bindingsFrom keeps an override onto a key a LATER action was moved off (GH-2560)', () => {
+    const b = bindingsFrom({ halt: 'm', mute: 'k' });
+    expect([b.halt, b.mute]).toEqual(['m', 'k']);
+    // The same table whichever order the stored object lists them in.
+    expect(bindingsFrom({ mute: 'k', halt: 'm' })).toEqual(b);
+  });
+  it('a table built through rebind round-trips through overridesOf and bindingsFrom (GH-2560)', () => {
+    const muted = rebind(bindingsFrom({}), 'mute', 'k');
+    if (!muted.ok) throw new Error('Mute to K was refused');
+    const halted = rebind(muted.bindings, 'halt', 'm');
+    if (!halted.ok) throw new Error('Halt to M was refused');
+    expect(overridesOf(halted.bindings)).toEqual({ halt: 'm', mute: 'k' });
+    expect(bindingsFrom(overridesOf(halted.bindings))).toEqual(halted.bindings);
+  });
+  it('two overrides on one key keep exactly the earlier action, in either stored order (GH-2560)', () => {
+    for (const stored of [{ halt: 'j', smoke: 'j' }, { smoke: 'j', halt: 'j' }]) {
+      const b = bindingsFrom(stored);
+      expect([b.halt, b.smoke]).toEqual(['j', 'f']);
+    }
+  });
+  it('a revert that lands on another override is resolved too, until no collision is left (GH-2560)', () => {
+    // move and mute both on K: mute (the later) goes back to M, where halt now sits by override, so halt goes back to H.
+    const b = bindingsFrom({ halt: 'm', move: 'k', mute: 'k' });
+    expect([b.halt, b.move, b.mute]).toEqual(['h', 'k', 'm']);
+  });
+  it('a collision needs the same modifier: Select all on ctrl+B leaves an unmodified B alone (GH-2560)', () => {
+    const b = bindingsFrom({ selectAll: 'b', halt: 'a' });
+    expect(b.selectAll).toBe('b');
+    expect(b.production).toBe('b');
+    // An unmodified A is a pan key, so Halt cannot have it.
+    expect(b.halt).toBe('h');
   });
   it('bindingsFrom drops a digit or an arrow-key override, same as rebind does', () => {
     const b = bindingsFrom({ halt: '3', smoke: 'arrowleft' });

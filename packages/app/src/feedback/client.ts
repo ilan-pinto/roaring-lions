@@ -95,38 +95,69 @@ function droppedOf(v: unknown): Dropped | undefined {
   return out.picture === undefined && out.replay === undefined ? undefined : out;
 }
 
+/** How long a send may take, answer included (GH-2518). Past it the send is `failed` with no status, so the form
+ *  leaves Sending, keeps the draft and offers Retry, and the request is aborted -- except a `keepalive` one (the
+ *  debrief's rating sent on leave, `ui/feedback-prompt.ts`), which nobody waits on and which is let land. */
+export const FEEDBACK_SEND_DEADLINE_MS = 30_000;
+
 export async function sendFeedback(note: FeedbackNote, d: ClientDeps): Promise<SendResult> {
   if (!d.sends) return { kind: 'dry-run' };
-  let res: Response;
+  // GH-2518: the request carries its own signal, aborted by the caller's or by the deadline. Only the caller's is
+  // `aborted`; the deadline is `failed`.
+  const ctl = new AbortController();
+  const onOuter = (): void => ctl.abort();
+  if (d.signal?.aborted === true) ctl.abort();
+  d.signal?.addEventListener('abort', onOuter, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => {
+    // Resolved BEFORE the abort: an aborting fetch rejects at once, and the race must be won by the deadline.
+    timer = setTimeout(() => { resolve('late'); if (d.keepalive !== true) ctl.abort(); }, FEEDBACK_SEND_DEADLINE_MS);
+  });
+  /** A body that does not arrive by the deadline reads as an unreadable one: `{}`. */
+  const bodyOf = async (res: Response): Promise<Record<string, unknown>> => {
+    const body = await Promise.race([readJson(res), late]);
+    return body === 'late' ? {} : body;
+  };
   try {
-    res = await d.fetch(d.url, {
-      method: 'POST',
-      body: feedbackBody(note),
-      signal: d.signal,
-      keepalive: d.keepalive === true,
-      credentials: 'same-origin',
-    });
-  } catch (err) {
-    if (d.signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return { kind: 'aborted' };
-    return { kind: 'failed', status: null };
+    let res: Response | 'late';
+    try {
+      res = await Promise.race([d.fetch(d.url, {
+        method: 'POST',
+        body: feedbackBody(note),
+        signal: ctl.signal,
+        keepalive: d.keepalive === true,
+        credentials: 'same-origin',
+      }), late]);
+    } catch (err) {
+      if (d.signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return { kind: 'aborted' };
+      return { kind: 'failed', status: null };
+    }
+    if (res === 'late') return { kind: 'failed', status: null };
+    if (res.status === 201) {
+      const body = await bodyOf(res);
+      const ref = typeof body.ref === 'string' ? body.ref : '';
+      const dropped = droppedOf(body.dropped);
+      return dropped === undefined ? { kind: 'sent', ref } : { kind: 'sent', ref, dropped };
+    }
+    if (res.status === 403 || res.status === 410) {
+      markClosed();
+      return { kind: 'closed' };
+    }
+    if (res.status === 429) {
+      const body = await bodyOf(res);
+      const s = typeof body.retryAfter === 'number' && body.retryAfter > 0 ? Math.ceil(body.retryAfter) : 60;
+      return { kind: 'busy', retryAfter: s };
+    }
+    return { kind: 'failed', status: res.status };
+  } finally {
+    clearTimeout(timer);
+    d.signal?.removeEventListener('abort', onOuter);
   }
-  if (res.status === 201) {
-    const body = await readJson(res);
-    const ref = typeof body.ref === 'string' ? body.ref : '';
-    const dropped = droppedOf(body.dropped);
-    return dropped === undefined ? { kind: 'sent', ref } : { kind: 'sent', ref, dropped };
-  }
-  if (res.status === 403 || res.status === 410) {
-    markClosed();
-    return { kind: 'closed' };
-  }
-  if (res.status === 429) {
-    const body = await readJson(res);
-    const s = typeof body.retryAfter === 'number' && body.retryAfter > 0 ? Math.ceil(body.retryAfter) : 60;
-    return { kind: 'busy', retryAfter: s };
-  }
-  return { kind: 'failed', status: res.status };
 }
+
+/** How long the open probe may take (GH-2518). Past it the request is aborted and the probe answers open, as a
+ *  network failure does, so the entry points still show. */
+export const FEEDBACK_PROBE_DEADLINE_MS = 5_000;
 
 /** `GET /api/feedback` answers `{ open }`, so the entry points can stand
  *  down when the switch is off without an app deploy. Asked at most once a
@@ -134,19 +165,28 @@ export async function sendFeedback(note: FeedbackNote, d: ClientDeps): Promise<S
 let probed: Promise<boolean> | null = null;
 export function feedbackOpen(d: Pick<ClientDeps, 'sends' | 'url' | 'fetch'>): Promise<boolean> {
   if (!d.sends) return Promise.resolve(true);
-  probed ??= d
-    .fetch(d.url, { method: 'GET', credentials: 'same-origin' })
-    .then(async (res) => {
-      if (res.status === 403 || res.status === 410) return false;
-      if (!res.ok) return true;
-      const body = await readJson(res);
-      return body.open !== false;
-    })
-    .catch(() => true)
-    .then((open) => {
+  if (probed === null) {
+    const ctl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // GH-2518. The order matches the send's; here either order answers open, since an aborted probe is caught as open.
+    const late = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => { resolve(true); ctl.abort(); }, FEEDBACK_PROBE_DEADLINE_MS);
+    });
+    const asked = d
+      .fetch(d.url, { method: 'GET', credentials: 'same-origin', signal: ctl.signal })
+      .then(async (res) => {
+        if (res.status === 403 || res.status === 410) return false;
+        if (!res.ok) return true;
+        const body = await readJson(res);
+        return body.open !== false;
+      })
+      .catch(() => true);
+    probed = Promise.race([asked, late]).then((open) => {
+      clearTimeout(timer);
       if (!open) markClosed();
       return open;
     });
+  }
   return probed;
 }
 /** Tests only. */

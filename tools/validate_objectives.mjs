@@ -203,11 +203,13 @@ export function razeZoneFailures(o, mi, map, catalogue, symbols, protectedRoe, f
   }
   // Mission-placed bodies too (2026-09-07, Qarn Hadid design G1): the runtime raises `structures[]` BEFORE the objective snapshot
   // (`MissionRuntime.raiseMissionStructures`), so a wall or fence a mission drops inside its own raze zone is exactly as unrazeable
-  // as one drawn in the map rows. `at` is the top-left tile, `size` the footprint (default 1x1).
+  // as one drawn in the map rows. `at` is the top-left tile, `size` the footprint, default 2x2 as the runtime raises it
+  // (`spec.size ?? [2, 2]` there, and mission.schema.json's documented default). GH-2596: this read 1x1, so a size-less work
+  // placed a tile up and left of the zone reached into it at runtime and was never seen here.
   for (const placed of mi.structures ?? []) {
     if (!placed?.type || !Array.isArray(placed.at)) continue;
     const [px, py] = placed.at;
-    const [pw, ph] = placed.size ?? [1, 1];
+    const [pw, ph] = placed.size ?? [2, 2];
     const ox = Math.max(px, zx);
     const oy = Math.max(py, zy);
     if (ox >= Math.min(px + pw, zx + zw) || oy >= Math.min(py + ph, zy + zh)) continue;

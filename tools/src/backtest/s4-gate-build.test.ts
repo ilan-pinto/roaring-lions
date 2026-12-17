@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildStamp } from './build-stamp';
-import { PER_SEED_SCHEMA, parsePerSeed, perSeedFileOf, type PerSeedFile, type PerSeedRow } from './per-seed';
+import { NO_OVERRIDES, PER_SEED_SCHEMA, parsePerSeed, perSeedFileOf, type PerSeedFile, type PerSeedOverrides, type PerSeedRow } from './per-seed';
 import { gate, main, type GateInput } from './s4-gate';
 
 /** `n` games for end 0: it wins `base` of them in the old build and `arm` in the new one; the first `min` are won by it in
@@ -57,11 +57,13 @@ describe('the build stamp', () => {
 describe('the per-seed file carries the build', () => {
   const rows = games(4, 0, 2);
   it('perSeedFileOf writes the stamp, and the parser reads it back', () => {
-    const f = perSeedFileOf({ seedFrom: 0, seeds: 4, rules: 'room', capSeconds: 600, formation: null, cells: file(rows, undefined).cells }, OLD);
+    const f = perSeedFileOf({ seedFrom: 0, seeds: 4, rules: 'room', capSeconds: 600, formation: null, overrides: NO_OVERRIDES, cells: file(rows, undefined).cells }, OLD);
     expect(f.build).toBe(OLD);
     const back = parsePerSeed(JSON.parse(JSON.stringify(f)) as unknown, 'x.json');
     expect(back.faults).toEqual([]);
     expect(back.file.build).toBe(OLD);
+    // GH-2294: the overrides ride along, and "none" is four literal nulls.
+    expect(back.file.overrides).toEqual({ start: null, popCap: null, rateScalePercent: null, rescueBuy: null });
   });
   it('a file with no build still parses (every file before T0), and an empty or non-string one is a fault', () => {
     expect(parsePerSeed(JSON.parse(JSON.stringify(file(rows, undefined))) as unknown, 'old.json')).toMatchObject({ faults: [] });
@@ -150,6 +152,42 @@ describe('the build arm of the gate', () => {
     expect(r.lines[0]).toContain('a'.repeat(12));
     expect(r.lines[0]).toContain('b'.repeat(12));
   });
+});
+
+describe('the build arm refuses mixed overrides (GH-2294, M-6)', () => {
+  // Literals, by hand: what a probe run with none of the four flags records.
+  const NONE: PerSeedOverrides = { start: null, popCap: null, rateScalePercent: null, rescueBuy: null };
+  /** A set-A pairing of two builds at the same share, the old file recording `base` and the new `arm` (undefined: unrecorded). */
+  const pairing = (base: PerSeedOverrides | undefined, arm: PerSeedOverrides | undefined): GateInput => ({
+    kind: 'both', mode: 'build',
+    baseA: [{ name: 'old.json', file: file(games(100, 0, 50), OLD, base === undefined ? {} : { overrides: base }) }],
+    armA: [{ name: 'new.json', file: file(games(100, 0, 50), NEW, arm === undefined ? {} : { overrides: arm }) }],
+  });
+  const FIELDS: [keyof PerSeedOverrides, string, PerSeedOverrides[keyof PerSeedOverrides], PerSeedOverrides[keyof PerSeedOverrides]][] = [
+    ['start', '--start', [2400, 3840], [2000, 3840]],
+    ['popCap', '--pop-cap', [60, 80], [60, 90]],
+    ['rateScalePercent', '--rate-scale', 125, 100],
+    ['rescueBuy', '--rescue-buy', 'save', 'opening'],
+  ];
+  it('has a row per flag, and pairs two builds that record no override, or one that records none beside an unrecorded one', () => {
+    expect(FIELDS.map((f) => f[0])).toEqual(['start', 'popCap', 'rateScalePercent', 'rescueBuy']);
+    expect(gate(pairing(NONE, NONE)).code).toBe(0);
+    expect(gate(pairing(undefined, NONE)).code).toBe(0);
+    expect(gate(pairing(NONE, undefined)).code).toBe(0);
+  });
+  for (const [field, flag, v, w] of FIELDS) {
+    it(`${field}: refuses two builds played under different ${flag}, and an unrecorded old build beside a ${flag} new one`, () => {
+      const at = (x: PerSeedOverrides[keyof PerSeedOverrides]): PerSeedOverrides => ({ ...NONE, [field]: x });
+      expect(gate(pairing(at(v), at(v))).faults).toEqual([]);
+      const differ = gate(pairing(at(v), at(w)));
+      expect(differ.code).toBe(2);
+      expect(differ.faults.join('\n')).toContain(flag);
+      expect(gate(pairing(NONE, at(v))).code).toBe(2);
+      const unrecorded = gate(pairing(undefined, at(v)));
+      expect(unrecorded.code).toBe(2);
+      expect(unrecorded.faults.join('\n')).toMatch(new RegExp(`old\\.json does not record its overrides.*${flag}`));
+    });
+  }
 });
 
 describe('the command line, --arm=build', () => {
