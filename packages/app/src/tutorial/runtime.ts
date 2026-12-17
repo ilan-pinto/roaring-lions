@@ -339,8 +339,10 @@ export function productionInputs(
  *
  * GH-2683: `down` is the sim's own "out of the fight" read (`sim.isDown`). A
  * man who is down (a wounded man) is not counted as alive: nothing may fire on
- * him and he cannot be hovered, so he can neither satisfy a lesson nor be the
- * reason it holds. He still counts as fielded. Absent, every living man counts.
+ * him, and he never gets up, so he is not a reason for a lesson that needs a
+ * live enemy to hold. (He can still be hovered: the enemy pick has no wound
+ * check, so a hover leaf may still be met on him.) He still counts as fielded.
+ * Absent, every living man counts.
  */
 export function fieldCensus(
   side: ArrayLike<number>,

@@ -537,7 +537,7 @@ describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
     expect(r.alive, 'the field was empty, so the field leaf may have ended it').toBeGreaterThan(0);
   });
 
-  // GH-2683: a wounded man is DOWN (`sim.isDown`): nothing may fire on him and he cannot be hovered, yet dev's census counted
+  // GH-2683: a wounded man is DOWN (`sim.isDown`): nothing may fire on him and he never gets up, yet dev's census counted
   // him alive, so he held the beat until he bled out (up to 60 s), under the nudge to hold the mortar. Measured over 20 seeds,
   // dev's census against this one: 10 released at 109.75 s against 49.8 s, 9 at 154.8 against 94.85, 424242 at 94.55 against
   // 75.45, every other seed the same (12 is held by a live digger crew on the range, not by its wounded). Pinned as a fact,

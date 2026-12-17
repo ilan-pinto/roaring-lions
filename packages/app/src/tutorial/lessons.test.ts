@@ -317,7 +317,7 @@ describe('beat 12 when the clinic has been cleared (GH-2650)', () => {
     expect(s.done).toBe(false);
   });
 
-  // GH-2683, case 1: a wounded man by the clinic is DOWN (`sim.isDown`): nothing may fire on him and he cannot be hovered, yet
+  // GH-2683, case 1: a wounded man by the clinic is DOWN (`sim.isDown`): nothing may fire on him and he never gets up, yet
   // he held the beat until he bled out (up to 60 s), under a 25 s nudge telling the player to hold a mortar that had nothing to
   // fire at. The census leaves him out of the living, so he no longer holds it.
   it('releases a player whose only enemy left by the clinic is a wounded man who is down, at twelve seconds, before the nudge', () => {

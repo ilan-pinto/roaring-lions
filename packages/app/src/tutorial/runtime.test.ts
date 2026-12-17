@@ -533,7 +533,7 @@ describe('the field predicate (GH-1408)', () => {
     const alive = [1, 1, 1, 0];
     const down = (i: number): boolean => i === 2;
     expect(fieldCensus(side, alive, 4, down)).toEqual({ kind: 'field', alive: 1, spawned: 3 });
-    // Only a down man left: the field is empty of anyone who can be fired on or hovered.
+    // Only a down man left: the field is empty of anyone who can be fired on.
     expect(fieldCensus([1, 1], [1, 0], 2, (i) => i === 0)).toEqual({ kind: 'field', alive: 0, spawned: 2 });
     // A down man of the player's own side is no business of the census.
     expect(fieldCensus([0, 1], [1, 1], 2, (i) => i === 0)).toEqual({ kind: 'field', alive: 1, spawned: 1 });
