@@ -60,38 +60,112 @@ const REDACTED = '[redacted]';
 /** One e-mail character, or a whole `[redacted]` (the secrets are replaced first, so an address may already hold one). */
 const E = String.raw`(?:\[redacted\]|[^\s@<>()[\]])+`;
 /** GH-2592: a match starts only where a run of e-mail characters starts: at the text's start or after a character `E` does
- *  not take. Without it the engine tried every position of a long run with no address, each to the run's end: quadratic,
- *  8.65 ms for the worst whole link. A match that started inside a run would have started at the run's start anyway (every
- *  character before it is an `E` character), so nothing the pattern took before is lost. */
+ *  not take. Without it the engine tried every position of a long run with no address, each to the run's end (quadratic:
+ *  8.65 ms for the worst whole link). A match that started inside a run would have started at the run's start anyway (every
+ *  character before it is an `E` character), so nothing the pattern took before is lost. A run holding many spelled-out at
+ *  signs (`%40` is itself made of `E` characters) is still rescanned once per at sign, as on dev, no worse. */
 const START = String.raw`(?<![^\s@<>()[\]])`;
-/** The at sign as written, percent-encoded, or spelled out in brackets: `(at)`, `[at]`, `{at}`, `<at>` (GH-2592). A
- *  fullwidth or small at sign is folded to `@` by the decomposition before this runs. */
-const AT = String.raw`(?:@|%40|\s*[([{<]\s*at\s*[)\]}>]\s*)`;
+/** The at sign as written (with a space either side or none), fullwidth or small, percent-encoded once or twice, as an HTML
+ *  entity, or spelled out in brackets: `(at)`, `[at]`, `{at}`, `<at>` (GH-2592). */
+const AT = String.raw`(?:[ \t]?[@\uFF20\uFE6B][ \t]?|%(?:25)?40|&#0*64;|&#x0*40;|&commat;|\s*[([{<]\s*at\s*[)\]}>]\s*)`;
 const EMAIL = new RegExp(`${START}${E}${AT}${E}\\.${E}`, 'gi');
 /** GH-2592: an address with its at sign dropped or written as the word `at`, recognised by a common mail provider's domain
- *  (`danacohen gmail.com`, `dana.cohen at outlook.co.il`, `kimgmail.com`). A closed list, so an ordinary domain in a note
- *  stays. It takes the word before the domain whatever it is: `from gmail.com` reads `[redacted]`, which a privacy
- *  boundary accepts. */
-const PROVIDERS = 'gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|aol|protonmail|proton|gmx|yandex|walla|zoho|fastmail|tutanota';
-const DROPPED_AT = new RegExp(`${START}${E}\\s*(?:at\\s+)?(?:${PROVIDERS})\\.[a-z]{2,}(?:\\.[a-z]{2,})?(?![a-z])`, 'gi');
+ *  under a closed list of endings (`danacohen gmail.com`, `dana.cohen at outlook.co.il`, `kimgmail.com`). Both lists are
+ *  closed, so an ordinary domain stays, and so does a provider's name in a sentence (`outlook.Overall`). It takes the word
+ *  before the domain whatever it is (`from gmail.com` reads `[redacted]`), which a privacy boundary accepts. */
+const PROVIDERS = 'gmail|googlemail|yahoo|ymail|hotmail|outlook|msn|icloud|aol|protonmail|proton|gmx|yandex|walla|zoho|fastmail|tutanota|bezeqint|netvision';
+const ENDINGS = String.raw`co\.il|net\.il|org\.il|co\.uk|com\.au|com|net|org|il|uk|de|fr|ru|ca|au|me`;
+const DROPPED_AT = new RegExp(`${START}${E}[ \\t]*(?:at[ \\t]+)?(?:${PROVIDERS})\\.(?:${ENDINGS})(?![a-z0-9])`, 'gi');
 
-/** Compatibility decomposition: an accent becomes its letter plus a combining mark, and a fullwidth letter or at sign its
- *  plain form. */
-const decompose = (s: string): string => s.normalize('NFKD');
+const FOLD_CACHE = new Map<string, string | null>();
+/** GH-2592: how one code point reads when a private value is looked for: its compatibility decomposition, lower case, its
+ *  letters and digits alone (`É` reads `e`, a fullwidth `Ａ` reads `a`, `ﬁ` reads `fi`); null when it has none (a space,
+ *  punctuation, a combining or spacing accent, a zero-width or format character), which separates words. */
+function foldPoint(cp: string): string | null {
+  const hit = FOLD_CACHE.get(cp);
+  if (hit !== undefined) return hit;
+  const f = cp.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') || null;
+  if (FOLD_CACHE.size < 4096) FOLD_CACHE.set(cp, f);
+  return f;
+}
 
-/** A private value as a pattern over decomposed text (GH-2592): its letters and digits in order, any case, each followed by
- *  any combining marks (`José` matches `Jose`, and `José` typed decomposed), with any run of other characters, or none,
- *  between its letter-and-digit runs (`dana#7` matches `dana_7` and `dana7`; `Dana Cohen` matches `Dana<Cohen`; a mark in
- *  the value splits a run, which only widens what it matches). The
- *  separator takes no letter, digit or mark, so no two parts of the pattern compete for one character and a failed try
- *  costs no more than the characters it read. A value with under three letters and digits is matched as written. */
-function secretPattern(value: string): RegExp | null {
-  const v = value.trim();
-  if (v.length < 3) return null;
-  const tokens = decompose(v).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== '');
-  if (tokens.join('').length < 3) return new RegExp(escapeRe(decompose(v)), 'giu');
-  const token = (t: string): string => [...t].map((ch) => `${escapeRe(ch)}\\p{M}*`).join('');
-  return new RegExp(tokens.map(token).join(String.raw`[^\p{L}\p{N}\p{M}]*`), 'giu');
+/** A text's letters and digits, folded (`fold`'s `s`, with no index). */
+function folded(text: string): string {
+  let s = '';
+  for (const cp of text) s += foldPoint(cp) ?? '';
+  return s;
+}
+
+/** A text's letters and digits, folded, with each folded unit's code-unit range in the text and whether a word starts there
+ *  (`edge[k]`: a separator, or the text's start, before unit k; `edge[s.length]` is the end). */
+interface Folded { s: string; from: number[]; to: number[]; edge: boolean[] }
+function fold(text: string): Folded {
+  const units: string[] = [];
+  const from: number[] = [];
+  const to: number[] = [];
+  const edge: boolean[] = [];
+  let at = 0;
+  let gap = true;
+  for (const cp of text) {
+    const f = foldPoint(cp);
+    if (f === null) gap = true;
+    else {
+      for (let j = 0; j < f.length; j++) {
+        units.push(f[j] as string);
+        from.push(at);
+        to.push(at + cp.length);
+        edge.push(j === 0 && gap);
+      }
+      gap = false;
+    }
+    at += cp.length;
+  }
+  edge.push(true);
+  return { s: units.join(''), from, to, edge };
+}
+
+/** Every start of `p` in `t` (Knuth-Morris-Pratt: linear in both, whatever they hold). */
+function starts(t: string, p: string): number[] {
+  const fail = new Array<number>(p.length).fill(0);
+  for (let i = 1, k = 0; i < p.length; i++) {
+    while (k > 0 && p[i] !== p[k]) k = fail[k - 1] as number;
+    if (p[i] === p[k]) k++;
+    fail[i] = k;
+  }
+  const out: number[] = [];
+  for (let i = 0, k = 0; i < t.length; i++) {
+    while (k > 0 && t[i] !== p[k]) k = fail[k - 1] as number;
+    if (t[i] === p[k]) k++;
+    if (k === p.length) {
+      out.push(i - p.length + 1);
+      k = fail[k - 1] as number;
+    }
+  }
+  return out;
+}
+
+/** GH-2592: a private value found by its letters and digits alone, whatever separates or decorates them (`dana#7` as `dana_7`,
+ *  `dana 7` or `DANA7`; `José Peña` as `Jose Pena` or decomposed; `dana_k` with a zero-width space inside), where the match
+ *  is a whole word or words of the text: `dana_k` does not take `dana kept`, nor `is-it` the middle of `visiting`. What lies
+ *  between its letters is not checked, so `Dan Ak` is taken for `dana_k` too; a privacy boundary accepts that. A value
+ *  with under three letters and digits is left to the literal match. No pattern is built from the value, and the search is
+ *  linear, so a long value cannot make the page throw or stall. */
+function redactFolded(text: string, value: string): string {
+  const want = folded(value);
+  // The index (`fold`) is built only when the value is there at all, which it almost never is.
+  if (want.length < 3 || !folded(text).includes(want)) return text;
+  const t = fold(text);
+  let out = '';
+  let kept = 0;
+  let free = 0;
+  for (const c of starts(t.s, want)) {
+    const end = c + want.length;
+    if (c < free || t.edge[c] !== true || t.edge[end] !== true) continue;
+    out += text.slice(kept, t.from[c]) + REDACTED;
+    kept = t.to[end - 1] as number;
+    free = end;
+  }
+  return kept === 0 ? text : out + text.slice(kept);
 }
 
 /** Removes the private values (and e-mail addresses) from free text. Values
@@ -101,16 +175,16 @@ function secretPattern(value: string): RegExp | null {
  *  the first word of a private value written right after an address and left the
  *  rest standing (`dana@x.io,Dana Cohen` kept `Cohen`). An address that holds a
  *  private value is still taken whole, because the pattern reads `[redacted]` as
- *  part of an address (`dana_k@mail.org` for the tester `dana_k`). GH-2592: the
- *  text is matched decomposed and returned composed (NFC), so a compatibility
- *  character (a fullwidth letter, a ligature) is written in its plain form. */
+ *  part of an address (`dana_k@mail.org` for the tester `dana_k`). Each value is
+ *  matched as written (any case, anywhere), then by its letters and digits
+ *  (GH-2592, `redactFolded`). What is not redacted is written as it came. */
 export function redact(s: string, secrets: (string | null)[]): string {
-  let out = decompose(s);
+  let out = s;
   for (const v of secrets) {
-    const re = v === null ? null : secretPattern(v);
-    if (re !== null) out = out.replace(re, REDACTED);
+    if (v === null || v.trim().length < 3) continue;
+    out = redactFolded(out.replace(new RegExp(escapeRe(v.trim()), 'gi'), REDACTED), v.trim());
   }
-  return out.replace(EMAIL, REDACTED).replace(DROPPED_AT, REDACTED).normalize('NFC');
+  return out.replace(EMAIL, REDACTED).replace(DROPPED_AT, REDACTED);
 }
 
 /** A client value as text: a string as it is, a finite number as its digits, anything else as nothing. */
@@ -123,7 +197,7 @@ function plain(s: string, max = 160): string {
     .replace(/\s+/g, ' ')
     // GH-2592: GitHub autolinks `scheme://` and a leading `www.` outside the fence; a space in each stops it.
     .replace(/:\/\//g, ': //')
-    .replace(/\bwww\./gi, 'www .')
+    .replace(/(?<![A-Za-z0-9])www\./gi, 'www .')
     .trim();
   return [...cleaned].slice(0, max).join('');
 }

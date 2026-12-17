@@ -264,8 +264,47 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
     expect(redact('kim@mail.org', [])).toBe('[redacted]');
   });
 
-  it('the note is returned composed: an accent typed decomposed reads as one character, and a ligature as its letters', () => {
-    expect(redact('cafe\u0301 \uFB01ne', [])).toBe('caf\u00e9 fine');
+  // From the security read of this change (GH-2592): what is not redacted is written as it came, a word that merely holds a
+  // value's letters is not taken, an ordinary sentence that names a provider stays, and a long value cannot stall the link.
+  it('what is not redacted is written as it came: no decomposition reaches the note', () => {
+    for (const s of ['1½ min, x², 10³', 'café ﬁne', 'ㅋㅋㅠㅠ', 'mail dana@exa´mple.org now']) {
+      expect(redact(s, ['dana_k'])).toBe(s.startsWith('mail') ? 'mail [redacted] now' : s);
+    }
+    // Addresses holding a character the decomposition would turn into a separator are still taken whole, as on dev.
+    for (const a of ['dana@exa＜mple.org', 'dana⑴@example.org']) expect(redact(`x ${a} y`, [])).toBe('x [redacted] y');
+  });
+
+  it('a value is taken only as a whole word or words: no part of another word', () => {
+    expect(redact('visiting is it', ['is-it'])).toBe('visiting [redacted]');
+    expect(redact('Liam diamond, i am', ['i-am'])).toBe('Liam diamond, [redacted]');
+    expect(redact('dana kept dana k', ['dana_k'])).toBe('dana kept [redacted]');
+    expect(redact('a a ab', ['a-ab'])).toBe('a [redacted]'); // a match that starts inside a longer partial one
+    expect(redact('ab ab ab', ['ab-ab'])).toBe('[redacted] ab'); // matches do not overlap
+    expect(redact('dk is d k', ['d-k'])).toBe('dk is d k'); // under three letters and digits: the literal match only
+    expect(redact('from \uFF44\uFF41\uFF4E\uFF41\uFF3F\uFF4B ok', ['dana_k'])).toBe('from [redacted] ok'); // fullwidth
+  });
+
+  it('a zero-width space, a soft hyphen or a spacing accent inside a value does not hide it', () => {
+    for (const s of ['da​na_k', 'da­na-k', 'Dana´Cohen', 'Dana﻿Cohen']) {
+      expect(redact(`from ${s} ok`, ['dana_k', 'Dana Cohen'])).toBe('from [redacted] ok');
+    }
+  });
+
+  it('more spellings of an at sign: spaced, doubly percent-encoded, an HTML entity', () => {
+    for (const a of ['dana @ example.org', 'dana@ gmail.com', 'dana%2540example.org', 'dana&#64;example.org', 'dana&#x40;example.org', 'dana&commat;example.org', 'dana﹫example.org']) {
+      expect(redact(`x ${a} y`, []), a).toBe('x [redacted] y');
+    }
+  });
+
+  it('a sentence that names a mail provider is not an address', () => {
+    for (const s of ['it went live.Then', 'My outlook.Overall', 'olive.com and relive.app', 'the live.js build', 'see gmail.Then']) expect(redact(s, [])).toBe(s);
+  });
+
+  it('a long value cannot make the link throw or stall (an 18-letter compatibility character, 120 of them)', () => {
+    const typed: IssueInput = { ...BASE, contact: `${'ﷺ'.repeat(119)}x`, text: 'ﷺ'.repeat(2000), context: { ...BASE.context, gpu: 'ﷺ'.repeat(500) } };
+    const t0 = performance.now();
+    buildIssueLink(typed, ORIGIN);
+    expect(performance.now() - t0).toBeLessThan(250);
   });
 
   it('a URL in a context field cannot autolink: the scheme and a leading www are broken', () => {
@@ -275,5 +314,7 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
     expect(rows).not.toMatch(/[a-z]:\/\//i);
     expect(rows).not.toMatch(/(^|[\s|(])www\./i);
     expect(rows).toContain('https: //evil.example/x');
+    const under = buildIssueLink({ ...BASE, context: { ...BASE.context, gpu: '_www.evil.example' } }, ORIGIN).body;
+    expect(under).toContain('_www .evil.example');
   });
 });
