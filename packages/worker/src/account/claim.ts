@@ -48,7 +48,6 @@ import {
   coinCost,
   couponGrant,
   earnDifference,
-  emptyAccount,
   maxRecord,
   migrateRoar,
   parseSlot,
@@ -351,7 +350,8 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       // 4. Entitlements, charged against this claim's own coins on a scratch wallet.
       const credits = earned + couponCoins;
       const ledger = sentBody?.ledger ?? serverCamp?.body.ledger ?? {};
-      const sentBrigade = sentBody?.brigade ?? serverCamp?.body.brigade ?? emptyAccount();
+      // GH-2573: the stored campaign in its canonical form (`storedBrigade`), as `sentBody` already is.
+      const sentBrigade = sentBody?.brigade ?? storedBrigade(serverCamp);
       const brigade = priced === null ? sentBrigade : projectCredits(sentBrigade, priced);
       let scratch: RoarWallet = { ...asRoar(wallet, []), coins: { free: credits, paid: 0 }, };
       // The Stores' items are rebuilt only after a purchase (a refusal leaves the scratch wallet unchanged).

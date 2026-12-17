@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["The server now reads older saved brigades and coin wallets more carefully."]
+}

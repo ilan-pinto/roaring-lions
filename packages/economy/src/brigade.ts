@@ -130,7 +130,8 @@ function migrateGrants(raw: unknown): Grant[] {
 function migratePaid(raw: unknown): Record<string, number> {
   if (raw === null || typeof raw !== 'object') return {};
   const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (isNonNegInt(v)) out[k] = v;
+  // GH-2573: an inherited-member key (`inheritedKey`) is dropped, as in migrateUpgrades.
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (isNonNegInt(v) && !inheritedKey(k)) out[k] = v;
   return out;
 }
 
