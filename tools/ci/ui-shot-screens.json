@@ -1,5 +1,5 @@
 {
-  "$comment": "GH-2684: which shell screen (a route name in packages/app/src/main.ts's router) each `ui:shots` capture shows, at the one resolution CI takes. `tools/src/ui-review/shot-screens.test.ts` is the gate: every route is here, under `screens` or `notShot`, and the shots listed are exactly the ones `tools/src/ui-review/shoot.ts` takes. `tools/ci/ui-shots-index.mjs --screens=` counts a run's PNGs against it, as a report in the run summary. A new screen is added here with its shots, or under `notShot` with the reason.",
+  "$comment": "GH-2684: which shell screen (a route name the router registers: packages/app/src/main.ts, and each route module it spreads in, such as shell/versus-routes.ts) each `ui:shots` capture shows, at the one resolution CI takes. `tools/src/ui-review/shot-screens.test.ts` is the gate: every route is here, under `screens` or `notShot`, and the shots listed are exactly the ones `tools/src/ui-review/shoot.ts` takes. `tools/ci/ui-shots-index.mjs --screens=` counts a run's PNGs against it, as a report in the run summary. A new screen is added here with its shots, or under `notShot` with the reason.",
   "resolution": "1400x900",
   "screens": {
     "menu": ["01-menu", "01b-menu-plate"],
@@ -36,6 +36,7 @@
   "notShot": {
     "briefing": "a redirect onto /mission/<id>, which is shot",
     "profile": "accounts are off under the dev server CI runs, so the route does not exist there",
+    "versus-public": "drawn only with accounts on and the server's queue open (GH-2250); accounts are off under the dev server CI runs, so the path leaves for /versus",
     "skirmish": "not walked by ui:shots yet (GH-2058's screen)",
     "replay": "needs a recorded match to open; not walked by ui:shots yet",
     "arena-setup": "a DEV-only tool screen (GH-954), not a player screen",
