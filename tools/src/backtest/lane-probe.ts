@@ -20,7 +20,6 @@
 // The bar (this PR's reading of "it must win equally from both seats"): |west - east| <= 10 points, about 2
 // standard errors at 192 seeds a cell. A draw is no one's win. The arm is the versus probe's `world`, seats,
 // spawns and outcome rule, so a cell differs from the blob-v-blob cell in the splitter's orders alone.
-import { fileURLToPath } from 'node:url';
 import { fx, type Sim } from '@lions/sim';
 import { parseMap, type MapId } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -31,6 +30,7 @@ import { outcomeOf, unitCost } from '../../../packages/app/src/net/outcome';
 import { spawnForce, type SpawnOrder } from './spawn-order';
 import { registerStaged } from './staged-map';
 import { CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, ORDER_EVERY_TICKS, centroid, humanHeldOf, layoutOf, seedOf, world, type Arrangement } from './versus-probe';
+import { isMain } from '../../is-main.mjs';
 
 /** A group has reached its lane when its centroid is this close to the marker's TILE CENTRE (the marker is a tile
  *  index; a position is continuous, so the centre is index + 0.5. Measuring to the index, the tile's NW corner, gave a
@@ -226,4 +226,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

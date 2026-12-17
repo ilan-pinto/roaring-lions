@@ -54,7 +54,6 @@
 // of B right after the restore, each of which must turn its world red, each preceded by the
 // same series run clean: see `selfChecks`.
 
-import { fileURLToPath } from 'node:url';
 import { fx, Sim, type MissionRuntime } from '@lions/sim';
 import { WOUND_ADMITTED } from '../../../packages/sim/src/tuning';
 import type { MapId } from '@lions/data';
@@ -110,6 +109,7 @@ import {
   type TunnelCell,
 } from '../backtest/versus-probe';
 import { carriedDiff, carryOnto, columnsReachableFrom, type Rebind } from './snapshot-driver-carry';
+import { isMain } from '../../is-main.mjs';
 
 // ---- worlds -----------------------------------------------------------------------------------
 
@@ -1343,4 +1343,4 @@ function main(argv: readonly string[]): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

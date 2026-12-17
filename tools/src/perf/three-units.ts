@@ -1981,15 +1981,21 @@ export async function measureSkinnedInfantry(
 // nothing above runs `new THREE.WebGLRenderer(...)` (or even imports the
 // module that would) unless `measureThreeMesh`/`measureSkinnedInfantry` is
 // explicitly called, which only the browser console path above does.
-const isNodeCli =
+//
+// The entry test is tools/is-main.mjs's (GH-2576): a hand-built `file://${argv[1]}` never matched under a space, a
+// hash or a symlinked folder, and the CLI exited 0 having measured nothing. It is loaded by a dynamic import that
+// only Node ever runs, so the browser never fetches it (it reads node:fs).
+const underNode =
   typeof process !== 'undefined' &&
   typeof process.versions?.node === 'string' &&
-  typeof process.argv[1] === 'string' &&
-  import.meta.url === `file://${process.argv[1]}`;
+  Array.isArray(process.argv);
 
-if (isNodeCli) {
-  runNodeCli().catch((err: unknown) => {
-    console.error(err);
-    process.exitCode = 1;
+if (underNode) {
+  void import('../../is-main.mjs').then(({ isMain }) => {
+    if (!isMain(import.meta.url, process.argv[1])) return;
+    runNodeCli().catch((err: unknown) => {
+      console.error(err);
+      process.exitCode = 1;
+    });
   });
 }

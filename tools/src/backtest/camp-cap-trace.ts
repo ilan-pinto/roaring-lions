@@ -13,7 +13,6 @@
 // The loop is the same as `playMode`'s, pinned against it: `traceCampGame` returns the finish `playMode` returns for the same
 // seeds (the test compares them). It skips `playMode`'s post-loop `outcomeOf`, which is safe only while the cap is a multiple of
 // DECIDE_EVERY_TICKS (the loop's last tick is then a decision tick); `traceCampGame` throws if it is not.
-import { fileURLToPath } from 'node:url';
 import { versusModes, type MapId } from '@lions/data';
 import { matchCapTicksOf } from '@lions/net';
 import { fx } from '@lions/sim';
@@ -21,6 +20,7 @@ import { armedStanding, effectiveCapTicks, goalsOf, outcomeOf, unitCost } from '
 import { buildMatchWorld, matchTick } from '../../../packages/app/src/net/match-world';
 import { campOrder, modeConfig, playMode, type ModeFinish } from './versus-modes';
 import { DECIDE_EVERY_TICKS, ORDER_EVERY_TICKS, seedOf } from './versus-probe';
+import { isMain } from '../../is-main.mjs';
 
 export interface DeathRow { tick: number; id: number; side: 0 | 1; type: string; by: number; byType: string; weapon: string; atX: number; atY: number }
 export interface ArrivalRow { id: number; type: string; tick: number }
@@ -199,4 +199,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

@@ -26,6 +26,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
+import { isMain } from '../../is-main.mjs';
 
 /** A rectangle in capture-pixel coordinates. Shared by `computeDiff`'s optional
  *  `region` and, before it was retired, by `computeDominantColorFraction`. */
@@ -342,8 +343,9 @@ async function main(): Promise<void> {
   }
 }
 
-// Only run as a CLI when invoked directly (tsx), not when imported by a test.
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Only run as a CLI when invoked directly (tsx), not when imported by a test. tools/is-main.mjs (GH-2576): a
+// hand-built `file://${argv[1]}` never matched under a space, a hash or a symlink, and the CLI exited 0 doing nothing.
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((err) => {
     console.error(err);
     process.exitCode = 1;

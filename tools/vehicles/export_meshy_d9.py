@@ -186,6 +186,7 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import kit as vehicle_kit  # noqa: E402 -- ROLES, the closed vehicle role vocabulary
 
 from export_mesh_vehicle import _bake_scale  # noqa: E402 -- shared bake-scale-into-verts helper
@@ -195,10 +196,9 @@ REL = os.path.join(
     "art", "blend", "KDF", "d9",
     "Meshy_AI_armoured_bulldozer_pa_0830195051_part-segmentation.blend",
 )
-SRC = os.path.join(REPO, REL)
-#: The .blend files are gitignored and live in the MAIN checkout, not in a
-#: worktree. Fall back to it so this script runs from either.
-SRC_FALLBACK = os.path.join("/Users/ilpinto/dev/roaring-lions", REL)
+#: `art/blend/` is gitignored and local-only: `blend_source` reads it under
+#: RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
+SRC = blend_source(REL)
 OUT_DIR = os.path.join(REPO, "art", "meshes", "vehicles")
 OUT_PATH = os.path.join(OUT_DIR, "dozer_d9.glb")
 CREDIT = (
@@ -331,10 +331,7 @@ RIPPER_SHANKS = ("model_part72", "model_part21", "model_part11", "model_part84")
 
 
 def _src_path():
-    for path in (SRC, SRC_FALLBACK):
-        if os.path.exists(path):
-            return path
-    raise SystemExit(f"neither source path exists:\n  {SRC}\n  {SRC_FALLBACK}")
+    return require_blend_source(SRC)
 
 
 def _read_real_metres():

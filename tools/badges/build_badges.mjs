@@ -13,6 +13,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 
@@ -43,7 +44,7 @@ export function buildBadges() {
   return Object.entries(badges).map(([id, svg]) => ({ id, svg }));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   const out = join(ROOT, 'assets', 'ui', 'badges');
   mkdirSync(out, { recursive: true });
   for (const { id, svg } of buildBadges()) {

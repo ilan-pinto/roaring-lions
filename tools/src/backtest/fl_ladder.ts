@@ -28,6 +28,7 @@ import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMa
 import { maps, missions } from '@lions/data/content';
 import { firstLightPlan } from './plans/beit_sahwan';
 import { START_LAYOUT } from '../mission-harness';
+import { isMain } from '../../is-main.mjs';
 
 type Tier = 'passive' | 'naive' | 'sensible' | 'optimal';
 const ID = 'beit_sahwan_breach';
@@ -109,8 +110,7 @@ export function runFirstLight(tier: Tier, seed: number, mission: MissionJson = m
   };
 }
 
-const isMain = process.argv[1]?.endsWith('fl_ladder.ts');
-if (isMain) {
+if (isMain(import.meta.url, process.argv[1])) {
   const seedsN = Number(process.argv[2] ?? 30);
   const tiers = (process.argv.slice(3).length ? process.argv.slice(3) : ['passive', 'naive', 'sensible', 'optimal']) as Tier[];
   const seeds = [424242, ...Array.from({ length: seedsN - 1 }, (_, k) => k + 1)];
