@@ -166,7 +166,7 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
   token does not verify as a waiting one. The queue's name (`mm:casual`) is in the waiting MAC's prefix, so it would not verify in a
   future `mm:ranked`. A waiting token restores the enqueue time for the member it was issued to, within 10 minutes, and only when
   (a) the object keeps no room for that member (a match since issue would keep its row past the token's life) and (b) the member's
-  row was not written after the token was issued (a decline, a lapse or a started match sets it to then), so a decliner or a lapser
+  row was not written at or after the token was issued (a decline, a lapse, a started match or a dodge at found sets it to then), so a decliner or a lapser
   does not get the wait back. **A waiting token spends no nonce**: a replay only returns the same enqueue time, which the chain of
   tokens already allows, and a spend would be a row a join (one socket re-sending `join` with each fresh token would write one row a
   message). No row, alarm or D1 statement is added; it is signed at the join. A matched token's nonce is spent after the join's last
@@ -401,7 +401,7 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | Messages per socket | object | a burst of 8, then 1 a second; 4,096 bytes a message; and the lifetime cap below |
 | Two entries from one address are never paired | object (`netKey`, the day's keyed hash; never stored) | stops a member farming W-L with a second account on the same line. LAN friends use a friend room |
 | No immediate rematch with the same member, unless nobody else has been feasible for 60 s | object | |
-| Decline, lapse, no-show, face-off leave | object | cooldown 1, 2, 4, 8, then 15 minutes; forgiven after an hour without one; `closed{cooldown, until}` |
+| Decline, lapse, no-show, face-off leave | object | cooldown 1, 2, 4, 8, then 15 minutes; forgiven after an hour without one; `closed{cooldown, until}`. A join reads the cooldown before its awaits AND again after them (GH-2703), so another tab's decline or lapse that lands while a join is in flight refuses it too: no row is written, no token is spent, and no other tab is touched |
 | Leaving at `found` (closing the socket or `leave` before answering) | not penalised: no cooldown (slice 1 as built); but no wait back (GH-2668): the member's `at` is set to then, so no requeue token issued before (waiting or matched) restores the wait, and a second socket's join that replaces the offered entry starts at now | `found` names no opponent and no map, so a leave there dodges nothing; the decline cooldown binds a `decline`, a lapse while connected, a no-show and a face-off leave |
 | A void | not penalised | a void cannot be pinned on one seat (either can cause it), so voids are counted per member for review, never auto-punished |
 | A report from a public match | the chat-safety design's report path (`category: "report"`), keyed on the member's public id; built in slice 4 | the lead or an admin can lock an IDENTITY out of the queue (§7, slice 4) |
