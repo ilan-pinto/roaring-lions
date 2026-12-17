@@ -81,11 +81,14 @@ export function pathOf(url: string): string {
  * GPU process `GPU` and the others `browser` and `renderer`, and the summary reads `gpu` (found by the smoke run, PR 1815). Pure.
  */
 export function cpuByType(processInfo: readonly { type: string; cpuTime: number }[]): Record<string, number> {
-  const out: Record<string, number> = {};
+  const sum: Record<string, number> = {};
   for (const p of processInfo) {
     const type = p.type.toLowerCase();
-    out[type] = Math.round(((out[type] ?? 0) + p.cpuTime) * 10) / 10;
+    sum[type] = (sum[type] ?? 0) + p.cpuTime;
   }
+  // Rounded once, at the end (GH-2618): rounding the running total after each process made four renderers at 0.05 s read 0.4.
+  const out: Record<string, number> = {};
+  for (const [type, cpu] of Object.entries(sum)) out[type] = Math.round(cpu * 10) / 10;
   return out;
 }
 
@@ -253,14 +256,46 @@ export async function startDiag(browser: Browser, dir: string, tag: string): Pro
   };
 }
 
-/** The JSONL lines back as records; a torn or foreign line (a write cut off by a step timeout) is skipped, not fatal. Pure. */
+/**
+ * Whether a parsed line carries every field `summariseDiag` reads for its kind (GH-2618): a `sample` its arrays and its cpu table, a
+ * `skip` and a `console` the strings it escapes, a page event its page and path. A line of another kind is foreign. Pure.
+ */
+function isRecord(r: unknown): r is DiagRecord {
+  if (typeof r !== 'object' || r === null) return false;
+  const o = r as Record<string, unknown>;
+  if (typeof o.t !== 'number') return false;
+  const str = (k: string) => typeof o[k] === 'string';
+  const num = (k: string) => typeof o[k] === 'number';
+  switch (o.kind) {
+    case 'sample':
+      return num('contexts') && Array.isArray(o.pages) && typeof o.cpu === 'object' && o.cpu !== null && Array.isArray(o.heapMb) && Array.isArray(o.top);
+    case 'shot':
+      return str('name');
+    case 'skip':
+      return str('name') && str('reason');
+    case 'nav':
+    case 'load':
+    case 'crash':
+    case 'close':
+      return num('page') && str('path');
+    case 'console':
+      return num('page') && str('text');
+    default:
+      return false;
+  }
+}
+
+/**
+ * The JSONL lines back as records. A torn or foreign line (a write cut off by a step timeout), or one missing a field the summary
+ * reads, is skipped, not fatal: the CI step that prints the summary must not fail on the recording it summarises. Pure.
+ */
 export function parseRecords(text: string): DiagRecord[] {
   const out: DiagRecord[] = [];
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue;
     try {
-      const r = JSON.parse(line) as DiagRecord;
-      if (r && typeof r.t === 'number' && typeof r.kind === 'string') out.push(r);
+      const r: unknown = JSON.parse(line);
+      if (isRecord(r)) out.push(r);
     } catch {
       // torn line
     }
