@@ -147,12 +147,18 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   by the KV's own expiry clock before and after every run; on abf940d36 it found 2,137 broken. With 41 or more stuck, healthy members
   wait (more than 600 days at 60) but none is lost. Measured: B1a's world (8 stuck among 40, 45 more owed on page 1) deletes zX on day
   128; B1b's (zX arriving on day 120, 160 or 200) deletes it the day it arrives; the 8-stuck world on day 114, the idle one on day 106.
+  **A refused cursor, and a revert (GH-2592).** A saved cursor KV will not take (a mark reuses its page's start cursor two days
+  on) is dropped: the run warns, lists from the start and overwrites or deletes the key, so it re-reads pages and skips none. Before
+  this every run threw on that cursor until the key's 7-day expiry. A tombstone the scan cannot read, or cannot prune, holds its page,
+  as a failed refresh does. **Reverting the scan to a build before GH-2310 (PR 2579) needs one production step: delete
+  `reconcile:cursor` from `ACCOUNT_TOMBSTONES`.** That older code has neither the fallback nor the mark: it hands a saved
+  `{"from", "after"}` to `kv.list` as a cursor, and KV refuses it on every run for 7 days.
   **KV operations an invocation.** Cloudflare's KV limits page: 1,000 operations a Worker invocation, Free and Paid; its Workers limits
   page counts KV and D1 calls as subrequests to internal services, 1,000 an invocation on Free (fetch subrequests are a separate 50).
   Uncounted refreshes raised the worst run: the world `sweep.test.ts` builds (40 recorded, the queue full when the scan starts, a page
   of dead tombstones and then owed members past `SCAN_LIVE_MAX` for it to refresh, so it reads both pages and stops on the second, 20 stuck
-  idle arrivals a run) makes 632 KV operations, under a bound of 837 summed term by term from the code; with the main pass's 49 D1
-  statements that is 681 measured and 886 at the bound, under 1,000 (no longer under
+  idle arrivals a run) makes 632 KV operations, under a bound of 838 summed term by term from the code (837 before GH-2592's refused-cursor list); with the main pass's 49 D1
+  statements that is 681 measured and 887 at the bound, under 1,000 (no longer under
   half, which needed a cap on refreshes, and a cap is B1a). **KV writes a day.** The Free plan allows 1,000 KV writes a day,
   account-wide. The account cron runs on the main pass only (even UTC days), so a run's puts are its day's: 284 measured, 328 at the
   bound (one put a key a run), a third of 1,000; the routes' own writes (delete requests, `dropCancelled`) share the rest.

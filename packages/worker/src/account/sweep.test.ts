@@ -1205,7 +1205,7 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
   // Both are bounded by construction (below, term by term from `accountCron`), and the world measures the worst this code can meet: 40
   // recorded members (a retry due), the queue full when the scan starts (40 stuck carried, a shared batch under way) and two listing pages
   // of owed members ahead of it for the scan to refresh, 40 healthy owed members behind, and 20 stuck idle members arriving every run.
-  it('(b): the worst run makes 632 KV operations and 284 puts, within bounds by construction of 837 and 328: under 1,000 with the D1 statements, and a third of the Free plan\'s 1,000 writes a day', async () => {
+  it('(b): the worst run makes 632 KV operations and 284 puts, within bounds by construction of 838 and 328: under 1,000 with the D1 statements, and a third of the Free plan\'s 1,000 writes a day', async () => {
     const h = accountHarness({ now: NOW });
     const clock = { now: NOW };
     const kv = expiringKV(clock);
@@ -1280,12 +1280,13 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
       records + // `settleRecords`: one get a recorded member
       2 * records + // the carry: one get a carried member, and a delete for a cancelled one
       1 + RECONCILE_PAGES + 2 * SCAN_LIVE_MAX + // the scan: the cursor, its lists, one get and one write a live key (GH-2310)
+      1 + // the scan's one list a refused saved cursor costs (GH-2592: the run lists again from the start)
       2 * DUE_MEMBERS_MAX + // the survivor step: one get and one delete a member the guard spared
       2 + // the member recorded alone: its tombstone's get and put
       2 * 3 * records + // the refresh after the batch: the queue, the overflow and the owed record, one get and one put each
       7; // the state writes: suspects, counter, record (twice at most), carry, retried, cursor
     const putsBound = SWEEP_MEMBERS_PER_RUN + SCAN_LIVE_MAX + 1 + 3 * records + 7; // one put a key a run (`twice` above)
-    expect([opsBound, putsBound]).toEqual([837, 328]);
+    expect([opsBound, putsBound]).toEqual([838, 328]);
     expect(worst).toBe(632);
     expect(puts).toBe(284);
     expect(deletes).toBe(2);
@@ -1775,5 +1776,82 @@ describe('the cron wiring', () => {
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(2);
     await runCronPass(h.env, Date.now(), 'main');
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(0);
+  });
+});
+
+// GH-2592, the account-sweep follow-ups (from GH-2310 / PR 2579). Six members owed (signed in today, found through the tombstone alone),
+// two a page, so a run reads two pages of three.
+describe('accountCron: a failed tombstone read holds its page, and a refused saved cursor falls back to the start (GH-2592)', () => {
+  const today = dayOf(NOW);
+  const tomb = JSON.stringify({ deletedAt: NOW, lastSeenDay: today });
+  async function world(): Promise<{ h: H; kv: ReturnType<typeof memoryKV> }> {
+    const h = accountHarness({ now: NOW });
+    const kv = memoryKV({ pageSize: 2 });
+    for (let i = 0; i < 6; i++) {
+      await member(h, 'x' + i, today);
+      await kv.put('tomb:hashx' + i, tomb);
+    }
+    return { h, kv };
+  }
+  const left = async (h: H): Promise<string[]> =>
+    (await h.db.prepare('SELECT id FROM member ORDER BY id').all<{ id: string }>()).results.map((r) => r.id);
+  const settle = (p: Promise<unknown>): Promise<string> => p.then(() => 'ok', () => 'threw');
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a tombstone get that throws keeps its page: the cursor stays, and the next run reads that member again', async () => {
+    const { h, kv } = await world();
+    const flaky: KVLike = { ...kv, get: async (k) => { if (k === 'tomb:hashx1') throw new Error('kv get failed'); return kv.get(k); } };
+    expect(await settle(accountCron(h.db, NOW, flaky))).toBe('threw');
+    expect(await left(h)).toEqual(['x1', 'x4', 'x5']); // x0, x2 and x3 deleted; x1 not judged
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // page 1 held, so nothing is passed (it was 'tomb:hashx3')
+    expect(await accountCron(h.db, NOW, kv)).toBe(1); // from the top: x1 (passed, this run read x4 and x5, and x1 waited for the wrap)
+    expect(await left(h)).toEqual(['x4', 'x5']);
+  });
+
+  it('a saved cursor KV refuses is dropped: the run lists from the start, finishes the listing and deletes the key', async () => {
+    const { h, kv } = await world();
+    await kv.put(RECONCILE_CURSOR_KEY, 'stale-cursor');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const refusing: KVLike = { ...kv, list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); } };
+    expect(await accountCron(h.db, NOW, refusing)).toBe(4); // two pages from the top: x0 to x3 (it threw on every run, and deleted none)
+    expect(await left(h)).toEqual(['x4', 'x5']);
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashx3');
+    expect(warn).toHaveBeenCalledWith('account cron: KV refused the saved tombstone cursor; listing from the start', { error: 'Error' });
+  });
+
+  it('a refused MARK restarts clean: its skip-up-to key belongs to the refused page, not to the listing\'s start', async () => {
+    const { h, kv } = await world();
+    await kv.put(RECONCILE_CURSOR_KEY, JSON.stringify({ from: 'stale-cursor', after: 'tomb:hashx1' }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const refusing: KVLike = { ...kv, list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); } };
+    expect(await accountCron(h.db, NOW, refusing)).toBe(4);
+    expect(await left(h)).toEqual(['x4', 'x5']); // x0 and x1 were not skipped
+  });
+
+  it('a refused cursor is deleted even when no page is passed, so the next run is not refused again', async () => {
+    const { h, kv } = await world();
+    await kv.put(RECONCILE_CURSOR_KEY, 'stale-cursor');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const both: KVLike = {
+      ...kv,
+      list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); },
+      get: async (k) => { if (k === 'tomb:hashx0') throw new Error('kv get failed'); return kv.get(k); },
+    };
+    expect(await settle(accountCron(h.db, NOW, both))).toBe('threw'); // x0's read failed, so page 1 is held
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // not 'stale-cursor': the next run lists from the start
+  });
+
+  it('only the SAVED cursor falls back: a failed list at the start, or past the first page, still fails the run, with no second list', async () => {
+    const { h, kv } = await world();
+    let lists = 0;
+    const down: KVLike = { ...kv, list: async () => { lists++; throw new Error('kv list failed'); } };
+    expect(await settle(accountCron(h.db, NOW, down))).toBe('threw');
+    expect(lists).toBe(1); // the listing's start is not retried
+    lists = 0;
+    const second: KVLike = { ...kv, list: async (o) => { lists++; if (o.cursor === 'tomb:hashx1') throw new Error('kv list failed'); return kv.list(o); } };
+    expect(await settle(accountCron(h.db, NOW, second))).toBe('threw');
+    expect(lists).toBe(2); // page 1, then page 2 failed: no fall back to the start
+    expect(await left(h)).toEqual(['x0', 'x1', 'x2', 'x3', 'x4', 'x5']); // the scan failed whole, as before
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull();
   });
 });
