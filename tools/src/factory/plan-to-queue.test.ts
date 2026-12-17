@@ -1,6 +1,6 @@
 // The plan-to-queue bridge. Literal fixtures; expected results written out.
 import { describe, expect, it } from 'vitest';
-import { planSync, statusOf, validatePlan } from '../../factory/plan-to-queue.mjs';
+import { planSync, SKILLED_RISKS, skillWarnings, statusOf, validatePlan } from '../../factory/plan-to-queue.mjs';
 
 const ITEM = {
   key: 'X1',
@@ -207,5 +207,26 @@ describe('statusOf', () => {
       X1: { issue: 1, state: 'factory:building', closed: false, title: 'A' },
       X2: { issue: 2, state: 'none', closed: true, title: 'B' },
     });
+  });
+});
+
+describe('skillWarnings: an art, render or content slice names a domain skill (the lead, 17 Dec)', () => {
+  it('warns for R2, R3 and R6 items with no skill, and for no other risk', () => {
+    expect(SKILLED_RISKS).toEqual(['R2', 'R3', 'R6']);
+    const w = skillWarnings({
+      items: [
+        { key: 'a', risk: 'R2' },
+        { key: 'b', risk: 'R3', skills: [] },
+        { key: 'c', risk: 'R6', skills: ['rts-art-direction'] },
+        { key: 'd', risk: 'R1' },
+        { key: 'e', risk: 'R4' },
+        { key: 'f', risk: 'R6' },
+      ],
+    });
+    expect(w.map((x) => x.split(':')[0])).toEqual(['a', 'b', 'f']);
+    expect(w[0]).toContain('an R2 slice names no domain skill');
+  });
+  it('gives nothing for an empty plan', () => {
+    expect(skillWarnings({})).toEqual([]);
   });
 });

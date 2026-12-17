@@ -475,6 +475,27 @@ describe('/api/match', () => {
       expect(snapKeys).toEqual(['198.51.100.7', '198.51.100.7']);   // SNAP_LIMIT counted both, by IP
     });
 
+    it('GH-2481: every snapshot answer says cache-control: no-store: the GET success, 401, 403, 429, 405, 413 and the POST', async () => {
+      const { env } = fakeRooms();
+      const auth = `Bearer ${await seatTicket('ABCDEF')}`;
+      const answers: [string, Response][] = [
+        ['GET 200', await handleMatch(snapReq(SNAP, 'GET', auth), env, NOW)],
+        ['POST 201', await handleMatch(snapReq(SNAP, 'POST', auth, { tick: '1200', body: BYTES }), env, NOW)],
+        ['401 no ticket', await handleMatch(snapReq(SNAP, 'GET', null), env, NOW)],
+        ['403 another code', await handleMatch(snapReq(SNAP, 'GET', `Bearer ${await seatTicket('ZZZZZZ')}`), env, NOW)],
+        ['403 an advisor ticket', await handleMatch(snapReq(SNAP, 'GET', `Bearer ${await seatTicket('ABCDEF', { role: 'advisor' })}`), env, NOW)],
+        ['429', await handleMatch(snapReq(SNAP, 'GET', auth), { ...env, SNAP_LIMIT: { limit: async () => ({ success: false }) } } as Env, NOW)],
+        ['405', await handleMatch(snapReq(SNAP, 'PUT', auth), env, NOW)],
+        ['413', await handleMatch(new Request(SNAP, { method: 'POST', headers: { origin: ORIGIN, authorization: auth, 'content-length': String(10_000_000) }, body: BYTES }), env, NOW)],
+      ];
+      expect(answers.map(([k, r]) => [k, r.status])).toEqual([
+        ['GET 200', 200], ['POST 201', 201], ['401 no ticket', 401], ['403 another code', 403], ['403 an advisor ticket', 403], ['429', 429], ['405', 405], ['413', 413],
+      ]);
+      for (const [k, r] of answers) expect([k, r.headers.get('cache-control')]).toEqual([k, 'no-store']);
+      // The room's own headers come through the copy untouched.
+      expect(answers[0]?.[1].headers.get('x-snapshot-tick')).toBe('1200');
+    });
+
     it('a missing or foreign Origin is 403 and no stub is called', async () => {
       const { env, calls } = fakeRooms();
       const auth = `Bearer ${await seatTicket('ABCDEF')}`;
@@ -857,6 +878,59 @@ describe('a seat\'s member comes from the cookie (GH-1075 A3 Task 3.3)', () => {
     expect(bad.status).toBe(400);
     expect(await bad.text()).toBe('botModel');
     expect(w.calls.length).toBe(before);
+  });
+});
+
+describe('GH-2458: every /api/match 405 names its Allow, and every ticket answer says no-store', () => {
+  // The router has no table (an inline regex and if-chain), so the routes are listed as literals here: a new action
+  // must be added to this list, and the first case fails if the router's action regex gains one this list misses.
+  const ROUTES: { name: string; path: string; allow: string; wrong: string[] }[] = [
+    { name: 'create', path: '/api/match', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE'] },
+    { name: 'join', path: '/api/match/ABCDEF/join', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE'] },
+    { name: 'ws', path: '/api/match/ABCDEF/ws', allow: 'GET', wrong: ['POST', 'PUT', 'DELETE'] },
+    { name: 'advisor', path: '/api/match/ABCDEF/advisor', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE'] },
+    { name: 'watch', path: '/api/match/ABCDEF/watch', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE'] },
+    { name: 'snapshot', path: '/api/match/ABCDEF/snapshot', allow: 'GET, POST', wrong: ['PUT', 'DELETE', 'HEAD'] },
+  ];
+
+  it('the list covers every action the router matches', async () => {
+    const src = (await import('node:fs')).readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+    expect(/\(join\|[a-z|]+\)/.exec(src)?.[0]).toBe('(join|ws|advisor|snapshot|watch)');
+    expect(ROUTES.map((r) => r.name).sort()).toEqual(['advisor', 'create', 'join', 'snapshot', 'watch', 'ws']);
+  });
+
+  for (const r of ROUTES) {
+    it(`${r.name}: a wrong method is 405 with Allow "${r.allow}"`, async () => {
+      for (const method of r.wrong) {
+        const { env } = fakeRooms();
+        env.ARENA_WATCH = '1';
+        const res = await handleMatch(new Request(`${ORIGIN}${r.path}`, { method, headers: { origin: ORIGIN } }), env, NOW);
+        expect(res.status, `${r.name} ${method}`).toBe(405);
+        expect(res.headers.get('allow'), `${r.name} ${method}`).toBe(r.allow);
+        expect(await res.text()).toBe('method');
+      }
+    });
+  }
+
+  it('create, join, advisor and watch success answers carry cache-control no-store, bodies unchanged', async () => {
+    const { env } = fakeRooms();
+    env.ARENA_WATCH = '1';
+    const created = await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p-a', callsign: 'A', build: 'b1', mode: 'sandbox', map: 'tel_marum', kind: 'bot' }), env, NOW);
+    expect(created.status).toBe(201);
+    expect(created.headers.get('cache-control'), 'create').toBe('no-store');
+    const { code, ticket: seat0 } = (await created.json()) as { code: string; ticket: string };
+    const joined = await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'p-b', callsign: 'B', kind: 'bot' }), env, NOW);
+    expect(joined.status).toBe(200);
+    expect(joined.headers.get('cache-control'), 'join').toBe('no-store');
+    expect(Object.keys(await joined.json() as object).sort()).toEqual(['code', 'seat', 'ticket']);
+    const advisor = await handleMatch(post(`${ORIGIN}/api/match/${code}/advisor`, { ticket: seat0, scope: 'assist' }), env, NOW);
+    expect(advisor.status).toBe(200);
+    expect(advisor.headers.get('cache-control'), 'advisor').toBe('no-store');
+    expect(Object.keys(await advisor.json() as object)).toEqual(['ticket']);
+    const watch = await handleMatch(post(`${ORIGIN}/api/match/${code}/watch`, { ticket: seat0 }), env, NOW);
+    expect(watch.status).toBe(200);
+    expect(watch.headers.get('cache-control'), 'watch').toBe('no-store');
+    expect(Object.keys(await watch.json() as object)).toEqual(['ticket']);
   });
 });
 

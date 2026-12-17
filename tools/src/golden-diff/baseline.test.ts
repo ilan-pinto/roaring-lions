@@ -28,13 +28,15 @@
 // scenario shipped with no calibrated threshold was green.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { PNG } from 'pngjs';
+import { meshManifestFor, meshPlanFor } from '../../../packages/app/src/mesh-catalogue';
+import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import {
   BASELINES,
   REPAINT_CONTROL_MAX_DIFF_PIXELS,
@@ -59,6 +61,7 @@ import {
   HIDE_ALERT_FEED_STATEMENTS,
   PARK_POINTER_STATEMENTS,
   CAPTURE_VIEWPORT,
+  HALAM_BACKDROP_SCENARIO,
   RELIEF_SCENARIO,
   SCENARIOS,
   captureScript,
@@ -428,6 +431,88 @@ describe('RELIEF_SCENARIO framing', () => {
     const spanY = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
     expect(spanX / CAPTURE_VIEWPORT.width).toBeGreaterThan(0.25);
     expect(spanY / CAPTURE_VIEWPORT.height).toBeGreaterThan(0.25);
+  });
+});
+
+// ============================================================================
+// HALAM_BACKDROP_SCENARIO (GH-2656): the valley backdrop, framed from the map's own data
+// ============================================================================
+//
+// The scenario's whole point is that its frame holds the backdrop. That rests on three literals (the map, the marker, the zoom), so this
+// block reads the map's own `backdrop` block and rim and projects them, the way `relief`'s block does for its boulders: a map with no block,
+// a camera moved off the west wall, or a zoom that drops it from the frame turns this red in `pnpm test`, with no browser.
+describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
+  const raw = maps[HALAM_BACKDROP_SCENARIO.sandboxMap as keyof typeof maps];
+  const map = parseMap(raw);
+  const json = raw as unknown as {
+    backdrop?: { valley: string; pieces: { id: string; at: [number, number]; rot: number }[] };
+    markers: Record<string, [number, number]>;
+  };
+  const marker = json.markers[HALAM_BACKDROP_SCENARIO.cameraMarker ?? ''];
+  // `__lions.goto(marker)` puts the camera ON the marker's coordinates (main.ts), no half-tile offset.
+  const cam = { x: marker?.[0] ?? NaN, y: marker?.[1] ?? NaN, zoom: HALAM_BACKDROP_SCENARIO.zoom ?? 1 };
+  const MARGIN = 32;
+  const inFrame = (p: { x: number; y: number }): boolean =>
+    p.x >= MARGIN && p.y >= MARGIN && p.x <= CAPTURE_VIEWPORT.width - MARGIN && p.y <= CAPTURE_VIEWPORT.height - MARGIN;
+  const rimHeight = (y: number): number => map.elevation[y * map.width];
+
+  it('is aimed at a Wadi Halam map whose JSON carries a backdrop block, at a named marker on its west rim, at zoom 1', () => {
+    expect(HALAM_BACKDROP_SCENARIO).toMatchObject({ sandboxMap: 'wadi_halam_4', cameraMarker: 'civ_refuge', zoom: 1, targetTick: 100 });
+    expect(json.backdrop?.valley).toBe('ns');
+    expect(marker).toEqual([3, 24]);
+    // The other Wadi Halam maps draw the skirt: no block, so the `backdrop` toggle has nothing to switch (it returns 0).
+    for (const id of ['wadi_halam_basin', 'wadi_halam_5']) expect((maps[id as keyof typeof maps] as { backdrop?: unknown }).backdrop, id).toBeUndefined();
+  });
+
+  it('frames the feet of the west wall and the rim beside it', () => {
+    // rot 0 stands a piece on the WEST side (the placement convention, pinned in `backdrop-kit.test.ts` against `layout.py`); each one's
+    // map-facing edge is at or beyond x = 0, which this asserts rather than trusts. A foot beyond the map (x < 0) is projected at the
+    // height of the nearest rim row, clamped into the map: the floor ring blends to the rim, so that is where the foot stands.
+    const west = (json.backdrop?.pieces ?? []).filter((p) => p.rot === 0);
+    expect(west.length).toBe(22);
+    expect(west.every((p) => p.at[0] <= 0)).toBe(true);
+    const seen = west.filter((p) => inFrame(tileToCapture(p.at[0], p.at[1], rimHeight(Math.max(0, Math.min(map.height - 1, Math.round(p.at[1])))), cam)));
+    expect(seen.map((p) => `${p.id}@${p.at.join(',')}`)).toEqual([
+      'bd_wall_far_c@0,8',
+      'bd_wall_far_b@0,24',
+      'bd_wall_far_a@0,40',
+      'bd_terrace_a@-0.52,4',
+      'bd_terrace_b@-0.52,12',
+      'bd_terrace_a@-0.52,20',
+      'bd_terrace_b@-0.52,28',
+      'bd_terrace_a@-0.52,36',
+      'bd_scree_a@-7,20',
+    ]);
+    const rim = Array.from({ length: map.height }, (_, y) => y).filter((y) => inFrame(tileToCapture(0, y, rimHeight(y), cam)));
+    expect([rim.length, rim[0], rim.at(-1)]).toEqual([38, 4, 41]);
+  });
+
+  // RED FIRST, with no pixels (GH-2656): the `backdrop` toggle (`ThreeRenderer.setDebugLayerVisible`) returns 0 objects, and so moves
+  // 0 px, unless BOTH the renderer was given the map's block (`opts.backdrop`) AND the kit was loaded (`this.backdrop`). The oracle for
+  // each is the app's own boot code, called on the scenario's own map: `rendererOptionsFor` builds the first, and `meshPlanFor` ->
+  // `meshManifestFor` decides whether `loadBackdropKit` runs at all. Pointing the scenario at `wadi_halam_basin` (no block) fails both.
+  it('boots a map on which the backdrop toggle has something to switch: the block reaches the renderer and the kit is loaded', () => {
+    const opts = rendererOptionsFor(map, { colorVision: 'default', quality: 'high' }, '/');
+    expect(opts.backdrop?.pieces.length).toBe(46);
+    const kitUrl = meshManifestFor(meshPlanFor(map, new Set())).backdrop;
+    expect(kitUrl).toBe('/meshes/backdrop/wadi_halam_kit.glb');
+    // And the file that URL serves is on disk (`assets/meshes/` is what the dev server and the build serve at `/meshes/`).
+    const served = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets', (kitUrl ?? '').replace(/^\//, ''));
+    expect(existsSync(served), served).toBe(true);
+  });
+
+  it('is report-only, never baselined, and asks one check: that hiding the backdrop moves the frame', () => {
+    expect(SCENARIOS).toContain(HALAM_BACKDROP_SCENARIO);
+    const spec = BASELINES['halam-backdrop'];
+    expect(isGated(spec)).toBe(false);
+    expect([spec.maxDiffPixels, spec.maxMeanAbsChannelDelta, spec.region]).toEqual([0, 0, null]);
+    expect((spec.layerChecks ?? []).map((c) => [c.layer, c.kind ?? 'floor'])).toEqual([['backdrop', 'floor']]);
+    const c = spec.layerChecks?.[0];
+    // PROVISIONAL until CI reads it: infinite floors (the `PENDING` convention below), so it never passes on nothing. In the CI log
+    // it reads "REPORT-ONLY (would FAIL; votes on nothing)" until then: not a red run.
+    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY]);
+    expect(c?.reportOnly).toMatch(/PROVISIONAL/);
+    expect(spec.rationale).toMatch(/REPORT-ONLY/);
   });
 });
 
@@ -996,7 +1081,10 @@ describe('BASELINES layerChecks', () => {
      *  floors are INFINITE, so they fail until the first three CI readings are written into `MEASURED` and the floors
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
-    const PENDING = new Set<string>([]);
+    const PENDING = new Set<string>([
+      // GH-2656: shipped before any CI reading; the `visual` job prints one on every run, and the follow-up bless PR records three here.
+      'halam-backdrop/backdrop',
+    ]);
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {
         // GH-943 P1 (T5): a `zero` check has no floor to derive from a signal; it has its own test below.
@@ -1458,7 +1546,7 @@ describe('the height-blend layer checks (GH-1226 S7)', () => {
 // GH-2170: a REPORT-ONLY layer check is measured and printed on every run and votes on nothing, so a floor can wait for three CI
 // readings without a gated scenario going red on a guess. Leaving this list is a deliberate edit: the check then gates.
 describe('report-only layer checks (GH-2170)', () => {
-  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'relief/rock-detail']);
+  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop', 'relief/rock-detail']);
   const positiveKittedBloom = () => (BASELINES.kitted.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
   it('only the checks listed here are report-only, and each says what ends it', () => {
     const found: string[] = [];

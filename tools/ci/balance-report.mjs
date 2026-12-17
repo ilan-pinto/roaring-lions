@@ -14,7 +14,7 @@
 // `renderComment`, `upsertComment` and the parsers are pure or take an injected API, and are tested with literals
 // (tools/src/ci/balance-report.test.ts). Node built-ins only, so neither workflow needs an install to post.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isMain } from '../is-main.mjs';
 
@@ -48,6 +48,9 @@ export const COMMANDS = [
 export const OUTPUT_CAP = 6_000;
 export const TOP_DEVIATIONS = 8;
 export const BODY_CAP = 60_000;
+/** The largest artifact file `post` will parse (GH-2555 F2). An honest one is at most about 1.4 MB: seven runs, each cut to its
+ *  last 200,000 characters by `collect`. A larger file is refused before it is read, so it can only fail the job. */
+export const REPORT_MAX_BYTES = 4 * 1024 * 1024;
 
 /** The cost-curve tolerance `validate_balance.py` gates at (its `--tolerance` default), for marking rows in the table. */
 export const TOLERANCE = 0.18;
@@ -66,7 +69,10 @@ export function fenceSafe(text, cap = OUTPUT_CAP) {
 /** A table cell from free text: a closed character set (no markup, no mention, no link), `|` escaped, capped. `:` and `/`
  *  come out as look-alikes (U+2236 ratio, U+2215 division slash), so no `scheme://` an artifact plants can be auto-linked,
  *  while a target's `2:1` still reads. GitHub also auto-links a bare `www.` with no scheme, so the dot after every `www`,
- *  in any case, comes out as U+2024 (one dot leader); every other dot stays a dot (GH-2570). Pure. */
+ *  in any case, comes out as U+2024 (one dot leader); every other dot stays a dot (GH-2570). It also links two references
+ *  to this repository's own pages: a whole word of seven or more hex digits (a commit) and `GH-<digits>`, in any case (an
+ *  issue). The first gets a U+2060 word joiner after every sixth digit, so no run of seven is left and the number reads the
+ *  same; the second's hyphen comes out as U+2011, a non-breaking hyphen (GH-2555). Pure. */
 export function cellSafe(text, cap = 80) {
   const s = String(text)
     .replace(/[^A-Za-z0-9 .,:;%+\-/()=~'§_×±≤≥·<>]/g, '?')
@@ -74,7 +80,9 @@ export function cellSafe(text, cap = 80) {
     .replace(/>/g, '›')
     .replace(/:/g, '\u2236')
     .replace(/\//g, '\u2215')
-    .replace(/(www)\./gi, '$1\u2024');
+    .replace(/(www)\./gi, '$1\u2024')
+    .replace(/(?<![A-Za-z0-9_])[0-9A-Fa-f]{7,}(?![A-Za-z0-9_])/g, (run) => run.replace(/[0-9A-Fa-f]{6}(?=[0-9A-Fa-f])/g, '$&\u2060'))
+    .replace(/(?<![A-Za-z0-9_])(gh)-(?=\d)/gi, '$1\u2011');
   return s.length > cap ? `${s.slice(0, cap - 1)}…` : s;
 }
 
@@ -126,9 +134,10 @@ export function reportProblem(report) {
 
 /**
  * The comment, rendered by the TRUSTED side from the artifact. Labels come from `COMMANDS` (this copy), tables from what the
- * parsers can read, and each run's output only inside a fenced block after `fenceSafe`. Pure.
+ * parsers can read, and each run's output only inside a fenced block after `fenceSafe`; cut by `capBody` at `cap` (`BODY_CAP`
+ * unless a test asks for the whole). Pure.
  */
-export function renderComment(report, { runUrl = '' } = {}) {
+export function renderComment(report, { runUrl = '', cap = BODY_CAP } = {}) {
   const out = [MARKER, '## Balance report (GH-33)', ''];
   out.push(`Measured at \`${report.head_sha.slice(0, 9)}\`. It reports and gates nothing: CI's \`gates-sim\` job is the gate.`);
   if (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/.test(runUrl)) out.push(`The run: ${runUrl}`);
@@ -150,18 +159,33 @@ export function renderComment(report, { runUrl = '' } = {}) {
     } else {
       const { rows, verdict } = parseCurve(run.output);
       const off = rows.filter((r) => Math.abs(r.dev) > TOLERANCE);
-      out.push(`${verdict}${off.length > 0 ? `: ${off.map((r) => `${r.unit} ${pct(r.dev)}`).join(', ')}` : ''}. Largest deviations (limit ±${Math.round(TOLERANCE * 100)}%):`, '');
+      out.push(`${verdict}${off.length > 0 ? `: ${off.map((r) => `${cellSafe(r.unit)} ${pct(r.dev)}`).join(', ')}` : ''}. Largest deviations (limit ±${Math.round(TOLERANCE * 100)}%):`, '');
       out.push('| Unit | Power | Cost | Expected | Deviation |', '|---|---:|---:|---:|---:|');
       for (const r of [...rows].sort((a, b) => Math.abs(b.dev) - Math.abs(a.dev)).slice(0, TOP_DEVIATIONS)) {
         const d = Math.abs(r.dev) > TOLERANCE ? `**${pct(r.dev)}**` : pct(r.dev);
-        out.push(`| ${r.unit} | ${r.power.toFixed(1)} | ${r.cost} | ${r.expected} | ${d} |`);
+        out.push(`| ${cellSafe(r.unit)} | ${r.power.toFixed(1)} | ${r.cost} | ${r.expected} | ${d} |`);
       }
       out.push('');
     }
     out.push('<details><summary>Output</summary>', '', '```text', fenceSafe(run.output), '```', '', '</details>', '');
   });
-  const body = out.join('\n');
-  return body.length > BODY_CAP ? `${body.slice(0, BODY_CAP)}\n\n[the comment was cut at ${BODY_CAP} characters]` : body;
+  return capBody(out.join('\n'), cap);
+}
+
+/** `body` cut to `BODY_CAP` (GH-2555 F4): at the last whole line before the cap, and then whatever the cut left open is closed,
+ *  a code fence first and then each `<details>`, so the note after it renders as text and not inside a code block. Every
+ *  fence line in a comment is this file's own (`fenceSafe` turns every backtick in a run's output into `'`). The result can
+ *  run about 60 characters past `cap` (the closers and the note), so a cap must stay that far under GitHub's 65,536. Pure. */
+export function capBody(body, cap = BODY_CAP) {
+  if (body.length <= cap) return body;
+  const cut = body.lastIndexOf('\n', cap);
+  const kept = body.slice(0, cut < 0 ? cap : cut);
+  const tail = [];
+  if ((kept.match(/^```/gm) ?? []).length % 2 === 1) tail.push('```');
+  const open = (kept.match(/^<details>/gm) ?? []).length - (kept.match(/^<\/details>$/gm) ?? []).length;
+  for (let i = 0; i < open; i++) tail.push('', '</details>');
+  const close = tail.length > 0 ? `\n${tail.join('\n')}` : '';
+  return `${kept}${close}\n\n[the comment was cut at ${cap} characters]`;
 }
 
 /**
@@ -221,9 +245,18 @@ export function postRefusal(report, runSha, livePrHeadSha) {
   return null;
 }
 
+/** The artifact file, parsed, or a throw: one larger than `REPORT_MAX_BYTES` is refused from its size alone, before a byte of it
+ *  is read (GH-2555 F2). `fs` is injected for the tests. */
+export function readReport(dir, fs = { statSync, readFileSync }) {
+  const file = join(dir, REPORT_FILE);
+  const { size } = fs.statSync(file);
+  if (size > REPORT_MAX_BYTES) throw new Error(`the artifact is ${size} bytes, over the ${REPORT_MAX_BYTES}-byte cap; nothing posted`);
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
 /** `post`: read the artifact as data, check it measured the PR's live head, and upsert the comment. */
 async function post(dir) {
-  const report = JSON.parse(readFileSync(join(dir, REPORT_FILE), 'utf8'));
+  const report = readReport(dir);
   const problem = reportProblem(report);
   if (problem) throw new Error(`the artifact is malformed (${problem}); nothing posted`);
   const runSha = process.env.RUN_HEAD_SHA ?? '';

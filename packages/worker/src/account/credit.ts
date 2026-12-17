@@ -317,6 +317,13 @@ export function creditsViewOf(s: BrigadeState, revision: number): CreditsView {
 export const isNonceReplay = (err: unknown): boolean =>
   /UNIQUE constraint failed: credit_journal\.member_id, credit_journal\.nonce/i.test(err instanceof Error ? err.message : String(err));
 
+/**
+ * GH-2515 F2: a claim batch refused because this device already has its `device_claim` row: another request for the same
+ * device stored its result first. The claim names it as a lost race (`OpSpec.lostRace`), so the re-read answers that result.
+ */
+export const isDeviceClaimTaken = (err: unknown): boolean =>
+  /UNIQUE constraint failed: device_claim\.member_id, device_claim\.device_id/i.test(err instanceof Error ? err.message : String(err));
+
 /** The never-swept nonce of the one `migrate` row a member ever has (GH-1680 C6, the approved design §1 and §4). */
 export const MIGRATE_NONCE = 'migrate';
 

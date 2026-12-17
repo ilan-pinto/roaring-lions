@@ -308,6 +308,18 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   capture landed in `tools/visual-baseline-output` and every upload logged "No
   files were found with the provided path". `--out-dir` resolves against the
   repo root now.
+  **`halam-backdrop` (GH-2656, part of GH-161) is report-only from birth**:
+  `wadi_halam_4` at `civ_refuge` (3,24), zoom 1, tick 100, the valley backdrop
+  beyond the west rim (the one Wadi Halam map with a `backdrop` block; its west
+  wall carries 22 of the 46 pieces). It is captured and self-checked, never
+  baselined. Its one layer check hides `backdrop` with an infinite PROVISIONAL
+  floor (`baseline.test.ts`'s `PENDING`), so the log prints its reading and
+  "REPORT-ONLY (would FAIL; votes on nothing)" on every run: that is not a red
+  run. Three CI readings go into `MEASURED` in a follow-up bless PR.
+  No local reading exists: the house rules bar a local golden-baseline run.
+  `baseline.test.ts` projects the map's west-wall pieces and rim into the frame,
+  and asks the app's own `rendererOptionsFor` and `meshManifestFor` that the
+  toggle has something to switch on that map.
   **A report-only scenario cannot abort the run, and that took a CI run to
   learn.** On the first Linux bless `combat` failed to CAPTURE — three
   `waitForFunction` timeouts — and threw, discarding four gated baselines
