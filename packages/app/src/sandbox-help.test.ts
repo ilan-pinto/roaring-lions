@@ -459,7 +459,7 @@ describe('KNOWN_PARAMS lists every query key the app reads (GH-2616)', () => {
   /** Read only off a route that is not a battlefield boot, so `unknownParams` never sees them; each with its reason. */
   const OFF_BATTLEFIELD: Record<string, string> = {
     game: 'the dev-only /arena/replay route reads it (the recording to play), and boots its battlefield with an empty query',
-    map: 'the /versus/skirmish picker reads it (with side) to preselect Find an opponent\'s "Play the computer" map (GH-2250); a battlefield URL never carries it',
+    map: 'the /skirmish picker reads it (with side) to preselect Find an opponent\'s "Play the computer" map (GH-2250); a battlefield URL never carries it',
     p: 'the account return (account/client.ts) reads it off the sign-in redirect, never a battlefield URL',
     r: 'the account return (account/client.ts) reads it off the sign-in redirect, never a battlefield URL',
   };
