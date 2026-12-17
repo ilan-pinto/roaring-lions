@@ -117,6 +117,34 @@ export function fakeRooms(opts: { hangConflictJson?: boolean; loseFirstAnswer?: 
   return { ns, made, requests, stateCalls, createCalls: (): number => createCalls, nextState: (): Promise<void> => new Promise<void>((r) => { stateWaiters.push(r); }), setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; }, setBeforeState: (fn: (() => Promise<void>) | null): void => { beforeState = fn; } };
 }
 
+const realSetImmediate = globalThis.setImmediate;
+const realNow = process.hrtime.bigint;
+
+/** GH-2692: a wait for an EVENT, bounded by wall time, never a count of event-loop turns (200 turns ran out first on a slow CI
+ *  shard, and the fake clock then fired before the event). It polls between macrotasks with the real `setImmediate` and
+ *  measures with the real `process.hrtime.bigint`, both captured when this module loads, before any test can call
+ *  `vi.useFakeTimers()` (whose defaults fake both, `node:timers` included), so it works inside any fake-timer block and
+ *  never moves the fake clock.
+ *  Throws, naming `what`, once `ms` of wall time pass without the event; the 4 s default is under vitest's 5 s test timeout,
+ *  so the named error, not a bare timeout, is what a red run shows. */
+export async function within<T>(p: Promise<T>, what: string, ms = 4_000): Promise<T> {
+  let settled: { ok: true; value: T } | { ok: false; error: unknown } | null = null;
+  p.then((value) => { settled = { ok: true, value }; }, (error: unknown) => { settled = { ok: false, error }; });
+  await until(() => settled !== null, what, ms);
+  const s = settled as unknown as { ok: true; value: T } | { ok: false; error: unknown };
+  if (!s.ok) throw s.error;
+  return s.value;
+}
+
+/** `within` for a condition rather than a promise: resolves once `cond()` holds, polled between real macrotasks. */
+export async function until(cond: () => boolean, what: string, ms = 4_000): Promise<void> {
+  const end = realNow() + BigInt(ms) * 1_000_000n;
+  while (!cond()) {
+    if (realNow() > end) throw new Error(`${what}: not within ${ms} ms of wall time`);
+    await new Promise((r) => realSetImmediate(r));
+  }
+}
+
 export const T0 = Date.UTC(2026, 11, 20, 12, 0, 0);
 export const OLD = T0 - 10 * 86_400_000;
 
