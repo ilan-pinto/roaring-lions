@@ -24,8 +24,8 @@ export const ISSUE_NEW_URL = 'https://github.com/ilan-pinto/roaring-lions/issues
 export const ISSUE_URL_MAX = 7000;
 const TITLE_SNIPPET = 60;
 const TICKS_PER_SECOND = 20;
-/** The longest raw client value that is redacted and written: over three times the longest row (160), and short enough
- *  that the quadratic e-mail pattern stays cheap on a planted 8 KB value (GH-2615). A longer one reads TOO_LONG. */
+/** The longest raw client value that is redacted and written: over three times the longest row (160). A longer one reads
+ *  TOO_LONG, never cut (GH-2615: a cut can leave a secret's prefix). The patterns are linear since GH-2592; the cap stays. */
 const CLEAN_RAW_MAX = 512;
 const TOO_LONG = '(too long)';
 
@@ -59,7 +59,40 @@ const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const REDACTED = '[redacted]';
 /** One e-mail character, or a whole `[redacted]` (the secrets are replaced first, so an address may already hold one). */
 const E = String.raw`(?:\[redacted\]|[^\s@<>()[\]])+`;
-const EMAIL = new RegExp(`${E}@${E}\\.${E}`, 'g');
+/** GH-2592: a match starts only where a run of e-mail characters starts: at the text's start or after a character `E` does
+ *  not take. Without it the engine tried every position of a long run with no address, each to the run's end: quadratic,
+ *  8.65 ms for the worst whole link. A match that started inside a run would have started at the run's start anyway (every
+ *  character before it is an `E` character), so nothing the pattern took before is lost. */
+const START = String.raw`(?<![^\s@<>()[\]])`;
+/** The at sign as written, percent-encoded, or spelled out in brackets: `(at)`, `[at]`, `{at}`, `<at>` (GH-2592). A
+ *  fullwidth or small at sign is folded to `@` by the decomposition before this runs. */
+const AT = String.raw`(?:@|%40|\s*[([{<]\s*at\s*[)\]}>]\s*)`;
+const EMAIL = new RegExp(`${START}${E}${AT}${E}\\.${E}`, 'gi');
+/** GH-2592: an address with its at sign dropped or written as the word `at`, recognised by a common mail provider's domain
+ *  (`danacohen gmail.com`, `dana.cohen at outlook.co.il`, `kimgmail.com`). A closed list, so an ordinary domain in a note
+ *  stays. It takes the word before the domain whatever it is: `from gmail.com` reads `[redacted]`, which a privacy
+ *  boundary accepts. */
+const PROVIDERS = 'gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|aol|protonmail|proton|gmx|yandex|walla|zoho|fastmail|tutanota';
+const DROPPED_AT = new RegExp(`${START}${E}\\s*(?:at\\s+)?(?:${PROVIDERS})\\.[a-z]{2,}(?:\\.[a-z]{2,})?(?![a-z])`, 'gi');
+
+/** Compatibility decomposition: an accent becomes its letter plus a combining mark, and a fullwidth letter or at sign its
+ *  plain form. */
+const decompose = (s: string): string => s.normalize('NFKD');
+
+/** A private value as a pattern over decomposed text (GH-2592): its letters and digits in order, any case, each followed by
+ *  any combining marks (`José` matches `Jose`, and `José` typed decomposed), with any run of other characters, or none,
+ *  between its letter-and-digit runs (`dana#7` matches `dana_7` and `dana7`; `Dana Cohen` matches `Dana<Cohen`; a mark in
+ *  the value splits a run, which only widens what it matches). The
+ *  separator takes no letter, digit or mark, so no two parts of the pattern compete for one character and a failed try
+ *  costs no more than the characters it read. A value with under three letters and digits is matched as written. */
+function secretPattern(value: string): RegExp | null {
+  const v = value.trim();
+  if (v.length < 3) return null;
+  const tokens = decompose(v).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== '');
+  if (tokens.join('').length < 3) return new RegExp(escapeRe(decompose(v)), 'giu');
+  const token = (t: string): string => [...t].map((ch) => `${escapeRe(ch)}\\p{M}*`).join('');
+  return new RegExp(tokens.map(token).join(String.raw`[^\p{L}\p{N}\p{M}]*`), 'giu');
+}
 
 /** Removes the private values (and e-mail addresses) from free text. Values
  *  under three characters are not matched -- they would shred ordinary words
@@ -68,14 +101,16 @@ const EMAIL = new RegExp(`${E}@${E}\\.${E}`, 'g');
  *  the first word of a private value written right after an address and left the
  *  rest standing (`dana@x.io,Dana Cohen` kept `Cohen`). An address that holds a
  *  private value is still taken whole, because the pattern reads `[redacted]` as
- *  part of an address (`dana_k@mail.org` for the tester `dana_k`). */
+ *  part of an address (`dana_k@mail.org` for the tester `dana_k`). GH-2592: the
+ *  text is matched decomposed and returned composed (NFC), so a compatibility
+ *  character (a fullwidth letter, a ligature) is written in its plain form. */
 export function redact(s: string, secrets: (string | null)[]): string {
-  let out = s;
+  let out = decompose(s);
   for (const v of secrets) {
-    if (v === null || v.trim().length < 3) continue;
-    out = out.replace(new RegExp(escapeRe(v.trim()), 'gi'), REDACTED);
+    const re = v === null ? null : secretPattern(v);
+    if (re !== null) out = out.replace(re, REDACTED);
   }
-  return out.replace(EMAIL, REDACTED);
+  return out.replace(EMAIL, REDACTED).replace(DROPPED_AT, REDACTED).normalize('NFC');
 }
 
 /** A client value as text: a string as it is, a finite number as its digits, anything else as nothing. */
@@ -83,7 +118,13 @@ const asText = (x: unknown): string => (typeof x === 'string' ? x : typeof x ===
 
 /** A context value reduced to characters with no meaning in GitHub markdown. */
 function plain(s: string, max = 160): string {
-  const cleaned = s.replace(/[^A-Za-z0-9 _.,:;()/+=-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleaned = s
+    .replace(/[^A-Za-z0-9 _.,:;()/+=-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    // GH-2592: GitHub autolinks `scheme://` and a leading `www.` outside the fence; a space in each stops it.
+    .replace(/:\/\//g, ': //')
+    .replace(/\bwww\./gi, 'www .')
+    .trim();
   return [...cleaned].slice(0, max).join('');
 }
 
@@ -114,9 +155,9 @@ export function buildIssueLink(r: IssueInput, origin: string): IssueLink {
   // Redact FIRST (GH-2615): plain turns `@` and every other mark into a space, after which no e-mail, and no private value
   // holding such a mark, can be matched any more. Then redact AGAIN on the plain text, which catches a private value
   // typed with another separator (`Dana  Cohen`, `Dana<Cohen` for `Dana Cohen`), as the old order did; the last plain
-  // strips the brackets of [redacted]. A raw value over CLEAN_RAW_MAX is not written at all, because the e-mail pattern
-  // is quadratic on a long run with no match and the context may hold 8 KB; it is never CUT, because a cut can leave a
-  // secret's prefix that plain then pulls to the front of the row from behind padding it collapses.
+  // strips the brackets of [redacted]. A raw value over CLEAN_RAW_MAX is not written at all (the context may hold 8 KB); it
+  // is never CUT, because a cut can leave a secret's prefix that plain then pulls to the front of the row from behind
+  // padding it collapses.
   const clean = (x: unknown, max?: number): string => {
     const raw = asText(x);
     if (raw.length > CLEAN_RAW_MAX) return TOO_LONG;

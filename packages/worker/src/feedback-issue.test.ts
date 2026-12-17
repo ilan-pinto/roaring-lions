@@ -203,3 +203,77 @@ describe('redact', () => {
     expect(redact('regex (x.y) chars', ['(x.y)'])).toBe('regex [redacted] chars');
   });
 });
+
+// GH-2592: the six follow-ups from the PR 2629 reads (feedback redaction). Each was on dev before PR 2629 and is not made worse by it.
+describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
+  const text = (i: IssueInput): string => decoded(buildIssueLink(i, ORIGIN).url).toLowerCase();
+
+  it('a private value holding a mark is redacted when typed with a different mark, or with none', () => {
+    const typed: IssueInput = { ...BASE, tester: 'dana#7', contact: null, text: 'I am dana_7, or dana 7, or DANA7.', context: { ...BASE.context, gpu: 'by dana-7', locale: 'dana.7' } };
+    expect(text(typed)).not.toContain('dana');
+  });
+
+  it('a private value with an accent is redacted typed without it, and typed decomposed (NFD)', () => {
+    const typed: IssueInput = {
+      ...BASE, tester: null, contact: 'José Peña',
+      text: 'from Jose Pena, also Jose\u0301 Pen\u0303a, and JOSÉ PEÑA',
+      context: { ...BASE.context, gpu: 'Jose\u0301 Pen\u0303a', locale: 'jose pena' },
+    };
+    // Folded, so a `josé` left standing reads as `jose` here and fails.
+    const t = text(typed).normalize('NFD').replace(/\p{M}/gu, '');
+    for (const part of ['jose', 'pena']) expect(t).not.toContain(part);
+  });
+
+  it('a percent-encoded, a bracketed and a fullwidth at sign still make an address', () => {
+    const typed: IssueInput = {
+      ...BASE, tester: null, contact: null,
+      text: 'write dana%40example.com or kimber(at)mail.org or leeor [at] site.net or ronny\uFF20host.io',
+      context: { ...BASE.context, gpu: 'dana%40example.com' },
+    };
+    const t = text(typed);
+    for (const part of ['dana', 'example.com', 'kimber', 'mail.org', 'leeor', 'site.net', 'ronny', 'host.io']) expect(t).not.toContain(part);
+  });
+
+  it('an address with its at sign dropped, or written as the word at, is redacted by its mail provider', () => {
+    const typed: IssueInput = {
+      ...BASE, tester: null, contact: null,
+      text: 'write danacohen gmail.com or dana.cohen at outlook.co.il or kimgmail.com',
+      context: { ...BASE.context, gpu: 'reach me danacohen gmail.com' },
+    };
+    const t = text(typed);
+    for (const part of ['danacohen', 'dana.cohen', 'gmail', 'outlook', 'kimgmail']) expect(t).not.toContain(part);
+    // An ordinary domain is not a mail provider, so it stays.
+    expect(redact('see three.js and example.org', [])).toBe('see three.js and example.org');
+  });
+
+  // Linear: 40,000 characters of each shape take a few milliseconds. The pattern was quadratic (every position of a run with
+  // no address was tried to the run's end): seconds for each of these, 8.65 ms for the worst whole link on the note path.
+  it('redact is linear: 40,000 characters with no address in each shape take under 100 ms', () => {
+    const shapes = ['a'.repeat(40_000), 'a.'.repeat(20_000), 'a@a'.repeat(13_000), 'a%4'.repeat(13_000), 'a('.repeat(20_000), 'dana '.repeat(8_000), 'x gmail'.repeat(6_000)];
+    for (const s of shapes) {
+      const t0 = performance.now();
+      redact(s, ['dana_k', 'dana@example.com', 'José Peña']);
+      expect(performance.now() - t0, s.slice(0, 6)).toBeLessThan(100);
+    }
+  });
+
+  it('an address right after any character an address cannot hold is still taken (where the linear pattern may start)', () => {
+    for (const lead of [' ', '(', ')', '<', '>', '[', ']', '@', '\n', '\t']) {
+      expect(redact(`x${lead}kim@mail.org y`, []), JSON.stringify(lead)).toBe(`x${lead}[redacted] y`);
+    }
+    expect(redact('kim@mail.org', [])).toBe('[redacted]');
+  });
+
+  it('the note is returned composed: an accent typed decomposed reads as one character, and a ligature as its letters', () => {
+    expect(redact('cafe\u0301 \uFB01ne', [])).toBe('caf\u00e9 fine');
+  });
+
+  it('a URL in a context field cannot autolink: the scheme and a leading www are broken', () => {
+    const typed: IssueInput = { ...BASE, context: { ...BASE.context, gpu: 'see https://evil.example/x and www.evil.example', locale: 'ftp://x.y' } };
+    const body = buildIssueLink(typed, ORIGIN).body;
+    const rows = body.split('\n').filter((s) => s.startsWith('| Renderer |') || s.startsWith('| Screen |')).join('\n');
+    expect(rows).not.toMatch(/[a-z]:\/\//i);
+    expect(rows).not.toMatch(/(^|[\s|(])www\./i);
+    expect(rows).toContain('https: //evil.example/x');
+  });
+});
