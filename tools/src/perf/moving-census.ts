@@ -4,10 +4,15 @@
 // have moved, so the moving hulls' instanced running gear (`syncVehicleParts`, `units/vehicle-instances.ts`, GH-2099 follow-up) is
 // barely in the count. This reading orders every living GROUND hull to move (air excluded) and draws the census of the force on the move
 // (`three-units.ts`, `measureMovingCensus`), in a page of its own after the parked pages, and prints it beside the parked
-// lines. It carries no band, ceiling or floor, and nothing in this file can change the exit code: any band on it is the
-// steward's and the lead's numbers decision, taken from readings, not from this file.
+// lines. It carries no band, ceiling or floor: any band on it is the steward's and the lead's numbers decision, taken from
+// readings, not from this file. The reading never changes the exit code (`exitWithMoving`).
+//
+// GH-2651, the one thing on this page that does vote: the GEAR WITNESS (`gearWitness`, `exitWithGear`). It is structural, not a
+// band: the gear instances the renderer drew must equal the visible running-gear parts of the drawn hulls it has marked moved (a
+// hull keeps its gear instance once it has moved, stopped or not), less two named, counted classes that never draw one (a hull
+// whose gear stays on its own clone, a hull fog or a tunnel hides). A moving page that is unavailable votes nothing, as before.
 
-import type { BackendReport, MovingCensusReport } from './three-units';
+import type { BackendReport, MovingCensusReport, MovingGearCounts } from './three-units';
 import type { CensusReading } from './draw-census';
 
 export const MOVING_LABEL = 'REPORT-ONLY, NOT GATED';
@@ -26,6 +31,8 @@ export interface MovingReading {
   shadowCalls: number;
   emptyShadowCalls: number;
   shadowPerUnit: number;
+  /** GH-2651: absent on a page from before the gear counts. */
+  gear?: MovingGearCounts;
 }
 
 export type MovingOutcome = { kind: 'reading'; reading: MovingReading } | { kind: 'unavailable'; why: string };
@@ -56,6 +63,7 @@ export function movingReading(report: BackendReport | undefined): MovingOutcome 
       shadowCalls,
       emptyShadowCalls,
       shadowPerUnit: (shadowCalls - emptyShadowCalls) / m.livingAtMeasure,
+      ...(m.gear === undefined ? {} : { gear: m.gear }),
     },
   };
 }
@@ -104,4 +112,32 @@ export async function withDeadline<T>(work: Promise<T>, ms: number, what: string
 export function exitWithMoving(exit: number, moving: MovingOutcome): number {
   void moving; // read by nothing, on purpose
   return exit;
+}
+
+export type GearVerdict = { kind: 'pass' | 'fail'; line: string } | { kind: 'unavailable'; line: string };
+
+/** Pure, GH-2651: the gear witness on one moving page. PASS when the renderer's gear instances equal the visible running-gear parts
+ *  of the drawn hulls it has marked moved (on-clone and undrawn hulls counted apart, never in the sum), and at least one hull on
+ *  the move carries a gear part; FAIL otherwise. Unavailable, and so no vote, when the page has no reading, the reading no gear
+ *  counts, or the renderer drew with vehicle instancing off (then no part is an instance). No band: every number is a count. */
+export function gearWitness(outcome: MovingOutcome): GearVerdict {
+  const head = 'gear witness (GH-2651, structural, no band)';
+  if (outcome.kind === 'unavailable') return { kind: 'unavailable', line: `${head}: unavailable, ${outcome.why}; it votes nothing` };
+  const g = outcome.reading.gear;
+  if (g === undefined) return { kind: 'unavailable', line: `${head}: unavailable, the moving page carried no gear counts; it votes nothing` };
+  if (!g.instancing) return { kind: 'unavailable', line: `${head}: unavailable, vehicle instancing was off, so no gear part is an instance; it votes nothing` };
+  const counts =
+    `${g.instances} gear instances drawn; ${g.partsMoved} gear parts on ${g.hullsMoved} drawn moved hulls ` +
+    `(${g.partsMoving} on the ${g.hullsMoving} of them moving at the frame); apart: ${g.hullsOnClone} with gear on the clone, ${g.hullsUndrawn} not drawn`;
+  if (g.partsMoving === 0) return { kind: 'fail', line: `${head}: FAIL, no hull on the move carries a running-gear part, so nothing is witnessed: ${counts}` };
+  if (g.instances !== g.partsMoved) {
+    return { kind: 'fail', line: `${head}: FAIL, the gear instances drawn are not the moved hulls' gear parts (${g.instances} != ${g.partsMoved}): ${counts}` };
+  }
+  return { kind: 'pass', line: `${head}: PASS, ${counts}` };
+}
+
+/** The gear witness's vote, as the gate runs it and a test holds: a FAIL raises the exit code to at least 1; a PASS or an
+ *  unavailable witness leaves it as it was. */
+export function exitWithGear(exit: number, verdict: GearVerdict): number {
+  return verdict.kind === 'fail' ? Math.max(exit, 1) : exit;
 }
