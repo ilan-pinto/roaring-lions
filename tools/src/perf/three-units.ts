@@ -1134,6 +1134,77 @@ export interface MovingCensusReport {
   /** Ticks run between the orders and the census frames. */
   ticksAfterOrder: number;
   census: DrawCensus;
+  /** GH-2651: the running-gear counts the gear witness (`moving-census.ts`, `gearWitness`) reads. Absent on a report from before it. */
+  gear?: MovingGearCounts;
+}
+
+/** GH-2651: what the renderer's gear sets drew at the census frame, beside the hulls that should have put it there. Every hull count
+ *  is over the renderer's vehicle entities, read after the census frames. */
+export interface MovingGearCounts {
+  /** The gear instances the renderer's sets hold for the frame (`VehicleInstances.gearInstances`): what it drew, not a recount. */
+  instances: number;
+  /** Drawn hulls (`root.visible`) whose renderer state has `moved` and that carry at least one visible running-gear part, and those parts. */
+  hullsMoved: number;
+  partsMoved: number;
+  /** Of those, the ones with `entitySpeed` above 0 at the census frame (the moving hulls), and their parts. */
+  hullsMoving: number;
+  partsMoving: number;
+  /** Moved hulls with gear kept on their own clone (`vehicleKeepsGearOnClone`): drawn per entity, never an instance. Not in the counts above. */
+  hullsOnClone: number;
+  /** Moved hulls with gear that were not drawn at the frame (fog, a tunnel): they push nothing. Not in the counts above. */
+  hullsUndrawn: number;
+  /** Whether the renderer's vehicle instancing was on (`VehicleInstances.isEnabled`): off, no part is an instance. */
+  instancing: boolean;
+}
+
+/** The renderer-side helpers the gear count reads, from `units/vehicle-instances.ts` (the module the renderer uses, so its parts table). */
+export interface GearCountHelpers {
+  vehiclePartsOf(entity: unknown): readonly { gear: boolean; baseVisible: boolean }[];
+  vehicleKeepsGearOnClone(entity: unknown): boolean;
+}
+
+/** GH-2651: the gear counts, read from the renderer's private state the way `entitySpeed` is (a perf tool may reach it). Throws if a
+ *  field is gone, so a rename is an instrument failure and not a silent zero. */
+function readGearCounts(renderer: Renderer, speed: Float64Array, helpers: GearCountHelpers): MovingGearCounts {
+  const r = renderer as unknown as {
+    vehicleInstances?: { gearInstances: number; isEnabled: boolean };
+    vehicleMeshEntities?: Map<number, { root: { visible: boolean } }>;
+    runningGear?: { moved: Uint8Array };
+  };
+  if (r.vehicleInstances === undefined || r.vehicleMeshEntities === undefined || r.runningGear === undefined) {
+    throw new Error('three-units: the renderer has no vehicleInstances, vehicleMeshEntities or runningGear, so no gear can be counted');
+  }
+  const out: MovingGearCounts = {
+    instances: r.vehicleInstances.gearInstances,
+    hullsMoved: 0,
+    partsMoved: 0,
+    hullsMoving: 0,
+    partsMoving: 0,
+    hullsOnClone: 0,
+    hullsUndrawn: 0,
+    instancing: r.vehicleInstances.isEnabled,
+  };
+  for (const [id, entity] of r.vehicleMeshEntities) {
+    if (r.runningGear.moved[id] !== 1) continue;
+    let parts = 0;
+    for (const part of helpers.vehiclePartsOf(entity)) if (part.gear && part.baseVisible) parts++;
+    if (parts === 0) continue;
+    if (helpers.vehicleKeepsGearOnClone(entity)) {
+      out.hullsOnClone++;
+      continue;
+    }
+    if (!entity.root.visible) {
+      out.hullsUndrawn++;
+      continue;
+    }
+    out.hullsMoved++;
+    out.partsMoved += parts;
+    if (speed[id] > 0) {
+      out.hullsMoving++;
+      out.partsMoving += parts;
+    }
+  }
+  return out;
 }
 
 /** The checkpoint the moving pass reads: the one the gate reads (`CENSUS_BUDGET.target`). */
@@ -1156,7 +1227,7 @@ export function movingGoalY(y: number, height: number): number {
 /** Orders every living ground hull to move (through `sim.queueCommand`, a `move` Command each: the sim API every order here
  *  uses), runs `MOVING_SETTLE_TICKS`, then draws `CENSUS_FRAMES` frames. The sim is held still across the frames, as the parked
  *  census holds it, so `entitySpeed` (set per tick from the last tick's displacement) is what the frames drew. */
-function measureMovingCensus(renderer: Renderer, sim: Sim, target: number): MovingCensusReport {
+function measureMovingCensus(renderer: Renderer, sim: Sim, target: number, gearHelpers: GearCountHelpers): MovingCensusReport {
   const st = sim.state;
   const hulls: number[] = [];
   for (let i = 0; i < sim.entityCount; i++) {
@@ -1198,6 +1269,7 @@ function measureMovingCensus(renderer: Renderer, sim: Sim, target: number): Movi
     hullsLiving++;
     if (speed[id] > 0) hullsMoving++;
   }
+  const gear = readGearCounts(renderer, speed, gearHelpers);
   return {
     target,
     hullsOrdered: hulls.length,
@@ -1208,6 +1280,7 @@ function measureMovingCensus(renderer: Renderer, sim: Sim, target: number): Movi
     tickCount: sim.tickCount,
     ticksAfterOrder: MOVING_SETTLE_TICKS,
     census,
+    gear,
   };
 }
 
@@ -1279,6 +1352,8 @@ export async function runBackendCurve(
     if (bench.movingCensus === true) {
       // GH-2295: the same world as the parked pages up to the 300 checkpoint (same spawns, same ticks), reached with ticks alone.
       if (!censusOnly) throw new Error('three-units: movingCensus needs censusOnly');
+      // GH-2651: the parts table the renderer filled (the same module instance, so the same WeakMap), for the gear witness's count.
+      const gearHelpers = (await import('../../../packages/render/src/three/units/vehicle-instances')) as unknown as GearCountHelpers;
       let moving: MovingCensusReport | undefined;
       for (const target of CHECKPOINTS) {
         random.reseed(CENSUS_RANDOM_SEED + target);
@@ -1286,7 +1361,7 @@ export async function runBackendCurve(
         onProgress?.(`[${backend}] moving pass: settling at target=${target} living=${livingCount(sim)}...`);
         settleTicks(renderer, sim);
         if (target === MOVING_CENSUS_TARGET) {
-          moving = measureMovingCensus(renderer, sim, target);
+          moving = measureMovingCensus(renderer, sim, target, gearHelpers);
           break;
         }
       }
