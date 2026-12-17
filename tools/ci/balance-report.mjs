@@ -65,14 +65,16 @@ export function fenceSafe(text, cap = OUTPUT_CAP) {
 
 /** A table cell from free text: a closed character set (no markup, no mention, no link), `|` escaped, capped. `:` and `/`
  *  come out as look-alikes (U+2236 ratio, U+2215 division slash), so no `scheme://` an artifact plants can be auto-linked,
- *  while a target's `2:1` still reads. Pure. */
+ *  while a target's `2:1` still reads. GitHub also auto-links a bare `www.` with no scheme, so the dot after every `www`,
+ *  in any case, comes out as U+2024 (one dot leader); every other dot stays a dot (GH-2570). Pure. */
 export function cellSafe(text, cap = 80) {
   const s = String(text)
     .replace(/[^A-Za-z0-9 .,:;%+\-/()=~'§_×±≤≥·<>]/g, '?')
     .replace(/</g, '‹')
     .replace(/>/g, '›')
     .replace(/:/g, '\u2236')
-    .replace(/\//g, '\u2215');
+    .replace(/\//g, '\u2215')
+    .replace(/(www)\./gi, '$1\u2024');
   return s.length > cap ? `${s.slice(0, cap - 1)}…` : s;
 }
 

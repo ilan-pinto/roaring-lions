@@ -138,6 +138,23 @@ describe('the comment (GH-33\'s falsification: a curve broken by a unit-data cha
     expect(outside).toContain('https\u2236\u2215\u2215evil.example\u2215login'); // the row is there, defanged
     expect(outside).not.toContain('://');
   });
+  it('a cell cannot carry a bare `www.` link either: the dot after `www` comes out as a look-alike (GH-2570)', () => {
+    // GitHub auto-links `www.` followed by a domain with no scheme at all, so the `:` and `/` look-alikes alone miss it.
+    expect(cellSafe('www.evil.example.com/x')).toBe('www․evil.example.com∕x');
+    // In any case and anywhere in the cell, every occurrence: a run of them, and one glued to a word before it.
+    expect(cellSafe('see WWW.evil.example and Www.b.example')).toBe('see WWW․evil.example and Www․b.example');
+    expect(cellSafe('www.www.evil.example')).toBe('www․www․evil.example');
+    expect(cellSafe('awww.evil.example')).not.toMatch(/www\./i);
+    // An ordinary dot elsewhere still reads as a dot: a version, a decimal, a sentence.
+    expect(cellSafe('v1.2 measured 0.55. ok')).toBe('v1.2 measured 0.55. ok');
+    const hostile = 'www.evil.example.com/x';
+    const body = renderComment(report({ runs: [{ exit: 0, output: `GDD §5.7 validation targets — ${hostile}\nFAIL  ${hostile}  measured ${hostile}  (target ${hostile})\n` }, ...report().runs.slice(1)] }));
+    // Outside the code blocks, where GitHub would auto-link it: the label and all three cells are there, defanged.
+    const outside = body.split(/^```text$[\s\S]*?^```$/m).join('');
+    expect(outside).toContain('**www․evil.example.com∕x**');
+    expect(outside).toContain('| **FAIL** | www․evil.example.com∕x | www․evil.example.com∕x | www․evil.example.com∕x |');
+    expect(outside).not.toMatch(/www\./i);
+  });
   it('caps a run that prints without end, keeping its end (the verdict)', () => {
     const long = `${'noise\n'.repeat(5000)}balance gate passed: 47 units within +/-18%`;
     const safe = fenceSafe(long, 100);
