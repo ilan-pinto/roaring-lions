@@ -234,7 +234,7 @@ export class Matchmaker {
     // awaits (`full`, a socket closed meanwhile) does not burn it. A waiting token spends nothing: replaying it only returns the same `at`,
     // which the chain of tokens already allows, so it costs no row. It is void once the member's row was written after it was issued
     // (a decline, a lapse or a started match sets `at` to then): a decliner or a lapser does not get the wait back.
-    const matchedOk = tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && !this.store.nonceSpent(tok.nonce);
+    const matchedOk = tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && !this.store.nonceSpent(tok.nonce) && memberAt < tok.exp - QUEUE_LIMITS.tokenMs;   // GH-2668: void once the member's row is written after it (a dodge since)
     const waitingOk = !matchedOk && waitingTok !== null && lastRoom === null && memberAt < waitingTok.exp - QUEUE_LIMITS.tokenMs;   // strictly before: a row written in the token's own millisecond voids it (GH-2668)
     if (matchedOk) at = Math.min(tok.at, now);
     else if (waitingOk) at = Math.min(waitingTok.at, now);
@@ -251,10 +251,11 @@ export class Matchmaker {
     if (others.filter((o) => o.att.q !== undefined).length >= QUEUE_LIMITS.queueSize) { this.closeWith(e, 'full'); return; }
     // Hardening (GH-2234 review): a mint for this member may have begun, or a room been recorded, during the awaits above.
     if (this.minting.has(e.att.h) || this.store.busyOffer(e.att.h, now) !== null) { this.closeWith(e, 'busy'); return; }
-    if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }
+    if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
     // GH-2668 (Opus read): this member's row may have been written during the awaits above, by another socket of theirs that held an
-    // open offer and went away (`voidWait`). A wait the waiting token restored before that write is void: start at now, no token.
-    if (waitingOk && this.store.standing(e.att.h).at !== memberAt) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
+    // open offer and went away (`voidWait`). A wait either token restored before that write is void: start at now, no token. (`>`,
+    // not `!==`: a sweep that deleted the row meanwhile reads 0 and is no write.)
+    if ((matchedOk || waitingOk) && this.store.standing(e.att.h).at > memberAt) { at = now; waitToken = undefined; }
     // One live entry per member: a second join replaces the first. Replacing an entry that holds an open offer is a dodge (GH-2668):
     // no wait back for the new entry, and none later from any waiting token issued before now (the one signed above included).
     for (const o of others) {
