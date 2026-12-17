@@ -4,8 +4,9 @@
  *
  * ON BY DEFAULT since the lead's ruling of 22 Nov 2026 (`TERRAIN2_DEFAULT_ON`): every boot of an ARID or GREEN map on the `high`
  * or `medium` preset draws it, missions included; `low`, highland and rain maps keep today's ground. `&terrain2=0` (`=off`,
- * `=false`) is the A/B switch and turns it off on any boot. A bare `&terrain2` forces it on, in a sandbox only (a mission never
- * takes an explicit on). Presentation only: nothing here reaches the sim.
+ * `=false`) is the A/B switch and turns it off on any boot. A bare `&terrain2` forces it on, in a sandbox only: a mission never
+ * takes an explicit on, so it keeps its default (on where the boot qualifies, GH-2617) and the console says so. Presentation only:
+ * nothing here reaches the sim.
  *
  * ON:
  *  - swaps the slot images that have a CC0 replacement (`T2_SWAPS`: scrub, rock and knoll) to `textures/t2/<id>.png`;
@@ -88,10 +89,10 @@ export function withTerrain2(
 ): Terrain2Choice {
   const raw = params.get('terrain2');
   if (raw !== null && FLAG_OFF_VALUES.includes(raw)) return { options };
-  if (raw === null) {
-    if (defaultOn && candidate !== null && terrain2Candidate(candidate.theme, candidate.preset)) return applyTerrain2(options);
-    return { options };
-  }
-  if (!inSandbox) return { options, warning: '&terrain2 is sandbox-only; a mission draws today’s ground' };
+  const byDefault = (): Terrain2Choice =>
+    defaultOn && candidate !== null && terrain2Candidate(candidate.theme, candidate.preset) ? applyTerrain2(options) : { options };
+  if (raw === null) return byDefault();
+  // GH-2617: an explicit on outside a sandbox is ignored, not read as off: the mission keeps its default.
+  if (!inSandbox) return { ...byDefault(), warning: '&terrain2 (on) is sandbox-only; a mission keeps its default ground' };
   return applyTerrain2(options);
 }

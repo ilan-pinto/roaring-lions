@@ -523,3 +523,22 @@ describe('the ATGM emitters (GH-250, spec N9-N16)', () => {
     expect(em.particles.some((p) => p.mesh_plume === true)).toBe(false);
   });
 });
+
+describe('paletteColor reads only own members and plain-digit ramp indices (GH-2600)', () => {
+  const MAGENTA = '#FF00FF';
+  it('a shipped ramp index and a shipped reserved name resolve as before', () => {
+    expect(paletteColor('dust.2')).toBe('#C29455');
+    expect(paletteColor('vfx.fire')).toBe('#FFB43C');
+  });
+  it.each([
+    ['constructor.0', 'an inherited band (was a TypeError)'],
+    ['team.constructor', 'an inherited colour name (was a function)'],
+    ['vfx.__proto__', 'the prototype accessor'],
+    ['dust.', 'an empty index (was dust[0])'],
+    ['dust.1e0', 'a non-digit index (was dust[1])'],
+    ['dust. 2', 'a padded index (was dust[2])'],
+    ['dust', 'no dot'],
+  ])('%s is magenta: %s', (key) => {
+    expect(paletteColor(key)).toBe(MAGENTA);
+  });
+});

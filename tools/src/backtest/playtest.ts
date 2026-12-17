@@ -2002,7 +2002,11 @@ const ledQH2 = run(
     for (let when = 2; when <= 300; when += 2) at(when, () => pic.update());
     for (let when = 40; when <= 300; when += 5)
       at(when, () => {
-        const hunters = [...foot, ...at_].filter((i) => sim.state.alive[i] === 1);
+        // GH-2649: with the foot all down, the Namer and the Eitan hunt the road's threats in their place (the Lavi stays at the gate: sent too,
+        // the gate is never held its 180 s on Easier+relief seed 5). With a turret that traverses (GH-1889) the foot are gone by 100 s there,
+        // a Kornet holds the engineers at the start line until 200 s, and the valley cells kill them on the road up.
+        const footLeft = [...foot, ...at_].filter((i) => sim.state.alive[i] === 1);
+        const hunters = footLeft.length > 0 ? footLeft : [...namer, ...armour].filter((i) => sim.state.alive[i] === 1);
         const threats = roadThreats().sort((p, q) => (p.x - 12) ** 2 + (p.y - 30) ** 2 - ((q.x - 12) ** 2 + (q.y - 30) ** 2));
         if (threats.length && hunters.length) sim.queueCommand({ kind: 'attackMove', ids: hunters, ...M(threats[0].x, threats[0].y) });
         for (const m of mortar)
@@ -4219,9 +4223,15 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Bir Tarsha I's fastest win over the 30 seeds falls under 68 s, so its `min_win_seconds` floor (floor(fastest / 4)) falls by 1 s, 17 -> 16
 // (data/accounts/min_win_seconds.json).
 // No win count moved, and stars (113) did not move. Was 11168.
-// 2026-12-14, GH-1387 (Tel Marum III, the purse trial) merged over GH-2206: 11174 -> 10849 (-325), read off the printed ladder of a full
-// playtest of the merged tree. The trial's -325 and GH-2206's +6 do not interact. Stars 112 (the trial's). Was 11174.
-const LADDER_CREDITS = 10849;
+// GH-1360 S5b (2026-12-15, VEHICLE_TO_INFANTRY_GAP 1 -> 2: a vehicle's dress stands two rows clear of the infantry behind it): -3, 11174 -> 11171, read off the printed per-mission credits of a full
+// playtest on the branch against origin/dev, seed 424242. Thirteen missions move and net -3: beit_sahwan_3 +5 (280 -> 285), beit_sahwan_4 -56 (230 -> 174: it now wins in 5.4 min with ROE 94, not 2.4 min with ROE 100),
+// bir_tarsha_2 -5 (169 -> 164), bir_tarsha_4 -10 (305 -> 295), deir_amun_2 +10 (237 -> 247), ein_qasab_2 +5 (250 -> 255), ein_qasab_3 +5 (150 -> 155), jurf_nadi_2 -5 (180 -> 175), jurf_nadi_4 -10 (205 -> 195),
+// qarn_hadid_3 +8 (229 -> 237), wadi_halam_2 +10 (190 -> 200), wadi_halam_3 +20 (170 -> 190), wadi_halam_5 +20 (180 -> 200). Stars (113) did not move. Was 11174. `CAMPAIGN_CREDITS` (packages/economy, the server's
+// day cap on campaign credits) moves with it, 11174 -> 11171: `tools/src/campaign_credits.test.ts` ties the two.
+// Two `min_win_seconds` floors are lowered to a quarter of the fastest win, as the playtest prints them (jurf_nadi_3 55 -> 52, fastest 211 s; jurf_nadi_4 49 -> 48, fastest 195 s); no floor was raised.
+// 2026-12-17, GH-1387 (Tel Marum III, the purse trial) merged over GH-1360 S5b: 11171 -> 10858 (-313), read off the printed ladder
+// of a full playtest of the merged tree (the trial's -325 meets S5b's dress). Stars 112 (the trial's). Was 11171.
+const LADDER_CREDITS = 10858;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);

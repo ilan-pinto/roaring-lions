@@ -76,9 +76,11 @@ export function coinPrice(credits: number): number {
 // Was 11128: GH-1807 (2026-12-07, the plain group order's origin is the tile that holds the members' mean): +20 (Wadi Halam I 180 -> 190 and II 180 -> 190 on seed 424242), 11148 over 48 missions, the printed ladder of a full playtest on the merged branch (`PT_PLAN_SWEEP=0`; dev printed 11128 on the same run, per mission the same but those two); reasons beside `LADDER_CREDITS`.
 // Was 11148: GH-1889 T1 (2026-12-14, the Bir Tarsha II plan re-authored for a turret that traverses): +20 (Bir Tarsha II 159 -> 169 and IV 295 -> 305 on seed 424242), 11168 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
 // Was 11168: GH-2206 (2026-12-14, a fleeing civilian never takes a medic team's stretcher seat): +6 (Jurf Nadi II 174 -> 180 on seed 424242), 11174 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
-// Was 11174: GH-1387 (Tel Marum III's purse trial: loan 12 -> 7, the winning plan buys the rest and no longer cuts the relay), merged over
-// GH-2206: 10849 over 48 missions, the printed seed-424242 ladder of a full playtest of the merged tree (dev's 11174 less the trial's 325).
-export const CAMPAIGN_CREDITS = 10849;
+// Was 11174: GH-1360 S5b (2026-12-15, VEHICLE_TO_INFANTRY_GAP 1 -> 2): -3, 11171 over 48 missions, the printed ladder of a full playtest on the branch (13 missions' credits moved, net -3); reasons beside `LADDER_CREDITS`. `tools/src/credit_bounds.test.ts` ties this constant to the playtest's `LADDER_CREDITS`.
+// Was 11171: GH-1387 (Tel Marum III's purse trial: loan 12 -> 7, the winning plan buys the rest and no longer cuts the relay), merged over
+// GH-1360 S5b: 10858 over 48 missions, the printed seed-424242 ladder of a full playtest of the merged tree (dev's 11171 less 313: the
+// trial's -325 meets S5b's dress, so they no longer add exactly).
+export const CAMPAIGN_CREDITS = 10858;
 /** The same ladder's mission count, for a mean pay a fresh account can quote
  *  before it has been paid for anything. */
 // Was 26: GH-912 (2026-10-31), the ladder is over 29 missions now (`pnpm playtest` prints "credit ladder: 7007 over 29

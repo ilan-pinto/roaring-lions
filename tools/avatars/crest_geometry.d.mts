@@ -16,3 +16,18 @@ export function renderCrest(crest: Crest): string;
 export function measureCharge(paths: { d: string }[], size?: number): { retention: number[]; closingGain: number };
 export function assertLegible(crest: Crest): void;
 export function buildAll(): { id: string; svg: string }[];
+/** Geometry constants and helpers the generator exports (GH-2570: every export is declared). */
+export const VIEWBOX: number;
+export const CX: number;
+export const CY: number;
+export const ROUNDEL_R: number;
+export const RIM_WIDTH: number;
+export const CHARGE_R: number;
+export const MIN_FEATURE: number;
+export const SIZE_LIMIT: number;
+export const SIZE_LIMIT_LION: number;
+export const LION_SOURCE: string;
+export function polyD(...rings: readonly (readonly (readonly [number, number])[])[]): string;
+export function compactD(d: string): string;
+export function rasterise(rings: readonly (readonly (readonly [number, number])[])[], size?: number): Uint8Array;
+export function distSq(isFeature: ArrayLike<number>, size?: number): Float64Array;

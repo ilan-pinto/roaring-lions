@@ -47,7 +47,8 @@
 // `validate:i18n` run is not proof that nothing was missed.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 const SINKS = /(?:\.textContent|\.innerText|\.innerHTML|\.title|\.placeholder|\.ariaLabel)\s*=\s*(['"`])((?:(?!\1)[\s\S])*)\1/g;
 const ATTR = /setAttribute\(\s*['"](?:aria-label|title|placeholder)['"]\s*,\s*(['"`])((?:(?!\1)[\s\S])*)\1/g;
@@ -103,14 +104,9 @@ export function walkChromeFiles(root) {
   return out.sort();
 }
 
-/** Is the module at `metaUrl` the script node was started with (`argv1`)? `import.meta.url` is a percent-encoded URL
- *  and argv[1] a raw path, so the two are compared as URLs: a hand-built `file://` + path is false under a space, a hash,
- *  a percent sign or a non-ASCII letter, and the gate then exits 0 having checked nothing (GH-2564). Pure. It does not
- *  resolve symlinks: node realpaths import.meta.url but not argv[1], so a script run through a symlinked folder still
- *  reads as not main (a known limit, shared by the other tools' guards). */
-export function isMain(metaUrl, argv1) {
-  return argv1 !== undefined && metaUrl === pathToFileURL(argv1).href;
-}
+// The entry test is tools/is-main.mjs's (GH-2576): real paths, so a space, a hash or a symlinked folder still runs
+// the gate. Re-exported for this file's tests.
+export { isMain };
 
 if (isMain(import.meta.url, process.argv[1])) {
   // A path, not `.pathname`, which is percent-encoded too and names no directory under a space (GH-2564).

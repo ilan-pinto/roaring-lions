@@ -1,10 +1,14 @@
-gh2206.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-2206 (a fleeing civilian
-never takes a medic team's stretcher seat; sim epoch 8), with the hashes of the same run carried on unbroken for
+s5b.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1360 S5b (the
+vehicle-to-infantry gap, 1 -> 2; sim epoch 9), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-2206 (a fleeing civilian is no longer sent to a medic team's stretcher seat, which never takes him) moved no snapshot
+History. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved no snapshot row but changes what a recorded plain group order does, so the epoch moved to 9
+and every epoch-8 save is refused as `older_version`. The gh2206 pair was retired and re-made here with the build string `GH-1360 S5b,
+vehicle-to-infantry gap`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's, because neither mission
+issues a mixed vehicle-and-infantry group order in its first 2,800 ticks (the epoch moves for the worlds that do: the golden pins in
+determinism.test.ts). The pair before it: GH-2206 (a fleeing civilian is no longer sent to a medic team's stretcher seat, which never takes him) moved no snapshot
 row, pin or tuning export, but shipped missions play differently (Jurf Nadi II among them), so the epoch moved to 8 and every
 epoch-7 save is refused as `older_version`. The gh1907 pair was retired and re-made here with the build string `GH-2206, civilian
 stretcher fix`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (neither mission puts a

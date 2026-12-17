@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { paletteTeamColors } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { FACTION_MATCHUP_MAPS, FLAG_SETUP_MAPS, VERSUS_FAIR_MAPS, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, type MatchConfig, type SeatState, type WsTransport, type WsTransportHooks } from '@lions/net';
-import { ANNOUNCE_AFTER_MOUNT_MS, CODE_ALPHABET, PENDING_LOBBY_EXPIRE_MS, filterCode, showVersus, showVersusRoom, versusMaps, type VersusDeps } from './versus';
-import { RoomRefused, RoomStarted, type OpenedRoom, type RoomRequest } from '../net/connect';
+import { ANNOUNCE_AFTER_MOUNT_MS, CODE_ALPHABET, PENDING_LOBBY_EXPIRE_MS, filterCode, openPublicRoom, showVersus, showVersusRoom, versusMaps, type VersusDeps } from './versus';
+import { RoomRefused, RoomStarted, openRoom, type OpenedRoom, type RoomRequest } from '../net/connect';
+import { loadSeat } from '../net/ticket-store';
 import { takeHanded } from '../net/handoff';
 import { isDialogOpen } from './confirm';
 import { AdvisorRefused } from '../net/connect';
@@ -1768,5 +1769,138 @@ describe('field works: the host\'s switch and the room\'s line', () => {
     } finally {
       setCatalogue('en', en);
     }
+  });
+});
+
+describe('GH-2250: Find an opponent on /versus, and the public face-off', () => {
+  const entry = async (queueOpen: VersusDeps['queueOpen']) => {
+    const stage = document.createElement('div');
+    mounted.push(showVersus(stage, deps(queueOpen === undefined ? {} : { queueOpen })));
+    await flush();
+    return stage.querySelector<HTMLAnchorElement>('.rl-versus__public-entry');
+  };
+  it('is drawn, linking to /versus/public, only when the queue is open', async () => {
+    expect((await entry(async () => true))?.getAttribute('href')).toBe('/versus/public');
+    expect((await entry(async () => true))?.textContent).toBe('Find an opponent');
+  });
+  it('is absent when the queue is closed, when the read fails, and with accounts off (no reader at all)', async () => {
+    expect(await entry(async () => false)).toBeNull();
+    expect(await entry(() => Promise.reject(new Error('offline')))).toBeNull();
+    expect(await entry(undefined)).toBeNull();
+  });
+
+  /** The queue said `matched`: the room opens with its ticket and the lobby mounts as the router would. */
+  async function publicRoom() {
+    const { fake, transport } = fakeTransport();
+    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport, { seat: 1, public: true, lobby: { seats: [SEATS_TWO[1]!], map: 'wadi_tarfan', factions: ['kdf', 'sarim'], kit: 'matched' } })) });
+    await openPublicRoom({ code: 'ABCDEF', seat: 1, ticket: 'queue-ticket' }, d, new AbortController().signal);
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    room(stage, 'ABCDEF', d);
+    return { fake, d, stage };
+  }
+  it('opens the room with the queue\'s seat and ticket (no request of its own) and parks it for the lobby', async () => {
+    const { d } = await publicRoom();
+    expect(d.open).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(d.open).mock.calls[0]![0]).toEqual({ kind: 'ticket', code: 'ABCDEF', seat: 1, ticket: 'queue-ticket' });
+    expect(d.navigated).toEqual([['/versus/ABCDEF', undefined]]);
+  });
+  it('the lobby is read-only: no code to share, no Ready, no advisor, no chat; the map is shown', async () => {
+    const { stage } = await publicRoom();
+    expect(stage.querySelector('.rl-versus__code')).toBeNull();
+    expect(stage.querySelector('.rl-versus__copy')).toBeNull();
+    expect(stage.querySelector<HTMLButtonElement>('.rl-versus__ready')?.hidden).toBe(true);
+    expect(stage.querySelector('.rl-versus__advisor-invite')).toBeNull();
+    expect(stage.querySelector('.rl-versus__chat')).toBeNull();
+    expect(stage.querySelector('.rl-versus__mapcard')).not.toBeNull();
+    expect(stage.querySelector('.rl-versus__title')?.textContent).toBe('Public match');
+    expect(stage.querySelector('.rl-versus__seat[data-who="friend"] .rl-versus__fcard-who')?.textContent).toBe('Your opponent');
+    expect(stage.querySelector('.rl-versus__status')?.textContent).toBe('The match starts a few seconds after both players are in.');
+  });
+  it('a face-off that ends expired says the opponent did not arrive, and offers the search again', async () => {
+    const { fake, stage } = await publicRoom();
+    fake.hooks.onEnded?.('expired');
+    expect(stage.querySelector('.rl-versus__status')?.textContent).toBe('Your opponent did not arrive.');
+    const again = stage.querySelector<HTMLAnchorElement>('.rl-versus__public-again');
+    expect(again?.hidden).toBe(false);
+    expect(again?.getAttribute('href')).toBe('/versus/public');
+  });
+  it('a room opened after the queue screen was left is closed, never parked', async () => {
+    const { fake, transport } = fakeTransport();
+    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport)) });
+    const gone = new AbortController();
+    const p = openPublicRoom({ code: 'ABCDEF', seat: 0, ticket: 't' }, d, gone.signal);
+    gone.abort();
+    await p;
+    expect(fake.close).toHaveBeenCalledTimes(1);
+    expect(d.navigated).toEqual([]);
+    // Nothing was parked: a lobby for that code finds no room and asks to join instead.
+    const stage = document.createElement('div');
+    room(stage, 'ABCDEF', d);
+    expect(stage.querySelector('.rl-versus__seat')).toBeNull();
+    expect(stage.querySelector('.rl-versus__prompt')).not.toBeNull();
+  });
+});
+
+describe('GH-2250: a reload in the public face-off draws the public face-off again', () => {
+  const LOBBY = { t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'Ari', connected: true, ready: false }, { seat: 1, callsign: 'Bo', connected: true, ready: false }], you: 1, map: 'wadi_tarfan', factions: ['kdf', 'sarim'] };
+  const socket = () => ({
+    sent: [] as string[],
+    send(d: string) { this.sent.push(d); },
+    close() {},
+    onopen: null as null | ((e: unknown) => void),
+    onmessage: null as null | ((e: { data: unknown }) => void),
+    onclose: null,
+  });
+  it('the seat is stored as public, and the lobby reached with nothing parked rejoins it read-only, with no Join prompt', async () => {
+    // One tab's sessionStorage, shared by the open and the reload, exactly as the browser keeps it.
+    const data = new Map<string, string>();
+    const session = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    const sockets: ReturnType<typeof socket>[] = [];
+    const noFetch = (() => Promise.reject(new Error('no request'))) as unknown as typeof fetch;
+    const real = (req: RoomRequest, signal?: AbortSignal) =>
+      openRoom(req, 'b', { fetch: noFetch, origin: 'http://x', openSocket: () => { const s = socket(); sockets.push(s); return s; }, store: null, session, ...(signal ? { signal } : {}) });
+    const answer = async (i: number) => {
+      await flush();
+      sockets[i]!.onopen?.({});
+      sockets[i]!.onmessage?.({ data: JSON.stringify(LOBBY) });
+    };
+    // The queue's matched: the room is opened by its ticket.
+    const first = real({ kind: 'ticket', code: 'ABCDEF', seat: 1, ticket: 'queue-ticket' });
+    await answer(0);
+    (await first).transport.detach();
+    expect(loadSeat(session, 'ABCDEF')).toEqual({ ticket: 'queue-ticket', seat: 1, public: true });
+    // The reload: a fresh page, nothing parked, the same tab's storage.
+    const d = deps({ open: vi.fn(real), publicSeat: (code) => loadSeat(session, code)?.public === true });
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    room(stage, 'ABCDEF', d);
+    expect(stage.querySelector('.rl-versus__prompt')).toBeNull();
+    await answer(1);
+    await flush();
+    expect(vi.mocked(d.open).mock.calls[0]![0]).toEqual({ kind: 'join', code: 'ABCDEF', callsign: '' });
+    expect(stage.querySelector('.rl-versus__title')?.textContent).toBe('Public match');
+    expect(stage.querySelector('.rl-versus__code')).toBeNull();
+    expect(stage.querySelector<HTMLButtonElement>('.rl-versus__ready')?.hidden).toBe(true);
+    expect(stage.querySelector('.rl-versus__chat')).toBeNull();
+    expect(stage.querySelector('.rl-versus__advisor-invite')).toBeNull();
+    expect(stage.querySelector('.rl-versus__status')?.textContent).toBe('The match starts a few seconds after both players are in.');
+  });
+  it('a public seat the room no longer takes says so, and offers the search again', async () => {
+    const d = deps({ open: vi.fn(() => Promise.reject(new RoomRefused('failed', 'room refused: bad_ticket', true))), publicSeat: () => true });
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    room(stage, 'ABCDEF', d);
+    const again = stage.querySelector<HTMLAnchorElement>('.rl-versus__public-again');
+    expect(again?.hidden).toBe(true);
+    await flush();
+    expect(again?.hidden).toBe(false);
+    expect(again?.getAttribute('href')).toBe('/versus/public');
+    expect(stage.querySelector('.rl-versus__msg')?.getAttribute('data-tone')).toBe('bad');
+  });
+
+  it('a friend room keeps its title, Play with a friend', async () => {
+    const friend = await hostedRoom();
+    expect(friend.stage.querySelector('.rl-versus__title')?.textContent).toBe('Play with a friend');
   });
 });

@@ -1,0 +1,52 @@
+# GH-33 (GDD §9): post the balance report as ONE comment on its pull request, edited in place on a re-run.
+#
+# `workflow_run` runs THIS file and the checked-out script from the DEFAULT branch, never the pull request's: the only thing
+# taken from the PR's run is its artifact, read as data (JSON and text, rendered by the script, never executed). The script
+# posts only when the PR's live head is the commit that run measured. So a fork's PR gets a comment and its code never meets
+# the write permission below. Changes to this file take effect once they reach the default branch.
+name: balance-report-post
+
+on:
+  workflow_run:
+    workflows: [balance-report]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+# One group per pull request's branch, not per run (GH-2555 F3): two runs for one PR then post one after the other, so the second
+# finds the first's comment and edits it, where two at once could each find none and create one. A fork's PR has an empty
+# `pull_requests` list here, so the group is keyed on the head repository and branch, which every run carries. GitHub keeps one
+# running and one pending run per group: a third cancels the pending one, so the newest always posts, and a cancelled run had
+# measured an older commit, which `postRefusal` would refuse anyway.
+concurrency:
+  group: balance-report-post-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: balance-report
+          path: ${{ runner.temp }}/balance-report
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Post or update the balance comment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          REPORT_DIR: ${{ runner.temp }}/balance-report
+        run: node tools/ci/balance-report.mjs post --dir="$REPORT_DIR"

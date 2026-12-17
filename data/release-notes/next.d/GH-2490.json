@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["If a screen fails to open, you now see a message with a way to reload or go back to the menu, instead of a blank page."]
-}

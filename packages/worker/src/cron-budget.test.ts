@@ -48,7 +48,7 @@ const WORST: Seeds = {
   legacyEvents: 3100,
   players: PURGE_PLAYER_SLICES * PURGE_PLAYER_SLICE + 7,
   idleMembers: 60,
-  deadTombstones: 1500,
+  deadTombstones: 2500, // past one run's reach of two listing pages, 2,000 keys since GH-2310 (1,500 when a page was 90 keys)
   liveTombstones: 30,
 };
 
@@ -157,8 +157,9 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
   });
 
   it('with a sign-in racing the member delete (the dearest path: the batch, then the survivor select), still under 50', async () => {
-    // 200 dead tombstones first, so the scan reads both its pages before it finds the live ones: every share at its worst.
-    const w = await world({ ...WORST, deadTombstones: 200 }, true);
+    // 1,000 dead tombstones first (a whole listing page since GH-2310; 200 at 90 keys a page), so the scan reads both its pages before
+    // it finds the live ones: every share at its worst.
+    const w = await world({ ...WORST, deadTombstones: 1000 }, true);
     const first = await run(w);
     expect(first, w.meter.log.join('\n')).toBeLessThan(LIMIT);
     // Every guard held: one delete batch, one survivor select, nobody deleted, and the cancelled tombstones pruned.
@@ -173,16 +174,17 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     const w = await world({ feedback: 300, eventBatches: 5000, legacyEvents: 0, players: 2000, idleMembers: 2, deadTombstones: 200, liveTombstones: 1 });
     const n = await run(w);
     expect(n, w.meter.log.join('\n')).toBeLessThan(LIMIT);
-    // GH-1680 C1 (RECONCILE_PAGES 3 -> 2, the lead's ruling of 22 Nov): two pages of 90 reach 180 of the 203 tombstones, so the live
-    // member, whose tombstone sorts last, waits one run. Everything else clears on the first.
-    expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 1 });
-    // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 27
-    // (expiry 5, idle select 1, two pages over 180 of the 203 tombstones, one delete batch of 19 for the two idle members).
-    expect(n).toBe(42);
+    // GH-2310: one listing page (1,000 keys) holds all 203 tombstones, so the live member, whose tombstone sorts last, is deleted on the
+    // first run with the two idle ones. (At 90 keys a page, GH-1680 C1, two pages reached 180 of the 203 and it waited one run: 42, then
+    // 40.)
+    expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 0 });
+    // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 26
+    // (expiry 5, idle select 1, ONE page over all 203 tombstones, one delete batch of 19 for the two idle members and the live one).
+    expect(n).toBe(41);
     const next = await run(w);
     expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 0 });
-    // A quiet day (20), the third page of the listing (1, the cursor resumes there), and one delete batch of 19 for the live member.
-    expect(next, w.meter.log.join('\n')).toBe(40);
+    // A quiet day (20) and the listing read again from the top (1: the cursor was cleared when the listing finished), with no one to delete.
+    expect(next, w.meter.log.join('\n')).toBe(21);
   });
 
   it('GH-1530: one member whose delete always fails, among 39 good ones: two runs delete nobody, the bisection (GH-2275) isolates it and records it alone, the next run deletes the 39; every run under 50', async () => {

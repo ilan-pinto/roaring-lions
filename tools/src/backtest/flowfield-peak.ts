@@ -19,12 +19,11 @@
 //                                      ticks the pool spent at the cap or over it, the keyed goals evicted, the unkeyed slots reused,
 //                                      and how soon an evicted goal was asked for again (a rebuild). With mission ids, only those
 //                                      missions' runs; bare, every run that reached the cap or evicted.
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 import { Sim } from '@lions/sim';
 import { POSTURE_IDS } from '@lions/data';
 import { MAX_FLOW_FIELDS } from '../../../packages/sim/src/sim';
 import { watchPool, type PoolWatch } from './flowfield-pool-watch';
+import { isMain } from '../../is-main.mjs';
 
 export interface Peak {
   /** The most fields held at once; 0 for an empty series. */
@@ -144,4 +143,4 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isMain(import.meta.url, process.argv[1])) await main();

@@ -3,7 +3,7 @@
  * and an ENTRY is never here: it lives in its socket's attachment. What is held:
  *   - `member`: the started count (a member leaves the newcomer pool at 5; the row stays at 5, see below) and the cooldown;
  *   - `offer`: a minted room, by `offerId`, with the two member hashes by seat and `busy_until`. It IS `busy`: a member in an
- *     offer whose `busy_until` has not passed cannot queue. One row a pairing, written when the room is made;
+ *     offer whose `busy_until` has not passed cannot queue. One row a pairing, written in the step that tells both seats `matched` (GH-2234 N1: never before, so a restart mid-mint leaves none);
  *   - `nonce`: a spent requeue nonce, 10 minutes.
  * The sweep deletes what has expired and runs on the alarm.
  *
@@ -58,13 +58,20 @@ export class QueueStore {
     return typeof r?.cd_until === 'number' ? r.cd_until : 0;
   }
   /** The newcomer facts in ONE read: the started count and the cooldown. */
-  standing(h: string): { started: number; cooldownUntil: number } {
-    const r = this.sql('SELECT started, cd_until FROM member WHERE h = ?', h)[0];
-    return { started: typeof r?.started === 'number' ? r.started : 0, cooldownUntil: typeof r?.cd_until === 'number' ? r.cd_until : 0 };
+  standing(h: string): { started: number; cooldownUntil: number; at: number } {
+    const r = this.sql('SELECT started, cd_until, at FROM member WHERE h = ?', h)[0];
+    // `at`: when the row was last written (a cooldown, a started match or a dodge at found set it to now), 0 for no row.
+    return { started: typeof r?.started === 'number' ? r.started : 0, cooldownUntil: typeof r?.cd_until === 'number' ? r.cd_until : 0, at: typeof r?.at === 'number' ? r.at : 0 };
   }
   /** A match started: the count rises by one, saturating at `cap`. */
   addStarted(h: string, now: number, cap: number): void {
     this.sql('INSERT INTO member (h, started, at) VALUES (?, 1, ?) ON CONFLICT (h) DO UPDATE SET started = MIN(started + 1, ?), at = ?', h, now, cap, now);
+  }
+  /** GH-2668: a member who went away holding an open offer (a close, a second socket's join, a `leave`). No cooldown: leaving at
+   *  `found` is not penalised (the design's ruled row). Only `at` moves to now, so a waiting token issued before it restores no wait
+   *  (section 3.1 (b)). The row is the one a decline writes, swept by the same rule: an hour after `at`, past any token's 10 minutes. */
+  voidWait(h: string, now: number): void {
+    this.sql('INSERT INTO member (h, at) VALUES (?, ?) ON CONFLICT (h) DO UPDATE SET at = ?', h, now, now);
   }
   /** A decline, a lapse or a no-show: the member may not queue until `until`. */
   setCooldown(h: string, until: number, now: number): void {
@@ -127,6 +134,8 @@ export class QueueStore {
     const seat = r.s0 === h ? 0 : 1;
     return { id: r.id, opponent: r.s0 === h ? r.s1 : r.s0, outcome: r.outcome, mineAbsent: (r.absent & (1 << seat)) !== 0 };
   }
+  /** Whether a requeue nonce is already spent (a read; the spend itself comes after the join's last await). */
+  nonceSpent(n: string): boolean { return this.sql('SELECT 1 AS x FROM nonce WHERE n = ?', n).length > 0; }
   /** Spends a requeue nonce; false when it was spent already. */
   spendNonce(n: string, until: number): boolean {
     return this.sql('INSERT INTO nonce (n, until) VALUES (?, ?) ON CONFLICT (n) DO NOTHING RETURNING n', n, until).length > 0;

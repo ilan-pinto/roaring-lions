@@ -58,6 +58,7 @@
     "golden-baseline": "tsx src/ci/three-baseline-gate.ts",
     "backend-gates": "tsx src/ci/backend-gates.ts",
     "twin-check": "tsx src/ci/twin-check.ts",
+    "epoch-history": "tsx src/ci/epoch-history-check.ts",
     "parity-run": "tsx src/ci/parity-run.ts",
     "noise-check": "tsx src/ci/noise-check.ts",
     "webgpu:bundle": "tsx src/perf/webgpu-bundle-census.ts",

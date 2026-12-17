@@ -1,8 +1,8 @@
 // The report-only moving-force reading (GH-2295): the arithmetic, the labelling, and the rule that it never moves an exit code.
 import { describe, expect, it } from 'vitest';
-import { exitWithMoving, MOVING_LABEL, movingLines, movingReading, withDeadline, type MovingOutcome } from './moving-census';
+import { exitWithGear, exitWithMoving, gearWitness, MOVING_LABEL, movingLines, movingReading, withDeadline, type GearVerdict, type MovingOutcome } from './moving-census';
 import { MOVING_ORDER_TILES, movingGoalY } from './three-units';
-import type { BackendReport, DrawCensus, MovingCensusReport } from './three-units';
+import type { BackendReport, DrawCensus, MovingCensusReport, MovingGearCounts } from './three-units';
 import type { CensusReading } from './draw-census';
 
 const census = (calls: number, shadow: number): DrawCensus => ({ calls: [calls, calls, calls], triangles: [10, 10, 10], shadowCalls: [shadow, shadow, shadow] });
@@ -78,6 +78,61 @@ describe('the moving page deadline', () => {
     await expect(withDeadline(new Promise<number>(() => undefined), 20, 'the moving page')).rejects.toThrow('the moving page took over 0 s');
     await expect(withDeadline(Promise.resolve(7), 1000, 'x')).resolves.toBe(7);
     await expect(withDeadline(Promise.reject(new Error('boom')), 1000, 'x')).rejects.toThrow('boom');
+  });
+});
+
+// GH-2651: literal gear counts. `G` is a healthy frame: 40 hulls marked moved and drawn, 2 gear parts each, 36 of them on the move.
+const G: MovingGearCounts = { instances: 80, hullsMoved: 40, partsMoved: 80, hullsMoving: 36, partsMoving: 72, hullsOnClone: 0, hullsUndrawn: 0, instancing: true };
+const gearOf = (gear: Partial<MovingGearCounts> | undefined): GearVerdict =>
+  gearWitness(movingReading(report(gear === undefined ? {} : { gear: { ...G, ...gear } })));
+
+describe('the gear witness (GH-2651)', () => {
+  it('passes when the gear instances drawn equal the moved hulls gear parts, and names every count', () => {
+    const v = gearOf({});
+    expect(v.kind).toBe('pass');
+    expect(v.line).toContain('PASS, 80 gear instances drawn; 80 gear parts on 40 drawn moved hulls (72 on the 36 of them moving at the frame)');
+    expect(v.line).toContain('apart: 0 with gear on the clone, 0 not drawn');
+  });
+
+  it('fails when moving hulls draw no gear instance: the frozen-wheels break (`if (false && part.gear ...)` in syncVehicleParts)', () => {
+    const v = gearOf({ instances: 0 });
+    expect(v.kind).toBe('fail');
+    expect(v.line).toContain('FAIL, the gear instances drawn are not the moved hulls\' gear parts (0 != 80)');
+  });
+
+  it('fails on any difference, one instance short or one over: a count, not a band', () => {
+    expect(gearOf({ instances: 79 }).kind).toBe('fail');
+    expect(gearOf({ instances: 81 }).kind).toBe('fail');
+  });
+
+  it('keeps the two named classes out of the sum: hulls with gear on the clone, and hulls not drawn, are counted apart', () => {
+    const v = gearOf({ hullsOnClone: 3, hullsUndrawn: 5 });
+    expect(v.kind).toBe('pass');
+    expect(v.line).toContain('apart: 3 with gear on the clone, 5 not drawn');
+  });
+
+  it('fails when no hull on the move carries a gear part, even with every count equal: nothing was witnessed', () => {
+    const v = gearOf({ instances: 0, hullsMoved: 0, partsMoved: 0, hullsMoving: 0, partsMoving: 0 });
+    expect(v.kind).toBe('fail');
+    expect(v.line).toContain('nothing is witnessed');
+  });
+
+  it('is unavailable, and votes nothing, with no page, no gear counts, or instancing off', () => {
+    const none = gearWitness({ kind: 'unavailable', why: 'the page failed: boom' });
+    expect(none.kind).toBe('unavailable');
+    expect(none.line).toContain('the page failed: boom; it votes nothing');
+    expect(gearOf(undefined).kind).toBe('unavailable');
+    expect(gearOf(undefined).line).toContain('carried no gear counts');
+    expect(gearOf({ instancing: false, instances: 0 }).kind).toBe('unavailable');
+  });
+
+  it('raises the exit code to at least 1 on a FAIL alone; a PASS or an unavailable witness leaves it', () => {
+    const fail = gearOf({ instances: 0 });
+    for (const exit of [0, 1, 2]) {
+      expect(exitWithGear(exit, fail)).toBe(Math.max(exit, 1));
+      expect(exitWithGear(exit, gearOf({}))).toBe(exit);
+      expect(exitWithGear(exit, gearOf(undefined))).toBe(exit);
+    }
   });
 });
 

@@ -40,7 +40,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   earned today"; sessions and the 30-day request log; the ID clean-up; the view log; the feedback purge): `cron-budget.test.ts` pins each as running on
   both day kinds, and `cron-trigger.test.ts` pins `wrangler.jsonc`'s trigger as exactly one daily cron. Same one trigger, no `wrangler.jsonc` change, no limit
   raised; each pass is metered alone, strictly under 50 (main 49, retention 26, 27 with the report delete). What is halved is only the unbounded
-  desync and snapshot deletes, the idle-member sweep (20 a run) and the tombstone reconcile (2 pages of 90 a run); `cron.ts`'s header has the numbers.
+  desync and snapshot deletes, the idle-member sweep (20 a run) and the tombstone reconcile (2 pages of 1,000 keys a run, at most 180 live tombstones acted on, GH-2310); `cron.ts`'s header has the numbers.
   A new promised-daily delete goes in `runCronPass`'s daily set and in `PROMISED` in `cron-budget.test.ts`.
   Each is a few big `DELETE ... LIMIT` statements, never a loop of small ones: the Free plan allows 50 D1 queries per invocation and
   `purge.test.ts` counts them. **The whole run is held under the 50 (GH-1432), counted PER STATEMENT, as a deliberate conservative
@@ -121,21 +121,45 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   hold pinning page 1, and a healthy member arriving later down the listing expired). So the cursor waits on a page only for a member
   queued from the scan whose delete did not commit and that the carry's 40 could not take, and those pages are re-read, their owed
   tombstones refreshed, every run. **The premise, stated once:** no owed tombstone expires while its member row remains, on a listing
-  of about 8,100 tombstones or fewer. That limit is the one every owed tombstone has always rested on (PR 1540). A tombstone the scan
-  has not reached yet, and that no record, carry or idle find refreshes, lives only if the listing wraps inside its 90 days. The scan
-  reads at most two pages of 90 a run, every other day: 45 runs, 8,100 keys. A cursor waiting on a page slows the wrap further.
-  `sweep.test.ts`'s wrap-limit test pins both sides: a healthy member at the end of a listing of 8,100 is deleted on day 88, and at
-  8,101 its tombstone expires on day 90 with its row still there. The premise is no
-  longer checked one world at a time: `sweep.test.ts` checks it directly over a grid of 126 worlds (0, 1, 2, 8, 40, 41 and 60 stuck; first,
+  the scan wraps inside 90 days. That limit is the one every owed tombstone has always rested on (PR 1540). A tombstone the scan
+  has not reached yet, and that no record, carry or idle find refreshes, lives only if the listing wraps inside its 90 days.
+  **The wrap limit, in days (GH-2310).** A listing page is 1,000 keys (`LIST_PAGE`, KV's most for one `list`; it was 90), and its
+  select binds them as ONE JSON array (`id_hash IN (SELECT value FROM json_each(?1))`), so a page is still one D1 statement and
+  `ACCOUNT_CRON_STATEMENTS` (49 at worst) is unchanged. The run's KV work is held where two pages of 90 held it: the scan acts on at
+  most 180 LIVE tombstones a run (`SCAN_LIVE_MAX`: member row present, not already queued; a get each and at most one put or delete),
+  and dead ones cost it nothing but the list. A page it stops on (that cap, or 40 queued or pruned) is MARKED: the cursor saved is the
+  page's own start with the name of the last key judged on it (`{"from", "after"}` in `reconcile:cursor`), and the next run lists that
+  page again and skips every key up to that name (KV lists in byte order; `tomb:` keys are hex). So the cursor passes what was acted
+  on, with no second `list` and no D1 statement, and a key deleted or expired meanwhile changes nothing. (The PR's security review: a
+  first version cut the page by listing it again for the keys before the stop, and that listing came back short whenever the scan had
+  just pruned a key before the stop, or a key had just expired, so the page stayed pinned behind a full queue and 217 owed tombstones
+  past the first 180 expired; `sweep.test.ts` keeps that world.) So a run
+  passes two pages of 1,000 keys, or at least 40 live tombstones. **Bound:** with the cursor never waiting on a page, a wrap takes at
+  most `keys / 2,000 + live / 40` runs, and it is inside 90 days while that is at most 45 (the main pass, every other day); with no
+  live tombstones, 90,000 tombstones (it was 8,100 at any mix). A cursor waiting on a page slows the wrap further. `sweep.test.ts`'s wrap-limit test pins
+  both sides: a healthy member at the end of a listing of 90,000 is deleted on day 88, and at 90,001 its tombstone expires on day 90
+  with its row still there. A census of the live tombstone count against it is the lead's (production). The scan also passes over a
+  recorded member `settleRecords` confirmed owed (GH-2310): the record queues its retry and refreshes it, so queued by the scan it only
+  took the room, and with wide pages a healthy member sharing a page with 40 recorded ones was never queued. One the record's cap of 40 then pushes off
+  (a 41st recorded, on a tie for the oldest day) is refreshed with the owed record and carried, since the scan no longer queues it. The premise is no
+  longer checked one world at a time: `sweep.test.ts` checks it directly over a grid of 252 worlds (each at pages of 1,000 keys and of 90, GH-2310; 0, 1, 2, 8, 40, 41 and 60 stuck; first,
   spread or last on a three-page listing; a healthy arrival on day 0, 80 or 150; with and without stuck idle members; 300 days each),
   by the KV's own expiry clock before and after every run; on abf940d36 it found 2,137 broken. With 41 or more stuck, healthy members
   wait (more than 600 days at 60) but none is lost. Measured: B1a's world (8 stuck among 40, 45 more owed on page 1) deletes zX on day
   128; B1b's (zX arriving on day 120, 160 or 200) deletes it the day it arrives; the 8-stuck world on day 114, the idle one on day 106.
+  **A refused cursor, and a revert (GH-2592).** A saved cursor KV will not take (a mark reuses its page's start cursor two days
+  on) is dropped: the run lists from the start and overwrites or deletes the key, so it re-reads pages and skips none, and it still
+  ends RED (a cursor refused every run would hold the scan near the start, past the wrap limit). Before this every run threw on that
+  cursor until the key's 7-day expiry and passed no page. A tombstone the scan cannot read, or cannot prune, holds its page,
+  as a failed refresh does. **Reverting the scan to a build before GH-2310 (PR 2579) needs one production step: delete
+  `reconcile:cursor` from `ACCOUNT_TOMBSTONES`.** That older code has neither the fallback nor the mark: it hands a saved
+  `{"from", "after"}` to `kv.list` as a cursor, and KV refuses it on every run for 7 days.
   **KV operations an invocation.** Cloudflare's KV limits page: 1,000 operations a Worker invocation, Free and Paid; its Workers limits
   page counts KV and D1 calls as subrequests to internal services, 1,000 an invocation on Free (fetch subrequests are a separate 50).
-  Uncounted refreshes raised the worst run: the world `sweep.test.ts` builds (40 recorded, the queue full when the scan starts, two
-  pages of owed members ahead for it to refresh, 20 stuck idle arrivals a run) makes 632 KV operations, under a bound of 837 summed term
-  by term from the code; with the main pass's 49 D1 statements that is 681 measured and 886 at the bound, under 1,000 (no longer under
+  Uncounted refreshes raised the worst run: the world `sweep.test.ts` builds (40 recorded, the queue full when the scan starts, a page
+  of dead tombstones and then owed members past `SCAN_LIVE_MAX` for it to refresh, so it reads both pages and stops on the second, 20 stuck
+  idle arrivals a run) makes 632 KV operations, under a bound of 838 summed term by term from the code (837 before GH-2592's refused-cursor list); with the main pass's 49 D1
+  statements that is 681 measured and 887 at the bound, under 1,000 (no longer under
   half, which needed a cap on refreshes, and a cap is B1a). **KV writes a day.** The Free plan allows 1,000 KV writes a day,
   account-wide. The account cron runs on the main pass only (even UTC days), so a run's puts are its day's: 284 measured, 328 at the
   bound (one put a key a run), a third of 1,000; the routes' own writes (delete requests, `dropCancelled`) share the rest.
@@ -320,7 +344,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   default colours were measured NOT to collapse under any simulated deficiency,
   and the one variant with a relational gate buys 1.5 ΔE, below the 2.3
   just-noticeable difference.
-- `pnpm ui:shots -- [--pseudo[=rtl] | --lang=<id>[,<id>…] | --lang=all] [--res=…] [--out=…] [--port=…]` (`tools/src/ui-review/shoot.ts`) boots its own dev server and photographs every shell screen at three resolutions (one with `--res=`), and since Task 13 that walk covers settings, credits, saves, the pause menu (`Escape` in a running mission) and a scripted `debugKill`-forced defeat plus its debrief, with `--pseudo` swapping the catalogue for the bracketed pseudo-locale first. `--pseudo=rtl` is the mirrored pseudo-locale. `--lang=<id>` (GH-1406/GH-1407, the lead's ruling D9 on PR 1474) walks once per listed locale with `?lang=<id>` on every navigation, into `<out>/<id>/<WxH>/`, and prints the overflow probe's total per locale; `--lang=all` is every `LOCALES` id but `en`, and with none shipped it prints one line and exits 0 before a port, server or browser is touched. An id `LOCALES` does not list is refused (exit 2), because the app ignores it and would draw English under that name; so is `--pseudo` with `--lang`. CI's `visual` job runs `--lang=all` as a report-only step. Rules and tests: `tools/src/ui-review/shot-locales.ts`. **The contact sheet (GH-1409):** the same job then runs `tools/ci/ui-shots-index.mjs` over the capture directory (report-only): one self-contained `index.html` (embedded thumbnails, each linking to its full PNG by relative path) goes into the `ui-shots` zip, a count table goes into the run's step summary, and a copy is uploaded with `archive: false` as the `ui-shots-index.html` artifact, which GitHub opens in the browser straight from the run page (its full-size links are dead there; the zip holds the originals). Tests: `tools/src/ci/ui-shots-index.test.ts`. **On CI, 1400x900 only** (the lead's ruling of 8 Dec, GH-1409): the `visual-shots` job publishes every shell screen at 1400x900 on every push to `dev` and `main`; the other two resolutions are captured locally on a Mac when needed, and there is no longer CI step for them.
+- `pnpm ui:shots -- [--pseudo[=rtl] | --lang=<id>[,<id>…] | --lang=all] [--res=…] [--out=…] [--port=…]` (`tools/src/ui-review/shoot.ts`) boots its own dev server and photographs every shell screen at three resolutions (one with `--res=`), and since Task 13 that walk covers settings, credits, saves, the pause menu (`Escape` in a running mission) and a scripted `debugKill`-forced defeat plus its debrief, with `--pseudo` swapping the catalogue for the bracketed pseudo-locale first. `--pseudo=rtl` is the mirrored pseudo-locale. `--lang=<id>` (GH-1406/GH-1407, the lead's ruling D9 on PR 1474) walks once per listed locale with `?lang=<id>` on every navigation, into `<out>/<id>/<WxH>/`, and prints the overflow probe's total per locale; `--lang=all` is every `LOCALES` id but `en`, and with none shipped it prints one line and exits 0 before a port, server or browser is touched. An id `LOCALES` does not list is refused (exit 2), because the app ignores it and would draw English under that name; so is `--pseudo` with `--lang`. CI's `visual` job runs `--lang=all` as a report-only step. Rules and tests: `tools/src/ui-review/shot-locales.ts`. **The contact sheet (GH-1409):** the same job then runs `tools/ci/ui-shots-index.mjs` over the capture directory (report-only): one self-contained `index.html` (embedded thumbnails, each linking to its full PNG by relative path) goes into the `ui-shots` zip, a count table goes into the run's step summary, and a copy is uploaded with `archive: false` as the `ui-shots-index.html` artifact, which GitHub opens in the browser straight from the run page (its full-size links are dead there; the zip holds the originals). Tests: `tools/src/ci/ui-shots-index.test.ts`. **On CI, 1400x900 only** (the lead's ruling of 8 Dec, GH-1409): the `visual-shots` job publishes every shell screen at 1400x900 on every push to `main` and every dispatch of ci.yml, the nightly's run on `dev` included (GH-2546 cut 2 took it off `dev` pushes, so a green `dev` push says nothing about it); the other two resolutions are captured locally on a Mac when needed, and there is no longer CI step for them.
   After each shot it also prints every element inside `.rl-menu`/`.rl-panel`/
   `.rl-garage` whose content is wider than its own box, by selector — a printed
   REPORT and deliberately not a gate, because a threshold on "how much overflow

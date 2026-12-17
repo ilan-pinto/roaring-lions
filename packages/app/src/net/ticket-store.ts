@@ -13,13 +13,15 @@
 import type { Seat } from '@lions/net';
 import type { StorageLike } from '../telemetry/identity';
 
-export interface StoredSeat { ticket: string; seat: Seat }
+/** `public` (GH-2250): the seat is in a PUBLIC room the casual queue made, so a reload draws the read-only face-off, not a
+ *  friend lobby. The room's own `lobby` does not say so; this tab's record of how it got the seat is the one source. */
+export interface StoredSeat { ticket: string; seat: Seat; public?: true }
 
 /** Room codes are upper case; a code typed in lower case is the same room. */
 const keyFor = (code: string): string => `lions.versus.seat.${code.toUpperCase()}`;
 
 export function saveSeat(store: StorageLike | null, code: string, s: StoredSeat): void {
-  store?.setItem(keyFor(code), JSON.stringify({ ticket: s.ticket, seat: s.seat }));
+  store?.setItem(keyFor(code), JSON.stringify({ ticket: s.ticket, seat: s.seat, ...(s.public === true ? { public: true } : {}) }));
 }
 
 /** The stored seat for `code`, or null: none stored, forgotten, or a value
@@ -30,9 +32,9 @@ export function loadSeat(store: StorageLike | null, code: string): StoredSeat | 
   let v: unknown;
   try { v = JSON.parse(raw); } catch { return null; }
   if (typeof v !== 'object' || v === null) return null;
-  const { ticket, seat } = v as { ticket?: unknown; seat?: unknown };
+  const { ticket, seat, public: pub } = v as { ticket?: unknown; seat?: unknown; public?: unknown };
   if (typeof ticket !== 'string' || ticket === '' || (seat !== 0 && seat !== 1)) return null;
-  return { ticket, seat };
+  return { ticket, seat, ...(pub === true ? { public: true as const } : {}) };
 }
 
 export function forgetSeat(store: StorageLike | null, code: string): void {

@@ -264,6 +264,9 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
 // in place of three clusters of 5, 4 and 5 at dx 1. THE BOUND IS BACK TO (0.40, 0.60) for this block: the new table reads KDF 54.2% (kdf/sarim) / 53.1% (sarim/kdf) on
 // seedOf(0..191). This block was NOT held out (the previous table was tuned on it): the held-out reads, with their own falsification, are in `tel_marum_heldout.test.ts`
 // (seeds 73000 and up, placed and economy cells, 288 a cell). This one is a regression bound over a fixed block, not a fairness proof.
+//
+// GH-2678 (the lead's ruling of 17 Dec on PR 1915: the band stays 0.60): with VEHICLE_TO_INFANTRY_GAP at 2 (GH-1360 S5b) the GH-2023 table read 62.5% / 55.7% here, so the
+// table was re-authored again (the second Kornet line two tiles further out, dy 6..12): 50.0% / 55.7% on seedOf(0..191). The held-out block is now seedOf(76000..).
 // ---------------------------------------------------------------------------------------------------------------------
 describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
   const SEEDS = 24;
@@ -271,6 +274,8 @@ describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
   const BAND = 0.6;
   /** GH-2023: the band for the re-authored table's own cell is the D12 band again (the 2 Dec widening to 0.62 is retired; see the header), read over a fixed block. */
   const BAND_LOW = 0.4;
+  // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved this cell KDF-friendly: the GH-2023 table read 62.5% (kdf/sarim) / 55.7% (sarim/kdf) here. The lead kept the band at 0.60
+  // (17 Dec, on PR 1915), so GH-2678 re-authored the table instead (the second Kornet line two tiles further out): it reads KDF 50.0% (96 of 192) / 55.7% (107 of 192) on this block.
   const BAND_HIGH = 0.6;
   const TABLE_SEEDS = 192;
   function kdfShare(map: MapId, arrangement: readonly [Faction, Faction], seeds: number = SEEDS): number {

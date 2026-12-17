@@ -1,6 +1,6 @@
 // GH-1409 part (b): a browsable index of the `ui:shots` captures the CI `visual` job takes.
 //
-//   node tools/ci/ui-shots-index.mjs <dir> [--out=<dir>/index.html] [--thumb=360] [--summary]
+//   node tools/ci/ui-shots-index.mjs <dir> [--out=<dir>/index.html] [--thumb=360] [--summary] [--screens=tools/ci/ui-shot-screens.json]
 //
 // <dir> is the `ui:shots` output root: `<dir>/<WxH>/NN-state.png` for English and `<dir>/locales/<id>/<WxH>/NN-state.png` for each
 // shipped locale (shoot.ts, `--lang=all`). The tool writes ONE self-contained HTML page: every capture as a small thumbnail (embedded,
@@ -10,12 +10,17 @@
 //
 // `--summary` prints a short markdown table (captures per locale and resolution) for `$GITHUB_STEP_SUMMARY`.
 //
+// `--screens=<json>` (GH-2684) adds, under the summary, the English walk at the list's resolution counted against
+// `tools/ci/ui-shot-screens.json`: every shell screen, how many of its captures this run wrote, and which are missing. A REPORT,
+// like the rest: the job that runs it is report-only (GH-2546 keeps it off PRs), and the gate that a screen is in the list at all is
+// `tools/src/ui-review/shot-screens.test.ts`, on every PR.
+//
 // REPORT-ONLY, like the walk it indexes: it writes an index even for an empty or missing directory (saying so), and a PNG it cannot
 // decode gets a placeholder tile instead of failing the run. Exit codes: 0 the page was written; 2 usage.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { isMain } from '../is-main.mjs';
 
 export const DEFAULT_THUMB_WIDTH = 360;
 /** The English walk is the group with no locale prefix. */
@@ -101,6 +106,43 @@ export function summaryMarkdown(shots) {
   ].join('\n');
 }
 
+/**
+ * The English walk at `list.resolution` against `list.screens` (`{ resolution, screens: { route: [capture, ...] } }`): one row per
+ * screen with the captures found and missing, plus the captures this run wrote that the list does not name.
+ */
+export function screenCoverage(shots, list) {
+  const got = new Set(shots.filter((s) => s.locale === EN && s.res === list.resolution).map((s) => s.state));
+  const listed = new Set(Object.values(list.screens).flat());
+  const rows = Object.entries(list.screens).map(([screen, want]) => ({
+    screen,
+    found: want.filter((w) => got.has(w)).length,
+    want: want.length,
+    missing: want.filter((w) => !got.has(w)),
+  }));
+  return { resolution: list.resolution, rows, unlisted: [...got].filter((g) => !listed.has(g)).sort() };
+}
+
+/** `screenCoverage` as markdown for the step summary. */
+export function coverageMarkdown(cov) {
+  const short = cov.rows.filter((r) => r.missing.length > 0);
+  const none = cov.rows.filter((r) => r.found === 0).length;
+  const head =
+    short.length === 0
+      ? `Every one of the ${cov.rows.length} shell screens has all its captures at ${cov.resolution}.`
+      : `**${short.length} of ${cov.rows.length} shell screens are short of captures at ${cov.resolution}** (${none} with none). A report: the job is report-only.`;
+  return [
+    `### Shell screens at ${cov.resolution}`,
+    '',
+    head,
+    '',
+    '| screen | captures | missing |',
+    '|---|---|---|',
+    ...cov.rows.map((r) => `| ${r.screen} | ${r.found} of ${r.want} | ${r.missing.join(', ')} |`),
+    '',
+    ...(cov.unlisted.length > 0 ? [`Captured but under no screen in the list: ${cov.unlisted.join(', ')}.`, ''] : []),
+  ].join('\n');
+}
+
 /** The page. `thumbOf(shot)` returns a data URI, or null for a capture that could not be decoded. */
 export function renderIndex(shots, thumbOf) {
   const body = [];
@@ -153,7 +195,7 @@ function main(argv) {
   const flags = Object.fromEntries(argv.filter((a) => a.startsWith('--')).map((a) => { const [k, v] = a.slice(2).split('='); return [k, v ?? true]; }));
   const dir = argv.find((a) => !a.startsWith('--'));
   if (!dir) {
-    console.error('usage: node tools/ci/ui-shots-index.mjs <dir> [--out=<file>] [--thumb=360] [--summary]');
+    console.error('usage: node tools/ci/ui-shots-index.mjs <dir> [--out=<file>] [--thumb=360] [--summary] [--screens=<json>]');
     return 2;
   }
   const width = flags.thumb === undefined ? DEFAULT_THUMB_WIDTH : Number(flags.thumb);
@@ -162,7 +204,16 @@ function main(argv) {
   const shots = buildIndex(dir, out, width);
   console.error(`ui-shots-index: ${shots.length} captures -> ${out}`);
   if (flags.summary) process.stdout.write(summaryMarkdown(shots));
+  if (typeof flags.screens === 'string') {
+    let list = null;
+    try {
+      list = JSON.parse(readFileSync(flags.screens, 'utf8'));
+    } catch (err) {
+      process.stdout.write(`### Shell screens\n\nThe screen list ${flags.screens} could not be read (${String(err).split('\n')[0]}): no count this run.\n`);
+    }
+    if (list) process.stdout.write(`\n${coverageMarkdown(screenCoverage(shots, list))}`);
+  }
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));

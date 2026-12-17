@@ -82,13 +82,23 @@
 // and `briefing_video` join `MISSION_TEXT_KEYS` in tools/src/sim_epoch.test.ts, so a copy-only rewrite of one no longer moves the record. No
 // code in packages/sim reads any of the four, and no data, pin, `tuning.ts` export or snapshot row changed: every world plays byte for byte as
 // before, so only the fingerprint follows the narrower pin (2506141809 -> 3898997058, on top of the turret pin above) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
-// Epoch 8, fingerprint 221267046: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Epoch 9, fingerprint 1549154604: GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2, the lead's accepted drift). A plain group order that mixes vehicles and infantry seats its first
+// infantry rank two rows behind the last vehicle rank, not one. It moved the golden pins whose world issues such an order: the flat hash (1258746094 to 1814294766), the relief hash
+// (1483138559 to 1991697919), SETUP_WORLD_PIN (3355883270 to 1879947014) and the snapshot witness's tick-500 read (636250187 to 2028762725); ECONOMY_PIN and FORMATION_WORLD_PIN did not
+// move, and no `tuning.ts` export, snapshot row or data file moved. A deliberate change to what a recorded order does, so a save made under epoch 8 would resume into a different game:
+// the epoch moves, as at epoch 7. It takes the epoch after the one the last promotion shipped (8); if another sim change lands on 9 first, whichever lands second recomputes
+// the fingerprint under 9 with a line here, and does not bump again.
+// Epoch 9, fingerprint 2328121301: this PR merged dev's `TURRET_WORLD_PIN` (GH-1889 T2) into its pin list. The pin did not move under the gap of 2 (no turret world seats a mixed group), so the epoch stays 9
+// and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
+// Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
+// and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
+// Epoch 9, fingerprint 621846358: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
 // Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
 // both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
-// waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line. A mid-mission save of that
-// mission from an older build would resume into other rules, so the epoch moves; it shares epoch 8 with GH-2206 (one bump per promotion, the lead, 14 Dec). No golden pin, `tuning.ts` export or snapshot row moved;
-// the fingerprint follows the content pin alone (186452421 -> 2612166391 on its own; 3320621597 merged over GH-2076's text; 1945305234 merged over GH-2226's rules file, 2793779568; 2594385747 merged over GH-1889 T2's pin world, 2506141809; 221267046 under GH-2236's pin, which strips display-only lines, 3898997058).
-// NOTE: v0.138.0 shipped epoch 8 without this change; whether it takes epoch 9 is the factory manager's call (PR 2090).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 221267046 } as const;
+// waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line.
+// v0.138.0 shipped epoch 8 without it, so a Tel Marum III save from that build would resume into other rules: it shares epoch 9 with
+// GH-1360 S5b (one bump per promotion, the lead, 14 Dec). No golden pin, `tuning.ts` export or snapshot row moved; the fingerprint
+// follows the content pin alone (3782599610 -> 621846358 merged over this tree).
+export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 621846358 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

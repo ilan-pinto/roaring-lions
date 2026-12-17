@@ -13,7 +13,7 @@ import { fx, MED_TO_WOUNDED, type Command } from '@lions/sim';
 import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import {
   CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, SEEDS_DEFAULT,
-  MEDIC_STATION_BACK_TILES, MEDIC_STATION_SLACK_TILES, RESCUE_BUY_DEFAULT, RESCUE_FRONT_MARGIN_TILES, RESCUE_RESERVE_SECONDS, RESCUE_SAFE_TILES, reserveOf, candidateMaps, cellName, centroid, economySelfCheck, forceMixOf, humanHeldOf, layoutOf, loneSurvivorOf, main, marchersOf, order, parseArrangements, parsePair, planRescueBuy, planRound, play,
+  MEDIC_STATION_BACK_TILES, MEDIC_STATION_SLACK_TILES, RESCUE_BUY_DEFAULT, RESCUE_FRONT_MARGIN_TILES, RESCUE_RESERVE_SECONDS, RESCUE_SAFE_TILES, reserveOf, candidateMaps, cellName, centroid, economySelfCheck, forceMixOf, humanHeldOf, layoutOf, loneSurvivorOf, main, marchersOf, order, parseArrangements, parsePair, perSeedOverridesOf, planRescueBuy, planRound, play,
   rescueRound, reading, roomConfig, seedOf, selfCheck, tally, withOverrides, world, finish, bothAirLost, type Played, type PlayFn,
   TUNNEL_CELLS, playTunnelCells, tunnelSelfCheck, withoutVersusRoutes,
 } from './versus-probe';
@@ -342,10 +342,13 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for GH-1807 (the plain group order's origin is the tile that holds the members' mean position): seeds 0 and 1 still play the same game under both tables (side 1 at 3500 and 2440
     // now, the group orders reshuffled them) and seedOf(2) = 16838 is still the first that differs, the same winner, side 0 by annihilation: at 1720 ticks under the room's table, at 1380 under the
     // single-player one. Were 1980 / 2160.
-    const seed = seedOf(2);
-    expect(seed).toBe(16838);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1720 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 1380 });
+    // Re-read for GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: a mixed group order dresses one row deeper): seedOf(2) = 16838 now plays the SAME game under both tables (side 0 at 2180) and
+    // seedOf(0) = 1000 is the first of seeds 0-23 that differs again, the same winner, side 1 by annihilation: at 2780 ticks under the room's table, at 3100 under the single-player one
+    // (seed 1 differs too, at 2200 / 1960). Were seedOf(2): 1720 / 1380.
+    const seed = seedOf(0);
+    expect(seed).toBe(1000);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 2780 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3100 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
@@ -700,12 +703,23 @@ describe('seed sets, one tunnel cell and per-seed files (GH-859 P1b Task 7, the 
     expect(fileOf(['--formation=attack', '--formation-end=friendly']).formation).toEqual({ id: 'attack', ends: [true, false], looseAir: 'separate' });
     expect(fileOf(['--formation=attack', '--formation-end=hostile']).formation).toEqual({ id: 'attack', ends: [false, true], looseAir: 'separate' });
     expect(fileOf(['--formation=attack']).formation).toEqual({ id: 'attack', ends: [true, true] });
-    expect(fileOf([]).formation).toBeNull();
+    const plain = fileOf([]);
+    expect(plain.formation).toBeNull();
+    // GH-2294: a run with none of the override flags records four nulls, which the S4 gate pairs with an old file.
+    expect(plain.overrides).toEqual({ start: null, popCap: null, rateScalePercent: null, rescueBuy: null });
     // The reader keeps the mark and refuses a value it does not know.
     const raw = { schema: PER_SEED_SCHEMA, seedFrom: 0, seeds: 0, rules: 'room', capSeconds: 600, cells: [] };
     expect(parsePerSeed({ ...raw, formation: { id: 'attack', ends: [true, false], looseAir: 'separate' } }, 'x').file.formation).toEqual({ id: 'attack', ends: [true, false], looseAir: 'separate' });
     expect(parsePerSeed({ ...raw, formation: { id: 'attack', ends: [true, false], looseAir: 'plain' } }, 'x').faults.join('\n')).toContain('looseAir');
   }, FULL_GAMES_TIMEOUT_MS);
+
+  it('records each override flag as given and null when it was not (GH-2294, M-6), field by field', () => {
+    expect(perSeedOverridesOf({}, undefined)).toEqual({ start: null, popCap: null, rateScalePercent: null, rescueBuy: null });
+    expect(perSeedOverridesOf({ start: [2400, 3840] }, undefined)).toEqual({ start: [2400, 3840], popCap: null, rateScalePercent: null, rescueBuy: null });
+    expect(perSeedOverridesOf({ popCap: [60, 80] }, undefined)).toEqual({ start: null, popCap: [60, 80], rateScalePercent: null, rescueBuy: null });
+    expect(perSeedOverridesOf({ rateScalePercent: 0 }, undefined)).toEqual({ start: null, popCap: null, rateScalePercent: 0, rescueBuy: null });
+    expect(perSeedOverridesOf({}, 'opening')).toEqual({ start: null, popCap: null, rateScalePercent: null, rescueBuy: 'opening' });
+  });
 
   it('--per-seed writes one row per seed per cell, each the game the probe played', () => {
     quiet();

@@ -66,17 +66,20 @@ export const lcg = (seed: number): (() => number) => {
 };
 
 /** The relay's side of `create-public`, as the contract describes it. `lose` makes the answer to the Nth create vanish AFTER the room is made. */
-export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: boolean; badRequest?: boolean; serverError?: number } = {}) {
+export function fakeRooms(opts: { hangConflictJson?: boolean; loseFirstAnswer?: boolean; foreignFirst?: boolean; badRequest?: boolean; serverError?: number } = {}) {
   const made = new Map<string, CreatePublicBody>();
   const requests: { code: string; body: CreatePublicBody }[] = [];
   let lost = false;
   let unreachable = false;
   let hangState = false;
   let hangCreate = false;
+  let createCalls = 0;
   let beforeCreate: (() => Promise<void>) | null = null;
   let beforeState: (() => Promise<void>) | null = null;
   let everyRoom: Partial<{ started: boolean; over: boolean }> = {};
   const stateCalls: string[] = [];
+  /** Resolved at the next `/state` call, in the same synchronous step as the push (GH-2635: a signal, not a count of turns). */
+  const stateWaiters: (() => void)[] = [];
   const pub = new Map<string, Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>>();
   let foreign = opts.foreignFirst === true;
   let errors = opts.serverError ?? 0;
@@ -86,6 +89,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
       async fetch(req: Request): Promise<Response> {
         if (new URL(req.url).pathname === '/state') {
           stateCalls.push(id as string);
+          for (const w of stateWaiters.splice(0)) w();
           if (unreachable) throw new Error('network: room unreachable');
           if (hangState) return new Promise<Response>(() => undefined);
           if (beforeState !== null) await beforeState();
@@ -93,10 +97,12 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
           if (room === undefined) return new Response('no room', { status: 404 });
           return Response.json({ status: 'waiting', seats: 2, public: { offerId: room.offerId, started: false, over: false, missing: [], left: [], ...everyRoom, ...pub.get(id as string) } });
         }
+        createCalls++;
         if (hangCreate) return new Promise<Response>(() => undefined);
         if (beforeCreate !== null) await beforeCreate();
         const body = (await req.json()) as CreatePublicBody;
         requests.push({ code: id as string, body });
+        if (opts.hangConflictJson === true) return new Response(new ReadableStream({ start() { /* never closes */ } }), { status: 409 });   // headers now, body never
         if (opts.badRequest === true) return new Response('bad', { status: 400 });
         if (errors > 0) { errors--; return new Response('boom', { status: 503 }); }
         if (foreign) { foreign = false; return Response.json({ offerId: 'someone-elses' }, { status: 409 }); }
@@ -108,7 +114,35 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
       },
     }),
   };
-  return { ns, made, requests, stateCalls, setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; }, setBeforeState: (fn: (() => Promise<void>) | null): void => { beforeState = fn; } };
+  return { ns, made, requests, stateCalls, createCalls: (): number => createCalls, nextState: (): Promise<void> => new Promise<void>((r) => { stateWaiters.push(r); }), setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; }, setBeforeState: (fn: (() => Promise<void>) | null): void => { beforeState = fn; } };
+}
+
+const realSetImmediate = globalThis.setImmediate;
+const realNow = process.hrtime.bigint;
+
+/** GH-2692: a wait for an EVENT, bounded by wall time, never a count of event-loop turns (200 turns ran out first on a slow CI
+ *  shard, and the fake clock then fired before the event). It polls between macrotasks with the real `setImmediate` and
+ *  measures with the real `process.hrtime.bigint`, both captured when this module loads, before any test can call
+ *  `vi.useFakeTimers()` (whose defaults fake both, `node:timers` included), so it works inside any fake-timer block and
+ *  never moves the fake clock.
+ *  Throws, naming `what`, once `ms` of wall time pass without the event; the 4 s default is under vitest's 5 s test timeout,
+ *  so the named error, not a bare timeout, is what a red run shows. */
+export async function within<T>(p: Promise<T>, what: string, ms = 4_000): Promise<T> {
+  let settled: { ok: true; value: T } | { ok: false; error: unknown } | null = null;
+  p.then((value) => { settled = { ok: true, value }; }, (error: unknown) => { settled = { ok: false, error }; });
+  await until(() => settled !== null, what, ms);
+  const s = settled as unknown as { ok: true; value: T } | { ok: false; error: unknown };
+  if (!s.ok) throw s.error;
+  return s.value;
+}
+
+/** `within` for a condition rather than a promise: resolves once `cond()` holds, polled between real macrotasks. */
+export async function until(cond: () => boolean, what: string, ms = 4_000): Promise<void> {
+  const end = realNow() + BigInt(ms) * 1_000_000n;
+  while (!cond()) {
+    if (realNow() > end) throw new Error(`${what}: not within ${ms} ms of wall time`);
+    await new Promise((r) => realSetImmediate(r));
+  }
 }
 
 export const T0 = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -143,10 +177,10 @@ export async function cookieFor(db: D1Like, memberId: string, now: number): Prom
   return `${SESSION_COOKIE}=${s.token}`;
 }
 
-export interface JoinOpts { sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
+export interface JoinOpts { sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; netPrev?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
 
 /** One whole object under test: a real `Matchmaker` over a SQLite storage, a real ACCOUNTS schema, a fake relay and a hand-driven clock. */
-export async function makeQueue(o: { signRequeue?: MatchmakerOptions['signRequeue']; db?: D1Like; rooms?: ReturnType<typeof fakeRooms>; seed?: number; ticketSecret?: string; flag?: string; env?: Partial<Env> } = {}) {
+export async function makeQueue(o: { wall?: () => number; signRequeue?: MatchmakerOptions['signRequeue']; db?: D1Like; rooms?: ReturnType<typeof fakeRooms>; seed?: number; ticketSecret?: string; flag?: string; env?: Partial<Env> } = {}) {
   const db = o.db ?? openTestD1({ dir: ACCOUNTS_MIGRATIONS });
   const rooms = o.rooms ?? fakeRooms();
   const state = new QueueState();
@@ -155,7 +189,7 @@ export async function makeQueue(o: { signRequeue?: MatchmakerOptions['signRequeu
   const secret = o.ticketSecret ?? 'test-ticket-secret';
   const env = { ACCOUNTS: db, TICKET_SECRET: secret, ROOMS: rooms.ns, ...o.env } as unknown as Env;
   const opts: MatchmakerOptions = {
-    now: () => clock.t, random: lcg(o.seed ?? 7), ...(o.signRequeue === undefined ? {} : { signRequeue: o.signRequeue }),
+    now: () => clock.t, random: lcg(o.seed ?? 7), ...(o.wall === undefined ? {} : { wall: o.wall }), ...(o.signRequeue === undefined ? {} : { signRequeue: o.signRequeue }),
     setTimer: (fn, ms) => { const t = { fn, at: clock.t + ms }; timers.push(t); return t; },
     clearTimer: (h) => { const i = timers.indexOf(h as { fn: () => void; at: number }); if (i >= 0) timers.splice(i, 1); },
   };
@@ -167,7 +201,7 @@ export async function makeQueue(o: { signRequeue?: MatchmakerOptions['signRequeu
     if ((await db.prepare('SELECT 1 AS x FROM member WHERE id = ?1').bind(`member-${who}`).first()) === null) await seedMember(db, who, { tester: j.tester !== false, ...(j.wins === undefined ? {} : { wins: j.wins }) });
     const id = `member-${who}`;
     const head: QueueHead = {
-      memberId: id, netKey: j.net ?? `net-${who}`, band: j.band ?? 0, newcomer: j.newcomer ?? false,
+      memberId: id, netKey: j.net ?? `net-${who}`, ...(j.netPrev === undefined ? {} : { netPrev: j.netPrev }), band: j.band ?? 0, newcomer: j.newcomer ?? false,
       member: { memberId: id, publicId: `PUB${String(who).padStart(5, '0')}`, name: `Name ${who}`, showRecord: true, record: { won: 0, lost: 0, drawn: 0 } },
     };
     const ws = new FakeSocket();

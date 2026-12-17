@@ -32,7 +32,7 @@
 import { decideCreditSpend, emptyAccount, isPick, type BrigadeAccount, type CreditSpendAsk } from '@lions/economy';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { budgetedOp } from './budget';
-import { mirrorBrigade, mirrorWrite, readCampaign, seedWrite, storedBrigade } from './campaign';
+import { mirrorBrigade, mirrorWrite, readCampaign, seedWrite, storedBrigade, storedLedger } from './campaign';
 import { asRoar, readWallet, walletGuard } from './coin';
 import { creditWrite, creditsViewOf, type BrigadeRow, type BrigadeState } from './credit';
 import { readOrSeed } from './credit-migrate';
@@ -109,7 +109,7 @@ export async function creditSpend(ctx: AccountCtx): Promise<Response> {
     if (held === null) throw new OpReject(409, UNMIGRATED);
     const { row, seed } = held;
     const base = seed?.base ?? storedBrigade(camp);
-    const decided = decideCreditSpend(accountOfRow(row), roar, camp?.body.ledger ?? {}, ask);
+    const decided = decideCreditSpend(accountOfRow(row), roar, storedLedger(camp), ask);
     if (!decided.ok) {
       const refused = { error: 'refused', reason: decided.reason, credits: creditsViewOf(row, row.revision) };
       if (seed === null) throw new OpReject(409, refused);
