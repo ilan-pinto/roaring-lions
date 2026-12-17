@@ -1996,7 +1996,11 @@ const ledQH2 = run(
     for (let when = 2; when <= 300; when += 2) at(when, () => pic.update());
     for (let when = 40; when <= 300; when += 5)
       at(when, () => {
-        const hunters = [...foot, ...at_].filter((i) => sim.state.alive[i] === 1);
+        // GH-2649: with the foot all down, the Namer and the Eitan hunt the road's threats in their place (the Lavi stays at the gate: sent too,
+        // the gate is never held its 180 s on Easier+relief seed 5). With a turret that traverses (GH-1889) the foot are gone by 100 s there,
+        // a Kornet holds the engineers at the start line until 200 s, and the valley cells kill them on the road up.
+        const footLeft = [...foot, ...at_].filter((i) => sim.state.alive[i] === 1);
+        const hunters = footLeft.length > 0 ? footLeft : [...namer, ...armour].filter((i) => sim.state.alive[i] === 1);
         const threats = roadThreats().sort((p, q) => (p.x - 12) ** 2 + (p.y - 30) ** 2 - ((q.x - 12) ** 2 + (q.y - 30) ** 2));
         if (threats.length && hunters.length) sim.queueCommand({ kind: 'attackMove', ids: hunters, ...M(threats[0].x, threats[0].y) });
         for (const m of mortar)
