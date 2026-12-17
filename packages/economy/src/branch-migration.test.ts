@@ -10,14 +10,16 @@ import { branchedTable, units, type UpgradableUnit } from '@lions/data';
 import { ACCOUNT_VERSION, ACCOUNT_VERSION_BRANCHED, migrateAccount } from './brigade';
 import { ROAR_VERSION, ROAR_VERSION_BRANCHED, migrateRoar, resetFree } from './wallet';
 
-/** The shipped roster's branched table AS IT WILL BE once `BRANCHES_OPEN` opens (the shipped default is closed, and its
- *  table empty: `branch-switch.test.ts` holds that build to dev). */
+/** The shipped roster's branched table AS IT IS with `BRANCHES_OPEN` open (shipped open since GH-2682; while it was closed, its
+ *  table was empty: `branch-switch.test.ts` holds that build to dev). */
 const OPEN = branchedTable(Object.values(units) as unknown as UpgradableUnit[]);
 
 describe('the account: version 1 and 2 saves migrate to version 3 (literal old saves)', () => {
-  it('version numbers, as literals: dev\'s while the switch is closed, the branched ones once it opens', () => {
-    expect(ACCOUNT_VERSION).toBe(2);
-    expect(ROAR_VERSION).toBe(1);
+  // GH-2682: the switch ships open, so this build writes the branched versions (the closed build's 2 and 1 are pinned in
+  // branch-switch.test.ts, which keeps the closed world under a mock).
+  it('version numbers, as literals: the switch is open, so this build writes the branched ones', () => {
+    expect(ACCOUNT_VERSION).toBe(3);
+    expect(ROAR_VERSION).toBe(2);
     expect(ACCOUNT_VERSION_BRANCHED).toBe(3);
     expect(ROAR_VERSION_BRANCHED).toBe(2);
   });

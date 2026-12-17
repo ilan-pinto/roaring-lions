@@ -1,11 +1,15 @@
 /**
- * GH-1384, the member's Switch and Return with the branch switch as shipped (closed): the two routes are not in the table, so a request
+ * GH-1384, the member's Switch and Return with the branch switch closed (mocked; it ships open since GH-2682): the two routes are not in the table, so a request
  * answers as any unknown route, and nothing is read or written. `branch-move.test.ts` holds the switch open.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_ROUTES } from './routes';
 import { accountHarness, seedWalletMember } from './test-kit';
+
+// GH-2682: the switch ships OPEN; this file keeps the CLOSED world under test (the world the one-way guard, C10, and
+// any rollback design would return to), by the same `vi.mock` the open files use. Hoisted above the imports.
+vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: false }));
 
 const T0 = 20_000 * 86_400_000 + 3_600_000;
 

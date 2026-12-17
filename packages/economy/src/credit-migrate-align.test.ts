@@ -1,7 +1,7 @@
 /**
  * GH-1680 C9, hole 3 in the migrate: where both the seeded account and the coin wallet hold a branched tier, the seeded pick
  * is the WALLET's branch (`alignPicks`, applied by `migrateCredits` when it is given the wallet). Oracles are literals over an
- * inline branched table (`rifles.armour` forks at tier 3), never the shipped one, which is empty while `BRANCHES_OPEN` is false.
+ * inline branched table (`rifles.armour` forks at tier 3), never the shipped one (empty while `BRANCHES_OPEN` was false, and the roster's own since GH-2682).
  */
 import { describe, expect, it } from 'vitest';
 import type { BranchedTable } from './branches';
@@ -48,7 +48,7 @@ describe('migrateCredits with the wallet (GH-1680 C9)', () => {
     expect(m.state.legacy).toEqual({ rifles: { armour: true } });
   });
 
-  it('with no wallet, or an empty table (the shipped closed switch), it is the C6 migrate: no `aligned`', () => {
+  it('with no wallet, or an empty table (as with the switch closed), it is the C6 migrate: no `aligned`', () => {
     const none = migrateCredits(raw, {}, PRICES, [], BRANCHED);
     expect(none.state.picks).toEqual({ rifles: { armour: 1 } });
     expect(none.detail).not.toHaveProperty('aligned');

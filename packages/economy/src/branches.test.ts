@@ -1,5 +1,5 @@
-// GH-2380: branches.ts on its own inline table. `shippedBranched()` is empty while BRANCHES_OPEN is false, so a test
-// on it would drive none of these rules; this one names one unit with one branched track at tier 3. Every oracle is a
+// GH-2380: branches.ts on its own inline table. `shippedBranched()` was empty while BRANCHES_OPEN was false (it
+// ships open since GH-2682, but the table changes with the roster), so a test on it would pin the roster, not these rules; this one names one unit with one branched track at tier 3. Every oracle is a
 // literal object compared with toStrictEqual, so an extra key (an `undefined` one included) fails.
 import { describe, expect, it } from 'vitest';
 import { accountPick, migrateLegacy, migratePicks, settleAccountPicks, settleEntitlement, type BranchedTable } from './branches';

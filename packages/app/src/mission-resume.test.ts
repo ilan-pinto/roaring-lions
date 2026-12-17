@@ -62,7 +62,8 @@ describe('the start inputs', () => {
     // GH-1384: a pick that is not 1 or 2 is refused once branching is open (`true`); closed, picks are ignored as dev ignores them.
     const badPicks = { ...good, picks: { mbt_lavi: { firepower: 3 } } };
     expect(parseStartInputs(badPicks, true)).toBeNull();
-    expect(parseStartInputs(badPicks)?.picks).toEqual({});
+    expect(parseStartInputs(badPicks, false)?.picks).toEqual({});
+    expect(parseStartInputs(badPicks), 'GH-2682: shipped open, the default refuses it too').toBeNull();
     expect(parseStartInputs(null)).toBeNull();
   });
 
@@ -73,9 +74,11 @@ describe('the start inputs', () => {
     const before = { ledger: { 'campaign.mission_results': {} }, tiers: { mbt_lavi: { firepower: 3 } }, unlocks: [], deploy: null };
     expect(parseStartInputs(before, true)).toBeNull();
     expect(parseStartInputs({ ...before, picks: { mbt_lavi: { firepower: 1 } } }, true)?.picks).toEqual({ mbt_lavi: { firepower: 1 } });
-    expect(parseStartInputs(before)).toEqual({ ...before, picks: {} });
-    // and closed, what is written is dev's record: no `picks` key
-    expect(Object.keys(startInputsJson({ ledger: {}, tiers: {}, picks: { mbt_lavi: { firepower: 2 } }, unlocks: [], deploy: null }) as object)).toEqual(['ledger', 'tiers', 'unlocks', 'deploy']);
+    expect(parseStartInputs(before, false)).toEqual({ ...before, picks: {} });
+    // GH-2682: shipped open, the default refuses a record from before branched tiers (that mission restarts rather than
+    // resuming on stats it never had), and what is written carries the picks.
+    expect(parseStartInputs(before)).toBeNull();
+    expect(Object.keys(startInputsJson({ ledger: {}, tiers: {}, picks: { mbt_lavi: { firepower: 2 } }, unlocks: [], deploy: null }) as object)).toEqual(['ledger', 'tiers', 'picks', 'unlocks', 'deploy']);
   });
 });
 

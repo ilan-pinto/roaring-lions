@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// GH-1994 (GH-1384 slice 3): the split corner star on a unit's icon, shipped OFF. Design 2026-11-17 section 3.3 and the lead's Q5: a split corner star, not a tick and
+// GH-1994 (GH-1384 slice 3): the split corner star on a unit's icon (shipped OFF until GH-2682 opened the switch). Design 2026-11-17 section 3.3 and the lead's Q5: a split corner star, not a tick and
 // not text. Oracles are LITERALS: the no-branch strings below were captured from `kitIconSignHtml`, `kitIconSignDecorHtml` and `withKitSign` on dev BEFORE this
 // change, so a drift in the plain sign is seen, and the star geometry is checked against numbers written here, not recomputed from the code under test.
 import { describe, expect, it } from 'vitest';
@@ -124,11 +124,14 @@ describe('the accessible name: kit.level.branch, "{level}, {branches}"', () => {
   });
 });
 
-describe('KitSummary.branches, filled from the picks, shipped OFF', () => {
+describe('KitSummary.branches, filled from the picks', () => {
   const picks = { firepower: 1 as const };
-  it('is empty for every account while BRANCHES_OPEN is false (the production default), even with all of a branched track owned and picked', () => {
-    expect(kitSummary(lavi, ALL3, picks).branches).toEqual([]);
-    expect(kitSummary(lavi, ALL3, picks, ALL3).branches).toEqual([]);
+  it('is empty for every account with the switch closed (passed false), even with all of a branched track owned and picked', () => {
+    expect(kitSummary(lavi, ALL3, picks, undefined, false).branches).toEqual([]);
+    expect(kitSummary(lavi, ALL3, picks, ALL3, false).branches).toEqual([]);
+  });
+  it('as shipped (open since GH-2682), the default answers the picked branch', () => {
+    expect(kitSummary(lavi, ALL3, { firepower: 1 }, ALL3).branches).toEqual([B1]);
   });
   it('with the switch open: one entry per branched track owned at its last tier, with the picked branch\'s label key', () => {
     expect(kitSummary(lavi, ALL3, { firepower: 1 }, ALL3, true).branches).toEqual([B1]);
