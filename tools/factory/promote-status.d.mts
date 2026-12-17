@@ -8,7 +8,7 @@ export function workLabelsOf(labels: readonly string[]): string[];
 export const GITHUB_TRIES: number;
 export const GITHUB_MAX_WAIT_MS: number;
 export function retryDelayMs(status: number, headers: { get(name: string): string | null }, attempt: number, nowMs: number): number | null;
-export function github(method: string, path: string, token: string, body?: unknown): Promise<any>;
+export function github(method: string, path: string, token: string, body?: unknown): Promise<unknown>;
 export function removeLabel(repo: string, issue: number, label: string, token: string): Promise<void>;
 export function prNumbersOf(subjects: readonly string[]): number[];
 export function stripCode(body: string | null | undefined): string;
