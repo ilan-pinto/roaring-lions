@@ -161,6 +161,12 @@ export class Matchmaker {
     return out;
   }
   private save(e: Entry): void { try { e.ws.serializeAttachment(e.att); } catch { /* gone */ } }
+  /** GH-2668: an entry the CLIENT took away while it held an open offer (a close, an error, a `leave`, a socket over its budget or
+   *  sending junk) dodged the offer. It takes no cooldown (leaving at `found` is not penalised), but it gets no wait back: `at` is now,
+   *  which voids every waiting token issued before. A socket the object closed itself was disowned first (`shut`), so it is not here. */
+  private dodged(att: Att | null, now: number): void {
+    if (att?.offer !== undefined) this.store.voidWait(att.h, now);
+  }
   private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
     send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }) });
     shut(e.ws, 1000, reason);
@@ -176,12 +182,12 @@ export class Matchmaker {
     e.att.tokens = Math.min(QUEUE_LIMITS.burst, e.att.tokens + (now - e.att.tokenAt) / QUEUE_LIMITS.refillMs);
     e.att.tokenAt = now;
     e.att.msgs++;
-    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.closeWith(e, 'rate'); await this.settleSoon(); return; }
+    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.dodged(e.att, now); this.closeWith(e, 'rate'); await this.settleSoon(); return; }
     e.att.tokens -= 1;
     this.save(e);
-    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.dodged(e.att, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
     const msg = parseClientMsg(text);
-    if (msg === null) { this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    if (msg === null) { this.dodged(e.att, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
     switch (msg.t) {
       case 'join': await this.join(e, msg, now); return;
       case 'accept':
@@ -189,14 +195,16 @@ export class Matchmaker {
         await this.settleSoon();
         return;
       case 'decline': await this.decline(e, now); return;
-      case 'leave': shut(e.ws, 1000, 'left'); await this.settleSoon(); return;
+      case 'leave': this.dodged(e.att, now); shut(e.ws, 1000, 'left'); await this.settleSoon(); return;
     }
   }
   async webSocketClose(ws: WebSocket): Promise<void> {
+    this.dodged(attachmentOf(ws), this.nowFn());
     shut(ws, 1000, 'closed');
     await this.settleSoon();
   }
   async webSocketError(ws: WebSocket): Promise<void> {
+    this.dodged(attachmentOf(ws), this.nowFn());
     shut(ws, 1011, 'error');
     await this.settleSoon();
   }
@@ -244,8 +252,13 @@ export class Matchmaker {
     // Hardening (GH-2234 review): a mint for this member may have begun, or a room been recorded, during the awaits above.
     if (this.minting.has(e.att.h) || this.store.busyOffer(e.att.h, now) !== null) { this.closeWith(e, 'busy'); return; }
     if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
-    // One live entry per member: a second join replaces the first.
-    for (const o of others) if (o.att.h === e.att.h) { if (o.att.offer !== undefined) this.cancelOffer(o.att.offer.id, o.ws); this.closeWith(o, 'replaced'); }
+    // One live entry per member: a second join replaces the first. Replacing an entry that holds an open offer is a dodge (GH-2668):
+    // no wait back for the new entry, and none later from any waiting token issued before now (the one signed above included).
+    for (const o of others) {
+      if (o.att.h !== e.att.h) continue;
+      if (o.att.offer !== undefined) { this.cancelOffer(o.att.offer.id, o.ws); this.dodged(o.att, now); at = now; waitToken = undefined; }
+      this.closeWith(o, 'replaced');
+    }
     const last = lastRoom?.opponent;
     e.att.q = { build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
     this.save(e);
