@@ -130,9 +130,9 @@ describe('disagreements reads each way a declaration and its module can part (GH
     });
     expect(disagreements('/t/a.d.mts', read)).toEqual([]);
   });
-  it('names a declared value the module no longer exports (the stale isEntry)', () => {
-    const read = tree({ '/t/a.d.mts': 'export function main(): void;\nexport function isEntry(u: string, a?: string): boolean;\n', '/t/a.mjs': 'export function main() {}\n' });
-    expect(disagreements('/t/a.d.mts', read)).toEqual(['/t/a.d.mts: declares isEntry, which the module does not export']);
+  it('names a declared value the module no longer exports (like the stale gates-aggregate helper)', () => {
+    const read = tree({ '/t/a.d.mts': 'export function main(): void;\nexport function entryTest(u: string, a?: string): boolean;\n', '/t/a.mjs': 'export function main() {}\n' });
+    expect(disagreements('/t/a.d.mts', read)).toEqual(['/t/a.d.mts: declares entryTest, which the module does not export']);
   });
   it('names an exported value the declaration leaves out', () => {
     const read = tree({ '/t/a.d.mts': 'export const A: number;\n', '/t/a.mjs': 'export const A = 1, B = 2;\nexport async function go() {}\n' });
