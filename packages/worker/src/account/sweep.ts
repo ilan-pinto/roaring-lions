@@ -228,15 +228,34 @@ async function scanTombstones(
   let cursor: string | undefined = mark.from;
   /** The last key judged on the first page by an earlier run (GH-2310): that page's keys up to it are skipped. */
   let after: string | undefined = mark.after;
+  /** GH-2592: KV refused the saved cursor, so this run listed from the start instead, and `save` must not leave that cursor behind. */
+  let refused = false;
   // GH-2275 (the re-review's B1): the scan reads on when the queue is full. A member it has no room to queue has its tombstone re-put
   // with a fresh `TOMB_TTL_S` and its page is passed: the listing comes back to it at its next wrap, inside those 90 days on a listing
   // the scan wraps in 45 runs or fewer (the wrap limit, `accountCron`). So a full queue (stuck members and the ones waiting on them) no
   // longer stops the scan reaching an owed tombstone further down the listing.
   for (let read = 0; read < RECONCILE_PAGES && acted < RECONCILE_PER_RUN; read++) {
-    const page = await kv.list({ prefix: 'tomb:', cursor, limit: LIST_PAGE });
+    let page: Awaited<ReturnType<KVLike['list']>>;
+    try {
+      page = await kv.list({ prefix: 'tomb:', cursor, limit: LIST_PAGE });
+    } catch (err) {
+      // GH-2592: a SAVED cursor KV will not take (one past its life: a mark reuses a page's start cursor two days on, or one an older
+      // build wrote) is dropped, and the run lists from the start: a re-read of pages, never a skipped one. Rethrown, every run threw
+      // on the same cursor until its 7-day expiry. Any other failed list (a later page, or the listing's start) still fails the scan.
+      // The run is still RED (the security review of this change): the pages read now are saved, but a cursor refused on EVERY run
+      // would keep the scan near the listing's start, past the wrap limit, so it must not pass as a healthy run.
+      if (read > 0 || cursor === undefined) throw err;
+      fail(new Error(`account cron: KV refused the saved tombstone cursor (${err instanceof Error ? err.name : typeof err}); listed from the start (GH-2592)`));
+      refused = true;
+      cursor = undefined;
+      after = undefined;
+      page = await kv.list({ prefix: 'tomb:', cursor, limit: LIST_PAGE });
+    }
     const skip = after;
     after = undefined;
-    // `tomb:` keys are `'tomb:' + id_hash`, hex, so JavaScript's string order is KV's byte order here.
+    // `tomb:` keys are `'tomb:' + id_hash`, and `id_hash` is LOWERCASE HEX (`sha256Hex`, member.ts), so every key is ASCII. JavaScript
+    // compares UTF-16 code units and KV orders keys by their UTF-8 bytes; the two orders agree on every ASCII string (they part only
+    // past U+D7FF), so `k.name > skip` is KV's own order here. A key of another alphabet would need a byte comparison.
     const keys = skip === undefined ? page.keys : page.keys.filter((k) => k.name > skip);
     const hashes = keys.map((k) => k.name.slice('tomb:'.length));
     const ids: string[] = [];
@@ -247,11 +266,11 @@ async function scanTombstones(
       // ONE bound variable whatever the page's width (D1 allows 100 a statement): the keys as a JSON array, read back by `json_each`.
       // `id_hash` is UNIQUE, so each key is one index probe.
       const found = await db
-        .prepare('SELECT id, id_hash, last_seen_day FROM member WHERE id_hash IN (SELECT value FROM json_each(?1)) ORDER BY id_hash')
+        .prepare('SELECT id, id_hash, last_seen_day FROM member WHERE id_hash IN (SELECT value FROM json_each(?1))')
         .bind(JSON.stringify(hashes))
         .all<{ id: string; id_hash: string; last_seen_day: number }>();
-      // In LISTING order, not the select's: the mark below is a place on the listing, so every member before it must be one the scan has
-      // judged. (SQLite's `ORDER BY id_hash` agrees with KV's byte order for hex keys; this does not rely on it.)
+      // In LISTING order, which the select does not promise (GH-2592: it has no `ORDER BY`, as this sort makes one redundant): the mark
+      // below is a place on the listing, so every member before it must be one the scan has judged.
       const rows = [...found.results].sort((a, b) => (place.get(a.id_hash) ?? 0) - (place.get(b.id_hash) ?? 0));
       for (const [i, m] of rows.entries()) {
         if (known.has(m.id)) {
@@ -300,6 +319,9 @@ async function scanTombstones(
             }
           }
         } catch (err) {
+          // GH-2592: a tombstone the scan could not read (or prune) was not judged, so its page is not passed: the id is never settled,
+          // and the cursor stays to read it again, as a refresh that failed does. Passed, an owed member waited for the next wrap.
+          ids.push(m.id);
           fail(err);
         }
       }
@@ -328,7 +350,8 @@ async function scanTombstones(
       if (!p.ids.every((id) => settled.has(id))) break;
       target = p.next;
     }
-    if (target === FINISHED) await kv.delete(RECONCILE_CURSOR_KEY);
+    // A refused cursor is never kept: with no page passed it is deleted (the next run starts from the top), not left to be refused again.
+    if (target === FINISHED || (target === undefined && refused)) await kv.delete(RECONCILE_CURSOR_KEY);
     else if (target !== undefined && target !== saved) await kv.put(RECONCILE_CURSOR_KEY, target, { expirationTtl: RECONCILE_CURSOR_TTL_S });
   };
   return { due, pruned, refreshed, save };
@@ -523,7 +546,7 @@ async function settleRecords(
  *  `RECONCILE_PER_RUN`, the page marked where it stopped), so with the cursor never waiting a wrap takes at most `keys / 2,000 + live / 40`
  *  runs, every other day: inside 90 days while that is 45 or fewer, 90,000 tombstones with no live ones (8,100 at pages of 90). A cursor
  *  waiting on a page slows the wrap further. The grid's listing is 270 keys; the wrap-limit test pins both sides of 90,000. The price is
- *  a run's KV work: at most 837 operations and 328 puts by construction (632 and 284 measured), under 1,000 with the main pass's D1
+ *  a run's KV work: at most 838 operations and 328 puts by construction (632 and 284 measured), under 1,000 with the main pass's D1
  *  statements, and a third of the Free plan's 1,000 KV writes a day. */
 export async function accountCron(db: D1Like, now: number, kv: KVLike): Promise<number> {
   let failure: unknown;

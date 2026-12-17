@@ -272,3 +272,48 @@ describe('beats 5 and 6 when the range has been cleared (GH-1408)', () => {
     expect(at(s)).toBe('identify_then_shoot');
   });
 });
+
+/** GH-2650: beat 12's way out for a player who cleared the clinic first, as
+ *  GH-1408 gave beats 5 and 6. The roe leg takes the same state of the world
+ *  (every enemy fielded is dead, and at least seven were), never a clock; the
+ *  halt/order/attack leg and the twelve seconds stand, and so does every PA-12
+ *  pin above. Seven is the field contact, the four on the range and the
+ *  clinic pair, but it is a floor on a head count, not a proof the pair came:
+ *  a wounded man is a new side-1 entity and counts too. */
+describe('beat 12 when the clinic has been cleared (GH-2650)', () => {
+  const id = 'what_a_shot_costs';
+  const field = (alive: number, spawned: number): TutorialInput => ({ kind: 'field', alive, spawned });
+  const holdMortar: TutorialInput = { kind: 'intent', intent: { kind: 'halt', ids: [5] } };
+
+  it('releases a player who holds the mortar with no enemy left, after its twelve seconds', () => {
+    let s = feed(openAt(id, 0), [
+      [1000, holdMortar],
+      [2000, field(0, 7)],
+    ]);
+    expect(s.done).toBe(false);
+    s = advance(s, { kind: 'tick' }, 12_500);
+    expect(s.done).toBe(true);
+    expect(advance(feed(openAt(id, 0), [[1000, holdMortar], [2000, field(0, 11)]]), { kind: 'tick' }, 12_500).done).toBe(true);
+  });
+
+  it('holds the beat while any enemy lives, for twelve minutes, with no Conduct line', () => {
+    let s = feed(openAt(id, 0), [[1000, holdMortar]]);
+    for (let t = 1000; t <= 720_000; t += 250) {
+      s = advance(s, field(1, 7), t);
+      s = advance(s, { kind: 'tick' }, t);
+    }
+    expect(s.done).toBe(false);
+  });
+
+  it('does not release on an empty field with fewer than seven ever fielded', () => {
+    let s = feed(openAt(id, 0), [[1000, holdMortar], [2000, field(0, 6)]]);
+    s = advance(s, { kind: 'tick' }, 40_000);
+    expect(s.done).toBe(false);
+  });
+
+  it('still needs the order: an empty field and no halt, order or attack holds the beat', () => {
+    let s = feed(openAt(id, 0), [[2000, field(0, 7)]]);
+    s = idle(s, 2000);
+    expect(s.done).toBe(false);
+  });
+});

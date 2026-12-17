@@ -1,6 +1,8 @@
 ## Summary
 
-<!-- What changed and why, in a few lines. Issue references as GH-NNN, never with a hash sign. -->
+<!-- What changed and why, in a few lines. Issue references as GH-NNN, never with a hash sign.
+The closing line is what moves the issue to in-dev and then done (factory-pr-body checks it): `Closes GH-NNN` for the
+slice this PR finishes ("Part of GH-NNN" beside it for a parent), or `Closes: none (<why>)` when it finishes none. -->
 
 Closes GH-
 
@@ -19,7 +21,8 @@ Closes GH-
 
 <!-- For art, terrain, effects, destruction or movement work: the skill(s) opened and the numbers taken from them, e.g.
 "Namer 7.45 m per vehicle-movement", "120 mm mortar ~4.0 kg TNT per explosion-physics". `pnpm factory:verify --plan`
-lists the skills the changed paths call for. "None" if none apply. -->
+lists the skills the changed paths call for; when it names any, name the one(s) you opened, or write "None: <why none
+applies>" (factory-pr-body checks it). "None" if the paths call for none. -->
 
 ## Falsification
 

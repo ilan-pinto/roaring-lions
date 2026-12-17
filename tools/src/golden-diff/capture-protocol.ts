@@ -839,6 +839,25 @@ export const DUSK_SCENARIO: Scenario = {
   targetTick: QUIET_SCENARIO.targetTick,
 };
 
+/** GH-2656 (part of GH-161): the valley backdrop, which no scenario looked at. `wadi_halam_4` is the one Wadi Halam map whose JSON
+ *  carries a `backdrop` block (`wadi_halam_basin` has none, and `ein_qasab_3` and `jebel_matar` are wetland maps); its `valley` is
+ *  `ns`, so the walls stand beyond the west and east edges, and the west wall carries 22 of the 46 pieces, its terrace run included.
+ *  `civ_refuge` (3,24) sits three tiles in from that edge, beside the sandbox force's own anchor (`kdf_crossing`, 9,21), so the rim
+ *  there is seen ground, not the never-seen floor. At zoom 1 (above `LOD1_BELOW_ZOOM`, so the full kit) the frame holds the feet of
+ *  nine west-wall pieces and 38 of the rim's 48 rows (`baseline.test.ts` projects them from the map). Tick 100, frozen, like the
+ *  rest. REPORT-ONLY: see `BASELINES['halam-backdrop']` for what ends that. */
+export const HALAM_BACKDROP_SCENARIO: Scenario = {
+  id: 'halam-backdrop',
+  description:
+    'wadi_halam_4 @ civ_refuge (3,24), zoom 1, tick 100 -- the valley backdrop (GH-161) beyond the west rim: the far wall, its ' +
+    'terraces and the floor ring, with the rim itself in view. Report-only (GH-2656).',
+  sandboxMap: 'wadi_halam_4',
+  cameraMarker: 'civ_refuge',
+  ticks: 100, // unused when targetTick is set
+  targetTick: 100,
+  zoom: 1,
+};
+
 /** Every scenario this harness knows about. `three-baseline-gate.ts` runs
  *  all of them, each against its own budget. Add a new one here rather than
  *  building another ad-hoc scenario by hand.
@@ -861,6 +880,7 @@ export const SCENARIOS: readonly Scenario[] = [
   RAGDOLL_SCENARIO,
   SOFT_SMOKE_SCENARIO,
   DUSK_SCENARIO,
+  HALAM_BACKDROP_SCENARIO,
   COMBAT_SCENARIO,
 ];
 
