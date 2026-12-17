@@ -24,7 +24,7 @@
 import { describe, expect, it } from 'vitest';
 import { tutorials } from '@lions/data';
 import type { MissionEvent, SimEvent } from '@lions/sim';
-import { advance, initTutorial, type StepJson, type TutorialInput, type TutorialState } from './runtime';
+import { advance, fieldCensus, initTutorial, type StepJson, type TutorialInput, type TutorialState } from './runtime';
 import { stepText } from './text';
 
 const tutorial = (tutorials as Record<string, { steps: StepJson[] } | undefined>).beit_sahwan_0;
@@ -315,5 +315,36 @@ describe('beat 12 when the clinic has been cleared (GH-2650)', () => {
     let s = feed(openAt(id, 0), [[2000, field(0, 7)]]);
     s = idle(s, 2000);
     expect(s.done).toBe(false);
+  });
+
+  // GH-2683, case 1: a wounded man by the clinic is DOWN (`sim.isDown`): nothing may fire on him and he cannot be hovered, yet
+  // he held the beat until he bled out (up to 60 s), under a 25 s nudge telling the player to hold a mortar that had nothing to
+  // fire at. The census leaves him out of the living, so he no longer holds it.
+  it('releases a player whose only enemy left by the clinic is a wounded man who is down, at twelve seconds, before the nudge', () => {
+    // Seven fielded: six dead, one down (a wounded man, a new side-1 entity of his own).
+    const side = [0, 1, 1, 1, 1, 1, 1, 1];
+    const alive = [1, 0, 0, 0, 0, 0, 0, 1];
+    const down = (i: number): boolean => i === 7;
+    let s = feed(openAt(id, 0), [
+      [1000, holdMortar],
+      [2000, fieldCensus(side, alive, side.length, down)],
+    ]);
+    s = advance(s, { kind: 'tick' }, 12_500);
+    expect(s.done).toBe(true);
+    expect(s.nudging).toBe(false);
+  });
+
+  // GH-2683, case 2: a field mark taken while the clinic was empty must not stand once a later spawn puts an enemy back.
+  it('does not release on an empty field that a later spawn has since refilled: the field mark is re-read on every census', () => {
+    let s = feed(openAt(id, 0), [
+      [1000, field(0, 7)],
+      [2000, field(1, 8)],
+      [3000, holdMortar],
+    ]);
+    s = advance(s, { kind: 'tick' }, 12_500);
+    expect(s.done).toBe(false);
+    // The new man dies: the field is empty again, and the beat releases on that census.
+    s = advance(s, field(0, 8), 13_000);
+    expect(s.done).toBe(true);
   });
 });

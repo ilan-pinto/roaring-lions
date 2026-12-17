@@ -526,6 +526,63 @@ describe('the field predicate (GH-1408)', () => {
     expect(fieldCensus(side, alive, 2)).toEqual({ kind: 'field', alive: 1, spawned: 1 });
     expect(fieldCensus([], [], 0)).toEqual({ kind: 'field', alive: 0, spawned: 0 });
   });
+
+  it('fieldCensus does not count a man who is down as alive: he is out of the fight, though he still counts as fielded (GH-2683)', () => {
+    // Entities: 0 ours, 1 enemy fighting, 2 enemy down (wounded, `sim.isDown`), 3 enemy dead.
+    const side = [0, 1, 1, 1];
+    const alive = [1, 1, 1, 0];
+    const down = (i: number): boolean => i === 2;
+    expect(fieldCensus(side, alive, 4, down)).toEqual({ kind: 'field', alive: 1, spawned: 3 });
+    // Only a down man left: the field is empty of anyone who can be fired on or hovered.
+    expect(fieldCensus([1, 1], [1, 0], 2, (i) => i === 0)).toEqual({ kind: 'field', alive: 0, spawned: 2 });
+    // A down man of the player's own side is no business of the census.
+    expect(fieldCensus([0, 1], [1, 1], 2, (i) => i === 0)).toEqual({ kind: 'field', alive: 1, spawned: 1 });
+  });
+});
+
+describe('an all_of child the field census marked is re-read on every census, not latched (GH-2683)', () => {
+  const steps: StepJson[] = [
+    {
+      id: 'beat',
+      await: {
+        kind: 'all_of',
+        of: [
+          { kind: 'intent', intent: 'halt' },
+          { kind: 'any_of', of: [{ kind: 'mission', event: 'roe' }, { kind: 'field', enemies: 'none', spawned: 2 }] },
+        ],
+      },
+    },
+    { id: 'next', await: { kind: 'elapsed_s', seconds: 999 } },
+  ];
+  const census = (alive: number, spawned: number): TutorialInput => ({ kind: 'field', alive, spawned });
+  const halt: TutorialInput = { kind: 'intent', intent: { kind: 'halt', ids: [1] } };
+
+  it('a later spawn that puts an enemy back takes the field mark away, so the halt that follows does not release', () => {
+    let s = initTutorial(steps, 0);
+    s = advance(s, census(0, 2), 100);
+    s = advance(s, census(1, 3), 200); // a later spawn: one enemy alive again
+    s = advance(s, halt, 300);
+    expect(s.index).toBe(0);
+    // Field empty again: released on that census, the halt having latched.
+    s = advance(s, census(0, 3), 400);
+    expect(s.index).toBe(1);
+  });
+
+  it('a field mark still holds across the inputs between two censuses, so the halt after an empty census releases', () => {
+    let s = initTutorial(steps, 0);
+    s = advance(s, census(0, 2), 100);
+    s = advance(s, { kind: 'tick' }, 150);
+    s = advance(s, halt, 200);
+    expect(s.index).toBe(1);
+  });
+
+  it('a mark the roe event set is latched as before: a census with an enemy alive does not take it away', () => {
+    let s = initTutorial(steps, 0);
+    s = advance(s, { kind: 'mission', event: { kind: 'roe', tick: 1, penalty: 4, reason: 'x', score: 96 } }, 100);
+    s = advance(s, census(3, 5), 200);
+    s = advance(s, halt, 300);
+    expect(s.index).toBe(1);
+  });
 });
 
 // GH-2077 (Onboarding D5a): the "take command" beat. A cold tester's play found that the beat cleared on a click that took command of

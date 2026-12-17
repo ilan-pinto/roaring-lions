@@ -7365,8 +7365,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           for (const input of read.inputs) tut = advance(tut, input, now);
         }
         // GH-1408: whether the enemy is all gone, for a lesson that needs a
-        // live one. Read-only, like the line above.
-        tut = advance(tut, fieldCensus(sim.state.side, sim.state.alive, sim.entityCount), now);
+        // live one. Read-only, like the line above. GH-2683: a man who is down
+        // (wounded) is out of the fight and does not count as alive.
+        tut = advance(tut, fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.isDown(id)), now);
         tut = advance(tut, { kind: 'tick' }, now);
         refreshHudShown();
         // GH-345, the Conduct beat (the last): the beat that reveals Conduct opens its invoice, and

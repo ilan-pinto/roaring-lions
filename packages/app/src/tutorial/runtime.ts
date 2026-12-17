@@ -108,8 +108,12 @@ export interface TutorialState {
   /** `nowMs` at which the open step became open. */
   readonly openedAtMs: number;
   readonly nudging: boolean;
-  /** Which children of an `all_of` have been seen for the open step. */
+  /** Which children of an `all_of` have been seen for the open step. Latched: an intent, an event or a clock seen once stays seen. */
   readonly seen: readonly boolean[];
+  /** Which children of an `all_of` the LAST field census matched (GH-2683). Not latched: every census rewrites it, so a field
+   *  mark taken while the enemy was gone is dropped when a later spawn puts one back. Held between censuses, so an input that
+   *  arrives between two of them sees the last one. */
+  readonly fieldSeen: readonly boolean[];
 }
 
 /**
@@ -120,7 +124,7 @@ export interface TutorialState {
  * player's first frame.
  */
 export function initTutorial(steps: readonly StepJson[], nowMs: number): TutorialState {
-  return { steps, index: 0, done: steps.length === 0, openedAtMs: nowMs, nudging: false, seen: [] };
+  return { steps, index: 0, done: steps.length === 0, openedAtMs: nowMs, nudging: false, seen: [], fieldSeen: [] };
 }
 
 /** Does one predicate match this input? Composition is handled by the caller
@@ -236,14 +240,22 @@ export function advance(state: TutorialState, input: TutorialInput, nowMs: numbe
 
   let satisfied: boolean;
   let seen = state.seen;
+  let fieldSeen = state.fieldSeen;
   if (step.await.kind === 'all_of') {
     const children = step.await.of ?? [];
-    const marks = seen.length === children.length ? [...seen] : children.map(() => false);
-    for (let k = 0; k < children.length; k++) {
-      if (!marks[k] && matches(children[k], input, state.openedAtMs, nowMs)) marks[k] = true;
+    if (input.kind === 'field') {
+      // GH-2683: a census is a state, not an event: what it matches holds only until the next census says otherwise.
+      fieldSeen = children.map((child) => matches(child, input, state.openedAtMs, nowMs));
+    } else {
+      const marks = seen.length === children.length ? [...seen] : children.map(() => false);
+      for (let k = 0; k < children.length; k++) {
+        if (!marks[k] && matches(children[k], input, state.openedAtMs, nowMs)) marks[k] = true;
+      }
+      seen = marks;
     }
-    seen = marks;
-    satisfied = marks.every(Boolean);
+    const live = fieldSeen.length === children.length ? fieldSeen : [];
+    const marks = seen.length === children.length ? seen : [];
+    satisfied = children.every((_, k) => marks[k] === true || live[k] === true);
   } else {
     satisfied = matches(step.await, input, state.openedAtMs, nowMs);
   }
@@ -257,13 +269,14 @@ export function advance(state: TutorialState, input: TutorialInput, nowMs: numbe
       openedAtMs: nowMs,
       nudging: false,
       seen: [],
+      fieldSeen: [],
     };
   }
 
   const nudging =
     step.nudge_after_s !== undefined && nowMs - state.openedAtMs > step.nudge_after_s * 1000;
-  if (nudging === state.nudging && seen === state.seen) return state;
-  return { ...state, nudging, seen };
+  if (nudging === state.nudging && seen === state.seen && fieldSeen === state.fieldSeen) return state;
+  return { ...state, nudging, seen, fieldSeen };
 }
 
 /** The read of one production line `productionInputs` needs -- a subset of
@@ -323,14 +336,24 @@ export function productionInputs(
  * every entity the mission has ever fielded (an entry is never removed, so a
  * dead man stays in the count). Pure and read-only, like `productionInputs`:
  * the tutorial still holds no `Sim` and can queue nothing.
+ *
+ * GH-2683: `down` is the sim's own "out of the fight" read (`sim.isDown`). A
+ * man who is down (a wounded man) is not counted as alive: nothing may fire on
+ * him and he cannot be hovered, so he can neither satisfy a lesson nor be the
+ * reason it holds. He still counts as fielded. Absent, every living man counts.
  */
-export function fieldCensus(side: ArrayLike<number>, alive: ArrayLike<number>, count: number): TutorialInput {
+export function fieldCensus(
+  side: ArrayLike<number>,
+  alive: ArrayLike<number>,
+  count: number,
+  down?: (entity: number) => boolean
+): TutorialInput {
   let living = 0;
   let spawned = 0;
   for (let i = 0; i < count; i++) {
     if (side[i] !== 1) continue;
     spawned++;
-    if (alive[i] === 1) living++;
+    if (alive[i] === 1 && !(down !== undefined && down(i))) living++;
   }
   return { kind: 'field', alive: living, spawned };
 }
