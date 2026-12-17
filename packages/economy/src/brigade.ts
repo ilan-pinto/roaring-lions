@@ -23,6 +23,7 @@
 import { BRANCHES_OPEN } from '@lions/data';
 import type { RoarWallet } from './wallet';
 import {
+  inheritedKey,
   isPick,
   migrateLegacy,
   migratePicks,
@@ -126,10 +127,13 @@ function migrateGrants(raw: unknown): Grant[] {
   return out;
 }
 
-function migratePaid(raw: unknown): Record<string, number> {
+/** A raw per-mission record (`paid`, `campaign_paid`) -> mission id -> a non-negative integer, anything else dropped.
+ *  Exported for the Worker's `brigade_state` row (GH-2580 (3)), which reads its two columns through it. */
+export function migratePaid(raw: unknown): Record<string, number> {
   if (raw === null || typeof raw !== 'object') return {};
   const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (isNonNegInt(v)) out[k] = v;
+  // GH-2573: an inherited-member key (`inheritedKey`) is dropped, as in migrateUpgrades.
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (isNonNegInt(v) && !inheritedKey(k)) out[k] = v;
   return out;
 }
 
@@ -137,9 +141,11 @@ function migrateUpgrades(raw: unknown): Record<string, Record<string, number>> {
   if (raw === null || typeof raw !== 'object') return {};
   const out: Record<string, Record<string, number>> = {};
   for (const [unit, tracks] of Object.entries(raw as Record<string, unknown>)) {
-    if (tracks === null || typeof tracks !== 'object') continue;
+    // GH-2557: `__proto__` here would set the result's prototype, and `constructor` would become an own key that a later
+    // `??=` reads as the Object function (`inheritedKey`).
+    if (inheritedKey(unit) || tracks === null || typeof tracks !== 'object') continue;
     const t: Record<string, number> = {};
-    for (const [track, tier] of Object.entries(tracks as Record<string, unknown>)) if (isNonNegInt(tier)) t[track] = tier;
+    for (const [track, tier] of Object.entries(tracks as Record<string, unknown>)) if (isNonNegInt(tier) && !inheritedKey(track)) t[track] = tier;
     out[unit] = t;
   }
   return out;
@@ -190,9 +196,20 @@ export function migrateAccount(
   // Present but not an array (e.g. hand-edited to a string or an object) still counts
   // as "this save carries a grants log" -- `migrateGrants` reads it as empty, so the
   // bound below reduces the balance to 0 rather than trusting a number the log cannot
-  // explain at all.
-  const hadGrantsField = 'grants' in r;
-  // A save with no grants field at all is an older or partial write: trust its balance.
+  // explain at all. So does an array with entries in it, even if every entry is dropped.
+  //
+  // GH-2580: an EMPTY array counts as no log. A save that had no field used to be written
+  // back with `grants: []` and its balance kept, so reading that empty log as a bound read
+  // the balance back as 0 on the next load (a stored 50 showed as 0 after one re-save), and
+  // the Worker has stored such rows. An empty log and an absent one explain the same
+  // nothing, and deleting the field was always open to a hand-edit, so trusting the balance
+  // here opens nothing new; the server's credit seed bounds by its own trusted grants
+  // (`credit-migrate.ts`) either way. NOT covered: once such a save earns, its log is that
+  // payout alone and the next read bounds the old balance away. Writing an opening grant
+  // would fix that, but no client code may create a `granted` entry (spec D6), so it waits
+  // on a ruling.
+  const hadGrantsField = Array.isArray(r.grants) ? r.grants.length > 0 : 'grants' in r;
+  // A save with no grants log at all is an older or partial write: trust its balance.
   // A save WITH one is bounded by it: a balance the log cannot explain is reduced to
   // what it can, never raised.
   const balanceRaw = isNonNegInt(r.balance) ? r.balance : 0;

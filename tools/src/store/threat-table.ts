@@ -14,6 +14,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Sim, unitTypeFromJson, type UnitTypeJson } from '../../../packages/sim/src/sim';
 import { fx } from '../../../packages/sim/src/fixed';
+import { isMain } from '../../is-main.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const KDF_DIR = resolve(ROOT, 'data/units/kdf');
@@ -73,7 +74,7 @@ export function buildThreatTable(): Record<string, string[]> {
   return out;
 }
 
-const invoked = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const invoked = isMain(import.meta.url, process.argv[1]);
 if (invoked) {
   const table = buildThreatTable();
   writeFileSync(THREAT_TABLE_PATH, JSON.stringify(table, null, 2) + '\n');

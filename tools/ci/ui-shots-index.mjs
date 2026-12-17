@@ -14,8 +14,8 @@
 // decode gets a placeholder tile instead of failing the run. Exit codes: 0 the page was written; 2 usage.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { isMain } from '../is-main.mjs';
 
 export const DEFAULT_THUMB_WIDTH = 360;
 /** The English walk is the group with no locale prefix. */
@@ -165,4 +165,4 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));

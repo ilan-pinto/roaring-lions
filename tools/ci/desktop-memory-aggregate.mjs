@@ -9,8 +9,7 @@
 // the desktop paths). Red for everything else: a failed, cancelled or missing walk; a skipped walk when the filter said anything but
 // 'false' (a push, a dispatch, or a filter that wrote nothing all run the walk, so a skip there is a skip nobody asked for); and a
 // `changes` job that did not succeed, because then nobody knows whether the walk was needed.
-import { realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 /** The two jobs the aggregate must `need`. tools/src/ci/desktop-workflow.test.ts pins this against desktop.yml's `needs:` list. */
 export const NEEDS = ['changes', 'tab-memory'];
@@ -41,13 +40,4 @@ function main() {
   process.exit(ok ? 0 : 1);
 }
 
-function isEntry(moduleUrl, argv1) {
-  if (!argv1) return false;
-  try {
-    return realpathSync(fileURLToPath(moduleUrl)) === realpathSync(argv1);
-  } catch {
-    return false;
-  }
-}
-
-if (isEntry(import.meta.url, process.argv[1])) main();
+if (isMain(import.meta.url, process.argv[1])) main();

@@ -3,8 +3,8 @@
  * entitlements) moves into the member's account once per device, and pays only the earn difference against the
  * LIFETIME record (`earn_lifetime`, A2-20): never the device id, never the device's balance. This is the main forgery
  * surface, so every figure the device sends is evidence, a ceiling or an ask, never an amount:
- *   - the earn table, with the 0 to 3 star clamp and world missions only, bounds what it can prove (1,375 in all: 100 + 10 a mission + 5 a star + 100 over the 47 missions), plus
- *     10 for each mission in the challenge index: 1,110 for the GH-1395 pilot of six;
+ *   - the earn table, with the 0 to 3 star clamp and world missions only, bounds what it can prove (1,400 in all: 100 + 10 a mission + 5 a star + 100 over the 48 missions at 3 stars), plus
+ *     10 for each mission in the challenge index: 1,460 for the GH-1395 pilot of six (`invariants.test.ts`'s `CEILING_PILOT` pins it);
  *   - the device's `coins.free` is only a CEILING on the net credit; `paid` is ignored;
  *   - coupon coins are capped per member (`CLAIM_COUPON_COINS_CAP`) and an id already in `coupon_use` credits 0;
  *   - carried entitlements are charged against the coins THIS claim credited, never the member's balance (§0.26).
@@ -48,7 +48,6 @@ import {
   coinCost,
   couponGrant,
   earnDifference,
-  emptyAccount,
   maxRecord,
   migrateRoar,
   parseSlot,
@@ -74,13 +73,13 @@ import { challengeDifference, withChallengeFlags } from '@lions/economy/challeng
 import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade } from './campaign';
-import { creditsFactsOf, creditsViewOf, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
+import { brigadeBody, CampaignUnreadable, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade, storedLedger, STORAGE_BODY, STORAGE_STATUS } from './campaign';
+import { creditsFactsOf, creditsViewOf, isDeviceClaimTaken, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
 import { seedPreview } from './credit-migrate';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { CAMPAIGN_MAX_BYTES, CLAIMS_PER_DAY, CLAIM_BODY_MAX, CLAIM_COUPON_COINS_CAP, DEVICE_CLAIMS_MAX, PLAYER_SLOTS, SLOT_NAME_MAX } from './config';
 import { accountJson, readAccountBody } from './http';
-import { validOpId } from './op';
+import { OpReject, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
 import { slotCounts, validSlotName } from './slots';
@@ -121,6 +120,31 @@ function parseClaim(raw: unknown): ClaimIn | 'op_id' | 'body' {
     ids.push(c);
   }
   return { opId: raw.op_id, deviceId: raw.device_id, campaign: raw.campaign ?? null, slots, wallet: raw.wallet, coupons: ids };
+}
+
+/**
+ * GH-2515: a device's stored claim result, as it was answered: a JSON object, as the claim always stores one. One that does
+ * not read back (not JSON, or JSON that is not an object: null, 42, "x", []) is reported, never replaced: a JSON 500
+ * `storage`, thrown as an `OpReject`, so `budgetedOp` writes nothing and stores no answer, and the route sends it with the
+ * session cookie. The claim is not in the app's sync loop: the app reads a 500 as `retry` (`runClaim`), which the profile
+ * panel shows as its Retry button. The status and body are GH-2482's own constants (`STORAGE_STATUS`, `STORAGE_BODY`,
+ * campaign.ts), the one answer for a stored row that does not read back.
+ */
+function storedClaimResult(text: string, memberId: string, deviceId: string): Record<string, unknown> {
+  let parsed: unknown;
+  let why: string | null = null;
+  try {
+    parsed = JSON.parse(text) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) why = parsed === null ? 'null' : Array.isArray(parsed) ? 'array' : typeof parsed;
+  } catch (err) {
+    why = err instanceof Error ? err.name : typeof err;
+  }
+  if (why !== null) {
+    // What went wrong and the row's length only: a JSON.parse message quotes the stored text, which is the member's data.
+    console.error('device_claim result does not read back', memberId, deviceId, why, text.length);
+    throw new OpReject(STORAGE_STATUS, STORAGE_BODY);
+  }
+  return parsed as Record<string, unknown>;
 }
 
 /** A name the slot route would accept: control and format characters dropped, cut to `SLOT_NAME_MAX` code points. */
@@ -201,6 +225,16 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
   // GH-1680 C10: the credits facts the last build read (the flag, the row, the migrate mark), folded into its first read, so the
   // claim spends no query on them; the state answer reuses them. Null when no build ran (a replayed op id).
   let known: CreditsFacts | null = null;
+  // The claim's one first read (the query budget, `claim-budget.test.ts`): the device's stored result, the count, and
+  // (GH-1680 C10) the credits facts, each gated on `flags.credits` inside the SQL, so a closed Worker reads no credit.
+  const readClaim = (d: D1Like) =>
+    d
+      .prepare(`SELECT (SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2) AS result, (SELECT COUNT(*) FROM device_claim WHERE member_id = ?1) AS n, ${CREDITS_FACTS_SQL}`)
+      .bind(memberId, body.deviceId)
+      .first<{ result: string | null; n: number; credits: string | null; brigade: string | null; migrated: number | null }>();
+  // GH-2515: that read runs BEFORE the claim and op budgets are charged (`before`), so a stored result that does not read back
+  // answers its 500 having spent none of the day's budgets. The first build uses it; a re-run after a lost race reads afresh.
+  let first: { row: Awaited<ReturnType<typeof readClaim>> } | null = null;
 
   const out = await budgetedOp(
     ctx,
@@ -216,18 +250,22 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       },
       // R24: a racing slot guard re-reads (the overflow becomes `rejected: cap`) and answers 200, never 409 `cap`.
       retryOnCap: true,
+      // F2: another request for the same device stored its result first (its row took the key): re-run, and the re-read
+      // answers that stored result.
+      lostRace: isDeviceClaimTaken,
+      before: async (d: D1Like) => {
+        const row = await readClaim(d);
+        if (row !== null && row.result !== null) storedClaimResult(row.result, memberId, body.deviceId);
+        first = { row };
+      },
     },
     async () => {
       // 1. This device claimed before: its stored result, nothing else.
-      // One read for all of it (the claim's query budget, `claim-budget.test.ts`): the device's stored result, the count, and
-      // (GH-1680 C10) the credits facts, each gated on `flags.credits` inside the SQL, so a closed Worker reads no credit.
-      const dc = await db
-        .prepare(`SELECT (SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2) AS result, (SELECT COUNT(*) FROM device_claim WHERE member_id = ?1) AS n, ${CREDITS_FACTS_SQL}`)
-        .bind(memberId, body.deviceId)
-        .first<{ result: string | null; n: number; credits: string | null; brigade: string | null; migrated: number | null }>();
+      const dc = first !== null ? first.row : await readClaim(db);
+      first = null;
       const facts = creditsFactsOf(memberId, dc);
       known = facts;
-      if (dc !== null && dc.result !== null) return { statements: [], status: 200, response: JSON.parse(dc.result) as unknown };
+      if (dc !== null && dc.result !== null) return { statements: [], status: 200, response: storedClaimResult(dc.result, memberId, body.deviceId) };
       const devices = dc?.n ?? 0;
       if (devices >= DEVICE_CLAIMS_MAX) return { statements: [], status: 409, response: { error: 'claim_cap' } };
 
@@ -350,8 +388,9 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
 
       // 4. Entitlements, charged against this claim's own coins on a scratch wallet.
       const credits = earned + couponCoins;
-      const ledger = sentBody?.ledger ?? serverCamp?.body.ledger ?? {};
-      const sentBrigade = sentBody?.brigade ?? serverCamp?.body.brigade ?? emptyAccount();
+      const ledger = sentBody?.ledger ?? storedLedger(serverCamp);
+      // GH-2573: the stored campaign in its canonical form (`storedBrigade`), as `sentBody` already is.
+      const sentBrigade = sentBody?.brigade ?? storedBrigade(serverCamp);
       const brigade = priced === null ? sentBrigade : projectCredits(sentBrigade, priced);
       let scratch: RoarWallet = { ...asRoar(wallet, []), coins: { free: credits, paid: 0 }, };
       // The Stores' items are rebuilt only after a purchase (a refusal leaves the scratch wallet unchanged).
@@ -487,7 +526,13 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
   if (out.status === 200 && isRec(out.body)) {
     const k = known as CreditsFacts | null; // assigned inside the build closure, which the compiler cannot see
     const credits = k === null || !k.open ? undefined : k.row === null ? null : creditsViewOf(k.row, k.row.revision);
-    return sessionJson(200, { ...out.body, state: await stateOf(db, memberId, k?.open, credits) }, setCookie);
+    try {
+      return sessionJson(200, { ...out.body, state: await stateOf(db, memberId, k?.open, credits) }, setCookie);
+    } catch (err) {
+      // GH-2482: a stored campaign that does not read back; the session cookie still goes out.
+      if (err instanceof CampaignUnreadable) return sessionJson(err.status, err.body, setCookie);
+      throw err;
+    }
   }
   return sessionJson(out.status, out.body, setCookie);
 }

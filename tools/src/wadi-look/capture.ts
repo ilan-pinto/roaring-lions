@@ -6,6 +6,8 @@
 // shoot an 'after' that is really the fallback skirt.
 //
 //   npx tsx src/wadi-look/capture.ts --port=5188 --out=<dir> [--maps=a,b] [--tods=day,dusk] [--zooms=0.35,1,2.5] [--fog=on|off]
+//
+// Output lands in --out, read from the repo root (default .superpowers/wadi-look there), wherever the tool is run from (GH-2448).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +22,7 @@ import { claimPort } from '../ui-review/port';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const TAG = 'wadi-look';
 const flag = (name: string, d: string): string => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? d;
-const out = path.resolve(flag('out', '.superpowers/wadi-look'));
+const out = path.resolve(REPO_ROOT, flag('out', '.superpowers/wadi-look'));
 const maps = flag('maps', 'wadi_halam_4').split(',');
 const tods = flag('tods', 'day,dusk').split(',');
 // name, zoom, fraction of the map width/height the camera is centred on.

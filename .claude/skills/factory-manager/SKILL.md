@@ -53,22 +53,29 @@ rulings win over everything else, this skill included. The station playbooks are
 
 1. **Pace first.** Read the week's usage privately and run `node tools/factory/pace.mjs --used=<reading>` (PR
    1764). It prints only `pace: <decision>; builders: N`. Share the decision, never the reading.
-   - `ok`: up to N builders (4 on or behind pace, 2 when ahead).
+   - `ok`: up to N builders (7 on, behind or ahead of pace: the lead's cap since 15 Dec).
    - `no-new-opus`: no new Opus task. That means no R4 (sim) build and no R5 (server) review.
    - `stop-all`: start nothing new.
    The thresholds are the lead's (Q5); if the lead changes the cap, follow the lead, not a number written down.
 2. **Plan to queue.** Write the plan JSON (`items: [{ key, title, lane, prio, risk, plan, acceptance, skills,
    locks, issue }]`), then run `node tools/factory/plan-to-queue.mjs --plan=<file>`, read the dry run, and run it
    again with `--apply`. It never moves an issue already past `ready-to-build`, and never closes one. It refuses any
-   input carrying a link, an artifact path, a session id or a usage figure. Rebuild the page from `--status`.
+   input carrying a link, an artifact path, a session id or a usage figure. Rebuild the page from `--status`. An issue
+   still before the queue (`factory:intake`, `triaged` or `ruled`) moves to `ready-to-build` when you plan it: a ruling
+   is not the last step, the plan is. Nothing else moves a ruled issue into the queue.
 3. **Pick work.** `node tools/factory/queue.mjs [--lane=A] [--json]` lists each lane's eligible slices, prio then
    number. It leaves out anything blocked, parked, awaiting a ruling, or whose `lock:` another building slice
    holds. It names the agent and reviewer for each slice. `dispatch.mjs` (PR 1765) plans which to start under the
    pace cap; it starts nothing, and real parallel builders wait for the lead's switch-on.
-4. **Brief a worker** (template below). One slice per brief. Label the issue `factory:building` when it starts.
-5. **Watch.** Run `node tools/factory/fleet.mjs --workers=<export.json>` hourly. It reports idle, failed, blocked
-   and disconnected workers, and green PRs left unmerged. Read the weekly CI report and the CI-watch findings with
-   `node tools/factory/reports.mjs` (PR 1770). All three report; none of them acts.
+4. **Brief a worker** (template below). A brief may carry **more than one RELATED slice** (the lead, 15 Dec): slices in
+   the same area or under the same `lock:`, built on one branch or a stack of branches, **one PR per slice**, each with
+   its own `Closes GH-NNN`. Never bundle unrelated slices, and never put two slices in one PR. A bundle still counts
+   as one builder against the pace cap. Pick the whole bundle from one `queue.mjs` read BEFORE labelling any of it:
+   once one slice is `factory:building`, the queue (and `dispatch.mjs`) holds the rest behind its `lock:`. Label each
+   issue `factory:building` when its slice starts.
+5. **Watch, every hour, by itself** (see "The watch" below). `fleet.mjs` reports idle, failed, blocked and
+   disconnected workers and green PRs left unmerged; `queue.mjs` ends with the queue's health. Read the weekly CI
+   report and the CI-watch findings with `node tools/factory/reports.mjs` (PR 1770). They report; you act.
 6. **Get it merged.** The steward reviews the delta and labels `factory:approved` **only after CI has finished
    and is fully green**. The gatekeeper then merges it at that exact sha, or refuses, removes the label and says
    why. It refuses, and the steward (the RL steward, on the Mac) merges by hand, never the PR's author:
@@ -82,10 +89,43 @@ rulings win over everything else, this skill included. The station playbooks are
    usual reviewer. It is advice: it never blocks a merge, and any gameplay fix it proposes goes to the lead as a trade.
 7. **Close the day.** Update the plan page from `--status`. Ask the lead only what only the lead can answer (below).
 
+## The watch, and the queue that is never empty (the lead, 15 Dec)
+
+The factory went idle on 15 Dec with every rule above in place: four builders busy, the cloud builders and Old Mac idle,
+0 slices eligible, four issues ruled since 26-27 Nov and never queued, and ten issues still labelled building after their
+merge. The manager acted only when the lead typed. So these are duties, not advice:
+
+- **Arm the watch at the start of every session, before anything else.** A recurring local check every hour (`/loop
+  60m`, or a local scheduled task), never a cloud routine: a cloud routine cannot message this session, and the two
+  that tried (the work-in-progress review and the realism audit) were refused and could not reach GitHub either.
+  Confirm it is armed, and re-arm it after a restart. A manager with no watch armed is not running the factory.
+- **Each tick runs a `fleet-supervisor` subagent, never the reads in your own context.** Hand it the session listing
+  (every page: a listing that says more rows exist is not the whole fleet) and let it run `fleet.mjs` and
+  `queue.mjs`. It returns one short report. You keep the conclusions, not the dumps.
+- **Act on the report within that tick:**
+  - an idle builder while the pace allows one more and a slice is eligible: brief it now (one slice, or a bundle of related
+    slices, the template below), and label the issue `factory:building`;
+  - a worker blocked on a question: answer it if it is yours, take it to the lead if it is the lead's, the same hour;
+  - a green PR left unmerged: tell the steward which, and why it is waiting;
+  - `building but merged to dev`: ask that slice's worker whether it is building again. If not, the label is stale:
+    take `factory:building` off.
+- **The queue is never empty.** `queue.mjs` prints `queue health: <n> eligible, floor 14`; the floor is twice the
+  builder cap of 7. Below it, refill in this order, in the same tick:
+  1. plan the ruled issues it lists (`plan-to-queue.mjs` queues them);
+  2. plan the triaged ones; a slice that needs a design first gets a design slice, and that design slice is queued work;
+  3. take the awaiting-ruling items to the lead, one question at a time, each with your recommendation and a default.
+  An idle builder beside a refillable queue is the manager's failure, not the pace's.
+- **Delegate reading to subagents**, so your context stays on decisions: `fleet-supervisor` for the fleet and the queue,
+  `devops-engineer` for a red or stuck CI run, `general-purpose` to draft plan items for triaged issues, the slice's own
+  reviewer (`queue.mjs` names it) for a review. Never a subagent to merge, approve or label its own work.
+- **Raising the builder cap is the lead's.** When the queue is full and every builder is busy, say so once, with the
+  idle machines named, and ask whether to raise it.
+
 ## The worker brief
 
 ```
 Slice: GH-<n> "<title>"   lane <L>   risk <Rk>   branch claude/gh<n>-<slug>   base dev
+       (a bundle: one Slice line per related slice, in build order; one PR each, stacked if one needs the last)
 Agent: <from queue.mjs>   reviewer: <from queue.mjs>   domain skills: <the slice's skills>
 Acceptance: <the issue's criteria>
 Gates: pnpm factory:verify (gates by path, cheapest first); pnpm test:determinism for any sim change

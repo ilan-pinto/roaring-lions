@@ -31,10 +31,9 @@
  * ticket or the build, 3 on a desync (after printing its tick), 1 otherwise.
  */
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { Readable } from 'node:stream';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -46,6 +45,7 @@ import { createContext, SCOPES, toolsFor, type Scope } from './mcp-tools';
 import { nodeSocket } from './node-socket';
 import { MODE_FLAG_VALUES, modeFlag } from './win-rule';
 import type { BotModel, WinMode } from '@lions/net';
+import { isMain } from '../../is-main.mjs';
 
 export interface AgentArgs {
   server: string;
@@ -394,18 +394,7 @@ async function main(argv: readonly string[]): Promise<number> {
   });
 }
 
-/** Whether this module is the process's entry point (and not imported by a spec). */
-function isEntry(): boolean {
-  const entry = process.argv[1];
-  if (entry === undefined) return false;
-  try {
-    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
-  } catch {
-    return false;
-  }
-}
-const isMain = isEntry();
-if (isMain) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).then(
     (code) => { process.exit(code); },
     (err: unknown) => { log(`agent: ${err instanceof Error ? err.message : String(err)}`); process.exit(1); },

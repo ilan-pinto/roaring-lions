@@ -79,6 +79,12 @@
 		{
 			"tag": "net-v1",
 			"new_sqlite_classes": ["MatchRoom"]
+		},
+		// GH-687: the casual queue's Matchmaker, exported from index.ts. Nothing
+		// reaches it until the QUEUE binding exists (a separate deploy step).
+		{
+			"tag": "mm-v1",
+			"new_sqlite_classes": ["Matchmaker"]
 		}
 	],
 	"ratelimits": [

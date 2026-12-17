@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { GRASS_SCALE_MAX } from '../../packages/render/src/three/terrain/decor-place';
 import { PROP_TRI_CAPS } from '../../packages/render/src/three/terrain/prop-role';
 import { MESH_SCALE } from '../../packages/render/src/three/units/mesh-anim';
-import { glbHeight, glbJson, glbTris } from './decor-heights.test';
+import { glbHeight, glbJson, glbTris } from './glb-readers';
 
 const MESHES = join(__dirname, '../../art/meshes');
 const decor = (n: string): string => join(MESHES, 'decor', `${n}.glb`);

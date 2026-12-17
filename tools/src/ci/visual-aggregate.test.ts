@@ -9,8 +9,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { SLICES, decide, parseSummary, readGroups, recordFileName, type ShardRecord } from '../../ci/visual-aggregate.mjs';
 import { SCENARIOS } from '../golden-diff/capture-protocol';
 import { isGated, specFor } from '../golden-diff/baseline';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('../../ci/visual-aggregate.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../ci/visual-aggregate.mjs', import.meta.url));
 const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const bless = readFileSync(new URL('../../../.github/workflows/visual-baseline-bless.yml', import.meta.url), 'utf8');
 
@@ -162,6 +163,22 @@ describe('the CLI the workflow runs', () => {
     const r = spawnSync('node', [SCRIPT, 'check', `--records-dir=${path.join(tmp(), 'none')}`], { env: { ...process.env, NEEDS_JSON: JSON.stringify(OK) }, encoding: 'utf8' });
     expect(r.status).toBe(1);
   });
+
+  // GH-2546 round 2: on a draft pull request every slice is skipped at the job level, and `visual` must still report: red, never
+  // green (gates-aggregate.mjs's decideDraft says why).
+  it('check on a draft: red with or without --draft=true, saying it is a draft; a bad flag exits 2', () => {
+    const skipped = Object.fromEntries(SLICES.map((id) => [id, { result: 'skipped' }]));
+    const none = path.join(tmp(), 'none');
+    const run = (needs: object, ...extra: string[]) =>
+      spawnSync('node', [SCRIPT, 'check', `--records-dir=${none}`, ...extra], { env: { ...process.env, NEEDS_JSON: JSON.stringify(needs) }, encoding: 'utf8' }).status;
+    expect(run(skipped)).toBe(1);
+    expect(run(skipped, '--draft=false')).toBe(1);
+    expect(run(skipped, '--draft=true')).toBe(1);
+    const r = spawnSync('node', [SCRIPT, 'check', `--records-dir=${none}`, '--draft=true'], { env: { ...process.env, NEEDS_JSON: JSON.stringify(skipped) }, encoding: 'utf8' });
+    expect(r.stderr).toContain('draft pull request: no gate ran');
+    expect(run({ ...skipped, 'visual-routes': { result: 'failure' } }, '--draft=true')).toBe(1);
+    expect(run(skipped, '--draft=on')).toBe(2);
+  });
 });
 
 describe('ci.yml and the bless workflow', () => {
@@ -172,13 +189,15 @@ describe('ci.yml and the bless workflow', () => {
     return ci.slice(at, next < 0 ? undefined : at + 1 + next);
   };
 
-  it('`visual` needs exactly the slices the script checks, runs after a cancel except on dev, and runs the check', () => {
+  it('`visual` needs exactly the slices the script checks (and `changes`, for --frame), runs after a cancel except on dev, and runs the check', () => {
     const v = job('visual');
     const needs = /needs: \[([^\]]*)\]/.exec(v)?.[1]?.split(',').map((s) => s.trim());
-    expect(needs?.slice().sort()).toEqual([...SLICES].sort());
+    expect(needs?.slice().sort()).toEqual(['changes', ...SLICES].sort());
     // GH-2108: `always()` on a PR or main run, cancelled on a dev run (tools/src/ci/dev-push-release.test.ts evaluates the condition).
     expect(v).toMatch(/\n {4}if: \$\{\{ !cancelled\(\) \|\| /);
-    expect(v).toContain('node tools/ci/visual-aggregate.mjs check --records-dir=visual-records');
+    expect(v).toContain(
+      "node tools/ci/visual-aggregate.mjs check --records-dir=visual-records --draft=${{ github.event.pull_request.draft == true }} --frame=${{ github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false' }}",
+    );
     expect(v).toContain('pattern: visual-record-*');
   });
 

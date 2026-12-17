@@ -10,12 +10,23 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
+/** A production source: a `.ts` file that is not a test, a test helper (`*.test-helper.ts`, imported by tests alone, GH-2570:
+ *  PR 2286's helper named the switch in a comment and read as an unlisted module) or a declaration file. */
+function isProductionSource(name: string): boolean {
+  return /\.ts$/.test(name) && !/\.test\.ts$/.test(name) && !/\.test-helper\.ts$/.test(name) && !/\.d\.ts$/.test(name);
+}
+
+/** Whether `src` imports a test helper: what makes exempting them safe is that no production module does. */
+function importsTestHelper(src: string): boolean {
+  return /\bfrom\s+['"][^'"]*\.test-helper(\.js|\.ts)?['"]|\bimport\s*\(\s*['"][^'"]*\.test-helper(\.js|\.ts)?['"]|\bimport\s+['"][^'"]*\.test-helper(\.js|\.ts)?['"]|\.test-helper\.ts['"]/.test(src);
+}
+
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (name === 'node_modules' || name.startsWith('dist')) continue;
     if (statSync(p).isDirectory()) sources(p, out);
-    else if (/\.ts$/.test(name) && !/\.test\.ts$/.test(name) && !/\.d\.ts$/.test(name)) out.push(p);
+    else if (isProductionSource(name)) out.push(p);
   }
   return out;
 }
@@ -88,6 +99,21 @@ describe('the branch switch reaches production through its default (GH-1384)', (
     }
     expect(seen).toBeGreaterThan(10); // the guard read real calls
     expect(over).toEqual([]);
+  });
+  it('a test helper, a test and a declaration file are not production sources; a module is (GH-2570)', () => {
+    expect(['spend.ts', 'write-budget.test-helper.ts', 'spend.test.ts', 'env.d.ts', 'helper.ts'].filter(isProductionSource)).toEqual([
+      'spend.ts',
+      'helper.ts',
+    ]);
+  });
+  it('no production module imports a test helper, which is what makes exempting them safe (GH-2570)', () => {
+    expect(importsTestHelper("import { WORLD } from './write-budget.test-helper';")).toBe(true);
+    expect(importsTestHelper('const w = await import("../x/world.test-helper.js");')).toBe(true);
+    expect(importsTestHelper("import './world.test-helper';")).toBe(true);
+    expect(importsTestHelper("const all = import.meta.glob('./*.test-helper.ts');")).toBe(true);
+    expect(importsTestHelper("import { spend } from './spend'; // see write-budget.test-helper.ts")).toBe(false);
+    expect(FILES.length, 'the walk read the production sources').toBeGreaterThan(100);
+    expect(FILES.filter(({ src }) => importsTestHelper(src)).map(({ file }) => file)).toEqual([]);
   });
   it('only the listed modules name BRANCHES_OPEN, and only data/branches-open.ts assigns it', () => {
     const naming = FILES.filter(({ src }) => /\bBRANCHES_OPEN\b/.test(src)).map(({ file }) => file).sort();

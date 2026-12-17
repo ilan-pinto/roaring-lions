@@ -104,54 +104,101 @@ export const PURGE_LEGACY_ROWS = 3000;
 export const PURGE_PLAYER_SLICE = 5000;
 export const PURGE_PLAYER_SLICES = 2;
 
-/** #559 M-3: the daily cron ages raw events out after `EVENTS_RETENTION_MS`, oldest first, in bounded slices (see above). Returns the rows deleted. */
+/**
+ * GH-2487: a purge's steps, each run whatever the one before it did. A failed step's error is kept and the next step runs; at the end the
+ * purge rejects, so the cron pass still records the failure (`cron.ts`). Before, one failed step skipped every delete after it, so a failed
+ * heal or batch purge kept the day's 180-day deletes back too. A step that throws partway (a slice loop) skips only its own remaining
+ * statements; on the success path no statement is added, moved or removed.
+ *
+ * One failed step rejects with its own error. Two or more reject with an AggregateError of every one, in step order, whose message names
+ * each step with its error's message, so a second failure in the same purge is never lost behind the first (as GH-2486 does for sweeps).
+ */
+class Steps {
+  private readonly failed: { name: string; err: unknown }[] = [];
+  constructor(private readonly purge: string) {}
+  async run(name: string, step: () => Promise<void>): Promise<void> {
+    try {
+      await step();
+    } catch (err) {
+      this.failed.push({ name, err });
+    }
+  }
+  settle(): void {
+    const [first] = this.failed;
+    if (first === undefined) return;
+    if (this.failed.length === 1) throw first.err;
+    const named = this.failed.map(({ name, err }) => `${name}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new AggregateError(
+      this.failed.map(({ err }) => err),
+      `${this.purge}: ${this.failed.length} steps failed -- ${named.join('; ')}`,
+    );
+  }
+}
+
+/** #559 M-3: the daily cron ages raw events out after `EVENTS_RETENTION_MS`, oldest first, in bounded slices (see above). Returns the rows
+ *  deleted. The legacy delete runs even when the batch slices fail (GH-2487). */
 export async function purgeEvents(db: D1Like, now: number): Promise<number> {
   const cutoff = now - EVENTS_RETENTION_MS;
+  const steps = new Steps('purgeEvents');
   let deleted = 0;
-  for (let i = 0; i < PURGE_BATCH_SLICES; i++) {
-    // The slice is the OLDEST ids (a prefix, since ids grow with time), so a slice that is not full means the old rows are gone.
-    const a = await db
-      .prepare('DELETE FROM event_batch WHERE id IN (SELECT id FROM event_batch ORDER BY id LIMIT ?1) AND received_at < ?2 RETURNING id')
-      .bind(PURGE_BATCH_SLICE, cutoff)
+  await steps.run('batch slices', async () => {
+    for (let i = 0; i < PURGE_BATCH_SLICES; i++) {
+      // The slice is the OLDEST ids (a prefix, since ids grow with time), so a slice that is not full means the old rows are gone.
+      const a = await db
+        .prepare('DELETE FROM event_batch WHERE id IN (SELECT id FROM event_batch ORDER BY id LIMIT ?1) AND received_at < ?2 RETURNING id')
+        .bind(PURGE_BATCH_SLICE, cutoff)
+        .all<{ id: number }>();
+      deleted += a.results.length;
+      if (a.results.length < PURGE_BATCH_SLICE) break;
+    }
+  });
+  await steps.run('legacy delete', async () => {
+    const b = await db
+      .prepare('DELETE FROM events WHERE id IN (SELECT id FROM events ORDER BY id LIMIT ?1) AND received_at < ?2 RETURNING id')
+      .bind(PURGE_LEGACY_ROWS, cutoff)
       .all<{ id: number }>();
-    deleted += a.results.length;
-    if (a.results.length < PURGE_BATCH_SLICE) break;
-  }
-  const b = await db
-    .prepare('DELETE FROM events WHERE id IN (SELECT id FROM events ORDER BY id LIMIT ?1) AND received_at < ?2 RETURNING id')
-    .bind(PURGE_LEGACY_ROWS, cutoff)
-    .all<{ id: number }>();
-  return deleted + b.results.length;
+    deleted += b.results.length;
+  });
+  steps.settle();
+  return deleted;
 }
 
 /**
  * GH-1410, the lead's ruling of 15 Nov: each ID's summary (`players`) and its brigade snapshot (`accounts`) are deleted `EVENTS_RETENTION_MS`
  * (180 days) after that ID was LAST SEEN, so everything held about an ID is gone after about 180 days without play. At exactly 180 days a row
  * is kept (`last_seen < cutoff` is strict). An `accounts` row with no `players` row is an orphan: it goes when its own `t` is that old.
- * Returns the `players` rows deleted.
+ * Returns the `players` rows deleted. The heal, the retention slices and the orphan delete each run even when an earlier one fails (GH-2487).
  */
 export async function purgePlayers(db: D1Like, now: number): Promise<number> {
   const cutoff = now - EVENTS_RETENTION_MS;
+  const steps = new Steps('purgePlayers');
   // Heal rows written before ingest capped client time: a `last_seen` or `t` in the future would never age out. One batch is one D1 query.
-  await db.batch([
-    db.prepare('UPDATE players SET last_seen = ?1 WHERE last_seen > ?1').bind(now),
-    db.prepare('UPDATE accounts SET t = ?1 WHERE t > ?1').bind(now),
-  ]);
-  let deleted = 0;
-  for (let i = 0; i < PURGE_PLAYER_SLICES; i++) {
-    // Both deletes name the same oldest-first slice of stale players; one batch is one transaction, so the account row never outlives its player.
-    const stale = 'SELECT player FROM players WHERE last_seen < ?1 ORDER BY last_seen, player LIMIT ?2';
-    const out = await db.batch([
-      db.prepare(`DELETE FROM accounts WHERE player IN (${stale})`).bind(cutoff, PURGE_PLAYER_SLICE),
-      db.prepare(`DELETE FROM players WHERE player IN (${stale})`).bind(cutoff, PURGE_PLAYER_SLICE),
+  await steps.run('heal', async () => {
+    await db.batch([
+      db.prepare('UPDATE players SET last_seen = ?1 WHERE last_seen > ?1').bind(now),
+      db.prepare('UPDATE accounts SET t = ?1 WHERE t > ?1').bind(now),
     ]);
-    // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
-    const second = out[1] as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
-    const n = Number(second?.meta?.changes ?? second?.changes ?? 0);
-    deleted += n;
-    if (n < PURGE_PLAYER_SLICE) break;
-  }
-  await db.prepare('DELETE FROM accounts WHERE t < ?1 AND player NOT IN (SELECT player FROM players)').bind(cutoff).run();
+  });
+  let deleted = 0;
+  await steps.run('retention slices', async () => {
+    for (let i = 0; i < PURGE_PLAYER_SLICES; i++) {
+      // Both deletes name the same oldest-first slice of stale players; one batch is one transaction, so the account row never outlives its player.
+      const stale = 'SELECT player FROM players WHERE last_seen < ?1 ORDER BY last_seen, player LIMIT ?2';
+      const out = await db.batch([
+        db.prepare(`DELETE FROM accounts WHERE player IN (${stale})`).bind(cutoff, PURGE_PLAYER_SLICE),
+        db.prepare(`DELETE FROM players WHERE player IN (${stale})`).bind(cutoff, PURGE_PLAYER_SLICE),
+      ]);
+      // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
+      const second = out[1] as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
+      const n = Number(second?.meta?.changes ?? second?.changes ?? 0);
+      deleted += n;
+      if (n < PURGE_PLAYER_SLICE) break;
+    }
+  });
+  await steps.run('orphan delete', async () => {
+    await db.prepare('DELETE FROM accounts WHERE t < ?1 AND player NOT IN (SELECT player FROM players)').bind(cutoff).run();
+  });
+  steps.settle();
   return deleted;
 }
 
