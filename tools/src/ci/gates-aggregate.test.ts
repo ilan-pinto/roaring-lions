@@ -8,8 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DRAFT_REASON, SLICES, countFileName, countFilesFromJson, decide, decideDraft, draftFlag } from '../../ci/gates-aggregate.mjs';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('../../ci/gates-aggregate.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../ci/gates-aggregate.mjs', import.meta.url));
 const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
 const ALL_OK = Object.fromEntries(
@@ -102,10 +103,12 @@ describe('the CLI the workflow runs', () => {
     const d = tmp();
     const link = path.join(d, 'link-aggregate.mjs');
     symlinkSync(SCRIPT, link);
+    // The copy keeps the tree's shape (ci/ beside the shared entry test it imports, GH-2591), under a folder with a space.
     const spaced = path.join(d, 'with space');
-    mkdirSync(spaced);
-    const copy = path.join(spaced, 'gates-aggregate.mjs');
+    mkdirSync(path.join(spaced, 'ci'), { recursive: true });
+    const copy = path.join(spaced, 'ci', 'gates-aggregate.mjs');
     copyFileSync(SCRIPT, copy);
+    copyFileSync(fileURLToPath(new URL('../../is-main.mjs', import.meta.url)), path.join(spaced, 'is-main.mjs'));
     for (const script of [link, copy]) {
       // a NEEDS_JSON that is not JSON: the real script exits 2; a script that never ran main() would exit 0
       const bad = spawnSync('node', [script, 'check'], { env: { ...process.env, NEEDS_JSON: 'not json' }, encoding: 'utf8' });

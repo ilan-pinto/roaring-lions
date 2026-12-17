@@ -24,7 +24,7 @@
 
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const APPROVED = 'factory:approved';
 export const BLOCKING_LABELS = ['factory:awaiting-ruling', 'factory:blocked', 'parked', 'plan:gate'];
@@ -129,7 +129,9 @@ export function latestRuns(runs) {
   }
   return runs.filter((r) => !ordered(r) || newest.get(keyOf(r)) === r);
 }
-const PROTECTED_PATHS = ['data/arena/results.json'];
+// tools/is-main.mjs (GH-2591): every factory tool and the required aggregates take their entry test from it, so an edit there
+// can make a gate a silent no-op: protected as tools/factory/ is.
+const PROTECTED_PATHS = ['data/arena/results.json', 'tools/is-main.mjs', 'tools/is-main.d.mts'];
 // Risk class R7: every workflow, label list and issue form, and every factory tool.
 const PROTECTED_PREFIXES = ['.github/', 'tools/factory/'];
 
@@ -466,7 +468,7 @@ async function main() {
   await comment(repo, number, token, MARK_ENABLED, 'CI is finished and green, so the gatekeeper squash-merged this PR.');
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e) => {
     console.error(`gatekeeper: ${e.message}`);
     process.exitCode = 1;

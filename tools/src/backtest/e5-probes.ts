@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { Sim, fx, TICKS_PER_SECOND, type UnitTypeJson } from '@lions/sim';
 import { applyUpgrades, maxPicks, maxTiers, structures, type UpgradableUnit } from '@lions/data';
 import { runBattle, units, unitsAtMaxTier } from './harness';
+import { isMain } from '../../is-main.mjs';
 
 const WEST = 32768;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -495,4 +496,4 @@ function main(): void {
   if (fails.length > 0) process.exitCode = 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+if (isMain(import.meta.url, process.argv[1])) main();

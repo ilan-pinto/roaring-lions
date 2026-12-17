@@ -1988,7 +1988,7 @@ export async function measureSkinnedInfantry(
 const underNode =
   typeof process !== 'undefined' &&
   typeof process.versions?.node === 'string' &&
-  typeof process.argv[1] === 'string';
+  Array.isArray(process.argv);
 
 if (underNode) {
   void import('../../is-main.mjs').then(({ isMain }) => {

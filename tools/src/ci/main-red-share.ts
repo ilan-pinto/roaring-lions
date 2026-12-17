@@ -13,7 +13,7 @@
 // This is a REPORT. It writes nothing, gates nothing, and the rule that a red main blocks merges is not here (that is the lead's call,
 // GH-1378). Exit codes: 0 the line was printed; 2 usage, or `gh` failed after its retries (ghWithRetry; the reason is on stderr).
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../../is-main.mjs';
 
 export interface WorkflowRun {
   /** The run's id: a run seen twice (a new run shifting a page's offsets) is counted once. */
@@ -226,4 +226,4 @@ function main(argv: readonly string[]): number {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

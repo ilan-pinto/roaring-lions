@@ -10,9 +10,10 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { fileURLToPath } from 'node:url';
 
 /** The repository root, real path. */
-export const REPO_ROOT = realpathSync(new URL('../../../', import.meta.url).pathname);
+export const REPO_ROOT = realpathSync(fileURLToPath(new URL('../../../', import.meta.url)));
 
 const OPTIONS: ts.CompilerOptions = {
   moduleResolution: ts.ModuleResolutionKind.Bundler,

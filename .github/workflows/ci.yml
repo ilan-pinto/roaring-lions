@@ -1740,6 +1740,8 @@ jobs:
               - 'tools/src/backtest/**'
               - 'tools/src/tel_marum_heldout.test.ts'
               - 'tools/src/__snapshots__/tel_marum_heldout.test.ts.snap'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
             simgates:
               - 'docs/campaign/special_units/**'
               - 'docs/campaign/staged_maps/**'

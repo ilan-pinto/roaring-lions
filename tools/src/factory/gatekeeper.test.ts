@@ -283,6 +283,10 @@ describe('decide: each exclusion alone refuses (and removes the label on the lab
     ['workflow file', {}, ['.github/workflows/ci.yml']],
     ['factory labels file', {}, ['.github/factory-labels.json']],
     ['arena results', {}, ['data/arena/results.json']],
+    // GH-2591: every factory tool and the required aggregates take their entry test from this helper, so an edit to it can
+    // make a gate a silent no-op. It is protected as tools/factory/ is, which is what such a no-op needed before the sweep.
+    ['the shared entry test', {}, ['tools/is-main.mjs']],
+    ['its type declaration', {}, ['tools/is-main.d.mts']],
     ['the gatekeeper itself', {}, ['tools/factory/gatekeeper.mjs']],
     ['an issue form', {}, ['.github/ISSUE_TEMPLATE/factory-feature.yml']],
     ['any other .github file', {}, ['.github/CODEOWNERS']],

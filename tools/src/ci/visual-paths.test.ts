@@ -15,8 +15,9 @@ import { describe, expect, it } from 'vitest';
 import { SLICES, decideNoFrame, frameFlag } from '../../ci/visual-aggregate.mjs';
 import { changesStep, evaluate, filterGlobs, job, scopeRuns } from './ci-yml';
 import { importClosure } from './import-closure';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('../../ci/visual-aggregate.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../ci/visual-aggregate.mjs', import.meta.url));
 
 describe('the `visual` filter: what can change a frame runs the slices', () => {
   it('is found in both steps, its safe set all negated, its reads list holding the lead\'s frame paths', () => {

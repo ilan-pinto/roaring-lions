@@ -38,7 +38,7 @@
 import { chromium, type Page } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
 import { dismissDeployGate } from '../golden-diff/capture-guard';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
@@ -419,7 +419,7 @@ if (wants('sheet')) {
   fs.writeFileSync(sheetHtml, html);
   // music-off: exempt -- a static file:// contact sheet, not the game.
   const sheetPage = await browser.newPage({ viewport: { width: 1900, height: 1600 }, deviceScaleFactor: 1 });
-  await sheetPage.goto(`file://${sheetHtml}`, { waitUntil: 'load' });
+  await sheetPage.goto(pathToFileURL(sheetHtml).href, { waitUntil: 'load' });
   await sheetPage.waitForTimeout(500);
   await sheetPage.screenshot({ path: path.join(out, 'damage-sheet.png'), fullPage: true });
   console.log('saved', path.join(out, 'damage-sheet.png'));

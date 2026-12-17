@@ -48,8 +48,8 @@
 // override).
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { parsePerSeed, type PerSeedCell, type PerSeedFile, type PerSeedOverrides, type PerSeedRow } from './per-seed';
+import { isMain } from '../../is-main.mjs';
 
 export type EndsCarrying = 'both' | 'friendly' | 'hostile';
 export type Verdict = 'PASS' | 'RERUN' | 'TRIP' | 'PASS (baseline outside, not worse)';
@@ -456,4 +456,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return r.code;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

@@ -22,9 +22,9 @@
 //
 // Exit codes: 0 the history only grew (or no base: skipped, with a notice), 1 a word the base has was changed, moved or removed, 2 unreadable.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const EPOCH_FILE = 'packages/sim/src/sim-epoch.ts';
 const START = /^\/\/ History\./;
@@ -148,6 +148,16 @@ export function runEpochHistoryCheck(argv: readonly string[], io: EpochHistoryIo
   return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Is this file the script node was started with? Spelled here, not imported from tools/is-main.mjs: CI runs the BASE's copy of
+ *  this file inside the pull request's tree, so it imports nothing from that tree, or a pull request could turn the check into a
+ *  no-op (GH-2570). Real paths on both sides, as isMain does, so a symlinked folder still runs it (GH-2591). */
+function invokedAsScript(): boolean {
+  const argv1 = process.argv[1];
+  if (argv1 === undefined) return false;
+  const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+  return real(fileURLToPath(import.meta.url)) === real(path.resolve(argv1));
+}
+
+if (invokedAsScript()) {
   process.exitCode = runEpochHistoryCheck(process.argv.slice(2));
 }

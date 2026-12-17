@@ -13,13 +13,13 @@
 // a median over 10 ms; the tick is 50 ms. A tool that destroys nothing, or measures an empty pool, cannot print
 // a number: both are asserted. Timing lives here, in tools/, never in the sim. Several rounds on fresh worlds.
 import { loadavg } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { fx } from '@lions/sim';
 import type { MapId } from '@lions/data';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
 import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { humanHeldOf, layoutOf, world, type Arrangement } from '../backtest/versus-probe';
+import { isMain } from '../../is-main.mjs';
 
 export interface WallFall {
   map: string;
@@ -113,4 +113,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();
