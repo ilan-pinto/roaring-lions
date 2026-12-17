@@ -249,7 +249,7 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
   // Linear: 40,000 characters of each shape take a few milliseconds. The pattern was quadratic (every position of a run with
   // no address was tried to the run's end): seconds for each of these, 8.65 ms for the worst whole link on the note path.
   it('redact is linear: 40,000 characters with no address in each shape take under 100 ms', () => {
-    const shapes = ['a'.repeat(40_000), 'a.'.repeat(20_000), 'a@a'.repeat(13_000), 'a%4'.repeat(13_000), 'a('.repeat(20_000), 'dana '.repeat(8_000), 'x gmail'.repeat(6_000)];
+    const shapes = ['a'.repeat(40_000), 'a.'.repeat(20_000), 'a@a'.repeat(13_000), 'a%4'.repeat(13_000), 'a('.repeat(20_000), 'dana '.repeat(8_000), 'x gmail'.repeat(6_000), '\uFF20'.repeat(800), '\uFE6Ba'.repeat(400)];
     for (const s of shapes) {
       const t0 = performance.now();
       redact(s, ['dana_k', 'dana@example.com', 'José Peña']);
@@ -258,7 +258,7 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
   });
 
   it('an address right after any character an address cannot hold is still taken (where the linear pattern may start)', () => {
-    for (const lead of [' ', '(', ')', '<', '>', '[', ']', '@', '\n', '\t']) {
+    for (const lead of [' ', '(', ')', '<', '>', '[', ']', '@', '\uFF20', '\uFE6B', '\n', '\t']) {
       expect(redact(`x${lead}kim@mail.org y`, []), JSON.stringify(lead)).toBe(`x${lead}[redacted] y`);
     }
     expect(redact('kim@mail.org', [])).toBe('[redacted]');

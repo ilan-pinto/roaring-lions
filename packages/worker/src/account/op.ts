@@ -26,7 +26,7 @@ export const STORAGE_BODY = { error: 'storage' } as const;
 /** GH-2482, GH-2592: a stored account row that does not read back (`campaign_state`, `brigade_state`). It is REPORTED, never
  *  replaced with a default: a route that read it as empty would write that default over the stored text. Inside a build it
  *  answers `STORAGE_STATUS` `storage` and writes nothing (an `OpReject`, never stored as the op's answer, so a retry after the
- *  row is repaired runs); the reads outside one answer the same, and `handleAccount` is the backstop. */
+ *  row is repaired runs); the two reads outside one (`getState`, the claim's answer) answer the same with the session cookie. */
 export class StorageUnreadable extends OpReject {
   constructor() {
     super(STORAGE_STATUS, STORAGE_BODY);

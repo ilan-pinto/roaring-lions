@@ -57,14 +57,16 @@ export interface IssueLink {
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const REDACTED = '[redacted]';
-/** One e-mail character, or a whole `[redacted]` (the secrets are replaced first, so an address may already hold one). */
-const E = String.raw`(?:\[redacted\]|[^\s@<>()[\]])+`;
+/** One e-mail character, or a whole `[redacted]` (the secrets are replaced first, so an address may already hold one). The
+ *  fullwidth and small at signs are at signs here (`AT`), never address characters (GH-2592): a run of them would otherwise
+ *  be rescanned to its end once per sign, quadratic. */
+const E = String.raw`(?:\[redacted\]|[^\s@\uFF20\uFE6B<>()[\]])+`;
 /** GH-2592: a match starts only where a run of e-mail characters starts: at the text's start or after a character `E` does
  *  not take. Without it the engine tried every position of a long run with no address, each to the run's end (quadratic:
  *  8.65 ms for the worst whole link). A match that started inside a run would have started at the run's start anyway (every
  *  character before it is an `E` character), so nothing the pattern took before is lost. A run holding many spelled-out at
  *  signs (`%40` is itself made of `E` characters) is still rescanned once per at sign, as on dev, no worse. */
-const START = String.raw`(?<![^\s@<>()[\]])`;
+const START = String.raw`(?<![^\s@\uFF20\uFE6B<>()[\]])`;
 /** The at sign as written (with a space either side or none), fullwidth or small, percent-encoded once or twice, as an HTML
  *  entity, or spelled out in brackets: `(at)`, `[at]`, `{at}`, `<at>` (GH-2592). */
 const AT = String.raw`(?:[ \t]?[@\uFF20\uFE6B][ \t]?|%(?:25)?40|&#0*64;|&#x0*40;|&commat;|\s*[([{<]\s*at\s*[)\]}>]\s*)`;

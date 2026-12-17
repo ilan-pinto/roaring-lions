@@ -105,6 +105,21 @@ describe('an unreadable brigade_state row answers a JSON 500 and writes nothing 
     expect(((await r.json()) as { credits: { balance: number } }).credits.balance).toBe(900);
   });
 
+  // From the security read (GH-2592): a REPLAYED claim runs no build, so its answer's state read is the first to parse the
+  // row. It answers the same 500 `storage` with the session cookie, not the top-level 500 `internal`.
+  it('a replayed claim whose row went bad since answers 500 storage with the session cookie', async () => {
+    const { h, cookie } = await member('paid', '{}');
+    const body = CASES.find((c) => c.name === 'claim')?.body;
+    expect((await h.call('POST', '/api/account/claim', { cookie, body })).status).toBe(200);
+    await h.db.prepare("UPDATE brigade_state SET picks = 'null' WHERE member_id = 'm1'").run();
+    await h.db.prepare("UPDATE session SET last_seen_day = last_seen_day - 1 WHERE member_id = 'm1'").run();
+    const before = await snapshot(h);
+    const r = await h.call('POST', '/api/account/claim', { cookie, body });
+    expect(await snapshot(h)).toEqual(before);
+    expect([r.status, await r.json()]).toEqual([500, { error: 'storage' }]);
+    expect(r.headers.get('set-cookie')).toMatch(new RegExp(`^${SESSION_COOKIE}=`));
+  });
+
   it('the log names the member, the column, the failure and the length, never the stored text', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { h, cookie } = await member('upgrades', 'secret-upgrades-text');
