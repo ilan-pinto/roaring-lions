@@ -1412,3 +1412,27 @@ describe('GH-2668: a dodge at found (a close, a second socket, a leave) costs th
     expect(member.map((m) => m.cd_until)).toEqual([0]);
   });
 });
+
+describe('GH-2668 (final read): the partner of a dodger is released at once, not at the next settle', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('while a hung mint holds the settle chain, the partner is requeued by the dodge itself, and its own drop then is no dodge', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);                                    // A and B are offered
+    const C = await q.join(3);
+    const D = await q.join(4);                                    // C and D are offered
+    expect(lastOf(A.ws, 'found')).toBeDefined();
+    expect(lastOf(C.ws, 'found')).toBeDefined();
+    await q.send(C.ws, { t: 'accept' });
+    q.rooms.setHangCreate(true);
+    void q.send(D.ws, { t: 'accept' });                          // C and D's mint hangs: the next settle waits behind it
+    void q.mm.webSocketClose(B.ws as unknown as WebSocket);      // B dodges
+    expect(att(A.ws)?.offer, 'A is released by the dodge itself').toBeUndefined();
+    expect(lastOf(A.ws, 'requeued')).toBeDefined();
+    void q.mm.webSocketClose(A.ws as unknown as WebSocket);      // A, innocent, drops in the window
+    const rows = (q.state.storage.dump().member ?? []) as { h: string }[];
+    expect(rows.map((r) => r.h), 'only the dodger has a row').toEqual([(await q.connect(2)).h]);
+    await vi.advanceTimersByTimeAsync(12_500);                    // the mint gives up; nothing is left hanging
+  });
+});

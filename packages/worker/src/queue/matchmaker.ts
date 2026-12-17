@@ -163,9 +163,13 @@ export class Matchmaker {
   private save(e: Entry): void { try { e.ws.serializeAttachment(e.att); } catch { /* gone */ } }
   /** GH-2668: an entry the CLIENT took away while it held an open offer (a close, an error, a `leave`, a socket over its budget or
    *  sending junk) dodged the offer. It takes no cooldown (leaving at `found` is not penalised), but it gets no wait back: `at` is now,
-   *  which voids every waiting token issued before. A socket the object closed itself was disowned first (`shut`), so it is not here. */
-  private dodged(att: Att | null, now: number): void {
-    if (att?.offer !== undefined) this.store.voidWait(att.h, now);
+   *  which voids every waiting token issued before. A socket the object closed itself was disowned first (`shut`), so it is not here.
+   *  The partner is released HERE, as a decline releases it, not at the next settle: that one can wait behind a mint, and a partner
+   *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read). */
+  private dodged(att: Att | null, ws: WebSocket, now: number): void {
+    if (att?.offer === undefined) return;
+    this.store.voidWait(att.h, now);
+    this.cancelOffer(att.offer.id, ws);
   }
   private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
     send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }) });
@@ -182,12 +186,12 @@ export class Matchmaker {
     e.att.tokens = Math.min(QUEUE_LIMITS.burst, e.att.tokens + (now - e.att.tokenAt) / QUEUE_LIMITS.refillMs);
     e.att.tokenAt = now;
     e.att.msgs++;
-    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.dodged(e.att, now); this.closeWith(e, 'rate'); await this.settleSoon(); return; }
+    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'rate'); await this.settleSoon(); return; }
     e.att.tokens -= 1;
     this.save(e);
-    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.dodged(e.att, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
     const msg = parseClientMsg(text);
-    if (msg === null) { this.dodged(e.att, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    if (msg === null) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
     switch (msg.t) {
       case 'join': await this.join(e, msg, now); return;
       case 'accept':
@@ -195,16 +199,16 @@ export class Matchmaker {
         await this.settleSoon();
         return;
       case 'decline': await this.decline(e, now); return;
-      case 'leave': this.dodged(e.att, now); shut(e.ws, 1000, 'left'); await this.settleSoon(); return;
+      case 'leave': this.dodged(e.att, e.ws, now); shut(e.ws, 1000, 'left'); await this.settleSoon(); return;
     }
   }
   async webSocketClose(ws: WebSocket): Promise<void> {
-    this.dodged(attachmentOf(ws), this.nowFn());
+    this.dodged(attachmentOf(ws), ws, this.nowFn());
     shut(ws, 1000, 'closed');
     await this.settleSoon();
   }
   async webSocketError(ws: WebSocket): Promise<void> {
-    this.dodged(attachmentOf(ws), this.nowFn());
+    this.dodged(attachmentOf(ws), ws, this.nowFn());
     shut(ws, 1011, 'error');
     await this.settleSoon();
   }
@@ -260,7 +264,7 @@ export class Matchmaker {
     // no wait back for the new entry, and none later from any waiting token issued before now (the one signed above included).
     for (const o of others) {
       if (o.att.h !== e.att.h) continue;
-      if (o.att.offer !== undefined) { this.cancelOffer(o.att.offer.id, o.ws); this.dodged(o.att, now); at = now; waitToken = undefined; }
+      if (o.att.offer !== undefined) { this.dodged(o.att, o.ws, now); at = now; waitToken = undefined; }
       this.closeWith(o, 'replaced');
     }
     const last = lastRoom?.opponent;
