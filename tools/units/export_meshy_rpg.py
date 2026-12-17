@@ -17,7 +17,8 @@ September note, still true).
 
 AI-generated (Meshy image-to-3D, supplied 3 Sep), disclosed per CONTRIBUTING.md.
 
-SOURCES (both under the main checkout's gitignored `art/blend/enemy/wepons/`)
+SOURCES (both under the gitignored `art/blend/enemy/wepons/`, read from
+RL_BLEND_SOURCE_ROOT when that is set, else from this repository)
 
   Meshy_AI_RPG_7_launcher_0903143528_image-to-3d-texture.blend
       one welded object `mesh_node`, 977,326 verts / 1,954,697 tris, ONE
@@ -99,14 +100,15 @@ import bpy
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC = os.path.join(
-    REPO, "art", "blend", "enemy", "wepons",
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
+
+#: `art/blend/` is gitignored: read under RL_BLEND_SOURCE_ROOT when that is
+#: set, else under this repository.
+SRC = blend_source(
+    "art", "blend", "enemy", "wepons",
     "Meshy_AI_RPG_7_launcher_0903143528_image-to-3d-texture.blend",
 )
-#: The main checkout carries `art/blend/` (gitignored); a worktree usually
-#: does not, so the main checkout's copy is the fallback.
-SRC_FALLBACK = os.path.join(os.path.expanduser("~"), "dev", "roaring-lions", "art", "blend", "enemy", "wepons",
-                            os.path.basename(SRC))
 DEFAULT_OUT = os.path.join(REPO, "art", "parts", "rpg7.glb")
 
 TAG = "rpg7"
@@ -229,9 +231,7 @@ def main():
     out_path = os.path.abspath(argv[0]) if argv else DEFAULT_OUT
     target = int(os.environ.get("RPG7_TARGET_TRIS", TARGET_TRIS))   # falsification hook only
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    src = SRC if os.path.exists(SRC) else SRC_FALLBACK
-    if not os.path.exists(src):
-        raise SystemExit(f"[{TAG}] FAIL: source not found at {SRC} or {SRC_FALLBACK}")
+    src = require_blend_source(SRC)
     bpy.ops.wm.open_mainfile(filepath=src)
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     if [o.name for o in meshes] != ["mesh_node"]:

@@ -20,7 +20,8 @@
 // Slice map (old `gates` step -> new home):
 //   gates-core     three parts, one job since GH-2546 round 2:
 //                  static: pnpm audit, lint, typecheck, validate:data, portrait manifest, provenance register, commercial
-//                          cut test, encode:meshes --check, validate:ui, build, webgpu:bundle, twin check (was gates-static)
+//                          cut test, blend source root test (GH-2449), encode:meshes --check, validate:ui, build,
+//                          webgpu:bundle, twin check (was gates-static)
 //                  audio:  ffmpeg, validate:audio, Playwright Chromium, audio:mix (was gates-audio)
 //                  sim:    the six validate_balance.py runs, pnpm balance, snapshot:witness --self-check, perf:units (was gates-sim)
 //   gates-test     pnpm test, as `vitest run --shard=k/N` (minus the files gates-heldout runs)
