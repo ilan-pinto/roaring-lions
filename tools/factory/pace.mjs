@@ -10,7 +10,7 @@
 //
 // Node built-ins only.
 
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -72,7 +72,7 @@ function main(argv) {
   console.log(`pace: ${decision}; builders: ${builders}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     main(process.argv.slice(2));
   } catch (err) {

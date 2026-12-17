@@ -121,6 +121,9 @@ import bmesh
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+from blend_source_root import blend_source_root, require_blend_source  # noqa: E402 -- GH-2449
+
 OUT_DIR = os.path.join(REPO, "art", "meshes", "vfx")
 
 #: `art/blend/` is listed in `.gitignore` (the sources are too large and are
@@ -130,12 +133,11 @@ OUT_DIR = os.path.join(REPO, "art", "meshes", "vfx")
 #: task's own instruction: "Run from there; never cd to the main repo")
 #: therefore still needs an explicit path to the ONE checkout that has the
 #: supplied `.blend` sources, distinct from `REPO` (which correctly points
-#: at the worktree for every OUTPUT path below). Overridable via the
-#: `RL_BLEND_SOURCE_ROOT` environment variable for a machine where the
-#: primary checkout lives somewhere else.
-BLEND_SOURCE_ROOT = os.environ.get(
-    "RL_BLEND_SOURCE_ROOT", "/Users/ilpinto/dev/roaring-lions"
-)
+#: at the worktree for every OUTPUT path below). That path is the
+#: `RL_BLEND_SOURCE_ROOT` environment variable, read by
+#: `tools/blend_source_root.py`, which falls back to this repository when it is
+#: unset (GH-2449: no home directory is named here any more).
+BLEND_SOURCE_ROOT = blend_source_root()
 
 #: Role vocabularies are now PER SPEC (`VfxMeshSpec.roles`, below) rather
 #: than one fixed module-level tuple -- `muzzle_flash`/`explosion_burst`
@@ -497,7 +499,7 @@ def _tri_count(obj):
 
 
 def export_vfx(spec, out_path=None, dry_run=False):
-    bpy.ops.wm.open_mainfile(filepath=spec.src)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(spec.src))
     src = _find_single_mesh(spec.asset_id)
     src_verts = len(src.data.vertices)
     src.data.calc_loop_triangles()

@@ -7,20 +7,24 @@
 // export: why each epoch and fingerprint moved. `tools/src/sim_epoch.test.ts` already requires the LAST `Epoch N, fingerprint F`
 // there to be the record, so a pull request that moves the record must write a line. Nothing stopped it from REWRITING an old one
 // instead (editing the number in the last line to match, say), which loses the record of why the previous value was what it was.
-// This check compares the history with the pull request's base: every line the base has must be in the pull request, unchanged
-// and in the same place; new lines may only follow them. Append a new `//` line; do not extend the last one: the history is wrapped, and
-// adding words to its last line changes that line, which fails exactly as rewriting it does.
+// This check compares the history with the pull request's base, by its WORDS (GH-2570): the base's words must all be in the pull
+// request, unchanged and in the same order, and new words may only follow the last of them. Where the lines break is not compared: a
+// pull request that re-wraps the history (dev reflowing it, or a branch re-wrapping its last paragraph around a new entry) changes no
+// record, so it passes, and a line-by-line comparison would have failed it and every branch that merged it. A word is what lies
+// between spaces once each line's leading `//` is taken off, so a changed number, a dropped or inserted word, or two words glued
+// together all fail; a trailing space does not. A re-wrap should still keep each `Epoch N, fingerprint F` on one line:
+// tools/src/sim_epoch.test.ts reads the last such mention line by line, and goes red on one split across two.
 //
 // The base is `git merge-base <ref> HEAD`, as in twin-check.ts: on CI's merge commit that is the base tip; on a pull request's own
 // head (twin-check's GH-1939 fallback checks that out) it is where the branch left the base, so a line the base appended since is
 // not charged to the branch. The pull request's side is the WORKING TREE file. It fails CLOSED: a file whose history markers cannot
 // be found, on either side, or a base that cannot be read, is exit 2, never a pass.
 //
-// Exit codes: 0 the history only grew (or no base: skipped, with a notice), 1 an existing line was changed or removed, 2 unreadable.
+// Exit codes: 0 the history only grew (or no base: skipped, with a notice), 1 a word the base has was changed, moved or removed, 2 unreadable.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const EPOCH_FILE = 'packages/sim/src/sim-epoch.ts';
 const START = /^\/\/ History\./;
@@ -38,27 +42,51 @@ export function historyLines(src: string): string[] | null {
 }
 
 export interface HistoryVerdict {
-  /** Lines the base had that the pull request changed or dropped: empty means the history only grew. */
+  /** Where the pull request's history stops matching the base's, word for word: empty means the history only grew. At most one entry:
+   *  everything after the first divergence is shifted, so naming it would only repeat the same change. */
   readonly problems: string[];
-  /** Lines the pull request appended. */
-  readonly appended: number;
+  /** Words the pull request added after the base's last word. */
+  readonly appendedWords: number;
 }
 
-const clip = (s: string): string => (s.length > 100 ? `${s.slice(0, 97)}...` : s);
+interface Word { readonly text: string; readonly line: number }
+
+/** The history's words in order, each with the 1-based history line it sits on. */
+function historyWords(lines: readonly string[]): Word[] {
+  const out: Word[] = [];
+  lines.forEach((l, i) => {
+    for (const text of l.replace(/^\/\/ ?/, '').split(/\s+/)) if (text !== '') out.push({ text, line: i + 1 });
+  });
+  return out;
+}
+
+const around = (ws: readonly Word[], i: number): string => {
+  const s = ws.slice(Math.max(0, i - 4), i + 5).map((w) => w.text).join(' ');
+  return s.length > 100 ? `${s.slice(0, 97)}...` : s;
+};
 
 /** Compares two sim-epoch.ts texts; null when either has no history block to read. */
 export function historyVerdict(base: string, head: string): HistoryVerdict | null {
-  const b = historyLines(base);
-  const h = historyLines(head);
-  if (b === null || h === null) return null;
-  const problems: string[] = [];
+  const bl = historyLines(base);
+  const hl = historyLines(head);
+  if (bl === null || hl === null) return null;
+  const b = historyWords(bl);
+  const h = historyWords(hl);
   for (let i = 0; i < b.length; i++) {
-    const was = b[i] ?? '';
+    const was = b[i];
     const now = h[i];
-    if (now === undefined) problems.push(`history line ${i + 1} was removed: "${clip(was)}"`);
-    else if (now !== was) problems.push(`history line ${i + 1} was changed:\n    base: "${clip(was)}"\n    now:  "${clip(now)}"`);
+    if (was === undefined) break;
+    if (now === undefined) {
+      return { problems: [`the history was cut short: it ends at word ${i} of the base's ${b.length}, dropping "${around(b, i)}" (base history line ${was.line})`], appendedWords: 0 };
+    }
+    if (now.text !== was.text) {
+      return {
+        problems: [`the history changed at word ${i + 1} (base history line ${was.line}):\n    base: "${around(b, i)}"\n    now:  "${around(h, i)}"`],
+        appendedWords: 0,
+      };
+    }
   }
-  return { problems, appended: problems.length === 0 ? h.length - b.length : 0 };
+  return { problems: [], appendedWords: h.length - b.length };
 }
 
 export interface EpochHistoryIo {
@@ -113,13 +141,23 @@ export function runEpochHistoryCheck(argv: readonly string[], io: EpochHistoryIo
   }
   for (const p of v.problems) io.err(`[epoch-history] VIOLATION: ${p}`);
   if (v.problems.length > 0) {
-    io.err(`[epoch-history] FAIL: ${EPOCH_FILE}'s history is append-only. Put the old line back as it was, and append a new // line after the last one; do not extend the last one.`);
+    io.err(`[epoch-history] FAIL: ${EPOCH_FILE}'s history is append-only: put the base's words back as they were, in order, and add new text after the last of them (re-wrapping the lines is fine).`);
     return 1;
   }
-  io.log(`[epoch-history] PASS: the base's history is unchanged; ${v.appended} line(s) appended`);
+  io.log(`[epoch-history] PASS: the base's history is unchanged, word for word; ${v.appendedWords} word(s) appended`);
   return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Is this file the script node was started with? Spelled here, not imported from tools/is-main.mjs: CI runs the BASE's copy of
+ *  this file inside the pull request's tree, so it imports nothing from that tree, or a pull request could turn the check into a
+ *  no-op (GH-2570). Real paths on both sides, as isMain does, so a symlinked folder still runs it (GH-2591). */
+function invokedAsScript(): boolean {
+  const argv1 = process.argv[1];
+  if (argv1 === undefined) return false;
+  const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+  return real(fileURLToPath(import.meta.url)) === real(path.resolve(argv1));
+}
+
+if (invokedAsScript()) {
   process.exitCode = runEpochHistoryCheck(process.argv.slice(2));
 }

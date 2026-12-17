@@ -34,8 +34,9 @@
  *     nothing but the day a 180-day-old row goes (181, not 180).
  *   - the idle-member sweep: 20 members a run (`SWEEP_MEMBERS_PER_RUN`), so 10 a day on average where it was 20, against members idle
  *     for 36 months (`MEMBER_IDLE_DAYS`), of which there are none yet (the game's accounts began in 2026).
- *   - the tombstone reconcile: two pages of 90 (`RECONCILE_PAGES`), so 180 tombstones read every two days where it was 180 a day,
- *     against tombstones that last 90 days and are made at the rate of member deletions.
+ *   - the tombstone reconcile: two pages of 1,000 keys (`RECONCILE_PAGES` x `LIST_PAGE`, GH-2310), acting on at most 180 live
+ *     tombstones a run (`SCAN_LIVE_MAX`), every two days, against tombstones that last 90 days and are made at the rate of member
+ *     deletions: the listing wraps inside 90 days while `keys / 2,000 + live / 40` is at most 45 runs (90,000 tombstones).
  * The feedback purge, whose slice IS sized by ingest (1,000 notes a run against the 500 a day the anonymous and global buckets admit,
  * and 30 a day more for privacy requests), is in the daily set for that reason, so it keeps its capacity. To rebalance, move a sweep
  * between the passes in `runCronPass`; never raise a slice past the budget.

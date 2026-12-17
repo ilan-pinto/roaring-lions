@@ -47,6 +47,7 @@ import { versusRulesFailures } from '../validate_versus_rules.mjs';
 import { contourWander, fatStairs } from './relief_census';
 import { measureVersus, type VersusVisibilitySpec } from './map_visibility';
 import { PASSES, billOf, centreBill, densestWindow, meshesOf, msOf } from './map_triangles';
+import { isMain } from '../is-main.mjs';
 
 /**
  * The built-share cap of a spec that does not name its own. It was the one global cap (1%), an upscale-fidelity check: a
@@ -651,7 +652,7 @@ export function shipped(id: string): { json: MapJson; rules: VersusRulesJson; sp
   };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const id = process.argv[2] ?? 'wadi_tarfan_l';
   const { json, rules, spec } = STAGED_IDS.has(id) ? staged(id) : shipped(id);
   const r = verifyLargeMap(json, rules, spec);

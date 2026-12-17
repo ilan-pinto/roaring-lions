@@ -25,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------------------
 // The pure half, imported by the spec. Nothing here may pull in playwright.
@@ -640,7 +641,7 @@ async function main(): Promise<void> {
 
 // Only when run as a script: the spec imports the pure half without booting a browser.
 const invokedDirectly =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  isMain(import.meta.url, process.argv[1]);
 if (invokedDirectly) {
   main().then(
     () => process.exit(process.exitCode ?? 0),

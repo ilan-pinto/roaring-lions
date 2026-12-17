@@ -267,6 +267,9 @@ export class WsTransport implements MatchTransport {
   private begin(config: MatchConfig, fromLog: boolean): void {
     this.config = config;
     this.clock = new LockstepClock(config.bufferTicks, fromLog ? (this.startFrom ?? 0) : 0);
+    // GH-2594: a live start is the whole match from tick 0, so a reconnect before frame 0 must not ask for the stale `from`
+    // (the room would answer an empty log and every later frame would be a gap), exactly as `restartFromZero` clears it.
+    if (!fromLog) this.startFrom = undefined;
     this.hooks.onStart(config, fromLog);
   }
   /** Desync and closed are final: nothing the room says afterwards revives the transport. */
@@ -458,14 +461,18 @@ export class WsTransport implements MatchTransport {
     if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
     this.sock?.close();
     this.setStalled(null);
-    this.st = { kind: 'closed', reason: 'detached' };
+    if (!this.terminal()) this.st = { kind: 'closed', reason: 'detached' }; // GH-2594: a terminal status is kept
   }
+  /** Says `bye` and stops. Idempotent, as `detach` is (GH-2594): once the status is terminal no `bye` is sent and that
+   *  status is kept. After a desync or an `ended` the room has already let the seat go; after a `detach` or a `replaced`
+   *  close it has not, and a `bye` would surrender a seat that was handed on or is now held by another socket. */
   close(): void {
     this.closed = true;
     if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
-    if (this.role === 'seat') this.send({ t: 'bye' });
+    const terminal = this.terminal();
+    if (this.role === 'seat' && !terminal) this.send({ t: 'bye' });
     this.sock?.close();
     this.setStalled(null);
-    this.st = { kind: 'closed', reason: 'left' };
+    if (!terminal) this.st = { kind: 'closed', reason: 'left' };
   }
 }

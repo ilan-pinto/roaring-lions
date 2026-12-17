@@ -42,10 +42,10 @@
  * and "does the match still stand at that tick" can be checked without a GPU.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { ensureDevServer, readUnmaskedRenderer, stopDevServer } from '../golden-diff/browser';
 import { claimPort } from '../ui-review/port';
@@ -56,6 +56,7 @@ import { buildId } from './build-id';
 import { inProcess, rush, type RunningPlayer } from './players';
 import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------- pure parts
 
@@ -702,16 +703,6 @@ export async function run(argv: readonly string[]): Promise<number> {
   return code;
 }
 
-/** Whether this module is the process's entry point (and not imported by a spec). */
-function isEntry(): boolean {
-  const entry = process.argv[1];
-  if (entry === undefined) return false;
-  try {
-    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
-  } catch {
-    return false;
-  }
-}
-if (isEntry()) {
+if (isMain(import.meta.url, process.argv[1])) {
   void run(process.argv.slice(2)).then((c) => { process.exit(c); });
 }

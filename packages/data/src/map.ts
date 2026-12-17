@@ -529,7 +529,13 @@ export function parseMap(json: MapJson): ParsedMap {
       }
       points.push([x, y]);
     }
-    tunnels.push({ id: t.id, points, digTilesPerS: t.dig_tiles_per_s ?? 0.15, preDug: t.pre_dug ?? false });
+    // GH-2622: the schema's exclusiveMinimum 0. The sim turns the rate into a per-tick advance, so 0 never digs the route and a
+    // negative rate digs it backwards. Absent reads the schema's default.
+    const rate = t.dig_tiles_per_s;
+    if (rate !== undefined && !(Number.isFinite(rate) && rate > 0)) {
+      throw new Error(`map ${json.id}: tunnel "${t.id}" dig_tiles_per_s must be a number above 0, got ${rate}`);
+    }
+    tunnels.push({ id: t.id, points, digTilesPerS: rate ?? 0.15, preDug: t.pre_dug ?? false });
   }
   // Flood-fill contiguous same-symbol building tiles into structures, so an
   // author draws a town in ASCII and gets buildings with HP for free.

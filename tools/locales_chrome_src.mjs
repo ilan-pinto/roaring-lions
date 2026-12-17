@@ -9,8 +9,9 @@
 // `parseArgs` drops wherever it stands (GH-1406).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { buildChromeSource, chromeSourceFailures } from './validate_chrome_catalogue.mjs';
+import { isMain } from './is-main.mjs';
 
 export const USAGE = 'usage: node tools/locales_chrome_src.mjs <lang> [--write] [--rebless=key,key]';
 
@@ -63,4 +64,4 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

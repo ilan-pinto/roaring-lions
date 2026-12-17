@@ -5,15 +5,19 @@ export interface Pr {
 }
 export interface Decision { action: 'merge' | 'disable' | 'none'; reasons: string[]; unlabel: boolean }
 export const APPROVED: string;
+/** Check runs that must be present and succeed (GH-2405 holds each to a job ci.yml defines). */
 export const REQUIRED_RUNS: readonly string[];
+/** Check runs that must be present and may be skipped. */
 export const SKIPPABLE_RUNS: readonly string[];
 export const BLOCKING_LABELS: readonly string[];
 export const TITLE_HOLDS: readonly { re: RegExp; says: string; why: string }[];
 export const FILE_CAP: number;
 export const MARK_ENABLED: string;
 export const MARK_DISABLED: string;
-export interface CheckRun { name: string; status: string; conclusion: string | null; app?: string | { slug?: string } | null }
-export function checkRunOf(r: { name: string; status: string; conclusion: string | null; app?: { slug?: string } | null }): CheckRun;
+export interface CheckRun { name: string; status: string; conclusion: string | null; app?: string | { slug?: string } | null; id?: number; run?: number | null; workflow?: string }
+export function runIdOf(url: unknown): number | null;
+export function checkRunOf(r: { name: string; status: string; conclusion: string | null; app?: { slug?: string } | null; id?: number; details_url?: string | null }): CheckRun;
+export function latestRuns(runs: CheckRun[]): CheckRun[];
 export interface Verdict { ok: boolean; reasons: string[] }
 export const SIM_GUARD: string;
 export const CI_WAIT_TAIL: string;

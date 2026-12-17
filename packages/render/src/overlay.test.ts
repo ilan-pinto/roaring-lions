@@ -75,11 +75,11 @@ describe('DebugOverlay roll feed: the garrison term (GH-34)', () => {
   const BLOCK = { id: 'o_block', name: 'Block', hp_per_tile: 400, garrison_slots: 4, rubble_cover: 2, garrison_range_bonus: 2 };
   const rect = (sim: Sim, type: number, x: number, y: number): number => sim.addStructure(type, [y * sim.width + x, y * sim.width + x + 1]);
 
-  /** Unit 0 garrisoned in a house (the default one tile), unit 1 in a block that authors 2, unit 2 in the open. */
-  function world(): Sim {
+  /** Unit 0 garrisoned in a house (the default one tile), unit 1 in a block that authors 2 (or `blockBonus`), unit 2 in the open. */
+  function world(blockBonus?: number): Sim {
     const sim = new Sim({ seed: 3, width: 48, height: 32, capacity: 16 });
     const house = sim.addStructureType(HOUSE);
-    const block = sim.addStructureType(BLOCK);
+    const block = sim.addStructureType(blockBonus === undefined ? BLOCK : { ...BLOCK, garrison_range_bonus: blockBonus });
     const squad = sim.addUnitType(SQUAD);
     const inHouse = rect(sim, house, 20, 14);
     const inBlock = rect(sim, block, 30, 14);
@@ -136,5 +136,16 @@ describe('DebugOverlay roll feed: the garrison term (GH-34)', () => {
     expect(feedText(sim, fire(2, 'rifles'))).not.toContain('inside');
     expect(feedText(sim, fire(1, 'lobber'))).toContain('inside +2.0 tiles');
     expect(feedText(sim, fire(1, 'sealed'))).not.toContain('inside');
+  });
+
+  // GH-2620: structure.schema.json allows `garrison_range_bonus: 0` (minimum 0). A building that adds nothing is no term, not
+  // "inside +0.0 tiles". The oracle is the literal JSON value 0 authored here.
+  it('is nothing for a building that authors garrison_range_bonus 0, and the feed prints no inside term for it', () => {
+    const sim = world(0);
+    expect(tiles(sim, 1, 'rifles')).toBeNull();
+    expect(tiles(sim, 1, 'lobber')).toBeNull();
+    expect(tiles(sim, 0, 'rifles')).toBe(1);
+    expect(feedText(sim, fire(1, 'rifles'))).not.toContain('inside');
+    expect(feedText(sim, fire(0, 'rifles'))).toContain('supp 100% · inside +1.0 tiles');
   });
 });

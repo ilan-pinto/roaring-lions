@@ -20,7 +20,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -300,7 +300,7 @@ async function composeContact(browser: Browser, pairs: { label: string; on: stri
   // music-off: exempt -- a static page of <img> tags that composes the PNG; it never loads the game
   const page = await browser.newPage({ viewport: { width: 1292, height: 800 }, deviceScaleFactor: 1 });
   try {
-    await page.goto(`file://${file}`, { waitUntil: 'load' });
+    await page.goto(pathToFileURL(file).href, { waitUntil: 'load' });
     await page.evaluate(() => Promise.all(Array.from(document.images).map((im) => im.decode())));
     return await page.screenshot({ fullPage: true });
   } finally {

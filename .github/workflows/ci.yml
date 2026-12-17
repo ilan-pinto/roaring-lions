@@ -128,6 +128,11 @@ jobs:
       # lists what a commercial build would leave out and removes nothing); this
       # is its unit test, fixtures as literals, so the rule cannot drift unseen.
       - run: python3 tools/test_commercial_asset_cut.py
+      # GH-2449: the art exporters read their git-ignored .blend sources from
+      # RL_BLEND_SOURCE_ROOT (else this checkout), never a home directory; the
+      # test also scans every tracked tools/**/*.py for a home-path literal,
+      # and (GH-2470) for an art/blend path built without the helper.
+      - run: python3 tools/test_blend_source_root.py
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is
@@ -368,13 +373,35 @@ jobs:
           fi
           pnpm --filter @lions/tools exec tsx src/ci/twin-check.ts --base="${base}"
       # GH-2278 (PR 2214's review, F2): packages/sim/src/sim-epoch.ts's history is append-only. tools/src/ci/epoch-history-check.ts compares
-      # its `// History.` lines with merge-base(PR base, HEAD), which the twin check above has already fetched, and fails when a line the
-      # base has was changed or removed; appended lines pass. Not limited to pull requests on purpose: on a push there is no base, and the
+      # its `// History.` words with merge-base(PR base, HEAD), which the twin check above has already fetched, and fails when a word the
+      # base has was changed, moved or removed; appended text and re-wrapped lines pass (GH-2570). Not limited to pull requests on purpose: on a push there is no base, and the
       # step says so in a notice rather than passing silently. Tested by tools/src/ci/epoch-history-check.test.ts, on a real git repository.
+      # GH-2570: it runs the BASE's copy of the checker, never the workspace's. When dev moves during the run the GH-1939 fallback checks
+      # out the PR head, and a branch cut before PR 2319 has no checker in its tree (ERR_MODULE_NOT_FOUND took nine approved PRs red); a
+      # branch could also weaken its own copy. The copy is written beside the original so its own REPO_ROOT (three levels up) still holds,
+      # and the checker imports only node: modules (pinned by its test), so the one file runs alone. A base with no checker yet (main
+      # before the promotion that brings it) falls back to the workspace copy, out loud; with neither, a notice and nothing to check.
       - name: Epoch history (append-only)
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: pnpm --filter @lions/tools exec tsx src/ci/epoch-history-check.ts --base="${BASE_REF:+origin/${BASE_REF}}"
+        run: |
+          checker=tools/src/ci/epoch-history-check.ts
+          copy=tools/src/ci/.epoch-history-check.run.ts
+          trap 'rm -f "$copy"' EXIT
+          mkdir -p "$(dirname "$copy")"
+          base="${BASE_REF:+origin/${BASE_REF}}"
+          if [ -n "$base" ] && git cat-file -e "${base}:${checker}" 2>/dev/null; then
+            git show "${base}:${checker}" > "$copy"
+            echo "[epoch-history] running the checker from ${base}"
+          elif [ -f "$checker" ]; then
+            [ -n "$base" ] && echo "::notice::epoch history: ${base} has no ${checker} yet, so this pull request's own copy runs"
+            cp "$checker" "$copy"
+            echo "[epoch-history] running the checker from the workspace"
+          else
+            echo "::notice::epoch history check skipped: neither ${base:-the base} nor this tree has ${checker}, so there is nothing to check with"
+            exit 0
+          fi
+          pnpm --filter @lions/tools exec tsx src/ci/.epoch-history-check.run.ts --base="$base"
 
   # `pnpm test`, split by vitest's own --shard over the file list. N is the length of the matrix list below (and nothing
   # else: the shard spec reads `strategy.job-total`). To compare N=3/4/6, change only that list and compare the slowest
@@ -1659,8 +1686,12 @@ jobs:
       memory: ${{ (steps.filter.outputs.memory != 'false' || steps.unsafe.outputs.memory != 'false') && 'true' || 'false' }}
       visual: ${{ (steps.filter.outputs.visual != 'false' || steps.unsafe.outputs.visual != 'false') && 'true' || 'false' }}
     steps:
+      # GH-2548 (12): GitHub's list-files API stops at 3,000 files, so on a pull request that changes 3,000 or more the list
+      # paths-filter reads may be cut off and a file past the cut would never be classified. Both steps then skip, every output
+      # below reads '' and so not 'false', and every scoped job runs (tools/src/ci/changes-file-list.test.ts). `changed_files`
+      # is the payload's own count, which the cap does not touch.
       - id: filter
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files < 3000
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
@@ -1714,6 +1745,8 @@ jobs:
               - 'tools/src/backtest/**'
               - 'tools/src/tel_marum_heldout.test.ts'
               - 'tools/src/__snapshots__/tel_marum_heldout.test.ts.snap'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
             simgates:
               - 'docs/campaign/special_units/**'
               - 'docs/campaign/staged_maps/**'
@@ -1743,6 +1776,8 @@ jobs:
               - 'tools/src/net/**'
               - 'tools/src/perf/**'
               - 'tools/validate_balance.py'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
             memory:
               - 'docs/campaign/special_units/**'
               - 'docs/campaign/staged_maps/**'
@@ -1756,15 +1791,17 @@ jobs:
               - 'tools/src/perf/**'
               - 'tools/src/golden-diff/**'
               - 'tools/src/ui-review/**'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
             # GH-2546 round 3 (the lead, 16 Dec): what can change a frame, so the three `visual` slices run. The lead's list
-            # first; then what the slices' commands import from tools/ (tools/src/ci/visual-paths.test.ts holds the closure).
+            # first (its `data/**` is the `unsafe` step's since GH-2548, so the release-notes drafts can skip); then what the
+            # slices' commands import from tools/ (tools/src/ci/visual-paths.test.ts holds the closure).
             # Everything else outside the `unsafe` step's `visual` safe set runs them too (packages/net and packages/economy,
             # which the app imports, a new top-level directory, any root file).
             visual:
               - 'packages/render/**'
               - 'packages/app/**'
               - 'packages/sim/**'
-              - 'data/**'
               - 'art/**'
               - 'assets/**'
               - 'pnpm-lock.yaml'
@@ -1785,10 +1822,12 @@ jobs:
               - 'tools/src/ci/three-baseline-gate.ts'
               - 'tools/src/net/two-engine.ts'
               - 'tools/src/net/two-engine-verdict.ts'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
       # `every`: a file counts only if it matches ALL of these, so each filter here is "a changed file outside every safe glob"
       # of its own safe set. Every safe set holds the `runtime` one, and every reads list above holds the `runtime` one.
       - id: unsafe
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files < 3000
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           predicate-quantifier: every
@@ -1841,7 +1880,10 @@ jobs:
               - '!tools/**'
               - '!packages/worker/**'
             # GH-2546 round 3: only what cannot change a frame: docs, agent and workflow config (ci.yml is in the reads),
-            # tools/ (its frame paths are in the reads) and the Worker, which no visual slice serves or imports.
+            # tools/ (its frame paths are in the reads) and the Worker, which no visual slice serves or imports. GH-2548 (11):
+            # and the release-notes DRAFTS, next.json and the next.d fragments, which the app never loads (its What's new
+            # glob is `data/release-notes/v*.json`, pinned in tools/src/ci/visual-paths.test.ts). Every other data/ path runs
+            # `visual` through this step, a shipped v<X.Y.Z>.json included, so `data/**` is not in the reads list above.
             visual:
               - '!docs/**'
               - '!*.md'
@@ -1849,6 +1891,8 @@ jobs:
               - '!.github/**'
               - '!tools/**'
               - '!packages/worker/**'
+              - '!data/release-notes/next.json'
+              - '!data/release-notes/next.d/**'
 
   # The matrix stays static, so the three checks keep the same three names on
   # every run and none can sit pending. A macOS or Windows leg that a PR does
@@ -1859,15 +1903,19 @@ jobs:
   # all three as such placeholders, so the three required names report while it is a draft.
   determinism:
     needs: changes
+    # GH-2548 (2): without this a failed `changes` job skipped all three legs, and a skipped required check reads as passing.
+    # Now the legs run, and a `changes` job that did not succeed runs every leg (its `sim` output comes from one step and
+    # can read 'false' from a run that failed after it). tools/src/ci/determinism-paths.test.ts evaluates both.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ (github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false')) && matrix.os || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.result != 'success' || needs.changes.outputs.sim != 'false')) && matrix.os || 'ubuntu-latest' }}
     # last 20 runs 1-3 min on every OS; five times the slowest leg
     timeout-minutes: 15
     env:
-      RUN_LEG: ${{ github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false') }}
+      RUN_LEG: ${{ github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.result != 'success' || needs.changes.outputs.sim != 'false') }}
     steps:
       - name: Is this leg needed?
         shell: bash
