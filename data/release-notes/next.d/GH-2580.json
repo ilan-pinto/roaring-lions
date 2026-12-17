@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["An older brigade save no longer shows its credits as 0 after it is saved again."]
-}

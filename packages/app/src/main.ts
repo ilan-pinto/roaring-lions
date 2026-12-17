@@ -185,8 +185,7 @@ import { pauseMenu, type PauseDeps, type SaveOutcome } from './ui/pause';
 import { advance as advanceClock, type Clock } from './shell/clock';
 import { applySettings, loadSettings, saveSettings, settingsBus, type Settings } from './settings';
 import { anyArmed, bindingsFrom, escapeTarget, heldAction, isAction, isTextEntry, keyLabel, overridesOf, passesThroughModal, resolveKey, shouldYieldSpace, supportKeyTarget, unloadPress } from './input/keymap';
-import { buyUnlock } from './brigade-account';
-import { buyTierWithCredits } from './credit-buy';
+import { creditTierBuy, creditUnitBuy, guestReset, type GarageWrites } from './garage-writes';
 import { legacyOffers, legacyOnStore } from './garage-legacy';
 import { coinHalfFor, storeInputFor } from '@lions/economy';
 import { redeemOnStore } from './coupon-redeem';
@@ -377,6 +376,7 @@ import { sceneHost } from './ui/scene-host';
 import { loadDioramaSceneOptions } from './front/diorama';
 import { initTutorial, advance, productionInputs, fieldCensus, type TutorialState, type StepJson } from './tutorial/runtime';
 import { tutorialPanel, type TutorialPanel } from './tutorial/panel';
+import { finishTutorial } from './tutorial/complete';
 import { hudVisibility, type MissionHudJson, type TutorialHudJson } from './tutorial/hud-visibility';
 import type { HudElement } from './ui/hud-elements';
 import { fireState, type FireState } from './ui/fire-state';
@@ -408,7 +408,7 @@ import { creditControls, garageServerMode, serverControls } from './account/gara
 import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
-import { creditsOnServer, newCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
+import { creditsOnServer, purgeCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -807,19 +807,6 @@ function shellContextInput(s: Settings): ContextInput {
   };
 }
 
-function purgeCampaign(): void {
-  // Minor 5: through the store, not the global. `window.localStorage` can throw
-  // on the PROPERTY ACCESS itself in a private window or with site data blocked
-  // (`safeStorage()`'s own doc comment), and this one runs on the `fresh`
-  // landing -- so a player in that state met a thrown boot error instead of a
-  // menu, for a store that has nothing in it to purge. Both calls REMOVE their
-  // key rather than writing an empty value, exactly as before.
-  // `newCampaign` (ledger-store.ts): the ledger key and the tutorial flag removed,
-  // and since GH-330 the account's per-campaign improvement record cleared, so a
-  // new campaign pays again. Balance, purchases and the lifetime record stay.
-  newCampaign(ledgerStore);
-}
-
 /**
  * A unit type's portrait for the brigade screen: its Blender portrait
  * (`unitIcon`, GH-153), whole team -- every brigade slot is larger than a
@@ -1046,7 +1033,7 @@ async function main(): Promise<void> {
   const landingSearch = window.location.search;
   const landingPath = legacyRedirect(landingSearch)?.path ?? stripBase(BASE, window.location.pathname);
   const landingIsMission = landingPath.startsWith('/mission/');
-  if (new URLSearchParams(landingSearch).has('fresh') && !landingIsMission) purgeCampaign();
+  if (new URLSearchParams(landingSearch).has('fresh') && !landingIsMission) purgeCampaign(ledgerStore);
 
   /** The landing. The one screen that defines no `window.__lions`. */
   function mountMenu(host: HTMLElement): Disposer {
@@ -1098,7 +1085,7 @@ async function main(): Promise<void> {
       newCampaignFrozen: () => spendFlowRef?.gate.campaignFrozen() ?? false,
       newCampaign: () => {
         if (spendFlowRef?.gate.campaignFrozen() === true) return;
-        purgeCampaign();
+        purgeCampaign(ledgerStore);
         void router.navigate(routes.menu(), { replace: true, force: true });
       },
       // GH-464: the menu's feedback modal -- the pause form without a picture
@@ -1361,10 +1348,8 @@ async function main(): Promise<void> {
           }
           return now();
         },
-        reset: () => {
-          telemetry().account('reset', ledgerStore.resetAccount());
-          return now();
-        },
+        // GH-2445: a refused reset is logged in `guestReset` and still answers the true state.
+        reset: () => guestReset(ledgerStore, now, (account) => telemetry().account('reset', account)),
         redeem: (code) => {
           const out = redeemOnStore(ledgerStore, code, coupons, sha256Hex, Date.now());
           return { state: now(), ...out };
@@ -1382,53 +1367,39 @@ async function main(): Promise<void> {
         redeem: (code) => flow.redeem(code).then((out) => ({ state: now(), ...out })),
       }),
     });
+    const garageWrites: GarageWrites<GarageState> = {
+      // Read at the click, as the handlers it replaced did: `ledgerStore` is reassigned once the account boots.
+      get store() {
+        return ledgerStore;
+      },
+      now,
+      purchased: (account, item, price) => telemetry().account('purchase', account, { item, price }),
+    };
     // GH-1680 C4: the two credit Buys. A guest's are these local ones, unchanged; a member's are too while the credits are
     // local (the flag closed), and `credits/spend` barrier calls while the server holds them (never a local write then).
     const creditCtl = creditControls<GarageState>(
       garageMode,
       now,
       {
-        unit: (unitId, price) => {
-          const { account, ok } = buyUnlock(ledgerStore.readAccount(), unitId, price);
-          // A refusal here is only reachable with a stale account (e.g. two
-          // tabs on the same origin both showing this row as affordable) --
-          // the control disabled itself against the balance THIS render
-          // read, so `!ok` means the account on disk has since moved.
-          // Answering `now()` re-renders off the true, current state instead
-          // of leaving the row showing a purchase that did not happen.
-          // `landed` is THIS ask's own outcome (final review M1): the
-          // current state can own the tier a refused ask asked for (another
-          // tab bought it), so the screen must not read it off the account.
-          if (!ok) return { ...now(), landed: false };
-          ledgerStore.writeAccount(account);
-          telemetry().account('purchase', account, { item: unitId, price });
-          return { ...now(), landed: true };
-        },
-        tier: (unitId, track, tier, price, pick) => {
-          // A credit Buy pays the run `creditAsk` states, recomputed from a FRESH read of the
-          // account and the single-player view (Review Focus 2): the button's price is checked,
-          // never trusted.
-          const prices = garageUnits(accountState().boughtUnits)
-            .find((g) => g.id === unitId)
-            ?.upgrades?.[track]?.tiers.map((x) => x.price);
-          if (prices === undefined) return { ...now(), landed: false };
-          const { account, ok } = buyTierWithCredits(
-            { account: ledgerStore.readAccount(), owned: accountState().ownedTiers, roar: ledgerStore.readRoar() },
-            prices,
+        // GH-2444: `garage-writes.ts`, where a refused account write answers not landed.
+        unit: (unitId, price) => creditUnitBuy(garageWrites, unitId, price),
+        tier: (unitId, track, tier, price, pick) =>
+          creditTierBuy(
+            garageWrites,
+            {
+              prices: () =>
+                garageUnits(accountState().boughtUnits)
+                  .find((g) => g.id === unitId)
+                  ?.upgrades?.[track]?.tiers.map((x) => x.price),
+              owned: () => accountState().ownedTiers,
+              label: (account) => tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]),
+            },
             unitId,
             track,
             tier,
             price,
             pick
-          );
-          // Same reasoning as `onBuy` above: the control disabled itself
-          // against a stale read, so answer with the true state instead of
-          // returning silently. `landed` as above (M1).
-          if (!ok) return { ...now(), landed: false };
-          ledgerStore.writeAccount(account);
-          telemetry().account('purchase', account, { item: tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]), price });
-          return { ...now(), landed: true };
-        },
+          ),
       },
       (item, price) => telemetry().account('purchase', ledgerStore.readAccount(), { item, price })
     );
@@ -7392,14 +7363,20 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           renderer.clearTutorialFocus();
         }
         if (tut.done) {
-          ledgerStore.setTutorialDone(true);
-          hud.note(t('main.note.tutorialComplete'), 'good');
-          if (stepList?.completes !== undefined) runtime.completeObjective(stepList.completes);
-          tut = null;
-          refreshHudShown();
-          tutPanel?.destroy();
-          tutPanel = null;
-          renderer.clearTutorialFocus();
+          // GH-2443: a refused flag write is logged there, and the tutorial still ends.
+          finishTutorial({
+            store: ledgerStore,
+            note: () => hud.note(t('main.note.tutorialComplete'), 'good'),
+            completes: stepList?.completes,
+            completeObjective: (id) => void runtime.completeObjective(id),
+            end: () => {
+              tut = null;
+              refreshHudShown();
+              tutPanel?.destroy();
+              tutPanel = null;
+              renderer.clearTutorialFocus();
+            },
+          });
         }
       }
     }

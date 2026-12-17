@@ -152,13 +152,27 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
 - **What the game Worker forwards to the object** travels in a request built from fresh headers, never `new Request(url, req)`
   over the client's request (the pattern `routes.ts` uses for the room socket copies every client header). So no value a client
   sets can arrive as the member, the band or the address hash. `netKey` is the day's keyed hash of the address, reduced to its
-  /64 for IPv6 as `ipBudgetAddress` already does. The member's `SeatMemberInfo` (public id, display name, record flag) is read
+  /64 for IPv6 as `ipBudgetAddress` already does. Because the key changes at 00:00 UTC, the entry also carries the same address's key for the day before (`netPrev`, held in the entry while it waits, never stored), and two entries are one address when either's key equals the other's: a pair from one address either side of midnight is refused too (GH-2234). The member's `SeatMemberInfo` (public id, display name, record flag) is read
   ONCE, at the upgrade, and kept in the entry, so a mint reads no member data (§3.3). No continent is forwarded: casual pairing
   does not use it.
 - **The seat ticket.** Its `player` (readable base64 JSON, and the room's seat identity) is a fresh random value per match,
   never the member id. The member reaches the room only in the internal create request, as A3's `routes.ts` does today.
 - **The requeue token** is MACed under a key derived from `TICKET_SECRET` with its own prefix (not the ticket's `ticket:`), and
   each nonce is spent once.
+  **A waiting token too (GH-2234 6c).** A player who was only WAITING when a deploy dropped the socket has no `matched`, so no token:
+  the object therefore hands every waiting entry its own token in `queued` (`requeue`), a second kind under its own MAC prefix
+  (`queue-requeue-wait:`) with the offer field fixed to 32 zeros. The two kinds cannot stand in for each other: a waiting token's MAC does
+  not verify as a matched one (its offer field is part of what a matched MAC covers, and `verifyRequeue` refuses the marker) and a matched
+  token does not verify as a waiting one. The queue's name (`mm:casual`) is in the waiting MAC's prefix, so it would not verify in a
+  future `mm:ranked`. A waiting token restores the enqueue time for the member it was issued to, within 10 minutes, and only when
+  (a) the object keeps no room for that member (a match since issue would keep its row past the token's life) and (b) the member's
+  row was not written after the token was issued (a decline, a lapse or a started match sets it to then), so a decliner or a lapser
+  does not get the wait back. **A waiting token spends no nonce**: a replay only returns the same enqueue time, which the chain of
+  tokens already allows, and a spend would be a row a join (one socket re-sending `join` with each fresh token would write one row a
+  message). No row, alarm or D1 statement is added; it is signed at the join. A matched token's nonce is spent after the join's last
+  await, so a join refused meanwhile does not burn it. **Two limits, stated:** the token cannot tell a deploy from a voluntary `leave`,
+  so a player who leaves keeps the wait for up to 10 minutes if they rejoin with it; and the client must not present a waiting token
+  after `closed{idle}` (the ceiling ended that search, and the token would restore its age).
 - **One object, `mm:casual`.** Ranked later gets `mm:ranked`, the same class: one migration tag (`mm-v1`,
   `new_sqlite_classes: ["Matchmaker"]`), one binding (`QUEUE`). Both are the lead's production steps.
 - **What the client sends** in `join`, rebuilt field by field: `build`, `sides` (a non-empty subset of KDF and Sarim), `maps` (a
@@ -195,7 +209,7 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 |---|---|---|
 | `GET /api/queue/ws` (game Worker) | **at most 7**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), the member's identity rows (1: `provider` and `subject`, to compute the lock key, §7 item 3), eligibility (1: band, agreed wins, account age, the queue lock, tester status and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `queue_lock`, `queue_tester`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
 | A message on the queue socket (object) | 0 | entries and cooldowns live in the object |
-| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), and a give-back of that place when the mint fails (1): 2 a mint, 3 when it fails (slice 1 as built), **at most 8 mints a wake**, so at most 1 + 8 x 3 = 25 with every mint failing (`matchmaker.test.ts`, "a wake in which EVERY create-public fails") and 17 when all succeed | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
+| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), and a give-back of that place when the mint fails (1): 2 a mint, 3 when it fails (slice 1 as built), **at most 8 mints a wake**, so at most 1 + 8 x 3 = 25 with every mint failing on a 400 (one create a mint) and 17 when all succeed. **One wake is also bounded (GH-2234 N3): at most 45 outside calls (D1 statements and relay requests, under Free's 50 subrequests) and 45 s.** A mint starts only if its worst case fits (8 calls, 20 s); a 503 on every attempt is five creates a mint, so a wake stops at 5 mints (1 + 5 x 3 = 16 statements) and the rest wait for the next alarm, set at once. The post-mint checks follow the same allowance (`matchmaker.test.ts`, "a wake in which EVERY create-public fails" and "GH-2234 N3") | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
 | The room's end (relay) | A3's record, unchanged (`RECORD_ROWS` 4 plus its reads), plus a refund of 2 statements when a public room ends before tick 0 | already budget-tested; the refund is new (§3.4) |
 | A no-show, a face-off leave, or a public room's start or end (object asks the room, §3.5) | 0 | one `/state` subrequest about 45 s after each mint (one retry if unreachable), and one when a `busy` member joins; no binding in the relay |
 
@@ -247,6 +261,17 @@ ruling, 15 Dec):
   who stayed takes none.
 - **And lazily.** A member still `busy` who joins makes the object ask the room once: `over` (or no such room) clears `busy`
   and admits; a live room answers `closed{busy}`.
+- **The row is written when `matched` is sent, not before the room (GH-2234 N1).** The `offer` row is `busy` AND the check's due
+  moment, so it is written in the same synchronous step that tells both seats, after the room is made and both requeue tokens are
+  signed. During the mint itself both members are `busy` in the object's memory (a second socket meets `closed{busy}`). A restart
+  mid-mint (a deploy) therefore leaves no row: an offer whose `matched` never went out cannot penalise a seat that was never told,
+  and holds nobody `busy`. The room it may have made expires by itself. This costs no row: the one write moved, and the
+  collision's `setCode` and the failure paths' delete are gone.
+  **The eviction gap, stated:** before this, the row was written before the room, and the in-memory `minting` mark (which made a
+  `busy` rejoin answer `busy`) was lost with the object. A rejoin after a restart then asked the room: a room not yet made read as
+  "gone, so over" and admitted early, and a room made but never announced read as live and held both members `busy` for the whole 35
+  minutes, though nobody had been told. Now a member of a mint the object died in is free at once (no row), and while the mint lives
+  both are `busy` in memory.
 - **It fails closed, and never strands anyone.** An unreachable room at the 45 s check gives no credit and no penalty, and
   is retried once at the next wake. At a `busy` rejoin it refuses `closed{busy}`. `busy` still expires 35 minutes after the
   mint (§3.4), so no member is held longer than that whatever the room answers.

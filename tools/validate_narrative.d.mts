@@ -46,3 +46,8 @@ export function englishCommanderFailures(file: string, catalogue: unknown, comma
 export function commanderOverlayFailures(file: string, overlay: unknown, commander: object, opts?: { staged?: boolean; lag?: string[] }): string[];
 export function englishMissionText(mission: object): Record<string, unknown>;
 export function narrativeIdFailures(mission: object, file: string): string[];
+/** GH-1406 part 5: an entry's strings by path, their source hashes, and the generated English mission catalogue. */
+export function entryPaths(entry: object | null | undefined): Map<string, string>;
+export function sourceHashes(englishEntry: object): Record<string, string>;
+export function buildEnglishCatalogue(missions: readonly object[]): Record<string, object>;
+export function englishCatalogueFailures(file: string, catalogue: unknown, missions: readonly object[]): string[];

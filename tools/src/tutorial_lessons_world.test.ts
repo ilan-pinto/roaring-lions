@@ -471,6 +471,76 @@ describe('tutorial beats 5 and 6 when the range is cleared first (GH-1408)', () 
   });
 });
 
+/** GH-2650: a player who fights all the way to the clinic. Every squad
+ *  attack-moves through the field and the range, into the refuge (which
+ *  delivers the mortar and spawns the clinic pair), then onto the clinic pair.
+ *  Beat 12 opens on the first evacuation, as beat 11 hands it over, and the
+ *  player then does what it says: holds the mortar. The census is fed every
+ *  tick, as `main.ts` does. Returns how long beat 12 took (null: it never
+ *  cleared), and the census and the living enemies when it ended. */
+function clinicFirst(stepList: readonly StepJson[], seed: number, seconds: number): { took: number | null; alive: number; billed: boolean } {
+  const w = world(undefined, seed);
+  const go = (x: number, y: number): void => w.sim.queueCommand({ kind: 'attackMove', ids: w.ids('inf_squad'), x: fx.from(x), y: fx.from(y) });
+  const at = (s: number): void => until(w, () => w.sim.tickCount >= s * TICKS_PER_SECOND, s);
+  go(26, 24);
+  at(40);
+  go(18, 22);
+  at(70);
+  go(29.5, 18.5);
+  at(120);
+  go(16.5, 15.5);
+  at(160);
+  go(23, 39);
+  let onClinic = false;
+  let evacuated = false;
+  for (let k = 0; k < 400 * TICKS_PER_SECOND && !evacuated; k++) {
+    evacuated = tickOnly(w).missionEvents.some((me) => me.kind === 'evacuated');
+    if (!onClinic && w.ids('digger_crew', 1).some((e) => w.sim.state.posY[e] > fx.from(33))) {
+      go(33.5, 35.5);
+      onClinic = true;
+    }
+  }
+  if (!evacuated) throw new Error('nobody reached the refuge: beat 12 never opened');
+  const mortar = w.ids('mortar_team')[0];
+  if (mortar === undefined) throw new Error('the mortar never arrived');
+  const scoreAtOpen = w.rt.roeScore;
+  let tut: TutorialState = { ...openAt('what_a_shot_costs', w.sim.tickCount * MS_PER_TICK), steps: stepList };
+  w.sim.queueCommand({ kind: 'halt', ids: [mortar] });
+  tut = advance(tut, { kind: 'intent', intent: { kind: 'halt', ids: [mortar] } }, w.sim.tickCount * MS_PER_TICK);
+  const census = (): TutorialInput => fieldCensus(w.sim.state.side, w.sim.state.alive, w.sim.entityCount);
+  const took = runBeat(w, tut, 'what_a_shot_costs', seconds, (t) => advance(t, census(), w.sim.tickCount * MS_PER_TICK));
+  // Billed: a Conduct deduction landed while the beat was open (the score only falls on a `roe` event).
+  return { took, alive: (census() as { alive: number }).alive, billed: w.rt.roeScore < scoreAtOpen };
+}
+
+describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
+  // Measured: 424242 and 12 starve on the shipped data before this change (the
+  // squads kill the clinic pair before the held mortar bills a round, and 12
+  // has only a wounded man left when the beat opens); with the field leaf they
+  // clear in 94.6 s and 49.9 s. 1 and 20 still clear on the mortar's own bill.
+  const SECONDS = 300;
+
+  it.each([424242, 12])('seed %i: a player who empties the clinic is released once no enemy is left', (seed) => {
+    const r = clinicFirst(steps, seed, SECONDS);
+    expect(r.took, 'beat 12 never released the player: nothing left for the mortar to bill').not.toBeNull();
+    expect(r.alive, 'it cleared with an enemy alive, so the field leaf proves nothing here').toBe(0);
+    expect(r.billed, 'a round was billed, so it may have ended on the roe event, not the field').toBe(false);
+  });
+
+  it.each([1, 20])('seed %i: with enemies left by the clinic the mortar\'s own bill still ends it', (seed) => {
+    const r = clinicFirst(steps, seed, SECONDS);
+    expect(r.took).not.toBeNull();
+    expect(r.billed, 'the beat ended without a billed round').toBe(true);
+    expect(r.alive, 'the field was empty, so the field leaf may have ended it').toBeGreaterThan(0);
+  });
+
+  it('control: the same player on steps with no field leaf is never released', () => {
+    const r = clinicFirst(withoutField(steps), 424242, SECONDS);
+    expect(r.alive).toBe(0);
+    expect(r.took).toBeNull();
+  });
+});
+
 describe('the app feeds the field census to the tutorial (GH-1408)', () => {
   it('main.ts reads the sim side and alive columns into the reducer every tutorial tick', async () => {
     const { readFileSync } = await import('node:fs');

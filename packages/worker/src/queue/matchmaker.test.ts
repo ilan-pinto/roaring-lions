@@ -2,13 +2,13 @@
 // and a clock the test drives. Oracles are literals.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { afterEach } from 'vitest';
-import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, type Queue } from './test-kit';
+import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, until, type Queue } from './test-kit';
 import { verifyTicket } from '../match/ticket';
 import { memberHash, signRequeue } from './keys';
 import { QUEUE_LIMITS } from './protocol';
 import { resetCasualCache } from './casual-mode';
-import type { Att } from './matchmaker';
-import type { FakeSocket } from '../match/fake-do';
+import { Matchmaker, type Att } from './matchmaker';
+import { FakeSocket } from '../match/fake-do';
 
 beforeEach(() => resetCasualCache());
 const att = (ws: FakeSocket): Att | null => ws.deserializeAttachment() as Att | null;
@@ -26,7 +26,7 @@ describe('accept before the room', () => {
   it('found is blind and carries only its deadline; no room exists until BOTH accept', async () => {
     const q = await makeQueue();
     const A = await q.join(1);
-    expect(said(A.ws)).toEqual([{ t: 'queued', position: 'few' }]);
+    expect(said(A.ws).map((m) => ({ ...m, requeue: undefined }))).toEqual([{ t: 'queued', position: 'few', requeue: undefined }]);
     const B = await q.join(2);
     expect(keys(lastOf(A.ws, 'found'))).toEqual(['deadline', 't']);
     expect(lastOf(A.ws, 'found')?.deadline).toBe(T0 + 15_000);
@@ -274,7 +274,7 @@ describe('a wake with 20 feasible pairs', () => {
 describe('a wake in which EVERY create-public fails', () => {
   // What it measures: the worst case for the 34-statement bound when nothing succeeds. Each mint is still the re-check (1), the
   // rooms/all bump (1) and now the GIVE-BACK of that place (1): 3 a mint, so 1 flag + 8 x 3 = 25, under 34 and under 50.
-  it.each([['a 400', { badRequest: true }], ['a 503 on every attempt', { serverError: 1_000_000 }]] as const)('%s: at most 34 D1 statements, 25 measured, and every place is given back', async (_name, fail) => {
+  it.each([['a 400', { badRequest: true }, 25], ['a 503 on every attempt', { serverError: 1_000_000 }, 16]] as const)('%s: at most 34 D1 statements, the measured figure, and every place is given back', async (_name, fail, measured) => {
     const { openTestD1 } = await import('../test-d1');
     const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
     const { metered, newMeter } = await import('../test-d1-meter');
@@ -292,7 +292,7 @@ describe('a wake in which EVERY create-public fails', () => {
     meter.n = 0; meter.calls = 0; meter.log.length = 0;
     await q.state.storage.deleteAlarm();
     await q.mm.alarm();
-    expect(meter.n).toBe(25);
+    expect(meter.n).toBe(measured);   // 25 for a 400 (one create a mint, all 8 mints); 16 for a 503 (five creates a mint: the wake's call cap stops at 5 mints, GH-2234 N3)
     expect(meter.n).toBeLessThanOrEqual(34);
     expect((await raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n ?? 0).toBe(0);
   });
@@ -738,6 +738,31 @@ describe('review F5: the mint is atomic against socket events during its awaits'
   });
 });
 
+describe('GH-2234 N1: a restart that lands mid-mint never penalises a seat that was never told', () => {
+  it('the room is made, `matched` never goes out (the object dies signing), and the check 45 s later finds no row to penalise', async () => {
+    const q = await makeQueue({ signRequeue: () => new Promise<string>(() => undefined) });   // the object dies here: after the room, before `matched`
+    const A = await q.join(1);
+    const B = await q.join(2);
+    void q.send(A.ws, { t: 'accept' });
+    void q.send(B.ws, { t: 'accept' });
+    await until(() => q.rooms.made.size > 0, 'the room was made');   // GH-2692: wait for the event, not ten turns
+    expect(q.rooms.made.size, 'the room was made: a run with no room proves nothing').toBe(1);
+    const code = [...q.rooms.made.keys()][0] as string;
+    expect(lastOf(A.ws, 'matched')).toBeUndefined();
+    // The deploy: both sockets drop, a NEW object starts over the same storage, and nobody ever reached the room.
+    A.ws.disconnected = true; B.ws.disconnected = true;
+    q.rooms.setPublic(code, { over: true, missing: [0, 1] });
+    q.clock.t += 46_000;
+    const mm2 = new Matchmaker(q.state, q.env, { now: () => q.clock.t, setTimer: () => undefined, clearTimer: () => undefined });
+    await mm2.alarm();
+    const store = mm2['store'];
+    for (const h of [A.h, B.h]) {
+      expect(store.standing(h).cooldownUntil, 'a seat that was never told matched takes no no-show cooldown').toBe(0);
+      expect(store.busyOffer(h, q.clock.t), 'and is not left busy').toBeNull();
+    }
+  });
+});
+
 describe('review F4: every outside await is bounded and fails closed', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
   afterEach(() => { vi.useRealTimers(); });
@@ -816,6 +841,310 @@ describe('review F4: every outside await is bounded and fails closed', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('GH-2234 eviction gap: a member of a mint the object died in is free at once, and is busy while it lives', () => {
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+  /** A fresh object over the same storage (the restart), and a socket for `who` on it that has sent `join`. */
+  async function rejoinAfterRestart(q: Queue, who: number) {
+    const mm2 = new Matchmaker(q.state, q.env, { now: () => q.clock.t, setTimer: () => undefined, clearTimer: () => undefined });
+    const ws = new FakeSocket();
+    const id = `member-${who}`;
+    const head = { memberId: id, netKey: `net-${who}`, band: 0, newcomer: false, member: { memberId: id, publicId: `PUB${String(who).padStart(5, '0')}`, name: `Name ${who}`, showRecord: true, record: { won: 0, lost: 0, drawn: 0 } } };
+    mm2.acceptSocket(ws.asSocket(), head, await memberHash(q.secret, id));
+    await mm2.webSocketMessage(ws as unknown as WebSocket, JSON.stringify({ t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'] }));
+    return ws;
+  }
+  it('the window: the object restarts after the room is made and before `matched`; a rejoin before the 45 s check was refused busy for the rest of the 35 minutes, though nobody was ever told', async () => {
+    const q = await makeQueue({ signRequeue: () => new Promise<string>(() => undefined) });
+    const A = await q.join(1);
+    const B = await q.join(2);
+    void q.send(A.ws, { t: 'accept' });
+    void q.send(B.ws, { t: 'accept' });
+    await until(() => q.rooms.made.size > 0, 'the room was made');   // GH-2692: wait for the event, not ten turns
+    expect(q.rooms.made.size, 'the room was made').toBe(1);
+    A.ws.disconnected = true; B.ws.disconnected = true;
+    q.clock.t += 5_000;
+    const again = await rejoinAfterRestart(q, 1);
+    expect(lastOf(again, 'closed'), 'not busy: no `matched` ever went to this member').toBeUndefined();
+    expect(lastOf(again, 'queued')).toBeDefined();
+  });
+  it('control: while the mint is alive, a second socket of a seat is busy, and the first socket is told matched', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    let second: Awaited<ReturnType<typeof q.join>> | null = null;
+    q.rooms.setBeforeCreate(async () => { void q.join(2).then((c) => { second = c; }); await tick(); });
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    await q.mm.idle();
+    expect(lastOf((second as unknown as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason).toBe('busy');
+    expect(matchedOf(B.ws).code).toBe(q.rooms.requests[0]?.body.code);
+  });
+});
+
+describe('GH-2234 6b: the same address either side of the UTC midnight is never paired', () => {
+  it('two waiting entries from one address, keyed on different days, stay unpaired; a different address pairs', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1, { net: 'd1', netPrev: 'd0' });
+    const B = await q.join(2, { net: 'd2', netPrev: 'd1' });
+    q.clock.t += 61_000;
+    await q.advance(0);
+    expect(lastOf(A.ws, 'found'), 'one address a day apart').toBeUndefined();
+    expect(lastOf(B.ws, 'found')).toBeUndefined();
+    const C = await q.join(3, { net: 'e2', netPrev: 'e1' });
+    expect(lastOf(C.ws, 'found'), 'control: another address pairs').toBeDefined();
+  });
+});
+
+describe('GH-2234 6c: a player who was only WAITING gets a token at queue time, and a deploy does not cost the wait', () => {
+  const tokenOf = (ws: FakeSocket): string => (lastOf(ws, 'queued')?.requeue as string | undefined) ?? '';
+  const WAIT_ID = '0'.repeat(32);
+  /** The deploy: every queue socket drops, the entry with it. */
+  const deploy = (...all: { ws: FakeSocket }[]): void => { for (const c of all) { c.ws.disconnected = true; c.ws.serializeAttachment(null); } };
+
+  it('`queued` carries a token; after the deploy a join with it keeps the ORIGINAL enqueue time', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const tok = tokenOf(A.ws);
+    expect(tok, '`queued` carries the token').not.toBe('');
+    q.clock.t += 20_000;
+    deploy(A);
+    const A2 = await q.join(1, { requeue: tok });
+    expect(att(A2.ws)?.q?.at, 'the wait is kept').toBe(T0);
+    expect(att((await q.join(1, { requeue: tok })).ws)?.q?.at, 'a replay returns the same wait and spends no row (GH-2234 review)').toBe(T0);
+  });
+
+  it('S2 binding: a waiting token is not a matched one, and a matched token is not a waiting one', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const tokW = tokenOf(A.ws);
+    expect(tokW.split('.')[3], 'a waiting token names no offer').toBe(WAIT_ID);
+    q.clock.t += 5_000;
+    // (1) a waiting token dressed as the token of a real room is dead: its MAC covers the marker.
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    const tokM = matchedOf(A.ws).requeue;
+    q.rooms.setPublic(q.rooms.requests[0]?.body.code ?? '', { over: true });
+    q.clock.t += 60_000;
+    const asMatched = tokW.split('.').slice(0, 3).concat(tokM.split('.')[3] as string, tokW.split('.')[4] as string).join('.');
+    expect(att((await q.join(1, { requeue: asMatched })).ws)?.q?.at, 'waiting token as a matched one').toBe(q.clock.t);
+    // (2) a matched token dressed as a waiting one is dead too.
+    const asWaiting = tokM.split('.').slice(0, 3).concat(WAIT_ID, tokM.split('.')[4] as string).join('.');
+    expect(att((await q.join(1, { requeue: asWaiting })).ws)?.q?.at, 'matched token as a waiting one').toBe(q.clock.t);
+    // (3) the real matched token still works (unchanged), and the waiting token cannot jump a room the member has since shared.
+    expect(att((await q.join(1, { requeue: tokM })).ws)?.q?.at).toBe(T0);
+    expect(att((await q.join(1, { requeue: tokW })).ws)?.q?.at, 'a waiting token is void once a room has been shared').toBe(q.clock.t);
+  });
+
+  it('another member\'s waiting token, a forged one and an expired one start afresh', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2, { net: 'other', newcomer: true });
+    void B;
+    const tokA = tokenOf(A.ws);
+    const tokB = tokenOf((q.sockets.get('member-2') as FakeSocket));
+    expect(tokA, 'a run with no tokens proves nothing').not.toBe('');
+    expect(tokB).not.toBe('');
+    q.clock.t += 5_000;
+    deploy(A);
+    expect(att((await q.join(1, { requeue: tokB })).ws)?.q?.at, 'B\'s token on A\'s join').toBe(q.clock.t);
+    expect(att((await q.join(1, { requeue: tokA.replace(/\.[^.]+$/, '.AAAA') })).ws)?.q?.at, 'forged').toBe(q.clock.t);
+    q.clock.t += 10 * 60_000;
+    expect(att((await q.join(1, { requeue: tokA })).ws)?.q?.at, 'expired').toBe(q.clock.t);
+  });
+});
+
+describe('GH-2234 review of PR 2244: the waiting token', () => {
+  const tokenOf = (ws: FakeSocket): string => (lastOf(ws, 'queued')?.requeue as string | undefined) ?? '';
+  const joinMsg = (requeue: string) => ({ t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'], requeue });
+
+  it('1: re-sending join with each fresh waiting token writes no nonce row, and the wait is kept', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    expect(tokenOf(A.ws), 'a run with no token proves nothing').not.toBe('');
+    q.clock.t += 5_000;
+    for (let i = 0; i < 5; i++) await q.send(A.ws, joinMsg(tokenOf(A.ws)));
+    expect(att(A.ws)?.q?.at, 'the wait is kept').toBe(T0);
+    expect(q.state.storage.dump().nonce, 'a waiting token spends no row').toEqual([]);
+  });
+
+  it('2: a decliner and a lapser do not get the wait back with their waiting token', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const tokA = tokenOf(A.ws);
+    const B = await q.join(2);
+    const tokB = tokenOf(B.ws);
+    expect(tokA).not.toBe('');
+    q.clock.t += 2_000;
+    await q.send(A.ws, { t: 'decline' });                       // A takes the 60 s cooldown
+    await q.advance(70_000);                                     // B is requeued meanwhile; its offer lapses nothing
+    const A2 = await q.join(1, { requeue: tokA });
+    expect(att(A2.ws)?.q?.at, 'a decliner starts afresh').toBe(q.clock.t);
+    // A lapser: both offered, B silent past 15 s.
+    const q2 = await makeQueue();
+    const C = await q2.join(3);
+    const tokC = tokenOf(C.ws);
+    const D = await q2.join(4);
+    await q2.send(C.ws, { t: 'accept' });                       // D never answers
+    await q2.advance(15_001);
+    expect(lastOf(D.ws, 'closed')?.reason).toBe('cooldown');
+    void tokB;
+    const D2 = await q2.join(4, { requeue: tokenOf(D.ws) });
+    await q2.advance(61_000);
+    const D3 = await q2.join(4, { requeue: tokenOf(D.ws) });
+    expect(att(D3.ws)?.q?.at, 'a lapser starts afresh').toBe(q2.clock.t);
+    void D2; void tokC;
+  });
+
+  it('3: a join that is refused after its awaits does not burn a matched token', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    q.clock.t += 9_000;
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    const tok = matchedOf(A.ws).requeue;
+    q.rooms.setPublic(q.rooms.requests[0]?.body.code ?? '', { over: true });
+    q.clock.t += 60_000;
+    const doomed = await q.connect(1);
+    queueMicrotask(() => { void q.mm.webSocketClose(doomed.ws as unknown as WebSocket); });   // closed during the join's awaits
+    await q.send(doomed.ws, joinMsg(tok));
+    expect(att(doomed.ws), 'the closed socket is not an entry').toBeNull();
+    const again = await q.join(1, { requeue: tok });
+    expect(att(again.ws)?.q?.at, 'the token survived the refused join').toBe(T0);
+  });
+
+  it('5: a waiting token signed for another queue name does not verify here', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const [at, exp, nonce, marker] = tokenOf(A.ws).split('.') as [string, string, string, string];
+    // The token as the casual queue signed it BEFORE the queue name entered the MAC: a literal oracle, built here.
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(`queue-requeue-wait:${q.secret}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const raw = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`member-1.${at}.${exp}.${nonce}`)));
+    const sig = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const legacy = `${at}.${exp}.${nonce}.${marker}.${sig}`;
+    q.clock.t += 5_000;
+    expect(att((await q.join(1, { requeue: legacy })).ws)?.q?.at).toBe(q.clock.t);
+    expect(att((await q.join(1, { requeue: tokenOf(A.ws) })).ws)?.q?.at, 'control: the real one restores').toBe(T0);
+  });
+});
+
+describe('GH-2234 review of PR 2244: a create whose 409 body never arrives is bounded as one attempt', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('five attempts of at most 2.5 s each: the mint is over in 12.5 s, not 25 s', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ wall: () => Date.now(), rooms: fakeRooms({ hangConflictJson: true }) });
+    const a = (await q.join(1)).ws; const b = (await q.join(2)).ws;
+    for (const ws of [a, b]) { const x = att(ws) as Att; (x.offer as { accepted: boolean }).accepted = true; ws.serializeAttachment(x); }
+    q.rooms.setBeforeCreate(() => new Promise<void>((r) => setTimeout(r, 2_000)));   // the answer comes at 2 s, its body never
+    await q.state.storage.deleteAlarm();
+    let done = false;
+    void q.mm.alarm().then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(12_600);
+    expect(done, 'one attempt is bounded as a whole: over in 12.5 s').toBe(true);
+    expect(q.rooms.createCalls(), 'a run that tried nothing proves nothing').toBe(5);
+  });
+});
+
+describe('GH-2234 6a: how late an accept lapse and a newcomer release can be after an eviction that lost the timers', () => {
+  // The backstop is the ALARM, armed lazily (armAlarm): the earliest search ceiling (enqueue + 10 min), the post-mint check and the
+  // hourly sweep. An offer's deadline and a newcomer's release are NOT alarm moments (the lead's ruling: both pins stay). So with no
+  // socket event, the first wake after the timers are lost is the earliest ceiling: at most 600 s after the earliest entry joined.
+  it('the alarm pending after the timers are lost is no later than the earliest enqueue + 10 min: a lapse is at most 585 s late, a release at most 570 s', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1, { newcomer: true });
+    const B = await q.join(2);
+    expect(lastOf(A.ws, 'found'), 'newcomer held among newcomers').toBeUndefined();
+    q.timers.length = 0;                                           // the eviction: every in-memory timer is gone
+    const at = q.state.storage.alarmAt as number;
+    expect(at).toBeLessThanOrEqual(T0 + 600_000);
+    expect(at - (T0 + 30_000), 'the release (30 s) is late by at most').toBeLessThanOrEqual(570_000);
+    q.clock.t = at;
+    q.state.storage.alarmAt = null;
+    await q.mm.alarm();
+    expect(lastOf(A.ws, 'closed')?.reason ?? lastOf(A.ws, 'found')?.t, 'the wake at the ceiling does the work').toBeDefined();
+    void B;
+  });
+});
+
+describe('GH-2234 N3: one wake is bounded in time and in outside calls', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  /** `pairs` pairs, found and both-accepted by hand (no wake runs: the attachments are written directly). */
+  async function readyPairs(q: Queue, pairs: number) {
+    const all: FakeSocket[] = [];
+    for (let i = 0; i < pairs; i++) {
+      all.push((await q.join(2 * i + 1, { net: `na${i}` })).ws);
+      all.push((await q.join(2 * i + 2, { net: `nb${i}` })).ws);
+    }
+    for (const ws of all) { const x = att(ws) as Att; (x.offer as { accepted: boolean }).accepted = true; ws.serializeAttachment(x); }
+    return all;
+  }
+
+  it('a relay that hangs every create: the wake ends within 45 s (not 8 x 12.5 s), starts no mint it cannot finish, and re-arms the alarm for the rest', async () => {
+    const q = await makeQueue({ wall: () => Date.now() });
+    await readyPairs(q, 8);
+    q.rooms.setHangCreate(true);
+    await q.state.storage.deleteAlarm();
+    const t0 = Date.now();
+    let doneAt: number | null = null;
+    void q.mm.alarm().then(() => { doneAt = Date.now() - t0; });
+    for (let i = 0; i < 130 && doneAt === null; i++) await vi.advanceTimersByTimeAsync(1000);
+    expect(doneAt, 'the wake ends').not.toBeNull();
+    expect(doneAt as unknown as number, 'one wake with a hung relay: at most 45 s').toBeLessThanOrEqual(45_000);
+    expect(q.rooms.createCalls(), 'three mints of five tries, no more').toBeLessThanOrEqual(15);
+    expect(q.rooms.createCalls(), 'a run that tried nothing proves nothing').toBeGreaterThan(0);
+    expect(q.state.storage.alarmAt, 'the rest waits for an alarm that is set at once').not.toBeNull();
+    expect(q.state.storage.alarmAt as number).toBeLessThanOrEqual(q.clock.t);
+  });
+
+  it('a relay that answers 503 every time: at most 45 outside calls (creates and D1 statements) in a wake, under Free\'s 50 subrequests', async () => {
+    const { openTestD1 } = await import('../test-d1');
+    const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
+    const { metered, newMeter } = await import('../test-d1-meter');
+    const meter = newMeter();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ wall: () => Date.now(), db: metered(openTestD1({ dir: ACCOUNTS_MIGRATIONS }), meter, { limit: 1_000_000 }), rooms: fakeRooms({ serverError: 1_000_000 }) });
+    await readyPairs(q, 8);
+    meter.n = 0; meter.calls = 0; meter.log.length = 0;
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();
+    expect(q.rooms.requests.length, 'a run that tried nothing proves nothing').toBeGreaterThan(0);
+    expect(q.rooms.requests.length + meter.n, 'creates + D1 statements in one wake').toBeLessThanOrEqual(45);
+    expect(q.state.storage.alarmAt as number).toBeLessThanOrEqual(q.clock.t);
+  });
+
+  it('a refund that never answers does not hold the wake: both are closed unavailable within the timeout', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ wall: () => Date.now(), rooms: fakeRooms({ badRequest: true }) });
+    const all = await readyPairs(q, 1);
+    hangOn(q, 'SET n = n - 1');
+    let done = false;
+    void q.mm.alarm().then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(done, 'the refund is bounded by the 2.5 s timeout').toBe(true);
+    expect(lastOf(all[0] as FakeSocket, 'closed')?.reason).toBe('unavailable');
+  });
+});
+
+describe('GH-2234 steward: nothing awaits between the join\'s last read and the entry being written', () => {
+  it('a socket closed while the same member\'s OTHER socket (holding an offer) is replaced is not written as an entry', async () => {
+    const q = await makeQueue();
+    const A1 = await q.join(1);
+    const B = await q.join(2);
+    expect(att(A1.ws)?.offer, 'A1 holds a live offer').toBeDefined();
+    const A2 = await q.connect(1);
+    // The replace loop cancels A1's offer, and B is told `requeued` inside it. A microtask queued at that moment runs before the join
+    // resumes IF the loop yields (an `await` of the cancel): it closes A2 between the last read and the write.
+    B.ws.onSend((t) => { if (t.includes('requeued')) queueMicrotask(() => { void q.mm.webSocketClose(A2.ws as unknown as WebSocket); }); });
+    await q.send(A2.ws, { t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'] });
+    await q.mm.idle();
+    expect(att(A2.ws), 'a closed socket is nobody\'s entry').toBeNull();
+    expect(lastOf(B.ws, 'requeued'), 'the partner of the cancelled offer is requeued').toBeDefined();
   });
 });
 

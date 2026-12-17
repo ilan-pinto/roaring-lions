@@ -96,7 +96,12 @@ export const bt4Plan: Plan = (sim, rt, ids, at) => {
     }
     if (!leeDead) {
       // The squads and the sniper hunt the lee missile teams (rifles and the rifle-calibre round cost the hamlet nothing); a team that is out of sight is walked towards.
-      const shooters = [...squads, ...snip];
+      // GH-2649: once the squads are all down with a lee team still standing, the Namers and the Lavis take up the hunt (a round that misses
+      // costs the hamlet Conduct, but a lee team left standing keeps the line from ever moving: the mission then fails on `clear_works`). On
+      // T3's Easier seed 3 the town's earlier missions bring two squads here, not four, and both fall by 80 s. Never fires on dev's 30
+      // Standard or 8 Easier seeds.
+      const heavy = live(squads).length === 0 ? [...namers, ...lavis] : [];
+      const shooters = [...squads, ...heavy, ...snip];
       if (!focus(shooters, lk) && s % 3 === 0 && lk.length > 0) {
         const t = lk[0];
         sim.queueCommand({ kind: 'move', ids: live(shooters), ...M(Math.max(12.5, px(t) - 6), 14.5) });
