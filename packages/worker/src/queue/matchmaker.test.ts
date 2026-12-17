@@ -1312,6 +1312,32 @@ describe('GH-2668: a dodge at found (a close, a second socket, a leave) costs th
     noWaitBack(q, A, await q.join(2, { requeue: tokB2 }));
   });
 
+  it('a race: a join awaiting its token check while the offered socket closes gets no wait back (Opus read)', async () => {
+    const { q, A, B, tokB } = await offered();
+    const C = await q.connect(2);
+    // C's join runs to its first await (the token's MAC); the offered socket B closes meanwhile; then C resumes.
+    const pending = q.send(C.ws, { t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'], requeue: tokB });
+    await q.mm.webSocketClose(B.ws as unknown as WebSocket);
+    await pending;
+    noWaitBack(q, A, C);
+    expect(lastOf(C.ws, 'queued')?.requeue, 'no token is handed out for the old wait').toBeUndefined();
+  });
+
+  it('the same millisecond: a token issued in the very ms of the dodge is void too', async () => {
+    const q = await makeQueue();
+    const B = await q.join(2);                                    // B waits from T0
+    q.clock.t += 5_000;
+    const B2 = await q.join(2, { requeue: tokenOf(B.ws) });       // a second socket while only WAITING: the wait is kept
+    expect(att(B2.ws)?.q?.at).toBe(T0);
+    const tok = tokenOf(B2.ws);                                   // issued now, carrying T0
+    const A = await q.join(1);                                    // the same ms: A and B2 are offered
+    expect(lastOf(B2.ws, 'found')).toBeDefined();
+    await q.mm.webSocketClose(B2.ws as unknown as WebSocket);    // the same ms again
+    const B3 = await q.join(2, { requeue: tok });
+    expect(att(B3.ws)?.q?.at, 'no wait back, even with no clock tick between').toBe(q.clock.t);
+    void A;
+  });
+
   it('a dodge writes ONE member row, and its cooldown is 0', async () => {
     const { q, B } = await offered();
     const rows0 = q.state.storage.rowsWritten - q.state.storage.alarmsSet;

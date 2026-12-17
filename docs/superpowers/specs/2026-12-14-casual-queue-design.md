@@ -172,7 +172,8 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
   message). No row, alarm or D1 statement is added; it is signed at the join. A matched token's nonce is spent after the join's last
   await, so a join refused meanwhile does not burn it. **Two limits, stated:** the token cannot tell a deploy from a voluntary `leave`,
   so a player who leaves while only WAITING keeps the wait for up to 10 minutes if they rejoin with it (one who goes while holding an
-  open offer does not: GH-2668 writes the member's `at` then, with no cooldown, which voids the token); and the client must not present a waiting token
+  open offer does not: GH-2668 writes the member's `at` then, with no cooldown, which voids the token; so a deploy that drops a socket
+  holding an offer costs that wait too, if the close reaches the object, which is unverified); and the client must not present a waiting token
   after `closed{idle}` (the ceiling ended that search, and the token would restore its age).
 - **One object, `mm:casual`.** Ranked later gets `mm:ranked`, the same class: one migration tag (`mm-v1`,
   `new_sqlite_classes: ["Matchmaker"]`), one binding (`QUEUE`). Both are the lead's production steps.
