@@ -62,8 +62,11 @@ const E = String.raw`(?:\[redacted\]|[^\s@<>()[\]])+`;
 /** GH-2592: a match starts only where a run of e-mail characters starts: at the text's start or after a character `E` does
  *  not take. Without it the engine tried every position of a long run with no address, each to the run's end (quadratic:
  *  8.65 ms for the worst whole link). A match that started inside a run would have started at the run's start anyway (every
- *  character before it is an `E` character), so nothing the pattern took before is lost. */
-const START = String.raw`(?<![^\s@<>()[\]])`;
+ *  character before it is an `E` character), so nothing the pattern took before is lost. Nor right after a `[redacted]`,
+ *  whose `]` is not an `E` character but which `E` takes whole: a run of them (a value typed over and over, or the addresses
+ *  of `a%40a.a%40a.`) was otherwise started after each one and read to its end, quadratic in both patterns (60 KB: 0.16 to
+ *  0.43 s, now 2 to 6 ms). */
+const START = String.raw`(?<![^\s@<>()[\]])(?<!\[redacted\])`;
 /** GH-2592: every spelling of an at sign but `@` itself: with a space either side, fullwidth or small, percent-encoded once or
  *  twice, an HTML entity, or bracketed (`(at)`, `[at]`, `{at}`, `<at>`). `addresses` reads each as one `@`. */
 const AT_SPELLED = /[ \t]?(?:[@\uFF20\uFE6B]|%(?:25)?40|&#0*64;|&#x0*40;|&commat;|[([{<][ \t]*at[ \t]*[)\]}>])[ \t]?/gi;

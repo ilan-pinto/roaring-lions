@@ -246,12 +246,14 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
     expect(redact('see three.js and example.org', [])).toBe('see three.js and example.org');
   });
 
-  // Linear: 40,000 characters of each shape take a few milliseconds. The pattern was quadratic (every position of a run with
-  // no address was tried to the run's end): seconds for each of these, 8.65 ms for the worst whole link on the note path.
-  it('redact is linear: 40,000 characters with no address in each shape take under 100 ms', () => {
+  // Linear: 40,000 to 80,000 characters of each shape take a few milliseconds. The pattern was quadratic (every position of a
+  // run with no address was tried to the run's end): seconds for each of these, 8.65 ms for the worst whole link on the note path.
+  it('redact is linear: 40,000 to 80,000 characters with no address in each shape take under 100 ms', () => {
     const shapes = ['a'.repeat(40_000), 'a.'.repeat(20_000), 'a@a'.repeat(13_000), 'a%4'.repeat(13_000), 'a('.repeat(20_000), 'dana '.repeat(8_000), 'x gmail'.repeat(6_000), '\uFF20'.repeat(800), '\uFE6Ba'.repeat(400),
-      // Spelled at signs are made of address characters: the pattern ran on them rescanned a run once per sign (212 ms here).
-      'a%40'.repeat(5_000), 'a%2540'.repeat(3_300), 'a&#64;'.repeat(3_300), 'a{at}'.repeat(4_000)];
+      // Spelled at signs are made of address characters: the pattern ran on them rescanned a run once per sign (80 KB: 1.1 s).
+      'a%40'.repeat(20_000), 'a%2540'.repeat(13_300), 'a&#64;'.repeat(13_300), 'a{at}'.repeat(16_000),
+      // A run of `[redacted]` (a value typed over and over, or the addresses of `a%40a.`) may not be started inside: 0.16-0.43 s.
+      'a%40a.'.repeat(10_000), '[redacted]'.repeat(6_000), 'dana_k'.repeat(10_000), 'x[redacted].'.repeat(5_000)];
     for (const s of shapes) {
       const t0 = performance.now();
       redact(s, ['dana_k', 'dana@example.com', 'José Peña']);
@@ -264,6 +266,8 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
       expect(redact(`x${lead}kim@mail.org y`, []), JSON.stringify(lead)).toBe(`x${lead}[redacted] y`);
     }
     expect(redact('kim@mail.org', [])).toBe('[redacted]');
+    // No match starts right after `[redacted]` (the linear guard); the one from the run's start takes the address with it.
+    expect(redact('x[redacted]kim@mail.org y', [])).toBe('[redacted] y');
   });
 
   // From the security read of this change (GH-2592): what is not redacted is written as it came, a word that merely holds a
@@ -296,6 +300,13 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
     for (const a of ['dana @ example.org', 'dana@ gmail.com', 'dana%2540example.org', 'dana&#64;example.org', 'dana&#x40;example.org', 'dana&commat;example.org', 'dana﹫example.org']) {
       expect(redact(`x ${a} y`, []), a).toBe('x [redacted] y');
     }
+    // Braces, any case, zero padding (the steward's read of the linear rewrite: each was unpinned).
+    for (const a of ['dana{at}example.org', 'dana { at } example.org', 'dana(AT)example.org', 'dana [At] example.org', 'dana&#X40;example.org', 'dana&COMMAT;example.org', 'dana&#0064;example.org', 'dana&#x040;example.org']) {
+      expect(redact(`x ${a} y`, []), a).toBe('x [redacted] y');
+    }
+    // An address followed at once by a spelling is cut where the address ends; the spelling and what follows it stay.
+    expect(redact('a@b.c%40x', [])).toBe('[redacted]%40x');
+    expect(redact('x dana@example.org&#64;y z', [])).toBe('x [redacted]&#64;y z');
     // A spelling elsewhere in the text moves the copy the pattern runs on; the address is still cut at its own place.
     expect(redact('50%40 off, &commat; or (at), then mail dana@example.org now', [])).toBe('50%40 off, &commat; or (at), then mail [redacted] now');
   });
@@ -307,12 +318,15 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
   // The steward's backend read (GH-2592): the whole link for the worst 2,000-character note of each shape, with a 120-character
   // contact and every context value at its 512 cap, stays inside the Workers Free plan's 10 ms of CPU. Measured on a loaded
   // machine: 0.6 to 2.5 ms (median). The least of five runs, so a CI pause is not read as the cost.
-  it('the worst 2,000-character link of each shape takes under 10 ms', () => {
+  // The same shapes at 80 KB through the whole link (the link has no length cap of its own) take under 250 ms, the least of
+  // three: 7 to 22 ms here, where the quadratic head took over a second for each spelled shape, though at 2,000 characters it
+  // too stayed under 10 ms.
+  it('the worst 2,000-character link of each shape takes under 10 ms, and its 80 KB link under 250 ms', () => {
     const zw = (x: string): string => [...x].join('\u200B');
     const contact = 'Dana Cohen, 052-555-0199, dana.cohen@example.com, Herzl 12 Tel Aviv, ask for Dana or Kim at the front'.padEnd(120, '.');
     const shapes: [string, string][] = [
       ['a%40'.repeat(500), 'a%40'.repeat(128)], ['a%2540'.repeat(333), 'a%2540'.repeat(85)], ['a&#64;'.repeat(333), 'a&#64;'.repeat(85)],
-      ['a{at}'.repeat(400), 'a{at}'.repeat(102)], ['\uFF20'.repeat(2000), '\uFF20'.repeat(512)], [zw('dana cohen ').repeat(91), zw('dana cohen ').repeat(23)],
+      ['a{at}'.repeat(400), 'a{at}'.repeat(102)], ['a%40a.'.repeat(333), 'a%40a.'.repeat(85)], ['\uFF20'.repeat(2000), '\uFF20'.repeat(512)], [zw('dana cohen ').repeat(91), zw('dana cohen ').repeat(23)],
     ];
     for (const [text, c] of shapes) {
       const typed: IssueInput = { ...BASE, contact, text, context: { ...BASE.context, renderer: c, quality: c, gpu: c, locale: c } };
@@ -324,6 +338,13 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
         least = Math.min(least, performance.now() - t0);
       }
       expect(least, text.slice(0, 8)).toBeLessThan(10);
+      let longest = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const t0 = performance.now();
+        buildIssueLink({ ...typed, text: text.repeat(40) }, ORIGIN);
+        longest = Math.min(longest, performance.now() - t0);
+      }
+      expect(longest, `${text.slice(0, 8)} x40`).toBeLessThan(250);
     }
   });
 
