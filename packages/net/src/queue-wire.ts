@@ -1,0 +1,40 @@
+/**
+ * GH-687 (casual queue design §3.1, §5.1): what the casual queue's socket carries, in ONE place both ends import. The Worker's
+ * `queue/protocol.ts` re-exports these under its own names and keeps the parsing of a client text; the app's Find an opponent
+ * screen (slice 3) imports them from here, so the client is built against the server's shapes, never a copy of them.
+ *
+ * No id travels from the client: the member is the session cookie's, read by the Worker at the upgrade, and the upgrade URL
+ * carries no query string.
+ */
+
+/** The socket's path on the game's own origin. */
+export const QUEUE_WS_PATH = '/api/queue/ws';
+
+export type QueueSide = 'kdf' | 'sarim';
+export const QUEUE_SIDES: readonly QueueSide[] = ['kdf', 'sarim'];
+
+/** The casual pool on Workers Free (§5.2): the four 25-minute versus maps. The large maps join on Paid (Q6). */
+export const CASUAL_MAPS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] as const;
+export type CasualMap = (typeof CASUAL_MAPS)[number];
+
+/** What a queue socket may be told it is closed for. `signin`, `switch`, `new` and `unavailable` are said by the Worker at the
+ *  upgrade, with no object reached. `unavailable` is a D1 read that failed or timed out: the join is refused, never admitted. */
+export type QueueClosedReason =
+  | 'signin' | 'switch' | 'new' | 'unavailable'
+  | 'cap' | 'full' | 'build' | 'cooldown' | 'daily' | 'busy' | 'locked' | 'idle'
+  | 'replaced' | 'rate' | 'bad';
+
+export type QueueClientMsg =
+  | { t: 'join'; build: string; sides: QueueSide[]; maps: CasualMap[]; requeue?: string }
+  | { t: 'accept' }
+  | { t: 'decline' }
+  | { t: 'leave' };
+
+export type QueueServerMsg =
+  /** `requeue`: the WAITING token (GH-2234 6c), absent only when it could not be signed. */
+  | { t: 'queued'; position: 'few' | 'some' | 'many'; requeue?: string }
+  | { t: 'band'; stage: 0 | 1 | 2 | 3 }
+  | { t: 'found'; deadline: number }
+  | { t: 'matched'; code: string; seat: 0 | 1; ticket: string; requeue: string }
+  | { t: 'requeued' }
+  | { t: 'closed'; reason: QueueClosedReason; until?: number };
