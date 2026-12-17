@@ -3,8 +3,9 @@
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  APP_LOGIN, APPROVED, SIM_GUARD, appJwt, approvedShaFrom, checkRunOf, checksVerdict, commitBody, commitHeadline, decide, labelAppliedBy,
-  mergeMutation, parseApprovers, type CheckRun, type GateEvent, type Pr, type Who,
+  APP_LOGIN, APPROVED, MARK_DISABLED, MARK_ENABLED, SIM_GUARD, appJwt, approvedShaFrom, approvedShaOf, checkRunOf, checksVerdict, commitBody,
+  commitHeadline, decide, fetchAllComments, labelAppliedBy, latestRuns, mergeMutation, parseApprovers, repeatsLastWord, runIdOf,
+  type CheckRun, type GateEvent, type Pr, type Who,
 } from '../../factory/gatekeeper.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -100,7 +101,7 @@ describe('checksVerdict', () => {
   });
   it("reads the app from a run as the API returns it, and skips only the Actions app's gatekeeper", () => {
     const api = (app: { slug?: string } | null, name = 'gatekeeper', conclusion: string | null = 'failure') => checkRunOf({ name, status: 'completed', conclusion, app });
-    expect(api({ slug: 'github-actions' })).toEqual({ name: 'gatekeeper', status: 'completed', conclusion: 'failure', app: 'github-actions' });
+    expect(api({ slug: 'github-actions' })).toEqual({ name: 'gatekeeper', status: 'completed', conclusion: 'failure', app: 'github-actions', run: null });
     expect(api(null).app).toBeNull();
     expect(checksVerdict([...GREEN_RUNS, api({ slug: 'github-actions' })])).toEqual({ ok: true, reasons: [] });
     expect(checksVerdict([...GREEN_RUNS, api({ slug: 'another-app' })]).reasons).toEqual(['gatekeeper failed.']);
@@ -157,6 +158,10 @@ describe('decide: who applied the label, and which commit', () => {
     const d = decideG(LABELED, { ...CLEAN, headSha: OTHER_SHA }, FILES);
     expect(d).toEqual({ action: 'disable', reasons: ['New commits since approval; re-review and re-label.'], unlabel: true });
   });
+  it('a labelling event whose label is gone from the live PR does not merge (GH-2403: an un-approve before a queued run starts)', () => {
+    const d = decide(LABELED, { ...CLEAN, labels: [] }, FILES, GREEN, WHO);
+    expect(d).toEqual({ action: 'disable', reasons: ['The factory:approved label is no longer on the PR (it was removed after this labelling event), so the event does not count.'], unlabel: false });
+  });
   it('refuses when the event carries no sha', () => {
     expect(decideG({ ...LABELED, sha: undefined }, CLEAN, FILES).action).toBe('disable');
   });
@@ -167,6 +172,22 @@ describe('decide: who applied the label, and which commit', () => {
   });
   it('a non-labeled event with no recorded approval removes the label', () => {
     expect(decideG(EDITED, CLEAN, FILES, { ...WHO, approvedSha: null }).unlabel).toBe(true);
+  });
+  // GH-2404: no marker at all and a marker for another sha are two different facts, so they get two different reasons
+  // (the action and the unlabel are the same). Literal strings: the oracle does not import the wording it checks.
+  it('with no approved marker at all, says the gatekeeper has no record of deciding the approval', () => {
+    expect(decideG(EDITED, CLEAN, FILES, { ...WHO, approvedSha: null })).toEqual({
+      action: 'disable',
+      reasons: ['The gatekeeper has no record of deciding this approval (its labelling run may not have run); label the PR factory:approved again.'],
+      unlabel: true,
+    });
+  });
+  it('with a marker for another sha, keeps the new-commits wording', () => {
+    expect(decideG(EDITED, CLEAN, FILES, { ...WHO, approvedSha: OTHER_SHA })).toEqual({
+      action: 'disable',
+      reasons: ['The head commit is not the one that was approved (new commits since approval; re-review and re-label).'],
+      unlabel: true,
+    });
   });
   it('a non-labeled event on the approved head does nothing', () => {
     expect(decideG({ action: 'ready_for_review', sha: SHA }, CLEAN, FILES)).toEqual({ action: 'none', reasons: ['Only the factory:approved labeling event can merge.'], unlabel: false });
@@ -262,6 +283,10 @@ describe('decide: each exclusion alone refuses (and removes the label on the lab
     ['workflow file', {}, ['.github/workflows/ci.yml']],
     ['factory labels file', {}, ['.github/factory-labels.json']],
     ['arena results', {}, ['data/arena/results.json']],
+    // GH-2591: every factory tool and the required aggregates take their entry test from this helper, so an edit to it can
+    // make a gate a silent no-op. It is protected as tools/factory/ is, which is what such a no-op needed before the sweep.
+    ['the shared entry test', {}, ['tools/is-main.mjs']],
+    ['its type declaration', {}, ['tools/is-main.d.mts']],
     ['the gatekeeper itself', {}, ['tools/factory/gatekeeper.mjs']],
     ['an issue form', {}, ['.github/ISSUE_TEMPLATE/factory-feature.yml']],
     ['any other .github file', {}, ['.github/CODEOWNERS']],
@@ -283,6 +308,16 @@ describe('decide: each exclusion alone refuses (and removes the label on the lab
       expect(d.reasons.length).toBeGreaterThan(0);
     });
   }
+  it('a held title refuses in the same words as before the title rule became a table (GH-2407)', () => {
+    expect(decideG(LABELED, { ...CLEAN, title: 'app: a thing [HOLD FOR LEAD: copy]' }, FILES).reasons).toEqual([
+      'The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.',
+    ]);
+    expect(decideG(LABELED, { ...CLEAN, title: 'app: a thing (parked)' }, FILES).reasons).toEqual(['The title says PARKED.']);
+    expect(decideG(LABELED, { ...CLEAN, title: 'NEXT RELEASE: parked work' }, FILES).reasons).toEqual([
+      'The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.',
+      'The title says PARKED.',
+    ]);
+  });
   it('an exclusion that appears later disables but keeps the label', () => {
     const d = decideG(EDITED, { ...CLEAN, title: 'HOLD FOR LEAD: x' }, FILES);
     expect(d.action).toBe('disable');
@@ -360,5 +395,113 @@ describe('approvedShaFrom: only the app own marker counts', () => {
     ];
     expect(approvedShaFrom(comments)).toBe(sha('a'));
     expect(approvedShaFrom(comments.slice(1))).toBeNull();
+  });
+});
+
+// GH-2548 (5): a head commit can carry two runs of one check name, one per workflow run (the check-runs API's `filter=latest` is
+// per check suite: a commit with a push run and a pull_request run returned both `gates`). A draft PR's run reports a RED `gates`
+// and `visual` on purpose (ci.yml, GH-2546 round 2), and marking it ready runs ci.yml again on the same sha. Only the newest run
+// of each name, per app and workflow file, counts, as it does for GitHub's own required checks; a run with no id or no known
+// workflow is never dropped (fail closed).
+const CI = '.github/workflows/ci.yml';
+describe('latestRuns: the newest run of each name, by id', () => {
+  const at = (id: number, name: string, conclusion: string | null = 'success', status = 'completed', app: string | null = 'github-actions', workflow: string | undefined = CI): CheckRun =>
+    ({ id, name, status, conclusion, app, workflow });
+  /** The draft run's required names (ids 100-105, red aggregates), then the ready run's (ids 200-205, all green). */
+  const DRAFT_RUN = [at(100, 'gates', 'failure'), at(101, 'visual', 'failure'), at(102, 'memory'), at(103, 'determinism (ubuntu-latest)'),
+    at(104, 'determinism (macos-latest)'), at(105, 'determinism (windows-latest)')];
+  const READY_RUN = [at(200, 'gates'), at(201, 'visual'), at(202, 'memory'), at(203, 'determinism (ubuntu-latest)'),
+    at(204, 'determinism (macos-latest)'), at(205, 'determinism (windows-latest)')];
+
+  it('a draft PR marked ready: the ready run supersedes the draft run\'s red placeholders, in either order in the list', () => {
+    expect(checksVerdict([...DRAFT_RUN, ...READY_RUN])).toEqual({ ok: true, reasons: [] });
+    expect(checksVerdict([...READY_RUN, ...DRAFT_RUN])).toEqual({ ok: true, reasons: [] });
+  });
+  it('the draft red still refuses until the ready run\'s check exists, and while it runs', () => {
+    expect(checksVerdict(DRAFT_RUN).reasons).toEqual(['gates failed.', 'visual failed.']);
+    const pending = READY_RUN.map((r) => (r.name === 'gates' ? at(200, 'gates', null, 'in_progress') : r));
+    expect(checksVerdict([...DRAFT_RUN, ...pending]).reasons).toEqual(['gates is still running.']);
+  });
+  it('a newer red run is not hidden by an older green one', () => {
+    expect(checksVerdict([...READY_RUN, at(300, 'gates', 'failure')]).reasons).toEqual(['gates failed.']);
+  });
+  it('keeps one run per name AND app: another app\'s run of the same name still counts', () => {
+    expect(checksVerdict([...READY_RUN, at(150, 'gates', 'failure', 'completed', 'another-app')]).reasons).toEqual(['gates failed.']);
+    expect(latestRuns([at(1, 'x'), at(2, 'x', 'success', 'completed', 'other'), at(3, 'x')]).map((r) => r.id)).toEqual([2, 3]);
+  });
+  it('keeps one run per workflow: another workflow\'s newer `visual` (visual-baseline.yml has a job of that name) does not stand in for ci.yml\'s', () => {
+    const nightly = at(900, 'visual', 'success', 'completed', 'github-actions', '.github/workflows/visual-baseline.yml');
+    expect(checksVerdict([...READY_RUN.map((r) => (r.name === 'visual' ? at(201, 'visual', 'failure') : r)), nightly]).reasons).toEqual(['visual failed.']);
+    expect(latestRuns([at(1, 'x'), at(2, 'x', 'success', 'completed', 'github-actions', '.github/workflows/other.yml'), at(3, 'x')]).map((r) => r.id)).toEqual([2, 3]);
+  });
+  it('a run whose workflow is unknown is never dropped and never drops another', () => {
+    const unknown: CheckRun = { ...at(999, 'gates'), workflow: undefined };
+    expect(checksVerdict([...DRAFT_RUN.map((r) => ({ ...r, workflow: undefined })), ...READY_RUN]).reasons).toEqual(['gates failed.', 'visual failed.']);
+    expect(latestRuns([at(5, 'gates', 'failure'), unknown]).map((r) => r.id)).toEqual([5, 999]);
+    // two runs whose workflows could not be read are not ordered against each other either: the older red still counts
+    const noWorkflow = (r: CheckRun): CheckRun => ({ ...r, workflow: undefined });
+    expect(checksVerdict([...DRAFT_RUN.map(noWorkflow), ...READY_RUN.map(noWorkflow)]).reasons).toEqual(['gates failed.', 'visual failed.']);
+  });
+  it('a run with no id (a commit status, a dry-run fixture) is never dropped and never drops another', () => {
+    const status: CheckRun = { name: 'gates', status: 'completed', conclusion: 'failure' };
+    expect(checksVerdict([...READY_RUN, status]).reasons).toEqual(['gates failed.']);
+    expect(latestRuns([status, at(5, 'gates')])).toEqual([status, at(5, 'gates')]);
+  });
+  it('checkRunOf keeps the id the API returns, and the Actions run its details_url names', () => {
+    const r = checkRunOf({ id: 42, name: 'gates', status: 'completed', conclusion: 'success', app: { slug: 'github-actions' },
+      details_url: 'https://github.com/o/r/actions/runs/49428989273/job/152170471279' });
+    expect(r.id).toBe(42);
+    expect(r.run).toBe(49428989273);
+  });
+  it('runIdOf reads only an Actions job url', () => {
+    expect(runIdOf('https://github.com/o/r/actions/runs/7/job/8')).toBe(7);
+    expect(runIdOf('https://coderabbit.ai/x/runs/7/job/8')).toBeNull();
+    expect(runIdOf('https://github.com/o/r/actions/runs/7')).toBeNull();
+    expect(runIdOf(null)).toBeNull();
+  });
+});
+
+// GH-2404: main() read only the first 100 comments, so on a long thread the approved marker and the last word were missed.
+// Literal pages: 100 comments on page 1, the one that matters on page 2 (comment 101).
+describe('every page of the comments is read', () => {
+  const sha = (c: string) => c.repeat(40);
+  type Row = { user: { login: string }; body: string };
+  const chatter = (n: number): Row[] => Array.from({ length: n }, (_, i) => ({ user: { login: 'someone' }, body: `comment ${i + 1}` }));
+  const stub = (pages: Record<number, Row[]>, asked: string[] = []) => async (p: string) => {
+    asked.push(p);
+    return pages[Number(/&page=(\d+)/.exec(p)?.[1])] ?? [];
+  };
+  it('fetchAllComments keeps each comment whole (the author too) and asks for page 2 after a full page', async () => {
+    const pages = { 1: chatter(100), 2: [{ user: { login: 'lions-gatekeeper[bot]' }, body: 'x' }] };
+    const asked: string[] = [];
+    const rows = await fetchAllComments(stub(pages, asked), 'o/r', 9);
+    expect(asked).toEqual(['/repos/o/r/issues/9/comments?per_page=100&page=1', '/repos/o/r/issues/9/comments?per_page=100&page=2']);
+    expect(rows).toHaveLength(101);
+    expect(rows[100]).toEqual({ user: { login: 'lions-gatekeeper[bot]' }, body: 'x' });
+  });
+  it('finds the app approved marker on comment 101 of a two-page thread', async () => {
+    const pages = {
+      1: [{ user: { login: 'lions-gatekeeper[bot]' }, body: `<!-- factory-gatekeeper:approved sha=${sha('a')} -->` }, ...chatter(99)],
+      2: [{ user: { login: 'lions-gatekeeper[bot]' }, body: `<!-- factory-gatekeeper:approved sha=${sha('c')} -->\nApproved at ${sha('c')}.` }],
+    };
+    expect(await approvedShaOf(stub(pages), 'o/r', 9)).toBe(sha('c'));
+  });
+  it('the dedupe sees a last word on page two, so the same word is not posted twice', async () => {
+    const pages = {
+      1: [...chatter(99), { user: { login: 'lions-gatekeeper[bot]' }, body: '<!-- factory-gatekeeper:disabled -->\nNot merged. An older word.' }],
+      2: [{ user: { login: 'lions-gatekeeper[bot]' }, body: '<!-- factory-gatekeeper:disabled -->\nNot merged. The newest word.' }, ...chatter(1)],
+    };
+    const rows = await fetchAllComments(stub(pages), 'o/r', 9);
+    expect(repeatsLastWord(rows, MARK_DISABLED, 'Not merged. The newest word.')).toBe(true);
+    expect(repeatsLastWord(rows, MARK_DISABLED, 'Not merged. An older word.')).toBe(false);
+    expect(repeatsLastWord(rows, MARK_ENABLED, 'Not merged. The newest word.')).toBe(false);
+  });
+  it('stops after a short page, and an empty thread is [] with no marker', async () => {
+    let n = 0;
+    const empty = async () => { n++; return []; };
+    expect(await fetchAllComments(empty, 'o/r', 1)).toEqual([]);
+    expect(n).toBe(1);
+    expect(await approvedShaOf(empty, 'o/r', 1)).toBeNull();
+    expect(repeatsLastWord([], MARK_DISABLED, 'Not merged.')).toBe(false);
   });
 });

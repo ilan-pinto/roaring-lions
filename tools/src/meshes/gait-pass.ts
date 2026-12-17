@@ -199,6 +199,7 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { countTracePeaks, measurePlantedGround, measureRoleFootprint } from '../mesh_gait';
 import { RIGGED_UNIT_MESHES } from '../../../packages/app/src/mesh-catalogue';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const MESHES = path.join(REPO, 'art', 'meshes');
@@ -494,8 +495,7 @@ async function main(): Promise<number> {
 
 // Only when this file is the process entry point -- it is imported by its
 // own tests, which must not write to `art/meshes/`.
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then(
     (code) => process.exit(code),
     (err: unknown) => {

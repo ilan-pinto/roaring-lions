@@ -23,7 +23,8 @@
 // drew the flat fallback.
 //
 // So the route walk now waits for each board to settle before it counts, and
-// this names which of the three failures it saw.
+// this names which failure it saw: a board that never settled, a canvas beyond
+// the board's own (the leak), or a board that drew differently.
 
 /** One campaign board, as the route walk read it. */
 export interface BoardReading {
@@ -57,18 +58,21 @@ export function boardCanvasVerdict(fromDeploy: BoardReading, ordinary: BoardRead
       `neither the diorama's canvas nor the flat fallback arrived`
     );
   }
-  if (fromDeploy.canvases > ordinary.canvases) {
+  const drewDifferently =
+    `the campaign board reached from the deploy screen drew ${summary(fromDeploy)}, against ` +
+    `${summary(ordinary)} after an ordinary leave -- the board drew differently, which is not a leak`;
+  // A leak is a canvas beyond the board's own (GH-2619). The diorama draws one canvas of its own (`.rl-world__canvas`), the flat
+  // board none, so each side's own is counted out first: a diorama against a flat board is one canvas more and no leak, while a
+  // diorama carrying a second canvas against a flat board still is one. Only then do two different boards read as such.
+  const extra = (r: BoardReading): number => r.canvases - (r.board === 'diorama' ? 1 : 0);
+  if (extra(fromDeploy) > extra(ordinary)) {
+    const boards = fromDeploy.board === ordinary.board ? '' : ` (${summary(fromDeploy)} against ${summary(ordinary)}, the diorama's own canvas counted out)`;
     return (
       `leaving from the deploy screen left ${fromDeploy.canvases} canvas(es) on the settled campaign board, ` +
-      `against ${ordinary.canvases} after an ordinary leave -- an abandoned boot's canvas is still in the ` +
+      `against ${ordinary.canvases} after an ordinary leave${boards} -- an abandoned boot's canvas is still in the ` +
       `document (its renderer was never disposed, or its canvas never removed)`
     );
   }
-  if (fromDeploy.canvases < ordinary.canvases || fromDeploy.board !== ordinary.board) {
-    return (
-      `the campaign board reached from the deploy screen drew ${summary(fromDeploy)}, against ` +
-      `${summary(ordinary)} after an ordinary leave -- the board drew differently, which is not a leak`
-    );
-  }
+  if (fromDeploy.board !== ordinary.board || fromDeploy.canvases < ordinary.canvases) return drewDifferently;
   return null;
 }

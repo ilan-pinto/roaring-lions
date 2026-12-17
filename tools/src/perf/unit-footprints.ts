@@ -26,6 +26,7 @@ import {
   type RingClass,
   type RingEllipse,
 } from '../../../packages/render/src/three/units/readability';
+import { isMain } from '../../is-main.mjs';
 
 interface GltfNode {
   name?: string;
@@ -373,7 +374,7 @@ export function ellipseFor(row: FootprintRow): RingEllipse | null {
   return { along, across, offsetAlong: near(h.centreAlong) + 0 };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   const rows = unitFootprintTable();
   const px = (r: number): number => r * 45.25;
   console.log('unit              class   footprint  radius  px@1   raised  excluded');

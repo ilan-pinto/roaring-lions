@@ -7,14 +7,16 @@
 //
 // dispatch: decide from the ci.yml runs dev's tip already has (`decide`, steward review of PR 1871): one still running
 //   means wait and dispatch nothing (a dispatch shares the `dev-push` concurrency group and would CANCEL it); a newest
-//   completed run that passed is reported as the verdict (no redundant full suite); a newest run that failed or was
-//   cancelled, or no run at all, means dispatch ci.yml on dev (`workflow_dispatch`, which a run token may start).
+//   completed DISPATCHED run that passed is reported as the verdict (no redundant full suite); a newest dispatched run that
+//   failed or was cancelled, or none at all, means dispatch ci.yml on dev (`workflow_dispatch`, which a run token may start).
+//   Only a dispatched run counts (GH-2546 cut 2): a dev push no longer runs visual-backends, visual-parity or visual-shots,
+//   so a green push run is not the full suite and the nightly dispatches over it.
 // verdict: read the dispatched run's jobs and post PASS, or FAIL with the jobs that did not succeed. A run a newer dev
 //   push cancelled (they share ci.yml's `dev-push` concurrency group) is reported as superseded, never as a pass.
 //
 // Needs GITHUB_TOKEN and GITHUB_REPOSITORY. Node built-ins only, so neither workflow needs `pnpm install`.
 
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const VERDICT_ISSUE = 1378;
 export const CI_WORKFLOW = 'ci.yml';
@@ -72,18 +74,20 @@ export function waitingLine(sha, today, url) {
 
 /**
  * What tonight's nightly does, from the ci.yml runs dev's tip already has (any event), newest first. Pure.
- *   wait      a run is queued or in progress (dispatching would cancel it: they share the dev-push group);
- *   report    the newest completed run passed today: post its verdict, run nothing;
- *   unchanged the newest completed run passed on an earlier day: dev has not moved;
- *   dispatch  the newest completed run failed or was cancelled, or the tip has no run: run the full suite again.
- * @param {readonly {status: string, conclusion: string | null, created_at: string}[]} runs
+ * Only a `workflow_dispatch` run is the full suite (GH-2546 cut 2: a dev push skips visual-backends, visual-parity and
+ * visual-shots), so the three verdict cases read the newest DISPATCHED run and ignore push runs.
+ *   wait      any run is queued or in progress (dispatching would cancel it: they share the dev-push group);
+ *   report    the newest dispatched run passed today: post its verdict, run nothing;
+ *   unchanged the newest dispatched run passed on an earlier day: dev has not moved;
+ *   dispatch  the newest dispatched run failed or was cancelled, or the tip has none: run the full suite.
+ * @param {readonly {status: string, conclusion: string | null, created_at: string, event?: string}[]} runs
  * @param {string} today YYYY-MM-DD
  * @returns {{action: 'wait' | 'report' | 'unchanged' | 'dispatch', run?: any}}
  */
 export function decide(runs, today) {
   const live = runs.find((r) => r.status !== 'completed');
   if (live) return { action: 'wait', run: live };
-  const newest = runs[0];
+  const newest = runs.find((r) => r.event === 'workflow_dispatch');
   if (!newest || newest.conclusion !== 'success') return { action: 'dispatch' };
   return { action: dayOf(newest.created_at) === today ? 'report' : 'unchanged', run: newest };
 }
@@ -151,7 +155,7 @@ async function verdict(runId) {
   await post(line);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const [cmd, ...rest] = process.argv.slice(2);
   const run = rest.find((a) => a.startsWith('--run='))?.slice('--run='.length);
   (cmd === 'dispatch' ? dispatch() : cmd === 'verdict' ? verdict(run) : Promise.reject(new Error('usage: dev-nightly.mjs dispatch | verdict --run=<id>'))).catch(

@@ -15,8 +15,15 @@
  * any call, and with every flipbook spawn stubbed a strike must read under `FALSIFIED_CEILING_PCT` at 1 s. Every cap reading is then a REPORT: it prints OVER or under and exits 0, because whether a map or a class is
  * opened is the lead's call. Run on RL Old Mac (Metal, M3 Pro), 9 times over 3 trees: the dev air strike reads 6.91% at 2 s and 2.23% at 4 s, so dev itself is over the 4 s cap.
  *
- * Legacy WebGL only (`photographDustCoverage` answers null on a node boot, and the run says so and exits 2). 155 round: not staged (a howitzer
- * shot needs its own staging), so its 3% cap is not read here.
+ * Legacy WebGL only (`photographDustCoverage` answers null on a node boot, and the run says so and exits 2).
+ *
+ * The 155 round (GH-2327) is staged the way the app lands one, not hand-built: a side-0 `spg_long_range` is spawned and a side-1 bait stands
+ * in its sight, the sim fires for real (`sim.tick()` + `renderer.snapshot()` + `renderer.onEvents()`, `main.ts`'s own `runTick`), the
+ * renderer's `onFire` files the round with its `Munition` in `renderer.shells`, and the frame clock flies it until
+ * `updateFx`'s `shellHasLanded` drops it, which is the frame `spawnShellImpactFx` -> `spawnShellLandingAt` -> `spawnClassBlast` runs on
+ * (the same drive as `blast-captures.ts`'s `triggerImpact`, C4). The bait is taken off the field once the round is up, so it lands on empty ground. The camera
+ * then centres on the tile the round really landed on (`onFire` takes the target's drawn position at fire time, so it lands on its aim; the landing is read off the shell anyway), at zoom 1. Its second self-check: with every
+ * flipbook spawn stubbed, a second round must read under `FALSIFIED_CEILING_PCT` at 1 s.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 import { claimPort } from '../ui-review/port';
+import { isMain } from '../../is-main.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const PORT = 5194;
@@ -43,7 +51,21 @@ export const MAX_AGE_FRAMES = 2000;
 /** A strike that spawns no dust (every flipbook spawn stubbed) must read under this share of the screen at 1 s, or the gate could not have seen the dust. */
 export const FALSIFIED_CEILING_PCT = 0.05;
 
-export type Subject = 'air_strike' | 'mortar_barrage';
+/** Ticks the second 155 staging waits (nothing hostile on the field) so the first round has landed: its flight is ~6 s, 117 ticks up to launch plus the arc; 400 covers it and part of the reload. */
+export const SETTLE_TICKS_155 = 400;
+
+/**
+ * The class-blast proof: landing a 155 must have added a `<cls>:<splash>` recipe to the renderer's `classRecipes` (`spawnClassBlast`, only
+ * reached for `drawsClassBlast`, with `flipbook.ready`). Without it the round landed through the fallback look and a plausible "under" would be
+ * meaningless. Returns the refusal, or null.
+ */
+export function classBlastRefusal(before: readonly string[], after: readonly string[], cls: string): string | null {
+  const fresh = after.filter((k) => k.startsWith(`${cls}:`) && !before.includes(k));
+  if (fresh.length > 0) return null;
+  return `the ${cls} class blast never ran for the staged round (recipes seen: [${after.join(', ')}]): it landed through the fallback, so the reading is not the 155's`;
+}
+
+export type Subject = 'air_strike' | 'mortar_barrage' | 'howitzer_155';
 
 export interface Cap {
   readonly ageMs: number;
@@ -55,7 +77,7 @@ export interface Cap {
  * 2.23% at 4 s: "air strike's limits be raised to match the photo". The air strike's caps are the readings on PR 1965's head (the Mk 82
  * photo's shape: a dark cauliflower on the surge, then the surge), 7.62% / 7.65% / 3.16% at 1, 2 and 4 s (identical across 3 runs, both
  * self-checks passing, the 1 s rung read at 1008 ms), rounded up past run noise: 8.0% at 1 s, 8.0% at 2 s, 3.4% at 4 s. Every other class
- * keeps its GH-1197 cap (a 155 round at most 3% at 1 s, not staged here).
+ * keeps its GH-1197 cap: a 155 round at most 3% at 1 s (GH-2327 stages it).
  */
 export const CAPS: Readonly<Record<Subject, readonly Cap[]>> = {
   air_strike: [
@@ -64,6 +86,7 @@ export const CAPS: Readonly<Record<Subject, readonly Cap[]>> = {
     { ageMs: 4000, maxPct: 3.4 },
   ],
   mortar_barrage: [],
+  howitzer_155: [{ ageMs: 1000, maxPct: 3 }],
 };
 
 export type CapVerdict = 'under' | 'OVER' | 'no cap';
@@ -102,7 +125,12 @@ export function ageRefusal(targetMs: number, actualMs: number): string | null {
 }
 
 /** The self-check on the staged-clean scene and the falsified strike: the lines that fail, or an empty list. */
-export function selfCheckFailures(clean: { over: number; any: number } | null, falsified: { pct: number } | null): string[] {
+export function selfCheckFailures(
+  clean: { over: number; any: number } | null,
+  falsified: { pct: number } | null,
+  falsified155: { pct: number } | null,
+  clean155: { over: number } | null
+): string[] {
   const out: string[] = [];
   if (clean === null) out.push('the clean scene was never photographed');
   else if (clean.any !== 0) out.push(`the clean scene reads ${clean.any} px of dust before any call: the target is not clear, so no reading below can be trusted`);
@@ -110,7 +138,24 @@ export function selfCheckFailures(clean: { over: number; any: number } | null, f
   else if (falsified.pct >= FALSIFIED_CEILING_PCT) {
     out.push(`with every flipbook spawn stubbed a strike still reads ${falsified.pct}% at 1 s (ceiling ${FALSIFIED_CEILING_PCT}%): the gate could not have seen the dust`);
   }
+  if (falsified155 === null) out.push('the falsified 155 round was never photographed: the 155 reading was not shown able to fail');
+  else if (falsified155.pct >= FALSIFIED_CEILING_PCT) {
+    out.push(`with every flipbook spawn stubbed a 155 round still reads ${falsified155.pct}% at 1 s (ceiling ${FALSIFIED_CEILING_PCT}%): the gate could not have seen the dust`);
+  }
+  // The 155's own clean reading, taken just before it fires. `over`, not `any`: the reading counts pixels over alpha 0.3, so a leftover
+  // that adds to that count is what biases it; a haze below 0.3 never enters the number (the first, whole-scene clean check keeps `any`).
+  if (clean155 === null) out.push('the scene was not photographed clean just before the 155 fired: leftover dust could not be ruled out');
+  else if (clean155.over !== 0) out.push(`the scene reads ${clean155.over} px over 0.3 just before the 155 fires: earlier dust is still up, so the 155 reading would count it`);
   return out;
+}
+
+/**
+ * Folds a 155 staging failure (an instrument failure) into the failures and decides the exit code: 2 for an instrument failure, else 1 for
+ * any failed self-check, else 0. A refusal is never lost: it is listed beside the self-check failures it caused.
+ */
+export function foldInstrumentFailure(failures: readonly string[], instrument: string | null): { failures: string[]; exit: 0 | 1 | 2 } {
+  const all = instrument === null ? [...failures] : [...failures, instrument];
+  return { failures: all, exit: instrument !== null ? 2 : all.length > 0 ? 1 : 0 };
 }
 
 /** One printed line per reading. */
@@ -130,7 +175,19 @@ function arg(name: string, fallback: string): string {
 
 interface LionsWindow {
   __lions: {
-    sim: { tickCount: number; width: number; height: number; blocked: Uint8Array; queueCommand(cmd: unknown): void };
+    sim: {
+      tickCount: number;
+      width: number;
+      height: number;
+      blocked: Uint8Array;
+      queueCommand(cmd: unknown): void;
+      unitTypes: { id: string }[];
+      spawn(typeIdx: number, side: number, x: number, y: number): number;
+      tick(): unknown[];
+      removeFromPlay(id: number): void;
+      entityCount: number;
+      state: { alive: Int8Array | Uint8Array };
+    };
     renderer: {
       frame(alpha: number, dtMs: number): void;
       camera: { x: number; y: number; zoom: number };
@@ -138,6 +195,11 @@ interface LionsWindow {
       supportCalled(call: string, x: number, y: number, tick: number): void;
       debugSupport(): { flights: number; heli: boolean; jet: boolean; warm: boolean; rings: number; lights: number };
       emitterLibrary: { byName(id: string): unknown };
+      snapshot(): void;
+      onEvents(events: unknown[]): void;
+      shells: { tx: number; ty: number; kind: string }[];
+      vehicleMeshEntities: Map<number, unknown>;
+      classRecipes: Map<string, unknown>;
       smokeClockMs: number;
       photographDustCoverage?(opts?: { fire?: boolean; threshold?: number }): { width: number; height: number; over: number; any: number } | null;
     };
@@ -160,7 +222,7 @@ async function main(): Promise<void> {
   const browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(resolveGpuBackend(process.argv, process.platform)) });
   const readings: Reading[] = [];
   const notes: string[] = [];
-  let exit = 0;
+  let exit: 0 | 1 | 2;
   try {
     const gl = await readUnmaskedRenderer(browser);
     notes.push(`gpu: ${gl}`);
@@ -312,12 +374,24 @@ async function main(): Promise<void> {
     // Not just `air_strike_impact` unregistered: `spawnSupportImpact` stamps the crater BEFORE it asks for the emitter, and the crater
     // throws the class's ejecta jets and base surge into the same flipbook (GH-1918), so an unregistered emitter alone still reads ~6%.
     // Every flipbook spawn is stubbed instead, so the strike is a real call that draws no dust of any kind.
+    const stubFlipbook = async (): Promise<void> => {
+      await page.evaluate(`(() => {
+        const fb = window.__lions.renderer.flipbook;
+        if (!window.__fbOrig) window.__fbOrig = { spawn: fb.spawn, spawnRecipe: fb.spawnRecipe };
+        fb.spawn = function () { return 0; };
+        fb.spawnRecipe = function () { return 0; };
+      })()`);
+    };
+    const unstubFlipbook = async (): Promise<void> => {
+      await page.evaluate(`(() => {
+        const fb = window.__lions.renderer.flipbook;
+        fb.spawn = window.__fbOrig.spawn;
+        fb.spawnRecipe = window.__fbOrig.spawnRecipe;
+        delete window.__fbOrig;
+      })()`);
+    };
     await stepTo(s0 + 600);
-    await page.evaluate(`(() => {
-      const fb = window.__lions.renderer.flipbook;
-      fb.spawn = function () { return 0; };
-      fb.spawnRecipe = function () { return 0; };
-    })()`);
+    await stubFlipbook();
     const f0 = await call('air_strike');
     await stepTo(f0 + 56);
     await stepUntilRings(60);
@@ -326,15 +400,176 @@ async function main(): Promise<void> {
     const fal = await photograph(true);
     const falPct = fal === null ? null : pctOf(fal.over, fal.width, fal.height);
     console.log(`falsified strike (every flipbook spawn stubbed) at 1 s: ${falPct === null ? 'null' : `${fal?.over} px = ${falPct}%`}`);
+    await unstubFlipbook();
 
-    const failures = selfCheckFailures({ over: clean.over, any: clean.any }, falPct === null ? null : { pct: falPct });
-    for (const f of failures) console.error(`SELF-CHECK FAILED: ${f}`);
-    if (failures.length > 0) exit = 1;
-    else console.log('self-check: the clean scene reads 0 and the stubbed strike reads under its ceiling (the gate can fail)');
+    let clean155: { over: number; any: number } | null = null;
+    let fal155Pct: number | null = null;
+    let instrumentFailure: string | null = null;
+    // A 155 staging failure (the warm-up, the staging, the class-blast proof) must not discard what the barrage, the strike and the
+    // self-checks already read: it is folded into the failures and notes, exit 2, and the JSON is still written.
+    try {
+      // --- the 155 round (GH-2327), landed the way the app lands one ---
+      // The field is emptied (every body, both sides) so nothing else fires into the frame; one `spg_long_range` and a bait stay.
+      // The 155's tube is off the sandbox roster, so it has no mesh template until the app's own 1 Hz roster check (inside `step`) sees one
+      // alive: one body is put on the field in the map's corner for 20 ticks and taken off, AFTER the existing subjects are read, so
+      // their world is exactly the one they were read in before GH-2327 (the shared flipbook stream and the tick count are untouched
+      // until then). `step` works after the freeze, as `stepTo` uses it.
+      await page.evaluate(() => {
+        const L = (window as unknown as LionsWindow).__lions;
+        const wi = L.sim.unitTypes.findIndex((t) => t.id === 'spg_long_range');
+        if (wi < 0) throw new Error('no spg_long_range in this build');
+        const warm = L.sim.spawn(wi, 0, 65536, 65536);
+        L.step(20);
+        if (L.sim.state.alive[warm] === 1) L.sim.removeFromPlay(warm);
+      });
+      await page.waitForFunction(
+        () => {
+          const r = (window as unknown as LionsWindow).__lions.renderer as unknown as {
+            vehicleMeshTemplates: Map<string, unknown>;
+            coldUnitTypes: Set<string>;
+            warmUnitMesh(id: string): void;
+          };
+          r.warmUnitMesh('spg_long_range');
+          return r.vehicleMeshTemplates.has('spg_long_range') && !r.coldUnitTypes.has('spg_long_range');
+        },
+        undefined,
+        { timeout: MESH_WAIT_MS, polling: 250 }
+      );
+      const classRecipeKeys = async (): Promise<string[]> =>
+        (await page.evaluate(() => [...(window as unknown as LionsWindow).__lions.renderer.classRecipes.keys()])) as string[];
+      let tube = -1;
+      const stage155 = async (settleTicks: number): Promise<{ base: number; tx: number; ty: number }> => {
+        if (tube < 0) {
+          const placed = (await page.evaluate(`(() => {
+            const L = window.__lions;
+            const w = L.sim.width, blocked = L.sim.blocked;
+            const ax = ${aim.x}, ay = ${aim.y};
+            let at = null;
+            // 6.5 tiles off the aim (outside the 6-tile minimum, inside the 7-tile sight), on open ground with an open line to it.
+            for (let a = 0; a < 32 && at === null; a++) {
+              const ang = (a / 32) * 2 * Math.PI;
+              const tx = ax + 6.5 * Math.cos(ang), ty = ay + 6.5 * Math.sin(ang);
+              let ok = true;
+              for (let k = 0; k <= 13; k++) {
+                const x = Math.floor(tx + (ax - tx) * (k / 13)), y = Math.floor(ty + (ay - ty) * (k / 13));
+                if (x < 0 || y < 0 || x >= w || y >= L.sim.height || blocked[y * w + x] !== 0) { ok = false; break; }
+              }
+              if (ok) at = { x: tx, y: ty };
+            }
+            if (at === null) return null;
+            for (let e = 0; e < L.sim.entityCount; e++) if (L.sim.state.alive[e] === 1) L.sim.removeFromPlay(e);
+            const idx = L.sim.unitTypes.findIndex((t) => t.id === 'spg_long_range');
+            if (idx < 0) throw new Error('no spg_long_range in this build');
+            return { id: L.sim.spawn(idx, 0, Math.round(at.x * 65536), Math.round(at.y * 65536)), x: at.x, y: at.y };
+          })()`)) as { id: number; x: number; y: number } | null;
+          if (placed === null) throw new Error('155: no open line 6.5 tiles from the aim for the tube');
+          tube = placed.id;
+          notes.push(`155 tube ${tube} at (${placed.x.toFixed(2)}, ${placed.y.toFixed(2)}), 6.5 tiles from the aim`);
+          const deadline = Date.now() + MESH_WAIT_MS;
+          for (;;) {
+            const ready = await page.evaluate((id) => {
+              const r = (window as unknown as LionsWindow).__lions.renderer;
+              r.snapshot();
+              r.frame(1, 0);
+              return r.vehicleMeshEntities.has(id);
+            }, tube);
+            if (ready) break;
+            if (Date.now() > deadline) throw new Error('155: the tube never got a mesh');
+            await page.waitForTimeout(400);
+          }
+        }
+        // A second round must not find the first one still in the air: the old round's landing (280 damage, 2.4 splash) would kill the new
+        // bait. Tick (nothing of side 1 is on the field) past it, and through the reload, before the bait goes in.
+        if (settleTicks > 0) {
+          await page.evaluate((n) => {
+            const L = (window as unknown as LionsWindow).__lions;
+            for (let i = 0; i < n; i++) {
+              const events = L.sim.tick();
+              L.renderer.snapshot();
+              L.renderer.onEvents(events);
+              L.renderer.frame(1, 50);
+            }
+          }, settleTicks);
+        }
+        // The bait goes in sight; the sim fires for real, by hand, as `main.ts`'s runTick does; the bait leaves once the round is up.
+        const up = (await page.evaluate(
+          ([bx, by, cap, tickMs]) => {
+            const L = (window as unknown as LionsWindow).__lions;
+            const idx = L.sim.unitTypes.findIndex((t) => t.id === 'digger_crew');
+            if (idx < 0) throw new Error('no digger_crew in this build');
+            const bait = L.sim.spawn(idx, 1, Math.round(bx * 65536), Math.round(by * 65536));
+            let ticks = 0;
+            while (L.renderer.shells.length === 0 && ticks < cap) {
+              const events = L.sim.tick();
+              L.renderer.snapshot();
+              L.renderer.onEvents(events);
+              L.renderer.frame(1, tickMs);
+              ticks++;
+            }
+            L.sim.removeFromPlay(bait);
+            const s = L.renderer.shells[0];
+            return s === undefined ? null : { tx: s.tx, ty: s.ty, kind: s.kind, ticks };
+          },
+          [aim.x, aim.y, 1200, 50] as const
+        )) as { tx: number; ty: number; kind: string; ticks: number } | null;
+        if (up === null) throw new Error('155: no round left the tube in 1200 ticks');
+        console.log(`  howitzer_155: a ${up.kind} is up after ${up.ticks} ticks, impacting [${up.tx.toFixed(2)}, ${up.ty.toFixed(2)}]`);
+        const landed = (await page.evaluate(
+          ([step, cap]) => {
+            const r = (window as unknown as LionsWindow).__lions.renderer;
+            let frames = 0;
+            while (r.shells.length > 0 && frames < cap) {
+              r.frame(1, step);
+              frames++;
+            }
+            return { frames, stillUp: r.shells.length, fx: r.smokeClockMs };
+          },
+          [FRAME_MS, 900] as const
+        )) as { frames: number; stillUp: number; fx: number };
+        if (landed.stillUp > 0) throw new Error('155: the round was still in the air after 900 frames');
+        notes.push(`155 round aimed at (${aim.x}, ${aim.y}), landed at (${up.tx.toFixed(2)}, ${up.ty.toFixed(2)}) (aim ${up.tx === aim.x && up.ty === aim.y ? 'hit' : 'missed'}) after ${landed.frames} frames`);
+        // Zoom 1, centred on the landing tile.
+        await page.evaluate(([x, y]) => {
+          const r = (window as unknown as LionsWindow).__lions.renderer;
+          r.camera.x = x;
+          r.camera.y = y;
+          r.camera.zoom = 1;
+        }, [up.tx, up.ty] as const);
+        return { base: landed.fx, tx: up.tx, ty: up.ty };
+      };
+      const heavyBefore = await classRecipeKeys();
+      // A second clean reading, just before the real round: the 155 lands ~40 s of sim after the air strike, and a leftover would be counted.
+      clean155 = await photograph(true);
+      const real155 = await stage155(0);
+      const heavyAfter = await classRecipeKeys();
+      const blastRefusal = classBlastRefusal(heavyBefore, heavyAfter, 'heavy_artillery');
+      if (blastRefusal !== null) throw new Error(blastRefusal);
+      console.log(`  howitzer_155: class blast ran (recipes ${heavyAfter.filter((k) => !heavyBefore.includes(k)).join(', ')})`);
+      await ladder('howitzer_155', real155.base, readings);
+
+      // --- self-check 3: a 155 round that spawns no dust ---
+      await stubFlipbook();
+      const fal155Stage = await stage155(SETTLE_TICKS_155);
+      await ageTo(fal155Stage.base, 1000);
+      const fal155 = await photograph(true);
+      fal155Pct = fal155 === null ? null : pctOf(fal155.over, fal155.width, fal155.height);
+      console.log(`falsified 155 (every flipbook spawn stubbed) at 1 s: ${fal155Pct === null ? 'null' : `${fal155?.over} px = ${fal155Pct}%`}`);
+      await unstubFlipbook();
+    } catch (err) {
+      instrumentFailure = `155 staging failed: ${err instanceof Error ? err.message : String(err)}`;
+      console.error(`INSTRUMENT FAILURE: ${instrumentFailure}`);
+      notes.push(instrumentFailure);
+    }
+
+    const failures = selfCheckFailures({ over: clean.over, any: clean.any }, falPct === null ? null : { pct: falPct }, fal155Pct === null ? null : { pct: fal155Pct }, clean155 === null ? null : { over: clean155.over });
+    const outcome = foldInstrumentFailure(failures, instrumentFailure);
+    for (const f of outcome.failures) console.error(`SELF-CHECK FAILED: ${f}`);
+    exit = outcome.exit;
+    if (outcome.exit === 0) console.log('self-check: the clean scene reads 0 and the stubbed strike and the stubbed 155 read under their ceiling (the gate can fail)');
 
     const over = readings.filter((r) => r.fire && r.verdict === 'OVER');
     console.log(over.length === 0 ? 'caps: every capped reading is under (report only)' : `caps: ${over.length} capped reading(s) OVER (report only; exit stays 0)`);
-    fs.writeFileSync(path.join(out, 'dust-coverage.json'), JSON.stringify({ notes, caps: CAPS, readings, failures }, null, 2) + '\n');
+    fs.writeFileSync(path.join(out, 'dust-coverage.json'), JSON.stringify({ notes, caps: CAPS, readings, failures: outcome.failures, exit }, null, 2) + '\n');
     await page.close();
   } finally {
     await browser.close();
@@ -343,7 +578,7 @@ async function main(): Promise<void> {
   process.exit(exit);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((err: unknown) => {
     console.error(err);
     process.exit(2);

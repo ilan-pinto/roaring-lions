@@ -10,8 +10,8 @@
  * - a game whose boot failed is not retried until the arena is on another game (a room that has already
  *   ended answers every join the same way);
  * - the last game stays on screen between games and after the run, so the final picture is not torn away;
- * - `dispose` stops the polling at once, cancels a boot in flight (its disposer runs the moment it lands) and
- *   disposes the battlefield on screen, exactly once.
+ * - `dispose` stops the polling at once, cancels a boot in flight (its signal is aborted, so it opens no socket,
+ *   and its disposer runs the moment it lands; GH-2524) and disposes the battlefield on screen, exactly once.
  */
 import type { Disposer } from '../shell/router';
 import { isRunning, WatchRefused, type Live, type RunningLive } from './watch-connect';
@@ -19,8 +19,9 @@ import type { SpectateHooks, WatchPhase } from './spectator';
 
 export interface WatchRunDeps {
   fetchLive(): Promise<Live>;
-  /** Boots a battlefield for this game. Rejects if it could not; resolves with its disposer. */
-  boot(live: RunningLive, hooks: SpectateHooks): Promise<Disposer>;
+  /** Boots a battlefield for this game. Rejects if it could not; resolves with its disposer. `signal` aborts when
+   *  the watch is disposed while this boot is in flight (GH-2524). */
+  boot(live: RunningLive, hooks: SpectateHooks, signal: AbortSignal): Promise<Disposer>;
   /** `setTimeout`, returning its cancel. */
   schedule(fn: () => void, ms: number): () => void;
   /** The screen's state, whenever it changes. */
@@ -48,6 +49,8 @@ export function runWatch(deps: WatchRunDeps): Disposer {
   let cancelPoll: () => void = () => {};
   let current: { n: number; live: RunningLive; dispose: Disposer; ended: boolean } | null = null;
   let booting = false;
+  /** The boot in flight, aborted by `dispose` (GH-2524). */
+  let bootAbort: AbortController | null = null;
   let failedN = -1;
   let refused = false;
   let state: WatchState = { phase: 'connecting', live: null, last: null };
@@ -78,8 +81,10 @@ export function runWatch(deps: WatchRunDeps): Disposer {
         inner.onEnd(how);
       },
     };
+    const ac = new AbortController();
+    bootAbort = ac;
     try {
-      const dispose = await deps.boot(live, hooks);
+      const dispose = await deps.boot(live, hooks, ac.signal);
       if (disposed) { dispose(); return; }
       current = { n, live, dispose, ended };
       if (ready || !ended) emit({ phase: ended ? 'finished' : 'playing', live });
@@ -89,6 +94,7 @@ export function runWatch(deps: WatchRunDeps): Disposer {
       if (!disposed) emit({ phase: 'between', live });
     } finally {
       booting = false;
+      bootAbort = null;
     }
   };
 
@@ -132,6 +138,7 @@ export function runWatch(deps: WatchRunDeps): Disposer {
     if (disposed) return;
     disposed = true;
     cancelPoll();
+    bootAbort?.abort();
     dropCurrent();
   };
 }

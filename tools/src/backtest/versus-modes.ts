@@ -65,7 +65,6 @@
 //                 FLAG_SETUP_MAPS (milh_flats since 12 Nov), so a delisted map can be read on the exact room the lobby would play if it were
 //                 listed; without it such a map plays the v1 room, silently, as before, and the run now prints a line saying so
 
-import { fileURLToPath } from 'node:url';
 import { flagBlockOf, versusModes, type MapId, type WinModeId } from '@lions/data';
 import { FLAG_SETUP_MAPS, WIN_MODES, flagSetupFor, matchCapTicksOf, validateConfig, type MatchConfig } from '@lions/net';
 import { armedStanding, effectiveCapTicks, goalsOf, outcomeOf, unitCost, type MatchResult } from '../../../packages/app/src/net/outcome';
@@ -74,6 +73,7 @@ import { FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, DECIDE_EVERY_TICKS, SEEDS_DEFAULT,
 import { fx, type Sim } from '@lions/sim';
 import { units, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
+import { isMain } from '../../is-main.mjs';
 
 /** The lead's bar for the goal: at least this share of a cell's games are decided by it, not by a wipe or the cap. */
 export const GOAL_SHARE_MIN_PERCENT = 70;
@@ -839,4 +839,4 @@ export function modeMain(args: readonly string[] = process.argv.slice(2), playFn
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = modeMain();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = modeMain();

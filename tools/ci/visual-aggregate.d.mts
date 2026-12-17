@@ -7,6 +7,11 @@ export const EXIT_NO_BASELINE: number;
 export function recordFileName(k: number, n: number): string;
 export function readGroups(path?: URL | string): string[][];
 export function parseSummary(log: string): Record<string, string>;
+export function decideNoFrame(input: {
+  needs: Record<string, { result?: string }> | null;
+  slices?: readonly string[];
+}): { ok: boolean; problems: string[]; summary: string[] };
+export function frameFlag(argv: readonly string[]): boolean | null;
 export function decide(input: {
   needs: Record<string, { result?: string }> | null;
   records: Record<string, ShardRecord> | null;

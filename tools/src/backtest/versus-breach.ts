@@ -57,7 +57,6 @@
 //   B3 spawnCamps(): place camp B first in the swapped arm -- the entity ids
 //      move, and a wall-less map no longer reads the same game in both arms.
 
-import { fileURLToPath } from 'node:url';
 import { BRACE_NONE, type Sim } from '@lions/sim';
 import { type MapId } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -72,6 +71,7 @@ import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import { forcesOf, outcomeOf, type MatchResult } from '../../../packages/app/src/net/outcome';
 import { CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, ORDER_EVERY_TICKS, SEEDS_DEFAULT, centroid, seedOf, world, type Finish } from './versus-probe';
+import { isMain } from '../../is-main.mjs';
 
 const TICKS_PER_SECOND = 20;
 const ONE = 65536;
@@ -481,4 +481,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();
