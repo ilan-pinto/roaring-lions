@@ -44,6 +44,10 @@ const REAL: Commit[] = [
   c('a00000004aaaa', 'art: the Combat Engineers (demo_squad) figure, Meshy body + fitted kit (GH-826 unit 1) (#1537)'),
 ];
 
+// GH-2570: these build real git repositories: up to 4.6 s a test alone, so near vitest's 5 s default, and past it under load
+// (a full `pnpm test`; 8 runs at once measured up to 10.7 s). 60 s is that worst case with margin; nothing below asserts on time.
+const GIT_REPO_TIMEOUT_MS = 60_000;
+
 describe('neutralise', () => {
   it('rewrites a trailing (#NNN) as (PR NNN)', () => {
     expect(neutralise('app: thing (#1497)')).toBe('app: thing (PR 1497)');
@@ -624,7 +628,7 @@ describe('deployStepsSection (pending production deploy steps, first in the body
   });
 });
 
-describe('the CLI on a real repository', () => {
+describe('the CLI on a real repository', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('lists first-parent PRs only and prints the action', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'promotion-pr-'));
     const git = (...a: string[]) =>
@@ -700,7 +704,7 @@ describe('the CLI on a real repository', () => {
 
 // GH-1622: the conflict every promotion after a release hits unless main was merged back into dev first. main's release
 // emptied next.json; dev drafted new entries on the old base. The line names it; after the back-merge it is gone.
-describe('the CLI: next.json conflicting after a release', () => {
+describe('the CLI: next.json conflicting after a release', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('reports the conflict, and nothing once main is merged back into dev', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'promotion-pr-conflict-'));
     const git = (...a: string[]) =>
