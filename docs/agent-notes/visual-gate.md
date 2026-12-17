@@ -473,7 +473,8 @@ its own instrument (`tools/src/perf/value-census.ts`), wired into no workflow, a
   cut 2), because one walk costs 20 to 25 minutes of runner time; `tools/src/ci/report-only-off-prs.test.ts` pins that. Every step is
   `continue-on-error` (`report-only-steps.test.ts`), so the overflow output and the capture count are reports, never gates.
 - **The gate, on every PR: `tools/src/ui-review/shot-screens.test.ts`.** It reads three files as text, with no browser: the route names in
-  `main.ts`'s `new Router`, every capture `shoot.ts` takes, and `tools/ci/ui-shot-screens.json`, which maps each route to its captures or
+  `main.ts`'s `new Router` and in each route module it spreads in (`...versusRoutes(...)`, `shell/versus-routes.ts`; GH-2710),
+  every capture `shoot.ts` takes, and `tools/ci/ui-shot-screens.json`, which maps each route to its captures or
   names it under `notShot` with a reason. It fails when the router gains a screen the list does not place, when the list names a route that
   is gone, or when `shoot.ts` stops taking, or newly takes, a capture the list does not match. A new screen therefore lands with its
   captures in `shoot.ts` and the list, or with a written reason under `notShot`.
@@ -483,7 +484,9 @@ its own instrument (`tools/src/perf/value-census.ts`), wired into no workflow, a
 - **Not covered.** The reader of `shoot.ts` sees a capture only as a literal `shot(<page>, dir, '<name>')` or a `['NN-name', [...]]` row
   of a loop, outside comments; a name built any other way must be added to the reader, or the gate reports it as listed but not taken.
   The route reader sees a single-quoted `name: '<id>'`; the gate also requires one name per `pattern:` key, so a route written any
-  other way fails rather than vanishing. A capture listed under a screen proves the capture exists, not that it shows that screen:
+  other way fails rather than vanishing. It follows a spread CALL of a function `main.ts` imports by name from a relative module, and
+  only into a module that imports `RouteDef` and writes a `pattern:`; any such module under `packages/app/src` that no spread reaches
+  fails the gate (GH-2710: GH-2250 moved `versus-room` into `shell/versus-routes.ts`, and a reader of `main.ts` alone went red on dev). A capture listed under a screen proves the capture exists, not that it shows that screen:
   the list's mapping is read by a person. Today's
-  `notShot` routes: `briefing` (a redirect onto `mission`), `profile` (accounts are off in CI), `skirmish` and `replay` (not walked yet), and
+  `notShot` routes: `briefing` (a redirect onto `mission`), `profile` and `versus-public` (accounts are off in CI), `skirmish` and `replay` (not walked yet), and
   the four DEV-only arena tool screens.
