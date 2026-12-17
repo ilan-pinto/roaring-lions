@@ -193,16 +193,33 @@ export interface VersusPublicDeps {
   saveData?: () => boolean;
 }
 
+/** The longest a held limit keeps a search from opening a socket, on THIS client's clock: the server's one cooldown rung
+ *  (`QUEUE_LIMITS.cooldownMs`, 60 s). `until` is the server's time, so a client clock running behind would otherwise hold a search
+ *  for as long as it is behind (GH-2691). Shorter than a cap or a daily limit on purpose: a search after it opens a socket, and the
+ *  server says Closed again, with no harm but one round trip. */
+export const HELD_MAX_MS = 60_000;
+
 /** The requeue token (`queued`'s waiting token, `matched`'s room token): sent on the next `join`, so a wait the server owes is kept
  *  (a no-show at the face-off, a `requeued`). Memory only: a reload starts a fresh wait, as the design wants. */
 let heldRequeue: string | null = null;
-/** A cooldown, a cap or a daily limit the server named, with its end: a search before then shows Closed again without a socket. */
-let heldUntil: { reason: ShownReason; until: number } | null = null;
+/** A cooldown, a cap or a daily limit the server named: `until` is its end in the server's words (what Closed says), and `holdEnd`
+ *  the client time a search before which shows Closed again without a socket (`until` clamped by `HELD_MAX_MS`). */
+let heldUntil: { reason: ShownReason; until: number; holdEnd: number } | null = null;
+/** Whose the held token and limit are (the member's public id). A different member, or none (a logout), forgets both: a token
+ *  signed for one member must never ride another's `join`, which would tie the two accounts to one device (GH-2691). */
+let heldFor: string | null = null;
 
-/** Tests only: forget the in-memory token and limit. */
+/** Forgets the in-memory token and limit (a member change, a logout; tests). */
 export function resetVersusPublicMemory(): void {
   heldRequeue = null;
   heldUntil = null;
+  heldFor = null;
+}
+
+/** Keeps the held state only for `publicId`, the member this screen now has (null: none). */
+function holdFor(publicId: string | null): void {
+  if (publicId !== heldFor) resetVersusPublicMemory();
+  heldFor = publicId;
 }
 
 interface Conn {
@@ -504,12 +521,15 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
   };
 
   // --- Closed -------------------------------------------------------------------------------------------------------------------
-  const closed = (reason: ShownReason, until?: number): void => {
+  /** `fromHold`: Closed drawn again from a held limit, which keeps its first hold rather than starting another. */
+  const closed = (reason: ShownReason, until?: number, fromHold = false): void => {
     stopTicker();
     paintSearch = null;
     drop(false);
-    if (reason === 'signin') { signedOut(); return; }
-    if (until !== undefined && (reason === 'cooldown' || reason === 'cap' || reason === 'daily' || reason === 'locked')) heldUntil = { reason, until };
+    if (reason === 'signin') { holdFor(null); signedOut(); return; }
+    if (!fromHold && until !== undefined && (reason === 'cooldown' || reason === 'cap' || reason === 'daily' || reason === 'locked')) {
+      heldUntil = { reason, until, holdEnd: Math.min(until, now() + HELD_MAX_MS) };
+    }
     // "Search again keeps nothing" after the ceiling (§5.3).
     if (reason === 'idle') heldRequeue = null;
     const els: HTMLElement[] = [];
@@ -527,7 +547,10 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
       els.push(computerButton('versus.public.cpu'));
     }
     els.push(link(t('versus.public.friend'), routes.versus(), 'rl-versus__public-friend'));
-    const why = line(reasonLine(reason, until, now()), 'rl-versus__public-reason');
+    // A cooldown's minutes are counted to the hold's end on this clock, so the words and the next socket agree on a skewed clock;
+    // a cap's or a daily limit's time of day is the server's own (`clockTime`) and needs no clamp. A long `locked` keeps its until.
+    const shownUntil = reason === 'cooldown' && until !== undefined && heldUntil !== null ? heldUntil.holdEnd : until;
+    const why = line(reasonLine(reason, shownUntil, now()), 'rl-versus__public-reason');
     why.dataset.reason = reason;
     show(line(t('versus.public.closed.title'), 'rl-versus__public-lead'), why, actions(...els));
   };
@@ -571,7 +594,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
 
   const search = (): void => {
     if (disposed || conn !== null || member === null) return;
-    if (heldUntil !== null && heldUntil.until > now()) { closed(heldUntil.reason, heldUntil.until); return; }
+    if (heldUntil !== null && heldUntil.holdEnd > now()) { closed(heldUntil.reason, heldUntil.until, true); return; }
     heldUntil = null;
     const join: QueueClientMsg = { t: 'join', build: deps.build, sides: [...prefs.sides], maps: [...prefs.maps], ...(heldRequeue === null ? {} : { requeue: heldRequeue }) };
     const c: Conn = { s: deps.openSocket(queueUrl(deps.origin)), open: false, shut: false };
@@ -607,11 +630,14 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     (m) => {
       if (disposed) return;
       member = m;
+      holdFor(m === null ? null : m.publicId);
       if (m === null) signedOut();
       else setup(m);
     },
     () => {
-      if (!disposed) signedOut();
+      if (disposed) return;
+      holdFor(null);
+      signedOut();
     },
   );
 
