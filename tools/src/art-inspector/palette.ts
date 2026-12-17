@@ -4,6 +4,7 @@
 // GLBs read none before this). Nothing here is a second palette: a role the runtime does not know throws there, and reads "unresolved" here.
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { rampForDecorRole } from '../../../packages/render/src/three/terrain/decor-role';
 import { rampForPropRole } from '../../../packages/render/src/three/terrain/prop-role';
 import { rampForBuildingRole } from '../../../packages/render/src/three/units/building-mesh-role';
@@ -28,7 +29,12 @@ export function colourOfHex(hex: string): PaletteColour {
   return { hex, luma: lumaLinear(SRGB_TO_LINEAR[r], SRGB_TO_LINEAR[g], SRGB_TO_LINEAR[b]), sat: mx === 0 ? 0 : (mx - mn) / mx };
 }
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
+/** The repo root, three folders above this module: a path, not `new URL(...).pathname`, which keeps a space or a hash
+ *  percent-encoded and names no directory (GH-2576). */
+export function repoRootOf(metaUrl: string): string {
+  return path.resolve(path.dirname(fileURLToPath(metaUrl)), '../../..');
+}
+const ROOT = repoRootOf(import.meta.url);
 let factions: Map<string, MeshFaction> | null = null;
 let wallColours: Map<string, string> | null = null;
 
