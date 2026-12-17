@@ -113,6 +113,13 @@ export function keepStoredPicks(camp: CampaignRead | null, sent: CampaignBody, s
   return { body: JSON.parse(sentText) as CampaignBody, text: sentText };
 }
 
+/** GH-2580 (2): the stored campaign's ledger in its canonical form (`sanitiseLedger`, through `camp.text`), or the empty
+ *  ledger for a member with no campaign row. A route reads the stored ledger through this, never `camp.body.ledger` raw,
+ *  as it reads the brigade through `storedBrigade`. */
+export function storedLedger(camp: CampaignRead | null): CampaignBody['ledger'] {
+  return camp === null ? {} : (JSON.parse(camp.text) as CampaignBody).ledger;
+}
+
 /** The stored campaign's brigade in its canonical form, or the empty account for a member with no campaign row. */
 export function storedBrigade(camp: CampaignRead | null): BrigadeAccount {
   return camp === null ? emptyAccount() : (JSON.parse(camp.text) as CampaignBody).brigade;

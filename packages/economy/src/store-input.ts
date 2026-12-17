@@ -8,6 +8,7 @@ import type { UnlockGate } from '@lions/sim';
 import type { LedgerData } from '@lions/sim';
 import type { BrigadeAccount } from './brigade';
 import type { CoinHalf, StoreInput, StoreUnit } from './stores';
+import { inheritedKey } from './branches';
 import { coinTiers, singlePlayerView, type RoarWallet } from './wallet';
 
 /** A KDF unit JSON entry's `unlock` gate, mapped from the authored
@@ -48,7 +49,10 @@ export function buildCoinHalf(
   }
   // A unit or track the account holds that `units` does not list keeps its stored value.
   for (const [id, tracks] of Object.entries(account.upgrades)) {
-    earnedTiers[id] = { ...earnedTiers[id], ...tracks };
+    // GH-2580 (5): as `coinTiers`. A migrated account holds no inherited-member key; assigned, `__proto__` would reset
+    // `earnedTiers`' prototype, and every unit it does not list would then read that unit's tiers.
+    if (inheritedKey(id)) continue;
+    earnedTiers[id] = { ...(Object.hasOwn(earnedTiers, id) ? earnedTiers[id] : {}), ...tracks };
   }
   return {
     earnedUnits: new Set(account.unlocks),
