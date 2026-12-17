@@ -17,6 +17,7 @@
  *     A route whose batch guards none of them never loses: `opBatches` (the route's batches run) says which, so a race that
  *     cost nothing is visible, never vacuous.
  */
+import { existsSync, readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { emptyAccount, parseWorld, SAVE_VERSION, worldMissionIds } from '@lions/economy';
 import { creditBoundOf } from '@lions/economy/credit-earn';
@@ -257,14 +258,23 @@ export const ONCE = (status: number, calls: number, statements: number): Pin => 
 /** Write routes pinned in another file: the claim and its settle in `claim-budget.test.ts` (GH-1432, GH-1680 C10), and the
  *  four unbudgeted ones in `read-budget.test.ts` (GH-2271), which pins them with the reads. */
 export const READ_FILE_WRITES = ['POST delete', 'POST gone', 'POST logout', 'POST logout-all'] as const;
-const PINNED_ELSEWHERE = new Set(['POST claim', 'POST credits/settle', ...READ_FILE_WRITES]);
-/** Named exemptions, with the reason: the OAuth hand-offs (GH-2271 names them). */
-const EXEMPT: Readonly<Record<string, string>> = {
-  'POST steam/start': 'the OAuth start',
-  'POST google/start': 'the OAuth start',
-  'GET steam/return': 'the OAuth return',
-  'GET google/return': 'the OAuth return',
-};
+/** The OAuth hand-offs, GET and POST, every path pinned in `oauth-budget.test.ts` (GH-2300). They were this file's named
+ *  exemptions until then. */
+export const OAUTH_PINNED_HERE = ['POST steam/start', 'GET steam/return', 'POST google/start', 'GET google/return'] as const;
+/** Each route pinned in another file, and that file. The sweep checks the file is there and names the route's path, so
+ *  deleting or renaming a pin file turns the sweep red rather than leaving the route unmetered (GH-2300 review). It cannot
+ *  see a pin that is skipped. */
+const PINNED_ELSEWHERE: ReadonlyMap<string, string> = new Map<string, string>([
+  ['POST claim', 'claim-budget.test.ts'],
+  ['POST credits/settle', 'claim-budget.test.ts'],
+  ...READ_FILE_WRITES.map((k): [string, string] => [k, 'read-budget.test.ts']),
+  ...OAUTH_PINNED_HERE.map((k): [string, string] => [k, 'oauth-budget.test.ts']),
+]);
+/** Named exemptions, with the reason. None since GH-2300 pinned the OAuth routes; a route added here ships unmetered, so
+ *  it needs its reason, and `oauth-budget.test.ts` refuses an OAuth route here. */
+const EXEMPT: Readonly<Record<string, string>> = {};
+/** The exempt routes' keys, for a test that asserts what is not among them. */
+export const namedExemptions = (): string[] => Object.keys(EXEMPT);
 
 /** The pin a run is checked against: the exact row, the non-vacuity of the race, and the gate. The pin's length says how many
  *  losses are run (0 to `calls.length - 1`): a write that retries runs to `CAS_TRIES`, a route no race reaches runs once. */
@@ -291,11 +301,15 @@ export async function checkRow(row: WriteRow, pin: Pin, world: () => ReturnType<
  *  file) or named exempt, and no list names a route that is not there, so a new route cannot ship unmetered and a renamed one
  *  cannot hide. */
 export function unpinned(pins: Readonly<Record<string, unknown>>, kind: 'write' | 'read'): { unlisted: string[]; ghosts: string[] } {
-  const listed = new Set([...Object.keys(pins), ...PINNED_ELSEWHERE, ...Object.keys(EXEMPT)]);
+  const listed = new Set([...Object.keys(pins), ...PINNED_ELSEWHERE.keys(), ...Object.keys(EXEMPT)]);
   const real = new Set(ACCOUNT_ROUTES.map((r) => `${r.method} ${r.pattern}`));
+  const unproven = [...PINNED_ELSEWHERE].filter(([k, file]) => {
+    const url = new URL(`./${file}`, import.meta.url);
+    return !existsSync(url) || !readFileSync(url, 'utf8').includes(k.slice(k.indexOf(' ') + 1));
+  });
   return {
     unlisted: [...real].filter((k) => k.startsWith('GET ') === (kind === 'read') && !listed.has(k)),
-    ghosts: [...listed].filter((k) => !real.has(k)),
+    ghosts: [...[...listed].filter((k) => !real.has(k)), ...unproven.map(([k, file]) => `${k} (not named in ${file})`)],
   };
 }
 
