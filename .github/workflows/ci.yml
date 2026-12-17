@@ -1681,8 +1681,12 @@ jobs:
       memory: ${{ (steps.filter.outputs.memory != 'false' || steps.unsafe.outputs.memory != 'false') && 'true' || 'false' }}
       visual: ${{ (steps.filter.outputs.visual != 'false' || steps.unsafe.outputs.visual != 'false') && 'true' || 'false' }}
     steps:
+      # GH-2548 (12): GitHub's list-files API stops at 3,000 files, so on a pull request that changes 3,000 or more the list
+      # paths-filter reads may be cut off and a file past the cut would never be classified. Both steps then skip, every output
+      # below reads '' and so not 'false', and every scoped job runs (tools/src/ci/changes-file-list.test.ts). `changed_files`
+      # is the payload's own count, which the cap does not touch.
       - id: filter
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files < 3000
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
@@ -1783,14 +1787,14 @@ jobs:
               - 'tools/is-main.mjs'
               - 'tools/is-main.d.mts'
             # GH-2546 round 3 (the lead, 16 Dec): what can change a frame, so the three `visual` slices run. The lead's list
-            # first; then what the slices' commands import from tools/ (tools/src/ci/visual-paths.test.ts holds the closure).
+            # first (its `data/**` is the `unsafe` step's since GH-2548, so the release-notes drafts can skip); then what the
+            # slices' commands import from tools/ (tools/src/ci/visual-paths.test.ts holds the closure).
             # Everything else outside the `unsafe` step's `visual` safe set runs them too (packages/net and packages/economy,
             # which the app imports, a new top-level directory, any root file).
             visual:
               - 'packages/render/**'
               - 'packages/app/**'
               - 'packages/sim/**'
-              - 'data/**'
               - 'art/**'
               - 'assets/**'
               - 'pnpm-lock.yaml'
@@ -1816,7 +1820,7 @@ jobs:
       # `every`: a file counts only if it matches ALL of these, so each filter here is "a changed file outside every safe glob"
       # of its own safe set. Every safe set holds the `runtime` one, and every reads list above holds the `runtime` one.
       - id: unsafe
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files < 3000
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           predicate-quantifier: every
@@ -1869,7 +1873,10 @@ jobs:
               - '!tools/**'
               - '!packages/worker/**'
             # GH-2546 round 3: only what cannot change a frame: docs, agent and workflow config (ci.yml is in the reads),
-            # tools/ (its frame paths are in the reads) and the Worker, which no visual slice serves or imports.
+            # tools/ (its frame paths are in the reads) and the Worker, which no visual slice serves or imports. GH-2548 (11):
+            # and the release-notes DRAFTS, next.json and the next.d fragments, which the app never loads (its What's new
+            # glob is `data/release-notes/v*.json`, pinned in tools/src/ci/visual-paths.test.ts). Every other data/ path runs
+            # `visual` through this step, a shipped v<X.Y.Z>.json included, so `data/**` is not in the reads list above.
             visual:
               - '!docs/**'
               - '!*.md'
@@ -1877,6 +1884,8 @@ jobs:
               - '!.github/**'
               - '!tools/**'
               - '!packages/worker/**'
+              - '!data/release-notes/next.json'
+              - '!data/release-notes/next.d/**'
 
   # The matrix stays static, so the three checks keep the same three names on
   # every run and none can sit pending. A macOS or Windows leg that a PR does
@@ -1887,15 +1896,19 @@ jobs:
   # all three as such placeholders, so the three required names report while it is a draft.
   determinism:
     needs: changes
+    # GH-2548 (2): without this a failed `changes` job skipped all three legs, and a skipped required check reads as passing.
+    # Now the legs run, and a `changes` job that did not succeed runs every leg (its `sim` output comes from one step and
+    # can read 'false' from a run that failed after it). tools/src/ci/determinism-paths.test.ts evaluates both.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ (github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false')) && matrix.os || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.result != 'success' || needs.changes.outputs.sim != 'false')) && matrix.os || 'ubuntu-latest' }}
     # last 20 runs 1-3 min on every OS; five times the slowest leg
     timeout-minutes: 15
     env:
-      RUN_LEG: ${{ github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false') }}
+      RUN_LEG: ${{ github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.result != 'success' || needs.changes.outputs.sim != 'false') }}
     steps:
       - name: Is this leg needed?
         shell: bash

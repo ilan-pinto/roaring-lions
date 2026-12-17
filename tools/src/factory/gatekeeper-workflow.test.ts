@@ -41,8 +41,8 @@ describe('factory-gatekeeper.yml', () => {
     expect(holders[0]).not.toMatch(/\b(pnpm|npm|npx)\b|\bref:|\.head\./);
   });
   it('holds read-only permissions', () => {
-    const block = code.match(/^permissions:\n((?: {2}.*\n)+)/m)?.[1] ?? '';
-    expect(block).toBe('  contents: read\n  pull-requests: read\n  checks: read\n  statuses: read\n');
+    const block = (code.match(/^permissions:\n((?: {2}.*\n)+)/m)?.[1] ?? '').replace(/^ {2}#.*\n/gm, '');
+    expect(block).toBe('  contents: read\n  pull-requests: read\n  checks: read\n  statuses: read\n  actions: read\n');
   });
   it('reads the app id and key, serialises per PR and has a timeout', () => {
     expect(code).toContain('STEWARD_APP_ID: ${{ vars.STEWARD_APP_ID }}');
