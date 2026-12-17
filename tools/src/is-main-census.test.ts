@@ -16,6 +16,9 @@ const SCRIPT = /\.(?:ts|mts|cts|mjs|cjs|js)$/;
 /** Not source: installed packages, build and capture output, virtual environments. */
 const NOT_SOURCE = (name: string): boolean => name === 'node_modules' || name.startsWith('dist') || name.startsWith('.') || name === '__pycache__';
 
+/** Every way of reading the script path (argv[1]) that the census has seen or can foresee. */
+const ARGV1_READS = [/process\.argv\[1\]/, /process\.argv\.at\(\s*1\s*\)/, /process\.argv\.slice\(\s*1\s*\)/, /\[\s*,[^\]]*\]\s*=\s*process\.argv\b/];
+
 /** Every hand-built entry or path shape in `source`, as `line: what`. Comment lines are skipped, so a doc comment may name a shape. */
 export function handBuilt(source: string): string[] {
   const found: string[] = [];
@@ -23,10 +26,13 @@ export function handBuilt(source: string): string[] {
     const line = text.trim();
     if (line.startsWith('//') || line.startsWith('*') || line.startsWith('/*')) return;
     const at = `${i + 1}`;
-    if (/process\.argv\[1\]/.test(text.replaceAll(SHARED, ''))) found.push(`${at}: the script path read by hand`);
+    // The argv checks read the line with every '...' and "..." literal blanked, so a string that only spells the shape (a
+    // `node -e` fixture) is not code. The file:// check reads the raw line: its second shape IS a quoted literal.
+    const code = text.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, "''").replaceAll(SHARED, '');
+    if (ARGV1_READS.some((r) => r.test(code))) found.push(`${at}: the script path read by hand`);
     if (/\bfunction\s+(?:isMain|isEntry\w*|invokedDirectly)\b/.test(text)) found.push(`${at}: an entry helper of its own`);
     if (/import\.meta\.url\)\.pathname\b/.test(text)) found.push(`${at}: a path from a URL's .pathname`);
-    if (/`file:\/\/\$\{/.test(text) || /['"]file:\/\/['"]\s*\+/.test(text)) found.push(`${at}: a file:// URL built by hand`);
+    if (/`file:\/\/\/?\$\{/.test(text) || /['"]file:\/\/['"]\s*\+/.test(text)) found.push(`${at}: a file:// URL built by hand`);
   });
   return found;
 }
@@ -50,6 +56,10 @@ describe('handBuilt reads each hand-built shape, and only those (GH-2591)', () =
 
     [`const entry = ${ARGV1} ? path.resolve(${ARGV1}) : '';`, 'the script path read by hand'],
     [`if (${ARGV1}?.endsWith('bot.ts')) {`, 'the script path read by hand'],
+    ["if (resolve(process.argv.at(1) ?? '') === here) main();", 'the script path read by hand'],
+    ['const [entry] = process.argv.slice(1);', 'the script path read by hand'],
+    ['const [, entry] = process.argv;', 'the script path read by hand'],
+    ["await page.goto(`file:///${sheetHtml}`);", 'a file:// URL built by hand'],
     ['function isEntry(moduleUrl, argv1) {', 'an entry helper of its own'],
     [`const SCRIPT = new URL('../x.mjs', ${META}).pathname;`, "a path from a URL's .pathname"],
     ["await page.goto(`file://${sheetHtml}`);", 'a file:// URL built by hand'],
@@ -67,6 +77,8 @@ describe('handBuilt reads each hand-built shape, and only those (GH-2591)', () =
     expect(handBuilt(` * the old \`file://\${argv[1]}\` compare read a space as "not main"`)).toEqual([]);
     expect(handBuilt(`// ${ARGV1} is the path as typed`)).toEqual([]);
     expect(handBuilt('const [first] = process.argv.slice(2);')).toEqual([]);
+    expect(handBuilt(`spawnSync('node', ['-e', 'process.stdout.write(${ARGV1})', x]);`)).toEqual([]); // a string that spells it is not code
+    expect(handBuilt(`spawnSync('node', ["-e", "console.log(${ARGV1})"]);`)).toEqual([]);
     expect(handBuilt(`const href = pathToFileURL(file).href;`)).toEqual([]);
   });
 });
