@@ -12,6 +12,7 @@
 // The matcher is node's `path.posix.matchesGlob` (minimatch semantics); dorny/paths-filter uses picomatch with `dot: true` and, for a
 // pattern with a leading `!`, the inverse of the pattern. The two agree on every pattern here: the only dot segments (`.github`,
 // `.claude`) are named literally, never under a wildcard.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -67,6 +68,45 @@ describe('the runtime filter (ci.yml `changes`) is found and is not vacuous', ()
   });
   it('re-includes ci.yml itself, so a CI edit runs everything', () => {
     expect(reads).toContain('.github/workflows/ci.yml');
+  });
+});
+
+// GH-2548 (1): the literal positives above named only app and worker among the packages, so a mutation that put `packages/render/**`
+// into the safe set survived. Two pins close that: the safe set is EXACTLY this list (a new safe glob is a deliberate edit here),
+// and every tracked top-level entry and every package, swept from git, runs the gates unless it is one of the named skips below.
+const RUNTIME_SAFE = ['!docs/**', '!*.md', '!.claude/**', '!.github/**', '!tools/factory/**', '!tools/ci/**', '!tools/src/ci/**'];
+const SKIPS = new Set(['.claude', '.github', 'docs', 'CLA.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md', 'SECURITY.md']);
+/** The tracked entries directly under `dir` (the root when absent), each with whether it is a directory: one `git ls-tree`. */
+const entries = (dir?: string) =>
+  execFileSync('git', ['ls-tree', 'HEAD', ...(dir ? [`${dir}/`] : [])], { cwd: new URL('../../..', import.meta.url), encoding: 'utf8' })
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => ({ isDir: l.split(/\s+/)[1] === 'tree', name: l.slice(l.indexOf('\t') + 1) }));
+const tree = (dir?: string) => entries(dir).map((e) => e.name);
+
+describe('the runtime safe set is exactly the named list, and nothing else in the tree skips', () => {
+  it('the `unsafe` step\'s runtime globs are exactly these', () => {
+    expect(safe).toEqual(RUNTIME_SAFE);
+  });
+  const topEntries = entries();
+  const top = topEntries.map((e) => e.name);
+  const packages = tree('packages');
+  const toolDirs = tree('tools').filter((t) => !['tools/factory', 'tools/ci', 'tools/src'].includes(t));
+  it('the sweep found the tree (not vacuous)', () => {
+    expect(top.length).toBeGreaterThan(20);
+    expect(packages).toEqual(expect.arrayContaining(['packages/app', 'packages/render', 'packages/sim', 'packages/net', 'packages/economy', 'packages/data']));
+    expect(toolDirs.length).toBeGreaterThan(10);
+  });
+  it('every tracked top-level entry runs the gates, but the named skips', () => {
+    expect(topEntries.filter((e) => e.isDir).map((e) => e.name)).toEqual(expect.arrayContaining(['art', 'data', 'docs', 'packages', 'tools']));
+    for (const { name, isDir } of topEntries) {
+      const path = isDir ? `${name}/x.ts` : name;
+      expect(runtime([path]), path).toBe(!SKIPS.has(name));
+    }
+  });
+  it.each([...packages, ...toolDirs])('%s/ runs the gates', (dir) => {
+    expect(runtime([`${dir}/x.ts`])).toBe(true);
+    expect(runtime([`${dir}/src/deep/y.json`])).toBe(true);
   });
 });
 

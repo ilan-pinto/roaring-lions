@@ -114,7 +114,8 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
     // revision it read, so a credit Buy landing first sends this Buy round again. A member with no row keeps the
     // campaign's brigade, and the guard trips if a row appears before the batch.
     const row = credits ? await readBrigade(db, memberId) : null;
-    const held = camp?.body.brigade ?? emptyAccount();
+    // GH-2573: the canonical form (`storedBrigade`), never the raw column: a row stored before GH-2557 may name an inherited member.
+    const held = storedBrigade(camp);
     const brigade: BrigadeAccount = row === null ? held : { ...held, ...accountOfRow(row), version: held.version, grants: held.grants, coupons: held.coupons };
     const input = storeInputFor({ ledger: camp?.body.ledger ?? {}, brigade, roar });
     const bought = buyWithCoins(input, roar, coinAsk, ctx.now);
@@ -192,7 +193,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       ...(seeded?.couponIds ?? []),
     ];
     // `coupon_use`, never the brigade's own list, says what is used: a reset empties the brigade (A2-11).
-    const brigade: BrigadeAccount = { ...(seeded?.base ?? camp?.body.brigade ?? emptyAccount()), coupons: used };
+    const brigade: BrigadeAccount = { ...(seeded?.base ?? storedBrigade(camp)), coupons: used };
     const red = redeemCoupon(brigade, code, table, sha256Hex, ctx.now);
     if (!red.ok) {
       return {

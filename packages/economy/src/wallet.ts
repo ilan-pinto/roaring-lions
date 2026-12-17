@@ -13,7 +13,7 @@
  */
 import type { BrigadeAccount } from './brigade';
 import { BRANCHES_OPEN } from '@lions/data';
-import { isPick, settleEntitlement, shippedBranched, type BranchedTable, type BranchPick, type PicksMap } from './branches';
+import { inheritedKey, isPick, settleEntitlement, shippedBranched, type BranchedTable, type BranchPick, type PicksMap } from './branches';
 
 /** 2 once branched upgrade tiers open (GH-1384: an entitlement's `branch` and `legacy`, a tier
  *  receipt's `branch` and `refund`); a version-1 wallet migrates on read, and a branched tier it
@@ -164,17 +164,19 @@ export function migrateRoar(raw: unknown, branched: BranchedTable = shippedBranc
   out.coins = migrateSplit(raw.coins);
   const ent = isObj(raw.entitlements) ? raw.entitlements : {};
   if (isObj(ent.units)) {
+    // GH-2573: a key naming an inherited member is dropped at every level (`inheritedKey`, GH-2557): assigned, `__proto__`
+    // resets the map's prototype and `constructor` becomes an own key a later `??=` reads as the Object function.
     for (const [id, v] of Object.entries(ent.units)) {
-      if (!isObj(v)) continue;
+      if (inheritedKey(id) || !isObj(v)) continue;
       if (v.free === true || v.paid === true) out.entitlements.units[id] = { free: true };
     }
   }
   if (isObj(ent.upgrades)) {
     for (const [unit, tracks] of Object.entries(ent.upgrades)) {
-      if (!isObj(tracks)) continue;
+      if (inheritedKey(unit) || !isObj(tracks)) continue;
       const kept: Record<string, TrackEntitlement> = {};
       for (const [track, v] of Object.entries(tracks)) {
-        if (!isObj(v) || !isNonNegInt(v.tier)) continue;
+        if (inheritedKey(track) || !isObj(v) || !isNonNegInt(v.tier)) continue;
         const e: TrackEntitlement = { tier: v.tier, paidTiers: 0 };
         if (isPick(v.branch)) e.branch = v.branch;
         if (v.legacy === true) e.legacy = true;
@@ -189,7 +191,7 @@ export function migrateRoar(raw: unknown, branched: BranchedTable = shippedBranc
   out.earn.backfilled = earn.backfilled === true;
   if (isObj(earn.missions)) {
     for (const [id, v] of Object.entries(earn.missions)) {
-      if (!isObj(v)) continue;
+      if (inheritedKey(id) || !isObj(v)) continue;
       out.earn.missions[id] = { won: v.won === true, stars: isNonNegInt(v.stars) ? Math.min(v.stars, 3) : 0, ...(v.challenge === true ? { challenge: true as const } : {}) };
     }
   }
@@ -217,13 +219,13 @@ export function migrateTestWallet(raw: unknown): RoarWallet {
   const balance = isNonNegInt(raw.coins) ? raw.coins : 0;
   const ent = isObj(raw.entitlements) ? raw.entitlements : {};
   if (isObj(ent.units)) {
-    for (const [id, v] of Object.entries(ent.units)) if (isObj(v) && v.coins === true) out.entitlements.units[id] = { free: true };
+    for (const [id, v] of Object.entries(ent.units)) if (!inheritedKey(id) && isObj(v) && v.coins === true) out.entitlements.units[id] = { free: true };
   }
   if (isObj(ent.upgrades)) {
     for (const [unit, tracks] of Object.entries(ent.upgrades)) {
-      if (!isObj(tracks)) continue;
+      if (inheritedKey(unit) || !isObj(tracks)) continue;
       const kept: Record<string, TrackEntitlement> = {};
-      for (const [track, v] of Object.entries(tracks)) if (isObj(v) && isNonNegInt(v.coins) && v.coins > 0) kept[track] = { tier: v.coins, paidTiers: 0 };
+      for (const [track, v] of Object.entries(tracks)) if (!inheritedKey(track) && isObj(v) && isNonNegInt(v.coins) && v.coins > 0) kept[track] = { tier: v.coins, paidTiers: 0 };
       if (Object.keys(kept).length > 0) out.entitlements.upgrades[unit] = kept;
     }
   }
@@ -431,7 +433,8 @@ type EarnedHalf = Pick<BrigadeAccount, 'unlocks' | 'upgrades'> & { readonly pick
 export function coinPicks(w: RoarWallet): PicksMap {
   const out: PicksMap = {};
   for (const [unit, tracks] of Object.entries(w.entitlements.upgrades)) {
-    for (const [track, v] of Object.entries(tracks)) if (v.branch !== undefined) (out[unit] ??= {})[track] = v.branch;
+    if (inheritedKey(unit)) continue; // GH-2573: `out[unit] ??= {}` would read a built-in
+    for (const [track, v] of Object.entries(tracks)) if (v.branch !== undefined && !inheritedKey(track)) (out[unit] ??= {})[track] = v.branch;
   }
   return out;
 }
@@ -457,11 +460,15 @@ export function entitlementsOf(
   units: Record<string, { earned: boolean; coins: boolean }>;
   upgrades: Record<string, Record<string, { earned: number; coins: number }>>;
 } {
+  // GH-2573: the spend and claim routes reach this with a stored row, which may predate GH-2557's migration guard, so an
+  // id naming an inherited member (`inheritedKey`) is left out here too. In `touch`, `upgrades[u] ??= {}` would read the
+  // Object function for `constructor` and the next write would land on it; such a pair gets a slot no map holds.
   const units: Record<string, { earned: boolean; coins: boolean }> = {};
-  for (const id of account.unlocks) units[id] = { earned: true, coins: false };
-  for (const id of Object.keys(roar.entitlements.units)) units[id] = { earned: units[id]?.earned ?? false, coins: true };
+  for (const id of account.unlocks) if (!inheritedKey(id)) units[id] = { earned: true, coins: false };
+  for (const id of Object.keys(roar.entitlements.units)) if (!inheritedKey(id)) units[id] = { earned: units[id]?.earned ?? false, coins: true };
   const upgrades: Record<string, Record<string, { earned: number; coins: number }>> = {};
   const touch = (u: string, t: string): { earned: number; coins: number } => {
+    if (inheritedKey(u) || inheritedKey(t)) return { earned: 0, coins: 0 };
     upgrades[u] ??= {};
     upgrades[u][t] ??= { earned: 0, coins: 0 };
     return upgrades[u][t];
@@ -493,7 +500,10 @@ function view(account: EarnedHalf, roar: RoarWallet, coinsCount: boolean): Accou
   const earnedPicks = account.picks ?? {};
   const fromCoins = coinsCount ? coinPicks(roar) : {};
   for (const source of [fromCoins, earnedPicks]) {
-    for (const [u, tracks] of Object.entries(source)) for (const [t, p] of Object.entries(tracks)) (ownedPicks[u] ??= {})[t] = p; // earned last: earned wins
+    for (const [u, tracks] of Object.entries(source)) {
+      if (inheritedKey(u)) continue; // GH-2573: `ownedPicks[u] ??= {}` would read a built-in
+      for (const [t, p] of Object.entries(tracks)) if (!inheritedKey(t)) (ownedPicks[u] ??= {})[t] = p; // earned last: earned wins
+    }
   }
   return { boughtUnits, ownedTiers, ownedPicks };
 }
