@@ -1,0 +1,22 @@
+{
+  "version": "0.138.1",
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On your profile, a failed move of your progress, avatar list or match history now says so and lets you try again, instead of freezing.",
+    "Your profile's coin history offers Retry when the server's answer cannot be read, instead of going blank.",
+    "If a screen fails to open, you now see a message with a way to reload or go back to the menu, instead of a blank page.",
+    "Closing the file picker without choosing a file no longer leaves the replay viewer's Open button dead.",
+    "Staying signed in for a long session no longer uses a little more memory with every win.",
+    "When the server stops answering, a purchase on your account now fails after a few seconds and can be retried, instead of waiting forever.",
+    "Opening or joining a versus room no longer waits forever when the room cannot be reached: it says so, and you can try again.",
+    "Feedback no longer gets stuck when the server does not answer: Send stops waiting and keeps your note, and the Feedback link still appears.",
+    "Moving your progress to your account tries again when the server's answer cannot be read, instead of stopping with saving paused.",
+    "Clicking a link and then Back, or a second link, straight away no longer opens two screens at once while a slow screen such as a mission is loading.",
+    "Leaving the replay viewer or the skirmish screen while it is still loading no longer leaves a blank page or a stray list behind.",
+    "A key you move in Controls onto a key you first freed from another action now stays there after a reload.",
+    "Changing a key in Controls now waits for the real key, instead of binding Shift, Ctrl or an accent key pressed on the way to it.",
+    "An older brigade save no longer shows its credits as 0 after it is saved again.",
+    "Rejoining an online match that had only just started no longer leaves it stuck waiting for you."
+  ]
+}
