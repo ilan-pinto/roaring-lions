@@ -25,7 +25,7 @@
  * (`rate-day.ts`): the address itself is never stored, and neither is anything else of the request.
  */
 import type { Env } from './d1';
-import { DAY_MS, bump, ipKey, ipSecret } from './rate-day';
+import { DAY_MS, bump, countToday, ipKey, ipSecret } from './rate-day';
 import { originAllowed } from './origin';
 import { readCapped } from './read-capped';
 import { CRASH_BODY_MAX_BYTES, crashReportProblem, type CrashReport } from './crash-meta';
@@ -98,11 +98,14 @@ export async function handleCrash(req: Request, env: Env, now: number): Promise<
 
   try {
     const L = CRASH_DAY_LIMITS;
-    if (!(await bump(env.DB, 'crash-launch', r.launch, now, L.launch))) return reply(429, { retryAfter: untilTomorrow(now) });
+    // GH-2558: read the global count first, so a request the day caps refuse writes no rate_day row (as account/limits.ts's
+    // budgets do), and count the address before the launch id the client chose, so a fresh id from a capped address writes none.
+    if ((await countToday(env.DB, 'crash-all', '', now)) >= L.all) return reply(429, { retryAfter: untilTomorrow(now) });
     const secret = ipSecret(env);
     if (ip && secret && !(await bump(env.DB, 'crash-ip', await ipKey(secret, ip, now), now, L.ip))) {
       return reply(429, { retryAfter: untilTomorrow(now) });
     }
+    if (!(await bump(env.DB, 'crash-launch', r.launch, now, L.launch))) return reply(429, { retryAfter: untilTomorrow(now) });
     if (!(await bump(env.DB, 'crash-all', '', now, L.all))) return reply(429, { retryAfter: untilTomorrow(now) });
   } catch {
     return STORAGE();

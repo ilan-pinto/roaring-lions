@@ -244,6 +244,31 @@ describe('rate limits', () => {
   });
 });
 
+/** GH-2558: a request the day caps refuse writes nothing. The day is `NOW` in whole UTC days, written out. */
+describe('a refused report writes no rate_day row (GH-2558)', () => {
+  const TODAY = Math.floor(NOW / DAY);
+  const rateDays = (db: ReturnType<typeof setup>['db']) =>
+    db.raw.prepare('SELECT scope, key, n FROM rate_day ORDER BY scope, key').all() as { scope: string; key: string; n: number }[];
+  it('the global cap reached: a new launch from a new address is 429, and rate_day is exactly as it was', async () => {
+    const { db, post, rows } = setup({ TICKET_SECRET: 't'.repeat(32) });
+    db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('crash-all', '', ?, 200)").run(TODAY);
+    const before = rateDays(db);
+    const res = await post({ ...REPORT, launch: launchN(7777) }, { headers: { 'cf-connecting-ip': '198.51.100.77' } });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ retryAfter: Math.ceil((DAY - (NOW % DAY)) / 1000) });
+    expect(rateDays(db)).toEqual(before);
+    expect(rows()).toEqual([]);
+  });
+  it('an address at its day cap: a new launch from it is 429, and no crash-launch row exists for that launch', async () => {
+    const { db, post } = setup({ TICKET_SECRET: 't'.repeat(32) });
+    for (let i = 0; i < 20; i++) expect((await post({ ...REPORT, launch: launchN(i) }, { now: NOW + i })).status).toBe(204);
+    const fresh = launchN(600);
+    expect((await post({ ...REPORT, launch: fresh }, { now: NOW + 30 })).status).toBe(429);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM rate_day WHERE scope = 'crash-launch' AND key = ?").get(fresh)).toEqual({ n: 0 });
+    expect(db.raw.prepare("SELECT n FROM rate_day WHERE scope = 'crash-all'").get()).toEqual({ n: 20 });
+  });
+});
+
 describe('retention', () => {
   it('an insert deletes rows older than 90 days, at most 25 of them, and keeps the rest', async () => {
     const { db, post, rows } = setup();
