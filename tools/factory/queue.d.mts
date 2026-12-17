@@ -34,6 +34,7 @@ export interface QueueHealth {
   contradictions: { issue: number; why: string }[];
   locks: Record<string, number[]>;
 }
+export const NOT_STARTED: readonly string[];
 export function contradictionsOf(open: readonly { number: number; labels: string[] }[]): { issue: number; why: string }[];
 export function locksHeld(open: readonly { number: number; labels: string[] }[], inWork: readonly string[]): Record<string, number[]>;
 export function queueHealth(issues: readonly QueueIssue[], opts?: { floor?: number }): QueueHealth;

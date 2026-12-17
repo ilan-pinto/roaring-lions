@@ -1,6 +1,6 @@
 // The factory queue (design S0): which slice a worker pulls next. Literal fixtures; expected results written out.
 import { describe, expect, it } from 'vitest';
-import { QUEUE_FLOOR, contradictionsOf, locksHeld, nextSlices, planOf, queueHealth, skillsOf } from '../../factory/queue.mjs';
+import { NOT_STARTED, QUEUE_FLOOR, contradictionsOf, locksHeld, nextSlices, planOf, queueHealth, skillsOf } from '../../factory/queue.mjs';
 
 const issue = (number: number, labels: string[], extra: { title?: string; body?: string; state?: string } = {}) => ({
   number,
@@ -173,6 +173,12 @@ describe('queueHealth: the queue is never empty (the lead, 15 Dec)', () => {
       { issue: 63, why: 'status:in-progress but also factory:triaged' },
       { issue: 64, why: 'factory:ready-to-build but also factory:awaiting-ruling' },
     ]);
+  });
+
+  it('passes work in hand that waits on a ruling or is a design being written (GH-2068, GH-2176 on 17 Dec)', () => {
+    expect(NOT_STARTED).toEqual(['factory:intake', 'factory:triaged', 'factory:ruled', 'factory:ready-to-build']);
+    expect(contradictionsOf([issue(67, ['status:in-progress', 'factory:awaiting-ruling']), issue(68, ['status:in-progress', 'factory:designing'])])).toEqual([]);
+    expect(contradictionsOf([issue(69, ['status:in-progress', 'factory:ruled'])])).toEqual([{ issue: 69, why: 'status:in-progress but also factory:ruled' }]);
   });
 
   it('names who holds each lock: in-work issues only, never a ready one (it holds nothing yet)', () => {

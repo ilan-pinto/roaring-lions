@@ -169,8 +169,11 @@ export function queueHealth(issues, opts = {}) {
   };
 }
 
-/** Labels that say "before the queue" or "held": an issue carrying one is not being built. */
-const NOT_IN_WORK = ['factory:intake', 'factory:triaged', 'factory:designing', 'factory:ruled', 'factory:ready-to-build', 'factory:awaiting-ruling'];
+/**
+ * Labels that say "not started": an issue carrying one is not being worked. Designing is work (a spec being written), and
+ * a slice in progress may wait on a ruling, so neither is here: on 17 Dec they made 8 of 16 findings noise.
+ */
+export const NOT_STARTED = ['factory:intake', 'factory:triaged', 'factory:ruled', 'factory:ready-to-build'];
 
 /**
  * Open issues whose labels contradict each other, each with why, by number. Pure.
@@ -185,7 +188,7 @@ export function contradictionsOf(open) {
     const merged = ['status:in-dev', 'status:done'].filter((l) => L.includes(l));
     const w = work.filter((l) => L.includes(l));
     if (merged.length && (w.length || L.includes('status:in-progress'))) out.push({ issue: i.number, why: `${merged[0]} but still ${[...w, ...(L.includes('status:in-progress') ? ['status:in-progress'] : [])].join(', ')}` });
-    const before = NOT_IN_WORK.filter((l) => L.includes(l));
+    const before = NOT_STARTED.filter((l) => L.includes(l));
     if (L.includes('status:in-progress') && before.length) out.push({ issue: i.number, why: `status:in-progress but also ${before.join(', ')}` });
     const held = ['factory:awaiting-ruling', 'factory:blocked'].filter((l) => L.includes(l));
     if (L.includes('factory:ready-to-build') && held.length) out.push({ issue: i.number, why: `factory:ready-to-build but also ${held.join(', ')}` });
