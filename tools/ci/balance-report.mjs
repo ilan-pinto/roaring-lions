@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 /** The one comment this posts is the one that carries this marker (and was written by the Actions bot). */
 export const MARKER = '<!-- balance-report:gh33 -->';
@@ -243,7 +243,7 @@ async function post(dir) {
   console.log(`balance-report: PR ${report.pr}: comment ${done.action} (${done.id})`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const arg = (k) => process.argv.slice(2).find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
   const mode = process.argv[2];
   if (mode === 'collect') {
