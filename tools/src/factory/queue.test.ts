@@ -1,6 +1,6 @@
 // The factory queue (design S0): which slice a worker pulls next. Literal fixtures; expected results written out.
 import { describe, expect, it } from 'vitest';
-import { QUEUE_FLOOR, nextSlices, planOf, queueHealth, skillsOf } from '../../factory/queue.mjs';
+import { QUEUE_FLOOR, contradictionsOf, locksHeld, nextSlices, planOf, queueHealth, skillsOf } from '../../factory/queue.mjs';
 
 const issue = (number: number, labels: string[], extra: { title?: string; body?: string; state?: string } = {}) => ({
   number,
@@ -156,6 +156,45 @@ describe('queueHealth: the queue is never empty (the lead, 15 Dec)', () => {
       issue(52, ['status:in-dev']),
     ]);
     expect(h.staleBuilding).toEqual([50]);
+  });
+
+  it('names every label contradiction, with why, and passes a consistent issue (the lead, 17 Dec)', () => {
+    const c = contradictionsOf([
+      issue(64, ['factory:ready-to-build', 'factory:awaiting-ruling']),
+      issue(61, ['status:in-dev', 'factory:building']),
+      issue(62, ['status:done', 'status:in-progress']),
+      issue(63, ['status:in-progress', 'factory:triaged']),
+      issue(65, ['factory:building', 'status:in-progress', 'lock:main-ts']),
+      issue(66, ['status:in-dev']),
+    ]);
+    expect(c).toEqual([
+      { issue: 61, why: 'status:in-dev but still factory:building' },
+      { issue: 62, why: 'status:done but still status:in-progress' },
+      { issue: 63, why: 'status:in-progress but also factory:triaged' },
+      { issue: 64, why: 'factory:ready-to-build but also factory:awaiting-ruling' },
+    ]);
+  });
+
+  it('names who holds each lock: in-work issues only, never a ready one (it holds nothing yet)', () => {
+    const work = ['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train'];
+    expect(
+      locksHeld(
+        [
+          issue(72, ['factory:in-review', 'lock:main-ts', 'lock:en-json']),
+          issue(71, ['factory:building', 'lock:main-ts']),
+          issue(73, ['factory:ready-to-build', 'lock:main-ts']),
+          issue(74, ['factory:triaged', 'lock:golden-hash']),
+        ],
+        work,
+      ),
+    ).toEqual({ 'lock:en-json': [72], 'lock:main-ts': [71, 72] });
+  });
+
+  it('carries the building count, the contradictions and the locks in the health report', () => {
+    const h = queueHealth([issue(80, ['factory:building', 'lock:main-ts', 'status:in-progress']), issue(81, ['factory:building', 'status:in-dev'])]);
+    expect(h.building).toBe(2);
+    expect(h.contradictions).toEqual([{ issue: 81, why: 'status:in-dev but still factory:building' }]);
+    expect(h.locks).toEqual({ 'lock:main-ts': [80] });
   });
 
   it('refuses a floor that is not a positive integer', () => {

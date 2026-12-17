@@ -133,6 +133,10 @@ export const QUEUE_FLOOR = 2 * BUILDER_CAP;
  * `ruled` (plan it: plan-to-queue moves it to ready-to-build), `triaged` (needs a plan or a design first),
  * `awaitingRuling` (the lead's; ask one at a time). `staleBuilding` are building issues already merged to dev
  * (status:in-dev): building again, or a label left behind; the manager checks which.
+ * `contradictions` (the lead, 17 Dec) are open issues whose labels cannot both be true: merged but still in work, in
+ * progress but also before the queue, ready to build but also held. `building` counts the open building slices (a
+ * builder may hold a bundle, so it is slices, not builders). `locks` names, for each `lock:` label, the in-work issues
+ * holding it: a lock held by a PR that waits (a ruling, a conflict, a red run) holds every slice behind it.
  * @param {readonly {number: number, title: string, state: string, labels: string[], body?: string | null}[]} issues
  * @param {{floor?: number}} [opts]
  */
@@ -159,7 +163,50 @@ export function queueHealth(issues, opts = {}) {
       awaitingRuling: pick('factory:awaiting-ruling'),
     },
     staleBuilding: pick('factory:building').filter((n) => labelsOf(open.find((i) => i.number === n)).includes('status:in-dev')),
+    building: pick('factory:building').length,
+    contradictions: contradictionsOf(open),
+    locks: locksHeld(open, later),
   };
+}
+
+/** Labels that say "before the queue" or "held": an issue carrying one is not being built. */
+const NOT_IN_WORK = ['factory:intake', 'factory:triaged', 'factory:designing', 'factory:ruled', 'factory:ready-to-build', 'factory:awaiting-ruling'];
+
+/**
+ * Open issues whose labels contradict each other, each with why, by number. Pure.
+ * @param {readonly {number: number, labels: string[]}[]} open
+ * @returns {{issue: number, why: string}[]}
+ */
+export function contradictionsOf(open) {
+  const work = ['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train'];
+  const out = [];
+  for (const i of [...open].sort((a, b) => a.number - b.number)) {
+    const L = labelsOf(i);
+    const merged = ['status:in-dev', 'status:done'].filter((l) => L.includes(l));
+    const w = work.filter((l) => L.includes(l));
+    if (merged.length && (w.length || L.includes('status:in-progress'))) out.push({ issue: i.number, why: `${merged[0]} but still ${[...w, ...(L.includes('status:in-progress') ? ['status:in-progress'] : [])].join(', ')}` });
+    const before = NOT_IN_WORK.filter((l) => L.includes(l));
+    if (L.includes('status:in-progress') && before.length) out.push({ issue: i.number, why: `status:in-progress but also ${before.join(', ')}` });
+    const held = ['factory:awaiting-ruling', 'factory:blocked'].filter((l) => L.includes(l));
+    if (L.includes('factory:ready-to-build') && held.length) out.push({ issue: i.number, why: `factory:ready-to-build but also ${held.join(', ')}` });
+  }
+  return out;
+}
+
+/**
+ * For each `lock:` label, the open in-work issues that carry it, by lock name. Pure.
+ * @param {readonly {number: number, labels: string[]}[]} open
+ * @param {readonly string[]} inWork the labels that mean a builder holds the slice
+ * @returns {Record<string, number[]>}
+ */
+export function locksHeld(open, inWork) {
+  const out = {};
+  for (const i of [...open].sort((a, b) => a.number - b.number)) {
+    const L = labelsOf(i);
+    if (!inWork.some((l) => l !== 'factory:ready-to-build' && L.includes(l))) continue;
+    for (const lock of L.filter((l) => l.startsWith('lock:'))) (out[lock] ??= []).push(i.number);
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 async function openIssues(repo, token, label) {
@@ -188,7 +235,7 @@ async function main(argv) {
   const lane = argv.find((a) => a.startsWith('--lane='))?.slice('--lane='.length);
   const floorArg = argv.find((a) => a.startsWith('--floor='))?.slice('--floor='.length);
   const byNumber = new Map();
-  for (const label of ['factory:ready-to-build', 'factory:building', 'factory:ruled', 'factory:triaged', 'factory:awaiting-ruling']) {
+  for (const label of ['factory:ready-to-build', 'factory:building', 'factory:ruled', 'factory:triaged', 'factory:awaiting-ruling', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train', 'status:in-progress', 'status:in-dev', 'status:done']) {
     for (const i of await openIssues(repo, token, label)) byNumber.set(i.number, i);
   }
   const result = nextSlices([...byNumber.values()], { lane });
@@ -214,6 +261,9 @@ async function main(argv) {
     console.log(`  3. ask the lead, one at a time: ${gh(health.refill.awaitingRuling)}`);
   }
   if (health.staleBuilding.length) console.log(`building but merged to dev (rebuilding, or a stale label?): ${gh(health.staleBuilding)}`);
+  console.log(`label audit: ${health.building} slice(s) labelled building (builder cap ${BUILDER_CAP}); ${health.contradictions.length} contradiction(s)`);
+  for (const c of health.contradictions) console.log(`  GH-${c.issue}: ${c.why}`);
+  for (const [lock, holders] of Object.entries(health.locks)) console.log(`  ${lock} held by ${gh(holders)}: is each one's PR moving? A waiting PR holds every slice behind it.`);
 }
 
 if (isMain(import.meta.url, process.argv[1])) {
