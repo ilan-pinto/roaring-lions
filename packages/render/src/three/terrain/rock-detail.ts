@@ -33,7 +33,10 @@
  *      6000 fragments (the independent oracle, outside the repo) speckle coverage is 14.9% at a zero footprint, 10.2% at 0.010, 3.7%
  *      at 0.015 and 0% from 0.0175 up. Zoom 2 or DPR 2 halves the footprint, to 0.015 to 0.022: a few percent at most. The grain and
  *      the cracks fade later (their frequencies are 3.7x and 2.8x lower) and the foot and the jitter not at all. The mock, a still frame, drew
- *      the speckle; the lead chooses between the two looks (the GH-2647 crops).
+ *      the speckle; the lead chose the faded look from the GH-2647 crops (17 Dec). Two more facts from the tech-artist delta read:
+ *      `length(fwidth(pos))` overestimates the true footprint by about sqrt(2) to 2 (fwidth adds |dFdx| and |dFdy| per axis), so
+ *      an octave starts to fade at a coarser frequency than the cell counts above suggest; and at play zoom the fade lowers the
+ *      rock surface's contrast by 24 to 41%.
  *
  * ## Why the tints are ratios, not palette keys
  *
