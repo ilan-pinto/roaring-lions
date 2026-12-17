@@ -13,8 +13,8 @@
 // Node built-ins only (fetch is global in Node 22), plus gatekeeper.mjs's hold rules.
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { BLOCKING_LABELS, TITLE_HOLDS } from './gatekeeper.mjs';
+import { isMain } from '../is-main.mjs';
 
 export const DEFAULTS = { blockedMin: 30, idleMin: 60, greenMin: 60 };
 const MIN_MS = 60_000;
@@ -205,7 +205,7 @@ async function main(argv) {
   if (!token || !repo) console.log('fleet: no GITHUB_TOKEN/GITHUB_REPOSITORY, so no pull request was read (workers only).');
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`fleet: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

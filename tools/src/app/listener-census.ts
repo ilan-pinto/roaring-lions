@@ -32,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { isMain } from '../../is-main.mjs';
 
 /** The app's own disposer helpers: a call of one of these registers on the named target and its removal together.
  *  A call counts only in a file that declares the name itself, so another function called `onWindow` is not taken for it. */
@@ -250,4 +251,4 @@ function main(): void {
   process.exitCode = 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url, process.argv[1])) main();

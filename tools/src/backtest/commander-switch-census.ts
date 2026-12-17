@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import type { Matchup, Seat } from '@lions/net';
 import type { CommanderOptions } from '../../../packages/app/src/net/computer/commander';
 import { BASELINES, configOf, playGame, seedOf, type Baseline, type Cell, type GameRecord } from './commander-probe';
+import { isMain } from '../../is-main.mjs';
 
 /**
  * The `CommanderOptions` switches slice 1 plays ON (createCommander's defaults: everything but the slice 2 to 4 opt-ins, which slice 1 leaves off).
@@ -202,7 +203,7 @@ async function main(argv: readonly string[]): Promise<void> {
   console.log(report);
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   // A reading of any kind exits 0; only a usage error or a refused census (empty, partial, an unplayed game) exits 2.
   main(process.argv.slice(2)).catch((e) => { console.error(e instanceof CensusRefused ? `commander census: ${e.message}` : e); process.exitCode = 2; });
 }

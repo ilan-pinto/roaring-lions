@@ -37,6 +37,7 @@ import { isDialogOpen, trackOpenDialog } from './confirm';
 import { focusTrap } from './focus-trap';
 import { panel } from './panel';
 import { NOTE_SECTIONS, loadReleaseNotes, type NoteSection, type ReleaseNotes } from './whats-new-notes';
+import { WHATS_NEW_FLAG } from '../whats-new-flag';
 
 export interface WhatsNewDeps {
   /** This build's game version, `X.Y.Z`. */
@@ -52,8 +53,6 @@ export interface WhatsNewDeps {
 /** What the panel shows. */
 export type NotesView = { kind: 'notes'; notes: ReleaseNotes } | { kind: 'none' } | { kind: 'failed' };
 
-/** The query flag that opens the auto-open gate off a production host, for trying the panel in `pnpm dev`. */
-export const WHATS_NEW_FLAG = 'whatsnew';
 
 /** The gate for the panel opening by itself: a player's real host (a production build on a real host, or the desktop
  *  build: `playerHost`, GH-1418), or `?whatsnew`. */

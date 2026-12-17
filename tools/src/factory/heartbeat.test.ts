@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CI_WAIT_TAIL, UNLABELED_REASON } from '../../factory/gatekeeper.mjs';
 import { gatekeeperLastWord, markerOf, planHeartbeat, skipReason, withdrawnMarkerOf, withdrawnSkipReason, type HeartbeatComment, type HeartbeatPr } from '../../factory/heartbeat.mjs';
+import { fileURLToPath } from 'node:url';
 
 const NOW = Date.parse('2026-11-25T12:00:00Z');
 const SHA = 'a'.repeat(40);
@@ -187,7 +188,7 @@ describe('an approval withdrawn only because CI was still running (GH-2406)', ()
 });
 
 describe('heartbeat.mjs as a script, and its workflow', () => {
-  const CLI = new URL('../../factory/heartbeat.mjs', import.meta.url).pathname;
+  const CLI = fileURLToPath(new URL('../../factory/heartbeat.mjs', import.meta.url));
   const code = readFileSync(CLI, 'utf8')
     .split('\n')
     .filter((l) => !l.trimStart().startsWith('//'))

@@ -32,8 +32,6 @@
 // Falsified (see the PR): the verdict's win test inverted (`isWin` true for anything but victory) turns the unit
 // tests red; it is put back by copy and confirmed with `cmp`.
 
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { TICKS_PER_SECOND, type MissionJson, type SimEvent } from '@lions/sim';
 import { parseMap } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
@@ -49,6 +47,7 @@ import {
   type SeedRow,
   type Summary,
 } from './passive-probe-read';
+import { isMain } from '../../is-main.mjs';
 
 export type ProbePlan = 'none' | 'naive' | 'parked';
 const PLANS: readonly ProbePlan[] = ['none', 'naive', 'parked'];
@@ -223,6 +222,6 @@ export function main(argv: readonly string[], log: (line: string) => void): 0 | 
   return exitCodeFor(summaries, gate);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exitCode = main(process.argv.slice(2), (line) => console.log(line));
 }

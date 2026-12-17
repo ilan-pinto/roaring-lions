@@ -27,12 +27,11 @@
 //
 // The figures are CPU time on whatever machine runs this, under whatever load it carries: the conditions block (commit, CPU, cores, load
 // average) opens the output and the load average closes it. Quote the SHARES; a microsecond figure means nothing without its machine.
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { TRAIL_MAX, type Sim, type TunnelRouteJson } from '@lions/sim';
 import { buildWorld, computeAnchors, createSpawner, spawnUpTo, livingCount } from './three-units';
 import { NODE_ENV, conditionsBlock, formatLoad, readConditions } from './capture-conditions';
+import { isMain } from '../../is-main.mjs';
 
 export const SCANS = ['trailStrengthFor', 'markerSeeingRoute'] as const;
 export type Scan = (typeof SCANS)[number];
@@ -189,4 +188,4 @@ function main(): void {
   console.log(`Load average at the end: ${formatLoad(NODE_ENV)}`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url, process.argv[1])) main();

@@ -28,7 +28,8 @@
 // `true` is the full check, and any other value is a usage error (exit 2). A draft (`--draft=true`) is red whatever --frame says.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { decideDraft, draftFlag, isEntry } from './gates-aggregate.mjs';
+import { decideDraft, draftFlag } from './gates-aggregate.mjs';
+import { isMain } from '../is-main.mjs';
 
 export const SHARDS_PATH = new URL('./visual-shards.json', import.meta.url);
 
@@ -220,4 +221,4 @@ export function frameFlag(argv) {
   return null;
 }
 
-if (isEntry(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));

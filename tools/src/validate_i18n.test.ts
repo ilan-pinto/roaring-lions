@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,14 +108,15 @@ describe('the gate runs as a script from any repo path (GH-2564)', () => {
     expect(isMain('file:///work/repo/tools/validate_i18n.mjs', undefined)).toBe(false);
   });
   it('run from a directory whose path has a space and a hash, it checks the tree: a bare string fails, a clean tree passes', () => {
-    // The REAL path: node resolves symlinks for import.meta.url but not for argv[1], so a symlinked folder (macOS's
-    // /var is /private/var) is a different mismatch, out of this test's scope.
-    const dir = join(realpathSync(mkdtempSync(join(tmpdir(), 'rl-gh2564-'))), 'my repo #2');
+    // Not realpathed: on macOS tmpdir() is under /var, a symlink to /private/var, which the entry test now handles
+    // too (tools/is-main.mjs, GH-2576).
+    const dir = join(mkdtempSync(join(tmpdir(), 'rl-gh2564-')), 'my repo #2');
     try {
       mkdirSync(join(dir, 'tools'), { recursive: true });
       mkdirSync(join(dir, 'packages', 'app', 'src'), { recursive: true });
       const script = join(dir, 'tools', 'validate_i18n.mjs');
       copyFileSync(fileURLToPath(new URL('../validate_i18n.mjs', import.meta.url)), script);
+      copyFileSync(fileURLToPath(new URL('../is-main.mjs', import.meta.url)), join(dir, 'tools', 'is-main.mjs'));
       const chrome = join(dir, 'packages', 'app', 'src', 'chrome.ts');
       writeFileSync(chrome, "el.textContent = 'Deploy now';\n");
       const bad = spawnSync(process.execPath, [script], { encoding: 'utf8' });

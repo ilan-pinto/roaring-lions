@@ -15,8 +15,8 @@
 //
 // Node built-ins only (fetch is global in Node 22).
 
-import { fileURLToPath } from 'node:url';
 import { classifyRun, isSuperseded } from './ci-watch.mjs';
+import { isMain } from '../is-main.mjs';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -320,7 +320,7 @@ async function main(argv) {
   );
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`factory-weekly-report: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

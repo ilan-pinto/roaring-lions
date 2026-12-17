@@ -189,3 +189,36 @@ describe('applyMissionLocale: dispatch, aftermath, hostages_place, debrief, sect
     expect(applyMissionLocale(rich(), { m1: { src } })).toEqual(rich());
   });
 });
+
+describe('applyMissionLocale reads only own overlay members (GH-2600)', () => {
+  it('a mission with id constructor and an empty overlay comes back unchanged, by reference', () => {
+    const m = { ...mission(), id: 'constructor' };
+    expect(applyMissionLocale(m, {})).toBe(m);
+  });
+  it('an objective and a trigger with prototype ids keep their own text under a present overlay', () => {
+    const m: MissionJson = {
+      ...mission(),
+      objectives: [{ id: 'constructor', text: 'Hold the crossing' }, { id: 'toString', text: 'Clear the village' }],
+      triggers: [{ id: 'constructor', label: 'Reinforcements arrive', on: { type: 'time', seconds: 1 }, do: [] } as unknown as NonNullable<MissionJson['triggers']>[number]],
+    } as MissionJson;
+    const overlay: MissionLocaleOverlay = { m1: { name: 'Tête de pont', objectives: {}, triggers: {} } };
+    const out = applyMissionLocale(m, overlay);
+    expect(out.name).toBe('Tête de pont');
+    expect(out.objectives[0]).toBe(m.objectives[0]);
+    expect(out.objectives[1]).toBe(m.objectives[1]);
+    expect(out.triggers?.[0]).toBe(m.triggers?.[0]);
+  });
+  it('their radio lines and a section under a prototype id keep their own text under empty say and section maps', () => {
+    const m = {
+      ...mission(),
+      briefing_sections: [{ id: 'constructor', text: 'Situation.' }],
+      objectives: [{ id: 'constructor', text: 'Hold', say: { speaker: 'shai', text: 'Held.' }, say_on_fail: { speaker: 'idit', text: 'Gone.' } }],
+      triggers: [{ id: 'toString', label: 'Reinforcements', say: { speaker: 'net', text: 'They come.' }, on: { type: 'time', seconds: 1 }, do: [] }],
+    } as unknown as MissionJson;
+    const overlay: MissionLocaleOverlay = { m1: { briefing: 'Un.', objective_say: {}, objective_say_on_fail: {}, trigger_say: {}, sections: {} } };
+    const out = applyMissionLocale(m, overlay);
+    expect(out.objectives[0]).toBe(m.objectives[0]);
+    expect(out.triggers?.[0]).toBe(m.triggers?.[0]);
+    expect(out.briefing_sections?.[0]).toBe(m.briefing_sections?.[0]);
+  });
+});

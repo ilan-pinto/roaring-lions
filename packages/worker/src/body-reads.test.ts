@@ -24,8 +24,14 @@ const READER = 'read-capped.ts';
 
 const EXEMPT: Readonly<Record<string, { reads: number; reason: string }>> = {
   'match/match-room.ts': {
-    reads: 2,
-    reason: "the Durable Object's internal /create and /join: only match/routes.ts calls them, with a body the Worker builds itself",
+    reads: 3,
+    reason:
+      "the Durable Object's internal /create, /join and /create-public: only match/routes.ts calls the first two, and only the queue's mint " +
+      '(queue/mint.ts) the third, each with a body the Worker builds itself; match/routes.ts forwards nothing else to a room',
+  },
+  'queue/test-kit.ts': {
+    reads: 1,
+    reason: "the casual queue's test harness: its fake room stub reads the mint's body; tests only, nothing the Worker ships imports it",
   },
   'match/routes.ts': {
     reads: 1,

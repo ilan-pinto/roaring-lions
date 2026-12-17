@@ -783,24 +783,23 @@ describe('review F4: every outside await is bounded and fails closed', () => {
     expect(lastOf(B.ws, 'closed')?.reason).toBe('unavailable');
     expect(q.state.storage.dump().offer).toEqual([]);
   });
-  /** GH-2570: real macrotasks (setTimeout is faked) until the join has made its /state call, which is the same synchronous step
-   *  that arms its timeout (`fetchState` -> `withTimeout`). One macrotask was a guess: the join hashes the member first
-   *  (`crypto.subtle`, on the thread pool), and under load that took longer, the timeout was armed after the flush, and the
-   *  test read no `closed`. Bounded, and it says so if the call never comes. */
-  async function untilStateCall(q: Queue, before: number): Promise<void> {
-    for (let i = 0; i < 500 && q.rooms.stateCalls.length === before; i++) await new Promise((r) => setImmediate(r));
-    expect(q.rooms.stateCalls.length, 'the join never reached its /state').toBe(before + 1);
-  }
+  /** GH-2570, GH-2635: the rejoin hashes the member first (`crypto.subtle`, on the thread pool), and only then reaches its
+   *  /state. A count of macrotasks (one, then 500) was a guess at how long that takes, and a loaded runner outran both. So the
+   *  wait is for the call ITSELF: `nextState` resolves in the synchronous step that pushes it, which is the step that arms the
+   *  timeout (`fetchState` -> `withTimeout`), so the timer is armed before the flush. If the join instead FINISHES without the
+   *  call, the race says so; nothing here reads the wall clock. The answer is read from the rejoin's own socket. */
   async function hungBusyRejoin(q: Queue): Promise<unknown> {
     const { B } = await pairAccepting(q);
     await q.send(B.ws, { t: 'accept' });
     q.rooms.setHangState(true);
-    let again: Awaited<ReturnType<typeof q.join>> | null = null;
     const before = q.rooms.stateCalls.length;
-    void q.join(1).then((c) => { again = c; });
-    await untilStateCall(q, before);
+    const arrived = q.rooms.nextState().then(() => 'state' as const);
+    const joined = q.join(1).then(() => 'finished' as const);
+    expect(await Promise.race([arrived, joined]), 'the join never reached its /state').toBe('state');
+    expect(q.rooms.stateCalls.length).toBe(before + 1);
+    const ws = q.sockets.get('member-1');
     await flush(2500);
-    return again === null ? undefined : lastOf((again as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason;
+    return ws === undefined ? undefined : lastOf(ws, 'closed')?.reason;
   }
   it('a hung /state for a busy member is closed{busy} within the timeout', async () => {
     expect(await hungBusyRejoin(await makeQueue())).toBe('busy');
@@ -809,7 +808,7 @@ describe('review F4: every outside await is bounded and fails closed', () => {
     const q = await makeQueue();
     const sign = crypto.subtle.sign.bind(crypto.subtle);
     const spy = vi.spyOn(crypto.subtle, 'sign').mockImplementation(async (...a: Parameters<typeof crypto.subtle.sign>) => {
-      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+      for (let i = 0; i < 2000; i++) await new Promise((r) => setImmediate(r));
       return sign(...a);
     });
     try {

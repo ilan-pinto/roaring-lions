@@ -9,7 +9,7 @@
 //
 // The train is the PRs labelled `train:<name>`, at most 4 (Q1). Node built-ins only.
 
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 /** The branch the landing PR targets, and the one this script never merges into. */
 export const DEV_BRANCH = 'dev';
@@ -195,7 +195,7 @@ async function main(argv) {
   console.log(`train: PR ${plan.landing} labelled ${ON_TRAIN_LABEL}; it goes through the gatekeeper.`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`train: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

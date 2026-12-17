@@ -77,6 +77,8 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
   let beforeState: (() => Promise<void>) | null = null;
   let everyRoom: Partial<{ started: boolean; over: boolean }> = {};
   const stateCalls: string[] = [];
+  /** Resolved at the next `/state` call, in the same synchronous step as the push (GH-2635: a signal, not a count of turns). */
+  const stateWaiters: (() => void)[] = [];
   const pub = new Map<string, Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>>();
   let foreign = opts.foreignFirst === true;
   let errors = opts.serverError ?? 0;
@@ -86,6 +88,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
       async fetch(req: Request): Promise<Response> {
         if (new URL(req.url).pathname === '/state') {
           stateCalls.push(id as string);
+          for (const w of stateWaiters.splice(0)) w();
           if (unreachable) throw new Error('network: room unreachable');
           if (hangState) return new Promise<Response>(() => undefined);
           if (beforeState !== null) await beforeState();
@@ -108,7 +111,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
       },
     }),
   };
-  return { ns, made, requests, stateCalls, setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; }, setBeforeState: (fn: (() => Promise<void>) | null): void => { beforeState = fn; } };
+  return { ns, made, requests, stateCalls, nextState: (): Promise<void> => new Promise<void>((r) => { stateWaiters.push(r); }), setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; }, setBeforeState: (fn: (() => Promise<void>) | null): void => { beforeState = fn; } };
 }
 
 export const T0 = Date.UTC(2026, 11, 20, 12, 0, 0);
