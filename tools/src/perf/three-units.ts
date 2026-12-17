@@ -1164,7 +1164,9 @@ export interface GearCountHelpers {
 }
 
 /** GH-2651: the gear counts, read from the renderer's private state the way `entitySpeed` is (a perf tool may reach it). Throws if a
- *  field is gone, so a rename is an instrument failure and not a silent zero. */
+ *  field is gone, never a silent zero: the moving page then fails, and the witness prints "unavailable, the page failed: ..." and,
+ *  on purpose, votes nothing (an instrument that cannot read is not a frozen gear path). A rename silences the vote with only that
+ *  line, so read it after a renderer refactor. */
 function readGearCounts(renderer: Renderer, speed: Float64Array, helpers: GearCountHelpers): MovingGearCounts {
   const r = renderer as unknown as {
     vehicleInstances?: { gearInstances: number; isEnabled: boolean };
