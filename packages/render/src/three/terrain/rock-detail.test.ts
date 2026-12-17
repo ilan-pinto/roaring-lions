@@ -103,6 +103,16 @@ describe('the noise, against literals from an independent transcription of the m
     // Every octave gone: grain 1, no speckle, no crack (not a crack everywhere); the jitter and the foot alone remain.
     [0.627939924759288, 0.595157784663972, 0.554379477172673].forEach((v, i) => expect(b(1)[i]).toBeCloseTo(v, 9));
   });
+  it('the speckle fades on its OWN footprint (GH-2647 F-2): a fragment speckled at zero footprint is unspeckled at posRate 0.01', () => {
+    // The speckle reads fbm(q * 3.7 + 11), so its footprint is wq * 3.7. At pos (0.95, 0.45, -0.15) the oracle's speckle fbm is
+    // 0.79499 at zero footprint (above speckLo 0.62: drawn, near full), 0.60296 at posRate 0.01 (below 0.62: gone), and would be
+    // 0.79476 (still drawn) if the speckle were handed wq unscaled. Literals from the independent transcription (oracle file, `f2rgb`).
+    const c = (posRate: number): number[] => rockDetailRgb({ rgb: [0.4, 0.37, 0.33], pos: [0.95, 0.45, -0.15], posRate, height: 0.9, origin: [7, 0, 2], strength: 1 });
+    [0.6052645213242978, 0.574268793059031, 0.5218175179484025].forEach((v, i) => expect(c(0)[i]).toBeCloseTo(v, 9));
+    [0.4844146373295595, 0.4596076580049942, 0.4176290444979679].forEach((v, i) => expect(c(0.01)[i]).toBeCloseTo(v, 9));
+  });
+  // Mutation, watched red: `fns.fbm(sx, sy, sz, o.mul(wq, lit(k.speckFreq)))` -> `fns.fbm(sx, sy, sz, wq)` in rockDetailOps.
+
   it('a faded fbm is its mean, and a footprint far past Nyquist leaves no octave', () => {
     expect(fbm(0.3, 1.7, -2.2, 10)).toBe(0.5);
     expect(fbm(0.3, 1.7, -2.2, 0)).toBeCloseTo(0.36756993371058455, 9);

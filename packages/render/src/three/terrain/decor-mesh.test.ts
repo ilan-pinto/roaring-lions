@@ -7,6 +7,7 @@ import type { DecorGeometrySet } from './decor-mesh';
 import type { DecorPlacement } from './decor-place';
 import { rampForDecorRole } from './decor-role';
 import { liftTone } from '../world-materials';
+import { ROCK_DETAIL_KEY, ROCK_HEIGHT_ATTRIBUTE } from './rock-detail';
 
 function geo(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -201,6 +202,26 @@ describe('buildDecorMesh', () => {
     expect(mesh.castShadow).toBe(true);
     expect(mesh.receiveShadow).toBe(true);
   });
+
+  it('GH-2647 F-1: `null` (the low preset) is dev`s rock batch: the plain program, not the detail key, and no rlRockH on a part or the batch', () => {
+    const rockSet = (g: THREE.BufferGeometry): DecorGeometrySet => ({ parts: new Map([['rock_0', [{ role: 'rock', geometry: g }]]]) });
+    const plainKey = new THREE.MeshStandardMaterial().customProgramCacheKey();
+    const low = geo();
+    const lowMesh = batchesOf(buildDecorMesh(P(3), rockSet(low), undefined, undefined, false, null))[0];
+    expect(lowMesh.name).toBe('decor-rock');
+    expect((lowMesh.material as THREE.Material).customProgramCacheKey()).toBe(plainKey);
+    expect((lowMesh.material as THREE.Material).customProgramCacheKey()).not.toBe(ROCK_DETAIL_KEY);
+    expect(low.getAttribute(ROCK_HEIGHT_ATTRIBUTE)).toBeUndefined();
+    expect(lowMesh.geometry.getAttribute(ROCK_HEIGHT_ATTRIBUTE)).toBeUndefined();
+    // Control: the default (high and medium) takes the detail key and writes rlRockH, so every assertion above can fail.
+    const high = geo();
+    const highMesh = batchesOf(buildDecorMesh(P(3), rockSet(high)))[0];
+    expect((highMesh.material as THREE.Material).customProgramCacheKey()).toBe(ROCK_DETAIL_KEY);
+    expect(high.getAttribute(ROCK_HEIGHT_ATTRIBUTE)).toBeDefined();
+    expect(highMesh.geometry.getAttribute(ROCK_HEIGHT_ATTRIBUTE)).toBeDefined();
+  });
+  // Mutations, each watched red: the material choice ignoring `null` (`rockDetailMaterial(ramp, rockDetail ?? makeRockDetailUniforms())`
+  // for every rock), and `addRockHeightAttribute` run whatever `rockDetail` is (the `rockDetail !== null` guard dropped).
 
   it('keeps the normal attribute — the sun shades by it', () => {
     // Stripping to `position` alone would compile and draw flat, unlit-looking

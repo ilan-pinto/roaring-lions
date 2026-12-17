@@ -1721,8 +1721,10 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'and the zero-time repaint control 0 px / 0.0000. The pixel count is small against the mean because the layer is a texture of ' +
           'small brightness steps, most below pixelmatch\'s 0.1. Hidden is the plain ramp tone to the pixel: the detail material against ' +
           'a plain clone (dev\'s program) moved the same 319 px / 0.2737. WATCHED GOING RED: with the rock batch on that plain clone, ' +
-          'the same toggle read 0 px / 0.0000, under both floors. Read before the review\'s octave fade (the top octaves fade with the ' +
-          'pixel footprint), which takes a little of the finest speckle off at this zoom: one more reason the floor waits for CI.',
+          'the same toggle read 0 px / 0.0000, under both floors. Read before the review\'s octave fade, which is not a small trim: the ' +
+          'octaves fade with the pixel footprint, which is 0.03 to 0.044 object units a pixel at zoom 1 and DPR 1 and half that at this ' +
+          'zoom 2, and the speckle\'s coverage is 0% from 0.0175 up (3.7% at 0.015), so on this frame the speckle is mostly gone and ' +
+          'the grain, cracks, foot and jitter carry the reading. That is the main reason the floor waits for CI readings of the new head.',
       },
       {
         layer: 'ground-albedo',

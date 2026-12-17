@@ -22,12 +22,18 @@
  *      every decor rock is faceted: inside a triangle the normal is constant, and a derivative is never taken across two triangles, so
  *      it is exactly 0 on every fragment and the chip never drew, in the mock or here. The term is removed rather than kept inert. A
  *      baked per-vertex convexity is the follow-up that would make chips real.
- *   4. THE TOP OCTAVES FADE WITH THE PIXEL FOOTPRINT (same review). At zoom 1 and DPR 1 the speckle's top octave is about half a pixel
- *      a cycle, so it crawls on a pan. Each octave `i` of each fbm fades to its mean, 0.5, as its frequency in cycles per pixel
- *      (`footprint * f_i`) goes from `fadeLo` to `fadeHi` (`rockOctaveFadeOps`); `footprint` is `length(fwidth(pos)) * freq` in the
+ *   4. THE OCTAVES FADE WITH THE PIXEL FOOTPRINT (same review). At zoom 1 and DPR 1 the speckle's top octave is about half a pixel
+ *      a cycle, so it crawls on a pan. Each octave `i` of each fbm fades to its mean, 0.5, as its lattice cells per pixel
+ *      (`footprint * f_i`) go from `fadeLo` to `fadeHi` (`rockOctaveFadeOps`); `footprint` is `length(fwidth(pos)) * freq` in the
  *      fbm's own units, each backend taking its own derivative. The crack, a level set of its fbm, keeps its line area as octaves fade
  *      by scaling its width by the surviving amplitude, and its darkness by the same amplitude, so a field with nothing left resolved
  *      draws no crack instead of one everywhere. With a zero footprint all of it is the mock to the bit (the oracles pin that).
+ *      This is not a trim of the finest grain: it removes the SPECKLE at play zoom. At zoom 1 and DPR 1 `posRate` is 0.03 to 0.044
+ *      object units a pixel (the tech-artist delta read), where even the speckle's lowest octave is past `fadeHi`; over a field of
+ *      6000 fragments (the independent oracle, outside the repo) speckle coverage is 14.9% at a zero footprint, 10.2% at 0.010, 3.7%
+ *      at 0.015 and 0% from 0.0175 up. Zoom 2 or DPR 2 halves the footprint, to 0.015 to 0.022: a few percent at most. The grain and
+ *      the cracks fade later (their frequencies are 3.7x and 2.8x lower) and the foot and the jitter not at all. The mock, a still frame, drew
+ *      the speckle; the lead chooses between the two looks (the GH-2647 crops).
  *
  * ## Why the tints are ratios, not palette keys
  *
@@ -96,7 +102,8 @@ export const ROCK_DETAIL = Object.freeze({
   crackFreq: 1.3,
   crackWidth: 0.015,
   crackDark: 0.35,
-  /** The octave fade (departure 4): an octave fades to 0.5 between these cycles per pixel (4 px and 2 px a cycle). */
+  /** The octave fade (departure 4): an octave fades to 0.5 between these LATTICE CELLS per pixel, 4 px and 2 px a cell. Value
+   *  noise's feature period is 1.4 to 2 cells, so in cycles that is 5.6 to 8 px a cycle down to 2.8 to 4 px a cycle. */
   fadeLo: 0.25,
   fadeHi: 0.5,
   /** The crack width's floor as a fraction of its own width, so the smoothstep keeps edge0 < edge1 when every octave has faded. */
