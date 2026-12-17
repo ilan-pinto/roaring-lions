@@ -242,8 +242,10 @@ async function scanTombstones(
       // GH-2592: a SAVED cursor KV will not take (one past its life: a mark reuses a page's start cursor two days on, or one an older
       // build wrote) is dropped, and the run lists from the start: a re-read of pages, never a skipped one. Rethrown, every run threw
       // on the same cursor until its 7-day expiry. Any other failed list (a later page, or the listing's start) still fails the scan.
+      // The run is still RED (the security review of this change): the pages read now are saved, but a cursor refused on EVERY run
+      // would keep the scan near the listing's start, past the wrap limit, so it must not pass as a healthy run.
       if (read > 0 || cursor === undefined) throw err;
-      console.warn('account cron: KV refused the saved tombstone cursor; listing from the start', { error: err instanceof Error ? err.name : typeof err });
+      fail(new Error(`account cron: KV refused the saved tombstone cursor (${err instanceof Error ? err.name : typeof err}); listed from the start (GH-2592)`));
       refused = true;
       cursor = undefined;
       after = undefined;

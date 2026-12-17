@@ -148,8 +148,9 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   wait (more than 600 days at 60) but none is lost. Measured: B1a's world (8 stuck among 40, 45 more owed on page 1) deletes zX on day
   128; B1b's (zX arriving on day 120, 160 or 200) deletes it the day it arrives; the 8-stuck world on day 114, the idle one on day 106.
   **A refused cursor, and a revert (GH-2592).** A saved cursor KV will not take (a mark reuses its page's start cursor two days
-  on) is dropped: the run warns, lists from the start and overwrites or deletes the key, so it re-reads pages and skips none. Before
-  this every run threw on that cursor until the key's 7-day expiry. A tombstone the scan cannot read, or cannot prune, holds its page,
+  on) is dropped: the run lists from the start and overwrites or deletes the key, so it re-reads pages and skips none, and it still
+  ends RED (a cursor refused every run would hold the scan near the start, past the wrap limit). Before this every run threw on that
+  cursor until the key's 7-day expiry and passed no page. A tombstone the scan cannot read, or cannot prune, holds its page,
   as a failed refresh does. **Reverting the scan to a build before GH-2310 (PR 2579) needs one production step: delete
   `reconcile:cursor` from `ACCOUNT_TOMBSTONES`.** That older code has neither the fallback nor the mark: it hands a saved
   `{"from", "after"}` to `kv.list` as a cursor, and KV refuses it on every run for 7 days.

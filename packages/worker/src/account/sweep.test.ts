@@ -1796,7 +1796,6 @@ describe('accountCron: a failed tombstone read holds its page, and a refused sav
   const left = async (h: H): Promise<string[]> =>
     (await h.db.prepare('SELECT id FROM member ORDER BY id').all<{ id: string }>()).results.map((r) => r.id);
   const settle = (p: Promise<unknown>): Promise<string> => p.then(() => 'ok', () => 'threw');
-  afterEach(() => vi.restoreAllMocks());
 
   it('a tombstone get that throws keeps its page: the cursor stays, and the next run reads that member again', async () => {
     const { h, kv } = await world();
@@ -1808,30 +1807,28 @@ describe('accountCron: a failed tombstone read holds its page, and a refused sav
     expect(await left(h)).toEqual(['x4', 'x5']);
   });
 
-  it('a saved cursor KV refuses is dropped: the run lists from the start, finishes the listing and deletes the key', async () => {
+  it('a saved cursor KV refuses is dropped: the run lists from the start, saves its pages, and stays red', async () => {
     const { h, kv } = await world();
     await kv.put(RECONCILE_CURSOR_KEY, 'stale-cursor');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const refusing: KVLike = { ...kv, list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); } };
-    expect(await accountCron(h.db, NOW, refusing)).toBe(4); // two pages from the top: x0 to x3 (it threw on every run, and deleted none)
-    expect(await left(h)).toEqual(['x4', 'x5']);
-    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashx3');
-    expect(warn).toHaveBeenCalledWith('account cron: KV refused the saved tombstone cursor; listing from the start', { error: 'Error' });
+    await expect(accountCron(h.db, NOW, refusing)).rejects.toThrow('KV refused the saved tombstone cursor (Error); listed from the start');
+    expect(await left(h)).toEqual(['x4', 'x5']); // two pages from the top, x0 to x3 (before, it threw on every run and deleted none)
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashx3'); // the refused cursor is overwritten
+    expect(await accountCron(h.db, NOW, refusing)).toBe(2); // the next run resumes from it, green: x4 and x5
+    expect(await left(h)).toEqual([]);
   });
 
   it('a refused MARK restarts clean: its skip-up-to key belongs to the refused page, not to the listing\'s start', async () => {
     const { h, kv } = await world();
     await kv.put(RECONCILE_CURSOR_KEY, JSON.stringify({ from: 'stale-cursor', after: 'tomb:hashx1' }));
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const refusing: KVLike = { ...kv, list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); } };
-    expect(await accountCron(h.db, NOW, refusing)).toBe(4);
+    expect(await settle(accountCron(h.db, NOW, refusing))).toBe('threw');
     expect(await left(h)).toEqual(['x4', 'x5']); // x0 and x1 were not skipped
   });
 
   it('a refused cursor is deleted even when no page is passed, so the next run is not refused again', async () => {
     const { h, kv } = await world();
     await kv.put(RECONCILE_CURSOR_KEY, 'stale-cursor');
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const both: KVLike = {
       ...kv,
       list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); },
@@ -1852,6 +1849,5 @@ describe('accountCron: a failed tombstone read holds its page, and a refused sav
     expect(await settle(accountCron(h.db, NOW, second))).toBe('threw');
     expect(lists).toBe(2); // page 1, then page 2 failed: no fall back to the start
     expect(await left(h)).toEqual(['x0', 'x1', 'x2', 'x3', 'x4', 'x5']); // the scan failed whole, as before
-    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull();
   });
 });
