@@ -21,7 +21,9 @@
  *
  * Order matters and each step is cheaper than the next: method, switch, origin, the per-minute IP limit, declared size,
  * content type, a size-capped read, parse and validate, the D1-counted day limits, then one batch that inserts the row
- * and deletes up to CRASH_PURGE_PER_INSERT rows past retention. The day limits count a keyed hash of the address
+ * and deletes up to CRASH_PURGE_PER_INSERT rows past retention. The day limits read before they write (GH-2558): the
+ * global count, then the launch's, and a request either cap refuses writes nothing; then they bump the address, the
+ * launch and the global count, in that order, each refusing at its cap. The day limits count a keyed hash of the address
  * (`rate-day.ts`): the address itself is never stored, and neither is anything else of the request.
  */
 import type { Env } from './d1';
@@ -98,9 +100,11 @@ export async function handleCrash(req: Request, env: Env, now: number): Promise<
 
   try {
     const L = CRASH_DAY_LIMITS;
-    // GH-2558: read the global count first, so a request the day caps refuse writes no rate_day row (as account/limits.ts's
-    // budgets do), and count the address before the launch id the client chose, so a fresh id from a capped address writes none.
+    // GH-2558: read the global count and the launch's first, so a request either cap refuses writes no rate_day row (as
+    // account/limits.ts's budgets do): a capped launch id sent from ever-new addresses would otherwise leave a crash-ip row
+    // each time. Then count the address before the launch id the client chose, so a fresh id from a capped address writes none.
     if ((await countToday(env.DB, 'crash-all', '', now)) >= L.all) return reply(429, { retryAfter: untilTomorrow(now) });
+    if ((await countToday(env.DB, 'crash-launch', r.launch, now)) >= L.launch) return reply(429, { retryAfter: untilTomorrow(now) });
     const secret = ipSecret(env);
     if (ip && secret && !(await bump(env.DB, 'crash-ip', await ipKey(secret, ip, now), now, L.ip))) {
       return reply(429, { retryAfter: untilTomorrow(now) });

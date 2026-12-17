@@ -414,14 +414,14 @@ describe('POST /api/crash: exact D1 pins (GH-2272)', () => {
     return h;
   };
 
-  // GH-2558: the global day count is read first, so every path past the body pays one SELECT more, and a refusal by the
-  // global cap stops at it with nothing written; the address is bumped before the launch id the client chose.
-  it('a report at its body cap: 6 calls, 7 statements (the flag, the global read, three day buckets, the row and the purge)', async () => {
+  // GH-2558: the global day count and the launch's are read first, so every path past the body pays up to two SELECTs
+  // more, and a refusal by either cap stops there with nothing written; the address is bumped before the launch id.
+  it('a report at its body cap: 7 calls, 8 statements (the flag, two reads, three day buckets, the row and the purge)', async () => {
     const h = crashSetup();
     expect(new TextEncoder().encode(sized(CRASH.bodyMax)).byteLength).toBe(CRASH.bodyMax);
     expect((await post(h)).status).toBe(204);
     expect(h.count('SELECT COUNT(*) AS n FROM crash_report')).toBe(1);
-    pin(h.meter, 6, 7);
+    pin(h.meter, 7, 8);
   });
 
   it('a GET costs nothing', async () => {
@@ -480,20 +480,21 @@ describe('POST /api/crash: exact D1 pins (GH-2272)', () => {
     }
   });
 
-  it('a full launch bucket: 4 calls (the flag, the global read, the address bucket, the launch bucket)', async () => {
+  it('a full launch bucket: 3 calls (the flag, the global read, the launch read), nothing written', async () => {
     const h = crashSetup();
     seedRateDay(h.db, 'crash-launch', L1, CRASH.launch);
     expect((await post(h)).status).toBe(429);
-    pin(h.meter, 4, 4);
+    pin(h.meter, 3, 3);
+    expect(h.count('SELECT COUNT(*) AS n FROM rate_day')).toBe(1);
   });
 
-  it('a full address bucket: 3 calls (the flag, the global read, the address bucket)', async () => {
+  it('a full address bucket: 4 calls (the flag, the global read, the launch read, the address bucket)', async () => {
     const h = crashSetup();
     expect((await post(h)).status).toBe(204);
     h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'crash-ip'").run(CRASH.ip);
     h.reset();
     expect((await post(h)).status).toBe(429);
-    pin(h.meter, 3, 3);
+    pin(h.meter, 4, 4);
   });
 
   it('a full global bucket: 2 calls (the flag and the global read), nothing written', async () => {

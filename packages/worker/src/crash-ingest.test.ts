@@ -267,6 +267,29 @@ describe('a refused report writes no rate_day row (GH-2558)', () => {
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM rate_day WHERE scope = 'crash-launch' AND key = ?").get(fresh)).toEqual({ n: 0 });
     expect(db.raw.prepare("SELECT n FROM rate_day WHERE scope = 'crash-all'").get()).toEqual({ n: 20 });
   });
+  it('a launch at its day cap, sent from five new addresses: every one is 429, and rate_day is exactly as it was', async () => {
+    const { db, post, rows } = setup({ TICKET_SECRET: 't'.repeat(32) });
+    db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('crash-launch', ?, ?, 10)").run(L1, TODAY);
+    const before = rateDays(db);
+    for (let i = 1; i <= 5; i++) {
+      expect((await post(REPORT, { now: NOW + i, headers: { 'cf-connecting-ip': `2001:db8::${i}` } })).status).toBe(429);
+    }
+    expect(rateDays(db)).toEqual(before);
+    expect(rows()).toEqual([]);
+  });
+  it('with no IP secret at all: no crash-ip row is ever written, and the global cap still refuses with nothing written', async () => {
+    const { db, post, rows } = setup({ STATS_PASSWORD: undefined });
+    expect((await post(REPORT)).status).toBe(204);
+    expect(rateDays(db)).toEqual([
+      { scope: 'crash-all', key: '', n: 1 },
+      { scope: 'crash-launch', key: L1, n: 1 },
+    ]);
+    db.raw.prepare("UPDATE rate_day SET n = 200 WHERE scope = 'crash-all'").run();
+    const before = rateDays(db);
+    expect((await post({ ...REPORT, launch: launchN(8888) }, { now: NOW + 1 })).status).toBe(429);
+    expect(rateDays(db)).toEqual(before);
+    expect(rows()).toHaveLength(1);
+  });
 });
 
 describe('retention', () => {
