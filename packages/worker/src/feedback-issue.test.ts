@@ -57,7 +57,93 @@ describe('buildIssueLink', () => {
     };
     const text = decoded(buildIssueLink(typed, ORIGIN).url).toLowerCase();
     for (const secret of [BASE.tester, BASE.contact, BASE.player, BASE.session, 'other@mail.org']) expect(text).not.toContain(String(secret).toLowerCase());
+    // GH-2615: not only the address as written, but its parts: an @ turned into a space must not leave them standing.
+    for (const part of ['dana', 'example.com', 'other', 'mail.org']) expect(text).not.toContain(part);
     expect(text).toContain('[redacted]');
+  });
+
+  // GH-2615: a context value is redacted BEFORE it is reduced to plain characters. The other way round, plain turned the
+  // @ into a space first, so the e-mail pattern could never match and both halves of the address reached the issue.
+  // plain then strips the brackets of [redacted], so the row reads the bare word `redacted` where the address was.
+  it('an e-mail typed into a context field is redacted whole, the user part and the domain both', () => {
+    const typed: IssueInput = { ...BASE, contact: null, tester: null, context: { ...BASE.context, gpu: 'mail other@mail.org', locale: 'dana.k+test@example.com' } };
+    const l = buildIssueLink(typed, ORIGIN);
+    const text = decoded(l.url).toLowerCase();
+    for (const part of ['other', 'mail.org', 'dana.k', 'example.com']) expect(text).not.toContain(part);
+    expect(l.body).toContain('| Renderer | three, high, mail redacted |');
+    expect(l.body).toContain('| Screen | 1920x1080, DPR 2, redacted |');
+  });
+
+  it('a private value holding a character plain removes is redacted in a context field', () => {
+    const typed: IssueInput = { ...BASE, tester: 'dana#7', contact: null, context: { ...BASE.context, gpu: 'by DANA#7 today' } };
+    const l = buildIssueLink(typed, ORIGIN);
+    expect(decoded(l.url).toLowerCase()).not.toContain('dana');
+    expect(l.body).toContain('| Renderer | three, high, by redacted today |');
+  });
+
+  it('a private value typed with another separator is still redacted in a context field (as before GH-2615)', () => {
+    const typed: IssueInput = { ...BASE, contact: 'Dana Cohen', context: { ...BASE.context, gpu: 'by Dana  Cohen', locale: 'Dana\tCohen', quality: 'Dana<Cohen' } };
+    const l = buildIssueLink(typed, ORIGIN);
+    expect(decoded(l.url).toLowerCase()).not.toContain('cohen');
+    expect(l.body).toContain('| Renderer | three, redacted, by redacted |');
+    expect(l.body).toContain('| Screen | 1920x1080, DPR 2, redacted |');
+  });
+
+  it('a context value over 512 characters is not written at all, so no secret can hide behind padding past a cut', () => {
+    const typed: IssueInput = { ...BASE, contact: 'Dana Cohen', context: { ...BASE.context, gpu: `${' '.repeat(504)}Dana Cohen`, locale: `${'<'.repeat(504)}Dana Cohen` } };
+    const l = buildIssueLink(typed, ORIGIN);
+    expect(decoded(l.url).toLowerCase()).not.toContain('dana');
+    expect(l.body).toContain('| Renderer | three, high, (too long) |');
+    expect(l.body).toContain('| Screen | 1920x1080, DPR 2, (too long) |');
+  });
+
+  it('a context value of exactly 512 characters is still written, cut to its row', () => {
+    const l = buildIssueLink({ ...BASE, context: { ...BASE.context, gpu: 'a'.repeat(512), quality: 'b'.repeat(513) } }, ORIGIN);
+    expect(l.body).toContain(`| Renderer | three, (too long), ${'a'.repeat(160)} |`);
+  });
+
+  // The probes from 2629's review: an e-mail pattern run BEFORE the secrets eats a comma or a dot and the first word of a
+  // private value with it, so the private value's second word stood alone and was written.
+  it('a private value right after an e-mail is redacted whole, in a context field and in the note', () => {
+    for (const probe of ['dana@x.io,Dana Cohen', 'x@y.Dana Cohen']) {
+      const typed: IssueInput = { ...BASE, contact: 'Dana Cohen', text: `see ${probe} here`, context: { ...BASE.context, gpu: probe } };
+      const text = decoded(buildIssueLink(typed, ORIGIN).url).toLowerCase();
+      expect(text, probe).not.toContain('cohen');
+      expect(text, probe).not.toContain('x.io');
+    }
+  });
+
+  it('an e-mail whose user part or domain is itself a private value is redacted whole', () => {
+    for (const probe of ['dana_k@mail.org', 'dana@dana_k.org']) {
+      const typed: IssueInput = { ...BASE, text: `see ${probe} here`, context: { ...BASE.context, gpu: probe } };
+      const text = decoded(buildIssueLink(typed, ORIGIN).url).toLowerCase();
+      expect(text, probe).not.toContain('mail.org');
+      expect(text, probe).not.toContain('dana@');
+      expect(text, probe).not.toMatch(/\bdana\b/);
+    }
+  });
+
+  it('the plain text is redacted again in full, before the row is cut (a separator variant past 150 characters)', () => {
+    const typed: IssueInput = { ...BASE, contact: 'Dana Cohen', context: { ...BASE.context, gpu: `${'x'.repeat(150)} Dana  Cohen` } };
+    const l = buildIssueLink(typed, ORIGIN);
+    expect(decoded(l.url).toLowerCase()).not.toContain('dana');
+    expect(l.body).toContain(`| Renderer | three, high, ${'x'.repeat(150)} redacted |`);
+  });
+
+  it('each row keeps its own length cap', () => {
+    const l = buildIssueLink(
+      { ...BASE, mission: 'm'.repeat(100), build: 'b'.repeat(100), commit: 'c'.repeat(100), context: { ...BASE.context, renderer: 'r'.repeat(100), quality: 'q'.repeat(100), gpu: 'g'.repeat(200), locale: 'l'.repeat(100) } },
+      ORIGIN,
+    );
+    expect(l.body).toContain(`| Mission | ${'m'.repeat(64)}, 0:23 on the clock (tick 467) |`);
+    expect(l.body).toContain(`| Build | ${'b'.repeat(20)} (${'c'.repeat(40)}) |`);
+    expect(l.body).toContain(`| Renderer | ${'r'.repeat(16)}, ${'q'.repeat(16)}, ${'g'.repeat(160)} |`);
+    expect(l.body).toContain(`| Screen | 1920x1080, DPR 2, ${'l'.repeat(16)} |`);
+  });
+
+  it('a number in a context field still reads as itself, and a non-finite one as nothing', () => {
+    const l = buildIssueLink({ ...BASE, context: { ...BASE.context, dpr: Number.NaN, viewport: [1280, Number.POSITIVE_INFINITY] } }, ORIGIN);
+    expect(l.body).toContain('| Screen | 1280x, DPR , en |');
   });
 
   it('puts the note in a fence it cannot close, so it cannot mention, link or embed', () => {
