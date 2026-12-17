@@ -10,8 +10,12 @@
  *
  * Pinned: the coin spend, the credit spend and the claim. The victory route's two reads, the coupon's and the reset's are
  * not: each meets only the completed-missions list, by membership, or is re-canonicalised before it is written or answered,
- * so no stored row makes the raw read answer differently (the PR's mutation table says which survive).
+ * so no stored row makes the raw read answer differently (the PR's mutation table says which survive). The victory claim
+ * rests on `data/campaign/world.json` gating regions and towns by `after_mission` alone: a `roe_rating_min` gate there would
+ * read `roe.mission_ratings` (`conductAtLeast`), which the canonical ledger cleans, and the victory reads would then be
+ * pinnable through it.
  */
+import { units } from '@lions/data';
 import { emptyAccount } from '@lions/economy';
 import { describe, expect, it } from 'vitest';
 import worker from '../index';
@@ -45,6 +49,10 @@ async function world(ledger: Ledger, opts: { free?: number; credits?: boolean } 
 }
 
 describe('the routes read a non-canonical stored ledger through storedLedger (GH-2592, the PR 2587 read)', () => {
+  it('the precondition: breach_team is gated at 12 stars and priced 850 credits (a drift fails here, by name)', () => {
+    expect((units as Record<string, { unlock?: unknown }>).breach_team?.unlock).toEqual({ stars_min: 12, price: 850 });
+  });
+
   it('the coin spend: breach_team is on sale and bought; read raw it is earned and refused closed', async () => {
     const control = await (await world(WELL_FORMED, { free: 100_000 })).post('spend', { item: 'unit', unitId: 'breach_team' });
     expect(control.status).toBe(409);
