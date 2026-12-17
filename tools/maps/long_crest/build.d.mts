@@ -25,3 +25,4 @@ export declare function wallPockets(rows: string[][] | string[], seat?: number[]
 export declare function build(): { map: Record<string, unknown>; versus: Record<string, unknown> };
 export declare function outputs(dir?: string): [string, string][];
 export declare function serialise(doc: unknown): string;
+export declare const OLIVE_KEEP: number;

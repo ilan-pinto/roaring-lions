@@ -4,3 +4,5 @@ export interface PaceInput { usedPct: number; nowMs: number; resetMs: number; op
 export const WEEK_MS: number;
 export function nextResetMs(nowMs: number): number;
 export function paceDecision(input: PaceInput): { decision: PaceDecision; builders: number };
+export const BUILDER_CAP: number;
+export const AHEAD_CAP: number;
