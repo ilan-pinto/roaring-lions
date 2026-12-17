@@ -86,6 +86,18 @@ export function roomsOf(env: Env): DurableObjectNamespaceLike | undefined {
   return env.ROOMS;
 }
 
+const NO_STORE = { 'cache-control': 'no-store' } as const;
+
+/** GH-2458: a 405 names the methods the route accepts (RFC 9110), as every other route's does. */
+function notAllowed(allow: string): Response {
+  return new Response('method', { status: 405, headers: { allow } });
+}
+
+/** GH-2458: an answer that carries a ticket is never stored; the session cookie, when there is one, rides with it. */
+function ticketHeaders(setCookie: string | null | undefined): Record<string, string> {
+  return setCookie ? { ...NO_STORE, 'set-cookie': setCookie } : { ...NO_STORE };
+}
+
 export async function handleMatch(req: Request, env: Env, now: number): Promise<Response> {
   if (!originAllowed(req, env) && !sameOriginSnapshotGet(req)) return new Response('origin', { status: 403 });
   const secret = env.TICKET_SECRET;
@@ -98,7 +110,7 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
   const code = rawCode?.toUpperCase();
 
   if (code === undefined) {
-    if (req.method !== 'POST') return new Response('method', { status: 405 });
+    if (req.method !== 'POST') return notAllowed('POST');
     if (await limited(req, env.ROOM_LIMIT)) return new Response('slow down', { status: 429 });
     const body = await readBody(req);
     if (body === null) return tooLarge();
@@ -159,7 +171,7 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
         return new Response('room', { status: 502 });
       }
       const ticket = await signTicket(secret, { matchId: c, inst, seat: 0, player, exp: now + TICKET_MS });
-      return Response.json({ code: c, seat: 0, ticket }, { status: 201, ...(seated?.setCookie ? { headers: { 'set-cookie': seated.setCookie } } : {}) });
+      return Response.json({ code: c, seat: 0, ticket }, { status: 201, headers: ticketHeaders(seated?.setCookie) });
     }
     if (counted !== null) await refundRoom(env, counted.ticket, now);
     return new Response('no free code', { status: 503 });
@@ -171,7 +183,7 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
   if (action === 'watch') return watchTicket(req, env, secret, rooms, code, now);
   const stub = rooms.get(rooms.idFromName(code));
   if (action === 'join') {
-    if (req.method !== 'POST') return new Response('method', { status: 405 });
+    if (req.method !== 'POST') return notAllowed('POST');
     if (await limited(req, env.ROOM_LIMIT)) return new Response('slow down', { status: 429 });
     const body = await readBody(req);
     if (body === null) return tooLarge();
@@ -194,10 +206,10 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     const { seat, inst } = (await res.json()) as { seat: 0 | 1; inst?: unknown };
     // GH-1797: the room names its own instance; a room made before the field answers none and its tickets carry none.
     const ticket = await signTicket(secret, { matchId: code, ...(isInst(inst) ? { inst } : {}), seat, player, exp: now + TICKET_MS });
-    return Response.json({ code, seat, ticket }, seated?.setCookie ? { headers: { 'set-cookie': seated.setCookie } } : undefined);
+    return Response.json({ code, seat, ticket }, { headers: ticketHeaders(seated?.setCookie) });
   }
   // action === 'ws': the room answers the upgrade itself; the ticket rides in the first message.
-  if (req.method !== 'GET') return new Response('method', { status: 405 });
+  if (req.method !== 'GET') return notAllowed('GET');
   // #559 M-1: its own per-IP limit, before any Durable Object is reached.
   if (await limited(req, env.WS_LIMIT)) return new Response('slow down', { status: 429 });
   return stub.fetch(new Request('https://room/ws', req));
@@ -212,7 +224,7 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
  * checks it at the advisor's hello like any other.
  */
 async function advisorTicket(req: Request, env: Env, secret: string, code: string, now: number): Promise<Response> {
-  if (req.method !== 'POST') return new Response('method', { status: 405 });
+  if (req.method !== 'POST') return notAllowed('POST');
   if (await limited(req, env.ROOM_LIMIT)) return new Response('slow down', { status: 429 });
   const body = await readBody(req);
   if (body === null) return tooLarge();
@@ -221,7 +233,7 @@ async function advisorTicket(req: Request, env: Env, secret: string, code: strin
   const seat = typeof body.ticket === 'string' ? await verifyTicket(secret, body.ticket, now) : null;
   if (seat === null || seat.role !== 'seat' || seat.matchId !== code) return new Response('bad ticket', { status: 403 });
   const ticket = await signTicket(secret, { matchId: code, ...(seat.inst === undefined ? {} : { inst: seat.inst }), seat: seat.seat, player: 'advisor', exp: seat.exp, role: 'advisor', scope });
-  return Response.json({ ticket });
+  return Response.json({ ticket }, { headers: NO_STORE });
 }
 
 /**
@@ -235,7 +247,7 @@ async function advisorTicket(req: Request, env: Env, secret: string, code: strin
  */
 async function watchTicket(req: Request, env: Env, secret: string, rooms: DurableObjectNamespaceLike, code: string, now: number): Promise<Response> {
   if (env.ARENA_WATCH !== '1') return new Response('not found', { status: 404 });
-  if (req.method !== 'POST') return new Response('method', { status: 405 });
+  if (req.method !== 'POST') return notAllowed('POST');
   if (await limited(req, env.ROOM_LIMIT)) return new Response('slow down', { status: 429 });
   const body = await readBody(req);
   if (body === null) return tooLarge();
@@ -247,7 +259,7 @@ async function watchTicket(req: Request, env: Env, secret: string, rooms: Durabl
   const { kinds } = (await res.json()) as { kinds?: unknown };
   if (!Array.isArray(kinds) || kinds.length !== 2 || !kinds.every((k) => k === 'bot')) return new Response('not a bot match', { status: 403 });
   const ticket = await signTicket(secret, { matchId: code, ...(seat.inst === undefined ? {} : { inst: seat.inst }), seat: 0, player: 'watch', exp: seat.exp, role: 'watch' });
-  return Response.json({ ticket });
+  return Response.json({ ticket }, { headers: NO_STORE });
 }
 
 /**
@@ -261,7 +273,7 @@ async function watchTicket(req: Request, env: Env, secret: string, rooms: Durabl
  * original stream, and checks the ticket, the tick and the body again itself.
  */
 async function snapshot(req: Request, env: Env, secret: string, rooms: DurableObjectNamespaceLike, code: string, now: number): Promise<Response> {
-  if (req.method !== 'POST' && req.method !== 'GET') return new Response('method', { status: 405 });
+  if (req.method !== 'POST' && req.method !== 'GET') return notAllowed('GET, POST');
   if (await limited(req, env.SNAP_LIMIT)) return new Response('slow down', { status: 429 });
   const auth = req.headers.get('authorization');
   if (auth === null || !auth.startsWith('Bearer ')) return new Response('unauthorized', { status: 401 });
