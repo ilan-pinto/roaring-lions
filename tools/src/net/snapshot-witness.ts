@@ -1063,9 +1063,9 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'the sim package\'s own witness sees this row filled between the queue and the tick (`walkVersusWorks`, `versusWorks@3-`). Covered by a world whose frame queues a works request that the cut precedes'
   ),
   ...rows(
-    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents runtime.riseHold',
-    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes, and the high-ground rise hold (no witness world holds one; `risePaid` left this list at GH-1360 S5b: with the infantry gap at 2 a witness world pays a rise, and the census said to delete the exemption). ' +
-      'Covered by a campaign mission replay with a marking objective and a high-ground rise'
+    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents',
+    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), and the intel marks and the intel events a completed objective owes (`risePaid` left this list at GH-1360 S5b: with the infantry gap at 2 a witness world pays a rise; `riseHold` left it at GH-2678, when the Tel Marum Sarim table moved and a witness world holds one at a cut, and the census said to delete the exemption). ' +
+      'Covered by a campaign mission replay with a marking objective'
   ),
   ...rows(
     'runtime.rosterPool runtime.entityRoster',
