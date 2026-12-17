@@ -255,11 +255,14 @@ export class Matchmaker {
     if (others.filter((o) => o.att.q !== undefined).length >= QUEUE_LIMITS.queueSize) { this.closeWith(e, 'full'); return; }
     // Hardening (GH-2234 review): a mint for this member may have begun, or a room been recorded, during the awaits above.
     if (this.minting.has(e.att.h) || this.store.busyOffer(e.att.h, now) !== null) { this.closeWith(e, 'busy'); return; }
+    // The member's row, read AGAIN (one synchronous storage read): another tab of this member may have declined, lapsed or dodged
+    // during the awaits above. A cooldown written meanwhile refuses this join (GH-2703).
+    const fresh = this.store.standing(e.att.h);
+    if (fresh.cooldownUntil > now) { this.closeWith(e, 'cooldown', fresh.cooldownUntil); return; }
     if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
-    // GH-2668 (Opus read): this member's row may have been written during the awaits above, by another socket of theirs that held an
-    // open offer and went away (`voidWait`). A wait either token restored before that write is void: start at now, no token. (`>`,
-    // not `!==`: a sweep that deleted the row meanwhile reads 0 and is no write.)
-    if ((matchedOk || waitingOk) && this.store.standing(e.att.h).at > memberAt) { at = now; waitToken = undefined; }
+    // GH-2668 (Opus read): a row written during the awaits (a dodge by another socket, `voidWait`) voids a wait either token restored
+    // before it: start at now, no token. (`>`, not `!==`: a sweep that deleted the row meanwhile reads 0 and is no write.)
+    if ((matchedOk || waitingOk) && fresh.at > memberAt) { at = now; waitToken = undefined; }
     // One live entry per member: a second join replaces the first. Replacing an entry that holds an open offer is a dodge (GH-2668):
     // no wait back for the new entry, and none later from any waiting token issued before now (the one signed above included).
     for (const o of others) {

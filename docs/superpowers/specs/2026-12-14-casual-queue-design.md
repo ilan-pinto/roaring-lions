@@ -166,7 +166,7 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
   token does not verify as a waiting one. The queue's name (`mm:casual`) is in the waiting MAC's prefix, so it would not verify in a
   future `mm:ranked`. A waiting token restores the enqueue time for the member it was issued to, within 10 minutes, and only when
   (a) the object keeps no room for that member (a match since issue would keep its row past the token's life) and (b) the member's
-  row was not written after the token was issued (a decline, a lapse or a started match sets it to then), so a decliner or a lapser
+  row was not written at or after the token was issued (a decline, a lapse, a started match or a dodge at found sets it to then), so a decliner or a lapser
   does not get the wait back. **A waiting token spends no nonce**: a replay only returns the same enqueue time, which the chain of
   tokens already allows, and a spend would be a row a join (one socket re-sending `join` with each fresh token would write one row a
   message). No row, alarm or D1 statement is added; it is signed at the join. A matched token's nonce is spent after the join's last
