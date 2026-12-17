@@ -46,7 +46,10 @@ export const ms3Plan: Plan = (sim, rt, ids, at) => {
   const banned = new Map<string, number>();
   const mid = (st: number) => ({ x: (S.minX[st] + S.maxX[st] + 1) / 2, y: (S.minY[st] + S.maxY[st] + 1) / 2 });
   const d2 = (i: number, st: number) => (pos(sim, i).x - mid(st).x) ** 2 + (pos(sim, i).y - mid(st).y) ** 2;
+  // GH-2649: the second the demolition squad was lost (0 while it stands).
+  let demoGone = 0;
   for (let s = 1; s < 700; s++) at(s, () => {
+    if (demoGone === 0 && live(demo).length === 0) demoGone = s;
     for (const [i, name] of born) {
       if (sim.state.alive[i] === 1) alive.add(i);
       else if (alive.delete(i) && dbg) console.log(`  t=${s} dead ${name}`);
@@ -64,7 +67,10 @@ export const ms3Plan: Plan = (sim, rt, ids, at) => {
       if (dbg) console.log(`quay clear at ${s}`);
     }
     // The cells that come up from the cellar run for the coast corner and stand on the last berms: once the works are half down the guns and the rifles go in and clear them
-    if (ph >= 1 && s >= 140 && s % 20 === 0 && works.filter((w) => S.alive[w] === 1).length <= 6) {
+    // GH-2649: and at once if the demolition squad was lost in the first 155 s. On dev this never fires over the 30 sweep seeds (every run
+    // byte-identical): where it would change a run (seeds 14, 28, 29 and 424242) the squad falls at 162 to 202 s and the blade finishes alone.
+    // With a turret that traverses (GH-1889) a quay cell lives longer and takes it at 148 s (seed 2), and the blade alone misses the 360 s raze.
+    if (ph >= 1 && s >= 140 && s % 20 === 0 && (works.filter((w) => S.alive[w] === 1).length <= 6 || (demoGone > 0 && demoGone <= 155))) {
       sim.queueCommand({ kind: 'attackMove', ids: [...live(lavi), ...live(namer)], ...M(9.5, 33.5) });
       sim.queueCommand({ kind: 'attackMove', ids: live([s1, s2, s3]), ...M(7.5, 34.5) });
     }
