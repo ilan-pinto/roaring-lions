@@ -179,7 +179,7 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
 
   if (!isCode(code)) return new Response('bad code', { status: 400 });
   if (action === 'advisor') return advisorTicket(req, env, secret, code, now);
-  if (action === 'snapshot') return snapshot(req, env, secret, rooms, code, now);
+  if (action === 'snapshot') return noStore(await snapshot(req, env, secret, rooms, code, now));
   if (action === 'watch') return watchTicket(req, env, secret, rooms, code, now);
   const stub = rooms.get(rooms.idFromName(code));
   if (action === 'join') {
@@ -260,6 +260,17 @@ async function watchTicket(req: Request, env: Env, secret: string, rooms: Durabl
   if (!Array.isArray(kinds) || kinds.length !== 2 || !kinds.every((k) => k === 'bot')) return new Response('not a bot match', { status: 403 });
   const ticket = await signTicket(secret, { matchId: code, ...(seat.inst === undefined ? {} : { inst: seat.inst }), seat: 0, player: 'watch', exp: seat.exp, role: 'watch' });
   return Response.json({ ticket }, { headers: NO_STORE });
+}
+
+/**
+ * GH-2481: every answer `snapshot()` gives says `cache-control: no-store`, its own refusals and the room's answer alike: a GET
+ * success is a seat's game state, authorised by its Bearer ticket. Set here, once, on the way out, so no branch can miss it.
+ * The room's answer comes from a stub's `fetch`, whose headers may be immutable, so it is copied first.
+ */
+function noStore(r: Response): Response {
+  const out = new Response(r.body, r);
+  out.headers.set('cache-control', 'no-store');
+  return out;
 }
 
 /**
