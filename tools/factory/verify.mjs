@@ -6,7 +6,7 @@
 // are never run from here, and a matrix row that names one is refused before anything is planned.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const MATRIX_PATH = new URL('./gate-matrix.json', import.meta.url);
 export const FORBIDDEN_IN_CMD = ['ui:routes', 'ui:shots', 'golden-baseline'];
@@ -304,6 +304,6 @@ function verifyBranch(argv, base, matrix) {
   return failed ? 1 : 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exit(main(process.argv.slice(2)));
 }

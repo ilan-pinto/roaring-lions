@@ -1,6 +1,6 @@
 // The plan-to-queue bridge. Literal fixtures; expected results written out.
 import { describe, expect, it } from 'vitest';
-import { planSync, statusOf, validatePlan } from '../../factory/plan-to-queue.mjs';
+import { planSync, SKILLED_RISKS, skillWarnings, statusOf, validatePlan } from '../../factory/plan-to-queue.mjs';
 
 const ITEM = {
   key: 'X1',
@@ -158,6 +158,24 @@ describe('planSync', () => {
     }
   });
 
+  it('queues an issue still before the queue: intake, triaged or ruled become ready-to-build (the lead, 15 Dec)', () => {
+    for (const before of [['factory:intake'], ['factory:triaged'], ['factory:ruled'], ['factory:triaged', 'factory:ruled']]) {
+      const r = planSync([ITEM], [{ number: 8, title: 'Add the thing', state: 'open', labels: [...before, 'lane:B', 'area:ui'], body: marked('X1') }]);
+      const labels = r.update[0]?.labels ?? [];
+      expect([...labels].sort(), before.join('+')).toEqual(['area:ui', 'factory:ready-to-build', 'lane:A', 'lock:main-ts', 'prio:p1', 'risk:R5-server']);
+    }
+  });
+
+  it('leaves a ruled issue alone while it also awaits a ruling, is being designed, or is past the queue', () => {
+    for (const other of ['awaiting-ruling', 'designing', 'building', 'blocked']) {
+      const r = planSync([ITEM], [{ number: 9, title: 'Add the thing', state: 'open', labels: ['factory:ruled', `factory:${other}`], body: marked('X1') }]);
+      const labels = r.update[0]?.labels ?? [];
+      expect(labels, other).toContain('factory:ruled');
+      expect(labels, other).toContain(`factory:${other}`);
+      expect(labels, other).not.toContain('factory:ready-to-build');
+    }
+  });
+
   it('reports a marker issue whose key left the plan, and touches nothing about it', () => {
     const gone = { number: 9, title: 'Gone', state: 'open', labels: ['factory:building'], body: marked('OLD') };
     const r = planSync([ITEM], [gone]);
@@ -189,5 +207,26 @@ describe('statusOf', () => {
       X1: { issue: 1, state: 'factory:building', closed: false, title: 'A' },
       X2: { issue: 2, state: 'none', closed: true, title: 'B' },
     });
+  });
+});
+
+describe('skillWarnings: an art, render or content slice names a domain skill (the lead, 17 Dec)', () => {
+  it('warns for R2, R3 and R6 items with no skill, and for no other risk', () => {
+    expect(SKILLED_RISKS).toEqual(['R2', 'R3', 'R6']);
+    const w = skillWarnings({
+      items: [
+        { key: 'a', risk: 'R2' },
+        { key: 'b', risk: 'R3', skills: [] },
+        { key: 'c', risk: 'R6', skills: ['rts-art-direction'] },
+        { key: 'd', risk: 'R1' },
+        { key: 'e', risk: 'R4' },
+        { key: 'f', risk: 'R6' },
+      ],
+    });
+    expect(w.map((x) => x.split(':')[0])).toEqual(['a', 'b', 'f']);
+    expect(w[0]).toContain('an R2 slice names no domain skill');
+  });
+  it('gives nothing for an empty plan', () => {
+    expect(skillWarnings({})).toEqual([]);
   });
 });

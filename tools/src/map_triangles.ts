@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseMap, structures as structureCatalogue, type MapJson, type ParsedMap } from '@lions/data';
 import { ROOT } from './map_visibility';
+import { isMain } from '../is-main.mjs';
 
 /** The passes a structure is drawn in: shadow map, colour, AO pre-pass (PR 1001's analysis). */
 export const PASSES = 3;
@@ -142,7 +143,7 @@ function load(arg: string): MapJson {
   return JSON.parse(readFileSync(join(ROOT, 'data', 'maps', `${arg}.json`), 'utf8')) as MapJson;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('map_triangles.ts')) {
+if (isMain(import.meta.url, process.argv[1])) {
   const edge = Number(process.argv.find((a) => a.startsWith('--window='))?.slice(9) ?? 48);
   for (const arg of process.argv.slice(2).filter((a) => !a.startsWith('--'))) {
     const json = load(arg);

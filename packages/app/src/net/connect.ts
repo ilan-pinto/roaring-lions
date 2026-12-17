@@ -278,6 +278,15 @@ export interface OpenedRoom {
 
 export type OpenDeps = Pick<ConnectDeps, 'fetch' | 'origin' | 'openSocket' | 'store' | 'session' | 'signal'>;
 
+/** How long the room's create or join POST may take, answer body included (GH-2517). Past it the request is aborted
+ *  and the open is a `failed` refusal, which the lobby words with its existing failed line. */
+export const ROOM_POST_DEADLINE_MS = 10_000;
+/** How long the room's socket may take to answer with its first `lobby` (GH-2517). The transport reconnects every
+ *  second for as long as the socket cannot open (a proxy that blocks upgrades, a room object that is down), so
+ *  without this the lobby screen waits forever with its buttons disabled. Past it the transport is closed and the
+ *  open is a `failed` refusal. */
+export const LOBBY_DEADLINE_MS = 15_000;
+
 /** Why a room could not be opened, as the lobby words it: no such room, a
  *  full one, a different build, or anything else (offline, a 5xx, a room
  *  that ended before it answered). */
@@ -345,24 +354,46 @@ export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps):
   const body = creating
     ? { player, callsign: callsignOrDefault(req.callsign), map: req.map, build, mode: 'versus', matchup: req.matchup ?? 'mirror', ...(req.winMode === undefined ? {} : { winMode: req.winMode }), ...(req.fieldWorks === true ? { fieldWorks: true } : {}) }
     : { player, callsign: callsignOrDefault(req.callsign), build };
-  let res: Response;
+  // GH-2517: the POST and its answer body race a deadline. The request carries its own signal, aborted by the
+  // caller's (leaving the screen) or by the deadline; only the caller's is `aborted()`, the deadline is `failed`.
+  const ctl = new AbortController();
+  const onOuter = (): void => ctl.abort();
+  if (deps.signal?.aborted === true) ctl.abort();
+  deps.signal?.addEventListener('abort', onOuter, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // Rejected BEFORE the abort: an aborting fetch rejects at once, and the race must be won by the deadline.
+      reject(new RoomRefused('failed', `match ${req.kind} failed: no answer within ${ROOM_POST_DEADLINE_MS} ms`));
+      ctl.abort();
+    }, ROOM_POST_DEADLINE_MS);
+  });
+  let answer: { code: string; seat: Seat; ticket: string };
   try {
-    res = await deps.fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      ...(deps.signal ? { signal: deps.signal } : {}),
-    });
-  } catch (err) {
-    if (deps.signal?.aborted) throw aborted();
-    throw new RoomRefused('failed', `match ${req.kind} failed: ${String(err)}`);
+    let res: Response;
+    try {
+      res = await Promise.race([deps.fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+      }), deadline]);
+    } catch (err) {
+      if (deps.signal?.aborted) throw aborted();
+      if (err instanceof RoomRefused) throw err;
+      throw new RoomRefused('failed', `match ${req.kind} failed: ${String(err)}`);
+    }
+    if (res.status !== 201 && res.status !== 200) {
+      // A malformed code is answered 400 by the route: to a player that is no such room.
+      const reason: RefusedReason = creating ? 'failed' : res.status === 404 || res.status === 400 ? 'not_found' : res.status === 409 ? 'full' : 'failed';
+      throw new RoomRefused(reason, `match ${req.kind} failed: HTTP ${res.status}`);
+    }
+    answer = (await Promise.race([res.json(), deadline])) as { code: string; seat: Seat; ticket: string };
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', onOuter);
   }
-  if (res.status !== 201 && res.status !== 200) {
-    // A malformed code is answered 400 by the route: to a player that is no such room.
-    const reason: RefusedReason = creating ? 'failed' : res.status === 404 || res.status === 400 ? 'not_found' : res.status === 409 ? 'full' : 'failed';
-    throw new RoomRefused(reason, `match ${req.kind} failed: HTTP ${res.status}`);
-  }
-  const { code, seat, ticket } = (await res.json()) as { code: string; seat: Seat; ticket: string };
+  const { code, seat, ticket } = answer;
   if (deps.signal?.aborted) throw aborted();
   saveSeat(session, code, { ticket, seat });
   return awaitLobby(code, seat, ticket, build, deps);
@@ -385,6 +416,7 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
     const fail = (err: Error, bye = true): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(deadline);
       deps.signal?.removeEventListener('abort', onAbort);
       if (bye) transport.close(); else transport.detach();
       reject(err);
@@ -394,6 +426,7 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
       onLobby: (seats, _you, map, factions, kit, winMode, fieldWorks) => {
         if (settled) return;
         settled = true;
+        clearTimeout(deadline);
         deps.signal?.removeEventListener('abort', onAbort);
         resolve({ code, seat, transport, lobby: { seats, map, factions: factions ?? ['kdf', 'kdf'], kit: kit ?? 'matched', ...(winMode === undefined ? {} : { winMode }), ...(fieldWorks === true ? { fieldWorks } : {}) }, ...(pub ? { public: true as const } : {}) });
       },
@@ -405,6 +438,10 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
       },
       onEnded: (reason) => fail(new RoomRefused('failed', `room ended before the lobby: ${reason}`, true)),
     });
+    // GH-2517: a socket that never answers is given up at the deadline (`fail` closes the transport, and with it
+    // the reconnect timer). Armed once the transport exists, like `transport` itself, which `fail` and the hooks
+    // read only after construction: an `openSocket` that throws leaves no timer behind.
+    const deadline = setTimeout(() => fail(new RoomRefused('failed', `no lobby from room ${code} within ${LOBBY_DEADLINE_MS} ms`)), LOBBY_DEADLINE_MS);
     deps.signal?.addEventListener('abort', onAbort, { once: true });
   });
 }

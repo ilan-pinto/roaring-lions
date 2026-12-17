@@ -21,6 +21,7 @@
  * rate between 1,000 and 2,000.
  */
 import { FakeStorage } from '../../../packages/worker/src/match/fake-do';
+import { isMain } from '../../is-main.mjs';
 
 /** The half-width of an entry's band after `waitedMs`, in rating points; `Infinity` once unbounded. */
 export const BAND_STEPS: readonly (readonly [number, number])[] = [[0, 100], [15_000, 200], [30_000, 400], [60_000, 700], [120_000, Infinity]];
@@ -179,4 +180,4 @@ export function report(opts: ModelOptions = {}): string {
   return lines.join('\n');
 }
 
-if (process.argv[1]?.endsWith('queue-budget.ts')) process.stdout.write(`${report()}\n`);
+if (isMain(import.meta.url, process.argv[1])) process.stdout.write(`${report()}\n`);

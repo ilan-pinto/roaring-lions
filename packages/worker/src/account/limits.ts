@@ -13,8 +13,11 @@ export async function perMinute(req: Request, limiter: RateLimiter | undefined):
   return !success;
 }
 
-/** True when a new account may be made today. The per-ip count is skipped without a secret. */
+/** True when a new account may be made today. The per-ip count is skipped without a secret. Read first (GH-2559, as
+ *  `startBudget` does): at the day-wide cap a refused first sign-in writes nothing, so it does not spend one of its
+ *  address's `NEW_PER_IP` for the day. */
 export async function newAccountBudget(db: D1Like, env: Env, req: Request, now: number): Promise<boolean> {
+  if ((await countToday(db, 'acct-new-all', '', now)) >= NEW_ALL) return false;
   const secret = ipSecret(env);
   if (secret !== null) {
     const ip = ipBudgetAddress(req.headers.get('cf-connecting-ip') ?? 'unknown');

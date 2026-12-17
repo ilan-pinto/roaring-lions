@@ -14,7 +14,7 @@
 // Node built-ins only (fetch is global in Node 22), so the workflow needs no `pnpm install`.
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const CONFIG_PATH = new URL('../../.github/factory-project.json', import.meta.url);
 
@@ -166,7 +166,7 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`project-sync: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

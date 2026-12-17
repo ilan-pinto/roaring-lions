@@ -54,6 +54,7 @@ import {
   type FitScale,
 } from '../../packages/render/src/three/units/building-fit';
 import { campaignMissions } from './map_distinctness';
+import { isMain } from '../is-main.mjs';
 
 export const ROOT = join(import.meta.dirname, '..', '..');
 const readJson = (p: string) => JSON.parse(readFileSync(join(ROOT, p), 'utf8'));
@@ -739,7 +740,7 @@ export function drawVisibility(mapId: string, v: MapVisibility): string {
 
 // CLI: npx tsx tools/src/map_visibility.ts [--draw=<map id>] [--fit=off|uniform|clamped|stretch]
 // No `--fit` measures what ships (`DEFAULT_BUILDING_FIT`); `--fit=off` the old shipped size.
-if (process.argv[1] && process.argv[1].endsWith('map_visibility.ts')) {
+if (isMain(import.meta.url, process.argv[1])) {
   const draw = process.argv.find((a) => a.startsWith('--draw='))?.slice(7);
   const fitArg = process.argv.find((a) => a === '--fit' || a.startsWith('--fit='));
   const fit: BuildingFit = !fitArg || fitArg === '--fit' ? DEFAULT_BUILDING_FIT : (fitArg.slice(6) as BuildingFit);

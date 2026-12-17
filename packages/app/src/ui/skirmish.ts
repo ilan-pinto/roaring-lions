@@ -164,5 +164,7 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
   picked?.focus({ preventScroll: true });
   return () => {
     disposed = true;
+    // GH-2521: its own root and nothing else; on the router's stale path the stage already holds the winner's screen.
+    wrap.remove();
   };
 }

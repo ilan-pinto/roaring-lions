@@ -206,13 +206,15 @@ sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
 import kit as building_kit  # noqa: E402 -- tools/buildings/kit.py, ROLES
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import textured  # noqa: E402 -- tools/buildings/textured.py, the shipped-material path
 
 REPO = os.path.dirname(TOOLS)
-# `art/blend/` is gitignored and local-only, same as every prior Meshy
-# source in this pipeline. See docstring WHICH ONE SHIPS for why v1 --
-# swap this one line (and nothing else) to try v2/v3 instead.
-SRC_DIR = "/Users/ilpinto/dev/roaring-lions/art/blend/terrain object/fences"
+# `art/blend/` is gitignored and local-only: `blend_source` reads it under
+# RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
+# See docstring WHICH ONE SHIPS for why v1 -- swap `SRC`'s file name (and
+# nothing else) to try v2/v3 instead.
+SRC_DIR = blend_source("art", "blend", "terrain object", "fences")
 SRC = os.path.join(SRC_DIR, "Meshy_AI_fence_segment_v1_3d_0901144739_image-to-3d-texture.blend")
 
 #: See docstring SCALE.
@@ -247,7 +249,7 @@ CREDIT = (
 
 
 def _open_source(path, label):
-    bpy.ops.wm.open_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(path))
     ob = bpy.data.objects["mesh_node"]
     if ob.modifiers:
         raise SystemExit(f"fence {label}: mesh_node carries {len(ob.modifiers)} modifier(s)")

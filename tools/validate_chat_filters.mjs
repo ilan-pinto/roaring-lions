@@ -65,7 +65,9 @@ export function chatFilterFailures(files, chatDir) {
       const sha = createHash('sha256').update(bytes).digest('hex');
       if (sha !== src.sha256) failures.push(`${file}: data/chat/${src.file} has sha256 ${sha}, not the pinned ${src.sha256}`);
       const folder = src.file.split('/').slice(0, 2).join('/');
-      if (!licences.includes(folder)) failures.push(`${file}: data/chat/${folder} is not named in data/chat/LICENSES.md`);
+      // Named WHOLE (GH-2602): as the backticked `third_party/<name>/` the record writes, so `third_party/ldno` is not named by
+      // `third_party/ldnoobw/`, nor by a longer path that ends in it.
+      if (!licences.includes(`\`${folder}/\``)) failures.push(`${file}: data/chat/${folder} is not named in data/chat/LICENSES.md`);
       const upstream = new Set(bytes.toString('utf8').split('\n').filter((l) => l !== ''));
       for (const e of inHouse) {
         if (upstream.has(e)) failures.push(`${file}: in_house "${e}" is an upstream entry`);

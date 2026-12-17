@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../../is-main.mjs';
 
 export const SOURCE_GENERATOR_KEY = 'rl_source_generator';
 export const MESHY_TASKS_KEY = 'rl_meshy_tasks';
@@ -324,6 +325,6 @@ function main(): number {
   return problems.length ? 1 : 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exitCode = main();
 }

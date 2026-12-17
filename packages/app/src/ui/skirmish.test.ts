@@ -113,6 +113,22 @@ describe('the skirmish setup offers the computer level', () => {
   });
 });
 
+// GH-2521: on the router's stale path the stage already holds the winner's screen when this disposer runs. It used to
+// only set `disposed`, so its list stayed in the stage beside the live screen. It now removes its own root and nothing else.
+describe('the skirmish disposer removes only its own nodes (GH-2521)', () => {
+  it('the winner beside it stays, its own screen goes', () => {
+    const stage = document.createElement('div');
+    const winner = document.createElement('section');
+    stage.appendChild(winner);
+    const dispose = showSkirmish(stage, { maps: versusMaps(), playComputer: vi.fn(async () => 'armed-token'), callsign: () => '', navigate: vi.fn(), back: '/' });
+    const after = document.createElement('section');
+    stage.appendChild(after); // a node put after it, so "remove the last child" is not mistaken for "remove its own"
+    expect(stage.querySelector('.rl-menu--skirmish')).not.toBeNull();
+    dispose();
+    expect([...stage.children]).toEqual([winner, after]);
+  });
+});
+
 describe('GH-2250: a preselected map and side (Find an opponent\'s "Play the computer")', () => {
   const at = (pick: { map: string; side: 'kdf' | 'sarim' } | null) => {
     const stage = document.createElement('div');

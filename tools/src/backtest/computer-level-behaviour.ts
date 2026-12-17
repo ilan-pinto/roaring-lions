@@ -21,6 +21,7 @@ import { COMPUTER_LEVEL_IDS, type ComputerLevelId } from '@lions/data';
 import { VERSUS_FAIR_MAPS } from '@lions/net';
 import { RUSH_HOME_TILES } from '../../../packages/app/src/net/computer/policy';
 import { DEFAULT_CELL_MODE, playMatch, type MatchRun } from './computer-ladder-match';
+import { isMain } from '../../is-main.mjs';
 
 export interface Profile {
   level: ComputerLevelId;
@@ -130,4 +131,4 @@ async function main(): Promise<void> {
   process.exitCode = same.length > 0 ? 1 : 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) void main();
+if (isMain(import.meta.url, process.argv[1])) void main();

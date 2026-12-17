@@ -35,7 +35,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 4 | Queue on GitHub (S0) | **Yes: labels are the queue.** `cloud-queue.md` is retired; the PM ledger stays local for rulings and preferences | same |
 | 5 | Pacing (S0) | **Opus stops at 5 points ahead of pace; all new tasks stop at 90% of the week.** The source is Q17 | same |
 | 6 | Bless (S8) | **Three captures, refuse on disagreement, and `direct: true` becomes lead-only in the same change** | same |
-| 7 | Parallel builders (§6) | **4 builders, auto-lowered by the governor.** The lead chose this over Fable's advice; the governor and the stuck-CI metric are the guard | 2, across slices only, until 3 plans are measured |
+| 7 | Parallel builders (§6) | **7 builders, auto-lowered by the governor** (the lead raised it from 4 on 15 Dec 2026, with the cloud builders idle and the queue empty; `BUILDER_CAP` in `pace.mjs`). The lead chose 4 first, over Fable's advice; the governor and the stuck-CI metric are the guard | 2, across slices only, until 3 plans are measured |
 | 8 | Release notes (S9) | **Per-PR fragments plus the verify check, switched on after the current promotion (PR 1747) lands.** One supervised promotion compares the fold with a hand draft | same |
 | 9 | Overseers (§7) | **`fleet-supervisor` now, hourly, obeying the pace hold; `devops-engineer` weekly CI report; `factory-auditor` deferred** until receipts and a usage source exist | same |
 | 10 | Dashboard (§8.2) | **Use and improve the lead's existing plan page** (the execution-plan artifact the PM rebuilds daily), not a new page. It already carries an executive board, the weekly usage reading and token tables by lane, so the factory gets **a "Code factory" section added to the PM's daily rebuild**: the five GitHub-derived metrics first (green-to-merge wait, CI hours per merged PR, the lead's ruling queue, main red share, stuck runs), then the rest as each gets a baseline. An edit made outside the rebuild would be overwritten the next morning. GitHub stays the source of truth. The page is shared by link, so it carries no secrets | a daily Actions summary first. 25 Nov: no public board issue; reports go to Actions summaries and artifacts, read by the PM into the private page |
@@ -101,7 +101,7 @@ An issue whose key has left the plan is reported as `dropped` and left alone; th
 with no link. An input containing `claude.ai`, an artifact path, a session id, a usage percentage or a token figure is
 refused, by `validatePlan` and again when the body is built. No issue, comment, file or log may carry any of them.
 The pacing governor follows the same rule: the PM passes the usage reading to `pace.mjs` privately, and only its decision
-and builder cap (`pace: ok; builders: 4`) may be shared in an Actions summary.
+and builder cap (`pace: ok; builders: 7`) may be shared in an Actions summary.
 
 #### Step 2: merge on green (lions-gatekeeper)
 
@@ -123,8 +123,8 @@ exclusion the gatekeeper squash-merges NOW, as the GitHub App `lions-gatekeeper`
 nothing more). With a not-ok verdict it comments the reasons ("visual is still running", "memory failed", "visual is
 missing") and removes `factory:approved`; the steward labels again once CI is green. It fails closed: no merge for a draft, a
 fork, a bot author, a HOLD FOR LEAD, NEXT RELEASE or PARKED title, a blocking label, a head of `main` or `visual-bless/`, more
-than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs` or
-`data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
+than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs`,
+`tools/is-main.mjs` (every gate's entry test, GH-2591) or `data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
 (sim-guard reviewed it: invariants, determinism, golden hash). New commits, a draft conversion, an unlabel or a newly
 applicable exclusion stops the merge (new commits and a draft also remove the label); auto-merge is never armed (see the ruling below).
 
@@ -352,9 +352,9 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
   the usage so far, which the PM passes privately as `--used` (never posted, never written to a file, never printed),
   and prints ONLY the decision and the builder cap, for example `pace: no-new-opus; builders: 1`. The decision compares
   the usage with a straight line to the reset: `stop-all` at 90% or more of the week, `no-new-opus` when usage is more
-  than 5 points ahead of that line (both the lead's numbers, Q5), otherwise `ok`. The builder cap (Q7: 4, auto-lowered)
-  is 4 when on or behind pace, 2 when ahead but under the Opus limit, 1 when Opus is held, 0 when stopped; the lowering
-  steps are a default the lead has not ruled on. The cloud keepalive refuses to brief a new Opus task on `no-new-opus`.
+  than 5 points ahead of that line (both the lead's numbers, Q5), otherwise `ok`. The builder cap (Q7: 7, auto-lowered)
+  is 7 when on, behind or ahead of pace while under the Opus limit, 1 when Opus is held, 0 when stopped (the lead raised
+  it from 4 and set the ahead step to 7 on 15 Dec 2026). The cloud keepalive refuses to brief a new Opus task on `no-new-opus`.
   This is arithmetic, not judgement, so it can run on a schedule; only the decision may leave the PM's machine.
 - **Metrics** (§8) go to the Actions run summaries and artifacts (no public board issue, the lead's ruling of 25 Nov),
   and the PM reads them into the private plan page once a day.
@@ -407,6 +407,8 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
 S4 runs in parallel wherever the touch sets allow it. §6 describes how the work is split and scheduled.
 
 - **One worktree, one branch, one slice** (P6): `git worktree add ../wt-<issue> -b claude/gh<issue>-<slug> origin/dev`.
+  A builder may be briefed with several RELATED slices (same area or `lock:`; the lead, 15 Dec 2026): each still gets
+  its own branch, or a branch stacked on the previous one, and its own PR.
   Commits by pathspec. The worktree is removed after merge. Nothing is ever built in the shared tree.
 - **Routing by risk class to a specialist** (`.claude/agents/`), with the plan's task list driving
   `superpowers:subagent-driven-development`. TDD for every combat-maths change (CLAUDE.md: "Combat maths requires
@@ -588,7 +590,7 @@ builds. What makes them unsafe today is the **shared working tree** (P6) and **h
 
 | Level | Unit | Runs on | Isolation | Cap |
 |---|---|---|---|---|
-| **Across lanes** | a slice (one issue, one PR) | an ephemeral cloud builder session per slice (`create_session` from `origin/dev`), or a lane worker | its own container and clone, so it cannot race on the git index | the pacing governor's WIP number, default 4 builders |
+| **Across lanes** | a slice (one issue, one PR) | an ephemeral cloud builder session per slice (`create_session` from `origin/dev`), or a lane worker | its own container and clone, so it cannot race on the git index | the pacing governor's WIP number, default 7 builders |
 | **Inside a slice** | a plan task in the current wave | sub-agents of the slice's builder (the Agent tool with `isolation: worktree`, or a `Workflow` fan-out when the lead has opted into one) | one git worktree per task | 3 on the Mac (today's rule), 4 in a cloud builder |
 
 The dispatcher exists (`tools/factory/dispatch.mjs`, step 10) and is **off by default**. `planDispatch` only plans: it
