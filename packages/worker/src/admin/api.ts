@@ -13,7 +13,7 @@ import { ADMIN_READS_PER_DAY, FIND_MAX, FIND_NAME_MAX, FIND_NAME_MIN, JOURNAL_PA
 import { adminActionInsert } from './admin-write';
 import { coinsRoute } from './coins';
 import { creditsRoute } from './credits';
-import { readBrigade } from '../account/credit';
+import { BrigadeUnreadable, readBrigade } from '../account/credit';
 import { seedPreview } from '../account/credit-migrate';
 import { creditsOpen } from '../account/member';
 import { CampaignUnreadable, readCampaign, storedBrigade } from '../account/campaign';
@@ -174,8 +174,9 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     // lazy seed WILL hold (`seedPreview`, written nowhere) at revision 0, which is what a correction seeds first.
     // The seed's source is read exactly as the route reads it (`readCampaign`, `storedBrigade`), so the two agree.
     // A member with no row and no campaign is not seeded by a correction (409 `no_campaign`): the card reads null, as before.
-    const row = await readBrigade(db, m.id);
-    // GH-2482: a stored campaign that does not read back leaves the rest of the card readable and says so here.
+    const row = await brigadeOrUnreadable(db, m.id);
+    // GH-2482: a stored campaign that does not read back leaves the rest of the card readable and says so here; so does a
+    // credits row (GH-2592).
     const state = row ?? (camp === null ? null : await previewOrUnreadable(db, m.id));
     const lastCredit = await db
       .prepare('SELECT at, kind, delta FROM credit_journal WHERE member_id = ?1 ORDER BY id DESC LIMIT 1')
@@ -185,7 +186,7 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       held: true,
       balance: state.balance,
       earnedTotal: state.earned_total,
-      revision: row?.revision ?? 0,
+      revision: row === null || row === 'unreadable' ? 0 : row.revision,
       lastChange: lastCredit === null ? null : { at: lastCredit.at, kind: lastCredit.kind, delta: lastCredit.delta },
     };
   } else if (camp !== null) {
@@ -216,6 +217,16 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     },
     viewer?.setCookie ?? null,
   );
+}
+
+/** The member's credits row, or 'unreadable' when it does not read back (GH-2592). */
+async function brigadeOrUnreadable(db: D1Like, memberId: string): Promise<Awaited<ReturnType<typeof readBrigade>> | 'unreadable'> {
+  try {
+    return await readBrigade(db, memberId);
+  } catch (err) {
+    if (err instanceof BrigadeUnreadable) return 'unreadable';
+    throw err;
+  }
 }
 
 /** The lazy seed's preview from the stored campaign, or 'unreadable' when that row does not read back (GH-2482). */

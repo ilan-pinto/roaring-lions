@@ -17,6 +17,22 @@ export class OpReject extends Error {
   }
 }
 
+/** GH-2482: the answer to a stored row that does not read back: a JSON 500 with a generic body. Not a 503: the app's sync
+ *  loop backs off from a 503 and retries for ever, each retry charging the member's day op budget; a 500 is a strike, so the
+ *  op is filed as `refused` after five and the queue moves on (the lead's contract, via the manager, GH-2482 review). */
+export const STORAGE_STATUS = 500;
+export const STORAGE_BODY = { error: 'storage' } as const;
+
+/** GH-2482, GH-2592: a stored account row that does not read back (`campaign_state`, `brigade_state`). It is REPORTED, never
+ *  replaced with a default: a route that read it as empty would write that default over the stored text. Inside a build it
+ *  answers `STORAGE_STATUS` `storage` and writes nothing (an `OpReject`, never stored as the op's answer, so a retry after the
+ *  row is repaired runs); the reads outside one answer the same, and `handleAccount` is the backstop. */
+export class StorageUnreadable extends OpReject {
+  constructor() {
+    super(STORAGE_STATUS, STORAGE_BODY);
+  }
+}
+
 /** What `account_op.response` holds: `{"s": status, "b": body}` (§0.33). An A1 row has no `s` and reads as 200. */
 export interface OpAnswer {
   status: number;
