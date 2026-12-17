@@ -2212,6 +2212,36 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       'whole frame: Tel Marum at tick 30, the never-seen tier at the play zoom. 40 px / 0.004, `fogged`\'s ceiling carried over; ' +
       'the floor check reads never-seen tiles (the page\'s own fog grid) at 32.0 luma, 16.6 without the floor.',
   },
+  'halam-backdrop': {
+    // GH-2656 (part of GH-161): `HALAM_BACKDROP_SCENARIO`, the valley backdrop beyond wadi_halam_4's west rim. REPORT-ONLY, so it is
+    // captured, self-checked and printed on every run, and never baselined (the gate stores no PNG for a scenario that cannot vote).
+    // What ends it: the lead looks at the CI captures and the backdrop stops being a prototype (`debug-layers.ts` still calls it one).
+    // Then this entry is gated, its ceilings come from three CI captures' own run-to-run noise, its baseline is blessed from CI (the
+    // `visual-baseline-bless` workflow, never a branch), and the layer check below loses its `reportOnly`.
+    region: null,
+    maxDiffPixels: 0,
+    maxMeanAbsChannelDelta: 0,
+    gated: false,
+    layerChecks: [
+      {
+        layer: 'backdrop',
+        // PROVISIONAL: infinite, so the check reads "would FAIL" (and votes nothing) until CI has read it. No local reading exists on purpose:
+        // the house rules bar a local golden-baseline run, and a Metal number is not CI's environment anyway.
+        minDiffPixels: Number.POSITIVE_INFINITY,
+        minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
+        reportOnly:
+          'GH-2656: PROVISIONAL. The floor must come from three CI readings of this check (the `visual` job prints one every run), and none ' +
+          'exists yet. The follow-up bless PR records them in `baseline.test.ts`\'s MEASURED and sets the floor to a third of the smallest, ' +
+          'rounded down; this field goes when the scenario is gated (see the entry).',
+        rationale:
+          'GH-2656: hiding `backdrop` puts back the flat skirt and the never-seen off-map fog (`ThreeRenderer`\'s A/B switch), so the ' +
+          'toggle moves every pixel of the wall, its terraces and the floor ring in frame.',
+      },
+    ],
+    rationale:
+      'REPORT-ONLY (GH-2656): wadi_halam_4 @ civ_refuge, zoom 1, tick 100, the valley backdrop beyond the west rim. Gated once the lead ' +
+      'has looked at CI captures and the backdrop is no longer a prototype; the layer check shows the frame sees the backdrop.',
+  },
   combat: {
     // NOT GATED, and this is a finding rather than a gap. Real deaths, wrecks,
     // collapse and VFX put 969-3847 differing pixels / 0.19-0.36
