@@ -64,7 +64,8 @@ describe('a 256 room builds the world it always built', () => {
       // Re-pinned for GH-1900: the exemption is gone and Sarim's tel_marum table is its own (`VERSUS_SARIM_TEL_MARUM`), so the spawn moved and the digest did not. Was 2233126073.
       // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7): the spawn moved and the digest did not. With the two rows put back the old value reads back (watched). Was 3239887623.
       // Re-pinned for GH-2023: the tel_marum Sarim table's fourteen Kornet teams stand in two lines of seven (dx 3, dy -10..-4 and 4..10) in place of three clusters at dx 1: the spawn moved and the runtime digest did not. Was 2553856775.
-      ['tel_marum', ['kdf', 'sarim'], 3811230471, 733838646],
+      // Re-pinned for GH-2678 (the lead's D12 ruling, GH-1360 S5b): the tel_marum Sarim table's rear cluster stands half a tile further back (dx -8.5 and -7.5), so the spawn moved and the digest did not. Was 3811230471; put the rear cluster back and it reads back (the pin held on the branch before the move).
+      ['tel_marum', ['kdf', 'sarim'], 1390330631, 733838646],
     ];
     for (const [map, f, hash, digest] of pins) {
       const w = buildMatchWorld(config(map, f));

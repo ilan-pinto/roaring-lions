@@ -92,6 +92,15 @@ export const VERSUS_SARIM: readonly SandboxPlacement[] = [
  * 46.2% and 44.8%. Every offered cell is inside 60/40 on both, so the bound is the D12 band again (`start_layout_s4.test.ts`; the held-out reads are
  * `tel_marum_heldout.test.ts`). It is still a tuned point on a sharp landscape, as `VERSUS_SEATS`' own notes say of the seats: a change to the map, to either force or to
  * the sim's movement re-opens it.
+ *
+ * GH-2678 (GH-1360 S5b, the vehicle-to-infantry gap 1 -> 2; the lead's ruling of 17 Dec, "keep the D12 limit at 0.60, re-author the table as GH-2023 did"): the deeper dress
+ * moved this cell KDF-friendly (kdf/sarim 62.5% over seedOf(0..191), was 54.2%). The rear cluster (the gun trucks, MANPADS teams and rocket batteries) now stands half a tile
+ * further back, dx -8.5 and -7.5 where it stood at -8 and -7; the fourteen Kornet lines and the rifle sections are unmoved (a rifle move read the same, the assembly seats them
+ * from their cluster; the lines moved a tile inward read kdf/sarim 24.0% and a tile outward sarim/kdf 65.6% on seedOf(2000..2191)). It was chosen on the tuning blocks seedOf(2000..), (3000..) and (4000..), 96 to 192 games a
+ * cell, where reads scatter by +-5 points a block and a whole-tile move of the same cluster (dx -9, -8) read sarim/kdf 35.8% on the economy cell of the judging block; a half
+ * tile forward read 62.5% on seedOf(0..191) and 60.1% / 61.1% on the placed cells of the judging block. Judged ONCE on seedOf(75000..75287), 288 games a cell, KDF's share of
+ * the decided games: placed kdf/sarim 57.6%, placed sarim/kdf 50.7%, economy kdf/sarim 50.7%, economy sarim/kdf 47.6%; on the regression block seedOf(0..191): 58.9% and
+ * 55.7%. Every offered cell is inside 60/40, the worst by 1.1 points: it is a tuned point, not a fairness proof.
  */
 export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['sarim_rifles', 2, -12],
@@ -110,16 +119,16 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['atgm_cell', 3, 8],
   ['atgm_cell', 3, 9],
   ['atgm_cell', 3, 10],
-  ['gun_truck', -8, -4],
-  ['manpad_team', -8, -3],
-  ['gun_truck', -8, -2],
-  ['manpad_team', -8, -1],
-  ['gun_truck', -8, 1],
-  ['gun_truck', -8, 2],
-  ['gun_truck', -8, 3],
-  ['gun_truck', -8, 4],
-  ['rocket_battery', -7, -2],
-  ['rocket_battery', -7, 2],
+  ['gun_truck', -8.5, -4],
+  ['manpad_team', -8.5, -3],
+  ['gun_truck', -8.5, -2],
+  ['manpad_team', -8.5, -1],
+  ['gun_truck', -8.5, 1],
+  ['gun_truck', -8.5, 2],
+  ['gun_truck', -8.5, 3],
+  ['gun_truck', -8.5, 4],
+  ['rocket_battery', -7.5, -2],
+  ['rocket_battery', -7.5, 2],
 ];
 
 /** Per-map force tables, keyed by the map's SEAT ENTRY itself (`VERSUS_SEATS`' own object, which `versusAnchors` hands back): the spawner knows its anchors, not

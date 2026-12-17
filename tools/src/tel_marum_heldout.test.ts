@@ -5,6 +5,9 @@
 // table was tuned on, so it could not see that table sit outside 60/40 on fresh seeds (placed KDF-friendly 67.7% on this block). Seeds from HELD_OUT_FROM upward are for
 // JUDGING: do not tune a table on them. A re-tune takes a new block (the next free index above this one) and moves HELD_OUT_FROM.
 //
+// GH-2678 (the vehicle-to-infantry gap 2): the rear cluster moved half a tile back and the block moved to seedOf(75000..75287), the next free index above 74000 (73000 and 74000 judged the GH-2023 table);
+// it was read ONCE there: placed kdf/sarim 57.6%, sarim/kdf 50.7%, economy 50.7% and 47.6%. Seeds from 75000 are for JUDGING: do not tune a table on them.
+//
 // Every offered cell: placed and economy, both spawn orders, 288 games each, the D12 band 0.40-0.60 on KDF's share of the decided games.
 //
 // Falsified: with the table the branch started from (dx 1, three clusters of 5, 4 and 5) the placed kdf/sarim cell reads KDF 67.7% here and the first test goes red (the
@@ -17,7 +20,7 @@ import { versusAnchors } from '../../packages/app/src/net/versus-seats';
 import { play, seedOf } from './backtest/versus-probe';
 
 /** First index (into `seedOf`) of the held-out block. */
-const HELD_OUT_FROM = 73000;
+const HELD_OUT_FROM = 75000;
 const HELD_OUT_SEEDS = 288;
 const BAND_LOW = 0.4;
 const BAND_HIGH = 0.6;

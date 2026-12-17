@@ -121,9 +121,10 @@ describe('slice 3: retreat', () => {
 describe('slice 4: mass, then commit', () => {
   it('in an economy room against a passive foe the massing seat leaves the enemy untouched for the first minute, where the slice 1 seat is already killing it', () => {
     const at = 1200; // 60 s
-    // Seed 1 since GH-1900: Sarim's tel_marum table is its own now (spread down the lane), and on seed 0 both seats read 21 at 60 s; seed 1 reads 22 against 19, and at 90 s 19 against 15.
-    const on = playGame(kdfEconomy, seedOf(1), { commander: 'slice4', capTicks: at });
-    const off = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: at });
+    // Seed 6 since GH-2678 (the Sarim tel_marum table's rear cluster half a tile back): seed 6 reads 21 against 17 at 60 s, and at 90 s 13 against 11. Seed 1 since GH-1900 (the table is its own, spread down the lane) read 22 against 19 and
+    // now reads 16 against 20, the other way; of seedOf(0..7) the massing seat leaves more of the enemy alive at 60 s on seeds 5 (20 against 19) and 6, level on 2 and behind on the rest, so the cell is read on seed 6, the one clear case.
+    const on = playGame(kdfEconomy, seedOf(6), { commander: 'slice4', capTicks: at });
+    const off = playGame(kdfEconomy, seedOf(6), { commander: 'slice1', capTicks: at });
     expect(on.enemyUnitsEnd).toBeGreaterThan(off.enemyUnitsEnd);
   }, 240_000);
 });

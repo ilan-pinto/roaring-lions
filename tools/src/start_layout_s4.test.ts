@@ -271,10 +271,9 @@ describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
   const BAND = 0.6;
   /** GH-2023: the band for the re-authored table's own cell is the D12 band again (the 2 Dec widening to 0.62 is retired; see the header), read over a fixed block. */
   const BAND_LOW = 0.4;
-  // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the deeper dress moves this cell KDF-friendly, as GH-1963 did: kdf/sarim reads 62.5% (120 of 192, was 54.2%) and sarim/kdf 55.7% (was 53.1%), watched with the
-  // constant put back to 1 (54.2% and 53.1% again). BAND_HIGH is 0.63 for this block (the lead's call: GH-1963 widened it to 0.62 the same way and GH-2023 narrowed it again by re-authoring the table),
-  // and the table wants re-reading against the deeper dress; the held-out reads in `tel_marum_heldout.test.ts` still pass.
-  const BAND_HIGH = 0.63;
+  // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved this cell KDF-friendly (kdf/sarim 62.5% over these seeds with the GH-2023 table, was 54.2%), and the lead kept the D12 limit at 0.60 (17 Dec):
+  // `VERSUS_SARIM_TEL_MARUM`'s rear cluster was moved half a tile back instead (GH-2678), and the cell reads 58.9% (kdf/sarim) and 55.7% (sarim/kdf) here, held-out reads in `tel_marum_heldout.test.ts`.
+  const BAND_HIGH = 0.6;
   const TABLE_SEEDS = 192;
   function kdfShare(map: MapId, arrangement: readonly [Faction, Faction], seeds: number = SEEDS): number {
     let kdf = 0;

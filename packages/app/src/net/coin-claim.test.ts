@@ -73,9 +73,10 @@ describe('G-V1: a coin-only account in a versus room', () => {
 
   // Literals recorded by running this same world on origin/dev BEFORE the brigade room was removed (tick 0, then 300 ticks of
   // an idle room): the standard room is the room it was, byte for byte. An oracle takes literals, never the code's own output.
+  // The tel_marum kdf-sarim row was re-pinned for GH-2678 (the Sarim table's rear cluster half a tile back, the lead's D12 ruling on GH-1360 S5b): it was 3811230471 and 1057606393, and reads back with the cluster put back.
   const BEFORE: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], string | undefined, number, number][] = [
     ['tel_marum', ['kdf', 'kdf'], undefined, 2332184991, 546846075],
-    ['tel_marum', ['kdf', 'sarim'], undefined, 3811230471, 1057606393],
+    ['tel_marum', ['kdf', 'sarim'], undefined, 1390330631, 3523988217],
     ['tel_marum', ['sarim', 'kdf'], undefined, 2837525470, 1746508014],
     ['wadi_tarfan', ['kdf', 'kdf'], 'points', 2988762410, 2932931478],
     ['milh_flats', ['kdf', 'kdf'], 'flag', 4135369040, 3795790516],

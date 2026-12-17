@@ -336,7 +336,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was -156441548 (tel_marum) and -849905244 (wadi_tarfan).
     // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7), so the spawn moved and nothing else; with the two rows put back the old value reads back (watched). Was tel_marum 1199068857.
     // Re-pinned for GH-2023: the tel_marum Sarim table's fourteen Kornet teams stand in two lines of seven (dx 3, dy -10..-4 and 4..10) in place of three clusters at dx 1, so the spawn moved and nothing else; wadi_tarfan did not move. Was tel_marum 947148473.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', -837219501], ['wadi_tarfan', -1414091855]] as const;
+    // Re-pinned for GH-2678 (GH-1360 S5b, the lead's D12 ruling): the tel_marum Sarim table's rear cluster stands half a tile further back (dx -8.5 and -7.5 where it stood at -8 and -7), so the spawn moved and nothing else; with the rear cluster put back the old value (-837219501) reads back (the pin held on the branch before the move).
+    const VERSUS_ECONOMY_PINS =[['tel_marum', 1699547987], ['wadi_tarfan', -1414091855]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);
