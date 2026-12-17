@@ -57,20 +57,48 @@ export interface IssueLink {
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const REDACTED = '[redacted]';
-/** One e-mail character, or a whole `[redacted]` (the secrets are replaced first, so an address may already hold one). The
- *  fullwidth and small at signs are at signs here (`AT`), never address characters (GH-2592): a run of them would otherwise
- *  be rescanned to its end once per sign, quadratic. */
-const E = String.raw`(?:\[redacted\]|[^\s@\uFF20\uFE6B<>()[\]])+`;
+/** One e-mail character, or a whole `[redacted]` (the secrets are replaced first, so an address may already hold one). */
+const E = String.raw`(?:\[redacted\]|[^\s@<>()[\]])+`;
 /** GH-2592: a match starts only where a run of e-mail characters starts: at the text's start or after a character `E` does
  *  not take. Without it the engine tried every position of a long run with no address, each to the run's end (quadratic:
  *  8.65 ms for the worst whole link). A match that started inside a run would have started at the run's start anyway (every
- *  character before it is an `E` character), so nothing the pattern took before is lost. A run holding many spelled-out at
- *  signs (`%40` is itself made of `E` characters) is still rescanned once per at sign, as on dev, no worse. */
-const START = String.raw`(?<![^\s@\uFF20\uFE6B<>()[\]])`;
-/** The at sign as written (with a space either side or none), fullwidth or small, percent-encoded once or twice, as an HTML
- *  entity, or spelled out in brackets: `(at)`, `[at]`, `{at}`, `<at>` (GH-2592). */
-const AT = String.raw`(?:[ \t]?[@\uFF20\uFE6B][ \t]?|%(?:25)?40|&#0*64;|&#x0*40;|&commat;|\s*[([{<]\s*at\s*[)\]}>]\s*)`;
-const EMAIL = new RegExp(`${START}${E}${AT}${E}\\.${E}`, 'gi');
+ *  character before it is an `E` character), so nothing the pattern took before is lost. */
+const START = String.raw`(?<![^\s@<>()[\]])`;
+/** GH-2592: every spelling of an at sign but `@` itself: with a space either side, fullwidth or small, percent-encoded once or
+ *  twice, an HTML entity, or bracketed (`(at)`, `[at]`, `{at}`, `<at>`). `addresses` reads each as one `@`. */
+const AT_SPELLED = /[ \t]?(?:[@\uFF20\uFE6B]|%(?:25)?40|&#0*64;|&#x0*40;|&commat;|[([{<][ \t]*at[ \t]*[)\]}>])[ \t]?/gi;
+const EMAIL = new RegExp(`${START}${E}@${E}\\.${E}`, 'g');
+
+/** Every e-mail address in `s` replaced, its at sign spelled any way `AT_SPELLED` knows (GH-2592). The address pattern runs on
+ *  a copy with each spelling made one `@`, and its matches are mapped back to `s`. The pattern is dev's, with `@` alone: run
+ *  on the spellings themselves, whose characters (`%`, `4`, `&`, `{`) are address characters, it rescanned a run once per
+ *  spelling, quadratic (20 KB of `a%40` took 212 ms). On the copy each run is read a bounded number of times: linear. */
+function addresses(s: string): string {
+  let n = '';
+  /** `from[i]`: where the copy's character i starts in `s`; `from[n.length]` is `s.length`. */
+  const from: number[] = [];
+  let last = 0;
+  const copy = (to: number): void => {
+    for (let i = last; i < to; i++) from.push(i);
+    n += s.slice(last, to);
+  };
+  for (const m of s.matchAll(AT_SPELLED)) {
+    copy(m.index);
+    n += '@';
+    from.push(m.index);
+    last = m.index + m[0].length;
+  }
+  copy(s.length);
+  from.push(s.length);
+  let out = '';
+  let kept = 0;
+  for (const m of n.matchAll(EMAIL)) {
+    out += s.slice(kept, from[m.index]) + REDACTED;
+    kept = from[m.index + m[0].length] as number;
+  }
+  return out + s.slice(kept);
+}
+
 /** GH-2592: an address with its at sign dropped or written as the word `at`, recognised by a common mail provider's domain
  *  under a closed list of endings (`danacohen gmail.com`, `dana.cohen at outlook.co.il`, `kimgmail.com`). Both lists are
  *  closed, so an ordinary domain stays, and so does a provider's name in a sentence (`outlook.Overall`). It takes the word
@@ -186,7 +214,7 @@ export function redact(s: string, secrets: (string | null)[]): string {
     if (v === null || v.trim().length < 3) continue;
     out = redactFolded(out.replace(new RegExp(escapeRe(v.trim()), 'gi'), REDACTED), v.trim());
   }
-  return out.replace(EMAIL, REDACTED).replace(DROPPED_AT, REDACTED);
+  return addresses(out).replace(DROPPED_AT, REDACTED);
 }
 
 /** A client value as text: a string as it is, a finite number as its digits, anything else as nothing. */
