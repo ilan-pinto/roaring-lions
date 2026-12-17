@@ -10,7 +10,14 @@ on:
   push:
     # main is production (each push deploys); dev is where every PR lands (lead, 17 Nov 2026).
     branches: [main, dev]
+  # GH-2546 round 2: `ready_for_review` is added to the default three, so a draft PR runs the full suite the moment it is
+  # marked ready. While it is a draft, every slice is skipped and every required check still reports, so none sits missing:
+  # `gates` and `visual` RED on purpose with a "draft" summary, `memory` and the three determinism legs green with every step
+  # skipped. Red, because the ready run shares the draft run's head sha and its `gates` and `visual` checks appear only when
+  # they are scheduled (~30 min in): a green draft check would stand in for them until then, and again if the draft run were
+  # re-run (its payload still says draft). A draft cannot merge, so the red costs nothing. Pinned by tools/src/ci/draft-skip.test.ts.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   # The dev nightly (dev-nightly.yml) dispatches this whole suite on dev each night; its verdict goes to GH-1378. A
   # dispatched dev run shares the `dev-push` concurrency group below, so a newer dev push supersedes it (the verdict
   # then says so): only dev's tip needs a full run. `version` stays main-push only.
@@ -36,27 +43,62 @@ concurrency:
 jobs:
   # `gates` was ONE job of 91 min (run 45558010457, 25 Nov: pnpm test 40.8, pnpm playtest 25.1, validate:meshes 12.7,
   # snapshot:witness 3.2, pnpm balance 3.1, audio 2.3, lint 0.9, typecheck 1.3, setup+pip+install ~1.5, the rest under 1 each).
-  # It is now six parallel slices and an aggregate. The aggregate keeps the name `gates` because that name is a REQUIRED status
+  # It is now parallel slices and an aggregate (five slices since GH-2546 round 2 merged three of them into gates-core). The aggregate keeps the name `gates` because that name is a REQUIRED status
   # check in the `dev` ruleset, and `version` needs it. Runner-minutes go UP (every slice pays its own checkout, install and
   # cache restore, ~3.5 min), wall time goes DOWN to the longest slice (playtest, ~29 min). Every slice that needs Node runs
   # the same setup steps verbatim; there is no composite action, so the pinned SHAs stay greppable here.
   # Pinned by tools/src/ci/gates-aggregate.test.ts (the `needs` list) and tools/src/ci/job-timeouts.test.ts (floors).
-  gates-static:
+  # GH-2546 round 2: gates-static, gates-audio and gates-sim were three jobs, each paying ~3.5 min of checkout and setup for
+  # 2 to 10 min of work. They are one job now. None of the three names is a required check (`gates` is, and it needs this
+  # job). The job runs three parts in order: static, audio, sim. A later part's steps run even when an earlier part failed
+  # (`!cancelled()`), so one red part does not hide the others; the step names say which part a red step belongs to.
+  #   - static runs on every run;
+  #   - audio skips on a pull request whose `runtime` output is 'false' (docs, factory and CI tooling only: GH-2546 cut 3);
+  #   - sim skips on a pull request whose `simgates` output is 'false' (nothing the balance, witness and tick-cost gates
+  #     read; see the `changes` job).
+  # A draft pull request skips the whole job, and `gates` reports for it. Full checkout: the static part reads art/
+  # (encode:meshes --check, the provenance register) and docs/ (the register itself).
+  gates-core:
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
-    # slowest ~13 min (setup 3.5, lint 0.9, typecheck 1.3, validators, build, bundle, twin check); floor 17, ~1.5x
-    timeout-minutes: 20
+    # static ~13 (setup 3.5 included) + audio ~2.5 healthy, ~10.5 on a slow mirror (26 Nov) + sim ~9.5; worst ~33, floor 42
+    timeout-minutes: 50
+    env:
+      RUN_AUDIO: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
+      RUN_SIM: ${{ github.event_name != 'pull_request' || needs.changes.outputs.simgates != 'false' }}
     steps:
+      - name: Which parts run?
+        shell: bash
+        run: |
+          echo "gates-core: static runs; audio ${RUN_AUDIO} (runtime: ${{ needs.changes.outputs.runtime || 'not filtered' }}); sim ${RUN_SIM} (simgates: ${{ needs.changes.outputs.simgates || 'not filtered' }})"
+          for part in audio sim; do
+            if [ "$part" = audio ]; then run="$RUN_AUDIO"; else run="$RUN_SIM"; fi
+            if [ "$run" != "true" ]; then
+              echo "::notice title=gates-core: ${part} part skipped::this pull request changes no path the ${part} part reads (the changes job's filter)"
+              {
+                echo "### gates-core: ${part} part skipped"
+                echo ""
+                echo "Skipped: this pull request changes no path the ${part} part reads (the \`changes\` job's filter). The static part ran."
+                echo "Every push to dev and main, and every dispatch, runs all three parts."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
+      # GH-2546 round 2: pip's download cache, keyed by the requirements file, so numpy and pillow are not fetched every run.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install numpy==2.5.4 pillow==12.3.0
+          cache: pip
+          cache-dependency-path: tools/ci/requirements-ci.txt
+      - run: pip install -r tools/ci/requirements-ci.txt
       - run: pnpm install --frozen-lockfile
+      # ---- static part ----
       # Shipped (non-dev) dependencies only: a high or critical advisory in
       # what reaches the player fails the build. Dev tooling is left to
       # Dependabot, so a build-time advisory never blocks a game fix.
@@ -86,6 +128,10 @@ jobs:
       # lists what a commercial build would leave out and removes nothing); this
       # is its unit test, fixtures as literals, so the rule cannot drift unseen.
       - run: python3 tools/test_commercial_asset_cut.py
+      # GH-2449: the art exporters read their git-ignored .blend sources from
+      # RL_BLEND_SOURCE_ROOT (else this checkout), never a home directory; the
+      # test also scans every tracked tools/**/*.py for a home-path literal.
+      - run: python3 tools/test_blend_source_root.py
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is
@@ -112,6 +158,173 @@ jobs:
       - run: pnpm build
       # GH-943 P0: three.core shared, three/webgpu lazy, main chunk clean and under its ceiling.
       - run: pnpm --filter @lions/tools webgpu:bundle
+      # ---- audio part (skips on a pull request whose `runtime` output is 'false') ----
+      # Key the browser and package caches by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.) The month keys the ffmpeg packages below.
+      - name: Runner Ubuntu release (Playwright and ffmpeg cache keys)
+        if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
+        id: osrel
+        run: . /etc/os-release && { echo "id=${ID}${VERSION_ID}"; echo "month=$(date -u +%Y-%m)"; } >> "$GITHUB_OUTPUT"
+      # GH-2546 round 2: the .deb files of the ffmpeg install, kept for a month per Ubuntu release, so the next run does not
+      # fetch ~66 MB from a mirror that has been slow (GH-1988). They are only ever OFFERED to apt: the install step below is
+      # unchanged and still runs `apt-get update` and `apt-get install`, which takes a cached file only when its version and
+      # hash match the index, and downloads anything else. A cache that is empty, stale or missing costs a download, never
+      # a wrong package. Restored from the newest earlier key on a miss, then saved (with what that install fetched) under the new one.
+      - name: Cache the ffmpeg packages (audio gate)
+        if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
+        id: ffmpegdebs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/ffmpeg-debs
+          key: ffmpeg-debs-${{ steps.osrel.outputs.id }}-${{ steps.osrel.outputs.month }}
+          restore-keys: ffmpeg-debs-${{ steps.osrel.outputs.id }}-
+      - name: Offer the cached ffmpeg packages to apt
+        if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
+        shell: bash
+        # Run with stubs by tools/src/ci/setup-caches.test.ts (RL_APT_ARCHIVES there; apt's own archive here).
+        run: |
+          ARCHIVES="${RL_APT_ARCHIVES:-/var/cache/apt/archives}"
+          if compgen -G "$HOME/ffmpeg-debs/*.deb" > /dev/null; then
+            sudo cp "$HOME"/ffmpeg-debs/*.deb "$ARCHIVES/"
+            echo "offered $(ls "$HOME"/ffmpeg-debs/*.deb | wc -l) cached packages to apt"
+          else
+            echo "no cached ffmpeg packages: apt downloads them"
+          fi
+      # Polish pass F, A11: the audio gate decodes every ambience bed (both
+      # encodings) and measures its loop length, channels, true peak,
+      # loudness as heard and seam, and re-measures the theme's true peak --
+      # all through ffmpeg/ffprobe, which ubuntu-latest does not ship. Without
+      # this step every one of those checks is a named skip on CI.
+      # Bounded and retried. apt retries a FAILED fetch itself (Acquire::Retries) and drops a STALLED one (http Timeout), but a SLOW
+      # mirror is neither: on 1-2 Dec (GH-1988, PRs 1961 and 1945) the runner's regional mirror served ffmpeg at 105 kB/s and the
+      # first try ran 10.5 min into the old 11-minute step limit. So each apt-get call has its own deadline (a healthy update is ~1 s,
+      # an install ~30 s), ON apt-get itself with a kill-after: PR 1993's first CI run wrapped `sudo sh -c` instead, the signal killed
+      # the wrapper, and the orphaned apt-get held the dpkg lock through every retry. apt also waits for a lock a dying holder still
+      # has (DPkg::Lock::Timeout, inside each deadline). A retry goes to ANOTHER mirror (the runner reads its mirror list from /etc/apt/apt-mirrors.txt, `mirror+file:`; apt
+      # falls back through it only on failure, never for speed) after a growing backoff. A half-configured package is repaired
+      # between tries. The step then checks that ffmpeg AND ffprobe run, and fails loudly if they do not: the audio gate's
+      # checks would otherwise each be a named skip. `-q`, not `-qq`, so "Fetched N MB in T s" says whether it was the mirror.
+      # Run for real, stubbed only at apt, by tools/src/ci/ffmpeg-step.test.ts.
+      - name: Install ffmpeg (audio gate)
+        if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
+        timeout-minutes: 12
+        run: |
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60"
+          MIRROR_LIST="${RL_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
+          NEXT_MIRRORS=(http://archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/)
+          TRIES=3
+          for i in $(seq 1 $TRIES); do
+            if sudo timeout -k 10 30 apt-get update -q $APT_OPTS && sudo timeout -k 10 150 apt-get install -y -q --no-install-recommends $APT_OPTS ffmpeg; then
+              break
+            fi
+            echo "ffmpeg install failed or ran past its deadline (try $i of $TRIES)"
+            sudo dpkg --configure -a || true
+            if [ "$i" -lt "$TRIES" ]; then
+              mirror="${NEXT_MIRRORS[$((i - 1))]}"
+              echo "switching the Ubuntu mirror to $mirror and retrying in $((15 * i)) s"
+              printf '%s\tpriority:1\n' "$mirror" | sudo tee "$MIRROR_LIST" > /dev/null
+              sleep $((15 * i))
+            fi
+          done
+          if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null && ffmpeg -version > /dev/null && ffprobe -version > /dev/null; then
+            v="$(ffmpeg -version)"
+            echo "installed: ${v%%$'\n'*}"
+            exit 0
+          fi
+          echo "::error::ffmpeg and ffprobe are not both installed after $TRIES tries: the audio gate cannot measure anything"
+          exit 1
+      - name: Keep the ffmpeg packages for the cache
+        if: ${{ !cancelled() && env.RUN_AUDIO == 'true' && steps.ffmpegdebs.outputs.cache-hit != 'true' }}
+        shell: bash
+        # Run with stubs by tools/src/ci/setup-caches.test.ts, as the step above is.
+        run: |
+          ARCHIVES="${RL_APT_ARCHIVES:-/var/cache/apt/archives}"
+          mkdir -p "$HOME/ffmpeg-debs"
+          rm -f "$HOME"/ffmpeg-debs/*.deb
+          if compgen -G "$ARCHIVES/*.deb" > /dev/null; then cp "$ARCHIVES"/*.deb "$HOME/ffmpeg-debs/"; fi
+          echo "kept $(find "$HOME/ffmpeg-debs" -name '*.deb' | wc -l) packages for the cache"
+      - if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
+        run: pnpm validate:audio
+      # AU-4's rendered mix check (tools/src/audio/mix-check.ts): scripted
+      # scenes through the shipped mixer in a headless Chromium's
+      # OfflineAudioContext, measured with the ffmpeg installed above. Offline
+      # rendering needs no GPU; the check itself is ~16 s locally. (The browser cache key's Ubuntu release is the
+      # `osrel` step at the top of this part.)
+      - name: Cache Playwright browsers (mix check)
+        if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright Chromium (mix check)
+        if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
+        # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
+        # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        run: |
+          # GH-2546 round 2: `--with-deps` runs apt-get update and apt-get install on every run (0.3 to 1.1 min), even when the
+          # image already has every package. `install-deps --dry-run` simulates that same install (`apt-get install -s` over the
+          # same package list) and exits non-zero when any package is missing or the simulation itself fails; only then does this
+          # step pay for apt. Run with stubs by tools/src/ci/playwright-install-step.test.ts.
+          deps=--with-deps
+          if pnpm --filter @lions/tools exec playwright install-deps --dry-run chromium; then
+            deps=
+            echo "every system package these browsers need is installed: no apt"
+          fi
+          for i in 1 2 3; do
+            pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
+            echo "playwright install failed (try $i of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
+      - if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
+        run: pnpm audio:mix
+      # ---- sim part (skips on a pull request whose `simgates` output is 'false') ----
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: python tools/validate_balance.py --units data/units
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382
+      # Brigade economy Task 5: the same cost-curve check, run again against every
+      # KDF unit patched to its own maximum tiers (tools/validate_balance.py's
+      # `--max-tier`), cost bumped by `--upgrade-cost-factor K` * that unit's own
+      # total tier price. K = 0.02 is the analyst's fitted value
+      # (docs/campaign/economy/upgrades.md section 5), passed on the command line
+      # rather than defaulted inside the script -- see that file's own docstring
+      # for why the two invocations answer different questions and neither
+      # replaces the other.
+      # GH-1384: a branched tier needs a pick, so each max-tier line runs once per uniform
+      # branch vector (`--branch=1`, `--branch=2`); without one the pass refuses (exit 2).
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=1
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=2
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=1
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=2
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: pnpm balance
+      # The full snapshot witness (tools/src/net/snapshot-witness.ts, net sim snapshot S1): restore a
+      # fresh world from a snapshot at ~25 cut ticks of every versus world and demand the same
+      # hash, the same canonical encoding and the same runtime data 1,200 ticks on; the coverage
+      # census (a state row no world ever moved must carry a reason); and with --self-check the
+      # three mutations that must turn it red. No browser, no GPU: sim only.
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: pnpm snapshot:witness -- --self-check
+      # The sim tick-cost gate (tools/src/perf/three-units.ts's Node-CLI half):
+      # no browser/GPU involved, so it can run headless here exactly like `pnpm balance`
+      # above it. Fails the build if sim.tick() cost regresses past a generous budget at
+      # 65/150/300/400 units -- see that file's Node-CLI section for what this does and
+      # does not cover (render cost stays a manual browser gate).
+      - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
+        run: pnpm perf:units
+      # ---- twin check (last: its GH-1939 fallback checks out the PR head, which must not change what the audio and sim parts test) ----
+      # GH-2546 round 2: in its own job (gates-static) it ran only when every earlier step had passed; now it runs unless the run was
+      # cancelled, like the two parts above it, so one red step does not hide its verdict either.
       # GH-943 P1: the same-PR rule. A PR that changes a legacy GLSL file whose node twin exists (TWINS, tools/webgpu_ratchet.mjs) must
       # change the twin too. The checker diffs against merge-base(PR base, HEAD), NOT the base tip: the base may have moved a twin file after the
       # branch was cut, and a tip diff would charge that to every older branch. A merge-base needs history on both sides, so deepen until found.
@@ -122,7 +335,7 @@ jobs:
       # step then falls back to the PR head, refs/pull/<n>/head, and checks it out). On a pull_request GitHub runs THIS file as the PR's merge ref has it, so a PR that edits
       # this step is checked by its own edit.
       - name: Twin check (same-PR rule)
-        if: github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -158,6 +371,36 @@ jobs:
             exit 1
           fi
           pnpm --filter @lions/tools exec tsx src/ci/twin-check.ts --base="${base}"
+      # GH-2278 (PR 2214's review, F2): packages/sim/src/sim-epoch.ts's history is append-only. tools/src/ci/epoch-history-check.ts compares
+      # its `// History.` words with merge-base(PR base, HEAD), which the twin check above has already fetched, and fails when a word the
+      # base has was changed, moved or removed; appended text and re-wrapped lines pass (GH-2570). Not limited to pull requests on purpose: on a push there is no base, and the
+      # step says so in a notice rather than passing silently. Tested by tools/src/ci/epoch-history-check.test.ts, on a real git repository.
+      # GH-2570: it runs the BASE's copy of the checker, never the workspace's. When dev moves during the run the GH-1939 fallback checks
+      # out the PR head, and a branch cut before PR 2319 has no checker in its tree (ERR_MODULE_NOT_FOUND took nine approved PRs red); a
+      # branch could also weaken its own copy. The copy is written beside the original so its own REPO_ROOT (three levels up) still holds,
+      # and the checker imports only node: modules (pinned by its test), so the one file runs alone. A base with no checker yet (main
+      # before the promotion that brings it) falls back to the workspace copy, out loud; with neither, a notice and nothing to check.
+      - name: Epoch history (append-only)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          checker=tools/src/ci/epoch-history-check.ts
+          copy=tools/src/ci/.epoch-history-check.run.ts
+          trap 'rm -f "$copy"' EXIT
+          mkdir -p "$(dirname "$copy")"
+          base="${BASE_REF:+origin/${BASE_REF}}"
+          if [ -n "$base" ] && git cat-file -e "${base}:${checker}" 2>/dev/null; then
+            git show "${base}:${checker}" > "$copy"
+            echo "[epoch-history] running the checker from ${base}"
+          elif [ -f "$checker" ]; then
+            [ -n "$base" ] && echo "::notice::epoch history: ${base} has no ${checker} yet, so this pull request's own copy runs"
+            cp "$checker" "$copy"
+            echo "[epoch-history] running the checker from the workspace"
+          else
+            echo "::notice::epoch history check skipped: neither ${base:-the base} nor this tree has ${checker}, so there is nothing to check with"
+            exit 0
+          fi
+          pnpm --filter @lions/tools exec tsx src/ci/.epoch-history-check.run.ts --base="$base"
 
   # `pnpm test`, split by vitest's own --shard over the file list. N is the length of the matrix list below (and nothing
   # else: the shard spec reads `strategy.job-total`). To compare N=3/4/6, change only that list and compare the slowest
@@ -167,6 +410,8 @@ jobs:
   # quietly ran nothing cannot be hidden by the matrix reporting success.
   gates-test:
     name: gates-test (${{ matrix.shard }}/${{ strategy.job-total }})
+    # GH-2546 round 2: a draft PR skips the shards; `gates` reports for it.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     # slowest leg ~16 min (setup 3.5 + ~10 min of tests, uneven shards); floor 20, ~1.5x. 40 since GH-2032: a belt over the
     # gates-heldout split below, so the next heavy file costs minutes, not a cancelled leg (shard 2 hit 25 at 24 min of tests).
@@ -182,10 +427,13 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # GH-2546 round 2: pip's download cache, keyed by tools/ci/requirements-ci.txt (four shards paid ~0.4 min each for it).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install numpy==2.5.4 pillow==12.3.0
+          cache: pip
+          cache-dependency-path: tools/ci/requirements-ci.txt
+      - run: pip install -r tools/ci/requirements-ci.txt
       - run: pnpm install --frozen-lockfile
       # GH-2032: the held-out versus gate (1,152 games, ~15 min) runs in its own job, gates-heldout, not in a shard.
       # tools/src/ci/gates-aggregate.test.ts pins every --exclude here to a job that runs that file.
@@ -204,36 +452,101 @@ jobs:
   # only when it finishes), so it runs here, in parallel with the shards, and still gates every PR through `gates`.
   # vitest exits 1 on "No test files found", so a renamed file fails here rather than passing on nothing.
   gates-heldout:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    # GH-2546 round 2: a draft PR skips the whole job; `gates` reports for it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     # ~15 min of games + ~3 min setup; floor 18, ~1.4x
     timeout-minutes: 25
+    # GH-2546 round 2: the finer `heldout` filter (the sim, the data, the versus code it imports), not `runtime`.
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.heldout != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "gates-heldout: runs (${{ github.event_name }}, heldout paths changed: ${{ needs.changes.outputs.heldout || 'not filtered' }})"
+          else
+            echo "::notice title=gates-heldout skipped::this pull request changes no path this job reads (the changes job's heldout filter)"
+            {
+              echo "### gates-heldout: skipped"
+              echo ""
+              echo "Skipped: this pull request changes no path the held-out gate reads (the \`changes\` job's \`heldout\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # GH-2546 round 2: a sparse checkout without art/ (872 MB) and docs/ (327 MB), keeping the two staged-content folders
+      # under docs/campaign. This job reads neither (tools/src/ci/sparse-checkout.test.ts lists what it does read), and a
+      # sparse checkout fetches only the blobs it checks out (actions/checkout adds `--filter=blob:none`): 264 MB of 1.46 GB.
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/art/
+            !/docs/
+            /docs/campaign/special_units/
+            /docs/campaign/staged_maps/
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       - name: Tel Marum held-out gate
+        if: env.RUN_SLOW == 'true'
         run: pnpm exec vitest run tools/src/tel_marum_heldout.test.ts --reporter=default
 
   gates-meshes:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    # GH-2546 round 2: a draft PR skips the whole job; `gates` reports for it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     # slowest ~17 min (setup 3.5, validate:meshes 12.7 with Blender from cache); floor 22, ~1.6x
     timeout-minutes: 28
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "gates-meshes: runs (${{ github.event_name }}, runtime paths changed: ${{ needs.changes.outputs.runtime || 'not filtered' }})"
+          else
+            echo "::notice title=gates-meshes skipped::this pull request changes no path this job reads (the changes job's runtime filter)"
+            {
+              echo "### gates-meshes: skipped"
+              echo ""
+              echo "Skipped: this pull request changes only docs, factory or CI tooling, or other workflows (the \`changes\` job's \`runtime\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install numpy==2.5.4 pillow==12.3.0
-      - run: pnpm install --frozen-lockfile
+          cache: pip
+          cache-dependency-path: tools/ci/requirements-ci.txt
+      - if: env.RUN_SLOW == 'true'
+        run: pip install -r tools/ci/requirements-ci.txt
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is
@@ -241,7 +554,8 @@ jobs:
       # that silently does not draw. `--check` writes nothing; it compares a
       # content hash of each source against `assets/meshes/manifest.json` and
       # fails naming the files, in both directions.
-      - run: pnpm encode:meshes -- --check
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm encode:meshes -- --check
       # Phase G (docs/superpowers/specs/2026-08-26-three-renderer-design.md):
       # tools/validate_mesh_assets.py renders every mesh headlessly
       # (tools/render_mesh_gate.py, inside this Blender) at the locked dimetric
@@ -257,11 +571,13 @@ jobs:
       # mirrored file that is not byte-identical is rejected. 14 Nov: three PRs
       # red on `curl: (22) ... 403` from download.blender.org, no code at fault.
       - name: Cache Blender archive (mesh gate)
+        if: env.RUN_SLOW == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/blender-cache
           key: blender-5.2.0-linux-x64-96f6c181a30f
       - name: Install Blender (mesh gate)
+        if: env.RUN_SLOW == 'true'
         run: |
           set -u
           ARCHIVE="$HOME/blender-cache/blender-5.2.0-linux-x64.tar.xz"
@@ -299,159 +615,57 @@ jobs:
           sudo mkdir -p /opt/blender
           sudo tar -xf "$ARCHIVE" -C /opt/blender --strip-components=1
           echo "/opt/blender" >> "$GITHUB_PATH"
-      - run: pnpm validate:meshes
-
-  gates-audio:
-    runs-on: ubuntu-latest
-    # A healthy run is ~6 min (setup 3.5, ffmpeg 0.5, validate:audio 1.2, Playwright + audio:mix 0.6). The slowest seen is a slow
-    # Ubuntu mirror (26 Nov, PR 1815): ffmpeg alone took 9 min and the job hit its old 12 and was cancelled, which turned `gates`
-    # red and stopped every merge. Measured floor 14 (job-timeouts.test.ts); 20 is the hang guard over it.
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: pip install numpy==2.5.4 pillow==12.3.0
-      - run: pnpm install --frozen-lockfile
-      # Polish pass F, A11: the audio gate decodes every ambience bed (both
-      # encodings) and measures its loop length, channels, true peak,
-      # loudness as heard and seam, and re-measures the theme's true peak --
-      # all through ffmpeg/ffprobe, which ubuntu-latest does not ship. Without
-      # this step every one of those checks is a named skip on CI.
-      # Bounded and retried. apt retries a FAILED fetch itself (Acquire::Retries) and drops a STALLED one (http Timeout), but a SLOW
-      # mirror is neither: on 1-2 Dec (GH-1988, PRs 1961 and 1945) the runner's regional mirror served ffmpeg at 105 kB/s and the
-      # first try ran 10.5 min into the old 11-minute step limit. So each apt-get call has its own deadline (a healthy update is ~1 s,
-      # an install ~30 s), ON apt-get itself with a kill-after: PR 1993's first CI run wrapped `sudo sh -c` instead, the signal killed
-      # the wrapper, and the orphaned apt-get held the dpkg lock through every retry. apt also waits for a lock a dying holder still
-      # has (DPkg::Lock::Timeout, inside each deadline). A retry goes to ANOTHER mirror (the runner reads its mirror list from /etc/apt/apt-mirrors.txt, `mirror+file:`; apt
-      # falls back through it only on failure, never for speed) after a growing backoff. A half-configured package is repaired
-      # between tries. The step then checks that ffmpeg AND ffprobe run, and fails loudly if they do not: the audio gate's
-      # checks would otherwise each be a named skip. `-q`, not `-qq`, so "Fetched N MB in T s" says whether it was the mirror.
-      # Run for real, stubbed only at apt, by tools/src/ci/ffmpeg-step.test.ts.
-      - name: Install ffmpeg (audio gate)
-        timeout-minutes: 12
-        run: |
-          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60"
-          MIRROR_LIST="${RL_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
-          NEXT_MIRRORS=(http://archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/)
-          TRIES=3
-          for i in $(seq 1 $TRIES); do
-            if sudo timeout -k 10 30 apt-get update -q $APT_OPTS && sudo timeout -k 10 150 apt-get install -y -q --no-install-recommends $APT_OPTS ffmpeg; then
-              break
-            fi
-            echo "ffmpeg install failed or ran past its deadline (try $i of $TRIES)"
-            sudo dpkg --configure -a || true
-            if [ "$i" -lt "$TRIES" ]; then
-              mirror="${NEXT_MIRRORS[$((i - 1))]}"
-              echo "switching the Ubuntu mirror to $mirror and retrying in $((15 * i)) s"
-              printf '%s\tpriority:1\n' "$mirror" | sudo tee "$MIRROR_LIST" > /dev/null
-              sleep $((15 * i))
-            fi
-          done
-          if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null && ffmpeg -version > /dev/null && ffprobe -version > /dev/null; then
-            v="$(ffmpeg -version)"
-            echo "installed: ${v%%$'\n'*}"
-            exit 0
-          fi
-          echo "::error::ffmpeg and ffprobe are not both installed after $TRIES tries: the audio gate cannot measure anything"
-          exit 1
-      - run: pnpm validate:audio
-      # AU-4's rendered mix check (tools/src/audio/mix-check.ts): scripted
-      # scenes through the shipped mixer in a headless Chromium's
-      # OfflineAudioContext, measured with the ffmpeg installed above. Offline
-      # rendering needs no GPU; the check itself is ~16 s locally.
-      # Key the browser cache by Ubuntu release as well as runner.os (which is only
-      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
-      # restored onto 26.04, `playwright install` found the directory and fetched
-      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
-      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
-      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
-      # env context, hence the os-release read.)
-      - name: Runner Ubuntu release (Playwright cache key)
-        id: osrel
-        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers (mix check)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install Playwright Chromium (mix check)
-        # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
-        # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
-        run: |
-          for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
-            echo "playwright install failed (try $i of 3); retrying in 30 s"
-            sleep 30
-          done
-          exit 1
-      - run: pnpm audio:mix
-
-  gates-sim:
-    runs-on: ubuntu-latest
-    # slowest ~13 min (setup 3.5, balance 3.1, snapshot:witness 3.2, perf:units + six validate_balance.py under 1 each); floor 17, ~1.5x
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: pip install numpy==2.5.4 pillow==12.3.0
-      - run: pnpm install --frozen-lockfile
-      - run: python tools/validate_balance.py --units data/units
-      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382
-      # Brigade economy Task 5: the same cost-curve check, run again against every
-      # KDF unit patched to its own maximum tiers (tools/validate_balance.py's
-      # `--max-tier`), cost bumped by `--upgrade-cost-factor K` * that unit's own
-      # total tier price. K = 0.02 is the analyst's fitted value
-      # (docs/campaign/economy/upgrades.md section 5), passed on the command line
-      # rather than defaulted inside the script -- see that file's own docstring
-      # for why the two invocations answer different questions and neither
-      # replaces the other.
-      # GH-1384: a branched tier needs a pick, so each max-tier line runs once per uniform
-      # branch vector (`--branch=1`, `--branch=2`); without one the pass refuses (exit 2).
-      - run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=1
-      - run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=2
-      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=1
-      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=2
-      - run: pnpm balance
-      # The full snapshot witness (tools/src/net/snapshot-witness.ts, net sim snapshot S1): restore a
-      # fresh world from a snapshot at ~25 cut ticks of every versus world and demand the same
-      # hash, the same canonical encoding and the same runtime data 1,200 ticks on; the coverage
-      # census (a state row no world ever moved must carry a reason); and with --self-check the
-      # three mutations that must turn it red. No browser, no GPU: sim only.
-      - run: pnpm snapshot:witness -- --self-check
-      # The sim tick-cost gate (tools/src/perf/three-units.ts's Node-CLI half):
-      # no browser/GPU involved, so it can run headless here exactly like `pnpm balance`
-      # above it. Fails the build if sim.tick() cost regresses past a generous budget at
-      # 65/150/300/400 units -- see that file's Node-CLI section for what this does and
-      # does not cover (render cost stays a manual browser gate).
-      - run: pnpm perf:units
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm validate:meshes
 
   # Its own slice: at ~25 min it is the longest single step and the critical path of the whole run.
   gates-playtest:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    # GH-2546 round 2: a draft PR skips the whole job; `gates` reports for it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     # slowest ~29 min (setup 3 without Python, playtest 25.1); floor 37, ~1.5x
     timeout-minutes: 45
+    env:
+      RUN_SLOW: ${{ github.event_name != 'pull_request' || needs.changes.outputs.runtime != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "gates-playtest: runs (${{ github.event_name }}, runtime paths changed: ${{ needs.changes.outputs.runtime || 'not filtered' }})"
+          else
+            echo "::notice title=gates-playtest skipped::this pull request changes no path this job reads (the changes job's runtime filter)"
+            {
+              echo "### gates-playtest: skipped"
+              echo ""
+              echo "Skipped: this pull request changes only docs, factory or CI tooling, or other workflows (the \`changes\` job's \`runtime\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # GH-2546 round 2: a sparse checkout without art/ (872 MB) and docs/ (327 MB), keeping the two staged-content folders
+      # under docs/campaign. This job reads neither (tools/src/ci/sparse-checkout.test.ts lists what it does read), and a
+      # sparse checkout fetches only the blobs it checks out (actions/checkout adds `--filter=blob:none`): 264 MB of 1.46 GB.
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/art/
+            !/docs/
+            /docs/campaign/special_units/
+            /docs/campaign/staged_maps/
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       # Headless mission playtests (tools/src/backtest/playtest.ts): each Beit Sahwan/
       # Wadi Halam mission must be winnable by a sensible scripted plan inside its time
       # budget. This was a manual `npx tsx` script, wired into neither `pnpm test` nor
@@ -461,13 +675,14 @@ jobs:
       # involved and it finishes in ~3s, so -- unlike the golden-diff gate in its own
       # workflow -- it costs nothing to run on every push rather than being gated
       # behind a schedule or a label.
-      - run: pnpm playtest
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm playtest
 
   # The REQUIRED check. Its name is a ruleset literal: do not rename it. It fails unless every slice succeeded
   # (a skipped, cancelled or failed slice is red) and every test shard reports a non-zero file count
   # (tools/ci/gates-aggregate.mjs, tested by tools/src/ci/gates-aggregate.test.ts, whose pin also holds this `needs` list).
   gates:
-    needs: [gates-static, gates-test, gates-heldout, gates-meshes, gates-audio, gates-sim, gates-playtest]
+    needs: [gates-core, gates-test, gates-heldout, gates-meshes, gates-playtest]
     # GH-2108: a dev push run that a newer push cancels must leave the `dev-push` group at once. The group is held until the run COMPLETES, and an
     # `if: always()` job still runs after a cancel, so this aggregate waited for a runner behind the PR jobs (an hour or two on 6 Dec) while the next dev run sat
     # pending. On a dev run (push or the nightly's dispatch) a cancel now ends it here, with this job cancelled in 0 s. A PULL REQUEST and a main push keep
@@ -490,7 +705,8 @@ jobs:
       - name: Aggregate
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: node tools/ci/gates-aggregate.mjs check --counts-dir=shard-counts
+        # GH-2546 round 2: on a draft PR every slice is skipped by design, and `--draft=true` reports that as RED (see `on:`).
+        run: node tools/ci/gates-aggregate.mjs check --counts-dir=shard-counts --draft=${{ github.event.pull_request.draft == true }}
 
 
   # The visual regression gate: three.js against a committed three.js baseline
@@ -513,12 +729,20 @@ jobs:
   # can all change what is on screen without touching packages/render, and a
   # path list that has to enumerate them is a list that goes stale silently --
   # the SPRITE_MAP failure mode this repo already knows.
+  # GH-2546 round 3 (the lead, 16 Dec, replacing "visual on every PR"): a pull request runs the three slices only when it
+  # changes something that can change a frame. The list goes stale toward RUNNING, never toward skipping: the `changes`
+  # job lists what is SAFE (docs, agent and workflow config, tools/ outside its frame paths, the Worker), and any path
+  # it does not name runs them. A push to main or dev and the nightly's dispatch still run the full set.
   # The visual gate, split (25 Nov): one 63-min job (run 45558010457: golden-baseline 19.2, ui:routes 21.5, ui:shots 19,
   # net:engines 1.5, setup ~1.5) is now parallel slices behind the `visual` aggregate below. Each scene shard captures its
   # group of tools/ci/visual-shards.json under the SAME job definition (one matrix: same runner image, Playwright, port,
   # viewport and freeze), and diffs it against the same committed baseline. The bless workflow is untouched: it still
   # captures every scenario, three runs byte-identical.
   visual-scenes:
+    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. Round 3 (the lead, 16 Dec): so does a ready PR that
+    # changes nothing that can draw (the `visual` output of `changes`); `!cancelled()`, so a failed `changes` (an empty output) runs it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false') }}
     runs-on: ubuntu-latest
     # golden-baseline 19.2 / 2 shards ~9.6 + gate start-up and screens ~1 + setup ~1.5 on run 45558010457; at the slowest healthy
     # run's scale (93/63) ~17; floor 22 (job-timeouts.test.ts)
@@ -557,8 +781,17 @@ jobs:
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
+          # GH-2546 round 2: `--with-deps` runs apt-get update and apt-get install on every run (0.3 to 1.1 min), even when the
+          # image already has every package. `install-deps --dry-run` simulates that same install (`apt-get install -s` over the
+          # same package list) and exits non-zero when any package is missing or the simulation itself fails; only then does this
+          # step pay for apt. Run with stubs by tools/src/ci/playwright-install-step.test.ts.
+          deps=--with-deps
+          if pnpm --filter @lions/tools exec playwright install-deps --dry-run chromium; then
+            deps=
+            echo "every system package these browsers need is installed: no apt"
+          fi
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -649,8 +882,14 @@ jobs:
       # checks; this one is a convenience. Kept three days, not fourteen, to
       # stay inside the private-repository quota: a triager reads a failed
       # run's diff the day it fails.
+      #
+      # GH-2546 (storage): on a pull request it uploads only when a step
+      # failed (455 of these held 45 GB). A green PR's frames are not kept:
+      # re-capture on the branch (`pnpm golden-baseline` with `--out-dir`),
+      # or read a dev or nightly run, which still uploads every time, so
+      # `combat`'s frame stays reachable there.
       - name: Upload captures and diffs
-        if: always()
+        if: ${{ always() && (failure() || github.event_name != 'pull_request') }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -660,6 +899,10 @@ jobs:
           retention-days: 3
 
   visual-engines:
+    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. Round 3 (the lead, 16 Dec): so does a ready PR that
+    # changes nothing that can draw (the `visual` output of `changes`); `!cancelled()`, so a failed `changes` (an empty output) runs it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false') }}
     runs-on: ubuntu-latest
     # measured 8.6 on its first run (45665337206; the one-job estimate was ~5); floor 12 (job-timeouts.test.ts)
     timeout-minutes: 20
@@ -693,8 +936,17 @@ jobs:
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
+          # GH-2546 round 2: `--with-deps` runs apt-get update and apt-get install on every run (0.3 to 1.1 min), even when the
+          # image already has every package. `install-deps --dry-run` simulates that same install (`apt-get install -s` over the
+          # same package list) and exits non-zero when any package is missing or the simulation itself fails; only then does this
+          # step pay for apt. Run with stubs by tools/src/ci/playwright-install-step.test.ts.
+          deps=--with-deps
+          if pnpm --filter @lions/tools exec playwright install-deps --dry-run chromium firefox webkit; then
+            deps=
+            echo "every system package these browsers need is installed: no apt"
+          fi
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium firefox webkit && exit 0
+            pnpm --filter @lions/tools exec playwright install $deps chromium firefox webkit && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -723,7 +975,7 @@ jobs:
       # and PR #678's run) and even headless (#679's first round). It runs
       # headed (`--firefox-headed`), the configuration measured end to end.
       # `--require` turns an engine that stops booting into a named red, not a
-      # quiet warning. (xvfb-run comes with the `--with-deps` install above.)
+      # quiet warning. (xvfb-run is one of Playwright's system packages, installed above when missing.)
       #
       # Its own job since the 25 Nov split, so a red picture cannot hide the
       # cross-engine reading. The timeout is a hang guard: the
@@ -733,6 +985,10 @@ jobs:
         run: xvfb-run -a pnpm net:engines -- --port=5183 --firefox-headed --require=chromium,firefox,webkit
 
   visual-routes:
+    # GH-2546 round 2: a draft PR skips this slice; `visual` reports for it. Round 3 (the lead, 16 Dec): so does a ready PR that
+    # changes nothing that can draw (the `visual` output of `changes`); `!cancelled()`, so a failed `changes` (an empty output) runs it.
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false') }}
     runs-on: ubuntu-latest
     # ui:routes 21.5 + setup ~1.5: ~23, the visual critical path; at 93/63 ~34; floor 43
     timeout-minutes: 45
@@ -766,8 +1022,17 @@ jobs:
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
+          # GH-2546 round 2: `--with-deps` runs apt-get update and apt-get install on every run (0.3 to 1.1 min), even when the
+          # image already has every package. `install-deps --dry-run` simulates that same install (`apt-get install -s` over the
+          # same package list) and exits non-zero when any package is missing or the simulation itself fails; only then does this
+          # step pay for apt. Run with stubs by tools/src/ci/playwright-install-step.test.ts.
+          deps=--with-deps
+          if pnpm --filter @lions/tools exec playwright install-deps --dry-run chromium; then
+            deps=
+            echo "every system package these browsers need is installed: no apt"
+          fi
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -817,9 +1082,10 @@ jobs:
 
   # REPORT ONLY: every step is continue-on-error, and `visual` does not wait for this job.
   visual-shots:
-    # GH-2168: off pull requests. A dev push, the nightly's dispatch, a main push and a manual dispatch still run it; a PR run skips it, and the
-    # gatekeeper reads a skipped run outside REQUIRED_RUNS as green (tools/src/ci/report-only-off-prs.test.ts pins both halves).
-    if: github.event_name != 'pull_request'
+    # GH-2168: off pull requests, and GH-2546 cut 2: off dev pushes too. The nightly's dispatch, a main push and a manual dispatch still run
+    # it; a PR run and a dev push skip it, and the gatekeeper reads a skipped run outside REQUIRED_RUNS as green
+    # (tools/src/ci/report-only-off-prs.test.ts pins both halves).
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     # REPORT-ONLY JOB, so EVERY step is `continue-on-error` (setup included), never the job: a job-level `continue-on-error` can still
     # leave this job's check run `failure` in the Checks API, and the gatekeeper reads check runs and needs every one green. An install or
     # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
@@ -865,8 +1131,17 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: |
+          # GH-2546 round 2: `--with-deps` runs apt-get update and apt-get install on every run (0.3 to 1.1 min), even when the
+          # image already has every package. `install-deps --dry-run` simulates that same install (`apt-get install -s` over the
+          # same package list) and exits non-zero when any package is missing or the simulation itself fails; only then does this
+          # step pay for apt. Run with stubs by tools/src/ci/playwright-install-step.test.ts.
+          deps=--with-deps
+          if pnpm --filter @lions/tools exec playwright install-deps --dry-run chromium; then
+            deps=
+            echo "every system package these browsers need is installed: no apt"
+          fi
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -922,8 +1197,9 @@ jobs:
           path: ui-shots-index.html
           archive: false
           if-no-files-found: ignore
-          retention-days: 3
-      # GH-1409: the shell captures. Same three-day retention and same `continue-on-error` as the upload above, for the same reason (the
+          # GH-2546 (storage): the three ui:shots artifacts keep one day; the next nightly writes fresh ones.
+          retention-days: 1
+      # GH-1409: the shell captures. Same retention (one day since GH-2546) and same `continue-on-error` as the upload above, for the same reason (the
       # private repository's artifact quota); PNGs are already compressed, so the level is 0 rather than spending time re-deflating them.
       - name: Upload the shell captures
         if: always()
@@ -933,7 +1209,7 @@ jobs:
           name: ui-shots
           path: ui-shots-output
           if-no-files-found: warn
-          retention-days: 3
+          retention-days: 1
           compression-level: 0
       - name: Upload the ui:shots diagnosis (report-only)
         if: always()
@@ -943,13 +1219,13 @@ jobs:
           name: ui-shots-diag
           path: ui-shots-diag
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 1
 
   # The check the gatekeeper requires BY NAME (REQUIRED_RUNS): do not rename it. It fails unless every slice succeeded
   # and every scene shard ran exactly its group and compared at least one scenario (tools/ci/visual-aggregate.mjs,
   # tested by tools/src/ci/visual-aggregate.test.ts, whose pin also holds this `needs` list).
   visual:
-    needs: [visual-scenes, visual-engines, visual-routes]
+    needs: [changes, visual-scenes, visual-engines, visual-routes]
     # GH-2108: a dev push run that a newer push cancels must leave the `dev-push` group at once. The group is held until the run COMPLETES, and an
     # `if: always()` job still runs after a cancel, so this aggregate waited for a runner behind the PR jobs (an hour or two on 6 Dec) while the next dev run sat
     # pending. On a dev run (push or the nightly's dispatch) a cancel now ends it here, with this job cancelled in 0 s. A PULL REQUEST and a main push keep
@@ -972,7 +1248,10 @@ jobs:
       - name: Aggregate
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: node tools/ci/visual-aggregate.mjs check --records-dir=visual-records
+        # GH-2546 round 2: on a draft PR every slice is skipped by design, and `--draft=true` reports that as RED (see `on:`).
+        # Round 3: `--frame=false` (a pull request whose `visual` filter said exactly 'false') is GREEN when every slice was
+        # skipped or succeeded; anything else is the full check. A push or a dispatch always reads `--frame=true`.
+        run: node tools/ci/visual-aggregate.mjs check --records-dir=visual-records --draft=${{ github.event.pull_request.draft == true }} --frame=${{ github.event_name != 'pull_request' || needs.changes.outputs.visual != 'false' }}
 
   # GH-943 WebGPU-primary migration, P0: the node backends' capture arms. They gate on FRAME CONTENT and nothing else (the lead, 7 Nov).
   #
@@ -992,9 +1271,10 @@ jobs:
   # Each arm is also timed (the wall-clock line in the step summary), because design section 4 turns this from per-PR to
   # nightly-only if the wgpu arm needs more than 3x the legacy arm's time.
   visual-backends:
-    # GH-2168: off pull requests (both arms), like visual-shots and visual-parity. A render PR that names the webgpu arm as its witness gets a
-    # manual dispatch of this workflow on its branch before merge. Pinned by tools/src/ci/report-only-off-prs.test.ts.
-    if: github.event_name != 'pull_request'
+    # GH-2168: off pull requests (both arms), like visual-shots and visual-parity; GH-2546 cut 2: off dev pushes too (the nightly's dispatch
+    # runs it on dev, and a main push runs it). A render PR that names the webgpu arm as its witness gets a manual dispatch of this workflow on
+    # its branch before merge. Pinned by tools/src/ci/report-only-off-prs.test.ts.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # last 20 runs 9-44 min (webgpu arm slowest); 1.6x the slowest
     timeout-minutes: 70
@@ -1029,8 +1309,17 @@ jobs:
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
+          # GH-2546 round 2: `--with-deps` runs apt-get update and apt-get install on every run (0.3 to 1.1 min), even when the
+          # image already has every package. `install-deps --dry-run` simulates that same install (`apt-get install -s` over the
+          # same package list) and exits non-zero when any package is missing or the simulation itself fails; only then does this
+          # step pay for apt. Run with stubs by tools/src/ci/playwright-install-step.test.ts.
+          deps=--with-deps
+          if pnpm --filter @lions/tools exec playwright install-deps --dry-run chromium; then
+            deps=
+            echo "every system package these browsers need is installed: no apt"
+          fi
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -1086,8 +1375,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit 0
+      # GH-2546 (storage): on a pull request, only when a step failed, as visual-baseline-output. The job itself does not run on a pull
+      # request today (its `if:` above), so this holds only if that ever changes.
       - name: Upload captures
-        if: always()
+        if: ${{ always() && (failure() || github.event_name != 'pull_request') }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1125,8 +1416,9 @@ jobs:
   # votes the bands in at the P1 sheet. Nothing here can turn the PR red.
   visual-parity:
     needs: visual-backends
-    # GH-2168: off pull requests. `!cancelled()` alone would still run it on a PR, after its skipped `needs`, so the event is named here too.
-    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    # GH-2168 and GH-2546 cut 2: off pull requests and dev pushes. `!cancelled()` alone would still run it after its skipped `needs`, so the
+    # events are named here too.
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     # GH-2168: the JOB limit must never be the one that fires. A job that hits its own `timeout-minutes` ends "cancelled", which
     # `continue-on-error` does not cover, so the whole dev run read cancelled and was re-run (runs 48402531033, 48440974153,
@@ -1169,8 +1461,17 @@ jobs:
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         timeout-minutes: 10
         run: |
+          # GH-2546 round 2: `--with-deps` runs apt-get update and apt-get install on every run (0.3 to 1.1 min), even when the
+          # image already has every package. `install-deps --dry-run` simulates that same install (`apt-get install -s` over the
+          # same package list) and exits non-zero when any package is missing or the simulation itself fails; only then does this
+          # step pay for apt. Run with stubs by tools/src/ci/playwright-install-step.test.ts.
+          deps=--with-deps
+          if pnpm --filter @lions/tools exec playwright install-deps --dry-run chromium; then
+            deps=
+            echo "every system package these browsers need is installed: no apt"
+          fi
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -1219,7 +1520,8 @@ jobs:
           name: visual-parity-legacy-matched
           path: visual-parity-legacy
           if-no-files-found: ignore
-          retention-days: 3
+          # GH-2546 (storage): one day; the next nightly writes a fresh one.
+          retention-days: 1
 
   # GH-469. What one JS realm holds at the menu, the campaign board and the
   # three heaviest missions after two minutes of sim time each, and whether
@@ -1239,17 +1541,49 @@ jobs:
   # the visual gate there is nothing to bless, a budget is a number in
   # `memory-budgets.ts` measured on this runner type.
   memory:
+    # GH-2546 cut 3: skips its steps on a PR that changes no runtime path, and still reports (see the `changes` job).
+    # GH-2546 round 2: the finer `memory` filter (everything the app and the two perf tools read), not `runtime`; and on a
+    # draft PR it skips every step but the first. `memory` is a REQUIRED check, so it always runs and reports.
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # last 20 runs 9-23 min; 1.5x the slowest
     timeout-minutes: 35
+    env:
+      RUN_SLOW: ${{ github.event.pull_request.draft != true && (github.event_name != 'pull_request' || needs.changes.outputs.memory != 'false') }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Is this job needed?
+        shell: bash
+        run: |
+          if [ "$RUN_SLOW" = "true" ]; then
+            echo "memory: runs (${{ github.event_name }}, memory paths changed: ${{ needs.changes.outputs.memory || 'not filtered' }})"
+          elif [ "${{ github.event.pull_request.draft == true }}" = "true" ]; then
+            echo "::notice title=memory skipped::draft pull request: no gate runs until it is marked ready for review"
+            {
+              echo "### memory: skipped (draft)"
+              echo ""
+              echo "Skipped: this pull request is a draft. Marking it ready for review runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice title=memory skipped::this pull request changes no path this job reads (the changes job's memory filter)"
+            {
+              echo "### memory: skipped"
+              echo ""
+              echo "Skipped: this pull request changes no path the census and the memory walk read (the \`changes\` job's \`memory\` filter)."
+              echo "No step after this one ran. Every push to dev and main, and every dispatch, runs this job in full."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_SLOW == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_SLOW == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: env.RUN_SLOW == 'true'
+        run: pnpm install --frozen-lockfile
       # Key the browser cache by Ubuntu release as well as runner.os (which is only
       # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
       # restored onto 26.04, `playwright install` found the directory and fetched
@@ -1258,19 +1592,31 @@ jobs:
       # five caches carry it for consistency. (`env.ImageOS` is not visible to the
       # env context, hence the os-release read.)
       - name: Runner Ubuntu release (Playwright cache key)
+        if: env.RUN_SLOW == 'true'
         id: osrel
         run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
+        if: env.RUN_SLOW == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
+        if: env.RUN_SLOW == 'true'
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
+          # GH-2546 round 2: `--with-deps` runs apt-get update and apt-get install on every run (0.3 to 1.1 min), even when the
+          # image already has every package. `install-deps --dry-run` simulates that same install (`apt-get install -s` over the
+          # same package list) and exits non-zero when any package is missing or the simulation itself fails; only then does this
+          # step pay for apt. Run with stubs by tools/src/ci/playwright-install-step.test.ts.
+          deps=--with-deps
+          if pnpm --filter @lions/tools exec playwright install-deps --dry-run chromium; then
+            deps=
+            echo "every system package these browsers need is installed: no apt"
+          fi
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -1283,11 +1629,13 @@ jobs:
       # 2 min on an M3 Pro's SwiftShader. Exit 1 over or under the band, 2 the instrument failing (pages that disagree,
       # a page error, a world that did not fight).
       - name: perf -- the 300-unit draw-call census
+        if: env.RUN_SLOW == 'true'
         run: pnpm perf:census -- --port=5183 --out=memory-output/census.json
       - name: memory -- the walk, and the leave
+        if: env.RUN_SLOW == 'true'
         run: pnpm perf:memory -- --gate --port=5179 --out=memory-output/memory.json
       - name: Upload the readings
-        if: always()
+        if: ${{ always() && env.RUN_SLOW == 'true' }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1307,6 +1655,21 @@ jobs:
   # on it so that a CI edit runs everything. tools/src/ci/determinism-paths.test.ts
   # pins what matches. Only a pull_request is filtered: the paths-filter API
   # lists the PR's whole diff against its base, not the last push's.
+  #
+  # `runtime` (GH-2546 cut 3): does this pull request change anything the slow gates read? It is 'false' only when EVERY
+  # changed file is in the safe set below (docs, root-level markdown, .claude, .github, tools/factory, tools/ci and
+  # tools/src/ci) AND none is one of the few safe-set files a skipped gate does read (the `runtime` list in the first step:
+  # the staged units and maps gates-sim and the playtest load from docs/campaign, the provenance register the audio gate's
+  # tests read, and ci.yml itself). So a path nobody listed RUNS everything: the filter fails toward running. When it is
+  # 'false', the slow gates skip every step but their first and report success under their own names (`gates` and
+  # `memory` are required checks). tools/src/ci/runtime-paths.test.ts pins what is safe and what is not, with literal paths.
+  # Since GH-2546 round 2 `runtime` drives gates-meshes, gates-playtest and gates-core's audio part; gates-heldout,
+  # gates-core's sim part and memory read the finer `heldout`, `simgates` and `memory` outputs (scoped-paths.test.ts);
+  # gates-core's static part, the gates-test shards and determinism read none of these.
+  # `visual` (round 3, the lead, 16 Dec): does this pull request change anything that can change a frame? When it is
+  # 'false', the three `visual` slices are skipped and the required `visual` aggregate reports green with --frame=false
+  # (visual-paths.test.ts). Every output fails toward running: an empty one (a skipped or failed step) reads 'true'. The
+  # action lists a renamed file under its old name AND its new one, so moving a frame file out of a frame path still runs.
   changes:
     runs-on: ubuntu-latest
     # last 20 runs under 1 min
@@ -1316,9 +1679,18 @@ jobs:
       pull-requests: read
     outputs:
       sim: ${{ steps.filter.outputs.sim }}
+      runtime: ${{ (steps.filter.outputs.runtime != 'false' || steps.unsafe.outputs.runtime != 'false') && 'true' || 'false' }}
+      heldout: ${{ (steps.filter.outputs.heldout != 'false' || steps.unsafe.outputs.heldout != 'false') && 'true' || 'false' }}
+      simgates: ${{ (steps.filter.outputs.simgates != 'false' || steps.unsafe.outputs.simgates != 'false') && 'true' || 'false' }}
+      memory: ${{ (steps.filter.outputs.memory != 'false' || steps.unsafe.outputs.memory != 'false') && 'true' || 'false' }}
+      visual: ${{ (steps.filter.outputs.visual != 'false' || steps.unsafe.outputs.visual != 'false') && 'true' || 'false' }}
     steps:
+      # GH-2548 (12): GitHub's list-files API stops at 3,000 files, so on a pull request that changes 3,000 or more the list
+      # paths-filter reads may be cut off and a file past the cut would never be classified. Both steps then skip, every output
+      # below reads '' and so not 'false', and every scoped job runs (tools/src/ci/changes-file-list.test.ts). `changed_files`
+      # is the payload's own count, which the cap does not touch.
       - id: filter
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files < 3000
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
@@ -1339,30 +1711,224 @@ jobs:
               - 'tsconfig.json'
               - 'tsconfig.base.json'
               - '.github/workflows/ci.yml'
+            runtime:
+              - 'docs/campaign/special_units/**'
+              - 'docs/campaign/staged_maps/**'
+              - 'docs/ASSET_PROVENANCE.md'
+              - '.github/workflows/ci.yml'
+              - 'tools/ci/requirements-ci.txt'
+            heldout:
+              - 'docs/campaign/special_units/**'
+              - 'docs/campaign/staged_maps/**'
+              - 'docs/ASSET_PROVENANCE.md'
+              - '.github/workflows/ci.yml'
+              - 'tools/ci/requirements-ci.txt'
+              - 'packages/*/package.json'
+              - 'packages/*/tsconfig*.json'
+              - 'tools/package.json'
+              - 'tools/tsconfig*.json'
+              - 'packages/app/src/doctrine-prepass.ts'
+              - 'packages/app/src/i18n/**'
+              - 'packages/app/src/map-sim.ts'
+              - 'packages/app/src/net/**'
+              - 'packages/app/src/sandbox-anchors.ts'
+              - 'packages/app/src/sandbox-facing.ts'
+              - 'packages/app/src/sandbox-force.ts'
+              - 'packages/app/src/sandbox-place.ts'
+              - 'packages/app/src/start-force-layout.ts'
+              - 'packages/app/src/structure-text.ts'
+              - 'packages/app/src/ui/escape-html.ts'
+              - 'packages/app/src/ui/kit-sign.ts'
+              - 'packages/app/src/unit-text.ts'
+              - 'packages/app/src/upgrade-prepass.ts'
+              - 'tools/src/backtest/**'
+              - 'tools/src/tel_marum_heldout.test.ts'
+              - 'tools/src/__snapshots__/tel_marum_heldout.test.ts.snap'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
+            simgates:
+              - 'docs/campaign/special_units/**'
+              - 'docs/campaign/staged_maps/**'
+              - 'docs/ASSET_PROVENANCE.md'
+              - '.github/workflows/ci.yml'
+              - 'tools/ci/requirements-ci.txt'
+              - 'packages/*/package.json'
+              - 'packages/*/tsconfig*.json'
+              - 'tools/package.json'
+              - 'tools/tsconfig*.json'
+              - 'packages/app/src/doctrine-prepass.ts'
+              - 'packages/app/src/i18n/**'
+              - 'packages/app/src/map-sim.ts'
+              - 'packages/app/src/net/**'
+              - 'packages/app/src/sandbox-anchors.ts'
+              - 'packages/app/src/sandbox-facing.ts'
+              - 'packages/app/src/sandbox-force.ts'
+              - 'packages/app/src/sandbox-place.ts'
+              - 'packages/app/src/start-force-layout.ts'
+              - 'packages/app/src/structure-text.ts'
+              - 'packages/app/src/ui/escape-html.ts'
+              - 'packages/app/src/ui/kit-sign.ts'
+              - 'packages/app/src/unit-text.ts'
+              - 'packages/app/src/upgrade-prepass.ts'
+              - 'tools/src/backtest/**'
+              - 'tools/src/balance/**'
+              - 'tools/src/net/**'
+              - 'tools/src/perf/**'
+              - 'tools/validate_balance.py'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
+            memory:
+              - 'docs/campaign/special_units/**'
+              - 'docs/campaign/staged_maps/**'
+              - 'docs/ASSET_PROVENANCE.md'
+              - '.github/workflows/ci.yml'
+              - 'tools/ci/requirements-ci.txt'
+              - 'packages/*/package.json'
+              - 'packages/*/tsconfig*.json'
+              - 'tools/package.json'
+              - 'tools/tsconfig*.json'
+              - 'tools/src/perf/**'
+              - 'tools/src/golden-diff/**'
+              - 'tools/src/ui-review/**'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
+            # GH-2546 round 3 (the lead, 16 Dec): what can change a frame, so the three `visual` slices run. The lead's list
+            # first (its `data/**` is the `unsafe` step's since GH-2548, so the release-notes drafts can skip); then what the
+            # slices' commands import from tools/ (tools/src/ci/visual-paths.test.ts holds the closure).
+            # Everything else outside the `unsafe` step's `visual` safe set runs them too (packages/net and packages/economy,
+            # which the app imports, a new top-level directory, any root file).
+            visual:
+              - 'packages/render/**'
+              - 'packages/app/**'
+              - 'packages/sim/**'
+              - 'art/**'
+              - 'assets/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - 'package.json'
+              - 'packages/*/package.json'
+              - 'packages/*/tsconfig*.json'
+              - 'tools/package.json'
+              - 'tools/tsconfig*.json'
+              - 'tsconfig*.json'
+              - '.github/workflows/ci.yml'
+              - 'tools/ci/**'
+              - 'tools/golden-baselines/**'
+              - 'tools/src/perf/**'
+              - 'tools/src/golden-diff/**'
+              - 'tools/src/ui-review/**'
+              - 'tools/src/ci/three-baseline-gate.ts'
+              - 'tools/src/net/two-engine.ts'
+              - 'tools/src/net/two-engine-verdict.ts'
+              - 'tools/is-main.mjs'
+              - 'tools/is-main.d.mts'
+      # `every`: a file counts only if it matches ALL of these, so each filter here is "a changed file outside every safe glob"
+      # of its own safe set. Every safe set holds the `runtime` one, and every reads list above holds the `runtime` one.
+      - id: unsafe
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files < 3000
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            runtime:
+              - '!docs/**'
+              - '!*.md'
+              - '!.claude/**'
+              - '!.github/**'
+              - '!tools/factory/**'
+              - '!tools/ci/**'
+              - '!tools/src/ci/**'
+            heldout:
+              - '!docs/**'
+              - '!*.md'
+              - '!.claude/**'
+              - '!.github/**'
+              - '!tools/factory/**'
+              - '!tools/ci/**'
+              - '!tools/src/ci/**'
+              - '!tools/**'
+              - '!art/**'
+              - '!assets/**'
+              - '!packages/app/**'
+              - '!packages/render/**'
+              - '!packages/economy/**'
+              - '!packages/worker/**'
+            simgates:
+              - '!docs/**'
+              - '!*.md'
+              - '!.claude/**'
+              - '!.github/**'
+              - '!tools/factory/**'
+              - '!tools/ci/**'
+              - '!tools/src/ci/**'
+              - '!tools/**'
+              - '!art/**'
+              - '!assets/**'
+              - '!packages/app/**'
+              - '!packages/economy/**'
+              - '!packages/worker/**'
+            memory:
+              - '!docs/**'
+              - '!*.md'
+              - '!.claude/**'
+              - '!.github/**'
+              - '!tools/factory/**'
+              - '!tools/ci/**'
+              - '!tools/src/ci/**'
+              - '!tools/**'
+              - '!packages/worker/**'
+            # GH-2546 round 3: only what cannot change a frame: docs, agent and workflow config (ci.yml is in the reads),
+            # tools/ (its frame paths are in the reads) and the Worker, which no visual slice serves or imports. GH-2548 (11):
+            # and the release-notes DRAFTS, next.json and the next.d fragments, which the app never loads (its What's new
+            # glob is `data/release-notes/v*.json`, pinned in tools/src/ci/visual-paths.test.ts). Every other data/ path runs
+            # `visual` through this step, a shipped v<X.Y.Z>.json included, so `data/**` is not in the reads list above.
+            visual:
+              - '!docs/**'
+              - '!*.md'
+              - '!.claude/**'
+              - '!.github/**'
+              - '!tools/**'
+              - '!packages/worker/**'
+              - '!data/release-notes/next.json'
+              - '!data/release-notes/next.d/**'
 
   # The matrix stays static, so the three checks keep the same three names on
   # every run and none can sit pending. A macOS or Windows leg that a PR does
   # not need runs on ubuntu-latest instead (no macOS runner is queued), skips
   # every step after the first and reports SUCCESS with a "skipped" summary;
   # it has run no replay, so read its summary, not its tick. The leg runs
-  # unless the filter said exactly 'false', so an empty output fails safe.
+  # unless the filter said exactly 'false', so an empty output fails safe. A DRAFT pull request (GH-2546 round 2) runs
+  # all three as such placeholders, so the three required names report while it is a draft.
   determinism:
     needs: changes
+    # GH-2548 (2): without this a failed `changes` job skipped all three legs, and a skipped required check reads as passing.
+    # Now the legs run, and a `changes` job that did not succeed runs every leg (its `sim` output comes from one step and
+    # can read 'false' from a run that failed after it). tools/src/ci/determinism-paths.test.ts evaluates both.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false') && matrix.os || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.result != 'success' || needs.changes.outputs.sim != 'false')) && matrix.os || 'ubuntu-latest' }}
     # last 20 runs 1-3 min on every OS; five times the slowest leg
     timeout-minutes: 15
     env:
-      RUN_LEG: ${{ github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false' }}
+      RUN_LEG: ${{ github.event.pull_request.draft != true && (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.result != 'success' || needs.changes.outputs.sim != 'false') }}
     steps:
       - name: Is this leg needed?
         shell: bash
         run: |
           if [ "$RUN_LEG" = "true" ]; then
             echo "determinism (${{ matrix.os }}): runs (${{ github.event_name }}, sim/data changed: ${{ needs.changes.outputs.sim || 'not filtered' }})"
+          elif [ "${{ github.event.pull_request.draft == true }}" = "true" ]; then
+            echo "::notice title=determinism (${{ matrix.os }}) skipped::draft pull request: no replay runs until it is marked ready for review"
+            {
+              echo "### determinism (${{ matrix.os }}): skipped (draft)"
+              echo ""
+              echo "Skipped: this pull request is a draft, so no leg ran a replay (this placeholder ran on ubuntu-latest)."
+              echo "Marking it ready for review runs the legs it needs."
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::notice title=determinism (${{ matrix.os }}) skipped::no sim/data change in this PR; the Linux leg ran the replay"
             {
@@ -1372,8 +1938,19 @@ jobs:
               echo "this placeholder ran on ubuntu-latest. determinism (ubuntu-latest) ran the replay, and every push to dev and main runs all three."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+      # GH-2546 round 2: a sparse checkout without art/ (872 MB) and docs/ (327 MB), keeping the two staged-content folders
+      # under docs/campaign. This job reads neither (tools/src/ci/sparse-checkout.test.ts lists what it does read), and a
+      # sparse checkout fetches only the blobs it checks out (actions/checkout adds `--filter=blob:none`): 264 MB of 1.46 GB.
       - if: env.RUN_LEG == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/art/
+            !/docs/
+            /docs/campaign/special_units/
+            /docs/campaign/staged_maps/
       - if: env.RUN_LEG == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: env.RUN_LEG == 'true'

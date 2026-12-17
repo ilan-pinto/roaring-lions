@@ -8,6 +8,8 @@ export const NOT_ACQUIRED: RegExp;
 export const SUPERSEDED_NOTE: RegExp;
 export const PUSH_BRANCH: string;
 export const BACKOFF_MS: readonly number[];
+export const REQUIRED_JOBS: readonly string[];
+export const FAILED_CONCLUSIONS: readonly string[];
 export function retryableStatus(status: number): boolean;
 export interface RunLite {
   id: number;

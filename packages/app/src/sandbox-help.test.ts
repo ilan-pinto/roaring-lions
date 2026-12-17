@@ -5,6 +5,9 @@
 // cases worth pinning are about DRIFT — a flag that is parsed but not
 // listed, or listed but not parsed — and about the typo actually being
 // caught.
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   KNOWN_PARAMS,
@@ -421,5 +424,61 @@ describe('field works in Free play (the lead, 18 Nov 2026): freePlayDefaults', (
 
   it('still parses &works, so an old link is not reported as a typo', () => {
     expect(unknownParams(new URLSearchParams('?sandbox=tel_marum&works'))).toEqual([]);
+  });
+});
+
+/** GH-2616: every query key the app reads, found by scanning its source, so KNOWN_PARAMS cannot fall behind it again. */
+describe('KNOWN_PARAMS lists every query key the app reads (GH-2616)', () => {
+  const SRC = dirname(fileURLToPath(import.meta.url));
+  /** `query.has('x')`, `params.get('x')`, `q.get('x')` and `new URLSearchParams(location.search).has('x')` (every such object in
+   *  app/src is built from a search string; a wider receiver would catch `res.headers.get` and Map lookups): a literal, or an
+   *  UPPER_CASE constant some source file declares as `const X = 'x'`. A read through a lower-case variable (`params.get(f.name)`,
+   *  the flag table's own loop) is not a key name and is not matched. */
+  const READ = /(?:\b(?:query|params|q)|\bnew URLSearchParams\([^)]*\))\.(?:has|get)\(\s*(?:'([A-Za-z0-9_-]+)'|([A-Z][A-Z0-9_]*))\s*\)/g;
+  const CONST = /\bconst ([A-Z][A-Z0-9_]*)\s*=\s*'([A-Za-z0-9_-]+)'/g;
+  function readKeys(): Map<string, string> {
+    const files = readdirSync(SRC, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.ts') && !e.name.endsWith('.test.ts'))
+      .map((e) => ({ rel: relative(SRC, join(e.parentPath, e.name)), text: readFileSync(join(e.parentPath, e.name), 'utf8') }));
+    const consts = new Map<string, string>();
+    for (const [, name, value] of files.flatMap((f) => [...f.text.matchAll(CONST)])) {
+      const had = consts.get(name ?? '');
+      if (had !== undefined && had !== value) throw new Error(`const ${name} is '${had}' in one file and '${value}' in another: the scan cannot tell which is read`);
+      consts.set(name ?? '', value ?? '');
+    }
+    const found = new Map<string, string>();
+    for (const f of files) {
+      for (const m of f.text.matchAll(READ)) {
+        const key = m[1] ?? consts.get(m[2] ?? '');
+        if (key === undefined) throw new Error(`${f.rel}: ${m[0]} reads a key this scan cannot resolve`);
+        found.set(key, f.rel);
+      }
+    }
+    return found;
+  }
+  /** Read only off a route that is not a battlefield boot, so `unknownParams` never sees them; each with its reason. */
+  const OFF_BATTLEFIELD: Record<string, string> = {
+    game: 'the dev-only /arena/replay route reads it (the recording to play), and boots its battlefield with an empty query',
+    p: 'the account return (account/client.ts) reads it off the sign-in redirect, never a battlefield URL',
+    r: 'the account return (account/client.ts) reads it off the sign-in redirect, never a battlefield URL',
+  };
+
+  it('the scan finds the keys it must: a literal, a constant, a `q` read and a chained new URLSearchParams(...) read', () => {
+    const keys = readKeys();
+    for (const k of ['lang', 'mission', 'nosw', 'tester', 'notrack', 'telemetry', 'feedback', 'mode', 'whatsnew', 'qualityhint', 'gpunotice', 'game', 'p', 'r']) {
+      expect(keys.has(k), k).toBe(true);
+    }
+  });
+
+  it('every key read is in KNOWN_PARAMS or the named off-battlefield list, and that list is not in KNOWN_PARAMS', () => {
+    const known = new Set(KNOWN_PARAMS.map((p) => p.name));
+    const missing = [...readKeys()].filter(([k]) => !known.has(k) && !(k in OFF_BATTLEFIELD)).map(([k, f]) => `${k} (${f})`);
+    expect(missing).toEqual([]);
+    expect(Object.keys(OFF_BATTLEFIELD).filter((k) => known.has(k))).toEqual([]);
+  });
+
+  it('a URL carrying the eight keys reports none of them as unknown', () => {
+    expect(unknownParams(new URLSearchParams('?sandbox=tel_marum&tester=alice&notrack&mode=versus&telemetry'))).toEqual([]);
+    expect(unknownParams(new URLSearchParams('?sandbox=tel_marum&feedback&whatsnew&qualityhint&gpunotice'))).toEqual([]);
   });
 });

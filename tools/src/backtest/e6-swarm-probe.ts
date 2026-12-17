@@ -12,6 +12,7 @@
 
 import { Sim, fx, TICKS_PER_SECOND, type UnitTypeJson } from '@lions/sim';
 import { units } from './harness';
+import { isMain } from '../../is-main.mjs';
 
 const SEEDS = Number(process.argv.find((a) => a.startsWith('--seeds='))?.slice(8) ?? 30);
 export const HIT_MULTS: readonly (number | undefined)[] = [undefined, 0.3, 0.15, 0.08, 0.05];
@@ -131,4 +132,4 @@ function main(): void {
   }
 }
 
-if (process.argv[1]?.endsWith('e6-swarm-probe.ts')) main();
+if (isMain(import.meta.url, process.argv[1])) main();

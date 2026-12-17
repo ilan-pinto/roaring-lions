@@ -57,10 +57,11 @@ export interface RouterOptions {
   notFound: Mount;
   /** Crossfade length; 0 in tests. Reduced motion is honoured by the CSS, not here. */
   transitionMs?: number;
-  /** A route whose lazy chunk failed twice (`shell/chunk.ts`) would leave a blank stage. When this is given, the router mounts
-   *  what it returns in the route's place, as that route's own screen: the next navigation disposes it like any other. It is
-   *  only asked for a `ChunkLoadError`; every other error from a mount is rethrown as before. Absent: rethrown. */
-  chunkFailed?: (stage: HTMLElement, err: ChunkLoadError) => Disposer;
+  /** A route whose lazy chunk failed twice (`shell/chunk.ts`), or whose mount threw (GH-2490), would leave a blank stage.
+   *  When this is given, the router mounts what it returns in the route's place, as that route's own screen: the next
+   *  navigation disposes it like any other. `err` is the `ChunkLoadError`, or whatever the mount threw. Absent: the
+   *  not-found screen stands in. An aborted or superseded mount asks for neither. */
+  chunkFailed?: (stage: HTMLElement, err: unknown) => Disposer;
 }
 
 const DEFAULT_SANDBOX_MAP = 'beit_sahwan_outskirts';
@@ -372,13 +373,16 @@ export class Router {
     if (animate && hadPrevious && this.transitionMs > 0) {
       this.stage.classList.add('rl-stage--leave');
       await new Promise((r) => setTimeout(r, this.transitionMs));
-      // A newer navigation may have taken over while this one was waiting;
-      // only the current call may still touch the shared stage class list.
-      if (seq === this.seq) this.stage.classList.remove('rl-stage--leave');
+      // A newer navigation may have taken over while this one was waiting. It
+      // owns the stage, its class list and `inflight` now, so this call leaves
+      // before it makes a controller or calls a mount (GH-2520): mounting here
+      // put a second screen beside the winner and took the winner's `inflight`.
+      if (seq !== this.seq) return;
+      this.stage.classList.remove('rl-stage--leave');
     }
-    const abort = new AbortController();
+    let abort = new AbortController();
     this.inflight = abort;
-    const req: RouteRequest = { name: def?.name ?? '404', params, query, path, signal: abort.signal };
+    let req: RouteRequest = { name: def?.name ?? '404', params, query, path, signal: abort.signal };
     const mount = def?.mount ?? this.notFound;
     let dispose: Disposer;
     try {
@@ -386,10 +390,9 @@ export class Router {
     } catch (err) {
       if (this.inflight === abort) this.inflight = null;
       if (abort.signal.aborted || seq !== this.seq) return;
-      if (!(err instanceof ChunkLoadError) || this.chunkFailed === undefined) throw err;
-      // The stage was emptied by `unmount()` above and nothing has mounted: the card IS this route's screen, so it is
-      // registered below like any other and the next navigation disposes it.
-      dispose = this.chunkFailed(this.stage, err);
+      const failed = await this.mountFailure(err, req, abort, seq);
+      if (failed === null) return;
+      ({ req, dispose, abort } = failed);
     }
     if (this.inflight === abort) this.inflight = null;
     if (seq !== this.seq) {
@@ -422,6 +425,53 @@ export class Router {
       // There is no "winner inherits it at the wrong opacity" risk here the
       // way there is for leave, since entering is additive, not exclusive.
       setTimeout(() => this.stage.classList.remove('rl-stage--enter'), this.transitionMs);
+    }
+  }
+
+  /**
+   * GH-2490: a mount that threw, and was neither aborted nor superseded. A bug in a screen's builder used to be rethrown
+   * here, after `unmount()` had already emptied the stage, and neither caller (the popstate handler, `interceptLinks`)
+   * catches: a blank stage and an unhandled rejection. Instead:
+   *   - it is logged (a chunk failure that goes to the card is logged by the card, with the load's own reason);
+   *   - whatever the screen put up before it threw is taken down, the disposer contract's half the router can reach: its
+   *     `req.signal` is aborted (teardowns hung on it run) and the stage's children are removed. Anything else it made it
+   *     had no disposer to hand back for, exactly as before;
+   *   - the failure card (`chunkFailed`) is mounted as this route's screen under a fresh signal, or, with none configured,
+   *     the not-found screen. If that throws too, it is logged, the stage is emptied again and nothing is mounted. A
+   *     not-found screen that is still mounting when a newer navigation lands is aborted by it (`inflight`) and leaves
+   *     quietly, whatever it does after.
+   * Returns the screen to register, or null when there is none (the caller then returns quietly).
+   */
+  private async mountFailure(
+    err: unknown,
+    req: RouteRequest,
+    abort: AbortController,
+    seq: number,
+  ): Promise<{ req: RouteRequest; dispose: Disposer; abort: AbortController } | null> {
+    if (!(err instanceof ChunkLoadError) || this.chunkFailed === undefined) console.error(`route "${req.name}" failed to mount:`, err);
+    abort.abort();
+    this.stage.replaceChildren();
+    const next = new AbortController();
+    if (this.chunkFailed !== undefined) {
+      try {
+        return { req: { ...req, signal: next.signal }, dispose: this.chunkFailed(this.stage, err), abort: next };
+      } catch (again) {
+        console.error('the failure card failed to mount too:', again);
+        this.stage.replaceChildren();
+        return null;
+      }
+    }
+    this.inflight = next;
+    const fallback: RouteRequest = { ...req, name: '404', signal: next.signal };
+    try {
+      return { req: fallback, dispose: await this.notFound(this.stage, fallback), abort: next };
+    } catch (again) {
+      if (this.inflight === next) this.inflight = null;
+      if (next.signal.aborted || seq !== this.seq) return null;
+      console.error('the not-found screen failed to mount too:', again);
+      next.abort();
+      this.stage.replaceChildren();
+      return null;
     }
   }
 }

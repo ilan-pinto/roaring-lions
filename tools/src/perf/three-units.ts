@@ -41,6 +41,7 @@
 import {
   Sim,
   fx,
+  DOMAIN_VEHICLE,
   HALF_TURN,
   TICKS_PER_SECOND,
   type SimConfig,
@@ -677,6 +678,10 @@ export interface BenchOptions {
   quality?: BenchQuality;
   /** Draw `CENSUS_FRAMES` frames a checkpoint and no timed ones: the CI gate's mode (`backend-curve-gate.ts --only=census`). */
   censusOnly?: boolean;
+  /** GH-2295: the REPORT-ONLY moving-force reading. The curve walks 65, 150 and 300 with ticks alone (no frames), then orders every
+   *  living hull to move and draws a census of the force on the move (`measureMovingCensus`); it never reaches the 400 checkpoint.
+   *  Read in a page of its own, so no parked page's world is touched. Needs `censusOnly`. */
+  movingCensus?: boolean;
   /** Override both timed frame counts (default 180 submit, 90 synced): a smoke run on SwiftShader, `--frames=`. */
   timedFrames?: number;
   /** GH-2215 (`--trace-draw-states`): note every draw STATE seen for the first time since boot, and name those a long frame
@@ -981,6 +986,26 @@ export function readCensus(renderer: Renderer, frames: number, dtMs: number): Dr
   return census;
 }
 
+/** The settle half of a checkpoint: `SETTLE_WARMUP_TICKS` untimed ticks, then `SETTLE_TIMED_TICKS` timed ones, each followed by
+ *  the renderer's `snapshot` and `onEvents`. Returns the timed ticks' samples. Shared by `measureCheckpoint` and the moving
+ *  pass's walk to the 300 checkpoint (`runBackendCurve`, `movingCensus`), so both advance the sim by the same ticks. */
+function settleTicks(renderer: Renderer, sim: Sim): number[] {
+  for (let i = 0; i < SETTLE_WARMUP_TICKS; i++) {
+    const events = sim.tick();
+    renderer.snapshot();
+    renderer.onEvents(events);
+  }
+  const tickSamples: number[] = new Array<number>(SETTLE_TIMED_TICKS);
+  for (let i = 0; i < SETTLE_TIMED_TICKS; i++) {
+    const t0 = performance.now();
+    const events = sim.tick();
+    tickSamples[i] = performance.now() - t0;
+    renderer.snapshot();
+    renderer.onEvents(events);
+  }
+  return tickSamples;
+}
+
 /** One checkpoint: settle (timed ticks, sim state advances -- this is the
  *  in-browser cross-check of `measureTicks`'s Node numbers) then render
  *  (timed frames, sim state held FIXED). The two phases never overlap, so
@@ -996,19 +1021,7 @@ async function measureCheckpoint(
   timedFrames: number | undefined,
   tracer: DrawStateTracer | null = null
 ): Promise<CheckpointReport> {
-  for (let i = 0; i < SETTLE_WARMUP_TICKS; i++) {
-    const events = sim.tick();
-    renderer.snapshot();
-    renderer.onEvents(events);
-  }
-  const tickSamples: number[] = new Array<number>(SETTLE_TIMED_TICKS);
-  for (let i = 0; i < SETTLE_TIMED_TICKS; i++) {
-    const t0 = performance.now();
-    const events = sim.tick();
-    tickSamples[i] = performance.now() - t0;
-    renderer.snapshot();
-    renderer.onEvents(events);
-  }
+  const tickSamples = settleTicks(renderer, sim);
 
   const livingAtMeasure = livingCount(sim);
   const dtMs = 1000 / 60;
@@ -1105,6 +1118,99 @@ async function measureCheckpoint(
   };
 }
 
+/** GH-2295: the force on the move, read at `MOVING_CENSUS_TARGET` after every living ground hull (air excluded) was ordered to move. Report-only. */
+export interface MovingCensusReport {
+  target: number;
+  /** Living ground hulls (`moveDomain === DOMAIN_VEHICLE`, not air) when the orders were issued, and the orders queued. */
+  hullsOrdered: number;
+  /** Of those hulls, the living ones whose renderer `entitySpeed` is above 0 at the census frame. */
+  hullsMoving: number;
+  /** Of the same hulls, those the sim's last tick displaced, read from the sim's own positions: the cross-check on `hullsMoving`. */
+  hullsDisplaced: number;
+  /** Living hulls at the census frame (a hull can die in the settle ticks). */
+  hullsLiving: number;
+  livingAtMeasure: number;
+  tickCount: number;
+  /** Ticks run between the orders and the census frames. */
+  ticksAfterOrder: number;
+  census: DrawCensus;
+}
+
+/** The checkpoint the moving pass reads: the one the gate reads (`CENSUS_BUDGET.target`). */
+export const MOVING_CENSUS_TARGET = 300;
+/** Two sim seconds at 20 Hz. Measured in Node on this world (300 spawned, tick 135): after the orders only about 30 of 111 hulls are
+ *  displaced a tick for the first 20 ticks, then about 100 from the 21st on and for 120 ticks after (a second of the hulls turning
+ *  or waiting for their field); so the frames are drawn at tick 40 after the orders, well inside the steady 100. */
+export const MOVING_SETTLE_TICKS = 40;
+/** How far (tiles) along the map's short axis each hull is sent: past the settle ticks' reach, so it is still on its way. */
+export const MOVING_ORDER_TILES = 20;
+
+/** Pure: the tile a hull at (x, y) is sent to, `MOVING_ORDER_TILES` along y toward the edge it has more room to, clamped inside the
+ *  map. Orders go to distinct, far goals so no crowd forms at one point and no hull arrives inside the settle ticks. */
+export function movingGoalY(y: number, height: number): number {
+  const down = height - 1 - y;
+  const dest = down >= y ? y + MOVING_ORDER_TILES : y - MOVING_ORDER_TILES;
+  return Math.min(height - 1.5, Math.max(1.5, dest));
+}
+
+/** Orders every living ground hull to move (through `sim.queueCommand`, a `move` Command each: the sim API every order here
+ *  uses), runs `MOVING_SETTLE_TICKS`, then draws `CENSUS_FRAMES` frames. The sim is held still across the frames, as the parked
+ *  census holds it, so `entitySpeed` (set per tick from the last tick's displacement) is what the frames drew. */
+function measureMovingCensus(renderer: Renderer, sim: Sim, target: number): MovingCensusReport {
+  const st = sim.state;
+  const hulls: number[] = [];
+  for (let i = 0; i < sim.entityCount; i++) {
+    if (st.alive[i] !== 1) continue;
+    const ut = sim.unitTypes[st.typeIdx[i]];
+    if (!ut.isAir && ut.moveDomain === DOMAIN_VEHICLE) hulls.push(i);
+  }
+  for (const id of hulls) {
+    const y = fx.toNumber(st.posY[id]);
+    sim.queueCommand({ kind: 'move', ids: [id], x: st.posX[id], y: fx.from(movingGoalY(y, sim.height)) });
+  }
+  const beforeX = new Float64Array(hulls.length);
+  const beforeY = new Float64Array(hulls.length);
+  for (let i = 0; i < MOVING_SETTLE_TICKS; i++) {
+    if (i === MOVING_SETTLE_TICKS - 1) {
+      hulls.forEach((id, k) => {
+        beforeX[k] = fx.toNumber(st.posX[id]);
+        beforeY[k] = fx.toNumber(st.posY[id]);
+      });
+    }
+    const events = sim.tick();
+    renderer.snapshot();
+    renderer.onEvents(events);
+  }
+  // The sim's own answer, apart from the renderer's: which hulls the LAST tick displaced (what `entitySpeed` reads).
+  let hullsDisplaced = 0;
+  hulls.forEach((id, k) => {
+    if (st.alive[id] === 1 && (fx.toNumber(st.posX[id]) !== beforeX[k] || fx.toNumber(st.posY[id]) !== beforeY[k])) hullsDisplaced++;
+  });
+  const dtMs = 1000 / 60;
+  for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+  const census = readCensus(renderer, CENSUS_FRAMES, dtMs);
+  const speed = (renderer as unknown as { entitySpeed?: Float64Array }).entitySpeed;
+  if (speed === undefined) throw new Error('three-units: the renderer has no entitySpeed, so no hull can be called moving');
+  let hullsMoving = 0;
+  let hullsLiving = 0;
+  for (const id of hulls) {
+    if (st.alive[id] !== 1) continue;
+    hullsLiving++;
+    if (speed[id] > 0) hullsMoving++;
+  }
+  return {
+    target,
+    hullsOrdered: hulls.length,
+    hullsMoving,
+    hullsDisplaced,
+    hullsLiving,
+    livingAtMeasure: livingCount(sim),
+    tickCount: sim.tickCount,
+    ticksAfterOrder: MOVING_SETTLE_TICKS,
+    census,
+  };
+}
+
 export interface BackendReport {
   backend: 'three';
   quality: BenchQuality;
@@ -1113,6 +1219,8 @@ export interface BackendReport {
    *  against, so the gate's per-unit figure is the units' own submissions, not the map's. */
   emptyCensus: DrawCensus;
   checkpoints: CheckpointReport[];
+  /** GH-2295: present only on a `movingCensus` page. Report-only. */
+  movingCensus?: MovingCensusReport;
 }
 
 /** Runs the full curve: one world, one renderer, one mesh load, `CHECKPOINTS.length` measured checkpoints, then dispose. Reusing
@@ -1168,6 +1276,26 @@ export async function runBackendCurve(
     const canvas = readCanvas(renderer, host);
 
     const checkpoints: CheckpointReport[] = [];
+    if (bench.movingCensus === true) {
+      // GH-2295: the same world as the parked pages up to the 300 checkpoint (same spawns, same ticks), reached with ticks alone.
+      if (!censusOnly) throw new Error('three-units: movingCensus needs censusOnly');
+      let moving: MovingCensusReport | undefined;
+      for (const target of CHECKPOINTS) {
+        random.reseed(CENSUS_RANDOM_SEED + target);
+        spawnUpTo(sim, spawner, target);
+        onProgress?.(`[${backend}] moving pass: settling at target=${target} living=${livingCount(sim)}...`);
+        settleTicks(renderer, sim);
+        if (target === MOVING_CENSUS_TARGET) {
+          moving = measureMovingCensus(renderer, sim, target);
+          break;
+        }
+      }
+      if (moving === undefined) throw new Error(`three-units: no checkpoint at ${MOVING_CENSUS_TARGET} for the moving pass`);
+      tracer?.restore();
+      (renderer as unknown as { dispose(): void }).dispose();
+      host.remove();
+      return { backend, quality, canvas, emptyCensus, checkpoints, movingCensus: moving };
+    }
     for (const target of CHECKPOINTS) {
       random.reseed(CENSUS_RANDOM_SEED + target);
       spawnUpTo(sim, spawner, target);
@@ -1853,15 +1981,21 @@ export async function measureSkinnedInfantry(
 // nothing above runs `new THREE.WebGLRenderer(...)` (or even imports the
 // module that would) unless `measureThreeMesh`/`measureSkinnedInfantry` is
 // explicitly called, which only the browser console path above does.
-const isNodeCli =
+//
+// The entry test is tools/is-main.mjs's (GH-2576): a hand-built `file://${argv[1]}` never matched under a space, a
+// hash or a symlinked folder, and the CLI exited 0 having measured nothing. It is loaded by a dynamic import that
+// only Node ever runs, so the browser never fetches it (it reads node:fs).
+const underNode =
   typeof process !== 'undefined' &&
   typeof process.versions?.node === 'string' &&
-  typeof process.argv[1] === 'string' &&
-  import.meta.url === `file://${process.argv[1]}`;
+  Array.isArray(process.argv);
 
-if (isNodeCli) {
-  runNodeCli().catch((err: unknown) => {
-    console.error(err);
-    process.exitCode = 1;
+if (underNode) {
+  void import('../../is-main.mjs').then(({ isMain }) => {
+    if (!isMain(import.meta.url, process.argv[1])) return;
+    runNodeCli().catch((err: unknown) => {
+      console.error(err);
+      process.exitCode = 1;
+    });
   });
 }

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultAvatar } from '@lions/data';
 import type { AccountClient, AccountError, IdentityView, MeResult } from '../account/client';
 import { ACCOUNT_BINDING_KEY, readBinding } from '../account/binding';
+import { readClaiming } from '../account/claim';
 import { canonicalCampaign } from '@lions/economy';
 import type { ClaimBody, ClaimResult } from '@lions/economy';
 import { memoryLedgerStore } from '../ledger-store';
@@ -1124,5 +1125,127 @@ describe('the Roar coins card (GH-1370 C3)', () => {
     await flush();
     expect(card(off.stage)?.textContent).toContain(t('profile.coins.offline'));
     expect(card(off.stage)?.querySelector('.rl-profile__coins-note')?.textContent).toBe(t('profile.coins.offline'));
+  });
+});
+
+describe('GH-2488: a failure on the profile leaves its controls usable', () => {
+  /** Unhandled rejections seen while a test runs: each test below asserts there were none. */
+  function watchRejections(): { seen: unknown[]; stop: () => void } {
+    const seen: unknown[] = [];
+    const on = (e: unknown): void => void seen.push(e);
+    process.on('unhandledRejection', on);
+    return { seen, stop: () => void process.off('unhandledRejection', on) };
+  }
+  const settle = async (ms: number): Promise<void> => {
+    await new Promise((res) => setTimeout(res, ms));
+    await flush();
+  };
+
+  it('a claim answered 200 with a non-JSON body (body null) shows the claim error and re-enables Move', async () => {
+    const w = watchRejections();
+    try {
+      const storage = memStore();
+      const guest = memoryLedgerStore({ [LEDGER_KEY]: JSON.stringify({ 'campaign.completed_missions': ['m1'] }) });
+      storage.setItem(ACCOUNT_BINDING_KEY, JSON.stringify({ version: 1, publicId: 'ABCD2345' }));
+      let claims = 0;
+      const client = stub({ me: async () => signedIn(), claim: async () => (claims++, { ok: true as const, status: 200 as const, body: null as never }) });
+      const { stage } = mount(client, { claim: { guest, download: () => undefined, onClaimed: () => undefined, now: () => 42 } }, storage);
+      await flush();
+      btn(stage, t('account.claim.move')).click();
+      for (let i = 0; i < 100 && (stage.querySelector('.rl-profile__claim-state')?.textContent ?? '') !== t('account.claim.error'); i++) await settle(5);
+      await settle(20);
+      const state = stage.querySelector('.rl-profile__claim-state') as HTMLElement;
+      expect(claims).toBe(1);
+      expect(state.textContent).toBe(t('account.claim.error'));
+      expect(state.classList.contains('rl-bad')).toBe(true);
+      const move = btn(stage, t('account.claim.retry'));
+      expect(move.disabled).toBe(false);
+      // Not now follows the failed verdict: the claim was marked in flight before the answer threw, so it is held.
+      expect(readClaiming(storage)).not.toBeNull();
+      expect(btn(stage, t('account.claim.notNow')).disabled).toBe(true);
+      move.click();
+      for (let i = 0; i < 100 && claims < 2; i++) await settle(5);
+      expect(claims).toBe(2);
+      expect(w.seen).toEqual([]);
+    } finally {
+      w.stop();
+    }
+  });
+
+  it('a claim that throws before anything is marked in flight shows the claim error and leaves Not now free', async () => {
+    const w = watchRejections();
+    try {
+      const storage = memStore();
+      const guest = memoryLedgerStore({ [LEDGER_KEY]: JSON.stringify({ 'campaign.completed_missions': ['m1'] }) });
+      storage.setItem(ACCOUNT_BINDING_KEY, JSON.stringify({ version: 1, publicId: 'ABCD2345' }));
+      const { stage } = mount(stub({ me: async () => signedIn() }), { claim: { guest, download: () => undefined, onClaimed: () => undefined, now: () => 42 } }, storage);
+      await flush();
+      // Only once the panel is up: the claim's own build then throws, before beginClaim marks anything.
+      guest.snapshotCampaign = () => {
+        throw new Error('snapshot refused');
+      };
+      btn(stage, t('account.claim.move')).click();
+      await settle(20);
+      expect(stage.querySelector('.rl-profile__claim-state')?.textContent).toBe(t('account.claim.error'));
+      expect(readClaiming(storage)).toBeNull();
+      expect(btn(stage, t('account.claim.retry')).disabled).toBe(false);
+      expect(btn(stage, t('account.claim.notNow')).disabled).toBe(false);
+      expect(w.seen).toEqual([]);
+    } finally {
+      w.stop();
+    }
+  });
+
+  it('an avatar picker that fails to load (twice: importWithRetry) shows the profile error, and the button still works', async () => {
+    const w = watchRejections();
+    try {
+      let loads = 0;
+      const { stage } = mount(stub({ me: async () => signedIn() }), { loadAvatarPicker: () => (loads++, Promise.reject(new Error('chunk gone'))) });
+      await flush();
+      const change = btn(stage, t('profile.avatar.change'));
+      change.click();
+      await settle(500); // importWithRetry waits 400 ms before its second try
+      expect(loads).toBe(2);
+      expect(stage.querySelector('.rl-profile__status')?.textContent).toBe(t('profile.error'));
+      expect(stage.querySelector('.rl-profile__status')?.classList.contains('rl-bad')).toBe(true);
+      expect(document.body.querySelector('.rl-avatar-picker')).toBeNull();
+      expect(change.disabled).toBe(false);
+      change.click();
+      await settle(500);
+      expect(loads).toBe(4);
+      expect(w.seen).toEqual([]);
+    } finally {
+      w.stop();
+    }
+  });
+
+  it('a match history answered 200 with body null is shown as a failure, not a throw', async () => {
+    const w = watchRejections();
+    try {
+      const { stage } = mount(stub({ me: async () => signedIn(), matches: async () => ({ ok: true as const, status: 200 as const, body: null as never }) }));
+      await settle(5);
+      expect(stage.querySelector('.rl-profile__status')?.textContent).toBe(t('profile.error'));
+      expect(stage.querySelector('.rl-profile__status')?.classList.contains('rl-bad')).toBe(true);
+      expect(stage.querySelectorAll('.rl-profile__match')).toHaveLength(0);
+      expect((stage.querySelector('.rl-profile__more') as HTMLButtonElement).disabled).toBe(false);
+      expect(w.seen).toEqual([]);
+    } finally {
+      w.stop();
+    }
+  });
+
+  it('a match history answered 200 without a record, or without a matches array, is a failure too', async () => {
+    const w = watchRejections();
+    try {
+      for (const body of [{ record: { won: 1, lost: 0, drawn: 0 }, next: null }, { matches: [], next: null }]) {
+        document.body.replaceChildren();
+        const { stage } = mount(stub({ me: async () => signedIn(), matches: async () => ({ ok: true as const, status: 200 as const, body: body as never }) }));
+        await settle(5);
+        expect(stage.querySelector('.rl-profile__status')?.textContent, JSON.stringify(body)).toBe(t('profile.error'));
+      }
+      expect(w.seen).toEqual([]);
+    } finally {
+      w.stop();
+    }
   });
 });

@@ -48,6 +48,7 @@ import { ensureDevServer, readUnmaskedRenderer, stopDevServer } from '../golden-
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
+import { isMain } from '../../is-main.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
@@ -418,6 +419,6 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then(() => process.exit(runFailed ? 1 : 0), (e: unknown) => { console.error(e); process.exit(1); });
 }
