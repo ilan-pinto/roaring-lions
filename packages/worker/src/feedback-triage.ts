@@ -14,11 +14,13 @@
  *   GET  /:id/replay                        the replay JSON, as a download
  *   POST /:id   {"action": ...}             triage | dismiss | reopen | file | issue | note | delete
  *   POST /switch {"open": true|false}       the kill switch's D1 half
+ *   GET  /chat, POST /chat {"open": ...}   GH-2718: the versus chat kill switch's D1 half (`chat-switch.ts`)
  */
 import type { D1Like, Env } from './d1';
 import { feedbackRef, FEEDBACK_CATEGORIES, TEXT_MAX } from './feedback-meta';
 import { buildIssueLink, type IssueLink } from './feedback-issue';
 import { feedbackOpen } from './feedback-ingest';
+import { chatOpen, setChatOpen } from './chat-switch';
 import { RETENTION_MS } from './retention';
 
 export const FEEDBACK_STATUSES = ['new', 'triaged', 'filed', 'dismissed'] as const;
@@ -378,6 +380,16 @@ export async function handleFeedbackApi(req: Request, env: Env, url: URL, now: n
       if (typeof body.open !== 'boolean') return json({ error: 'open' }, 400);
       await setFeedbackOpen(env.DB, body.open, now);
       return json({ open: await feedbackOpen(env) });
+    }
+    // GH-2718 (GH-1417 S4, the lead's D8): the chat switch, beside feedback's and behind the same login and origin check.
+    // `open` is this Worker's view: the env half that rooms obey is the relay's `CHAT_CLOSED`, which this Worker cannot read.
+    if (rest === '/chat') {
+      if (req.method !== 'POST') return json({ open: await chatOpen(env) });
+      const body = await readActionBody(req);
+      if (body instanceof Response) return body;
+      if (typeof body.open !== 'boolean') return json({ error: 'open' }, 400);
+      await setChatOpen(env.DB, body.open, now);
+      return json({ open: await chatOpen(env) });
     }
     const m = /^\/(\d{1,9})(\/shot|\/replay)?$/.exec(rest);
     if (!m) return NOT_FOUND();

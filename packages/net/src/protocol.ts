@@ -119,8 +119,10 @@ export type ServerMsg =
    *  `winMode` (GH-976 P2): the win mode the host picked; the room names it only when there is one, so absent is
    *  annihilation, which every older room was.
    *  `fieldWorks` (versus field works, the lead's ruling 18 Nov 2026): the host opened the room with field works on; named
-   *  only when true, so absent is off, which every older room was. Both seats and every spectator are told it. */
-  | { t: 'lobby'; config: MatchConfig | null; seats: SeatState[]; you: Seat; map: string; factions?: [Faction, Faction]; kit?: LobbyKit; winMode?: WinMode; fieldWorks?: true }
+   *  only when true, so absent is off, which every older room was. Both seats and every spectator are told it.
+   *  `chat` (GH-2718, GH-1417 S4, the lead's D8): `false` when the operator's chat kill switch is on, and the room then drops
+   *  every chat and quick-chat line; named only when closed, so absent is open, which every older room was. */
+  | { t: 'lobby'; config: MatchConfig | null; seats: SeatState[]; you: Seat; map: string; factions?: [Faction, Faction]; kit?: LobbyKit; winMode?: WinMode; fieldWorks?: true; chat?: false }
   | { t: 'start'; config: MatchConfig }
   | { t: 'frame'; tick: number; cmds: Stamped[] }
   | { t: 'stall'; reason: StallReason; seat: Seat }
@@ -473,8 +475,11 @@ export function parseServerMsg(raw: string): ServerMsg | null {
       if (m.winMode !== undefined && winModeField(m.winMode) === undefined) return null;
       const winMode = winModeField(m.winMode);
       if (m.fieldWorks !== undefined && m.fieldWorks !== true) return null;
+      // GH-2718 (GH-1417 S4): the chat kill switch is on; absent while chat is open. Stricter than the type on purpose: a
+      // lobby naming `chat: true` is refused WHOLE, so a room must never send `true` (an older client would drop the lobby).
+      if (m.chat !== undefined && m.chat !== false) return null;
       return Array.isArray(m.seats) && m.seats.every(isSeatState) && isSeat(m.you) && isStr(m.map)
-        ? { t: 'lobby', config: c, seats: m.seats.map(cleanLobbySeat), you: m.you, map: m.map, ...(m.factions !== undefined ? { factions: m.factions } : {}), ...(m.kit !== undefined ? { kit: m.kit } : {}), ...(winMode !== undefined ? { winMode } : {}), ...(m.fieldWorks === true ? { fieldWorks: true as const } : {}) } : null;
+        ? { t: 'lobby', config: c, seats: m.seats.map(cleanLobbySeat), you: m.you, map: m.map, ...(m.factions !== undefined ? { factions: m.factions } : {}), ...(m.kit !== undefined ? { kit: m.kit } : {}), ...(winMode !== undefined ? { winMode } : {}), ...(m.fieldWorks === true ? { fieldWorks: true as const } : {}), ...(m.chat === false ? { chat: false as const } : {}) } : null;
     }
     case 'start': { const c = validateConfig(m.config); return c ? { t: 'start', config: c } : null; }
     case 'frame': return isInt(m.tick) && Array.isArray(m.cmds) && m.cmds.every(isStamped) ? { t: 'frame', tick: m.tick, cmds: m.cmds } : null;
