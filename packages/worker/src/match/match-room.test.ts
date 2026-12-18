@@ -3519,20 +3519,68 @@ describe('GH-2718: the chat kill switch', () => {
   });
 
   // PR 2740 review F1: nothing of a rejoin waits on D1, so a seat that comes back before its forfeit is never forfeited.
-  it('GH-2736: a seat that comes back 300 ms before its forfeit, while D1 hangs, is back in the match and told chat after its log', async () => {
+  // A versus room (only there does a forfeit apply), the hello not awaited, D1 hanging and the cache stale. At -1 ms the hello
+  // is let finish before the clock moves: its ticket check runs on real crypto, so a fake clock advanced alongside it would
+  // race it in the harness (with D1 healthy too); -300 and -60 let the clock run while the hello is in flight.
+  for (const offset of [-300, -60, -1]) {
+    it(`GH-2736: a versus seat back ${-offset} ms before its forfeit, while D1 hangs, is back in the match and told chat after its log`, async () => {
+      const f = flagDb('closed');
+      const { room, ws0, ws1 } = await running({ mode: 'versus', db: f.db });
+      await vi.advanceTimersByTimeAsync(30 * TICK_MS);
+      await deliverClose(room, ws1, 1006, 'gone');
+      await vi.advanceTimersByTimeAsync(FORFEIT_MS + offset);
+      f.mode('hang');
+      const back = openSocket(room);
+      const said = say(room, back, { t: 'hello', ticket: await ticket(1), build: BUILD });
+      if (offset === -1) await said;
+      await vi.advanceTimersByTimeAsync(1_600);
+      await said;
+      expect(ofType(ws0, 'ended')).toEqual([]);
+      const types = msgs(back).map((m) => m.t);
+      expect(types).not.toContain('ended');
+      expect(ofType(back, 'log')).toHaveLength(1);
+      // the hanging read times out and keeps the last answer: closed, told after the log
+      expect(ofType(back, 'chatState')).toEqual([{ t: 'chatState', chat: false }]);
+      expect(types.indexOf('chatState')).toBeGreaterThan(types.lastIndexOf('log'));
+    });
+  }
+
+  it('GH-2736 (control): the same seat back 1 s after its forfeit is told the ending, and no chat state', async () => {
     const f = flagDb('closed');
-    const { room, ws1 } = await running({ db: f.db });
-    ws1.close(); await room.webSocketClose(ws1.asSocket());
-    await vi.advanceTimersByTimeAsync(FORFEIT_MS - 300);
+    const { room, ws0, ws1 } = await running({ mode: 'versus', db: f.db });
+    await vi.advanceTimersByTimeAsync(30 * TICK_MS);
+    await deliverClose(room, ws1, 1006, 'gone');
+    await vi.advanceTimersByTimeAsync(FORFEIT_MS + 1_000);
+    expect(last(ws0)).toEqual({ t: 'ended', reason: 'forfeit', seat: 1 });
+    const late = await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(1_600);
+    expect(last(late)).toEqual({ t: 'ended', reason: 'forfeit', seat: 1 });
+    expect(ofType(late, 'chatState')).toEqual([]);
+  });
+
+  it('GH-2736: a match that ends while a rejoin\'s chat read is running tells that seat the ending and no chat state after it', async () => {
+    const f = flagDb('closed');
+    const { room, ws0, ws1 } = await running({ mode: 'versus', db: f.db });
+    await vi.advanceTimersByTimeAsync(30 * TICK_MS);
+    await deliverClose(room, ws1, 1006, 'gone');
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS + 100);
     f.mode('hang');
     const back = await hello(room, 1);
+    await say(room, ws0, { t: 'surrender' });
     await vi.advanceTimersByTimeAsync(1_600);
     const types = msgs(back).map((m) => m.t);
-    expect(types).not.toContain('ended');
-    expect(types).toContain('log');
-    // the hanging read times out and keeps the last answer: closed, told after the log
-    expect(ofType(back, 'chatState')).toEqual([{ t: 'chatState', chat: false }]);
-    expect(types.indexOf('chatState')).toBeGreaterThan(types.lastIndexOf('log'));
+    expect(types).toContain('ended');
+    expect(types.slice(types.indexOf('ended'))).not.toContain('chatState');
+  });
+
+  it('GH-2736: a rejoin into a stale cache makes a fresh read', async () => {
+    const f = flagDb('open');
+    const { room } = await running({ db: f.db });
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS + 100);
+    const before = f.reads();
+    await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.reads() - before).toBe(1);
   });
 
   // PR 2740 review F2: a seat message never waits on the chat read.

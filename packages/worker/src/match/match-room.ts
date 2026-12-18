@@ -1376,7 +1376,8 @@ export class MatchRoom {
     // seat whose socket dropped (the same tab, the same transport) may have missed a flip, and an older client drops it. The
     // read is not awaited (nothing of the rejoin waits on D1); its answer, cached, last-known on a fault, follows the log.
     if (this.st !== null && this.st.status !== 'lobby' && this.st.status !== 'ended') {
-      void this.chatIsOpen(Date.now()).then((open) => reply(ws, { t: 'chatState', chat: open }), () => undefined);
+      // (a seat whose match ended while the read ran heard `ended`; it is told nothing more)
+      void this.chatIsOpen(Date.now()).then((open) => { if (this.st?.status !== 'ended') reply(ws, { t: 'chatState', chat: open }); }, () => undefined);
     }
     // A seat that (re)joins is told the advisor badges it would otherwise have missed.
     const present = this.advisorsPresent();
