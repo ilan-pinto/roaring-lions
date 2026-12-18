@@ -104,10 +104,12 @@ describe('the chat inbox is the only door (GH-1417 S1)', () => {
     const versus = readFileSync(join(SRC, 'ui/versus.ts'), 'utf8');
     const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
     expect(versus).toContain('.setRoomClosed(o.lobby.chat === false);');
-    expect(versus).toContain('.setRoomClosed(chat === false);');
+    expect(versus).toContain('.setRoomClosed(!open),');
     expect(main).toContain('if (chatInbox !== null && match.chatClosed === true) chatInbox.setRoomClosed(true);');
     // the closed state is set in exactly those three places, and read only by the inbox and the chat it draws
-    expect(scan(/\.setRoomClosed\(/).map((h) => h.file).sort()).toEqual(['main.ts', 'ui/versus.ts', 'ui/versus.ts']);
+    expect(scan(/\.setRoomClosed\(/).map((h) => h.file).sort()).toEqual(['main.ts', 'main.ts', 'ui/versus.ts', 'ui/versus.ts']);
+    // GH-2736: the match takes every chatState after the start
+    expect(main).toContain('onChatState: (open) => chatInbox.setRoomClosed(!open),');
     expect([...new Set(scan(/\broomClosed\(\)/).map((h) => h.file))].sort()).toEqual(['ui/chat-inbox.ts', 'ui/net-chat.ts']);
   });
 });

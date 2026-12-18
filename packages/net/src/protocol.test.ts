@@ -620,3 +620,13 @@ describe('lobby seat labels (GH-1075 A3 Task 3.5)', () => {
     expect(seatsOf(lobby([seat({ kind: 'bot', botModel: { id: 'claude-sonnet-5-5' } })]))[0]?.botModel).toEqual({ id: 'claude-sonnet-5-5' });
   });
 });
+
+// GH-2736 (GH-1417 S4): the room's chat switch after the start, its own message.
+describe('chatState (GH-2736)', () => {
+  it('parses chat true and false, and refuses anything else', () => {
+    expect(parseServerMsg('{"t":"chatState","chat":false}')).toEqual({ t: 'chatState', chat: false });
+    expect(parseServerMsg('{"t":"chatState","chat":true}')).toEqual({ t: 'chatState', chat: true });
+    for (const raw of ['{"t":"chatState"}', '{"t":"chatState","chat":"false"}', '{"t":"chatState","chat":0}']) expect(parseServerMsg(raw), raw).toBeNull();
+  });
+});
+

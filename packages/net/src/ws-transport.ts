@@ -52,6 +52,9 @@ export interface WsTransportHooks {
   /** A seat paused: how long the room will hold the pause, and each seat's pauses left. */
   onPaused?(seat: Seat, remainingMs: number, pausesLeft: [number, number]): void;
   onChat?(seat: Seat, text: string): void;
+  /** GH-2736 (GH-1417 S4): whether the room's chat is open, as its last lobby or `chatState` said it; replayed by `setHooks`, so
+   *  the battlefield hears what the lobby (or a reload's log) learned. */
+  onChatState?(open: boolean): void;
   /** A seat said a preset phrase (GH-1417 S1b): its id, drawn in this client's own language. */
   onQuick?(seat: Seat, id: QuickChatId): void;
   /** The room dropped a command this seat sent, because a pause was in force (an order in flight when it began). */
@@ -124,6 +127,8 @@ export class WsTransport implements MatchTransport {
   private ending: { reason: string; seat?: Seat } | null = null;
   /** Each seat's pauses left, from the last `paused`: what `setHooks` replays with it. */
   private pausesLeft: [number, number] | null = null;
+  /** GH-2736: whether chat is open, as the room last said it (a lobby, or a `chatState`); null before it has said. Replayed. */
+  private chatNow: boolean | null = null;
   /** The advisors the room last named (or this seat cleared on a relink): what `setHooks` replays to a new `onAdvisors`. */
   private advisorsNow: [AdvisorScope | null, AdvisorScope | null] | null = null;
   /** The tick this seat's sim decided the match on, once reported (`over`, L-1). */
@@ -181,6 +186,12 @@ export class WsTransport implements MatchTransport {
     if (hooks.onEnded && this.ending !== null) hooks.onEnded(this.ending.reason, this.ending.seat);
     // The battlefield's hook arrives after the lobby heard the badges: it must hear them too (N4a task 10).
     if (hooks.onAdvisors && this.advisorsNow !== null) hooks.onAdvisors([this.advisorsNow[0], this.advisorsNow[1]]);
+    if (hooks.onChatState && this.chatNow !== null) hooks.onChatState(this.chatNow);
+  }
+
+  private setChat(open: boolean): void {
+    this.chatNow = open;
+    this.hooks.onChatState?.(open);
   }
 
   private setAdvisors(present: [AdvisorScope | null, AdvisorScope | null]): void {
@@ -291,7 +302,9 @@ export class WsTransport implements MatchTransport {
           this.relinked(); this.setStalled(null); this.st = { kind: 'waiting' };
         }
         this.hooks.onLobby?.(msg.seats, msg.you, msg.map, msg.factions, msg.kit, msg.winMode, msg.fieldWorks, msg.chat);
+        this.setChat(msg.chat !== false);
         return;
+      case 'chatState': this.setChat(msg.chat); return;
       case 'start':
         this.begin(msg.config, false);
         this.st = { kind: 'live', behind: 0 };
