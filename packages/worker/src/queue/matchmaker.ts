@@ -165,11 +165,36 @@ export class Matchmaker {
    *  sending junk) dodged the offer. It takes no cooldown (leaving at `found` is not penalised), but it gets no wait back: `at` is now,
    *  which voids every waiting token issued before. A socket the object closed itself was disowned first (`shut`), so it is not here.
    *  The partner is released HERE, as a decline releases it, not at the next settle: that one can wait behind a mint, and a partner
-   *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read). */
-  private dodged(att: Att | null, ws: WebSocket, now: number): void {
-    if (att?.offer === undefined) return;
+   *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read).
+   *  Two cases are not a dodge (GH-2713). Past the deadline the offer has lapsed, whether or not a settle has run yet: this is that
+   *  settle's lapse, early (an entry that did not accept takes the decline cooldown, one that did is requeued with its wait), and the
+   *  cooldown's end is returned. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
+   *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` only when the wait was voided. */
+  private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | number {
+    const o = att?.offer;
+    if (att === null || o === undefined) return 'none';
+    const rest = this.entries().filter((p) => p.ws !== ws);
+    if (o.deadline <= now) {
+      this.lapseOffer(o.id, now, rest);
+      if (o.accepted) return 'none';
+      this.store.setCooldown(att.h, now + QUEUE_LIMITS.cooldownMs, now);
+      return now + QUEUE_LIMITS.cooldownMs;
+    }
+    if (!rest.some((p) => p.att.offer?.id === o.id)) return 'none';
     this.store.voidWait(att.h, now);
-    this.cancelOffer(att.offer.id, ws);
+    this.cancelOffer(o.id, ws);
+    return 'dodge';
+  }
+  /** The lapse of one offer, over `among`: an entry that accepted is requeued with its wait kept; one that did not is closed with the
+   *  decline cooldown. */
+  private lapseOffer(id: string, now: number, among: Entry[]): void {
+    for (const p of among) {
+      if (p.att.offer?.id !== id) continue;
+      if (p.att.offer.accepted) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } else {
+        this.store.setCooldown(p.att.h, now + QUEUE_LIMITS.cooldownMs, now);
+        this.closeWith(p, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
+      }
+    }
   }
   private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
     send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }) });
@@ -267,7 +292,10 @@ export class Matchmaker {
     // no wait back for the new entry, and none later from any waiting token issued before now (the one signed above included).
     for (const o of others) {
       if (o.att.h !== e.att.h) continue;
-      if (o.att.offer !== undefined) { this.dodged(o.att, o.ws, now); at = now; waitToken = undefined; }
+      const d = this.dodged(o.att, o.ws, now);
+      // GH-2713: the replaced entry's offer had lapsed unanswered: it is closed as the settle would close it, and this join is refused.
+      if (typeof d === 'number') { this.closeWith(o, 'cooldown', d); this.closeWith(e, 'cooldown', d); return; }
+      if (d === 'dodge') { at = now; waitToken = undefined; }
       this.closeWith(o, 'replaced');
     }
     const last = lastRoom?.opponent;
@@ -322,13 +350,7 @@ export class Matchmaker {
       const o = e.att.offer;
       if (o === undefined || o.deadline > now || lapsed.has(o.id)) continue;
       lapsed.add(o.id);
-      const partners = all.filter((p) => p.att.offer?.id === o.id);
-      for (const p of partners) {
-        if (p.att.offer?.accepted === true) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } else {
-          this.store.setCooldown(p.att.h, now + QUEUE_LIMITS.cooldownMs, now);
-          this.closeWith(p, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
-        }
-      }
+      this.lapseOffer(o.id, now, all);
     }
     all = this.entries();
     for (const e of all) if (e.att.q !== undefined && e.att.offer === undefined && now - e.att.q.at >= QUEUE_LIMITS.searchMs) this.closeWith(e, 'idle');
