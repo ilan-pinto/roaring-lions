@@ -357,5 +357,31 @@ describe('what the entry carries: newcomer, band', () => {
     };
     expect((await headFor(bad))?.band).toBe(0);
   });
+  // GH-2715 (F3 of the PR 2697 read): a `brigade_state.paid` that is not a JSON object read as no credits, band 0. Now it is
+  // the GH-2482 contract's unreadable row: the join is refused `unavailable`, nothing reaches the object, and the log names the
+  // member, the column and its length, never its text.
+  it('an unreadable brigade_state.paid refuses the join unavailable, reaches no object, and logs no stored text', async () => {
+    for (const paid of ['dana: not json', '[1,2]', '"text"', '7', 'null', '', '-5', '1.5', 'NaN', '{"a": 1', '{"dana":']) {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const w = world();
+        const id = await seedMember(w.db, 1);
+        await w.db.prepare(`INSERT INTO brigade_state (member_id, paid, campaign_paid, unlocks, upgrades, picks, legacy, updated_at) VALUES (?1, ?2, '{}', '[]', '{}', '{}', '{}', 1)`).bind(id, paid).run();
+        await setFlag(w.db, 'testers');
+        const res = await w.ask({ cookie: await cookieFor(w.db, id, T0) });
+        expect(await refused(res), paid).toBe('unavailable');
+        expect(w.seen, paid).toHaveLength(0);
+        const line = errors.mock.calls.find((c) => c[0] === 'brigade_state row does not read back');
+        expect(line, paid).toEqual(['brigade_state row does not read back', id, 'paid', 'shape', paid.length]);
+        expect(errors.mock.calls.flat().join(' '), paid).not.toContain('dana');
+      } finally {
+        errors.mockRestore();
+      }
+    }
+  });
+  it('control: an empty and a good paid object still read as their band', async () => {
+    expect((await headFor(brigade({})))?.band).toBe(0);
+    expect((await headFor(brigade({ a: 6800 })))?.band).toBe(3);
+  });
   it('is old enough: the seeded accounts are 10 days old', () => { expect(T0 - OLD).toBe(10 * 86_400_000); });
 });
