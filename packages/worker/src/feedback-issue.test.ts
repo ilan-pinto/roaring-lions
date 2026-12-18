@@ -311,6 +311,19 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
     expect(redact('50%40 off, &commat; or (at), then mail dana@example.org now', [])).toBe('50%40 off, &commat; or (at), then mail [redacted] now');
   });
 
+  // GH-2715 (F2 of the PR 2697 read): a provider address is taken in any case, and a context value is redacted TWICE, the
+  // second time on its plain text: a no-break space around `at` hides the dropped-at address from the first pass, and `plain`
+  // turns it into the space the second pass reads.
+  it('a provider address in capitals is taken; a context value hidden by no-break spaces is taken by the second pass', () => {
+    expect(redact('mail DANA.COHEN AT GMAIL.COM now', [])).toBe('mail [redacted] now');
+    expect(redact('mail Dana.Cohen Outlook.Co.IL now', [])).toBe('mail [redacted] now');
+    const hidden = 'dana.cohen\u00A0at\u00A0gmail.com';
+    expect(redact(hidden, []), 'the first pass alone leaves it').toBe(hidden);
+    const typed: IssueInput = { ...BASE, contact: null, context: { ...BASE.context, gpu: `reach ${hidden} soon` } };
+    const t = text(typed);
+    for (const part of ['dana', 'cohen', 'gmail']) expect(t).not.toContain(part);
+  });
+
   it('a sentence that names a mail provider is not an address', () => {
     for (const s of ['it went live.Then', 'My outlook.Overall', 'olive.com and relive.app', 'the live.js build', 'see gmail.Then']) expect(redact(s, [])).toBe(s);
   });

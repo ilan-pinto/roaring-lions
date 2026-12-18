@@ -165,14 +165,44 @@ export class Matchmaker {
    *  sending junk) dodged the offer. It takes no cooldown (leaving at `found` is not penalised), but it gets no wait back: `at` is now,
    *  which voids every waiting token issued before. A socket the object closed itself was disowned first (`shut`), so it is not here.
    *  The partner is released HERE, as a decline releases it, not at the next settle: that one can wait behind a mint, and a partner
-   *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read). */
-  private dodged(att: Att | null, ws: WebSocket, now: number): void {
-    if (att?.offer === undefined) return;
+   *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read).
+   *  Two cases are not a dodge (GH-2713). Past the deadline the offer has lapsed, whether or not a settle has run yet: this is that
+   *  settle's lapse, early (an entry that did not accept takes the decline cooldown, one that did is requeued with its wait), and the
+   *  cooldown's end is returned. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
+   *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` only when the wait was voided.
+   *  A room being minted for this member is never a lapse, whatever the clock says (the settle that lapses offers has already run,
+   *  and both seats accepted): closing then is a dodge (the steward's Opus read of PR 2716, F1). */
+  private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | number {
+    const o = att?.offer;
+    if (att === null || o === undefined) return 'none';
+    const rest = this.entries().filter((p) => p.ws !== ws);
+    if (o.deadline <= now && !this.minting.has(att.h)) {
+      this.lapseOffer(o.id, now, rest);
+      if (o.accepted) return 'none';
+      return this.store.setCooldown(att.h, now);
+    }
+    if (!rest.some((p) => p.att.offer?.id === o.id)) return 'none';
     this.store.voidWait(att.h, now);
-    this.cancelOffer(att.offer.id, ws);
+    this.cancelOffer(o.id, ws);
+    return 'dodge';
+  }
+  /** The lapse of one offer, over `among`: an entry that accepted is requeued with its wait kept; one that did not is closed with the
+   *  decline cooldown. */
+  private lapseOffer(id: string, now: number, among: Entry[]): void {
+    for (const p of among) {
+      if (p.att.offer?.id !== id) continue;
+      if (p.att.offer.accepted) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } else {
+        this.closeWith(p, 'cooldown', this.store.setCooldown(p.att.h, now));
+      }
+    }
+  }
+  /** Closes an entry for `reason`, unless `dodged` just lapsed its offer: then the client is told the cooldown it took. */
+  private closeAfter(e: Entry, d: ReturnType<Matchmaker['dodged']>, reason: ClosedReason): void {
+    if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, reason);
   }
   private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
-    send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }) });
+    const ms = reason === 'cooldown' && until !== undefined ? { ms: Math.max(0, until - this.nowFn()) } : {};
+    send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }), ...ms });
     shut(e.ws, 1000, reason);
   }
 
@@ -186,12 +216,12 @@ export class Matchmaker {
     e.att.tokens = Math.min(QUEUE_LIMITS.burst, e.att.tokens + (now - e.att.tokenAt) / QUEUE_LIMITS.refillMs);
     e.att.tokenAt = now;
     e.att.msgs++;
-    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'rate'); await this.settleSoon(); return; }
+    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.closeAfter(e, this.dodged(e.att, e.ws, now), 'rate'); await this.settleSoon(); return; }
     e.att.tokens -= 1;
     this.save(e);
-    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.closeAfter(e, this.dodged(e.att, e.ws, now), 'bad'); await this.settleSoon(); return; }
     const msg = parseClientMsg(text);
-    if (msg === null) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    if (msg === null) { this.closeAfter(e, this.dodged(e.att, e.ws, now), 'bad'); await this.settleSoon(); return; }
     switch (msg.t) {
       case 'join': await this.join(e, msg, now); return;
       case 'accept':
@@ -199,7 +229,12 @@ export class Matchmaker {
         await this.settleSoon();
         return;
       case 'decline': await this.decline(e, now); return;
-      case 'leave': this.dodged(e.att, e.ws, now); shut(e.ws, 1000, 'left'); await this.settleSoon(); return;
+      case 'leave': {
+        const d = this.dodged(e.att, e.ws, now);
+        if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else shut(e.ws, 1000, 'left');
+        await this.settleSoon();
+        return;
+      }
     }
   }
   async webSocketClose(ws: WebSocket): Promise<void> {
@@ -226,7 +261,9 @@ export class Matchmaker {
     // The token: a MATCHED one (bound to its room and seat, S2) or a WAITING one (bound to no room, GH-2234 6c), by its offer field.
     const waitingTok = msg.requeue !== undefined && isWaitingToken(msg.requeue) ? await verifyWaiting(secret, e.att.head.memberId, msg.requeue, now) : null;
     const tok = msg.requeue === undefined || isWaitingToken(msg.requeue) ? null : await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
-    const lastRoom = this.store.lastRoom(e.att.h, now);
+    const lastRow = this.store.lastRoom(e.att.h, now);
+    // GH-2715: a kept row that does not read back is a room all the same: neither token restores a wait past it.
+    const lastRoom = lastRow === 'unreadable' ? null : lastRow;
     let at = now;
     // A valid token for THIS member restores the enqueue time, once (its nonce is spent as it is read). A MATCHED one only when it was
     // issued for the room the member LAST shared (its offer id is in the MAC and must equal that room's), that room ended WITHOUT
@@ -239,7 +276,7 @@ export class Matchmaker {
     // which the chain of tokens already allows, so it costs no row. It is void once the member's row was written after it was issued
     // (a decline, a lapse or a started match sets `at` to then): a decliner or a lapser does not get the wait back.
     const matchedOk = tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && !this.store.nonceSpent(tok.nonce) && memberAt < tok.exp - QUEUE_LIMITS.tokenMs;   // GH-2668: void once the member's row is written after it (a dodge since)
-    const waitingOk = !matchedOk && waitingTok !== null && lastRoom === null && memberAt < waitingTok.exp - QUEUE_LIMITS.tokenMs;   // strictly before: a row written in the token's own millisecond voids it (GH-2668)
+    const waitingOk = !matchedOk && waitingTok !== null && lastRow === null && memberAt < waitingTok.exp - QUEUE_LIMITS.tokenMs;   // strictly before: a row written in the token's own millisecond voids it (GH-2668)
     if (matchedOk) at = Math.min(tok.at, now);
     else if (waitingOk) at = Math.min(waitingTok.at, now);
     // The waiting token for the entry about to be written, signed here (an await) so that nothing awaits after the re-read below.
@@ -267,7 +304,10 @@ export class Matchmaker {
     // no wait back for the new entry, and none later from any waiting token issued before now (the one signed above included).
     for (const o of others) {
       if (o.att.h !== e.att.h) continue;
-      if (o.att.offer !== undefined) { this.dodged(o.att, o.ws, now); at = now; waitToken = undefined; }
+      const d = this.dodged(o.att, o.ws, now);
+      // GH-2713: the replaced entry's offer had lapsed unanswered: it is closed as the settle would close it, and this join is refused.
+      if (typeof d === 'number') { this.closeWith(o, 'cooldown', d); this.closeWith(e, 'cooldown', d); return; }
+      if (d === 'dodge') { at = now; waitToken = undefined; }
       this.closeWith(o, 'replaced');
     }
     const last = lastRoom?.opponent;
@@ -281,9 +321,9 @@ export class Matchmaker {
   /** A decline while offered: the decliner's entry closes with the cooldown; the other is requeued with its wait KEPT. */
   private async decline(e: Entry, now: number): Promise<void> {
     if (e.att.offer === undefined) return;
-    this.store.setCooldown(e.att.h, now + QUEUE_LIMITS.cooldownMs, now);
+    const until = this.store.setCooldown(e.att.h, now);
     const id = e.att.offer.id;
-    this.closeWith(e, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
+    this.closeWith(e, 'cooldown', until);
     this.cancelOffer(id, e.ws);
     await this.settleSoon();
   }
@@ -322,13 +362,7 @@ export class Matchmaker {
       const o = e.att.offer;
       if (o === undefined || o.deadline > now || lapsed.has(o.id)) continue;
       lapsed.add(o.id);
-      const partners = all.filter((p) => p.att.offer?.id === o.id);
-      for (const p of partners) {
-        if (p.att.offer?.accepted === true) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } else {
-          this.store.setCooldown(p.att.h, now + QUEUE_LIMITS.cooldownMs, now);
-          this.closeWith(p, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
-        }
-      }
+      this.lapseOffer(o.id, now, all);
     }
     all = this.entries();
     for (const e of all) if (e.att.q !== undefined && e.att.offer === undefined && now - e.att.q.at >= QUEUE_LIMITS.searchMs) this.closeWith(e, 'idle');
@@ -560,7 +594,7 @@ export class Matchmaker {
         // one seat's bye must never put the no-show penalty on a seat that had not arrived yet (review F2). Otherwise the seats that
         // never said hello. The one who stayed takes none, and both are free (busy is cleared by the claim).
         const guilty = p.left.length > 0 ? p.left : p.missing;
-        for (const seat of new Set(guilty)) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now + QUEUE_LIMITS.cooldownMs, now);
+        for (const seat of new Set(guilty)) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now);
       }
     }
     if (final && o.pollAt > 0 && !done) this.retryOnce(o, now);

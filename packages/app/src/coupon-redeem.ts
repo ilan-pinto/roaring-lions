@@ -6,6 +6,7 @@
  * write when the wallet write fails, so a code is never spent for nothing.
  * Client-side and trust-based until the server ledger (GH-205).
  */
+import { rethrowMisrouted } from './account/account-store';
 import { redeemCoupon, type Coupon } from './brigade-account';
 import type { LedgerStore } from './ledger-store';
 import { grantCouponCoins } from './roar-wallet';
@@ -29,12 +30,14 @@ export function redeemOnStore(
   try {
     store.writeAccount(r.account);
     if (r.coins > 0) store.writeRoar(grantCouponCoins(store.readRoar(), r.coins, r.ids, at));
-  } catch {
+  } catch (err) {
     try {
       store.writeAccount(before);
     } catch {
       /* storage is refusing writes; nothing more can be undone */
     }
+    // GH-2566: a write that reached the wrong store goes red (after the undo), never answered as a refusal.
+    rethrowMisrouted(err);
     return { result: 'failed' };
   }
   return { result: 'ok', credits: r.credits, coins: r.coins };

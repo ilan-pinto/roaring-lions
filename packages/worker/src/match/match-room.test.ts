@@ -13,7 +13,7 @@ import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS, recordingD1, seedWalletMember } from '../account/test-kit';
 import { memberRecord } from '../account/seat-member';
 import { FakeState, deliverAlarm, deliverClose, deliverError, openSocket, type FakeSocket } from './fake-do';
-import { ADVISOR_MIN_GAP_MS, BATCH_TICKS, CHAT_FLAG_READ_TIMEOUT_MS, CHAT_FLAG_STORAGE_KEY, CHAT_FLAG_TTL_MS, HELLO_TIMEOUT_MS, MAX_ROOM_SOCKETS, MAX_WATCHERS, MatchRoom, PURGE_AFTER_MS, SOCKET_BUDGET, TICK_MS, WATCHDOG_MS } from './match-room';
+import { ADVISOR_MIN_GAP_MS, BATCH_TICKS, CHAT_FLAG_STORAGE_KEY, CHAT_FLAG_TTL_MS, HELLO_TIMEOUT_MS, MAX_ROOM_SOCKETS, MAX_WATCHERS, MatchRoom, PURGE_AFTER_MS, SOCKET_BUDGET, TICK_MS, WATCHDOG_MS } from './match-room';
 import { ROOM_TTL_MS } from './room-core';
 import type { RoomState } from './room-core';
 import { signTicket } from './ticket';
@@ -3450,14 +3450,15 @@ describe('GH-2718: the chat kill switch', () => {
     expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
   });
 
-  it('a read that never resolves holds a join for CHAT_FLAG_READ_TIMEOUT_MS at most, then the room carries on open', async () => {
+  it('a read that never resolves holds a join for 1500 ms at most, then the room carries on open', async () => {
     const f = flagDb('closed');
     f.mode('hang');
     const { room } = await created(new FakeState(), { db: f.db });
     const ws0 = openSocket(room);
     let done = false;
     const joined = say(room, ws0, { t: 'hello', ticket: await ticket(0), build: BUILD }).then(() => { done = true; });
-    await vi.advanceTimersByTimeAsync(CHAT_FLAG_READ_TIMEOUT_MS - 1);
+    // GH-2731 (N5): literals, not the exported constant, so a changed timeout is seen here.
+    await vi.advanceTimersByTimeAsync(1_499);
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     await joined;
@@ -3654,6 +3655,47 @@ describe('GH-2718: the chat kill switch', () => {
     for (const raw of rest) expect(raw.includes('"chat"'), raw.slice(0, 80)).toBe(false);
     for (const raw of rest) expect(parseServerMsg(raw), raw.slice(0, 80)).not.toBeNull();
     expect(rest.length).toBeGreaterThan(0);
+  });
+
+  // GH-2731 (N2): a reopen is stored as well as a close, so a later outage wake does not bring back a closed the operator lifted.
+  it('close, outage wake, reopen, outage wake: the second wake keeps the reopen', async () => {
+    const f = flagDb('closed');
+    const { state, ws0, ws1 } = await running({ db: f.db });
+    evict();
+    f.mode('throw');
+    const first = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
+    await talk(first, ws0, ws1);
+    expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
+    f.mode('ok');
+    f.set('open');
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS);
+    await talk(first, ws0, ws1);
+    expect(await state.storage.get(CHAT_FLAG_STORAGE_KEY)).toBe(true);
+    const before = [heard(ws0).length, heard(ws1).length];
+    expect(before[0]).toBeGreaterThan(0);
+    evict();
+    f.mode('throw');
+    const second = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
+    await talk(second, ws0, ws1);
+    expect([heard(ws0).length, heard(ws1).length]).toEqual([before[0]! * 2, before[1]! * 2]);
+  });
+
+  // GH-2731 (N8): a room storage that fails to give the kept answer neither wedges the room nor fails its messages.
+  it('a storage.get that rejects: the D1 answer still decides, and with D1 down too the room carries on open', async () => {
+    const f = flagDb('closed');
+    const { state, ws0, ws1 } = await running({ db: f.db });
+    evict();
+    const get = state.storage.get.bind(state.storage) as (...a: unknown[]) => Promise<unknown>;
+    (state.storage as unknown as { get: (...a: unknown[]) => Promise<unknown> }).get = (...a) =>
+      a[0] === CHAT_FLAG_STORAGE_KEY ? Promise.reject(new Error('storage down')) : get(...a);
+    const woken = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
+    await talk(woken, ws0, ws1);
+    expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
+    evict();
+    f.mode('throw');
+    const again = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
+    await talk(again, ws0, ws1);
+    expect(heard(ws0).length).toBeGreaterThan(0);
   });
 
   it('a burst of lines while a read is pending shares that one read', async () => {

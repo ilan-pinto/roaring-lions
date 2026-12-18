@@ -87,6 +87,7 @@ import { isInst, ticketNamesRoom, verifyTicket } from './ticket';
 import { isCode } from './code';
 import { DEFAULT_MAP, MAX_FIELD_CHARS, callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField, type Kit, type SeatKind } from './room-fields';
 import { compactLog, writeDesync } from './desync-log';
+import { errorSummary } from './error-summary';
 import { CASUAL_MAPS, CREATE_PUBLIC_PATH, type PublicRoomState } from './public-room';
 import { chatClosedByEnv, chatOpen } from '../chat-switch';
 
@@ -125,6 +126,10 @@ export const WATCHDOG_MS = 5000;
 /** GH-2513: the most distinct clock failure kinds one instance logs; past it a new kind is dropped, so a message carrying a
  *  per-tick detail cannot log every 50 ms either. */
 export const CLOCK_FAILURE_KINDS = 8;
+/** GH-2715: the longest a failing clock waits between tries, in ticks (1 s at `TICK_MS`). After each failed tick in a row the
+ *  wait doubles (0, 1, 3, 7, 15, then 19 ticks skipped), so a tick that throws every time is tried about once a second, not 20
+ *  times; the first tick that lands resets it. One failure costs nothing: the next tick runs as before. */
+export const CLOCK_BACKOFF_MAX_TICKS = 20;
 /** GH-2513: how long a failed cold load's rejection is still answered before the next caller loads again. A failure that
  *  repeats (a bad frames row) would otherwise re-run the whole cold load, frames scan included, on every socket message,
  *  before any per-socket budget is spent; a second's hold caps that at one load a second. */
@@ -357,6 +362,9 @@ export class MatchRoom {
   private clock: ReturnType<typeof setInterval> | null = null;
   /** GH-2513: the clock's failure kinds already logged by this instance. */
   private readonly clockFailures = new Set<string>();
+  /** GH-2715: failed clock ticks in a row, and the ticks still to skip before the next try. */
+  private clockStreak = 0;
+  private clockSkip = 0;
   /** GH-2513: when the memoised load failed (wall ms), or null while it is pending or there is none. */
   private loadFailedAt: number | null = null;
   /** The batch not yet closed: memory only, until it closes or the state is written. */
@@ -850,19 +858,22 @@ export class MatchRoom {
     if (live && this.clock === null) {
       // GH-2513: a tick that throws (a load or an apply) is caught here, never an unhandled rejection every 50 ms; each
       // failure kind is logged once per instance, at most CLOCK_FAILURE_KINDS of them, then one line says the rest are dropped.
+      // GH-2715: the kind is `errorSummary`'s (no quoted text, never the error object), and failures in a row back off.
       this.clock = setInterval(() => {
-        this.onClock().catch((e: unknown) => {
-          const kind = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+        if (this.clockSkip > 0) { this.clockSkip--; return; }
+        this.onClock().then(() => { this.clockStreak = 0; }, (e: unknown) => {
+          this.clockStreak++;
+          this.clockSkip = Math.min(2 ** Math.min(this.clockStreak - 1, 16), CLOCK_BACKOFF_MAX_TICKS) - 1;
+          const kind = errorSummary(e);
           if (this.clockFailures.has(kind) || this.clockFailures.size > CLOCK_FAILURE_KINDS) return;
           this.clockFailures.add(kind);
           if (this.clockFailures.size > CLOCK_FAILURE_KINDS) console.error('MatchRoom: further clock failure kinds suppressed', CLOCK_FAILURE_KINDS);
-          else console.error('MatchRoom: clock tick failed', kind, e);
+          else console.error('MatchRoom: clock tick failed', kind);
         });
       }, this.tickMs);
       this.armAlarm();
     } else if (!live && this.clock !== null) {
-      clearInterval(this.clock);
-      this.clock = null;
+      this.stopClock();
       // Re-aimed: at the wipe if the room ended, else the armed close or the TTL.
       this.armAlarm();
     } else if (!live && st !== null && st.status === 'ended' && this.alarmAt !== this.alarmTime(st, Date.now())) {
@@ -870,6 +881,13 @@ export class MatchRoom {
       // match, a revived instance): its alarm is aimed at the wipe, once.
       this.armAlarm();
     }
+  }
+  /** The clock stops, and its backoff with it (GH-2715): a later clock on this instance starts with its first tick, not the
+   *  rest of a wait a failing clock left behind. The one place the interval is cleared. */
+  private stopClock(): void {
+    if (this.clock !== null) { clearInterval(this.clock); this.clock = null; }
+    this.clockStreak = 0;
+    this.clockSkip = 0;
   }
   /** Unawaited, as the clock's start and stop are synchronous; a refusal
    *  (storage over quota, say) must not become an unhandled rejection. The
@@ -884,7 +902,7 @@ export class MatchRoom {
    *  then every key, the frame table and the alarm; the instance forgets the
    *  room, so the code answers as one that never existed. */
   private async purge(): Promise<void> {
-    if (this.clock !== null) { clearInterval(this.clock); this.clock = null; }
+    this.stopClock();
     for (const ws of this.ctx.getWebSockets()) { disown(ws); shut(ws, 1000, 'ended'); }
     this.st = null;
     this.meta = null;
