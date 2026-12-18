@@ -1,9 +1,10 @@
 # Roaring Lions: Roadmap (DRAFT)
 
-> **Status: approved as a draft by the lead, 19 Nov 2026. Not published: publishing is the lead's call.**
+> **Status: DRAFT, approved as a draft by the lead, 19 Nov 2026. Not published: publishing is the lead's call.**
 > It is not linked from the game or the site. Nothing here is posted until the lead publishes it. Three things need the lead's eye before it goes out:
 > the grouping of work under the two dated milestones (see "Judgement calls to confirm" at the end), the wording in
-> "What we are not planning", and the choice of community channel.
+> "What we are not planning", and the Discord invite, which the lead creates (the channel itself was ruled on 27 Nov).
+> The dated milestones were re-checked against dev on 18 Dec 2026 (see the appendix).
 
 Roaring Lions is a real-time strategy game about the Kedem Defense Forces (KDF) and the Sarim Brigades,
 inspired by modern Middle East conflicts. This page says what we are working on and what we are not. We
@@ -21,23 +22,30 @@ schedule. If a date moves, this page changes first.
 
 ## Toward Skirmish (12 February 2027)
 
-Play a match against the computer without needing a friend.
+Play a match against the computer without needing a friend. Most of this is already in the game.
 
-- **A computer opponent in the versus lobby.** Start a versus match offline against a computer seat, from
-  the lobby or from free play, with no hidden switch. It is labelled plainly as a basic opponent.
-- **Three difficulty levels for the computer.** Each level is shown to you as what it is (for example, a
-  handicap on starting money or force size). The computer never gets extra sight.
-- **The computer can play either side** (KDF or Sarim) on every open versus map and in every win mode.
-- **Sarim on every versus map and in free play.** Today a KDF-versus-Sarim match is played on three versus
-  maps only, and not in every win mode. The goal is to open them all. One part of this (the points and flag modes for a
-  KDF-versus-Sarim match) depends on a fairness check and may stay closed if it fails.
+- **Shipped: a computer opponent.** Play a computer commander from the versus lobby, or from Skirmish on
+  the main menu, on your own device with no room and no network, and no hidden switch. The game says plainly
+  what it does: it builds units where the match has an economy, defends its ground and holds income zones.
+- **Shipped: three levels for the computer.** Easy, Medium and Hard, each shown as what it is: Easy and
+  Medium hold back part of the computer's force (its tanks when it plays the KDF, its anti-tank teams when
+  it plays Sarim), and Hard fields its whole force, the same as yours. At every level it sees only what its
+  own units see and gets nothing extra.
+- **The computer can play either side** (KDF or Sarim) on every versus map and in every win mode. Shipped
+  everywhere but one place: The Long Crest, the newest map, which waits for the computer's check there and
+  opens to it only if the computer plays its matches through.
+- **Sarim on every versus map and in free play.** In free play this has shipped: pick Sarim on any map.
+  In versus, a KDF-versus-Sarim match is played on three of the eight versus maps today: Annihilation on
+  all three, and Destroy the camp on two. The goal is to open them all. Points race and Capture the flag
+  failed a fairness check for a KDF-versus-Sarim match and stay closed unless a later check passes.
 
 ## Toward Play with a friend (16 April 2027)
 
 - **Co-op against the computer.** Two players share a room against one or two computer commanders. It is
   offered in the lobby with no switch, and reconnecting after a drop works as it does in a one-on-one
   match.
-- **Rooms stay connected through game updates.** A game update will not drop a match in progress.
+- **Shipped: rooms stay connected through game updates.** Since 29 November 2026, updating the game no
+  longer drops a match in progress.
 
 ## Later, in this order, with no dates
 
@@ -114,10 +122,82 @@ Play a match against the computer without needing a friend.
   (New units that already fit the current cost band, and mission objectives, can still be added.)
 - **No named real-world war, people, place, operation or faith.** The game is set in an invented region.
 
-## Community channels
+## Community
 
-*For the lead to choose. No channel is open, and nothing is promised to players yet. The decision to open
-one, and which, is the lead's.*
+**Discord** is our one community channel for now: talk to us and to other players there. We are not
+opening GitHub Discussions or a Steam forum yet.
+
+Join: **[INVITE LINK: the lead creates the server and its invite, then fills this in]**
+
+---
+
+## Appendix for maintainers (remove before publishing)
+
+Remove the status banner at the top of the page too: it speaks to the lead, not to players.
+
+### Basis
+
+Built only from the lead's rulings of 16 Nov 2026 on GH-1378 (all twelve), the lead's ruling of 18 Nov 2026
+("I want users to be able to use coins to buy new units. That's the leading rule.", relayed on GH-1378 and
+GH-1415, which reverses the first half of ruling 6), the lead's second ruling of 18 Nov 2026
+("coin-bought units work EVERYWHERE, PvP included; the 29 Sep 'no pay-to-win' (G7) rule is RETIRED.",
+relayed by the PM; it answers judgement call 5; a third ruling the same day keeps standard-kit rooms equal), and from the open issues of the "80 programme". Issue
+GH-1420 sets the constraint: the roadmap promises only what a ticket covers. There is no GitHub label
+`roadmap-80` (the label list has none); the programme issues were found by the sentence
+"reach 80 on all twelve audit dimensions" in their bodies. They carry a phase (P1 to P6) in their body, not a
+GitHub milestone.
+
+### The community channel: the lead's ruling, 27 Nov 2026
+
+Relayed on GH-1420: "open a Discord as the one community channel for now. No GitHub Discussions or Steam forum
+yet. The lead creates the server, because an account and the invite are the lead's. A small follow-up then adds
+the invite link where the roadmap and the in-game feedback point players, as player-facing copy for the lead."
+The page's "Community" section says so, and its invite is a bracketed blank until the lead creates the server.
+Nothing in the repository creates, links or names a server. The in-game link is GH-2720 (open: it wires the link,
+hidden until an invite is supplied); this page adds no app string.
+
+Before the invite goes out, the Discord notes in the comparison below still apply: a written code of conduct
+(the repository has none), at least one moderator besides the lead, a rules channel, a report path, and a
+policy on direct messages, because Discord admits players from 13 in most places **[verify]** where the game's
+draft terms sign in from 16.
+
+### The pointer line: HOLD FOR LEAD: copy
+
+One line, for the roadmap's Community section and for the in-game feedback once the invite exists. It is drafted
+here, not in any app string (no `en.json` edit; GH-2720 wires the link and its own copy):
+
+> **HOLD FOR LEAD: copy.** "Talk to us and other players on Discord: [INVITE LINK]."
+
+### Re-check of the dated milestones against dev, 18 Dec 2026
+
+Read from `origin/dev` at a69318f8f. `origin/main` at 9c3490367 (the 17 Dec promotion, which the live site deploys from)
+agrees on every fact below, so "shipped" here also means live. Each change, with the ticket behind it:
+
+| Item | Change | Ticket | Evidence on dev |
+|---|---|---|---|
+| A computer opponent | Marked shipped; "from the lobby or from free play" becomes "from the versus lobby, or from Skirmish on the main menu"; "labelled plainly as a basic opponent" becomes what the lobby says it does | GH-1388 (closed 27 Nov, shipped), GH-2058 (Skirmish from the main menu, closed 14 Dec) | `versus.cpu.start`, `versus.cpu.note`, `skirmish.title`, `skirmish.lead` in `en.json`; `ui/skirmish.ts` |
+| Three levels for the computer | Marked shipped; the handicap example replaced by what each level holds back, for either side | GH-1389 (closed 27 Nov; PRs 1549 and 1616) | `data/computer/levels.json` (KDF: 2, 1, 0 Lavi; Sarim: 8, 4, 0 `atgm_cell`); `versus.cpu.level.*` |
+| The computer plays either side | Marked shipped except The Long Crest; "every open versus map" becomes "every versus map", with the one exception named | GH-1390 (closed 27 Nov); the exception is open GH-2356 | `net/computer/open-cells.ts`: 31 of the 32 cells a room can play are open, and the 32nd, `long_crest` mirror annihilation, is closed as unread (`open-cells.test.ts` pins both counts) |
+| Sarim on every versus map and in free play | Free play marked shipped; the versus count made exact (three of the eight versus maps, Annihilation on all three, Destroy the camp on two); the Points race and Capture the flag sentence says the check failed, not that it may | Open GH-1381 | `FACTION_MATCHUP_MAPS` (`tel_marum`, `wadi_tarfan`, `wadi_tarfan_l`) of `VERSUS_FAIR_MAPS` (eight); `WIN_MODE_FAIR_FACTION_CELLS` (`camp` on the two Wadi Tarfan maps, `points` and `flag` empty; the 16 Nov probe, PR 1507); `SANDBOX_SIDES` and `&side=` in `sandbox-help.ts` (PR 1582) |
+| Co-op against the computer | No change: still open, covered by its ticket (see judgement call 6) | Open GH-1392 | Nothing on dev |
+| Rooms stay connected through game updates | Marked shipped, from 29 Nov 2026 | GH-1397 (closed 14 Dec): the relay is its own Worker in production since v0.135.2; a game-Worker deploy mid-match left both seats connected (its 29 Nov comment, check 4.2.3) | `docs/agent-notes/relay-split.md`; PRs 1784, 1550, 1810, 2019 |
+
+No dated line was dropped: every line that is not shipped is covered by an open ticket (GH-1381, GH-1392,
+GH-2356). One finding outside this page, for its own ticket: a level has one blurb whichever side the computer
+plays (`blurb_key` in `data/computer/levels.json`, shown by `ui/skirmish.ts`), and the easy and medium blurbs
+name the KDF's Lavi tanks, so a computer playing Sarim is described as leaving tanks at home when it holds back
+anti-tank teams.
+
+**The undated "Later" items were not re-checked (outside GH-2653).** The fresh review of 18 Dec found one
+stale player-facing number there: "on 18 of the 40 missions today" now reads 25 of the 49 mission files with
+`resources.income_zones` on dev, so "Income and production on at least half the missions" is met (51%), and its
+ticket, GH-1386, closed on 18 Nov. The 19 Nov table below already lists other "Later" items as live. A full
+re-check of the "Later" section is still owed before publishing.
+
+### Community channel comparison, 19 Nov 2026 (kept for the record)
+
+Written when the channel was the lead's to choose; the lead chose Discord on 27 Nov (above). Its Discord part is
+the checklist for opening the server. Its platform facts are still marked **[verify]**.
 
 **Source status.** The web pages cited below could not be opened from the drafting session (the sandbox
 blocks those hosts). The platform facts below are therefore the drafter's recollection of each vendor's
@@ -125,7 +205,7 @@ public terms, marked **[verify]**. The lead, or a later session with network acc
 and confirm before this section is published or acted on. The repository facts (no code of conduct, no
 report feature, the draft sign-in age) were read from the repository.
 
-### Summary
+#### Summary
 
 | | Discord | Steam community forum (Steam Community hub) | GitHub Discussions |
 |---|---|---|---|
@@ -136,7 +216,7 @@ report feature, the draft sign-in age) were read from the repository.
 | Real-time chat | Yes | No (threaded forum) | No (threaded) |
 | Fit with players | Largest gaming chat audience | Players who already own or wishlist the game | Developers, bug reporters and contributors |
 
-### Discord
+#### Discord
 
 - **Cost.** Free to create and run a server. Paid Nitro and server boosts are optional extras and are not
   needed. **[verify]**
@@ -158,7 +238,7 @@ report feature, the draft sign-in age) were read from the repository.
 - **Fit for a small team.** Strongest for live play, quick answers and a feeling of presence. Highest
   ongoing cost in attention, and the only option here with real-time moderation duty.
 
-### Steam community forum
+#### Steam community forum
 
 - **Cost.** Free; every Steam app has a community hub with discussions, announcements, reviews and
   screenshots. **[verify]** It exists only after the app and store page exist, so it cannot open before the
@@ -175,7 +255,7 @@ report feature, the draft sign-in age) were read from the repository.
 - **Fit for a small team.** Good for patch notes and support once on Steam, with the lowest moderation load of
   the chat-style options. Cannot start early.
 
-### GitHub Discussions
+#### GitHub Discussions
 
 - **Cost.** Free on public repositories; a repository setting turns it on. **[verify]** The repository is
   already public (the audit that started this work found no external issue authors yet).
@@ -190,7 +270,7 @@ report feature, the draft sign-in age) were read from the repository.
 - **Fit for a small team.** Lowest overhead, same place as the code and the issues, good for patch notes,
   bug reports and a public roadmap thread. Smallest gaming audience.
 
-### Common to all three
+#### Common to all three
 
 - All are free at the scale of a small project **[verify]**.
 - None can serve as the private support or privacy contact. That should be a private address either way.
@@ -200,7 +280,7 @@ report feature, the draft sign-in age) were read from the repository.
 - The channels are not exclusive. The facts above support choosing one, or combining a threaded one for patch
   notes and support with a live one for chat. This page does not choose.
 
-### Sources (open and confirm before relying on them)
+#### Sources (open and confirm before relying on them)
 
 - Discord Terms of Service: https://discord.com/terms
 - Discord, enabling a Community server: https://support.discord.com/hc/en-us/articles/360047132851-Enabling-Your-Community-Server
@@ -212,22 +292,6 @@ report feature, the draft sign-in age) were read from the repository.
 - GitHub Docs, moderating Discussions: https://docs.github.com/en/discussions/managing-discussions-for-your-community/moderating-discussions
 - GitHub Terms of Service: https://docs.github.com/en/site-policy/github-terms/github-terms-of-service
 - Repository facts: `docs/legal/privacy-contact-proposal.md`, `docs/legal/terms-of-use-draft.md`, `CONTRIBUTING.md`
-
----
-
-## Appendix for maintainers (remove before publishing)
-
-### Basis
-
-Built only from the lead's rulings of 16 Nov 2026 on GH-1378 (all twelve), the lead's ruling of 18 Nov 2026
-("I want users to be able to use coins to buy new units. That's the leading rule.", relayed on GH-1378 and
-GH-1415, which reverses the first half of ruling 6), the lead's second ruling of 18 Nov 2026
-("coin-bought units work EVERYWHERE, PvP included; the 29 Sep 'no pay-to-win' (G7) rule is RETIRED.",
-relayed by the PM; it answers judgement call 5; a third ruling the same day keeps standard-kit rooms equal), and from the open issues of the "80 programme". Issue
-GH-1420 sets the constraint: the roadmap promises only what a ticket covers. There is no GitHub label
-`roadmap-80` (the label list has none); the programme issues were found by the sentence
-"reach 80 on all twelve audit dimensions" in their bodies. They carry a phase (P1 to P6) in their body, not a
-GitHub milestone.
 
 ### Dates
 
@@ -285,8 +349,13 @@ GitHub milestone.
    fields nobody's owned kit, coins or credits alike. The lead ruled the matched-room question the same day
    (relayed by the PM): "standard-kit rooms stay EQUAL (no owned kit, coins or credits); coin-bought units
    reach PvP only through 'Bring your brigade' rooms. No code change." Nothing about it is open.
+6. **Co-op and its date (added 18 Dec).** Co-op against the computer (GH-1392) sits under the 16 April date, but
+   its design is not approved: the lead held it on 27 Nov, and it awaits a ruling. The date rests on that ruling.
+   The lead may keep it under the date, move it to "Later", or keep it with a note.
 
 ### Fact-check against dev, 19 Nov 2026
+
+*For the items under the two dates, superseded by the re-check of 18 Dec above.*
 
 Read from `origin/dev` on 19 Nov (and `origin/main`, which the live site deploys from, where it says "live"). Fixed in the page
 text above: the faction names (`README.md` line 3 and its front table: "Kedem Defense Forces", "Sarim Brigades"); the KDF-versus-Sarim

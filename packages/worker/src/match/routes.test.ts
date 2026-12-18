@@ -497,6 +497,20 @@ describe('/api/match', () => {
       expect(answers[0]?.[1].headers.get('x-snapshot-tick')).toBe('1200');
     });
 
+    // GH-2715 (the R5 read of PR 2503): a stub's answer may carry IMMUTABLE headers (workerd's, as any fetched response's), so
+    // `noStore` copies it before it sets the header. The fake rooms answer with mutable ones, which no test could tell apart.
+    it('a room answer whose headers are immutable still goes out no-store, through the copy, its own headers kept', async () => {
+      const { env } = fakeRooms();
+      const auth = `Bearer ${await seatTicket('ABCDEF')}`;
+      const immutable = (): Response => Response.redirect('https://room/elsewhere', 302);
+      expect(() => immutable().headers.set('cache-control', 'no-store'), 'the stub answer really is immutable').toThrow(TypeError);
+      const frozen = { ...env, ROOMS: { idFromName: (n: string) => n, get: () => ({ fetch: async () => immutable() }) } } as unknown as Env;
+      const res = await handleMatch(snapReq(SNAP, 'GET', auth), frozen, NOW);
+      expect(res.status).toBe(302);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('location')).toBe('https://room/elsewhere');
+    });
+
     it('a missing or foreign Origin is 403 and no stub is called', async () => {
       const { env, calls } = fakeRooms();
       const auth = `Bearer ${await seatTicket('ABCDEF')}`;
