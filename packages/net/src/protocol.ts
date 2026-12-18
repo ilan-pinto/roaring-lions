@@ -475,7 +475,8 @@ export function parseServerMsg(raw: string): ServerMsg | null {
       if (m.winMode !== undefined && winModeField(m.winMode) === undefined) return null;
       const winMode = winModeField(m.winMode);
       if (m.fieldWorks !== undefined && m.fieldWorks !== true) return null;
-      // GH-2718 (GH-1417 S4): the chat kill switch is on; absent while chat is open.
+      // GH-2718 (GH-1417 S4): the chat kill switch is on; absent while chat is open. Stricter than the type on purpose: a
+      // lobby naming `chat: true` is refused WHOLE, so a room must never send `true` (an older client would drop the lobby).
       if (m.chat !== undefined && m.chat !== false) return null;
       return Array.isArray(m.seats) && m.seats.every(isSeatState) && isSeat(m.you) && isStr(m.map)
         ? { t: 'lobby', config: c, seats: m.seats.map(cleanLobbySeat), you: m.you, map: m.map, ...(m.factions !== undefined ? { factions: m.factions } : {}), ...(m.kit !== undefined ? { kit: m.kit } : {}), ...(winMode !== undefined ? { winMode } : {}), ...(m.fieldWorks === true ? { fieldWorks: true as const } : {}), ...(m.chat === false ? { chat: false as const } : {}) } : null;

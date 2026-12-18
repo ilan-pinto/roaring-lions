@@ -13,7 +13,7 @@ import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS, recordingD1, seedWalletMember } from '../account/test-kit';
 import { memberRecord } from '../account/seat-member';
 import { FakeState, deliverAlarm, deliverClose, deliverError, openSocket, type FakeSocket } from './fake-do';
-import { ADVISOR_MIN_GAP_MS, BATCH_TICKS, CHAT_FLAG_TTL_MS, HELLO_TIMEOUT_MS, MAX_ROOM_SOCKETS, MAX_WATCHERS, MatchRoom, PURGE_AFTER_MS, SOCKET_BUDGET, TICK_MS, WATCHDOG_MS } from './match-room';
+import { ADVISOR_MIN_GAP_MS, BATCH_TICKS, CHAT_FLAG_READ_TIMEOUT_MS, CHAT_FLAG_STORAGE_KEY, CHAT_FLAG_TTL_MS, HELLO_TIMEOUT_MS, MAX_ROOM_SOCKETS, MAX_WATCHERS, MatchRoom, PURGE_AFTER_MS, SOCKET_BUDGET, TICK_MS, WATCHDOG_MS } from './match-room';
 import { ROOM_TTL_MS } from './room-core';
 import type { RoomState } from './room-core';
 import { signTicket } from './ticket';
@@ -3362,15 +3362,23 @@ describe('the room writes the record (GH-1075 A3 Task 3.4)', () => {
 // every chat and quick-chat line and tell both seats `chat: false` in the lobby.
 describe('GH-2718: the chat kill switch', () => {
   /** The telemetry database with the `flags` row `chat` set to `value` (none when undefined), and a count of its reads. */
-  function flagDb(value?: string): { db: D1Like & { raw: ReturnType<typeof openTestD1>['raw'] }; reads: () => number; set: (v: string) => void } {
+  type ReadMode = 'ok' | 'throw' | 'hang';
+  function flagDb(value?: string): { db: D1Like & { raw: ReturnType<typeof openTestD1>['raw'] }; reads: () => number; set: (v: string) => void; mode: (m: ReadMode) => void } {
     const db = openTestD1();
     const set = (v: string): void => { db.raw.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('chat', ?, 0) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(v); };
     if (value !== undefined) set(value);
     let reads = 0;
+    let readMode: ReadMode = 'ok';
     const counted = Object.assign(Object.create(db) as typeof db, {
-      prepare: (sql: string) => { if (/FROM flags WHERE name = 'chat'/.test(sql)) reads++; return db.prepare(sql); },
+      prepare: (sql: string) => {
+        if (!/FROM flags WHERE name = 'chat'/.test(sql)) return db.prepare(sql);
+        reads++;
+        if (readMode === 'throw') return { bind: () => { throw new Error('D1 down'); }, first: async () => { throw new Error('D1 down'); }, all: async () => { throw new Error('D1 down'); }, run: async () => { throw new Error('D1 down'); } };
+        if (readMode === 'hang') return { bind: () => { throw new Error('unused'); }, first: () => new Promise(() => {}), all: () => new Promise(() => {}), run: () => new Promise(() => {}) };
+        return db.prepare(sql);
+      },
     });
-    return { db: counted, reads: () => reads, set };
+    return { db: counted as typeof db, reads: () => reads, set, mode: (m) => { readMode = m; } };
   }
   /** Both seats say a line and a quick line each, half a second apart (the room's chat gap). */
   async function talk(room: MatchRoom, ws0: FakeSocket, ws1: FakeSocket): Promise<void> {
@@ -3429,4 +3437,56 @@ describe('GH-2718: the chat kill switch', () => {
     expect(heard(ws1)).not.toContain('after the flip');
     expect(f.reads()).toBe(2);
   });
+
+  // Review of PR 2725: what a D1 fault does to the switch. It keeps the last answer, bounded in time, and a known `closed` survives
+  // a wake from hibernation.
+  it('a D1 failure after a closed read keeps chat closed', async () => {
+    const f = flagDb('closed');
+    const { room, ws0, ws1 } = await running({ db: f.db });
+    f.mode('throw');
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS);
+    await talk(room, ws0, ws1);
+    expect(f.reads()).toBe(2); // the failed read was made, and its fault kept the closed answer
+    expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
+  });
+
+  it('a read that never resolves holds a join for CHAT_FLAG_READ_TIMEOUT_MS at most, then the room carries on open', async () => {
+    const f = flagDb('closed');
+    f.mode('hang');
+    const { room } = await created(new FakeState(), { db: f.db });
+    const ws0 = openSocket(room);
+    let done = false;
+    const joined = say(room, ws0, { t: 'hello', ticket: await ticket(0), build: BUILD }).then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_READ_TIMEOUT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await joined;
+    expect(lobbies(ws0)).toHaveLength(1);
+    expect('chat' in (lobbies(ws0)[0] ?? {})).toBe(false); // no answer was ever read, so open (CHAT_CLOSED is the backstop)
+  });
+
+  it('a room that wakes during a D1 outage keeps the closed it read before, from room storage', async () => {
+    const f = flagDb('closed');
+    const { state, ws0, ws1 } = await running({ db: f.db });
+    expect(await state.storage.get(CHAT_FLAG_STORAGE_KEY)).toBe(false);
+    evict();
+    f.mode('throw');
+    const woken = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
+    await talk(woken, ws0, ws1);
+    expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
+    // control: a room nobody closed keeps nothing, so the same outage leaves it open
+    const g = flagDb('open');
+    const open = await running({ db: g.db });
+    expect(await open.state.storage.get(CHAT_FLAG_STORAGE_KEY)).toBeUndefined();
+  });
+
+  it('a burst of lines while a read is pending shares that one read', async () => {
+    const f = flagDb('open');
+    const { room, ws0, ws1 } = await running({ db: f.db });
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS);
+    const before = f.reads();
+    await Promise.all([say(room, ws0, { t: 'chat', text: 'a' }), say(room, ws1, { t: 'chat', text: 'b' })]);
+    expect(f.reads() - before).toBe(1);
+  });
 });
+

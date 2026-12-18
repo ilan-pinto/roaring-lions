@@ -95,6 +95,12 @@ export const TICK_MS = 50;
  *  room within this, at no more than one one-row read per room per period, and only while the room is in its lobby or a seat
  *  is talking. The env half (`CHAT_CLOSED`) is read on every message and needs no database. */
 export const CHAT_FLAG_TTL_MS = 30_000;
+/** GH-2718 (review of PR 2725): the longest a room waits for that read before it carries on with its last answer (open before
+ *  any). The lobby's read sits on the `hello` path, so a hanging D1 must never stall a seat's join for longer than this. */
+export const CHAT_FLAG_READ_TIMEOUT_MS = 1_500;
+/** GH-2718: where a room keeps the switch's last read answer. Written only when the answer changes from what is kept (absent
+ *  reads as open), so a room nobody ever closed writes nothing. */
+export const CHAT_FLAG_STORAGE_KEY = 'chatOpen';
 /** The local relay's options (N4b task 11). workerd never passes them. */
 export interface MatchRoomOptions {
   /** The clock's period in ms; default `TICK_MS`. */
@@ -365,9 +371,13 @@ export class MatchRoom {
   private savedKey: string | null = null;
   /** Set once this instance has logged a desync: the match is void after the first, so one write is the bound. */
   private desyncLogged = false;
-  /** GH-2718: the chat kill switch's D1 half as this instance last read it, or null before its first read. Memory only: a
-   *  woken room reads it again. */
+  /** GH-2718: the chat kill switch's D1 half as this instance last read it, or null before its first read this instance. */
   private chatFlag: { open: boolean; atMs: number } | null = null;
+  /** GH-2718 (review of PR 2725): the last answer a read gave, as kept in room storage (`CHAT_FLAG_STORAGE_KEY`), so a room that
+   *  wakes from hibernation during a D1 outage keeps a known `closed`. Null until this instance has loaded it. */
+  private chatStored: boolean | null = null;
+  /** GH-2718: the read in flight, shared by every message that arrives while it is pending, so a burst issues one read. */
+  private chatRead: Promise<boolean> | null = null;
 
   /** The clock's period: `TICK_MS` unless the local relay asked for another. */
   private readonly tickMs: number;
@@ -631,20 +641,42 @@ export class MatchRoom {
   private chatClosed(): boolean {
     return chatClosedByEnv(this.env) || this.chatFlag?.open === false;
   }
-  /** GH-2718: the chat kill switch, its D1 half read at most once per `CHAT_FLAG_TTL_MS`. A failed read keeps the last answer
-   *  (open before any), logged: the switch is an operator's lever, and a D1 fault should not silence every room's chat. */
+  /** GH-2718: the chat kill switch, its D1 half read at most once per `CHAT_FLAG_TTL_MS`, one read in flight at a time. A read
+   *  that fails, or takes longer than `CHAT_FLAG_READ_TIMEOUT_MS`, keeps the last answer, logged: this instance's, else the one
+   *  kept in room storage (so a known `closed` survives a wake during a D1 outage), else open. A D1 fault therefore neither
+   *  opens a room an operator closed nor stalls a join; a room with no answer ever read stays open (`CHAT_CLOSED`, which needs
+   *  no database, is the backstop for that). */
   private async chatIsOpen(now: number): Promise<boolean> {
     if (chatClosedByEnv(this.env)) return false;
     const last = this.chatFlag;
     if (last !== null && now - last.atMs < CHAT_FLAG_TTL_MS) return last.open;
-    let open = last?.open ?? true;
-    try {
-      open = await chatOpen(this.env);
-    } catch (e) {
-      console.error('MatchRoom: chat flag read failed', e instanceof Error ? e.message : String(e));
-    }
-    this.chatFlag = { open, atMs: now };
-    return open;
+    if (this.chatRead !== null) return this.chatRead;
+    this.chatRead = (async () => {
+      try {
+        if (this.chatStored === null) {
+          try { this.chatStored = (await this.ctx.storage.get<boolean>(CHAT_FLAG_STORAGE_KEY)) ?? true; }
+          catch (e) { console.error('MatchRoom: chat flag load failed', e instanceof Error ? e.message : String(e)); this.chatStored = true; }
+        }
+        let open = last?.open ?? this.chatStored;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          open = await Promise.race([
+            chatOpen(this.env),
+            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), CHAT_FLAG_READ_TIMEOUT_MS); }),
+          ]);
+          if (open !== this.chatStored) { await this.ctx.storage.put(CHAT_FLAG_STORAGE_KEY, open); this.chatStored = open; }
+        } catch (e) {
+          console.error('MatchRoom: chat flag read failed', e instanceof Error ? e.message : String(e));
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+        }
+        this.chatFlag = { open, atMs: now };
+        return open;
+      } finally {
+        this.chatRead = null;
+      }
+    })();
+    return this.chatRead;
   }
   /** `'all'` reaches every seated socket and its advisors (not for chat or quick chat), each `lobby` naming
    *  the socket's own seat; a seat-targeted message reaches that seat's own sockets and never its advisor. */

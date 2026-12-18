@@ -514,8 +514,10 @@ describe('the chat kill switch from /stats/feedback (GH-2718)', () => {
 
   it('the page draws the button beside feedback\'s and posts to /chat', () => {
     expect(FEEDBACK_HTML).toContain('<p id="fb-switch" class="controls"></p>\n<p id="chat-switch" class="controls"></p>');
-    expect(FEEDBACK_HTML).toContain('Close chat');
-    expect(FEEDBACK_HTML).toContain('Open chat');
+    // The button's data-open says what a click asks for: Close chat posts open:false, Open chat posts open:true.
+    expect(FEEDBACK_HTML).toContain('<button id="chat-toggle" data-open="0">Close chat</button>');
+    expect(FEEDBACK_HTML).toContain('<button id="chat-toggle" data-open="1">Open chat</button>');
+    expect(FEEDBACK_HTML).toContain("const open=b.dataset.open==='1';\n  if(!open&&!confirm('Close versus chat");
     expect(FEEDBACK_HTML).toContain("post('/chat',{open})");
   });
 });
