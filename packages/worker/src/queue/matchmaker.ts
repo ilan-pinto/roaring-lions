@@ -169,12 +169,14 @@ export class Matchmaker {
    *  Two cases are not a dodge (GH-2713). Past the deadline the offer has lapsed, whether or not a settle has run yet: this is that
    *  settle's lapse, early (an entry that did not accept takes the decline cooldown, one that did is requeued with its wait), and the
    *  cooldown's end is returned. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
-   *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` only when the wait was voided. */
+   *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` only when the wait was voided.
+   *  A room being minted for this member is never a lapse, whatever the clock says (the settle that lapses offers has already run,
+   *  and both seats accepted): closing then is a dodge (the steward's Opus read of PR 2716, F1). */
   private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | number {
     const o = att?.offer;
     if (att === null || o === undefined) return 'none';
     const rest = this.entries().filter((p) => p.ws !== ws);
-    if (o.deadline <= now) {
+    if (o.deadline <= now && !this.minting.has(att.h)) {
       this.lapseOffer(o.id, now, rest);
       if (o.accepted) return 'none';
       this.store.setCooldown(att.h, now + QUEUE_LIMITS.cooldownMs, now);
@@ -196,6 +198,10 @@ export class Matchmaker {
       }
     }
   }
+  /** Closes an entry for `reason`, unless `dodged` just lapsed its offer: then the client is told the cooldown it took. */
+  private closeAfter(e: Entry, d: ReturnType<Matchmaker['dodged']>, reason: ClosedReason): void {
+    if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, reason);
+  }
   private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
     send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }) });
     shut(e.ws, 1000, reason);
@@ -211,12 +217,12 @@ export class Matchmaker {
     e.att.tokens = Math.min(QUEUE_LIMITS.burst, e.att.tokens + (now - e.att.tokenAt) / QUEUE_LIMITS.refillMs);
     e.att.tokenAt = now;
     e.att.msgs++;
-    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'rate'); await this.settleSoon(); return; }
+    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.closeAfter(e, this.dodged(e.att, e.ws, now), 'rate'); await this.settleSoon(); return; }
     e.att.tokens -= 1;
     this.save(e);
-    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.closeAfter(e, this.dodged(e.att, e.ws, now), 'bad'); await this.settleSoon(); return; }
     const msg = parseClientMsg(text);
-    if (msg === null) { this.dodged(e.att, e.ws, now); this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    if (msg === null) { this.closeAfter(e, this.dodged(e.att, e.ws, now), 'bad'); await this.settleSoon(); return; }
     switch (msg.t) {
       case 'join': await this.join(e, msg, now); return;
       case 'accept':
@@ -224,7 +230,12 @@ export class Matchmaker {
         await this.settleSoon();
         return;
       case 'decline': await this.decline(e, now); return;
-      case 'leave': this.dodged(e.att, e.ws, now); shut(e.ws, 1000, 'left'); await this.settleSoon(); return;
+      case 'leave': {
+        const d = this.dodged(e.att, e.ws, now);
+        if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else shut(e.ws, 1000, 'left');
+        await this.settleSoon();
+        return;
+      }
     }
   }
   async webSocketClose(ws: WebSocket): Promise<void> {
