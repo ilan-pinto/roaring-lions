@@ -88,6 +88,20 @@ function evict(): void {
   vi.clearAllTimers();
   vi.setSystemTime(now);
 }
+// Captured at import, before any test fakes the timers: a wait that must run on REAL time (`settlesWithin`).
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+/** Waits in real time, never on the fake clock, for `p` to settle; false if it has not within `ms`. */
+async function settlesWithin(p: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => { timer = realSetTimeout(() => resolve(false), ms); });
+  try {
+    return await Promise.race([p.then(() => true, () => true), late]);
+  } finally {
+    realClearTimeout(timer);
+  }
+}
+
 beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
@@ -3520,9 +3534,10 @@ describe('GH-2718: the chat kill switch', () => {
   });
 
   // PR 2740 review F1: nothing of a rejoin waits on D1, so a seat that comes back before its forfeit is never forfeited.
-  // A versus room (only there does a forfeit apply), the hello not awaited, D1 hanging and the cache stale. At -1 ms the hello
-  // is let finish before the clock moves: its ticket check runs on real crypto, so a fake clock advanced alongside it would
-  // race it in the harness (with D1 healthy too); -300 and -60 let the clock run while the hello is in flight.
+  // A versus room (only there does a forfeit apply), the hello not awaited, D1 hanging and the cache stale. The hello
+  // is waited for in REAL time before the fake clock moves: its ticket check runs on real crypto, so a fake clock advanced
+  // alongside it raced it in the harness (red on a loaded CI runner at -60, PR 2740). A hello that waited on the hanging
+  // read never settles; the wait then gives up and the clock runs on into the forfeit, which is the failure it witnesses.
   for (const offset of [-300, -60, -1]) {
     it(`GH-2736: a versus seat back ${-offset} ms before its forfeit, while D1 hangs, is back in the match and told chat after its log`, async () => {
       const f = flagDb('closed');
@@ -3533,17 +3548,18 @@ describe('GH-2718: the chat kill switch', () => {
       f.mode('hang');
       const back = openSocket(room);
       const said = say(room, back, { t: 'hello', ticket: await ticket(1), build: BUILD });
-      if (offset === -1) await said;
+      const landed = await settlesWithin(said, 5_000);
       await vi.advanceTimersByTimeAsync(1_600);
       await said;
       expect(ofType(ws0, 'ended')).toEqual([]);
+      expect(landed).toBe(true);
       const types = msgs(back).map((m) => m.t);
       expect(types).not.toContain('ended');
       expect(ofType(back, 'log')).toHaveLength(1);
       // the hanging read times out and keeps the last answer: closed, told after the log
       expect(ofType(back, 'chatState')).toEqual([{ t: 'chatState', chat: false }]);
       expect(types.indexOf('chatState')).toBeGreaterThan(types.lastIndexOf('log'));
-    });
+    }, 20_000);
   }
 
   it('GH-2736 (control): the same seat back 1 s after its forfeit is told the ending, and no chat state', async () => {
