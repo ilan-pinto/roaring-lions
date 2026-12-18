@@ -18,6 +18,7 @@ export interface CheckRun { name: string; status: string; conclusion: string | n
 export function runIdOf(url: unknown): number | null;
 export function checkRunOf(r: { name: string; status: string; conclusion: string | null; app?: { slug?: string } | null; id?: number; details_url?: string | null }): CheckRun;
 export function latestRuns(runs: CheckRun[]): CheckRun[];
+export function checkRunsFrom(getJson: (path: string) => Promise<unknown>, repo: string, sha: string): Promise<CheckRun[]>;
 export interface Verdict { ok: boolean; reasons: string[] }
 export const SIM_GUARD: string;
 export const CI_WAIT_TAIL: string;
