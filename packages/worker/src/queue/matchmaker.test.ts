@@ -2,7 +2,9 @@
 // and a clock the test drives. Oracles are literals.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { afterEach } from 'vitest';
-import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, until, type Queue } from './test-kit';
+import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, until, SqliteStorage, type Queue } from './test-kit';
+import { QueueStore } from './store';
+import { QUEUE_COOLDOWN_LADDER_MS } from '@lions/net';
 import { verifyTicket } from '../match/ticket';
 import { memberHash, signRequeue } from './keys';
 import { QUEUE_LIMITS } from './protocol';
@@ -1733,5 +1735,76 @@ describe('GH-2713: a close after the deadline is a lapse, a partner already gone
     expect({ cd_until: row(q, A.h)?.cd_until, at: row(q, A.h)?.at }, 'no cooldown, the wait voided').toEqual({ cd_until: 0, at: closedAt });
     q.clock.t += 1_000;
     expect(att((await q.join(1, { requeue: tokA })).ws)?.q?.at, 'no wait back').toBe(q.clock.t);
+  });
+});
+
+describe('GH-2723: the decline/lapse cooldown climbs the ladder 1, 2, 4, 8, then 15 minutes, forgiven an hour after the last one', () => {
+  const MIN = 60_000;
+  let partner = 100;
+  /** Member 1 is offered (to a fresh partner if none is waiting) and answers `how`; returns the cooldown's end it was told. */
+  async function penalise(q: Queue, how: 'decline' | 'lapse' = 'decline'): Promise<number> {
+    const A = await q.join(1);
+    if (lastOf(A.ws, 'found') === undefined) await q.join(partner++);
+    expect(lastOf(A.ws, 'found'), 'member 1 is offered').toBeDefined();
+    if (how === 'decline') await q.send(A.ws, { t: 'decline' }); else await q.advance(15_001);
+    const c = lastOf(A.ws, 'closed');
+    expect(c?.reason).toBe('cooldown');
+    return c?.until as number;
+  }
+  const rung = (q: Queue): number | undefined => ((q.state.storage.dump().member ?? []) as { rung?: number }[])[0]?.rung;
+
+  it('each penalty within the hour takes the next rung: 1, 2, 4, 8, 15 minutes, and stays at 15 (the cap)', async () => {
+    const q = await makeQueue();
+    const got: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      const before = q.clock.t;
+      const until = await penalise(q);
+      got.push((until - before) / MIN);
+      q.clock.t = until;                                            // back at the very end of the cooldown
+    }
+    expect(got).toEqual([1, 2, 4, 8, 15, 15, 15]);
+  });
+
+  it('forgiven an hour after the last penalty: at 60 min - 1 ms it still climbs, at 60 min it starts again at 1 minute', async () => {
+    for (const [gap, want] of [[3_600_000 - 1, 4], [3_600_000, 1]] as const) {
+      const q = await makeQueue();
+      await penalise(q);                                            // rung 1
+      q.clock.t += MIN;
+      const t2 = q.clock.t;
+      await penalise(q);                                            // rung 2, the last penalty at t2
+      q.clock.t = t2 + gap;
+      const before = q.clock.t;
+      expect((await penalise(q) - before) / MIN, `${gap} ms after the last penalty`).toBe(want);
+    }
+  });
+
+  it('a decline and a lapse climb the SAME ladder; a dodge between them neither climbs nor forgives', async () => {
+    const q = await makeQueue();
+    q.clock.t = await penalise(q, 'lapse');
+    expect(rung(q), 'a lapse takes rung 1').toBe(1);
+    // A dodge: offered, then the socket closes before the deadline.
+    const A = await q.join(1);
+    if (lastOf(A.ws, 'found') === undefined) await q.join(partner++);
+    await q.mm.webSocketClose(A.ws as unknown as WebSocket);
+    expect(rung(q), 'a dodge leaves the rung').toBe(1);
+    q.clock.t += 1_000;
+    const before = q.clock.t;
+    expect((await penalise(q, 'decline') - before) / MIN, 'the decline climbs from the lapse').toBe(2);
+    expect(rung(q)).toBe(2);
+  });
+
+  it('a member row written before the ladder (no `rung` column) is migrated, and its next penalty is rung 1', async () => {
+    const storage = new SqliteStorage();
+    storage.sql.exec('CREATE TABLE member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL) WITHOUT ROWID');
+    storage.sql.exec('INSERT INTO member (h, started, cd_until, at) VALUES (?, 2, 0, ?)', 'old', T0 - 7_200_000);
+    const store = new QueueStore(storage);
+    expect(store.setCooldown('old', T0)).toBe(T0 + MIN);
+    expect(store.setCooldown('old', T0 + MIN)).toBe(T0 + MIN + 2 * MIN);
+    expect(store.started('old'), 'the old row\'s count survives').toBe(2);
+  });
+
+  it('the ladder is one constant both ends read, pinned by its literal; the client never holds a search past its top rung', () => {
+    expect(QUEUE_COOLDOWN_LADDER_MS).toEqual([60_000, 120_000, 240_000, 480_000, 900_000]);
+    expect(QUEUE_LIMITS.cooldownLadderMs).toBe(QUEUE_COOLDOWN_LADDER_MS);
   });
 });

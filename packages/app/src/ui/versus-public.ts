@@ -17,7 +17,7 @@
  * Every string is `t()` under `versus.public.*`; the display name and public id are the player's own text and reach the DOM through
  * `textContent` only. No label table is resolved at module load: the band, the count and the reasons are accessor functions.
  */
-import { CASUAL_MAPS, QUEUE_SIDES, QUEUE_WS_PATH, matchupAllowed, type CasualMap, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide, type Seat, type SocketLike } from '@lions/net';
+import { CASUAL_MAPS, QUEUE_COOLDOWN_LADDER_MS, QUEUE_SIDES, QUEUE_WS_PATH, matchupAllowed, type CasualMap, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide, type Seat, type SocketLike } from '@lions/net';
 import { currentLocale, t } from '../i18n/t';
 import { routes } from '../shell/links';
 import type { Disposer } from '../shell/router';
@@ -193,11 +193,11 @@ export interface VersusPublicDeps {
   saveData?: () => boolean;
 }
 
-/** The longest a held limit keeps a search from opening a socket, on THIS client's clock: the server's one cooldown rung
- *  (`QUEUE_LIMITS.cooldownMs`, 60 s). `until` is the server's time, so a client clock running behind would otherwise hold a search
+/** The longest a held limit keeps a search from opening a socket, on THIS client's clock: the top rung of the server's cooldown
+ *  ladder (`QUEUE_COOLDOWN_LADDER_MS`, 15 minutes; GH-2723), so no rung the server names is cut short. `until` is the server's time, so a client clock running behind would otherwise hold a search
  *  for as long as it is behind (GH-2691). Shorter than a cap or a daily limit on purpose: a search after it opens a socket, and the
  *  server says Closed again, with no harm but one round trip. */
-export const HELD_MAX_MS = 60_000;
+export const HELD_MAX_MS = QUEUE_COOLDOWN_LADDER_MS[QUEUE_COOLDOWN_LADDER_MS.length - 1] ?? 60_000;
 
 /** The requeue token (`queued`'s waiting token, `matched`'s room token): sent on the next `join`, so a wait the server owes is kept
  *  (a no-show at the face-off, a `requeued`). Memory only: a reload starts a fresh wait, as the design wants. */

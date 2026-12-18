@@ -17,6 +17,11 @@ export const QUEUE_SIDES: readonly QueueSide[] = ['kdf', 'sarim'];
 export const CASUAL_MAPS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] as const;
 export type CasualMap = (typeof CASUAL_MAPS)[number];
 
+/** The decline cooldown's ladder (casual queue design §6): a decline, a lapse, a no-show or a face-off leave costs the member's next
+ *  rung, 1, 2, 4, 8, then 15 minutes, forgiven an hour after the last one (GH-2723). Here because both ends read it: the Worker
+ *  steps it, and the app's Find an opponent screen holds a refused search for at most its top rung. */
+export const QUEUE_COOLDOWN_LADDER_MS: readonly number[] = [60_000, 120_000, 240_000, 480_000, 900_000];
+
 /** What a queue socket may be told it is closed for. `signin`, `switch`, `new` and `unavailable` are said by the Worker at the
  *  upgrade, with no object reached. `unavailable` is a D1 read that failed or timed out: the join is refused, never admitted. */
 export type QueueClosedReason =

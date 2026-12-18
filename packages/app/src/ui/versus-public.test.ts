@@ -11,7 +11,7 @@ import { closeOpenDialog } from './confirm';
 import { RoomRefused, type OpenedRoom } from '../net/connect';
 import type { WsTransport } from '@lions/net';
 import { openPublicRoom, showVersusRoom, type VersusDeps } from './versus';
-import { computerPick, defaultPrefs, feasible, parseQueueMsg, readPrefs, resetVersusPublicMemory, writePrefs, showVersusPublic, sideReach, type PublicMember, type VersusPublicDeps } from './versus-public';
+import { HELD_MAX_MS, computerPick, defaultPrefs, feasible, parseQueueMsg, readPrefs, resetVersusPublicMemory, writePrefs, showVersusPublic, sideReach, type PublicMember, type VersusPublicDeps } from './versus-public';
 
 class FakeSocket implements SocketLike {
   sent: string[] = [];
@@ -518,23 +518,28 @@ describe('the held state (GH-2691)', () => {
   }
   const joinOf = (s: FakeSocket): Record<string, unknown> => s.msgs()[0] as Record<string, unknown>;
 
-  it('a cooldown on a client clock an hour BEHIND the server holds 60 s of this clock, not an hour', async () => {
+  it('a cooldown on a client clock an hour BEHIND the server holds the top rung (15 min) of this clock, not an hour (GH-2723)', async () => {
     const h = await searching();
-    h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() + 3_600_000 + 60_000 });
-    expect(q(h.stage, '.rl-versus__public-reason')?.textContent, 'the words agree with the hold, not the skewed until').toBe('Cooling down: 1 minute before you can search again.');
+    h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() + 3_600_000 + 900_000 });
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent, 'the words agree with the hold, not the skewed until').toBe('Cooling down: 15 minutes before you can search again.');
     click(h.stage, '.rl-versus__public-again');
     click(h.stage, '.rl-versus__public-search');
     expect(h.sockets, 'held inside the first minute').toHaveLength(1);
-    h.tick(30_000);
+    h.tick(14 * 60_000);
     click(h.stage, '.rl-versus__public-again');
     click(h.stage, '.rl-versus__public-search');
-    expect(h.sockets, 'still held at 30 s; a held Closed drawn again does not restart the hold').toHaveLength(1);
+    expect(h.sockets, 'still held at 14 minutes, so no rung the server names is cut short; a held Closed drawn again does not restart the hold').toHaveLength(1);
     expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('Cooling down: 1 minute before you can search again.');
-    h.tick(30_001);
+    h.tick(60_001);
     click(h.stage, '.rl-versus__public-again');
     click(h.stage, '.rl-versus__public-search');
-    expect(h.sockets, 'a socket once 60 s of this clock have passed').toHaveLength(2);
+    expect(h.sockets, 'a socket once 15 minutes of this clock have passed').toHaveLength(2);
   });
+
+  it('the hold\'s ceiling is the server ladder\'s top rung, read from @lions/net', () => {
+    expect(HELD_MAX_MS).toBe(900_000);
+  });
+
   // Unchanged behaviour, pinned beside its twin above: this case was already right before GH-2691.
   it('a cooldown on a client clock AHEAD of the server (its end already past here) holds nothing', async () => {
     const h = await searching();
