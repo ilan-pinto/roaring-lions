@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from './index';
 import { sessionCookieHeader } from './auth';
 import type { Env } from './d1';
+import { ERROR_MESSAGE_MAX } from './match/error-summary';
 
 const ORIGIN = 'https://game.example.workers.dev';
 const SECRET = 'pw-for-test';
@@ -84,12 +85,39 @@ describe('GH-2485: the log line names the method and the path, and nothing the c
       const args = logged.mock.calls[0] ?? [];
       expect(args).toHaveLength(2);
       expect(args[0]).toBe('worker: GET /api/account/open threw');
-      expect(args[1]).toBeInstanceOf(Error);
-      expect((args[1] as Error).message).toBe('D1_ERROR: the test database is gone');
+      // GH-2715: the error's name and message as a string (`errorSummary`), never the object with its stack.
+      expect(args[1]).toBe('Error: D1_ERROR: the test database is gone');
       const text = args.map((a) => (a instanceof Error ? `${a.message} ${a.stack ?? ''}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
       for (const secret of ['query-secret-42', 'tester=', '?', sessionValue, 'ua-secret-17', ORIGIN]) expect(text, secret).not.toContain(secret);
     } finally {
       logged.mockRestore();
+    }
+  });
+
+  // GH-2715 (the R5 read of PR 2496): a route that throws a parse error on a bad stored row logged the whole error, and a
+  // `JSON.parse` message quotes the text it failed on: a member's data. Now the name and the message with no quoted span, cut.
+  it('a parse error that quotes a stored row logs its name and no quoted text; a long message is cut at ERROR_MESSAGE_MAX', async () => {
+    let quoted: unknown;
+    try { JSON.parse('dana.cohen@example.com, Herzl 12'); } catch (e) { quoted = e; }
+    expect(quoted).toBeInstanceOf(SyntaxError);
+    expect(String((quoted as Error).message)).toContain('dana');   // the platform's message does quote the row: the input that matters
+    const long = new Error(`D1_ERROR: ${'x'.repeat(400)} tail-secret`);
+    for (const [name, thrown, want] of [['parse', quoted, /^SyntaxError: [^"']*…/], ['long', long, /^Error: D1_ERROR: x+…$/]] as const) {
+      const db = { prepare: () => { throw thrown; }, batch: () => { throw thrown; } };
+      const env = { ...envWithThrowingDb(), DB: db, ACCOUNTS: db } as unknown as Env;
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const res = await worker.fetch(new Request(`${ORIGIN}/api/account/open`, { headers: { 'x-rl-account': '1' } }), env);
+        expect(res.status, name).toBe(500);
+        const args = logged.mock.calls[0] ?? [];
+        expect(args, name).toHaveLength(2);
+        expect(typeof args[1], name).toBe('string');
+        expect(args[1], name).toMatch(want);
+        for (const secret of ['dana', 'Herzl', 'tail-secret']) expect(args[1], `${name} ${secret}`).not.toContain(secret);
+        expect([...(args[1] as string)].length, name).toBeLessThanOrEqual('Error: '.length + ERROR_MESSAGE_MAX + 1);
+      } finally {
+        logged.mockRestore();
+      }
     }
   });
 });

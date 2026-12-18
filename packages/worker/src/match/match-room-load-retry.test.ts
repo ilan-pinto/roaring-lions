@@ -7,7 +7,7 @@ import { setImmediate as realImmediate } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../d1';
 import { FakeState, openSocket, type FakeSocket } from './fake-do';
-import { CLOCK_FAILURE_KINDS, LOAD_RETRY_MS, MatchRoom, TICK_MS } from './match-room';
+import { CLOCK_BACKOFF_MAX_TICKS, CLOCK_FAILURE_KINDS, LOAD_RETRY_MS, MatchRoom, TICK_MS } from './match-room';
 import { signTicket } from './ticket';
 
 const NOW = 1_790_000_000_000;
@@ -139,6 +139,8 @@ describe('the 50 ms clock catches a throwing tick (GH-2513)', () => {
       expect(unhandled).toEqual([]);
       const clockLines = errors.mock.calls.filter((c) => c[0] === 'MatchRoom: clock tick failed');
       expect(clockLines.map((c) => c[1])).toEqual(['Error: apply refused']);
+      // GH-2715: the line is the summary alone, never the error object (whose message a parse error fills with stored text).
+      expect(clockLines.map((c) => c.length)).toEqual([2]);
     } finally {
       process.off('unhandledRejection', onUnhandled);
     }
@@ -154,11 +156,107 @@ describe('the 50 ms clock catches a throwing tick (GH-2513)', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     let n = 0;
     vi.spyOn(room as unknown as { apply(): Promise<void> }, 'apply').mockImplementation(async () => { throw new Error(`tick ${n++}`); });
-    await vi.advanceTimersByTimeAsync(40 * TICK_MS);
+    // GH-2715: failures in a row back off to one try a CLOCK_BACKOFF_MAX_TICKS, so this takes more ticks than kinds.
+    await vi.advanceTimersByTimeAsync((CLOCK_FAILURE_KINDS + 4) * CLOCK_BACKOFF_MAX_TICKS * TICK_MS);
     await realImmediate();
     expect(n).toBeGreaterThan(CLOCK_FAILURE_KINDS);
     expect(errors.mock.calls.filter((c) => c[0] === 'MatchRoom: clock tick failed')).toHaveLength(CLOCK_FAILURE_KINDS);
     // One line says the rest are dropped, once.
     expect(errors.mock.calls.filter((c) => c[0] === 'MatchRoom: further clock failure kinds suppressed')).toHaveLength(1);
+  });
+});
+
+describe('a failing clock backs off, and a load clears only its own memo (GH-2715, the R5 read of PR 2539)', () => {
+  async function playing(): Promise<MatchRoom> {
+    const room = await created(new FakeState());
+    const ws0 = await hello(room, 0);
+    const ws1 = await hello(room, 1);
+    await room.webSocketMessage(ws0.asSocket(), JSON.stringify({ t: 'ready' }));
+    await room.webSocketMessage(ws1.asSocket(), JSON.stringify({ t: 'ready' }));
+    return room;
+  }
+
+  it('apply() throwing on every tick is tried about once a CLOCK_BACKOFF_MAX_TICKS, not every tick; the first tick that lands resets it', async () => {
+    const room = await playing();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let tries = 0;
+    let failing = true;
+    const spy = vi.spyOn(room as unknown as { apply(): Promise<void> }, 'apply');
+    spy.mockImplementation(async () => { tries++; if (failing) throw new Error('apply refused'); });
+    // 10 s of a broken clock: 200 ticks. Tried at ticks 1, 2, 4, 8, 16, 32, then every 20: 14 tries, never 200.
+    await vi.advanceTimersByTimeAsync(200 * TICK_MS);
+    await realImmediate();
+    expect(tries).toBeGreaterThanOrEqual(6);   // it does keep trying
+    expect(tries).toBeLessThanOrEqual(16);
+    // It heals: the next try lands within one wait, and from then on every tick runs again.
+    failing = false;
+    await vi.advanceTimersByTimeAsync(CLOCK_BACKOFF_MAX_TICKS * TICK_MS);
+    await realImmediate();
+    const healedAt = tries;
+    await vi.advanceTimersByTimeAsync(20 * TICK_MS);
+    await realImmediate();
+    expect(tries - healedAt).toBeGreaterThanOrEqual(19);
+    // The streak was reset by the tick that landed: one new failure costs no wait, the very next tick is tried.
+    failing = true;
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    await realImmediate();
+    failing = false;
+    const oneFailure = tries;
+    await vi.advanceTimersByTimeAsync(2 * TICK_MS);
+    await realImmediate();
+    expect(tries - oneFailure).toBe(2);
+  });
+
+  it('a parse error in a tick logs its name and no quoted text', async () => {
+    const room = await playing();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(room as unknown as { apply(): Promise<void> }, 'apply').mockImplementation(async () => { JSON.parse('dana.cohen@example.com'); });
+    await vi.advanceTimersByTimeAsync(3 * TICK_MS);
+    await realImmediate();
+    const lines = errors.mock.calls.filter((c) => c[0] === 'MatchRoom: clock tick failed');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.[1]).toMatch(/^SyntaxError: /);
+    expect(lines[0]?.join(' ')).not.toContain('dana');
+  });
+
+  // The one way a load can reject after its memo was replaced: its own post-load apply (`gone`) throws after `this.loading` was
+  // cleared, while the room was purged and a new load began. That rejection must not mark the NEW memo failed, or a caller after
+  // LOAD_RETRY_MS drops the pending load and starts a second one beside it (two copies of the room, the race the memo prevents).
+  it('a load that rejects after its memo was replaced does not mark the new memo failed: no second load starts beside it', async () => {
+    const state = new FakeState();
+    await created(state);
+    const cold = roomOn(state);
+    const inner = cold as unknown as { st: unknown; reconcileSockets(): unknown[]; apply(): Promise<void> };
+    let failApply: (e: Error) => void = () => undefined;
+    vi.spyOn(inner, 'reconcileSockets').mockReturnValueOnce([{ kind: 'test-gone' }]);
+    vi.spyOn(inner, 'apply').mockImplementationOnce(() => new Promise<void>((_, reject) => { failApply = reject; }));
+    // Load A: reads the room, clears its memo, then awaits the apply.
+    const a = cold.fetch(new Request('https://room/state')).catch((e: unknown) => e);
+    await realImmediate();
+    await realImmediate();
+    // The room is purged meanwhile, and load B begins and hangs on its first read.
+    inner.st = null;
+    const real = state.storage.get.bind(state.storage);
+    let metaReads = 0;
+    let releaseB: () => void = () => undefined;
+    const held = new Promise<void>((r) => { releaseB = r; });
+    vi.spyOn(state.storage, 'get').mockImplementation(async <T,>(key: string): Promise<T | undefined> => {
+      if (key === 'meta') { metaReads++; await held; }
+      return real<T>(key);
+    });
+    const b = cold.fetch(new Request('https://room/state'));
+    await realImmediate();
+    expect(metaReads).toBe(1);
+    // A rejects now, its memo long replaced by B's.
+    failApply(new Error('apply refused'));
+    expect(await a).toBeInstanceOf(Error);
+    // Past the hold: a third request must share B, not start a load of its own.
+    vi.setSystemTime(NOW + LOAD_RETRY_MS + 1);
+    const c = cold.fetch(new Request('https://room/state'));
+    await realImmediate();
+    expect(metaReads).toBe(1);
+    releaseB();
+    expect((await b).status).toBe(200);
+    expect((await c).status).toBe(200);
   });
 });
