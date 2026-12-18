@@ -179,8 +179,7 @@ export class Matchmaker {
     if (o.deadline <= now && !this.minting.has(att.h)) {
       this.lapseOffer(o.id, now, rest);
       if (o.accepted) return 'none';
-      this.store.setCooldown(att.h, now + QUEUE_LIMITS.cooldownMs, now);
-      return now + QUEUE_LIMITS.cooldownMs;
+      return this.store.setCooldown(att.h, now);
     }
     if (!rest.some((p) => p.att.offer?.id === o.id)) return 'none';
     this.store.voidWait(att.h, now);
@@ -193,8 +192,7 @@ export class Matchmaker {
     for (const p of among) {
       if (p.att.offer?.id !== id) continue;
       if (p.att.offer.accepted) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } else {
-        this.store.setCooldown(p.att.h, now + QUEUE_LIMITS.cooldownMs, now);
-        this.closeWith(p, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
+        this.closeWith(p, 'cooldown', this.store.setCooldown(p.att.h, now));
       }
     }
   }
@@ -203,7 +201,8 @@ export class Matchmaker {
     if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, reason);
   }
   private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
-    send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }) });
+    const ms = reason === 'cooldown' && until !== undefined ? { ms: Math.max(0, until - this.nowFn()) } : {};
+    send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }), ...ms });
     shut(e.ws, 1000, reason);
   }
 
@@ -322,9 +321,9 @@ export class Matchmaker {
   /** A decline while offered: the decliner's entry closes with the cooldown; the other is requeued with its wait KEPT. */
   private async decline(e: Entry, now: number): Promise<void> {
     if (e.att.offer === undefined) return;
-    this.store.setCooldown(e.att.h, now + QUEUE_LIMITS.cooldownMs, now);
+    const until = this.store.setCooldown(e.att.h, now);
     const id = e.att.offer.id;
-    this.closeWith(e, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
+    this.closeWith(e, 'cooldown', until);
     this.cancelOffer(id, e.ws);
     await this.settleSoon();
   }
@@ -595,7 +594,7 @@ export class Matchmaker {
         // one seat's bye must never put the no-show penalty on a seat that had not arrived yet (review F2). Otherwise the seats that
         // never said hello. The one who stayed takes none, and both are free (busy is cleared by the claim).
         const guilty = p.left.length > 0 ? p.left : p.missing;
-        for (const seat of new Set(guilty)) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now + QUEUE_LIMITS.cooldownMs, now);
+        for (const seat of new Set(guilty)) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now);
       }
     }
     if (final && o.pollAt > 0 && !done) this.retryOnce(o, now);
