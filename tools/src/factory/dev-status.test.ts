@@ -9,7 +9,7 @@ const open = (number: number, labels: string[]): IssueNow => ({ number, state: '
 describe('planDevFlip', () => {
   it('marks each open in-progress issue the body closes as in dev', () => {
     const plan = planDevFlip({ number: 50, body: 'Closes GH-1. Fixes GH-2' }, new Map([[1, open(1, ['status:in-progress'])], [2, open(2, ['status:in-progress', 'risk:R7-ci'])]]));
-    expect(plan).toEqual({ flip: [{ issue: 1, addInDev: true }, { issue: 2, addInDev: true }], skipped: [] });
+    expect(plan).toEqual({ flip: [{ issue: 1, addInDev: true, removeWork: [] }, { issue: 2, addInDev: true, removeWork: [] }], skipped: [] });
   });
 
   it('skips, and names, every issue it must not flip', () => {
@@ -36,7 +36,21 @@ describe('planDevFlip', () => {
 
   it('finishes a swap a failed run left half done (both labels): removes in-progress, adds nothing', () => {
     const plan = planDevFlip({ number: 80, body: 'Closes GH-12' }, new Map([[12, open(12, ['status:in-dev', 'status:in-progress'])]]));
-    expect(plan).toEqual({ flip: [{ issue: 12, addInDev: false }], skipped: [] });
+    expect(plan).toEqual({ flip: [{ issue: 12, addInDev: false, removeWork: [] }], skipped: [] });
+  });
+
+  it('takes every factory work label off the issue it flips, and nothing else (the lead, 17 Dec)', () => {
+    const labels = ['status:in-progress', 'factory:building', 'factory:in-review', 'factory:approved', 'factory:verifying', 'factory:on-train', 'factory:ready-to-build', 'lock:main-ts', 'risk:R1-app', 'factory:blocked'];
+    const plan = planDevFlip({ number: 90, body: 'Closes GH-13' }, new Map([[13, open(13, labels)]]));
+    expect(plan).toEqual({
+      flip: [{ issue: 13, addInDev: true, removeWork: ['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train'] }],
+      skipped: [],
+    });
+  });
+
+  it('finishes an issue already in dev that still says building (a run before 17 Dec), adding nothing', () => {
+    const plan = planDevFlip({ number: 91, body: 'Closes GH-14' }, new Map([[14, open(14, ['status:in-dev', 'factory:building'])]]));
+    expect(plan).toEqual({ flip: [{ issue: 14, addInDev: false, removeWork: ['factory:building'] }], skipped: [] });
   });
 
   it('reads no claim from code, a negation or a title', () => {

@@ -7,7 +7,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyMissionLocale, type MissionLocaleOverlay } from '@lions/data';
-// @ts-expect-error: a plain .mjs module with no declarations, like the other validators the tools tests import.
 import { buildEnglishCatalogue, buildEnglishChallenges, buildEnglishCommander, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishChallengeFailures, englishCommanderFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, overlayFailures, challengeOverlayFailures, commanderOverlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
 
 const ROOT = join(__dirname, '..', '..');

@@ -9,7 +9,7 @@ import { metered, newMeter, type Meter } from '../test-d1-meter';
 import { handleQueue, QUEUE_PATH, type QueueIo } from './upgrade';
 import { resetCasualCache } from './casual-mode';
 import { decodeHead, HEAD_HEADER } from './entry';
-import { cookieFor, OLD, seedMember, setFlag, T0 } from './test-kit';
+import { cookieFor, OLD, seedMember, setFlag, T0, until, within } from './test-kit';
 import type { ClosedReason } from './protocol';
 
 const URL_ = `${TEST_ORIGIN}${QUEUE_PATH}`;
@@ -151,6 +151,75 @@ describe('fail closed', () => {
   });
 });
 
+describe('GH-2692: the wait helpers wait for the event, bounded by wall time', () => {
+  it('within resolves with the value once the promise settles, and passes its rejection through', async () => {
+    expect(await within(new Promise<number>((r) => setImmediate(() => r(7))), 'seven')).toBe(7);
+    await expect(within(Promise.reject(new Error('boom')), 'boom')).rejects.toThrow('boom');
+  });
+  it('within and until throw, naming the event, once the wall-time bound passes', async () => {
+    await expect(within(new Promise<void>(() => undefined), 'the object was reached', 50)).rejects.toThrow('the object was reached: not within 50 ms of wall time');
+    await expect(until(() => false, 'the room was made', 50)).rejects.toThrow('the room was made: not within 50 ms of wall time');
+  });
+  it('both still poll and time out under the full default fakes of vitest (setImmediate and Date included)', async () => {
+    vi.useFakeTimers();
+    try {
+      let flag = false;
+      void Promise.resolve().then(() => { flag = true; });
+      await until(() => flag, 'a microtask ran');
+      await expect(within(new Promise<void>(() => undefined), 'never', 50)).rejects.toThrow('never: not within 50 ms of wall time');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('GH-2234 N5: the forward to the object is bounded and fails closed', () => {
+  /** The object never answers. The fake clock is advanced only once the stub's `fetch` has been REACHED (GH-2692: the wait is
+   *  for that event, under a wall-time bound, never a count of event-loop turns, which a slow shard ran through before the real
+   *  async D1 and HMAC phase was done, so the clock fired the earlier step's timeout instead). */
+  async function hungForward(): Promise<{ reason: string | null; reached: number }> {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    let reached = 0;
+    let onReached: () => void = () => undefined;
+    const reachedNow = new Promise<void>((r) => { onReached = r; });
+    const QUEUE: DurableObjectNamespaceLike = { idFromName: (n) => n, get: () => ({ fetch: () => { reached++; onReached(); return new Promise<Response>(() => undefined); } }) };
+    const env = { ...w.env, QUEUE } as Env;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const p = w.ask({ cookie }, T0, env);
+      await within(reachedNow, 'the upgrade reached the object');
+      await vi.advanceTimersByTimeAsync(2600);
+      return { reason: await refused(await p), reached };
+    } finally {
+      err.mockRestore();
+      vi.useRealTimers();
+    }
+  }
+  it('an object that never answers is closed{unavailable} after the timeout, not a hung upgrade', async () => {
+    const r = await hungForward();
+    expect(r.reason).toBe('unavailable');
+    expect(r.reached, 'the refusal came from the forward, not an earlier step').toBe(1);
+  });
+  it('the same when hashing is starved of event-loop turns, as on a slow shard (GH-2692)', async () => {
+    const sign = crypto.subtle.sign.bind(crypto.subtle);
+    const spy = vi.spyOn(crypto.subtle, 'sign').mockImplementation(async (...a: Parameters<typeof crypto.subtle.sign>) => {
+      for (let i = 0; i < 2000; i++) await new Promise((r) => setImmediate(r));
+      return sign(...a);
+    });
+    try {
+      const r = await hungForward();
+      expect(r.reason).toBe('unavailable');
+      expect(r.reached, 'the refusal came from the forward, not an earlier step').toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('statements on the upgrade (at most 7; the design budget)', () => {
   // The budget itself, at the upgrade's worst case (an admitted member, a due sliding refresh, an uncached flag). A check of its
   // own, so that it can fail on its own: splitting the eligibility read into its parts (three more statements) makes 8, red here.
@@ -215,6 +284,19 @@ describe('what reaches the object', () => {
     expect(w.seen[0]?.url).toBe('https://mm/ws#mm:casual');
   });
 
+  it('GH-2234 6b: the entry carries yesterday\'s key as well, and one address\'s today at 23:59 is its yesterday at 00:01', async () => {
+    const heads: (ReturnType<typeof decodeHead>)[] = [];
+    const edge = Math.floor(T0 / 86_400_000) * 86_400_000 + 86_400_000;   // the next 00:00 UTC
+    for (const at of [edge - 60_000, edge + 60_000]) {
+      const w = world();
+      const id = await seedMember(w.db, 1);
+      await setFlag(w.db, 'testers');
+      await w.ask({ cookie: await cookieFor(w.db, id, at), 'cf-connecting-ip': '198.51.100.7' }, at);
+      heads.push(decodeHead((w.seen[0] as { headers: [string, string][] }).headers.find(([k]) => k === 'x-queue-entry')?.[1] ?? null));
+    }
+    expect(heads[0]?.netKey, 'two days, two keys').not.toBe(heads[1]?.netKey);
+    expect(heads[1]?.netPrev, 'the later entry\'s yesterday is the earlier entry\'s today').toBe(heads[0]?.netKey);
+  });
   it('the address key is the day-keyed hash of the /64 for IPv6 and of the address for IPv4, never the address', async () => {
     const keys: string[] = [];
     for (const ip of ['198.51.100.7', '198.51.100.8', '2001:db8:1:2::1', '2001:DB8:1:2:ffff::9', '2001:db8:1:3::1']) {

@@ -34,8 +34,9 @@
  *     nothing but the day a 180-day-old row goes (181, not 180).
  *   - the idle-member sweep: 20 members a run (`SWEEP_MEMBERS_PER_RUN`), so 10 a day on average where it was 20, against members idle
  *     for 36 months (`MEMBER_IDLE_DAYS`), of which there are none yet (the game's accounts began in 2026).
- *   - the tombstone reconcile: two pages of 90 (`RECONCILE_PAGES`), so 180 tombstones read every two days where it was 180 a day,
- *     against tombstones that last 90 days and are made at the rate of member deletions.
+ *   - the tombstone reconcile: two pages of 1,000 keys (`RECONCILE_PAGES` x `LIST_PAGE`, GH-2310), acting on at most 180 live
+ *     tombstones a run (`SCAN_LIVE_MAX`), every two days, against tombstones that last 90 days and are made at the rate of member
+ *     deletions: the listing wraps inside 90 days while `keys / 2,000 + live / 40` is at most 45 runs (90,000 tombstones).
  * The feedback purge, whose slice IS sized by ingest (1,000 notes a run against the 500 a day the anonymous and global buckets admit,
  * and 30 a day more for privacy requests), is in the daily set for that reason, so it keeps its capacity. To rebalance, move a sweep
  * between the passes in `runCronPass`; never raise a slice past the budget.
@@ -54,28 +55,55 @@ export type CronPass = 'main' | 'retention';
 /** Which pass a UTC day runs: odd days the retention pass, even days the main pass. */
 export const passOf = (now: number): CronPass => (dayOf(now) % 2 === 1 ? 'retention' : 'main');
 
+/** One sweep of a pass: its name, for the log, and its run. */
+type Sweep = readonly [name: string, run: Promise<unknown>];
+
+/**
+ * Every sweep settled, then every failure logged by name, then the run failed (GH-2486). One failure rejects with its own reason, as
+ * `scheduled()` always did; two or more reject with an AggregateError of all of them, whose message carries each one's, so a second
+ * failing sweep on the same day (a missed privacy delete behind the first) still reaches the log.
+ */
+async function settleSweeps(sweeps: readonly Sweep[]): Promise<void> {
+  const runs = await Promise.allSettled(sweeps.map(([, run]) => run));
+  const failed: unknown[] = [];
+  const named: string[] = [];
+  runs.forEach((r, i) => {
+    if (r.status === 'fulfilled') return;
+    const name = sweeps[i][0];
+    console.error(`cron: ${name} failed`, r.reason);
+    failed.push(r.reason);
+    named.push(`${name}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
+  });
+  if (failed.length === 1) throw failed[0];
+  if (failed.length > 1) throw new AggregateError(failed, `cron: ${failed.length} sweeps failed -- ${named.join('; ')}`);
+}
+
 /**
  * One pass, every sweep of it settled before any failure is raised (a missing table on one side must not keep the other's data, and a
- * failure still fails the run, as `scheduled()` always did).
+ * failure still fails the run, as `scheduled()` always did). Each sweep is started here, in this order, before any is awaited.
  */
 export async function runCronPass(env: Env, now: number, pass: CronPass): Promise<void> {
   const accountDb = env.ACCOUNTS;
   const tombs = env.ACCOUNT_TOMBSTONES;
   // The daily set, on BOTH passes: the telemetry side...
-  const daily: Promise<unknown>[] = [purgeExpired(env, now), purgeEvents(env.DB, now), purgePlayers(env.DB, now), purgeRateDays(env.DB, now)];
-  let runs: PromiseSettledResult<unknown>[];
+  const daily: Sweep[] = [
+    ['purgeExpired', purgeExpired(env, now)],
+    ['purgeEvents', purgeEvents(env.DB, now)],
+    ['purgePlayers', purgePlayers(env.DB, now)],
+    ['purgeRateDays', purgeRateDays(env.DB, now)],
+  ];
   if (pass === 'retention') {
     // ...and the accounts side (its expiry batch carries the day counter, "credits earned today", and the sessions; the admin view log),
     // then the trim. PR 1502's report delete (one statement a run) joins the trim here, not in the main pass.
-    if (accountDb !== undefined) daily.push(accountExpiry(accountDb, now), sweepAdminViews(accountDb, now));
-    runs = await Promise.allSettled([...daily, purgePrivacyRequests(env, now)]);
+    if (accountDb !== undefined) daily.push(['accountExpiry', accountExpiry(accountDb, now)], ['sweepAdminViews', sweepAdminViews(accountDb, now)]);
+    await settleSweeps([...daily, ['purgePrivacyRequests', purgePrivacyRequests(env, now)]]);
   } else {
     // GH-1432: the sweep and the reconciler share ONE member delete batch (a delete is 19 statements), and the reconciler's scan runs
     // even if the sweep fails. Every share of the 50 D1 queries an invocation may make is pinned by `cron-budget.test.ts`. A member
     // whose delete keeps failing is isolated by `accountCron`'s fallback (GH-1530), whose runs reject here while it is recorded, so it is seen.
     // `accountCron` starts with the same expiry batch `accountExpiry` is, so the main pass does not run it twice.
-    const accounts = accountDb !== undefined && tombs !== undefined ? [accountCron(accountDb, now, tombs), sweepAdminViews(accountDb, now)] : [];
-    runs = await Promise.allSettled([...daily, purgeDesyncs(env.DB, now), purgeSnapMismatches(env.DB, now), ...accounts]);
+    const accounts: Sweep[] =
+      accountDb !== undefined && tombs !== undefined ? [['accountCron', accountCron(accountDb, now, tombs)], ['sweepAdminViews', sweepAdminViews(accountDb, now)]] : [];
+    await settleSweeps([...daily, ['purgeDesyncs', purgeDesyncs(env.DB, now)], ['purgeSnapMismatches', purgeSnapMismatches(env.DB, now)], ...accounts]);
   }
-  for (const r of runs) if (r.status === 'rejected') throw r.reason;
 }

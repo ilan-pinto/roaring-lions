@@ -31,8 +31,16 @@ function where(f: StatsFilter): { sql: string; args: unknown[] } {
   return { sql: parts.join(' AND '), args };
 }
 
-/** The most rows a panel reads; the page says so when it was reached. */
+/** The most rows a panel reads; the page says so when it was reached. Each capped read takes the NEWEST rows (GH-2528),
+ *  by `NEWEST_FIRST`. */
 export const HEALTH_ROW_CAP = 20_000;
+
+/** Newest first: by the event's own `t`, the time the window filters on, so an old event that arrives late (an offline
+ *  client) stays old; but never later than its receipt, because ingest stores the client's `t` as sent, and a clock set
+ *  years ahead must not fill the cap for every window. Rows tied on that key at the cap's edge are kept in an order
+ *  SQLite chooses: the view has no unique column to break the tie. That order is unspecified behaviour, observed on
+ *  SQLite 3.54.x (node:sqlite and the sqlite3 CLI), not checked on D1's own version. */
+const NEWEST_FIRST = 'ORDER BY MIN(t, received_at) DESC';
 
 interface PayloadRow {
   session: string;
@@ -48,7 +56,7 @@ function parse(row: PayloadRow): Record<string, unknown> | null {
   }
 }
 
-export async function fieldHealth(db: D1Like, f: StatsFilter) {
+export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_CAP) {
   const w = where(f);
   const counts = await db
     .prepare(
@@ -61,12 +69,22 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
   const sessions = counts?.sessions ?? 0;
   const crashedSessions = counts?.crashed ?? 0;
 
+  // `o` numbers the rows in the order the scan meets them, the order this fold met them in before the read took the newest
+  // first: a crash shows the name and message of the first of its rows met, as it did (the hash is of the stack alone, so
+  // one hash can carry several messages). Neither order is specified by SQLite: that ROW_NUMBER() OVER () follows the
+  // plain read's scan order (the legacy table first, then the batches by id) is unspecified behaviour, observed on SQLite
+  // 3.54.x, not checked on D1's own version; field-health-newest.test.ts pins it here.
   const errRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'client_error' LIMIT ${HEALTH_ROW_CAP}`)
-    .bind(...w.args)
-    .all<PayloadRow>();
+    .prepare(
+      `SELECT session, payload, o FROM (
+         SELECT session, payload, t, received_at, ROW_NUMBER() OVER () AS o
+         FROM events_all WHERE ${w.sql} AND type = 'client_error'
+       ) ${NEWEST_FIRST} LIMIT ?`
+    )
+    .bind(...w.args, cap)
+    .all<PayloadRow & { o: number }>();
   const byHash = new Map<string, { hash: string; name: string; message: string; count: number; sessions: Set<string> }>();
-  for (const r of errRows.results) {
+  for (const r of [...errRows.results].sort((x, y) => x.o - y.o)) {
     const p = parse(r);
     if (p === null || typeof p.hash !== 'string') continue;
     let a = byHash.get(p.hash);
@@ -83,8 +101,8 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
     .map((a) => ({ hash: a.hash, name: a.name, message: a.message, count: a.count, sessions: a.sessions.size }));
 
   const perfRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'perf_sample' LIMIT ${HEALTH_ROW_CAP}`)
-    .bind(...w.args)
+    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'perf_sample' ${NEWEST_FIRST} LIMIT ?`)
+    .bind(...w.args, cap)
     .all<PayloadRow>();
   const fam = new Map<string, { p50: number[]; p95: number[]; p99: number[]; units: number[]; sessions: Set<string> }>();
   for (const r of perfRows.results) {
@@ -116,8 +134,8 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
     .sort((a, b) => b.samples - a.samples || a.family.localeCompare(b.family));
 
   const bootRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'boot' LIMIT ${HEALTH_ROW_CAP}`)
-    .bind(...w.args)
+    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'boot' ${NEWEST_FIRST} LIMIT ?`)
+    .bind(...w.args, cap)
     .all<PayloadRow>();
   const ttff: number[] = [];
   for (const r of bootRows.results) {
@@ -132,6 +150,6 @@ export async function fieldHealth(db: D1Like, f: StatsFilter) {
     topErrors,
     frames,
     boot: { n: ttff.length, medianMs: median(ttff), p95Ms: ttff.length === 0 ? null : [...ttff].sort((a, b) => a - b)[Math.min(ttff.length - 1, Math.ceil(0.95 * ttff.length) - 1)] },
-    capped: errRows.results.length >= HEALTH_ROW_CAP || perfRows.results.length >= HEALTH_ROW_CAP || bootRows.results.length >= HEALTH_ROW_CAP,
+    capped: errRows.results.length >= cap || perfRows.results.length >= cap || bootRows.results.length >= cap,
   };
 }

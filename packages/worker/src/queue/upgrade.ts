@@ -13,6 +13,7 @@
  * outlasts `D1_TIMEOUT_MS` is `closed{unavailable}`; the join is never admitted on an error. At most 5 statements here (the session
  * 1, plus 2 for its sliding refresh when due; the flag 1; eligibility 1), against the 7 the design allows.
  */
+import { QUEUE_WS_PATH } from '@lions/net';
 import type { Env } from '../d1';
 import { originAllowed } from '../origin';
 import { resolveSession } from '../account/session';
@@ -21,12 +22,12 @@ import { ACCOUNT_MIN_AGE_MS, readEligibility } from './eligibility';
 import { readCasualMode } from './casual-mode';
 import { CASUAL_QUEUE_NAME } from './contract';
 import { encodeHead, HEAD_HEADER, type QueueHead } from './entry';
-import { netKeyOf } from './keys';
+import { netKeysOf } from './keys';
 import type { ClosedReason, ServerMsg } from './protocol';
 import { withTimeout } from './timeout';
 import type { UpgradeInit } from '../do-types';
 
-export const QUEUE_PATH = '/api/queue/ws';
+export const QUEUE_PATH = QUEUE_WS_PATH;
 /** The D1 phase of an upgrade gives up here and refuses. */
 export const D1_TIMEOUT_MS = 2500;
 
@@ -78,7 +79,7 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
       if (!who.tester) return 'switch';
       if (now - who.createdAt < ACCOUNT_MIN_AGE_MS) return 'new';
       return {
-        memberId: who.member.memberId, netKey: await netKeyOf(TICKET_SECRET, req.headers.get('cf-connecting-ip'), now),
+        memberId: who.member.memberId, ...(await netKeysOf(TICKET_SECRET, req.headers.get('cf-connecting-ip'), now)),
         band: who.band, newcomer: who.newcomer, member: who.member,
       };
     })(), D1_TIMEOUT_MS);
@@ -92,7 +93,8 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
   // FRESH headers: the only two the object reads. Nothing the client sent (a forged member, band or address header included) is copied.
   const fresh = new Headers({ upgrade: 'websocket', [HEAD_HEADER]: encodeHead(head) });
   try {
-    const res = await QUEUE.get(QUEUE.idFromName(CASUAL_QUEUE_NAME)).fetch(new Request('https://mm/ws', { headers: fresh }));
+    // Bounded and FAIL CLOSED (GH-2234 N5): an object that never answers is `unavailable`, not a hung upgrade.
+    const res = await withTimeout(QUEUE.get(QUEUE.idFromName(CASUAL_QUEUE_NAME)).fetch(new Request('https://mm/ws', { headers: fresh })), D1_TIMEOUT_MS);
     if (slid.cookie === null) return res;
     const out = new Response(res.body, res);
     out.headers.append('set-cookie', slid.cookie);

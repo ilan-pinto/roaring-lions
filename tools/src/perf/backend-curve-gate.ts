@@ -88,6 +88,9 @@
 //   [--host=localhost] [--out=path.json] [--skip-skinned]
 //   [--only=three-mesh,skinned,census] [--gpu=metal|swiftshader]
 //   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate] [--no-role-merge]
+//   [--moving] [--no-moving] (GH-2295: one more census page after the parked ones, in which every living ground hull (air excluded) is ordered to move;
+//   its calls and shadow figures are REPORT-ONLY, NOT GATED. GH-2651's gear witness on that page is structural, no band: under `--gate` a
+//   FAIL raises the exit code to at least 1. On under `--gate`, `--no-moving` turns it off; off otherwise, `--moving` turns it on)
 //   (`--no-role-merge`, GH-2066: the A arm of the role-merge A/B. It sets `window.__rlRoleMerge = false` before the page boots,
 //   so every team draws as its separate role meshes, as it did before `role-merge.ts`. Under `--gate` it is the falsification.)
 //   [--no-program-warm] (GH-2217: boot with the vehicle death-program warm-up off, `window.__rlProgramWarm = false`: the A arm)
@@ -101,6 +104,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Page, type Browser } from 'playwright';
 import { BENCH_QUALITIES, type BackendReport, type BenchOptions, type BenchQuality } from './three-units';
 import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict } from './draw-census';
+import { exitWithGear, exitWithMoving, gearWitness, MOVING_PAGE_TIMEOUT_MS, movingLines, movingReading, withDeadline } from './moving-census';
 import { conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { formatLongFrames, wreckFrameCompiles } from './long-frames';
@@ -133,6 +137,8 @@ interface Args {
   qualities: readonly BenchQuality[];
   repeat: number;
   gate: boolean;
+  /** GH-2295: a moving-force census page after the parked ones, REPORT-ONLY (`moving-census.ts`). On with `--gate` unless `--no-moving`. */
+  moving: boolean;
   frames: number | undefined;
   /** GH-2066: boot every page with the role merge off (`window.__rlRoleMerge = false`, read by `roleMergeOn`). */
   noRoleMerge: boolean;
@@ -199,6 +205,7 @@ function parseArgs(argv: readonly string[]): Args {
     qualities,
     repeat,
     gate,
+    moving: gate ? !flags.has('no-moving') : flags.has('moving'),
     frames,
     noRoleMerge: flags.has('no-role-merge'),
     noProgramWarm: flags.has('no-program-warm'),
@@ -332,7 +339,8 @@ async function runInPage<T>(page: Page, exportName: string, bench: BenchOptions 
 }
 
 interface PageRun {
-  measurement: Measurement;
+  /** `census-moving` is GH-2295's report-only page: its `report` is `{ movingCensus, outcome, report }`, not a census run. */
+  measurement: Measurement | 'census-moving';
   dpr: number;
   quality: BenchQuality;
   repeat: number;
@@ -464,6 +472,48 @@ async function main(): Promise<number> {
       console.log(`\n[${TAG}] census (${arm}): ${args.gate ? 'INSTRUMENT FAILURE' : 'WARNING'}`);
       for (const line of disagreement) console.log(`  ${line}`);
       if (args.gate) exit = Math.max(exit, 2);
+    }
+
+    // GH-2295: the force on the move, one more page AFTER every parked page (so no parked world is touched), REPORT-ONLY. Nothing
+    // below reads or writes `exit` except through `exitWithMoving`, which returns it unchanged, and GH-2651's structural gear
+    // witness (`exitWithGear`), which raises it on a FAIL alone; a page that fails is printed and votes nothing.
+    if (args.moving && only.has('census')) {
+      const dpr = args.dprs[0];
+      const quality = args.qualities[0];
+      const parkedReports = censusByArm.get(`dpr ${dpr}, ${quality}`) ?? [];
+      const parkedVerdict = parkedReports.length > 0 ? censusVerdict(parkedReports[0], CENSUS_BUDGET, []) : undefined;
+      const parked = parkedVerdict !== undefined && parkedVerdict.kind !== 'instrument' ? parkedVerdict.reading : undefined;
+      let moved: BackendReport | undefined;
+      let failure = '';
+      const pageErrors: string[] = [];
+      const loadBefore = formatLoad({ loadavg });
+      const t0 = Date.now();
+      console.log(`\n[${TAG}] === census-moving dpr=${dpr} quality=${quality} (REPORT-ONLY, NOT GATED; load ${loadBefore}) ===`);
+      try {
+        const page = await freshPage(browser, origin, dpr, pageErrors);
+        try {
+          moved = await withDeadline(
+            runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: true, movingCensus: true }),
+            MOVING_PAGE_TIMEOUT_MS,
+            'the moving page'
+          );
+        } finally {
+          await withDeadline(page.close(), 30_000, 'closing the moving page');
+        }
+      } catch (e) {
+        failure = e instanceof Error ? e.message : String(e);
+      }
+      const outcome = failure === '' ? movingReading(moved) : ({ kind: 'unavailable', why: `the page failed: ${failure}` } as const);
+      console.log(`[${TAG}] moving page took ${((Date.now() - t0) / 1000).toFixed(0)} s; ${pageErrors.length} page error(s)${pageErrors.length > 0 ? ' (not judged)' : ''}`);
+      console.log(`\n[${TAG}] census, force on the move (dpr ${dpr}, ${quality}):`);
+      for (const line of movingLines(outcome, parked)) console.log(`  ${line}`);
+      for (const e of pageErrors.slice(0, 5)) console.log(`  moving page error (report only): ${e}`);
+      runs.push({ measurement: 'census-moving', dpr, quality, repeat: 0, loadBefore, loadAfter: formatLoad({ loadavg }), pageErrors, report: { movingCensus: true, outcome, report: moved } });
+      exit = exitWithMoving(exit, outcome);
+      const gear = gearWitness(outcome);
+      console.log(`\n[${TAG}] ${gear.line}`);
+      // Under --gate alone, as the parked verdict votes.
+      if (args.gate) exit = exitWithGear(exit, gear);
     }
 
     write();

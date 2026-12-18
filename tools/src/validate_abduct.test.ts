@@ -69,6 +69,45 @@ describe('abductFailures', () => {
     expect(run(mission(), map({ to: [30, 3], wall: true })).failures).toEqual([]);
   });
 
+  // GH-2597: a placement with no `at` or marker spawns at the mission's `map.player_start` (the runtime reads it there;
+  // map.schema.json has none), so captives placed that way are measured from it, not dropped from the gap.
+  it('measures captives placed at the mission\'s player_start, and refuses them past the release', () => {
+    const m = mission();
+    m.map = { file: 'm', player_start: [2, 2] };
+    (m.enemy as { garrison: { at: number[] }[] }).garrison[0].at = [40, 5];
+    delete (m.civilians as { groups: { at?: number[] }[] }).groups[0].at;
+    const f = run(m, map({ to: [45, 5], exitZone: [44, 2, 3, 7] })).failures;
+    expect(f).toHaveLength(1);
+    expect(f[0]).toContain('its captives start 38.1 tiles from escort "takers", past the 6-tile release');
+  });
+
+  it('measures an ESCORT placed at the mission\'s player_start too', () => {
+    const m = mission();
+    m.map = { file: 'm', player_start: [40, 5] };
+    delete (m.enemy as { garrison: { at?: number[] }[] }).garrison[0].at;
+    (m.civilians as { groups: { at: number[] }[] }).groups[0].at = [2, 2];
+    const f = run(m, map({ to: [45, 5], exitZone: [44, 2, 3, 7] })).failures;
+    expect(f).toHaveLength(1);
+    expect(f[0]).toContain('its captives start 38.1 tiles from escort "takers", past the 6-tile release');
+  });
+
+  it('the mission\'s player_start wins over one written into the map file', () => {
+    const m = mission();
+    m.map = { file: 'm', player_start: [39, 5] }; // a tile behind the escort: inside the release
+    (m.enemy as { garrison: { at: number[] }[] }).garrison[0].at = [40, 5];
+    delete (m.civilians as { groups: { at?: number[] }[] }).groups[0].at;
+    const onMap = { ...(map({ to: [45, 5], exitZone: [44, 2, 3, 7] }) as object), player_start: [2, 2] };
+    expect(run(m, onMap).failures).toEqual([]);
+  });
+
+  it('a player_start written into the map file is not read: the schema refuses it there, and the runtime never looks', () => {
+    const m = mission();
+    (m.enemy as { garrison: { at: number[] }[] }).garrison[0].at = [40, 5];
+    delete (m.civilians as { groups: { at?: number[] }[] }).groups[0].at;
+    const onMap = { ...(map({ to: [45, 5], exitZone: [44, 2, 3, 7] }) as object), player_start: [2, 2] };
+    expect(run(m, onMap).failures).toEqual([]);
+  });
+
   it('refuses captives that start beyond the release radius, whatever the route', () => {
     const m = mission();
     (m.civilians as { groups: { at: number[] }[] }).groups[0].at = [5, 12 - 0.5]; // 6.5 tiles below the escort

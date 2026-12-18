@@ -10,7 +10,8 @@
 //                    data/vfx/munitions.json, against vfx_munitions.schema.json (GH-1197)
 //   data/maps/**     against data/schemas/map.schema.json, plus grid
 //                    dimensions and marker/zone bounds
-//   data/tutorial/** against data/schemas/tutorial.schema.json
+//   data/tutorial/** against data/schemas/tutorial.schema.json, plus every predicate's
+//                    trigger, objective and unit names in tools/validate_tutorial_refs.mjs (GH-2454)
 //   data/doctrines/*.json against data/schemas/doctrine.schema.json, plus the
 //                    menu and budget rules in tools/validate_doctrine.mjs (picks/ skipped: it is not a base)
 //   data/doctrines/picks/** against data/schemas/doctrine_pick.schema.json (GH-1383), plus P1-P10 in
@@ -57,6 +58,7 @@ import { musterZoneFailures, sealedCompoundFailures } from './validate_muster.mj
 import { entityBudgetFailures } from './validate_entity_budget.mjs';
 import { civFireFailures } from './validate_civ_fire.mjs';
 import { triggerZoneFailures } from './validate_trigger_zone.mjs';
+import { tutorialPredicateRefFailures } from './validate_tutorial_refs.mjs';
 import { abductFailures } from './validate_abduct.mjs';
 import { popCapFailures } from './validate_pop_cap.mjs';
 import { incomeFailures } from './validate_income.mjs';
@@ -69,6 +71,7 @@ import { versusRulesFailures } from './validate_versus_rules.mjs';
 import { versusModeFailures } from './validate_versus_modes.mjs';
 import { formationFailures } from './validate_formations.mjs';
 import { cosmeticFailures } from './validate_cosmetics.mjs';
+import { waveFromFailures } from './validate_wave_from.mjs';
 import { upgradeTierFailures, validateBranches } from './validate_branches.mjs';
 import { chatFilterFailures } from './validate_chat_filters.mjs';
 import { releaseNotesFailures } from './validate_release_notes.mjs';
@@ -91,6 +94,7 @@ import {
 import {
   commanderRankFailures,
   narrativeTextFailures,
+  narrativeIdFailures,
   objectiveRepeatFailures,
   challengeOverlayFailures,
   englishCatalogueFailures,
@@ -728,9 +732,10 @@ const garrisonableSymbols = new Set(
       wantMarker(w.to, 'wave');
       for (const u of w.units ?? []) {
         wantUnit(u.unit, 'wave');
-        wantMarker(u.from, 'wave');
       }
     }
+    // GH-2277: `from` is a spawn marker; a tunnel id is refused by name (tools/validate_wave_from.mjs).
+    failures.push(...waveFromFailures(mi.enemy?.waves, markerNames, new Set(tunnelsById.keys()), rel(file)));
     for (const t of mi.triggers ?? []) {
       wantMarker(t.do?.to, 'trigger');
       if (t.on?.zone && !zoneNames.has(t.on.zone)) {
@@ -1060,6 +1065,9 @@ const garrisonableSymbols = new Set(
     // human label. T1-a: `(mission, file)`, matching removeTriggerFailures/
     // narrativeTextFailures above -- this call had the two reversed.
     failures.push(...triggerLabelFailures(mi, rel(file)));
+    // GH-2455: a labelled or speaking trigger has an id, and objective and trigger ids are unique, or the locale
+    // catalogue (keyed by id) silently drops or merges the line.
+    failures.push(...narrativeIdFailures(mi, rel(file)));
     // #540: the time limit, twice the target and clear of every primary deadline.
     failures.push(...timeLimitFailures(mi, rel(file)));
     // GH-1438 E10: at most 160 authored entities, so the sim's 256 lifetime slots keep 96 for runtime spawns.
@@ -1109,8 +1117,15 @@ const garrisonableSymbols = new Set(
 // A tutorial step list's `mission` must name a real mission, and every
 // focus.marker / focus.zone it points the camera at must exist on that
 // mission's map — a typo here is a tutorial step that silently points at
-// nothing, same failure shape as the mission->map check above.
+// nothing, same failure shape as the mission->map check above. GH-2454: and every
+// predicate's trigger, objective and unit names resolve (tools/validate_tutorial_refs.mjs),
+// since an unsatisfied step does not advance and a typo there stalls the tutorial.
 {
+  const tutorialUnitIds = new Set();
+  for (const file of jsonFilesIn(join(ROOT, 'data/units'))) {
+    const u = loadJson(file);
+    if (typeof u?.id === 'string') tutorialUnitIds.add(u.id);
+  }
   const missionsById = new Map();
   for (const file of jsonFilesIn(join(ROOT, 'data/missions'))) {
     const mi = loadJson(file);
@@ -1129,6 +1144,7 @@ const garrisonableSymbols = new Set(
       failures.push(`${rel(file)}: mission "${tu.mission}" is not a mission in data/missions`);
       continue;
     }
+    failures.push(...tutorialPredicateRefFailures(tu, mission, tutorialUnitIds, rel(file)));
     const map = mapsById.get(mission.map?.file);
     if (!map) continue; // already reported by the mission cross-check above
     const markerNames = new Set(Object.keys(map.markers ?? {}));

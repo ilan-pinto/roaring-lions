@@ -54,7 +54,6 @@
 // of B right after the restore, each of which must turn its world red, each preceded by the
 // same series run clean: see `selfChecks`.
 
-import { fileURLToPath } from 'node:url';
 import { fx, Sim, type MissionRuntime } from '@lions/sim';
 import { WOUND_ADMITTED } from '../../../packages/sim/src/tuning';
 import type { MapId } from '@lions/data';
@@ -110,6 +109,7 @@ import {
   type TunnelCell,
 } from '../backtest/versus-probe';
 import { carriedDiff, carryOnto, columnsReachableFrom, type Rebind } from './snapshot-driver-carry';
+import { isMain } from '../../is-main.mjs';
 
 // ---- worlds -----------------------------------------------------------------------------------
 
@@ -1063,8 +1063,8 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'the sim package\'s own witness sees this row filled between the queue and the tick (`walkVersusWorks`, `versusWorks@3-`). Covered by a world whose frame queues a works request that the cut precedes'
   ),
   ...rows(
-    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents runtime.riseHold runtime.risePaid',
-    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes, and high-ground rises (no witness map has a rise). ' +
+    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents runtime.riseHold',
+    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes, and the high-ground rise hold (no witness world holds one; `risePaid` left this list at GH-1360 S5b: with the infantry gap at 2 a witness world pays a rise, and the census said to delete the exemption). ' +
       'Covered by a campaign mission replay with a marking objective and a high-ground rise'
   ),
   ...rows(
@@ -1343,4 +1343,4 @@ function main(argv: readonly string[]): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

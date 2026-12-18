@@ -141,8 +141,9 @@ describe('hero sheet frames (GH-2057)', () => {
     expect(o).toBeDefined();
     const text = (o?.commands ?? []).join('\n');
     expect(text).toContain('debugDestroyStructure');
-    // 100 frames x 50 ms = 5 s of frame clock, past COLLAPSE_SHROUD_DURATION_MS (2400) and the swap hold (420).
-    expect(text).toMatch(/k < 100; k\+\+\) r\.frame\(1, 50\)/);
+    // 100 frames x 50 ms = 5 s of frame clock, past COLLAPSE_SHROUD_DURATION_MS (2400) and the swap hold (420), twice (GH-2258: the
+    // gate's helper writes them now; `hero-sheet-frames.pre-2258.test.ts` holds the calls to the pre-move inline copy's).
+    expect(text.split('for (let k = 0; k < 100; k++) window.__lions.renderer.frame(1, 50);').length - 1).toBe(2);
     // The wreck's textures decode off the frame loop: the script must also wait on the wall clock for the swap (GH-469).
     expect(text).toContain('await new Promise((res) => setTimeout(res, 100))');
     expect(f.demolishes).toEqual({ minX: 20, maxX: 40, minY: 24, maxY: 40 });

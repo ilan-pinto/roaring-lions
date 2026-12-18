@@ -75,7 +75,8 @@ describe('G-V1: a coin-only account in a versus room', () => {
   // an idle room): the standard room is the room it was, byte for byte. An oracle takes literals, never the code's own output.
   const BEFORE: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], string | undefined, number, number][] = [
     ['tel_marum', ['kdf', 'kdf'], undefined, 2332184991, 546846075],
-    ['tel_marum', ['kdf', 'sarim'], undefined, 3811230471, 1057606393],
+    // GH-2678: the tel_marum Sarim table's second Kornet line stands at dy 6..12 (was 4..10): the kdf-sarim spawn moved and nothing else (sarim-kdf reads as before). Was 3811230471, 1057606393.
+    ['tel_marum', ['kdf', 'sarim'], undefined, 3798385415, 1910098681],
     ['tel_marum', ['sarim', 'kdf'], undefined, 2837525470, 1746508014],
     ['wadi_tarfan', ['kdf', 'kdf'], 'points', 2988762410, 2932931478],
     ['milh_flats', ['kdf', 'kdf'], 'flag', 4135369040, 3795790516],

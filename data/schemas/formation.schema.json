@@ -18,7 +18,7 @@
       "description": "Who may order it. The sim knows sides, not factions: the rule is validateCommand's."
     },
     "verb": { "enum": ["move", "attackMove", "either"], "description": "Which armed order the formation rides on; `either` lets the armed verb decide." },
-    "min_members": { "type": "integer", "minimum": 2, "description": "Fewer placeable members than this and the order is today's plain order." },
+    "min_members": { "type": "integer", "minimum": 2, "maximum": 255, "description": "Fewer placeable members than this and the order is today's plain order." },
     "elements": {
       "type": "array",
       "minItems": 1,
@@ -88,9 +88,9 @@
               "properties": {
                 "kind": { "const": "files" },
                 "files": { "type": "integer", "minimum": 1, "maximum": 3 },
-                "file_gap": { "type": "integer", "minimum": 1, "default": 1, "description": "Lateral tiles between files; unused with one file. Absent reads 1." },
-                "depth": { "type": "integer", "minimum": 1 },
-                "stagger": { "type": "integer", "minimum": 0, "default": 0 }
+                "file_gap": { "type": "integer", "minimum": 1, "maximum": 16, "default": 1, "description": "Lateral tiles between files; unused with one file. Absent reads 1." },
+                "depth": { "type": "integer", "minimum": 1, "maximum": 16 },
+                "stagger": { "type": "integer", "minimum": 0, "maximum": 16, "default": 0 }
               }
             },
             {
@@ -99,9 +99,9 @@
               "required": ["kind", "spacing", "max_lateral", "rank_depth"],
               "properties": {
                 "kind": { "const": "rank" },
-                "spacing": { "type": "integer", "minimum": 1 },
+                "spacing": { "type": "integer", "minimum": 1, "maximum": 16 },
                 "max_lateral": { "type": "integer", "minimum": 0, "maximum": 8 },
-                "rank_depth": { "type": "integer", "minimum": 1 }
+                "rank_depth": { "type": "integer", "minimum": 1, "maximum": 16 }
               }
             },
             {
@@ -131,8 +131,8 @@
             }
           ]
         },
-        "gap": { "type": "integer", "minimum": 0, "description": "Rows left empty between the previous element's rear and this one's front." },
-        "standoff": { "type": "integer", "minimum": 0, "description": "This element's front row is at least this many tiles behind the click (medics and aircraft hold back whatever is in front of them)." },
+        "gap": { "type": "integer", "minimum": 0, "maximum": 64, "description": "Rows left empty between the previous element's rear and this one's front." },
+        "standoff": { "type": "integer", "minimum": 0, "maximum": 64, "description": "This element's front row is at least this many tiles behind the click (medics and aircraft hold back whatever is in front of them)." },
         "on_call": { "enum": ["contact", "casualty", "none"], "description": "P1b. What this element does when the group calls." }
       }
     }
