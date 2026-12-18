@@ -8,6 +8,7 @@ import { t } from '../i18n/t';
 import type { Disposer } from '../shell/router';
 import { routes } from '../shell/links';
 import { callsignOrDefault, COMPUTER_LEVELS, type ComputerLevel, type Faction, type Matchup, type WinMode } from '@lions/net';
+import { COMPUTER_FACTIONS, computerLevelOf } from '@lions/data';
 import { footBack, screenFoot } from './foot';
 import { panel } from './panel';
 import { factionName } from './versus-faction';
@@ -47,7 +48,16 @@ const playerFaction = (m: Matchup): Faction => (m === 'mirror' ? 'kdf' : m);
 /** The level a skirmish starts at (GH-2202): the middle one. The picker is always on one of the three, so a request always carries a level. */
 export const DEFAULT_SKIRMISH_LEVEL: ComputerLevel = 'medium';
 const levelLabel = (l: ComputerLevel): string => t(`versus.cpu.level.${l}.label`);
-const levelBlurb = (l: ComputerLevel): string => t(`versus.cpu.level.${l}.blurb`);
+/** GH-2732: a level's handicap in words, one line per side the computer can play, each from the data's `blurb_keys` for that side.
+ *  The two placed forces share no unit, so one sentence cannot say what each leaves at home; and the level is picked here BEFORE the
+ *  map and side (a side button starts the match), so the screen states both, each led by the side's name. */
+const levelBlurbs = (l: ComputerLevel): HTMLElement[] =>
+  COMPUTER_FACTIONS.map((f) => {
+    const p = document.createElement('p');
+    p.dataset.side = f;
+    p.textContent = t('skirmish.level.as', { side: factionName(f), blurb: t(computerLevelOf(l).blurb_keys[f]) });
+    return p;
+  });
 
 const sideLabel = (m: Matchup): string => (m === 'mirror' ? t('skirmish.side.mirror') : t('skirmish.side.play', { side: factionName(m) }));
 
@@ -73,10 +83,10 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
   levelSet.className = 'rl-skirmish__levels';
   const levelLegend = document.createElement('legend');
   levelLegend.textContent = t('skirmish.level.legend');
-  const levelBlurbEl = document.createElement('p');
+  const levelBlurbEl = document.createElement('div');
   levelBlurbEl.className = 'rl-dim rl-skirmish__level-blurb';
   levelBlurbEl.id = 'rl-skirmish-level-blurb';
-  levelBlurbEl.textContent = levelBlurb(level);
+  levelBlurbEl.replaceChildren(...levelBlurbs(level));
   levelSet.appendChild(levelLegend);
   for (const l of COMPUTER_LEVELS) {
     const lab = document.createElement('label');
@@ -91,7 +101,7 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
     radio.addEventListener('change', () => {
       if (!radio.checked) return;
       level = l;
-      levelBlurbEl.textContent = levelBlurb(l);
+      levelBlurbEl.replaceChildren(...levelBlurbs(l));
     });
     const text = document.createElement('span');
     text.textContent = levelLabel(l);

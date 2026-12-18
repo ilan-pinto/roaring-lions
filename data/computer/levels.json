@@ -3,7 +3,7 @@
     {
       "id": "easy",
       "label_key": "versus.cpu.level.easy.label",
-      "blurb_key": "versus.cpu.level.easy.blurb",
+      "blurb_keys": { "kdf": "versus.cpu.level.easy.blurb", "sarim": "versus.cpu.level.easy.blurb.sarim" },
       "withhold": {
         "kdf": [
           { "unit": "mbt_lavi", "count": 2 }
@@ -16,7 +16,7 @@
     {
       "id": "medium",
       "label_key": "versus.cpu.level.medium.label",
-      "blurb_key": "versus.cpu.level.medium.blurb",
+      "blurb_keys": { "kdf": "versus.cpu.level.medium.blurb", "sarim": "versus.cpu.level.medium.blurb.sarim" },
       "withhold": {
         "kdf": [
           { "unit": "mbt_lavi", "count": 1 }
@@ -29,7 +29,7 @@
     {
       "id": "hard",
       "label_key": "versus.cpu.level.hard.label",
-      "blurb_key": "versus.cpu.level.hard.blurb",
+      "blurb_keys": { "kdf": "versus.cpu.level.hard.blurb", "sarim": "versus.cpu.level.hard.blurb" },
       "withhold": {
         "kdf": [],
         "sarim": []

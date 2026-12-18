@@ -74,8 +74,73 @@ describe('the shipped levels', () => {
     const cat = en as Record<string, string>;
     for (const l of shipped.levels) {
       expect(cat[l.label_key], l.label_key).toBeTruthy();
-      expect(cat[l.blurb_key], l.blurb_key).toBeTruthy();
+      for (const f of COMPUTER_FACTIONS) expect(cat[l.blurb_keys[f]], `${l.id} ${f}: ${l.blurb_keys[f]}`).toBeTruthy();
     }
+  });
+});
+
+// GH-2732: one blurb per side, because the two placed forces share no unit. Found by the PR 2730 review: a Sarim computer at
+// Easy and Medium was described as "leaving its Lavi tanks at home" when it holds back anti-tank missile teams.
+describe('each side\'s blurb names only units that side fields', () => {
+  /** The words the copy uses for each unit of either placed force: literals, written here. A unit added to a placed force
+   *  with no row here fails the first test below, so the check never goes blind to it. */
+  const NAMED: Record<string, readonly string[]> = {
+    mbt_lavi: ['Lavi', 'tank'],
+    ifv_namer: ['Namer'],
+    apc_eitan: ['Eitan'],
+    heli_peten: ['Peten', 'helicopter'],
+    dozer_d9: ['D9', 'bulldozer'],
+    jeep_shoded: ['Shoded', 'jeep'],
+    recon_drone: ['drone'],
+    inf_squad: ['rifle squad'],
+    demo_squad: ['demolition', 'demo squad'],
+    mortar_team: ['mortar'],
+    at_team: ['anti-tank team'],
+    civilians: ['civilian'],
+    atgm_cell: ['anti-tank missile', 'ATGM', 'Kornet'],
+    sarim_rifles: ['rifles', 'riflemen'],
+    militia_cell: ['militia'],
+    gun_truck: ['gun truck', 'technical'],
+    rocket_battery: ['rocket'],
+    manpad_team: ['MANPAD', 'anti-aircraft'],
+  };
+  /** The words for each count a level withholds: literals. A count with no row fails, so a new count is worded deliberately. */
+  const COUNT_WORDS: Record<number, readonly string[]> = { 1: ['one'], 2: ['both', 'two'], 4: ['four'], 8: ['eight'] };
+  const cat = en as Record<string, string>;
+  /** `w` as a whole word (a plural `s` allowed): a hyphen joins, so "tank" is not found in "anti-tank". */
+  const word = (text: string, w: string): boolean => new RegExp(`(?<![\\w-])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![\\w-])`, 'i').test(text);
+  const names = (text: string, unit: string): boolean => (NAMED[unit] ?? []).some((w) => word(text, w));
+
+  it('control: the whole-word match finds a tank in "Lavi tanks" and none in "anti-tank"', () => {
+    expect(names('both of its Lavi tanks', 'mbt_lavi')).toBe(true);
+    expect(names('its tanks', 'mbt_lavi')).toBe(true);
+    expect(names('fourteen anti-tank missile teams', 'mbt_lavi')).toBe(false);
+  });
+
+  it('every unit of either placed force has its words in the table', () => {
+    const missing = [...new Set([...PLACED.kdf, ...PLACED.sarim])].filter((u) => NAMED[u] === undefined);
+    expect(missing).toEqual([]);
+  });
+
+  it.each(COMPUTER_FACTIONS)('%s: no level\'s blurb names a unit %s does not field, and each names what it leaves at home', (f) => {
+    const fielded = new Set(PLACED[f]);
+    const foreign = Object.keys(NAMED).filter((u) => !fielded.has(u));
+    expect(foreign.length, 'the other side fields units this one does not').toBeGreaterThan(0);
+    for (const l of shipped.levels) {
+      const text = cat[l.blurb_keys[f]] ?? '';
+      expect(foreign.filter((u) => names(text, u)), `${l.id} ${f}: ${l.blurb_keys[f]}`).toEqual([]);
+      for (const [unit, n] of Object.entries(withholdOf(l, f))) {
+        expect(names(text, unit), `${l.id} ${f} names ${unit}`).toBe(true);
+        expect(COUNT_WORDS[n], `a word for ${n}`).toBeDefined();
+        expect((COUNT_WORDS[n] ?? []).some((w) => word(text, w)), `${l.id} ${f} says how many ${unit}: ${n}`).toBe(true);
+      }
+    }
+  });
+
+  it('control: the KDF Easy words, given to Sarim, name a unit Sarim does not field', () => {
+    const kdfEasy = cat['versus.cpu.level.easy.blurb'] ?? '';
+    expect(names(kdfEasy, 'mbt_lavi')).toBe(true);
+    expect(new Set(PLACED.sarim).has('mbt_lavi')).toBe(false);
   });
 });
 

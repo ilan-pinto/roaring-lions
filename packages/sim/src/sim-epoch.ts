@@ -92,6 +92,10 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 9, fingerprint 4122930518: each computer level states its handicap per side (GH-2732). `data/computer/levels.json`'s `blurb_key` becomes
+// `blurb_keys` { kdf, sarim }, en.json keys only: no unit held back, pin, `tuning.ts` export or snapshot row moved, the sim never reads a level, and
+// no mission save reads this file, so every world plays byte for byte as before; the fingerprint follows the content (3782599610 -> 4122930518)
+// and the epoch stays at 9.
+export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 4122930518 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

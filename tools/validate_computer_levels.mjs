@@ -80,7 +80,7 @@ function keysOf(v, out = []) {
 
 /**
  * What a level boosts, derived from its own data: `income` when any key at any depth is in the income vocabulary,
- * `vision` when any is in the vision vocabulary. A shipped level names only `id`, `label_key`, `blurb_key`, `withhold`,
+ * `vision` when any is in the vision vocabulary. A shipped level names only `id`, `label_key`, `blurb_keys` (`kdf`, `sarim`), `withhold`,
  * `unit` and `count`, so both read false; a level that carried, say, `income_share` or `reveal_map` would read true.
  * @param {unknown} level
  * @returns {{ income: boolean, vision: boolean, keys: string[] }}

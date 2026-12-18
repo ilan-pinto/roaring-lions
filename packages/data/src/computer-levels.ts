@@ -17,7 +17,8 @@ export type ComputerFaction = (typeof COMPUTER_FACTIONS)[number];
 export interface ComputerLevelJson {
   id: ComputerLevelId;
   label_key: string;
-  blurb_key: string;
+  /** By the faction the computer seat plays (GH-2732): the en.json key that states THAT faction's handicap in words. */
+  blurb_keys: Readonly<Record<ComputerFaction, string>>;
   /** By the faction the computer seat plays: the units of THAT faction's placed force it leaves at home. */
   withhold: Readonly<Record<ComputerFaction, readonly { unit: string; count: number }[]>>;
 }

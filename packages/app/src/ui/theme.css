@@ -11691,4 +11691,11 @@ fieldset.rl-versus__maps {
 .rl-skirmish__level-blurb {
   flex-basis: 100%;
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+/* One line per side the computer can play (GH-2732). */
+.rl-skirmish__level-blurb p {
+  margin: 0;
 }

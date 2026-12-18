@@ -9,7 +9,6 @@ import { showSkirmish, skirmishPick } from './skirmish';
 import { versusMaps } from './versus-maps';
 import { routes } from '../shell/links';
 import type { ParsedWorld } from '../campaign';
-import { t } from '../i18n/t';
 
 const GROUNDS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l', 'long_crest'];
 const FACTION_GROUNDS = ['tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'];
@@ -83,6 +82,14 @@ describe('the skirmish setup offers the computer level', () => {
     ['medium', 'Medium'],
     ['hard', 'Hard'],
   ] as const;
+  /** GH-2732: what each level says, one line per side the computer can play, KDF first. */
+  const TAIL = ' and fights with the rest of its force. It sees only what its own units see and gets nothing extra.';
+  const HARD = 'The computer fields its whole force, the same as yours. It sees only what its own units see and gets nothing extra.';
+  const LINES: Record<string, [string, string]> = {
+    easy: [`If the computer plays KDF: The computer leaves both of its Lavi tanks at home${TAIL}`, `If the computer plays Sarim: The computer leaves eight of its fourteen anti-tank missile teams at home${TAIL}`],
+    medium: [`If the computer plays KDF: The computer leaves one of its two Lavi tanks at home${TAIL}`, `If the computer plays Sarim: The computer leaves four of its fourteen anti-tank missile teams at home${TAIL}`],
+    hard: [`If the computer plays KDF: ${HARD}`, `If the computer plays Sarim: ${HARD}`],
+  };
 
   it('shows Easy, Medium and Hard, from the existing catalogue labels, Medium picked first', () => {
     const { stage } = mount();
@@ -106,7 +113,9 @@ describe('the skirmish setup offers the computer level', () => {
     radio.checked = true;
     radio.dispatchEvent(new Event('change', { bubbles: true }));
     expect(radio.closest('label')?.textContent).toBe(label);
-    expect(stage.querySelector('.rl-skirmish__level-blurb')?.textContent).toBe(t(`versus.cpu.level.${id}.blurb`));
+    const lines = [...stage.querySelectorAll<HTMLElement>('.rl-skirmish__level-blurb p')];
+    expect(lines.map((p) => p.dataset.side)).toEqual(['kdf', 'sarim']);
+    expect(lines.map((p) => p.textContent)).toEqual(LINES[id]);
     stage.querySelector<HTMLButtonElement>('[data-map="wadi_tarfan"] button[data-matchup="kdf"]')!.click();
     await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(playComputer).toHaveBeenLastCalledWith(expect.objectContaining({ map: 'wadi_tarfan', matchup: 'kdf', level: id }));
