@@ -226,7 +226,9 @@ export class Matchmaker {
     // The token: a MATCHED one (bound to its room and seat, S2) or a WAITING one (bound to no room, GH-2234 6c), by its offer field.
     const waitingTok = msg.requeue !== undefined && isWaitingToken(msg.requeue) ? await verifyWaiting(secret, e.att.head.memberId, msg.requeue, now) : null;
     const tok = msg.requeue === undefined || isWaitingToken(msg.requeue) ? null : await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
-    const lastRoom = this.store.lastRoom(e.att.h, now);
+    const lastRow = this.store.lastRoom(e.att.h, now);
+    // GH-2715: a kept row that does not read back is a room all the same: neither token restores a wait past it.
+    const lastRoom = lastRow === 'unreadable' ? null : lastRow;
     let at = now;
     // A valid token for THIS member restores the enqueue time, once (its nonce is spent as it is read). A MATCHED one only when it was
     // issued for the room the member LAST shared (its offer id is in the MAC and must equal that room's), that room ended WITHOUT
@@ -239,7 +241,7 @@ export class Matchmaker {
     // which the chain of tokens already allows, so it costs no row. It is void once the member's row was written after it was issued
     // (a decline, a lapse or a started match sets `at` to then): a decliner or a lapser does not get the wait back.
     const matchedOk = tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && !this.store.nonceSpent(tok.nonce) && memberAt < tok.exp - QUEUE_LIMITS.tokenMs;   // GH-2668: void once the member's row is written after it (a dodge since)
-    const waitingOk = !matchedOk && waitingTok !== null && lastRoom === null && memberAt < waitingTok.exp - QUEUE_LIMITS.tokenMs;   // strictly before: a row written in the token's own millisecond voids it (GH-2668)
+    const waitingOk = !matchedOk && waitingTok !== null && lastRow === null && memberAt < waitingTok.exp - QUEUE_LIMITS.tokenMs;   // strictly before: a row written in the token's own millisecond voids it (GH-2668)
     if (matchedOk) at = Math.min(tok.at, now);
     else if (waitingOk) at = Math.min(waitingTok.at, now);
     // The waiting token for the entry about to be written, signed here (an await) so that nothing awaits after the re-read below.
