@@ -1633,3 +1633,158 @@ describe('GH-2703 (R5 reads): the race with each token kind, and what a refusal 
     }
   }
 });
+
+describe('GH-2713: a close after the deadline is a lapse, a partner already gone leaves nothing to dodge, and the mint-window dodge', () => {
+  const tokenOf = (ws: FakeSocket): string => (lastOf(ws, 'queued')?.requeue as string | undefined) ?? '';
+  const row = (q: Queue, h: string): { cd_until: number; at: number } | undefined => ((q.state.storage.dump().member ?? []) as { h: string; cd_until: number; at: number }[]).find((r) => r.h === h);
+  /** A (member 1) waits from T0, B (member 2) from T0 + 5 s; both are offered then. */
+  async function offered() {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const tokA = tokenOf(A.ws);
+    q.clock.t += 5_000;
+    const B = await q.join(2);
+    const tokB = tokenOf(B.ws);
+    expect(tokA !== '' && tokB !== '', 'a run with no token proves nothing').toBe(true);
+    expect(lastOf(A.ws, 'found')).toBeDefined();
+    return { q, A, B, tokA, tokB };
+  }
+  /** Past the deadline with NO settle: the clock moves, no timer fires. */
+  const pastDeadline = (q: Queue): void => { q.clock.t += 15_001; };
+
+  it('(1) B accepted, A silent, A closes after the deadline before any settle: a lapse (A cooled down), B requeued with its wait', async () => {
+    const { q, A, B } = await offered();
+    await q.send(B.ws, { t: 'accept' });
+    pastDeadline(q);
+    const now = q.clock.t;
+    await q.mm.webSocketClose(A.ws as unknown as WebSocket);
+    expect(row(q, A.h)?.cd_until, 'the lapse writes the cooldown').toBe(now + 60_000);
+    expect(lastOf(B.ws, 'requeued')).toBeDefined();
+    expect(att(B.ws)?.q?.at, 'the honest seat keeps its wait').toBe(T0 + 5_000);
+    q.clock.t += 1_000;
+    expect(lastOf((await q.join(1)).ws, 'closed')?.reason, 'the lapser is refused').toBe('cooldown');
+  });
+
+  it('(1) neither answered, A closes after the deadline: both lapse, as the settle would have lapsed them', async () => {
+    const { q, A, B } = await offered();
+    pastDeadline(q);
+    const now = q.clock.t;
+    await q.mm.webSocketClose(A.ws as unknown as WebSocket);
+    expect(row(q, A.h)?.cd_until).toBe(now + 60_000);
+    expect(lastOf(B.ws, 'closed')).toEqual({ t: 'closed', reason: 'cooldown', until: now + 60_000 });
+    expect(row(q, B.h)?.cd_until).toBe(now + 60_000);
+  });
+
+  it('(1) A accepted, B silent, A closes after the deadline: no cooldown and A keeps its wait (B lapsed, not A)', async () => {
+    const { q, A, B, tokA } = await offered();
+    await q.send(A.ws, { t: 'accept' });
+    pastDeadline(q);
+    const now = q.clock.t;
+    await q.mm.webSocketClose(A.ws as unknown as WebSocket);
+    expect(row(q, A.h)?.cd_until ?? 0, 'no cooldown for the seat that accepted').toBe(0);
+    expect(lastOf(B.ws, 'closed')).toEqual({ t: 'closed', reason: 'cooldown', until: now + 60_000 });
+    q.clock.t += 1_000;
+    expect(att((await q.join(1, { requeue: tokA })).ws)?.q?.at, 'its wait comes back').toBe(T0);
+  });
+
+  it('(1) every other door after the deadline is the same lapse, and tells the client its cooldown; a second tab is refused', async () => {
+    for (const door of ['leave', 'junk', 'oversize', 'rate', 'error', 'tab'] as const) {
+      const { q, A, B } = await offered();
+      await q.send(B.ws, { t: 'accept' });
+      pastDeadline(q);
+      const now = q.clock.t;
+      const cooldown = { t: 'closed', reason: 'cooldown', until: now + 60_000 };
+      if (door === 'leave') await q.send(A.ws, { t: 'leave' });
+      else if (door === 'junk') await q.send(A.ws, { t: 'nonsense' });
+      else if (door === 'oversize') await q.send(A.ws, { t: 'accept', pad: 'x'.repeat(5_000) });
+      else if (door === 'rate') {
+        const a = att(A.ws) as Att;                                  // the message budget already spent (40 messages)
+        A.ws.serializeAttachment({ ...a, msgs: QUEUE_LIMITS.maxMessages });
+        await q.send(A.ws, { t: 'accept' });
+      } else if (door === 'error') await q.mm.webSocketError(A.ws as unknown as WebSocket);
+      else {
+        const A2 = await q.join(1);
+        expect(lastOf(A2.ws, 'closed'), `${door}: the second tab is refused`).toEqual(cooldown);
+        expect(att(A2.ws), `${door}: and holds no entry`).toBeNull();
+      }
+      if (door !== 'error') expect(lastOf(A.ws, 'closed'), `${door}: the closing socket is told its cooldown`).toEqual(cooldown);
+      expect(row(q, A.h)?.cd_until, door).toBe(now + 60_000);
+      expect(att(B.ws)?.q?.at, `${door}: B keeps its wait`).toBe(T0 + 5_000);
+      expect(att(B.ws)?.offer, `${door}: B holds no offer`).toBeUndefined();
+    }
+  });
+
+  it('(1) a close in the deadline\'s own millisecond is the lapse too (the settle lapses at `deadline <= now`)', async () => {
+    const { q, A, B } = await offered();
+    const deadline = lastOf(A.ws, 'found')?.deadline as number;
+    await q.send(B.ws, { t: 'accept' });
+    q.clock.t = deadline;
+    await q.mm.webSocketClose(A.ws as unknown as WebSocket);
+    expect(row(q, A.h)?.cd_until).toBe(deadline + 60_000);
+  });
+
+  it('(2) the partner already dropped (no close callback, as at a deploy), then A closes before the settle: A keeps its wait', async () => {
+    for (const door of ['close', 'tab'] as const) {
+      const { q, A, B, tokA } = await offered();
+      B.ws.disconnected = true;
+      B.ws.serializeAttachment(null);
+      q.clock.t += 2_000;
+      if (door === 'close') {
+        await q.mm.webSocketClose(A.ws as unknown as WebSocket);
+        q.clock.t += 1_000;
+        expect(att((await q.join(1, { requeue: tokA })).ws)?.q?.at, `${door}: nothing was dodged`).toBe(T0);
+      } else {
+        const A2 = await q.join(1, { requeue: tokA });
+        expect(lastOf(A.ws, 'closed')?.reason).toBe('replaced');
+        expect(att(A2.ws)?.q?.at, `${door}: nothing was dodged`).toBe(T0);
+      }
+      expect(row(q, A.h)?.at ?? 0, `${door}: no row written`).toBe(0);
+    }
+  });
+
+  it('(1)+(2) the partner already dropped AND the deadline passed: the silent closer still lapses, with the cooldown', async () => {
+    const { q, A, B } = await offered();
+    B.ws.disconnected = true;
+    B.ws.serializeAttachment(null);
+    pastDeadline(q);
+    const now = q.clock.t;
+    await q.mm.webSocketClose(A.ws as unknown as WebSocket);
+    expect(row(q, A.h)?.cd_until).toBe(now + 60_000);
+  });
+
+  it('(3) F1: a dodge during the mint stays a dodge AFTER the deadline too: no wait back (both accepted, the mint in flight)', async () => {
+    const { q, A, B, tokA } = await offered();
+    const deadline = lastOf(A.ws, 'found')?.deadline as number;
+    q.clock.t = deadline - 10;
+    let closedAt = 0;
+    q.rooms.setBeforeCreate(async () => { q.clock.t = deadline + 1; closedAt = q.clock.t; void q.mm.webSocketClose(A.ws as unknown as WebSocket); });
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(closedAt, 'the mint began').toBe(deadline + 1);
+    q.rooms.setBeforeCreate(null);
+    await q.advance(0);
+    expect(lastOf(B.ws, 'matched'), 'nobody is told matched').toBeUndefined();
+    expect(att(B.ws)?.q?.at, 'the partner keeps its wait').toBe(T0 + 5_000);
+    expect({ cd_until: row(q, A.h)?.cd_until, at: row(q, A.h)?.at }, 'no cooldown, the wait voided').toEqual({ cd_until: 0, at: closedAt });
+    q.clock.t += 1_000;
+    expect(att((await q.join(1, { requeue: tokA })).ws)?.q?.at, 'no wait back').toBe(q.clock.t);
+  });
+
+  it('(3) pinned: a dodge after both accepted, during the mint: nobody is matched, the partner keeps its wait, the dodger gets none back and no cooldown', async () => {
+    const { q, A, B, tokA } = await offered();
+    let closedAt = 0;
+    q.rooms.setBeforeCreate(async () => { closedAt = q.clock.t; void q.mm.webSocketClose(A.ws as unknown as WebSocket); });
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(closedAt, 'the mint began').toBeGreaterThan(0);
+    q.rooms.setBeforeCreate(null);
+    await q.advance(0);
+    expect(lastOf(A.ws, 'matched')).toBeUndefined();
+    expect(lastOf(B.ws, 'matched'), 'nobody is told matched').toBeUndefined();
+    expect(lastOf(B.ws, 'requeued')).toBeDefined();
+    expect(att(B.ws)?.q?.at, 'the partner keeps its wait').toBe(T0 + 5_000);
+    expect({ cd_until: row(q, A.h)?.cd_until, at: row(q, A.h)?.at }, 'no cooldown, the wait voided').toEqual({ cd_until: 0, at: closedAt });
+    q.clock.t += 1_000;
+    expect(att((await q.join(1, { requeue: tokA })).ws)?.q?.at, 'no wait back').toBe(q.clock.t);
+  });
+});
