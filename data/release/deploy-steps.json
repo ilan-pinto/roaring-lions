@@ -19,6 +19,11 @@
       "id": "gh687-open-flag",
       "issue": "GH-687",
       "text": "Then set the D1 `flags` row `casual` to 'testers' in the PRODUCTION accounts D1 (`INSERT INTO flags (name, value, updated_at) VALUES ('casual', 'testers', <epoch ms>) ON CONFLICT (name) DO UPDATE SET value = 'testers'`). Until slice 4, the value 'open' ALSO reads as 'testers': a hand-written 'open' does not open the queue to everyone. Any other value, or no row, keeps it closed. Closing it again is the same statement with 'closed'."
+    },
+    {
+      "id": "gh2718-relay-watch-chat-switch",
+      "issue": "GH-2718",
+      "text": "In the Cloudflare dashboard, add `packages/worker/src/chat-switch.ts` to the RELAY Worker's (`roaring-lions-relay`) Workers Builds watch paths (include). The room now imports it, and `RELAY_WATCH_INCLUDE` in `relay-config.test.ts` names it; this deploy redeploys the relay anyway (`match/*` changed), but without the path a later change to that file alone would not. Nothing else: the chat kill switch ships open, and `CHAT_CLOSED` is only for closing it."
     }
   ]
 }

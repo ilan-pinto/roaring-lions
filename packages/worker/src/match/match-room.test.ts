@@ -13,7 +13,7 @@ import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS, recordingD1, seedWalletMember } from '../account/test-kit';
 import { memberRecord } from '../account/seat-member';
 import { FakeState, deliverAlarm, deliverClose, deliverError, openSocket, type FakeSocket } from './fake-do';
-import { ADVISOR_MIN_GAP_MS, BATCH_TICKS, HELLO_TIMEOUT_MS, MAX_ROOM_SOCKETS, MAX_WATCHERS, MatchRoom, PURGE_AFTER_MS, SOCKET_BUDGET, TICK_MS, WATCHDOG_MS } from './match-room';
+import { ADVISOR_MIN_GAP_MS, BATCH_TICKS, CHAT_FLAG_TTL_MS, HELLO_TIMEOUT_MS, MAX_ROOM_SOCKETS, MAX_WATCHERS, MatchRoom, PURGE_AFTER_MS, SOCKET_BUDGET, TICK_MS, WATCHDOG_MS } from './match-room';
 import { ROOM_TTL_MS } from './room-core';
 import type { RoomState } from './room-core';
 import { signTicket } from './ticket';
@@ -38,10 +38,10 @@ const last = (ws: FakeSocket): ServerMsg | undefined => msgs(ws).at(-1);
 const ofType = <T extends ServerMsg['t']>(ws: FakeSocket, t: T): Extract<ServerMsg, { t: T }>[] =>
   msgs(ws).filter((m): m is Extract<ServerMsg, { t: T }> => m.t === t);
 
-interface CreateOpts { map?: string; winMode?: unknown; flagSetup?: unknown; fieldWorks?: unknown; mode?: string; join?: boolean; code?: string; db?: D1Like; matchup?: string; snapshotEveryTicks?: number; kind?: string; pace?: unknown; joinKind?: string; kit?: unknown; tiers?: unknown; joinTiers?: unknown; specials?: unknown; joinSpecials?: unknown; accounts?: D1Like; member?: unknown; joinMember?: unknown; joinPlayer?: string; joinCallsign?: string; joinBotModel?: unknown }
+interface CreateOpts { map?: string; winMode?: unknown; flagSetup?: unknown; fieldWorks?: unknown; mode?: string; join?: boolean; code?: string; db?: D1Like; matchup?: string; snapshotEveryTicks?: number; kind?: string; pace?: unknown; joinKind?: string; kit?: unknown; tiers?: unknown; joinTiers?: unknown; specials?: unknown; joinSpecials?: unknown; accounts?: D1Like; member?: unknown; joinMember?: unknown; joinPlayer?: string; joinCallsign?: string; joinBotModel?: unknown; envExtra?: Partial<Env> }
 /** Creates the room and, unless `join: false`, has the guest reserve seat 1 as the Worker does. */
 async function created(state = new FakeState(), opts: CreateOpts = {}): Promise<{ state: FakeState; room: MatchRoom }> {
-  const room = new MatchRoom(state, { ...env, ...(opts.db ? { DB: opts.db } : {}), ...(opts.accounts ? { ACCOUNTS: opts.accounts } : {}) } as Env, opts.snapshotEveryTicks === undefined ? YIELD : { ...YIELD, snapshotEveryTicks: opts.snapshotEveryTicks });
+  const room = new MatchRoom(state, { ...env, ...(opts.db ? { DB: opts.db } : {}), ...(opts.accounts ? { ACCOUNTS: opts.accounts } : {}), ...(opts.envExtra ?? {}) } as Env, opts.snapshotEveryTicks === undefined ? YIELD : { ...YIELD, snapshotEveryTicks: opts.snapshotEveryTicks });
   const res = await room.fetch(new Request('https://room/create', {
     method: 'POST',
     body: JSON.stringify({ code: opts.code ?? CODE, matchId: opts.code ?? CODE, map: opts.map ?? 'tel_marum', build: BUILD, player: 'p-host', callsign: 'Host', ...(opts.winMode !== undefined ? { winMode: opts.winMode } : {}), ...(opts.flagSetup !== undefined ? { flagSetup: opts.flagSetup } : {}), ...(opts.fieldWorks !== undefined ? { fieldWorks: opts.fieldWorks } : {}), ...(opts.mode ? { mode: opts.mode } : {}), ...(opts.matchup ? { matchup: opts.matchup } : {}), ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.pace ? { pace: opts.pace } : {}), ...(opts.kit !== undefined ? { kit: opts.kit } : {}), ...(opts.tiers !== undefined ? { tiers: opts.tiers } : {}), ...(opts.specials !== undefined ? { specials: opts.specials } : {}), ...(opts.member !== undefined ? { member: opts.member } : {}) }),
@@ -3355,5 +3355,78 @@ describe('the room writes the record (GH-1075 A3 Task 3.4)', () => {
       expect(text.length, `${source} is empty`).toBeGreaterThan(20);
       for (const needle of [...four, A.internal, MODEL]) expect(text, `${source} carries ${needle}`).not.toContain(needle);
     }
+  });
+});
+
+// GH-2718 (GH-1417 S4, the lead's D8): the versus chat kill switch. `CHAT_CLOSED` or the D1 `flags` row `chat` makes the room drop
+// every chat and quick-chat line and tell both seats `chat: false` in the lobby.
+describe('GH-2718: the chat kill switch', () => {
+  /** The telemetry database with the `flags` row `chat` set to `value` (none when undefined), and a count of its reads. */
+  function flagDb(value?: string): { db: D1Like & { raw: ReturnType<typeof openTestD1>['raw'] }; reads: () => number; set: (v: string) => void } {
+    const db = openTestD1();
+    const set = (v: string): void => { db.raw.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('chat', ?, 0) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(v); };
+    if (value !== undefined) set(value);
+    let reads = 0;
+    const counted = Object.assign(Object.create(db) as typeof db, {
+      prepare: (sql: string) => { if (/FROM flags WHERE name = 'chat'/.test(sql)) reads++; return db.prepare(sql); },
+    });
+    return { db: counted, reads: () => reads, set };
+  }
+  /** Both seats say a line and a quick line each, half a second apart (the room's chat gap). */
+  async function talk(room: MatchRoom, ws0: FakeSocket, ws1: FakeSocket): Promise<void> {
+    await say(room, ws0, { t: 'chat', text: 'from seat 0' });
+    await vi.advanceTimersByTimeAsync(600);
+    await say(room, ws0, { t: 'quick', id: 'gg' });
+    await vi.advanceTimersByTimeAsync(600);
+    await say(room, ws1, { t: 'chat', text: 'from seat 1' });
+    await vi.advanceTimersByTimeAsync(600);
+    await say(room, ws1, { t: 'quick', id: 'wp' });
+    await vi.advanceTimersByTimeAsync(600);
+  }
+  const heard = (ws: FakeSocket): string[] => [...ofType(ws, 'chat').map((m) => m.text), ...ofType(ws, 'quick').map((m) => m.id)];
+  const lobbies = (ws: FakeSocket) => ofType(ws, 'lobby');
+
+  it('with CHAT_CLOSED set, a chat line and a quick-chat line reach nobody, and both seats\' lobbies say chat: false', async () => {
+    const { room, ws0, ws1 } = await running({ envExtra: { CHAT_CLOSED: '1' } });
+    for (const ws of [ws0, ws1]) {
+      expect(lobbies(ws).length).toBeGreaterThan(0);
+      for (const l of lobbies(ws)) expect(l.chat).toBe(false);
+    }
+    await talk(room, ws0, ws1);
+    expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
+  });
+
+  it('with the D1 flags row chat closed, the same: nothing reaches either seat, and both lobbies say chat: false', async () => {
+    const f = flagDb('closed');
+    const { room, ws0, ws1 } = await running({ db: f.db });
+    for (const ws of [ws0, ws1]) for (const l of lobbies(ws)) expect(l.chat).toBe(false);
+    expect(lobbies(ws0).length * lobbies(ws1).length).toBeGreaterThan(0);
+    await talk(room, ws0, ws1);
+    expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
+  });
+
+  it('control: with the row open (and with no row), every line reaches both seats and no lobby names chat', async () => {
+    for (const value of ['open', undefined]) {
+      const f = flagDb(value);
+      const { room, ws0, ws1 } = await running({ db: f.db, envExtra: { CHAT_CLOSED: '0' } });
+      for (const ws of [ws0, ws1]) for (const l of lobbies(ws)) expect('chat' in l).toBe(false);
+      await talk(room, ws0, ws1);
+      for (const ws of [ws0, ws1]) expect(heard(ws).sort()).toEqual(['from seat 0', 'from seat 1', 'gg', 'wp']);
+    }
+  });
+
+  it('the row is read at most once per CHAT_FLAG_TTL_MS, and a flip from /stats reaches a running match within it', async () => {
+    const f = flagDb('open');
+    const { room, ws0, ws1 } = await running({ db: f.db });
+    const before = f.reads();
+    expect(before).toBe(1); // the lobby's read, shared by every message inside the period
+    await talk(room, ws0, ws1);
+    f.set('closed');
+    await say(room, ws0, { t: 'chat', text: 'still cached' });
+    expect(heard(ws1)).toContain('still cached');
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS);
+    await say(room, ws0, { t: 'chat', text: 'after the flip' });
+    expect(heard(ws1)).not.toContain('after the flip');
+    expect(f.reads()).toBe(2);
   });
 });

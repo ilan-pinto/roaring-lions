@@ -191,6 +191,8 @@ export const FEEDBACK_ROWS: readonly StatsRow[] = [
   { key: 'GET feedback/count', method: 'GET', path: 'feedback/count' },
   { key: 'GET feedback/switch', method: 'GET', path: 'feedback/switch' },
   { key: 'POST feedback/switch', method: 'POST', path: 'feedback/switch', body: () => ({ open: false }) },
+  { key: 'GET feedback/chat', method: 'GET', path: 'feedback/chat' },
+  { key: 'POST feedback/chat', method: 'POST', path: 'feedback/chat', body: () => ({ open: false }) },
   { key: 'GET feedback/:id', method: 'GET', path: 'feedback/1' },
   { key: 'POST feedback/:id', method: 'POST', path: 'feedback/1', body: () => ({ action: 'file', issue: 512 }) },
   { key: 'POST feedback/:id delete', method: 'POST', path: 'feedback/1', body: () => ({ action: 'delete' }) },

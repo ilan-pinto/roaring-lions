@@ -244,6 +244,13 @@ describe('N1b messages', () => {
     expect(parseServerMsg(JSON.stringify({ ...lobby, fieldWorks: false }))).toBeNull();
     expect(parseServerMsg(JSON.stringify({ ...lobby, fieldWorks: 'yes' }))).toBeNull();
   });
+  it('GH-2718: a lobby carries chat: false when the chat kill switch is on, and refuses anything but false', () => {
+    const lobby = { t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum', factions: ['kdf', 'kdf'] };
+    expect(parseServerMsg(JSON.stringify({ ...lobby, chat: false }))).toEqual({ ...lobby, chat: false });
+    expect(parseServerMsg(JSON.stringify(lobby))).toEqual(lobby);   // absent stays absent: chat is open
+    expect(parseServerMsg(JSON.stringify({ ...lobby, chat: true }))).toBeNull();
+    expect(parseServerMsg(JSON.stringify({ ...lobby, chat: 'off' }))).toBeNull();
+  });
   it('GH-2045: a lobby names no kit rule but matched: a brigade lobby (or any other rule) is refused whole', () => {
     const lobby = { t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum', factions: ['kdf', 'kdf'] };
     expect(parseServerMsg(JSON.stringify({ ...lobby, kit: 'matched' }))).toEqual({ ...lobby, kit: 'matched' });
