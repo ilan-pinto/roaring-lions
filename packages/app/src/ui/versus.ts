@@ -225,7 +225,7 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
   // lobby's chat and the match's both read it, and a line that still arrives is hidden there.
   inboxOf(o.transport, deps.chatEnabled ?? (() => true), deps.chatMask, o.seat).setRoomClosed(o.lobby.chat === false);
   o.transport.setHooks({
-    onLobby: (seats, _you, map, factions, _kit, winMode, fieldWorks, chat) => {
+    onLobby: (seats, _you, map, factions, _kit, winMode, fieldWorks) => {
       room.seats = seats;
       room.labels = labelsOf(seats);
       room.map = map;
@@ -234,10 +234,11 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
       room.winMode = winMode ?? null;
       // And field works: silence is off.
       room.fieldWorks = fieldWorks === true;
-      // And chat: silence is open. Every lobby says it, so a switch flipped while the room waits is heard here.
-      inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat).setRoomClosed(chat === false);
       room.repaint?.();
     },
+    // GH-2719, GH-2736: chat open or closed, from every lobby (silence is open) and every `chatState` the room sends, so a switch
+    // flipped while the room waits is heard here.
+    onChatState: (open) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat).setRoomClosed(!open),
     onStart: (config) => {
       if (room.phase !== 'lobby') return;
       room.phase = 'started';

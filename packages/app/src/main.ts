@@ -4469,6 +4469,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       onChat: (seat, text) => chatInbox.deliver(seat, text, (shown) => { if (!disposed) hud.note(rk().chatFeedLine(seatName(seat), shown), 'info'); }),
       // A preset phrase is an id on the wire and is drawn in this client's language, through the same inbox.
       onQuick: (seat, id) => chatInbox.deliver(seat, rk().quickChatText(id), (shown) => { if (!disposed) hud.note(rk().chatFeedLine(seatName(seat), shown), 'info'); }),
+      // GH-2736: the room's chat switch, replayed at once from what the lobby or a reload's log heard, then every flip after the
+      // start; the inbox hides the input and every line while it is closed.
+      onChatState: (open) => chatInbox.setRoomClosed(!open),
     });
   }
   /** The feed line for an order that waits for the pause (L-2), from the two
