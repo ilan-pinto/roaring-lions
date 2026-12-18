@@ -22,7 +22,7 @@ You need a desktop browser with WebGL2, and a mouse and keyboard. There is nothi
 | **Campaign** | The campaign map: three fronts, 48 missions. |
 | **Brigade** | The garage and the Stores: your units, their upgrades, what unlocks what. |
 | **Play with a friend** | Open or join a one-versus-one room by its code. |
-| **Skirmish** | Play the computer on this device, at Easy, Medium or Hard. |
+| The computer match | Play the computer on this device, at Easy, Medium or Hard. |
 | **free play — any map** | Walk any listed map with a full task force, no mission needed. |
 | **replay the tutorial** | *Working Up*, a guided first mission. |
 | Saves, Settings, Feedback, What's new, Credits | Save slots, options, the feedback form, this version's release notes, and the credits. A speaker button turns the sound on or off. |
@@ -137,7 +137,7 @@ Campaign wins pay **credits**: 100 for the win, 40 per carrying secondary object
 
 Spend credits in the **garage** (Brigade on the menu): unlock a unit you have not yet earned, or upgrade it. Most units have three tracks, **armour**, **sensors** and **firepower**, each with up to three tiers, and a bought tier applies to every unit of that type. The Rifle Squad's armour tiers cost 115, 175 and 250 credits. Turn each model in a close-up and read its specification before buying.
 
-**Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 10 for each beaten challenge, 100 for finishing the campaign) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the game is bought once and nothing in it is sold for money, so there are no coin packs), and the Stores has no cosmetics. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, for the campaign. A match against another player fields the standard kit for both sides: nothing from either brigade, earned or bought. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
+**Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 100 for finishing the campaign, and 10 for each beaten challenge) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the game is bought once and nothing in it is sold for money, so there are no coin packs), and the Stores has no cosmetics. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, for the campaign. A match against another player fields the standard kit for both sides: nothing from either brigade, earned or bought. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
 
 An optional **account** (Sign in / Sign up on the menu) keeps your campaign, brigade and coins on a server instead of in one browser, and shows your coin balance and its history on the profile page. It is on in the live build when the host has opened sign-in; without an account everything stays in your browser, and the brigade survives **New campaign** either way.
 
@@ -168,7 +168,7 @@ A one-versus-one match over the internet. Both browsers run the same determinist
 
 Both of you need the same version of the game: reload the page if the room reports a mismatch. At the end of a match, **Watch replay** plays it back, and the replay's bar has **Save replay file**.
 
-**Skirmish** (on the menu) is the computer commander on the versus grounds, on this device: no room, no network. Pick a map, a side (*Play as KDF* or *Play as Sarim* on the three maps that offer that match, or *Play the mirror match*, not yet offered on The Long Crest) and a level. A skirmish is won by annihilation. The computer never sees more than its own units see, and gets nothing extra:
+**Against the computer.** The menu's computer match puts you against the computer commander on the versus grounds, on this device: no room, no network. Pick a map, a side (*Play as KDF* or *Play as Sarim* on the three maps that offer that match, or *Play the mirror match*, not yet offered on The Long Crest) and a level. A computer match is won by annihilation. The computer never sees more than its own units see, and gets nothing extra:
 
 | Level | What the computer does |
 |---|---|
@@ -315,7 +315,7 @@ One line each, grouped by area. A folder link means the folder holds several rel
 - [`sim-and-orders.md`](docs/agent-notes/sim-and-orders.md): garrisons, orders, credits, rules of engagement, production, formations and wounds.
 - [`sandbox.md`](docs/agent-notes/sandbox.md): free play and its flags.
 - [`maps-and-terrain-design.md`](docs/agent-notes/maps-and-terrain-design.md) and [`terrain-rendering.md`](docs/agent-notes/terrain-rendering.md): authoring ground, and drawing it.
-- [`renderer.md`](docs/agent-notes/renderer.md), [`visual-gate.md`](docs/agent-notes/visual-gate.md), [`mesh-units.md`](docs/agent-notes/mesh-units.md), [`webgpu-backend.md`](docs/agent-notes/webgpu-backend.md) and [`pose-and-plate-tools.md`](docs/agent-notes/pose-and-plate-tools.md): the three.js backend, the visual gate, mesh units, the WebGPU path, and the pose tools.
+- [`renderer.md`](docs/agent-notes/renderer.md), [`visual-gate.md`](docs/agent-notes/visual-gate.md), [`mesh-units.md`](docs/agent-notes/mesh-units.md) and [`pose-and-plate-tools.md`](docs/agent-notes/pose-and-plate-tools.md): the three.js backend, the visual gate, mesh units, and the pose tools.
 - [`campaign-board-and-scene-host.md`](docs/agent-notes/campaign-board-and-scene-host.md): the 3D campaign board and the menu scene.
 - [`scaling-debts.md`](docs/agent-notes/scaling-debts.md), [`per-tile-memory.md`](docs/agent-notes/per-tile-memory.md) and [`mission-findings.md`](docs/agent-notes/mission-findings.md): known costs at scale, and per-mission findings.
 - [`relay-split.md`](docs/agent-notes/relay-split.md) and [`net-soak.md`](docs/agent-notes/net-soak.md): the relay Worker and its load test.
