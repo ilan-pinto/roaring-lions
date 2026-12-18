@@ -69,6 +69,9 @@ export interface Connected {
   /** The seat's upload link, for the snapshot producer. Present whenever this tab knows the seat's
    *  ticket (a handed-over, reloaded, created or joined seat); absent for a `LocalTransport`. */
   snapshots?: SnapshotLink;
+  /** GH-2719 (GH-1417 S4): the last lobby this seat waited in before the start said chat is closed (the operator's kill switch).
+   *  Set on the stored-ticket path, which waits in its own lobby; a handed-over seat's inbox already heard the lobby's. */
+  chatClosed?: true;
 }
 
 /** Thrown for a URL that carries `seat` when this tab holds no ticket for
@@ -212,14 +215,19 @@ function awaitStart(code: string, seat: Seat, ticket: string, build: string, dep
       fail(err);
     };
     const onAbort = (): void => fail(aborted());
+    // GH-2719: what the last lobby said of chat (silence is open), carried into the match.
+    let chatClosed = false;
     const transport: WsTransport = new WsTransport(() => deps.openSocket(wsUrl), ticket, build, {
       // Ready only once BOTH seats are in: the room starts at the second ready.
-      onLobby: (seats) => { if (seats.length === 2 && seats.every((s) => s.connected)) transport.ready(); },
+      onLobby: (seats, _you, _map, _factions, _kit, _winMode, _fieldWorks, chat) => {
+        chatClosed = chat === false;
+        if (seats.length === 2 && seats.every((s) => s.connected)) transport.ready();
+      },
       onStart: (config) => {
         if (settled) return;
         settled = true;
         deps.signal?.removeEventListener('abort', onAbort);
-        resolve({ transport, seat, config, snapshots, ...(rejoin ? { rejoin } : {}) });
+        resolve({ transport, seat, config, snapshots, ...(rejoin ? { rejoin } : {}), ...(chatClosed ? { chatClosed: true as const } : {}) });
       },
       onError: (c) => {
         if (c === 'bad_ticket') failStale(new Error(`room refused: ${c}`));
@@ -266,6 +274,8 @@ export interface LobbyState {
   winMode?: WinMode;
   /** Versus field works: the host opened the room with them; absent is off. */
   fieldWorks?: true;
+  /** GH-2719 (GH-1417 S4): the operator's chat kill switch is on (the room drops every chat line); absent is open. */
+  chat?: false;
 }
 
 /** An open room: its code, this tab's seat, the live transport (nothing said
@@ -423,12 +433,12 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
     };
     const onAbort = (): void => fail(aborted());
     const transport: WsTransport = new WsTransport(() => deps.openSocket(wsUrl), ticket, build, {
-      onLobby: (seats, _you, map, factions, kit, winMode, fieldWorks) => {
+      onLobby: (seats, _you, map, factions, kit, winMode, fieldWorks, chat) => {
         if (settled) return;
         settled = true;
         clearTimeout(deadline);
         deps.signal?.removeEventListener('abort', onAbort);
-        resolve({ code, seat, transport, lobby: { seats, map, factions: factions ?? ['kdf', 'kdf'], kit: kit ?? 'matched', ...(winMode === undefined ? {} : { winMode }), ...(fieldWorks === true ? { fieldWorks } : {}) }, ...(pub ? { public: true as const } : {}) });
+        resolve({ code, seat, transport, lobby: { seats, map, factions: factions ?? ['kdf', 'kdf'], kit: kit ?? 'matched', ...(winMode === undefined ? {} : { winMode }), ...(fieldWorks === true ? { fieldWorks } : {}), ...(chat === false ? { chat } : {}) }, ...(pub ? { public: true as const } : {}) });
       },
       onStart: (config) => fail(new RoomStarted(config.map, code), false),
       onError: (c) => {

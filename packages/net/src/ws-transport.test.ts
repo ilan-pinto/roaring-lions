@@ -337,6 +337,16 @@ describe('WsTransport', () => {
     expect(t.status()).toEqual({ kind: 'live', behind: 4 });
     expect(t.take(10).map((f) => f.tick)).toEqual([0, 1]);
   });
+  it('GH-2719: hands the lobby\'s chat: false to onLobby, and nothing when the lobby names no chat', () => {
+    const sock = fakeSocket();
+    const seen: unknown[] = [];
+    new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onLobby: (...a) => { seen.push(a[7]); } });
+    sock.open();
+    const lobby = { t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'A', connected: true, ready: false }], you: 0, map: 'tel_marum' };
+    sock.recv({ ...lobby, chat: false });
+    sock.recv(lobby);
+    expect(seen).toEqual([false, undefined]);
+  });
   it('a reconnect before the start is waiting again once the lobby answers', () => {
     vi.useFakeTimers();
     const sock = fakeSocket();

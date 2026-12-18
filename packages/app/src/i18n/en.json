@@ -312,6 +312,7 @@
   "net.chat.mute": "Mute {name}",
   "net.chat.unmute": "Unmute {name}",
   "net.chat.off": "Chat is off. Turn it on in Settings.",
+  "net.chat.closed": "Chat is switched off for now.",
   "net.chat.refused": "Not sent: the other player's filter would hide that message.",
   "net.quick.label": "Quick chat",
   "net.quick.prompt": "Say a phrase...",

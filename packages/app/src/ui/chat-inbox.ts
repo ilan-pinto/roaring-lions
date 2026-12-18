@@ -9,6 +9,10 @@
  * when a third place reads a raw line, or when either sink stops going through here.
  *
  * What the inbox decides, in order:
+ *  0. **Closed by the room** (GH-2719, GH-1417 S4, the lead's D8): the operator's kill switch is on and the lobby said `chat: false`
+ *     (`setRoomClosed`). Every line is hidden, and both chats show one line saying so and offer no input and no quick chat. The room
+ *     drops every line anyway; this is the client's half, so a line that still arrives (a room that has not caught up yet) is not drawn.
+ *     The state lives with the room's inbox, so a close the lobby learned holds in the match.
  *  1. **Chat off** (Settings, Chat): every line is hidden. The room is told nothing.
  *  2. **A muted seat**: that seat's lines are hidden for the rest of the room. Muting is per ROOM, not persistent: the lobby and the
  *     match are one room and share one transport, so the inbox lives with the transport (`inboxOf`) and a mute made in the lobby holds
@@ -32,7 +36,7 @@ import type { Seat } from '@lions/net';
 import type { ChatFilterView } from './chat-filter';
 import { chatFilterNow, loadChatFilter } from './chat-filter-gate';
 
-export type ChatVerdict = 'show' | 'off' | 'muted';
+export type ChatVerdict = 'show' | 'closed' | 'off' | 'muted';
 
 /** How many received lines an inbox holds while the filter loads; past it the oldest is dropped (hidden, never shown raw). */
 export const HELD_MAX = 50;
@@ -49,6 +53,8 @@ export class ChatInbox {
   /** Lines that arrived before the filter loaded, in arrival order. */
   private readonly held: HeldLine[] = [];
   private waiting = false;
+  /** GH-2719: the room said chat is closed (the lobby's `chat: false`). */
+  private closedByRoom = false;
 
   /** `enabled` and `mask` are read at every line, so a setting changed over a running match applies to the next line. `filter` is the
    *  shipped lists for the active UI language, null until they have loaded (`chat-filter-gate.ts`), and `load` asks for them; a test
@@ -73,7 +79,20 @@ export class ChatInbox {
     return this.enabled();
   }
 
+  /** GH-2719: whether the room said chat is closed. */
+  roomClosed(): boolean {
+    return this.closedByRoom;
+  }
+
+  /** GH-2719: what the room's last lobby said (`chat: false` is closed, absent is open). Tells the chats when it changes. */
+  setRoomClosed(closed: boolean): void {
+    if (closed === this.closedByRoom) return;
+    this.closedByRoom = closed;
+    for (const fn of [...this.listeners]) fn();
+  }
+
   verdict(seat: Seat): ChatVerdict {
+    if (this.closedByRoom) return 'closed';
     if (!this.enabled()) return 'off';
     return this.muted.has(seat) ? 'muted' : 'show';
   }
@@ -140,7 +159,7 @@ export class ChatInbox {
     return this.muted.has(seat);
   }
 
-  /** Calls `fn` when a mute changes; returns the unsubscribe. */
+  /** Calls `fn` when a mute or the room's closed state changes; returns the unsubscribe. */
   onChange(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
