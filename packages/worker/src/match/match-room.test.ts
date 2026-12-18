@@ -7,7 +7,7 @@
 import { setImmediate as realImmediate } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FLAG_SETUP_MAPS, OVER_CLOSE_MS, WIN_MODE_FAIR_MAPS, parseServerMsg, sha256Hex, validateConfig, type AdvisorMsg, type AdvisorScope, type ServerMsg, type Seat } from '@lions/net';
+import { FLAG_SETUP_MAPS, FORFEIT_MS, OVER_CLOSE_MS, WIN_MODE_FAIR_MAPS, parseServerMsg, sha256Hex, validateConfig, type AdvisorMsg, type AdvisorScope, type ServerMsg, type Seat } from '@lions/net';
 import type { D1Like, Env } from '../d1';
 import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS, recordingD1, seedWalletMember } from '../account/test-kit';
@@ -1377,8 +1377,8 @@ describe('advisor sockets (N4a task 7)', () => {
     expect(adv.closed).toBeNull();
     expect(ofType(adv, 'log')).toHaveLength(1);
     expect(ofType(again, 'log')).toHaveLength(1);
-    // The rejoined seat is told the badge it already wears.
-    expect(last(again)).toEqual({ t: 'advisors', present: [null, 'advise'] });
+    // The rejoined seat is told the badge it already wears (GH-2736: its chat state, not awaited, may follow it).
+    expect(msgs(again).filter((m) => m.t !== 'chatState').at(-1)).toEqual({ t: 'advisors', present: [null, 'advise'] });
   });
 
   it('an advisor in the lobby is told the lobby as its seat, and its ready readies nobody', async () => {
@@ -3485,7 +3485,9 @@ describe('GH-2718: the chat kill switch', () => {
   async function reload(state: FakeState, db: D1Like, extra: Partial<Env> = {}): Promise<FakeSocket> {
     evict();
     const woken = new MatchRoom(state, { ...env, DB: db, ...extra } as Env, YIELD);
-    return hello(woken, 1);
+    const ws = await hello(woken, 1);
+    await vi.advanceTimersByTimeAsync(0);   // the chat read is not awaited by the hello
+    return ws;
   }
 
   it('GH-2736: a seat that reloads mid-match is told the chat switch after its log: closed, and (the control) open', async () => {
@@ -3512,7 +3514,52 @@ describe('GH-2718: the chat kill switch', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(ofType(ws0, 'chatState').map((m) => m.chat)).toEqual([true]);
     const back = await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(0);
     expect(ofType(back, 'chatState').map((m) => m.chat)).toEqual([true]);
+  });
+
+  // PR 2740 review F1: nothing of a rejoin waits on D1, so a seat that comes back before its forfeit is never forfeited.
+  it('GH-2736: a seat that comes back 300 ms before its forfeit, while D1 hangs, is back in the match and told chat after its log', async () => {
+    const f = flagDb('closed');
+    const { room, ws1 } = await running({ db: f.db });
+    ws1.close(); await room.webSocketClose(ws1.asSocket());
+    await vi.advanceTimersByTimeAsync(FORFEIT_MS - 300);
+    f.mode('hang');
+    const back = await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(1_600);
+    const types = msgs(back).map((m) => m.t);
+    expect(types).not.toContain('ended');
+    expect(types).toContain('log');
+    // the hanging read times out and keeps the last answer: closed, told after the log
+    expect(ofType(back, 'chatState')).toEqual([{ t: 'chatState', chat: false }]);
+    expect(types.indexOf('chatState')).toBeGreaterThan(types.lastIndexOf('log'));
+  });
+
+  // PR 2740 review F2: a seat message never waits on the chat read.
+  it('GH-2736: an ack is handled at once while the chat read hangs', async () => {
+    const f = flagDb('open');
+    const { room, ws0 } = await running({ db: f.db });
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS + 100);
+    f.mode('hang');
+    let done = false;
+    const acked = say(room, ws0, { t: 'ack', tick: 0 }).then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    await acked;
+  });
+
+  it('GH-2736: a read that finds the answer unchanged tells nobody, and a hello into an ended room is told nothing of chat', async () => {
+    const f = flagDb('open');
+    const { room, ws0, ws1 } = await running({ db: f.db });
+    const before = f.reads();
+    for (let i = 0; i < 64; i++) { await say(room, ws0, { t: 'ack', tick: 0 }); await vi.advanceTimersByTimeAsync(1_000); }
+    expect(f.reads() - before).toBeGreaterThanOrEqual(2); // reads were made
+    expect([ofType(ws0, 'chatState'), ofType(ws1, 'chatState')]).toEqual([[], []]);
+    await say(room, ws0, { t: 'surrender' });
+    const late = await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ofType(late, 'ended').length).toBeGreaterThan(0);
+    expect(ofType(late, 'chatState')).toEqual([]);
   });
 
   it('GH-2736: with CHAT_CLOSED set, a rejoin into a started room is told chat is closed', async () => {

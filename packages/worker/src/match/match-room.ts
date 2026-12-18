@@ -1292,9 +1292,10 @@ export class MatchRoom {
         if (seat === null && advisor === null) { disown(ws); shut(ws, POLICY_CLOSE, 'bad message'); }
         return;
       }
-      // GH-2718: a lobby is about to be told to someone, so the chat switch is read first (cached; see `chatIsOpen`). GH-2736: so
-      // is a hello into a started room, which is told the switch's state after its log when chat is closed.
-      if (st.status === 'lobby' || (msg.t === 'hello' && st.status !== 'ended')) await this.chatIsOpen(now);
+      // GH-2718: a lobby is about to be told to someone, so the chat switch is read first (cached; see `chatIsOpen`). Only a
+      // lobby: a hello into a started room must not wait on D1 (GH-2736, PR 2740 review F1: the clock could forfeit a seat that
+      // came back in time while it waited); it is told the switch after its log instead (`hello`).
+      if (st.status === 'lobby') await this.chatIsOpen(now);
       if (advisor !== null) { this.advisorMessage(ws, advisor, msg, now); return; }
       if (seat === null) { await this.hello(ws, st, msg); return; }
       // GH-2736: a started match reads the chat switch on its seats' messages (acks and hashes run all match, even from a seat
@@ -1372,8 +1373,11 @@ export class MatchRoom {
     await this.apply(seatJoin(st, ticket.seat, ticket.player, this.meta?.callsigns[ticket.seat] ?? '', Date.now(), () => this.readLogFrom(msg.from), msg.from), ws);
     await this.beginFaceoff(st);
     // GH-2736: a seat back in a started room heard no lobby, so it is told the chat switch after its log, open or closed: a
-    // seat whose socket dropped (the same tab, the same transport) may have missed a flip, and an older client drops it.
-    if (this.st !== null && this.st.status !== 'lobby' && this.st.status !== 'ended') reply(ws, { t: 'chatState', chat: !this.chatClosed() });
+    // seat whose socket dropped (the same tab, the same transport) may have missed a flip, and an older client drops it. The
+    // read is not awaited (nothing of the rejoin waits on D1); its answer, cached, last-known on a fault, follows the log.
+    if (this.st !== null && this.st.status !== 'lobby' && this.st.status !== 'ended') {
+      void this.chatIsOpen(Date.now()).then((open) => reply(ws, { t: 'chatState', chat: open }), () => undefined);
+    }
     // A seat that (re)joins is told the advisor badges it would otherwise have missed.
     const present = this.advisorsPresent();
     if (present.present.some((p) => p !== null)) reply(ws, present);
