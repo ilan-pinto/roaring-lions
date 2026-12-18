@@ -216,10 +216,19 @@ export function resetVersusPublicMemory(): void {
   heldFor = null;
 }
 
-/** Keeps the held state only for `publicId`, the member this screen now has (null: none). */
-function holdFor(publicId: string | null): void {
-  if (publicId !== heldFor) resetVersusPublicMemory();
-  heldFor = publicId;
+/** Keeps the held state only for `m`, the member this screen now has (null: none), keyed on the public id: a display name can be
+ *  changed or shared, and keying on it would hand one member's token to another. */
+function holdFor(m: PublicMember | null): void {
+  const key = m === null ? null : m.publicId;
+  if (key !== heldFor) resetVersusPublicMemory();
+  heldFor = key;
+}
+
+/** The member as the screen may use it: one whose `publicId` is a non-empty string, else none (GH-2714). The server always sends
+ *  one; this is defence in depth, since the held token and limit are keyed on it, and two members with no usable id would share
+ *  them. */
+function usable(m: PublicMember | null): PublicMember | null {
+  return m !== null && typeof m.publicId === 'string' && m.publicId !== '' ? m : null;
 }
 
 interface Conn {
@@ -592,17 +601,37 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     }
   };
 
+  /** True while `search` re-reads the member: a second press then does nothing. */
+  let rereading = false;
+  /** Search pressed: the member is read again before any join (GH-2714). An account change in another tab swaps the cookie under
+   *  this screen, and the held token and limit are the old member's: they must never ride the new member's join (the server refuses
+   *  it anyway). A different member goes back to Set up, drawn for them; none (or a failed read) is signed out; the same one joins,
+   *  if the ticks are still feasible: Set up stays live while the read is out, and a join with no feasible pairing is never sent. */
   const search = (): void => {
-    if (disposed || conn !== null || member === null) return;
+    if (disposed || conn !== null || member === null || rereading) return;
+    const was = member;
+    rereading = true;
+    deps.member().then(usable, () => null).then((m) => {
+      rereading = false;
+      if (disposed) return;
+      holdFor(m);
+      member = m;
+      if (m === null) signedOut();
+      else if (m.publicId !== was.publicId) setup(m);
+      else if (feasible(prefs)) join();
+    });
+  };
+
+  const join = (): void => {
     if (heldUntil !== null && heldUntil.holdEnd > now()) { closed(heldUntil.reason, heldUntil.until, true); return; }
     heldUntil = null;
-    const join: QueueClientMsg = { t: 'join', build: deps.build, sides: [...prefs.sides], maps: [...prefs.maps], ...(heldRequeue === null ? {} : { requeue: heldRequeue }) };
+    const msg: QueueClientMsg = { t: 'join', build: deps.build, sides: [...prefs.sides], maps: [...prefs.maps], ...(heldRequeue === null ? {} : { requeue: heldRequeue }) };
     const c: Conn = { s: deps.openSocket(queueUrl(deps.origin)), open: false, shut: false };
     conn = c;
     c.s.onopen = () => {
       if (disposed || conn !== c) return;
       c.open = true;
-      send(c, join);
+      send(c, msg);
     };
     c.s.onmessage = (ev) => {
       // A message after the screen is gone, or from a socket it no longer holds, is dropped: a late `matched` opens no room.
@@ -627,10 +656,11 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
   // --- mount ----------------------------------------------------------------------------------------------------------------------
   show(line(t('versus.public.checking'), 'rl-versus__public-lead'));
   deps.member().then(
-    (m) => {
+    (read) => {
       if (disposed) return;
+      const m = usable(read);
       member = m;
-      holdFor(m === null ? null : m.publicId);
+      holdFor(m);
       if (m === null) signedOut();
       else setup(m);
     },
