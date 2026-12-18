@@ -1,6 +1,6 @@
 # Roaring Lions
 
-A real-time strategy game in the Command & Conquer tradition, played in your browser. You command the 401st "Ari'im" Brigade of the Kedem Defense Forces (KDF) through a campaign across the fictional Sahar Basin, or take the field against a friend or a basic computer opponent. Every place, faction and person in the game is fictional.
+A real-time strategy game in the Command & Conquer tradition, played in your browser. You command the 401st "Ari'im" Brigade of the Kedem Defense Forces (KDF) through a campaign across the fictional Sahar Basin, or take the field against a friend or the computer. Every place, faction and person in the game is fictional.
 
 Its distinguishing claim is that combat **simulates real engagement odds** instead of trading hit points. A shot has to be seen, has to hit, has to get through the armour, and then damages a component. Cover and suppression decide fights more than raw damage does. Information, initiative and restraint are the scarce things: every mission scores your **Conduct**, and civilian harm, ruined protected buildings and wasteful ordnance cost you.
 
@@ -14,8 +14,6 @@ Enemy forces are defined by military doctrine (tunnels and ambush, standoff fire
 
 You need a desktop browser with WebGL2, and a mouse and keyboard. There is nothing to install, and no account is needed to play. That address serves the current `main`. Source and issues: <https://github.com/ilan-pinto/roaring-lions>.
 
-On first launch an opening cinematic plays. Skip it at any time; Settings can replay it.
-
 ### The main menu
 
 | Entry | What it is |
@@ -23,11 +21,12 @@ On first launch an opening cinematic plays. Skip it at any time; Settings can re
 | **Start** / **Continue** | Jumps to the next mission of the campaign (the tutorial first). |
 | **Campaign** | The campaign map: three fronts, 48 missions. |
 | **Brigade** | The garage and the Stores: your units, their upgrades, what unlocks what. |
-| **Play with a friend** | Open or join a one-versus-one room, or play a basic computer opponent. |
-| **free play, any map** | Walk any listed map with a full task force, no mission needed. |
+| **Play with a friend** | Open or join a one-versus-one room by its code. |
+| **Skirmish** | Play the computer on this device, at Easy, Medium or Hard. |
+| **free play — any map** | Walk any listed map with a full task force, no mission needed. |
 | **replay the tutorial** | *Working Up*, a guided first mission. |
-| Saves, Settings, Credits, Privacy, Feedback | Save slots, options, credits, the privacy page and the feedback form. |
-| **Sign in** / **Sign up** | Optional account (see [The brigade](#the-brigade-credits-and-roar-coins)). |
+| Saves, Settings, Feedback, What's new, Credits | Save slots, options, the feedback form, this version's release notes, and the credits. A speaker button turns the sound on or off. |
+| **Sign in** / **Sign up**, Privacy | An optional account (see [The brigade](#the-brigade-credits-and-roar-coins)) and the privacy page. Both show while the server has sign-in open. |
 | **New campaign** | Starts the campaign over. Your brigade (credits, unlocks, upgrades) stays. |
 
 A mission you left with **Save and quit** (pause menu) shows a *Resume* card on the menu: it picks the mission up where you left it. See [Save and resume](#save-and-resume).
@@ -38,11 +37,11 @@ The camera looks down at an angle. Select units, give orders, read the ground.
 
 | To do this | Do this |
 |---|---|
-| Select | Left-drag a box, or click a unit. Click empty ground to clear. |
+| Select | Left-drag a box, or click a unit. Click empty ground to clear. `Ctrl`+`A` (`Cmd`+`A` on a Mac) selects every unit, and `Tab` steps through the selected kinds. |
 | Attack-move | Right-click ground. Units engage what they meet on the way. `Shift` queues the order behind the current one. |
 | Plain move | Press `n`, then click the ground. |
 | Patrol | Press `p`, then click the far end (`Shift`-click adds points). |
-| Garrison or demolish | Right-click a building. Troops that can enter it garrison it; Combat Engineers and the D9 raze it. A protected building (a civic hall, say) refuses fire unless you hold `Alt`. |
+| Garrison or demolish | Right-click a building. Troops that can enter it garrison it; Combat Engineers, the D9 and the Shiryonan Demolition Carrier raze it. A protected building (a civic hall, say) refuses fire unless you hold `Alt`. |
 | Attack one target | Right-click a visible enemy. |
 | Formations | With two or more units selected: `r` Column (march in two files), `t` Attack (armour leads, infantry close behind), `y` Ambush (ring the ground and hold). Then click the ground. |
 | Control groups | `Ctrl` (`Cmd` on a Mac) + `1`-`9` assigns, `1`-`9` recalls, a second tap centres the camera. |
@@ -70,22 +69,24 @@ You play a KDF officer, Shai Hammai, from a dawn siege to the end of the war, wi
 |---|---|---|
 | **The Marj Strip** | Ashwar Front: tunnels, IEDs, ambush, human terrain | Beit Sahwan (5), Qasr Liwan (5), Khan Rafid (4), Deir Amun (3), Bir Tarsha (5), Jurf Nadi (4), Mina Sahil (4) |
 | **Sur** | Sarim Brigades: rockets, anti-tank missiles, standoff | Tel Marum (3), Qarn Hadid (3), Umm Zeitoun (4) |
-| **Naharin** | Rif Cells: technicals, raids, mobility; wet ground and rain | Wadi Halam (5), Ein Qasab (3) |
+| **Naharin** | Rif Cells: technicals, raids, mobility; green pasture, and marsh and rain at Ein Qasab | Wadi Halam (5), Ein Qasab (3) |
 
 The war opens with *First Light* in Beit Sahwan. Bir Tarsha opens after Deir Amun III, Sur after Bir Tarsha V, Naharin after Umm Zeitoun IV, Ein Qasab after Wadi Halam III, Jurf Nadi, the return to the Marj, after Wadi Halam V, and Mina Sahil, the last town, after Jurf Nadi IV. Each mission is meant to take five to seven minutes and has a time limit; running out with a primary objective open is a defeat. The tutorial, *Working Up*, is the forty-ninth mission file and sits outside the map.
 
 - **Deploy.** Before a mission you pick which veterans fill its slots. Units keep a service record, and veterans aim better and resist suppression.
-- **Objectives.** Locate, hold for a time, survive until relief, capture, eliminate a target, evacuate civilians, collapse a tunnel, raze a building, or destroy everything.
+- **Objectives.** Locate, hold for a time, survive until relief, capture, eliminate a target, escort a convoy, evacuate civilians, collapse a tunnel, raze a building, keep the damage to a town under a limit, or destroy everything.
 - **Held ground pays.** Twenty-five missions (in Beit Sahwan, Bir Tarsha, Jurf Nadi, Mina Sahil, Qasr Liwan, Deir Amun, Ein Qasab, Khan Rafid, Qarn Hadid, Tel Marum, Umm Zeitoun and Wadi Halam) have income zones: ground you hold alone pays logistics each minute, and an enemy inside pays nobody.
-- **Conduct and stars.** Every mission scores Conduct from 0 to 100. A win earns one star; a second for Conduct above the mission's floor; a third for completing every secondary objective that counts toward it (only secondaries flagged as carrying do), so a mission with none tops out at two stars. The debrief lists each Conduct deduction by reason, your losses by name, and the credit payout.
-- **Why a unit died.** The debrief says how each named loss fell (penetrated through the rear by a named gun, shot, burned down, struck by a one-way charge), and the card of the unit that takes its slot repeats it. When the events cannot say how, it names only who, not a guess.
-- **Wounded men.** An infantryman who falls may go down wounded instead of dying. He bleeds out unless a medic reaches him, and nobody fires on him. Most missions loan you a Nemala Medic Team, and rescuing a wounded man, enemy or civilian, earns Conduct.
+- **Field works.** In thirteen missions an engineer squad can raise outposts, aid posts, medic stations, workshops, intel centres or a forward camp, paid for with logistics.
+- **Conduct and stars.** Every mission scores Conduct from 0 to 100. A win earns one star; a second for Conduct at or above the mission's floor; a third for completing every secondary objective that counts toward it (only secondaries flagged as carrying do), so a mission with none tops out at two stars. The debrief lists each Conduct deduction by reason, your losses by name, and the credit payout.
+- **Why a unit died.** The debrief says how each named loss fell (penetrated through the rear by a named gun, shot, burned down, struck by a one-way charge, caught in a blast or a strike, bled out, killed in a collapse, gone down with its carrier), and the card of the unit that takes its slot repeats it. When the events cannot say how, it names only who, not a guess.
+- **Wounded men.** An infantryman who falls may go down wounded instead of dying. He bleeds out unless a medic reaches him, and nobody fires on him. Every mission after the tutorial loans you a Nemala Medic Team, and rescuing a wounded man, enemy or civilian, earns Conduct.
 - **Intel and the ledger.** Recon in one mission can change the next. The ledger carries your named units, Conduct, stars, intel, evacuated civilians and recovered hostages from mission to mission.
-- **Difficulty.** Choose Easier, Standard or Harder on the campaign board, and again on the deploy screen. Easier thins the enemy's waves and sends a relief squad at a minute and a half, but caps a mission at two stars and pays no carry credits; Harder thickens the waves. Standard is the default, and the tutorial has no choice.
+- **Challenges.** Six missions carry a challenge: on the briefing, put on the *amendments to the orders* it needs, then win inside its terms. Beating it pays 10 Roar coins, once; it changes no star or credit. Challenges are not offered on Easier.
+- **Difficulty.** Choose Easier, Standard or Harder on the campaign board, and again on the deploy screen. Easier gives you more time, sends thinner waves later, and brings a rifle squad and a medic team at a minute and a half, but caps a mission at two stars and pays no carry credits; Harder sends heavier waves, sooner. Standard is the default, and the tutorial has no choice.
 
 ### Save and resume
 
-**Save and quit** in the pause menu saves the mission in progress, and the menu then offers to resume it. There is one such save. Saving another mission asks before it replaces it, and a save refuses to resume if your brigade has changed since, or if it was made on an older version of the game (the card says which). Separately, **Saves** keeps whole-campaign slots you can export and import.
+**Save and quit** in the pause menu saves the mission in progress, and the menu then offers to resume it. There is one such save. Saving another mission asks before it replaces it, and a save refuses to resume if your brigade or the difficulty has changed since, or if it was made on an older version of the game (the card says which). Separately, **Saves** keeps whole-campaign slots you can export and import.
 
 ## Units
 
@@ -93,7 +94,7 @@ The war opens with *First Light* in Beit Sahwan. Bir Tarsha opens after Deir Amu
 
 ### KDF (the player's brigade)
 
-Your brigade starts with the five units marked *start*. The rest open on **Conduct** (your campaign average, with floors from 70 to 90), on **total stars**, or can be bought with **credits**. Earning is always free; credits only get you there sooner. Most units also have three upgrade tracks (armour, sensors, firepower). The Rifle Squad and the Combat Engineers carry the newest, Meshy-based figures.
+Your brigade starts with the five units marked *start*. The rest open on **Conduct** (your campaign average, with floors from 70 to 90), on **total stars**, or can be bought with **credits**. Earning is always free; credits only get you there sooner. Most units also have three upgrade tracks (armour, sensors, firepower). The Rifle Squad, the Combat Engineers, the Yahalom Engineers and the 60mm Mortar Team carry the newest, Meshy-based figures.
 
 | Unit | Role | What it is for | Opens |
 |---|---|---|---|
@@ -128,7 +129,7 @@ Your brigade starts with the five units marked *start*. The rest open on **Condu
 
 ### The other side
 
-You meet these in the campaign, one doctrine per front: the **Ashwar** on the Marj Strip (militia cells, RPG teams, mortar crews, diggers, charge squads, powered parachutes), the **Sarim** on Sur (rifles, Kornet ATGM cells, recoilless teams, MANPAD teams, Grad rocket batteries, loitering munitions and drone swarms) and the **Rif** on Naharin (armed technicals and motorcycles, AA gun trucks). In a [KDF-against-Sarim match](#play-with-a-friend-or-the-computer) the Sarim player builds six of them (listed below). Free play can add four more Sarim units with its *Sarim roster* option.
+You meet these in the campaign, mainly one doctrine per front, though Kornet teams, technicals and gun trucks turn up on the Marj too: the **Ashwar** on the Marj Strip (militia cells, RPG teams, mortar crews, diggers, charge squads, powered parachutes), the **Sarim** on Sur (rifles, Kornet ATGM cells, recoilless teams, MANPAD teams, Grad rocket batteries, loitering munitions and drone swarms) and the **Rif** on Naharin (armed technicals and motorcycles, AA gun trucks). In a [KDF-against-Sarim match](#play-with-a-friend-or-the-computer) the Sarim player builds six of them, the Rif's AA gun truck among them (listed below). Free play's *Sarim roster* option adds Sarim riflemen, a recoilless team, a MANPAD team and a Grad battery to the enemy.
 
 ## The brigade, credits and Roar coins
 
@@ -136,43 +137,52 @@ Campaign wins pay **credits**: 100 for the win, 40 per carrying secondary object
 
 Spend credits in the **garage** (Brigade on the menu): unlock a unit you have not yet earned, or upgrade it. Most units have three tracks, **armour**, **sensors** and **firepower**, each with up to three tiers, and a bought tier applies to every unit of that type. The Rifle Squad's armour tiers cost 115, 175 and 250 credits. Turn each model in a close-up and read its specification before buying.
 
-**Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 100 for finishing the campaign) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the game is bought once and nothing in it is sold for money, so there are no coin packs), and the Stores has no cosmetics. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, for the campaign. A match against another player fields the standard kit for both sides: nothing from either brigade, earned or bought. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
+**Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 10 for each beaten challenge, 100 for finishing the campaign) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the game is bought once and nothing in it is sold for money, so there are no coin packs), and the Stores has no cosmetics. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, for the campaign. A match against another player fields the standard kit for both sides: nothing from either brigade, earned or bought. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
 
 An optional **account** (Sign in / Sign up on the menu) keeps your campaign, brigade and coins on a server instead of in one browser, and shows your coin balance and its history on the profile page. It is on in the live build when the host has opened sign-in; without an account everything stays in your browser, and the brigade survives **New campaign** either way.
 
 ## Free play
 
-Free play (menu, *free play, any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 56 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
+Free play (menu, *free play — any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 56 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
 
 | Option | Adds |
 |---|---|
 | Protected ground | No-fire ground that costs Conduct to fire on. |
 | Tunnel | A dug tunnel and two Yahalom squads to collapse it. |
-| Sarim roster | Four Sarim units the campaign never fields. |
+| Sarim roster | Sarim riflemen, a recoilless team, a MANPAD team and a Grad battery join the enemy. |
 | Civilians | Eight civilians and a refuge to lead them to. |
 | Anti-tank ditch | A ditch between the two forces. |
 | Kit | Your force already fitted with upgrade level 1 to 3. |
-| Field works | Buildable field works and an engineer squad to raise them. |
-| Decals, Rubble, Ragdolls, Soft smoke | Ground marks, collapsed buildings, falling squads and softer smoke, on show. |
+| Decals, Rubble, Ragdolls, Soft smoke, Gates | Ground marks, collapsed buildings, two squads falling, softer smoke and two compound gates, on show. Falling bodies already appear in any battle on High or Medium quality, and soft smoke on High. |
+
+On the KDF side, field works are always on: an engineer squad and the logistics to build outposts, aid posts, medic stations, workshops, intel centres and forward camps.
 
 ## Play with a friend, or the computer
 
-A one-versus-one match over the internet. Both browsers run the same deterministic simulation and only orders cross the wire. It is for friends: there is no matchmaking and no ranking. Nothing from a match is written to your campaign or brigade.
+A one-versus-one match over the internet. Both browsers run the same deterministic simulation and only orders cross the wire. It is for people you give a code to: there is no public matchmaking and no ranking. Nothing from a match is written to your campaign or brigade.
 
 1. The host opens the menu, **Play with a friend**, enters a callsign, and picks a side and a map (below).
 2. The host presses **Open a room** and sends the friend the six-character code, or **Copy link**.
 3. The friend opens the link (or types the code into *Room code* under *Got a code from a friend?* and presses *Join*), enters a callsign, and joins.
 4. Both press **Ready**. The match starts for both.
 
-Both of you need the same version of the game: reload the page if the room reports a mismatch.
+Both of you need the same version of the game: reload the page if the room reports a mismatch. At the end of a match, **Watch replay** plays it back, and the replay's bar has **Save replay file**.
 
-**Play a basic computer opponent** is the same screen without a friend. It needs no room: the match runs on this device. The opponent builds units where the room has an economy, defends its ground and holds income zones, so it is a place to learn a map, not a test of skill.
+**Skirmish** (on the menu) is the computer commander on the versus grounds, on this device: no room, no network. Pick a map, a side (*Play as KDF* or *Play as Sarim* on the three maps that offer that match, or *Play the mirror match*, not yet offered on The Long Crest) and a level. A skirmish is won by annihilation. The computer never sees more than its own units see, and gets nothing extra:
+
+| Level | What the computer does |
+|---|---|
+| **Easy** | Leaves both Lavi tanks at home (eight anti-tank missile teams when it plays the Sarim), sends no scout and heads straight for you. |
+| **Medium** (the default) | Leaves one Lavi at home (four missile teams as the Sarim), scouts, and goes for what it can see. |
+| **Hard** | Fields its whole force, picks off the weakest group it sees, and pulls back from a fight it is badly losing. |
+
+The Play with a friend screen can also seat the computer commander, at full strength, under *Play a computer commander*.
 
 **Choose your side.**
 
 | Side | What you get |
 |---|---|
-| **Mirror** | KDF against KDF. Both of you field the same placed force of tanks, IFVs, infantry, a gunship and a recon drone. Nothing is built or bought. |
+| **Mirror** | KDF against KDF. Both of you field the same placed force of tanks, IFVs, infantry, a gunship and a recon drone. Nothing is built or bought, unless the host turns on **Field works** (annihilation only): each of you then starts with 1,000 logistics and no income, and raises outposts, aid posts and the like with the D9. |
 | **KDF** | You command the KDF; your friend takes the Sarim. |
 | **Sarim** | You command the Sarim: anti-tank teams by the dozen, gun trucks and Grad rockets. |
 
@@ -191,7 +201,7 @@ Both of you need the same version of the game: reload the page if the room repor
 
 In a KDF-against-Sarim room only annihilation is offered, except *Destroy the camp*, which both Wadi Tarfan maps also offer there. *Destroy the camp* razes the enemy camp before they raze yours. *Capture the flag* means holding the enemy flag ground, alone, for a set time before they hold yours. A points race is won on points from held ground and kills.
 
-**What a KDF-against-Sarim match plays like.** Each side starts with a placed force and a camp. The camp is a production line: buy units from your side's menu, and hold **income zones** on the map (ground you hold alone pays on top; an enemy inside pays nobody). A camp under attack stops delivering.
+**What a KDF-against-Sarim match plays like.** In an annihilation room each side starts with a placed force and a camp. The camp is a production line: buy units from your side's menu, and hold **income zones** on the map (ground you hold alone pays on top; an enemy inside pays nobody). A camp under attack stops delivering.
 
 - The KDF menu: Lavi MBT, Namer IFV, Eitan APC, Rifle Squad, Spike AT Team, 60mm Mortar Team, Shoded Jeep, Recon Drone, D9 Dov, AH-64 Peten, Yahalom Engineers, Nemala Medic Team.
 - The Sarim menu: Sarim Rifles, ATGM Cell, AA Gun Truck, MANPAD Team, Rocket Battery, Recoilless Team.
@@ -202,12 +212,12 @@ In a KDF-against-Sarim room only annihilation is offered, except *Destroy the ca
 - Each of you sees only what your own side sees. Enemy fire from fog draws no tracer, and a hidden enemy cannot be selected.
 - `Esc` pauses: three pauses each, 90 seconds each, and only the player who paused can resume early.
 - If a window reloads or drops, it rejoins by itself and catches up; the other shows "Waiting for ..." while it does. A seat that stays gone for 60 seconds forfeits.
-- A match ends when its win condition is met, when a force has no armed unit left, when someone surrenders, leaves or forfeits by disconnecting, or at the time cap: 25 minutes, 35 on Rujm Sawda and the three 96 x 96 maps. At the cap the larger surviving force wins.
+- A match ends when its win condition is met, when a force has no armed unit left, when someone surrenders, leaves or forfeits by disconnecting, when neither side can move, or at the time cap: 25 minutes, 35 on Rujm Sawda and the three 96 x 96 maps. *Capture the flag* opens with a three-minute set-up and reaches its cap twelve minutes after the set-up ends. At the cap, or when neither side can move, the larger surviving force wins; in a points race, the higher score.
 - **The kit** is the same standard kit for both players. Nothing from either brigade, earned or bought, goes into a match.
 - Formations (`r` `t` `y`) work in a room, except in the Tel Marum match with camps and income.
 - If the two simulations ever disagree, the match is halted and marked void, never silently patched up.
 
-**Chat.** `Enter` opens chat. **Quick chat** sends one of twelve preset phrases ("Good luck!", "Good game.", "Well played.", "Thanks.", "Sorry.", "Ready.", "Wait for me.", "Attack now.", "Hold the line.", "I need help.", "Nice move.", "Rematch?"), shown to the receiver in their own language. You can mute one player for the match from the chat box, and turn all chat off under Settings, Chat; the other player is not told. A **word filter** runs on your own screen: slurs and hate speech are always hidden, and so are player names that use them; swear words are masked as `***` unless you turn **Mask swear words** off under Settings, Chat. Block and report buttons are designed but **not in the build yet**.
+**Chat.** `Enter` opens chat. **Quick chat** sends one of twelve preset phrases ("Good luck!", "Good game.", "Well played.", "Thanks.", "Sorry.", "Ready.", "Wait for me.", "Attack now.", "Hold the line.", "I need help.", "Nice move.", "Rematch?"), shown to the receiver in their own language. You can mute one player for the match from the chat box, and turn all chat off under Settings, Chat; the other player is not told. A **word filter** runs on your own screen: slurs and hate speech are always hidden, and so are player names that use them; swear words are masked as `***` unless you turn **Mask swear words** off under Settings, Chat. A line the other player's filter would hide is not sent, and you are told so. Block and report buttons are designed but **not in the build yet**.
 
 **An advisor beside you.** In the lobby, under *Invite an advisor*, you can seat an AI model as your adviser. It sees only what your side sees. In **Advise** mode it talks to you and pings the map. In **Assist** mode it also proposes orders: each shows on your screen for two seconds, in plain words, and becomes your own order unless you veto it (`X`, or the Veto button). Your friend is told you have one. Setting one up needs a checkout of this repository and an MCP-capable client: see [`docs/net/N4-agent.md`](docs/net/N4-agent.md), section 1.
 
@@ -243,14 +253,14 @@ Open Settings from the menu, or from the pause menu (`Esc`) in a mission. It is 
 | **Controls** | Rebind keys; camera speed, edge pan, zoom to cursor. |
 | **Audio** | Master, music, effects, voices, and the radio effect. `m` mutes in a mission. |
 | **Render quality** | High, medium or low. Applies when the next mission starts. |
-| **Fullscreen**, **Opening cinematic** | As named. |
+| **Fullscreen** | As named. |
 | **Chat** | Show or hide chat from other players, and mask swear words (on by default; slurs are always hidden). |
 | **Anonymous usage and crash reports** | Switch the play telemetry and crash reports off here. |
 | **Language** | **English is the only language you can choose today.** German, French, Spanish (Spain) and Russian translations exist as AI-made drafts, not proofread by a human and not yet selectable. Unit voices are Hebrew for the KDF and Arabic for the enemy, and only some lines are recorded so far. |
 
 ## Feedback and privacy
 
-The **Feedback** link on the menu, and a tab in the pause menu, send a note with the game version, graphics card, screen size and mission state. You choose whether to attach a screenshot, a replay (bugs only) and contact details. A note can be a bug, balance, confusing, an idea or praise.
+The **Feedback** link on the menu, and a tab in the pause menu, send a note with the game version, language, graphics card, screen size, the mission state (objectives and Conduct) and any recent errors. You choose whether to attach a screenshot, a replay (bugs only) and contact details. A note can be a bug, balance, confusing, an idea or praise.
 
 The live build sends play telemetry (session, mission, campaign and brigade events, plus crash and performance samples) to its own server under a random id kept in your browser. It keeps no e-mail, IP address or URL. Adding `?notrack` to any address opts out and remembers the choice; Global Privacy Control and Do Not Track are honoured.
 
@@ -286,4 +296,66 @@ pnpm build              # production build, what the Cloudflare Worker serves
 
 **AI-generated art.** It is permitted, including for assets that ship, but the pull request description must disclose where generative tools were used, and a Meshy-origin asset is added to `art/ATTRIBUTION.md`. The same `pnpm validate:meshes` gates apply whatever the origin. Details: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-More: [`docs/ART_PIPELINE.md`](docs/ART_PIPELINE.md), [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md), [`docs/campaign/storyline.md`](docs/campaign/storyline.md), [`docs/net/N4-agent.md`](docs/net/N4-agent.md).
+### Where the docs are
+
+One line each, grouped by area. A folder link means the folder holds several related files.
+
+**How work gets done**
+
+- [`docs/superpowers/specs/2026-11-24-code-factory-design.md`](docs/superpowers/specs/2026-11-24-code-factory-design.md): the code factory, how a ticket travels to `dev` (stations, labels, risk classes, reviewers), with the lead's rulings in its section 0.
+- [`docs/agent-notes/factory/`](docs/agent-notes/factory/): the station playbooks, one per station from intake to release.
+- [`docs/agent-notes/main-green.md`](docs/agent-notes/main-green.md): keeping `main` green between promotions.
+- [`docs/agent-notes/release-notes.md`](docs/agent-notes/release-notes.md): drafting the next release's notes and the filter they pass.
+
+**Agent notes by area** ([`docs/agent-notes/`](docs/agent-notes/)): the measurements and history behind the rules in `CLAUDE.md`. Read the one for an area before changing it.
+
+- [`falsification-casebook.md`](docs/agent-notes/falsification-casebook.md): checks that could not fail, and how each was caught.
+- [`adding-content.md`](docs/agent-notes/adding-content.md): units, missions, emitters, formations and maps.
+- [`shell-and-ui.md`](docs/agent-notes/shell-and-ui.md): the router, disposers, translation, storage, telemetry and accounts.
+- [`sim-and-orders.md`](docs/agent-notes/sim-and-orders.md): garrisons, orders, credits, rules of engagement, production, formations and wounds.
+- [`sandbox.md`](docs/agent-notes/sandbox.md): free play and its flags.
+- [`maps-and-terrain-design.md`](docs/agent-notes/maps-and-terrain-design.md) and [`terrain-rendering.md`](docs/agent-notes/terrain-rendering.md): authoring ground, and drawing it.
+- [`renderer.md`](docs/agent-notes/renderer.md), [`visual-gate.md`](docs/agent-notes/visual-gate.md), [`mesh-units.md`](docs/agent-notes/mesh-units.md), [`webgpu-backend.md`](docs/agent-notes/webgpu-backend.md) and [`pose-and-plate-tools.md`](docs/agent-notes/pose-and-plate-tools.md): the three.js backend, the visual gate, mesh units, the WebGPU path, and the pose tools.
+- [`campaign-board-and-scene-host.md`](docs/agent-notes/campaign-board-and-scene-host.md): the 3D campaign board and the menu scene.
+- [`scaling-debts.md`](docs/agent-notes/scaling-debts.md), [`per-tile-memory.md`](docs/agent-notes/per-tile-memory.md) and [`mission-findings.md`](docs/agent-notes/mission-findings.md): known costs at scale, and per-mission findings.
+- [`relay-split.md`](docs/agent-notes/relay-split.md) and [`net-soak.md`](docs/agent-notes/net-soak.md): the relay Worker and its load test.
+
+**The game and the product**
+
+- [`docs/GDD.md`](docs/GDD.md): what the game is.
+- [`docs/superpowers/plans/2026-12-04-commercial-readiness-plan.md`](docs/superpowers/plans/2026-12-04-commercial-readiness-plan.md): the plan to make the game ready to sell, with the lead's premium ruling (sold once; nothing in it sold for money).
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md): what a frame costs, measured.
+
+**The campaign story**
+
+- [`docs/campaign/story/`](docs/campaign/story/): *The Count*, the campaign told as a story ([`README.md`](docs/campaign/story/README.md)), its design record ([`arc.md`](docs/campaign/story/arc.md)), the mission-by-mission map ([`mission-map.md`](docs/campaign/story/mission-map.md)) and the first mission's options ([`options-m1.md`](docs/campaign/story/options-m1.md)).
+- [`docs/campaign/storyline.md`](docs/campaign/storyline.md): the first storyline proposal and the lead's decisions on it; *The Count* above is the approved story.
+
+**Art**
+
+- [`docs/ART_PIPELINE.md`](docs/ART_PIPELINE.md) and [`docs/ASSET_PROVENANCE.md`](docs/ASSET_PROVENANCE.md): how art is made, and where every shipped asset came from.
+- [`docs/art/style-bible.md`](docs/art/style-bible.md): the style bible and the Meshy prompt template (a draft for the lead).
+- [`docs/art/roster-audit.md`](docs/art/roster-audit.md) and [`roster-ledger.json`](docs/art/roster-ledger.json): the art register's baseline, every shipped asset measured against the bands (`pnpm art:audit`).
+- [`docs/art/hero-moments.md`](docs/art/hero-moments.md) and [`hero-sheet.md`](docs/art/hero-sheet.md): the ranked hero moments, and the sheet that tests them.
+
+**Network**
+
+- [`docs/net/`](docs/net/): the friend-match test sheet ([`N1-friend-match.md`](docs/net/N1-friend-match.md)), the AI seat, the bot and the arena ([`N4-agent.md`](docs/net/N4-agent.md)), where the lobby seats the computer ([`computer-seat-cells.md`](docs/net/computer-seat-cells.md)), and the coverage probe ([`commander-coverage.md`](docs/net/commander-coverage.md)).
+
+**Legal**
+
+- [`docs/legal/`](docs/legal/): drafts of the terms of use, the age-rating answers and the privacy contact wording, for the lead and a lawyer, none of them in force; and the naming review, ruled and applied.
+
+**Recent design specs** ([`docs/superpowers/specs/`](docs/superpowers/specs/))
+
+- [`physics-realism-review`](docs/superpowers/specs/2026-11-30-physics-realism-review-design.md): the advisory review of how units, vehicles and blasts move.
+- [`map-backdrops`](docs/superpowers/specs/2026-12-01-map-backdrops-design.md): the ground beyond each map's edge.
+- [`medic-heal`](docs/superpowers/specs/2026-12-01-medic-heal-design.md): medics treating damaged squads.
+- [`turret-traverse`](docs/superpowers/specs/2026-12-01-turret-traverse-design.md): real turret traverse in the simulation.
+- [`skinned-draw-call-cut`](docs/superpowers/specs/2026-12-04-skinned-draw-call-cut-design.md): cutting the draw calls of animated figures.
+- [`unit-value-gate`](docs/superpowers/specs/2026-12-04-unit-value-gate-design.md): whether every unit reads against every ground.
+- [`ground-life`](docs/superpowers/specs/2026-12-06-ground-life-design.md): wear and grime that grow during play.
+- [`relay-capacity-options`](docs/superpowers/specs/2026-12-08-relay-capacity-options.md): what one versus room costs to host.
+- [`casual-queue`](docs/superpowers/specs/2026-12-14-casual-queue-design.md): the matchmaking queue, built but not open to players.
+- [`flat-map-relief`](docs/superpowers/specs/2026-12-17-flat-map-relief-design.md): relief for the flat campaign maps (proposed).
+- [`wetland-free-play-gates`](docs/superpowers/specs/2026-12-17-wetland-free-play-gates.md): what the wetland maps need before free play lists them.
