@@ -9,7 +9,7 @@ import type { LedgerData } from '@lions/sim';
 // enumeration is the synchronous manifest's (`mapManifest`, generated from the
 // registry, so the same ids in the same order); only the card PICTURES need a
 // map's JSON, and the shell loads those by id before it mounts the screen.
-import { mapManifest, parseMap, type MapJson } from '@lions/data';
+import { mapManifest, paletteColor, parseMap, type MapJson } from '@lions/data';
 import { campaignComplete } from '../campaign-close';
 import { nextOperation, type CommanderData, type ParsedWorld, type WorldCountry } from '../campaign';
 import { hasKey, t } from '../i18n/t';
@@ -29,7 +29,7 @@ import type { MenuWho } from '../account/menu-account';
 import { worldMap } from './worldmap';
 import { worldMap3d } from './worldmap3d';
 import { markConfirm } from './confirm-cue';
-import { paintMapTerrain } from './map-preview';
+import { paintMapRelief, paintMapTerrain } from './map-preview';
 import { terrainTonesFor } from '../terrain-themes';
 import type { ResumeBlock } from './resume-row';
 import { browserWhatsNewDeps, mountWhatsNew, type WhatsNewDeps } from './whats-new';
@@ -720,11 +720,14 @@ export function showSandbox(stage: HTMLElement, previews: Readonly<Record<string
 
 /** A map's card picture: the ground painted a pixel a tile, in the tones the
  *  battlefield itself draws with. Null where there is no 2D canvas -- the card
- *  then reads and launches exactly the same without it. */
-function mapPreviewCanvas(json: MapJson): HTMLCanvasElement | null {
+ *  then reads and launches exactly the same without it. `relief` (GH-2749, the
+ *  Skirmish cards) shades the ground by its elevation, so a highland map reads as
+ *  ground and not as one flat tone; Free Play's cards are unchanged. */
+export function mapPreviewCanvas(json: MapJson, opts: { relief?: boolean } = {}): HTMLCanvasElement | null {
   const parsed = parseMap(json);
   const canvas = paintMapTerrain(parsed, terrainTonesFor(parsed));
   if (canvas === null) return null;
+  if (opts.relief === true) paintMapRelief(canvas, parsed, paletteColor('limestone.0'), paletteColor('shadow.0'));
   canvas.className = 'rl-mapcard__preview';
   canvas.setAttribute('aria-hidden', 'true');
   return canvas;
