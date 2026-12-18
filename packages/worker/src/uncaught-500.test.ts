@@ -102,7 +102,19 @@ describe('GH-2485: the log line names the method and the path, and nothing the c
     expect(quoted).toBeInstanceOf(SyntaxError);
     expect(String((quoted as Error).message)).toContain('dana');   // the platform's message does quote the row: the input that matters
     const long = new Error(`D1_ERROR: ${'x'.repeat(400)} tail-secret`);
-    for (const [name, thrown, want] of [['parse', quoted, /^SyntaxError: [^"']*…/], ['long', long, /^Error: D1_ERROR: x+…$/]] as const) {
+    // The steward's read of PR 2724 (F1): quotes in the stored text unbalance any pairing. V8 writes the token `'` as `'''`, and a
+    // bare value inside an object leaves the key between two quotes that do not belong together. Nothing after the first quote.
+    const parsed = (text: string): unknown => { try { JSON.parse(text); } catch (e) { return e; } return null; };
+    const unbalanced = parsed("['dana@ex.com']");
+    const keyed = parsed('{"email":dana@x.com}');
+    const backticked = new Error('bad value `dana@x.com` in row');
+    for (const e of [unbalanced, keyed]) expect(e).toBeInstanceOf(SyntaxError);
+    expect(String((unbalanced as Error).message), 'the platform quotes the row').toContain('dana');
+    const cases = [
+      ['parse', quoted, /^SyntaxError: [^"'`]*…$/], ['long', long, /^Error: D1_ERROR: x+…$/], ['unbalanced', unbalanced, /^SyntaxError: [^"'`]*…$/],
+      ['keyed', keyed, /^SyntaxError: [^"'`]*…$/], ['backticked', backticked, /^Error: bad value …$/],
+    ] as const;
+    for (const [name, thrown, want] of cases) {
       const db = { prepare: () => { throw thrown; }, batch: () => { throw thrown; } };
       const env = { ...envWithThrowingDb(), DB: db, ACCOUNTS: db } as unknown as Env;
       const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -113,7 +125,7 @@ describe('GH-2485: the log line names the method and the path, and nothing the c
         expect(args, name).toHaveLength(2);
         expect(typeof args[1], name).toBe('string');
         expect(args[1], name).toMatch(want);
-        for (const secret of ['dana', 'Herzl', 'tail-secret']) expect(args[1], `${name} ${secret}`).not.toContain(secret);
+        for (const secret of ['dana', 'Herzl', 'tail-secret', 'email', 'x.com', 'ex.com']) expect(args[1], `${name} ${secret}`).not.toContain(secret);
         expect([...(args[1] as string)].length, name).toBeLessThanOrEqual('Error: '.length + ERROR_MESSAGE_MAX + 1);
       } finally {
         logged.mockRestore();

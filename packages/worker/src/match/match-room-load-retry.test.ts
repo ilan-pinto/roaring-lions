@@ -6,7 +6,7 @@
 import { setImmediate as realImmediate } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../d1';
-import { FakeState, openSocket, type FakeSocket } from './fake-do';
+import { deliverClose, FakeState, openSocket, type FakeSocket } from './fake-do';
 import { CLOCK_BACKOFF_MAX_TICKS, CLOCK_FAILURE_KINDS, LOAD_RETRY_MS, MatchRoom, TICK_MS } from './match-room';
 import { signTicket } from './ticket';
 
@@ -176,35 +176,94 @@ describe('a failing clock backs off, and a load clears only its own memo (GH-271
     return room;
   }
 
-  it('apply() throwing on every tick is tried about once a CLOCK_BACKOFF_MAX_TICKS, not every tick; the first tick that lands resets it', async () => {
+  // The try ticks are LITERALS, from the first failed try: waits of 0, 1, 3, 7, 15 ticks, then 19 for ever (about one try a
+  // second at 50 ms). Nothing here is read from the code under test, so a changed base or cap is red (the steward's read).
+  it('apply() throwing on every tick is tried at ticks 0, 1, 3, 7, 15, 31, then every 20; the first tick that lands resets it', async () => {
     const room = await playing();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const at: number[] = [];
+    let failing = true;
+    vi.spyOn(room as unknown as { apply(): Promise<void> }, 'apply').mockImplementation(async () => { at.push(Date.now()); if (failing) throw new Error('apply refused'); });
+    await vi.advanceTimersByTimeAsync(200 * 50);
+    await realImmediate();
+    const ticks = at.map((t) => ((t - (at[0] as number)) / 50));
+    expect(ticks).toEqual([0, 1, 3, 7, 15, 31, 51, 71, 91, 111, 131, 151, 171, 191]);
+    // It heals: the next try lands within one wait, and from then on every tick runs again.
+    failing = false;
+    await vi.advanceTimersByTimeAsync(20 * 50);
+    await realImmediate();
+    const healedAt = at.length;
+    await vi.advanceTimersByTimeAsync(20 * 50);
+    await realImmediate();
+    expect(at.length - healedAt).toBe(20);
+    // The streak was reset by the tick that landed: one new failure costs no wait, the very next tick is tried.
+    failing = true;
+    await vi.advanceTimersByTimeAsync(50);
+    await realImmediate();
+    failing = false;
+    const oneFailure = at.length;
+    await vi.advanceTimersByTimeAsync(2 * 50);
+    await realImmediate();
+    expect(at.length - oneFailure).toBe(2);
+  });
+
+  // The steward's read of PR 2724 (F2): the room's clock stops with a wait still owed (19 ticks, a streak of 6). The next clock on
+  // the same instance must start with its first tick, not the rest of that wait.
+  it('a room purged mid-backoff, then made again on the same instance: the new clock runs from its first tick', async () => {
+    const state = new FakeState();
+    const room = await created(state);
+    const ws0 = await hello(room, 0);
+    const ws1 = await hello(room, 1);
+    await room.webSocketMessage(ws0.asSocket(), JSON.stringify({ t: 'ready' }));
+    await room.webSocketMessage(ws1.asSocket(), JSON.stringify({ t: 'ready' }));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     let tries = 0;
     let failing = true;
-    const spy = vi.spyOn(room as unknown as { apply(): Promise<void> }, 'apply');
-    spy.mockImplementation(async () => { tries++; if (failing) throw new Error('apply refused'); });
-    // 10 s of a broken clock: 200 ticks. Tried at ticks 1, 2, 4, 8, 16, 32, then every 20: 14 tries, never 200.
-    await vi.advanceTimersByTimeAsync(200 * TICK_MS);
+    vi.spyOn(room as unknown as { apply(): Promise<void> }, 'apply').mockImplementation(async () => { tries++; if (failing) throw new Error('apply refused'); });
+    // The sixth failed try (tick 31 from the first) leaves a wait of 19.
+    await vi.advanceTimersByTimeAsync(33 * 50);
     await realImmediate();
-    expect(tries).toBeGreaterThanOrEqual(6);   // it does keep trying
-    expect(tries).toBeLessThanOrEqual(16);
-    // It heals: the next try lands within one wait, and from then on every tick runs again.
+    expect(tries, 'six failed tries, the last one owing a wait of 19').toBe(6);
+    await (room as unknown as { purge(): Promise<void> }).purge();
     failing = false;
-    await vi.advanceTimersByTimeAsync(CLOCK_BACKOFF_MAX_TICKS * TICK_MS);
+    vi.restoreAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // The same instance makes a room again and starts its clock.
+    expect((await room.fetch(post('/create', { code: CODE, matchId: CODE, map: 'tel_marum', build: BUILD, player: 'p-host', callsign: 'Host' }))).status).toBe(200);
+    expect((await room.fetch(post('/join', { player: 'p-guest', callsign: 'Guest' }))).status).toBe(200);
+    const a0 = await hello(room, 0);
+    const a1 = await hello(room, 1);
+    await room.webSocketMessage(a0.asSocket(), JSON.stringify({ t: 'ready' }));
+    await room.webSocketMessage(a1.asSocket(), JSON.stringify({ t: 'ready' }));
+    let again = 0;
+    vi.spyOn(room as unknown as { apply(): Promise<void> }, 'apply').mockImplementation(async () => { again++; });
+    await vi.advanceTimersByTimeAsync(3 * 50);
     await realImmediate();
-    const healedAt = tries;
-    await vi.advanceTimersByTimeAsync(20 * TICK_MS);
+    expect(again, 'the new clock is not paying the old one\'s wait').toBe(3);
+  });
+
+  // F2's other site: the clock also stops when the room stops wanting one (both seats gone), and starts again on the same
+  // instance when a seat comes back. That clock too must start with its first tick.
+  it('both seats leave mid-backoff and one comes back: the clock that restarts runs from its first tick', async () => {
+    const room = await playing();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const inner = room as unknown as { apply(...a: unknown[]): Promise<void> };
+    const real = inner.apply.bind(room);
+    let tries = 0;
+    let failing = true;
+    vi.spyOn(inner, 'apply').mockImplementation(async (...a: unknown[]) => { tries++; if (failing) throw new Error('apply refused'); return real(...a); });
+    await vi.advanceTimersByTimeAsync(33 * 50);
     await realImmediate();
-    expect(tries - healedAt).toBeGreaterThanOrEqual(19);
-    // The streak was reset by the tick that landed: one new failure costs no wait, the very next tick is tried.
-    failing = true;
-    await vi.advanceTimersByTimeAsync(TICK_MS);
-    await realImmediate();
+    expect(tries, 'six failed tries, the last one owing a wait of 19').toBe(6);
     failing = false;
-    const oneFailure = tries;
-    await vi.advanceTimersByTimeAsync(2 * TICK_MS);
+    for (const ws of room['ctx'].getWebSockets()) await deliverClose(room, ws as unknown as FakeSocket);
+    expect(room['clock'], 'nobody connected: the clock stopped').toBeNull();
+    await hello(room, 0);
+    expect(room['clock'], 'a seat came back: the clock runs again').not.toBeNull();
+    const before = tries;
+    await vi.advanceTimersByTimeAsync(3 * 50);
     await realImmediate();
-    expect(tries - oneFailure).toBe(2);
+    expect(tries - before, 'the new clock is not paying the old one\'s wait').toBeGreaterThanOrEqual(3);
   });
 
   it('a parse error in a tick logs its name and no quoted text', async () => {

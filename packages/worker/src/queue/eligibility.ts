@@ -11,7 +11,7 @@
  *   - the identity fields of `SeatMemberInfo` (public id, display name, show-record).
  * GH-2715 (F3 of the PR 2697 read): a `brigade_state.paid` that is not a JSON object is the GH-2482 contract's unreadable row
  * (`BrigadeUnreadable`, as every account route reads it), not "no credits": the same statement says so (`paid_unreadable`, the
- * column's length, or NULL for a good column or no row), and the join is refused `unavailable` (`upgrade.ts` fails closed),
+ * column's length, or NULL for a good column or no row; `paid` is NOT NULL, so a bad one always has a length), and the join is refused `unavailable` (`upgrade.ts` fails closed),
  * logged with the member, the column and its length, never its text. The stored campaign's brigade, read only when there is no
  * row, stays as it was: a malformed one reads as band 0.
  * Slice 2 owns the day's public count and cap read; slice 4 owns the identity-lock read (`queue_lock`): both are LEFT OUT of this
@@ -42,7 +42,7 @@ pay AS (
 SELECT m.created_at AS created_at, m.public_id AS public_id, p.display_name AS display_name, p.show_record AS show_record,
        EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = ?1) AS tester,
        rec.won AS won, rec.lost AS lost, rec.drawn AS drawn, pay.credits AS credits,
-       (SELECT CASE WHEN json_valid(paid) AND json_type(paid) = 'object' THEN NULL ELSE COALESCE(length(paid), 0) END FROM brigade_state WHERE member_id = ?1) AS paid_unreadable
+       (SELECT CASE WHEN json_valid(paid) AND json_type(paid) = 'object' THEN NULL ELSE length(paid) END FROM brigade_state WHERE member_id = ?1) AS paid_unreadable
 FROM member m LEFT JOIN profile p ON p.member_id = m.id, rec, pay
 WHERE m.id = ?1`;
 

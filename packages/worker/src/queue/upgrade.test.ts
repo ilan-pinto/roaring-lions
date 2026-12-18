@@ -361,7 +361,7 @@ describe('what the entry carries: newcomer, band', () => {
   // the GH-2482 contract's unreadable row: the join is refused `unavailable`, nothing reaches the object, and the log names the
   // member, the column and its length, never its text.
   it('an unreadable brigade_state.paid refuses the join unavailable, reaches no object, and logs no stored text', async () => {
-    for (const paid of ['dana: not json', '[1,2]', '"text"', '7']) {
+    for (const paid of ['dana: not json', '[1,2]', '"text"', '7', 'null', '', '-5', '1.5', 'NaN', '{"a": 1', '{"dana":']) {
       const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       try {
         const w = world();

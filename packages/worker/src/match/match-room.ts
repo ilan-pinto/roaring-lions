@@ -809,8 +809,7 @@ export class MatchRoom {
       }, this.tickMs);
       this.armAlarm();
     } else if (!live && this.clock !== null) {
-      clearInterval(this.clock);
-      this.clock = null;
+      this.stopClock();
       // Re-aimed: at the wipe if the room ended, else the armed close or the TTL.
       this.armAlarm();
     } else if (!live && st !== null && st.status === 'ended' && this.alarmAt !== this.alarmTime(st, Date.now())) {
@@ -818,6 +817,13 @@ export class MatchRoom {
       // match, a revived instance): its alarm is aimed at the wipe, once.
       this.armAlarm();
     }
+  }
+  /** The clock stops, and its backoff with it (GH-2715): a later clock on this instance starts with its first tick, not the
+   *  rest of a wait a failing clock left behind. The one place the interval is cleared. */
+  private stopClock(): void {
+    if (this.clock !== null) { clearInterval(this.clock); this.clock = null; }
+    this.clockStreak = 0;
+    this.clockSkip = 0;
   }
   /** Unawaited, as the clock's start and stop are synchronous; a refusal
    *  (storage over quota, say) must not become an unhandled rejection. The
@@ -832,7 +838,7 @@ export class MatchRoom {
    *  then every key, the frame table and the alarm; the instance forgets the
    *  room, so the code answers as one that never existed. */
   private async purge(): Promise<void> {
-    if (this.clock !== null) { clearInterval(this.clock); this.clock = null; }
+    this.stopClock();
     for (const ws of this.ctx.getWebSockets()) { disown(ws); shut(ws, 1000, 'ended'); }
     this.st = null;
     this.meta = null;
