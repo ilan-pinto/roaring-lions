@@ -114,10 +114,6 @@ export class QueueStore {
   busyOffer(h: string, now: number): OfferRow | null {
     return this.rowOf(this.sql('SELECT * FROM offer WHERE (s0 = ? OR s1 = ?) AND busy_until > ? ORDER BY busy_until DESC LIMIT 1', h, h, now)[0]);
   }
-  /** The mint's collision moved the room to another code. */
-  setCode(id: string, code: string): void { this.sql('UPDATE offer SET code = ? WHERE id = ?', code, id); }
-  /** No room came of the offer (or nobody was told of it): the row goes. */
-  deleteOffer(id: string): void { this.sql('DELETE FROM offer WHERE id = ?', id); }
   /** Offers whose post-mint check is due, at most `limit`, and whether there are more. */
   dueOffers(now: number, limit: number): { due: OfferRow[]; more: boolean } {
     const rows = this.sql('SELECT * FROM offer WHERE poll_at > 0 AND poll_at <= ? ORDER BY poll_at LIMIT ?', now, limit + 1);
@@ -147,10 +143,13 @@ export class QueueStore {
     if (!claimed && over) this.endOffer(id, now, keepMs);
     return claimed;
   }
-  /** The member `h` last shared a room with, and how it ended, while that row is kept. */
-  lastRoom(h: string, now: number): { id: string; opponent: string; outcome: number; mineAbsent: boolean } | null {
+  /** The member `h` last shared a room with, and how it ended, while that row is kept. `'unreadable'` when that row is there but
+   *  does not read back (GH-2715): it is still a room the member shared, so no token may restore a wait past it (a waiting token
+   *  needs NO room; a matched one needs this room's outcome, which cannot be read). Null only when there is no row. */
+  lastRoom(h: string, now: number): { id: string; opponent: string; outcome: number; mineAbsent: boolean } | 'unreadable' | null {
     const r = this.sql('SELECT id, s0, s1, outcome, absent FROM offer WHERE (s0 = ? OR s1 = ?) AND keep_until > ? ORDER BY keep_until DESC LIMIT 1', h, h, now)[0];
-    if (r === undefined || typeof r.id !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string' || typeof r.outcome !== 'number' || typeof r.absent !== 'number') return null;
+    if (r === undefined) return null;
+    if (typeof r.id !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string' || typeof r.outcome !== 'number' || typeof r.absent !== 'number') return 'unreadable';
     const seat = r.s0 === h ? 0 : 1;
     return { id: r.id, opponent: r.s0 === h ? r.s1 : r.s0, outcome: r.outcome, mineAbsent: (r.absent & (1 << seat)) !== 0 };
   }

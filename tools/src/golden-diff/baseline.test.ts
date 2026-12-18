@@ -508,10 +508,10 @@ describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
     expect([spec.maxDiffPixels, spec.maxMeanAbsChannelDelta, spec.region]).toEqual([0, 0, null]);
     expect((spec.layerChecks ?? []).map((c) => [c.layer, c.kind ?? 'floor'])).toEqual([['backdrop', 'floor']]);
     const c = spec.layerChecks?.[0];
-    // PROVISIONAL until CI reads it: infinite floors (the `PENDING` convention below), so it never passes on nothing. In the CI log
-    // it reads "REPORT-ONLY (would FAIL; votes on nothing)" until then: not a red run.
-    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY]);
-    expect(c?.reportOnly).toMatch(/PROVISIONAL/);
+    // GH-2667: the floor is a third of three CI readings (230860 px / 8.1488, `MEASURED` below), and the check still votes on nothing
+    // until the lead gates the scenario.
+    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([76953, 2.7162]);
+    expect(c?.reportOnly).toMatch(/GH-2667/);
     expect(spec.rationale).toMatch(/REPORT-ONLY/);
   });
 });
@@ -885,6 +885,11 @@ describe('BASELINES layerChecks', () => {
     // relief/scatter +1%; both `ground-albedo` crops). The sun's Y component
     // did not change, so lit ground did not change.
     const MEASURED: Record<string, Record<string, { px: number; mean: number }>> = {
+      'halam-backdrop': {
+        // GH-2667: linux-x64-swiftshader, visual-scenes (2), bit-identical: ci.yml run 50131380431 job 154579389631 (dev 5433a1c12),
+        // run 50158524347 job 154675015032 (dev a69318f8f) and run 50126730619 job 154563036730 (a PR merge ref); four more PR runs read the same.
+        backdrop: { px: 230860, mean: 8.1488 },
+      },
       'soft-smoke': {
         // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.
         'soft-depth': { px: 2641, mean: 0.229 },
@@ -1080,8 +1085,7 @@ describe('BASELINES layerChecks', () => {
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
     const PENDING = new Set<string>([
-      // GH-2656: shipped before any CI reading; the `visual` job prints one on every run, and the follow-up bless PR records three here.
-      'halam-backdrop/backdrop',
+      // GH-2667: 'halam-backdrop/backdrop' left this list when its three CI readings went into `MEASURED`.
     ]);
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {

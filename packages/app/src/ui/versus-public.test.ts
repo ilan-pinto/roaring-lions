@@ -102,11 +102,17 @@ const click = (stage: HTMLElement, sel: string): void => {
   el.click();
 };
 
+/** Presses Search and lets the member re-read that comes before any join land (GH-2714). */
+const pressSearch = async (stage: HTMLElement): Promise<void> => {
+  click(stage, '.rl-versus__public-search');
+  await flush();
+};
+
 /** Signed in, on Set up, then Search pressed and the socket open. */
 async function searching(over: Parameters<typeof setup>[0] = {}) {
   const h = setup(over);
   await flush();
-  click(h.stage, '.rl-versus__public-search');
+  await pressSearch(h.stage);
   const s = h.sockets[0]!;
   s.open();
   return { ...h, s };
@@ -292,7 +298,7 @@ describe('Searching', () => {
     const old = h.s;
     const late = old.onmessage;
     click(h.stage, '.rl-versus__public-cancel');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     h.sockets[1]!.open();
     late?.({ data: JSON.stringify({ t: 'closed', reason: 'idle' }) });
     expect(q(h.stage, '.rl-versus__public-reason')).toBeNull();
@@ -307,7 +313,7 @@ describe('"Play the computer"', () => {
     await flush();
     q<HTMLInputElement>(h.stage, '[data-side="kdf"] input')!.click();          // Sarim only
     q<HTMLInputElement>(h.stage, '[data-map="tel_marum"] input')!.click();     // Tel Marum off: Wadi Tarfan is Sarim's first ticked map
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     h.sockets[0]!.open();
     h.tick(90_000);
     click(h.stage, 'button.rl-versus__public-cpu');
@@ -359,7 +365,7 @@ describe('Found', () => {
     expect(h.s.closed).toBe(true);
     // A search during the cooldown shows Closed again without a socket.
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     expect(h.sockets).toHaveLength(1);
     expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('Cooling down: 1 minute before you can search again.');
   });
@@ -387,7 +393,7 @@ describe('Found', () => {
     expect(document.querySelector('.rl-confirm')).toBeNull();
     expect(q(h.stage, '.rl-versus__public-cancel')).not.toBeNull();
     click(h.stage, '.rl-versus__public-cancel');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     h.sockets[1]!.open();
     expect(h.sockets[1]!.msgs()[0]).toEqual({ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], requeue: 'wait-tok' });
   });
@@ -523,11 +529,11 @@ describe('the held state (GH-2691)', () => {
     h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() + 10 * 60_000 + 60_000, ms: 60_000 });
     expect(q(h.stage, '.rl-versus__public-reason')?.textContent, 'the words follow `ms`, not the skewed until').toBe('Cooling down: 1 minute before you can search again.');
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     expect(h.sockets, 'held inside the minute').toHaveLength(1);
     h.tick(60_001);
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     expect(h.sockets, 'a socket once the minute has passed, though the skewed until is 10 minutes off').toHaveLength(2);
   });
 
@@ -537,12 +543,12 @@ describe('the held state (GH-2691)', () => {
     expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('Cooling down: 15 minutes before you can search again.');
     h.tick(14 * 60_000);
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     expect(h.sockets, 'still held at 14 minutes; a held Closed drawn again does not restart the hold').toHaveLength(1);
     expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('Cooling down: 1 minute before you can search again.');
     h.tick(60_001);
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     expect(h.sockets).toHaveLength(2);
   });
 
@@ -551,7 +557,7 @@ describe('the held state (GH-2691)', () => {
     h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() + 3_600_000, ms: 3_600_000 });
     h.tick(900_001);
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     expect(h.sockets).toHaveLength(2);
   });
 
@@ -560,11 +566,16 @@ describe('the held state (GH-2691)', () => {
     h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() + 3_600_000 + 60_000 });
     expect(q(h.stage, '.rl-versus__public-reason')?.textContent, 'the words agree with the hold, not the skewed until').toBe('Cooling down: 1 minute before you can search again.');
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     expect(h.sockets, 'held inside the first minute').toHaveLength(1);
-    h.tick(60_001);
+    h.tick(30_000);
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
+    expect(h.sockets, 'still held at 30 s; a held Closed drawn again does not restart the hold').toHaveLength(1);
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('Cooling down: 1 minute before you can search again.');
+    h.tick(30_001);
+    click(h.stage, '.rl-versus__public-again');
+    await pressSearch(h.stage);
     expect(h.sockets, 'a socket once 60 s of this clock have passed').toHaveLength(2);
   });
 
@@ -583,7 +594,7 @@ describe('the held state (GH-2691)', () => {
     const h = await searching();
     h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() - 30_000 });
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     expect(h.sockets).toHaveLength(2);
   });
   it('idle forgets the requeue token: the next join carries none', async () => {
@@ -591,7 +602,7 @@ describe('the held state (GH-2691)', () => {
     h.s.say({ t: 'queued', position: 'some', requeue: 'tok' });
     h.s.say({ t: 'closed', reason: 'idle' });
     click(h.stage, '.rl-versus__public-again');
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     h.sockets[1]!.open();
     expect(joinOf(h.sockets[1]!)).not.toHaveProperty('requeue');
   });
@@ -628,12 +639,143 @@ describe('the held state (GH-2691)', () => {
   });
   it('closed{signin} (the server says signed out) forgets the token', async () => {
     const h = await heldToken();
-    click(h.stage, '.rl-versus__public-search');
+    await pressSearch(h.stage);
     h.sockets[1]!.open();
     h.sockets[1]!.say({ t: 'closed', reason: 'signin' });
     h.dispose();
     const g = await searching();
     expect(joinOf(g.s)).not.toHaveProperty('requeue');
+  });
+});
+
+describe('the held state, pinned (GH-2714)', () => {
+  async function heldToken(over: Over = {}) {
+    const h = await searching(over);
+    h.s.say({ t: 'queued', position: 'some', requeue: 'tok' });
+    click(h.stage, '.rl-versus__public-cancel');
+    return h;
+  }
+  const joinOf = (s: FakeSocket): Record<string, unknown> => s.msgs()[0] as Record<string, unknown>;
+
+  it('a skewed cooldown holds to 59 999 ms of this clock and opens a socket at exactly 60 000 ms', async () => {
+    const h = await searching();
+    h.s.say({ t: 'closed', reason: 'cooldown', until: h.now() + 3_600_000 });
+    h.tick(59_999);
+    click(h.stage, '.rl-versus__public-again');
+    await pressSearch(h.stage);
+    expect(h.sockets, 'still held 1 ms before the hold ends').toHaveLength(1);
+    h.tick(1);
+    click(h.stage, '.rl-versus__public-again');
+    await pressSearch(h.stage);
+    expect(h.sockets, 'the hold ends at 60 000 ms: a socket').toHaveLength(2);
+  });
+  it('the token is keyed on the public id: the same display name with another id gets none', async () => {
+    (await heldToken()).dispose();
+    const b = await searching({ member: { displayName: '<b>Ari</b>', publicId: 'WXYZ6789', showRecord: true } });
+    expect(joinOf(b.s)).not.toHaveProperty('requeue');
+  });
+  it('the token is keyed on the public id: the same id under a new display name keeps it', async () => {
+    (await heldToken()).dispose();
+    const g = await searching({ member: { displayName: 'Ari, renamed', publicId: 'ABCD2345', showRecord: true } });
+    expect(joinOf(g.s)).toMatchObject({ requeue: 'tok' });
+  });
+  it('a lock keeps the server\'s until: two hours ahead reads 120 minutes, not the cooldown\'s clamped minute', async () => {
+    const h = await searching();
+    h.s.say({ t: 'closed', reason: 'locked', until: h.now() + 7_200_000 });
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toBe('This account cannot join public matches for 120 minutes.');
+  });
+});
+
+describe('publicId (GH-2714)', () => {
+  const bad: [string, unknown][] = [['empty', ''], ['missing', undefined], ['a number', 42], ['null', null]];
+  it.each(bad)('a member whose publicId is %s is signed out: the sign-in link, and no Search', async (_label, publicId) => {
+    const out = setup({ member: { displayName: 'Ari', publicId, showRecord: true } as unknown as PublicMember });
+    await flush();
+    expect(q(out.stage, '.rl-versus__public-signin')).not.toBeNull();
+    expect(q(out.stage, '.rl-versus__public-search')).toBeNull();
+  });
+  it('a re-read before a join that returns an empty publicId is signed out, with no socket', async () => {
+    let who: PublicMember = MEMBER;
+    const h = setup({ member: async () => who });
+    await flush();
+    who = { ...MEMBER, publicId: '' };
+    await pressSearch(h.stage);
+    expect(h.sockets).toHaveLength(0);
+    expect(q(h.stage, '.rl-versus__public-signin')).not.toBeNull();
+  });
+});
+
+describe('the member is read again before a join (GH-2714)', () => {
+  const BEA: PublicMember = { displayName: 'Bea', publicId: 'WXYZ6789', showRecord: false };
+  /** A screen whose member reader answers `who()` at each call, with Ari's token `tok` held and Set up on screen. */
+  async function held(who: () => Promise<PublicMember | null>) {
+    let reads = 0;
+    const h = await searching({ member: () => { reads++; return who(); } });
+    h.s.say({ t: 'queued', position: 'some', requeue: 'tok' });
+    click(h.stage, '.rl-versus__public-cancel');
+    return { ...h, reads: () => reads };
+  }
+  const joinOf = (s: FakeSocket): Record<string, unknown> => s.msgs()[0] as Record<string, unknown>;
+
+  it('control: the same member joins, and the token rides', async () => {
+    const h = await held(async () => MEMBER);
+    await pressSearch(h.stage);
+    expect(h.sockets).toHaveLength(2);
+    h.sockets[1]!.open();
+    expect(joinOf(h.sockets[1]!)).toMatchObject({ requeue: 'tok' });
+  });
+  it('another member signed in since (another tab): no socket, Set up drawn for them; their own Search joins with no token', async () => {
+    let who: PublicMember = MEMBER;
+    const h = await held(async () => who);
+    who = BEA;
+    await pressSearch(h.stage);
+    expect(h.sockets, 'no join for the member Set up was drawn for').toHaveLength(1);
+    expect(q(h.stage, '.rl-versus__public-id')?.textContent).toBe('WXYZ6789');
+    await pressSearch(h.stage);
+    expect(h.sockets).toHaveLength(2);
+    h.sockets[1]!.open();
+    expect(joinOf(h.sockets[1]!)).not.toHaveProperty('requeue');
+  });
+  it('signed out since: the signed-out view, no socket', async () => {
+    let who: PublicMember | null = MEMBER;
+    const h = await held(async () => who);
+    who = null;
+    await pressSearch(h.stage);
+    expect(h.sockets).toHaveLength(1);
+    expect(q(h.stage, '.rl-versus__public-signin')).not.toBeNull();
+  });
+  it('a failed re-read: the signed-out view, no socket', async () => {
+    let fail = false;
+    const h = await held(() => (fail ? Promise.reject(new Error('offline')) : Promise.resolve(MEMBER)));
+    fail = true;
+    await pressSearch(h.stage);
+    expect(h.sockets).toHaveLength(1);
+    expect(q(h.stage, '.rl-versus__public-signin')).not.toBeNull();
+  });
+  it('left while the re-read is out: no socket is opened after the disposer has run', async () => {
+    const h = await held(async () => MEMBER);
+    click(h.stage, '.rl-versus__public-search');
+    h.dispose();
+    await flush();
+    expect(h.sockets).toHaveLength(1);
+  });
+  it('every side unticked while the re-read is out: no join is sent, and Set up stays with Search off', async () => {
+    const h = await held(async () => MEMBER);
+    click(h.stage, '.rl-versus__public-search');
+    q<HTMLInputElement>(h.stage, '[data-side="kdf"] input')!.click();
+    q<HTMLInputElement>(h.stage, '[data-side="sarim"] input')!.click();
+    await flush();
+    expect(h.sockets).toHaveLength(1);
+    expect(q<HTMLButtonElement>(h.stage, '.rl-versus__public-search')?.disabled).toBe(true);
+  });
+  it('a second press while the re-read is out reads nothing more and opens one socket', async () => {
+    const h = await held(async () => MEMBER);
+    expect(h.reads()).toBe(2);
+    click(h.stage, '.rl-versus__public-search');
+    click(h.stage, '.rl-versus__public-search');
+    await flush();
+    expect(h.reads()).toBe(3);
+    expect(h.sockets).toHaveLength(2);
   });
 });
 

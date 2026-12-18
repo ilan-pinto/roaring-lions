@@ -9,7 +9,7 @@ import { verifyTicket } from '../match/ticket';
 import { memberHash, signRequeue } from './keys';
 import { QUEUE_LIMITS } from './protocol';
 import { resetCasualCache } from './casual-mode';
-import { Matchmaker, type Att } from './matchmaker';
+import { Matchmaker, POLL_AFTER_MS, WAKE_CALLS, type Att } from './matchmaker';
 import { FakeSocket } from '../match/fake-do';
 
 beforeEach(() => resetCasualCache());
@@ -740,6 +740,19 @@ describe('review F5: the mint is atomic against socket events during its awaits'
   });
 });
 
+describe('GH-2715: the room row\'s moments are when both seats were told, not when the wake began (the R5 read of PR 2244)', () => {
+  it('a mint whose create takes 10 s: busy_until and poll_at count from the moment `matched` went out', async () => {
+    const q = await makeQueue();
+    q.rooms.setBeforeCreate(async () => { q.clock.t += 10_000; });
+    const { A } = await matchPair(q, 1, 2);
+    const told = T0 + 10_000;
+    expect(q.clock.t, 'the create really took the clock forward').toBe(told);
+    expect(lastOf(A.ws, 'matched'), 'a run with no room proves nothing').toBeDefined();
+    const rows = q.state.storage.sql.exec('SELECT busy_until, keep_until, poll_at FROM offer').toArray();
+    expect(rows).toEqual([{ busy_until: told + QUEUE_LIMITS.busyMs, keep_until: told + QUEUE_LIMITS.busyMs, poll_at: told + POLL_AFTER_MS }]);
+  });
+});
+
 describe('GH-2234 N1: a restart that lands mid-mint never penalises a seat that was never told', () => {
   it('the room is made, `matched` never goes out (the object dies signing), and the check 45 s later finds no row to penalise', async () => {
     const q = await makeQueue({ signRequeue: () => new Promise<string>(() => undefined) });   // the object dies here: after the room, before `matched`
@@ -941,6 +954,25 @@ describe('GH-2234 6c: a player who was only WAITING gets a token at queue time, 
     expect(att((await q.join(1, { requeue: tokW })).ws)?.q?.at, 'a waiting token is void once a room has been shared').toBe(q.clock.t);
   });
 
+  // GH-2715 (the R5 read of PR 2244): the member's kept room row that does not read back was read as "no room", so a waiting
+  // token restored the wait past a room the member had shared.
+  it('a kept room row that does not read back restores no wait: the join starts afresh', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const tok = tokenOf(A.ws);
+    q.clock.t += 20_000;
+    deploy(A);
+    // A room this member shared, kept for the rematch hold, no longer busy, whose outcome does not read back (text in an integer column).
+    q.state.storage.sql.exec("INSERT INTO offer (id, code, s0, s1, busy_until, keep_until, poll_at, tries, outcome, absent) VALUES ('o1', 'ABCDEF', ?, 'other', 0, ?, 0, 0, 'garbled', 0)", A.h, q.clock.t + 600_000);
+    expect(att((await q.join(1, { requeue: tok })).ws)?.q?.at, 'a room it cannot read is still a room').toBe(q.clock.t);
+    // Control: the same row readable, a room ended without starting, still restores no WAITING token's wait (a room was shared).
+    q.state.storage.sql.exec("UPDATE offer SET outcome = 2 WHERE id = 'o1'");
+    expect(att((await q.join(1, { requeue: tok })).ws)?.q?.at).toBe(q.clock.t);
+    // And with no row at all the token does restore it, so the two reads above are not vacuous.
+    q.state.storage.sql.exec("DELETE FROM offer WHERE id = 'o1'");
+    expect(att((await q.join(1, { requeue: tok })).ws)?.q?.at, 'control: no row, the wait is kept').toBe(T0);
+  });
+
   it('another member\'s waiting token, a forged one and an expired one start afresh', async () => {
     const q = await makeQueue();
     const A = await q.join(1);
@@ -1118,6 +1150,27 @@ describe('GH-2234 N3: one wake is bounded in time and in outside calls', () => {
     expect(q.rooms.requests.length, 'a run that tried nothing proves nothing').toBeGreaterThan(0);
     expect(q.rooms.requests.length + meter.n, 'creates + D1 statements in one wake').toBeLessThanOrEqual(45);
     expect(q.state.storage.alarmAt as number).toBeLessThanOrEqual(q.clock.t);
+  });
+
+  // GH-2715 (the R5 read of PR 2244): the room polls are outside calls too, and the test above has none due. Here the same wake
+  // also owes eight post-mint checks: creates, D1 statements AND `/state` polls together stay within WAKE_CALLS.
+  it('with eight checks due as well, creates + D1 statements + room polls in one wake stay within 45', async () => {
+    const { openTestD1 } = await import('../test-d1');
+    const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
+    const { metered, newMeter } = await import('../test-d1-meter');
+    const meter = newMeter();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ wall: () => Date.now(), db: metered(openTestD1({ dir: ACCOUNTS_MIGRATIONS }), meter, { limit: 1_000_000 }), rooms: fakeRooms({ serverError: 1_000_000 }) });
+    await readyPairs(q, 8);
+    for (let i = 0; i < 8; i++) {
+      q.state.storage.sql.exec('INSERT INTO offer (id, code, s0, s1, busy_until, keep_until, poll_at, tries, outcome, absent) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0)', `due${i}`, `GONE${String(i).padStart(2, '0')}`, `x${i}`, `y${i}`, q.clock.t + 60_000, q.clock.t + 60_000, q.clock.t - 1);
+    }
+    meter.n = 0; meter.calls = 0; meter.log.length = 0;
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();
+    expect(q.rooms.requests.length, 'a run that tried no mint proves nothing').toBeGreaterThan(0);
+    expect(q.rooms.stateCalls.length, 'a run that polled nothing proves nothing').toBeGreaterThan(0);
+    expect(q.rooms.requests.length + meter.n + q.rooms.stateCalls.length, 'creates + D1 statements + polls in one wake').toBeLessThanOrEqual(WAKE_CALLS);
   });
 
   it('a refund that never answers does not hold the wake: both are closed unavailable within the timeout', async () => {
