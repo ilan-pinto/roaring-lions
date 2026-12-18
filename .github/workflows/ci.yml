@@ -1895,6 +1895,14 @@ jobs:
               - '!packages/worker/**'
               - '!data/release-notes/next.json'
               - '!data/release-notes/next.d/**'
+      # GH-2570 (item 3): when both steps above skip on a pull request of 3,000 files or more, say so, or the run shows two
+      # skipped steps and every scoped job running with no reason given. Its `if` is the exact complement of theirs on a pull
+      # request (tools/src/ci/changes-file-list.test.ts); it reads no file and checks nothing out.
+      - id: cut
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files >= 3000
+        env:
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+        run: echo "::notice title=changes::this pull request changes ${CHANGED} files, and at 3,000 or more GitHub's file list may be cut, so nothing is classified and every scoped job runs"
 
   # The matrix stays static, so the three checks keep the same three names on
   # every run and none can sit pending. A macOS or Windows leg that a PR does
