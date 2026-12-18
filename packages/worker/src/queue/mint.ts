@@ -23,6 +23,7 @@ import { CREATE_PUBLIC_PATH, type CasualMap, type CreatePublicBody } from './con
 import { randomHex } from './keys';
 import { withTimeout } from './timeout';
 import type { Matchup } from '@lions/net';
+import { errorSummary } from '../match/error-summary';
 
 export const MINT_ATTEMPTS = 5;
 /** The most outside calls ONE mint can make: the member re-check (1, the caller's), the budget bump (1), `MINT_ATTEMPTS` creates, the refund (1). */
@@ -95,6 +96,6 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
   }
   // Bounded (GH-2234 N3): a hung database must not hold the wake; a refund that times out is lost, as one that throws is.
   input.onCall?.();
-  await withTimeout(refundRoom(env, counted.ticket, now)).catch((e: unknown) => { console.error('queue: the place could not be given back in time', e instanceof Error ? e.message : String(e)); });
+  await withTimeout(refundRoom(env, counted.ticket, now)).catch((e: unknown) => { console.error('queue: the place could not be given back in time', errorSummary(e)); });
   return { ok: false, why: 'unavailable' };
 }

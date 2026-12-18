@@ -26,6 +26,7 @@ import { netKeysOf } from './keys';
 import type { ClosedReason, ServerMsg } from './protocol';
 import { withTimeout } from './timeout';
 import type { UpgradeInit } from '../do-types';
+import { errorSummary } from '../match/error-summary';
 
 export const QUEUE_PATH = QUEUE_WS_PATH;
 /** The D1 phase of an upgrade gives up here and refuses. */
@@ -86,7 +87,7 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
     if (typeof verdict === 'string') return io.refuse(verdict, slid.cookie);
     head = verdict;
   } catch (e) {
-    console.error('queue: the upgrade could not read the accounts database, join refused', e instanceof Error ? e.message : String(e));
+    console.error('queue: the upgrade could not read the accounts database, join refused', errorSummary(e));
     return io.refuse('unavailable', slid.cookie);
   }
 
@@ -100,7 +101,7 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
     out.headers.append('set-cookie', slid.cookie);
     return out;
   } catch (e) {
-    console.error('queue: the object did not answer, join refused', e instanceof Error ? e.message : String(e));
+    console.error('queue: the object did not answer, join refused', errorSummary(e));
     return io.refuse('unavailable', slid.cookie);
   }
 }

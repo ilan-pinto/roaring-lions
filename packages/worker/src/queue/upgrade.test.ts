@@ -173,6 +173,42 @@ describe('GH-2692: the wait helpers wait for the event, bounded by wall time', (
   });
 });
 
+describe('GH-2726: a refused join logs no stored text', () => {
+  /** A real `JSON.parse` failure on a stored row that names a member: V8 quotes the row in its message. */
+  const parseFailure = (): Error => { try { JSON.parse('dana@x.com, Herzl 12'); } catch (e) { if (e instanceof Error) return e; } throw new Error('it parsed'); };
+  /** What `errorSummary` keeps: the name, and the message up to its first quote. A literal. */
+  const SUMMARY = 'SyntaxError: Unexpected token …';
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('the accounts database fails: the line is the summary', async () => {
+    expect(parseFailure().message, 'the fixture is a real leak').toContain('dana@x.com');
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    const fail = (): Promise<never> => Promise.reject(parseFailure());
+    const bad = { bind: () => bad, first: fail, all: fail, run: fail };
+    const real = w.env.ACCOUNTS as D1Like;
+    const env = { ...w.env, ACCOUNTS: { ...real, prepare: (sql: string) => (sql.includes('queue_tester') ? bad : real.prepare(sql)), batch: real.batch.bind(real) } } as Env;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await refused(await w.ask({ cookie }, T0, env))).toBe('unavailable');
+    const head = 'queue: the upgrade could not read the accounts database, join refused';
+    expect(err.mock.calls.filter((c) => c[0] === head)).toEqual([[head, SUMMARY]]);
+  });
+
+  it('the object fails: the line is the summary', async () => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    const QUEUE: DurableObjectNamespaceLike = { idFromName: (n) => n, get: () => ({ fetch: () => Promise.reject(parseFailure()) }) };
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await refused(await w.ask({ cookie }, T0, { ...w.env, QUEUE } as Env))).toBe('unavailable');
+    const head = 'queue: the object did not answer, join refused';
+    expect(err.mock.calls.filter((c) => c[0] === head)).toEqual([[head, SUMMARY]]);
+  });
+});
+
 describe('GH-2234 N5: the forward to the object is bounded and fails closed', () => {
   /** The object never answers. The fake clock is advanced only once the stub's `fetch` has been REACHED (GH-2692: the wait is
    *  for that event, under a wall-time bound, never a count of event-loop turns, which a slow shard ran through before the real
@@ -379,6 +415,16 @@ describe('what the entry carries: newcomer, band', () => {
       }
     }
   });
+  // GH-2726: the unreadable-paid column reads `length(paid)` with no COALESCE (PR 2724), right only while `paid` is NOT NULL:
+  // a NULL would read as a good column. The migration's constraint is pinned here, by the column and by a refused NULL.
+  it('brigade_state.paid is TEXT NOT NULL: the eligibility read takes a NULL for granted', async () => {
+    const w = world();
+    const col = w.db.raw.prepare("SELECT type, \"notnull\" AS nn FROM pragma_table_info('brigade_state') WHERE name = 'paid'").get() as { type: string; nn: number } | undefined;
+    expect(col).toEqual({ type: 'TEXT', nn: 1 });
+    const id = await seedMember(w.db, 1);
+    expect(() => w.db.raw.prepare("INSERT INTO brigade_state (member_id, paid, campaign_paid) VALUES (?, NULL, '{}')").run(id)).toThrow(/NOT NULL constraint failed: brigade_state\.paid/);
+  });
+
   it('control: an empty and a good paid object still read as their band', async () => {
     expect((await headFor(brigade({})))?.band).toBe(0);
     expect((await headFor(brigade({ a: 6800 })))?.band).toBe(3);
