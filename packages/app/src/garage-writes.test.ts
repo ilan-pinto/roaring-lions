@@ -260,6 +260,21 @@ describe("the guest's coin Buy, Reset and Redeem, as main.ts wires them (GH-2566
     expect((h.redeem('Fixture-Garage') as { result: string }).result).toBe('failed');
   });
 
+  it('the Reset and the Redeem read the store at each click too', () => {
+    let current = funded(false);
+    const { h, resets } = guest(() => current);
+    const later = funded(false);
+    current = later;
+    expect((h.redeem('Fixture-Garage') as { result: string }).result).toBe('ok');
+    expect(later.readAccount().balance).toBe(1200);
+    const third = funded(false);
+    current = third;
+    h.reset();
+    expect(third.raw(ACCOUNT)).toBeNull();
+    expect(later.raw(ACCOUNT)).not.toBeNull();
+    expect(resets).toHaveLength(1);
+  });
+
   it('the store is read at each click, never kept from the mount', () => {
     let current = funded(false);
     const { h } = guest(() => current);
@@ -273,6 +288,8 @@ describe("the guest's coin Buy, Reset and Redeem, as main.ts wires them (GH-2566
     const main = readFileSync(resolve(__dirname, 'main.ts'), 'utf8');
     expect(main).toMatch(/guest: \(\) =>\s+guestHandlers\(\(\) => ledgerStore, now, \{/);
     expect(main).not.toMatch(/ledgerStore\.writeRoar\(/);
+    // The reset event is the one a landed Reset sends (GH-2445), wired to the guest's `wasReset`.
+    expect(main).toMatch(/guestHandlers\([^]*?wasReset: \(account\) => telemetry\(\)\.account\('reset', account\),[^]*?\}\)/);
   });
 
   for (const [name, err] of MISROUTED) {

@@ -118,7 +118,7 @@ describe("the shell's two ways into a new campaign, as main.ts wires them (GH-25
   it('main.ts reaches both through this module, and purges nowhere else (source pin)', () => {
     const main = readFileSync(resolve(__dirname, '../main.ts'), 'utf8');
     expect(main).toContain('freshLanding(landingSearch, landingIsMission, ledgerStore);');
-    expect(main).toMatch(/newCampaign: \(\) =>\s+menuNewCampaign\(\s+ledgerStore,/);
+    expect(main).toMatch(/newCampaign: \(\) =>\s+menuNewCampaign\(\s+ledgerStore,\s+\(\) => spendFlowRef\?\.gate\.campaignFrozen\(\) === true,/);
     expect(main).not.toMatch(/purgeCampaign|newCampaign\(ledgerStore\)/);
   });
 
