@@ -3,6 +3,7 @@
   "campaign.next.label": "Next: {name}",
   "campaign.next.generic": "Next operation",
   "common.build": "Build {build}",
+  "community.join": "Join the community",
   "settings.buildCommit": "Build {build} · {commit}",
 
   "boot.savesUnavailable.title": "Saves unavailable",
