@@ -42,4 +42,7 @@ export type QueueServerMsg =
   | { t: 'found'; deadline: number }
   | { t: 'matched'; code: string; seat: 0 | 1; ticket: string; requeue: string }
   | { t: 'requeued' }
-  | { t: 'closed'; reason: QueueClosedReason; until?: number };
+  /** `until` is the server's clock. `ms` (a cooldown only, GH-2723) is how long was LEFT when it was sent, so a client whose clock
+   *  is off holds the rung itself rather than its clock's idea of `until`; a client that predates it rebuilds the message field by
+   *  field and never sees it. */
+  | { t: 'closed'; reason: QueueClosedReason; until?: number; ms?: number };

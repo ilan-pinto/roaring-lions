@@ -125,7 +125,8 @@ export function parseQueueMsg(data: unknown): QueueServerMsg | null {
     case 'closed': {
       const reason = CLOSED_REASONS.find((r) => r === o.reason);
       if (reason === undefined) return null;
-      return { t: 'closed', reason, ...(typeof o.until === 'number' && Number.isFinite(o.until) ? { until: o.until } : {}) };
+      return { t: 'closed', reason, ...(typeof o.until === 'number' && Number.isFinite(o.until) ? { until: o.until } : {}),
+        ...(typeof o.ms === 'number' && Number.isFinite(o.ms) && o.ms >= 0 ? { ms: o.ms } : {}) };
     }
     default:
       return null;
@@ -193,17 +194,23 @@ export interface VersusPublicDeps {
   saveData?: () => boolean;
 }
 
-/** The longest a held limit keeps a search from opening a socket, on THIS client's clock: the top rung of the server's cooldown
- *  ladder (`QUEUE_COOLDOWN_LADDER_MS`, 15 minutes; GH-2723), so no rung the server names is cut short. `until` is the server's time, so a client clock running behind would otherwise hold a search
+/** The longest a cooldown the server measured for us (`closed`'s relative `ms`, GH-2723) keeps a search from opening a socket, on
+ *  THIS client's clock: the top rung of the server's ladder (`QUEUE_COOLDOWN_LADDER_MS`, 15 minutes), so no rung is cut short.
+ *  Measured from when it arrived, it is right whatever this clock says. */
+export const HELD_MAX_MS = QUEUE_COOLDOWN_LADDER_MS[QUEUE_COOLDOWN_LADDER_MS.length - 1] ?? 60_000;
+
+/** The longest a limit WITHOUT `ms` (a cap, a daily limit, a lock, or a server that predates `ms`) keeps a search from opening a
+ *  socket, on THIS client's clock. `until` is the server's time, so a client clock running behind would otherwise hold a search
  *  for as long as it is behind (GH-2691). Shorter than a cap or a daily limit on purpose: a search after it opens a socket, and the
  *  server says Closed again, with no harm but one round trip. */
-export const HELD_MAX_MS = QUEUE_COOLDOWN_LADDER_MS[QUEUE_COOLDOWN_LADDER_MS.length - 1] ?? 60_000;
+export const HELD_FALLBACK_MS = 60_000;
 
 /** The requeue token (`queued`'s waiting token, `matched`'s room token): sent on the next `join`, so a wait the server owes is kept
  *  (a no-show at the face-off, a `requeued`). Memory only: a reload starts a fresh wait, as the design wants. */
 let heldRequeue: string | null = null;
 /** A cooldown, a cap or a daily limit the server named: `until` is its end in the server's words (what Closed says), and `holdEnd`
- *  the client time a search before which shows Closed again without a socket (`until` clamped by `HELD_MAX_MS`). */
+ *  the client time a search before which shows Closed again without a socket (`ms` capped by `HELD_MAX_MS` from when it arrived,
+ *  else `until` clamped by `HELD_FALLBACK_MS`). */
 let heldUntil: { reason: ShownReason; until: number; holdEnd: number } | null = null;
 /** Whose the held token and limit are (the member's public id). A different member, or none (a logout), forgets both: a token
  *  signed for one member must never ride another's `join`, which would tie the two accounts to one device (GH-2691). */
@@ -522,13 +529,13 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
 
   // --- Closed -------------------------------------------------------------------------------------------------------------------
   /** `fromHold`: Closed drawn again from a held limit, which keeps its first hold rather than starting another. */
-  const closed = (reason: ShownReason, until?: number, fromHold = false): void => {
+  const closed = (reason: ShownReason, until?: number, fromHold = false, ms?: number): void => {
     stopTicker();
     paintSearch = null;
     drop(false);
     if (reason === 'signin') { holdFor(null); signedOut(); return; }
     if (!fromHold && until !== undefined && (reason === 'cooldown' || reason === 'cap' || reason === 'daily' || reason === 'locked')) {
-      heldUntil = { reason, until, holdEnd: Math.min(until, now() + HELD_MAX_MS) };
+      heldUntil = { reason, until, holdEnd: ms !== undefined ? now() + Math.min(ms, HELD_MAX_MS) : Math.min(until, now() + HELD_FALLBACK_MS) };
     }
     // "Search again keeps nothing" after the ceiling (§5.3).
     if (reason === 'idle') heldRequeue = null;
@@ -587,7 +594,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
         return;
       }
       case 'closed':
-        closed(m.reason, m.until);
+        closed(m.reason, m.until, false, m.ms);
         return;
     }
   };

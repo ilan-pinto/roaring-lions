@@ -201,7 +201,8 @@ export class Matchmaker {
     if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, reason);
   }
   private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
-    send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }) });
+    const ms = reason === 'cooldown' && until !== undefined ? { ms: Math.max(0, until - this.nowFn()) } : {};
+    send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }), ...ms });
     shut(e.ws, 1000, reason);
   }
 

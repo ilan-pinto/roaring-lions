@@ -43,10 +43,11 @@ export class QueueStore {
   private sql(query: string, ...b: unknown[]): Record<string, unknown>[] {
     if (!this.ready) {
       for (const s of SCHEMA) this.storage.sql.exec(s);
-      // GH-2723: a `member` table made before the ladder has no `rung`; its rows start at rung 0, which is what they were. The
-      // column is added by trying (no PRAGMA: not every SQLite front end returns its rows), and only "it is there already" is swallowed.
-      try { this.storage.sql.exec('ALTER TABLE member ADD COLUMN rung INTEGER NOT NULL DEFAULT 0'); } catch (e) {
-        if (!/duplicate column/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      // GH-2723: a `member` table made before the ladder has no `rung`; its rows start at rung 0, which is what they were. A probe
+      // that reads no row finds out (no PRAGMA: not every SQLite front end returns its rows); only a table without the column is
+      // altered, and an ALTER that fails is thrown, never swallowed (the steward's reads of PR 2727).
+      try { this.storage.sql.exec('SELECT rung FROM member LIMIT 0'); } catch {
+        this.storage.sql.exec('ALTER TABLE member ADD COLUMN rung INTEGER NOT NULL DEFAULT 0');
       }
       this.ready = true;
     }
@@ -87,10 +88,12 @@ export class QueueStore {
     const ladder = QUEUE_LIMITS.cooldownLadderMs;
     const top = ladder.length;
     const r = this.sql('SELECT cd_until, rung FROM member WHERE h = ?', h)[0];
-    const was = typeof r?.rung === 'number' ? Math.min(r.rung, top) : 0;
+    // A corrupt rung fails CLOSED: a non-integer or a negative one reads as none (the next is rung 1, never 0 ms), one above the top
+    // as the top.
+    const was = typeof r?.rung === 'number' && Number.isInteger(r.rung) && r.rung >= 0 ? Math.min(r.rung, top) : 0;
     const last = was > 0 && typeof r?.cd_until === 'number' ? r.cd_until - (ladder[was - 1] ?? 0) : 0;
     const rung = was === 0 || now - last >= COOLDOWN_KEEP_MS ? 1 : Math.min(was + 1, top);
-    const until = now + (ladder[rung - 1] ?? 0);
+    const until = now + (ladder[rung - 1] ?? 60_000);
     this.sql('INSERT INTO member (h, cd_until, at, rung) VALUES (?, ?, ?, ?) ON CONFLICT (h) DO UPDATE SET cd_until = ?, at = ?, rung = ?', h, until, now, rung, until, now, rung);
     return until;
   }
