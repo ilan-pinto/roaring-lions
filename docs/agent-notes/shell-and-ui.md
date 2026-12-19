@@ -289,6 +289,17 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   translated from, written into `en/missions.json` and `en/units.json` by `pnpm locales:en -- --write` and checked for every locale by
   `validate:data` (`sourceHashFailures`, `unitOverlayFailures`), because `wave_say` is keyed by wave INDEX and a reorder or an edit leaves
   every key valid. The runtime never reads it. Format and translator workflow: `data/locales/README.md`.
+- **Which `en.json` keys does nothing name? (GH-2283)** `pnpm i18n:census` (`tools/src/i18n_census.ts`) is REPORT-ONLY:
+  it deletes nothing, gates nothing and exits 0. It sorts every key into one class: named literally by `packages/app`,
+  named only outside it (a `data/**` JSON value, `data/locales` excluded, or another package's literal: formations,
+  cosmetics, hints, audio and units name catalogue keys), `dynamic` (a template string, a `+` chain or a dot-ended
+  literal such as `'role.'`, each hole one key segment, a same-file string `const` read as its text), `suspect` (a
+  template could build it but nothing in the tree names its hole value: a likely orphan), `broad` (a hole would have to
+  span segments, or the template starts with a hole) or orphan. A template counts only if its fixed text has a dot and
+  three letters, so `${x},${y}` cannot swallow the catalogue. It cannot see a key built from variables that are not
+  same-file string consts with no fixed text, or by `.join('.')`, which it would list as an orphan: read the callers
+  before deleting anything it lists. At GH-2283: 2,308 keys, 8 orphans (one named by an app test only) and 1 suspect
+  (`weapon.rocket_pods`, the gunship's cut weapon).
 
 <!-- CLAUDE.md lines 322-338, section "Dev instruments" -->
 
