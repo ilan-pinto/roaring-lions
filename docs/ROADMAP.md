@@ -380,4 +380,4 @@ whole or in part, so the page as written undersells them:
 | Performance: the Low-preset suggestion | Live for slow frames (PR 1430); the software-renderer suggestion is on dev (PR 1523) |
 | Roar coins buy units | Live: "Coins buy what credits buy" (`stores.lede`); paid packs stay off (`PURCHASES_OPEN` false) |
 | Crash reporting, with an opt-out | The web build already sends crash reports with an opt-out ("Anonymous usage and crash reports" in Settings); GH-1414 is the packaged build's |
-| Either/or upgrade branches | Built and shipped off on dev (PR 1584, PR 1608; `BRANCHES_OPEN`) |
+| Either/or upgrade branches | Built (PR 1584, PR 1608); switched on by GH-2682 for the first release after 27 Dec 2026 (`BRANCHES_OPEN`) |

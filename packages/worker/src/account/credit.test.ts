@@ -73,7 +73,9 @@ describe('creditWrite (GH-1680 C1)', () => {
     const h = await seed();
     const after: BrigadeState = {
       balance: 120, earned_total: 300, paid: { m_a: 200 }, campaign_paid: { m_a: 100 }, unlocks: ['dozer_d9'],
-      upgrades: { mbt_lavi: { armour: 2 } }, picks: { mbt_lavi: { armour: 1 } }, legacy: { mbt_lavi: { armour: true } },
+      // GH-2682: a pick and a marker on the Lavi's real branched track (firepower, tier 3), so the open read's settle keeps them;
+      // one on a track that does not branch (armour) is stripped by that settle, which is the C9 rule, not this writer's.
+      upgrades: { mbt_lavi: { armour: 2, firepower: 3 } }, picks: { mbt_lavi: { firepower: 1 } }, legacy: { mbt_lavi: { firepower: true } },
     };
     await h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, after, [entry('migrate', 120, 'migrate')], T0));
     expect(await readBrigade(h.db, 'm1')).toEqual({ ...after, memberId: 'm1', revision: 1 });

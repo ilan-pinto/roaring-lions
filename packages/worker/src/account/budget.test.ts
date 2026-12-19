@@ -290,6 +290,9 @@ const BUDGETED: BudgetRow[] = [
       return h.call('POST', '/api/account/credits/settle', { cookie, body: { op_id: op(64) } });
     },
   },
+  // GH-2682: the branch routes, in the table since the switch shipped open; each is a write and is budgeted like any other.
+  { key: 'POST branch/switch', call: (h, cookie) => h.call('POST', '/api/account/branch/switch', { cookie, body: { op_id: op(65), unitId: 'mbt_lavi', track: 'firepower' } }) },
+  { key: 'POST branch/return', call: (h, cookie) => h.call('POST', '/api/account/branch/return', { cookie, body: { op_id: op(66), unitId: 'mbt_lavi', track: 'firepower' } }) },
 ];
 // Not budgeted, by name. `DELETE identity/:id` is NOT here: it is budgeted (plan §0.48), so it is in the table above.
 const EXEMPT = new Set(['POST delete', 'POST gone', 'POST logout', 'POST logout-all', 'POST steam/start', 'POST google/start']);

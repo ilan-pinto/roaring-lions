@@ -1,16 +1,20 @@
 /**
- * GH-1384: the branch switch, CLOSED (the shipped `BRANCHES_OPEN = false`), equals dev on every player-facing output.
+ * GH-1384: the branch switch, CLOSED (mocked: it ships open since GH-2682), equals dev on every player-facing output.
  * Literal oracles only: the max-tier stats were generated once from origin/dev's unit JSON by an independent script
  * (base + each linear track, summed across tracks), and the stored bytes are dev's shapes written out by hand.
  * `branch-switch-open.test.ts` flips the switch and shows which of these move.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyUpgrades, BRANCHES_OPEN, maxTiers, readPath, tierPatch, units, type UpgradableUnit } from '@lions/data';
 import { shippedBranched } from './branches';
 import { ACCOUNT_VERSION, buyUpgradeRun, emptyAccount, migrateAccount } from './brigade';
 import { storeInputFor } from './store-input';
 import { buyWithCoins } from './stores';
 import { ROAR_VERSION, buyTierWithCoins, emptyRoar, migrateRoar, singlePlayerView } from './wallet';
+
+// GH-2682: the switch ships OPEN; this file keeps the CLOSED world under test (the world the one-way guard, C10, and
+// any rollback design would return to), by the same `vi.mock` the open files use. Hoisted above the imports.
+vi.mock('../../data/src/branches-open', () => ({ BRANCHES_OPEN: false }));
 
 /** GENERATED once from origin/dev (22653c79d, before branched tiers) by an independent script: each KDF
  *  unit at max tier, base + the linear tracks, summed across tracks. A literal oracle: never regenerate it from this branch. */

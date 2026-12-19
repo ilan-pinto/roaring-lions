@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 /**
- * GH-1384 slice 2, the switch CLOSED (the shipped `BRANCHES_OPEN = false`): the Garage and the Stores draw no fork, no
+ * GH-1384 slice 2, the switch CLOSED (mocked: it ships open since GH-2682): the Garage and the Stores draw no fork, no
  * notice, no Switch or Return, and every Buy on a branched track asks exactly what it asked on dev. The open behaviour is
  * `garage-fork.test.ts`'s, which flips the switch through `vi.mock`.
  *
  * Literals: the Lavi's firepower track (data/units/kdf/mbt_lavi.json) prices 455, 680, 950; its tier 3 is branched in the
  * data, and closed it reads as its envelope, accuracy 0.85 + 0.10 = 95% and penetration 1300 + 325 = 1625.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BRANCHES_OPEN, units } from '@lions/data';
 import { showBrigade, type BrigadeUnit } from './brigade';
 import { showStores } from './stores';
+
+// GH-2682: the switch ships OPEN; this file keeps the CLOSED world under test (the world the one-way guard and any rollback
+// design would return to), by the same `vi.mock` the open files use. Hoisted above the imports.
+vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: false }));
 
 const lavi = units.mbt_lavi as unknown as { role: string; upgrades: NonNullable<BrigadeUnit['upgrades']> };
 const roster = (): BrigadeUnit[] => [
@@ -88,7 +92,7 @@ describe('the Garage fork, switch closed (GH-1384 slice 2)', () => {
     expect(asked).toEqual([[{ kind: 'tier', unitId: 'mbt_lavi', track: 'firepower', tier: 3 }], ['mbt_lavi', 'firepower', 3, 950]]);
     dispose();
   });
-  it('the Stores on its own (no `branched` handed in) reads the shipped table: one coin Buy, no branch', () => {
+  it('the Stores on its own (no `branched` handed in) reads the shipped table (empty, closed): one coin Buy, no branch', () => {
     const host = document.createElement('div');
     const asks: unknown[] = [];
     const dispose = showStores(host, {

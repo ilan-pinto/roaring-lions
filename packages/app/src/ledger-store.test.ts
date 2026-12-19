@@ -327,11 +327,11 @@ describe('ledger store: a new campaign pays again (GH-330)', () => {
     expect(store.readAccount().campaign_paid).toEqual({ a: 310 });
   });
 
-  it('startCampaign clears the campaign record, keeps everything else, and persists version 2', () => {
+  it('startCampaign clears the campaign record, keeps everything else, and persists version 3 (GH-2682: 2 before the switch opened)', () => {
     const store = memoryLedgerStore({ [ACCOUNT_KEY]: V1, [LEDGER_KEY]: LEDGER_A });
     store.startCampaign();
     const saved = JSON.parse(store.raw(ACCOUNT_KEY)!);
-    expect(saved.version).toBe(2);
+    expect(saved.version).toBe(3); // GH-2682: the switch open, the account is the branched version
     expect(saved.campaign_paid).toEqual({});
     expect(saved.paid).toEqual({ a: 310, b: 160 });
     expect(saved.balance).toBe(470);

@@ -21,7 +21,6 @@
  */
 import { parseWorld, worldMissionIds } from '@lions/economy';
 import { world } from '@lions/data';
-import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { describe, expect, it } from 'vitest';
 import { ACCOUNT_ROUTES, handleAccount, matchPath } from './routes';
 import { accountHarness, seedFullMember, seedWalletMember, setWalletEntitlements, testCouponTable } from './test-kit';
@@ -59,6 +58,8 @@ const DENIED_SEGMENTS: readonly string[] = [
 const LEGACY_ZERO_PATHS: ReadonlySet<string> = new Set([
   '.wallet.paid', // spend, coupon, reset-free, victory
   '.wallet.receipts[].coins.paid',
+  // GH-2682: `branch/return`'s refund, the receipt's own CoinSplit handed back (first walked when the switch shipped open).
+  '.refund.coins.paid',
   '.state.wallet.paid', // claim
   '.state.wallet.receipts[].coins.paid',
   '.tables.wallet[].paid', // export
@@ -100,8 +101,6 @@ const NOT_WALKED_TO_SUCCESS: ReadonlySet<string> = new Set([
   'POST google/start',
   'GET google/return',
   'DELETE identity/:id', // needs a linked identity; answered here with its error shape
-  'POST branch/switch', // BRANCHES_OPEN is false: absent from the table today
-  'POST branch/return',
 ]);
 
 // ---- The walker ---------------------------------------------------------------------------------------------------
@@ -246,6 +245,21 @@ async function walkEveryRoute(): Promise<Walked[]> {
   await hit('POST', 'reset-free', { cookie, body: { op_id: op() } });
   await hit('POST', 'credits/new-campaign', { cookie, body: { op_id: op() } });
   await hit('POST', 'credits/settle', { cookie, body: { op_id: op() } });
+  // GH-2682: the branch routes, open since the switch shipped open, each walked to its 200 on a member of a third database who
+  // holds the Lavi's firepower at the legacy tier 3 on both stores (as branch-move.test.ts seeds it): one member switches and
+  // another returns, since a member may do one of the two, once.
+  const h3 = accountHarness({ now: T0 });
+  const legacyLavi = async (id: string): Promise<string> => {
+    const c = (await seedWalletMember(h3.db, id, T0, { free: 200 })).cookie;
+    await setWalletEntitlements(h3.db, id, { units: { mbt_lavi: { free: true } }, upgrades: { mbt_lavi: { firepower: { tier: 3, paidTiers: 0 } } } });
+    const b = { balance: 0, earned_total: 2000, grants: [{ source: 'earned', amount: 2000, missionId: M1, at: 1 }], upgrades: { mbt_lavi: { firepower: 3 } } };
+    await h3.db.prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES (?2, '{}', ?1, 10, 1, 1)").bind(JSON.stringify(b), id).run();
+    return c;
+  };
+  const switcher = await legacyLavi('b1');
+  const returner = await legacyLavi('b2');
+  await hit('POST', 'branch/switch', { cookie: switcher, on: h3, body: { op_id: op(), unitId: 'mbt_lavi', track: 'firepower' } });
+  await hit('POST', 'branch/return', { cookie: returner, on: h3, body: { op_id: op(), unitId: 'mbt_lavi', track: 'firepower' } });
   await hit('DELETE', 'identity/nope', { cookie, body: { op_id: op() } });
   await hit('POST', 'steam/start', { body: {} });
   await hit('GET', 'steam/return');
@@ -274,6 +288,7 @@ describe('no route under /api/account/ serves a paid field or a purchase path (G
     for (const key of [
       'GET open', 'GET me', 'GET state', 'GET matches', 'GET coins', 'GET export', 'POST spend', 'POST coupon', 'POST reset-free', 'POST victory',
       'POST claim', 'POST credits/spend', 'POST credits/new-campaign', 'POST credits/settle', 'PUT campaign', 'PATCH profile',
+      'POST branch/switch', 'POST branch/return',
     ]) expect(status(key), key).toContain(200);
     // Each legacy zero path is reached by some answer (an allow-list entry nothing reaches is dead and hides a drift).
     const reached = new Set(walked.flatMap((w) => leaves(w.body).filter((l) => isPaidKey(l.key)).map((l) => l.path)));
@@ -290,14 +305,9 @@ describe('no route under /api/account/ serves a paid field or a purchase path (G
     expect(table.filter((k) => !seen.has(k) && !NOT_WALKED_TO_SUCCESS.has(k))).toEqual([]);
     // Every call of the walk was a real route (a typo would walk nothing).
     expect([...seen].filter((k) => k.endsWith('(no such route)'))).toEqual([]);
-    // The exemptions are all in the table, except the branch pair, which is exempt only while BRANCHES_OPEN keeps it out of
-    // the table: the day the switch opens, those two routes are in the table and must be walked, so this goes red.
-    for (const k of NOT_WALKED_TO_SUCCESS) {
-      if (k.includes('branch/')) {
-        expect(BRANCHES_OPEN, `${k} is exempt only while BRANCHES_OPEN is false: walk it`).toBe(false);
-        expect(table, k).not.toContain(k);
-      } else expect(table, k).toContain(k);
-    }
+    // The exemptions are all in the table. (GH-2682: the branch pair, exempt while the switch was closed and the pair out of
+    // the table, is walked above now that the switch ships open.)
+    for (const k of NOT_WALKED_TO_SUCCESS) expect(table, k).toContain(k);
   });
 
   it('no path of the router table is a purchase word, and the dispatcher answers a purchase path with its own 404', async () => {
