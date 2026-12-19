@@ -1848,9 +1848,16 @@ async function main(): Promise<void> {
             void router.navigate(routes.menu());
             return () => undefined;
           }
-          return importWithRetry(() => import('./ui/skirmish')).then(({ showSkirmish, skirmishPick }) =>
-            showSkirmish(host, {
+          // GH-2749: each card paints its map's ground, and no map JSON is on the entry chunk, so the listed maps load first, as
+          // Free Play's do. A map that will not load costs its picture, never the screen.
+          const previews = importWithRetry(() => loadMaps(versusDeps.maps.map((m) => m.id))).catch((err: unknown) => {
+            console.error('skirmish: the map pictures did not load', err);
+            return {};
+          });
+          return Promise.all([importWithRetry(() => import('./ui/skirmish')), previews]).then(([{ showSkirmish, skirmishPick }, loaded]) =>
+            req.signal.aborted ? () => undefined : showSkirmish(host, {
               maps: versusDeps.maps,
+              previews: loaded,
               // GH-2250: `routes.skirmish({ map, side })` preselects (Find an opponent's "Play the computer").
               pick: skirmishPick(req.query, versusDeps.maps),
               playComputer,
