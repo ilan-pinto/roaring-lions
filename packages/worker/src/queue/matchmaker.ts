@@ -163,14 +163,17 @@ export class Matchmaker {
   }
   private save(e: Entry): void { try { e.ws.serializeAttachment(e.att); } catch { /* gone */ } }
   /** GH-2668: an entry the CLIENT took away while it held an open offer (a close, an error, a `leave`, a socket over its budget or
-   *  sending junk) dodged the offer. It takes no cooldown (leaving at `found` is not penalised), but it gets no wait back: `at` is now,
-   *  which voids every waiting token issued before. A socket the object closed itself was disowned first (`shut`), so it is not here.
+   *  sending junk) dodged the offer. It gets no wait back: `at` is now, which voids every waiting token issued before. The first
+   *  dodge takes no cooldown; one within an hour of the member's previous dodge takes the decline cooldown (GH-2763, the lead,
+   *  19 Dec: so 20 dodge cycles do not cost 20 free offers to the partners they were paired with), and its end is returned, as a
+   *  lapse's is. A socket the object closed itself was disowned first (`shut`), so it is not here.
    *  The partner is released HERE, as a decline releases it, not at the next settle: that one can wait behind a mint, and a partner
    *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read).
    *  Two cases are not a dodge (GH-2713). Past the deadline the offer has lapsed, whether or not a settle has run yet: this is that
    *  settle's lapse, early (an entry that did not accept takes the decline cooldown, one that did is requeued with its wait), and the
    *  cooldown's end is returned. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
-   *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` only when the wait was voided.
+   *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` when the wait was voided and the dodge was
+   *  free, and the cooldown's end when it was not.
    *  A room being minted for this member is never a lapse, whatever the clock says (the settle that lapses offers has already run,
    *  and both seats accepted): closing then is a dodge (the steward's Opus read of PR 2716, F1). */
   private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | number {
@@ -183,9 +186,9 @@ export class Matchmaker {
       return this.store.setCooldown(att.h, now);
     }
     if (!rest.some((p) => p.att.offer?.id === o.id)) return 'none';
-    this.store.voidWait(att.h, now);
+    const until = this.store.dodge(att.h, now);
     this.cancelOffer(o.id, ws);
-    return 'dodge';
+    return until > 0 ? until : 'dodge';
   }
   /** The lapse of one offer, over `among`: an entry that accepted is requeued with its wait kept; one that did not is closed with the
    *  decline cooldown. */
@@ -298,7 +301,7 @@ export class Matchmaker {
     const fresh = this.store.standing(e.att.h);
     if (fresh.cooldownUntil > now) { this.closeWith(e, 'cooldown', fresh.cooldownUntil); return; }
     if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
-    // GH-2668 (Opus read): a row written during the awaits (a dodge by another socket, `voidWait`) voids a wait either token restored
+    // GH-2668 (Opus read): a row written during the awaits (a dodge by another socket, `dodge`) voids a wait either token restored
     // before it: start at now, no token. (`>`, not `!==`: a sweep that deleted the row meanwhile reads 0 and is no write.)
     if ((matchedOk || waitingOk) && fresh.at > memberAt) { at = now; waitToken = undefined; }
     // One live entry per member: a second join replaces the first. Replacing an entry that holds an open offer is a dodge (GH-2668):
@@ -307,6 +310,7 @@ export class Matchmaker {
       if (o.att.h !== e.att.h) continue;
       const d = this.dodged(o.att, o.ws, now);
       // GH-2713: the replaced entry's offer had lapsed unanswered: it is closed as the settle would close it, and this join is refused.
+      // GH-2763: so is a replace that is the member's second dodge inside the hour: both entries are told the cooldown it took.
       if (typeof d === 'number') { this.closeWith(o, 'cooldown', d); this.closeWith(e, 'cooldown', d); return; }
       if (d === 'dodge') { at = now; waitToken = undefined; }
       this.closeWith(o, 'replaced');
