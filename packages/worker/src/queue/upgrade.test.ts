@@ -9,7 +9,7 @@ import { metered, newMeter, type Meter } from '../test-d1-meter';
 import { handleQueue, QUEUE_PATH, type QueueIo } from './upgrade';
 import { resetCasualCache } from './casual-mode';
 import { decodeHead, HEAD_HEADER } from './entry';
-import { cookieFor, OLD, seedMember, setFlag, T0 } from './test-kit';
+import { cookieFor, OLD, seedMember, setFlag, T0, until, within } from './test-kit';
 import type { ClosedReason } from './protocol';
 
 const URL_ = `${TEST_ORIGIN}${QUEUE_PATH}`;
@@ -151,6 +151,111 @@ describe('fail closed', () => {
   });
 });
 
+describe('GH-2692: the wait helpers wait for the event, bounded by wall time', () => {
+  it('within resolves with the value once the promise settles, and passes its rejection through', async () => {
+    expect(await within(new Promise<number>((r) => setImmediate(() => r(7))), 'seven')).toBe(7);
+    await expect(within(Promise.reject(new Error('boom')), 'boom')).rejects.toThrow('boom');
+  });
+  it('within and until throw, naming the event, once the wall-time bound passes', async () => {
+    await expect(within(new Promise<void>(() => undefined), 'the object was reached', 50)).rejects.toThrow('the object was reached: not within 50 ms of wall time');
+    await expect(until(() => false, 'the room was made', 50)).rejects.toThrow('the room was made: not within 50 ms of wall time');
+  });
+  it('both still poll and time out under the full default fakes of vitest (setImmediate and Date included)', async () => {
+    vi.useFakeTimers();
+    try {
+      let flag = false;
+      void Promise.resolve().then(() => { flag = true; });
+      await until(() => flag, 'a microtask ran');
+      await expect(within(new Promise<void>(() => undefined), 'never', 50)).rejects.toThrow('never: not within 50 ms of wall time');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('GH-2726: a refused join logs no stored text', () => {
+  /** A real `JSON.parse` failure on a stored row that names a member: V8 quotes the row in its message. */
+  const parseFailure = (): Error => { try { JSON.parse('dana@x.com, Herzl 12'); } catch (e) { if (e instanceof Error) return e; } throw new Error('it parsed'); };
+  /** What `errorSummary` keeps: the name, and the message up to its first quote. A literal. */
+  const SUMMARY = 'SyntaxError: Unexpected token …';
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('the accounts database fails: the line is the summary', async () => {
+    expect(parseFailure().message, 'the fixture is a real leak').toContain('dana@x.com');
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    const fail = (): Promise<never> => Promise.reject(parseFailure());
+    const bad = { bind: () => bad, first: fail, all: fail, run: fail };
+    const real = w.env.ACCOUNTS as D1Like;
+    const env = { ...w.env, ACCOUNTS: { ...real, prepare: (sql: string) => (sql.includes('queue_tester') ? bad : real.prepare(sql)), batch: real.batch.bind(real) } } as Env;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await refused(await w.ask({ cookie }, T0, env))).toBe('unavailable');
+    const head = 'queue: the upgrade could not read the accounts database, join refused';
+    expect(err.mock.calls.filter((c) => c[0] === head)).toEqual([[head, SUMMARY]]);
+  });
+
+  it('the object fails: the line is the summary', async () => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    const QUEUE: DurableObjectNamespaceLike = { idFromName: (n) => n, get: () => ({ fetch: () => Promise.reject(parseFailure()) }) };
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await refused(await w.ask({ cookie }, T0, { ...w.env, QUEUE } as Env))).toBe('unavailable');
+    const head = 'queue: the object did not answer, join refused';
+    expect(err.mock.calls.filter((c) => c[0] === head)).toEqual([[head, SUMMARY]]);
+  });
+});
+
+describe('GH-2234 N5: the forward to the object is bounded and fails closed', () => {
+  /** The object never answers. The fake clock is advanced only once the stub's `fetch` has been REACHED (GH-2692: the wait is
+   *  for that event, under a wall-time bound, never a count of event-loop turns, which a slow shard ran through before the real
+   *  async D1 and HMAC phase was done, so the clock fired the earlier step's timeout instead). */
+  async function hungForward(): Promise<{ reason: string | null; reached: number }> {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    let reached = 0;
+    let onReached: () => void = () => undefined;
+    const reachedNow = new Promise<void>((r) => { onReached = r; });
+    const QUEUE: DurableObjectNamespaceLike = { idFromName: (n) => n, get: () => ({ fetch: () => { reached++; onReached(); return new Promise<Response>(() => undefined); } }) };
+    const env = { ...w.env, QUEUE } as Env;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const p = w.ask({ cookie }, T0, env);
+      await within(reachedNow, 'the upgrade reached the object');
+      await vi.advanceTimersByTimeAsync(2600);
+      return { reason: await refused(await p), reached };
+    } finally {
+      err.mockRestore();
+      vi.useRealTimers();
+    }
+  }
+  it('an object that never answers is closed{unavailable} after the timeout, not a hung upgrade', async () => {
+    const r = await hungForward();
+    expect(r.reason).toBe('unavailable');
+    expect(r.reached, 'the refusal came from the forward, not an earlier step').toBe(1);
+  });
+  it('the same when hashing is starved of event-loop turns, as on a slow shard (GH-2692)', async () => {
+    const sign = crypto.subtle.sign.bind(crypto.subtle);
+    const spy = vi.spyOn(crypto.subtle, 'sign').mockImplementation(async (...a: Parameters<typeof crypto.subtle.sign>) => {
+      for (let i = 0; i < 2000; i++) await new Promise((r) => setImmediate(r));
+      return sign(...a);
+    });
+    try {
+      const r = await hungForward();
+      expect(r.reason).toBe('unavailable');
+      expect(r.reached, 'the refusal came from the forward, not an earlier step').toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('statements on the upgrade (at most 7; the design budget)', () => {
   // The budget itself, at the upgrade's worst case (an admitted member, a due sliding refresh, an uncached flag). A check of its
   // own, so that it can fail on its own: splitting the eligibility read into its parts (three more statements) makes 8, red here.
@@ -215,6 +320,19 @@ describe('what reaches the object', () => {
     expect(w.seen[0]?.url).toBe('https://mm/ws#mm:casual');
   });
 
+  it('GH-2234 6b: the entry carries yesterday\'s key as well, and one address\'s today at 23:59 is its yesterday at 00:01', async () => {
+    const heads: (ReturnType<typeof decodeHead>)[] = [];
+    const edge = Math.floor(T0 / 86_400_000) * 86_400_000 + 86_400_000;   // the next 00:00 UTC
+    for (const at of [edge - 60_000, edge + 60_000]) {
+      const w = world();
+      const id = await seedMember(w.db, 1);
+      await setFlag(w.db, 'testers');
+      await w.ask({ cookie: await cookieFor(w.db, id, at), 'cf-connecting-ip': '198.51.100.7' }, at);
+      heads.push(decodeHead((w.seen[0] as { headers: [string, string][] }).headers.find(([k]) => k === 'x-queue-entry')?.[1] ?? null));
+    }
+    expect(heads[0]?.netKey, 'two days, two keys').not.toBe(heads[1]?.netKey);
+    expect(heads[1]?.netPrev, 'the later entry\'s yesterday is the earlier entry\'s today').toBe(heads[0]?.netKey);
+  });
   it('the address key is the day-keyed hash of the /64 for IPv6 and of the address for IPv4, never the address', async () => {
     const keys: string[] = [];
     for (const ip of ['198.51.100.7', '198.51.100.8', '2001:db8:1:2::1', '2001:DB8:1:2:ffff::9', '2001:db8:1:3::1']) {
@@ -274,6 +392,42 @@ describe('what the entry carries: newcomer, band', () => {
       await db.prepare(`INSERT INTO campaign_state (member_id, ledger, brigade, bytes, updated_at) VALUES (?1, '{}', ?2, 10, 1)`).bind(id, '{"paid": [1,2').run();
     };
     expect((await headFor(bad))?.band).toBe(0);
+  });
+  // GH-2715 (F3 of the PR 2697 read): a `brigade_state.paid` that is not a JSON object read as no credits, band 0. Now it is
+  // the GH-2482 contract's unreadable row: the join is refused `unavailable`, nothing reaches the object, and the log names the
+  // member, the column and its length, never its text.
+  it('an unreadable brigade_state.paid refuses the join unavailable, reaches no object, and logs no stored text', async () => {
+    for (const paid of ['dana: not json', '[1,2]', '"text"', '7', 'null', '', '-5', '1.5', 'NaN', '{"a": 1', '{"dana":']) {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const w = world();
+        const id = await seedMember(w.db, 1);
+        await w.db.prepare(`INSERT INTO brigade_state (member_id, paid, campaign_paid, unlocks, upgrades, picks, legacy, updated_at) VALUES (?1, ?2, '{}', '[]', '{}', '{}', '{}', 1)`).bind(id, paid).run();
+        await setFlag(w.db, 'testers');
+        const res = await w.ask({ cookie: await cookieFor(w.db, id, T0) });
+        expect(await refused(res), paid).toBe('unavailable');
+        expect(w.seen, paid).toHaveLength(0);
+        const line = errors.mock.calls.find((c) => c[0] === 'brigade_state row does not read back');
+        expect(line, paid).toEqual(['brigade_state row does not read back', id, 'paid', 'shape', paid.length]);
+        expect(errors.mock.calls.flat().join(' '), paid).not.toContain('dana');
+      } finally {
+        errors.mockRestore();
+      }
+    }
+  });
+  // GH-2726: the unreadable-paid column reads `length(paid)` with no COALESCE (PR 2724), right only while `paid` is NOT NULL:
+  // a NULL would read as a good column. The migration's constraint is pinned here, by the column and by a refused NULL.
+  it('brigade_state.paid is TEXT NOT NULL: the eligibility read takes a NULL for granted', async () => {
+    const w = world();
+    const col = w.db.raw.prepare("SELECT type, \"notnull\" AS nn FROM pragma_table_info('brigade_state') WHERE name = 'paid'").get() as { type: string; nn: number } | undefined;
+    expect(col).toEqual({ type: 'TEXT', nn: 1 });
+    const id = await seedMember(w.db, 1);
+    expect(() => w.db.raw.prepare("INSERT INTO brigade_state (member_id, paid, campaign_paid) VALUES (?, NULL, '{}')").run(id)).toThrow(/NOT NULL constraint failed: brigade_state\.paid/);
+  });
+
+  it('control: an empty and a good paid object still read as their band', async () => {
+    expect((await headFor(brigade({})))?.band).toBe(0);
+    expect((await headFor(brigade({ a: 6800 })))?.band).toBe(3);
   });
   it('is old enough: the seeded accounts are 10 days old', () => { expect(T0 - OLD).toBe(10 * 86_400_000); });
 });

@@ -1,9 +1,10 @@
 /**
  * GH-687 slice 1 (casual queue design section 3.3): the object's own SQLite. Rows are keyed by `memberHash`, never a raw member id,
  * and an ENTRY is never here: it lives in its socket's attachment. What is held:
- *   - `member`: the started count (a member leaves the newcomer pool at 5; the row stays at 5, see below) and the cooldown;
+ *   - `member`: the started count (a member leaves the newcomer pool at 5; the row stays at 5, see below), the cooldown and its rung
+ *     on the ladder (GH-2723);
  *   - `offer`: a minted room, by `offerId`, with the two member hashes by seat and `busy_until`. It IS `busy`: a member in an
- *     offer whose `busy_until` has not passed cannot queue. One row a pairing, written when the room is made;
+ *     offer whose `busy_until` has not passed cannot queue. One row a pairing, written in the step that tells both seats `matched` (GH-2234 N1: never before, so a restart mid-mint leaves none);
  *   - `nonce`: a spent requeue nonce, 10 minutes.
  * The sweep deletes what has expired and runs on the alarm.
  *
@@ -12,13 +13,14 @@
  * newcomer again. The row is kept at 5 and swept after `STARTED_KEEP_MS` without a new match (it holds a hash and a count).
  */
 import type { DurableStorageLike } from '../do-types';
+import { QUEUE_LIMITS } from './protocol';
 
 export const STARTED_KEEP_MS = 180 * 86_400_000;
-/** A cooldown row is forgiven after an hour without a new one. */
+/** A cooldown row, and its rung on the ladder, is forgiven an hour after the last penalty. */
 export const COOLDOWN_KEEP_MS = 3_600_000;
 
 const SCHEMA = [
-  'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, code TEXT NOT NULL, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, poll_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, outcome INTEGER NOT NULL DEFAULT 0, absent INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS nonce (n TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID',
 ];
@@ -41,6 +43,12 @@ export class QueueStore {
   private sql(query: string, ...b: unknown[]): Record<string, unknown>[] {
     if (!this.ready) {
       for (const s of SCHEMA) this.storage.sql.exec(s);
+      // GH-2723: a `member` table made before the ladder has no `rung`; its rows start at rung 0, which is what they were. A probe
+      // that reads no row finds out (no PRAGMA: not every SQLite front end returns its rows); only a table without the column is
+      // altered, and an ALTER that fails is thrown, never swallowed (the steward's reads of PR 2727).
+      try { this.storage.sql.exec('SELECT rung FROM member LIMIT 0'); } catch {
+        this.storage.sql.exec('ALTER TABLE member ADD COLUMN rung INTEGER NOT NULL DEFAULT 0');
+      }
       this.ready = true;
     }
     if (!/^SELECT/i.test(query)) this.dirty = true;
@@ -58,17 +66,36 @@ export class QueueStore {
     return typeof r?.cd_until === 'number' ? r.cd_until : 0;
   }
   /** The newcomer facts in ONE read: the started count and the cooldown. */
-  standing(h: string): { started: number; cooldownUntil: number } {
-    const r = this.sql('SELECT started, cd_until FROM member WHERE h = ?', h)[0];
-    return { started: typeof r?.started === 'number' ? r.started : 0, cooldownUntil: typeof r?.cd_until === 'number' ? r.cd_until : 0 };
+  standing(h: string): { started: number; cooldownUntil: number; at: number } {
+    const r = this.sql('SELECT started, cd_until, at FROM member WHERE h = ?', h)[0];
+    // `at`: when the row was last written (a cooldown, a started match or a dodge at found set it to now), 0 for no row.
+    return { started: typeof r?.started === 'number' ? r.started : 0, cooldownUntil: typeof r?.cd_until === 'number' ? r.cd_until : 0, at: typeof r?.at === 'number' ? r.at : 0 };
   }
   /** A match started: the count rises by one, saturating at `cap`. */
   addStarted(h: string, now: number, cap: number): void {
     this.sql('INSERT INTO member (h, started, at) VALUES (?, 1, ?) ON CONFLICT (h) DO UPDATE SET started = MIN(started + 1, ?), at = ?', h, now, cap, now);
   }
-  /** A decline, a lapse or a no-show: the member may not queue until `until`. */
-  setCooldown(h: string, until: number, now: number): void {
-    this.sql('INSERT INTO member (h, cd_until, at) VALUES (?, ?, ?) ON CONFLICT (h) DO UPDATE SET cd_until = ?, at = ?', h, until, now, until, now);
+  /** GH-2668: a member who went away holding an open offer (a close, a second socket's join, a `leave`). No cooldown: leaving at
+   *  `found` is not penalised (the design's ruled row). Only `at` moves to now, so a waiting token issued before it restores no wait
+   *  (section 3.1 (b)). The row is the one a decline writes, swept by the same rule: an hour after `at`, past any token's 10 minutes. */
+  voidWait(h: string, now: number): void {
+    this.sql('INSERT INTO member (h, at) VALUES (?, ?) ON CONFLICT (h) DO UPDATE SET at = ?', h, now, now);
+  }
+  /** A decline, a lapse, a no-show or a face-off leave: the member's NEXT rung of the ladder (1, 2, 4, 8, then 15 minutes, and 15
+   *  thereafter), or rung 1 again once an hour has passed since the last penalty, which is `cd_until` less its rung's length.
+   *  Returns the end of the cooldown: the member may not queue until then. One read and one write, both in the object's SQLite. */
+  setCooldown(h: string, now: number): number {
+    const ladder = QUEUE_LIMITS.cooldownLadderMs;
+    const top = ladder.length;
+    const r = this.sql('SELECT cd_until, rung FROM member WHERE h = ?', h)[0];
+    // A corrupt rung fails CLOSED: a non-integer or a negative one reads as none (the next is rung 1, never 0 ms), one above the top
+    // as the top.
+    const was = typeof r?.rung === 'number' && Number.isInteger(r.rung) && r.rung >= 0 ? Math.min(r.rung, top) : 0;
+    const last = was > 0 && typeof r?.cd_until === 'number' ? r.cd_until - (ladder[was - 1] ?? 0) : 0;
+    const rung = was === 0 || now - last >= COOLDOWN_KEEP_MS ? 1 : Math.min(was + 1, top);
+    const until = now + (ladder[rung - 1] ?? 60_000);
+    this.sql('INSERT INTO member (h, cd_until, at, rung) VALUES (?, ?, ?, ?) ON CONFLICT (h) DO UPDATE SET cd_until = ?, at = ?, rung = ?', h, until, now, rung, until, now, rung);
+    return until;
   }
 
   /** Whether the member is in a live public room. */
@@ -87,10 +114,6 @@ export class QueueStore {
   busyOffer(h: string, now: number): OfferRow | null {
     return this.rowOf(this.sql('SELECT * FROM offer WHERE (s0 = ? OR s1 = ?) AND busy_until > ? ORDER BY busy_until DESC LIMIT 1', h, h, now)[0]);
   }
-  /** The mint's collision moved the room to another code. */
-  setCode(id: string, code: string): void { this.sql('UPDATE offer SET code = ? WHERE id = ?', code, id); }
-  /** No room came of the offer (or nobody was told of it): the row goes. */
-  deleteOffer(id: string): void { this.sql('DELETE FROM offer WHERE id = ?', id); }
   /** Offers whose post-mint check is due, at most `limit`, and whether there are more. */
   dueOffers(now: number, limit: number): { due: OfferRow[]; more: boolean } {
     const rows = this.sql('SELECT * FROM offer WHERE poll_at > 0 AND poll_at <= ? ORDER BY poll_at LIMIT ?', now, limit + 1);
@@ -120,13 +143,18 @@ export class QueueStore {
     if (!claimed && over) this.endOffer(id, now, keepMs);
     return claimed;
   }
-  /** The member `h` last shared a room with, and how it ended, while that row is kept. */
-  lastRoom(h: string, now: number): { id: string; opponent: string; outcome: number; mineAbsent: boolean } | null {
+  /** The member `h` last shared a room with, and how it ended, while that row is kept. `'unreadable'` when that row is there but
+   *  does not read back (GH-2715): it is still a room the member shared, so no token may restore a wait past it (a waiting token
+   *  needs NO room; a matched one needs this room's outcome, which cannot be read). Null only when there is no row. */
+  lastRoom(h: string, now: number): { id: string; opponent: string; outcome: number; mineAbsent: boolean } | 'unreadable' | null {
     const r = this.sql('SELECT id, s0, s1, outcome, absent FROM offer WHERE (s0 = ? OR s1 = ?) AND keep_until > ? ORDER BY keep_until DESC LIMIT 1', h, h, now)[0];
-    if (r === undefined || typeof r.id !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string' || typeof r.outcome !== 'number' || typeof r.absent !== 'number') return null;
+    if (r === undefined) return null;
+    if (typeof r.id !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string' || typeof r.outcome !== 'number' || typeof r.absent !== 'number') return 'unreadable';
     const seat = r.s0 === h ? 0 : 1;
     return { id: r.id, opponent: r.s0 === h ? r.s1 : r.s0, outcome: r.outcome, mineAbsent: (r.absent & (1 << seat)) !== 0 };
   }
+  /** Whether a requeue nonce is already spent (a read; the spend itself comes after the join's last await). */
+  nonceSpent(n: string): boolean { return this.sql('SELECT 1 AS x FROM nonce WHERE n = ?', n).length > 0; }
   /** Spends a requeue nonce; false when it was spent already. */
   spendNonce(n: string, until: number): boolean {
     return this.sql('INSERT INTO nonce (n, until) VALUES (?, ?) ON CONFLICT (n) DO NOTHING RETURNING n', n, until).length > 0;

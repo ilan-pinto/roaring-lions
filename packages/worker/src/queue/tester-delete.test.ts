@@ -2,7 +2,8 @@
 // map (the cron's budget test pins 49 of 50, so a table there would make 50). With foreign keys OFF only the trigger does it.
 import { describe, expect, it } from 'vitest';
 import { deleteStatements, MEMBER_TABLES } from '../account/tables';
-import { accountHarness, seedFullMember } from '../account/test-kit';
+import { ACCOUNTS_MIGRATIONS, accountHarness, seedFullMember } from '../account/test-kit';
+import { openTestD1 } from '../test-d1';
 
 describe('queue_tester and the member delete', () => {
   it.each([false, true])('the delete leaves no tester row, and clears added_by, with foreign keys %s', async (foreignKeys) => {
@@ -20,5 +21,19 @@ describe('queue_tester and the member delete', () => {
   it('is not in the delete map: the map\'s length is what the cron budget pinned', () => {
     expect(MEMBER_TABLES.map((t) => t.table)).not.toContain('queue_tester');
     expect(deleteStatements().length).toBe(19);   // a literal: delete.test.ts pins the same 19
+  });
+});
+
+// GH-2234 F15: the trigger is what clears the row when foreign keys are off, and a later migration that REBUILDS `member` (a new table
+// renamed over the old) drops every trigger on it without a word. So the check reads the schema after ALL the accounts migrations ran.
+describe('the queue_tester_member_gone trigger survives every accounts migration', () => {
+  it('exists on `member`, AFTER DELETE, and clears both the row and added_by', () => {
+    const db = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+    const rows = (db.raw.prepare("SELECT tbl_name, sql FROM sqlite_master WHERE type = 'trigger' AND name = 'queue_tester_member_gone'").all() as { tbl_name: string; sql: string }[]);
+    expect(rows, 'the trigger is gone: a migration rebuilt `member`, or 0008 lost it').toHaveLength(1);
+    expect(rows[0]?.tbl_name).toBe('member');
+    expect(rows[0]?.sql).toMatch(/AFTER DELETE ON member/);
+    expect(rows[0]?.sql).toMatch(/DELETE FROM queue_tester WHERE member_id = OLD\.id/);
+    expect(rows[0]?.sql).toMatch(/UPDATE queue_tester SET added_by = NULL WHERE added_by = OLD\.id/);
   });
 });

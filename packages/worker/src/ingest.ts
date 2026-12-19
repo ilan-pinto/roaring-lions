@@ -2,6 +2,7 @@ import { isTelemetryEvent, type TelemetryEvent } from '@lions/data/telemetry';
 import type { D1Like, D1Stmt, Env } from './d1';
 import { bump, ipKey, ipSecret } from './rate-day';
 import { readCapped } from './read-capped';
+import { errorSummary } from './match/error-summary';
 
 const MAX_BODY = 64 * 1024;
 const MAX_EVENTS = 50;
@@ -127,7 +128,7 @@ class Steps {
     const [first] = this.failed;
     if (first === undefined) return;
     if (this.failed.length === 1) throw first.err;
-    const named = this.failed.map(({ name, err }) => `${name}: ${err instanceof Error ? err.message : String(err)}`);
+    const named = this.failed.map(({ name, err }) => `${name}: ${errorSummary(err)}`);
     throw new AggregateError(
       this.failed.map(({ err }) => err),
       `${this.purge}: ${this.failed.length} steps failed -- ${named.join('; ')}`,

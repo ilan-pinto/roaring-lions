@@ -130,7 +130,8 @@ jobs:
       - run: python3 tools/test_commercial_asset_cut.py
       # GH-2449: the art exporters read their git-ignored .blend sources from
       # RL_BLEND_SOURCE_ROOT (else this checkout), never a home directory; the
-      # test also scans every tracked tools/**/*.py for a home-path literal.
+      # test also scans every tracked tools/**/*.py for a home-path literal,
+      # and (GH-2470) for an art/blend path built without the helper.
       - run: python3 tools/test_blend_source_root.py
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
@@ -1181,13 +1182,15 @@ jobs:
       # path) into the capture directory, so the `ui-shots` zip is browsable once unzipped, and prints a count table into this run's summary. The copy
       # uploaded below with `archive: false` is a single file GitHub opens in the browser straight from the run page, with no download; its full-size
       # links point at nothing (the originals are only in the zip), and the page says so. Report-only like the walk it indexes: it writes a page even
-      # when the walk wrote nothing, and a PNG it cannot decode becomes a placeholder tile.
+      # when the walk wrote nothing, and a PNG it cannot decode becomes a placeholder tile. GH-2684: `--screens` adds the English walk counted against
+      # tools/ci/ui-shot-screens.json, every shell screen and its missing captures, to the summary. A REPORT, never a failing step (this job is
+      # report-only and off PRs, GH-2546); the gate that every router screen is in that list is tools/src/ui-review/shot-screens.test.ts, on every PR.
       - name: Index the shell captures (report-only)
         if: always()
         continue-on-error: true
         timeout-minutes: 5
         run: |
-          node tools/ci/ui-shots-index.mjs ui-shots-output --out=ui-shots-output/index.html --summary >> "$GITHUB_STEP_SUMMARY"
+          node tools/ci/ui-shots-index.mjs ui-shots-output --out=ui-shots-output/index.html --summary --screens=tools/ci/ui-shot-screens.json >> "$GITHUB_STEP_SUMMARY"
           cp ui-shots-output/index.html ui-shots-index.html
       - name: Upload the contact sheet (opens in the browser)
         if: always()
@@ -1892,6 +1895,14 @@ jobs:
               - '!packages/worker/**'
               - '!data/release-notes/next.json'
               - '!data/release-notes/next.d/**'
+      # GH-2570 (item 3): when both steps above skip on a pull request of 3,000 files or more, say so, or the run shows two
+      # skipped steps and every scoped job running with no reason given. Its `if` is the exact complement of theirs on a pull
+      # request (tools/src/ci/changes-file-list.test.ts); it reads no file and checks nothing out.
+      - id: cut
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files >= 3000
+        env:
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+        run: echo "::notice title=changes::this pull request changes ${CHANGED} files, and at 3,000 or more GitHub's file list may be cut, so nothing is classified and every scoped job runs"
 
   # The matrix stays static, so the three checks keep the same three names on
   # every run and none can sit pending. A macOS or Windows leg that a PR does

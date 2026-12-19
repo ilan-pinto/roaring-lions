@@ -450,3 +450,53 @@ describe('NetChat quick chat', () => {
     expect(sendQuick).not.toHaveBeenCalled();
   });
 });
+
+// GH-2719 (GH-1417 S4): the room says chat is closed. One line says so; no input, no quick chat, no mute.
+describe('NetChat when the room closes chat', () => {
+  function mountClosed(opts?: { docked?: boolean }, settingOn = true) {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const inbox = new ChatInbox(() => settingOn);
+    const deps: ChatDeps = { send: vi.fn(), sendQuick: vi.fn(), nameOf: (seat) => NAMES[seat], inbox, peer: 1 };
+    inbox.setRoomClosed(true);
+    const chat = new NetChat(parent, deps, opts);
+    const q = <T extends HTMLElement>(sel: string): T => parent.querySelector<T>(sel)!;
+    return { parent, inbox, chat, q };
+  }
+
+  it('the lobby\'s docked chat draws the one closed line, and hides the input, the quick-chat menu and the mute button', () => {
+    const { q } = mountClosed({ docked: true });
+    expect(q('.rl-chat__off').hidden).toBe(false);
+    expect(q('.rl-chat__off').textContent).toBe('Chat is switched off for now.');
+    const entry = q('.rl-chat__entry');
+    expect(entry.hidden).toBe(true);
+    // the three controls all live in the entry row
+    for (const sel of ['.rl-chat__input', '.rl-chat__quick', '.rl-chat__mute']) expect(entry.contains(q(sel)), sel).toBe(true);
+    expect(q('.rl-chat__log').hidden).toBe(true);
+  });
+
+  it('the match chat\'s open() shows nothing while closed, and the setting-off line is not the one drawn', () => {
+    const { q, chat } = mountClosed({}, false);
+    chat.open();
+    expect(q('.rl-chat__entry').hidden).toBe(true);
+    expect(chat.isOpen).toBe(false);
+    expect(q('.rl-chat__off').textContent).toBe('Chat is switched off for now.');
+  });
+
+  it('a reopen from the room brings the input back in the lobby, and a later close takes it away again', () => {
+    const { q, inbox } = mountClosed({ docked: true });
+    inbox.setRoomClosed(false);
+    expect(q('.rl-chat__entry').hidden).toBe(false);
+    expect(q('.rl-chat__off').hidden).toBe(true);
+    inbox.setRoomClosed(true);
+    expect(q('.rl-chat__entry').hidden).toBe(true);
+    expect(q('.rl-chat__off').hidden).toBe(false);
+  });
+
+  it('with the room open, the setting-off line is still the Settings one (control)', () => {
+    const parent = document.createElement('div');
+    const inbox = new ChatInbox(() => false);
+    new NetChat(parent, { send: vi.fn(), nameOf: (seat) => NAMES[seat], inbox, peer: 1 }, { docked: true });
+    expect(parent.querySelector('.rl-chat__off')!.textContent).toBe('Chat is off. Turn it on in Settings.');
+  });
+});

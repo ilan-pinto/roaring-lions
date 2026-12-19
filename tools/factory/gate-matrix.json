@@ -36,6 +36,12 @@
       "where": "any",
       "colocated": true
     },
+    "tests:readers": {
+      "cmd": "npx vitest run",
+      "cost": 16,
+      "where": "any",
+      "readers": true
+    },
     "typecheck": {
       "cmd": "pnpm typecheck",
       "cost": 40,
@@ -269,6 +275,13 @@
         "agent-files"
       ],
       "why": "the stale-agent check names skills"
+    },
+    {
+      "glob": "**",
+      "gates": [
+        "tests:readers"
+      ],
+      "why": "GH-2747: a test that reads a file by path (readme_claims.test.ts reads README.md) is a gate on that file; tools/factory/file-readers.mjs finds those tests from their source. Code paths are skipped: they run lint, typecheck and their colocated test, and verify prints how many readers it left to CI"
     }
   ],
   "skills": [

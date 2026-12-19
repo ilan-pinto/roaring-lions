@@ -24,7 +24,7 @@ export interface WranglerCfg {
   kv_namespaces?: { binding: string }[];
   vars?: Record<string, string>;
   observability?: unknown;
-  ratelimits?: { name: string; simple?: { limit: number; period: number } }[];
+  ratelimits?: { name: string; namespace_id?: string; simple?: { limit: number; period: number } }[];
 }
 
 /** Strip // and block comments outside strings and trailing commas, then parse (the wrangler-pin reader). */

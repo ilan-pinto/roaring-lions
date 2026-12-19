@@ -298,7 +298,7 @@ describe('GH-2487: a failed step of a purge no longer skips the deletes after it
     const err = await purgeEvents(failing, NOW).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(AggregateError);
     expect((err as AggregateError).errors).toEqual([first, second]);
-    expect((err as Error).message).toBe('purgeEvents: 2 steps failed -- batch slices: event_batch first; legacy delete: events second');
+    expect((err as Error).message).toBe('purgeEvents: 2 steps failed -- batch slices: Error: event_batch first; legacy delete: Error: events second');
   });
 
   it('when all three player steps fail, the AggregateError carries all three, and one failing step still rejects with its own error', async () => {
@@ -315,7 +315,7 @@ describe('GH-2487: a failed step of a purge no longer skips the deletes after it
     };
     const err = await purgePlayers(failing, NOW).then(() => null, (e: unknown) => e);
     expect((err as AggregateError).errors).toEqual(errs);
-    expect((err as Error).message).toBe('purgePlayers: 3 steps failed -- heal: heal; retention slices: slice; orphan delete: orphans');
+    expect((err as Error).message).toBe('purgePlayers: 3 steps failed -- heal: Error: heal; retention slices: Error: slice; orphan delete: Error: orphans');
     const one = new Error('only the heal');
     const alone = await purgePlayers(batchFails(setup().db, 1, one), NOW).then(() => null, (e: unknown) => e);
     expect(alone).toBe(one);
