@@ -219,6 +219,10 @@ describe('README: what is and is not in the build', () => {
     const levels = json<{ levels: { id: string; label_key: string }[] }>('data/computer/levels.json').levels;
     expect(levels.map((l) => en[l.label_key]).join(', ')).toBe('Easy, Medium, Hard');
   });
+  it('the units picture is a KDF task force, not a free play one (GH-2746: free play left the menu, GH-2751)', () => {
+    expect(README).toContain('![A KDF task force: two Lavi tanks, two Namers, an Eitan, the D9,');
+    expect(README).not.toContain('The free play task force');
+  });
   it('walks the Skirmish screen in its own words (GH-2749): the side labels and the Start button are the catalogue\'s', () => {
     const en = json<Record<string, string>>('packages/app/src/i18n/en.json');
     expect(README).toContain('your side (*KDF* or *Sarim* on the three maps that offer that match, or *Mirror*, not yet offered on The Long Crest)');

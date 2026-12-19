@@ -89,7 +89,7 @@ The war opens with *First Light* in Beit Sahwan. Bir Tarsha opens after Deir Amu
 
 ## Units
 
-![The free play task force: two Lavi tanks, two Namers, an Eitan, the D9, a jeep, a Peten gunship, infantry, an AT team, a mortar team and a recon drone](docs/screenshots/units.png)
+![A KDF task force: two Lavi tanks, two Namers, an Eitan, the D9, a jeep, a Peten gunship, infantry, an AT team, a mortar team and a recon drone](docs/screenshots/units.png)
 
 ### KDF (the player's brigade)
 
