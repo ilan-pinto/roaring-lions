@@ -215,6 +215,9 @@ jobs:
         if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
         timeout-minutes: 12
         run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and `apt-get update`
+          # exits 100 on it. The mirror switch below cannot help (that source is not on the mirror list), so it is moved aside first.
+          bash tools/ci/apt-drop-microsoft.sh
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60"
           MIRROR_LIST="${RL_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
           NEXT_MIRRORS=(http://archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/)
@@ -276,6 +279,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -791,6 +797,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -946,6 +955,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium firefox webkit && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1032,6 +1044,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1141,6 +1156,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1321,6 +1339,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1473,6 +1494,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1618,6 +1642,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1720,12 +1747,14 @@ jobs:
               - 'docs/ASSET_PROVENANCE.md'
               - '.github/workflows/ci.yml'
               - 'tools/ci/requirements-ci.txt'
+              - 'tools/ci/apt-drop-microsoft.sh'
             heldout:
               - 'docs/campaign/special_units/**'
               - 'docs/campaign/staged_maps/**'
               - 'docs/ASSET_PROVENANCE.md'
               - '.github/workflows/ci.yml'
               - 'tools/ci/requirements-ci.txt'
+              - 'tools/ci/apt-drop-microsoft.sh'
               - 'packages/*/package.json'
               - 'packages/*/tsconfig*.json'
               - 'tools/package.json'
@@ -1755,6 +1784,7 @@ jobs:
               - 'docs/ASSET_PROVENANCE.md'
               - '.github/workflows/ci.yml'
               - 'tools/ci/requirements-ci.txt'
+              - 'tools/ci/apt-drop-microsoft.sh'
               - 'packages/*/package.json'
               - 'packages/*/tsconfig*.json'
               - 'tools/package.json'
@@ -1786,6 +1816,7 @@ jobs:
               - 'docs/ASSET_PROVENANCE.md'
               - '.github/workflows/ci.yml'
               - 'tools/ci/requirements-ci.txt'
+              - 'tools/ci/apt-drop-microsoft.sh'
               - 'packages/*/package.json'
               - 'packages/*/tsconfig*.json'
               - 'tools/package.json'
