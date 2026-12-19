@@ -293,14 +293,25 @@ describe('the `any` family is the lint\'s: no-explicit-any is an error in the Wo
   });
   it('the resolved config for a Worker source file has @typescript-eslint/no-explicit-any at error', async () => {
     const eslint = new ESLint({ cwd: join(SRC, '../../..') });
-    for (const file of ['index.ts', 'queue/upgrade.ts', 'match/routes.ts']) {
+    // One source from the top and from each folder: a later config block scoped to a folder (`account/**`) is read too.
+    const sources = parsed().fileNames.filter((f) => !f.endsWith('.test.ts')).map((f) => relative(SRC, f));
+    const folders = [...new Set(sources.map((f) => (f.includes('/') ? f.slice(0, f.indexOf('/')) : '.')))].sort();
+    expect(folders).toEqual(['.', 'account', 'admin', 'match', 'queue', 'ranked']);
+    for (const folder of folders) {
+      const file = sources.find((f) => (folder === '.' ? !f.includes('/') : f.startsWith(`${folder}/`))) ?? '';
       const config = (await eslint.calculateConfigForFile(join(SRC, file))) as { rules?: Record<string, unknown> };
       const rule = config.rules?.['@typescript-eslint/no-explicit-any'];
       expect(Array.isArray(rule) ? rule[0] : rule, file).toBe(2);
     }
   });
+  /** A directive naming the rule, or naming NO rule (a bare `eslint-disable` turns every rule off, this one included). */
+  const DISABLES_ANY = /eslint-disable(?:-next-line|-line)?(?:[ \t]*(?:\*\/|$|--)|[^\n]*no-explicit-any)/m;
+  it('the directive pattern: a named or a bare disable is one, a disable of another rule is not', () => {
+    expect(['// eslint-disable-next-line @typescript-eslint/no-explicit-any', '/* eslint-disable */', '// eslint-disable-next-line', '// eslint-disable-line -- why', '/* eslint-disable-next-line */'].map((t) => DISABLES_ANY.test(t))).toEqual([true, true, true, true, true]);
+    expect(DISABLES_ANY.test('// eslint-disable-next-line no-control-regex -- stripping control characters is the point')).toBe(false);
+  });
   it('no Worker source disables it inline', () => {
-    const disabled = parsed().fileNames.filter((f) => !f.endsWith('.test.ts') && /eslint-disable[^\n]*no-explicit-any/.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f));
+    const disabled = parsed().fileNames.filter((f) => !f.endsWith('.test.ts') && DISABLES_ANY.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f));
     expect(disabled).toEqual([]);
   });
 });
