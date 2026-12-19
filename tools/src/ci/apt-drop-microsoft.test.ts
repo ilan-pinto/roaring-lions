@@ -6,11 +6,12 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { job, jobIds, scopeRuns, steps } from './ci-yml';
 
-const SCRIPT = new URL('../../../tools/ci/apt-drop-microsoft.sh', import.meta.url).pathname;
-const WORKFLOWS = new URL('../../../.github/workflows/', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../../tools/ci/apt-drop-microsoft.sh', import.meta.url));
+const WORKFLOWS = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url));
 
 // Literal fixtures, shaped like the ubuntu-26.04 image's own files.
 const UBUNTU_SOURCES = [

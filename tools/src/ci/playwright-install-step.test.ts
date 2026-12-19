@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CI_YML, jobIds, job, steps } from './ci-yml';
 
@@ -35,7 +36,7 @@ const INSTALLS = jobIds().flatMap((id) =>
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-const REPO = new URL('../../../', import.meta.url).pathname;
+const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const MS_LIST = 'deb [arch=amd64,armhf,arm64] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n';
 const UBUNTU_LIST = 'deb http://azure.archive.ubuntu.com/ubuntu resolute main\n';
 
