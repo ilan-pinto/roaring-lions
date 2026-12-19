@@ -516,7 +516,8 @@ const FACING_ARCS: readonly FacingArc[] = ['front', 'side', 'rear'];
 
 /** Weapons built to kill armour: the kinetic gun plus the shaped-charge
  *  family. They spend their shots on a hurtable armed vehicle before a soft
- *  or unarmed target at similar range (ANTI_ARMOR_SOFT_RANK_SQ). */
+ *  target, or a firepower-killed armed hull, at similar range
+ *  (ANTI_ARMOR_SOFT_RANK_SQ). An unarmed hard hull is not down-ranked (GH-2750). */
 const ANTI_ARMOR_MASK = (1 << WEAPON_CLASS.apfsds) | SHAPED_MASK;
 
 /**
@@ -8622,13 +8623,17 @@ export class Sim {
         }
         if (structInReach === 1) continue;
       }
-      // Nearest first — except that an anti-armour weapon counts a soft or
-      // unarmed target as further off than it is, so a Spike spends its
-      // missile on the tank and not the rifle squad beside it.
+      // Nearest first — except that an anti-armour weapon counts a soft
+      // target, or an armed hull whose firepower is killed, as further off
+      // than it is, so a Spike spends its missile on the tank and not the
+      // rifle squad beside it. GH-2750 (the lead, option A, 18 Dec): an
+      // unarmed HARD hull (the D9) is ranked at its plain distance. It never
+      // had firepower to lose, so a firepower_kill component does not re-rank
+      // it either.
       let rank = dSq;
       if (antiArmor && hurts) {
         const tType = this.unitTypes[this.typeIdx[t]];
-        if (tType.isSoft || tType.weapons.length === 0 || this.firepowerKilled[t] === 1) {
+        if (tType.isSoft || (this.firepowerKilled[t] === 1 && tType.weapons.length > 0)) {
           rank = dSq * ANTI_ARMOR_SOFT_RANK_SQ;
         }
       }
