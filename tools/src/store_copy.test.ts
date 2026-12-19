@@ -87,10 +87,6 @@ const MISSION_WORDS: Record<Lang, { noun: string; words: Record<number, string> 
 /** What the repository says. */
 const jsonFiles = (dir: string): string[] => readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.json'));
 const missionFiles = jsonFiles('data/missions');
-const mapFiles = jsonFiles('data/maps');
-/** Free Play's picker hides these cards (packages/app/src/ui/menu.ts, `UNLISTED_MAP_IDS`); a store reader counts the picker. */
-const UNLISTED = [...(/UNLISTED_MAP_IDS[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(readFileSync(join(ROOT, 'packages/app/src/ui/menu.ts'), 'utf8'))?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
-const FREE_PLAY_MAPS = mapFiles.length - UNLISTED.length;
 
 /** The Kedem towns and regions, read from the data so the list cannot go stale: the town part of each mission name and each region name. */
 const NOT_PLACES = new Set(['Working Up', 'Tutorial Ground', 'Tile Study']);
@@ -131,6 +127,8 @@ const skirmishShips = (menuSrc: string): boolean => menuSrc.includes(SKIRMISH_EN
 const unbacked = (menuSrc: string): string[] => [
   'co-op', 'coop', 'co-operative', 'cooperative', 'kooperativ', 'cooperatif', 'cooperativo',
   ...(skirmishShips(menuSrc) ? [] : SKIRMISH),
+  // GH-2746: free play left the main menu (GH-2751; a DEV build only), so the copy cannot offer it in any language.
+  'free play', 'free-play', 'freies spiel', 'freien spiel', 'partie libre', 'parties libres', 'partida libre', 'partidas libres',
   'ranked', 'leaderboard', 'achievement', 'steam deck', 'controller', 'gamepad', 'ray tracing', 'pay to win', 'pay-to-win', 'loot box', 'webgpu',
 ];
 const MENU_SRC = readFileSync(join(ROOT, 'packages/app/src/ui/menu.ts'), 'utf8');
@@ -201,13 +199,12 @@ describe('the store page copy (data/store)', () => {
         expect(section(l, 'About this game')).toContain(`**${BUY_ONCE[l]}.**`);
         expect(section(l, 'Key features')).toMatch(new RegExp(`^- ${BUY_ONCE[l]}, `, 'm'));
       });
-      it('states the repository\'s own numbers: the missions, the Free Play maps and the unit types', () => {
+      it('states the repository\'s own numbers: the missions and the unit types (the Free Play map count went with free play, GH-2746)', () => {
         const about = section(l, 'About this game');
         const { noun, words } = MISSION_WORDS[l];
         const word = words[missionFiles.length];
         expect(word, `add the word for ${missionFiles.length} missions to MISSION_WORDS (${l}), and move the copy and README E4 with it`).toBeDefined();
         expect(about).toContain(`${word} ${noun}`);
-        for (const where of [about, section(l, 'Key features')]) expect(where, `${FREE_PLAY_MAPS} free-play maps`).toMatch(new RegExp(`\\b${FREE_PLAY_MAPS}\\b`));
         expect(section(l, 'Key features')).toMatch(/\b40\b/);
       });
       it('has the same shape as the English: the same bullets, bold headings and list items', () => {
@@ -217,12 +214,6 @@ describe('the store page copy (data/store)', () => {
       });
     });
   }
-  it('Free Play hides exactly the unlisted maps, and the count is what a picker shows (the guard reads menu.ts)', () => {
-    expect(UNLISTED.length).toBeGreaterThan(0);
-    for (const id of UNLISTED) expect(mapFiles, id).toContain(`${id}.json`);
-    expect(FREE_PLAY_MAPS).toBeGreaterThan(0);
-    expect(FREE_PLAY_MAPS).toBeLessThan(mapFiles.length);
-  });
   it('the unit-type claim ("more than 40") is true: the unit files minus civilians and the wounded', () => {
     const files = readdirSync(join(ROOT, 'data', 'units'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.json'));
     const ids = files.map((f) => (JSON.parse(readFileSync(join(ROOT, 'data', 'units', f), 'utf8')) as { id?: string }).id).filter((x): x is string => typeof x === 'string');
