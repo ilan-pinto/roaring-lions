@@ -278,3 +278,89 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
     output. A mission where neither side holds a carrier near a route about doubles the trail cost.
   - **Unmeasured:** more routes (cost is linear in routes; `sim-scaling.ts --stress-routes` pads to 16),
     and a force spread over the map rather than parked in rings.
+
+<!-- GH-2766 (19 Dec 2026), the bigger-maps spike (GH-161) -->
+
+- **A 64x64 map at 300 units: the sim, measured (GH-2766, 19 Dec 2026), a measurement, not a rule.**
+  - **Go or no-go, for the lead: GO for the sim at 64x64, on one condition.** The steady tick grows by 0-11%.
+    Building a flow field grows by 1.6-1.7x, against 1.78x the tiles. That shows in the tick after a big group
+    order. A 240-unit box-select move's order tick read 20 ms on 48x48 and 28 ms on 64x64 at quiet load, and up to
+    25 and 34 ms under load.
+    - A goal for every unit is the upper bound: 20 and 31 ms quiet, and up to 43 ms at 64x64 across six runs. That
+      is 87% of the 50 ms budget, in one tick, on an M5 Pro.
+    - The same order already costs half the budget at 48x48, so this is today's debt made about 1.4x larger, not a
+      new one.
+    - **The condition:** before 300-unit 64x64 missions ship, one order's field builds want spreading over ticks,
+      or sharing between the slots of one order. That needs its own slice.
+  - **The map.** It is never shipped. `tools/src/perf/map64-spike-map.ts` builds it in memory from `three-units.ts`'s
+    `MAP_ID` (`beit_sahwan_outskirts`) by mirror extension.
+    - The base stands whole at (0,0), and the 16 new rows and columns are its last 16 reflected about its edge.
+    - The terrain mix holds: 96 of 2,304 tiles blocked (4.2%), against 165 of 4,096 (4.0%).
+    - It has 7 -> 14 structures; a house cut by the seam reflects into one wider house.
+    - It keeps the base's 4 tunnel routes, unmoved.
+    - Both forces spawn around the centre, at the same offsets on both maps (`computeAnchors`). On 64x64 that is
+      inside the base's own quarter.
+    - Nothing in `data/maps/` changed.
+  - **The tool.** `npx tsx src/perf/map64-spike.ts --target=300 --runs=5 --ticks=100 --warmup=5`, run in `tools/`.
+    - It uses `three-units.ts`'s roster, spawner, anchors and seed on both maps, with the map's tunnels registered as
+      `sim-scaling.ts` does.
+    - Every world is fresh: spawn 300, 5 warmup ticks, the orders, one order tick, then 100 timed ticks.
+    - It runs one discarded warm world per row, then the two maps' 5 runs interleaved ABBA. The table gives medians.
+    - It prints the capture conditions first. It then refuses, with exit 1 and no table, unless the spike world
+      parses to 64x64 and the base world to 48x48. This is the red-first acceptance, falsified in the commits by
+      shrinking `SPIKE_SIZE` to 48 and running it.
+  - **The scenes.**
+    - **parked**: no orders.
+    - **converge**: every ground unit to one point, `exact`. That is a field a domain.
+    - **group**: each side's ground units, one plain move each: KDF to 80% of the width, Sarim to 20%. Slots give
+      each unit a goal of its own, so it is about a field a unit. This is a box-select and a right-click.
+    - **scatter**: a goal a unit, spread over the open tiles. It is the order tick's upper bound.
+  - **The machine.** Apple M5 Pro (18 cores), Node 26.13.1, CPU only.
+    - The code is commit f67ac2c44; the only uncommitted change was this note.
+    - Load average was 2.9-3.1 at 1 min, from other sessions on the same machine.
+    - Two runs; where they differ, a cell gives both. "Builds" counts `FlowField.compute` calls, in the order tick
+      alone, and over the order tick plus the 100 ticks after.
+
+  | scene | map | living | order tick ms | builds in it | its build ms | tick avg / p95 / max ms | builds, all ticks | µs a build | pool (fields) | pool KiB |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | parked | 48x48 | 302 | 2.16 | 0 | 0 | 1.83-1.84 / 2.21-2.22 / 2.34 | 5 | 64-65 | 19 | 214 |
+  | parked | 64x64 | 300 | 2.15 | 2 | 0.21 | 1.96-1.97 / 2.18-2.19 / 2.68-2.71 | 2 | 105-106 | 15 | 300 |
+  | converge | 48x48 | 302 | 4.16 | 1 | 0.07 | 2.86 / 4.06-4.11 / 4.18-4.23 | 8 | 62-63 | 22 | 248 |
+  | converge | 64x64 | 300 | 4.12-4.15 | 3 | 0.33 | 2.64-2.66 / 3.07-3.15 / 3.88-3.91 | 5 | 106-107 | 18 | 360 |
+  | group | 48x48 | 302 | 19.9-20.2 | 235 | 15.2-15.4 | 3.16-3.17 / 4.37-4.39 / 4.50 | 251 | 65 | 242 | 2,723 |
+  | group | 64x64 | 300 | 27.7 | 211 | 22.8-22.9 | 3.40-3.41 / 4.44-4.47 / 8.99-9.11 | 227 | 108-109 | 219 | 4,380 |
+  | scatter | 48x48 | 302 | 20.3-20.4 | 243 | 15.7 | 2.91-2.94 / 4.31-4.38 / 4.57-4.60 | 253 | 64-65 | 251 | 2,824 |
+  | scatter | 64x64 | 300 | 31.1-31.3 | 244 | 26.9-27.1 | 3.01 / 4.19-4.20 / 14.39-14.42 | 253 | 110-111 | 250 | 5,000 |
+
+  - **The steady tick grows a little.** The force spawns in the same place on both maps, so this measures the map's
+    size and not a spread force.
+    - Parked goes 1.83 -> 1.97 ms (+7%), and after a group move 3.16 -> 3.41 ms (+8%).
+    - Converging it reads 2.86 -> 2.65 ms, lower; why was not looked into.
+    - Four earlier runs at load 8.6-10.5 read the same shape: +6-11% parked and after a group move.
+  - **A field build grows with the tiles.** It costs 62-65 µs on 48x48 and 105-111 µs on 64x64, so 1.6-1.7x for
+    1.78x the tiles (`FlowField.compute` is Dial's algorithm over every tile, GH-913 L1).
+    - A field holds 5 bytes a tile: 11.25 KiB at 48x48 and 20 KiB at 64x64.
+  - **The order tick is where it shows.** In the order tick, a 240-unit group order builds 211-235 fields and a goal
+    a unit builds 243-244, and the builds are three quarters or more of that tick.
+    - Four earlier runs on this machine, at load 8.6-10.5 (commits d71e9a586 and f8695170f, the same sim), read:
+      - scatter, all four: 24-27 ms on 48x48 and 37.5-43.3 ms on 64x64;
+      - group, the two that had the scene: 23.4-24.9 ms and 33.4-34.4 ms.
+    - The run-to-run spread is wider than load alone explains. The slowest scatter readings were not taken at the
+      highest load, so quote the range.
+    - The ratio between the maps holds at 1.4-1.6 in every run.
+  - **The pool passes the 128 cap and stays there.** A field issued this tick is never evicted, so one big order
+    pushes the pool to 219-251 fields.
+    - `fields` never shrinks, so that is the permanent watermark: about 2.7 MiB on 48x48 and 4.3-4.9 MiB on 64x64.
+    - That is memory, not time: a later order reuses those fields.
+  - **The 64x64 max ticks (9-11 ms after a group move, 14-17 ms after a scatter) are not in the builds columns.**
+    - A diagnostic run of the scatter scene (not committed) put its max at the 14th tick after the order:
+      `recomputeFields` took 17.7 ms inside `stepDemolition`. A structure changed while 250 fields were live, and
+      the followed fields were REPAIRED (`FlowField.repair`, GH-913 L2), not built. The 64x64 scatter's build count
+      equals 48x48's.
+    - The 48x48 world had no tick over 8 ms after the order tick in the same diagnostic.
+    - Whether the group scene's max has the same cause was not checked. Neither was the like-for-like size scaling
+      of a repair.
+  - **Unmeasured:** frame time on hardware (no Metal run was made for this spike); the draw-call census on the
+    spike map (`backend-curve-gate.ts --only=census --map64`, report-only, built in this PR); a real mission's
+    layout at 64x64 (the scratch map is the base reflected); a force spread over the whole map; and a human
+    player's order rate.
