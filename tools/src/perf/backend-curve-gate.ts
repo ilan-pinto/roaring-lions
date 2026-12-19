@@ -382,6 +382,8 @@ async function main(): Promise<number> {
     port,
     only: [...only],
     gpuArm: args.gpu,
+    // GH-2766: only a --map64 run carries the key, so a gate run's JSON is unchanged and a spike run's says what it is.
+    ...(args.map64 ? { map64: true, map: '64x64 spike (map64-spike-map.ts), never shipped' } : {}),
     runs: [] as PageRun[],
   };
   const write = (): void => {

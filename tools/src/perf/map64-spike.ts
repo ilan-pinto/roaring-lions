@@ -33,7 +33,7 @@ import type { MapJson, ParsedMap } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { MAP_ID, buildWorld, computeAnchors, createSpawner, livingCount, spawnUpTo, summarize, type SampleStats } from './three-units';
 import { orderConverge } from './sim-scaling';
-import { refuseUnlessSpikeSize, scratchMap64 } from './map64-spike-map';
+import { refuseUnlessBaseline, refuseUnlessSpikeSize, scratchMap64 } from './map64-spike-map';
 import { NODE_ENV, conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { isMain } from '../../is-main.mjs';
 
@@ -59,6 +59,8 @@ export function parseArgs(argv: readonly string[]): SpikeArgs {
         return [k, v ?? 'true'] as const;
       })
   );
+  const known = new Set(['target', 'runs', 'ticks', 'warmup']);
+  for (const k of flags.keys()) if (!known.has(k)) throw new Error(`map64-spike: unknown flag --${k} (known: ${[...known].map((n) => `--${n}`).join(', ')})`);
   const int = (name: string, fallback: number, min: number): number => {
     const raw = flags.get(name);
     const n = raw === undefined ? fallback : Number(raw);
@@ -151,7 +153,11 @@ export interface SceneRun {
   orderTickMs: number;
   /** The --ticks after the order tick. */
   tick: SampleStats;
-  /** `FlowField.compute` over the order tick and the timed ticks. */
+  /** `FlowField.compute` in the order tick alone. */
+  orderComputeCalls: number;
+  orderComputeMs: number;
+  /** `FlowField.compute` over the order tick AND the --ticks after it. A structure change repairs fields
+   *  (`FlowField.repair`) rather than computing them, and that cost is not in these columns. */
   computeCalls: number;
   computeMs: number;
   /** `sim.flowFieldCount` at the end: the pool never shrinks. */
@@ -202,6 +208,8 @@ function measureWorld(
   let t0 = performance.now();
   sim.tick();
   const orderTickMs = performance.now() - t0;
+  const orderComputeCalls = compute.calls;
+  const orderComputeMs = compute.ms;
   const samples: number[] = [];
   for (let i = 0; i < args.ticks; i++) {
     t0 = performance.now();
@@ -210,23 +218,30 @@ function measureWorld(
   }
   return {
     arm: { mapId: map.id, width: map.width, height: map.height, blockedTiles: blocked, structures: map.structures.length, tunnels },
-    run: { living, ordered, orderTickMs, tick: summarize(samples), computeCalls: compute.calls, computeMs: compute.ms, pool: sim.flowFieldCount },
+    run: { living, ordered, orderTickMs, tick: summarize(samples), orderComputeCalls, orderComputeMs, computeCalls: compute.calls, computeMs: compute.ms, pool: sim.flowFieldCount },
   };
 }
 
 /** Both arms, every scene, `runs` fresh worlds each. A discarded pass of every (arm, scene) first, so neither arm pays
  *  the JIT's first compile; then the runs INTERLEAVED, the order of the two arms alternating run by run (ABBA), so a
- *  drift in the machine's load lands on both. `check` sees every parsed map of the `spike` arm before it is timed. */
-export function measureArms(base: MapJson, spike: MapJson, args: SpikeArgs, check: (map: ParsedMap) => void): [ArmReport, ArmReport] {
+ *  drift in the machine's load lands on both. `check` sees every parsed map of the `spike` arm, and `checkBase` every
+ *  one of the base arm, as each world is built; the spike's first world is the first world built of all, so a refusal
+ *  comes before anything is timed. */
+export function measureArms(
+  base: MapJson,
+  spike: MapJson,
+  args: SpikeArgs,
+  check: (map: ParsedMap) => void,
+  checkBase: (map: ParsedMap) => void = () => {}
+): [ArmReport, ArmReport] {
   const compute = instrumentCompute();
   try {
-    const none = (): void => {};
     const empty = (): Record<Scene, SceneRun[]> => ({ parked: [], converge: [], group: [], scatter: [] });
     const out: [ArmReport | undefined, ArmReport | undefined] = [undefined, undefined];
     const scenes = [empty(), empty()] as const;
     const jsons = [base, spike] as const;
-    const checks = [none, check] as const;
-    // The discarded warm pass: the spike arm's check runs here first, so a refusal comes before anything is timed.
+    const checks = [checkBase, check] as const;
+    // The discarded warm pass: the spike arm's world is built first, so its check runs before anything is timed.
     for (const scene of SCENES) for (const i of [1, 0] as const) measureWorld(jsons[i], scene, { ...args, ticks: Math.min(args.ticks, 5) }, compute, checks[i]);
     for (let run = 0; run < args.runs; run++) {
       const order = run % 2 === 0 ? ([0, 1] as const) : ([1, 0] as const);
@@ -245,6 +260,11 @@ export function measureArms(base: MapJson, spike: MapJson, args: SpikeArgs, chec
   }
 }
 
+/** The pool's memory: fields x tiles x `FIELD_BYTES_PER_TILE`, in KiB. */
+export function poolKiB(fields: number, width: number, height: number): number {
+  return (fields * width * height * FIELD_BYTES_PER_TILE) / 1024;
+}
+
 const median = (xs: readonly number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length % 2 === 1 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
@@ -260,8 +280,11 @@ export function reportLines(arms: readonly ArmReport[], args: SpikeArgs): string
     out.push(`${a.mapId}: ${a.width}x${a.height} = ${a.width * a.height} tiles, ${a.blockedTiles} blocked, ${a.structures} structures, ${a.tunnels} tunnel routes.`);
   }
   out.push('');
-  out.push('| map | scene | living | ordered | order tick ms | tick avg ms | tick p95 ms | tick max ms | compute calls | compute ms total | us per compute | pool (fields) | pool KiB |');
-  out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  out.push('Field builds: `FlowField.compute`, in the order tick alone and over the order tick plus the timed ticks (a structure');
+  out.push('change REPAIRS fields, `FlowField.repair`, and that cost is in no builds column). Pool: `sim.flowFieldCount` at the end.');
+  out.push('');
+  out.push('| map | scene | living | ordered | order tick ms | order-tick builds | order-tick build ms | tick avg ms | tick p95 ms | tick max ms | builds, all ticks | build ms, all ticks | us per build | pool (fields) | pool KiB |');
+  out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const a of arms) {
     for (const scene of SCENES) {
       const rs = a.scenes[scene];
@@ -271,19 +294,21 @@ export function reportLines(arms: readonly ArmReport[], args: SpikeArgs): string
       const pool = m((r) => r.pool);
       out.push(
         `| ${a.width}x${a.height} | ${scene} | ${m((r) => r.living)} | ${m((r) => r.ordered)} | ${m((r) => r.orderTickMs).toFixed(2)} | ` +
+          `${m((r) => r.orderComputeCalls)} | ${m((r) => r.orderComputeMs).toFixed(2)} | ` +
           `${m((r) => r.tick.avgMs).toFixed(2)} | ${m((r) => r.tick.p95Ms).toFixed(2)} | ${m((r) => r.tick.maxMs).toFixed(2)} | ` +
           `${calls} | ${ms.toFixed(2)} | ${calls > 0 ? ((1000 * ms) / calls).toFixed(1) : '-'} | ${pool} | ` +
-          `${((pool * a.width * a.height * FIELD_BYTES_PER_TILE) / 1024).toFixed(0)} |`
+          `${poolKiB(pool, a.width, a.height).toFixed(0)} |`
       );
     }
   }
   return out;
 }
 
-/** The whole measurement. Refuses (throws, having printed nothing) unless every world built on `scratch` parses to
- *  64x64: the guard reads the PARSED map, and the first spike world is built before any tick is timed. */
+/** The whole measurement. Refuses (throws, having printed no table) unless every world built on `scratch` parses to
+ *  64x64 and every world built on `base` to 48x48: the guards read the PARSED maps, and the first spike world is built
+ *  before any tick is timed. `main` prints the capture-conditions block before it calls this. */
 export function measureSpike(base: MapJson, scratch: MapJson, args: SpikeArgs, log: (line: string) => void): ArmReport[] {
-  const arms = measureArms(base, scratch, args, refuseUnlessSpikeSize);
+  const arms = measureArms(base, scratch, args, refuseUnlessSpikeSize, refuseUnlessBaseline);
   for (const line of reportLines(arms, args)) log(line);
   return arms;
 }

@@ -66,3 +66,16 @@ export function refuseUnlessSpikeSize(map: { id: string; width: number; height: 
     );
   }
 }
+
+/** The baseline's side: today's maps. A literal of its own, as `REQUIRED_SIDE` is. */
+const BASELINE_SIDE = 48;
+
+/** The baseline arm's guard (GH-2766): the comparison is 64x64 against today's 48x48, so a base that is not 48x48
+ *  (a `MAP_ID` moved to a bigger map) would make it a comparison of nothing. */
+export function refuseUnlessBaseline(map: { id: string; width: number; height: number }): void {
+  if (map.width !== BASELINE_SIDE || map.height !== BASELINE_SIDE) {
+    throw new Error(
+      `map64-spike: refusing to report: the baseline map ${map.id} is ${map.width}x${map.height}, not ${BASELINE_SIDE}x${BASELINE_SIDE}`
+    );
+  }
+}

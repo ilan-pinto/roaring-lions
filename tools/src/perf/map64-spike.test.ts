@@ -2,10 +2,11 @@
 // here is that the spike measures a 64x64 world built from the base, and that it refuses to report on anything else.
 import { describe, expect, it } from 'vitest';
 import { parseMap, type MapJson } from '@lions/data';
+import { FlowField } from '@lions/sim';
 import { maps } from '@lions/data/content';
 import { MAP_ID, buildWorld, computeAnchors, createSpawner, spawnUpTo } from './three-units';
-import { refuseUnlessSpikeSize, scratchMap64, SPIKE_SIZE } from './map64-spike-map';
-import { measureSpike, orderGroups, orderScatter } from './map64-spike';
+import { refuseUnlessBaseline, refuseUnlessSpikeSize, scratchMap64, SPIKE_SIZE } from './map64-spike-map';
+import { FIELD_BYTES_PER_TILE, measureSpike, orderGroups, orderScatter, parseArgs, poolKiB } from './map64-spike';
 
 const base = maps[MAP_ID] as MapJson;
 
@@ -61,6 +62,25 @@ describe('the refusal (GH-2766 red-first)', () => {
     expect(() => refuseUnlessSpikeSize(parseMap(scratchMap64(base)))).not.toThrow();
   });
 
+  it('refuses a world 64 on one side only', () => {
+    expect(() => refuseUnlessSpikeSize({ id: 'wide', width: 64, height: 48 })).toThrow(/64x48, not 64x64/);
+    expect(() => refuseUnlessSpikeSize({ id: 'tall', width: 48, height: 64 })).toThrow(/48x64, not 64x64/);
+  });
+
+  it('the baseline guard wants 48x48, on both sides', () => {
+    expect(() => refuseUnlessBaseline(parseMap(base))).not.toThrow();
+    expect(() => refuseUnlessBaseline({ id: 'b', width: 64, height: 64 })).toThrow(/baseline map b is 64x64/);
+    expect(() => refuseUnlessBaseline({ id: 'b', width: 48, height: 64 })).toThrow(/48x64/);
+    expect(() => refuseUnlessBaseline({ id: 'b', width: 64, height: 48 })).toThrow(/64x48/);
+  });
+
+  it('the measuring script refuses a baseline that is not 48x48, and prints nothing', () => {
+    const lines: string[] = [];
+    const spike = scratchMap64(base);
+    expect(() => measureSpike(spike, spike, { target: 20, runs: 1, ticks: 1, warmup: 0 }, (l) => lines.push(l))).toThrow(/baseline map/);
+    expect(lines).toEqual([]);
+  });
+
   it('the measuring script refuses to report on a scratch map still 48x48, and prints nothing', () => {
     const lines: string[] = [];
     const args = { target: 20, runs: 1, ticks: 1, warmup: 0 };
@@ -68,14 +88,42 @@ describe('the refusal (GH-2766 red-first)', () => {
     expect(lines).toEqual([]);
   });
 
-  it('reports on the 64x64 map: both arms, every scene', () => {
+  it('reports on the 64x64 map: both arms, every scene, and its build counts mean what the columns say', () => {
     const lines: string[] = [];
+    const compute = FlowField.prototype.compute;
     const arms = measureSpike(base, scratchMap64(base), { target: 20, runs: 1, ticks: 1, warmup: 0 }, (l) => lines.push(l));
+    // The wrapper is taken off again: a later caller times the real compute.
+    expect(FlowField.prototype.compute).toBe(compute);
     expect(arms.map((a) => [a.width, a.height])).toEqual([
       [48, 48],
       [64, 64],
     ]);
     expect(lines.filter((l) => /^\| (48x48|64x64) \| (parked|converge|group|scatter) \|/.test(l))).toHaveLength(8);
+    for (const a of arms) {
+      for (const r of [...a.scenes.parked, ...a.scenes.converge, ...a.scenes.group, ...a.scenes.scatter]) {
+        expect(r.orderComputeCalls).toBeLessThanOrEqual(r.computeCalls);
+      }
+      // Scatter's order tick builds one field per unit ordered, give or take a stray order: counted once each, and
+      // counted from zero in each world.
+      for (const r of a.scenes.scatter) {
+        expect(r.ordered).toBeGreaterThan(10);
+        expect(r.orderComputeCalls).toBeGreaterThanOrEqual(r.ordered);
+        expect(r.orderComputeCalls).toBeLessThanOrEqual(r.ordered + 5);
+      }
+    }
+  });
+
+  it('a field holds FIELD_BYTES_PER_TILE bytes a tile, and the pool KiB is fields x tiles x that', () => {
+    const f = new FlowField(10, 10);
+    const cost = (f as unknown as { cost: Int32Array }).cost;
+    expect((f.dirs.byteLength + cost.byteLength) / 100).toBe(FIELD_BYTES_PER_TILE);
+    expect(poolKiB(1, 64, 64)).toBe(20);
+    expect(poolKiB(128, 48, 48)).toBe(1440);
+  });
+
+  it('refuses a flag it does not know (a typo would otherwise run the defaults)', () => {
+    expect(parseArgs(['--runs=5']).runs).toBe(5);
+    expect(() => parseArgs(['--run=5'])).toThrow(/unknown flag --run/);
   });
 });
 
