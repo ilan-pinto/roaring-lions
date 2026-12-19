@@ -8,10 +8,13 @@
 // `sim-scaling.ts` does:
 //   parked   -- no orders: the two forces fight where they spawned. The steady tick.
 //   converge -- every living ground unit ordered to one point (`sim-scaling.ts`'s GH-421 scene): one field per domain.
-//   scatter  -- every living ground unit ordered to a goal of its own, spread evenly over the map's open tiles: one field
-//               per unit, the flow-field pool's worst case (a formation order asks for one field per slot, so this is the
-//               upper bound of what any group order can ask). It is the scene where a field's O(width x height) build
-//               shows.
+//   group    -- each side's living ground units given ONE plain group move (no `exact`, no formation: a box-select and
+//               a right-click), KDF to 80% of the map's width and Sarim to 20%, both at mid height. The order's slots
+//               give every unit a goal tile of its own (`formation.ts`), so it asks for about a field a unit: the case a
+//               player meets.
+//   scatter  -- every living ground unit ordered to a goal of its own, spread evenly over the map's open tiles: exactly
+//               one field per unit, the flow-field pool's upper bound for an order tick.
+// The last two are where a field's O(width x height) build shows.
 // Each scene times the tick after a --warmup, splits out the ORDER tick (the first tick after the commands, where
 // `applyCommands` builds the fields), counts and times `FlowField.compute`, and reads `sim.flowFieldCount` (the pool,
 // which never shrinks) at the end. A field holds 5 bytes a tile (`dirs` Uint8 + `cost` Int32), so the pool's memory is
@@ -34,7 +37,7 @@ import { refuseUnlessSpikeSize, scratchMap64 } from './map64-spike-map';
 import { NODE_ENV, conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { isMain } from '../../is-main.mjs';
 
-export const SCENES = ['parked', 'converge', 'scatter'] as const;
+export const SCENES = ['parked', 'converge', 'group', 'scatter'] as const;
 export type Scene = (typeof SCENES)[number];
 
 /** Bytes a flow field holds per tile: `dirs` (Uint8Array) and `cost` (Int32Array), `packages/sim/src/flowfield.ts`. */
@@ -86,6 +89,24 @@ export function orderScatter(sim: Sim): number[] {
     sim.queueCommand({ kind: 'move', ids: [ids[k]], x: fx.from(x + 0.5), y: fx.from(y + 0.5), exact: true });
   }
   return goals;
+}
+
+/** The `group` scene: each side's living ground units (air excluded), one plain group move each (no `exact`, no
+ *  formation), side 0 to 80% of the width and side 1 to 20%, both at mid height. Returns the units ordered. */
+export function orderGroups(sim: Sim): number {
+  let n = 0;
+  for (const side of [0, 1] as const) {
+    const ids: number[] = [];
+    for (let i = 0; i < sim.entityCount; i++) {
+      if (sim.state.alive[i] !== 1 || sim.state.side[i] !== side) continue;
+      if (sim.unitTypes[sim.state.typeIdx[i]].isAir) continue;
+      ids.push(i);
+    }
+    const gx = Math.floor(sim.width * (side === 0 ? 0.8 : 0.2));
+    if (ids.length > 0) sim.queueCommand({ kind: 'move', ids, x: fx.from(gx + 0.5), y: fx.from((sim.height >> 1) + 0.5) });
+    n += ids.length;
+  }
+  return n;
 }
 
 function registerTunnels(sim: Sim, map: ParsedMap): number {
@@ -169,7 +190,14 @@ function measureWorld(
   spawnUpTo(sim, createSpawner(sim, typeOf, a.friendly, a.hostile), args.target);
   for (let i = 0; i < args.warmup; i++) sim.tick();
   const living = livingCount(sim);
-  const ordered = scene === 'converge' ? (({ foot, vehicle }) => foot + vehicle)(orderConverge(sim)) : scene === 'scatter' ? orderScatter(sim).length : 0;
+  const ordered =
+    scene === 'converge'
+      ? (({ foot, vehicle }) => foot + vehicle)(orderConverge(sim))
+      : scene === 'group'
+        ? orderGroups(sim)
+        : scene === 'scatter'
+          ? orderScatter(sim).length
+          : 0;
   compute.reset();
   let t0 = performance.now();
   sim.tick();
@@ -193,7 +221,7 @@ export function measureArms(base: MapJson, spike: MapJson, args: SpikeArgs, chec
   const compute = instrumentCompute();
   try {
     const none = (): void => {};
-    const empty = (): Record<Scene, SceneRun[]> => ({ parked: [], converge: [], scatter: [] });
+    const empty = (): Record<Scene, SceneRun[]> => ({ parked: [], converge: [], group: [], scatter: [] });
     const out: [ArmReport | undefined, ArmReport | undefined] = [undefined, undefined];
     const scenes = [empty(), empty()] as const;
     const jsons = [base, spike] as const;

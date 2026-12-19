@@ -5,7 +5,7 @@ import { parseMap, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { MAP_ID, buildWorld, computeAnchors, createSpawner, spawnUpTo } from './three-units';
 import { refuseUnlessSpikeSize, scratchMap64, SPIKE_SIZE } from './map64-spike-map';
-import { measureSpike, orderScatter } from './map64-spike';
+import { measureSpike, orderGroups, orderScatter } from './map64-spike';
 
 const base = maps[MAP_ID] as MapJson;
 
@@ -75,7 +75,7 @@ describe('the refusal (GH-2766 red-first)', () => {
       [48, 48],
       [64, 64],
     ]);
-    expect(lines.filter((l) => /^\| (48x48|64x64) \| (parked|converge|scatter) \|/.test(l))).toHaveLength(6);
+    expect(lines.filter((l) => /^\| (48x48|64x64) \| (parked|converge|group|scatter) \|/.test(l))).toHaveLength(8);
   });
 });
 
@@ -94,5 +94,19 @@ describe('orderScatter (GH-2766)', () => {
     expect(goals.some((t) => t % sim.width < 24 && Math.floor(t / sim.width) < 24)).toBe(true);
     sim.tick();
     expect(sim.flowFieldCount).toBe(ground);
+  });
+});
+
+describe('orderGroups (GH-2766)', () => {
+  it('orders every living ground unit of each side, and the order asks for about a field a unit', () => {
+    const { sim, map, typeOf } = buildWorld(200, MAP_ID, scratchMap64(base));
+    const a = computeAnchors(map);
+    spawnUpTo(sim, createSpawner(sim, typeOf, a.friendly, a.hostile), 60);
+    let ground = 0;
+    for (let i = 0; i < sim.entityCount; i++) if (sim.state.alive[i] === 1 && !sim.unitTypes[sim.state.typeIdx[i]].isAir) ground++;
+    expect(orderGroups(sim)).toBe(ground);
+    sim.tick();
+    // Slots give each unit its own goal; a few slots can share a tile, so "about" a unit each, and far more than one a side.
+    expect(sim.flowFieldCount).toBeGreaterThan(ground / 2);
   });
 });
