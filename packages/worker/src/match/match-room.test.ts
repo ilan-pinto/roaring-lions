@@ -744,7 +744,7 @@ describe('MatchRoom', () => {
       await say(room, ws0, { t: 'ready' });
       await say(room, ws1, { t: 'ready' });
       await vi.advanceTimersByTimeAsync(2 * TICK_MS);
-      expect(logged).toHaveBeenCalledWith('MatchRoom: setAlarm failed', expect.any(Error));
+      expect(logged).toHaveBeenCalledWith('MatchRoom: setAlarm failed', 'Error: over quota'); // GH-2738: the summary, never the error
       expect(ofType(ws1, 'frame').map((f) => f.tick)).toEqual([0, 1]);
     } finally {
       logged.mockRestore();

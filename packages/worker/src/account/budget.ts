@@ -19,6 +19,7 @@ import { CAS_TRIES } from './config';
 import { opBudget } from './limits';
 import { OpReject, storedAnswer, validOpId, withOp, type OpAnswer } from './op';
 import type { AccountCtx } from './routes';
+import { errorSummary } from '../match/error-summary';
 
 export interface OpSpec {
   memberId: string;
@@ -115,7 +116,7 @@ export async function budgetedOp(ctx: AccountCtx, s: OpSpec, build: () => Promis
         if (isNonceReplay(err) && (await readBrigade(db, s.memberId)) === null && (await migratedBefore(db, s.memberId))) {
           return { status: 409, body: { error: 'migrated' } };
         }
-        console.error('account op failed a CHECK with no revision moved', s.kind, err);
+        console.error('account op failed a CHECK with no revision moved', s.kind, errorSummary(err));
         return { status: 500, body: { error: 'server' } };
       }
       seen = after;
