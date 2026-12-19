@@ -773,7 +773,7 @@ export class MatchRoom {
         seats: [seat(0), seat(1)],
       });
     } catch (e) {
-      console.error('MatchRoom: record write failed', e instanceof Error ? e.message : String(e));
+      console.error('MatchRoom: record write failed', errorSummary(e));
     }
   }
   /** The pair's hashes for a snapshot tick agreed on `h`: remember the two

@@ -108,11 +108,15 @@ describe('GH-2485: the log line names the method and the path, and nothing the c
     const unbalanced = parsed("['dana@ex.com']");
     const keyed = parsed('{"email":dana@x.com}');
     const backticked = new Error('bad value `dana@x.com` in row');
+    // GH-2726 (N4): a message whose FIRST character is the quote: `JSON.parse('NaN')` says `"NaN" is not valid JSON`.
+    const leading = parsed('NaN');
+    expect(String((leading as Error).message).startsWith('"'), 'the platform leads with the quote').toBe(true);
     for (const e of [unbalanced, keyed]) expect(e).toBeInstanceOf(SyntaxError);
     expect(String((unbalanced as Error).message), 'the platform quotes the row').toContain('dana');
     const cases = [
       ['parse', quoted, /^SyntaxError: [^"'`]*…$/], ['long', long, /^Error: D1_ERROR: x+…$/], ['unbalanced', unbalanced, /^SyntaxError: [^"'`]*…$/],
       ['keyed', keyed, /^SyntaxError: [^"'`]*…$/], ['backticked', backticked, /^Error: bad value …$/],
+      ['leading', leading, /^SyntaxError: …$/],
     ] as const;
     for (const [name, thrown, want] of cases) {
       const db = { prepare: () => { throw thrown; }, batch: () => { throw thrown; } };

@@ -23,7 +23,6 @@ You need a desktop browser with WebGL2, and a mouse and keyboard. There is nothi
 | **Brigade** | The garage and the Stores: your units, their upgrades, what unlocks what. |
 | **Play with a friend** | Open or join a one-versus-one room by its code. |
 | **Skirmish** | Play the computer on this device, at Easy, Medium or Hard. |
-| **free play — any map** | Walk any listed map with a full task force, no mission needed. |
 | **replay the tutorial** | *Working Up*, a guided first mission. |
 | Saves, Settings, Feedback, What's new, Credits | Save slots, options, the feedback form, this version's release notes, and the credits. A speaker button turns the sound on or off. |
 | **Sign in** / **Sign up**, Privacy | An optional account (see [The brigade](#the-brigade-credits-and-roar-coins)) and the privacy page. Both show while the server has sign-in open. |
@@ -129,7 +128,7 @@ Your brigade starts with the five units marked *start*. The rest open on **Condu
 
 ### The other side
 
-You meet these in the campaign, mainly one doctrine per front, though Kornet teams, technicals and gun trucks turn up on the Marj too: the **Ashwar** on the Marj Strip (militia cells, RPG teams, mortar crews, diggers, charge squads, powered parachutes), the **Sarim** on Sur (rifles, Kornet ATGM cells, recoilless teams, MANPAD teams, Grad rocket batteries, loitering munitions and drone swarms) and the **Rif** on Naharin (armed technicals and motorcycles, AA gun trucks). In a [KDF-against-Sarim match](#play-with-a-friend-or-the-computer) the Sarim player builds six of them, the Rif's AA gun truck among them (listed below). Free play's *Sarim roster* option adds Sarim riflemen, a recoilless team, a MANPAD team and a Grad battery to the enemy.
+You meet these in the campaign, mainly one doctrine per front, though Kornet teams, technicals and gun trucks turn up on the Marj too: the **Ashwar** on the Marj Strip (militia cells, RPG teams, mortar crews, diggers, charge squads, powered parachutes), the **Sarim** on Sur (rifles, Kornet ATGM cells, recoilless teams, MANPAD teams, Grad rocket batteries, loitering munitions and drone swarms) and the **Rif** on Naharin (armed technicals and motorcycles, AA gun trucks). In a [KDF-against-Sarim match](#play-with-a-friend-or-the-computer) the Sarim player builds six of them, the Rif's AA gun truck among them (listed below). In [free play](#free-play-a-developer-tool), the developer tool, the *Sarim roster* option adds Sarim riflemen, a recoilless team, a MANPAD team and a Grad battery to the enemy.
 
 ## The brigade, credits and Roar coins
 
@@ -140,22 +139,6 @@ Spend credits in the **garage** (Brigade on the menu): unlock a unit you have no
 **Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 100 for finishing the campaign, and 10 for each beaten challenge) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the game is bought once and nothing in it is sold for money, so there are no coin packs), and the Stores has no cosmetics. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, for the campaign. A match against another player fields the standard kit for both sides: nothing from either brigade, earned or bought. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
 
 An optional **account** (Sign in / Sign up on the menu) keeps your campaign, brigade and coins on a server instead of in one browser, and shows your coin balance and its history on the profile page. It is on in the live build when the host has opened sign-in; without an account everything stays in your browser, and the brigade survives **New campaign** either way.
-
-## Free play
-
-Free play (menu, *free play — any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 56 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
-
-| Option | Adds |
-|---|---|
-| Protected ground | No-fire ground that costs Conduct to fire on. |
-| Tunnel | A dug tunnel and two Yahalom squads to collapse it. |
-| Sarim roster | Sarim riflemen, a recoilless team, a MANPAD team and a Grad battery join the enemy. |
-| Civilians | Eight civilians and a refuge to lead them to. |
-| Anti-tank ditch | A ditch between the two forces. |
-| Kit | Your force already fitted with upgrade level 1 to 3. |
-| Decals, Rubble, Ragdolls, Soft smoke, Gates | Ground marks, collapsed buildings, two squads falling, softer smoke and two compound gates, on show. Falling bodies already appear in any battle on High or Medium quality, and soft smoke on High. |
-
-On the KDF side, field works are always on: an engineer squad and the logistics to build outposts, aid posts, medic stations, workshops, intel centres and forward camps.
 
 ## Play with a friend, or the computer
 
@@ -295,6 +278,22 @@ pnpm build              # production build, what the Cloudflare Worker serves
 **Licence and rights.** Code is source-available under the PolyForm Noncommercial License 1.0.0 ([`LICENSE`](LICENSE)). Art and game data are all rights reserved ([`data/LICENSE.md`](data/LICENSE.md)); Meshy-generated art is credited to Meshy under CC BY 4.0 in [`art/ATTRIBUTION.md`](art/ATTRIBUTION.md), which does not change the rights stated for the rest. Contributions are accepted under [`CLA.md`](CLA.md) with a DCO sign-off (`git commit -s`).
 
 **AI-generated art.** It is permitted, including for assets that ship, but the pull request description must disclose where generative tools were used, and a Meshy-origin asset is added to `art/ATTRIBUTION.md`. The same `pnpm validate:meshes` gates apply whatever the origin. Details: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+### Free play (a developer tool)
+
+Since 18 Dec 2026 free play is a developer tool: the main menu shows *free play — any map* only in a development build (`pnpm dev`). Its addresses are unchanged: `/free-play` opens the picker, `/free-play/<map id>` walks a map, the old `?sandbox=<map id>` still redirects there, and every flag in [`sandbox-help.ts`](packages/app/src/sandbox-help.ts) still works (`__lions.help()` lists them). CI, the art tools, the captures and the visual gate all boot through these addresses. It puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 56 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
+
+| Option | Adds |
+|---|---|
+| Protected ground | No-fire ground that costs Conduct to fire on. |
+| Tunnel | A dug tunnel and two Yahalom squads to collapse it. |
+| Sarim roster | Sarim riflemen, a recoilless team, a MANPAD team and a Grad battery join the enemy. |
+| Civilians | Eight civilians and a refuge to lead them to. |
+| Anti-tank ditch | A ditch between the two forces. |
+| Kit | Your force already fitted with upgrade level 1 to 3. |
+| Decals, Rubble, Ragdolls, Soft smoke, Gates | Ground marks, collapsed buildings, two squads falling, softer smoke and two compound gates, on show. Falling bodies already appear in any battle on High or Medium quality, and soft smoke on High. |
+
+On the KDF side, field works are always on: an engineer squad and the logistics to build outposts, aid posts, medic stations, workshops, intel centres and forward camps.
 
 ### Where the docs are
 

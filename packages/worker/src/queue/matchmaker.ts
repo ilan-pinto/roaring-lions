@@ -36,6 +36,7 @@ import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type S
 import { QueueStore, type OfferRow } from './store';
 import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './contract';
 import type { CasualMap } from './contract';
+import { errorSummary } from '../match/error-summary';
 
 /** A socket with no `join` this long after its upgrade is closed. */
 export const JOIN_TIMEOUT_MS = 30_000;
@@ -281,7 +282,7 @@ export class Matchmaker {
     else if (waitingOk) at = Math.min(waitingTok.at, now);
     // The waiting token for the entry about to be written, signed here (an await) so that nothing awaits after the re-read below.
     let waitToken: string | undefined;
-    try { waitToken = await signWaiting(secret, e.att.head.memberId, at, now, QUEUE_LIMITS.tokenMs); } catch (err) { console.error('matchmaker: a waiting token could not be signed', err instanceof Error ? err.message : String(err)); }
+    try { waitToken = await signWaiting(secret, e.att.head.memberId, at, now, QUEUE_LIMITS.tokenMs); } catch (err) { console.error('matchmaker: a waiting token could not be signed', errorSummary(err)); }
     // Everything above AWAITED (the room, the token's MAC, the signing): the socket may have closed, been replaced or joined meanwhile, and the
     // other entries have moved. Read them again NOW, and from here to the end there is no await before the entry is written (S1): `cancelOffer` is synchronous for that reason (GH-2234: it was
     // `async` with no await inside, and every `await` of it was a yield in which this socket could close or be replaced).
@@ -342,7 +343,7 @@ export class Matchmaker {
 
   /** Serialises wakes: two accepts that land together must not both mint. */
   private settleSoon(fromAlarm = false): Promise<void> {
-    this.chain = this.chain.then(() => this.settle(fromAlarm)).catch((e: unknown) => { console.error('matchmaker: a wake failed', e instanceof Error ? e.message : String(e)); });
+    this.chain = this.chain.then(() => this.settle(fromAlarm)).catch((e: unknown) => { console.error('matchmaker: a wake failed', errorSummary(e)); });
     return this.chain;
   }
 
@@ -407,7 +408,7 @@ export class Matchmaker {
       try {
         wake.calls++;
         if (db !== undefined) { open = (await withTimeout(readCasualMode(db, this.env, now, true))) !== 'closed'; why = 'switch'; }
-      } catch (e) { console.error('matchmaker: the switch could not be read, entries refused', e instanceof Error ? e.message : String(e)); }
+      } catch (e) { console.error('matchmaker: the switch could not be read, entries refused', errorSummary(e)); }
       if (!open) {
         for (const e of this.entries()) if (e.att.q !== undefined) this.closeWith(e, why);
         await this.armAlarm(now, false);
@@ -447,7 +448,7 @@ export class Matchmaker {
       const rows = (await withTimeout(db.prepare('SELECT m.id AS id FROM member m WHERE m.id IN (?1, ?2) AND EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)').bind(ids[0], ids[1]).all<{ id: string }>())).results;
       live = new Set(rows.map((r) => r.id));
     } catch (e) {
-      console.error('matchmaker: the mint re-check failed, both refused', e instanceof Error ? e.message : String(e));
+      console.error('matchmaker: the mint re-check failed, both refused', errorSummary(e));
       for (const p of pair) this.closeWith(p, 'unavailable');
       return;
     }
@@ -485,7 +486,7 @@ export class Matchmaker {
       try {
         requeues = await Promise.all(seats.map((p) => this.sign(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs, offerId)));
       } catch (e) {
-        console.error('matchmaker: a requeue token could not be signed, both refused', e instanceof Error ? e.message : String(e));
+        console.error('matchmaker: a requeue token could not be signed, both refused', errorSummary(e));
         for (const p of this.entries().filter((x) => seats.some((s) => s.ws === x.ws) && x.att.offer?.id === drawn.id)) this.closeWith(p, 'unavailable');
         return;
       }
@@ -505,7 +506,7 @@ export class Matchmaker {
     try {
       this.store.putOffer({ id: offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: told + QUEUE_LIMITS.busyMs, keepUntil: told + QUEUE_LIMITS.busyMs, pollAt: told + POLL_AFTER_MS, tries: 0, outcome: 0, absent: 0 });
     } catch (e) {
-      console.error('matchmaker: the room could not be recorded, both refused', e instanceof Error ? e.message : String(e));
+      console.error('matchmaker: the room could not be recorded, both refused', errorSummary(e));
       for (const p of mine) this.closeWith(p, 'unavailable');
       return;
     }
