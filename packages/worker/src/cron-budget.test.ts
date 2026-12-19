@@ -436,7 +436,8 @@ describe('GH-2486: every failed sweep of a pass is logged by name; two or more f
       expect((err as Error).message).toMatch(/^cron: 2 sweeps failed -- purgeDesyncs: .*match_desync.*; purgeSnapMismatches: .*match_snap_mismatch/);
       expect(logged).toHaveBeenCalledTimes(2);
       expect(logged.mock.calls.map((c) => c[0])).toEqual(['cron: purgeDesyncs failed', 'cron: purgeSnapMismatches failed']);
-      expect(logged.mock.calls[0]?.[1]).toBe((err as AggregateError).errors[0]);
+      // GH-2738: each line carries the summary (name, then the message to its first quote), never the error itself.
+      expect(logged.mock.calls.map((c) => c[1])).toEqual([expect.stringMatching(/^Error: no such table: match_desync\b[^'"`]*$/), expect.stringMatching(/^Error: no such table: match_snap_mismatch\b[^'"`]*$/)]);
       expect(w.left().feedback, 'the feedback purge ran beside the failures').toBe(0);
     } finally {
       logged.mockRestore();
@@ -453,7 +454,7 @@ describe('GH-2486: every failed sweep of a pass is logged by name; two or more f
       expect((err as Error).message).toMatch(/no such table: match_desync/);
       expect(logged).toHaveBeenCalledTimes(1);
       expect(logged.mock.calls[0]?.[0]).toBe('cron: purgeDesyncs failed');
-      expect(logged.mock.calls[0]?.[1]).toBe(err);
+      expect(logged.mock.calls[0]?.[1]).toEqual(expect.stringMatching(/^Error: no such table: match_desync\b/));
     } finally {
       logged.mockRestore();
     }

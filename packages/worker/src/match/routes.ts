@@ -17,6 +17,7 @@ import { mintCode, isCode } from './code';
 import { botModelField, ADVISOR_SCOPES, SNAPSHOT_MAX_COMPRESSED_BYTES, fieldWorksRequest, matchupAllowed, matchupField, versusMapAllowed, winModeRequest, type AdvisorScope } from '@lions/net';
 import { seatMemberOf } from '../account/seat-member';
 import { callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField } from './room-fields';
+import { errorSummary } from './error-summary';
 
 /** A size bound on the request bodies of create, join and the advisor ticket (hardening). */
 // largest legitimate body measured 661 bytes (GH-2045: no kit claim travels any more, so it is the free-text fields at their widest; it was 2724 with a full brigade claim); cap ≈ 2.3× (lowered from 4096)
@@ -162,7 +163,7 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
         // GH-2514: an object that throws (overloaded, reset; a synchronous throw too, through the async wrapper) gave no room
         // we can hand out, so it takes the error answer's path. It may have written something before it threw: refunding is
         // still right, at worst one place under-counted per event, never one over.
-        console.error('match create: the room did not answer', e);
+        console.error('match create: the room did not answer', errorSummary(e));
         return null;
       });
       if (res !== null && res.status === 409) continue;   // that code is taken

@@ -663,7 +663,7 @@ export class MatchRoom {
       try {
         if (this.chatStored === null) {
           try { this.chatStored = (await this.ctx.storage.get<boolean>(CHAT_FLAG_STORAGE_KEY)) ?? true; }
-          catch (e) { console.error('MatchRoom: chat flag load failed', e instanceof Error ? e.message : String(e)); this.chatStored = true; }
+          catch (e) { console.error('MatchRoom: chat flag load failed', errorSummary(e)); this.chatStored = true; }
         }
         let open = last?.open ?? this.chatStored;
         // GH-2736: what the seats were last told, so a changed answer is told to them.
@@ -676,7 +676,7 @@ export class MatchRoom {
           ]);
           if (open !== this.chatStored) { await this.ctx.storage.put(CHAT_FLAG_STORAGE_KEY, open); this.chatStored = open; }
         } catch (e) {
-          console.error('MatchRoom: chat flag read failed', e instanceof Error ? e.message : String(e));
+          console.error('MatchRoom: chat flag read failed', errorSummary(e));
         } finally {
           if (timer !== undefined) clearTimeout(timer);
         }
@@ -789,7 +789,7 @@ export class MatchRoom {
     try {
       await this.settleSnapshot(tick);
     } catch (e) {
-      console.error('MatchRoom: snapshot settle failed', e);
+      console.error('MatchRoom: snapshot settle failed', errorSummary(e));
     }
   }
   /** Decides `tick`'s pending uploads (the pure `decide`) and acts: `stored`
@@ -826,7 +826,7 @@ export class MatchRoom {
         if (!written) console.warn('MatchRoom: snapshot mismatch not logged, the daily budget is spent', st.code, tick);
       } catch (e) {
         // A missing table (migration not applied), a D1 outage or a missing binding never breaks the room.
-        console.error('MatchRoom: snapshot mismatch log failed', e);
+        console.error('MatchRoom: snapshot mismatch log failed', errorSummary(e));
       }
     }
     return 'mismatch';
@@ -849,7 +849,7 @@ export class MatchRoom {
       });
       if (!written) console.warn('MatchRoom: desync not logged, the daily budget is spent', st.code, tick);
     } catch (e) {
-      console.error('MatchRoom: desync log failed', e);
+      console.error('MatchRoom: desync log failed', errorSummary(e));
     }
   }
   private ensureClock(): void {
@@ -896,7 +896,7 @@ export class MatchRoom {
     if (this.st === null) return;
     const at = this.alarmTime(this.st, Date.now());
     this.alarmAt = at;
-    this.ctx.storage.setAlarm(at).catch((e: unknown) => { console.error('MatchRoom: setAlarm failed', e); });
+    this.ctx.storage.setAlarm(at).catch((e: unknown) => { console.error('MatchRoom: setAlarm failed', errorSummary(e)); });
   }
   /** #559 H-1: the room is over and its grace has passed. Every socket goes,
    *  then every key, the frame table and the alarm; the instance forgets the
@@ -1212,7 +1212,7 @@ export class MatchRoom {
       outcome = await this.settleSnapshot(tick);
     } catch (e) {
       // Storage refused the row: nothing was changed past the upload's own record, and the tick is not retried.
-      console.error('MatchRoom: snapshot settle failed', e);
+      console.error('MatchRoom: snapshot settle failed', errorSummary(e));
       return new Response('store failed', { status: 500 });
     }
     if (outcome === 'stored') return new Response('stored', { status: 201 });

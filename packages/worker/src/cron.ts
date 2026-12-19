@@ -49,6 +49,7 @@ import { accountCron, accountExpiry } from './account/sweep';
 import { sweepAdminViews } from './admin/view-sweep';
 import { purgeDesyncs } from './match/desync-log';
 import { purgeSnapMismatches } from './match/snap-mismatch-log';
+import { errorSummary } from './match/error-summary';
 
 export type CronPass = 'main' | 'retention';
 
@@ -70,9 +71,9 @@ async function settleSweeps(sweeps: readonly Sweep[]): Promise<void> {
   runs.forEach((r, i) => {
     if (r.status === 'fulfilled') return;
     const name = sweeps[i][0];
-    console.error(`cron: ${name} failed`, r.reason);
+    console.error(`cron: ${name} failed`, errorSummary(r.reason));
     failed.push(r.reason);
-    named.push(`${name}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
+    named.push(`${name}: ${errorSummary(r.reason)}`);
   });
   if (failed.length === 1) throw failed[0];
   if (failed.length > 1) throw new AggregateError(failed, `cron: ${failed.length} sweeps failed -- ${named.join('; ')}`);
