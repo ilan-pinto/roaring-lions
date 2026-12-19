@@ -546,6 +546,9 @@ as the staged ones'), placed forces. The first geometry was read once on seeds 0
 
 Inside 60/40 on both reads. The first build read KDF 50.5% / 49.7% (50.0% pooled).
 
+**Re-read on unseen seeds, 19 Dec 2026 (GH-2765, report only): `versus-fairness-reread-gh2765.md`.** The redo's KDF mirror is still
+level, at 50.8% over 384. Its Sarim mirror now reads west 80.2%, and the SHIPPED map's offered `points` room reads west 68.2%.
+
 ### Opening it (what the swap changes)
 
 **Win modes (GH-1796, 25 Nov 2026):** the swap is also a copy of `docs/campaign/staged_maps/milh_flats_l_redo/modes.json` over
