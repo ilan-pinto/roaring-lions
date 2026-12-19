@@ -14,6 +14,9 @@ epoch-7 save is refused as `older_version`. The gh1907 pair was retired and re-m
 stretcher fix`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (neither mission puts a
 fleeing resident beside a medic team in its first 2,800 ticks). Epoch 8 is shared with GH-1387 (PR 2090), which re-makes this pair
 too: whichever lands second keeps the first's files if its own hashes agree, and says so here.
+GH-1387 (PR 2090, the Tel Marum III purse trial) landed second on epoch 8. Its own pair (build string `GH-1387, Tel Marum III
+purse trial`) matched this pair's `hashAtSave` and `after` hashes byte for byte and differed only in `record.build`, so it kept
+these files and dropped its own.
 The pair before that: GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
 moved no snapshot row, but eleven playtest missions change outcome, so the epoch moved to 7 and every epoch-6 save is refused as
 `older_version`. The gh1946-s1 pair was retired and re-made here with the build string `GH-1907, unordered-enemy breach fix`.

@@ -92,6 +92,13 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 9, fingerprint 621846358: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
+// both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
+// waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line.
+// v0.138.0 shipped epoch 8 without it, so a Tel Marum III save from that build would resume into other rules: it shares epoch 9 with
+// GH-1360 S5b (one bump per promotion, the lead, 14 Dec). No golden pin, `tuning.ts` export or snapshot row moved; the fingerprint
+// follows the content pin alone (3782599610 -> 621846358 merged over this tree).
+export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 621846358 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
