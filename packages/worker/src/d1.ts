@@ -47,6 +47,11 @@ export interface Env {
    *  database read (`npx wrangler secret put CRASH_CLOSED`). The other half is the D1 `flags` row `crash`, which must read
    *  'open' (no row is closed). */
   CRASH_CLOSED?: string;
+  /** GH-2718 (GH-1417 S4, the lead's D8): the versus chat kill switch, the deploy-free half: any non-empty value other than
+   *  "0"/"false" makes every match room drop chat and quick chat and tell both seats `chat: false` in the lobby. Rooms run on
+   *  the relay, so set it there (`npx wrangler secret put CHAT_CLOSED --config wrangler.relay.jsonc`). The other half is the
+   *  D1 `flags` row `chat` (`chat-switch.ts`), flipped from /stats/feedback. */
+  CHAT_CLOSED?: string;
   /** N0: the MatchRoom Durable Object namespace (wrangler.jsonc `durable_objects`). GH-1397: from the lead's cut on,
    *  the relay Worker's (`script_name: roaring-lions-relay`); before it, the game Worker's own. Read only through
    *  `match/routes.ts`'s `roomsOf`. */

@@ -13,6 +13,7 @@ import { SESSION_COOKIE, readCookie, verifySession, sessionCookieHeader, cleared
 import { cleanCallsign } from '@lions/net';
 import { readCapped } from './read-capped';
 import type { TelemetryOrderVerb } from '@lions/data/telemetry';
+import { errorSummary } from './match/error-summary';
 
 export interface StatsFilter {
   since: number;
@@ -527,7 +528,7 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
           return new Response('Not found', { status: 404, headers: NO_STORE });
       }
     } catch (e) {
-      console.error(`stats: ${path} failed`, e);
+      console.error(`stats: ${path} failed`, errorSummary(e));
       return json({ error: 'storage' }, 503);
     }
   }

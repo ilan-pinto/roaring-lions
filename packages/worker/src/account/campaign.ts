@@ -28,7 +28,7 @@ import { brigadeGuard, creditsViewOf, readBrigade, type BrigadeState } from './c
 import { readOrSeed, type Seed } from './credit-migrate';
 import { creditsOpen } from './member';
 import { accountJson, readAccountBody } from './http';
-import { OpReject, validOpId } from './op';
+import { OpReject, StorageUnreadable, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
 import { slotCounts, slotMetas } from './slots';
@@ -55,24 +55,13 @@ export interface CampaignRead {
   text: string;
 }
 
-/** GH-2482: the answer to a stored row that does not read back: a JSON 500 with a generic body. Not a 503: the app's sync
- *  loop backs off from a 503 and retries for ever, each retry charging the member's day op budget; a 500 is a strike, so the
- *  op is filed as `refused` after five and the queue moves on (the lead's contract, via the manager, GH-2482 review). */
-export const STORAGE_STATUS = 500;
-export const STORAGE_BODY = { error: 'storage' } as const;
+export { STORAGE_BODY, STORAGE_STATUS } from './op';
 
 /**
  * GH-2482: a stored campaign row that does not read back (its ledger or brigade is not JSON, or not a shape `canonicalCampaign`
- * takes). It is REPORTED, never replaced with a default: a route that read it as empty would write that default over the
- * stored text. Inside `budgetedOp` it answers `STORAGE_STATUS` `storage` and writes nothing (an `OpReject`, never stored as the
- * op's answer, so a retry after the row is repaired runs); the two reads outside it (`getState`, the claim's answer) answer the
- * same with the session cookie, and `handleAccount` is the backstop.
+ * takes). A `StorageUnreadable` (op.ts): reported, never replaced with a default; 500 `storage`, nothing written.
  */
-export class CampaignUnreadable extends OpReject {
-  constructor() {
-    super(STORAGE_STATUS, STORAGE_BODY);
-  }
-}
+export class CampaignUnreadable extends StorageUnreadable {}
 
 export async function readCampaign(db: D1Like, memberId: string): Promise<CampaignRead | null> {
   const r = await db
@@ -325,7 +314,8 @@ export async function getState(ctx: AccountCtx): Promise<Response> {
   try {
     return sessionJson(200, await stateOf(db, got.session.memberId), got.setCookie);
   } catch (err) {
-    if (err instanceof CampaignUnreadable) return sessionJson(err.status, err.body, got.setCookie);
+    // GH-2592: the credits row too (`stateOf` reads it when the server holds the credits).
+    if (err instanceof StorageUnreadable) return sessionJson(err.status, err.body, got.setCookie);
     throw err;
   }
 }

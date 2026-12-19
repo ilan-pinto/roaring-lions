@@ -200,8 +200,9 @@ describe('a boulder field authored as `b`', () => {
     // the rifles rank up behind it at (5, 4). The tank of course never gets
     // there, which is this test's whole point -- so the goal tile ends the
     // run empty, with the infantry beside it and the armour outside the ring.
+    // Two tiles short since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the rifles rank up two rows behind the tank's slot, at (4, 4). Was (5, 4).
     expect(ring.some((t) => footTiles.has(t))).toBe(true);
-    expect([sim.state.posX[foot] >> 16, sim.state.posY[foot] >> 16]).toEqual([5, 4]);
+    expect([sim.state.posX[foot] >> 16, sim.state.posY[foot] >> 16]).toEqual([4, 4]);
   });
 
   it('leaves the boulder tiles open in the sim mask that infantry path on', () => {

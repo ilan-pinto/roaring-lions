@@ -6,7 +6,8 @@
  * The address key is NOT here: it is `rate-day.ts`'s `ipKey` over `ipBudgetAddress` (the /64 for IPv6), as the room budget keys it.
  */
 import { ipBudgetAddress } from '../account/limits';
-import { ipKey } from '../rate-day';
+import { DAY_MS, ipKey } from '../rate-day';
+import { CASUAL_QUEUE_NAME } from './contract';
 
 const enc = new TextEncoder();
 
@@ -34,6 +35,15 @@ export async function netKeyOf(secret: string, ip: string | null, now: number): 
   return ipKey(secret, ipBudgetAddress(ip), now);
 }
 
+/** The same key for YESTERDAY's salt (GH-2234 6b). `netKey` changes at 00:00 UTC, so two entries from one address either side of it would
+ *  carry different keys; each entry carries both, and two entries share an address when any of their keys is equal. Held in the
+ *  entry while it waits (at most 10 minutes), never stored: no more than the Worker could already compute. */
+export async function netKeysOf(secret: string, ip: string | null, now: number): Promise<{ netKey: string; netPrev: string }> {
+  const netKey = await netKeyOf(secret, ip, now);
+  if (ip === null || ip === '') return { netKey, netPrev: netKey };   // a request with no address matches nothing but itself
+  return { netKey, netPrev: await netKeyOf(secret, ip, now - DAY_MS) };
+}
+
 export const randomHex = (bytes: number): string => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /**
@@ -56,7 +66,7 @@ export async function verifyRequeue(secret: string, memberId: string, raw: strin
   const parts = raw.split('.');
   if (parts.length !== 5) return null;
   const [atS, expS, nonce, offerId, sig] = parts as [string, string, string, string, string];
-  if (!/^[0-9]{1,15}$/.test(atS) || !/^[0-9]{1,15}$/.test(expS) || !/^[0-9a-f]{16}$/.test(nonce) || !/^[0-9a-f]{32}$/.test(offerId)) return null;
+  if (!/^[0-9]{1,15}$/.test(atS) || !/^[0-9]{1,15}$/.test(expS) || !/^[0-9a-f]{16}$/.test(nonce) || !/^[0-9a-f]{32}$/.test(offerId) || offerId === WAIT_OFFER_ID) return null;
   const at = Number(atS);
   const exp = Number(expS);
   if (exp <= now) return null;
@@ -65,4 +75,39 @@ export async function verifyRequeue(secret: string, memberId: string, raw: strin
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0 ? { at, exp, nonce, offerId } : null;
+}
+
+/**
+ * The WAITING token (GH-2234 6c): handed to a player at queue time, so a deploy that drops the socket does not cost the wait. Same
+ * shape as the matched token, `<at>.<exp>.<nonce>.<WAIT_OFFER_ID>.<mac>`, but under its OWN MAC prefix and with the offer field fixed
+ * to 32 zeros: a waiting token is not a matched one (its MAC does not verify under `queue-requeue:`, and `verifyRequeue` refuses the
+ * marker), and a matched token is not a waiting one (its offer field is not the marker, and its MAC does not verify under this prefix).
+ */
+export const WAIT_OFFER_ID = '0'.repeat(32);
+/** The queue's name is in the prefix, so a casual waiting token does not verify in a future `mm:ranked` (the same secret, another queue). */
+const WAIT_MAC_PREFIX = `queue-requeue-wait:${CASUAL_QUEUE_NAME}:`;
+
+export async function signWaiting(secret: string, memberId: string, at: number, now: number, ttlMs: number): Promise<string> {
+  const exp = now + ttlMs;
+  const nonce = randomHex(8);
+  const sig = b64url(await mac(WAIT_MAC_PREFIX, secret, `${memberId}.${at}.${exp}.${nonce}`));
+  return `${at}.${exp}.${nonce}.${WAIT_OFFER_ID}.${sig}`;
+}
+
+/** Whether a token's offer field is the waiting marker (so the join routes it to `verifyWaiting`). */
+export const isWaitingToken = (raw: string): boolean => raw.split('.')[3] === WAIT_OFFER_ID;
+
+export async function verifyWaiting(secret: string, memberId: string, raw: string, now: number): Promise<{ at: number; exp: number; nonce: string } | null> {
+  const parts = raw.split('.');
+  if (parts.length !== 5) return null;
+  const [atS, expS, nonce, marker, sig] = parts as [string, string, string, string, string];
+  if (marker !== WAIT_OFFER_ID || !/^[0-9]{1,15}$/.test(atS) || !/^[0-9]{1,15}$/.test(expS) || !/^[0-9a-f]{16}$/.test(nonce)) return null;
+  const at = Number(atS);
+  const exp = Number(expS);
+  if (exp <= now) return null;
+  const want = b64url(await mac(WAIT_MAC_PREFIX, secret, `${memberId}.${at}.${exp}.${nonce}`));
+  if (want.length !== sig.length) return null;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+  return diff === 0 ? { at, exp, nonce } : null;
 }
