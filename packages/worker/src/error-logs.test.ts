@@ -81,11 +81,29 @@ function rawLogs(program: ts.Program, files: readonly string[]): string[] {
     if (ts.isBinaryExpression(p) && p.left === n && p.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword) return true;
     return false;
   };
+  /** `console.error` or `console['error']`: the method, or null. */
+  const consoleMethod = (e: ts.Expression): string | null => {
+    if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === 'console') return CONSOLE.has(e.name.text) ? e.name.text : null;
+    if (ts.isElementAccessExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === 'console' && ts.isStringLiteralLike(e.argumentExpression)) return CONSOLE.has(e.argumentExpression.text) ? e.argumentExpression.text : null;
+    return null;
+  };
+  /** A response body is often `unknown` on purpose (a JSON helper's payload), so there a value is raw only when it is an
+   *  Error, or a CAUGHT value: a `catch (e)` binding, or the parameter of a callback given to `.catch(...)`. */
+  const caughtOrError = (n: ts.Node): boolean => {
+    const t = checker.getTypeAtLocation(n);
+    if (parts(t).some((p) => (p.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any | ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Never)) === 0 && checker.isTypeAssignableTo(p, errorType))) return true;
+    if (!ts.isIdentifier(n)) return false;
+    const d = checker.getSymbolAtLocation(n)?.valueDeclaration;
+    if (d === undefined) return false;
+    if (ts.isVariableDeclaration(d) && ts.isCatchClause(d.parent)) return true;
+    const fn = d.parent;
+    return ts.isParameter(d) && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && ts.isCallExpression(fn.parent) && ts.isPropertyAccessExpression(fn.parent.expression) && fn.parent.expression.name.text === 'catch';
+  };
   const out: string[] = [];
   for (const file of files) {
     const sf = program.getSourceFile(file);
     if (sf === undefined) throw new Error(`not in the program: ${file}`);
-    const scan = (arg: ts.Expression, sink: string): void => {
+    const scan = (arg: ts.Expression, sink: string, raw: (n: ts.Node) => boolean = (n) => isRaw(checker.getTypeAtLocation(n))): void => {
       const walk = (n: ts.Node): void => {
         if (ts.isCallExpression(n) && calleeName(n.expression) === SUMMARY) return;
         if (ts.isTypeNode(n)) return;
@@ -95,7 +113,7 @@ function rawLogs(program: ts.Program, files: readonly string[]): string[] {
           const isMemberName = ts.isPropertyAccessExpression(n.parent) && n.parent.name === n;
           // A name being declared (`(e) => …`'s parameter) is not a read.
           const isDeclared = (ts.isParameter(n.parent) || ts.isVariableDeclaration(n.parent) || ts.isBindingElement(n.parent)) && n.parent.name === n;
-          if (!isMemberName && !isDeclared && isRaw(checker.getTypeAtLocation(n))) {
+          if (!isMemberName && !isDeclared && raw(n)) {
             out.push(`${relative(SRC, file)} ${fnOf(n)}: ${sink} <- ${n.getText(sf).replace(/\s+/g, ' ')}`);
             return;
           }
@@ -105,8 +123,13 @@ function rawLogs(program: ts.Program, files: readonly string[]): string[] {
       walk(arg);
     };
     const visit = (n: ts.Node): void => {
-      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression) && n.expression.expression.text === 'console' && CONSOLE.has(n.expression.name.text)) {
-        for (const a of n.arguments) scan(a, `console.${n.expression.name.text}`);
+      const method = ts.isCallExpression(n) ? consoleMethod(n.expression) : null;
+      if (ts.isCallExpression(n) && method !== null) {
+        for (const a of n.arguments) scan(a, `console.${method}`);
+        return;
+      } else if ((ts.isNewExpression(n) && n.expression.getText(sf) === 'Response') || (ts.isCallExpression(n) && n.expression.getText(sf) === 'Response.json')) {
+        // A response body or its init: what the client is sent.
+        for (const a of n.arguments ?? []) scan(a, 'a response', caughtOrError);
         return;
       } else if (ts.isNewExpression(n) && checker.isTypeAssignableTo(checker.getTypeAtLocation(n), errorType)) {
         const name = n.expression.getText(sf);
@@ -128,9 +151,11 @@ function rawLogs(program: ts.Program, files: readonly string[]): string[] {
   return out;
 }
 
-/** Not the Worker's: the Durable Object stand-in the tests run MatchRoom on, which no Worker source imports (pinned below). */
+/** Not the Worker's: test support that is not a `.test.ts`, reached by neither deployed bundle (pinned below). */
 const TEST_SUPPORT: Readonly<Record<string, string>> = {
   'match/fake-do.ts': 'the in-memory Durable Object runtime for the room tests; its errors name a test fixture, never a member',
+  'stats-budget.test-helper.ts': 'the /stats budget harness: a thrown route becomes a 599 the test reads',
+  'account/write-budget.test-helper.ts': 'the account write-budget harness: a thrown route becomes a 599 the test reads',
 };
 
 const spec = (body: string): string => `import { errorSummary } from './match/error-summary';\n${body}\n`;
@@ -150,6 +175,11 @@ describe('the raw-error census (specimens, one program)', () => {
     an_aggregate: { src: spec('export function f(es: unknown[]) { throw new AggregateError(es, es.map((e) => e instanceof Error ? e.message : "").join()); }'), raw: ['f: new AggregateError <- e'] },
     a_built_string: { src: spec('export function f(es: unknown[]) { const named = es.map((e) => `step: ${e instanceof Error ? e.message : String(e)}`); return named; }'), raw: ['f: a template <- e', 'f: a template <- e'] },
     a_concatenation: { src: spec('export function f(e: unknown) { const m = "x: " + String(e); return m; }'), raw: ['f: a string + <- e'] },
+    an_element_access: { src: spec('export function f(e: unknown) { console["error"]("x", e); }'), raw: ['f: console.error <- e'] },
+    a_response: { src: spec('export function f(p: Promise<Response>) { return p.catch((e: unknown) => new Response(String(e), { status: 599 })); }'), raw: ['f: a response <- e'] },
+    a_response_caught: { src: spec('export async function f(p: Promise<Response>) { try { return await p; } catch (e) { return new Response(`failed: ${String(e)}`); } }'), raw: ['f: a response <- e'] },
+    a_response_payload: { src: spec('export function f(x: unknown) { return new Response(JSON.stringify(x)); }'), raw: [] },
+    a_response_json: { src: spec('export function f(e: Error) { return Response.json({ error: e.message }); }'), raw: ['f: a response <- e'] },
     // Allowed: a classification that reads the text and keeps none of it (`isCasFailure`, the UNIQUE tests).
     a_classification: { src: spec('export function f(e: unknown) { return /UNIQUE/i.test(e instanceof Error ? e.message : String(e)); }'), raw: [] },
     // Allowed: the summary, the name, the type tests, and an aggregate's list of errors.
@@ -206,7 +236,7 @@ describe('no Worker source logs a raw error (GH-2738)', () => {
     expect(calls).toBeGreaterThan(40);
   });
 
-  it('every console line and every built error message carries errorSummary, a name or a plain value: none carries an error', () => {
+  it('no console line, built error message, built string or response carries a raw error: only errorSummary, a name or a plain value', () => {
     expect(rawLogs(program, files)).toEqual([]);
   });
 });

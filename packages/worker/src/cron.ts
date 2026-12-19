@@ -60,23 +60,23 @@ export const passOf = (now: number): CronPass => (dayOf(now) % 2 === 1 ? 'retent
 type Sweep = readonly [name: string, run: Promise<unknown>];
 
 /**
- * Every sweep settled, then every failure logged by name, then the run failed (GH-2486). One failure rejects with its own reason, as
- * `scheduled()` always did; two or more reject with an AggregateError of all of them, whose message carries each one's, so a second
- * failing sweep on the same day (a missed privacy delete behind the first) still reaches the log.
+ * Every sweep settled, then every failure logged by name, then the run failed (GH-2486). One failure rejects with one error, two or more with an
+ * AggregateError of one per failure, whose message carries each one's, so a second failing sweep on the same day (a missed privacy
+ * delete behind the first) still reaches the log. GH-2738: what is thrown is made here, from each reason's `errorSummary`, never the
+ * reason itself: `scheduled()` does not catch, so the runtime logs it whole, and a sweep's reason can quote a stored value (a
+ * corrupt KV cursor's `JSON.parse` failure quotes the member hashes in it).
  */
 async function settleSweeps(sweeps: readonly Sweep[]): Promise<void> {
   const runs = await Promise.allSettled(sweeps.map(([, run]) => run));
-  const failed: unknown[] = [];
   const named: string[] = [];
   runs.forEach((r, i) => {
     if (r.status === 'fulfilled') return;
     const name = sweeps[i][0];
     console.error(`cron: ${name} failed`, errorSummary(r.reason));
-    failed.push(r.reason);
     named.push(`${name}: ${errorSummary(r.reason)}`);
   });
-  if (failed.length === 1) throw failed[0];
-  if (failed.length > 1) throw new AggregateError(failed, `cron: ${failed.length} sweeps failed -- ${named.join('; ')}`);
+  if (named.length === 1) throw new Error(`cron: ${named[0]}`);
+  if (named.length > 1) throw new AggregateError(named.map((n) => new Error(n)), `cron: ${named.length} sweeps failed -- ${named.join('; ')}`);
 }
 
 /**

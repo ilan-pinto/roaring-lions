@@ -431,8 +431,8 @@ describe('GH-2486: every failed sweep of a pass is logged by name; two or more f
       expect(err).toBeInstanceOf(AggregateError);
       const reasons = (err as AggregateError).errors.map((e: unknown) => (e as Error).message);
       expect(reasons).toHaveLength(2);
-      expect(reasons[0]).toMatch(/no such table: match_desync/);
-      expect(reasons[1]).toMatch(/no such table: match_snap_mismatch/);
+      expect(reasons[0]).toMatch(/^purgeDesyncs: Error: no such table: match_desync\b[^'"`]*$/);
+      expect(reasons[1]).toMatch(/^purgeSnapMismatches: Error: no such table: match_snap_mismatch\b[^'"`]*$/);
       expect((err as Error).message).toMatch(/^cron: 2 sweeps failed -- purgeDesyncs: .*match_desync.*; purgeSnapMismatches: .*match_snap_mismatch/);
       expect(logged).toHaveBeenCalledTimes(2);
       expect(logged.mock.calls.map((c) => c[0])).toEqual(['cron: purgeDesyncs failed', 'cron: purgeSnapMismatches failed']);
@@ -444,14 +444,14 @@ describe('GH-2486: every failed sweep of a pass is logged by name; two or more f
     }
   });
 
-  it('one sweep rejects: the run rejects with that reason itself, not an AggregateError, logged once', async () => {
+  it('one sweep rejects: the run rejects with one error made from that reason\'s summary, not an AggregateError, logged once', async () => {
     const w = await world(NONE);
     w.tel.exec('DROP TABLE match_desync');
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const err = await caught(runCronPass(w.env, NOW, 'main'));
       expect(err).not.toBeInstanceOf(AggregateError);
-      expect((err as Error).message).toMatch(/no such table: match_desync/);
+      expect((err as Error).message).toMatch(/^cron: purgeDesyncs: Error: no such table: match_desync\b[^'"`]*$/);
       expect(logged).toHaveBeenCalledTimes(1);
       expect(logged.mock.calls[0]?.[0]).toBe('cron: purgeDesyncs failed');
       expect(logged.mock.calls[0]?.[1]).toEqual(expect.stringMatching(/^Error: no such table: match_desync\b/));

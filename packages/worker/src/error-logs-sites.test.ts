@@ -13,6 +13,8 @@ import { admitRoom, refundRoom, ROOM_BUDGET_SCOPE } from './match/room-budget';
 import { openTestD1 } from './test-d1';
 import { ACCOUNTS_MIGRATIONS } from './account/test-kit';
 import { purgeEvents } from './ingest';
+import { runCronPass } from './cron';
+import type { Env } from './d1';
 
 const STORED = 'dana@x.com, Herzl 12';
 const parseFailure = (): Error => { try { JSON.parse(STORED); } catch (e) { if (e instanceof Error) return e; } throw new Error('it parsed'); };
@@ -120,5 +122,25 @@ describe('a stored row that does not read back, through the Worker (account/slot
     const err = logs();
     expect((await h.call('POST', '/api/account/spend', { cookie, body: { op_id: op, item: 'unit', unitId: 'dozer_d9' } })).status).toBe(500);
     expect(linesOf(err, 'account_op answer does not read back')).toEqual([['account_op answer does not read back', 'm1', op, SUMMARY]]);
+  });
+});
+
+describe('cron.ts: what a failed pass throws to the runtime (scheduled() does not catch)', () => {
+  it('every sweep failing on a stored row: the thrown errors are made from summaries, and none is a reason', async () => {
+    const boom = parseFailure();
+    const broken = { prepare: () => failing(boom), batch: () => Promise.reject(boom), exec: () => Promise.reject(boom) } as unknown as D1Like;
+    const err = logs();
+    const thrown = await runCronPass({ DB: broken, ACCOUNTS: broken } as unknown as Env, NOW, 'main').then(() => null, (x: unknown) => x);
+    expect(thrown).toBeInstanceOf(AggregateError);
+    const errors = (thrown as AggregateError).errors as unknown[];
+    expect(errors.length).toBeGreaterThan(1);
+    expect(errors.filter((e) => e === boom)).toEqual([]);
+    // The purges fail at every step, so theirs are their own AggregateErrors, summarised whole (and cut at 120 code points).
+    const PURGE_EVENTS = 'AggregateError: purgeEvents: 2 steps failed -- batch slices: SyntaxError: Unexpected token …; legacy delete: SyntaxError: Unexpected tok…';
+    const PURGE_PLAYERS = 'AggregateError: purgePlayers: 3 steps failed -- heal: SyntaxError: Unexpected token …; retention slices: SyntaxError: Unexpected token ……';
+    const lines = [SUMMARY, PURGE_EVENTS, PURGE_PLAYERS, SUMMARY, SUMMARY, SUMMARY];
+    expect(err.mock.calls.map((c) => c[1])).toEqual(lines);
+    expect(errors.map((e) => (e as Error).message.replace(/^\w+: /, ''))).toEqual(lines);
+    expect((thrown as Error).message).not.toContain('dana');
   });
 });
