@@ -55,9 +55,11 @@ import {
   CIVILIAN_COLOR_KEY,
   paletteColor,
   vfxEmitters,
+  type MapJson,
   type ParsedMap,
 } from '@lions/data';
 import { maps } from '@lions/data/content';
+import { refuseUnlessSpikeSize, scratchMap64 } from './map64-spike-map';
 
 // Renderer-side imports are all relative paths INTO packages/render/src --
 // never through `@lions/render`'s package specifier (tools/ does not depend
@@ -87,7 +89,7 @@ const SEED = 20260827;
  *  a units-only measurement), and already exercises both the terrain
  *  builder's normal path and real structures (parseMap derives them from
  *  the `#`/`=` grid; nothing in the raw JSON needs to say "structures"). */
-const MAP_ID: keyof typeof maps = 'beit_sahwan_outskirts';
+export const MAP_ID: keyof typeof maps = 'beit_sahwan_outskirts';
 
 export interface WorldSetup {
   sim: Sim;
@@ -102,8 +104,9 @@ export interface WorldSetup {
  *  never reuses a dead slot (CLAUDE.md), so it must cover every unit that
  *  will ever be spawned across every checkpoint, not merely the peak living
  *  count. */
-export function buildWorld(capacity: number, mapId: keyof typeof maps = MAP_ID): WorldSetup {
-  const map = parseMap(maps[mapId]);
+export function buildWorld(capacity: number, mapId: keyof typeof maps = MAP_ID, json: MapJson = maps[mapId]): WorldSetup {
+  // `json` (GH-2766) is the bigger-maps spike's scratch map (`map64-spike-map.ts`); absent, the shipped map by id.
+  const map = parseMap(json);
   const config: SimConfig = { seed: SEED, width: map.width, height: map.height, capacity };
   const sim = new Sim(config);
   applyTerrain(map, sim);
@@ -687,6 +690,9 @@ export interface BenchOptions {
   /** GH-2215 (`--trace-draw-states`): note every draw STATE seen for the first time since boot, and name those a long frame
    *  drew. Off by default: it costs a lookup a draw inside the timed frames. */
   traceDrawStates?: boolean;
+  /** GH-2766, REPORT-ONLY: build the world on the bigger-maps spike's 64x64 scratch map (`MAP_ID` mirror-extended,
+   *  `map64-spike-map.ts`) instead of `MAP_ID`. Never with the census gate: its budget is the 48x48 world's. */
+  map64?: boolean;
 }
 
 const SETTLE_WARMUP_TICKS = 5;
@@ -1318,7 +1324,8 @@ export async function runBackendCurve(
   const quality = bench.quality ?? 'high';
   const censusOnly = bench.censusOnly === true;
   const capacity = CHECKPOINTS[CHECKPOINTS.length - 1] + 150;
-  const { sim, map, typeOf } = buildWorld(capacity);
+  const { sim, map, typeOf } = bench.map64 === true ? buildWorld(capacity, MAP_ID, scratchMap64(maps[MAP_ID])) : buildWorld(capacity);
+  if (bench.map64 === true) refuseUnlessSpikeSize(map);
   const opts = buildRendererOptions(quality);
   const renderer = makeRenderer(sim, opts);
   renderer.setDecor(map.decor);
