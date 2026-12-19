@@ -69,7 +69,7 @@ const FRAMES: Readonly<Record<string, InsigniaFrame>> = {
   "mbt_lavi": {
     "centre": [0.95, 1.0, 1.7],
     "d": 0.6,
-    "host_sha256": "febafdd2d3736bd5f0d791045b94d3e55ee613d7a98dad414461d34f8b0e7fdf",
+    "host_sha256": "2edc9259cb85b9717de273640a0d41684756c54d03aceb1b5b5f62e0fe9ac533",
     "luma": 0.12277,
     "min_n": 0.6,
     "slab": [1.6, 1.95]
@@ -77,7 +77,7 @@ const FRAMES: Readonly<Record<string, InsigniaFrame>> = {
   "officer_armour": {
     "centre": [0.95, 1.0, 1.7],
     "d": 0.6,
-    "host_sha256": "eec3f798e17ffe90507d3b858e2ee8382d7d6ea1986aad1fce352b1a052a6cab",
+    "host_sha256": "8be1cab2ff7afd5745891432fc2ec1c2f8f529c51de6d3cef243c6e1d0240849",
     "luma": 0.12277,
     "min_n": 0.6,
     "slab": [1.6, 1.8]
