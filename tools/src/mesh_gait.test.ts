@@ -31,6 +31,7 @@ import {
   circularMeanDeg,
   clipSeconds,
   countTracePeaks,
+  findGearBones,
   measureFacing,
   measureFootSkate,
   measureHipHeight,
@@ -3497,6 +3498,167 @@ describe('back gear in the death clips -- at or above the ground, or held to its
           expect.soft(mm, `${file} ${clip} ${key}: ${mm.toFixed(1)} mm -- out of the ground now; delete its line`).toBeLessThan(0);
           expect.soft(mm, `${file} ${clip} ${key}: ${mm.toFixed(1)} mm, deeper than its line's ${line} (${at})`).toBeGreaterThanOrEqual(line - BACK_GEAR_PIN_MM);
           expect.soft(mm, `${file} ${clip} ${key}: ${mm.toFixed(1)} mm, shallower than its line's ${line}: shrink the line`).toBeLessThanOrEqual(line + BACK_GEAR_PIN_MM);
+        }
+      }, 60_000);
+    }
+  }
+});
+
+/**
+ * Gear on its OWN BONE in the death clips (GH-2695, the GH-2658 gate widened).
+ * GH-2658 above names gear by mesh (`webbing`, `metal`) or by kit part, and GH-2680
+ * below reads the `weapon` mesh whole per man, so gear the export binds to its own
+ * bone slips past both: mortar_team's round bag (`mortar_team_gear.py`'s `build_bag`,
+ * bone `mtr_no3_bag` under `mtr_no3_spine`, 144 vertices merged into `uniform`) lies
+ * 0.24 m under the ground on mtr_no3's corpse, because the fall's ground solve
+ * (`mocap.py`'s `self.L`) never counts it; and a carried tube or baseplate merged into
+ * `weapon` would read under the man's `weapon` key, masked by the rifle's own line.
+ *
+ * The gear bones are FOUND, not named: `findGearBones` walks every skinned GLB under
+ * `art/meshes/` and returns every skin joint a man's prefix names (wherever it sits: on
+ * his spine, on his root, or parentless under `rig`) that is not a body bone
+ * (`RIG_BODY_BONES`), not `<man>_weapon` and not a figure root. EVERY one is judged
+ * here, each as its own piece `joint:<bone>` (`measureLowestGear` with `meshes: []` and
+ * `kitParts: []`, so neither mesh nor kit precedence takes a vertex from it), per man
+ * and per clip, whatever mesh it was merged into. A piece GH-2658 or GH-2680 also reads
+ * whole (`metal`, `webbing`, `weapon`) is then read twice, on purpose: there it is
+ * folded into a mesh's key, here it has its own.
+ *
+ * Discovery and the judged set are each pinned against `GEAR_BONES` (the literal
+ * oracle), and an empty discovery fails: a new bag, pack or round on its own bone
+ * fails until it is listed, and is then judged. Who draws a gear bone in a death clip
+ * is spelled out as literal keys (`GEAR_BONES_DRAWN_IN_DEATH`); every other gear bone
+ * must read NOTHING there (scaled out with its living man, or kept for a clip that is
+ * not a death), so the day one draws, it fails here. The clips are the ones a death
+ * plays (GH-2680's rule: `fall` / `fallAlt`, else `down`, and the corpses), read whole.
+ *
+ * Read on b5b3da8b6's bytes, mm (worst over every key and midpoint):
+ *   mortar_team    mtr_no3 bag (144 in `uniform`): fall -256.0 (1.302 s; at most 132
+ *                  of 144 under at one instant), wreck -240.7 (102 of 144), down +440.2
+ *                  (drawn, clear). crew0's tube (2,237 in `weapon`), crew1's baseplate
+ *                  (502) and the two men's rounds (801 each, on their roots): drawn in
+ *                  no death clip
+ *   at_team        at_spot binos (88, `uniform`), strap (48, `uniform`), slung
+ *                  launcher (817, `weapon`): drawn in neither `down` nor `wreck`
+ *   breach_team    brc_point shield (48, `metal`): drawn in neither
+ *   inf_medic      med_a_litter (under `rig`; the litter and the casualty on it, 3,319
+ *                  in seven meshes): drawn in neither (it is the `carry` clip's)
+ *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip
+ * Under the ground, two lines in `BONE_GEAR_UNDER`, pinned like GH-2658's at
+ * `BACK_GEAR_PIN_MM`. Debt, not design: GH-2695's option A (re-key the bag off his
+ * back in `fall` and `wreck`) deletes them.
+ *
+ * NOT seen by this gate: gear on a death twin (`*_death_root`, one rigid joint), gear
+ * merged onto a BODY bone (yahalom's `webbing` is on the spine; GH-2658 reads it by
+ * mesh), and a team joint with no man's prefix (`prop`, `ground`). Falsified: see the
+ * GH-2695 commit message.
+ */
+const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
+
+/** Every gear bone on disk, by file. Pinned against `findGearBones` and against the judged set. */
+const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
+  'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
+  'breach_team.glb': ['brc_point_shield'],
+  'inf_medic_squad.glb': ['med_a_litter'],
+  'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
+  'yahalom_squad.glb': ['yah_b_charge'],
+};
+
+/** The gear bones drawn in a death clip, by file, as `<root> joint:<bone>` -- the same in each of the
+ *  file's death clips. Every other gear bone must read nothing there. */
+const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
+};
+
+/** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */
+const BONE_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+  'mortar_team.glb': {
+    fall: { 'mtr_no3_root joint:mtr_no3_bag': -256.0 },
+    wreck: { 'mtr_no3_root joint:mtr_no3_bag': -240.7 },
+  },
+};
+
+interface GearBoneFile {
+  readonly file: string;
+  readonly path: string;
+  readonly clips: readonly string[];
+  readonly found: ReturnType<typeof findGearBones>;
+}
+
+/** Every skinned GLB under `art/meshes/` with a gear bone, read from disk; files that will not parse are
+ *  GH-2680's "every GLB under art/meshes parses" failure, and skipped here. */
+function gearBoneFiles(): GearBoneFile[] {
+  const out: GearBoneFile[] = [];
+  const rels = readdirSync(MESHES, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.glb')).sort();
+  for (const rel of rels) {
+    const path = `${MESHES}${rel}`;
+    let json: ReturnType<typeof readGlb>['json'];
+    try {
+      json = readGlb(path).json;
+    } catch {
+      continue;
+    }
+    if ((json.skins ?? []).length === 0) continue;
+    const found = findGearBones(path);
+    if (found.length === 0) continue;
+    const clips = (json.animations ?? []).map((a) => a.name ?? '').filter((c) => BONE_GEAR_DEATH_CLIPS.includes(c));
+    out.push({ file: rel, path, clips, found });
+  }
+  return out;
+}
+
+const GEAR_BONE_FILES = gearBoneFiles();
+
+/** The joints the census reads in a file: every gear bone found, each its own piece. */
+function judgedGearBones(g: GearBoneFile): string[] {
+  return g.found.map((b) => b.bone);
+}
+
+describe('gear on its own bone in the death clips -- found on disk, at or above the ground, or held to its recorded depth (GH-2695)', () => {
+  it('finds gear bones on disk, and judges exactly the listed ones', () => {
+    const total = GEAR_BONE_FILES.reduce((n, g) => n + g.found.length, 0);
+    expect(total, 'the walk over art/meshes found no gear bone on any man').toBeGreaterThan(0);
+    const found = Object.fromEntries(GEAR_BONE_FILES.map((g) => [g.file, g.found.map((b) => b.bone)]));
+    expect(found, 'gear bones on disk, by file, against GEAR_BONES (a new one: list it, it is then judged)').toEqual(GEAR_BONES);
+    for (const g of GEAR_BONE_FILES) {
+      for (const b of g.found) expect(Object.keys(b.meshes).length, `${g.file}: ${b.bone} has no vertex -- nothing to judge`).toBeGreaterThan(0);
+      expect([...judgedGearBones(g)].sort(), `${g.file}: the gear bones judged against GEAR_BONES`).toEqual([...(GEAR_BONES[g.file] ?? [])].sort());
+      expect(g.clips.length, `${g.file}: gear bones and no death clip to judge them in`).toBeGreaterThan(0);
+    }
+    for (const [file, keys] of Object.entries(GEAR_BONES_DRAWN_IN_DEATH)) {
+      for (const key of keys) expect(GEAR_BONES[file] ?? [], `${file}: ${key} drawn in death, not a listed gear bone`).toContain(key.split(' joint:')[1]);
+    }
+    for (const [file, clips] of Object.entries(BONE_GEAR_UNDER)) {
+      const g = GEAR_BONE_FILES.find((x) => x.file === file);
+      for (const [clip, lines] of Object.entries(clips)) {
+        expect(g?.clips ?? [], `${file}: ${clip} is not one of its death clips`).toContain(clip);
+        for (const key of Object.keys(lines)) expect(GEAR_BONES_DRAWN_IN_DEATH[file] ?? [], `${file} ${clip}: ${key} -- not drawn in death`).toContain(key);
+      }
+    }
+  });
+
+  for (const g of GEAR_BONE_FILES) {
+    for (const clip of g.clips) {
+      it(`${g.file} ${clip}: gear on its own bone at or above the ground, or at its recorded depth`, () => {
+        const read = measureLowestGear(g.path, clip, { meshes: [], kitParts: [], joints: judgedGearBones(g) });
+        const drawn = GEAR_BONES_DRAWN_IN_DEATH[g.file] ?? [];
+        expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${g.file} ${clip}: who draws what (a gear bone drawn here and not in GEAR_BONES_DRAWN_IN_DEATH: add it, it is then judged)`).toEqual([...drawn].sort());
+        const debt = BONE_GEAR_UNDER[g.file]?.[clip] ?? {};
+        const keys = new Set(read.map((f) => `${f.root} ${f.gear}`));
+        for (const key of Object.keys(debt)) expect.soft(keys.has(key), `${g.file} ${clip} ${key}: a line nobody read`).toBe(true);
+        for (const f of read) {
+          const key = `${f.root} ${f.gear}`;
+          const mm = f.lowestM * 1000;
+          const at = `${f.below} of ${f.total} under, lowest on ${f.joint} at ${f.atS.toFixed(3)} s`;
+          expect.soft(f.instants, `${g.file} ${clip} ${key}: instants`).toBeGreaterThan(2);
+          const line = debt[key];
+          if (line === undefined) {
+            expect.soft(mm, `${g.file} ${clip} ${key}: under the ground (${at})`).toBeGreaterThanOrEqual(0);
+            continue;
+          }
+          expect.soft(mm, `${g.file} ${clip} ${key}: ${mm.toFixed(1)} mm -- out of the ground now; delete its line`).toBeLessThan(0);
+          expect.soft(mm, `${g.file} ${clip} ${key}: ${mm.toFixed(1)} mm, deeper than its line's ${line} (${at})`).toBeGreaterThanOrEqual(line - BACK_GEAR_PIN_MM);
+          expect.soft(mm, `${g.file} ${clip} ${key}: ${mm.toFixed(1)} mm, shallower than its line's ${line}: shrink the line`).toBeLessThanOrEqual(line + BACK_GEAR_PIN_MM);
         }
       }, 60_000);
     }

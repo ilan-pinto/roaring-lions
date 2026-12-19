@@ -3540,10 +3540,17 @@ export function measureLowestVertex(path: string, clip: string): FigureLowest[] 
  *  name (`webbing`, `metal`), and upgrade-kit parts by their part name in a
  *  packed `kit_*` node's `extras.rl_kit.parts` (each vertex carries its part's
  *  index there as `_RL_KIT`). Names, never indices: a part's index is its order
- *  in the export and moves when a part is added. */
+ *  in the export and moves when a part is added.
+ *
+ *  `joints` (GH-2695): gear bound to its OWN bone inside a body mesh (mortar_team's
+ *  round bag, `mtr_no3_bag`, 144 vertices in `uniform`), named by the bone: a vertex
+ *  qualifies, in any skinned mesh, when its dominant joint is one of these. A vertex is
+ *  read once, by the first rule that claims it: its mesh, then its kit part, then its
+ *  joint. Absent or empty, the reading is exactly what it was without the field. */
 export interface GearSpec {
   readonly meshes: readonly string[];
   readonly kitParts: readonly string[];
+  readonly joints?: readonly string[];
 }
 
 export interface GearLowest {
@@ -3568,8 +3575,10 @@ export interface GearLowest {
  * The lowest GEAR vertex of each figure over `clip` (GH-2658): the reading of
  * `measureLowestVertex` (dominant joint per vertex, `*_root` attribution,
  * every key and every midpoint, scaled-out joints skipped), restricted to the
- * pieces `gear` names and split by piece. Throws for a named mesh or kit part
- * the file does not carry, so a rename cannot read as "nothing under".
+ * pieces `gear` names and split by piece (a mesh by its name, a kit part as
+ * `kit:<part>`, a gear bone as `joint:<bone>`). Throws for a named mesh, kit part
+ * or joint the file does not carry (a joint: no vertex of any skinned mesh is
+ * dominated by it), so a rename cannot read as "nothing under".
  */
 export function measureLowestGear(path: string, clip: string, gear: GearSpec): GearLowest[] {
   const glb = readGlb(path);
@@ -3598,31 +3607,43 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
   const parts: Part[] = [];
   const seenMesh = new Set<string>();
   const seenKit = new Set<string>();
+  const seenJoint = new Set<string>();
+  const gearJoints = gear.joints ?? [];
   for (const n of nodes) {
     if (n.mesh === undefined || n.skin === undefined) continue;
     const mesh = meshes[n.mesh];
     const meshName = mesh.name ?? '';
     const kitTable = ((n.extras?.rl_kit ?? mesh.extras?.rl_kit) as { parts?: { part?: string }[] } | undefined)?.parts;
     const wholeMesh = gear.meshes.includes(meshName);
-    if (!wholeMesh && !kitTable) continue;
+    if (!wholeMesh && !kitTable && gearJoints.length === 0) continue;
     const skin = glb.json.skins![n.skin];
     for (const prim of mesh.primitives) {
       const pos = readAccessor(glb, prim.attributes.POSITION);
       const joints = readAccessor(glb, prim.attributes.JOINTS_0);
       const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
-      const kitIds = !wholeMesh && prim.attributes._RL_KIT !== undefined ? readAccessor(glb, prim.attributes._RL_KIT) : null;
-      if (!wholeMesh && !kitIds) continue;
+      const kitIds = !wholeMesh && kitTable && prim.attributes._RL_KIT !== undefined ? readAccessor(glb, prim.attributes._RL_KIT) : null;
+      if (!wholeMesh && !kitIds && gearJoints.length === 0) continue;
       const idx: number[] = [];
       const key: string[] = [];
       for (let i = 0; i < pos.count; i++) {
-        let label: string;
+        let label: string | undefined;
         if (wholeMesh) label = meshName;
         else {
-          const name = kitTable?.[kitIds!.data[i]]?.part;
-          if (name === undefined || !gear.kitParts.includes(name)) continue;
-          seenKit.add(name);
-          label = `kit:${name}`;
+          const name = kitIds ? kitTable?.[kitIds.data[i]]?.part : undefined;
+          if (name !== undefined && gear.kitParts.includes(name)) {
+            seenKit.add(name);
+            label = `kit:${name}`;
+          } else if (gearJoints.length > 0) {
+            let b = 0;
+            for (let k = 1; k < 4; k++) if (weights.data[i * 4 + k] > weights.data[i * 4 + b]) b = k;
+            const bone = names[skin.joints[joints.data[i * 4 + b]]];
+            if (gearJoints.includes(bone)) {
+              seenJoint.add(bone);
+              label = `joint:${bone}`;
+            }
+          }
         }
+        if (label === undefined) continue;
         idx.push(i);
         key.push(label);
       }
@@ -3640,6 +3661,7 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
   }
   for (const m of gear.meshes) if (!seenMesh.has(m)) throw new Error(`${path}: no skinned mesh "${m}"`);
   for (const k of gear.kitParts) if (!seenKit.has(k)) throw new Error(`${path}: no kit part "${k}" on any packed kit node`);
+  for (const j of gearJoints) if (!seenJoint.has(j)) throw new Error(`${path}: no skinned vertex bound to joint "${j}"`);
   const totals = new Map<string, number>();
   for (const p of parts) for (const k of p.key) totals.set(k, (totals.get(k) ?? 0) + 1);
   const out = new Map<string, { lowestM: number; joint: string; atS: number; below: number; instants: number }>();
@@ -3676,4 +3698,88 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
       return { root, gear: piece, ...r, total: totals.get(k) ?? 0 };
     })
     .sort((a, b) => a.root.localeCompare(b.root) || a.gear.localeCompare(b.gear));
+}
+
+/** The bones of a rig.py man's BODY, by suffix after his prefix (`mtr_no3_spine` is
+ *  `spine`): the mocap ground solve's own set (`tools/units/mocap.py`, `_Figure`'s
+ *  `self.L`: root, pelvis, the hips, and `BONE_MAP`'s twelve); the two hand bones the
+ *  hands pass grafts under the forearms (`pnpm hands:meshes`) and the two ankle bones
+ *  `feet.ts` grafts under the shins, which carry the body's own hand and boot vertices;
+ *  and a kneeling crewman's front and rear legs (`import_meshy_crew_team.py` /
+ *  `import_meshy_kdf_team.py`: `thigh_f`, `shin_f`, `thigh_r`, `shin_r`). Everything
+ *  else a man's prefix names is something he wears or carries (GH-2695). */
+export const RIG_BODY_BONES: ReadonlySet<string> = new Set([
+  'root', 'pelvis', 'hip_L', 'hip_R',
+  'spine', 'neck', 'head',
+  'upperarm_L', 'forearm_L', 'upperarm_R', 'forearm_R',
+  'thigh_L', 'shin_L', 'thigh_R', 'shin_R',
+  'hand_L', 'hand_R', 'foot_L', 'foot_R',
+  'thigh_f', 'shin_f', 'thigh_r', 'shin_r',
+]);
+
+export interface GearBone {
+  /** The bone's node name (`mtr_no3_bag`). */
+  readonly bone: string;
+  /** The man's prefix (`mtr_no3`): a `<man>_spine` node is in the file. */
+  readonly man: string;
+  /** The bone's parent's node name (`rig` for a parentless joint under the armature). */
+  readonly parent: string;
+  /** Vertices whose dominant joint is this bone, by skinned mesh name (none: an empty record). */
+  readonly meshes: Readonly<Record<string, number>>;
+}
+
+/**
+ * Every GEAR bone in a file (GH-2695), read from the bytes, never from a list. A man is
+ * a rig.py figure: a prefix with a `<man>_spine` node in the file. A gear bone is a skin
+ * joint that is
+ * - named `<man>_<suffix>` (the longest man prefix it carries), WHEREVER it sits in the
+ *   hierarchy (on his spine like `mtr_no3_bag`, on his root like `mtr_no3_round`, or
+ *   parentless under `rig` like `med_a_litter` and `yah_b_charge`), with a suffix that is
+ *   not a body bone (`RIG_BODY_BONES`), not `weapon` (the rifle's own bone, the GH-2680
+ *   weapon gate's) and not a figure root (`*_root`: a death twin, `<man>_death_root`, is a
+ *   figure of its own, one rigid joint); or
+ * - under a man's spine without his prefix (a foreign joint is not a body bone of his).
+ * Not a man's: a team joint with no man's prefix (`prop`, digger_crew's `ground`), a
+ * vehicle (moto_rpg) or a quadruped (ugv_recon_dog), and a Meshy biped (the civilians):
+ * none has a `<man>_spine`.
+ */
+export function findGearBones(path: string): GearBone[] {
+  const glb = readGlb(path);
+  const nodes = glb.json.nodes ?? [];
+  const meshes = glb.json.meshes ?? [];
+  const names = nodes.map((n) => n.name ?? '');
+  const parent = new Int32Array(nodes.length).fill(-1);
+  nodes.forEach((n, i) => { for (const c of n.children ?? []) parent[c] = i; });
+  const men = names.filter((n) => n.endsWith('_spine')).map((n) => n.slice(0, -'_spine'.length));
+  const skinJoints = new Set((glb.json.skins ?? []).flatMap((s) => s.joints));
+  const found = new Map<number, { bone: string; man: string; parent: string; meshes: Record<string, number> }>();
+  for (const j of skinJoints) {
+    const name = names[j];
+    const own = men.filter((m) => name.startsWith(`${m}_`)).sort((a, b) => b.length - a.length)[0];
+    let man = own;
+    if (own !== undefined) {
+      const suffix = name.slice(own.length + 1);
+      if (RIG_BODY_BONES.has(suffix) || suffix === 'weapon' || suffix.endsWith('root')) continue;
+    } else {
+      for (let k = parent[j]; k >= 0; k = parent[k]) if (names[k].endsWith('_spine')) { man = names[k].slice(0, -'_spine'.length); break; }
+      if (man === undefined) continue;
+    }
+    found.set(j, { bone: name, man, parent: parent[j] < 0 ? '' : names[parent[j]], meshes: {} });
+  }
+  for (const n of nodes) {
+    if (n.mesh === undefined || n.skin === undefined || found.size === 0) continue;
+    const mesh = meshes[n.mesh];
+    const skin = glb.json.skins![n.skin];
+    for (const prim of mesh.primitives) {
+      const joints = readAccessor(glb, prim.attributes.JOINTS_0);
+      const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
+      for (let i = 0; i < joints.count; i++) {
+        let b = 0;
+        for (let k = 1; k < 4; k++) if (weights.data[i * 4 + k] > weights.data[i * 4 + b]) b = k;
+        const g = found.get(skin.joints[joints.data[i * 4 + b]]);
+        if (g) g.meshes[mesh.name ?? ''] = (g.meshes[mesh.name ?? ''] ?? 0) + 1;
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => a.bone.localeCompare(b.bone));
 }
