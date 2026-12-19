@@ -59,6 +59,7 @@ pre.issue{background:var(--surface);border:1px solid var(--rule);padding:12px;wh
 <nav><a href="/stats">Players</a><a href="/stats/feedback" aria-current="page">Feedback<span class="badge" id="fb-new"></span></a><a href="/stats/members">Members</a><form method="post" action="/stats/logout" class="logout"><button type="submit">Sign out</button></form></nav></div>
 <p class="muted">Notes players sent from inside the game. Nothing here is public until you file it.</p>
 <p id="fb-switch" class="controls"></p>
+<p id="chat-switch" class="controls"></p>
 <p id="fb-msg" role="status" aria-live="polite"></p>
 <div class="controls" id="fb-tabs"></div>
 <div class="controls">
@@ -133,6 +134,12 @@ function paintSwitch(open){
     ?'<span>Feedback is <b>open</b> to every player.</span> <button id="fb-toggle" data-open="0">Close feedback</button>'
     :'<span>Feedback is <b>closed</b>: the game hides its entry and the endpoint answers 410.</span> <button id="fb-toggle" data-open="1">Open feedback</button>';
 }
+function paintChat(open){
+  $('chat-switch').innerHTML=open
+    ?'<span>Versus chat is <b>open</b>.</span> <button id="chat-toggle" data-open="0">Close chat</button>'
+    :'<span>Versus chat is <b>closed</b>: every match room drops chat and quick chat, and tells both players in the lobby.</span> <button id="chat-toggle" data-open="1">Open chat</button>';
+}
+async function loadChat(){try{paintChat((await api('/chat')).open)}catch(e){say('Could not read the chat switch: '+e.message)}}
 async function loadList(){
   const p=new URLSearchParams();
   for(const k of ['status','tester','mission','kind'])if(filt[k])p.set(k,filt[k]);
@@ -153,7 +160,7 @@ async function loadDetail(id){
   catch(e){el.hidden=false;el.innerHTML='<p class="muted">'+esc(e.message)+'</p>'}
 }
 const idFromPath=()=>{const m=/^\\/stats\\/feedback\\/(\\d+)$/.exec(location.pathname);return m?Number(m[1]):null};
-async function refresh(){say('');await loadList().catch((e)=>say('Could not load the list: '+e.message));await loadDetail(idFromPath())}
+async function refresh(){say('');await loadChat();await loadList().catch((e)=>say('Could not load the list: '+e.message));await loadDetail(idFromPath())}
 function go(id){history.pushState(null,'',id===null?'/stats/feedback':'/stats/feedback/'+id);refresh()}
 async function act(a){
   const id=openId;if(id===null)return;
@@ -180,6 +187,12 @@ $('fb-switch').addEventListener('click',async(e)=>{
   const open=b.dataset.open==='1';
   if(!open&&!confirm('Close feedback for every player? The game will hide its entry, and the private privacy-request form at /privacy/request closes too.'))return;
   try{await post('/switch',{open});await loadList()}catch(err){say('Not switched: '+err.message)}
+});
+$('chat-switch').addEventListener('click',async(e)=>{
+  const b=e.target.closest('#chat-toggle');if(!b)return;
+  const open=b.dataset.open==='1';
+  if(!open&&!confirm('Close versus chat for every match? Rooms drop chat and quick chat within 30 seconds.'))return;
+  try{paintChat((await post('/chat',{open})).open)}catch(err){say('Not switched: '+err.message)}
 });
 addEventListener('popstate',refresh);
 refresh();

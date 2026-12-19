@@ -369,6 +369,37 @@ describe('connectMatch: rejoin and handoff (N1b task 5)', () => {
     });
   }
 
+  it('GH-2719: a reload that waits in its own lobby carries that lobby\'s chat: false into the match, and a later open lobby clears it', async () => {
+    for (const lobbies of [[false], [false, undefined], [undefined]] as (false | undefined)[][]) {
+      const session = memory();
+      saveSeat(session, 'ABCDEF', { ticket: 'tk-stored', seat: 0 });
+      const sock = fakeSocket();
+      const p = connectMatch(new URLSearchParams('net=ABCDEF&seat=0'), 'tel_marum', 'b', { fetch: recordingFetch(0).f, origin: 'http://x', openSocket: () => sock, replaceUrl: () => {}, note: () => {}, store: null, session });
+      await new Promise((r) => setTimeout(r, 0));
+      sock.onopen?.({});
+      for (const chat of lobbies) {
+        sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'a', connected: true, ready: false }], you: 0, map: 'tel_marum', ...(chat === false ? { chat } : {}) }) });
+      }
+      sock.onmessage?.({ data: JSON.stringify({ t: 'start', config: CONFIG(4) }) });
+      expect([lobbies, (await p).chatClosed]).toEqual([lobbies, lobbies.at(-1) === false ? true : undefined]);
+    }
+  });
+
+  it('GH-2719: openRoom carries the first lobby\'s chat: false, and leaves it out when the lobby names none', async () => {
+    for (const chat of [false, undefined] as const) {
+      const sock = fakeSocket();
+      const session = memory();
+      saveSeat(session, 'ABCDEF', { ticket: 'tk-j', seat: 1 });
+      const p = openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Bo' }, 'b', { fetch: noSocket as never, origin: 'http://x', openSocket: () => sock, store: { getItem: () => 'pid', setItem: () => {} }, session });
+      await new Promise((r) => setTimeout(r, 0));
+      sock.onopen?.({});
+      sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'a', connected: true, ready: false }], you: 1, map: 'tel_marum', ...(chat === false ? { chat } : {}) }) });
+      const r = await p;
+      expect([chat, r.lobby.chat]).toEqual([chat, chat]);
+      expect('chat' in r.lobby).toBe(chat === false);
+    }
+  });
+
   it('(b) a rejoin that lands back in the lobby (a reload before the start) readies and waits for the start', async () => {
     const session = memory();
     saveSeat(session, 'ABCDEF', { ticket: 'tk-stored', seat: 0 });

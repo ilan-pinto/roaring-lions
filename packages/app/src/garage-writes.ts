@@ -8,11 +8,20 @@
  * `refusingWhileClaiming`) buys nothing, as the coin Buy beside them and `coupon-redeem.ts` already answer (GH-2444):
  * logged, no purchase event, the account on disk unchanged, and `landed: false`. Unguarded, the throw skipped the
  * caller's answer, and the Buy the screen had already disabled stayed disabled with nothing said.
+ *
+ * A write that reached the wrong store (`ServerCreditsError`, `ServerCoinsError`: a member's write left on a local path)
+ * is NOT a refusal: every catch here rethrows it (`rethrowMisrouted`), so the bug goes red instead of reading as a
+ * full disk (GH-2566).
  */
 import type { BranchPick } from '@lions/data';
-import { buyUnlock, type BrigadeAccount } from './brigade-account';
+import { buyWithCoins, storeInputFor, type CoinAsk } from '@lions/economy';
+import { rethrowMisrouted } from './account/account-store';
+import type { ServerHandlers } from './account/garage-server';
+import { buyUnlock, type BrigadeAccount, type Coupon } from './brigade-account';
+import { redeemOnStore } from './coupon-redeem';
 import { buyTierWithCredits } from './credit-buy';
 import type { LedgerStore } from './ledger-store';
+import type { RedeemAnswer } from './ui/brigade';
 
 export interface GarageWrites<S> {
   readonly store: Pick<LedgerStore, 'readAccount' | 'writeAccount' | 'readRoar'>;
@@ -28,6 +37,7 @@ function wrote(store: GarageWrites<unknown>['store'], account: BrigadeAccount): 
     store.writeAccount(account);
     return true;
   } catch (err) {
+    rethrowMisrouted(err);
     console.error('the brigade account write was refused:', err);
     return false;
   }
@@ -96,9 +106,58 @@ export function guestReset<S>(store: Pick<LedgerStore, 'resetAccount'>, now: () 
   try {
     account = store.resetAccount();
   } catch (err) {
+    rethrowMisrouted(err);
     console.error('the brigade account reset was refused:', err);
     return now();
   }
   wasReset(account);
   return now();
+}
+
+/** What a guest's coin Buy, Reset and Redeem read and write. */
+export type GuestStore = Pick<LedgerStore, 'readLedger' | 'readAccount' | 'writeAccount' | 'readRoar' | 'writeRoar' | 'resetAccount'>;
+
+/**
+ * A guest's coin Buy (G-S2): priced against the store as it stands, then the wallet written. A refused wallet write buys
+ * nothing: logged, and the screen answers `now()`, the wallet read back as it was. Cut out of `main.ts` (GH-2566).
+ */
+export function guestCoinBuy<S>(store: GuestStore, now: () => S, ask: CoinAsk, at: number): S {
+  const roar = store.readRoar();
+  const { account, ok } = buyWithCoins(storeInputFor({ ledger: store.readLedger(), brigade: store.readAccount(), roar }), roar, ask, at);
+  if (ok) {
+    try {
+      store.writeRoar(account);
+    } catch (err) {
+      rethrowMisrouted(err);
+      console.error('the Roar-coin wallet write was refused:', err);
+    }
+  }
+  return now();
+}
+
+export interface GuestDeps {
+  /** The shipped coupon table (`@lions/data`'s `coupons`, hashes only). */
+  readonly coupons: readonly Coupon[];
+  hash(text: string): string;
+  /** `Date.now()`, read once per Buy or Redeem. */
+  clock(): number;
+  /** The reset event (`telemetry().account('reset', ...)`), sent only for a Reset that landed. */
+  wasReset(account: BrigadeAccount): void;
+}
+
+/**
+ * A guest's three Garage and Stores handlers, as `main.ts` hands them to `serverControls` (GH-2566: cut out of `main.ts`
+ * so the wiring is run by a test, not only read). `store` is read at each click: `main.ts`'s `ledgerStore` is
+ * reassigned once the account boots. Every answer is the screen's state AFTER the write, refused or not.
+ */
+export function guestHandlers<S extends RedeemAnswer['state']>(store: () => GuestStore, now: () => S, d: GuestDeps): ServerHandlers<S> {
+  return {
+    buy: (ask) => guestCoinBuy(store(), now, ask, d.clock()),
+    // GH-2445: a refused reset is logged in `guestReset` and still answers the true state.
+    reset: () => guestReset(store(), now, d.wasReset),
+    redeem: (code) => {
+      const out = redeemOnStore(store(), code, d.coupons, d.hash, d.clock());
+      return { state: now(), ...out };
+    },
+  };
 }

@@ -89,8 +89,19 @@ import { DEFAULT_MAP, MAX_FIELD_CHARS, callsignField, kitClaimRefusal, mapField,
 import { compactLog, writeDesync } from './desync-log';
 import { errorSummary } from './error-summary';
 import { CASUAL_MAPS, CREATE_PUBLIC_PATH, type PublicRoomState } from './public-room';
+import { chatClosedByEnv, chatOpen } from '../chat-switch';
 
 export const TICK_MS = 50;
+/** GH-2718 (GH-1417 S4): how long a room trusts its last read of the chat kill switch's D1 row. A flip from /stats reaches a
+ *  room within this, at no more than one one-row read per room per period, and only while the room is in its lobby or a seat
+ *  is talking. The env half (`CHAT_CLOSED`) is read on every message and needs no database. */
+export const CHAT_FLAG_TTL_MS = 30_000;
+/** GH-2718 (review of PR 2725): the longest a room waits for that read before it carries on with its last answer (open before
+ *  any). The lobby's read sits on the `hello` path, so a hanging D1 must never stall a seat's join for longer than this. */
+export const CHAT_FLAG_READ_TIMEOUT_MS = 1_500;
+/** GH-2718: where a room keeps the switch's last read answer. Written only when the answer changes from what is kept (absent
+ *  reads as open), so a room nobody ever closed writes nothing. */
+export const CHAT_FLAG_STORAGE_KEY = 'chatOpen';
 /** The local relay's options (N4b task 11). workerd never passes them. */
 export interface MatchRoomOptions {
   /** The clock's period in ms; default `TICK_MS`. */
@@ -368,6 +379,13 @@ export class MatchRoom {
   private savedKey: string | null = null;
   /** Set once this instance has logged a desync: the match is void after the first, so one write is the bound. */
   private desyncLogged = false;
+  /** GH-2718: the chat kill switch's D1 half as this instance last read it, or null before its first read this instance. */
+  private chatFlag: { open: boolean; atMs: number } | null = null;
+  /** GH-2718 (review of PR 2725): the last answer a read gave, as kept in room storage (`CHAT_FLAG_STORAGE_KEY`), so a room that
+   *  wakes from hibernation during a D1 outage keeps a known `closed`. Null until this instance has loaded it. */
+  private chatStored: boolean | null = null;
+  /** GH-2718: the read in flight, shared by every message that arrives while it is pending, so a burst issues one read. */
+  private chatRead: Promise<boolean> | null = null;
 
   /** The clock's period: `TICK_MS` unless the local relay asked for another. */
   private readonly tickMs: number;
@@ -623,7 +641,53 @@ export class MatchRoom {
       ...msg, seats, you: seat, ...(this.meta?.mode === 'versus' && this.meta.winMode !== undefined ? { winMode: this.meta.winMode } : {}),
       // Versus field works: both seats see the host's choice before Ready.
       ...(this.meta?.mode === 'versus' && this.meta.fieldWorks === true ? { fieldWorks: true as const } : {}),
+      // GH-2718 (GH-1417 S4): the chat kill switch, as each seat's lobby tells it; absent while chat is open.
+      ...(this.chatClosed() ? { chat: false as const } : {}),
     };
+  }
+  /** GH-2718: whether chat is closed as this instance knows it now: the env half, or the D1 half's last read. No database. */
+  private chatClosed(): boolean {
+    return chatClosedByEnv(this.env) || this.chatFlag?.open === false;
+  }
+  /** GH-2718: the chat kill switch, its D1 half read at most once per `CHAT_FLAG_TTL_MS`, one read in flight at a time. A read
+   *  that fails, or takes longer than `CHAT_FLAG_READ_TIMEOUT_MS`, keeps the last answer, logged: this instance's, else the one
+   *  kept in room storage (so a known `closed` survives a wake during a D1 outage), else open. A D1 fault therefore neither
+   *  opens a room an operator closed nor stalls a join; a room with no answer ever read stays open (`CHAT_CLOSED`, which needs
+   *  no database, is the backstop for that). */
+  private async chatIsOpen(now: number): Promise<boolean> {
+    if (chatClosedByEnv(this.env)) return false;
+    const last = this.chatFlag;
+    if (last !== null && now - last.atMs < CHAT_FLAG_TTL_MS) return last.open;
+    if (this.chatRead !== null) return this.chatRead;
+    this.chatRead = (async () => {
+      try {
+        if (this.chatStored === null) {
+          try { this.chatStored = (await this.ctx.storage.get<boolean>(CHAT_FLAG_STORAGE_KEY)) ?? true; }
+          catch (e) { console.error('MatchRoom: chat flag load failed', e instanceof Error ? e.message : String(e)); this.chatStored = true; }
+        }
+        let open = last?.open ?? this.chatStored;
+        // GH-2736: what the seats were last told, so a changed answer is told to them.
+        const told = open;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          open = await Promise.race([
+            chatOpen(this.env),
+            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), CHAT_FLAG_READ_TIMEOUT_MS); }),
+          ]);
+          if (open !== this.chatStored) { await this.ctx.storage.put(CHAT_FLAG_STORAGE_KEY, open); this.chatStored = open; }
+        } catch (e) {
+          console.error('MatchRoom: chat flag read failed', e instanceof Error ? e.message : String(e));
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+        }
+        this.chatFlag = { open, atMs: now };
+        if (open !== told) for (const seat of [0, 1] as const) this.send(seat, { t: 'chatState', chat: open });
+        return open;
+      } finally {
+        this.chatRead = null;
+      }
+    })();
+    return this.chatRead;
   }
   /** `'all'` reaches every seated socket and its advisors (not for chat or quick chat), each `lobby` naming
    *  the socket's own seat; a seat-targeted message reaches that seat's own sockets and never its advisor. */
@@ -1246,8 +1310,20 @@ export class MatchRoom {
         if (seat === null && advisor === null) { disown(ws); shut(ws, POLICY_CLOSE, 'bad message'); }
         return;
       }
+      // GH-2718: a lobby is about to be told to someone, so the chat switch is read first (cached; see `chatIsOpen`). Only a
+      // lobby: a hello into a started room must not wait on D1 (GH-2736, PR 2740 review F1: the clock could forfeit a seat that
+      // came back in time while it waited); it is told the switch after its log instead (`hello`).
+      if (st.status === 'lobby') await this.chatIsOpen(now);
       if (advisor !== null) { this.advisorMessage(ws, advisor, msg, now); return; }
       if (seat === null) { await this.hello(ws, st, msg); return; }
+      // GH-2736: a started match reads the chat switch on its seats' messages (acks and hashes run all match, even from a seat
+      // whose input is hidden and who therefore sends no line), not awaited (no frame or ack waits on D1). Each read belongs
+      // to the message's own event, and the cache holds them to one D1 read per CHAT_FLAG_TTL_MS; a changed answer is told to
+      // both seats (`chatIsOpen`), so a flip after the start, either way, reaches them.
+      if (st.status !== 'lobby' && st.status !== 'ended') void this.chatIsOpen(now).catch(() => undefined);
+      // GH-2718 (GH-1417 S4, the lead's D8): with chat closed, a seat's chat and quick chat reach nobody. Dropped before
+      // `seatMessage`, so the line touches no state either; the seats learned it from the lobby's `chat: false`.
+      if ((msg.t === 'chat' || msg.t === 'quick') && !(await this.chatIsOpen(now))) return;
       // GH-687 slice 1: a public room has no Ready step (the match starts after the face-off) and no free text (quick chat only).
       if (this.meta?.public === true && (msg.t === 'ready' || msg.t === 'chat')) return;
       // ...and a leave in the face-off is remembered, for `/state`'s `left`.
@@ -1314,6 +1390,13 @@ export class MatchRoom {
     (ws as HibernatingSocket).serializeAttachment({ seat: ticket.seat } satisfies SocketAttachment);
     await this.apply(seatJoin(st, ticket.seat, ticket.player, this.meta?.callsigns[ticket.seat] ?? '', Date.now(), () => this.readLogFrom(msg.from), msg.from), ws);
     await this.beginFaceoff(st);
+    // GH-2736: a seat back in a started room heard no lobby, so it is told the chat switch after its log, open or closed: a
+    // seat whose socket dropped (the same tab, the same transport) may have missed a flip, and an older client drops it. The
+    // read is not awaited (nothing of the rejoin waits on D1); its answer, cached, last-known on a fault, follows the log.
+    if (this.st !== null && this.st.status !== 'lobby' && this.st.status !== 'ended') {
+      // (a seat whose match ended while the read ran heard `ended`; it is told nothing more)
+      void this.chatIsOpen(Date.now()).then((open) => { if (this.st?.status !== 'ended') reply(ws, { t: 'chatState', chat: open }); }, () => undefined);
+    }
     // A seat that (re)joins is told the advisor badges it would otherwise have missed.
     const present = this.advisorsPresent();
     if (present.present.some((p) => p !== null)) reply(ws, present);

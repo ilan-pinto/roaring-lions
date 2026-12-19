@@ -1000,6 +1000,35 @@ describe('showVersusRoom (/versus/:code) with the lobby handed from /versus', ()
     expect(fake.chat).toHaveBeenCalledWith('glhf');
   });
 
+  it('GH-2719, GH-2736: the room saying chat is closed (a lobby\'s chat: false or a chatState, both through onChatState) hides the chat\'s input and quick chat, draws the closed line, and drops a line that still arrives', async () => {
+    const { fake, stage } = await hostedRoom();
+    const slot = stage.querySelector<HTMLElement>('.rl-versus__chat')!;
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(false);
+    fake.hooks.onChatState?.(false);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(true);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__off')!.hidden).toBe(false);
+    expect(slot.querySelector('.rl-chat__off')!.textContent).toBe('Chat is switched off for now.');
+    fake.hooks.onChat?.(1, 'still here');
+    fake.hooks.onQuick?.(1, 'gg');
+    expect(slot.querySelectorAll('.rl-chat__line')).toHaveLength(0);
+    // the room reopening it (a lobby that says nothing of chat, or a chatState true)
+    fake.hooks.onChatState?.(true);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(false);
+    fake.hooks.onChat?.(1, 'back');
+    expect(slot.querySelectorAll('.rl-chat__line')).toHaveLength(1);
+  });
+
+  it('GH-2719: a room whose FIRST lobby said chat: false opens with the chat closed', async () => {
+    const { transport } = fakeTransport();
+    const open = vi.fn().mockResolvedValue(opened(transport, { lobby: { seats: SEATS_TWO, map: 'tel_marum', factions: ['kdf', 'kdf'], kit: 'matched', chat: false } }));
+    const stage = document.createElement('div');
+    room(stage, 'ABCDEF', deps({ open }));
+    stage.querySelector<HTMLButtonElement>('.rl-versus__join')!.click();
+    await flush();
+    expect(stage.querySelector<HTMLElement>('.rl-versus__chat .rl-chat__entry')!.hidden).toBe(true);
+    expect(stage.querySelector('.rl-versus__chat .rl-chat__off')!.textContent).toBe('Chat is switched off for now.');
+  });
+
   it('an incoming lobby chat line is drawn as TEXT under the sender\'s callsign (task 9, R-B10)', async () => {
     const { fake, stage } = await hostedRoom();
     fake.hooks.onLobby?.(SEATS_TWO, 0, 'tel_marum');

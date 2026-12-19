@@ -3,7 +3,7 @@
  * crosses it. A client message is rebuilt field by field (`parseClientMsg`): nothing the client sends is kept as it came.
  * No id travels from the client: the member is the session cookie's, read by the Worker at the upgrade.
  */
-import { CASUAL_MAPS, QUEUE_SIDES, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide } from '@lions/net';
+import { CASUAL_MAPS, QUEUE_COOLDOWN_LADDER_MS, QUEUE_SIDES, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide } from '@lions/net';
 
 /** The wire shapes live in `@lions/net` (`queue-wire.ts`), which the app's screen imports too: one source for both ends. */
 export type Side = QueueSide;
@@ -33,8 +33,8 @@ export const QUEUE_LIMITS = {
   tokenMs: 10 * 60_000,
   /** `busy` outlives the 25-minute cap by margin, so a lost room callback cannot strand a member. */
   busyMs: 35 * 60_000,
-  /** Slice 1's one cooldown rung; slice 2 adds the ladder 1, 2, 4, 8, 15 minutes. */
-  cooldownMs: 60_000,
+  /** The decline cooldown's ladder, 1, 2, 4, 8, then 15 minutes (GH-2723; `@lions/net`, which the client reads too). */
+  cooldownLadderMs: QUEUE_COOLDOWN_LADDER_MS,
   /** Matches that STARTED before a member leaves the newcomer pool, and agreed wins that also end it. */
   newcomerStarted: 5,
   newcomerWins: 3,

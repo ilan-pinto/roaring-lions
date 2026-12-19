@@ -138,7 +138,7 @@ import { accountView } from './account-view';
 import { kdfUnlockGate } from './kdf-gate';
 import { spendable } from './roar-wallet';
 import { roarBackfill, settleRoarAtBoot, type VictorySettle } from './roar-earn';
-import { buyWithCoins, type CoinHalf } from './ui/stores-model';
+import type { CoinHalf } from './ui/stores-model';
 import { CUE_SET } from './ui/garage-model';
 import { upgradePrepass } from './upgrade-prepass';
 import { clock as missionClock, showDebrief, type DebriefCoins, type DebriefCredits, type DebriefOptions, type ReportSpeaker } from './ui/debrief';
@@ -185,10 +185,9 @@ import { pauseMenu, type PauseDeps, type SaveOutcome } from './ui/pause';
 import { advance as advanceClock, type Clock } from './shell/clock';
 import { applySettings, loadSettings, saveSettings, settingsBus, type Settings } from './settings';
 import { anyArmed, bindingsFrom, escapeTarget, heldAction, isAction, isTextEntry, keyLabel, overridesOf, passesThroughModal, resolveKey, shouldYieldSpace, supportKeyTarget, unloadPress } from './input/keymap';
-import { creditTierBuy, creditUnitBuy, guestReset, type GarageWrites } from './garage-writes';
+import { creditTierBuy, creditUnitBuy, guestHandlers, type GarageWrites } from './garage-writes';
 import { legacyOffers, legacyOnStore } from './garage-legacy';
-import { coinHalfFor, storeInputFor } from '@lions/economy';
-import { redeemOnStore } from './coupon-redeem';
+import { coinHalfFor } from '@lions/economy';
 import { sha256Hex } from './sha256';
 import { payVictory } from './campaign-pay';
 import { tierLine } from './ui/grade-copy';
@@ -410,7 +409,8 @@ import { creditControls, garageServerMode, serverControls } from './account/gara
 import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
-import { creditsOnServer, purgeCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
+import { creditsOnServer, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
+import { freshLanding, menuNewCampaign } from './shell/new-campaign';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -1035,7 +1035,7 @@ async function main(): Promise<void> {
   const landingSearch = window.location.search;
   const landingPath = legacyRedirect(landingSearch)?.path ?? stripBase(BASE, window.location.pathname);
   const landingIsMission = landingPath.startsWith('/mission/');
-  if (new URLSearchParams(landingSearch).has('fresh') && !landingIsMission) purgeCampaign(ledgerStore);
+  freshLanding(landingSearch, landingIsMission, ledgerStore);
 
   /** The landing. The one screen that defines no `window.__lions`. */
   function mountMenu(host: HTMLElement): Disposer {
@@ -1085,11 +1085,12 @@ async function main(): Promise<void> {
       // campaign ledger" did not.
       unreachable: accountUnreachable,
       newCampaignFrozen: () => spendFlowRef?.gate.campaignFrozen() ?? false,
-      newCampaign: () => {
-        if (spendFlowRef?.gate.campaignFrozen() === true) return;
-        purgeCampaign(ledgerStore);
-        void router.navigate(routes.menu(), { replace: true, force: true });
-      },
+      newCampaign: () =>
+        menuNewCampaign(
+          ledgerStore,
+          () => spendFlowRef?.gate.campaignFrozen() === true,
+          () => void router.navigate(routes.menu(), { replace: true, force: true })
+        ),
       // GH-464: the menu's feedback modal -- the pause form without a picture
       // or a replay. `closeOpenDialog()` takes it down with the screen.
       feedbackAvailable: menuFeedback.shown ? menuFeedback.open() : undefined,
@@ -1331,32 +1332,15 @@ async function main(): Promise<void> {
     // Signed-in-ness comes from the STORE (fix round 2): an account store with no flow is offline, never a guest.
     const garageMode = garageServerMode(ledgerStore, spendFlowRef);
     const serverCtl = serverControls<GarageState>(garageMode, now, {
-      guest: () => ({
-        buy: (ask) => {
-          const roar = ledgerStore.readRoar();
-          const { account, ok } = buyWithCoins(
-            storeInputFor({ ledger: ledgerStore.readLedger(), brigade: ledgerStore.readAccount(), roar }),
-            roar,
-            ask,
-            Date.now()
-          );
-          if (ok) {
-            try {
-              ledgerStore.writeRoar(account);
-            } catch (err) {
-              // A refused write buys nothing (G-S2): the wallet is read back as it was.
-              console.error('the Roar-coin wallet write was refused:', err);
-            }
-          }
-          return now();
-        },
-        // GH-2445: a refused reset is logged in `guestReset` and still answers the true state.
-        reset: () => guestReset(ledgerStore, now, (account) => telemetry().account('reset', account)),
-        redeem: (code) => {
-          const out = redeemOnStore(ledgerStore, code, coupons, sha256Hex, Date.now());
-          return { state: now(), ...out };
-        },
-      }),
+      // GH-2566: `garage-writes.ts`'s guest Buy, Reset and Redeem, each answering the true state after a refused write. The
+      // store is read at the click: `ledgerStore` is reassigned once the account boots.
+      guest: () =>
+        guestHandlers(() => ledgerStore, now, {
+          coupons,
+          hash: sha256Hex,
+          clock: () => Date.now(),
+          wasReset: (account) => telemetry().account('reset', account),
+        }),
       // Signed in: the server prices and moves the coins (§0.9); each waits for its barrier and answers the account as it then
       // stands. The wallet is never written here.
       flow: (flow) => ({
@@ -1864,9 +1848,16 @@ async function main(): Promise<void> {
             void router.navigate(routes.menu());
             return () => undefined;
           }
-          return importWithRetry(() => import('./ui/skirmish')).then(({ showSkirmish, skirmishPick }) =>
-            showSkirmish(host, {
+          // GH-2749: each card paints its map's ground, and no map JSON is on the entry chunk, so the listed maps load first, as
+          // Free Play's do. A map that will not load costs its picture, never the screen.
+          const previews = importWithRetry(() => loadMaps(versusDeps.maps.map((m) => m.id))).catch((err: unknown) => {
+            console.error('skirmish: the map pictures did not load', err);
+            return {};
+          });
+          return Promise.all([importWithRetry(() => import('./ui/skirmish')), previews]).then(([{ showSkirmish, skirmishPick }, loaded]) =>
+            req.signal.aborted ? () => undefined : showSkirmish(host, {
               maps: versusDeps.maps,
+              previews: loaded,
               // GH-2250: `routes.skirmish({ map, side })` preselects (Find an opponent's "Play the computer").
               pick: skirmishPick(req.query, versusDeps.maps),
               playComputer,
@@ -4461,12 +4452,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? new (rk().NetChat)(document.body, { send: (text) => room.chat(text), sendQuick: (id) => room.quick(id), nameOf: (seat) => seatName(seat), inbox: chatInbox, peer: netSeat === 0 ? 1 : 0 })
     : null;
   if (netChat !== null) onDispose(() => netChat.dispose());
+  // GH-2719: a seat that waited in its own lobby (a reload) brings what that lobby said of chat; a handed-over seat's inbox has it.
+  if (chatInbox !== null && match.chatClosed === true) chatInbox.setRoomClosed(true);
   if (room !== null && netConfig !== null && !spectating && chatInbox !== null) {
     // A line reaches the HUD feed only through the room's inbox, the same one the lobby log used (`chat-inbox.ts`).
     room.setHooks({
       onChat: (seat, text) => chatInbox.deliver(seat, text, (shown) => { if (!disposed) hud.note(rk().chatFeedLine(seatName(seat), shown), 'info'); }),
       // A preset phrase is an id on the wire and is drawn in this client's language, through the same inbox.
       onQuick: (seat, id) => chatInbox.deliver(seat, rk().quickChatText(id), (shown) => { if (!disposed) hud.note(rk().chatFeedLine(seatName(seat), shown), 'info'); }),
+      // GH-2736: the room's chat switch, replayed at once from what the lobby or a reload's log heard, then every flip after the
+      // start; the inbox hides the input and every line while it is closed.
+      onChatState: (open) => chatInbox.setRoomClosed(!open),
     });
   }
   /** The feed line for an order that waits for the pause (L-2), from the two

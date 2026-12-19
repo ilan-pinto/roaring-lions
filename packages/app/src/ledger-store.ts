@@ -41,7 +41,7 @@
  * a victory is three writes to the guest store and ONE op to a server-backed one, and only the door can tell.)
  * `clearLedger` and
  * `resetAccount` are the two REMOVALS the app already performed -- "New
- * campaign" (`purgeCampaign`, below) and the brigade screen's reset -- and
+ * campaign" (`newCampaign`, below) and the brigade screen's reset -- and
  * they are here rather than expressed as `writeLedger({})` /
  * `writeAccount(emptyAccount())` so that nothing changes on disk: the key is
  * removed, exactly as before. They are also real operations of the seam rather
@@ -453,7 +453,7 @@ memoryLedgerStore.blocked = function blockedMemoryLedgerStore(): MemoryLedgerSto
 
 /**
  * "New campaign" (the menu button and the `?fresh` landing, both through
- * `purgeCampaign` below): the ledger key and the tutorial flag are
+ * `purgeCampaign` in `shell/new-campaign.ts`): the ledger key and the tutorial flag are
  * REMOVED, as before, and the brigade account's per-campaign improvement record
  * is cleared (GH-330), so every mission pays in full again the first time it is
  * won in the new campaign. The account itself -- balance, purchases, the
@@ -463,25 +463,6 @@ export function newCampaign(store: LedgerStore): void {
   store.clearLedger();
   store.setTutorialDone(false);
   store.startCampaign();
-}
-
-/**
- * `newCampaign` as the menu's New campaign and the `?fresh` landing run it (`main.ts`). Through the store, never the
- * global: `window.localStorage` can throw on the PROPERTY ACCESS itself in a private window or with site data
- * blocked, and the `?fresh` landing runs this at boot.
- *
- * A refused write is logged, never thrown (GH-2446): the menu's New campaign still navigates to the menu, and the
- * `?fresh` landing still reaches it instead of throwing out of `main()` at boot. What a refusal leaves is not undone:
- * refused at `clearLedger` (the claim marker refuses every write, so this is where it stops), nothing is removed;
- * refused at `setTutorialDone(false)`, the ledger is gone and the flag and the per-campaign pay record stay; refused
- * at `startCampaign` (a quota on the account write), the ledger and the flag are gone and the pay record stays.
- */
-export function purgeCampaign(store: LedgerStore): void {
-  try {
-    newCampaign(store);
-  } catch (err) {
-    console.error('the new-campaign purge was refused:', err);
-  }
 }
 
 /** What `writeVictory` managed: every key written; refused and put back; or
