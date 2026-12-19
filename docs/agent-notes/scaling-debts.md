@@ -281,7 +281,8 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 
 <!-- GH-2766 (19 Dec 2026), the bigger-maps spike (GH-161) -->
 
-- **A 64x64 map at 300 units: the sim, measured (GH-2766, 19 Dec 2026), a measurement, not a rule.**
+- **A 64x64 map at 300 units: the sim and the draw calls, measured (GH-2766, 19-20 Dec 2026), a measurement, not a
+  rule.**
   - **Go or no-go, for the lead: GO for the sim at 64x64, on one condition.** The steady tick grows by 0-11%.
     Building a flow field grows by 1.6-1.7x, against 1.78x the tiles. That shows in the tick after a big group
     order. A 240-unit box-select move's order tick read 20 ms on 48x48 and 28 ms on 64x64 at quiet load, and up to
@@ -292,6 +293,10 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
       new one.
     - **The condition:** before 300-unit 64x64 missions ship, one order's field builds want spreading over ticks,
       or sharing between the slots of one order. That needs its own slice.
+    - **The renderer is not the obstacle.** The empty scene draws 26 more calls (131 -> 157): 12 because the ground
+      and scatter chunk above 48x48, and 14 for the props the mirror added. A unit costs no more than it did. One
+      frame at 300 units read 1,048 and 1,058 calls. A 64x64 map in the CI census would need its own empty-scene
+      ceiling (145 today).
   - **The map.** It is never shipped. `tools/src/perf/map64-spike-map.ts` builds it in memory from `three-units.ts`'s
     `MAP_ID` (`beit_sahwan_outskirts`) by mirror extension.
     - The base stands whole at (0,0), and the 16 new rows and columns are its last 16 reflected about its edge.
@@ -360,7 +365,44 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
     - The 48x48 world had no tick over 8 ms after the order tick in the same diagnostic.
     - Whether the group scene's max has the same cause was not checked. Neither was the like-for-like size scaling
       of a repair.
-  - **Unmeasured:** frame time on hardware (no Metal run was made for this spike); the draw-call census on the
-    spike map (`backend-curve-gate.ts --only=census --map64`, report-only, built in this PR); a real mission's
-    layout at 64x64 (the scratch map is the base reflected); a force spread over the whole map; and a human
-    player's order rate.
+  - **The draw-call census on both maps.** These are calls counted, not frame time.
+    - **Commands**, run in `tools/`:
+      - `npx tsx src/perf/backend-curve-gate.ts --only=census --gpu=swiftshader --repeat=2`;
+      - 48x48 adds `--gate --no-moving`: CI's gate without the moving page, exit 0, PASS;
+      - 64x64 adds `--map64`: report-only, exit 0.
+    - **Conditions:** commit 3278cb002, SwiftShader (ANGLE, Vulkan), 1280x720 CSS px at DPR 1, preset `high`, the
+      same M5 Pro.
+    - Load average (1 min) was 1.95 at the 48x48 run's start, 10.9 at the 64x64 run's start and 14.3 at its end. A
+      count does not move with load: both runs reproduced to the call across 2 pages and read no page errors.
+
+    | reading | 48x48 | 64x64 |
+    |---|---|---|
+    | empty scene: calls / shadow calls / triangles | 131 / 31 / 0.53 M | 157 / 35 / 1.09 M |
+    | 65 checkpoint: living, tick 45, calls | 65, 408 | 65, 391 |
+    | 150 checkpoint: living, tick 90, calls | 146, 659-661 | 149, 651 |
+    | 300 checkpoint: living, tick 135, calls / shadow calls / triangles | 267, 1,048-1,050 / 238 / 16.9 M | 277, 1,058 / 239 / 19.0 M |
+    | per living unit, (calls - empty) / living | 3.434 (the pin) | 3.253 |
+    | shadow per living unit | 0.775 (the pin) | 0.736 |
+    | shadow pass zoomed out (zoom 0.5): calls, per unit | 112, 0.303 (the pin) | 133, 0.354 |
+
+    - **The empty scene: +26 calls, all the map's own meshes, read off its draw list.**
+      - Above `CHUNKED_ABOVE_TILES` (48x48) the ground and the scatter draw as 4 chunks each, not 1 each. That is +6
+        meshes in the colour pass and +6 in the normal pre-pass.
+      - The structure and prop meshes go from 31 to 35-36. Most now draw 2 instances each, because the mirror
+        doubled them. That is +4 shadow, +5 colour and +5 normal calls.
+      - Triangles double (2.04x for 1.78x the tiles).
+      - 157 is over the 48x48 budget's 145 ceiling. That ceiling is the shipped map's, so a 64x64 map in the census
+        wants its own.
+    - **The 64x64 verdict lines read UNDER and OVER, and neither is a change in what a unit costs.**
+      - Per unit, 3.253 is under the band. The two worlds are not like for like by tick 135: 277 living against 267,
+        a different mix (71 vehicle shadow calls against 79), and a structure already demolished (debris in the
+        draw list from tick 45).
+      - The unit meshes' own calls (team, vehicle, charge, metal and debris, both passes) read 850 against 875, with
+        10 more living. A unit costs no more on 64x64, and that is all this says. It is not a saving to pin.
+      - Zoomed out, the shadow pass is OVER (133 against 112), but no foot figure is in it (team meshes 0 on both).
+        Vehicles read 80 against 79. Of the +21, 17 are the map's static casters (31 -> 48): at zoom 0.5 more of
+        the bigger map is in the frustum.
+      - The far figure subtracts the play-zoom empty shadow count (35), so a bigger map's props read as units. A
+        64x64 pin for it would want a zoomed-out empty-scene reading.
+  - **Unmeasured:** frame time on hardware (no Metal run was made for this spike); a real mission's layout at 64x64
+    (the scratch map is the base reflected); a force spread over the whole map; and a human player's order rate.
