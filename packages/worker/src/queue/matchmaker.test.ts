@@ -402,6 +402,41 @@ describe('the room is POLLED: the post-mint check and the busy rejoin', () => {
     expect(lastOf((await q.join(seat1 === A ? 1 : 2)).ws, 'queued')).toBeDefined();
   });
 
+  it('GH-2761 (A17): when NEITHER seat turns up, BOTH members hold the no-show cooldown, and neither may queue', async () => {
+    const q = await makeQueue();
+    const { body, A, B } = await playOne(q, 1, 2);
+    expect([matchedOf(A.ws).seat, matchedOf(B.ws).seat].sort(), 'both seats were told: a no-show is penalised only then (N1)').toEqual([0, 1]);
+    q.rooms.setPublic(body.code, { over: true, missing: [0, 1] });
+    await q.advance(POLL + 1);
+    expect(q.rooms.stateCalls, 'the settle ran: the room was asked once').toEqual([body.code]);
+    const store = q.mm['store'];
+    const h1 = await memberHash(q.secret, 'member-1');
+    const h2 = await memberHash(q.secret, 'member-2');
+    // The settle runs at T0 + 45 001 ms, and the first rung of the ladder is 60 s.
+    expect(store.standing(h1).cooldownUntil, 'member-1 (one of the two no-shows)').toBe(T0 + 45_001 + 60_000);
+    expect(store.standing(h2).cooldownUntil, 'member-2 (the other no-show)').toBe(T0 + 45_001 + 60_000);
+    for (const n of [1, 2]) expect(lastOf((await q.join(n)).ws, 'closed')?.reason, `member-${n} rejoins`).toBe('cooldown');
+  });
+
+  it('GH-2761: when BOTH seats leave the face-off, both members hold the cooldown; with both missing and one left, only the leaver does', async () => {
+    const both = await makeQueue();
+    const one = await playOne(both, 1, 2);
+    both.rooms.setPublic(one.body.code, { over: true, left: [0, 1] });
+    await both.advance(POLL + 1);
+    for (const n of [1, 2]) {
+      expect(both.mm['store'].standing(await memberHash(both.secret, `member-${n}`)).cooldownUntil, `member-${n} left`).toBe(T0 + 45_001 + 60_000);
+    }
+    // Both missing and seat 0 left: `left` wins (review F2), so seat 0's member alone is penalised, never the seat that stayed away.
+    const q = await makeQueue();
+    const { body, A } = await playOne(q, 1, 2);
+    q.rooms.setPublic(body.code, { over: true, missing: [0, 1], left: [0] });
+    await q.advance(POLL + 1);
+    const leaver = matchedOf(A.ws).seat === 0 ? 1 : 2;
+    const stayed = 3 - leaver;
+    expect(q.mm['store'].standing(await memberHash(q.secret, `member-${leaver}`)).cooldownUntil, 'the leaver').toBe(T0 + 45_001 + 60_000);
+    expect(q.mm['store'].standing(await memberHash(q.secret, `member-${stayed}`)).cooldownUntil, 'the seat that never came, while another left').toBe(0);
+  });
+
   it('F7: the check is claimed once: a poll and a busy rejoin that both read a started room credit each member ONCE', async () => {
     const q = await makeQueue();
     const { body } = await playOne(q, 1, 2);
