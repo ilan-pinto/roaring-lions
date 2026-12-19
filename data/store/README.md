@@ -13,8 +13,9 @@ are AI translations (Claude, in-house, no paid service, GH-1407 D3), **not proof
   Middle East conflicts" (in each language, in the short and the long description). **No specific war, person, place, operation or faith named.**
   The copy names no Kedem town either.
 - **Claim nothing the build on main cannot back.** No co-op (no co-op mode exists on main: `packages/net/src/config.ts` has none, and
-  `config.test.ts` refuses `mode: 'coop'`; plan `docs/superpowers/plans/2026-10-28-coop-n5.md` did not land), no "skirmish" (M3, 12 Feb 2027, is
-  not on main), nothing about controllers, Steam Deck, voice, ranked play, leaderboards or achievements.
+  `config.test.ts` refuses `mode: 'coop'`; plan `docs/superpowers/plans/2026-10-28-coop-n5.md` did not land), "skirmish" only while the main
+  menu offers it (it has since 6 Dec 2026, GH-2058; `store_copy.test.ts` bans the word again the moment the menu entry goes, GH-2748), nothing
+  about controllers, Steam Deck, voice, ranked play, leaderboards or achievements.
 - **The game is bought once; nothing in it is sold for money (the lead's premium ruling, 4 Dec 2026, GH-2044, replacing the 18 Nov rule that called the game free to play).** Credits are never sold, and Roar coins are earned in play and buy new units and upgrade tiers (the lead's 18 Nov rule on what coins buy stands, GH-1378 Q6). The copy claims only what the build does: there are no coin packs and no paid coins (GH-2043), and it promises no cosmetics (the shelf is gone). **No locale says "free to play", "gratis" or "in-app purchase" in any form:** `tools/src/store_copy.test.ts` keeps a phrase list per language and reads every `<lang>.md` in this directory, comments included, so a re-added phrase (or a new locale with no list) fails.
 - **Languages:** only what has shipped. Today that is English; the five planned are staged, not shipped (`LOCALES` in
   `packages/app/src/i18n/locales.ts`).
@@ -48,7 +49,7 @@ are AI translations (Claude, in-house, no paid service, GH-1407 D3), **not proof
 | E14 | Languages: English; system requirements: placeholder only | `LOCALES` holds `en` alone; no Steam build exists (M5, `docs/HANDOVER.md` (its git history before GH-1823)); WebGL 2 and the low preset: the no-GPU screen (`noGpu.*`). **No WebGPU claim:** a mission draws through the legacy WebGL2 renderer until the cutover (`main.ts`: "A mission always draws through the legacy WebGL2 renderer"; `docs/agent-notes/webgpu-backend.md`), and the test refuses the word. No figures are claimed. |
 
 ## Not claimed, and why
-Co-op and skirmish (above); a Sarim campaign (opposition sides are playable in versus and free play only, GH-1378 Q10); voice (audio is postponed);
+Co-op (above); the word skirmish, which the copy may use now but does not (it says "play the computer"); a Sarim campaign (opposition sides are playable in versus and free play only, GH-1378 Q10); voice (audio is postponed);
 controller, Steam Deck, achievements, leaderboards, ranked play; a launch date or price; any language beyond English; hardware figures.
 
 ## For the lead

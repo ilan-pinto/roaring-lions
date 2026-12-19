@@ -120,14 +120,38 @@ const BANNED_STEMS = [
 ];
 /** Whole words only (short, or inside common words). */
 const BANNED_WORDS = ['idf', 'jew', 'jude', 'juden', 'perse', 'persa'];
+/** The words for a skirmish, in the four store languages. The lead: "no skirmish unless it exists". */
+const SKIRMISH = ['skirmish', 'scharmutzel', 'escarmouche', 'escaramuza'];
+/** The menu's Skirmish entry (GH-2058, PR 2087; on main since 6 Dec 2026). */
+const SKIRMISH_ENTRY = "add(t('menu.nav.skirmish'), routes.skirmish()";
+/** Is the skirmish word a claim the build backs? Only while the main menu offers the screen. It reads the menu source given,
+ *  so the rule is testable on literals; the copy check below passes it the real menu. */
+const skirmishShips = (menuSrc: string): boolean => menuSrc.includes(SKIRMISH_ENTRY);
 /** Claims the build cannot back today (lead: no co-op, no skirmish unless it exists). */
-const UNBACKED = [
+const unbacked = (menuSrc: string): string[] => [
   'co-op', 'coop', 'co-operative', 'cooperative', 'kooperativ', 'cooperatif', 'cooperativo',
-  'skirmish', 'scharmutzel', 'escarmouche', 'escaramuza',
+  ...(skirmishShips(menuSrc) ? [] : SKIRMISH),
   'ranked', 'leaderboard', 'achievement', 'steam deck', 'controller', 'gamepad', 'ray tracing', 'pay to win', 'pay-to-win', 'loot box', 'webgpu',
 ];
+const MENU_SRC = readFileSync(join(ROOT, 'packages/app/src/ui/menu.ts'), 'utf8');
+const UNBACKED = unbacked(MENU_SRC);
 const hits = (haystack: string, term: string, wholeWord: boolean): boolean =>
   new RegExp(`(^|[^a-z])${term.replace(/[-.]/g, '\\$&')}${wholeWord ? '([^a-z]|$)' : ''}`).test(haystack);
+
+describe('the skirmish word follows the menu (GH-2748)', () => {
+  it('is a backed claim while the menu has the Skirmish entry, and banned again the moment it does not', () => {
+    expect(skirmishShips(`  add(t('menu.nav.skirmish'), routes.skirmish(), 'secondary', false);`)).toBe(true);
+    expect(skirmishShips(`  add(t('menu.nav.campaign'), routes.campaign(), 'secondary', false);`)).toBe(false);
+    expect(unbacked('')).toEqual(expect.arrayContaining(['skirmish', 'scharmutzel', 'escarmouche', 'escaramuza']));
+    const backed = unbacked(`add(t('menu.nav.skirmish'), routes.skirmish()`);
+    for (const w of ['skirmish', 'scharmutzel', 'escarmouche', 'escaramuza']) expect(backed, w).not.toContain(w);
+  });
+  it('the build ships it today: the menu has the entry and its English label is "Skirmish"', () => {
+    expect(skirmishShips(MENU_SRC)).toBe(true);
+    expect(UNBACKED).not.toContain('skirmish');
+    expect(JSON.parse(readFileSync(join(ROOT, 'packages/app/src/i18n/en.json'), 'utf8'))['menu.nav.skirmish']).toBe('Skirmish');
+  });
+});
 
 describe('the store page copy (data/store)', () => {
   it('has exactly the four files, the English source and three AI translations', () => {
