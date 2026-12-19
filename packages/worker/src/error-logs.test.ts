@@ -14,7 +14,10 @@
  * classification and kept nowhere (`/UNIQUE/i.test(e instanceof Error ? e.message : String(e))`) reaches no sink.
  *
  * What it cannot see: an error's text copied into a plain `string` before the sink (`const m = e.message; log(m)`), or
- * passed through a helper whose parameter is typed `string`. The specimens below pin what it sees; those two shapes are
+ * passed through a helper whose parameter is typed `string`, and a raw value RETHROWN (`throw e`): a rethrow is how an
+ * error propagates, so it is not a sink here, and an entry point the runtime calls without a catch (`scheduled()`, a
+ * Durable Object's `alarm()`) logs what reaches it whole; cron.ts throws only errors it made (error-logs-sites.test.ts
+ * pins it). The specimens below pin what it sees; those two shapes are
  * pinned as the misses they are, so a reader does not take a green run for more than it is.
  */
 import { dirname, join, relative } from 'node:path';
@@ -97,15 +100,18 @@ function rawLogs(program: ts.Program, files: readonly string[]): string[] {
     if (d === undefined) return false;
     if (ts.isVariableDeclaration(d) && ts.isCatchClause(d.parent)) return true;
     const fn = d.parent;
-    return ts.isParameter(d) && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && ts.isCallExpression(fn.parent) && ts.isPropertyAccessExpression(fn.parent.expression) && fn.parent.expression.name.text === 'catch';
+    return ts.isParameter(d) && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && ts.isCallExpression(fn.parent) && ts.isPropertyAccessExpression(fn.parent.expression) && (fn.parent.expression.name.text === 'catch' || (fn.parent.expression.name.text === 'then' && fn.parent.arguments[1] === fn));
   };
   const out: string[] = [];
   for (const file of files) {
     const sf = program.getSourceFile(file);
     if (sf === undefined) throw new Error(`not in the program: ${file}`);
-    const scan = (arg: ts.Expression, sink: string, raw: (n: ts.Node) => boolean = (n) => isRaw(checker.getTypeAtLocation(n))): void => {
+    const strict = (n: ts.Node): boolean => isRaw(checker.getTypeAtLocation(n));
+    const scan = (arg: ts.Expression, sink: string, raw: (n: ts.Node) => boolean = strict): void => {
       const walk = (n: ts.Node): void => {
         if (ts.isCallExpression(n) && calleeName(n.expression) === SUMMARY) return;
+        // A string built inside a response is read as any built string is: there `unknown` is raw again.
+        if (raw !== strict && ts.isTemplateExpression(n)) { for (const span of n.templateSpans) scan(span.expression, sink); return; }
         if (ts.isTypeNode(n)) return;
         if ((ts.isIdentifier(n) || ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isCallExpression(n) || ts.isAwaitExpression(n) || ts.isAsExpression(n) || ts.isParenthesizedExpression(n)) && !allowed(n)) {
           // A name or member being read: `e`, `r.reason`, `x[k]`. A property access whose NAME is the node (the `.message` of
@@ -178,6 +184,8 @@ describe('the raw-error census (specimens, one program)', () => {
     an_element_access: { src: spec('export function f(e: unknown) { console["error"]("x", e); }'), raw: ['f: console.error <- e'] },
     a_response: { src: spec('export function f(p: Promise<Response>) { return p.catch((e: unknown) => new Response(String(e), { status: 599 })); }'), raw: ['f: a response <- e'] },
     a_response_caught: { src: spec('export async function f(p: Promise<Response>) { try { return await p; } catch (e) { return new Response(`failed: ${String(e)}`); } }'), raw: ['f: a response <- e'] },
+    a_response_template: { src: spec('export function f(r: PromiseRejectedResult) { return new Response(`failed: ${r.reason}`); }'), raw: ['f: a response <- r.reason'] },
+    a_response_then: { src: spec('export function f(p: Promise<Response>) { return p.then((x) => x, (e: unknown) => new Response(String(e))); }'), raw: ['f: a response <- e'] },
     a_response_payload: { src: spec('export function f(x: unknown) { return new Response(JSON.stringify(x)); }'), raw: [] },
     a_response_json: { src: spec('export function f(e: Error) { return Response.json({ error: e.message }); }'), raw: ['f: a response <- e'] },
     // Allowed: a classification that reads the text and keeps none of it (`isCasFailure`, the UNIQUE tests).
