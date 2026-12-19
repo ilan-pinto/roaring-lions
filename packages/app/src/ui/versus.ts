@@ -221,6 +221,9 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
     // GH-2250: the room says nothing of being public; the seat's own record does (`openRoom`, the ticket store).
     phase: 'lobby', error: null, repaint: null, chat: null, advisors: [null, null], labels: labelsOf(o.lobby.seats), public: o.public === true,
   };
+  // GH-2719 (GH-1417 S4): the operator's chat kill switch, as the room's first lobby said it. It lives on the room's inbox, so the
+  // lobby's chat and the match's both read it, and a line that still arrives is hidden there.
+  inboxOf(o.transport, deps.chatEnabled ?? (() => true), deps.chatMask, o.seat).setRoomClosed(o.lobby.chat === false);
   o.transport.setHooks({
     onLobby: (seats, _you, map, factions, _kit, winMode, fieldWorks) => {
       room.seats = seats;
@@ -233,6 +236,9 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
       room.fieldWorks = fieldWorks === true;
       room.repaint?.();
     },
+    // GH-2719, GH-2736: chat open or closed, from every lobby (silence is open) and every `chatState` the room sends, so a switch
+    // flipped while the room waits is heard here.
+    onChatState: (open) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat).setRoomClosed(!open),
     onStart: (config) => {
       if (room.phase !== 'lobby') return;
       room.phase = 'started';

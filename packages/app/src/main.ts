@@ -4452,12 +4452,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? new (rk().NetChat)(document.body, { send: (text) => room.chat(text), sendQuick: (id) => room.quick(id), nameOf: (seat) => seatName(seat), inbox: chatInbox, peer: netSeat === 0 ? 1 : 0 })
     : null;
   if (netChat !== null) onDispose(() => netChat.dispose());
+  // GH-2719: a seat that waited in its own lobby (a reload) brings what that lobby said of chat; a handed-over seat's inbox has it.
+  if (chatInbox !== null && match.chatClosed === true) chatInbox.setRoomClosed(true);
   if (room !== null && netConfig !== null && !spectating && chatInbox !== null) {
     // A line reaches the HUD feed only through the room's inbox, the same one the lobby log used (`chat-inbox.ts`).
     room.setHooks({
       onChat: (seat, text) => chatInbox.deliver(seat, text, (shown) => { if (!disposed) hud.note(rk().chatFeedLine(seatName(seat), shown), 'info'); }),
       // A preset phrase is an id on the wire and is drawn in this client's language, through the same inbox.
       onQuick: (seat, id) => chatInbox.deliver(seat, rk().quickChatText(id), (shown) => { if (!disposed) hud.note(rk().chatFeedLine(seatName(seat), shown), 'info'); }),
+      // GH-2736: the room's chat switch, replayed at once from what the lobby or a reload's log heard, then every flip after the
+      // start; the inbox hides the input and every line while it is closed.
+      onChatState: (open) => chatInbox.setRoomClosed(!open),
     });
   }
   /** The feed line for an order that waits for the pause (L-2), from the two

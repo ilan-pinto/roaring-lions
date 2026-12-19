@@ -7,7 +7,7 @@
 import { setImmediate as realImmediate } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FLAG_SETUP_MAPS, OVER_CLOSE_MS, WIN_MODE_FAIR_MAPS, sha256Hex, validateConfig, type AdvisorMsg, type AdvisorScope, type ServerMsg, type Seat } from '@lions/net';
+import { FLAG_SETUP_MAPS, FORFEIT_MS, OVER_CLOSE_MS, WIN_MODE_FAIR_MAPS, parseServerMsg, sha256Hex, validateConfig, type AdvisorMsg, type AdvisorScope, type ServerMsg, type Seat } from '@lions/net';
 import type { D1Like, Env } from '../d1';
 import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS, recordingD1, seedWalletMember } from '../account/test-kit';
@@ -88,6 +88,20 @@ function evict(): void {
   vi.clearAllTimers();
   vi.setSystemTime(now);
 }
+// Captured at import, before any test fakes the timers: a wait that must run on REAL time (`settlesWithin`).
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+/** Waits in real time, never on the fake clock, for `p` to settle; false if it has not within `ms`. */
+async function settlesWithin(p: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => { timer = realSetTimeout(() => resolve(false), ms); });
+  try {
+    return await Promise.race([p.then(() => true, () => true), late]);
+  } finally {
+    realClearTimeout(timer);
+  }
+}
+
 beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
@@ -1377,8 +1391,8 @@ describe('advisor sockets (N4a task 7)', () => {
     expect(adv.closed).toBeNull();
     expect(ofType(adv, 'log')).toHaveLength(1);
     expect(ofType(again, 'log')).toHaveLength(1);
-    // The rejoined seat is told the badge it already wears.
-    expect(last(again)).toEqual({ t: 'advisors', present: [null, 'advise'] });
+    // The rejoined seat is told the badge it already wears (GH-2736: its chat state, not awaited, may follow it).
+    expect(msgs(again).filter((m) => m.t !== 'chatState').at(-1)).toEqual({ t: 'advisors', present: [null, 'advise'] });
   });
 
   it('an advisor in the lobby is told the lobby as its seat, and its ready readies nobody', async () => {
@@ -3481,6 +3495,184 @@ describe('GH-2718: the chat kill switch', () => {
     expect(await open.state.storage.get(CHAT_FLAG_STORAGE_KEY)).toBeUndefined();
   });
 
+  // GH-2736: a started room sends no lobby, so it tells the seats itself.
+  /** Seat 1 reloads: its room wakes from hibernation and its new socket says hello. */
+  async function reload(state: FakeState, db: D1Like, extra: Partial<Env> = {}): Promise<FakeSocket> {
+    evict();
+    const woken = new MatchRoom(state, { ...env, DB: db, ...extra } as Env, YIELD);
+    const ws = await hello(woken, 1);
+    await vi.advanceTimersByTimeAsync(0);   // the chat read is not awaited by the hello
+    return ws;
+  }
+
+  it('GH-2736: a seat that reloads mid-match is told the chat switch after its log: closed, and (the control) open', async () => {
+    const f = flagDb('closed');
+    const { state } = await running({ db: f.db });
+    const back = await reload(state, f.db);
+    const types = msgs(back).map((m) => m.t);
+    expect(ofType(back, 'chatState')).toEqual([{ t: 'chatState', chat: false }]);
+    expect(types.indexOf('chatState')).toBeGreaterThan(types.lastIndexOf('log'));
+    expect(types.lastIndexOf('log')).toBeGreaterThanOrEqual(0);
+    // control
+    const g = flagDb('open');
+    const open = await running({ db: g.db });
+    expect(ofType(await reload(open.state, g.db), 'chatState')).toEqual([{ t: 'chatState', chat: true }]);
+  });
+
+  it('GH-2736: a seat whose socket dropped while chat reopened is told chat is open when it comes back', async () => {
+    const f = flagDb('closed');
+    const { room, ws0, ws1 } = await running({ db: f.db });
+    ws1.close(); await room.webSocketClose(ws1.asSocket());
+    f.set('open');
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS + 100);
+    await say(room, ws0, { t: 'ack', tick: 0 });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(ofType(ws0, 'chatState').map((m) => m.chat)).toEqual([true]);
+    const back = await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ofType(back, 'chatState').map((m) => m.chat)).toEqual([true]);
+  });
+
+  // PR 2740 review F1: nothing of a rejoin waits on D1, so a seat that comes back before its forfeit is never forfeited.
+  // A versus room (only there does a forfeit apply), the hello not awaited, D1 hanging and the cache stale. The hello
+  // is waited for in REAL time before the fake clock moves: its ticket check runs on real crypto, so a fake clock advanced
+  // alongside it raced it in the harness (red on a loaded CI runner at -60, PR 2740). A hello that waited on the hanging
+  // read never settles; the wait then gives up and the clock runs on into the forfeit, which is the failure it witnesses.
+  for (const offset of [-300, -60, -1]) {
+    it(`GH-2736: a versus seat back ${-offset} ms before its forfeit, while D1 hangs, is back in the match and told chat after its log`, async () => {
+      const f = flagDb('closed');
+      const { room, ws0, ws1 } = await running({ mode: 'versus', db: f.db });
+      await vi.advanceTimersByTimeAsync(30 * TICK_MS);
+      await deliverClose(room, ws1, 1006, 'gone');
+      await vi.advanceTimersByTimeAsync(FORFEIT_MS + offset);
+      f.mode('hang');
+      const back = openSocket(room);
+      const said = say(room, back, { t: 'hello', ticket: await ticket(1), build: BUILD });
+      const landed = await settlesWithin(said, 5_000);
+      await vi.advanceTimersByTimeAsync(1_600);
+      await said;
+      expect(ofType(ws0, 'ended')).toEqual([]);
+      expect(landed).toBe(true);
+      const types = msgs(back).map((m) => m.t);
+      expect(types).not.toContain('ended');
+      expect(ofType(back, 'log')).toHaveLength(1);
+      // the hanging read times out and keeps the last answer: closed, told after the log
+      expect(ofType(back, 'chatState')).toEqual([{ t: 'chatState', chat: false }]);
+      expect(types.indexOf('chatState')).toBeGreaterThan(types.lastIndexOf('log'));
+    }, 20_000);
+  }
+
+  it('GH-2736 (control): the same seat back 1 s after its forfeit is told the ending, and no chat state', async () => {
+    const f = flagDb('closed');
+    const { room, ws0, ws1 } = await running({ mode: 'versus', db: f.db });
+    await vi.advanceTimersByTimeAsync(30 * TICK_MS);
+    await deliverClose(room, ws1, 1006, 'gone');
+    await vi.advanceTimersByTimeAsync(FORFEIT_MS + 1_000);
+    expect(last(ws0)).toEqual({ t: 'ended', reason: 'forfeit', seat: 1 });
+    const late = await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(1_600);
+    expect(last(late)).toEqual({ t: 'ended', reason: 'forfeit', seat: 1 });
+    expect(ofType(late, 'chatState')).toEqual([]);
+  });
+
+  it('GH-2736: a match that ends while a rejoin\'s chat read is running tells that seat the ending and no chat state after it', async () => {
+    const f = flagDb('closed');
+    const { room, ws0, ws1 } = await running({ mode: 'versus', db: f.db });
+    await vi.advanceTimersByTimeAsync(30 * TICK_MS);
+    await deliverClose(room, ws1, 1006, 'gone');
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS + 100);
+    f.mode('hang');
+    const back = await hello(room, 1);
+    await say(room, ws0, { t: 'surrender' });
+    await vi.advanceTimersByTimeAsync(1_600);
+    const types = msgs(back).map((m) => m.t);
+    expect(types).toContain('ended');
+    expect(types.slice(types.indexOf('ended'))).not.toContain('chatState');
+  });
+
+  it('GH-2736: a rejoin into a stale cache makes a fresh read', async () => {
+    const f = flagDb('open');
+    const { room } = await running({ db: f.db });
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS + 100);
+    const before = f.reads();
+    await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.reads() - before).toBe(1);
+  });
+
+  // PR 2740 review F2: a seat message never waits on the chat read.
+  it('GH-2736: an ack is handled at once while the chat read hangs', async () => {
+    const f = flagDb('open');
+    const { room, ws0 } = await running({ db: f.db });
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS + 100);
+    f.mode('hang');
+    let done = false;
+    const acked = say(room, ws0, { t: 'ack', tick: 0 }).then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    await acked;
+  });
+
+  it('GH-2736: a read that finds the answer unchanged tells nobody, and a hello into an ended room is told nothing of chat', async () => {
+    const f = flagDb('open');
+    const { room, ws0, ws1 } = await running({ db: f.db });
+    const before = f.reads();
+    for (let i = 0; i < 64; i++) { await say(room, ws0, { t: 'ack', tick: 0 }); await vi.advanceTimersByTimeAsync(1_000); }
+    expect(f.reads() - before).toBeGreaterThanOrEqual(2); // reads were made
+    expect([ofType(ws0, 'chatState'), ofType(ws1, 'chatState')]).toEqual([[], []]);
+    await say(room, ws0, { t: 'surrender' });
+    const late = await hello(room, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ofType(late, 'ended').length).toBeGreaterThan(0);
+    expect(ofType(late, 'chatState')).toEqual([]);
+  });
+
+  it('GH-2736: with CHAT_CLOSED set, a rejoin into a started room is told chat is closed', async () => {
+    const { state } = await running({ envExtra: { CHAT_CLOSED: '1' } });
+    expect(ofType(await reload(state, {} as D1Like, { CHAT_CLOSED: '1' }), 'chatState')).toEqual([{ t: 'chatState', chat: false }]);
+  });
+
+  it('GH-2736: a flip after the start reaches both seats on their next message (an ack) once the cache has run out, either way', async () => {
+    const f = flagDb('open');
+    const { room, ws0, ws1 } = await running({ db: f.db });
+    expect([ofType(ws0, 'chatState'), ofType(ws1, 'chatState')]).toEqual([[], []]);
+    const before = f.reads();
+    const acks = async (): Promise<void> => {
+      // one ack a second for a cache window and a bit: the reads stay within the cache
+      for (let i = 0; i < 32; i++) { await say(room, ws0, { t: 'ack', tick: 0 }); await vi.advanceTimersByTimeAsync(1_000); }
+    };
+    f.set('closed');
+    await acks();
+    expect([ofType(ws0, 'chatState'), ofType(ws1, 'chatState')]).toEqual([[{ t: 'chatState', chat: false }], [{ t: 'chatState', chat: false }]]);
+    f.set('open');
+    await acks();
+    for (const ws of [ws0, ws1]) expect(ofType(ws, 'chatState').map((m) => m.chat)).toEqual([false, true]);
+    // 64 acks over 64 s: the cache holds them to one read per 30 s window (three at most, for the boundaries)
+    expect(f.reads() - before).toBeGreaterThanOrEqual(2);
+    expect(f.reads() - before).toBeLessThanOrEqual(3);
+  });
+
+  it('GH-2736 (an older client): with chat closed, every message but the new chatState is byte-identical to an open room\'s, and parses', async () => {
+    const seen = async (closed: boolean): Promise<string[]> => {
+      const f = flagDb(closed ? 'closed' : 'open');
+      const { state } = await running({ db: f.db });
+      const back = await reload(state, f.db);
+      // each room mints its own seat tokens (random): masked, and nothing else differs
+      return back.sent.map((raw) => raw.replace(/"player":"[0-9a-f]{16}"/g, '"player":"<token>"'));
+    };
+    const closed = await seen(true);
+    const open = await seen(false);
+    const isState = (raw: string): boolean => (JSON.parse(raw) as { t: string }).t === 'chatState';
+    expect(closed.filter(isState)).toEqual(['{"t":"chatState","chat":false}']);
+    expect(open.filter(isState)).toEqual(['{"t":"chatState","chat":true}']);
+    // An older client's parser knows none of chatState, so it drops that one; what it does parse is what it always got.
+    const rest = open.filter((r) => !isState(r));
+    expect(closed.filter((r) => !isState(r))).toEqual(rest);
+    for (const raw of rest) expect(raw.includes('"chat"'), raw.slice(0, 80)).toBe(false);
+    for (const raw of rest) expect(parseServerMsg(raw), raw.slice(0, 80)).not.toBeNull();
+    expect(rest.length).toBeGreaterThan(0);
+  });
+
   // GH-2731 (N2): a reopen is stored as well as a close, so a later outage wake does not bring back a closed the operator lifted.
   it('close, outage wake, reopen, outage wake: the second wake keeps the reopen', async () => {
     const f = flagDb('closed');
@@ -3525,9 +3717,13 @@ describe('GH-2718: the chat kill switch', () => {
   it('a burst of lines while a read is pending shares that one read', async () => {
     const f = flagDb('open');
     const { room, ws0, ws1 } = await running({ db: f.db });
-    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS);
+    // GH-2736: every seat message in a started match now reads too, so the read is held pending (a hanging D1).
+    f.mode('hang');
+    await vi.advanceTimersByTimeAsync(CHAT_FLAG_TTL_MS + 100);
     const before = f.reads();
-    await Promise.all([say(room, ws0, { t: 'chat', text: 'a' }), say(room, ws1, { t: 'chat', text: 'b' })]);
+    const burst = Promise.all([say(room, ws0, { t: 'chat', text: 'a' }), say(room, ws1, { t: 'chat', text: 'b' })]);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await burst;
     expect(f.reads() - before).toBe(1);
   });
 });
