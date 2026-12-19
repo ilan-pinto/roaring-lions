@@ -17,7 +17,7 @@
 // sandbox banner was built to prevent.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -417,6 +417,8 @@ describe('reaching it', () => {
   it('is where the menu’s sandbox entry points', () => {
     // The half of this feature that lives in the OTHER screen. A picker
     // nothing links to is the `&mesh` defect again, one level up.
+    // GH-2751: the menu offers Free Play in a DEV build only (free-play-menu.test.ts holds the production half), so say so.
+    vi.stubEnv('DEV', true);
     const stage = document.createElement('div');
     showMenu(stage, {
       base: '/',
@@ -426,6 +428,7 @@ describe('reaching it', () => {
     });
     const hrefs = Array.from(stage.querySelectorAll('a')).map((a) => a.getAttribute('href'));
     expect(hrefs).toContain('/free-play');
+    vi.unstubAllEnvs();
   });
 
   it('offers a way back to the main menu', () => {
