@@ -45,8 +45,8 @@ export const MESH_UNITS_PER_TILE = 3.0;
 export const SAMPLES = 40;
 
 type Gltf = {
-  nodes?: { name?: string; children?: number[]; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[]; mesh?: number; skin?: number }[];
-  meshes?: { name?: string; primitives: { attributes: Record<string, number>; indices?: number }[] }[];
+  nodes?: { name?: string; children?: number[]; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[]; mesh?: number; skin?: number; extras?: Record<string, unknown> }[];
+  meshes?: { name?: string; primitives: { attributes: Record<string, number>; indices?: number }[]; extras?: Record<string, unknown> }[];
   skins?: { joints: number[]; inverseBindMatrices?: number }[];
   animations?: { name?: string; channels: { sampler: number; target: { node?: number; path: string } }[]; samplers: { input: number; output: number; interpolation?: string }[] }[];
   accessors?: { bufferView?: number; byteOffset?: number; componentType: number; count: number; type: string }[];
@@ -3534,4 +3534,146 @@ export function measureLowestVertex(path: string, clip: string): FigureLowest[] 
     }
   }
   return [...out].map(([root, r]) => ({ root, ...r })).sort((a, b) => a.root.localeCompare(b.root));
+}
+
+/** What counts as GEAR in one file (GH-2658): base-gear meshes by their mesh
+ *  name (`webbing`, `metal`), and upgrade-kit parts by their part name in a
+ *  packed `kit_*` node's `extras.rl_kit.parts` (each vertex carries its part's
+ *  index there as `_RL_KIT`). Names, never indices: a part's index is its order
+ *  in the export and moves when a part is added. */
+export interface GearSpec {
+  readonly meshes: readonly string[];
+  readonly kitParts: readonly string[];
+}
+
+export interface GearLowest {
+  /** The figure's root, as `measureLowestVertex` attributes it. */
+  readonly root: string;
+  /** The mesh name, or `kit:<part>` for an upgrade-kit part. */
+  readonly gear: string;
+  /** Lowest vertex of this piece on this figure over the instants read, metres
+   *  above the armature's y = 0; and the joint and instant carrying it. */
+  readonly lowestM: number;
+  readonly joint: string;
+  readonly atS: number;
+  /** Vertices of this piece on this figure under y = 0 at the instant with
+   *  the most of them, and how many it has. */
+  readonly below: number;
+  readonly total: number;
+  /** Instants read with the piece drawn. */
+  readonly instants: number;
+}
+
+/**
+ * The lowest GEAR vertex of each figure over `clip` (GH-2658): the reading of
+ * `measureLowestVertex` (dominant joint per vertex, `*_root` attribution,
+ * every key and every midpoint, scaled-out joints skipped), restricted to the
+ * pieces `gear` names and split by piece. Throws for a named mesh or kit part
+ * the file does not carry, so a rename cannot read as "nothing under".
+ */
+export function measureLowestGear(path: string, clip: string, gear: GearSpec): GearLowest[] {
+  const glb = readGlb(path);
+  const nodes = glb.json.nodes ?? [];
+  const meshes = glb.json.meshes ?? [];
+  const names = nodes.map((n) => n.name ?? '');
+  const parent = new Int32Array(nodes.length).fill(-1);
+  nodes.forEach((n, i) => { for (const c of n.children ?? []) parent[c] = i; });
+  const skinJoints = new Set((glb.json.skins ?? []).flatMap((s) => s.joints));
+  const rootOf = (j: number): string => {
+    let best = '';
+    for (let k = j; k >= 0; k = parent[k]) if (/_root$/.test(names[k])) best = names[k];
+    if (best) return best;
+    let top = j;
+    for (let k = parent[j]; k >= 0 && skinJoints.has(k); k = parent[k]) top = k;
+    return names[top];
+  };
+  const anim = glb.json.animations?.find((a) => a.name === clip);
+  if (!anim) throw new Error(`${path}: clip "${clip}" not in file`);
+  const { tracks } = readClip(glb, clip);
+  const keyTimes = new Set<number>();
+  for (const s of anim.samplers) for (const t of readAccessor(glb, s.input).data) keyTimes.add(t);
+  const sorted = [...keyTimes].sort((a, b) => a - b);
+  const times = sorted.flatMap((t, i) => (i + 1 < sorted.length ? [t, (t + sorted[i + 1]) / 2] : [t]));
+  type Part = { pos: Accessor; joints: Accessor; weights: Accessor; skin: { joints: number[] }; ibm: Accessor | null; idx: number[]; dom: Int32Array; key: string[] };
+  const parts: Part[] = [];
+  const seenMesh = new Set<string>();
+  const seenKit = new Set<string>();
+  for (const n of nodes) {
+    if (n.mesh === undefined || n.skin === undefined) continue;
+    const mesh = meshes[n.mesh];
+    const meshName = mesh.name ?? '';
+    const kitTable = ((n.extras?.rl_kit ?? mesh.extras?.rl_kit) as { parts?: { part?: string }[] } | undefined)?.parts;
+    const wholeMesh = gear.meshes.includes(meshName);
+    if (!wholeMesh && !kitTable) continue;
+    const skin = glb.json.skins![n.skin];
+    for (const prim of mesh.primitives) {
+      const pos = readAccessor(glb, prim.attributes.POSITION);
+      const joints = readAccessor(glb, prim.attributes.JOINTS_0);
+      const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
+      const kitIds = !wholeMesh && prim.attributes._RL_KIT !== undefined ? readAccessor(glb, prim.attributes._RL_KIT) : null;
+      if (!wholeMesh && !kitIds) continue;
+      const idx: number[] = [];
+      const key: string[] = [];
+      for (let i = 0; i < pos.count; i++) {
+        let label: string;
+        if (wholeMesh) label = meshName;
+        else {
+          const name = kitTable?.[kitIds!.data[i]]?.part;
+          if (name === undefined || !gear.kitParts.includes(name)) continue;
+          seenKit.add(name);
+          label = `kit:${name}`;
+        }
+        idx.push(i);
+        key.push(label);
+      }
+      if (wholeMesh) seenMesh.add(meshName);
+      if (idx.length === 0) continue;
+      const dom = new Int32Array(idx.length);
+      idx.forEach((i, v) => {
+        let b = 0;
+        for (let k = 1; k < 4; k++) if (weights.data[i * 4 + k] > weights.data[i * 4 + b]) b = k;
+        dom[v] = skin.joints[joints.data[i * 4 + b]];
+        key[v] = `${rootOf(dom[v])}\u0000${key[v]}`;
+      });
+      parts.push({ pos, joints, weights, skin, ibm: skin.inverseBindMatrices === undefined ? null : readAccessor(glb, skin.inverseBindMatrices), idx, dom, key });
+    }
+  }
+  for (const m of gear.meshes) if (!seenMesh.has(m)) throw new Error(`${path}: no skinned mesh "${m}"`);
+  for (const k of gear.kitParts) if (!seenKit.has(k)) throw new Error(`${path}: no kit part "${k}" on any packed kit node`);
+  const totals = new Map<string, number>();
+  for (const p of parts) for (const k of p.key) totals.set(k, (totals.get(k) ?? 0) + 1);
+  const out = new Map<string, { lowestM: number; joint: string; atS: number; below: number; instants: number }>();
+  for (const t of times) {
+    const worlds = nodeWorlds(glb, tracks, t);
+    const now = new Map<string, { y: number; joint: string; below: number }>();
+    for (const p of parts) {
+      const mats = computeSkinMats(p.skin, worlds, p.ibm);
+      for (let v = 0; v < p.idx.length; v++) {
+        const j = p.dom[v];
+        if (jointScale(worlds[j]) <= HIDDEN_SCALE) continue;
+        const y = skinPoint(p.pos, p.joints, p.weights, p.idx[v], mats)[1];
+        const cur = now.get(p.key[v]);
+        if (!cur) now.set(p.key[v], { y, joint: names[j], below: y < 0 ? 1 : 0 });
+        else {
+          if (y < 0) cur.below++;
+          if (y < cur.y) Object.assign(cur, { y, joint: names[j] });
+        }
+      }
+    }
+    for (const [k, { y, joint, below }] of now) {
+      const cur = out.get(k);
+      if (!cur) out.set(k, { lowestM: y, joint, atS: t, below, instants: 1 });
+      else {
+        cur.instants++;
+        cur.below = Math.max(cur.below, below);
+        if (y < cur.lowestM) Object.assign(cur, { lowestM: y, joint, atS: t });
+      }
+    }
+  }
+  return [...out]
+    .map(([k, r]) => {
+      const [root, piece] = k.split('\u0000');
+      return { root, gear: piece, ...r, total: totals.get(k) ?? 0 };
+    })
+    .sort((a, b) => a.root.localeCompare(b.root) || a.gear.localeCompare(b.gear));
 }
