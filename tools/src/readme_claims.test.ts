@@ -3,7 +3,7 @@
 // (counts, the unit unlock column, the versus map table, the pause and forfeit rules, the scripts, the links and images); the prose claims
 // each carry their evidence in the pull request that last rewrote the file.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FACTION_MATCHUP_MAPS, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, PAUSES_PER_SEAT, PAUSE_MS, FORFEIT_MS, VERSUS_FAIR_MAPS, winModesOffered, type WinMode } from '@lions/net';
 import { maps as shippedMaps } from '@lions/data/content';
@@ -48,6 +48,15 @@ describe('README: campaign numbers', () => {
     expect(off).toEqual(['beit_sahwan_0_tutorial']);
     expect(missionFiles).toHaveLength(49); // Was 40 before Khan Rafid IV, Jurf Nadi I to IV and the four Mina Sahil missions
     expect(README).toContain('is the forty-ninth mission file');
+  });
+  // The count of mission files read from data/missions, which is what ships (a staged mission is a draft under docs/campaign, not in this directory):
+  // the README's words are DERIVED from it, so adding a mission without touching the README goes red here, not after a promotion.
+  const ORDINAL: Record<number, string> = { 40: 'fortieth', 41: 'forty-first', 42: 'forty-second', 43: 'forty-third', 44: 'forty-fourth', 45: 'forty-fifth', 46: 'forty-sixth', 47: 'forty-seventh', 48: 'forty-eighth', 49: 'forty-ninth', 50: 'fiftieth', 51: 'fifty-first', 52: 'fifty-second', 53: 'fifty-third', 54: 'fifty-fourth', 55: 'fifty-fifth', 56: 'fifty-sixth', 57: 'fifty-seventh', 58: 'fifty-eighth', 59: 'fifty-ninth', 60: 'sixtieth' };
+  it('the README\'s ordinal and its "N with the tutorial" are the mission files on disk, not a number typed beside a number (GH-2080)', () => {
+    const n = missionFiles.length;
+    expect(ORDINAL[n], `add the ordinal for ${n} mission files to ORDINAL, and move the README (the Campaign row and "The tutorial ... is the ... mission file") with it`).toBeDefined();
+    expect(README).toContain(`is the ${ORDINAL[n]} mission file`);
+    expect(README).toContain(`${n - 1} missions (${n} with the tutorial)`);
   });
   it('every town count in the front table is the town\'s mission count', () => {
     for (const r of world.regions) for (const t of r.towns) expect(README, t.name).toContain(`${t.name} (${t.missions.length})`);
@@ -180,6 +189,39 @@ describe('README: what is and is not in the build', () => {
     const ids = [...(/export const LOCALES[^=]*=\s*\[([\s\S]*?)\];/.exec(src)?.[1] ?? '').matchAll(/id: '([^']+)'/g)].map((m) => m[1]);
     expect(ids).toEqual(['en']);
     expect(README).toContain('**English is the only language you can choose today.**');
+  });
+  it('says how many voice takes ship and who made them, counted from data/audio.json and the files on disk (GH-2080, GH-2073)', () => {
+    const audio = json<{ voices: { languages: Record<string, string>; lines: Record<string, { variants: { file: string; generator: string; source: string }[] }> } }>('data/audio.json');
+    const lines = Object.values(audio.voices.lines);
+    const variants = lines.flatMap((l) => l.variants);
+    // data/audio.json names exactly the voice takes on disk, so its counts are the game's (a take it did not name would hide its maker).
+    const onDisk = readdirSync(join(ROOT, 'assets/audio/voice'), { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.ogg'))
+      .map((e) => relative(join(ROOT, 'assets/audio'), join(e.parentPath, e.name)).split(sep).join('/'))
+      .sort();
+    expect(onDisk.length, 'the voice directory has files').toBeGreaterThan(0);
+    expect(variants.map((v) => v.file).sort()).toEqual(onDisk);
+    // Every take is one of the two kinds docs/ASSET_PROVENANCE.md records: the lead's own voice, or an AI placeholder, which is
+    // what the commercial gate calls a take whose licence is unconfirmed (tools/validate_audio.py UNCONFIRMED_LICENCE, copied
+    // here as a literal). A licensed ElevenLabs take (a paid plan) is neither, so it fails below until the README says what it is.
+    const lead = variants.filter((v) => /^none \(human voice, recorded by the project lead\)/.test(v.generator)).length;
+    const ai = variants.filter((v) => /elevenlabs/i.test(v.generator) && /licen[cs]e (not (yet )?confirmed|unconfirmed)/i.test(v.source)).length;
+    expect(lead + ai, 'a take that is neither the lead nor an unlicensed placeholder: say what it is in the README Language row').toBe(variants.length);
+    // "Most voice slots are still silent": more declared keys with no take than with one.
+    expect(lines.filter((l) => l.variants.length === 0).length * 2, 'most voice slots have a take now: reword the README').toBeGreaterThan(lines.length);
+    // "for the KDF only": the KDF speaks Hebrew, and no other side's language has a take.
+    expect(audio.voices.languages.kdf).toBe('he');
+    expect(Object.keys(audio.voices.lines).filter((k) => !k.startsWith('he.') && audio.voices.lines[k].variants.length > 0)).toEqual([]);
+    const row = README.split('\n').find((l) => l.startsWith('| **Language**')) ?? '';
+    expect(row).toContain(`Most voice slots are still silent; of the ${variants.length} takes in the game, ${lead} are recorded by the lead and ${ai} are AI-generated placeholders (ElevenLabs).`);
+    expect(row).not.toMatch(/only some lines are recorded so far|The few lines in the game are recorded by the lead/);
+  });
+  it('claims only the voices that ship: Hebrew for the KDF, and no Arabic until a voice/ar directory exists (GH-2080)', () => {
+    const shipped = readdirSync(join(ROOT, 'assets/audio/voice')).sort();
+    expect(shipped, 'a new voice language ships: say so in the README Language row and update this list').toEqual(['he']);
+    const row = README.split('\n').find((l) => l.startsWith('| **Language**')) ?? '';
+    expect(row).toContain('Unit voices are Hebrew, for the KDF only.');
+    if (!shipped.includes('ar')) expect(row).not.toMatch(/arabic/i);
   });
   it('the difficulty picker and the chat filter are in the build and block and report are not, which the README says', () => {
     // GH-1394 slice 2 (PR 1548) shipped the picker: the posture UI reads the three posture labels and writes the ledger key.

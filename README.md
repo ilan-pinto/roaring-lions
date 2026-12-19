@@ -19,7 +19,7 @@ You need a desktop browser with WebGL2, and a mouse and keyboard. There is nothi
 | Entry | What it is |
 |---|---|
 | **Start** / **Continue** | Jumps to the next mission of the campaign (the tutorial first). |
-| **Campaign** | The campaign map: three fronts, 48 missions. |
+| **Campaign** | The campaign map: three fronts, 48 missions (49 with the tutorial). |
 | **Brigade** | The garage and the Stores: your units, their upgrades, what unlocks what. |
 | **Play with a friend** | Open or join a one-versus-one room by its code. |
 | The computer match | Play the computer on this device, at Easy, Medium or Hard. |
@@ -256,7 +256,7 @@ Open Settings from the menu, or from the pause menu (`Esc`) in a mission. It is 
 | **Fullscreen** | As named. |
 | **Chat** | Show or hide chat from other players, and mask swear words (on by default; slurs are always hidden). |
 | **Anonymous usage and crash reports** | Switch the play telemetry and crash reports off here. |
-| **Language** | **English is the only language you can choose today.** German, French, Spanish (Spain) and Russian translations exist as AI-made drafts, not proofread by a human and not yet selectable. Unit voices are Hebrew for the KDF and Arabic for the enemy, and only some lines are recorded so far. |
+| **Language** | **English is the only language you can choose today.** German, French, Spanish (Spain) and Russian translations exist as AI-made drafts, not proofread by a human and not yet selectable. Unit voices are Hebrew, for the KDF only. Most voice slots are still silent; of the 12 takes in the game, 7 are recorded by the lead and 5 are AI-generated placeholders (ElevenLabs). |
 
 ## Feedback and privacy
 
