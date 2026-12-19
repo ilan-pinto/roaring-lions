@@ -86,7 +86,11 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
-        run: pnpm --filter @lions/tools exec playwright install --with-deps chromium
+        run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and apt exits 100 on it.
+          # This moves that one source aside; every other apt failure still fails the install.
+          bash tools/ci/apt-drop-microsoft.sh
+          pnpm --filter @lions/tools exec playwright install --with-deps chromium
 
       # Exit 3 means "no baseline blessed for this capture environment yet",
       # which is actionable and, once one exists, impossible. Anything else
