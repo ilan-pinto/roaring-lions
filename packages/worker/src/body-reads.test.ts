@@ -18,12 +18,20 @@
  *   Request and are not listed.
  * A response's `res.text()` is a different type and is not listed. The specimens pin what the matcher sees.
  *
+ * `any` is the one way past it, by design: a request typed `any` (`req as any`, `const a: any = req`, a `sink(x: any)`) is
+ * not a request to the checker, and a matcher that flagged every `any` would flag everything. The gate for that family is
+ * `@typescript-eslint/no-explicit-any` at `error` (eslint.config.mjs), with no inline disable in the Worker's sources; both
+ * are pinned below, so relaxing the lint fails here and not silently.
+ *
  * Exemptions are pinned by SITE, never by count: the enclosing function, the route literal of the nearest `if` that
- * names one, and the read's own text. Changing an exempt read (the DO's /join `req.json()` swapped for an uncapped
+ * names one, and the read's own text compared by identity, not layout (whitespace, a trailing comma and the quote style
+ * are ignored), so a formatter's pass changes no exemption. Changing an exempt read (the DO's /join `req.json()` swapped for an uncapped
  * `req.arrayBuffer()`) fails, as does a new read in an exempt file and an exemption whose site is gone.
  */
+import { readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ESLint } from 'eslint';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
@@ -56,6 +64,13 @@ const EXEMPT: Readonly<Record<string, { sites: readonly string[]; reason: string
     reason: 'the triage action body (behind the /stats session, with a content-length check); exempt until the open chat-report PR (PR 1502) that edits this file settles',
   },
 };
+
+/** A read's text by identity, not layout: whitespace only where it separates two words, no trailing comma, one quote style. */
+export const canonical = (text: string): string =>
+  text
+    .replace(/"/g, "'")
+    .replace(/,\s*(?=[)\]}])/g, '')
+    .replace(/\s+/g, (m: string, at: number, all: string) => (/\w/.test(all[at - 1] ?? '') && /\w/.test(all[at + m.length] ?? '') ? ' ' : ''));
 
 function parsed(): ts.ParsedCommandLine {
   const read = ts.readConfigFile(TSCONFIG, (p) => ts.sys.readFile(p));
@@ -235,6 +250,10 @@ describe('the body-read matcher (specimens, one program)', () => {
     an_init_upcast: { src: 'export function h(req: Request) { const i: RequestInit = req; return i.body; }', reads: ['h: req as RequestInit'] },
     a_fetch_stub: { src: 'export const f = async (_u: string, init?: RequestInit) => init?.body;', reads: [] },
     a_fetch_answer: { src: 'export async function h(req: Request) { const t = await fetch(req.url); return t.text(); }', reads: [] },
+    // The `any` family: not a request to the checker, by design. `no-explicit-any` is their gate (pinned below).
+    any_cast: { src: 'export async function h(req: Request) { return (req as any).json(); }', reads: [] },
+    any_variable: { src: 'export async function h(req: Request) { const a: any = req; return a.text(); }', reads: [] },
+    any_sink: { src: 'function sink(x: any) { return x.text(); } export async function h(req: Request) { return sink(req); }', reads: [] },
     kept_a_request: {
       src: "import { readCapped } from './read-capped'; export async function h(req: Request) { await fetch(req); const r: Request = req; return readCapped(r, 10); }",
       reads: [],
@@ -265,6 +284,27 @@ describe('the body-read matcher (specimens, one program)', () => {
   }
 });
 
+describe('the `any` family is the lint\'s: no-explicit-any is an error in the Worker, and nothing there turns it off (GH-2726)', () => {
+  it('canonical ignores layout and keeps what is read', () => {
+    expect(canonical("new Request(\n  \"https://room/ws\",\n  req,\n)")).toBe("new Request('https://room/ws',req)");
+    expect(canonical("new Request('https://room/ws', req)")).toBe("new Request('https://room/ws',req)");
+    expect(canonical('req . json')).toBe('req.json');
+    expect(canonical("new Request('https://room/ws2', req)")).not.toBe(canonical("new Request('https://room/ws', req)"));
+  });
+  it('the resolved config for a Worker source file has @typescript-eslint/no-explicit-any at error', async () => {
+    const eslint = new ESLint({ cwd: join(SRC, '../../..') });
+    for (const file of ['index.ts', 'queue/upgrade.ts', 'match/routes.ts']) {
+      const config = (await eslint.calculateConfigForFile(join(SRC, file))) as { rules?: Record<string, unknown> };
+      const rule = config.rules?.['@typescript-eslint/no-explicit-any'];
+      expect(Array.isArray(rule) ? rule[0] : rule, file).toBe(2);
+    }
+  });
+  it('no Worker source disables it inline', () => {
+    const disabled = parsed().fileNames.filter((f) => !f.endsWith('.test.ts') && /eslint-disable[^\n]*no-explicit-any/.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f));
+    expect(disabled).toEqual([]);
+  });
+});
+
 describe('every Worker request body is read through readCapped (GH-2416)', () => {
   const program = programOf(parsed().fileNames.filter((f) => !f.endsWith('.test.ts')), new Map());
   const checker = program.getTypeChecker();
@@ -288,6 +328,6 @@ describe('every Worker request body is read through readCapped (GH-2416)', () =>
   });
 
   it('an exempt file touches exactly its named sites, each once: a new, changed or vanished read fails (recount nothing, name it)', () => {
-    for (const [file, { sites, reason }] of Object.entries(EXEMPT)) expect(byFile.get(file), `${file} (${reason})`).toEqual(sites);
+    for (const [file, { sites, reason }] of Object.entries(EXEMPT)) expect(byFile.get(file)?.map(canonical), `${file} (${reason})`).toEqual(sites.map(canonical));
   });
 });
