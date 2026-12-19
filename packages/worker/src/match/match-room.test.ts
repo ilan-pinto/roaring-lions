@@ -3276,7 +3276,10 @@ describe('the room writes the record (GH-1075 A3 Task 3.4)', () => {
 
   it('a_failing_record_never_breaks_the_room', async () => {
     const real = await accounts();
-    const broken: D1Like = { prepare: real.prepare, batch: () => Promise.reject(new Error('D1 refused')) };
+    // GH-2726: the failure is a real `JSON.parse` error on a stored row, whose message quotes it; the line keeps none of it.
+    const stored = (() => { try { JSON.parse('dana@x.com, Herzl 12'); } catch (e) { if (e instanceof Error) return e; } throw new Error('it parsed'); })();
+    expect(stored.message, 'the fixture is a real leak').toContain('dana@x.com');
+    const broken: D1Like = { prepare: real.prepare, batch: () => Promise.reject(stored) };
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const r = await start(broken, { member: info('A') });
@@ -3287,7 +3290,7 @@ describe('the room writes the record (GH-1075 A3 Task 3.4)', () => {
         expect(ws.closed).toEqual({ code: 1000, reason: 'ended' });
       }
       const logged = err.mock.calls.filter((c) => String(c[0]).includes('record write failed'));
-      expect(logged).toHaveLength(1);
+      expect(logged).toEqual([['MatchRoom: record write failed', 'SyntaxError: Unexpected token …']]);
       expect(rowsOf(real, 'match_record')).toEqual([]);
     } finally {
       err.mockRestore();

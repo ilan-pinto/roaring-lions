@@ -2,10 +2,11 @@
  * GH-2250: `GET /api/account/open`'s `queue` boolean, which decides whether the app draws "Find an opponent" (the factory
  * manager's ruling of 15 Dec). Every case is run through the real route on the ACCOUNTS migrations; oracles are literals.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountHarness } from '../account/test-kit';
 import { metered, newMeter } from '../test-d1-meter';
 import { resetCasualCache } from './casual-mode';
+import { queueAvailable } from './availability';
 import type { D1Like, Env } from '../d1';
 
 type H = ReturnType<typeof accountHarness>;
@@ -126,5 +127,24 @@ describe('GET open: the D1 budget with queue (per invocation, test-d1-meter)', (
     (h.env as unknown as Env).ACCOUNTS = metered(h.db, meter);
     await open(h);
     expect(meter.log.filter((l) => l.includes("name = 'casual'"))).toHaveLength(0);
+  });
+});
+
+/** GH-2726: the switch that cannot be read hides the entry, and its log line carries no stored text. */
+describe('queueAvailable when the switch cannot be read', () => {
+  /** A real `JSON.parse` failure on a stored row that names a member: V8 quotes the row in its message. */
+  const parseFailure = (): Error => { try { JSON.parse('dana@x.com, Herzl 12'); } catch (e) { if (e instanceof Error) return e; } throw new Error('it parsed'); };
+  const env = { QUEUE: {}, QUEUE_LIMIT: {}, TICKET_SECRET: 'sekrit' } as unknown as Env;
+  afterEach(() => { vi.restoreAllMocks(); resetCasualCache(); });
+
+  it('answers false and logs the name and the message up to its first quote', async () => {
+    expect(parseFailure().message, 'the fixture is a real leak').toContain('dana@x.com');
+    resetCasualCache();
+    const fail = (): Promise<never> => Promise.reject(parseFailure());
+    const bad = { bind: () => bad, first: fail, all: fail, run: fail };
+    const db = { prepare: () => bad, batch: fail } as unknown as D1Like;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await queueAvailable(db, env, 1)).toBe(false);
+    expect(err.mock.calls).toEqual([['queue: GET open could not read the switch, the entry is hidden', 'SyntaxError: Unexpected token …']]);
   });
 });

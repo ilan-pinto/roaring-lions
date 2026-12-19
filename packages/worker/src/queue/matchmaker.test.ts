@@ -11,6 +11,7 @@ import { QUEUE_LIMITS } from './protocol';
 import { resetCasualCache } from './casual-mode';
 import { Matchmaker, POLL_AFTER_MS, WAKE_CALLS, type Att } from './matchmaker';
 import { FakeSocket } from '../match/fake-do';
+import type { D1Like, Env } from '../d1';
 
 beforeEach(() => resetCasualCache());
 const att = (ws: FakeSocket): Att | null => ws.deserializeAttachment() as Att | null;
@@ -1634,6 +1635,119 @@ describe('GH-2703 (R5 reads): the race with each token kind, and what a refusal 
       });
     }
   }
+});
+
+describe('GH-2726: a failure the queue logs carries no stored text', () => {
+  /** A real `JSON.parse` failure on a stored row that names a member: V8 quotes the row in its message. */
+  const STORED = 'dana@x.com, Herzl 12';
+  const parseFailure = (): Error => { try { JSON.parse(STORED); } catch (e) { if (e instanceof Error) return e; } throw new Error('it parsed'); };
+  /** What `errorSummary` keeps of it: the name, and the message up to its first quote. A literal, not the helper's answer. */
+  const SUMMARY = 'SyntaxError: Unexpected token …';
+  /** Every statement whose SQL contains `text` rejects with `err` (`hangOn`'s throwing twin). */
+  const throwOn = (q: { env: Env; db: D1Like }, text: string, err: Error): void => {
+    const fail = (): Promise<never> => Promise.reject(err);
+    const bad = { bind: () => bad, first: fail, all: fail, run: fail };
+    const real = q.db;
+    (q.env as { ACCOUNTS?: unknown }).ACCOUNTS = { ...real, prepare: (sql: string) => (sql.includes(text) ? bad : real.prepare(sql)), batch: real.batch.bind(real) };
+  };
+  const linesOf = (spy: { mock: { calls: unknown[][] } }, head: string): unknown[][] => spy.mock.calls.filter((c) => c[0] === head);
+  const logs = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('the fixture is a real leak: the raw message quotes the stored row', () => {
+    expect(parseFailure().message).toContain('dana@x.com');
+  });
+
+  it('a wake that fails', async () => {
+    const q = await makeQueue();
+    const err = logs();
+    vi.spyOn(q.mm as unknown as { settle(fromAlarm: boolean): Promise<void> }, 'settle').mockRejectedValueOnce(parseFailure());
+    await q.join(1);
+    await q.advance(0);
+    expect(linesOf(err, 'matchmaker: a wake failed')).toEqual([['matchmaker: a wake failed', SUMMARY]]);
+  });
+
+  it('a waiting token that cannot be signed', async () => {
+    const q = await makeQueue();
+    const err = logs();
+    // Only the waiting token's key is refused, picked out by its MAC prefix (keys.ts): every other key still imports.
+    const real = crypto.subtle.importKey.bind(crypto.subtle) as (...a: unknown[]) => Promise<CryptoKey>;
+    vi.spyOn(crypto.subtle, 'importKey').mockImplementation(((...a: unknown[]) => {
+      const raw = a[1];
+      if (raw instanceof Uint8Array && new TextDecoder().decode(raw).startsWith('queue-requeue-wait:')) return Promise.reject(parseFailure());
+      return real(...a);
+    }) as typeof crypto.subtle.importKey);
+    await q.join(1);
+    expect(linesOf(err, 'matchmaker: a waiting token could not be signed')).toEqual([['matchmaker: a waiting token could not be signed', SUMMARY]]);
+  });
+
+  it('a switch that cannot be read at the wake', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    const err = logs();
+    throwOn(q, 'flags', parseFailure());
+    resetCasualCache();
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(linesOf(err, 'matchmaker: the switch could not be read, entries refused')).toEqual([['matchmaker: the switch could not be read, entries refused', SUMMARY]]);
+  });
+
+  it('a mint re-check that fails', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    const err = logs();
+    throwOn(q, 'queue_tester', parseFailure());
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(linesOf(err, 'matchmaker: the mint re-check failed, both refused')).toEqual([['matchmaker: the mint re-check failed, both refused', SUMMARY]]);
+  });
+
+  it('a requeue token that cannot be signed', async () => {
+    const q = await makeQueue({ signRequeue: async () => { throw parseFailure(); } });
+    const err = logs();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(linesOf(err, 'matchmaker: a requeue token could not be signed, both refused')).toEqual([['matchmaker: a requeue token could not be signed, both refused', SUMMARY]]);
+  });
+
+  it('a room that cannot be recorded', async () => {
+    const q = await makeQueue();
+    const err = logs();
+    vi.spyOn((q.mm as unknown as { store: { putOffer(o: unknown): void } }).store, 'putOffer').mockImplementation(() => { throw parseFailure(); });
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(linesOf(err, 'matchmaker: the room could not be recorded, both refused')).toEqual([['matchmaker: the room could not be recorded, both refused', SUMMARY]]);
+  });
+
+  // `refundRoom` (match/room-budget.ts) catches and logs its own failures, so what reaches mint.ts's catch is the timeout:
+  // its line is the summary too (the name first), not the raw message.
+  it('a place that is not given back in time (mint.ts)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const q = await makeQueue({ rooms: fakeRooms({ badRequest: true }) });
+      const all: FakeSocket[] = [(await q.join(1, { net: 'na0' })).ws, (await q.join(2, { net: 'nb0' })).ws];
+      for (const ws of all) { const x = att(ws) as Att; (x.offer as { accepted: boolean }).accepted = true; ws.serializeAttachment(x); }
+      const err = logs();
+      hangOn(q, 'SET n = n - 1');
+      const done = q.mm.alarm();
+      await vi.advanceTimersByTimeAsync(2600);
+      await done;
+      expect(lastOf(all[0] as FakeSocket, 'closed')?.reason).toBe('unavailable');
+      expect(linesOf(err, 'queue: the place could not be given back in time')).toEqual([['queue: the place could not be given back in time', 'Error: timeout']]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('GH-2713: a close after the deadline is a lapse, a partner already gone leaves nothing to dodge, and the mint-window dodge', () => {

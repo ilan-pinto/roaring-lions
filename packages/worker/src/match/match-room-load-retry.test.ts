@@ -266,6 +266,36 @@ describe('a failing clock backs off, and a load clears only its own memo (GH-271
     expect(tries - before, 'the new clock is not paying the old one\'s wait').toBeGreaterThanOrEqual(3);
   });
 
+  // GH-2726 (N6): the restart clears the STREAK as well as the wait. Its first failure is then the first of a run: no wait, and
+  // the very next tick is tried. Keep the old streak (6) and that failure owes 19.
+  it('a clock restarted after a failing run: its first failure costs no wait, the next tick is tried', async () => {
+    const room = await playing();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const inner = room as unknown as { apply(...a: unknown[]): Promise<void> };
+    const real = inner.apply.bind(room);
+    let tries = 0;
+    let failing = true;
+    vi.spyOn(inner, 'apply').mockImplementation(async (...a: unknown[]) => { tries++; if (failing) throw new Error('apply refused'); return real(...a); });
+    await vi.advanceTimersByTimeAsync(33 * 50);
+    await realImmediate();
+    expect(tries, 'six failed tries: a streak of 6').toBe(6);
+    failing = false;
+    for (const ws of room['ctx'].getWebSockets()) await deliverClose(room, ws as unknown as FakeSocket);
+    expect(room['clock'], 'nobody connected: the clock stopped').toBeNull();
+    await hello(room, 0);
+    expect(room['clock'], 'a seat came back: the clock runs again').not.toBeNull();
+    // One failed tick on the new clock, then healthy.
+    failing = true;
+    const before = tries;
+    await vi.advanceTimersByTimeAsync(50);
+    await realImmediate();
+    expect(tries - before, 'the first tick of the new clock was tried, and failed').toBe(1);
+    failing = false;
+    await vi.advanceTimersByTimeAsync(50);
+    await realImmediate();
+    expect(tries - before, 'one failure after a restart: the very next tick is tried').toBe(2);
+  });
+
   it('a parse error in a tick logs its name and no quoted text', async () => {
     const room = await playing();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
