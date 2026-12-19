@@ -207,6 +207,12 @@ describe('the store page copy (data/store)', () => {
         expect(about).toContain(`${word} ${noun}`);
         expect(section(l, 'Key features')).toMatch(/\b40\b/);
       });
+      // Only while the menu offers it: if the entry goes, the word is banned above, and this pin steps aside rather than contradict it.
+      it.runIf(skirmishShips(MENU_SRC))('names the computer matches by the menu\'s own word, "Skirmish", in the long description and a key-features bullet (the lead, 19 Dec, GH-2746)', () => {
+        // The build ships in English, so the menu reads "Skirmish" in every language, and the page uses that word, not a translation.
+        expect(section(l, 'About this game')).toMatch(/[^\p{L}]Skirmish[^\p{L}]/u);
+        expect(section(l, 'Key features')).toMatch(/^- .*[^\p{L}]Skirmish [^\n]*(computer|Computer|ordinateur|ordenador)/mu);
+      });
       it('has the same shape as the English: the same bullets, bold headings and list items', () => {
         const count = (lang: string, re: RegExp): number => (copy(lang).match(re) ?? []).length;
         expect(count(l, /^- /gm)).toBe(count('en', /^- /gm));

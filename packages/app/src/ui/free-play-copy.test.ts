@@ -31,14 +31,14 @@ describe('the Sur option says what it adds (GH-2746)', () => {
 });
 
 describe('only Free Play\'s own screens name free play (GH-2746, after GH-2751)', () => {
-  it('the Stores line and the demo gate no longer offer it', () => {
+  it('the Stores line and the demo gate no longer offer it; the demo gate points at Skirmish (the lead, 19 Dec)', () => {
     expect(catalogue['stores.adds.where.campaignOnly']).toBe('Campaign only');
-    expect(catalogue['demo.gate.freePlay']).toBe('Free play is not in this version.');
+    expect(catalogue['demo.gate.title']).toBe('In the full game');
+    expect(catalogue['demo.gate.freePlay']).toBe('Play the computer on any versus map in Skirmish.');
   });
   it('every catalogue string that says "free play" is one a player meets only inside Free Play, or by its address', () => {
     const naming = Object.entries(catalogue).filter(([, v]) => /free[ -]?play/i.test(v)).map(([k]) => k).sort();
     expect(naming).toEqual([
-      'demo.gate.freePlay', // the demo build's answer to a /free-play address
       'hud.leave.confirm.body.sandbox', // the leave dialog, inside a free-play run
       'hud.leave.confirm.title.sandbox',
       'hud.leave.title.sandbox',
