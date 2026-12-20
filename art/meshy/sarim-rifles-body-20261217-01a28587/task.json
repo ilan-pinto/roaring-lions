@@ -13,6 +13,7 @@
     "origin_at": "bottom"
   },
   "response": {
+    "id": "01a28587-76cc-71d2-a45b-c6911b37c666",
     "task_id": "01a28587-76cc-71d2-a45b-c6911b37c666",
     "resource": "text-to-3d",
     "endpoint": "/openapi/v2/text-to-3d",

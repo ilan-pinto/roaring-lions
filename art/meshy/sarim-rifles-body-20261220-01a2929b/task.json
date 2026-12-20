@@ -9,6 +9,7 @@
     "target_polycount": 30000
   },
   "response": {
+    "id": "01a2929b-15f9-70d1-a943-cebfe76266c1",
     "task_id": "01a2929b-15f9-70d1-a943-cebfe76266c1",
     "resource": "text-to-3d",
     "endpoint": "/openapi/v2/text-to-3d",
