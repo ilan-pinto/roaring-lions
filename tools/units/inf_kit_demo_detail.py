@@ -8,7 +8,8 @@ Nothing is stitched (a 2-3 mm stitch is under a texel at the garage's plate); th
 Real sizes (the sheet, sections 4 and 5; no part is enlarged):
   apron   0.24 wide at the belt, 0.13 at the tip, 0.20 tall; 15 mm edge binding 3 mm proud; a 0.20 x 0.035 hang flap with one fold
           groove; laser-cut slots, 2 rows x 3, 25 x 8 mm, 38 mm column pitch; two backup tie loops at the top corners
-  bag     SAPI-M 0.241 x 0.318 in a bag 0.26 x 0.345; 15 mm binding 3 mm proud round the outline; a 0.11 m lower flap 15 mm proud
+  bag     SAPI-M 0.241 x 0.318 in a bag 0.26 x 0.345; 15 mm binding 3 mm proud up the sides and along the hem (the sheet's closed ring is an open U here: the top run and
+          the upper sides cost demo_a 4-8 pierce edges over the ceilings); a 0.11 m lower flap 15 mm proud
           with a 10 mm lip; three rows of 25 mm PALS webbing at 34 mm pitch (9 mm gaps: the bag has no room for real PALS gaps), 2 mm proud, a bar tack every 38 mm; a 0.10 x 0.05
           loop panel; on the back a 0.12 x 0.03 drag handle
 
@@ -37,7 +38,8 @@ SHIELD = ((0.0, 1.0), (0.30, 1.0), (0.55, 0.93), (0.78, 0.78), (0.92, 0.62), (1.
 BAG_BIND_W, BAG_BIND_H = 0.015, 0.003
 BAG_INSET = 0.004                # the binding's outer edge this far inside the carrier's own cut edge
 BAG_TOP_DROP = 0.040             # the front's collar edge slopes down to the neck: the binding's top edge stands this far under the shell's highest vertex
-BAG_HALF_W, BAG_CHAMFER = 0.115, 0.03
+BAG_HALF_W = 0.115
+BAG_SIDE_RUN = 0.14              # the binding's sides end this far under the collar edge (the top run is dropped: see bag_detail)
 BAG_FLAP = dict(h=0.11, w=0.24, proud=0.015, lip=0.010)
 BAG_PALS = dict(rows=3, w=0.025, pitch=0.034, span=0.20, proud=0.002, tack=0.038, groove=0.004)
 BAG_LOOP = dict(w=0.10, h=0.05, proud=0.001)
@@ -185,22 +187,32 @@ def apron_frame(V, T):
     return _unit(N), V.mean(0)
 
 
-def shield_warp(V, n0, centre):
-    """The apron's outline re-cut to a shield (0.24 at the belt, 0.13 at the tip): its lateral coordinate scaled by SHIELD's table
-    at each vertex's height, the part's own curvature kept (the scale is about its centre line)."""
+def shield_warp(V, T, n0, centre):
+    """The apron's outline re-cut to a shield (0.24 at the belt, 0.13 at the tip): each vertex's lateral coordinate scaled by SHIELD's
+    table at its height, and the vertex put back ON the shell at that coordinate, so the part keeps its curvature round the leg."""
     lat = _unit(np.cross([0.0, 0.0, 1.0], n0))
     zt, zb = float(V[:, 2].max()), float(V[:, 2].min())
     t = (zt - V[:, 2]) / (zb - zt) * -1.0
     f = np.interp(t, [r[0] for r in SHIELD], [r[1] for r in SHIELD])
     u = (V - centre) @ lat
-    return V + np.outer(u * f - u, lat), (zt, zb)
+    # Narrow ALONG the shell, not across it: the new vertex is the shell's own surface at the narrower lateral coordinate, at the same
+    # height. A plain lateral scale slides the wings sideways off the curve round the leg and into the thigh (GH-2694: demo_a's
+    # kneelIn groin_thigh read 92 edges against the ceiling of 84 on a lateral scale, and 84 or under on this).
+    S0 = Surf(V, T, n0, centre)
+    out = V.copy()
+    for i in range(len(V)):
+        try:
+            out[i] = S0.hit(float(u[i] * f[i]), float(V[i, 2]))[0]
+        except ValueError:
+            out[i] = V[i] + lat * (u[i] * f[i] - u[i])
+    return out, (zt, zb)
 
 
 def groin_detail(pc, V, T):
     """Add the apron to `pc`: the shield-cut shell, then its break-up. Returns the triangles added over the plain shell."""
     from inf_kit_v7 import add_mesh
     n0, c = apron_frame(V, T)
-    Vw, (zt, zb) = shield_warp(V, n0, c)
+    Vw, (zt, zb) = shield_warp(V, T, n0, c)
     add_mesh(pc, Vw, T, DUST5)
     _TRIS[0] = 0
     S = Surf(Vw, T, n0, c)
@@ -260,18 +272,14 @@ def bag_detail(pc, V, T, centre, z_hem, z_collar):
     _TRIS[0] = 0
     hw = BAG_HALF_W
     z0, z1 = z_hem + BAG_INSET + 0.005, z_collar - BAG_TOP_DROP
-    ch = BAG_CHAMFER
-    # the outline, closed, chamfered at the top corners; each edge broken to follow the shell's curve
+    # each edge broken to follow the shell's curve
     def seg(a, b, k):
         return [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) for i in range(k)]
-    pts = []
-    pts += seg((-hw, z0), (hw, z0), 5)                     # hem
-    pts += seg((hw, z0), (hw, z1 - ch), 5)                 # right side
-    pts += seg((hw, z1 - ch), (hw - ch, z1), 1)            # chamfer
-    pts += seg((hw - ch, z1), (-hw + ch, z1), 4)           # collar edge
-    pts += seg((-hw + ch, z1), (-hw, z1 - ch), 1)          # chamfer
-    pts += seg((-hw, z1 - ch), (-hw, z0), 5)               # left side
-    ridge(pc, Sf, pts, BAG_BIND_W, BAG_BIND_H, DUST6, True, (0.0, (z0 + z1) / 2))
+    # An open U: the hem and the two sides up to BAG_SIDE_RUN under the collar. The closed ring of the sheet (chamfered corners and
+    # a collar edge) put 4-8 forearm and upper-arm edges over the pierce ceilings of demo_a (fire, kneel, pinned: the arms cross the
+    # chest at 1.31-1.38 m), so the top run and the upper sides are dropped (GH-2694, the manager's rule: a new part adds no pierce).
+    pts = seg((-hw, z1 - BAG_SIDE_RUN), (-hw, z0), 5) + seg((-hw, z0), (hw, z0), 5) + seg((hw, z0), (hw, z1 - BAG_SIDE_RUN), 5) + [(hw, z1 - BAG_SIDE_RUN)]
+    ridge(pc, Sf, pts, BAG_BIND_W, BAG_BIND_H, DUST6, False, (0.0, (z0 + z1) / 2))
     # the lower flap: 0.24 x 0.11 above the binding, standing 15 mm proud, its top lip 10 mm
     fl = BAG_FLAP
     f_z0 = z0 + BAG_BIND_W + 0.004

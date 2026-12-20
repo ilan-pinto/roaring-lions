@@ -217,7 +217,7 @@ _YAHALOM_PARTS = (
 YAHALOM_PART_TRIS = dict(V7_PART_TRIS, **{p.name: p.spec_tris for p in _YAHALOM_PARTS})
 
 #: The Combat Engineers' per-NODE rows: the v7 table with the apron's own (GH-2694: its shield cut, binding, flap, slots and tie loops;
-#: 220 + 186 = 406 built, the sheet's row 440). The plate bag's break-up (+324 built, the sheet's +322) fits under the carrier's existing 2,299.
+#: 220 + 184-186 = 404-406 built, the sheet's row 440). The plate bag's break-up (+288 built with the binding an open U, the sheet's +322) fits under the carrier's existing 2,299.
 DEMO_PART_TRIS = dict(V7_PART_TRIS, groin=440)
 
 TEAMS = {

@@ -1225,11 +1225,16 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
   (`mocap.build_deaths`). The back gear then lies ABOVE the ground (reel +89 / +434 mm, radio pack +242 / +507); what is left under is the plate bag's
   front edge in `fall` alone (-7.9 / -8.7) and the CARBINE (the corpse lies on it): `WEAPON_UNDER` rows re-pinned, the sheet's D7.
 - **Apron and bag.** `tools/units/inf_kit_demo_detail.py` adds real geometry to the fitted v7 shells of the ONE team whose row sets `break_up`; the shared
-  v7 parts are untouched. Rays onto the shell give every surface point, so each ridge stands its stated height proud. Apron: shield cut (0.24 to 0.13 wide),
-  15 mm binding 3 mm proud, a 0.20 x 0.035 flap with a fold groove, 2 x 3 slots, two tie loops (406 triangles, `DEMO_PART_TRIS` groin 440). Bag: 15 mm
-  binding, a 0.11 m lower flap 15 mm proud with a 10 mm lip, three PALS rows (34 mm pitch, 9 mm gaps: the 0.345 m bag has no room for real PALS gaps),
-  a loop panel, a back drag handle (+510 triangles a man against the sheet's 526, inside the carrier's 2,299 row).
+  v7 parts are untouched. Rays onto the shell give every surface point. Apron: shield cut (0.24 to 0.13 wide) by moving each vertex ALONG the shell to its
+  narrower lateral coordinate (a plain lateral scale slid the wings into the thigh: demo_a kneelIn `groin_thigh` 92 against the ceiling 84), 15 mm binding
+  3 mm proud, a 0.20 x 0.035 flap with a fold groove, 2 x 3 slots, two tie loops (406 triangles, `DEMO_PART_TRIS` groin 440). Bag: a 15 mm binding up the
+  sides and along the hem (an OPEN U, `BAG_SIDE_RUN` 0.14 m under the collar: the sheet's closed ring put 4-8 forearm and upper-arm edges over demo_a's pierce
+  ceilings, so its top run and upper sides are dropped), a 0.11 m lower flap 15 mm proud with a 10 mm lip, three PALS rows (34 mm pitch, 9 mm gaps: the
+  0.345 m bag has no room for real PALS gaps), a loop panel, a back drag handle. Rule the pierce ratchet taught: a part added on a shell must not add pierce
+  edges, and the cause is rarely the thick part: bisect by switching features off, never by thinning them.
 - **Not fixed, measured** (tech-artist review): the reel hangs plumb from the spine joint, so its AIR GAP to the back grows with the lean: bind 72 mm,
   idle 157-208, fire 193, move 93-269, kneel 246-260, pinned 327-343, down 29 (disc medians, mm); and the legs read inside it in `down` (+70.8) and in
-  the forward fall's crash pose (+87.5), +6.3 in move. The pierce ratchet (`tools/test_inf_kit_pierce.py`) reads 15 rows over its ceilings (13 from
-  the new front detail, 2 from the GH-1573 hold correction): a ceiling is a ruling, not an edit.
+  the forward fall's crash pose (+87.5), +6.3 in move. The pierce ratchet reads two rows over after the geometry fix, both from the GH-1573 hold correction
+  and none from the new parts: demo_b kneelIn upperarm 76 (ceiling 74) and kneelOut forearm 34 (33). mesh_hand_holds reads demo_b's firing fist 0.125 against
+  the named floor 0.14: the instrument counts weapon surface within 8 mm of the palm, and at the man's own sculpted grip there is little (the old 0.15 was
+  a fist 21 mm off his grip). A ceiling or a floor is a ruling, not an edit.

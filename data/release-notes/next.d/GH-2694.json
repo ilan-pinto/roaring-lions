@@ -1,5 +1,7 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["Combat Engineers now carry a real firing-cable reel on their back, with a shaped groin apron and a plate bag with pockets and webbing, and they fall forward when killed instead of burying their gear in the ground."]
+  "fixes": [
+    "Combat Engineers carry a firing-cable reel, a shaped apron and a plate bag with webbing, and fall forward when killed instead of burying their gear."
+  ]
 }
