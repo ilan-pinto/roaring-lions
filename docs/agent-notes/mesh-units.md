@@ -1200,3 +1200,5 @@ Meshy source is not in the tree: `tools/units/sarim_rifles_gear.py` starts from 
 - The sling rides the rifle, so it takes the rifle's own dip in `fall` and `fallAlt`: the only `BACK_GEAR_UNDER` debt (GH-2658).
 - No hip bottle or satchel: a hip item clashed 5 to 32 mm and sat 8 to 141 mm under the ground in `fall`.
 - The three height builds are deferred: `crew_builds.check_team` refuses the plan's table (every man is under its 5% rule).
+
+Mask ownership (GH-2690 round 3): the carrier recolour only writes texels the carrier owns. `paint_body` builds an `others` mask from every triangle of every body mesh that is not a carrier triangle (corner texels included, since the importer's 72-triangle joint balls, the fists and elbows, pin their uvs to one texel) and restores them from the bake; `joint_ball_triangles` drops those balls from the carrier sets (two shoulder balls are spine-bound). A post-condition raises if any owned-elsewhere texel moved. The orange tips at the shoulders are keffiyeh-drape texels (hiding the keffiyeh mesh removes them), untouched.

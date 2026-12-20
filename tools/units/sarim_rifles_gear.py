@@ -75,7 +75,12 @@ CARRIER_U = (0.95, 1.42)
 CARRIER_NECK_U = 1.27           # above this, within CARRIER_NECK_L of his centre line, is the keffiyeh's drape, not the carrier
 CARRIER_NECK_L = 0.13
 CARRIER_YOKE_UP = 0.30          # a neck-column triangle whose normal points up by more than this is the carrier's collar yoke
-CARRIER_ARM_L = 0.34            # an upper-arm triangle is a carrier candidate within this of his centre line
+CARRIER_ARM_L = 0.34            # a shoulder pad is within this of his centre line
+CARRIER_PANEL_L = 0.16          # the back panel the importer bound to the upper arm: within this of his centre line, up to CARRIER_PANEL_U
+CARRIER_PANEL_U = 1.32
+CARRIER_PAD_U = 1.25            # the shoulder pads: this high or higher
+JOINT_BALL_TRIS = 72            # a welded component of exactly this many uniform triangles is a joint ball (an icosphere), not cloth
+CARRIER_HEM_U = 1.06            # below this a spine triangle is the shirt hem as much as the carrier: recoloured only where its texel reads as carrier
 CARRIER_SAT = (0.36, 0.48)
 CARRIER_NECK_SAT = (0.55, 0.65)
 CARRIER_DARK = (40.0, 85.0)
@@ -486,6 +491,30 @@ def arc_table(body, m):
     return sl, s_mid - s0
 
 
+def joint_ball_triangles(body):
+    """The uniform's joint balls: the importer leaves a 72-triangle icosphere at each joint (shoulders, elbows, hips, knees), a
+    closed component of its own. Two of them are bound to the spine at the shoulders, inside the carrier's band and so inside its
+    footprint, and the first rework recoloured them olive: they are the fists and shoulders of the figure, not the carrier."""
+    P, T = body.pos["uniform"], body.idx["uniform"]
+    key = lambda v: tuple(np.round(P[v] * 1e4).astype(int))
+    par = {}
+
+    def find(x):
+        while par.setdefault(x, x) != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    for t in T:
+        k0 = key(t[0])
+        for v in t[1:]:
+            par[find(key(v))] = find(k0)
+    comp = {}
+    for k, t in enumerate(T):
+        comp.setdefault(find(key(t[0])), []).append(k)
+    return {k for ks in comp.values() if len(ks) == JOINT_BALL_TRIS for k in ks}
+
+
 def carrier_triangles(body, m):
     """The uniform triangles of the man's Meshy plate carrier, by geometry, as (core, soft). CORE: a triangle with a spine vertex
     (and no forearm, pelvis or hip vertex) whose centroid is in the carrier's band of heights, less the keffiyeh's drape (the column
@@ -496,8 +525,9 @@ def carrier_triangles(body, m):
     P, J, T = body.pos["uniform"], body.jt["uniform"], body.idx["uniform"]
     F = body.to_fig(m, P)
     core, soft, neck = [], [], []
+    balls = joint_ball_triangles(body)
     for k, t in enumerate(T):
-        if body.man_of_joint[J[t[0]]] != m:
+        if body.man_of_joint[J[t[0]]] != m or k in balls:
             continue
         bn = {body.bone_of_joint[J[v]] for v in t}
         c = F[t].mean(0)
@@ -512,9 +542,12 @@ def carrier_triangles(body, m):
                 # the drape's own faces stand upright; the collar yoke the carrier shows over it faces up and out
                 (soft if nw[1] > CARRIER_YOKE_UP else neck).append(k)
                 continue
-            core.append(k)
-        elif bn <= {"upperarm_L", "upperarm_R"} and abs(c[1]) < CARRIER_ARM_L:
-            soft.append(k)
+            (core if c[2] >= CARRIER_HEM_U else soft).append(k)
+        elif bn <= {"upperarm_L", "upperarm_R"}:
+            # the importer weights the back panel (near his centre line) and the shoulder pads (high) to the upper arm; everything
+            # else on that bone is arm, and the fists hang on it too: not the carrier
+            if (abs(c[1]) < CARRIER_PANEL_L and c[2] <= CARRIER_PANEL_U) or (c[2] >= CARRIER_PAD_U and abs(c[1]) < CARRIER_ARM_L):
+                soft.append(k)
     return core, soft, neck
 
 
@@ -549,6 +582,34 @@ def paint_body(atlas, body, m, stats):
             tx = tri_texels(UV[T[k]], W, H)
             if tx is not None:
                 dst[tx[1], tx[0]] = True
+    # A texel the carrier shares with any other triangle (the other men's non-carrier triangles, the boots, face, keffiyeh, rifle) is
+    # not the carrier's: islands overlap in this atlas, and the first rework bled olive into the fists and the sleeves that way.
+    mine = set()
+    for mm in MEN:
+        c_, s_, n_ = carrier_triangles(body, mm)
+        mine.update(c_ + s_ + n_)
+    others = np.zeros((H, W), bool)
+    pins = []
+    for name in body.prims:
+        UVn, Tn = body.uv[name], body.idx[name]
+        for k in range(len(Tn)):
+            if name == "uniform" and k in mine:
+                continue
+            tx = tri_texels(UVn[Tn[k]], W, H, grow=0.0)
+            if tx is not None:
+                others[tx[1], tx[0]] = True
+            # a triangle whose uvs are pinned to a point (the joint balls: the fists, the elbows) covers no texel centre but owns the
+            # texel under its corners: the first rework recoloured the fists through exactly this
+            q = UVn[Tn[k]] * np.array([W, H])
+            for cx, cy in q:
+                x0, y0 = int(cx), int(cy)
+                others[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2] = True
+            if np.ptp(q, axis=0).max() < 1.0:                      # pinned to one texel: widen it, so the JPEG keeps its colour
+                pins.append((int(q[0][0]), int(q[0][1])))
+    stats["shared_texels_kept"] = int((others & (foot | softm | neckm)).sum())
+    foot &= ~others
+    softm &= ~others
+    neckm &= ~others
     softm &= ~foot
     neckm &= ~foot & ~softm
     carrier = np.isin(tri_ix, core)
@@ -612,6 +673,17 @@ def paint_body(atlas, body, m, stats):
         img[ys_[mask], xs_[mask]] = rgb
         strap_n += int(mask.sum())
     stats["strap_texels"] = strap_n
+    # the grown edge of a painted triangle reaches into a neighbour island: whatever the carrier does not own keeps its own texel
+    img = np.where(others[..., None], base, img)
+    # post-condition, run on every build: no texel owned by a non-carrier triangle (fists, forearms, other men's cloth, boots, face,
+    # keffiyeh) differs from the bake's
+    if np.abs(img - base)[others].max(initial=0) > 0:
+        raise SystemExit("the carrier recolour reached a texel the carrier does not own (hands, forearms or another part)")
+    # a texel a pinned triangle (a fist, an elbow) samples is the whole of its colour: spread it over 5 x 5 so the JPEG's chroma
+    # blocks, which the recoloured islands around it would otherwise pull toward olive, keep it
+    for x0, y0 in pins:
+        img[max(y0 - 2, 0):y0 + 3, max(x0 - 2, 0):x0 + 3] = base[y0, x0]
+    stats["pinned_texels"] = len(set(pins))
     atlas[:] = np.clip(img, 0, 255).round().astype(np.uint8)
     stats["painted_texels"] = int(painted.sum())
     return painted
