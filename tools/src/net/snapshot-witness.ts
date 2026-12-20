@@ -66,6 +66,7 @@ import { WORKS_ORDER, padFor } from '../backtest/versus-works';
 import { GATE_WORLD_TICKS, gateWorld as simGateWorld } from '../../../packages/sim/src/gate-world.test-helper';
 import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../packages/sim/src/civ-fire-world.test-helper';
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
+import { FIELD_BUDGET_WORLD_TICKS, fieldBudgetWorld as simFieldBudgetWorld } from '../../../packages/sim/src/field-budget-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -432,6 +433,17 @@ export function airOnlyWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The field-budget world (GH-2779): a 160-unit group order (150 men, 10 trucks) on a 64 x 64 map asks one tick for more slot fields than
+ * `FIELD_BUILD_BUDGET_CELLS`, so the order builds 64 (and the trucks' anchor) and queues 95, a newer order re-queues 30 and a halt leaves 10 stale entries for the drain to drop, and a second big order
+ * fills the queue again at 300. The only world in which the deferred slot-field queue (`fpRing`, `fpHead`, `fpLen`, `fpTile`,
+ * `fpDomain`, `fpAnchor`) moves: no shipped world reaches the budget. The world is the sim package's own
+ * (`field-budget-world.test-helper.ts`, which `FIELD_BUDGET_WORLD_PIN` and `field-budget.test.ts` also run).
+ */
+export function fieldBudgetWorld(): SnapWorld {
+  const w = simFieldBudgetWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The forward-camp world (GH-277 follow-on): an engineer raises a production work beside the authored camp, it completes at
  * tick 136 and opens a second production line at the tail of side 0's lines, and both lines take builds (one refused: a tank
  * is off the forward line's menu), a rally and a cancel. The only world in which a field work is staked, completed and
@@ -688,6 +700,15 @@ export function worldSpecs(): WorldSpec[] {
     plan: { Ts: [0, 99, 101, 400, 702, 902, 1500, 2150], horizon: 150, tailFrom: 200, end: AIR_ONLY_WORLD_TICKS },
     build: airOnlyWorld,
     exercised: (a) => (a.sim.airOnlyLost(0) ? null : 'the aircraft-only world stopped losing: side 0 is not lost by the rule at its end'),
+  });
+  out.push({
+    id: `field-build budget (${FIELD_BUDGET_WORLD_TICKS})`,
+    // Before the order (0, 10), mid-queue after it (11) and after the newer order (12), drained (13, 100), and the second big order's
+    // queue (301). The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 10, 11, 12, 13, 100, 301], horizon: 150, tailFrom: 200, end: FIELD_BUDGET_WORLD_TICKS },
+    // No `exercised` check: the queue is empty again at the end by design, and the census's own moved-rows read is what proves the
+    // six queue rows move in this world and nowhere else.
+    build: fieldBudgetWorld,
   });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });
   out.push({

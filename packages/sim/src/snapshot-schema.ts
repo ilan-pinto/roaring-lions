@@ -426,6 +426,17 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
   { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
+  // GH-2779 (the field-build budget), APPENDED. The tick's spent cells are zeroed at the top of every tick before anything reads them:
+  // scratch. The deferred slot-field queue (the ring, its head and length, and the three per-unit columns) carries a group order's
+  // unbuilt slot fields across ticks: state, encoded even when empty, so the format pin moves by exactly these rows. A snapshot cut
+  // mid-queue resumes the drain where it stopped (the field-budget witness world).
+  { name: 'fbUsed', cls: 'scratch', kind: SCALAR },
+  { name: 'fpRing', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'fpHead', cls: 'state', kind: SCALAR },
+  { name: 'fpLen', cls: 'state', kind: SCALAR },
+  { name: 'fpTile', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'fpDomain', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'fpAnchor', cls: 'state', kind: typed('Int32Array', 'capacity') },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

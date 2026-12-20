@@ -92,6 +92,12 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 9, fingerprint 1360488869: the field-build budget (GH-2779) ADDED `FIELD_BUDGET_WORLD_PIN` and a `tuning.ts` export
+// (`FIELD_BUILD_BUDGET_CELLS`, 262,144), and appended seven sim snapshot rows (the deferred slot-field queue, and `fbUsed` as scratch), so the
+// snapshot schema digest refuses every older save. No existing pin moved: no shipped world asks one tick for more than 21% of the budget, so
+// every mission, versus room and replay plays byte for byte as before (the golden pins, `pnpm balance` and `pnpm playtest` compared before
+// and after). Epoch 9 is not promoted yet (main ships 8), so this shares it, one bump per promotion (the lead, 14 Dec), and only the
+// fingerprint follows the new pin and export (3782599610 -> 1360488869).
+export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 1360488869 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

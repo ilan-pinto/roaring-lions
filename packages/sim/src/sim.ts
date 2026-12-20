@@ -132,6 +132,7 @@ import {
   COMP_BOTH,
   MOB_DAMAGED_PCT,
   FIELD_FIX_TICKS,
+  FIELD_BUILD_BUDGET_CELLS,
   FIELD_FIX_ASSIST_RADIUS,
   SUPP_DECAY,
   PIN_AT,
@@ -2355,6 +2356,20 @@ export class Sim {
   /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
    *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
   private readonly airOnlySince = new Int32Array(2).fill(-1);
+  /** GH-2779: the field cells `fieldFor` has built so far in this tick, against `FIELD_BUILD_BUDGET_CELLS`. Zeroed at the top of
+   *  `tick()`, before anything builds or reads it; a build outside a tick only adds to a count the next tick zeroes. Scratch. */
+  private fbUsed = 0;
+  /** GH-2779: the deferred slot fields, a FIFO ring of unit ids (`capacity` long, oldest first, `fpLen` of them from `fpHead`). A unit is
+   *  in the ring exactly while `fpTile[id]` is not -1, so it is never in it twice and the ring cannot overflow. State, hashed while
+   *  non-empty only (the deferred fold), so a world that never fills the budget hashes as before. */
+  private readonly fpRing: Int32Array;
+  private fpHead = 0;
+  private fpLen = 0;
+  /** GH-2779, per unit: the slot tile whose field is still to build (-1 when none), its domain, and the anchor field index the unit
+   *  walks meanwhile. `drainSlotFields` honours the entry only while the unit still follows that anchor toward that tile. */
+  private readonly fpTile: Int32Array;
+  private readonly fpDomain: Uint8Array;
+  private readonly fpAnchor: Int32Array;
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -2755,6 +2770,10 @@ export class Sim {
     this.woundBy = new Int32Array(n).fill(-1);
     this.woundState = new Uint8Array(n);
     this.civFire = new Uint8Array(n);
+    this.fpRing = new Int32Array(n);
+    this.fpTile = new Int32Array(n).fill(-1);
+    this.fpDomain = new Uint8Array(n);
+    this.fpAnchor = new Int32Array(n).fill(-1);
     this.bleedTicks = new Int32Array(n);
     this.woundTimer = new Int32Array(n);
     this.medState = new Uint8Array(n);
@@ -3136,7 +3155,11 @@ export class Sim {
       const key = this.fieldGoalKey[this.fieldRef[i]];
       if (key < 0) continue;
       const gx = key % this.width;
-      this.fieldRef[i] = this.fieldFor(gx, (key - gx) / this.width, DOMAIN_VEHICLE);
+      const split = this.fieldFor(gx, (key - gx) / this.width, DOMAIN_VEHICLE);
+      // GH-2779: a vehicle waiting on its own slot field walks the anchor, which this re-keys: the queued entry follows it, or the
+      // drain would read the unit as re-routed and drop it, leaving it on the anchor.
+      if (this.fpTile[i] >= 0 && this.fpAnchor[i] === this.fieldRef[i]) this.fpAnchor[i] = split;
+      this.fieldRef[i] = split;
     }
   }
 
@@ -5055,6 +5078,7 @@ export class Sim {
 
   /** Advance exactly one 20 Hz tick. Returns the events it produced. */
   tick(): SimEvent[] {
+    this.fbUsed = 0; // GH-2779: this tick's field-build budget starts unspent
     // GH-1360: only a rider put down during THIS tick is exempt; one put down between ticks (an outside call), or
     // after last tick's movement, is not.
     if (this.sepLive) this.sepOff.fill(0); // read only by sepBlockedBy, which runs only when sepLive
@@ -5068,6 +5092,9 @@ export class Sim {
     // every path that hands a man off (a ground carrier's `stepEvacuation`, an air carrier's lift in `stepAirCarriers` or an unload order in
     // `applyCommands`), so the tick he is handed off counts nothing on any path and he rejoins EVAC_REJOIN_TICKS ticks later exactly.
     this.stepRecovery();
+    // GH-2779: the slot fields a past group order could not afford, oldest first, BEFORE this tick's commands, so an older
+    // order is served before a newer one and the budget left over is what the commands may spend.
+    if (this.fpLen > 0) this.drainSlotFields();
     this.applyCommands();
     // GH-1438 E1: directly after the commands and before anything reads `blocked` (digging, detection, movement,
     // the fields), so passability is fixed for the whole tick.
@@ -5170,11 +5197,120 @@ export class Sim {
       this.fieldByGoal[this.fieldDomain[idx]].delete(this.fieldGoalKey[idx]);
     }
     this.fields[idx].compute(this.pathMaskFor(d), d === DOMAIN_AIR ? this.openGrid : this.elevation, gx, gy);
+    this.fbUsed += this.width * this.height; // GH-2779: every new build counts against the tick's budget
     this.fieldLastIssued[idx] = this.tickCount;
     this.fieldGoalKey[idx] = key;
     this.fieldDomain[idx] = d;
     byGoal.set(key, idx);
     return idx;
+  }
+
+  /** GH-2779: whether the pool already keys a field toward (gx, gy) for `domain` (the same domain collapse as `fieldFor`), so asking
+   *  for it builds nothing. Reads only. */
+  private fieldCached(gx: number, gy: number, domain: number): boolean {
+    const d = domain === DOMAIN_VEHICLE && !this.hasBoulders ? DOMAIN_FOOT : domain;
+    return this.fieldByGoal[d].has(gy * this.width + gx);
+  }
+
+  /** GH-2779: whether one more field build would take this tick past `FIELD_BUILD_BUDGET_CELLS`. The first build of a tick is always
+   *  affordable, so a map whose single field is over the budget still makes progress, one field a tick. */
+  private fieldBudgetSpent(): boolean {
+    return this.fbUsed > 0 && this.fbUsed + this.width * this.height > FIELD_BUILD_BUDGET_CELLS;
+  }
+
+  /**
+   * GH-2779: a group-order member whose slot field the tick cannot afford. It walks `anchor` (the order's field toward the click, in its
+   * own domain, built here if no member's slot already built it) and is queued for its own field toward (tx, ty), which
+   * `drainSlotFields` builds on a later tick. A unit already queued keeps its place in the ring and takes the new entry. Returns the
+   * field index the caller stamps into `fieldRef`, in the same statement, as `fieldFor`'s callers do.
+   */
+  private deferSlotField(id: number, tx: number, ty: number, d: number, ax: number, ay: number): number {
+    const anchor = this.fieldFor(ax, ay, d);
+    if (this.fpTile[id] < 0) {
+      const ring = this.fpRing.length;
+      this.fpRing[(this.fpHead + this.fpLen) % ring] = id;
+      this.fpLen++;
+    }
+    this.fpTile[id] = ty * this.width + tx;
+    this.fpDomain[id] = d;
+    this.fpAnchor[id] = anchor;
+    return anchor;
+  }
+
+  /**
+   * GH-2779: builds the queued slot fields, oldest first, while the tick's budget lasts. An entry is honoured only if its unit is alive,
+   * still `moving`, still follows the anchor it was queued with and still has the queued tile as its goal tile: anything else means a
+   * later order, an arrival, a call or a death already decided where it goes, and the entry is dropped. A field another order built
+   * meanwhile costs nothing. The first entry that cannot be afforded stops the drain; it and those behind it wait for the next tick.
+   */
+  private drainSlotFields(): void {
+    const ring = this.fpRing.length;
+    const w = this.width;
+    const cells = w * this.height;
+    while (this.fpLen > 0) {
+      const id = this.fpRing[this.fpHead];
+      const tile = this.fpTile[id];
+      const d = this.fpDomain[id];
+      const gx = tile % w;
+      const gy = (tile - gx) / w;
+      const valid =
+        tile >= 0 &&
+        tile < cells &&
+        this.alive[id] === 1 &&
+        this.moving[id] === 1 &&
+        this.fieldRef[id] === this.fpAnchor[id] &&
+        this.goalX[id] >> 16 === gx &&
+        this.goalY[id] >> 16 === gy;
+      if (valid && !this.fieldCached(gx, gy, d) && this.fieldBudgetSpent()) return;
+      this.fpRing[this.fpHead] = 0; // a popped slot reads 0, so one queue has one encoding
+      this.fpHead = (this.fpHead + 1) % ring;
+      this.fpLen--;
+      this.fpTile[id] = -1;
+      this.fpDomain[id] = 0;
+      this.fpAnchor[id] = -1;
+      if (valid) this.fieldRef[id] = this.fieldFor(gx, gy, d);
+    }
+    this.fpHead = 0; // an empty ring restarts at 0, so an empty queue has one encoding
+  }
+
+  /** GH-2779: units whose own slot field is still queued (read-only, for tests and probes). */
+  get deferredSlotFields(): number {
+    return this.fpLen;
+  }
+
+  /**
+   * @internal Snapshot codec only; nothing else may call it.
+   * GH-2779: why a restored slot-field queue cannot be one this sim wrote, or null. Called after `restoreFieldPool`, so an anchor is
+   * checked against the pool it indexes. The sim writes exactly this shape: head and length inside the ring, the head 0 when the queue is
+   * empty, each queued id once, alive or not, with an on-map tile, a domain and an anchor in the pool; every other id -1 / 0 / -1; and
+   * every ring slot outside the queue 0. Anything else would be drained (and hashed) as something the source never held.
+   */
+  slotQueueFault(): string | null {
+    const ring = this.fpRing.length;
+    const head = this.fpHead;
+    const len = this.fpLen;
+    if (!Number.isInteger(head) || head < 0 || head >= ring) return `slot-field queue head ${head} is outside 0..${ring - 1}`;
+    if (!Number.isInteger(len) || len < 0 || len > ring) return `slot-field queue length ${len} is outside 0..${ring}`;
+    if (len === 0 && head !== 0) return `slot-field queue is empty with head ${head}, not 0`;
+    const cells = this.width * this.height;
+    const queued = new Uint8Array(ring);
+    for (let k = 0; k < len; k++) {
+      const id = this.fpRing[(head + k) % ring];
+      if (id < 0 || id >= ring) return `slot-field queue entry ${k}: unit ${id} is outside the capacity`;
+      if (queued[id] === 1) return `slot-field queue entry ${k}: unit ${id} is queued twice`;
+      queued[id] = 1;
+      if (this.fpTile[id] < 0 || this.fpTile[id] >= cells) return `unit ${id}: queued slot tile ${this.fpTile[id]} is off the map`;
+      if (this.fpDomain[id] >= DOMAIN_COUNT) return `unit ${id}: queued domain ${this.fpDomain[id]} is not a domain`;
+      if (this.fpAnchor[id] < 0 || this.fpAnchor[id] >= this.fields.length) return `unit ${id}: anchor ${this.fpAnchor[id]} is outside the pool`;
+    }
+    for (let i = 0; i < ring; i++) {
+      if (queued[i] === 1) continue;
+      if (this.fpTile[i] !== -1 || this.fpDomain[i] !== 0 || this.fpAnchor[i] !== -1) return `unit ${i}: slot-field entry set but not queued`;
+    }
+    for (let k = len; k < ring; k++) {
+      if (this.fpRing[(head + k) % ring] !== 0) return `slot-field ring slot ${(head + k) % ring} is outside the queue and not 0`;
+    }
+    return null;
   }
 
   /**
@@ -6138,7 +6274,14 @@ export class Sim {
       // field no living unit references, and a field issued but not yet
       // stamped is exactly that. (`evictableField`'s same-tick exclusion
       // is the other half of that guarantee.)
-      this.fieldRef[id] = this.fieldFor(ufx, ufy, ufd);
+      // GH-2779: a member of a group order (a slot, two members or more) whose slot field would take this tick past the build budget
+      // walks the order's anchor field toward the click in its own domain instead, and its own field is queued for a later tick.
+      if (slot !== undefined && members.length >= 2 && !this.fieldCached(ufx, ufy, ufd) && this.fieldBudgetSpent()) {
+        const vehicleAnchor = ufd === DOMAIN_VEHICLE;
+        this.fieldRef[id] = this.deferSlotField(id, ufx, ufy, ufd, vehicleAnchor ? vgx : fgx, vehicleAnchor ? vgy : fgy);
+      } else {
+        this.fieldRef[id] = this.fieldFor(ufx, ufy, ufd);
+      }
       this.moving[id] = 1;
       this.attackMove[id] = attack;
       this.sweepOrder[id] = sweep;
@@ -14826,6 +14969,20 @@ export class Sim {
       h = hashWord(h, 0x414f4c31); // 'AOL1' GH-1896
       h = hashWord(h, this.airOnlyGrace);
       h = hashArray(h, this.airOnlySince);
+    }
+    // GH-2779: the deferred slot-field queue, the deferred fold: nothing (no marker, no length word) while it is empty, so a world that
+    // never fills the field-build budget, which is every shipped world, hashes exactly as before. Oldest first.
+    if (this.fpLen > 0) {
+      h = hashWord(h, 0x46423237); // 'FB27' GH-2779
+      h = hashWord(h, this.fpLen);
+      const ring = this.fpRing.length;
+      for (let k = 0; k < this.fpLen; k++) {
+        const id = this.fpRing[(this.fpHead + k) % ring];
+        h = hashWord(h, id);
+        h = hashWord(h, this.fpTile[id]);
+        h = hashWord(h, this.fpDomain[id]);
+        h = hashWord(h, this.fpAnchor[id]);
+      }
     }
     // Field works (#277), D1: the FW state block is folded only once `fwLive`
     // is set, and NOTHING at all is folded before that -- no marker, no length

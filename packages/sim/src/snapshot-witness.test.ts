@@ -478,7 +478,12 @@ describe('snapshot format pin', () => {
     // Was 636250187. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the 1000-tick world's plain mixed group orders seat their infantry one row further back, so positions at tick 500
     // differ (the golden flat hash moves with them). With the constant put back to 1 the same run reads 636250187 again (watched), so the move is exactly the gap and no schema row.
     // 2028762725 is read off a fresh run.
-    expect(h >>> 0).toBe(2028762725);
+    // Was 2028762725. GH-2779 (the field-build budget) appended six `state` rows (fpRing, fpTile, fpAnchor Int32Array x capacity, fpDomain
+    // Uint8Array x capacity, and the fpHead and fpLen scalars) and one `scratch` row (fbUsed; the format digest covers it), encoded even when
+    // the queue is empty. With those seven rows cut from snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is
+    // exactly the new rows. 3998076961 is read off a fresh run. The golden hash did not move: this world never fills the budget, and nothing
+    // folds the queue while it is empty.
+    expect(h >>> 0).toBe(3998076961);
   });
 });
 

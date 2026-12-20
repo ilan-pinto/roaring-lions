@@ -1,0 +1,285 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { fx } from './fixed';
+import { FlowField } from './flowfield';
+import { Sim } from './sim';
+import { FIELD_BUILD_BUDGET_CELLS } from './tuning';
+import { encodeSim, internals, restoreSim, SnapshotRefused } from './snapshot';
+import { forkWitness, type ForkVerdict } from './snapshot-witness';
+import {
+  FIELD_BUDGET_BACK_TICK,
+  FIELD_BUDGET_CAPACITY,
+  FIELD_BUDGET_H,
+  FIELD_BUDGET_HALTED,
+  FIELD_BUDGET_ORDER_TICK,
+  FIELD_BUDGET_REORDER_TICK,
+  FIELD_BUDGET_REORDERED,
+  FIELD_BUDGET_W,
+  fieldBudgetWorld,
+  type FieldBudgetWorld,
+} from './field-budget-world.test-helper';
+
+// GH-2779: the field-build budget. A group order whose slot fields would take one tick past FIELD_BUILD_BUDGET_CELLS builds what the tick
+// can afford, sends the rest of its members along the order's anchor field toward the click, and queues their own fields for later
+// ticks, oldest first. The world is `field-budget-world.test-helper.ts`'s: 150 walkers on a 64 x 64 map with a wall, one plain group
+// move at tick 10, a newer order and a halt for 40 of them at tick 11, everyone sent back at tick 300.
+
+/** Fields one 64 x 64 tick may build: 262,144 / 4,096. */
+const PER_TICK = FIELD_BUILD_BUDGET_CELLS / (FIELD_BUDGET_W * FIELD_BUDGET_H);
+
+// `FlowField.compute` counted, so a test reads how many fields each tick built; restored after every test.
+const proto = FlowField.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
+const compute = proto.compute;
+let builds = 0;
+proto.compute = function (this: unknown, ...a: unknown[]): unknown {
+  builds++;
+  return compute.apply(this, a);
+};
+afterEach(() => {
+  builds = 0;
+});
+
+interface Tick {
+  t: number;
+  builds: number;
+  queued: number;
+}
+
+/** Runs `w` from tick 0 through tick `to - 1` (so `tickCount` ends at `to`), recording builds and the queue after each tick. */
+function run(w: FieldBudgetWorld, to: number, from = 0): Tick[] {
+  const out: Tick[] = [];
+  for (let t = from; t < to; t++) {
+    w.drive(t);
+    builds = 0;
+    w.sim.tick();
+    out.push({ t, builds, queued: w.sim.deferredSlotFields });
+  }
+  return out;
+}
+
+/** The queued ids, oldest first. */
+function queue(sim: Sim): number[] {
+  const it = internals(sim);
+  const ring = it.fpRing as Int32Array;
+  const out: number[] = [];
+  for (let k = 0; k < (it.fpLen as number); k++) out.push(ring[((it.fpHead as number) + k) % ring.length]);
+  return out;
+}
+
+/** Whether unit `i` follows a field keyed toward its own goal tile. */
+function onOwnField(sim: Sim, i: number): boolean {
+  const it = internals(sim);
+  const ref = (it.fieldRef as Int32Array)[i];
+  if (ref < 0) return false;
+  const key = (it.fieldGoalKey as number[])[ref];
+  return key === ((it.goalY as Int32Array)[i] >> 16) * sim.width + ((it.goalX as Int32Array)[i] >> 16);
+}
+
+describe('the budget spreads one group order over ticks (GH-2779)', () => {
+  // The red-first check. With the budget switched off (FIELD_BUILD_BUDGET_CELLS = 1e12) tick 10 builds every slot field at once and the
+  // first assertion is red.
+  // The order tick builds the budget's 64 and one more: the trucks' anchor. An anchor is built when its first deferred member needs it,
+  // past the budget, so an order costs at most the budget plus one anchor per movement domain it carries (three: foot, vehicle, air).
+  it('the order tick builds the budget\'s 64 fields and the trucks\' anchor, queues the rest, and no tick builds more', () => {
+    const ticks = run(fieldBudgetWorld(), 14);
+    const at = (t: number): Tick => ticks[t];
+    expect(at(FIELD_BUDGET_ORDER_TICK).builds).toBe(PER_TICK + 1);
+    expect(at(FIELD_BUDGET_ORDER_TICK).queued).toBe(95);
+    for (const k of ticks) expect(k.builds, `tick ${k.t}`).toBeLessThanOrEqual(PER_TICK + 1);
+    // Tick 11 drains 64 (31 left), then the newer order, with the budget spent, queues its 30 again (two of them were still queued and
+    // keep their place) and the halt leaves its 10 stale entries for tick 12's drain to drop: 31 + 28 = 59.
+    expect(at(FIELD_BUDGET_REORDER_TICK).queued).toBe(59);
+    expect(at(12).queued).toBe(0);
+  });
+
+  it('once the queue is empty every moving walker follows a field toward its own slot, not the anchor', () => {
+    const w = fieldBudgetWorld();
+    run(w, 13);
+    let moving = 0;
+    for (const i of w.ids) {
+      if (w.sim.state.moving[i] === 0) continue;
+      moving++;
+      expect(onOwnField(w.sim, i), `unit ${i}`).toBe(true);
+    }
+    expect(moving).toBeGreaterThan(130);
+  });
+
+  // The queue is the command loop's order (`cmd.ids`), so the earliest members are built first. Mutation: in `deferSlotField`, push at
+  // the head instead of the tail (`fpHead = (fpHead - 1 + ring) % ring`): the queue reads descending and this is red.
+  it('the queue is oldest first: a member queued earlier is built earlier', () => {
+    const w = fieldBudgetWorld();
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
+    const q = queue(w.sim);
+    expect(q.length).toBe(95);
+    for (let k = 1; k < q.length; k++) expect(q[k]).toBeGreaterThan(q[k - 1]);
+    // Tick 11 drains the first 64 of them, in that order.
+    run(w, FIELD_BUDGET_ORDER_TICK + 2, FIELD_BUDGET_ORDER_TICK + 1);
+    for (const i of q.slice(0, PER_TICK)) {
+      if (FIELD_BUDGET_REORDERED.includes(i) || FIELD_BUDGET_HALTED.includes(i)) continue;
+      expect(onOwnField(w.sim, i), `unit ${i}`).toBe(true);
+    }
+  });
+
+  it('an order the budget can afford builds every slot field in its own tick and queues nothing', () => {
+    const w = fieldBudgetWorld();
+    const ids = w.ids.slice(0, 40);
+    w.sim.queueCommand({ kind: 'move', ids, x: fx.from(48.5), y: fx.from(31.5) });
+    builds = 0;
+    w.sim.tick();
+    expect(w.sim.deferredSlotFields).toBe(0);
+    for (const i of ids) expect(onOwnField(w.sim, i), `unit ${i}`).toBe(true);
+    expect(builds).toBeLessThanOrEqual(PER_TICK);
+  });
+});
+
+describe('the drain honours an entry only while the unit still walks the anchor toward that slot', () => {
+  /** The world just after the order tick, and the unit at the head of the queue. */
+  const atHead = (): { w: FieldBudgetWorld; id: number; anchor: number } => {
+    const w = fieldBudgetWorld();
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
+    const id = queue(w.sim)[0];
+    const anchor = (internals(w.sim).fieldRef as Int32Array)[id];
+    expect((internals(w.sim).fpAnchor as Int32Array)[id]).toBe(anchor);
+    return { w, id, anchor };
+  };
+  /** One tick (tick 11's drain), with no drive: only the drain decides. */
+  const drainOnce = (w: FieldBudgetWorld): void => {
+    w.sim.tick();
+  };
+
+  it('the head entry, untouched, is built on the next tick (the harness for the four cases below is sound)', () => {
+    const { w, id } = atHead();
+    drainOnce(w);
+    expect(onOwnField(w.sim, id)).toBe(true);
+  });
+
+  // A death clears `moving` and `fieldRef` as well, so the other checks would catch it too; `removeFromPlay` (taken off the field: an
+  // exfil, a withdrawal) clears only `alive`, so it is the case the alive check alone decides.
+  // Mutation: drop `this.alive[id] === 1 &&` from the drain's checks. The removed man's field is built and stamped.
+  it('a unit taken out of play while queued is not given a field', () => {
+    const { w, id, anchor } = atHead();
+    w.sim.removeFromPlay(id);
+    expect((internals(w.sim).fieldRef as Int32Array)[id], 'removeFromPlay leaves fieldRef alone').toBe(anchor);
+    drainOnce(w);
+    expect((internals(w.sim).fieldRef as Int32Array)[id]).toBe(anchor);
+    expect(queue(w.sim)).not.toContain(id);
+  });
+
+  // Mutation: drop `this.moving[id] === 1 &&`. A unit that has stopped (an arrival writes `moving` 0 and leaves `fieldRef`) is given one.
+  it('a unit that stopped while queued is not given a field', () => {
+    const { w, id, anchor } = atHead();
+    (internals(w.sim).moving as Uint8Array)[id] = 0;
+    drainOnce(w);
+    expect((internals(w.sim).fieldRef as Int32Array)[id]).toBe(anchor);
+  });
+
+  // Mutation: drop `this.fieldRef[id] === this.fpAnchor[id] &&`. A unit some other rule re-routed is overwritten with the old slot's field.
+  it('a unit already following another field keeps it', () => {
+    const { w, id, anchor } = atHead();
+    const other = anchor === 0 ? 1 : 0;
+    (internals(w.sim).fieldRef as Int32Array)[id] = other;
+    drainOnce(w);
+    expect((internals(w.sim).fieldRef as Int32Array)[id]).toBe(other);
+  });
+
+  // Mutation: drop the two goal-tile comparisons. A unit whose goal moved is sent along a field toward the tile it no longer wants.
+  it('a unit whose goal moved off the queued tile is not given that tile\'s field', () => {
+    const { w, id, anchor } = atHead();
+    const goalX = internals(w.sim).goalX as Int32Array;
+    goalX[id] = fx.add(goalX[id], fx.fromInt(2));
+    drainOnce(w);
+    expect((internals(w.sim).fieldRef as Int32Array)[id]).toBe(anchor);
+  });
+});
+
+// The first boulder (or wheeled barrier) on a map splits the vehicle mask from the foot mask and re-keys every vehicle's field
+// (`splitVehicleMask`), the anchor a queued truck walks included. Mutation: delete the `fpAnchor` carry in `splitVehicleMask`. The trucks'
+// entries are dropped as re-routed and they stay on the anchor.
+describe('a vehicle mask split mid-queue', () => {
+  it('a queued truck keeps its entry across the re-key and gets its own field', () => {
+    const w = fieldBudgetWorld();
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
+    const trucks = queue(w.sim).filter((i) => i >= 150);
+    expect(trucks.length).toBeGreaterThan(0);
+    w.sim.setBoulder(60, 60, true);
+    for (const i of trucks) expect((internals(w.sim).fpAnchor as Int32Array)[i], `truck ${i}`).toBe((internals(w.sim).fieldRef as Int32Array)[i]);
+    run(w, FIELD_BUDGET_ORDER_TICK + 3, FIELD_BUDGET_ORDER_TICK + 1);
+    expect(w.sim.deferredSlotFields).toBe(0);
+    for (const i of trucks) {
+      if (w.sim.state.moving[i] === 0) continue;
+      expect(onOwnField(w.sim, i), `truck ${i}`).toBe(true);
+      expect((internals(w.sim).fieldDomain as number[])[(internals(w.sim).fieldRef as Int32Array)[i]], `truck ${i} on a vehicle field`).toBe(1);
+    }
+  });
+});
+
+describe('the queue in hash() and in a snapshot', () => {
+  // Mutation: delete the queue's block from hash(). The two worlds below hash alike while their queues differ.
+  it('a queued entry is folded into hash() while the queue is non-empty', () => {
+    const a = fieldBudgetWorld();
+    const b = fieldBudgetWorld();
+    run(a, FIELD_BUDGET_ORDER_TICK + 1);
+    run(b, FIELD_BUDGET_ORDER_TICK + 1);
+    expect(b.sim.hash()).toBe(a.sim.hash());
+    const id = queue(b.sim)[0];
+    (internals(b.sim).fpTile as Int32Array)[id] += 1;
+    expect(b.sim.hash()).not.toBe(a.sim.hash());
+  });
+
+  // The fork witness cut mid-queue: the snapshot carries the queue, so a world restored there drains it as the uninterrupted run does.
+  // Mutation: drop the `fpRing` row from snapshot-schema.ts. The restored world drains a queue of zeros and the hashes part at once.
+  const fork = (T: number): ForkVerdict<FieldBudgetWorld> =>
+    forkWitness<FieldBudgetWorld>({ build: () => fieldBudgetWorld(), drive: (world, t) => world.drive(t), T, horizon: 200, hashEvery: 1 });
+  for (const [label, T, queued] of [
+    ['after the order tick, 95 queued, before the newer order', FIELD_BUDGET_ORDER_TICK + 1, 95],
+    ['after the newer order and the halt, 59 queued, 10 of them stale', FIELD_BUDGET_REORDER_TICK + 1, 59],
+    ['after the second big order, 95 queued', FIELD_BUDGET_BACK_TICK + 1, 95],
+  ] as const) {
+    it(`a snapshot cut ${label} (T = ${T}) restores to the uninterrupted run`, () => {
+      const w = fieldBudgetWorld();
+      run(w, T);
+      expect(w.sim.deferredSlotFields, 'the cut is mid-queue').toBe(queued);
+      const v = fork(T);
+      expect(v.configDifference).toBeNull();
+      expect(v.roundTripEqualAtT).toBe(true);
+      expect(v.hashDivergedAt).toBeNull();
+      expect(v.encodingEqualAtEnd, v.firstDifference ?? '').toBe(true);
+    }, 60_000);
+  }
+
+  /** The world after the order tick, with one edit to its queue, encoded and restored into a fresh world: the reason it is refused. */
+  const refusedFor = (edit: (it: Record<string, unknown>, head: number) => void): string => {
+    const w = fieldBudgetWorld();
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
+    const it = internals(w.sim);
+    edit(it, queue(w.sim)[0]);
+    const bytes = encodeSim(w.sim);
+    try {
+      restoreSim(fieldBudgetWorld().sim, bytes);
+    } catch (e) {
+      if (e instanceof SnapshotRefused) return e.reason;
+      throw e;
+    }
+    return 'accepted';
+  };
+
+  it('the unedited queue restores (the harness for the refusals below is sound)', () => {
+    expect(refusedFor(() => undefined)).toBe('accepted');
+  });
+  // Each refusal below goes 'accepted' when its own check is deleted from `slotQueueFault` (watched, one at a time).
+  for (const [label, edit, reason] of [
+    ['a head outside the ring', (it: Record<string, unknown>) => (it.fpHead = (it.fpRing as Int32Array).length), /head .* is outside/],
+    ['a length past the ring', (it: Record<string, unknown>) => (it.fpLen = (it.fpRing as Int32Array).length + 1), /length .* is outside/],
+    ['an empty queue whose head is not 0', (it: Record<string, unknown>) => { it.fpLen = 0; it.fpHead = 5; }, /empty with head 5/],
+    ['a unit queued twice', (it: Record<string, unknown>) => { const r = it.fpRing as Int32Array; r[(it.fpHead as number) + 1] = r[it.fpHead as number]; }, /queued twice/],
+    ['an id outside the capacity', (it: Record<string, unknown>) => { (it.fpRing as Int32Array)[it.fpHead as number] = 999; }, /outside the capacity/],
+    ['a queued tile off the map', (it: Record<string, unknown>, head: number) => { (it.fpTile as Int32Array)[head] = FIELD_BUDGET_W * FIELD_BUDGET_H; }, /off the map/],
+    ['a queued domain that is not one', (it: Record<string, unknown>, head: number) => { (it.fpDomain as Uint8Array)[head] = 7; }, /not a domain/],
+    ['an anchor outside the pool', (it: Record<string, unknown>, head: number) => { (it.fpAnchor as Int32Array)[head] = 10_000; }, /outside the pool/],
+    ['an entry on a unit that is not queued', (it: Record<string, unknown>) => { (it.fpTile as Int32Array)[FIELD_BUDGET_CAPACITY - 1] = 3; }, /set but not queued/],
+    ['a ring slot outside the queue that is not 0', (it: Record<string, unknown>) => { const r = it.fpRing as Int32Array; r[((it.fpHead as number) + (it.fpLen as number)) % r.length] = 4; }, /outside the queue and not 0/],
+  ] as const) {
+    it(`a snapshot with ${label} is refused`, () => {
+      expect(refusedFor(edit)).toMatch(reason);
+    });
+  }
+});
