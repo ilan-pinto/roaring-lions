@@ -705,6 +705,17 @@
       "default": 1,
       "description": "Field works (#277): how fast a `construct` unit raises a field work, as a multiple of the type's build time. Absent means 1; the D9 authors 1.5. Two builders add."
     },
+    "repair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["component_s", "hp_per_s", "hp_cap"],
+      "description": "GH-10 S1 (the repair design, GH-2792, ruled 20 Dec 2026): what this unit does when ordered to repair one damaged friendly ground vehicle. It works the hull from its flank, one step at a time: stuck to slowed rides the crew's field fix at three times its rate (30 s), then slowed to sound and gun-out to live each take `component_s` of quiet, still work; alongside, it raises the hull's hp at `hp_per_s` up to `hp_cap`. Required on a unit with the `repair` ability and refused on one without it (`tools/validate_repair.mjs`). **The sim does not read this block yet** (S2): until it lands, the `repair` ability's passive field-fix assist is the only repair a unit does.",
+      "properties": {
+        "component_s": { "type": "number", "minimum": 1, "maximum": 600, "description": "Seconds of quiet, still, adjacent work for each of the two component steps after the field fix (slowed to sound, gun-out to live). The ruled value is 30, the workshop's own `repair_components_s`." },
+        "hp_per_s": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.05, "description": "Fraction of the hull's max hp restored a second while the job works it, after the regen delay. The ruled value is 0.01, the workshop's rate." },
+        "hp_cap": { "type": "number", "minimum": 0.7, "maximum": 1.0, "description": "The field ceiling the job raises hp to, as a fraction of max hp. The ruled value is 0.85, below the workshop's 1.0." }
+      }
+    },
     "aura": {
       "type": "object",
       "required": ["area"],

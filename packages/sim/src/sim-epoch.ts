@@ -92,6 +92,9 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 9, fingerprint 3179052858: GH-10 S1 adds the `repair` block (`component_s` 30, `hp_per_s` 0.01, `hp_cap` 0.85) to `demo_squad` and `dozer_d9`,
+// data only. The sim reads none of it until S2 (the repair order), so no world plays differently, and no pin, `tuning.ts` export or snapshot row moved;
+// the fingerprint follows the content (3782599610 -> 3179052858, 20 Dec) and the epoch stays 9.
+export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3179052858 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

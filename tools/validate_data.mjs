@@ -28,6 +28,7 @@
 //   data/formations/** against data/schemas/formation.schema.json, plus the
 //                    cross-file rules in tools/validate_formations.mjs (GH-859)
 //   data/units/** branched upgrade tiers: B1-B7 and the C1 cap in tools/validate_branches.mjs (GH-1384)
+//   data/units/** the `repair` block and the `repair` ability, together or neither, in tools/validate_repair.mjs (GH-10 S1)
 //   data/challenges/** against data/schemas/challenge.schema.json, and amendments.json against
 //                    amendments.schema.json, plus the cross-file rules in tools/validate_challenges.mjs (GH-1395)
 //   data/chat/filter.*.json against data/schemas/chat_filter.schema.json, plus the provenance,
@@ -81,6 +82,7 @@ import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
+import { repairFailures } from './validate_repair.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import {
   buildableOwnerFailures,
@@ -443,6 +445,8 @@ const garrisonableSymbols = new Set(
     if (u) failures.push(...garrisonWeaponFailures(u, rel(file)));
     // GH-57 S1: fixed-wing flight and sortie blocks, which the schema cannot hold to the rest of the file.
     if (u) failures.push(...sortieFailures(u, rel(file)));
+    // GH-10 S1: the `repair` block and the `repair` ability come together, or not at all.
+    if (u) failures.push(...repairFailures(u, rel(file)));
     // A carrier that cannot carry is a contradiction the schema cannot see.
     // The sim, the input layer and the unit plate all support transport, so a
     // vehicle whose whole role is carrying infantry but which declares no
