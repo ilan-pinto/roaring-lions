@@ -2,7 +2,7 @@
   "unit": "demo_squad",
   "variant": "team",
   "source": "assets/meshes/demo_squad.glb",
-  "source_sha256": "12a4e626dff0d6a338988535e43f3ca21137b2fd3a18acd678fd5b09a5f744e5",
+  "source_sha256": "4c589d7a31aef89c11ffdd63b6e96f88593126e6258b9dd59b802c09dfc8307d",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,13 +11,13 @@
     0.88
   ],
   "ndc_box": [
-    0.1104,
-    0.8896,
+    0.1089,
+    0.8911,
     0.06,
     0.94
   ],
   "materials": {
-    "baked": 4,
-    "flat": 2
+    "baked": 5,
+    "flat": 1
   }
 }

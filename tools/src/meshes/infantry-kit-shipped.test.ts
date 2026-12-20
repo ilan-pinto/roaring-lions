@@ -53,7 +53,11 @@ const TEAMS: Readonly<
   // encode 1,559,820 (the shipped file with its kit stripped by `stripKit`, through the encode pass's draco()); with the kit
   // 1,639,424: +79,604 bytes, 77.7 KiB, for two men where the Rifle Squad's three cost 107.5. The budget is the measured
   // growth rounded up to 80 KiB, this team's own row (the lead's ruling of 13 Nov 2026: per team, never global).
-  demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_559_820, growthKiB: 80 },
+  // GH-2694 (20 Dec 2026): the base is now the blend's own export with the firing-cable reel (`webbing`, 284 triangles, for the
+  // spool's 40) and the forward fall, and the kit carries the apron's and the plate bag's break-up (+510 triangles a man): pre-kit
+  // encode 1,555,784 (the same procedure; the committed file at HEAD reads 1,560,088 by it), with the kit 1,635,904: +80,120 bytes,
+  // 78.2 KiB of the 80, 1.8 KB spare.
+  demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_555_784, growthKiB: 80 },
   // GH-826 unit "Yahalom" (17 Nov 2026): the Combat Engineers' body, the same v7 set less the back radio (the pack holds its
   // slot) plus the four specialist items (yah_a 6,655 and yah_b 6,910 triangles drawn). Pre-kit encode 1,638,380 (the same
   // procedure: `stripKit`, then the encode pass's draco()); with the kit 1,715,220: +76,840 bytes, 75.0 KiB (round 2, 17 Nov:

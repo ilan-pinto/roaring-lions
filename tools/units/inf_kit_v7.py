@@ -257,6 +257,12 @@ def v7_carrier(f, side=None):
     V, T, _bvh = carrier_fit(f)
     pc = Piece(f.world())
     add_mesh(pc, V, T, "coyote")
+    if kp.TEAM.break_up:
+        # the plate bag's break-up (GH-2694): binding, a lower flap, PALS, a loop panel, a drag handle, on the fitted shell
+        import inf_kit_demo_detail as dd
+        c = V.mean(0)
+        n = dd.bag_detail(pc, V, T, c, float(V[:, 2].min()), float(V[:, 2].max()))
+        _stats(f, name="carrier_break_up", tris_added=n)
     return pc
 
 
@@ -473,6 +479,12 @@ THROAT_GAP = 0.0025
 def v7_groin(f, side=None):
     V, T = groin_fit(f)
     pc = Piece(f.world())
+    if kp.TEAM.break_up:
+        # the shield-cut apron with its binding, flap, slots and tie loops (GH-2694)
+        import inf_kit_demo_detail as dd
+        n = dd.groin_detail(pc, V, T)
+        _stats(f, name="groin_break_up", tris_added=n)
+        return pc
     add_mesh(pc, V, T, "coyote")
     return pc
 
