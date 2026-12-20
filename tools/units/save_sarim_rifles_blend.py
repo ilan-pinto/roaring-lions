@@ -4,8 +4,8 @@ sources, so the file has a `.blend` to open (today's body came from `art/meshy/m
 
     blender -b -P tools/units/save_sarim_rifles_blend.py
 
-What it is. A session of `art/meshes/sarim_rifles.glb`: the rig, the five role meshes and the `webbing` gear, the 13 clips as
-actions, the 2048 x 2048 atlas packed in. What it is not: the generator. The gear and the painted chest rig come from
+What it is. A session of `art/meshes/sarim_rifles.glb`: the rig, the five role meshes and the rifle's `sling`, the 13 clips as
+actions, the 2048 x 1024 atlas packed in. What it is not: the generator. The sling, and the recoloured carrier with its painted pockets and straps, come from
 `tools/units/sarim_rifles_gear.py`, which builds them from the pre-motion file in git (`13f667ff`); this .blend is for looking at,
 and for the next artist to start from.
 """

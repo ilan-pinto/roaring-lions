@@ -207,8 +207,8 @@ describe('sarim_rifles, pinned to literals (measured from the shipped bytes, 8 D
     ['face', 255, 0xc78773, 0.6, 0, 1, false],
     ['keffiyeh', 2016, 0xe6d8be, 0.92, 0, 1, false],
     ['uniform', 14144, 0xd1a668, 0.92, 0, 1, false],
-    // GH-2690: the base gear (belt, harness, sling), one mesh of 5,784 vertices, 1,928 a man; the enemy `webbing` ramp (olive.2) on the table.
-    ['webbing', 5784, 0x4e5433, 0.8, 0, 1, false],
+    // GH-2690: the base gear (the sling is its one mesh; the rest is paint), the rifle's sling, one mesh of 600 vertices, 200 a man, role `webbing` (its range is named for the mesh); the enemy `webbing` ramp on the table.
+    ['sling', 600, 0x4e5433, 0.8, 0, 1, false],
     // gunmetal: a metal-class part (0.6 over the dielectric 0.3 the merged material is tagged with: 2x) that takes the glint.
     ['weapon', 2616, 0x5c625f, 0.42, 0.7, 2, true],
   ];

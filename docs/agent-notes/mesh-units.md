@@ -1171,7 +1171,7 @@ clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 fo
 `mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
 visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).
 
-## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026)
+## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026; reworked after the two reviews of 2e411e6fa)
 
 The body is still the `militia_cell` B3 remesh (3,609 triangles a man, rigid, open claws). The gear is a graft on BYTES, because the
 Meshy source is not in the tree: `tools/units/sarim_rifles_gear.py` starts from `git show 13f667ff:art/meshes/sarim_rifles.glb`
@@ -1183,17 +1183,20 @@ Meshy source is not in the tree: `tools/units/sarim_rifles_gear.py` starts from 
     pnpm encode:meshes
     blender -b -P tools/units/save_sarim_rifles_blend.py ; blender -b -P tools/render_unit_portraits.py -- --only=sarim_rifles
 
-- One `webbing` mesh (role `webbing`), rigid, on the team's one material: the belt (`pelvis`), two harness straps and a yoke plate
-  (`spine`), the rifle's sling (the rifle's joint, `forearm_R`, which the motion pass moves to the weapon bone: `apply-hold.ts`
-  rebinds a `webbing` vertex on `fromJoint` with the rifle, and `hold.ts`' `handPoint` ignores it). 964 triangles a man.
-- The atlas is 2048 x 2048 (21.33 MiB): the body's bake keeps its texels in the top half (v / 2), the gear's flat blocks are in the
-  bottom half, and the chest rig (four 62 mm pockets, flaps, stitching) and two hip pouches are PROJECTION-PAINTED onto the trunk's
-  own texels (no chest geometry: the carry's left forearm lies across the belly and the right arm sweeps the chest, so geometry there
-  clashed 23-25 mm in 10 of 11 living clips). The three men share one uv set, so one paint serves all three.
-- The belt is the uniform's waist band: the spine part's torn hem pierces it by its full half-depth (3.0 mm) in every clip, at any
-  standoff tried (6 to 24 mm), and a thigh does in `kneel`/`pinned`. Straps and yoke are lifted over the host's own samples at bind
-  (`lift_over`), so they are clear of it by construction; the head, neck and the rifle butt touch the straps (at most 1.5 mm, their
-  half-depth).
+- ONE gear mesh: the rifle's `sling` (role `webbing`, 33 triangles a man), bound to the joint the rifle is on in the pre-motion file.
+  `MotionTeam.sling` (teams.ts) makes the motion pass rebind it to the weapon bone with the rifle (`apply-hold.ts`, which throws if
+  the count is wrong or a `sling` mesh meets a team with no flag) and keep it out of the hand (`handPoint(..., ignoreSling)`; `kit.py`'s
+  gloves are `webbing` on the forearm too, so the exclusion is per team). Two gates: `mesh_gait.test.ts` "the sarim_rifles sling rides
+  the rifle" (the dominant joint of every `webbing` vertex is `<man>_weapon`) and `mesh_rescue.test.ts` "the rifle sling is not the hand".
+- Everything else is PAINT on the body's own 2048 x 1024 atlas, UVs untouched: the Meshy plate carrier recoloured, its whole footprint, to
+  the olive ramp at its own luminance (so the MOLLE rows and slots stay), four magazine pockets and two 38 mm harness straps painted on
+  it. The importer weighted the back panel and the shoulder pads to the UPPER-ARM bones, so the footprint is by geometry (spine
+  triangles in the band, upper-arm triangles by their texel, the neck column only for its pads' orange); the keffiyeh drape is left.
+  The sling's one colour is a 16 px block in the atlas's black gutter, found by `find_gutter` (an 8 px margin clear of every island).
+- Why no belt, yoke or strap GEOMETRY (the reviews measured them): a belt on the pelvis floated 36 mm off the spine-bound hem at rest
+  (55 idle, 74 pinned) with the shirt through it, and the bake has its own belt; a yoke plate on the spine floated 38 mm or sank 26 mm
+  into the upper-arm-bound back panel; a strap over the shoulder floated 17.8 mm (bar 15) over the torn neck drape, and trimmed to the
+  bar it was patches. Paint cannot float. A thin "strap" or "belt" needs a body whose surface is one bone's.
 - The sling rides the rifle, so it takes the rifle's own dip in `fall` and `fallAlt`: the only `BACK_GEAR_UNDER` debt (GH-2658).
 - No hip bottle or satchel: a hip item clashed 5 to 32 mm and sat 8 to 141 mm under the ground in `fall`.
 - The three height builds are deferred: `crew_builds.check_team` refuses the plan's table (every man is under its 5% rule).

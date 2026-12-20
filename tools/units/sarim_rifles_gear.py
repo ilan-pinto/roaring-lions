@@ -1,6 +1,13 @@
-"""sarim_rifles' base gear on today's rigid body (GH-2690, the lead's option A, 20 Dec 2026): a webbing belt, a harness of two
-shoulder straps and a rifle sling, built as ONE `webbing` role mesh on the team's one baked material, and the chest rig and the
-two hip pouches PAINTED onto the body's own atlas texels. Nothing else on the body is touched.
+"""sarim_rifles' base gear on today's rigid body (GH-2690, the lead's option A, 20 Dec 2026), as the two reviews of 2e411e6fa asked
+for it: ONE rigid mesh, a rifle `sling` (role `webbing`) on the team's baked material, and everything else PAINTED: the Meshy plate
+carrier RECOLOURED, its whole footprint (the belt and cummerbund at its foot, the side pouches, the shoulder pads and their slots, the
+back panel), into one olive chest-rig garment, with four magazine pockets and two 38 mm harness straps painted on it.
+
+What the reviews measured, and so what is NOT here. A belt on the pelvis floated 36 mm off the spine-bound shirt hem at rest (55 in
+idle, 74 pinned) with the shirt through it, and the bake already carries its own belt: it is recoloured, not duplicated. A yoke plate
+on the spine floated 38 mm over the back panel or sank 26 mm into it, because the importer bound that panel and the shoulder pads to
+the UPPER-ARM bones; a geometry strap over the shoulder floated 17.8 mm (bar 15) over the torn neck drape, and trimmed to the bar
+shrank to patches. So no belt, yoke or strap geometry; the straps are paint, which cannot float.
 
     python3 tools/units/sarim_rifles_gear.py            # writes art/meshes/sarim_rifles.glb (pre-motion, gear grafted)
     pnpm motion:meshes -- --id=sarim_rifles --base=13f667ff+sarim-gear   # reads that file; the pass refuses a second run
@@ -19,20 +26,18 @@ texel, measured), each standing on his own slot. A figure's frame is the world f
 l = +z (his LEFT is +z, his right -z), u = +y.
 
 Real sizes (the plan, section 12; no part is enlarged):
-  belt        45 mm wide, 6 mm of webbing, a 50 x 42 x 5 mm buckle plate at the front
-  harness     38 mm webbing, 3 mm thick, from the chest rig's top corners over each shoulder, down the back to a yoke plate
   sling       28 mm canvas, 3 mm thick, 50 mm of sag, rear swivel 0.05 m and forend swivel 0.58 m from the butt
   chest rig   painted: four 62 mm AK magazine pockets with 6 mm webbing between, a 300 x 180 mm panel, flaps 85 mm tall
-  hip pouches painted: two 70 x 90 mm utility pouches under the belt, a hand's width either side of the buckle
+  harness     painted: 38 mm straps from the rig's top corners over each shoulder and down the back
 
-Binding: rigid, one part to one bone, no weights: the belt on `pelvis`, the harness on `spine`, the sling on the joint the rifle
-is bound to in the pre-motion file (`forearm_R`; the motion pass moves a `webbing` vertex on it to the weapon bone with the rifle).
-The mesh is named `webbing` (role `webbing`), which is what makes GH-2658's `BACK_GEAR` judge it in the death clips.
+Binding: the sling is rigid on the joint the rifle is bound to in the pre-motion file (`forearm_R`); the motion pass moves it to the
+weapon bone with the rifle (`MotionTeam.sling`, which `apply-hold.ts` checks). `webbing` is what makes GH-2658's `BACK_GEAR` judge it.
 
-Colour: one 2048 x 2048 atlas. The body's finished bake keeps every texel of its 2048 x 1024 in the TOP half (v -> v / 2, nothing
-resampled); the gear's flat colours are 16 px blocks in the bottom half, from `data/palette.json`. The painting is a projection
-paint: every texel of a trunk triangle takes its 3D position from the triangle, and a texel inside the rig's footprint on the body
-(arc length across the chest, height) is painted. No `mathutils.noise`; the weave and wear are a hand-rolled integer hash.
+Colour: the body's own 2048 x 1024 atlas, UVs untouched. The sling's one flat colour is a 16 px block in the atlas's black gutter
+(texels no island of any mesh touches, with an 8 px margin), found here and pinned per face, as `yahalom_gear.py` and
+`mortar_team_gear.py` pin theirs. The carrier is recoloured by projection: every texel of a carrier triangle takes the olive ramp at
+its own luminance, so the MOLLE rows and the slots stay (the upper-arm-bound panel and pads, and the neck column, only where the
+texel itself reads as carrier); then the pockets and straps are painted. No `mathutils.noise`; the weave is a hand-rolled hash.
 """
 import json
 import math
@@ -50,24 +55,30 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 BASE_REV = "13f667ff"
 OUT = os.path.join(REPO, "art", "meshes", "sarim_rifles.glb")
 MEN = ("sar0", "sar1", "sar2")
-ATLAS = 2048
+ATLAS_W, ATLAS_H = 2048, 1024
 JPEG_QUALITY = 90
 
 # ---- real sizes, metres ----------------------------------------------------------------------------------------------
-BELT_Y = (0.915, 0.960)          # 45 mm of webbing, at the iliac crest of a 1.70 m man
-BELT_THICK = 0.006
-BELT_STANDOFF = 0.008            # over the shirt's hem (the waist band choice: see the module note in the commit)
-BELT_COLUMNS = 48
-BUCKLE = (0.050, 0.042, 0.005)   # tangential, height, radial
 STRAP_W = 0.038
-STRAP_T = 0.003
-STRAP_STANDOFF = 0.003
 STRAP_L = 0.115                  # lateral offset of each strap from the spine's line, at the chest
 SLING_W = 0.028
 SLING_T = 0.003
 SLING_SAG = 0.050
 SLING_REAR = 0.05                # metres from the butt
 SLING_FRONT = 0.58
+
+#: The carrier's band of heights (u, metres): its belt and cummerbund at the foot, the side pouches, the front, the shoulder pads,
+#: the back panel (`carrier_triangles` says which triangles).
+CARRIER_U = (0.95, 1.42)
+#: Where only the TEXEL can say (the upper-arm-bound panel and pads, the neck column) it is carrier when saturated warm tan
+#: (saturation over CARRIER_SAT[0], full weight at CARRIER_SAT[1]) or near black (luminance under CARRIER_DARK[1], full under [0]).
+CARRIER_NECK_U = 1.27           # above this, within CARRIER_NECK_L of his centre line, is the keffiyeh's drape, not the carrier
+CARRIER_NECK_L = 0.13
+CARRIER_YOKE_UP = 0.30          # a neck-column triangle whose normal points up by more than this is the carrier's collar yoke
+CARRIER_ARM_L = 0.34            # an upper-arm triangle is a carrier candidate within this of his centre line
+CARRIER_SAT = (0.36, 0.48)
+CARRIER_NECK_SAT = (0.55, 0.65)
+CARRIER_DARK = (40.0, 85.0)
 
 # chest rig, painted (arc length s across the front from his centre line, u height)
 RIG_POCKET_W = 0.062
@@ -76,25 +87,14 @@ RIG_POCKETS = 4
 RIG_U = (1.10, 1.25)             # the four pockets' body, 150 mm
 RIG_FLAP_U = (1.17, 1.265)       # the flap, 95 mm, standing 15 mm over the pocket's top
 RIG_PANEL_PAD = 0.017
-HIP_POUCH_W = 0.070
-HIP_POUCH_U = (0.835, 0.925)     # 90 mm, its top under the belt
-HIP_POUCH_S = (0.095, 0.165)     # arc length from the centre line, each side
 
-# atlas gear blocks: name -> (column, row) of BLOCK_PX squares from the bottom half's top-left, palette (ramp, index)
+# atlas gear blocks: name -> palette (ramp, index); the block's place is found in the gutter (`find_gutter`)
 BLOCK_PX = 16
 GEAR_TEXELS = {
-    "belt": ((0, 0), ("olive", 2)),
-    "buckle": ((1, 0), ("gunmetal", 2)),
-    "strap": ((2, 0), ("olive", 2)),
-    "yoke": ((3, 0), ("olive", 3)),
-    "sling": ((4, 0), ("dust", 6)),
+        "sling": ("dust", 6),
 }
-
-
-#: The analytic shell of every piece, in the figure's own frame, for the clearance reading (`tools/sarim_gear_clearance.py`): a
-#: list of dicts, appended by the builders below as they cut each piece. `CUR` names the man being built.
-FRAMES = []
-CUR = {"man": None, "piece": None}
+GUTTER_MARGIN = 8                # px kept clear of every island around a block (one JPEG block, and the mip chain's reach)
+BLOCK_AT = {}                    # name -> (x, y) of the block's top-left texel, filled by `find_gutter`
 
 
 def log(msg):
@@ -294,27 +294,9 @@ class Mesh:
         return P, N, np.array(self.block), np.array(self.J)
 
 
-def lift_over(host_pts, pts, tg, sd, nz, width, standoff, margin=0.0015):
-    """Per station the standoff that clears the host's own body samples under it: the highest of them over the station's footprint
-    (its width and a spacing either way), plus `margin`, never under `standoff`; then a running max over the neighbours so the
-    inner face does not kink. This is what makes a piece clear the body it is rigid with at bind, by construction."""
-    n = len(pts)
-    out = np.full(n, float(standoff))
-    sp = np.linalg.norm(np.diff(pts, axis=0), axis=1)
-    sp = np.r_[sp, sp[-1]]
-    for i in range(n):
-        d = host_pts - pts[i]
-        along, across, up = d @ tg[i], d @ sd[i], d @ nz[i]
-        near = (np.abs(along) < sp[i] * 1.0 + 0.002) & (np.abs(across) < width / 2 + 0.002) & (up > -0.03) & (up < 0.05)
-        if near.any():
-            out[i] = max(out[i], float(up[near].max()) + margin)
-    return np.maximum.reduce([np.r_[out[1:], out[-1]], out, np.r_[out[0], out[:-1]]])
-
-
-def ribbon(mesh, tris, pts, nrm, width, thick, standoff, block, joint, close_ends=True, host_pts=None):
+def ribbon(mesh, tris, pts, nrm, width, thick, standoff, block, joint, close_ends=True):
     """A strap along the centreline `pts` (n, 3) lying on a surface with outward normals `nrm`: inner face `standoff` over the
-    surface (more where the host's own body stands higher: `lift_over`), outer face `thick` over that. Eight triangles a segment,
-    a cap at each end."""
+    surface, outer face `thick` over that. Eight triangles a segment, a cap at each end."""
     n = len(pts)
     tg = np.gradient(pts, axis=0)
     tg /= np.maximum(np.linalg.norm(tg, axis=1, keepdims=True), 1e-12)
@@ -322,7 +304,7 @@ def ribbon(mesh, tris, pts, nrm, width, thick, standoff, block, joint, close_end
     sd /= np.maximum(np.linalg.norm(sd, axis=1, keepdims=True), 1e-12)
     nz = np.cross(tg, sd)
     nz /= np.maximum(np.linalg.norm(nz, axis=1, keepdims=True), 1e-12)   # re-orthogonalised outward normal
-    so = lift_over(host_pts, pts, tg, sd, nz, width, standoff) if host_pts is not None else np.full(n, float(standoff))
+    so = np.full(n, float(standoff))
     hw = width / 2
     inn = pts + nz * so[:, None]
     out = pts + nz * (so + thick)[:, None]
@@ -330,12 +312,6 @@ def ribbon(mesh, tris, pts, nrm, width, thick, standoff, block, joint, close_end
     oL, oR = out - sd * hw, out + sd * hw
     for i in range(n - 1):
         j = i + 1
-        seg = (inn[j] + out[j]) / 2 - (inn[i] + out[i]) / 2
-        ln = float(np.linalg.norm(seg))
-        e_ = seg / max(ln, 1e-12)
-        FRAMES.append({"man": CUR["man"], "piece": CUR["piece"], "joint": joint, "kind": "obb",
-                       "c": ((inn[i] + out[i] + inn[j] + out[j]) / 4).tolist(),
-                       "ax": [e_.tolist(), sd[i].tolist(), nz[i].tolist()], "h": [ln / 2, width / 2, thick / 2]})
         # outer face (normal nz), inner face (-nz), left edge (-sd), right edge (+sd); counter-clockwise from outside
         tris += mesh.quad(oL[i], oR[i], oR[j], oL[j], nz[i], block, joint, smooth=[nz[i], nz[i], nz[j], nz[j]])
         tris += mesh.quad(iR[i], iL[i], iL[j], iR[j], -nz[i], block, joint, smooth=[-nz[i], -nz[i], -nz[j], -nz[j]])
@@ -350,126 +326,7 @@ def ribbon(mesh, tris, pts, nrm, width, thick, standoff, block, joint, close_end
                 tris += mesh.quad(iR[k], iL[k], oL[k], oR[k], t_, block, joint)
 
 
-def box(mesh, tris, centre, ax, half, block, joint):
-    """An oriented box: `ax` the three unit axes (rows), `half` the half sizes along them."""
-    FRAMES.append({"man": CUR["man"], "piece": CUR["piece"], "joint": joint, "kind": "obb", "c": np.asarray(centre).tolist(),
-                   "ax": np.asarray(ax).tolist(), "h": list(map(float, half))})
-    for a_i in range(3):
-        for sgn in (-1, 1):
-            n = ax[a_i] * sgn
-            o1, o2 = ax[(a_i + 1) % 3], ax[(a_i + 2) % 3]
-            h1, h2 = half[(a_i + 1) % 3], half[(a_i + 2) % 3]
-            c = centre + n * half[a_i]
-            pts = [c - o1 * h1 - o2 * h2, c + o1 * h1 - o2 * h2, c + o1 * h1 + o2 * h2, c - o1 * h1 + o2 * h2]
-            if np.dot(np.cross(pts[1] - pts[0], pts[2] - pts[1]), n) < 0:
-                pts = pts[::-1]
-            tris += mesh.quad(*pts, n, block, joint)
-
-
-# ---- the three pieces ---------------------------------------------------------------------------------------------------
-def build_belt(body, m, mesh, tris, joint):
-    a, b, c, _, _, _ = body.trunk(m)
-    V = np.concatenate([a, b, c])
-    band = V[(V[:, 2] > BELT_Y[0] - 0.02) & (V[:, 2] < BELT_Y[1] + 0.02)]
-    ctr = (band[:, :2].min(0) + band[:, :2].max(0)) / 2
-    th = np.linspace(0, 2 * math.pi, BELT_COLUMNS, endpoint=False)
-    ys = np.linspace(BELT_Y[0], BELT_Y[1], 4)
-    org, dr = [], []
-    for t_ in th:
-        for y in ys:
-            o = np.array([ctr[0] + 0.7 * math.cos(t_), ctr[1] + 0.7 * math.sin(t_), y])
-            org.append(o)
-            dr.append(-np.array([math.cos(t_), math.sin(t_), 0.0]))
-    t_hit, _ = cast(a, b, c, np.array(org), np.array(dr))
-    rad = (0.7 - t_hit).reshape(len(th), len(ys))
-    rad[~np.isfinite(rad)] = np.nan
-    r_col = np.nanmax(rad, axis=1)
-    bad = ~np.isfinite(r_col)
-    if bad.any():
-        r_col[bad] = np.interp(np.flatnonzero(bad), np.flatnonzero(~bad), r_col[~bad], period=len(th))
-    r_col = np.maximum.reduce([np.roll(r_col, -1), r_col, np.roll(r_col, 1)])      # cell max over a neighbourhood
-    ri = r_col + BELT_STANDOFF
-    ro = ri + BELT_THICK
-    y0, y1 = BELT_Y
-
-    def P(col, r, y):
-        t_ = th[col % len(th)]
-        rr = r[col % len(th)]
-        return np.array([ctr[0] + rr * math.cos(t_), ctr[1] + rr * math.sin(t_), y])
-
-    def radial(col):
-        t_ = th[col % len(th)]
-        return np.array([math.cos(t_), math.sin(t_), 0.0])
-
-    for i in range(len(th)):
-        j = i + 1
-        up, dn = np.array([0, 0, 1.0]), np.array([0, 0, -1.0])
-        tris += mesh.quad(P(i, ro, y0), P(j, ro, y0), P(j, ro, y1), P(i, ro, y1), radial(i), "belt", joint, smooth=[radial(i), radial(j), radial(j), radial(i)])
-        tris += mesh.quad(P(j, ri, y0), P(i, ri, y0), P(i, ri, y1), P(j, ri, y1), -radial(i), "belt", joint, smooth=[-radial(j), -radial(i), -radial(i), -radial(j)])
-        tris += mesh.quad(P(i, ri, y1), P(i, ro, y1), P(j, ro, y1), P(j, ri, y1), up, "belt", joint)
-        tris += mesh.quad(P(i, ro, y0), P(i, ri, y0), P(j, ri, y0), P(j, ro, y0), dn, "belt", joint)
-    # the buckle plate on the front (+f is column 0): standing on the belt's outer face
-    r0 = ro[0]
-    centre = np.array([ctr[0] + r0 + BUCKLE[2] / 2, ctr[1], (y0 + y1) / 2])
-    CUR["piece"] = "buckle"
-    box(mesh, tris, centre, np.array([[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]), (BUCKLE[2] / 2, BUCKLE[0] / 2, BUCKLE[1] / 2), "buckle", joint)
-    FRAMES.append({"man": CUR["man"], "piece": "belt", "joint": joint, "kind": "ring", "ctr": ctr.tolist(), "ri": ri.tolist(), "ro": ro.tolist(), "y": list(BELT_Y)})
-    return dict(ctr=ctr, ri=ri, ro=ro, y=BELT_Y)
-
-
-def build_harness(body, m, mesh, tris, joint):
-    a, b, c, _, _, _ = body.trunk(m, bones=("spine",))
-    host = body.samples(m, "spine")
-    out = {}
-    for side, sgn in (("L", 1.0), ("R", -1.0)):
-        lat = sgn * STRAP_L
-        org, dr, kind = [], [], []
-        # the front, rising from the chest rig's top corner (u 1.25) to the shoulder line
-        for u in np.arange(1.24, 1.381, 0.02):
-            org.append([1.0, lat, u]); dr.append([-1.0, 0, 0]); kind.append("front")
-        # over the shoulder, front to back, cast down
-        for f in np.arange(0.06, -0.20, -0.02):
-            org.append([f, lat, 1.80]); dr.append([0, 0, -1.0]); kind.append("top")
-        # down the back to the yoke
-        for u in np.arange(1.36, 1.119, -0.02):
-            org.append([-1.0, lat * 0.6, u]); dr.append([1.0, 0, 0]); kind.append("back")
-        org, dr = np.array(org), np.array(dr)
-        t_hit, nrm = cast(a, b, c, org, dr)
-        pts = org + dr * t_hit[:, None]
-        okm = np.isfinite(t_hit)
-        kind = np.array(kind)
-        # the top run only counts where it lands on the shoulder, not on the neck or past it
-        keep = okm & ~((kind == "top") & ((pts[:, 2] < 1.30) | (np.abs(pts[:, 1]) < 0.02)))
-        pts, nrm, kind = pts[keep], nrm[keep], kind[keep]
-        if len(pts) < 8:
-            raise SystemExit(f"{m} strap {side}: only {len(pts)} surface points")
-        # smooth the run, keep it on the surface side
-        ker = np.array([0.25, 0.5, 0.25])
-        ps = pts.copy()
-        for d in range(3):
-            ps[1:-1, d] = ker[0] * pts[:-2, d] + ker[1] * pts[1:-1, d] + ker[2] * pts[2:, d]
-        nrm = nrm / np.linalg.norm(nrm, axis=1, keepdims=True)
-        CUR["piece"] = f"strap_{side}"
-        ribbon(mesh, tris, ps, nrm, STRAP_W, STRAP_T, STRAP_STANDOFF, "strap", joint, host_pts=host)
-        out[side] = (ps, nrm)
-    # the yoke plate where the two straps meet, centred on the back
-    la, lb = out["L"][0][-1], out["R"][0][-1]
-    centre = (la + lb) / 2
-    t_hit, nrm = cast(a, b, c, np.array([[-1.0, centre[1], centre[2]]]), np.array([[1.0, 0, 0]]))
-    if np.isfinite(t_hit[0]):
-        p0 = np.array([-1.0 + t_hit[0], centre[1], centre[2]])
-        n0 = nrm[0]
-        ax = np.array([n0, [0, 1.0, 0], np.cross(n0, [0, 1.0, 0])])
-        ax[2] /= np.linalg.norm(ax[2])
-        ax[1] = np.cross(ax[2], ax[0])
-        CUR["piece"] = "yoke"
-        d_ = host - p0
-        foot = (np.abs(d_ @ ax[1]) < 0.030 + 0.002) & (np.abs(d_ @ ax[2]) < 0.030 + 0.002) & (d_ @ n0 > -0.03) & (d_ @ n0 < 0.05)
-        lift = max(STRAP_STANDOFF, float((d_ @ n0)[foot].max()) + 0.0015 if foot.any() else 0.0)
-        box(mesh, tris, p0 + n0 * (lift + 0.004), ax, (0.004, 0.030, 0.030), "yoke", joint)
-    return out
-
-
+# ---- the sling ---------------------------------------------------------------------------------------------------
 def build_sling(body, m, mesh, tris, joint):
     W = body.pos["weapon"][np.array([body.man_of_joint[k] == m for k in body.jt["weapon"]])]
     F = body.to_fig(m, W)
@@ -505,10 +362,9 @@ def build_sling(body, m, mesh, tris, joint):
 
 # ---- the atlas ------------------------------------------------------------------------------------------------------------
 def block_uv(name):
-    (cx, cy), _ = GEAR_TEXELS[name]
-    px = (cx + 0.5) * BLOCK_PX
-    py = ATLAS // 2 + (cy + 0.5) * BLOCK_PX
-    return np.array([px / ATLAS, py / ATLAS])       # glTF: v from the TOP of the image
+    """The uv (glTF: v from the TOP of the image) of the centre of a gear block, in the gutter."""
+    x, y = BLOCK_AT[name]
+    return np.array([(x + BLOCK_PX / 2) / ATLAS_W, (y + BLOCK_PX / 2) / ATLAS_H])
 
 
 def hash01(ix, iy, seed):
@@ -521,15 +377,57 @@ def hash01(ix, iy, seed):
 
 def compose_atlas(src_jpeg):
     im = Image.open(io.BytesIO(src_jpeg)).convert("RGB")
-    assert im.size == (2048, 1024), im.size
-    atlas = np.zeros((ATLAS, ATLAS, 3), np.uint8)
-    atlas[:1024] = np.asarray(im)
-    return atlas
+    assert im.size == (ATLAS_W, ATLAS_H), im.size
+    return np.asarray(im).copy()
+
+
+def island_mask(body):
+    """Every texel any triangle of any body mesh touches (grown 0.75 px, as `tri_texels` does), on the one atlas."""
+    cov = np.zeros((ATLAS_H, ATLAS_W), bool)
+    for name in body.prims:
+        UV, T = body.uv[name], body.idx[name]
+        for t in T:
+            tx = tri_texels(UV[t], ATLAS_W, ATLAS_H)
+            if tx is not None:
+                cov[tx[1], tx[0]] = True
+    return cov
+
+
+def find_gutter(body):
+    """Place each gear block on the BLOCK_PX grid in texels no island touches, with GUTTER_MARGIN px clear all round: the first
+    cells in row-major order, every other cell so two blocks never touch. Deterministic; raises if the atlas has no room."""
+    cov = island_mask(body)
+    near = cov.copy()
+    r = GUTTER_MARGIN
+    padded = np.pad(cov, r)
+    near = np.zeros_like(cov)
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            near |= padded[r + dy:r + dy + ATLAS_H, r + dx:r + dx + ATLAS_W]
+    free = []
+    for cy in range(ATLAS_H // BLOCK_PX):
+        for cx in range(ATLAS_W // BLOCK_PX):
+            if not near[cy * BLOCK_PX:(cy + 1) * BLOCK_PX, cx * BLOCK_PX:(cx + 1) * BLOCK_PX].any():
+                free.append((cx, cy))
+    picked = []
+    for c in free:
+        if all(abs(c[0] - q[0]) > 1 or abs(c[1] - q[1]) > 1 for q in picked):
+            picked.append(c)
+        if len(picked) == len(GEAR_TEXELS):
+            break
+    if len(picked) < len(GEAR_TEXELS):
+        raise SystemExit(f"the gutter has room for {len(picked)} of {len(GEAR_TEXELS)} gear blocks")
+    BLOCK_AT.clear()
+    for name, (cx, cy) in zip(GEAR_TEXELS, picked):
+        BLOCK_AT[name] = (cx * BLOCK_PX, cy * BLOCK_PX)
+    log(f"gutter: {int((~cov).sum())} texels untouched by any island; blocks at {BLOCK_AT}")
+    return cov
 
 
 def put_blocks(atlas):
-    for name, ((cx, cy), (ramp, idx)) in GEAR_TEXELS.items():
-        x0, y0 = cx * BLOCK_PX, ATLAS // 2 + cy * BLOCK_PX
+    for name, (ramp, idx) in GEAR_TEXELS.items():
+        x0, y0 = BLOCK_AT[name]
+        assert not atlas[y0:y0 + BLOCK_PX, x0:x0 + BLOCK_PX].any(), f"block {name} is not on black texels"
         atlas[y0:y0 + BLOCK_PX, x0:x0 + BLOCK_PX] = palette_srgb(ramp, idx).round().astype(np.uint8)
     return atlas
 
@@ -588,41 +486,155 @@ def arc_table(body, m):
     return sl, s_mid - s0
 
 
+def carrier_triangles(body, m):
+    """The uniform triangles of the man's Meshy plate carrier, by geometry, as (core, soft). CORE: a triangle with a spine vertex
+    (and no forearm, pelvis or hip vertex) whose centroid is in the carrier's band of heights, less the keffiyeh's drape (the column
+    about his neck, above CARRIER_NECK_U within CARRIER_NECK_L of his centre line, which is NECK: the drape's own tan is left, and
+    only the pad's orange is taken, by CARRIER_NECK_SAT): recoloured whole. SOFT: the importer bound the
+    back panel and the shoulder pads to the UPPER ARM bones (it weights by nearest bone), so an upper-arm triangle in the band
+    is carrier only where its texel is: recoloured by the strict texel weight (`carrier_weight`), which leaves the sleeve."""
+    P, J, T = body.pos["uniform"], body.jt["uniform"], body.idx["uniform"]
+    F = body.to_fig(m, P)
+    core, soft, neck = [], [], []
+    for k, t in enumerate(T):
+        if body.man_of_joint[J[t[0]]] != m:
+            continue
+        bn = {body.bone_of_joint[J[v]] for v in t}
+        c = F[t].mean(0)
+        if not (CARRIER_U[0] <= c[2] <= CARRIER_U[1]):
+            continue
+        if bn & {"forearm_L", "forearm_R", "pelvis", "hip_L", "hip_R"}:
+            continue
+        if "spine" in bn:
+            if c[2] > CARRIER_NECK_U and abs(c[1]) < CARRIER_NECK_L:
+                nw = np.cross(P[t[1]] - P[t[0]], P[t[2]] - P[t[0]])
+                nw /= max(np.linalg.norm(nw), 1e-12)
+                # the drape's own faces stand upright; the collar yoke the carrier shows over it faces up and out
+                (soft if nw[1] > CARRIER_YOKE_UP else neck).append(k)
+                continue
+            core.append(k)
+        elif bn <= {"upperarm_L", "upperarm_R"} and abs(c[1]) < CARRIER_ARM_L:
+            soft.append(k)
+    return core, soft, neck
+
+
+def carrier_weight(img, sat_lo=None, sat_hi=None):
+    """Per texel, how much of it is plate carrier, 0 to 1, by the strict test: saturated warm tan or orange, or near black
+    (img float RGB [n, 3]). Returns (weight, luminance)."""
+    mx, mn = img.max(1), img.min(1)
+    sat = (mx - mn) / np.maximum(mx, 1.0)
+    lum = img @ np.array([0.299, 0.587, 0.114])
+    warm = (img[:, 0] >= img[:, 1]) & (img[:, 1] >= img[:, 2] - 4.0)
+    lo, hi = (CARRIER_SAT if sat_lo is None else (sat_lo, sat_hi))
+    w_tan = np.clip((sat - lo) / (hi - lo), 0, 1) * warm
+    w_dark = np.clip((CARRIER_DARK[1] - lum) / (CARRIER_DARK[1] - CARRIER_DARK[0]), 0, 1)
+    return np.maximum(w_tan, w_dark), lum
+
+
 def paint_body(atlas, body, m, stats):
-    """The chest rig and the two hip pouches, painted onto the man's trunk texels (he and his two fellows share the uv set)."""
-    a, b, c, tri_ix, bones, nrm = body.trunk(m, bones=("spine", "pelvis", "hip_L", "hip_R"))
+    """Recolour the carrier's whole footprint to the olive ramp, then paint the four pockets on its front. The three men share the
+    uv set, so one man's triangles paint all three."""
+    a, b, c, tri_ix, bones, nrm = body.trunk(m, bones=("spine",))
     UV = body.uv["uniform"]
     T = body.idx["uniform"]
-    sl, sv = arc_table(body, m)
-    H, W = 1024, 2048
+    H, W = ATLAS_H, ATLAS_W
+    base = atlas.astype(float)
+    cen = (a + b + c) / 3
+    core, soft, neck = carrier_triangles(body, m)
+    foot = np.zeros((H, W), bool)
+    softm = np.zeros((H, W), bool)
+    neckm = np.zeros((H, W), bool)
+    for ks, dst in ((core, foot), (soft, softm), (neck, neckm)):
+        for k in ks:
+            tx = tri_texels(UV[T[k]], W, H)
+            if tx is not None:
+                dst[tx[1], tx[0]] = True
+    softm &= ~foot
+    neckm &= ~foot & ~softm
+    carrier = np.isin(tri_ix, core)
+    ys, xs = np.nonzero(foot | softm | neckm)
+    px = base[ys, xs]
+    ws, lum = carrier_weight(px)
+    wn, _ = carrier_weight(px, *CARRIER_NECK_SAT)
+    w = np.where(foot[ys, xs], 1.0, np.where(neckm[ys, xs], wn, ws))
+    lref = float(np.percentile(lum[(lum > CARRIER_DARK[1]) & (w > 0.5)], 55))
+    olive = palette_srgb("olive", 2) * 1.1
+    k_lum = np.clip(lum / lref, 0.22, 1.5)
+    recol = olive[None, :] * k_lum[:, None]
+    img = base.copy()
+    img[ys, xs] = px * (1 - w[:, None]) + recol * w[:, None]
+    stats["footprint_texels"] = int(foot.sum() + softm.sum() + neckm.sum())
+    stats["recoloured_texels"] = int((w > 0.5).sum())
+    stats["lref"] = lref
+    # the pockets, on the front-facing carrier triangles
     painted = np.zeros((H, W), bool)
-    # centre line of the chest in l: where the spine's chest band is centred
+    sl, sv = arc_table(body, m)
     cb = np.concatenate([a, b, c])
     cb = cb[(cb[:, 2] > 1.05) & (cb[:, 2] < 1.30)]
     l_mid = (cb[:, 1].min() + cb[:, 1].max()) / 2
     stats["l_mid"] = float(l_mid)
-    img = atlas[:H].astype(float)
-    base = img.copy()
-    for k in range(len(tri_ix)):
-        if nrm[k, 0] < 0.15:                              # faces away from the front
+    for k in np.flatnonzero(carrier & (cen[:, 2] > 0)):
+        if nrm[k, 0] < 0.15:
             continue
-        uvs = UV[T[tri_ix[k]]]
-        tx = tri_texels(uvs, W, H)
+        tx = tri_texels(UV[T[tri_ix[k]]], W, H)
         if tx is None:
             continue
-        xs, ys, bc = tx
+        xs_, ys_, bc = tx
         P = bc[:, 0:1] * a[k] + bc[:, 1:2] * b[k] + bc[:, 2:3] * c[k]
-        s = np.interp(P[:, 1] - l_mid, sl, sv)
-        u = P[:, 2]
-        col = paint_texel(s, u, P, nrm[k], xs, ys)
+        s_ = np.interp(P[:, 1] - l_mid, sl, sv)
+        col = paint_texel(s_, P[:, 2], P, nrm[k], xs_, ys_)
         if col is None:
             continue
         mask, rgb = col
-        img[ys[mask], xs[mask]] = rgb
-        painted[ys[mask], xs[mask]] = True
-    atlas[:H] = np.clip(img, 0, 255).round().astype(np.uint8)
+        img[ys_[mask], xs_[mask]] = rgb
+        painted[ys_[mask], xs_[mask]] = True
+    # the harness straps, painted over every carrier triangle (core, soft and the neck's) the band crosses
+    strap_n = 0
+    P_all, J_all = body.pos["uniform"], body.jt["uniform"]
+    Fall = body.to_fig(m, P_all)
+    for k in list(core) + list(soft) + list(neck):
+        t = T[k]
+        va, vb_, vc_ = Fall[t[0]], Fall[t[1]], Fall[t[2]]
+        nw = np.cross(P_all[t[1]] - P_all[t[0]], P_all[t[2]] - P_all[t[0]])
+        nw /= max(np.linalg.norm(nw), 1e-12)
+        nf = np.array([nw[0], nw[2], nw[1]])
+        if abs(nf[1]) > 0.8:                                   # faces sideways: an arm hole's wall, not a strap's face
+            continue
+        tx = tri_texels(UV[t], W, H)
+        if tx is None:
+            continue
+        xs_, ys_, bc = tx
+        P = bc[:, 0:1] * va + bc[:, 1:2] * vb_ + bc[:, 2:3] * vc_
+        col = paint_strap(P, nf, xs_, ys_)
+        if col is None:
+            continue
+        mask, rgb = col
+        img[ys_[mask], xs_[mask]] = rgb
+        strap_n += int(mask.sum())
+    stats["strap_texels"] = strap_n
+    atlas[:] = np.clip(img, 0, 255).round().astype(np.uint8)
     stats["painted_texels"] = int(painted.sum())
     return painted
+
+
+def paint_strap(P, nf, xs, ys):
+    """Texels of a 38 mm harness strap: over each shoulder from the chest rig's top corner (front, u from 1.20), across the shoulder,
+    and down the back converging on the spine; (mask, rgb) or None. Position P is in the man's frame (f, l, u)."""
+    f, l, u = P[:, 0], P[:, 1], P[:, 2]
+    al = np.abs(l)
+    back = nf[0] < -0.15
+    # the strap's centre line l(u): STRAP_L over the shoulder and down the front; on the back it runs in to 0.6 of that by u 1.12
+    centre = np.where(back, STRAP_L * np.clip(0.6 + 0.4 * (u - 1.12) / (1.36 - 1.12), 0.6, 1.0), STRAP_L)
+    on = (np.abs(al - centre) < STRAP_W / 2) & (u > np.where(back, 1.12, 1.20)) & (u < 1.45)
+    if not on.any():
+        return None
+    dark = palette_srgb("olive", 3) * 1.05
+    edge = np.abs(np.abs(al - centre) - (STRAP_W / 2 - 0.004)) < 0.0012
+    dash = (np.floor(u / 0.005).astype(int) % 2 == 0)
+    weave = 0.94 + 0.06 * hash01((al * 700).astype(int), (u * 700).astype(int), 17)
+    col = dark[None, :] * weave[:, None]
+    col = np.where((edge & dash)[:, None], palette_srgb("olive", 1)[None, :] * 0.95, col)
+    return on, col[on]
 
 
 def blend(c0, c1, k):
@@ -673,25 +685,6 @@ def paint_texel(s, u, P, n, xs, ys):
         base_col = base_col * fade[:, None]
         out = np.where(in_panel[:, None], base_col, out)
         mask |= in_panel
-    # ---- the hip pouches, a hand's width either side of the buckle: arc +-HIP_POUCH_S, under the belt
-    for sgn in (-1, 1):
-        sp = sgn * s
-        in_p = (sp > HIP_POUCH_S[0]) & (sp < HIP_POUCH_S[1]) & (u > HIP_POUCH_U[0]) & (u < HIP_POUCH_U[1])
-        if not in_p.any():
-            continue
-        xin = sp - HIP_POUCH_S[0]
-        edge = np.minimum(xin, HIP_POUCH_W - xin) / (HIP_POUCH_W / 2)
-        col = olive_mid[None, :] * 1.18 * (0.82 + 0.22 * np.clip(edge, 0, 1) ** 0.6)[:, None]
-        flap = u > HIP_POUCH_U[1] - 0.040
-        col = np.where(flap[:, None], col * 0.78, col)
-        low = (u > HIP_POUCH_U[1] - 0.040 - 0.010) & (u <= HIP_POUCH_U[1] - 0.040)
-        col = np.where(low[:, None], col * 0.55, col)
-        dashu = (np.floor(u / 0.005).astype(int) % 2 == 0)
-        stv = ((np.abs(xin - 0.004) < 0.0011) | (np.abs(xin - (HIP_POUCH_W - 0.004)) < 0.0011)) & (u < HIP_POUCH_U[1] - 0.046) & dashu
-        col = np.where(stv[:, None], olive_light * 0.95, col)
-        col = col * (0.94 + 0.06 * hash01((sp * 700).astype(int), (u * 700).astype(int), 5))[:, None]
-        out = np.where(in_p[:, None], col, out)
-        mask |= in_p
     if not mask.any():
         return None
     return mask, out[mask]
@@ -699,12 +692,11 @@ def paint_texel(s, u, P, n, xs, ys):
 
 # ---- the graft --------------------------------------------------------------------------------------------------------------
 def build_gear(g):
-    """The gear of all three men, in each man's own frame: (body, mesh, tris, info). `FRAMES` is filled as a side effect."""
+    """The gear of all three men, in each man's own frame: (body, {mesh name: Mesh}, {mesh name: tris}, info): the one mesh is the rifle's `sling`, on the rifle's joint."""
     body = Body(g)
-    mesh = Mesh()
-    tris = []
+    meshes = {"sling": Mesh()}
+    tris = {"sling": []}
     info = {}
-    FRAMES.clear()
     # the joint the rifle is bound to in the pre-motion file, per man
     wj = {}
     for m in MEN:
@@ -712,26 +704,16 @@ def build_gear(g):
         assert len(ks) == 1, ks
         wj[m] = int(ks[0])
     for m in MEN:
-        CUR["man"] = m
-        CUR["piece"] = "belt"
-        belt = build_belt(body, m, mesh, tris, body.jindex[f"{m}_pelvis"])
-        CUR["piece"] = "harness"
-        harness = build_harness(body, m, mesh, tris, body.jindex[f"{m}_spine"])
-        CUR["piece"] = "sling"
-        info[m] = {"belt": belt, "harness": harness, "sling": build_sling(body, m, mesh, tris, wj[m])}
-    return body, mesh, tris, info
+        info[m] = {"sling": build_sling(body, m, meshes["sling"], tris["sling"], wj[m])}
+    return body, meshes, tris, info
 
 
 def pre_motion_glb():
     return Glb(subprocess.check_output(["git", "-C", REPO, "show", f"{BASE_REV}:art/meshes/sarim_rifles.glb"]))
 
 
-def main():
-    g = pre_motion_glb()
-    j = g.j
-    body, mesh, tris, info = build_gear(g)
-    # to world: the meshes were built in each man's own frame
-    mans = []
+def mesh_prim(g, body, m_, mesh, tris, name):
+    """One gear mesh as a glTF primitive, in world, rigid on the joints it was built for; also returns its triangle count."""
     P, N, block, J = mesh.arrays()
     owner = np.array([body.man_of_joint[k] for k in J])
     Pw = P.copy()
@@ -740,7 +722,6 @@ def main():
         sel = owner == m
         Pw[sel] = body.from_fig(m, P[sel])
         Nw[sel] = np.c_[N[sel][:, 0], N[sel][:, 2], N[sel][:, 1]]
-    # NB: build_belt and build_harness work in the figure frame (f, l, u); the sling's points were taken in it too.
     UVg = np.array([block_uv(b_) for b_ in block])
     # the quads were wound counter-clockwise in the figure's mirrored frame: set every face to agree with its own normal in world
     tri_a = np.array(tris, np.uint32)
@@ -748,35 +729,7 @@ def main():
     vn = Nw[tri_a].sum(1)
     flip = (gn * vn).sum(1) < 0
     tri_a[flip] = tri_a[flip][:, [0, 2, 1]]
-    log(f"faces re-wound for world handedness: {int(flip.sum())} of {len(tri_a)}")
-    idx = tri_a.reshape(-1)
-    tri_count = len(tris)
-    log(f"gear: {len(P)} vertices, {tri_count} triangles ({tri_count // 3} a man)")
-
-    # the atlas
-    atlas = compose_atlas(g.image_bytes(0))
-    stats = {}
-    paint_body(atlas, body, "sar0", stats)
-    log(f"painted {stats['painted_texels']} texels (chest rig and hip pouches), centre line at l = {stats['l_mid']:.3f} m")
-    put_blocks(atlas)
-    buf = io.BytesIO()
-    Image.fromarray(atlas).save(buf, "JPEG", quality=JPEG_QUALITY, subsampling=0, optimize=True)
-    jpeg = buf.getvalue()
-    log(f"atlas {ATLAS} x {ATLAS} JPEG {len(jpeg)} bytes")
-
-    # rescale every body primitive's v into the top half
-    for name, prim in body.prims.items():
-        uv = body.uv[name].copy()
-        uv[:, 1] *= 0.5
-        prim["attributes"]["TEXCOORD_0"] = g.append(uv, 5126, "VEC2", 34962)
-    # the new image replaces the old one's bytes (the old view stays unreferenced; gltf-transform drops it)
-    while len(g.bin) % 4:
-        g.bin.append(0)
-    g.j["bufferViews"].append({"buffer": 0, "byteOffset": len(g.bin), "byteLength": len(jpeg)})
-    g.bin += jpeg
-    j["images"][0]["bufferView"] = len(j["bufferViews"]) - 1
-
-    # the `webbing` mesh, on the one skin and the one material
+    log(f"{name}: faces re-wound for world handedness: {int(flip.sum())} of {len(tri_a)}")
     joints = np.zeros((len(P), 4), np.uint8)
     joints[:, 0] = J
     weights = np.zeros((len(P), 4), np.float32)
@@ -789,17 +742,49 @@ def main():
             "JOINTS_0": g.append(joints, 5121, "VEC4", 34962),
             "WEIGHTS_0": g.append(weights, 5126, "VEC4", 34962),
         },
-        "indices": g.append(idx.astype(np.uint32), 5125, "SCALAR", 34963),
+        "indices": g.append(tri_a.reshape(-1).astype(np.uint32), 5125, "SCALAR", 34963),
         "mode": 4,
         "material": 0,
     }
-    j["meshes"].append({"name": "webbing", "primitives": [prim]})
-    j["nodes"].append({"name": "webbing", "mesh": len(j["meshes"]) - 1, "skin": 0, "extras": {"rl_role": "webbing"}})
-    new_node = len(j["nodes"]) - 1
+    return prim, len(P), len(tris)
+
+
+def main():
+    g = pre_motion_glb()
+    j = g.j
+    body, meshes, tris, info = build_gear(g)
+    # the atlas: the gutter first (it needs the untouched islands), then the carrier, then the blocks
+    cov = find_gutter(body)
+    atlas = compose_atlas(g.image_bytes(0))
+    stats = {}
+    paint_body(atlas, body, "sar0", stats)
+    log(f"carrier footprint {stats['footprint_texels']} texels, {stats['recoloured_texels']} recoloured (luminance reference {stats['lref']:.0f}), "
+        f"{stats['painted_texels']} pocket texels, centre line at l = {stats['l_mid']:.3f} m")
+    put_blocks(atlas)
+    buf = io.BytesIO()
+    Image.fromarray(atlas).save(buf, "JPEG", quality=JPEG_QUALITY, subsampling=2, optimize=True)
+    jpeg = buf.getvalue()
+    log(f"atlas {ATLAS_W} x {ATLAS_H} JPEG {len(jpeg)} bytes")
+    # the new image replaces the old one's bytes (the old view stays unreferenced; gltf-transform drops it); body uvs untouched
+    while len(g.bin) % 4:
+        g.bin.append(0)
+    g.j["bufferViews"].append({"buffer": 0, "byteOffset": len(g.bin), "byteLength": len(jpeg)})
+    g.bin += jpeg
+    j["images"][0]["bufferView"] = len(j["bufferViews"]) - 1
+
     rig = next(n for n in j["nodes"] if n.get("name") == "rig")
-    # keep the role meshes in the order the file lists them: boot, face, keffiyeh, uniform, webbing, weapon
+    # keep the role meshes in the order the file lists them: boot, face, keffiyeh, uniform, webbing, sling, weapon
     pos = rig["children"].index(next(i for i, n in enumerate(j["nodes"]) if n.get("name") == "weapon"))
-    rig["children"].insert(pos, new_node)
+    total = 0
+    for name in ("sling",):
+        prim, nv, nt = mesh_prim(g, body, None, meshes[name], tris[name], name)
+        log(f"{name}: {nv} vertices, {nt // 3} triangles ({nt // 9} a man)")
+        total += nt // 3
+        j["meshes"].append({"name": name, "primitives": [prim]})
+        j["nodes"].append({"name": name, "mesh": len(j["meshes"]) - 1, "skin": 0, "extras": {"rl_role": "webbing"}})
+        rig["children"].insert(pos, len(j["nodes"]) - 1)
+        pos += 1
+    log(f"gear: {total} triangles ({total // 3} a man)")
     g.write(OUT)
     log(f"wrote {OUT} ({os.path.getsize(OUT)} bytes)")
     return info

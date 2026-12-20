@@ -287,10 +287,11 @@ function pca(points: V3[]): { c: V3; axis: V3 } {
 }
 
 /** The distal end of a forearm part: where its hand closes. */
-export function handPoint(rig: Rig, verts: RestVertex[], forearm: Node): V3 {
+export function handPoint(rig: Rig, verts: RestVertex[], forearm: Node, ignoreSling = false): V3 {
   const elbow = rig.restWorld.get(forearm)!.t;
-  // The rifle's sling (`webbing`, bound to the rifle's joint until the weapon bone takes it, GH-2690) is the rifle's, not the hand's.
-  const own = verts.filter((v) => v.joint === forearm && v.role !== 'weapon' && v.role !== 'metal' && v.role !== 'webbing');
+  // The rifle's sling (`webbing`, bound to the rifle's joint until the weapon bone takes it, GH-2690) is the rifle's, not the hand's:
+  // only for a team that carries one (`MotionTeam.sling`), because `kit.py`'s gloves are `webbing` on the forearm and ARE the hand.
+  const own = verts.filter((v) => v.joint === forearm && v.role !== 'weapon' && v.role !== 'metal' && !(ignoreSling && v.role === 'webbing'));
   if (own.length < 8) throw new Error(`motion: ${forearm.getName()} carries ${own.length} vertices, no hand to place`);
   const d = own.map((v) => len(sub(v.p, elbow)));
   const cut = [...d].sort((a, b) => a - b)[Math.floor(d.length * 0.9)];
@@ -300,7 +301,7 @@ export function handPoint(rig: Rig, verts: RestVertex[], forearm: Node): V3 {
   return add(elbow, scale(dir, Math.min(0.38, len(sub(fc, elbow)) * 0.85)));
 }
 
-export function describeHold(rig: Rig, verts: RestVertex[], prefix: string, kind: WeaponKind): HoldFigure {
+export function describeHold(rig: Rig, verts: RestVertex[], prefix: string, kind: WeaponKind, ignoreSling = false): HoldFigure {
   // A Spike rides whichever forearm the importer bound it to (GH-1847: `forearm_L`, the anatomical right, since the
   // lead's ruling of 28 Nov); every other weapon rides `forearm_R`.
   const weaponOn = (side: 'L' | 'R'): V3[] =>
@@ -343,8 +344,8 @@ export function describeHold(rig: Rig, verts: RestVertex[], prefix: string, kind
       ...(rlHands(rig)?.source === 'meshy' && rlHands(rig)?.support_inset ? { supportInset: rlHands(rig)!.support_inset } : {}),
     };
   }
-  const handShoot = handPoint(rig, verts, rig.node(`${prefix}_forearm_${shootSide}`));
-  const handSupport = handPoint(rig, verts, rig.node(`${prefix}_forearm_${support}`));
+  const handShoot = handPoint(rig, verts, rig.node(`${prefix}_forearm_${shootSide}`), ignoreSling);
+  const handSupport = handPoint(rig, verts, rig.node(`${prefix}_forearm_${support}`), ignoreSling);
   return {
     prefix,
     kind,
