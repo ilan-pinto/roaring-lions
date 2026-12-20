@@ -163,3 +163,14 @@ today: 4.3-4.9 MiB.
 2. B's golden hash should NOT move: nothing in the shipped suites reaches the budget. Is "byte-identical, with a new
    pin for a budget-filling world" acceptable in place of "the golden hash moved in the same commit"?
 3. The budget value: 262,144 cells (64 fields at 64x64, 113 at 48x48). It is a tuning constant in `tuning.ts`.
+
+## As built (GH-2779)
+
+The manager chose B. The as-built record is "The field-build budget" in `sim-and-orders.md`. Two things differ from the
+note above:
+
+- **The budget is per side.** The sim-guard review measured the shared budget reached in versus rooms on the four big maps
+  (80x80 and 96x96), and the deferred units were always the side whose command applied second, which is seat order in a room.
+  The manager's ruling: half of the 262,144 cells per side, keyed by side, with one FIFO per side. So "no shipped world
+  reaches the budget" above holds for missions, balance and playtest, but not for those versus rooms.
+- **A march anchors on checkpoint 1**, not on the click: its members' goals are checkpoint 1's slots.
