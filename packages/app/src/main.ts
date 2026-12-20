@@ -3243,17 +3243,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       }
     );
   };
-  // The wreck half of every building this map stands, started after the
-  // first frame. Failing is survivable in the strongest sense available
-  // here: the type simply keeps the procedural wreck `updateStructures`
-  // is already drawing for it, so the warning is the whole cost.
-  const wreckMeshLoader = (structureId: string): void => {
+  // The wreck half of a building type this map stands, started by the
+  // renderer at the first hit on the type (GH-2190). Failing is survivable in
+  // the strongest sense available here: the type simply keeps the procedural
+  // wreck `updateStructures` draws when it has no template, so the warning is
+  // the whole cost. Resolves when the load has landed or failed, never
+  // rejects: the renderer waits on it to release a building held standing.
+  const wreckMeshLoader = (structureId: string): Promise<void> => {
     const files = BUILDING_MESHES[structureId];
-    // The longest-latency load in the boot -- 9.6 MiB of collapsed masonry
-    // that nobody is waiting for -- and therefore the one most likely to
-    // land after a leave.
-    if (disposed || !files) return;
-    three.loadBuildingWreckMesh(structureId, meshUrl(files.wreck)).catch((err: unknown) => {
+    // The longest-latency load in the level -- 9.6 MiB of collapsed masonry
+    // across a map's types -- and therefore the one most likely to land after
+    // a leave.
+    if (disposed || !files) return Promise.resolve();
+    return three.loadBuildingWreckMesh(structureId, meshUrl(files.wreck)).catch((err: unknown) => {
       if (disposed) return;
       console.warn(`[lions] building wreck mesh FAILED for ${structureId}:`, err);
       failedMesh.push(`${structureId}_wreck`);
@@ -3751,22 +3753,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     }
   }
 
-  // The art the game may still need but nobody is waiting for -- a mesh
-  // vehicle's wreck sprite, a deferred buildable's billboard fallback, and
-  // every BUILDING WRECK mesh -- starts two frames after deploy, so the first
-  // picture the player sees is not competing with 40 PNG decodes and 9.6 MiB
-  // of collapsed masonry. Deliberately after `loading.done()`, not between the
-  // two waits like the deferred unit meshes: a briefing is read for seconds
-  // and a wreck is minutes away, so nothing is lost by waiting.
-  //
-  // It fails soft and cannot draw a hole: a wreck mesh that is still in
-  // flight leaves `buildingMeshWreckTemplates` without the type,
-  // which is exactly the state in which `updateStructures` keeps drawing the
-  // procedural wreck -- see `loadBuildingWreckMesh`'s own doc comment.
+  // The art the game may still need but nobody is waiting for starts two
+  // frames after deploy, so the first picture the player sees is not
+  // competing with it. Deliberately after `loading.done()`, not between the
+  // two waits like the deferred unit meshes: a briefing is read for seconds,
+  // so nothing is lost by waiting.
   const afterFirstFrame: Array<() => void> = [];
-  afterFirstFrame.push(() => {
-    for (const id of meshPlan.buildings) wreckMeshLoader(id);
-  });
+  // GH-2190 (the lead's ruling, 20 Dec): the wreck meshes no longer load here. Each type's loads at the first hit on it (or its
+  // first death, for a building killed from untouched), and a dead building keeps its standing clone under the cloud until it
+  // lands. A type nobody hits never loads its wreck, which is the memory this saves. Handed over at once: a hit can come on the
+  // first tick.
+  three.deferBuildingWreckMeshes(meshPlan.buildings, wreckMeshLoader);
   // GH-748: the fire-support aircraft -- the Peten gunship over a barrage and
   // the strike jet over an air strike. Not units, so not in the roster plan.
   // 1.8 MiB together, fetched on every boot (the sandbox included, which
@@ -7892,6 +7889,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       /** GH-1741: resolves `true` once the insignia's distance field has replaced its placeholder, `false` if its load failed
        *  (`Renderer.insigniaReady`). The golden-baseline capture awaits it before it settles; nothing at boot does. */
       insigniaReady: () => renderer.insigniaReady(),
+      /** GH-2190: every building wreck loaded (`Renderer.wrecksReady`); the golden-baseline capture awaits it beside the insignia. */
+      wrecksReady: () => renderer.wrecksReady(),
 
       /** E6 (GH-274) chunk C: what the beam batch was handed last frame for laser carrier `id`'s weapon
        *  `slot` (look numbers and both ends), or null - read off the batch's inputs (`Renderer.beamDrawn`),

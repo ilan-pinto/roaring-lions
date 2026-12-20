@@ -309,6 +309,74 @@ describe('a held building: its geometry is put back in place after a lost graphi
   }, 60_000);
 });
 
+describe('a wreck loaded at the first hit (GH-2190) survives a lost graphics context, loaded or not', () => {
+  /** `hall` with its wreck deferred to the first hit, as `main.ts` hands it over. */
+  async function deferredWorld(): Promise<{ r: ThreeRenderer; p: Priv; s: number; sim: Sim }> {
+    const { r, p, s } = world();
+    await r.loadBuildingMesh('hall', 'hall.glb', null);
+    r.deferBuildingWreckMeshes(['hall'], (id) => r.loadBuildingWreckMesh(id, `${id}_wreck.glb`));
+    r.frame(1, 16);
+    return { r, p, s, sim: (r as unknown as { sim: Sim }).sim };
+  }
+  const wreckGeometries = (p: Priv): readonly THREE.BufferGeometry[] =>
+    (p.heldBuildingGeometry.get('hall:wreck') as { geometries: readonly THREE.BufferGeometry[] }).geometries;
+  const hit = (sim: Sim, p: Priv, s: number): void => {
+    sim.structures.hp[s] = sim.structures.maxHp[s] - 1;
+    (p as unknown as { refreshBuildingDamage(s: number): void }).refreshBuildingDamage(s);
+  };
+
+  it('a wreck that had not loaded when the context came back loads after it, is filed, draws whole, and is put back at a second loss', async () => {
+    // Red if a wreck that lands after a restore is not filed for the hold (`loadBuildingWreckMesh` without `holdBuildingTemplate`):
+    // its arrays go at the first collapse, and the next restore has nothing to put back.
+    const { r, p, s, sim } = await deferredWorld();
+    firstUpload((p.heldBuildingGeometry.get('hall:standing') as { geometries: readonly THREE.BufferGeometry[] }).geometries);
+    expect(p.heldBuildingGeometry.has('hall:wreck')).toBe(false);
+    dom.fire('webglcontextlost');
+    dom.fire('webglcontextrestored');
+    await settled(p);
+    hit(sim, p, s);
+    await expect(r.wrecksReady()).resolves.toBe(true);
+    const wreck = wreckGeometries(p);
+    expect(wreck.length).toBeGreaterThan(0);
+    const reference = wreck.map((g) => backingsOf(g).map((b) => Array.from(b.array as unknown as ArrayLike<number>)));
+    // The building falls: its wreck stands up and draws with every array it needs.
+    sim.structures.alive[s] = 0;
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(stub.bad).toBe(0);
+    firstUpload(wreck);
+    expect(wreck.every((g) => backingsOf(g).every((b) => isReleased(b)))).toBe(true);
+    dom.fire('webglcontextlost');
+    dom.fire('webglcontextrestored');
+    await settled(p);
+    expect(wreck.map((g) => backingsOf(g).map((b) => Array.from(b.array as unknown as ArrayLike<number>)))).toEqual(reference);
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(stub.bad).toBe(0);
+    r.dispose();
+  }, 60_000);
+
+  it('a wreck that had loaded (at a hit) before the context was lost is put back in place, byte for byte', async () => {
+    // Red without `restoreBuildingGeometry` reaching the wreck filed by the deferred load (it returns with null arrays).
+    const { r, p, s, sim } = await deferredWorld();
+    hit(sim, p, s);
+    await expect(r.wrecksReady()).resolves.toBe(true);
+    const wreck = wreckGeometries(p);
+    const reference = wreck.map((g) => backingsOf(g).map((b) => Array.from(b.array as unknown as ArrayLike<number>)));
+    firstUpload(wreck);
+    dom.fire('webglcontextlost');
+    dom.fire('webglcontextrestored');
+    await settled(p);
+    expect(wreckGeometries(p)).toBe(wreck);
+    expect(wreck.map((g) => backingsOf(g).map((b) => Array.from(b.array as unknown as ArrayLike<number>)))).toEqual(reference);
+    sim.structures.alive[s] = 0;
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(stub.bad).toBe(0);
+    r.dispose();
+  }, 60_000);
+});
+
 describe('a type whose restore was given up draws nothing, wherever its geometry is held', () => {
   it('an instanced set that grows after the give-up draws no geometry with missing arrays', async () => {
     // Red if the give-up only swaps the meshes standing today: the set that grows builds a NEW InstancedMesh on the dead geometry

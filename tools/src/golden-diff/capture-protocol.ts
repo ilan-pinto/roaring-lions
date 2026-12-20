@@ -1237,6 +1237,35 @@ export function insigniaReadyRefusal(ready: boolean | null): string | null {
   );
 }
 
+/** How long the capture waits for the building wrecks before it refuses. A map's wreck GLBs are a few MiB from the page's own
+ *  origin, decoded once; a healthy load lands in seconds even on SwiftShader, so this is a bound on a hang, never a tuned band. */
+export const WRECKS_READY_TIMEOUT_MS = 30_000;
+
+/** GH-2190: a building type's wreck now loads at the first hit on the type, so whether a building that falls during the settle
+ *  draws its wreck or stands held under its cloud would be a race. Run BEFORE `BOOT_SETTLE_SCRIPT`, beside the insignia wait: it
+ *  reads `__lions.wrecksReady()` (true: every wreck loaded and decoded; false: one failed) and races it against a timer. Returns
+ *  `{ ready: true | false | null }`, null meaning the timer won. The timer is cleared so the page holds nothing open. */
+export const WRECKS_READY_SCRIPT = `(async () => {
+  let timer;
+  const timeout = new Promise(function (res) { timer = setTimeout(function () { res(null); }, ${WRECKS_READY_TIMEOUT_MS}); });
+  const ready = await Promise.race([window.__lions.wrecksReady(), timeout]);
+  clearTimeout(timer);
+  return JSON.stringify({ ready: ready });
+})()`;
+
+/** Why a capture whose wreck wait returned `ready` must not be photographed, or null when it may. A hang and a failed load both
+ *  refuse, naming the wrecks: never a capture whose collapsed buildings depend on when a file landed. */
+export function wrecksReadyRefusal(ready: boolean | null): string | null {
+  if (ready === true) return null;
+  if (ready === false) {
+    return 'a building wreck mesh failed to load or decode: a building that falls in the settle would be captured without it';
+  }
+  return (
+    `the building wreck meshes were not loaded after ${WRECKS_READY_TIMEOUT_MS} ms: ` +
+    'a building that falls in the settle could be captured standing or as its wreck, so the capture is refused'
+  );
+}
+
 /** Why a capture whose sim reached `tick` before its capture step must not be
  *  photographed, or null when it may: the boot freeze held only if the sim
  *  stands exactly where the settle stepped it. */

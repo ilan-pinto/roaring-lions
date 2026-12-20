@@ -38,7 +38,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { firstLightPlan } from '../backtest/plans/beit_sahwan';
 import { devServerStopper, ensureDevServer, readUnmaskedRenderer } from '../golden-diff/browser';
-import { BOOT_FREEZE_INIT_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal } from '../golden-diff/capture-protocol';
+import { BOOT_FREEZE_INIT_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal, WRECKS_READY_SCRIPT, wrecksReadyRefusal } from '../golden-diff/capture-protocol';
 import { dismissDeployGate } from '../golden-diff/capture-guard';
 import { gpuLaunchArgs } from '../ui-review/gpu';
 import { musicOffInitScript, SILENT_AUDIO } from '../ui-review/music-off';
@@ -274,6 +274,10 @@ async function boot(browser: Browser, label: string): Promise<Booted> {
   const insignia = JSON.parse((await page.evaluate(INSIGNIA_READY_SCRIPT)) as string) as { ready: boolean | null };
   const ir = insigniaReadyRefusal(insignia.ready);
   if (ir !== null) throw new Error(ir);
+  // GH-2190: the building wrecks load at a type's first hit now; a key-art frame of a collapse waits for all of them first.
+  const wrecks = JSON.parse((await page.evaluate(WRECKS_READY_SCRIPT)) as string) as { ready: boolean | null };
+  const wr = wrecksReadyRefusal(wrecks.ready);
+  if (wr !== null) throw new Error(wr);
   // The boot tail (the mission's own unit meshes, the deferred buildables and wrecks) lands while the loop is frozen.
   await page.waitForTimeout(8000);
   await page.evaluate(PAGE_KIT);
