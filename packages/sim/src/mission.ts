@@ -46,6 +46,7 @@ import {
   INTEL_PER_RISE,
   MAX_LINE_QUEUE,
   MAX_PRODUCTION_LINES,
+  MAX_RUN_TILES,
   WOUND_ADMITTED,
   WOUND_DOWN,
   WOUND_GONE,
@@ -793,6 +794,9 @@ interface WorksCharge {
   structType: number;
   x: number;
   y: number;
+  /** The whole charge. For a run (GH-73 B1) that is `len` times the per-tile price, so a tile's share is an exact division
+   *  by the run's length, which the sim's site table and its run events carry: the record keeps no shape of its own, so
+   *  the runtime snapshot's table, and every shipped mission's runtime schema digest, are unchanged. */
   logistics: number;
   intel: number;
 }
@@ -1810,6 +1814,10 @@ export class MissionRuntime {
     }
     this.lines[side].push({ side, anchor: s, queue: [], current: null, ticksLeft: 0, rally: null });
     anchors.push(s);
+    // GH-73 (B1): the new line's exit is a seal anchor from now on (design §2.3). The sim keeps the anchor table as state,
+    // so a snapshot restore carries it and `restoreAppendedLines` need not register it again.
+    const [ex, ey] = this.sim.structureExit(s);
+    this.sim.addSealAnchor(ex >> 16, ey >> 16);
     return true;
   }
 
@@ -2152,7 +2160,7 @@ export class MissionRuntime {
         // No side parameter on these three: each acts for side 0, so side 0 alone may send them.
         case 'support': ok = side === 0 && this.requestSupport(c.support, c.x, c.y); break;
         // Field works run for side 0, and for side 1 only in a works-only runtime (versus field works, `ctx.worksOnly`).
-        case 'raiseWorks': ok = (side === 0 || this.worksBothSides) && this.requestConstruct(c.works, c.x, c.y, c.ids.length > 0 ? c.ids : undefined, side); break;
+        case 'raiseWorks': ok = (side === 0 || this.worksBothSides) && this.requestConstruct(c.works, c.x, c.y, c.ids.length > 0 ? c.ids : undefined, side, c.dir, c.len); break;
         case 'cancelWorks': ok = (side === 0 || this.worksBothSides) && this.requestCancelWorks(c.site, side); break;
         default: { const unreachable: never = c; return unreachable; }
       }
@@ -2322,10 +2330,13 @@ export class MissionRuntime {
 
   /** The live site of `side` raising this type at exactly this origin, or -1: a request naming it
    *  JOINS that site (the sim's rule), so it is neither charged nor counted. */
-  private liveSiteAt(structType: number, tx: number, ty: number, side: 0 | 1 = 0): number {
+  private liveSiteAt(structType: number, tx: number, ty: number, side: 0 | 1 = 0, dir = 0, len = 1): number {
     const w = this.sim.works;
+    // GH-73 (B1): a run joins only a run of the same direction and length, as the sim's join does.
+    const run = this.sim.structureTypes[structType].buildable?.run === true;
     for (let k = 0; k < w.alive.length; k++) {
-      if (w.alive[k] === 1 && w.side[k] === side && w.type[k] === structType && w.x[k] === tx && w.y[k] === ty) return k;
+      if (w.alive[k] === 1 && w.side[k] === side && w.type[k] === structType && w.x[k] === tx && w.y[k] === ty &&
+          (!run || (w.dir[k] === dir && w.len[k] === len))) return k;
     }
     return -1;
   }
@@ -2393,33 +2404,61 @@ export class MissionRuntime {
    * the type and origin of a live site of its own joins it: no count, no price, no placement
    * (that site's own footprint would read `overlap`).
    */
-  constructReason(typeId: string, tx?: number, ty?: number, builders?: readonly number[], side: 0 | 1 = 0): WorksRefusal | null {
-    return this.worksReason(typeId, tx, ty, builders, side);
+  constructReason(typeId: string, tx?: number, ty?: number, builders?: readonly number[], side: 0 | 1 = 0, dir?: number, len?: number): WorksRefusal | null {
+    return this.worksReason(typeId, tx, ty, builders, side, dir, len);
   }
 
-  private worksReason(typeId: string, tx: number | undefined, ty: number | undefined, passed: readonly number[] | undefined, side: 0 | 1 = 0): WorksRefusal | null {
+  /** GH-73 (B1): the shape a request asks for, normalised: a run type's `dir` and `len` (absent: 0 and 1), or null when the
+   *  request names a shape its type cannot take (a footprint work with either, or a run out of range). */
+  private runShape(structType: number, dir: number | undefined, len: number | undefined): { dir: number; len: number } | null {
+    const b = this.sim.structureTypes[structType].buildable;
+    if (b === null || !b.run) return dir === undefined && len === undefined ? { dir: 0, len: 1 } : null;
+    const d = dir ?? 0;
+    const n = len ?? 1;
+    if (!Number.isInteger(d) || d < 0 || d > 3 || !Number.isInteger(n) || n < 1 || n > MAX_RUN_TILES) return null;
+    return { dir: d, len: n };
+  }
+
+  private worksReason(
+    typeId: string,
+    tx: number | undefined,
+    ty: number | undefined,
+    passed: readonly number[] | undefined,
+    side: 0 | 1 = 0,
+    dir?: number,
+    len?: number
+  ): WorksRefusal | null {
     // Side 1 raises only in a works-only runtime (versus field works): everywhere else it has no list at all.
     if (side === 1 && !this.worksBothSides) return 'not_listed';
     const i = this.worksIndex(typeId);
     if (i < 0) return 'not_listed';
     const entry = this.works()[i];
+    // GH-73 (B1): a shape the type cannot be laid in is not on the list in that shape.
+    const shape = this.runShape(entry.structType, dir, len);
+    if (shape === null) return 'not_listed';
+    const run = this.sim.structureTypes[entry.structType].buildable?.run === true;
     const offer = this.offerOf(i, side);
     const placed = tx !== undefined && ty !== undefined;
-    const join = placed && this.liveSiteAt(entry.structType, tx, ty, side) >= 0;
+    const join = placed && this.liveSiteAt(entry.structType, tx, ty, side, shape.dir, shape.len) >= 0;
     if (!join) {
-      if (offer.left < 1) return 'none_left';
+      // A run of `len` tiles takes `len` of the offer's tiles and costs `len` times its price (design §4).
+      if (offer.left < shape.len) return 'none_left';
       if (this.sim.structureTypes[entry.structType].production !== null && this.lineSlotsLeft(side) < 1) return 'no_line_slot';
       const b = this.sim.structureTypes[entry.structType].buildable;
       const gate = b === null ? undefined : worksUnlock(b.unlock);
       const locked = unlockReason(gate, this.ctx.ledger);
       if (locked !== null) return 'locked';
       // Intel is side 0's alone (`spend`): side 1 has none, so a work that asks for any is out of its reach.
-      const intelShort = side === 0 ? this.intelValue < offer.intel : offer.intel > 0;
-      if (this.purse[side] < offer.logistics * PURSE_UNITS || intelShort) return 'unaffordable';
+      const intelShort = side === 0 ? this.intelValue < offer.intel * shape.len : offer.intel > 0;
+      if (this.purse[side] < offer.logistics * shape.len * PURSE_UNITS || intelShort) return 'unaffordable';
     }
     if (this.chooseBuilders(entry, tx, ty, passed, side).length === 0) return 'needs_engineers';
     if (placed && !join && this.worksBothSides && this.otherSidePending(entry.structType, tx, ty, side)) return 'overlap';
-    if (placed && !join) return this.sim.placementReason(entry.structType, tx, ty, side);
+    if (placed && !join) {
+      return run
+        ? this.sim.placementReason(entry.structType, tx, ty, side, shape.dir, shape.len)
+        : this.sim.placementReason(entry.structType, tx, ty, side);
+    }
     return null;
   }
 
@@ -2444,22 +2483,32 @@ export class MissionRuntime {
    * (`constructQueued` / `constructRefused`) settles it in `step`. A join of a live site
    * charges nothing. Refusal changes nothing.
    */
-  requestConstruct(typeId: string, tx: number, ty: number, builders?: readonly number[], side: 0 | 1 = 0): boolean {
+  requestConstruct(typeId: string, tx: number, ty: number, builders?: readonly number[], side: 0 | 1 = 0, dir?: number, len?: number): boolean {
     if (this.ended) return false;
-    if (this.worksReason(typeId, tx, ty, builders, side) !== null) return false;
+    if (this.worksReason(typeId, tx, ty, builders, side, dir, len) !== null) return false;
     const i = this.worksIndex(typeId);
     if (i < 0) return false;
     const entry = this.works()[i];
+    const shape = this.runShape(entry.structType, dir, len);
+    if (shape === null) return false;
+    const run = this.sim.structureTypes[entry.structType].buildable?.run === true;
     const offer = this.offerOf(i, side);
     const ids = this.chooseBuilders(entry, tx, ty, builders, side);
     if (ids.length === 0) return false;
-    if (this.liveSiteAt(entry.structType, tx, ty, side) < 0) {
-      this.purse[side] -= offer.logistics * PURSE_UNITS;
-      if (side === 0) this.intelValue -= offer.intel;
-      offer.left--;
-      this.pendingOf(side).push({ typeId, structType: entry.structType, x: tx, y: ty, logistics: offer.logistics, intel: side === 0 ? offer.intel : 0 });
+    if (this.liveSiteAt(entry.structType, tx, ty, side, shape.dir, shape.len) < 0) {
+      // GH-73 (B1): a run is charged at request for every tile (design §4), and takes as many of the offer's tiles.
+      const logistics = offer.logistics * shape.len;
+      const intel = side === 0 ? offer.intel * shape.len : 0;
+      this.purse[side] -= logistics * PURSE_UNITS;
+      if (side === 0) this.intelValue -= intel;
+      offer.left -= shape.len;
+      this.pendingOf(side).push({ typeId, structType: entry.structType, x: tx, y: ty, logistics, intel });
     }
-    this.sim.queueCommand({ kind: 'construct', ids, structType: entry.structType, x: tx, y: ty });
+    this.sim.queueCommand(
+      run
+        ? { kind: 'construct', ids, structType: entry.structType, x: tx, y: ty, dir: shape.dir, len: shape.len }
+        : { kind: 'construct', ids, structType: entry.structType, x: tx, y: ty }
+    );
     return true;
   }
 
@@ -2467,22 +2516,38 @@ export class MissionRuntime {
    *  covers tile (tx, ty): its site row, type name and what it cost. Null if none. Read-only; the
    *  app uses it so an unstaked site can be selected and cancelled. */
   unstakedWorksAt(tx: number, ty: number, side: 0 | 1 = 0): { site: number; name: string; logistics: number } | null {
+    const w = this.sim.works;
     for (const [site, c] of this.sitesOf(side)) {
       const b = this.sim.structureTypes[c.structType].buildable;
-      if (b === null || tx < c.x || ty < c.y || tx >= c.x + b.fw || ty >= c.y + b.fh) continue;
+      if (b === null) continue;
+      if (b.run) {
+        // GH-73 (B1): a run's unstaked tiles, from the cursor on (past it once the cursor tile is staked).
+        const dir = w.dir[site];
+        const dx = dir === 0 ? 1 : dir === 2 ? -1 : 0;
+        const dy = dir === 1 ? 1 : dir === 3 ? -1 : 0;
+        const k = dx !== 0 ? (ty === c.y ? (tx - c.x) * dx : -1) : tx === c.x ? (ty - c.y) * dy : -1;
+        const first = w.cursor[site] + (w.structure[site] >= 0 ? 1 : 0);
+        if (k < first || k >= w.len[site]) continue;
+      } else if (tx < c.x || ty < c.y || tx >= c.x + b.fw || ty >= c.y + b.fh) {
+        continue;
+      }
       const u = this.unstakedWorksAtSite(site, side);
       if (u !== null) return u;
     }
     return null;
   }
 
-  /** The same record by site row; null once the site is staked, gone, or not `side`'s. */
+  /** The same record by site row; null once the site is staked, gone, or not `side`'s. A run (GH-73 B1) answers while it has
+   *  an unstaked tile, with `logistics` the price of its unstaked tiles: what a cancel now gives back for them. */
   unstakedWorksAtSite(site: number, side: 0 | 1 = 0): { site: number; name: string; logistics: number } | null {
     const w = this.sim.works;
     const c = this.sitesOf(side).get(site);
-    if (c === undefined || w.alive[site] === 0 || w.side[site] !== side || w.structure[site] >= 0) return null;
+    if (c === undefined || w.alive[site] === 0 || w.side[site] !== side) return null;
+    const len = w.len[site];
+    const unstaked = len - w.cursor[site] - (w.structure[site] >= 0 ? 1 : 0);
+    if (unstaked < 1) return null;
     const entry = this.worksEntry(c.typeId);
-    return { site, name: entry === null ? c.typeId : entry.offer.name, logistics: c.logistics };
+    return { site, name: entry === null ? c.typeId : entry.offer.name, logistics: (c.logistics / len) * unstaked };
   }
 
   /** What the runtime knows of a field work the player raised, by its structure row: its type,
@@ -2522,19 +2587,20 @@ export class MissionRuntime {
     return site >= 0 && site < w.alive.length && w.alive[site] !== 0 && w.side[site] === side;
   }
 
-  /** Give a charge back to `side`: whole logistics `refundLogistics` to its purse, `intel` to intel (side 0's alone), and the
-   *  count when `count`. */
-  private returnWorks(c: WorksCharge, refundLogistics: number, refundIntel: number, count: boolean, side: 0 | 1 = 0): void {
+  /** Give a charge back to `side`: whole logistics `refundLogistics` to its purse, `intel` to intel (side 0's alone), and
+   *  `count` of the offer's count (a run's tiles, GH-73 B1; 1 or 0 for a footprint work), never past its maximum. */
+  private returnWorks(c: WorksCharge, refundLogistics: number, refundIntel: number, count: number, side: 0 | 1 = 0): void {
     this.purse[side] += refundLogistics * PURSE_UNITS;
     if (side === 0) this.intelValue += refundIntel;
-    if (!count) return;
+    if (count < 1) return;
     const i = this.worksIndex(c.typeId);
     if (i < 0) return;
     const offer = this.offerOf(i, side);
-    if (offer.left < offer.max) offer.left++;
+    offer.left = offer.left + count > offer.max ? offer.max : offer.left + count;
   }
 
-  /** The oldest pending charge of `side` for this request's type and origin, removed from the list. */
+  /** The oldest pending charge of `side` for this request's type and origin, removed from the list. Oldest first is exact for
+   *  two runs from one origin too (GH-73 B1): the sim answers its commands in the order they were queued. */
   private takePending(structType: number, x: number, y: number, side: 0 | 1 = 0): WorksCharge | null {
     const pending = this.pendingOf(side);
     for (let i = 0; i < pending.length; i++) {
@@ -2561,8 +2627,8 @@ export class MissionRuntime {
         const charge = this.takePending(e.structType, e.x, e.y, side);
         if (e.joined) {
           // Two requests for one new site in one tick: the second was charged before the
-          // first had opened it. It joined, so it pays nothing.
-          if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, true, side);
+          // first had opened it. It joined, so it pays nothing (a run gives back each of its tiles' counts).
+          if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, e.len ?? 1, side);
           continue;
         }
         if (this.sim.works.side[e.site] !== side) continue;
@@ -2578,7 +2644,7 @@ export class MissionRuntime {
           charge = this.takePending(e.structType, e.x, e.y, 1);
           if (charge !== null) side = 1;
         }
-        if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, true, side);
+        if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, e.len ?? 1, side);
         out.push({ kind: 'works', tick, phase: 'refused', typeId, site: -1, builder: -1, refund: charge === null ? 0 : charge.logistics, reason: e.reason, ...(both ? { side } : {}) });
       } else if (e.kind === 'constructStaked') {
         const c = this.worksSites.get(e.site) ?? (both ? this.worksSites1.get(e.site) : undefined);
@@ -2607,15 +2673,46 @@ export class MissionRuntime {
         // Whole units back for what is left unbuilt, truncated: (cost x (ONE - progress)) >> 16.
         const logistics = worksRefund(c.logistics, e.progress);
         const intel = worksRefund(c.intel, e.progress);
-        this.returnWorks(c, logistics, intel, true, side);
+        this.returnWorks(c, logistics, intel, 1, side);
         out.push({ kind: 'works', tick, phase: 'cancelled', typeId: c.typeId, site: e.site, builder: -1, refund: logistics, ...(both ? { side } : {}) });
+      } else if (e.kind === 'constructTileComplete') {
+        // GH-73 (B1): one tile of a run is done; the run's charge stays until `runEnded`.
+        const known = this.worksStructures.get(e.structure);
+        if (known !== undefined) known.done = true;
+      } else if (e.kind === 'runEnded') {
+        // GH-73 (B1), design §4: settle a run. Its unstaked tiles come back in full; on a cancel, the cursor tile the sim took
+        // down comes back for its unbuilt fraction, and its count with it. A wrecked tile and every finished one are spent.
+        const side = this.siteOwner(e.site);
+        if (side === -1) continue;
+        const sites = this.sitesOf(side);
+        const c = sites.get(e.site);
+        if (c === undefined) continue;
+        sites.delete(e.site);
+        const perL = c.logistics / e.len;
+        const perI = c.intel / e.len;
+        const removed = e.reason === 'cancelled' && e.structure >= 0;
+        if (removed) this.worksStructures.delete(e.structure);
+        const logistics = perL * e.unstaked + (removed ? worksRefund(perL, e.progress) : 0);
+        const intel = perI * e.unstaked + (removed ? worksRefund(perI, e.progress) : 0);
+        this.returnWorks(c, logistics, intel, e.unstaked + (removed ? 1 : 0), side);
+        const sideTag = both ? { side } : {};
+        if (e.reason === 'complete') {
+          out.push({ kind: 'works', tick, phase: 'complete', typeId: c.typeId, site: e.site, builder: -1, refund: 0, ...sideTag });
+        } else if (e.reason === 'cancelled') {
+          out.push({ kind: 'works', tick, phase: 'cancelled', typeId: c.typeId, site: e.site, builder: -1, refund: logistics, ...sideTag });
+        } else if (e.reason === 'sealed') {
+          out.push({ kind: 'works', tick, phase: 'refused', typeId: c.typeId, site: e.site, builder: -1, refund: logistics, reason: 'seals_passage', ...sideTag });
+        }
+        // 'wrecked': the tile's `structureDestroyed` has already said `destroyed`; the refund is silent.
       } else if (e.kind === 'structureDestroyed') {
         const w = this.worksStructures.get(e.structure);
         if (w === undefined) continue;
         this.worksStructures.delete(e.structure);
         const side = both && this.sim.structures.owner[e.structure] === 1 ? 1 : 0;
-        // A wreck mid-build frees the row in the sim; the runtime forgets its payment with it.
-        if (!w.done) this.sitesOf(side).delete(w.site);
+        // A wreck mid-build frees the row in the sim; the runtime forgets its payment with it. A run's charge is kept for its
+        // `runEnded` (GH-73 B1), which refunds the tiles never staked: deleting it here would lose them.
+        const wasRun = this.sim.structureTypes[this.sim.structures.typeIdx[e.structure]].buildable?.run === true;
+        if (!w.done && !wasRun) this.sitesOf(side).delete(w.site);
         out.push({ kind: 'works', tick, phase: 'destroyed', typeId: w.typeId, site: w.site, builder: -1, refund: 0, ...(both ? { side } : {}) });
       }
     }
@@ -3031,6 +3128,7 @@ export class MissionRuntime {
     }
     // A works-only room's list is built at start, not on the dock's first read: `economyHash` folds both sides' counts.
     if (this.ctx.worksOnly === true) this.works();
+    this.registerSealAnchors();
     // High ground (D4): read once, from the map with the mission's own buildings
     // standing. A flat map has no rise and the per-tick pass never runs. The
     // table is built ONCE, here: a structure that collapses later is deliberately
@@ -3953,6 +4051,47 @@ export class MissionRuntime {
     const st = this.sim.state;
     const pts: [Fx, Fx][] = ids.map((id) => [st.posX[id], st.posY[id]]);
     return startFrontDerivations(this.mission, this.ctx, this.sim.width, this.sim.height, pts).chosen;
+  }
+
+  /**
+   * GH-73 (B1), design §2.3: hand the sim the tiles a player run may not cut apart, once, at start: `player_start`, every
+   * wave entry's marker, `supply_entry`, each objective zone's centre tile and each production line's exit, in that order.
+   * A line a forward camp appends later adds its own (`appendLine`). The sim snaps each to open ground and folds the table
+   * into hash() only once a run is accepted, so registering it moves nothing in a world without one. A marker this
+   * mission names but the map lacks is reported where it is used, not here: it is skipped.
+   */
+  private registerSealAnchors(): void {
+    const tiles: [number, number][] = [];
+    const w = this.sim.width;
+    const h = this.sim.height;
+    // One anchor a tile: every unit entry of every wave names its `from` marker, so the same tile comes up many times.
+    const seen = new Set<number>();
+    const add = (x: number, y: number): void => {
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= w || y >= h || seen.has(y * w + x)) return;
+      seen.add(y * w + x);
+      tiles.push([x, y]);
+    };
+    const marker = (name: string | undefined): void => {
+      const m = name === undefined ? undefined : this.ctx.markers[name];
+      if (m !== undefined) add(m[0], m[1]);
+    };
+    const ps = this.mission.map.player_start;
+    if (ps !== undefined && ps.length >= 2) add(ps[0] | 0, ps[1] | 0);
+    for (const wave of this.mission.enemy?.waves ?? []) for (const u of wave.units) marker(u.from);
+    marker(this.mission.resources?.supply_entry);
+    for (const o of this.mission.objectives) {
+      const name = o.type === 'escort' ? o.zone : o.type === 'capture' || o.type === 'hold_for' || o.type === 'raze' || o.type === 'collapse' || o.type === 'evacuate_before' ? o.target : undefined;
+      const z = name === undefined ? undefined : this.ctx.zones[name];
+      if (z !== undefined) add(z[0] + ((z[2] - (z[2] % 2)) / 2), z[1] + ((z[3] - (z[3] % 2)) / 2));
+    }
+    for (const side of [0, 1] as const) {
+      for (const line of this.lines[side]) {
+        if (line.anchor < 0) continue;
+        const [ex, ey] = this.sim.structureExit(line.anchor);
+        add(ex >> 16, ey >> 16);
+      }
+    }
+    this.sim.setSealAnchors(tiles);
   }
 
   private markerPos(name: string): [Fx, Fx] {
