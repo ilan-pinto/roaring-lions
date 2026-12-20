@@ -1,7 +1,8 @@
 {
   "unit": "sarim_rifles",
+  "variant": "team",
   "source": "assets/meshes/sarim_rifles.glb",
-  "source_sha256": "82484fa5b5a3d6acab74483c8c73262397fc73046b3b001f2e786c633e17f5a3",
+  "source_sha256": "ce4aeecbfd97e71b56cb50523d4784bcc7f69739cd314fe802a005c08e595468",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -12,11 +13,11 @@
   "ndc_box": [
     0.06,
     0.94,
-    0.2093,
-    0.7907
+    0.1915,
+    0.8085
   ],
   "materials": {
-    "baked": 4,
-    "flat": 1
+    "baked": 6,
+    "flat": 0
   }
 }

@@ -3326,6 +3326,13 @@ const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; r
       'kit:radio_pack': ['demo_b_root'],
     },
   },
+  // GH-2690: the belt (pelvis), the two harness straps and yoke plate (spine) and the rifle's sling (the weapon bone), one
+  // `webbing` mesh. The belt, straps and yoke lie on the trunk the fall drops; the sling hangs under the rifle.
+  'sarim_rifles.glb': {
+    meshes: ['webbing'],
+    kitParts: [],
+    worn: { webbing: ['sar0_root', 'sar1_root', 'sar2_root'] },
+  },
   'inf_squad.glb': {
     meshes: [],
     kitParts: ['carrier', 'throat', 'yoke', 'radio_pouch', 'radio_panel', 'radio_pack', 'whip_short', 'whip_long'],
@@ -3397,6 +3404,14 @@ const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<
       'demo_b_root kit:radio_pack': -229.0,
       'demo_b_root kit:whip_long': -49.0,
     },
+  },
+  // GH-2690, read on this commit's bytes: the belt, straps and yoke are at or above the ground in every death clip; the only
+  // piece under it is the SLING, which rides the rifle on the weapon bone and so takes the rifle's own dip (GH-2680's
+  // `WEAPON_UNDER` reads the rifle at -145.6 / -153.5 / -128.7 in `fall` and -310.5 / -312.2 / -312.1 in `fallAlt`). Debt, not
+  // design: the day the fall clip keeps the rifle off the ground, these lines go with GH-2680's.
+  'sarim_rifles.glb': {
+    fall: { 'sar0_root webbing': -119.0, 'sar1_root webbing': -123.0, 'sar2_root webbing': -114.1 },
+    fallAlt: { 'sar0_root webbing': -147.2, 'sar1_root webbing': -148.3, 'sar2_root webbing': -148.9 },
   },
   'inf_squad.glb': {
     fall: {

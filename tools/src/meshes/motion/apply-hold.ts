@@ -81,6 +81,9 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
     rig = new Rig(doc);
     moved.push(rebind(rig, 'weapon', h.fromJoint, bone));
     if (moved[moved.length - 1] < 30) throw new Error(`${id}: ${h.prefix} rebound ${moved[moved.length - 1]} weapon vertices`);
+    // A sling the importer bound to the rifle's joint (`sarim_rifles`' `webbing`, GH-2690) travels with the rifle. A `webbing`
+    // vertex on any other joint is untouched, so a team with no sling rebinds nothing here.
+    rebind(rig, 'webbing', h.fromJoint, bone);
   }
   rig = new Rig(doc);
   const ctx: HoldContext[] = holds.map((h) => ({ hold: { ...h, fromJoint: rig.node(h.fromJoint.getName()), eyeJoint: rig.node(h.eyeJoint.getName()) }, weaponName: `${h.prefix}_weapon` }));

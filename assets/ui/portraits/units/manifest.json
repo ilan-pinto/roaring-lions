@@ -384,12 +384,12 @@
       "file": "sarim_rifles.png",
       "extent": [
         174,
-        116
+        124
       ],
       "lead": {
         "file": "lead/sarim_rifles.png",
         "extent": [
-          82,
+          98,
           174
         ]
       }

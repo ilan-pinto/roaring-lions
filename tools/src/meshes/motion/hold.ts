@@ -289,7 +289,8 @@ function pca(points: V3[]): { c: V3; axis: V3 } {
 /** The distal end of a forearm part: where its hand closes. */
 export function handPoint(rig: Rig, verts: RestVertex[], forearm: Node): V3 {
   const elbow = rig.restWorld.get(forearm)!.t;
-  const own = verts.filter((v) => v.joint === forearm && v.role !== 'weapon' && v.role !== 'metal');
+  // The rifle's sling (`webbing`, bound to the rifle's joint until the weapon bone takes it, GH-2690) is the rifle's, not the hand's.
+  const own = verts.filter((v) => v.joint === forearm && v.role !== 'weapon' && v.role !== 'metal' && v.role !== 'webbing');
   if (own.length < 8) throw new Error(`motion: ${forearm.getName()} carries ${own.length} vertices, no hand to place`);
   const d = own.map((v) => len(sub(v.p, elbow)));
   const cut = [...d].sort((a, b) => a - b)[Math.floor(d.length * 0.9)];
