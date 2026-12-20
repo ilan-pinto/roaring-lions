@@ -210,7 +210,9 @@ run's tiles instead. B1 lists and tests each one:
 | `pendingSiteAt` (`sim.ts:3925-3937`) | skips a site once it has a structure | must still count the run's **unstaked** tiles, or the rest of the run vanishes from the overlap check and the 2x2 seal after the first stake |
 | join | `applyConstruct` (`sim.ts:4039-4045`) and the runtime's `liveSiteAt` match type, origin and side | must also match `dir` and `len`; otherwise a second run from the same origin silently joins the first, uncharged |
 | `siteDistSq`, `onPad`, `siteApproachTile` | the footprint | the cursor tile |
-| `stepWorks` (`mission.ts`, the `structureComplete` branch) | settles the charge on the first `structureComplete` | must settle only at run end |
+| `stepWorks` (`mission.ts`), the `structureComplete` branch | settles the charge on the first `structureComplete` | must settle only at run end |
+| `stepWorks`, the `structureDestroyed` branch | deletes an unfinished work's charge (`if (!w.done) this.sitesOf(side).delete(w.site)`) | must keep a run's charge until `runEnded`, or the wreck branch deletes it first and the unstaked tiles are never refunded |
+| the runtime's `unstakedWorksAt`, `worksAt` (`mission.ts:2466-2505`) | the footprint and one structure a site | the run's unstaked tiles, and a run's tiles mapped back to its site |
 
 New events carry the run's state:
 - `constructTileComplete {site, structure, cursor}` replaces `structureComplete` for a run tile;
@@ -262,11 +264,16 @@ never cut it, and the mission stalls. **This design therefore replaces `seals_ok
 
 In a versus room they are both camps, and the flags where there are any.
 
-**They are fixed at load,** registered once by `Sim.setSealAnchors(tiles)`, except the production line exits. A forward camp
-appends a line mid-mission (`appendLine`; its anchor is already sim state in `appendedAnchors`), so the check reads line
-exits from the sim's own line table, never from the registered list. The registered list is folded into `hash()` as one
-digest word behind `runLive`. A harness or peer that registers different anchors then diverges loudly instead of silently.
-On restore it is rebuilt from the mission and checked against that word.
+**How the sim learns them.**
+- **At load:** the runtime registers them once with `Sim.setSealAnchors(tiles)`.
+- **Mid-mission:** the production lines and `appendedAnchors` are `MissionRuntime` state (`mission.ts:1221`, `:1230`), not the
+  sim's. So when a forward camp appends a line (`appendLine`), the runtime also calls a new `Sim.addSealAnchor(tile)`. On
+  restore it replays the same calls from its restored lines.
+- **Snapping:** an anchor on a tile that is blocked in a mask (an objective zone centred on a building) is snapped once, at
+  registration, to the nearest open tile of that mask by the existing `snapOpenTile` rule. One with no open tile is skipped
+  and counted.
+- **The hash:** the sim folds the anchor list into `hash()` as one digest word behind `runLive`. A harness or peer that
+  registers different anchors then diverges loudly instead of silently.
 
 **The test.**
 1. Label the anchors' components on the current mask: one flood per component still unlabelled, at most a few floods.
@@ -280,7 +287,7 @@ On restore it is rebuilt from the mission and checked against that word.
 | **Refuses** | The last route between anchors. A closed ring round `player_start`, a camp exit or an objective zone is refused. **A laager needs a gap**, as a real laager or FOB has its entrance. |
 | **Authored maps** | Not checked (the lead's GH-66 Q8). |
 | **2x2 works** | Keep the local foot rule. Once a run is live (`runLive`) they also take the vehicle anchor check, so a 2x2 dropped into the last gap of a berm line cannot close the vehicle map (GH-66 Q8). Before any run, nothing changes for them. |
-| **Protected zones** | A run tile inside a `roe.flagged_zones` zone (a clinic, a hall, a school) is refused `protected_zone` by the runtime's `worksReason`, from mission data both peers hold. This is GH-73's "not inside a no-fire zone". |
+| **Protected zones** | Any player work, run, post or 2x2, with a tile inside a `roe.flagged_zones` zone (a clinic, a hall, a school), is refused `protected_zone` by the runtime's `worksReason`, from mission data both peers hold. This is GH-73's "not inside a no-fire zone". It applies to 2x2 works only from the build that lands it (B3), and no shipped playtest plan places a work in a flagged zone. B3 checks that claim. |
 
 **Wire after GH-66 S4** becomes `wheeled` plus `foot_cost`. It then never seals foot ground and is checked on the vehicle
 mask alone, like the berm.
@@ -393,7 +400,7 @@ Everything below is integer or Q16.16, and no randomness is added. The only writ
 
 | State | Folded? | Gate |
 |---|---|---|
-| `siteDir`, `siteLen`, `siteCursor` | yes, inside the site-table fold | `runLive`, a new flag set by the first accepted run with `len > 1`. It needs its own snapshot row. The site fold is nested inside the field-works fold (`fwLive`, around `sim.ts:14847`), so the gate is only observable in a world with `fwLive` set. |
+| `siteDir`, `siteLen`, `siteCursor` | yes, inside the site-table fold | `runLive`, a new flag set by the first accepted `construct` of a run type, at any length. A berm laid as twelve one-tile runs must turn on the 2x2 vehicle check and the anchor fold as surely as one twelve-tile run. It needs its own snapshot row. The site fold is nested inside the field-works fold (`fwLive`, around `sim.ts:14847`), so the gate is only observable in a world with `fwLive` set. |
 | the anchor digest | one word | `runLive` |
 | `barrierWheel`, `barrierLive` | as shipped (S1) | as shipped |
 | `footCost` (GH-66 S4, slice B5) | yes | `barrierLive`, as GH-66 §4 says |
@@ -432,7 +439,8 @@ Each of those commits names the worlds it moves.
 - Keep `pendingSiteAt` skipping staked runs: a second run across the first run's unstaked tiles is accepted.
 - Drop `siteCursor` from the fold: two worlds that differ only in a run's cursor hash the same. This is a hash test, not a
   snapshot round trip, which encodes the schema rows whatever the hash folds.
-- Set `runLive` in the field-works golden world, which has `fwLive` and no run: that pin moves. This proves the gate is what
+- Set `runLive` in the forward-camp world (`FORWARD_LINE_PIN`, `determinism.test.ts:1743`), which has `fwLive` and no run:
+  that pin moves. This proves the gate is what
   keeps it still.
 
 ## 4. Mission data: the tile allowance
@@ -465,7 +473,8 @@ Foothold missions:
 - **`wadi_halam_2_laager`**, a defensive laager, opts in too.
 
 **No Foothold force fields a D9.** A berm can only be offered where the force has one. `validate_works` gains that rule: a
-`blade_only` type needs a unit with `demolition_method: "blade"` in the force.
+`blade_only` type needs a unit with `demolition_method: "blade"` in the force. As with today's carrier rule, it is a warning
+rather than a failure in a mission with `resources`, where production could field a D9 later.
 
 **The runtime.** `MissionRuntime` charges a run at request (`len × price`), as `requestConstruct` charges a work today, and
 takes `len` from the offer's `left`. It refunds on `constructRefused` (the whole run) and on `runEnded`:
@@ -538,8 +547,10 @@ by tile (`padGridLines`, `ThreeRenderer.ts:17217-17229`), so a run is a 1xN pad 
 total price, and build time with the selected builders.
 
 **Under construction, without a construction mesh.** A per-tile type that has a construction GLB stops drawing instanced
-(`drawsInstanced`, `ThreeRenderer.ts:10392`). Wall tiles drawn as clones cost 744 draw calls and about 2.9 ms in the
-measurement recorded at `maps-and-terrain-design.md:492`. So run types get **no** construction mesh:
+(`drawsInstanced`, `ThreeRenderer.ts:10392`). The 172 wall tiles of one measurement drew 744 calls as clones. Instancing them (GH-974) cut a scene's
+calls from 1,106 to 386, but recovered only about 0.3 ms, because the walls' cost is triangles
+(`maps-and-terrain-design.md:490-495`). The reason to stay instanced is the draw-call census (`pnpm perf:census`), not
+frame time. So run types get **no** construction mesh:
 - an unfinished tile draws its finished mesh through the instanced path, its instance matrix scaled in height by `stProgress`
   (a presentation read, invariant 4);
 - the unstaked rest of the run shows as the pad;
@@ -579,7 +590,7 @@ The game enforces neither; the mission's allowance and briefing do.
   - the cursor stake;
   - the run-aware helpers of §2.1 and the two new events;
   - `structureSlotsFree` per unstaked tile;
-  - the anchor seal on both masks, with `setSealAnchors`, the line exits read live, the anchor digest, and 2x2 works under
+  - the anchor seal on both masks, with `setSealAnchors` and `addSealAnchor` (from `appendLine` and on restore), the anchor snap, the anchor digest, and 2x2 works under
     `runLive`;
   - S1 gaps 1, 2 and 4, gap 4 gated;
   - `cleanCommand` carrying `dir` and `len`;
