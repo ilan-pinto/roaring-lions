@@ -241,6 +241,11 @@ import {
   SPREAD_REACH_SQ,
   SETUP_BELL_DELAY_TICKS,
   SETUP_PLACEMENTS_PER_SIDE,
+  K_DEVICE,
+  DEVICE_EYE_RANGE,
+  DEVICE_EYE_RANGE_SQ,
+  DEVICE_SEARCH_RANGE_SQ,
+  DEVICE_HALT_RANGE_SQ,
 } from './tuning';
 import { bestCoverTile, figuresStanding, rescuePriority, scaleDown, scarredShare } from './wounds';
 
@@ -807,6 +812,9 @@ export interface UnitType {
    *  not a cartographer. The only authorable identification that works on a
    *  `pre_dug` route, which never had spoil to find. */
   canMarkTunnel: boolean;
+  /** GH-7 S2 (`abilities` 'defuse'): searches for devices. With a clear line inside `DEVICE_SEARCH_RANGE_SQ` it identifies
+   *  one at once (the device ladder, stepDetection). Slice S3 adds the `defuse` order itself. */
+  canDefuse: boolean;
   /** Carries smoke: the counterplay to prepared fire. */
   canSmoke: boolean;
   /** Field works (#277): can raise a field work (`abilities` 'construct'). */
@@ -1137,6 +1145,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     canEmbark: json.hull.can_embark ?? (FOOT_ROLES.has(json.role ?? '') && !wheeled),
     canMarkTarget: abilities.includes('mark_target'),
     canMarkTunnel: abilities.includes('mark_tunnel'),
+    canDefuse: abilities.includes('defuse'),
     canSmoke: abilities.includes('smoke'),
     canConstruct: abilities.includes('construct'),
     canRepair: abilities.includes('repair'),
@@ -1557,6 +1566,10 @@ export type SimEvent =
       trigger: number;
       hull?: { effectiveArmor: Fx; penetration: Fx; pPen: Fx; roll: Fx; penetrated: boolean };
     }
+  /** GH-7 S2: side `side`'s contact on device `device` moved to `level` (the device ladder, stepDetection). `observer` is the
+   *  `defuse` carrier whose search found it, or -1 when eyes did (or the contact was lost). The runtime marks the device's
+   *  tag on side 0's `identified` (the ledger, §4.4). */
+  | { kind: 'deviceContact'; tick: number; side: number; device: number; level: 'suspected' | 'identified' | 'lost'; observer: number }
   | { kind: 'routed'; tick: number; entity: number }
   /** #706: a stuck ground hull's crew fixed it in the field (FIELD_FIX_TICKS of
    *  quiet, halved by a `repair` unit standing by). It is SLOWED now, not sound. */
@@ -1638,7 +1651,7 @@ export type SimEvent =
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
   'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
-  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
+  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
   'fieldFixed', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
@@ -2390,6 +2403,11 @@ export class Sim {
   private readonly dvRng = new Uint32Array(MAX_DEVICES);
   /** True once a device has been placed (`addDevice`). Gates `stepDevices` and the hash fold. Never cleared. */
   private devLive = false;
+  /** GH-7 S2: each side's confidence on each device, Q16.16 in [0, ONE], at `side * MAX_DEVICES + d`. */
+  private readonly dvContact = new Int32Array(2 * MAX_DEVICES);
+  /** GH-7 S2: each side's contact state on each device: 0 unseen, 1 suspected, 2 identified. Identified latches (D4); the
+   *  owner holds 2 on its own from placement. */
+  private readonly dvContactState = new Uint8Array(2 * MAX_DEVICES);
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -8225,6 +8243,7 @@ export class Sim {
         }
       }
     }
+    if (this.devLive) this.stepDeviceContact(); // GH-7 S2: the device ladder, after the tunnel ladder (§4.2)
     if (this.fwLive) this.latchOwnedStructures();
   }
 
@@ -12479,8 +12498,140 @@ export class Sim {
     this.dvY[d] = fx.add(fx.fromInt(ty), HALF);
     this.dvType[d] = type;
     this.dvOwner[d] = owner;
+    // The owner knows where it put it (§4.1).
+    this.dvContact[owner * MAX_DEVICES + d] = ONE;
+    this.dvContactState[owner * MAX_DEVICES + d] = 2;
     this.devLive = true;
     return d;
+  }
+
+  /** GH-7 S2: side `side`'s contact state on device `d`: 0 unseen, 1 suspected, 2 identified. */
+  deviceContactLevel(side: number, d: number): 0 | 1 | 2 {
+    if (d < 0 || d >= this.dvCount || (side !== 0 && side !== 1)) return 0;
+    return this.dvContactState[side * MAX_DEVICES + d] as 0 | 1 | 2;
+  }
+
+  /** GH-7 S2: side `side`'s confidence on device `d`, Q16.16. */
+  deviceContact(side: number, d: number): Fx {
+    if (d < 0 || d >= this.dvCount || (side !== 0 && side !== 1)) return 0;
+    return this.dvContact[side * MAX_DEVICES + d];
+  }
+
+  /**
+   * GH-7 S2: start device `d` identified for `side`, the ledger's reveal (§4.4: a device whose tag last mission's recon
+   * marked). Load-time only, like `addDevice`, so nothing outside the sim can reveal one mid-match (invariant 4). No event and
+   * no halt: it is what the side knew before the bell, not a find.
+   */
+  revealDevice(d: number, side: number): void {
+    if (this.tickCount !== 0) throw new Error('revealDevice: devices are revealed before the first tick');
+    if (d < 0 || d >= this.dvCount) throw new Error(`revealDevice: no device ${d}`);
+    if (side !== 0 && side !== 1) throw new Error('revealDevice: side must be 0 or 1');
+    this.dvContact[side * MAX_DEVICES + d] = ONE;
+    this.dvContactState[side * MAX_DEVICES + d] = 2;
+  }
+
+  /**
+   * GH-7 S2: the device contact ladder (§4.2), at the end of stepDetection, after the tunnel ladder. For each armed device and
+   * each side that has not identified it (the owner has, from placement): a `defuse` carrier's search identifies it at once; otherwise the side's
+   * eyes accrue on it, or the contact decays. Identified latches (D4). Arithmetic over positions only: no random draw.
+   */
+  private stepDeviceContact(): void {
+    for (let d = 0; d < this.dvCount; d++) {
+      if (this.dvAlive[d] === 0) continue;
+      const x = this.dvX[d];
+      const y = this.dvY[d];
+      const tx = x >> 16;
+      const ty = y >> 16;
+      const signature = this.deviceTypes[this.dvType[d]].signature;
+      for (let s = 0; s < 2; s++) {
+        const k = s * MAX_DEVICES + d;
+        // Identified latches (D4), and the owner holds identified from placement, so its own side never looks.
+        if (this.dvContactState[k] === 2) continue;
+        // 1. Search: the lowest-id carrier that qualifies is the finder.
+        let finder = -1;
+        let strength = 0;
+        for (let i = 0; i < this.count; i++) {
+          if (!this.deviceEye(i, s)) continue;
+          const dSq = distSqFx(fx.sub(x, this.posX[i]), fx.sub(y, this.posY[i]));
+          const type = this.unitTypes[this.typeIdx[i]];
+          const searches = type.canDefuse && this.pinned[i] === 0 && dSq <= DEVICE_SEARCH_RANGE_SQ;
+          if (!searches && dSq > DEVICE_EYE_RANGE_SQ) continue;
+          if (this.losRay(this.posX[i] >> 16, this.posY[i] >> 16, tx, ty) < 0) continue;
+          if (searches) {
+            finder = i;
+            break;
+          }
+          // 2. Eyes: optics x signature x a linear falloff to zero at the eyes' range (the cut-off above keeps it >= 0).
+          const falloff = fx.sub(ONE, fx.div(fx.sqrt(dSq), DEVICE_EYE_RANGE));
+          strength = fx.add(strength, fx.mul(fx.mul(type.optics, signature), falloff));
+        }
+        if (finder >= 0) {
+          this.identifyDevice(s, d, finder);
+          continue;
+        }
+        if (strength > 0) {
+          const p = fx.sub(ONE, fx.expNeg(fx.mul(K_DEVICE, fx.mul(strength, DT))));
+          const c = this.dvContact[k];
+          this.dvContact[k] = fx.add(c, fx.mul(fx.sub(ONE, c), p));
+        } else {
+          this.dvContact[k] = fx.mul(this.dvContact[k], CONTACT_DECAY);
+        }
+        const c = this.dvContact[k];
+        const st = this.dvContactState[k];
+        if (c >= IDENTIFIED_AT) {
+          this.identifyDevice(s, d, -1);
+        } else if (st < 1 && c >= SUSPECTED_AT) {
+          this.dvContactState[k] = 1;
+          this.pendingEvents.push({ kind: 'deviceContact', tick: this.tickCount, side: s, device: d, level: 'suspected', observer: -1 });
+        } else if (st === 1 && c < LOST_AT) {
+          this.dvContactState[k] = 0;
+          this.pendingEvents.push({ kind: 'deviceContact', tick: this.tickCount, side: s, device: d, level: 'lost', observer: -1 });
+        }
+      }
+    }
+  }
+
+  /** GH-7 S2: may unit `i` look for a device on behalf of side `s`? A living ground unit of that side standing on the
+   *  surface and not down wounded: the trigger's own test, so whoever can set a device off can also find it. */
+  private deviceEye(i: number, s: number): boolean {
+    return (
+      this.alive[i] === 1 &&
+      this.side[i] === s &&
+      this.onSurface(i) &&
+      !this.isAirborne(i) &&
+      this.woundState[i] === WOUND_NONE
+    );
+  }
+
+  /**
+   * GH-7 S2: side `s` identifies device `d` (found by `observer`, or -1 for eyes): the state latches at identified, the event is
+   * pushed, and then stop on find (decision D14): every unit of `s` that is moving on the surface within DEVICE_HALT_RANGE_SQ of
+   * the device halts, as a `halt` order halts it, before stepMovement can carry it a step nearer. Runs once per side and device,
+   * since identified latches, so a later order is never halted again by the same device.
+   */
+  private identifyDevice(s: number, d: number, observer: number): void {
+    const k = s * MAX_DEVICES + d;
+    this.dvContact[k] = ONE;
+    this.dvContactState[k] = 2;
+    this.pendingEvents.push({ kind: 'deviceContact', tick: this.tickCount, side: s, device: d, level: 'identified', observer });
+    const x = this.dvX[d];
+    const y = this.dvY[d];
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0 || this.side[i] !== s || this.moving[i] === 0) continue;
+      if (!this.onSurface(i) || this.isAirborne(i)) continue;
+      if (distSqFx(fx.sub(x, this.posX[i]), fx.sub(y, this.posY[i])) > DEVICE_HALT_RANGE_SQ) continue;
+      // The halt order's own steps for one unit: out of its formation, its ordered target dropped (a chase is a walk), a medic
+      // PARKED as a halt parks him (else stepMedics, before stepMovement, walks him on to his casualty this very tick), halted.
+      if (this.fmLive) this.fmForget(i);
+      this.focusTarget[i] = -1;
+      this.focusLost[i] = 0;
+      if (this.woundLive && this.unitTypes[this.typeIdx[i]].rescue !== null) {
+        this.medState[i] = MED_IDLE;
+        this.medTarget[i] = -1;
+        this.medTimer[i] = -1;
+      }
+      this.haltUnit(i);
+    }
   }
 
   /** GH-7 S1: once a tick, directly after `stepMovement`, so a device answers where units stand this tick. Devices in
@@ -15223,6 +15374,8 @@ export class Sim {
       h = hashArray(h, this.dvType);
       h = hashArray(h, this.dvOwner);
       h = hashArray(h, this.dvRng);
+      h = hashArray(h, this.dvContact);
+      h = hashArray(h, this.dvContactState);
     }
     return h >>> 0;
   }

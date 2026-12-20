@@ -97,6 +97,10 @@
 // older save and the epoch moves with it. No existing pin moved (the device block of hash() folds only once a device is placed, and the component roll's new
 // draw-source parameter is byte-identical for its three callers: the golden pins are the proof), and no `tuning.ts` export or data file changed. Epoch 9 is the
 // one v0.139.0 shipped, so this takes 10.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2695671726 } as const;
+// Epoch 10, fingerprint 3246690068: the device contact ladder (GH-7 S2) added five `tuning.ts` exports (`K_DEVICE`, `DEVICE_EYE_RANGE`, `DEVICE_EYE_RANGE_SQ`,
+// `DEVICE_SEARCH_RANGE_SQ`, `DEVICE_HALT_RANGE_SQ`), appended two sim snapshot rows (`dvContact`, `dvContactState`) and moved `DEVICE_WORLD_PIN` (the contact
+// columns folded, and the world's searcher) and the snapshot witness's tick-500 read (the rows). No golden pin moved. It lands in the same promotion as S1, which
+// already took epoch 10, so the epoch stays 10 and only the fingerprint follows (one bump per promotion).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3246690068 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

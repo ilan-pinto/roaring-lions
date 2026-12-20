@@ -12,6 +12,9 @@ import { Sim, type UnitTypeJson } from './sim';
 // ordered at tick 10 to (14.5, y). The squad sets off device 0 and the tank device 1; device 2 is never reached (slice S3 defuses it).
 // Side 1's own squad stands one tile east of device 0, inside its splash, and side 1's own tank stands a tile and a half south of
 // device 1, inside its splash: the blast has no side filter.
+// GH-7 S2: side 0's searcher (a squad carrying `defuse`) starts at (12.5, 6.5) and is ordered east to (16.5, 6.5) at the same tick; at
+// four tiles short of device 2 its search identifies it and stop on find halts it, the finder, short of the device. The walkers'
+// eyes accrue on devices 0 and 1 on their way in without reaching suspected, so the two detonations keep their ticks.
 
 export const DEVICE_WORLD_SEED = 0x7007;
 export const DEVICE_WORLD_TICKS = 400;
@@ -46,6 +49,9 @@ export const DW_TANK: UnitTypeJson = {
   sensors: { optics: 1, sight_tiles: 8, signature: 1 },
 };
 
+/** The searcher: the rifle squad, carrying `defuse`. */
+export const DW_EOD: UnitTypeJson = { ...DW_SQUAD, id: 'dw_eod', abilities: ['defuse'] };
+
 export interface DeviceWorld {
   readonly sim: Sim;
   /** Side 0's squad (sets off device 0) and tank (sets off device 1). */
@@ -54,6 +60,8 @@ export interface DeviceWorld {
   /** Side 1's own squad, inside device 0's splash, and own tank, inside device 1's. */
   readonly ownSquad: number;
   readonly ownTank: number;
+  /** Side 0's searcher, which finds device 2 (GH-7 S2). */
+  readonly eod: number;
   readonly drive: (t: number) => void;
 }
 
@@ -62,6 +70,7 @@ export function deviceWorld(): DeviceWorld {
   const sim = new Sim({ seed: DEVICE_WORLD_SEED, width: 24, height: 12, capacity: 16 });
   const squadType = sim.addUnitType(DW_SQUAD);
   const tankType = sim.addUnitType(DW_TANK);
+  const eodType = sim.addUnitType(DW_EOD);
   sim.addDeviceType(DW_DEVICE);
   sim.addDevice('dw_charge', 8, 3, 1);
   sim.addDevice('dw_charge', 8, 8, 1);
@@ -70,12 +79,14 @@ export function deviceWorld(): DeviceWorld {
   const tank = sim.spawn(tankType, 0, fx.from(2.5), fx.from(8.5));
   const ownSquad = sim.spawn(squadType, 1, fx.from(9.5), fx.from(3.5));
   const ownTank = sim.spawn(tankType, 1, fx.from(8.5), fx.from(10));
+  const eod = sim.spawn(eodType, 0, fx.from(12.5), fx.from(6.5));
   const drive = (t: number): void => {
     if (t !== DEVICE_WORLD_ORDER_TICK) return;
     sim.queueCommand({ kind: 'move', ids: [squad], x: fx.from(14.5), y: fx.from(3.5) });
     sim.queueCommand({ kind: 'move', ids: [tank], x: fx.from(14.5), y: fx.from(8.5) });
+    sim.queueCommand({ kind: 'move', ids: [eod], x: fx.from(16.5), y: fx.from(6.5) });
   };
-  return { sim, squad, tank, ownSquad, ownTank, drive };
+  return { sim, squad, tank, ownSquad, ownTank, eod, drive };
 }
 
 /** Steps the world `ticks` ticks from where it stands, driving each tick before it runs. */

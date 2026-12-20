@@ -1,4 +1,5 @@
 import { HASH_SEED, hashWord } from './hash';
+import { ONE } from './fixed';
 import type { MissionRuntime } from './mission';
 import { MAX_RUNTIME_BYTES, encodeRuntimeSection, parseRuntimeSection, planRuntime, runtimeSchemaDigestOf } from './runtime-snapshot';
 import { SIM_EVENT_KINDS, STRIKE_SNAPSHOT_KEYS, type Command, type FieldPoolKeys, type RuntimeCommand, type Sim } from './sim';
@@ -850,6 +851,19 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     }
     if (dvType[d] < 0 || dvType[d] >= deviceTypes) throw new SnapshotRefused(`device ${d}: type ${dvType[d]} is not registered`);
     if (dvOwner[d] > 1) throw new SnapshotRefused(`device ${d}: owner ${dvOwner[d]} is not side 0 or 1`);
+  }
+  // GH-7 S2: the contact ladder. A state is 0, 1 or 2 and a confidence is inside [0, ONE], on every slot of both sides; a slot past
+  // the device count is all zero; and the owner holds its own placed device identified at ONE (`addDevice` writes it, and nothing clears it).
+  const dvContact = self.dvContact as Int32Array;
+  const dvContactState = self.dvContactState as Uint8Array;
+  for (let k = 0; k < dvContactState.length; k++) {
+    if (dvContactState[k] > 2) throw new SnapshotRefused(`device contact ${k}: state ${dvContactState[k]} is not 0, 1 or 2`);
+    if (dvContact[k] < 0 || dvContact[k] > ONE) throw new SnapshotRefused(`device contact ${k}: confidence ${dvContact[k]} is outside [0, ONE]`);
+    const d = k % dvAlive.length;
+    if (d >= dvCount && (dvContactState[k] !== 0 || dvContact[k] !== 0)) throw new SnapshotRefused(`device contact ${k}: set past the device count ${dvCount}`);
+    if (d < dvCount && k === dvOwner[d] * dvAlive.length + d && (dvContactState[k] !== 2 || dvContact[k] !== ONE)) {
+      throw new SnapshotRefused(`device contact ${k}: the owner does not hold its own device ${d} identified`);
+    }
   }
 
   // ---- the tail: bounded by a fixed cap and by what is left of the input.
