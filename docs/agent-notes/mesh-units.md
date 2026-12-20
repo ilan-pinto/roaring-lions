@@ -1223,7 +1223,7 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
   alternating cable facets, shadow.0 frame): no texture, no new material, draw calls unchanged. `inf_kit_parts.TEAMS["demo_squad"].prims`/`bank_prims`
   say `webbing` (not `metal`), so the kit's fit and census see it as body.
 - **Forward fall (G1).** `mocap.CAPTURED["demo_squad"]["death_from"] = {"fall": "fallAlt"}`: `fall` and `wreck` are the Yahalom engineer capture's forward fall
-  (`mocap.build_deaths`). The back gear then lies ABOVE the ground (reel +89 / +434 mm, radio pack +242 / +507); what is left under is the plate bag's
+  (`mocap.build_deaths`). The back gear then lies ABOVE the ground (reel +189 / +403 mm in `fall` / `wreck`, radio pack +242 / +507; the Opus review reads the reel +197 / +403); what is left under is the plate bag's
   front edge in `fall` alone (-7.9 / -8.7) and the CARBINE (the corpse lies on it): `WEAPON_UNDER` rows re-pinned, the sheet's D7.
 - **Apron and bag.** `tools/units/inf_kit_demo_detail.py` adds real geometry to the fitted v7 shells of the ONE team whose row sets `break_up`; the shared
   v7 parts are untouched. Rays onto the shell give every surface point. Apron: shield cut (0.24 to 0.13 wide) by moving each vertex ALONG the shell to its
@@ -1233,9 +1233,12 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
   ceilings, so its top run and upper sides are dropped), a 0.11 m lower flap 15 mm proud with a 10 mm lip, three PALS rows (34 mm pitch, 9 mm gaps: the
   0.345 m bag has no room for real PALS gaps), a loop panel, a back drag handle. Rule the pierce ratchet taught: a part added on a shell must not add pierce
   edges, and the cause is rarely the thick part: bisect by switching features off, never by thinning them.
-- **Not fixed, measured** (tech-artist review): the reel hangs plumb from the spine joint, so its AIR GAP to the back grows with the lean: bind 72 mm,
-  idle 157-208, fire 193, move 93-269, kneel 246-260, pinned 327-343, down 29 (disc medians, mm); and the legs read inside it in `down` (+70.8) and in
-  the forward fall's crash pose (+87.5), +6.3 in move. The pierce ratchet reads two rows over after the geometry fix, both from the GH-1573 hold correction
-  and none from the new parts: demo_b kneelIn upperarm 76 (ceiling 74) and kneelOut forearm 34 (33). mesh_hand_holds reads demo_b's firing fist 0.125 against
-  the named floor 0.14: the instrument counts weapon surface within 8 mm of the palm, and at the man's own sculpted grip there is little (the old 0.15 was
-  a fist 21 mm off his grip). A ceiling or a floor is a ruling, not an edit.
+- **Not fixed, measured.** The reel is rigid on `demo_a_spine`, as is the carrier it hangs over, so its gap to the back does NOT change with the lean:
+  the carrier is 42 mm off the front face at the centre (11 mm at the nearest point) in every clip, and the body-only gap is a near-constant 151-159 mm
+  in the Opus review's reading (124-156 in mine, a cell median). (The first build, on demo_b's pelvis, did hang plumb and open from 72 mm to 343.)
+- **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises to 0.29 m and rests
+  there: he is propped on his toes and on the carbine, which is why `WEAPON_UNDER` reads foregrip -75 / -67, suppressor -158 / -147, weapon -67 / -78 mm.
+  Yahalom's `wreckAlt` does the same, so it is the capture, not this team's graft.
+- **Re-pinned on the lead's ruling of 20 Dec (GH-1573, not the new parts):** `mesh_hand_holds` demo_b firing floor 0.14 to 0.12 (reads 0.1250; the
+  instrument counts weapon surface within 8 mm of the palm and at his own sculpted grip there is little: the old 0.15 was a fist 21 mm off his grip);
+  pierce demo_b kneelIn upperarm 74 to 76 and kneelOut forearm 33 to 34.

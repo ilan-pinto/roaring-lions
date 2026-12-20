@@ -3225,7 +3225,7 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *   and his two whips, and yah_a's `mast_sensor`. No radio panel or pack:
  *   the pack holds that slot.
  * - demo_squad: the `webbing` mesh is demo_a's firing-cable reel (GH-2694:
- *   284 triangles, 168 vertices, every one on `demo_a_spine`; worn on demo_b's lower back first, moved to demo_a's upper back by the lead's
+ *   284 triangles, 352 vertices, every one on `demo_a_spine`; worn on demo_b's lower back first, moved to demo_a's upper back by the lead's
  *   ruling of 20 Dec; it replaced the
  *   cable spool in `metal`, GH-1509). The reel has no node or part name of its
  *   own in the GLB, and its bone is the trunk's, so the bone would sweep in

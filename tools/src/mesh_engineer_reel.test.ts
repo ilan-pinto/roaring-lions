@@ -136,7 +136,7 @@ describe('the Combat Engineers firing-cable reel (GH-2694)', () => {
     expect(r.tris).toBe(REEL_TRIS);
   });
 
-  it('every reel vertex is rigid, weight 1, on demo_b_spine', async () => {
+  it('every reel vertex is rigid, weight 1, on demo_a_spine', async () => {
     const f = facts(await load());
     expect(f.verts).toBeGreaterThan(100);
     expect(f.offSpine).toBe(0);
