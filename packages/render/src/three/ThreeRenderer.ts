@@ -258,7 +258,7 @@ import {
   BLAST_SMOKE_RISE_MS,
   BLAST_SMOKE_FADE_MS,
 } from './units/smoke-plume';
-import { CollapseShroudManager, COLLAPSE_SHROUD_SWAP_DELAY_MS } from './units/collapse-shroud';
+import { CollapseShroudManager, COLLAPSE_SHROUD_DURATION_MS, COLLAPSE_SHROUD_SWAP_DELAY_MS } from './units/collapse-shroud';
 import { scorchRadiusTiles } from './scorch-decals';
 import {
   ClusterBurstGrouper,
@@ -2973,6 +2973,12 @@ export class ThreeRenderer implements Renderer {
    *  the collapse cloud (`wreckAwaited`), as a cold wreck does (GH-469): never a procedural wreck in the gap. */
   private readonly deferredWreckTypes = new Set<string>();
   private readonly wreckLoadsInFlight = new Map<string, Promise<void>>();
+  /** GH-2190: what is left (frame-clock ms) of each dead building's wait for its type's wreck. The hold lasts at most the collapse
+   *  cloud's life (`COLLAPSE_SHROUD_DURATION_MS`), counted from the death (`beginCollapseShroud`; the first held frame when no
+   *  cloud spawned) on the cloud's own clock (`stepCollapseShrouds`), so a pause or a slow replay cannot leave a dead building
+   *  standing in clear air, read as alive. Past it the standing clone goes, and the wreck stands up whenever the template lands.
+   *  An expired entry stays at 0 so the hold never restarts; it goes when the wait ends. */
+  private readonly wreckHoldLeftMs = new Map<number, number>();
   /** The app's loader for a deferred wreck (its URL and its failure report); null until `deferBuildingWreckMeshes`. */
   private deferredWreckLoad: ((typeId: string) => Promise<void>) | null = null;
   /** GH-2190: each wreck texture decode in flight, by type, so `wrecksReady` can wait on it. */
@@ -4854,6 +4860,7 @@ export class ThreeRenderer implements Renderer {
     this.vehicleTeamMaterials.clear();
     this.insigniaShared.dispose();
     this.buildingDamageBand.clear();
+    this.wreckHoldLeftMs.clear();
     this.buildingBurning.clear();
     this.wreckSmoulder.clear();
     this.gunOutFx.clear();
@@ -9675,12 +9682,14 @@ export class ThreeRenderer implements Renderer {
   private requestWreck(typeId: string): void {
     const load = this.deferredWreckLoad;
     if (load === null || !this.deferredWreckTypes.delete(typeId) || this.disposed) return;
+    // A template that arrived by another path (`loadBuildingMesh` with a wreck URL) is not loaded a second time.
+    if (this.buildingMeshWreckTemplates.has(typeId)) return;
     const done = (): void => {
       this.wreckLoadsInFlight.delete(typeId);
       if (this.disposed) return;
-      // Asked for by a hit or a death: either way the wreck is wanted soon, so its textures start decoding as it lands.
+      // Asked for by a hit or a death: either way the wreck is wanted soon, so its textures start decoding as it lands. No terrain
+      // rebuild: the terrain reads only the STANDING templates (`hasArt`), and `updateBuildingMeshes` stands the wreck up itself.
       this.warmWreck(typeId);
-      this.terrainDirty = true;
     };
     // The loader reports its own failure; a rejection that reaches here still ends the wait (the type then has no template).
     const p = Promise.resolve()
@@ -9694,6 +9703,7 @@ export class ThreeRenderer implements Renderer {
 
   /** GH-2190: whether a dead building of `typeId` must wait for its wreck template: deferred and not landed, or in flight. */
   private wreckAwaited(typeId: string): boolean {
+    if (this.buildingMeshWreckTemplates.has(typeId)) return false;
     return this.deferredWreckTypes.has(typeId) || this.wreckLoadsInFlight.has(typeId);
   }
 
@@ -9733,13 +9743,12 @@ export class ThreeRenderer implements Renderer {
         this.warmingTemplates.delete(key);
         this.wreckWarms.delete(structureId);
         if (this.disposed) return;
-        // Same as a wreck GLB that failed to load: the type keeps the
-        // procedural wreck `updateStructures` draws when no template exists.
+        // Same as a wreck GLB that failed to load: the type's dead buildings
+        // draw no wreck mesh, only their collapse rubble.
         console.error(`[render] could not decode the textures of ${structureId}'s wreck:`, err);
         this.coldWreckTypes.delete(structureId);
         this.buildingMeshWreckTemplates.delete(structureId);
         disposeBuildingMeshTemplate(template);
-        this.terrainDirty = true;
       }
     );
     this.wreckWarms.set(structureId, warm);
@@ -10515,7 +10524,10 @@ export class ThreeRenderer implements Renderer {
    * `updateBuildingMeshes` revisits every dead structure each frame and
    * stands the mesh wreck up on the first frame a warm template exists (its
    * `!this.buildingMeshWreckEntities.has(s)` guard is what makes that
-   * self-healing rather than a one-shot).
+   * self-healing rather than a one-shot). The hold lasts at most the cloud's
+   * life (`wreckHoldLeftMs`); a load that stalls past it lets the standing
+   * clone go, and the wreck stands up when it lands. A load that fails draws
+   * no wreck mesh for the type, only its collapse rubble.
    *
    * Re-entrant like `loadBuildingMesh`: a second call for the same type
    * tears down that type's live wreck clones and disposes the old template
@@ -10541,6 +10553,11 @@ export class ThreeRenderer implements Renderer {
       // The same concrete standing and fallen (#643).
       wallTreatmentOf(structureType)
     );
+    // GH-2190: a load now starts mid-battle, so a parse landing after the player has left is likelier: it is dropped, not filed.
+    if (this.disposed) {
+      disposeBuildingMeshTemplate(wreckTemplate);
+      return;
+    }
     this.adoptEnvironment(wreckTemplate.materials, 'building');
     const previousWreck = this.buildingMeshWreckTemplates.get(structureId);
     if (previousWreck) {
@@ -10578,9 +10595,10 @@ export class ThreeRenderer implements Renderer {
         wallTreatmentOf(structureType)
       )
     );
-    // The arrival reaches the terrain the same way the standing template's
-    // does, so a frame after it is built against the template set it sees.
-    this.terrainDirty = true;
+    // No terrain rebuild (GH-2190): the terrain reads only the STANDING
+    // templates (`hasArt`), and this arrival now comes mid-battle, at the
+    // first hit, where a rebuild and a new minimap photograph would be paid
+    // at the worst moment. `updateBuildingMeshes` stands the wreck up itself.
   }
 
   /**
@@ -12850,6 +12868,7 @@ export class ThreeRenderer implements Renderer {
         // not a real case today (structures never heal), but tearing down a
         // stale wreck clone here keeps this method correct if that changes.
         if (this.structureInstances.removeWreck(s)) this.instancedSettling.delete(s);
+        this.wreckHoldLeftMs.delete(s);
         const staleWreck = this.buildingMeshWreckEntities.get(s);
         if (staleWreck) {
           this.scene.remove(staleWreck);
@@ -12878,10 +12897,14 @@ export class ThreeRenderer implements Renderer {
       if (this.buildingMeshSwapHold.has(s)) continue;
       // GH-2190: the wreck template has not landed (deferred to the type's first hit, and this building went from untouched to
       // dead, or its load is still in flight). Start it if it has not started, and keep the STANDING clone under the cloud until
-      // it lands, exactly as for cold textures below: never a procedural wreck in the gap.
+      // it lands, as for cold textures below -- but no longer than the cloud lasts (`wreckHoldLeftMs`).
       if (this.wreckAwaited(type.id)) {
         this.requestWreck(type.id);
-        continue;
+        const left = this.wreckHoldLeftMs.get(s);
+        if (left === undefined) this.wreckHoldLeftMs.set(s, COLLAPSE_SHROUD_DURATION_MS);
+        if (left === undefined || left > 0) continue;
+      } else {
+        this.wreckHoldLeftMs.delete(s);
       }
       // GH-469: the wreck's textures are still encoded. Keep the STANDING
       // clone -- still under the collapse cloud -- until they are decoded,
@@ -18026,6 +18049,9 @@ export class ThreeRenderer implements Renderer {
     if (bounds && this.hasIdleMesh(structure)) {
       this.buildingMeshSwapHold.set(structure, COLLAPSE_SHROUD_SWAP_DELAY_MS);
     }
+    // GH-2190: a wreck still loading may hold the standing building under this cloud for no longer than the cloud lasts, counted
+    // from now (the swap hold above included).
+    this.wreckHoldLeftMs.set(structure, COLLAPSE_SHROUD_DURATION_MS);
   }
 
   /**
@@ -18079,6 +18105,8 @@ export class ThreeRenderer implements Renderer {
    * would drift against the cloud that has to hide it.
    */
   private stepCollapseShrouds(dtMs: number): void {
+    // GH-2190: the wreck-load hold runs down on the same clock as the cloud it stands under.
+    for (const [structure, left] of this.wreckHoldLeftMs) if (left > 0) this.wreckHoldLeftMs.set(structure, Math.max(0, left - dtMs));
     if (this.buildingMeshSwapHold.size === 0) return;
     for (const [structure, remaining] of this.buildingMeshSwapHold) {
       const left = remaining - dtMs;

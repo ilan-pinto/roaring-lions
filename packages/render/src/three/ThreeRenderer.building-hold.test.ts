@@ -356,6 +356,52 @@ describe('a wreck loaded at the first hit (GH-2190) survives a lost graphics con
     r.dispose();
   }, 60_000);
 
+  it('an INSTANCED building killed from untouched stays standing in its set until the wreck lands, then swaps to an instanced wreck', async () => {
+    // The real `hall` GLB draws as an instance (`StructureInstances`): red without the hold on this path (the instance goes at
+    // the death while the parse is still waiting).
+    const { r, p, s, sim } = await deferredWorld();
+    const inst = (p as unknown as { structureInstances: { hasIdle(s: number): boolean; hasWreck(s: number): boolean } }).structureInstances;
+    expect(inst.hasIdle(s)).toBe(true);
+    let open: () => void = () => undefined;
+    stub.gate = new Promise<void>((res) => (open = res));
+    sim.structures.alive[s] = 0;
+    for (let i = 0; i < 3; i++) {
+      r.frame(1, 16);
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    expect(inst.hasIdle(s)).toBe(true);
+    expect(inst.hasWreck(s)).toBe(false);
+    open();
+    await expect(r.wrecksReady()).resolves.toBe(true);
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(inst.hasIdle(s)).toBe(false);
+    expect(inst.hasWreck(s)).toBe(true);
+    expect(stub.bad).toBe(0);
+    r.dispose();
+  }, 60_000);
+
+  it('a wreck still parsing when the context comes back lands after the restore, filed whole, and draws', async () => {
+    // `restoreBuildingGeometry` copies the held set at the restore; a wreck that lands after it must be filed by its own load.
+    const { r, p, s, sim } = await deferredWorld();
+    let open: () => void = () => undefined;
+    stub.gate = new Promise<void>((res) => (open = res));
+    hit(sim, p, s);
+    await new Promise((res) => setTimeout(res, 10));
+    dom.fire('webglcontextlost');
+    dom.fire('webglcontextrestored');
+    open();
+    await settled(p);
+    await expect(r.wrecksReady()).resolves.toBe(true);
+    const wreck = wreckGeometries(p);
+    expect(wreck.every((g) => backingsOf(g).every((b) => !isReleased(b)))).toBe(true);
+    sim.structures.alive[s] = 0;
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(stub.bad).toBe(0);
+    r.dispose();
+  }, 60_000);
+
   it('a wreck that had loaded (at a hit) before the context was lost is put back in place, byte for byte', async () => {
     // Red without `restoreBuildingGeometry` reaching the wreck filed by the deferred load (it returns with null arrays).
     const { r, p, s, sim } = await deferredWorld();

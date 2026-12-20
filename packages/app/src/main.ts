@@ -3244,11 +3244,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     );
   };
   // The wreck half of a building type this map stands, started by the
-  // renderer at the first hit on the type (GH-2190). Failing is survivable in
-  // the strongest sense available here: the type simply keeps the procedural
-  // wreck `updateStructures` draws when it has no template, so the warning is
-  // the whole cost. Resolves when the load has landed or failed, never
-  // rejects: the renderer waits on it to release a building held standing.
+  // renderer at the first hit on the type (GH-2190). Failing is survivable:
+  // the type's dead buildings draw their collapse rubble and no wreck mesh, so
+  // the warning is the whole cost. Resolves when the load has landed or
+  // failed, never rejects: the renderer waits on it to release a building
+  // held standing.
   const wreckMeshLoader = (structureId: string): Promise<void> => {
     const files = BUILDING_MESHES[structureId];
     // The longest-latency load in the level -- 9.6 MiB of collapsed masonry

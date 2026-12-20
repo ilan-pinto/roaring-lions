@@ -1258,7 +1258,7 @@ export const WRECKS_READY_SCRIPT = `(async () => {
 export function wrecksReadyRefusal(ready: boolean | null): string | null {
   if (ready === true) return null;
   if (ready === false) {
-    return 'a building wreck mesh failed to load or decode: a building that falls in the settle would be captured without it';
+    return 'a building wreck mesh failed to load or decode (or the renderer was disposed): a building that falls in the settle would be captured without it';
   }
   return (
     `the building wreck meshes were not loaded after ${WRECKS_READY_TIMEOUT_MS} ms: ` +

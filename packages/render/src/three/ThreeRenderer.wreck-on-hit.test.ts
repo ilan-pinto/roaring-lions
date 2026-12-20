@@ -89,6 +89,8 @@ interface Priv {
   structureInstances: { hasIdle(s: number): boolean; hasWreck(s: number): boolean };
   updateBuildingMeshes(): void;
   refreshBuildingDamage(s: number): void;
+  stepCollapseShrouds(dtMs: number): void;
+  beginCollapseShroud(structure: number, cx: number, cy: number): void;
 }
 
 /** What draws for structure `s`: its standing building and its wreck, as a clone or as an instance (`hall` draws instanced). */
@@ -215,6 +217,76 @@ describe('a building wreck loads at the first hit on its type (GH-2190)', () => 
     r.dispose();
   });
 
+  it('a load that never lands holds the standing clone for the cloud\'s life (2.4 s of the cloud\'s own clock) and no longer', async () => {
+    // Red without the cap (a stalled fetch leaves a dead building standing in clear air, read as alive), and when the cap is
+    // re-armed every frame rather than run down from the start. The clock is the cloud's (`stepCollapseShrouds`), never the sim's:
+    // a pause stops the ticks but not the cloud.
+    const { sim, r, p, a } = world();
+    sim.structures.alive[a] = 0;
+    p.updateBuildingMeshes(); // no cloud spawned here: the hold starts at the first held frame
+    await flush();
+    p.stepCollapseShrouds(2399);
+    p.updateBuildingMeshes();
+    expect(standing(p, a)).toBe(true);
+    p.stepCollapseShrouds(1);
+    p.updateBuildingMeshes();
+    expect(standing(p, a)).toBe(false);
+    expect(wrecked(p, a)).toBe(false);
+    // The file lands late after all: the wreck stands up then.
+    await land();
+    p.updateBuildingMeshes();
+    expect(wrecked(p, a)).toBe(true);
+    r.dispose();
+  });
+
+  it('the cap is counted from the death, when the cloud spawns, not from the first held frame', async () => {
+    // Red when `beginCollapseShroud` does not start the hold: the 420 ms swap hold would then be added to the cloud's life.
+    const { sim, r, p, a } = world();
+    sim.structures.alive[a] = 0;
+    p.beginCollapseShroud(a, 0.5, 0.5);
+    p.stepCollapseShrouds(2000); // the swap hold and most of the cloud pass before the first held frame
+    p.updateBuildingMeshes();
+    expect(standing(p, a)).toBe(true);
+    p.stepCollapseShrouds(400);
+    p.updateBuildingMeshes();
+    expect(standing(p, a)).toBe(false);
+    r.dispose();
+  });
+
+  it('a parse that lands after dispose is dropped, not filed', async () => {
+    // Red without the `disposed` check after the parse in `loadBuildingWreckMesh`.
+    const { sim, r, p, a } = world();
+    sim.structures.hp[a] = sim.structures.maxHp[a] - 1;
+    p.refreshBuildingDamage(a);
+    await flush();
+    r.dispose();
+    await land();
+    expect(p.buildingMeshWreckTemplates.size).toBe(0);
+  });
+
+  it('a type whose wreck arrived by another path is not loaded again at its first death', async () => {
+    // Red without the template check in `requestWreck`: a second load would replace the template and tear down its wrecks.
+    const { sim, r, p, a } = world();
+    p.buildingMeshWreckTemplates.set('shanty', { root: new THREE.Group(), materials: [], geometries: [] });
+    sim.structures.alive[a] = 0;
+    p.updateBuildingMeshes();
+    await flush();
+    expect(stub.parses).toEqual([]);
+    expect(wrecked(p, a)).toBe(true);
+    r.dispose();
+  });
+
+  it('a type whose wreck arrived by another path is not loaded again at its first hit', async () => {
+    // Red without the template check in `requestWreck` (the hit path reaches it directly).
+    const { sim, r, p, a } = world();
+    p.buildingMeshWreckTemplates.set('shanty', { root: new THREE.Group(), materials: [], geometries: [] });
+    sim.structures.hp[a] = sim.structures.maxHp[a] - 1;
+    p.refreshBuildingDamage(a);
+    await flush();
+    expect(stub.parses).toEqual([]);
+    r.dispose();
+  });
+
   it('nothing is started after dispose', async () => {
     // Red without the `disposed` guard in `requestWreck`: a cue that reaches it after dispose (a late hit or death, a capture's
     // wait) would fetch and parse a wreck for a renderer that is gone.
@@ -259,6 +331,18 @@ describe('wrecksReady: the capture precondition (GH-2190)', () => {
     expect(done).toBe(true);
     expect(p.coldWreckTypes.size).toBe(0);
     expect(stub.maps.every((t) => !isColdTexture(t as THREE.Texture))).toBe(true);
+    r.dispose();
+  });
+
+  it('resolves false when a texture decode fails', async () => {
+    // Red if it reads only that the files landed: a failed decode drops the template, and the wreck would never draw.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { r, p } = world();
+    stub.cold = true;
+    p.imageDecoder = (): Promise<ImageBitmap> => Promise.reject(new Error('not an image'));
+    const ready = r.wrecksReady();
+    await land();
+    expect(await ready).toBe(false);
     r.dispose();
   });
 
