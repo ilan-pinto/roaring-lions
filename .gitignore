@@ -297,3 +297,4 @@ art/meshy/yahalom-squad-body-20261115-01a1e06b/model.*
 # GH-2690 sarim_rifles body (17 Dec): preview 1 failed the pose gate (rifle upright across the belly, no butt at
 # the shoulder). Its clay GLB stays on disk, never committed; task.json and the thumbnail are tracked.
 art/meshy/sarim-rifles-body-20261217-01a28587/model.*
+art/meshy/sarim-rifles-body-20261220-01a2929b/model.*
