@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["A level uses less memory: a building's collapsed model now loads only once that kind of building is first hit."]
+}
