@@ -8616,8 +8616,17 @@ export class Sim {
       // no unit is. A LIVE hull the weapon cannot hurt is deliberately kept as
       // the last resort: suppressing an armed tank is not waste, and it still
       // shoots back. The structure query overwrites engageDSq/OX/OY (eyePoint),
-      // but dSq and hurts are already in locals.
-      if (this.firepowerKilled[t] === 1 && !this.unitTypes[this.typeIdx[t]].isSoft && STRUCT_DAMAGE[w.cls] !== 0) {
+      // but dSq and hurts are already in locals. GH-2783: an unarmed hard hull
+      // (the D9) never had firepower to lose, so a firepower_kill component
+      // leaves it a target for a weapon that CAN hurt it (as GH-2750 ranks it
+      // below). A weapon that cannot is still sent to the structure: an
+      // unarmed hull does not shoot back, so pinning on it is pure waste.
+      if (
+        this.firepowerKilled[t] === 1 &&
+        STRUCT_DAMAGE[w.cls] !== 0 &&
+        !this.unitTypes[this.typeIdx[t]].isSoft &&
+        (this.unitTypes[this.typeIdx[t]].weapons.length > 0 || !hurts)
+      ) {
         if (structInReach === 0) {
           structInReach = this.selectStructureTarget(shooter, w, true) >= 0 ? 1 : 2;
         }
