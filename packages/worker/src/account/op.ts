@@ -1,5 +1,6 @@
 /** The idempotency log (GH-1075 A1): a write carries an `op_id`, and a retry gets the first answer back. */
 import type { D1Like, D1Stmt } from '../d1';
+import { errorSummary } from '../match/error-summary';
 
 const OP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -51,7 +52,7 @@ function answerOf(text: string, memberId: string, opId: string): OpAnswer {
   try {
     v = JSON.parse(text) as unknown;
   } catch (err) {
-    console.error('account_op answer does not read back', memberId, opId, err);
+    console.error('account_op answer does not read back', memberId, opId, errorSummary(err));
     return { status: 500, body: { error: 'storage' } };
   }
   if (typeof v === 'object' && v !== null && !Array.isArray(v)) {

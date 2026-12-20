@@ -15,6 +15,7 @@
  */
 import { bump, DAY_MS, dayOf, ipKey, ipSecret } from '../rate-day';
 import type { Env } from '../d1';
+import { errorSummary } from './error-summary';
 
 /** The counter's place in `rate_day`. */
 export const ROOM_BUDGET_SCOPE = 'rooms';
@@ -77,8 +78,8 @@ export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?
       counted = await bump(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now, kind === 'public' ? publicCap : cap);
     } catch (e) {
       // GH-2457: the address was counted and the total threw. Give the address back (best effort), then admit fail-open holding nothing.
-      console.error('room budget: total count failed, room admitted', e instanceof Error ? e.message : String(e));
-      if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now).catch((g: unknown) => console.error('room budget: address give-back failed', g instanceof Error ? g.message : String(g)));
+      console.error('room budget: total count failed, room admitted', errorSummary(e));
+      if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now).catch((g: unknown) => console.error('room budget: address give-back failed', errorSummary(g)));
       return { ok: true, ticket: none };
     }
     if (counted) return { ok: true, ticket: { ip: held, total: true } };
@@ -90,7 +91,7 @@ export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?
   try {
     return await Promise.race([work, timeout]);
   } catch (e) {
-    console.error('room budget: count failed, room admitted', e instanceof Error ? e.message : String(e));
+    console.error('room budget: count failed, room admitted', errorSummary(e));
     return { ok: true, ticket: none };
   } finally {
     clearTimeout(timer);
@@ -111,6 +112,6 @@ export async function refundRoom(env: Pick<Env, 'ACCOUNTS'>, t: RoomTicket, now:
     if (t.total) await giveBack(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now);
     if (t.ip !== null) await giveBack(db, ROOM_IP_SCOPE, t.ip, now);
   } catch (e) {
-    console.error('room budget: refund failed', e instanceof Error ? e.message : String(e));
+    console.error('room budget: refund failed', errorSummary(e));
   }
 }

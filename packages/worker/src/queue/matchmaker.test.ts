@@ -3,7 +3,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { afterEach } from 'vitest';
 import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, until, SqliteStorage, type Queue } from './test-kit';
-import { QueueStore } from './store';
+import { COOLDOWN_KEEP_MS, DODGE_KEEP_MS, QueueStore } from './store';
 import { QUEUE_COOLDOWN_LADDER_MS } from '@lions/net';
 import { verifyTicket } from '../match/ticket';
 import { memberHash, signRequeue } from './keys';
@@ -11,6 +11,7 @@ import { QUEUE_LIMITS } from './protocol';
 import { resetCasualCache } from './casual-mode';
 import { Matchmaker, POLL_AFTER_MS, WAKE_CALLS, type Att } from './matchmaker';
 import { FakeSocket } from '../match/fake-do';
+import type { D1Like, Env } from '../d1';
 
 beforeEach(() => resetCasualCache());
 const att = (ws: FakeSocket): Att | null => ws.deserializeAttachment() as Att | null;
@@ -90,7 +91,7 @@ describe('accept before the room', () => {
     expect(q.rooms.requests).toHaveLength(0);
   });
 
-  it('leaving at found carries no cooldown and requeues the other', async () => {
+  it('leaving at found (a first time) carries no cooldown and requeues the other', async () => {
     const q = await makeQueue();
     const A = await q.join(1);
     const B = await q.join(2);
@@ -399,6 +400,41 @@ describe('the room is POLLED: the post-mint check and the busy rejoin', () => {
     const [seat0, seat1] = matchedOf(A.ws).seat === 0 ? [A, B] : [B, A];
     expect(lastOf((await q.join(seat0 === A ? 1 : 2)).ws, 'closed')?.reason).toBe('cooldown');
     expect(lastOf((await q.join(seat1 === A ? 1 : 2)).ws, 'queued')).toBeDefined();
+  });
+
+  it('GH-2761 (A17): when NEITHER seat turns up, BOTH members hold the no-show cooldown, and neither may queue', async () => {
+    const q = await makeQueue();
+    const { body, A, B } = await playOne(q, 1, 2);
+    expect([matchedOf(A.ws).seat, matchedOf(B.ws).seat].sort(), 'both seats were told: a no-show is penalised only then (N1)').toEqual([0, 1]);
+    q.rooms.setPublic(body.code, { over: true, missing: [0, 1] });
+    await q.advance(POLL + 1);
+    expect(q.rooms.stateCalls, 'the settle ran: the room was asked once').toEqual([body.code]);
+    const store = q.mm['store'];
+    const h1 = await memberHash(q.secret, 'member-1');
+    const h2 = await memberHash(q.secret, 'member-2');
+    // The settle runs at T0 + 45 001 ms, and the first rung of the ladder is 60 s.
+    expect(store.standing(h1).cooldownUntil, 'member-1 (one of the two no-shows)').toBe(T0 + 45_001 + 60_000);
+    expect(store.standing(h2).cooldownUntil, 'member-2 (the other no-show)').toBe(T0 + 45_001 + 60_000);
+    for (const n of [1, 2]) expect(lastOf((await q.join(n)).ws, 'closed')?.reason, `member-${n} rejoins`).toBe('cooldown');
+  });
+
+  it('GH-2761: when BOTH seats leave the face-off, both members hold the cooldown; with both missing and one left, only the leaver does', async () => {
+    const both = await makeQueue();
+    const one = await playOne(both, 1, 2);
+    both.rooms.setPublic(one.body.code, { over: true, left: [0, 1] });
+    await both.advance(POLL + 1);
+    for (const n of [1, 2]) {
+      expect(both.mm['store'].standing(await memberHash(both.secret, `member-${n}`)).cooldownUntil, `member-${n} left`).toBe(T0 + 45_001 + 60_000);
+    }
+    // Both missing and seat 0 left: `left` wins (review F2), so seat 0's member alone is penalised, never the seat that stayed away.
+    const q = await makeQueue();
+    const { body, A } = await playOne(q, 1, 2);
+    q.rooms.setPublic(body.code, { over: true, missing: [0, 1], left: [0] });
+    await q.advance(POLL + 1);
+    const leaver = matchedOf(A.ws).seat === 0 ? 1 : 2;
+    const stayed = 3 - leaver;
+    expect(q.mm['store'].standing(await memberHash(q.secret, `member-${leaver}`)).cooldownUntil, 'the leaver').toBe(T0 + 45_001 + 60_000);
+    expect(q.mm['store'].standing(await memberHash(q.secret, `member-${stayed}`)).cooldownUntil, 'the seat that never came, while another left').toBe(0);
   });
 
   it('F7: the check is claimed once: a poll and a busy rejoin that both read a started room credit each member ONCE', async () => {
@@ -1279,7 +1315,7 @@ describe('review S3: both tokens are signed before either seat is told', () => {
   });
 });
 
-describe('GH-2668: a dodge at found (a close, a second socket, a leave) costs the wait, and no cooldown', () => {
+describe('GH-2668: a dodge at found (a close, a second socket, a leave) costs the wait, and a first one no cooldown (GH-2763)', () => {
   const tokenOf = (ws: FakeSocket): string => (lastOf(ws, 'queued')?.requeue as string | undefined) ?? '';
   /** A waits from T0; B joins 5 s later, both are offered, and 2 s pass. B's waiting token carries B's enqueue time, T0 + 5 s. */
   async function offered() {
@@ -1295,7 +1331,7 @@ describe('GH-2668: a dodge at found (a close, a second socket, a leave) costs th
   }
   /** B is back: queued, never refused, at `now`, its partner A requeued with its own wait kept. */
   function noWaitBack(q: Queue, A: { ws: FakeSocket }, B2: { ws: FakeSocket }): void {
-    expect(lastOf(B2.ws, 'closed'), 'no cooldown: leaving at found is not penalised').toBeUndefined();
+    expect(lastOf(B2.ws, 'closed'), 'no cooldown: a first leave at found is not penalised').toBeUndefined();
     expect(lastOf(B2.ws, 'queued')).toBeDefined();
     expect(att(B2.ws)?.q?.at, 'no wait back').toBe(q.clock.t);
     expect(lastOf(A.ws, 'requeued')).toBeDefined();
@@ -1636,6 +1672,119 @@ describe('GH-2703 (R5 reads): the race with each token kind, and what a refusal 
   }
 });
 
+describe('GH-2726: a failure the queue logs carries no stored text', () => {
+  /** A real `JSON.parse` failure on a stored row that names a member: V8 quotes the row in its message. */
+  const STORED = 'dana@x.com, Herzl 12';
+  const parseFailure = (): Error => { try { JSON.parse(STORED); } catch (e) { if (e instanceof Error) return e; } throw new Error('it parsed'); };
+  /** What `errorSummary` keeps of it: the name, and the message up to its first quote. A literal, not the helper's answer. */
+  const SUMMARY = 'SyntaxError: Unexpected token …';
+  /** Every statement whose SQL contains `text` rejects with `err` (`hangOn`'s throwing twin). */
+  const throwOn = (q: { env: Env; db: D1Like }, text: string, err: Error): void => {
+    const fail = (): Promise<never> => Promise.reject(err);
+    const bad = { bind: () => bad, first: fail, all: fail, run: fail };
+    const real = q.db;
+    (q.env as { ACCOUNTS?: unknown }).ACCOUNTS = { ...real, prepare: (sql: string) => (sql.includes(text) ? bad : real.prepare(sql)), batch: real.batch.bind(real) };
+  };
+  const linesOf = (spy: { mock: { calls: unknown[][] } }, head: string): unknown[][] => spy.mock.calls.filter((c) => c[0] === head);
+  const logs = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('the fixture is a real leak: the raw message quotes the stored row', () => {
+    expect(parseFailure().message).toContain('dana@x.com');
+  });
+
+  it('a wake that fails', async () => {
+    const q = await makeQueue();
+    const err = logs();
+    vi.spyOn(q.mm as unknown as { settle(fromAlarm: boolean): Promise<void> }, 'settle').mockRejectedValueOnce(parseFailure());
+    await q.join(1);
+    await q.advance(0);
+    expect(linesOf(err, 'matchmaker: a wake failed')).toEqual([['matchmaker: a wake failed', SUMMARY]]);
+  });
+
+  it('a waiting token that cannot be signed', async () => {
+    const q = await makeQueue();
+    const err = logs();
+    // Only the waiting token's key is refused, picked out by its MAC prefix (keys.ts): every other key still imports.
+    const real = crypto.subtle.importKey.bind(crypto.subtle) as (...a: unknown[]) => Promise<CryptoKey>;
+    vi.spyOn(crypto.subtle, 'importKey').mockImplementation(((...a: unknown[]) => {
+      const raw = a[1];
+      if (raw instanceof Uint8Array && new TextDecoder().decode(raw).startsWith('queue-requeue-wait:')) return Promise.reject(parseFailure());
+      return real(...a);
+    }) as typeof crypto.subtle.importKey);
+    await q.join(1);
+    expect(linesOf(err, 'matchmaker: a waiting token could not be signed')).toEqual([['matchmaker: a waiting token could not be signed', SUMMARY]]);
+  });
+
+  it('a switch that cannot be read at the wake', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    const err = logs();
+    throwOn(q, 'flags', parseFailure());
+    resetCasualCache();
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(linesOf(err, 'matchmaker: the switch could not be read, entries refused')).toEqual([['matchmaker: the switch could not be read, entries refused', SUMMARY]]);
+  });
+
+  it('a mint re-check that fails', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    const err = logs();
+    throwOn(q, 'queue_tester', parseFailure());
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(linesOf(err, 'matchmaker: the mint re-check failed, both refused')).toEqual([['matchmaker: the mint re-check failed, both refused', SUMMARY]]);
+  });
+
+  it('a requeue token that cannot be signed', async () => {
+    const q = await makeQueue({ signRequeue: async () => { throw parseFailure(); } });
+    const err = logs();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(linesOf(err, 'matchmaker: a requeue token could not be signed, both refused')).toEqual([['matchmaker: a requeue token could not be signed, both refused', SUMMARY]]);
+  });
+
+  it('a room that cannot be recorded', async () => {
+    const q = await makeQueue();
+    const err = logs();
+    vi.spyOn((q.mm as unknown as { store: { putOffer(o: unknown): void } }).store, 'putOffer').mockImplementation(() => { throw parseFailure(); });
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(linesOf(err, 'matchmaker: the room could not be recorded, both refused')).toEqual([['matchmaker: the room could not be recorded, both refused', SUMMARY]]);
+  });
+
+  // `refundRoom` (match/room-budget.ts) catches and logs its own failures, so what reaches mint.ts's catch is the timeout:
+  // its line is the summary too (the name first), not the raw message.
+  it('a place that is not given back in time (mint.ts)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const q = await makeQueue({ rooms: fakeRooms({ badRequest: true }) });
+      const all: FakeSocket[] = [(await q.join(1, { net: 'na0' })).ws, (await q.join(2, { net: 'nb0' })).ws];
+      for (const ws of all) { const x = att(ws) as Att; (x.offer as { accepted: boolean }).accepted = true; ws.serializeAttachment(x); }
+      const err = logs();
+      hangOn(q, 'SET n = n - 1');
+      const done = q.mm.alarm();
+      await vi.advanceTimersByTimeAsync(2600);
+      await done;
+      expect(lastOf(all[0] as FakeSocket, 'closed')?.reason).toBe('unavailable');
+      expect(linesOf(err, 'queue: the place could not be given back in time')).toEqual([['queue: the place could not be given back in time', 'Error: timeout']]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('GH-2713: a close after the deadline is a lapse, a partner already gone leaves nothing to dodge, and the mint-window dodge', () => {
   const tokenOf = (ws: FakeSocket): string => (lastOf(ws, 'queued')?.requeue as string | undefined) ?? '';
   const row = (q: Queue, h: string): { cd_until: number; at: number } | undefined => ((q.state.storage.dump().member ?? []) as { h: string; cd_until: number; at: number }[]).find((r) => r.h === h);
@@ -1891,7 +2040,7 @@ describe('GH-2723 (R5 reads): the relative `ms`, a corrupt rung, the sweep, the 
     for (const [stored, want] of [[2.5, MIN], [-1, MIN], [99, 15 * MIN]] as const) {
       const storage = new SqliteStorage();
       const store = new QueueStore(storage);
-      store.voidWait('m', T0 - MIN);                                  // make the table and the row
+      store.dodge('m', T0 - MIN);                                     // make the table and the row (a first dodge: free)
       storage.sql.exec('UPDATE member SET rung = ?, cd_until = ? WHERE h = ?', stored, T0 - MIN, 'm');
       expect(store.setCooldown('m', T0) - T0, `stored rung ${stored}`).toBe(want);
     }
@@ -1928,7 +2077,18 @@ describe('GH-2723 (R5 reads): the relative `ms`, a corrupt rung, the sweep, the 
     const st = new QueueStore(old.s);
     st.setCooldown('m', T0);
     st.setCooldown('m', T0 + MIN);
-    expect(old.seen.filter((x) => /^ALTER/i.test(x)), 'altered once').toHaveLength(1);
+    // GH-2763: a table from before the ladder lacks both columns, and is altered once for each, on its first statement only.
+    expect(old.seen.filter((x) => /^ALTER/i.test(x)), 'altered once a column').toEqual([
+      'ALTER TABLE member ADD COLUMN rung INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0',
+    ]);
+    // The table deployed with GH-2723 has `rung` and lacks `dodged_at`: one ALTER, and its rows read as never having dodged.
+    const ladderTable = new SqliteStorage();
+    ladderTable.sql.exec('CREATE TABLE member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID');
+    ladderTable.sql.exec('INSERT INTO member (h, at) VALUES (?, ?)', 'm', T0 - MIN);
+    const ladder = wrap(ladderTable, false);
+    expect(new QueueStore(ladder.s).dodge('m', T0), 'an old row has never dodged: its first dodge is free').toBe(0);
+    expect(ladder.seen.filter((x) => /^ALTER/i.test(x))).toEqual(['ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0']);
     const bad = wrap(oldTable(), true);
     expect(() => new QueueStore(bad.s).setCooldown('m', T0)).toThrow(/disk I\/O/);
   });
@@ -1947,5 +2107,145 @@ describe('GH-2723 (R5 reads): the relative `ms`, a corrupt rung, the sweep, the 
     await q.advance(POLL + 1);
     const r2 = rowOf(q, h2);
     expect(r2 && { rung: r2.rung, len: r2.cd_until - r2.at }).toEqual({ rung: 2, len: 2 * MIN });
+  });
+});
+
+describe('GH-2763: a second dodge at found within the hour takes the decline cooldown (the lead, 19 Dec); the first stays free', () => {
+  const MIN = 60_000;
+  const H1 = (q: Queue): Promise<string> => memberHash(q.secret, 'member-1');
+  /** Member 1 joins; a fresh partner joins if none is waiting; member 1 holds `found`. Returns member 1's socket, or null when refused. */
+  async function holdOffer(q: Queue, partner: number): Promise<{ ws: FakeSocket } | null> {
+    const me = await q.join(1);
+    if (lastOf(me.ws, 'closed') !== undefined) return null;
+    if (lastOf(me.ws, 'found') === undefined) await q.join(partner);
+    expect(lastOf(me.ws, 'found'), 'member 1 holds an open offer').toBeDefined();
+    return me;
+  }
+
+  it('20 close-before-accept cycles: the 1st dodge is free, the 2nd takes 1 minute, and every join after it is refused; 2 member rows written, not 20', async () => {
+    const q = await makeQueue();
+    const before = q.state.storage.rowsWritten;
+    const outcomes: string[] = [];
+    let memberRows = 0;
+    for (let i = 0; i < 20; i++) {
+      const me = await holdOffer(q, 100 + i);
+      if (me === null) { outcomes.push('refused'); q.clock.t += 1_000; continue; }
+      const w = q.state.storage.rowsWritten;
+      await q.mm.webSocketClose(me.ws as unknown as WebSocket);
+      memberRows += q.state.storage.rowsWritten - w;
+      outcomes.push('dodged');
+      q.clock.t += 1_000;
+    }
+    expect(outcomes).toEqual(['dodged', 'dodged', ...Array<string>(18).fill('refused')]);
+    const until = q.mm['store'].standing(await H1(q)).cooldownUntil;
+    expect(until, 'the 2nd dodge, at T0 + 1 s, took the first rung').toBe(T0 + 1_000 + MIN);
+    const refused = await q.join(1);
+    expect(lastOf(refused.ws, 'closed')).toEqual({ t: 'closed', reason: 'cooldown', until: T0 + 1_000 + MIN, ms: T0 + 1_000 + MIN - q.clock.t });
+    expect(memberRows, 'each dodge is ONE write of the member row (the cooldown rides in it)').toBe(2);
+    expect(q.state.storage.dump().member, 'one row, for the dodger').toHaveLength(1);
+    expect(q.state.storage.rowsWritten - before, 'the whole run: two dodge writes and one alarm (queue-budget.test.ts pins it too)').toBe(3);
+  });
+
+  it('a second dodge by `leave` is told the cooldown it took; its partner is released at once with its wait kept', async () => {
+    const q = await makeQueue();
+    const first = await q.join(1);
+    const partner = await q.join(2);                                   // waits from T0, offered with member 1 at once
+    expect(lastOf(first.ws, 'found')).toBeDefined();
+    await q.send(first.ws, { t: 'leave' });
+    expect(lastOf(first.ws, 'closed'), 'the first leave is free').toBeUndefined();
+    q.clock.t += 5_000;
+    const second = await q.join(1);                                    // pairs with the requeued partner again
+    expect(lastOf(second.ws, 'found'), 'the same partner, offered again').toBeDefined();
+    partner.ws.sent.length = 0;
+    await q.send(second.ws, { t: 'leave' });
+    expect(lastOf(second.ws, 'closed')).toEqual({ t: 'closed', reason: 'cooldown', until: T0 + 5_000 + MIN, ms: MIN });
+    expect(lastOf(partner.ws, 'requeued'), 'the partner is released at once').toBeDefined();
+    expect(att(partner.ws)?.q?.at, 'and keeps its wait').toBe(T0);
+  });
+
+  it('a second dodge by a second socket refuses the new join and closes the old entry, both with the cooldown', async () => {
+    const q = await makeQueue();
+    const first = await holdOffer(q, 2);
+    if (first === null) throw new Error('refused');
+    await q.mm.webSocketClose(first.ws as unknown as WebSocket);
+    q.clock.t += 1_000;
+    const held = await holdOffer(q, 3);
+    if (held === null) throw new Error('refused');
+    const tab2 = await q.join(1);
+    const told = { t: 'closed', reason: 'cooldown', until: T0 + 1_000 + MIN, ms: MIN };
+    expect(lastOf(tab2.ws, 'closed'), 'the new tab').toEqual(told);
+    expect(lastOf(held.ws, 'closed'), 'the offered tab').toEqual(told);
+  });
+
+  it('an hour after the last dodge, a dodge is free again; 1 ms short of the hour, it is not', async () => {
+    for (const [gap, cost] of [[60 * MIN, 0], [60 * MIN - 1, MIN]] as const) {
+      const q = await makeQueue();
+      const a = await holdOffer(q, 2);
+      if (a === null) throw new Error('refused');
+      await q.mm.webSocketClose(a.ws as unknown as WebSocket);
+      q.clock.t += gap;
+      const b = await holdOffer(q, 3);
+      if (b === null) throw new Error(`refused at ${gap}`);
+      await q.mm.webSocketClose(b.ws as unknown as WebSocket);
+      const until = q.mm['store'].standing(await H1(q)).cooldownUntil;
+      expect(until === 0 ? 0 : until - q.clock.t, `a dodge ${gap} ms after the last`).toBe(cost);
+    }
+  });
+
+  it('the hour runs from the LAST dodge, free or not: every dodge, on a new row or an old one, is recorded', async () => {
+    const q = await makeQueue();
+    const dodgeNow = async (partner: number): Promise<number> => {
+      const me = await holdOffer(q, partner);
+      if (me === null) throw new Error(`refused at ${q.clock.t - T0}`);
+      await q.mm.webSocketClose(me.ws as unknown as WebSocket);
+      const until = q.mm['store'].standing(await H1(q)).cooldownUntil;
+      return until > q.clock.t ? until - q.clock.t : 0;
+    };
+    const costs: number[] = [await dodgeNow(2)];                       // T0: a new row, free
+    q.clock.t = T0 + 60 * MIN;                                         // an hour on: the row is there (no sweep), the dodge free
+    costs.push(await dodgeNow(3));
+    q.clock.t = T0 + 119 * MIN;                                        // 59 minutes after the LAST dodge (not the first): it costs
+    costs.push(await dodgeNow(4));
+    q.clock.t = T0 + 178 * MIN;                                        // 59 minutes after that PENALISED dodge: it costs again,
+    costs.push(await dodgeNow(5));                                     // and climbs (the last penalty was inside the hour too)
+    expect(costs).toEqual([0, 0, MIN, 2 * MIN]);
+  });
+
+  it('dodges inside the hour climb the decline ladder: 1 minute, then 2; and a decline after them climbs on', async () => {
+    const q = await makeQueue();
+    const costs: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const me = await holdOffer(q, 10 + i);
+      if (me === null) throw new Error(`refused at ${i}`);
+      await q.mm.webSocketClose(me.ws as unknown as WebSocket);
+      const until = q.mm['store'].standing(await H1(q)).cooldownUntil;
+      costs.push(until > q.clock.t ? until - q.clock.t : 0);
+      q.clock.t = Math.max(q.clock.t, until) + 1_000;
+    }
+    expect(costs).toEqual([0, MIN, 2 * MIN]);
+    const me = await holdOffer(q, 20);
+    if (me === null) throw new Error('refused');
+    await q.send(me.ws, { t: 'decline' });
+    expect(lastOf(me.ws, 'closed')?.ms, 'the decline takes the next rung').toBe(4 * MIN);
+  });
+
+  it('the sweep never forgives a dodge still inside its hour: the dodge window is no longer than the row\'s keep', () => {
+    // The row is swept an hour after `at` (COOLDOWN_KEEP_MS), and every dodge sets `at`: a dodge window longer than that would
+    // be forgiven by the sweep, silently (the review of 83994e1a5, F1). Literals, not the constants: both are an hour.
+    expect([DODGE_KEEP_MS, COOLDOWN_KEEP_MS]).toEqual([60 * MIN, 60 * MIN]);
+    const store = new QueueStore(new SqliteStorage());
+    expect(store.dodge('m', T0)).toBe(0);
+    store.sweep(T0 + 60 * MIN - 1);
+    expect(store.dodge('m', T0 + 60 * MIN - 1) - (T0 + 60 * MIN - 1), 'a sweep 1 ms inside the hour kept the row').toBe(MIN);
+  });
+
+  it('a corrupt dodged_at fails CLOSED: it reads as a dodge just now, so the dodge costs the first rung', () => {
+    for (const stored of [2.5, -1, 'x']) {
+      const storage = new SqliteStorage();
+      const store = new QueueStore(storage);
+      expect(store.dodge('m', T0 - 2 * 60 * MIN), 'a first dodge, long ago').toBe(0);
+      storage.sql.exec('UPDATE member SET dodged_at = ? WHERE h = ?', stored, 'm');
+      expect(store.dodge('m', T0) - T0, `stored dodged_at ${String(stored)}`).toBe(MIN);
+    }
   });
 });

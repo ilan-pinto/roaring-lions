@@ -36,6 +36,7 @@ import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type S
 import { QueueStore, type OfferRow } from './store';
 import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './contract';
 import type { CasualMap } from './contract';
+import { errorSummary } from '../match/error-summary';
 
 /** A socket with no `join` this long after its upgrade is closed. */
 export const JOIN_TIMEOUT_MS = 30_000;
@@ -162,14 +163,17 @@ export class Matchmaker {
   }
   private save(e: Entry): void { try { e.ws.serializeAttachment(e.att); } catch { /* gone */ } }
   /** GH-2668: an entry the CLIENT took away while it held an open offer (a close, an error, a `leave`, a socket over its budget or
-   *  sending junk) dodged the offer. It takes no cooldown (leaving at `found` is not penalised), but it gets no wait back: `at` is now,
-   *  which voids every waiting token issued before. A socket the object closed itself was disowned first (`shut`), so it is not here.
+   *  sending junk) dodged the offer. It gets no wait back: `at` is now, which voids every waiting token issued before. The first
+   *  dodge takes no cooldown; one within an hour of the member's previous dodge takes the decline cooldown (GH-2763, the lead,
+   *  19 Dec: so 20 dodge cycles do not cost 20 free offers to the partners they were paired with), and its end is returned, as a
+   *  lapse's is. A socket the object closed itself was disowned first (`shut`), so it is not here.
    *  The partner is released HERE, as a decline releases it, not at the next settle: that one can wait behind a mint, and a partner
    *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read).
    *  Two cases are not a dodge (GH-2713). Past the deadline the offer has lapsed, whether or not a settle has run yet: this is that
    *  settle's lapse, early (an entry that did not accept takes the decline cooldown, one that did is requeued with its wait), and the
    *  cooldown's end is returned. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
-   *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` only when the wait was voided.
+   *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` when the wait was voided and the dodge was
+   *  free, and the cooldown's end when it was not.
    *  A room being minted for this member is never a lapse, whatever the clock says (the settle that lapses offers has already run,
    *  and both seats accepted): closing then is a dodge (the steward's Opus read of PR 2716, F1). */
   private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | number {
@@ -182,9 +186,9 @@ export class Matchmaker {
       return this.store.setCooldown(att.h, now);
     }
     if (!rest.some((p) => p.att.offer?.id === o.id)) return 'none';
-    this.store.voidWait(att.h, now);
+    const until = this.store.dodge(att.h, now);
     this.cancelOffer(o.id, ws);
-    return 'dodge';
+    return until > 0 ? until : 'dodge';
   }
   /** The lapse of one offer, over `among`: an entry that accepted is requeued with its wait kept; one that did not is closed with the
    *  decline cooldown. */
@@ -281,7 +285,7 @@ export class Matchmaker {
     else if (waitingOk) at = Math.min(waitingTok.at, now);
     // The waiting token for the entry about to be written, signed here (an await) so that nothing awaits after the re-read below.
     let waitToken: string | undefined;
-    try { waitToken = await signWaiting(secret, e.att.head.memberId, at, now, QUEUE_LIMITS.tokenMs); } catch (err) { console.error('matchmaker: a waiting token could not be signed', err instanceof Error ? err.message : String(err)); }
+    try { waitToken = await signWaiting(secret, e.att.head.memberId, at, now, QUEUE_LIMITS.tokenMs); } catch (err) { console.error('matchmaker: a waiting token could not be signed', errorSummary(err)); }
     // Everything above AWAITED (the room, the token's MAC, the signing): the socket may have closed, been replaced or joined meanwhile, and the
     // other entries have moved. Read them again NOW, and from here to the end there is no await before the entry is written (S1): `cancelOffer` is synchronous for that reason (GH-2234: it was
     // `async` with no await inside, and every `await` of it was a yield in which this socket could close or be replaced).
@@ -297,7 +301,7 @@ export class Matchmaker {
     const fresh = this.store.standing(e.att.h);
     if (fresh.cooldownUntil > now) { this.closeWith(e, 'cooldown', fresh.cooldownUntil); return; }
     if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
-    // GH-2668 (Opus read): a row written during the awaits (a dodge by another socket, `voidWait`) voids a wait either token restored
+    // GH-2668 (Opus read): a row written during the awaits (a dodge by another socket, `dodge`) voids a wait either token restored
     // before it: start at now, no token. (`>`, not `!==`: a sweep that deleted the row meanwhile reads 0 and is no write.)
     if ((matchedOk || waitingOk) && fresh.at > memberAt) { at = now; waitToken = undefined; }
     // One live entry per member: a second join replaces the first. Replacing an entry that holds an open offer is a dodge (GH-2668):
@@ -306,6 +310,7 @@ export class Matchmaker {
       if (o.att.h !== e.att.h) continue;
       const d = this.dodged(o.att, o.ws, now);
       // GH-2713: the replaced entry's offer had lapsed unanswered: it is closed as the settle would close it, and this join is refused.
+      // GH-2763: so is a replace that is the member's second dodge inside the hour: both entries are told the cooldown it took.
       if (typeof d === 'number') { this.closeWith(o, 'cooldown', d); this.closeWith(e, 'cooldown', d); return; }
       if (d === 'dodge') { at = now; waitToken = undefined; }
       this.closeWith(o, 'replaced');
@@ -342,7 +347,7 @@ export class Matchmaker {
 
   /** Serialises wakes: two accepts that land together must not both mint. */
   private settleSoon(fromAlarm = false): Promise<void> {
-    this.chain = this.chain.then(() => this.settle(fromAlarm)).catch((e: unknown) => { console.error('matchmaker: a wake failed', e instanceof Error ? e.message : String(e)); });
+    this.chain = this.chain.then(() => this.settle(fromAlarm)).catch((e: unknown) => { console.error('matchmaker: a wake failed', errorSummary(e)); });
     return this.chain;
   }
 
@@ -407,7 +412,7 @@ export class Matchmaker {
       try {
         wake.calls++;
         if (db !== undefined) { open = (await withTimeout(readCasualMode(db, this.env, now, true))) !== 'closed'; why = 'switch'; }
-      } catch (e) { console.error('matchmaker: the switch could not be read, entries refused', e instanceof Error ? e.message : String(e)); }
+      } catch (e) { console.error('matchmaker: the switch could not be read, entries refused', errorSummary(e)); }
       if (!open) {
         for (const e of this.entries()) if (e.att.q !== undefined) this.closeWith(e, why);
         await this.armAlarm(now, false);
@@ -447,7 +452,7 @@ export class Matchmaker {
       const rows = (await withTimeout(db.prepare('SELECT m.id AS id FROM member m WHERE m.id IN (?1, ?2) AND EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)').bind(ids[0], ids[1]).all<{ id: string }>())).results;
       live = new Set(rows.map((r) => r.id));
     } catch (e) {
-      console.error('matchmaker: the mint re-check failed, both refused', e instanceof Error ? e.message : String(e));
+      console.error('matchmaker: the mint re-check failed, both refused', errorSummary(e));
       for (const p of pair) this.closeWith(p, 'unavailable');
       return;
     }
@@ -485,7 +490,7 @@ export class Matchmaker {
       try {
         requeues = await Promise.all(seats.map((p) => this.sign(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs, offerId)));
       } catch (e) {
-        console.error('matchmaker: a requeue token could not be signed, both refused', e instanceof Error ? e.message : String(e));
+        console.error('matchmaker: a requeue token could not be signed, both refused', errorSummary(e));
         for (const p of this.entries().filter((x) => seats.some((s) => s.ws === x.ws) && x.att.offer?.id === drawn.id)) this.closeWith(p, 'unavailable');
         return;
       }
@@ -505,7 +510,7 @@ export class Matchmaker {
     try {
       this.store.putOffer({ id: offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: told + QUEUE_LIMITS.busyMs, keepUntil: told + QUEUE_LIMITS.busyMs, pollAt: told + POLL_AFTER_MS, tries: 0, outcome: 0, absent: 0 });
     } catch (e) {
-      console.error('matchmaker: the room could not be recorded, both refused', e instanceof Error ? e.message : String(e));
+      console.error('matchmaker: the room could not be recorded, both refused', errorSummary(e));
       for (const p of mine) this.closeWith(p, 'unavailable');
       return;
     }
