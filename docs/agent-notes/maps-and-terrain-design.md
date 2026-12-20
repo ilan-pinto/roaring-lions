@@ -547,9 +547,17 @@ as the staged ones'), placed forces. The first geometry was read once on seeds 0
 Inside 60/40 on both reads. The first build read KDF 50.5% / 49.7% (50.0% pooled).
 
 **Re-read on unseen seeds, 19 Dec 2026 (GH-2765, report only): `versus-fairness-reread-gh2765.md`.** The redo's KDF mirror is still
-level, at 50.8% over 384. Its Sarim mirror now reads west 80.2%, and the SHIPPED map's offered `points` room reads west 68.2%.
+level, at 50.8% over 384. Its Sarim mirror now reads west 80.2%. The SHIPPED map's offered `points` room first read west 68.2%;
+that was the probe's, not the room's (GH-2778, `points-aim-gh2778.md`): the points bot aimed a tile off its mirror on every
+even-sized zone. With the fixed aim it reads west 46.9% over 384, and Rujm Sawda's 50.0%. The drift from 25 Nov to 20 Dec was the
+probe's. The lead keeps the room open (GH-2777, closed).
 
 ### Opening it (what the swap changes)
+
+**The 25 Nov points readings below were taken with the probe's old aim (GH-2778),** a tile off the mirror on even-sized zones,
+which leaned them west. Re-read with the fixed aim (20 Dec, staged map, rules and mode file copied in a scratch tree), the redo's
+points room reads west 47.9% (n 0..191) and 51.0% (n 9000..9191), against 53.6% and 57.3% with the old aim on the same seeds: the
+fords verdict holds. The farms-only file (63.5% and 65.1% with the old aim) was not re-read.
 
 **Win modes (GH-1796, 25 Nov 2026):** the swap is also a copy of `docs/campaign/staged_maps/milh_flats_l_redo/modes.json` over
 `data/versus/modes/milh_flats_l.json`. The shipped mode file was written for the first build and fails `validate:data` on the redo's
@@ -704,7 +712,8 @@ seeds (`pnpm s4:gate` over `versus:probe --per-seed` files) or add `rujm_sawda` 
 `data/versus/modes/rujm_sawda.json`. The shipped file's two 5x5 raid flags, (35,45) and (40,30), land on the redo's houses and walls
 (18 tiles fail `validate:data`); the staged file puts them at (32,47) and (43,28), the nearest open pair that is still a point mirror,
 both read 100% visible, and nothing else moved (the set-up flags, the points zones and every rate, hold and target are the shipped
-ones). `tools/src/redo_winmodes.test.ts` holds it.
+ones). `tools/src/redo_winmodes.test.ts` holds it. Its points room, read with the probe's fixed aim (GH-2778, 20 Dec, scratch copy),
+is west 53.6% (n 0..191) and 44.8% (n 9000..9191); the old aim read 55.2% and 54.7%.
 
 A file copy of the staged map over `data/maps/rujm_sawda.json` (the rules file is already identical), the redo's generator in place of
 `tools/maps/rujm_sawda/build.mjs`, `SPECS.rujm_sawda_redo` under `rujm_sawda` in `large_map_verify.ts` (and its test file's registration

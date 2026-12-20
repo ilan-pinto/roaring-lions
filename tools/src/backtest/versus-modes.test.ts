@@ -226,8 +226,11 @@ describe('playMode: a room\'s own world', () => {
 });
 
 describe('both ends play the mode the same way (a half turn about the map centre carries one end\'s orders onto the other\'s)', () => {
-  const orders = (map: MapId, mode: 'camp' | 'points'): Map<number, [number, number][]> => {
-    const w = buildMatchWorld(modeConfig(map, mode, seedOf(0)));
+  const orders = (map: MapId, mode: 'camp' | 'points', swapSeats = false): Map<number, [number, number][]> => {
+    const c = modeConfig(map, mode, seedOf(0));
+    // A seat swap keeps each seat and moves the SIDES: side 0 takes seat 1, the hostile end (`endsBySide`).
+    const flip = <T extends { side: 0 | 1 }>(s: T): T => ({ ...s, side: s.side === 0 ? 1 : 0 });
+    const w = buildMatchWorld(swapSeats ? { ...c, seats: [flip(c.seats[0]), flip(c.seats[1])] } : c);
     const spy = vi.spyOn(w.sim, 'queueCommand');
     if (mode === 'camp') campOrder(w, map, -1);
     else pointsOrder(w, versusModes[map].modes.points!.zones.map((z) => z.zone), -1);
@@ -260,6 +263,25 @@ describe('both ends play the mode the same way (a half turn about the map centre
     expect(theirs).toEqual(image);
     // And each aim is a tile CENTRE, so the sim's goal is that tile and no rounding stands between the two seats.
     for (const [x, y] of [...o.get(0)!, ...o.get(1)!]) expect([x & 0xffff, y & 0xffff]).toEqual([0x8000, 0x8000]);
+  });
+
+  // The seat-swap control (GH-2778): the same sides on the other seats. The order is a function of the SEAT, so each side's
+  // tiles must be the image of its own tiles from the other seat. The old aim failed this as well: side 0 went to tile 22 from
+  // seat 0 and to tile 74 from seat 1, where the image of 22 is 73.
+  it.each([
+    ['wadi_tarfan', 48],
+    ['milh_flats', 48],
+    ['milh_flats_l', 96],
+    ['rujm_sawda', 80],
+  ] as const)('%s points: with the seats swapped, each side is sent to the image tiles of its own orders', (map, n) => {
+    const here = orders(map, 'points');
+    const there = orders(map, 'points', true);
+    const tiles = (o: [number, number][]): number[][] => o.map(([x, y]) => [x >> 16, y >> 16]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const image = (o: [number, number][]): number[][] => o.map(([x, y]) => [n - 1 - (x >> 16), n - 1 - (y >> 16)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    for (const side of [0, 1]) {
+      expect(there.get(side)!.length).toBe(3);
+      expect(tiles(there.get(side)!), `side ${side}`).toEqual(image(here.get(side)!));
+    }
   });
 
   it('middleTile: the centre tile of an odd span, and of an even span the middle tile nearer the seat (GH-2778)', () => {

@@ -45,10 +45,21 @@ The probe now aims at the CENTRE of a zone's middle tile, and of an even span's 
 | `wadi_tarfan_l` | 49.0% | 49.5% |
 | `tel_marum` | 52.1% (goal share LOW) | 46.9% (goal share LOW) |
 
-The readings that GH-2765 and the 25 Nov note record for `points` on these maps were all taken with the old aim. The lead's
-ruling to close Milh points (GH-2777) was made on the old reading.
+**The staged redos** (map, rules and mode file copied over `data/` in a scratch tree), n 0..191 and n 9000..9191:
+
+| Staged redo | Old aim | Fixed aim |
+|---|---|---|
+| `milh_flats_l_redo` (farms and fords) | 53.6%, 57.3% | 47.9%, 51.0% |
+| `rujm_sawda_redo` | 55.2%, 54.7% | 53.6%, 44.8% |
+
+**So the 25 Nov to 20 Dec drift was the probe's.** Every `points` reading that GH-2765 and the 25 Nov note recorded was taken with
+the old aim; those notes now carry the fixed readings. The lead keeps the Milh points room open (GH-2777, closed).
 
 **Run conditions.** From `tools/`, headless, no browser, self-check passed on every run:
 `tsx src/backtest/versus-probe.ts --maps=<map> --mode=points --seeds=192 --seed-from=<n>`. Old-aim readings are dev b9d8703d8, except
 n 0.. and n 4000.. (dev 89584730d, GH-2773) and GH-2765's sets. The controls (the farther tile, the seat swap, the old aim on the
 fixed branch) were scratch edits behind environment switches, removed before the commit.
+
+**The test.** Two checks, each red on the old aim (all nine cases, run before the commit): the two seats' aims are image TILES of
+each other, on four maps; and with the seats swapped (the same sides on the other seats, through `endsBySide`), each side is sent to
+the image tiles of its own orders. A literal table pins `middleTile` and `zoneAim`.
