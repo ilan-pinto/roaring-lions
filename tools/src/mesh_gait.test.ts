@@ -48,6 +48,7 @@ import {
   measureWeaponAxis,
   maxOf,
   minOf,
+  readAccessor,
   readGlb,
   rotationDeltaDeg,
   swingLiftFraction,
@@ -3326,6 +3327,13 @@ const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; r
       'kit:radio_pack': ['demo_b_root'],
     },
   },
+  // GH-2690: the rifle's sling, the one gear MESH (the belt, the pockets and the harness straps are paint on the body's own atlas).
+  // It rides the weapon bone, so it takes the rifle's own dip in the death clips (the debt below).
+  'sarim_rifles.glb': {
+    meshes: ['sling'],
+    kitParts: [],
+    worn: { sling: ['sar0_root', 'sar1_root', 'sar2_root'] },
+  },
   'inf_squad.glb': {
     meshes: [],
     kitParts: ['carrier', 'throat', 'yoke', 'radio_pouch', 'radio_panel', 'radio_pack', 'whip_short', 'whip_long'],
@@ -3397,6 +3405,13 @@ const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<
       'demo_b_root kit:radio_pack': -229.0,
       'demo_b_root kit:whip_long': -49.0,
     },
+  },
+  // GH-2690, read on this commit's bytes: the only gear mesh is the SLING, which rides the rifle on the weapon bone and so takes the
+  // rifle's own dip (GH-2680's `WEAPON_UNDER` reads the rifle at -145.6 / -153.5 / -128.7 in `fall` and -310.5 / -312.2 / -312.1 in
+  // `fallAlt`). Debt, not design: the day the fall clip keeps the rifle off the ground, these lines go with GH-2680's.
+  'sarim_rifles.glb': {
+    fall: { 'sar0_root sling': -119.0, 'sar1_root sling': -123.0, 'sar2_root sling': -114.1 },
+    fallAlt: { 'sar0_root sling': -147.2, 'sar1_root sling': -148.3, 'sar2_root sling': -148.9 },
   },
   'inf_squad.glb': {
     fall: {
@@ -3502,6 +3517,50 @@ describe('back gear in the death clips -- at or above the ground, or held to its
       }, 60_000);
     }
   }
+});
+
+/**
+ * The joints that dominantly own (the largest of the four weights) the vertices of every skinned mesh whose role is `role`, per man
+ * (the joint name's prefix). The question is which BONE a piece of gear rides, read off the bytes.
+ */
+function dominantJointsOf(file: string, role: string): Record<string, string[]> {
+  const glb = readGlb(`${MESHES}${file}`);
+  const nodes = glb.json.nodes ?? [];
+  const found: Record<string, Set<string>> = {};
+  for (const n of nodes) {
+    if (n.mesh === undefined || n.skin === undefined) continue;
+    const mesh = glb.json.meshes![n.mesh];
+    const r = (n.extras?.rl_role ?? (mesh.extras as { rl_role?: string } | undefined)?.rl_role ?? mesh.name) as string;
+    if (r !== role) continue;
+    const skin = glb.json.skins![n.skin];
+    for (const prim of mesh.primitives) {
+      const j = readAccessor(glb, prim.attributes.JOINTS_0);
+      const w = readAccessor(glb, prim.attributes.WEIGHTS_0);
+      for (let i = 0; i < j.count; i++) {
+        let b = 0;
+        for (let k = 1; k < 4; k++) if (w.data[i * 4 + k] > w.data[i * 4 + b]) b = k;
+        const name = nodes[skin.joints[j.data[i * 4 + b]]].name ?? '';
+        (found[name.split('_')[0]] ??= new Set()).add(name);
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(found).map(([m, set]) => [m, [...set].sort()]));
+}
+
+describe('the sarim_rifles sling rides the rifle (GH-2690)', () => {
+  it('every man\'s `webbing` vertices are on his weapon bone and nowhere else', () => {
+    // Red if the motion pass leaves the sling on `forearm_R` (the rebind in `apply-hold.ts` dropped, or `MotionTeam.sling` unset):
+    // the sling would then swing with the forearm, not with the rifle.
+    expect(dominantJointsOf('sarim_rifles.glb', 'webbing')).toEqual({
+      sar0: ['sar0_weapon'],
+      sar1: ['sar1_weapon'],
+      sar2: ['sar2_weapon'],
+    });
+  });
+  it('control: the reader sees a bone for the rifle itself, and nothing for a role the file does not have', () => {
+    expect(dominantJointsOf('sarim_rifles.glb', 'weapon')).toEqual({ sar0: ['sar0_weapon'], sar1: ['sar1_weapon'], sar2: ['sar2_weapon'] });
+    expect(dominantJointsOf('sarim_rifles.glb', 'no_such_role')).toEqual({});
+  });
 });
 
 /**

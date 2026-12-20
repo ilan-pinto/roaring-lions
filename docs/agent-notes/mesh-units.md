@@ -1170,3 +1170,35 @@ One consequence worth knowing: a body's culling sphere is now the template's bin
 clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 for a clone posed at its idle clip (measured in
 `mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
 visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).
+
+## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026; reworked after the two reviews of 2e411e6fa)
+
+The body is still the `militia_cell` B3 remesh (3,609 triangles a man, rigid, open claws). The gear is a graft on BYTES, because the
+Meshy source is not in the tree: `tools/units/sarim_rifles_gear.py` starts from `git show 13f667ff:art/meshes/sarim_rifles.glb`
+(the pre-motion file, `rl_motion.base`), always, so a rebuild is the whole chain and nothing is edited post hoc:
+
+    python3 tools/units/sarim_rifles_gear.py      # needs numpy + Pillow; writes the pre-motion art/meshes/sarim_rifles.glb
+    pnpm motion:meshes -- --id=sarim_rifles --base=13f667ff+sarim-gear
+    pnpm gait:meshes -- --id=sarim_rifles
+    pnpm encode:meshes
+    blender -b -P tools/units/save_sarim_rifles_blend.py ; blender -b -P tools/render_unit_portraits.py -- --only=sarim_rifles
+
+- ONE gear mesh: the rifle's `sling` (role `webbing`, 33 triangles a man), bound to the joint the rifle is on in the pre-motion file.
+  `MotionTeam.sling` (teams.ts) makes the motion pass rebind it to the weapon bone with the rifle (`apply-hold.ts`, which throws if
+  the count is wrong or a `sling` mesh meets a team with no flag) and keep it out of the hand (`handPoint(..., ignoreSling)`; `kit.py`'s
+  gloves are `webbing` on the forearm too, so the exclusion is per team). Two gates: `mesh_gait.test.ts` "the sarim_rifles sling rides
+  the rifle" (the dominant joint of every `webbing` vertex is `<man>_weapon`) and `mesh_rescue.test.ts` "the rifle sling is not the hand".
+- Everything else is PAINT on the body's own 2048 x 1024 atlas, UVs untouched: the Meshy plate carrier recoloured, its whole footprint, to
+  the olive ramp at its own luminance (so the MOLLE rows and slots stay), four magazine pockets and two 38 mm harness straps painted on
+  it. The importer weighted the back panel and the shoulder pads to the UPPER-ARM bones, so the footprint is by geometry (spine
+  triangles in the band, upper-arm triangles by their texel, the neck column only for its pads' orange); the keffiyeh drape is left.
+  The sling's one colour is a 16 px block in the atlas's black gutter, found by `find_gutter` (an 8 px margin clear of every island).
+- Why no belt, yoke or strap GEOMETRY (the reviews measured them): a belt on the pelvis floated 36 mm off the spine-bound hem at rest
+  (55 idle, 74 pinned) with the shirt through it, and the bake has its own belt; a yoke plate on the spine floated 38 mm or sank 26 mm
+  into the upper-arm-bound back panel; a strap over the shoulder floated 17.8 mm (bar 15) over the torn neck drape, and trimmed to the
+  bar it was patches. Paint cannot float. A thin "strap" or "belt" needs a body whose surface is one bone's.
+- The sling rides the rifle, so it takes the rifle's own dip in `fall` and `fallAlt`: the only `BACK_GEAR_UNDER` debt (GH-2658).
+- No hip bottle or satchel: a hip item clashed 5 to 32 mm and sat 8 to 141 mm under the ground in `fall`.
+- The three height builds are deferred: `crew_builds.check_team` refuses the plan's table (every man is under its 5% rule).
+
+Mask ownership (GH-2690 round 3): the carrier recolour only writes texels the carrier owns. `paint_body` builds an `others` mask from every triangle of every body mesh that is not a carrier triangle (corner texels included, since the importer's 72-triangle joint balls, the fists and elbows, pin their uvs to one texel) and restores them from the bake; `joint_ball_triangles` drops those balls from the carrier sets (two shoulder balls are spine-bound). A post-condition raises if any owned-elsewhere texel moved. The orange tips at the shoulders are keffiyeh-drape texels (hiding the keffiyeh mesh removes them), untouched.

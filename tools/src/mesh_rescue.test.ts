@@ -429,3 +429,31 @@ describe('inf_medic_squad: treat', () => {
     }
   });
 });
+
+const sarim = await io.readBinary(new Uint8Array(readFileSync(`${REPO}art/meshes/sarim_rifles.glb`)));
+
+describe('sarim_rifles: the rifle sling is not the hand (GH-2690, `MotionTeam.sling`)', () => {
+  // The motion pass reads the hand off the forearm's own vertices. The sling was bound to `forearm_R` with the rifle until the pass
+  // moved it to the weapon bone; left in the reading it pulled the right arm up to 32.7 mm. `handPoint(…, ignoreSling)` keeps it out,
+  // and only a team that says so (`kit.py`'s gloves are `webbing` on the forearm and ARE the hand).
+  const rig = new Rig(sarim);
+  const verts = restVertices(rig);
+  const fore = rig.node('sar0_forearm_R');
+  const weapon = rig.node('sar0_weapon');
+  const slung = verts.filter((v) => v.role === 'webbing' && v.joint === weapon);
+  // the file as the importer made it: the sling's vertices on the forearm
+  const onForearm = verts.map((v) => (v.role === 'webbing' && v.joint === weapon ? { ...v, joint: fore } : v));
+  const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  it('finds the sling on the weapon bone', () => {
+    expect(slung.length, 'sling vertices on sar0_weapon').toBeGreaterThan(100);
+    expect(MOTION_TEAMS.sarim_rifles.sling, 'the team says it carries a sling').toBe(true);
+  });
+  it('the hand is where it is without the sling, whichever bone the sling is on', () => {
+    const clean = handPoint(rig, verts, fore, true);
+    expect(dist(handPoint(rig, onForearm, fore, true), clean)).toBeLessThan(1e-9);
+  });
+  it('control: without the exclusion the sling on the forearm moves the hand', () => {
+    expect(dist(handPoint(rig, onForearm, fore, false), handPoint(rig, verts, fore, false))).toBeGreaterThan(0.005);
+  });
+});
