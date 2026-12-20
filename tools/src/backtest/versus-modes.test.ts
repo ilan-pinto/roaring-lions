@@ -636,7 +636,10 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
     // not (still `mutual` at 1240 and 1400). Were { hash 3817437521, digest 2869811842 } (wadi_tarfan) and { hash 1014089146, digest 1520287144 } (rujm_sawda); dev reads those (watched on the dev tree).
     // Re-read for GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): both games' plain mixed group orders dress one row deeper, so the world hash at tick 1000 moves; the runtime digest does not.
     // With the constant put back to 1 the hashes read 4037966182 (wadi_tarfan) and 1044921062 (rujm_sawda) again (watched).
-    wadi_tarfan: { probe: { hash: 4056840550, digest: 2869811842 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
+    // Re-read for GH-2750 (anti-armour weapons rank an unarmed hard hull, each seat's D9, at its plain distance): wadi_tarfan's world hash at tick 1000 moves (a
+    // shot picks the D9), the runtime digest and the game's result do not (still `mutual` at 1240). rujm_sawda does not move. Was { hash 4056840550 }; the merge
+    // base (1e4560775) reads it (watched).
+    wadi_tarfan: { probe: { hash: 713083585, digest: 2869811842 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
     rujm_sawda: { probe: { hash: 30520901, digest: 4231359619 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
   } as const;
   it.each(['wadi_tarfan', 'rujm_sawda'] as const)('%s: the hash and runtime digest at tick 1000, and the full game\'s winner, finish and length', (map) => {

@@ -309,9 +309,27 @@ describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
     expect(versusForceOf('sarim', { atgm_cell: 14 }, tel).filter(([id]) => id === 'atgm_cell')).toHaveLength(0);
     expect(versusForceOf('kdf', undefined, tel)).toBe(versusForceOf('kdf'));
   });
-  it(`the cell reads inside ${BAND_LOW * 100}-${BAND_HIGH * 100}% KDF in BOTH spawn orders at ${TABLE_SEEDS} seeds (the D12 band again, GH-2023): when it does not, the table needs re-reading`, () => {
+  /**
+   * GH-2786, a NAMED exemption (the lead's ruling of 20 Dec 2026 on PR 2756): GH-2750 (anti-armour weapons rank an unarmed hard hull at its plain distance) moved this
+   * cell KDF-friendly, because the assembly seats KDF's D9 in the front armour rank and Sarim's Kornets now spend on it the missiles that killed a Namer. The lead
+   * shipped the rule and accepted the cell outside the band until GH-2786 re-tunes it. Each order is PINNED at the value measured on PR 2756's head (b9600aa8a),
+   * KDF wins of the 192 decided games, so it goes red if the cell moves at all, out or back in. GH-2786 deletes this table in the same PR that brings the cell back,
+   * and the band check below then reads both orders again. Was KDF 96 / 107 of 192 (50.0% / 55.7%) before GH-2750.
+   */
+  const D12_EXEMPT_GH2786: Readonly<Record<string, { kdf: number; decided: number }>> = {
+    'kdf/sarim': { kdf: 122, decided: 192 }, // 63.5%
+    'sarim/kdf': { kdf: 120, decided: 192 }, // 62.5%
+  };
+  it(`the cell reads inside ${BAND_LOW * 100}-${BAND_HIGH * 100}% KDF in BOTH spawn orders at ${TABLE_SEEDS} seeds (the D12 band again, GH-2023): when it does not, the table needs re-reading; GH-2786's exemption pins the orders it names`, () => {
     for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
       const share = kdfShare('tel_marum', arrangement, TABLE_SEEDS);
+      const exempt = D12_EXEMPT_GH2786[arrangement.join('/')];
+      if (exempt !== undefined) {
+        // An exemption stays only while the cell is outside the band (an exemption for a cell back inside it is stale: delete it) and only at the value it was granted for.
+        expect(exempt.kdf / exempt.decided > BAND_HIGH || exempt.kdf / exempt.decided < BAND_LOW, `GH-2786 exemption for tel_marum ${arrangement.join('/')} is inside the band: delete it`).toBe(true);
+        expect(share, `tel_marum ${arrangement.join('/')} (GH-2786 exemption, pinned at ${exempt.kdf}/${exempt.decided})`).toBe(exempt.kdf / exempt.decided);
+        continue;
+      }
       expect(share, `tel_marum ${arrangement.join('/')}`).toBeLessThan(BAND_HIGH);
       expect(share, `tel_marum ${arrangement.join('/')}`).toBeGreaterThan(BAND_LOW);
     }
