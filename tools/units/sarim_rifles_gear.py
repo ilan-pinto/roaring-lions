@@ -96,8 +96,9 @@ RIG_PANEL_PAD = 0.017
 # atlas gear blocks: name -> palette (ramp, index); the block's place is found in the gutter (`find_gutter`)
 BLOCK_PX = 16
 GEAR_TEXELS = {
-        "sling": ("dust", 6),
+        "sling": ("olive", 2),         # the carrier's webbing olive (it read red-brown, next to the stock, in the Metal check)
 }
+GEAR_GAIN = 1.1                  # the carrier recolour's own gain on olive.2, so the sling and the vest are one colour
 GUTTER_MARGIN = 8                # px kept clear of every island around a block (one JPEG block, and the mip chain's reach)
 BLOCK_AT = {}                    # name -> (x, y) of the block's top-left texel, filled by `find_gutter`
 
@@ -433,7 +434,7 @@ def put_blocks(atlas):
     for name, (ramp, idx) in GEAR_TEXELS.items():
         x0, y0 = BLOCK_AT[name]
         assert not atlas[y0:y0 + BLOCK_PX, x0:x0 + BLOCK_PX].any(), f"block {name} is not on black texels"
-        atlas[y0:y0 + BLOCK_PX, x0:x0 + BLOCK_PX] = palette_srgb(ramp, idx).round().astype(np.uint8)
+        atlas[y0:y0 + BLOCK_PX, x0:x0 + BLOCK_PX] = np.clip(palette_srgb(ramp, idx) * GEAR_GAIN, 0, 255).round().astype(np.uint8)
     return atlas
 
 
