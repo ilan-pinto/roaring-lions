@@ -95,9 +95,10 @@
 // Epoch 9, fingerprint 3408525151: the field-build budget (GH-2779) ADDED `FIELD_BUDGET_WORLD_PIN` and a `tuning.ts` export
 // (`FIELD_BUILD_BUDGET_CELLS`, 262,144, split evenly between the two sides by the manager's ruling), and appended nine sim snapshot rows (the
 // per-side deferred slot-field lists, and `fbCells` and `fbSide` as scratch), so the snapshot schema digest refuses every older save. No
-// existing pin moved: no mission, balance or playtest world asks one tick for more than a side's half (the most is 55,296 cells, in
-// playtest), so every mission plays byte for byte as before (the golden pins, `pnpm balance` and `pnpm playtest` compared before and after).
-// The versus rooms on the four big maps (80x80 and 96x96) do reach it, so a room's game there can play differently; `pnpm versus:probe` and
+// existing pin moved: no scripted world (the golden pins, balance, playtest's plans) asks one tick for more than a side's half (the most is
+// 55,296 cells, in playtest), so they play byte for byte as before (compared before and after). A player's group order of more than about
+// 56 uncached slot fields in one tick on a 48x48 mission map is spread, and so are the placed armies' orders in the versus rooms on the
+// four big maps (80x80 and 96x96), so a played game can differ; `pnpm versus:probe` and
 // `pnpm s4:gate -- --arm=build` read those maps before and after (in the PR). Epoch 9 is not promoted yet (main ships 8), so this shares it,
 // one bump per promotion (the lead, 14 Dec), and only the fingerprint follows the new pin and export (3782599610 -> 3408525151).
 export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3408525151 } as const;

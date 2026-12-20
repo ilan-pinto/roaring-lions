@@ -1976,7 +1976,7 @@ describe('determinism of an aircraft-only world (2,400-tick replay, GH-1896)', (
 
 // ---------------------------------------------------------------------------------------------
 // FIELD_BUDGET_WORLD_PIN (GH-2779): a NEW pin, not a moved one. No other replay in this file asks one tick for more slot fields than a side's
-// half of FIELD_BUILD_BUDGET_CELLS (none comes near: every mission, balance and playtest world peaks at 21% of the whole budget), so the
+// half of FIELD_BUILD_BUDGET_CELLS (none comes near: every scripted mission, balance and playtest world peaks at 21% of the whole budget), so the
 // deferred slot-field lists stay empty in all of them and their block of hash() is skipped; this is the replay that fills them. The world
 // is `field-budget-world.test-helper.ts`'s, 500 ticks on a 64 x 64 map: at tick 10 side 0 sends 150 men and 10 trucks east and side 1 sends
 // 40 men west, side 1's order applied second (each side builds its 32, side 0 also its trucks' anchor; 127 and 8 queued); a newer order

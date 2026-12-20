@@ -216,9 +216,12 @@ budget. The manager then split the budget per side, after the sim-guard found th
   truck walks. The entry's `fpAnchor` follows it, or the drain would drop the truck as re-routed.
 - **Determinism.** The lists are state (seven appended snapshot rows), and `fbCells` and `fbSide` are scratch. `hash()` folds the
   lists only while one is non-empty (marker `0x46423237`), so a world that never fills a side's half hashes exactly as before.
-  - **No mission, balance or playtest world comes near a half.** The most one tick builds is 55,296 cells (playtest, 24 fields at
-    48x48), 27,648 in `pnpm balance` and 20,736 in `test:determinism`. Every golden pin, `pnpm balance` and `pnpm playtest` read
-    byte for byte as before (compared; determinism three runs).
+  - **No scripted world comes near a half.** The most one tick builds is 55,296 cells (playtest's plans, 24 fields at 48x48),
+    27,648 in `pnpm balance` and 20,736 in `test:determinism`. Every golden pin, `pnpm balance` and `pnpm playtest` read byte
+    for byte as before (compared; determinism three runs).
+  - **A player's big group order DOES reach it.** On a 48x48 mission map that is more than about 56 uncached slot fields in
+    one tick (a box-select of most of the force). The rest of the members walk toward the click for a tick or two, so a played
+    mission can differ from the same commands on the build before (deterministically; the fingerprint moved).
   - **The versus rooms on the four big maps DO reach it** (`wadi_tarfan_l`, `milh_flats_l`, `long_crest` at 96x96, `rujm_sawda`
     at 80x80): their placed armies' group orders spread over a few ticks. `pnpm versus:probe` and `pnpm s4:gate -- --arm=build`
     read them before and after, on fresh seeds n 91000..91191, and set B n 91192..91383 where the gate asked for it.
@@ -230,7 +233,13 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - The snapshot witness census registers that world: the only census world in which the list rows move.
   - The restore checks the lists' shape (`slotQueueFault`) after the pool their anchors index.
   - `field-budget.test.ts` swaps which order applies first and requires each side to be charged its own half either way. Which
-    fields a side finds already built can still change with the order, which is reuse, not budget.
+    fields a side finds already built can still change with the order, which is reuse, not budget: the two sides' slot
+    tiles can overlap (slot assignment does not keep them apart), and the side applied second, or drained second, gets the
+    shared fields free. It lasts a few ticks and needs both sides ordering onto the same ground in one tick.
+- **A latent limit: the breach check.** While a member is deferred, `fieldRef` is the anchor but its goal is the slot, so the
+  breach check's detour test (cost to the anchor against the distance to the slot) can read a deferred member as detouring,
+  and a member on the anchor's goal tile falls through to the wall scan. Only a side no person holds breaches, and no AI side
+  reaches its half today, so it is unreachable in shipped play; it becomes live if an AI side ever defers.
 - **What it is not.** Many single orders in one tick (the spike's `scatter` scene: a goal for every unit, a command each) are
   not spread: none of them is a group order's slot. Share (option A) would also cut the pool's watermark. It is its own slice if
   memory ever matters (4.3-4.9 MiB at 300 units on 64x64).

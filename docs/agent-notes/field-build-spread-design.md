@@ -172,5 +172,6 @@ note above:
 - **The budget is per side.** The sim-guard review measured the shared budget reached in versus rooms on the four big maps
   (80x80 and 96x96), and the deferred units were always the side whose command applied second, which is seat order in a room.
   The manager's ruling: half of the 262,144 cells per side, keyed by side, with one FIFO per side. So "no shipped world
-  reaches the budget" above holds for missions, balance and playtest, but not for those versus rooms.
+  reaches the budget" above holds for the scripted worlds (the golden pins, balance, playtest's plans), not for those versus
+  rooms, and not for a player who box-selects most of a force on a 48x48 map (more than about 56 slot fields a tick).
 - **A march anchors on checkpoint 1**, not on the click: its members' goals are checkpoint 1's slots.
