@@ -235,6 +235,24 @@ describe('GH-10 S2: the order and its walk', () => {
     expect(goal.goalY[eng]).toBe(fx.add(fx.from(15.5), fx.mul(fx.cos(0), fx.add(fx.from(0.57), REPAIR_FLANK_CLEAR))));
   });
 
+  it('a D9 whose nearer flank another vehicle stands on goes to the other one, and finishes the job', () => {
+    // A slowed Lavi at (20.5, 12.5) facing east; its north flank point for a D9 is 0.57 + 0.73 + 0.25 = 1.55 out, (20.28, 14.05). A
+    // parked Lavi 1.8, 2.1 or 2.5 north of it covers that point; the D9 comes from the north, so that flank is also the nearer.
+    for (const off of [1.8, 2.1, 2.5]) {
+      const { sim, u } = world();
+      const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(12.5), 0);
+      sim.state.mobilityDamaged[hull] = 1;
+      sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(12.5 + off), 0);
+      const d9 = sim.spawn(u.dozer, 0, fx.from(20.5), fx.from(21.5));
+      sim.queueCommand({ kind: 'repair', ids: [d9], target: hull });
+      run(sim, 1);
+      expect((sim as unknown as { goalY: Int32Array }).goalY[d9]).toBeLessThan(fx.from(12.5)); // the south flank, (20.28, 10.95)
+      const done = run(sim, 2000).filter((e) => e.kind === 'repaired' && e.step === 'done');
+      expect(sim.state.mobilityDamaged[hull]).toBe(0);
+      expect(done.map((e) => (e.kind === 'repaired' ? e.by : -1))).toEqual([d9]);
+    }
+  });
+
   it('it stops the moment it is adjacent (here at the nose, short of the flank point), and counts only once it is still', () => {
     const { sim, u } = world();
     const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
@@ -423,6 +441,30 @@ describe('GH-10 S2: adjacent, still and quiet (D5)', () => {
     expect(I(sim).repairTicks[hull]).toBe(0);
   });
 
+  it('a hit on a stand-by on the tick it comes into reach, still moving, zeroes it too (§2.5: adjacent, not in place)', () => {
+    const setup = () => {
+      const w = bay({ slowed: true });
+      const eng2 = w.sim.spawn(w.u.engineer, 0, fx.from(20.28), fx.from(12.5)); // three tiles south: it walks in
+      w.sim.queueCommand({ kind: 'repair', ids: [w.eng, eng2], target: w.hull });
+      return { ...w, eng2 };
+    };
+    // Scout the tick on which eng2 first ends a tick adjacent while still moving.
+    const scout = setup();
+    let at = -1;
+    for (let t = 1; t <= 200 && at < 0; t++) {
+      run(scout.sim, 1);
+      if (I(scout.sim).repairAdjacent(scout.eng2, scout.hull) && scout.sim.state.moving[scout.eng2] !== 0) at = t;
+    }
+    expect(at).toBeGreaterThan(1);
+    const w = setup();
+    run(w.sim, at - 1);
+    expect(I(w.sim).repairTicks[w.hull]).toBe(at - 1);
+    hit(w.sim, w.eng2);
+    run(w.sim, 1);
+    expect(w.sim.state.moving[w.eng2]).not.toBe(0);
+    expect(I(w.sim).repairTicks[w.hull]).toBe(0);
+  });
+
   it('step 1: a hit on the repairer zeroes the crew field-fix clock (stepFieldFix reads the same set)', () => {
     const { sim, hull, eng } = bay({ stuck: true });
     sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
@@ -457,6 +499,7 @@ describe('GH-10 S2: adjacent, still and quiet (D5)', () => {
     run(sim, 5);
     expect(I(sim).repairTicks[hull]).toBe(0);
     expect(I(sim).repairBy[hull]).toBe(eng); // still in reach: the hull has gone 5 x 1638 raw, an eighth of a tile
+    expect(sim.repairJobOf(hull)?.rate).toBe(0); // the clock is held while the hull moves: the card can say so from this one read
     expect(sim.state.hp[hull] - h0).toBe(5 * 48000); // field regen, not the job's 99000
     expect(sim.repairTargetOf(eng)).toBe(hull);
     run(sim, 600); // 8 tiles at half speed is 480 ticks
@@ -525,14 +568,50 @@ describe('GH-10 S2: the job ends, and no automatic pick (D7)', () => {
     expect(sim.state.fieldFixTicks[other]).toBe(60); // its own crew, alone: no repairer came
   });
 
-  it('a hull loaded or a repairer killed ends the job', () => {
-    const { sim, hull, eng } = bay({ slowed: true });
-    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
-    run(sim, 10);
-    sim.debugKill(eng);
+  it('a repairer killed, or routed, ends the job', () => {
+    for (const end of ['killed', 'routed'] as const) {
+      const { sim, hull, eng } = bay({ slowed: true });
+      sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+      run(sim, 10);
+      expect(sim.repairTargetOf(eng)).toBe(hull);
+      if (end === 'killed') sim.debugKill(eng);
+      else I(sim).routed[eng] = 1;
+      run(sim, 1);
+      expect(sim.repairTargetOf(eng)).toBe(-1);
+      expect(sim.repairJobOf(hull)).toBeNull();
+    }
+  });
+
+  it('one `done` a hull, from its worker: a stand-by gets none', () => {
+    const { sim, u, hull, eng } = bay({ slowed: true });
+    const eng2 = sim.spawn(u.engineer, 0, fx.from(20.28), fx.from(14.68)); // the south flank
+    sim.queueCommand({ kind: 'repair', ids: [eng, eng2], target: hull });
+    const done = run(sim, 700).filter((e) => e.kind === 'repaired' && e.step === 'done');
+    expect(done.length).toBe(1);
+    expect(done[0].kind === 'repaired' && done[0].by).toBe(eng);
+    expect([sim.repairTargetOf(eng), sim.repairTargetOf(eng2)]).toEqual([-1, -1]);
+  });
+
+  it('a stuck repairer takes only a hull it is already beside; one stuck on the way gives the job up', () => {
+    const { sim, u } = world();
+    const near = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    const far = sim.spawn(u.lavi, 0, fx.from(36.5), fx.from(15.5), 0);
+    sim.state.mobilityDamaged[near] = 1;
+    sim.state.mobilityDamaged[far] = 1;
+    const d9 = sim.spawn(u.dozer, 0, fx.from(20.28), fx.from(16.80)); // 0.57 + 0.73 + 0.25 = 1.55 north of the footprint centre: in reach
+    sim.state.mobilityKilled[d9] = 1;
+    expect(sim.canRepairHull(d9, far)).toBe(false);
+    expect(sim.canRepairHull(d9, near)).toBe(true);
+    // A D9 stuck mid-walk: it can never arrive, so the job ends rather than hold it at `moving` 1 for good.
+    const walker = sim.spawn(u.dozer, 0, fx.from(28.5), fx.from(25.5));
+    sim.queueCommand({ kind: 'repair', ids: [walker], target: far });
+    run(sim, 20);
+    expect(sim.repairTargetOf(walker)).toBe(far);
+    sim.state.mobilityKilled[walker] = 1;
+    sim.state.moving[walker] = 0; // as the component roll leaves a stuck hull
     run(sim, 1);
-    expect(sim.repairTargetOf(eng)).toBe(-1);
-    expect(sim.repairJobOf(hull)).toBeNull();
+    expect(sim.repairTargetOf(walker)).toBe(-1);
+    expect(sim.state.moving[walker]).toBe(0);
   });
 });
 
