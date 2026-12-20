@@ -56,13 +56,14 @@ const TARGETS: Record<string, { port: number; flags: string }> = Object.fromEntr
     })
 );
 await requireAttach('readability', Object.values(TARGETS).map((t) => t.port));
-const OUT = resolve(arg('out', '.superpowers/readability'));
+const ROOT = resolve(import.meta.dirname, '../../..');
+// A relative --out resolves from the repo root, never the current directory (GH-2468).
+const OUT = resolve(ROOT, arg('out', '.superpowers/readability'));
 const MAPS = arg('maps', 'beit_sahwan_outskirts,tel_marum,wadi_halam_basin').split(',');
 const WANT = Object.keys(TARGETS);
 const ZOOMS = arg('zooms', '1,0.5').split(',').map(Number);
 const TARGET_TICK = Number(arg('tick', '400'));
 const ORDER_TICK = 60;
-const ROOT = resolve(import.meta.dirname, '../../..');
 const BUILDINGS = new Set('#=acfhkmsw'.split(''));
 /** Team colours from the palette, as CIELAB, by side: a unit pixel within
  *  `TEAM_DE` of its OWN side's colour counts as team-coloured. 25 is the

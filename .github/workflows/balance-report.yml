@@ -3,6 +3,11 @@
 # This half runs the PR's own code, so it holds NO write permission and NO secret: it works from a fork. It never gates a merge
 # (every step succeeds whatever the sim says; CI's `gates-sim` is the gate). The comment is posted by
 # `balance-report-post.yml`, a `workflow_run` workflow that reads this run's artifact as data. Script: tools/ci/balance-report.mjs.
+#
+# Why it measures again rather than reuse gates-core's sim part (GH-2555): a `workflow_run` trigger cannot filter by path, so a
+# post workflow listening to `ci` would start a runner, billed as at least a minute, after every pull request's ci run (554 in
+# the week to 17 Dec) to save this file's ~8 minutes on a unit-data PR (none in that week). The path filter here is the cheap
+# discriminator.
 name: balance-report
 
 on:

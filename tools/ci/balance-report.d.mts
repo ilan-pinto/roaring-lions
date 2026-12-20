@@ -9,6 +9,7 @@ export const COMMANDS: readonly { label: string; kind: 'backtest' | 'curve'; arg
 export const OUTPUT_CAP: number;
 export const TOP_DEVIATIONS: number;
 export const BODY_CAP: number;
+export const REPORT_MAX_BYTES: number;
 export const TOLERANCE: number;
 export interface Run { exit: number | null; output: string }
 export interface Report { version: number; pr: number; head_sha: string; runs: readonly Run[] }
@@ -21,7 +22,9 @@ export function parseCurve(text: string): {
 };
 export function reportProblem(report: unknown): string | null;
 export function postRefusal(report: unknown, runSha: string, livePrHeadSha: string | null | undefined): string | null;
-export function renderComment(report: Report, opts?: { runUrl?: string }): string;
+export function renderComment(report: Report, opts?: { runUrl?: string; cap?: number }): string;
+export function capBody(body: string, cap?: number): string;
+export function readReport(dir: string, fs?: { statSync(path: string): { size: number }; readFileSync(path: string, encoding: 'utf8'): string }): unknown;
 export interface CommentApi {
   list(page: number): Promise<readonly { id: number; body?: string; user?: { login?: string } | null }[]>;
   create(body: string): Promise<{ id: number } | null>;

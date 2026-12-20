@@ -241,3 +241,47 @@ describe('POST /api/match with the breaker', () => {
     expect(countOf(w.d)).toBe(1);
   });
 });
+
+describe('GH-2469: a refund gives back exactly what was counted, once', () => {
+  const IP_A = '203.0.113.9';
+  const ipCount = (d: ReturnType<typeof db>): number => (d.raw.prepare('SELECT n FROM rate_day WHERE scope = ?').get(ROOM_IP_SCOPE) as { n: number } | undefined)?.n ?? 0;
+
+  it('the address is given back: with an IP cap of 1, a room counted and refunded leaves the address free for a second room', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, TICKET_SECRET: 'secret', ROOM_DAY_CAP: '10', ROOM_DAY_IP_CAP: '1' };
+    const first = await admitRoom(env, 'friend', NOW, IP_A);
+    expect(first.ok).toBe(true);
+    expect(first.ticket.ip).not.toBeNull();
+    // Control: without the refund the address is spent, so the admission below can fail.
+    expect((await admitRoom(env, 'friend', NOW, IP_A)).ok).toBe(false);
+    await refundRoom(env, first.ticket, NOW);
+    expect(ipCount(d)).toBe(0);
+    expect((await admitRoom(env, 'friend', NOW, IP_A)).ok).toBe(true);
+    expect(ipCount(d)).toBe(1);
+  });
+
+  it('the address is given back once: two rooms from one address, one refunded, leave that address at 1', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, TICKET_SECRET: 'secret', ROOM_DAY_CAP: '10', ROOM_DAY_IP_CAP: '5' };
+    const a = await admitRoom(env, 'friend', NOW, IP_A);
+    expect((await admitRoom(env, 'friend', NOW, IP_A)).ok).toBe(true);
+    expect(ipCount(d)).toBe(2);
+    await refundRoom(env, a.ticket, NOW);
+    expect(ipCount(d)).toBe(1);
+  });
+
+  it('the day total is given back once: two rooms counted, one ticket refunded, leave the total at 1', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, ROOM_DAY_CAP: '10' };
+    const a = await admitRoom(env, 'friend', NOW);
+    expect((await admitRoom(env, 'friend', NOW)).ok).toBe(true);
+    expect(countOf(d)).toBe(2);
+    await refundRoom(env, a.ticket, NOW);
+    expect(countOf(d)).toBe(1);
+  });
+  // Mutations, each run and watched red, then undone by hand (room-budget.ts, refundRoom):
+  //  - delete the address line (`if (t.ip !== null) await giveBack(...)`): the first case goes red (the second admission is refused);
+  //  - duplicate the address line: the second case goes red (0, not 1);
+  //  - duplicate the total line: the third case goes red (0, not 1);
+  //  - GIVE_BACK_SQL `SET n = n - 1` -> `SET n = 0`: the second and third cases go red.
+});

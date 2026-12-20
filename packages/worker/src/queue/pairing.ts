@@ -24,6 +24,8 @@ export interface Cand {
   id: string;
   /** The day's address key. */
   net: string;
+  /** The same address's key for the day before: an entry from either side of 00:00 UTC still matches (GH-2234 6b). */
+  netPrev?: string;
   band: number;
   newcomer: boolean;
   build: string;
@@ -69,9 +71,12 @@ function poolAllows(a: Cand, b: Cand, now: number): boolean {
   return waited(n, now) >= QUEUE_LIMITS.newcomerReleaseMs;
 }
 
+/** One address: today's keys equal, or either entry's key for yesterday equals the other's today (an entry a day apart). */
+const sameNet = (a: Cand, b: Cand): boolean => a.net === b.net || (a.netPrev !== undefined && a.netPrev === b.net) || (b.netPrev !== undefined && b.netPrev === a.net);
+
 /** The pair-level feasibility, before maps. */
 export function pairFeasible(a: Cand, b: Cand, now: number): boolean {
-  if (a.id === b.id || a.net === b.net || a.build !== b.build) return false;
+  if (a.id === b.id || sameNet(a, b) || a.build !== b.build) return false;
   if (!poolAllows(a, b, now)) return false;
   if ((a.last === b.id || b.last === a.id) && Math.min(waited(a, now), waited(b, now)) < QUEUE_LIMITS.anyoneMs) return false;
   return true;

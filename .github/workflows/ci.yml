@@ -130,7 +130,8 @@ jobs:
       - run: python3 tools/test_commercial_asset_cut.py
       # GH-2449: the art exporters read their git-ignored .blend sources from
       # RL_BLEND_SOURCE_ROOT (else this checkout), never a home directory; the
-      # test also scans every tracked tools/**/*.py for a home-path literal.
+      # test also scans every tracked tools/**/*.py for a home-path literal,
+      # and (GH-2470) for an art/blend path built without the helper.
       - run: python3 tools/test_blend_source_root.py
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
@@ -214,6 +215,9 @@ jobs:
         if: ${{ !cancelled() && env.RUN_AUDIO == 'true' }}
         timeout-minutes: 12
         run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and `apt-get update`
+          # exits 100 on it. The mirror switch below cannot help (that source is not on the mirror list), so it is moved aside first.
+          bash tools/ci/apt-drop-microsoft.sh
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60"
           MIRROR_LIST="${RL_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
           NEXT_MIRRORS=(http://archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/)
@@ -275,6 +279,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -790,6 +797,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -945,6 +955,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium firefox webkit && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1031,6 +1044,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1140,6 +1156,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1181,13 +1200,15 @@ jobs:
       # path) into the capture directory, so the `ui-shots` zip is browsable once unzipped, and prints a count table into this run's summary. The copy
       # uploaded below with `archive: false` is a single file GitHub opens in the browser straight from the run page, with no download; its full-size
       # links point at nothing (the originals are only in the zip), and the page says so. Report-only like the walk it indexes: it writes a page even
-      # when the walk wrote nothing, and a PNG it cannot decode becomes a placeholder tile.
+      # when the walk wrote nothing, and a PNG it cannot decode becomes a placeholder tile. GH-2684: `--screens` adds the English walk counted against
+      # tools/ci/ui-shot-screens.json, every shell screen and its missing captures, to the summary. A REPORT, never a failing step (this job is
+      # report-only and off PRs, GH-2546); the gate that every router screen is in that list is tools/src/ui-review/shot-screens.test.ts, on every PR.
       - name: Index the shell captures (report-only)
         if: always()
         continue-on-error: true
         timeout-minutes: 5
         run: |
-          node tools/ci/ui-shots-index.mjs ui-shots-output --out=ui-shots-output/index.html --summary >> "$GITHUB_STEP_SUMMARY"
+          node tools/ci/ui-shots-index.mjs ui-shots-output --out=ui-shots-output/index.html --summary --screens=tools/ci/ui-shot-screens.json >> "$GITHUB_STEP_SUMMARY"
           cp ui-shots-output/index.html ui-shots-index.html
       - name: Upload the contact sheet (opens in the browser)
         if: always()
@@ -1318,6 +1339,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1470,6 +1494,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1615,6 +1642,9 @@ jobs:
             deps=
             echo "every system package these browsers need is installed: no apt"
           fi
+          # GH-2760: apt runs only on this path, and the runner's Microsoft source answered 403 "no longer signed" on some
+          # edges (19 Dec). The script moves that one source aside; every other apt failure still fails the install below.
+          if [ -n "$deps" ]; then bash tools/ci/apt-drop-microsoft.sh || exit 1; fi
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install $deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
@@ -1717,12 +1747,14 @@ jobs:
               - 'docs/ASSET_PROVENANCE.md'
               - '.github/workflows/ci.yml'
               - 'tools/ci/requirements-ci.txt'
+              - 'tools/ci/apt-drop-microsoft.sh'
             heldout:
               - 'docs/campaign/special_units/**'
               - 'docs/campaign/staged_maps/**'
               - 'docs/ASSET_PROVENANCE.md'
               - '.github/workflows/ci.yml'
               - 'tools/ci/requirements-ci.txt'
+              - 'tools/ci/apt-drop-microsoft.sh'
               - 'packages/*/package.json'
               - 'packages/*/tsconfig*.json'
               - 'tools/package.json'
@@ -1752,6 +1784,7 @@ jobs:
               - 'docs/ASSET_PROVENANCE.md'
               - '.github/workflows/ci.yml'
               - 'tools/ci/requirements-ci.txt'
+              - 'tools/ci/apt-drop-microsoft.sh'
               - 'packages/*/package.json'
               - 'packages/*/tsconfig*.json'
               - 'tools/package.json'
@@ -1783,6 +1816,7 @@ jobs:
               - 'docs/ASSET_PROVENANCE.md'
               - '.github/workflows/ci.yml'
               - 'tools/ci/requirements-ci.txt'
+              - 'tools/ci/apt-drop-microsoft.sh'
               - 'packages/*/package.json'
               - 'packages/*/tsconfig*.json'
               - 'tools/package.json'
@@ -1892,6 +1926,14 @@ jobs:
               - '!packages/worker/**'
               - '!data/release-notes/next.json'
               - '!data/release-notes/next.d/**'
+      # GH-2570 (item 3): when both steps above skip on a pull request of 3,000 files or more, say so, or the run shows two
+      # skipped steps and every scoped job running with no reason given. Its `if` is the exact complement of theirs on a pull
+      # request (tools/src/ci/changes-file-list.test.ts); it reads no file and checks nothing out.
+      - id: cut
+        if: github.event_name == 'pull_request' && github.event.pull_request.changed_files >= 3000
+        env:
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+        run: echo "::notice title=changes::this pull request changes ${CHANGED} files, and at 3,000 or more GitHub's file list may be cut, so nothing is classified and every scoped job runs"
 
   # The matrix stays static, so the three checks keep the same three names on
   # every run and none can sit pending. A macOS or Windows leg that a PR does

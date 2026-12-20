@@ -829,6 +829,13 @@ export interface Renderer {
    */
   insigniaReady(): Promise<boolean>;
   /**
+   * GH-2190: a building type's wreck template loads at the first hit on the type, not at level load, so whether one has landed
+   * depends on play. This starts every wreck still deferred and resolves once none is in flight: `true` when each has its
+   * template, `false` when a load failed. Only a capture awaits it, before it settles, so a photographed frame never depends on
+   * when a load lands; nothing at boot does.
+   */
+  wrecksReady(): Promise<boolean>;
+  /**
    * E6 (GH-274) chunk C: what the renderer's beam batch was handed for laser carrier `id`'s weapon
    * `slot` last frame, or null when it drew no beam for it (no target, locked out, fogged, not a
    * carrier). The look numbers are the ones written to the batch - never recomputed from the sim - so

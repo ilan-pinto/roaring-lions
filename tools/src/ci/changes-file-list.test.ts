@@ -23,10 +23,12 @@ describe('renames: the pinned action lists a rename under both names, and nothin
     expect(text).toContain(`\n        uses: ${PATHS_FILTER}\n`);
     expect(text).not.toMatch(/\n {10}(token|base|ref):/);
   });
-  it('the `changes` job has only those two steps (no checkout, so nothing else to diff against)', () => {
+  it('the `changes` job has only those two steps and the log line (no checkout, so nothing else to diff against)', () => {
     const all = steps(job('changes'));
-    expect(all.length).toBe(2);
-    expect(all.every((s) => s.includes(`uses: ${PATHS_FILTER}`))).toBe(true);
+    expect(all.length).toBe(3);
+    expect(all.slice(0, 2).every((s) => s.includes(`uses: ${PATHS_FILTER}`))).toBe(true);
+    expect(all[2]).toMatch(/^ {6}- id: cut\n/);
+    expect(all[2]).not.toMatch(/\buses:/);
   });
   // A rename as v4.0.3 lists it: [new name, old name]. Each moves a file the scope reads to a path the scope calls safe.
   it.each([
@@ -55,6 +57,19 @@ describe('truncation: 3,000 changed files or more runs everything', () => {
     expect(evaluate(cond, ctx(3000))).toBe(false);
     expect(evaluate(cond, ctx(12000))).toBe(false);
     expect(evaluate(cond, ctx(5, 'push'))).toBe(false);
+  });
+  // GH-2570 (item 3): the `cut` step logs why, on exactly the pull requests the two steps skip, and nowhere else.
+  it('the `cut` step runs exactly when the two steps skip on a pull request, and logs the count', () => {
+    const text = changesStep('cut');
+    const cut = /\n {8}if: (.+)\n/.exec(text)?.[1] ?? '';
+    const filter = /\n {8}if: (.+)\n/.exec(changesStep('filter'))?.[1] ?? '';
+    for (const n of [0, 1, 2999, 3000, 3001, 12000]) {
+      expect(evaluate(cut, ctx(n)), `cut at ${n}`).toBe(n >= 3000);
+      expect(evaluate(cut, ctx(n)), `exactly one of cut and filter at ${n}`).toBe(!evaluate(filter, ctx(n)));
+    }
+    expect(evaluate(cut, ctx(5000, 'push'))).toBe(false);
+    expect(text).toContain('\n          CHANGED: ${{ github.event.pull_request.changed_files }}\n');
+    expect(text).toMatch(/\n {8}run: echo "::notice title=changes::[^"]*\$\{CHANGED\} files[^"]*every scoped job runs"\n/);
   });
   // With both steps skipped every step output is '' (null to the evaluator, as GitHub reads a missing output).
   const SKIPPED = { steps: { filter: { outputs: {} }, unsafe: { outputs: {} } } };

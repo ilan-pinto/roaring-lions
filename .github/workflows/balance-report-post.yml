@@ -16,8 +16,13 @@ permissions:
   actions: read
   pull-requests: write
 
+# One group per pull request's branch, not per run (GH-2555 F3): two runs for one PR then post one after the other, so the second
+# finds the first's comment and edits it, where two at once could each find none and create one. A fork's PR has an empty
+# `pull_requests` list here, so the group is keyed on the head repository and branch, which every run carries. GitHub keeps one
+# running and one pending run per group: a third cancels the pending one, so the newest always posts, and a cancelled run had
+# measured an older commit, which `postRefusal` would refuse anyway.
 concurrency:
-  group: balance-report-post-${{ github.event.workflow_run.id }}
+  group: balance-report-post-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:

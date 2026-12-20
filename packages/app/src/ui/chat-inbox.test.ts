@@ -239,3 +239,59 @@ describe('ChatInbox before the word filter has loaded', () => {
     expect(p.load).toHaveBeenCalledTimes(1);
   });
 });
+
+// GH-2719 (GH-1417 S4): the room's chat kill switch, heard in the lobby, held by the room's inbox.
+describe('ChatInbox: chat closed by the room', () => {
+  it('hides every line, both seats\' and the own echo, while closed, and shows them again once the room reopens it', () => {
+    const inbox = new ChatInbox(() => true, () => true, undefined, undefined, 0);
+    expect(inbox.roomClosed()).toBe(false);
+    inbox.setRoomClosed(true);
+    expect(inbox.roomClosed()).toBe(true);
+    expect(inbox.verdict(0)).toBe('closed');
+    expect(inbox.verdict(1)).toBe('closed');
+    expect(lines(inbox, [[0, 'mine'], [1, 'theirs']])).toEqual([]);
+    inbox.setRoomClosed(false);
+    expect(lines(inbox, [[0, 'mine'], [1, 'theirs']])).toEqual(['0:mine', '1:theirs']);
+  });
+
+  it('wins over the setting and a mute in the verdict', () => {
+    const inbox = new ChatInbox(() => false);
+    inbox.setMuted(1, true);
+    inbox.setRoomClosed(true);
+    expect([inbox.verdict(0), inbox.verdict(1)]).toEqual(['closed', 'closed']);
+  });
+
+  it('tells a listener on a real change only', () => {
+    const inbox = new ChatInbox(() => true);
+    const fn = vi.fn();
+    inbox.onChange(fn);
+    inbox.setRoomClosed(false);
+    expect(fn).not.toHaveBeenCalled();
+    inbox.setRoomClosed(true);
+    inbox.setRoomClosed(true);
+    expect(fn).toHaveBeenCalledTimes(1);
+    inbox.setRoomClosed(false);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('a line held for the filter is never shown if the room closes chat before the filter is in', async () => {
+    let filter: ChatFilterView | null = null;
+    let settle: () => void = () => undefined;
+    const load = vi.fn(() => new Promise<boolean>((resolve) => { settle = () => { filter = viewOf(compileFilter([{ lang: 'en', hide: [], mask: [], allow: [] }], () => true)); resolve(true); }; }));
+    const inbox = new ChatInbox(() => true, () => true, () => filter, load);
+    const shown: string[] = [];
+    inbox.deliver(1, 'gg', (t) => shown.push(t));
+    inbox.setRoomClosed(true);
+    settle();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(shown).toEqual([]);
+    expect(inbox.heldCount()).toBe(0);
+  });
+
+  it('inboxOf keeps the closed state across the lobby and the match (one inbox per transport)', () => {
+    const transport = {};
+    inboxOf(transport, () => true).setRoomClosed(true);
+    expect(inboxOf(transport, () => true, () => true, 1).roomClosed()).toBe(true);
+    expect(inboxOf({}, () => true).roomClosed()).toBe(false);
+  });
+});

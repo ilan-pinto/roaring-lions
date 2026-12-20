@@ -89,6 +89,7 @@ import {
   type CaptureConditions,
   type PinResult,
 } from './hero-capture-conditions';
+import { WRECKS_READY_SCRIPT, wrecksReadyRefusal } from '../golden-diff/capture-protocol';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 import { claimPort } from '../ui-review/port';
@@ -2815,6 +2816,11 @@ export async function triggerKill(page: import('playwright').Page, p: Placed, st
  * zero is a true zero and the hit-stop is still on the clock.
  */
 export async function triggerCollapse(page: import('playwright').Page, p: Placed): Promise<Trigger> {
+  // GH-2190: a type's wreck loads at its first hit, and this kill is from untouched: wait for every wreck first, or the
+  // collapse frames show the building held standing or already swapped by when the file landed.
+  const wrecks = JSON.parse((await page.evaluate(WRECKS_READY_SCRIPT)) as string) as { ready: boolean | null };
+  const wrecksRefusal = wrecksReadyRefusal(wrecks.ready);
+  if (wrecksRefusal !== null) throw new Error(wrecksRefusal);
   const fxBaseMs = await page.evaluate((structure) => {
     const L = (window as unknown as LionsWindow).__lions;
     L.sim.debugDestroyStructure(structure);

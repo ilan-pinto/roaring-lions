@@ -36,6 +36,10 @@ One short message, one line per finding:
 - **Queue health**, always, first line of the report: `<n> eligible, floor <f>`, and when it is LOW the refill lists in
   order (ruled to plan, triaged to plan, awaiting the lead) and any building issue already merged to dev. The lead's
   rule (15 Dec) is that the queue is never empty, so a LOW line is the report's headline, not a footnote.
+- **Label audit**, always, second line: `queue.mjs`'s `label audit` block as printed (the building count against the
+  cap, each contradiction with its why, and each `lock:` with its holders). For each lock holder, add its PR's state
+  from `fleet.mjs` or the PR itself (green, waiting on a ruling, conflicted, red, draft) and how long it has waited: a
+  lock held by a PR that is not moving is a finding, because it holds every slice behind it (the lead, 17 Dec).
 
 ## Stage 1 is report only
 

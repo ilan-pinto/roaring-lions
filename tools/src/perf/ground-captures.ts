@@ -268,7 +268,8 @@ export interface MarkerRef {
 const PORT_MIN = 5193;
 const PORT_MAX = 5199;
 const DEFAULT_PORT = 5196;
-const DEFAULT_OUT = '.superpowers/ground/captures';
+// Anchored where it is written as well as where it is used (`main`), so the out-path census can see it (GH-2468).
+const DEFAULT_OUT = path.join(REPO_ROOT, '.superpowers', 'ground', 'captures');
 const DEFAULT_MAPS: readonly string[] = ['beit_sahwan_outskirts', 'tel_marum', 'qarn_hadid', 'wadi_halam_basin'];
 
 function flag(argv: readonly string[], name: string): string | undefined {

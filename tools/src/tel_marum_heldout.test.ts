@@ -9,6 +9,21 @@
 //
 // Falsified: with the table the branch started from (dx 1, three clusters of 5, 4 and 5) the placed kdf/sarim cell reads KDF 67.7% here and the first test goes red (the
 // commit message has the run); the control below proves the instrument reads outside the band on this block with a table known to be unfair.
+//
+// GH-2678 re-tuned the table for VEHICLE_TO_INFANTRY_GAP 2 (GH-1360 S5b) on seedOf(0..), (2000..), (3000..) and (4000..) only, so the block moved to a fresh one,
+// seedOf(76000..76287) (74000 was GH-2023's second read, and 75000 judged a table refused afterwards for a tick-0 overlap). Read once for the decision, on this table:
+// placed 50.0% / 53.8%, economy 42.7% / 43.4%. GH-2023's table reads 56.2% on the placed kdf/sarim cell here, inside the band: what it fails is the fixed block in
+// `start_layout_s4.test.ts` (62.5%), so this file's own red is the control below.
+//
+// GH-2786 re-tuned the table after GH-2750 (Sarim's Kornets now shoot KDF's unarmed D9; seedOf(76000..76287)'s placed kdf/sarim cell read 63.5% on the GH-2678 table) on
+// seedOf(0..), (2000..) and (3000..) only, so the block moves again, to seedOf(97000..97287) (93000 was builder-e's read of GH-2750 itself). No table was chosen on
+// it, and this is the only re-authored table read there; but the same block also carried the D9 diagnostics that chose a table over a D9 move (the D9 never ordered,
+// set back, in the support row) and this table's never-ordered disclosure, so it is not untouched. Read for the decision, on this table: placed 52.4% / 47.2%,
+// economy 42.4% / 43.4% (an economy room spawns the table too: on the previous table under GH-2750 the economy cells read 58.6% / 53.4% over seedOf(97000..97383),
+// and 45.6% / 44.0% before GH-2750). The S4 build gate against the pre-GH-2750 build passes both placed cells on seedOf(97000..97383). The GH-2678 table reads 62.0%
+// on the placed kdf/sarim cell over seedOf(97000..97191) under GH-2750, outside the band. On the previous block, seedOf(76000..76287), this table reads placed 50.7%
+// / 52.8%, economy 45.8% / 46.9%.
+
 import { describe, expect, it } from 'vitest';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -17,7 +32,7 @@ import { versusAnchors } from '../../packages/app/src/net/versus-seats';
 import { play, seedOf } from './backtest/versus-probe';
 
 /** First index (into `seedOf`) of the held-out block. */
-const HELD_OUT_FROM = 73000;
+const HELD_OUT_FROM = 97000;
 const HELD_OUT_SEEDS = 288;
 const BAND_LOW = 0.4;
 const BAND_HIGH = 0.6;
