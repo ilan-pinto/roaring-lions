@@ -543,6 +543,95 @@
         "hold_open_s": 3,
         "swing_s": 2
       }
+    },
+    "concertina_wire": {
+      "id": "concertina_wire",
+      "name": "Concertina Wire",
+      "symbol": "x",
+      "hp_per_tile": 40,
+      "garrison_slots": 0,
+      "rubble_cover": 0,
+      "height_px": 4,
+      "color": "gunmetal.0",
+      "roe_penalty": 0,
+      "per_tile": true,
+      "low_profile": true,
+      "standing_cover": 0,
+      "barrier": {
+        "blocks": "all",
+        "resist": {
+          "small_arms": 0,
+          "hmg": 0,
+          "he": 0.3
+        }
+      }
+    },
+    "earth_berm": {
+      "id": "earth_berm",
+      "name": "Earth Berm",
+      "symbol": "B",
+      "hp_per_tile": 800,
+      "garrison_slots": 0,
+      "rubble_cover": 1,
+      "height_px": 6,
+      "color": "limestone.3",
+      "roe_penalty": 0,
+      "per_tile": true,
+      "low_profile": true,
+      "standing_cover": 2,
+      "barrier": {
+        "blocks": "wheeled",
+        "resist": {
+          "small_arms": 0,
+          "hmg": 0,
+          "he": 0.3,
+          "heat": 0.2,
+          "apfsds": 0.1
+        }
+      }
+    },
+    "rubble_barricade": {
+      "id": "rubble_barricade",
+      "name": "Rubble Barricade",
+      "symbol": "u",
+      "hp_per_tile": 250,
+      "garrison_slots": 0,
+      "rubble_cover": 1,
+      "height_px": 5,
+      "color": "karst.1",
+      "roe_penalty": 0,
+      "per_tile": true,
+      "low_profile": true,
+      "standing_cover": 2,
+      "barrier": {
+        "blocks": "wheeled",
+        "resist": {
+          "small_arms": 0
+        }
+      },
+      "wall_tone": "karst.1"
+    },
+    "jersey_barrier": {
+      "id": "jersey_barrier",
+      "name": "Jersey Barrier",
+      "symbol": "j",
+      "hp_per_tile": 300,
+      "garrison_slots": 0,
+      "rubble_cover": 1,
+      "height_px": 5,
+      "color": "karst.1",
+      "roe_penalty": 0,
+      "per_tile": true,
+      "low_profile": true,
+      "standing_cover": 2,
+      "barrier": {
+        "blocks": "wheeled",
+        "resist": {
+          "small_arms": 0,
+          "hmg": 0.2
+        }
+      },
+      "wall_tone": "karst.1"
     }
   }
 }

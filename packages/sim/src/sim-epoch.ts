@@ -92,6 +92,10 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 9, fingerprint 3741799877: GH-73 B0 (GH-66 S2) adds four structure types to data/structures.json (concertina wire, the earth
+// berm, the rubble barricade, the Jersey barrier), appended after every shipped type so no type index moves. No shipped map or mission
+// authors one, and no golden pin moved (test:determinism), so a save plays as before: the epoch stays 9 and only the content digest
+// moves the fingerprint (3782599610 -> 3741799877, 20 Dec).
+export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3741799877 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
