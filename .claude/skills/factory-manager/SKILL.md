@@ -109,6 +109,13 @@ merge. The manager acted only when the lead typed. So these are duties, not advi
   - a green PR left unmerged: tell the steward which, and why it is waiting;
   - `building but merged to dev`: ask that slice's worker whether it is building again. If not, the label is stale:
     take `factory:building` off.
+  - the **label audit** lines (the lead, 17 Dec): fix every contradiction it names in that tick (each line says which
+    two labels disagree). For each `lock:` it lists, look at each holder's PR: a PR that waits on a ruling, a conflict
+    or a red run holds every slice behind that lock, so get it moving (ask the lead, ask the builder to merge `dev` in,
+    hand the red run to `devops-engineer`) or take the lock off until it moves.
+  - **open PRs, not only idle builders**: a green, clean PR not held for the lead goes to the steward the same hour; a
+    PR with a merge conflict goes back to its builder to merge `dev` in. A builder whose PR waits is not free to count
+    as busy.
 - **The queue is never empty.** `queue.mjs` prints `queue health: <n> eligible, floor 14`; the floor is twice the
   builder cap of 7. Below it, refill in this order, in the same tick:
   1. plan the ruled issues it lists (`plan-to-queue.mjs` queues them);
@@ -129,7 +136,8 @@ Slice: GH-<n> "<title>"   lane <L>   risk <Rk>   branch claude/gh<n>-<slug>   ba
 Agent: <from queue.mjs>   reviewer: <from queue.mjs>   domain skills: <the slice's skills>
 Acceptance: <the issue's criteria>
 Gates: pnpm factory:verify (gates by path, cheapest first); pnpm test:determinism for any sim change
-Rules: PR into dev using the template; every new check ships with a red-first falsification;
+Rules: PR into dev using the template, its body with `Closes GH-<n>` and the skills you opened (factory-pr-body
+       checks both); every new check ships with a red-first falsification;
        GH-NNN refs, never a hash and digits; git commit -- <paths>, never git add -A; no deploys or secrets;
        no links, ids or usage figures in anything public; never enable auto-merge and never merge your own
        PR (the gatekeeper or the steward merges). Report the PR number and the gate output.
@@ -149,7 +157,18 @@ blocker.
 - `status:done`, with the issue closed, only once the change reaches `main`. `factory-promote-status.yml` does it on
   every push to `main`, for each issue a PR body closes (`Closes GH-NNN`). It lists, and never guesses at, a PR with no
   closing line: flip those by hand from the run summary. So every PR body carries `Closes GH-NNN` for its slice: both
-  flips read that line.
+  flips read that line. **`factory-pr-body.yml` holds a PR into dev red until its body has one** (`Closes GH-NNN`, or
+  `Closes: none (<why>)`), and, when its paths call for a domain skill, until "Domain skills consulted" names one or says
+  `None: <why>` (the lead, 17 Dec). Brief every worker with both.
+- **Work labels come off by machine** (the lead, 17 Dec). The dev and main flips also remove `factory:building`,
+  `verifying`, `in-review`, `approved`, `on-train` and `ready-to-build` from each issue they flip, and
+  `factory-label-hygiene.yml` removes them, and `status:in-progress`, from any issue closed by hand, and sweeps every
+  finished issue daily. Never close a slice by hand to finish it: merge its PR with `Closes GH-NNN` and let the steps
+  run. Close by hand only what will never ship (`not planned`), and the hygiene step tidies its labels.
+- **A parent issue is not in progress.** An umbrella whose work ships as slices (GH-687, GH-1889, GH-1946 ...) carries
+  no `status:*` label; each slice issue carries its own and its own PR closes it (`Closes GH-<slice>`, with
+  `Part of GH-<parent>` beside it). When the last slice is closed, ask the lead whether to close the parent: no step
+  ever closes one.
 
 **The weekly milestone** (the lead, 2 Dec): the factory week starts Sunday 06:00, Israel time, as the milestone
 `Week of YYYY-MM-DD`. `factory-weekly-milestone.yml` runs daily at 04:17 UTC and after every `dev` merge. It puts every

@@ -9,6 +9,11 @@
 //
 // Falsified: with the table the branch started from (dx 1, three clusters of 5, 4 and 5) the placed kdf/sarim cell reads KDF 67.7% here and the first test goes red (the
 // commit message has the run); the control below proves the instrument reads outside the band on this block with a table known to be unfair.
+//
+// GH-2678 re-tuned the table for VEHICLE_TO_INFANTRY_GAP 2 (GH-1360 S5b) on seedOf(0..), (2000..), (3000..) and (4000..) only, so the block moved to a fresh one,
+// seedOf(76000..76287) (74000 was GH-2023's second read, and 75000 judged a table refused afterwards for a tick-0 overlap). Read once for the decision, on this table:
+// placed 50.0% / 53.8%, economy 42.7% / 43.4%. GH-2023's table reads 56.2% on the placed kdf/sarim cell here, inside the band: what it fails is the fixed block in
+// `start_layout_s4.test.ts` (62.5%), so this file's own red is the control below.
 import { describe, expect, it } from 'vitest';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -17,7 +22,7 @@ import { versusAnchors } from '../../packages/app/src/net/versus-seats';
 import { play, seedOf } from './backtest/versus-probe';
 
 /** First index (into `seedOf`) of the held-out block. */
-const HELD_OUT_FROM = 73000;
+const HELD_OUT_FROM = 76000;
 const HELD_OUT_SEEDS = 288;
 const BAND_LOW = 0.4;
 const BAND_HIGH = 0.6;

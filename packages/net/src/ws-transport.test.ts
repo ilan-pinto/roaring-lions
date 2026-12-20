@@ -337,6 +337,48 @@ describe('WsTransport', () => {
     expect(t.status()).toEqual({ kind: 'live', behind: 4 });
     expect(t.take(10).map((f) => f.tick)).toEqual([0, 1]);
   });
+  it('GH-2719: hands the lobby\'s chat: false to onLobby, and nothing when the lobby names no chat', () => {
+    const sock = fakeSocket();
+    const seen: unknown[] = [];
+    new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onLobby: (...a) => { seen.push(a[7]); } });
+    sock.open();
+    const lobby = { t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'A', connected: true, ready: false }], you: 0, map: 'tel_marum' };
+    sock.recv({ ...lobby, chat: false });
+    sock.recv(lobby);
+    expect(seen).toEqual([false, undefined]);
+  });
+  it('GH-2736: chatState and every lobby reach onChatState (absent chat is open), and setHooks replays the last answer', () => {
+    const sock = fakeSocket();
+    const seen: boolean[] = [];
+    const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onChatState: (open) => { seen.push(open); } });
+    sock.open();
+    const lobby = { t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'A', connected: true, ready: false }], you: 0, map: 'tel_marum' };
+    sock.recv({ ...lobby, chat: false });
+    sock.recv(lobby);
+    sock.recv({ t: 'chatState', chat: false });
+    expect(seen).toEqual([false, true, false]);
+    const later: boolean[] = [];
+    t.setHooks({ onChatState: (open) => { later.push(open); } });
+    expect(later).toEqual([false]);
+    sock.recv({ t: 'chatState', chat: true });
+    expect(later).toEqual([false, true]);
+    // nothing heard yet: nothing replayed
+    const fresh: boolean[] = [];
+    new WsTransport(() => fakeSocket(), 'tkt', 'b', { onStart: () => {} }).setHooks({ onChatState: (open) => { fresh.push(open); } });
+    expect(fresh).toEqual([]);
+  });
+
+  it('GH-2736 (an older client): a message type this client does not know is dropped, and changes nothing', () => {
+    const sock = fakeSocket();
+    const hooks = { onStart: vi.fn(), onLobby: vi.fn(), onChat: vi.fn(), onError: vi.fn(), onChatState: vi.fn() };
+    const t = new WsTransport(() => sock, 'tkt', 'b', hooks);
+    sock.open();
+    const before = t.status();
+    sock.recv({ t: 'chatStateFromALaterRoom', chat: false });
+    expect(t.status()).toEqual(before);
+    for (const h of Object.values(hooks)) expect(h).not.toHaveBeenCalled();
+  });
+
   it('a reconnect before the start is waiting again once the lobby answers', () => {
     vi.useFakeTimers();
     const sock = fakeSocket();

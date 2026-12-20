@@ -50,6 +50,9 @@ const PINS: Record<string, Pin> = {
   'GET feedback/count': ONE(200, 1, 1),
   'GET feedback/switch': ONE(200, 1, 1),
   'POST feedback/switch': ONE(200, 2, 2),
+  // GH-2718: the chat switch, feedback's twin: one read, and a write then a read.
+  'GET feedback/chat': ONE(200, 1, 1),
+  'POST feedback/chat': ONE(200, 2, 2),
   'GET feedback/:id': ONE(200, 4, 4),
   'POST feedback/:id': ONE(200, 2, 2),
   'POST feedback/:id delete': ONE(200, 2, 4),
@@ -159,6 +162,7 @@ const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
   'feedback/': { GET: 'GET feedback' },
   'feedback/count': ANY('GET feedback/count'),
   'feedback/switch': POSTS('GET feedback/switch', 'POST feedback/switch'),
+  'feedback/chat': POSTS('GET feedback/chat', 'POST feedback/chat'),
   'feedback/:id': POSTS('GET feedback/:id', 'POST feedback/:id'),
   'feedback/:id/shot': ANY('GET feedback/:id/shot'),
   'feedback/:id/replay': ANY('GET feedback/:id/replay'),

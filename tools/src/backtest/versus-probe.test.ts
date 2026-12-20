@@ -342,10 +342,13 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for GH-1807 (the plain group order's origin is the tile that holds the members' mean position): seeds 0 and 1 still play the same game under both tables (side 1 at 3500 and 2440
     // now, the group orders reshuffled them) and seedOf(2) = 16838 is still the first that differs, the same winner, side 0 by annihilation: at 1720 ticks under the room's table, at 1380 under the
     // single-player one. Were 1980 / 2160.
-    const seed = seedOf(2);
-    expect(seed).toBe(16838);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1720 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 1380 });
+    // Re-read for GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: a mixed group order dresses one row deeper): seedOf(2) = 16838 now plays the SAME game under both tables (side 0 at 2180) and
+    // seedOf(0) = 1000 is the first of seeds 0-23 that differs again, the same winner, side 1 by annihilation: at 2780 ticks under the room's table, at 3100 under the single-player one
+    // (seed 1 differs too, at 2200 / 1960). Were seedOf(2): 1720 / 1380.
+    const seed = seedOf(0);
+    expect(seed).toBe(1000);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 2780 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3100 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
