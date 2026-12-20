@@ -8,15 +8,17 @@ import { Sim, type UnitTypeJson } from './sim';
 // - the snapshot census in `tools/src/net/snapshot-witness.ts`: the one world in which the queue's columns move.
 // The file name is not matched by vitest's `*.test.ts` glob on purpose, as `gate-world.test-helper.ts`: it holds no spec.
 //
-// The shape: a 64 x 64 field (4,096 cells, so the 262,144-cell budget is 64 fields a tick) with a wall at x = 32, rows 8 to 55, so
-// the fields route round it. 150 unarmed infantry (side 0) stand in a 15 x 10 block on the west, and 10 unarmed wheeled trucks
-// (ids 150 to 159) in a row behind them, so the queue holds vehicle-domain entries as well (`fpDomain` 1; with no boulders on the map
-// the pool keys them as foot fields, which `fieldCached` must match). At tick 10 all 160 are sent east of the wall in one plain group
-// move: about 160 slots, so the order tick builds 64 fields (and the trucks' anchor) and queues the rest (95).
-// At tick 11 the drain builds 64 more before the commands run; then 30 of the walkers are sent north (itself a group order, with the
-// budget already spent, so it queues its 30 again: a unit still queued keeps its place and takes the new tile) and 10 are halted (their
-// entries stay queued, stale, until tick 12's drain drops them): 59 queued. Tick 12 empties the queue. At tick 300 all 160 are sent back
-// west, which fills the queue a second time.
+// The shape: a 64 x 64 field (4,096 cells, so each side's half of the 262,144-cell budget is 32 fields a tick) with a wall at x = 32,
+// rows 8 to 55, so the fields route round it. Side 0: 150 unarmed infantry in a 15 x 10 block on the west, and 10 unarmed wheeled trucks
+// (ids 150 to 159) in a row behind them, so its list holds vehicle-domain entries as well (`fpDomain` 1; with no boulders on the map the
+// pool keys them as foot fields, which `fieldCached` must match). Side 1: 40 unarmed infantry (ids 160 to 199) in an 8 x 5 block on the
+// east. Nobody carries a weapon: the world exercises the budget and nothing else.
+// At tick 10 side 0's 160 are sent east of the wall in one plain group move, and side 1's 40 west in another, issued second: each side
+// builds its 32 (side 0 also its trucks' anchor) and queues the rest, side 0 127 and side 1 8. Side 1's order comes second and is not
+// the one starved: the halves are its own. At tick 11 each list drains 32 before the commands run; then 30 of side 0's walkers are sent
+// north (itself a group order, with side 0's half already spent, so it queues them again: a unit still queued keeps its place and takes
+// the new tile) and 10 are halted (their entries stay queued, stale, until a later drain drops them). Side 0's list empties at tick 14.
+// At tick 300 everyone is sent back, which fills both lists a second time.
 
 export const FIELD_BUDGET_WORLD_SEED = 0x2779;
 export const FIELD_BUDGET_WORLD_TICKS = 500;
@@ -24,8 +26,10 @@ export const FIELD_BUDGET_W = 64;
 export const FIELD_BUDGET_H = 64;
 export const FIELD_BUDGET_UNITS = 150;
 export const FIELD_BUDGET_TRUCKS = 10;
+/** Side 1's walkers, ids 160 to 199. */
+export const FIELD_BUDGET_SIDE1 = 40;
 /** One more than the ids the world spawns, so a test can name an id that is never queued. */
-export const FIELD_BUDGET_CAPACITY = 170;
+export const FIELD_BUDGET_CAPACITY = 210;
 /** The ticks the drive acts on. */
 export const FIELD_BUDGET_ORDER_TICK = 10;
 export const FIELD_BUDGET_REORDER_TICK = 11;
@@ -55,7 +59,10 @@ const TRUCK: UnitTypeJson = {
 
 export interface FieldBudgetWorld {
   readonly sim: Sim;
+  /** Side 0's units, walkers then trucks. */
   readonly ids: readonly number[];
+  /** Side 1's walkers. */
+  readonly east: readonly number[];
   readonly drive: (t: number) => void;
 }
 
@@ -70,13 +77,21 @@ export function fieldBudgetWorld(): FieldBudgetWorld {
   }
   const truck = sim.addUnitType(TRUCK);
   for (let k = 0; k < FIELD_BUDGET_TRUCKS; k++) ids.push(sim.spawn(truck, 0, fx.fromInt(4 + k), fx.fromInt(38)));
+  const east: number[] = [];
+  for (let k = 0; k < FIELD_BUDGET_SIDE1; k++) east.push(sim.spawn(type, 1, fx.fromInt(50 + (k % 8)), fx.fromInt(26 + ((k - (k % 8)) / 8))));
   const drive = (t: number): void => {
-    if (t === FIELD_BUDGET_ORDER_TICK) sim.queueCommand({ kind: 'move', ids, x: tileCentre(48), y: tileCentre(31) });
+    if (t === FIELD_BUDGET_ORDER_TICK) {
+      sim.queueCommand({ kind: 'move', ids, x: tileCentre(48), y: tileCentre(31) });
+      sim.queueCommand({ kind: 'move', ids: east, x: tileCentre(14), y: tileCentre(31) });
+    }
     if (t === FIELD_BUDGET_REORDER_TICK) {
       sim.queueCommand({ kind: 'move', ids: [...FIELD_BUDGET_REORDERED], x: tileCentre(48), y: tileCentre(4) });
       sim.queueCommand({ kind: 'halt', ids: [...FIELD_BUDGET_HALTED] });
     }
-    if (t === FIELD_BUDGET_BACK_TICK) sim.queueCommand({ kind: 'move', ids, x: tileCentre(10), y: tileCentre(40) });
+    if (t === FIELD_BUDGET_BACK_TICK) {
+      sim.queueCommand({ kind: 'move', ids, x: tileCentre(10), y: tileCentre(40) });
+      sim.queueCommand({ kind: 'move', ids: east, x: tileCentre(54), y: tileCentre(22) });
+    }
   };
-  return { sim, ids, drive };
+  return { sim, ids, east, drive };
 }

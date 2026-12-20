@@ -170,8 +170,8 @@ const SCRATCH = [
   'ledReserved', 'ledHeld',
   // GH-1360 S5a-1: the foot grid and its count, and the per-tick rider marks.
   'sepFootHead', 'sepFootN', 'sepOff',
-  // GH-2779: the tick's spent field-build cells, zeroed at the top of every tick.
-  'fbUsed',
+  // GH-2779: the tick's spent field-build cells, all callers' and per side, zeroed at the top of every tick.
+  'fbCells', 'fbSide',
 ];
 
 describe('snapshot schema: completeness', () => {

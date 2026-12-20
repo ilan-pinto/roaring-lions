@@ -433,11 +433,13 @@ export function airOnlyWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
- * The field-budget world (GH-2779): a 160-unit group order (150 men, 10 trucks) on a 64 x 64 map asks one tick for more slot fields than
- * `FIELD_BUILD_BUDGET_CELLS`, so the order builds 64 (and the trucks' anchor) and queues 95, a newer order re-queues 30 and a halt leaves 10 stale entries for the drain to drop, and a second big order
- * fills the queue again at 300. The only world in which the deferred slot-field queue (`fpRing`, `fpHead`, `fpLen`, `fpTile`,
- * `fpDomain`, `fpAnchor`) moves: no shipped world reaches the budget. The world is the sim package's own
- * (`field-budget-world.test-helper.ts`, which `FIELD_BUDGET_WORLD_PIN` and `field-budget.test.ts` also run).
+ * The field-budget world (GH-2779): on a 64 x 64 map, side 0 sends 160 (150 men, 10 trucks) east and side 1 sends 40 west in the same
+ * tick, so each side's group order asks for more slot fields than its half of `FIELD_BUILD_BUDGET_CELLS`: each builds 32 (side 0 also its
+ * trucks' anchor) and queues the rest (127 and 8). At tick 11 a newer order re-queues 30 of side 0's and a halt leaves 10 stale entries for
+ * the drain to drop, and the second round of orders at 300 fills both lists again. The only census world in which the deferred slot-field
+ * lists (`fpNext`, `fpFirst`, `fpLast`, `fpCount`, `fpTile`, `fpDomain`, `fpAnchor`) move: no census world plays one of the big versus maps,
+ * the only shipped worlds that reach a side's half. The world is the sim package's own (`field-budget-world.test-helper.ts`, which
+ * `FIELD_BUDGET_WORLD_PIN` and `field-budget.test.ts` also run).
  */
 export function fieldBudgetWorld(): SnapWorld {
   const w = simFieldBudgetWorld();

@@ -134,12 +134,15 @@ export const MOB_DAMAGED_PCT = 50;
  *  to slowed: 90 s at the sim's 20 Hz (TICKS_PER_SECOND in sim.ts, pinned by
  *  mobility.test.ts). 90 s is the lead's ruling of 22 Oct (spec §3.0 item 3). */
 export const FIELD_FIX_TICKS = 90 * 20;
-/** GH-2779: the most flow-field CELLS a tick may spend building the slot fields of group orders (a box-select move gives each member a
- *  slot, and each slot wants a field). A member past the budget walks the order's anchor field (toward the click) and its own field is
- *  built on a later tick, oldest order first (`Sim.drainSlotFields`). Every new build in the tick counts, from any caller; only a group
- *  order's slot fields are deferred. 262,144 cells is 64 fields at 64x64, 113 at 48x48, 40 at 80x80 and 28 at 96x96: about 7 ms of builds
- *  a tick on the M5 Pro at the GH-2766 per-build cost (105-111 µs a 64x64 field). No shipped suite builds more than 21% of it in one tick
- *  (playtest 55,296 cells, balance 27,648, determinism 20,736), so every shipped world plays byte for byte as before. */
+/** GH-2779: the most flow-field CELLS one tick may spend building the slot fields of group orders (a box-select move gives each member a
+ *  slot, and each slot wants a field), split evenly between the two sides: each side's group orders may build half of it a tick (the
+ *  manager's ruling: keyed by side, not by the order commands apply in, so neither seat of a versus room is the one always deferred). A
+ *  member past its side's half walks the order's anchor field (toward the click, or checkpoint 1 on a march) and its own field is built
+ *  on a later tick, oldest order first (`Sim.drainSlotFields`). Only group orders' slot fields (and their anchors) are charged and only
+ *  they are deferred. 262,144 cells is 64 fields at 64x64 (32 a side), 113 at 48x48 (56), 40 at 80x80 (20) and 28 at 96x96 (14): about
+ *  7 ms of builds a tick on the M5 Pro at the GH-2766 per-build cost (105-111 µs a 64x64 field). No mission, balance or playtest world
+ *  comes near a side's half (the most one tick builds is 55,296 cells, in playtest), so all of them play byte for byte as before. The
+ *  versus rooms on the four big maps (80x80 and 96x96) DO reach it: their placed armies' group orders are spread over a few ticks. */
 export const FIELD_BUILD_BUDGET_CELLS = 262_144;
 /** A `repair` unit (demo_squad, dozer_d9) standing still within this many
  *  tiles of a stuck hull doubles its field-fix rate (45 s). 2 tiles is the

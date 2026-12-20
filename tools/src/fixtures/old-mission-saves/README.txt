@@ -4,11 +4,13 @@ field-build budget; sim epoch 9), with the hashes of the same run carried on unb
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-2779 (the field-build budget) appended seven sim snapshot rows (the deferred slot-field queue, and `fbUsed` as scratch),
+History. GH-2779 (the field-build budget, split per side) appended nine sim snapshot rows (the per-side deferred slot-field lists, and
+`fbCells` and `fbSide` as scratch),
 which move the snapshot schema digest, so every earlier save is refused as `older_version`. The epoch stays 9 (not promoted yet: one bump
 per promotion, the lead, 14 Dec). The s5b pair was retired and re-made here with the build string `GH-2779, field-build budget`; both
-missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (no shipped mission asks one tick for more than the budget,
-so the queue stays empty and nothing folds it), and each save grows by 3,343 bytes raw (the six capacity-long and scalar rows).
+missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (no mission asks one tick for more than a side's half of the
+budget, so the lists stay empty and nothing folds them), and each save grows by 3,383 bytes raw (the four capacity-long columns and the
+three 3-long ones).
 The pair before it: GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved no snapshot row but changes what a recorded plain group order does, so the epoch moved to 9
 and every epoch-8 save is refused as `older_version`. The gh2206 pair was retired and re-made here with the build string `GH-1360 S5b,
 vehicle-to-infantry gap`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's, because neither mission

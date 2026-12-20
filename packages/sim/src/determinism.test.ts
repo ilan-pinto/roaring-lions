@@ -1975,12 +1975,14 @@ describe('determinism of an aircraft-only world (2,400-tick replay, GH-1896)', (
 });
 
 // ---------------------------------------------------------------------------------------------
-// FIELD_BUDGET_WORLD_PIN (GH-2779): a NEW pin, not a moved one. No shipped world and no other replay in this file asks one tick for more slot
-// fields than FIELD_BUILD_BUDGET_CELLS (the most any does is 21% of it), so the deferred slot-field queue stays empty in all of them and its
-// block of hash() is skipped; this is the replay that fills it. The world is `field-budget-world.test-helper.ts`'s, 500 ticks: a 150-man
-// group order (150 men and 10 trucks) on a 64 x 64 map at tick 10 (64 fields and the trucks' anchor built, 95 queued), a newer order (re-queued) and a halt (stale entries) for 40 of them at tick 11, everyone sent
-// back at tick 300 (the queue fills again). The run asserts the queue's depth at the ticks that matter, so a change that quietly stops
-// deferring fails here and not only on the number. The mid-queue snapshot restore is `field-budget.test.ts`'s fork witness.
+// FIELD_BUDGET_WORLD_PIN (GH-2779): a NEW pin, not a moved one. No other replay in this file asks one tick for more slot fields than a side's
+// half of FIELD_BUILD_BUDGET_CELLS (none comes near: every mission, balance and playtest world peaks at 21% of the whole budget), so the
+// deferred slot-field lists stay empty in all of them and their block of hash() is skipped; this is the replay that fills them. The world
+// is `field-budget-world.test-helper.ts`'s, 500 ticks on a 64 x 64 map: at tick 10 side 0 sends 150 men and 10 trucks east and side 1 sends
+// 40 men west, side 1's order applied second (each side builds its 32, side 0 also its trucks' anchor; 127 and 8 queued); a newer order
+// (re-queued) and a halt (stale entries) for 40 of side 0's at tick 11; everyone sent back at tick 300 (both lists fill again). The run
+// asserts the lists' depth at the ticks that matter, so a change that quietly stops deferring fails here and not only on the number. The
+// mid-queue snapshot restore is `field-budget.test.ts`'s fork witness.
 
 function fieldBudgetWorldRun(): { hash: number; queued: number[] } {
   const w = fieldBudgetWorld();
@@ -1993,17 +1995,17 @@ function fieldBudgetWorldRun(): { hash: number; queued: number[] } {
   return { hash: w.sim.hash(), queued };
 }
 
-// FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, the queue, the drain or its fold
-// changes; say why in the commit that moves it. With the budget at 1e12 (spreading off) the queue never fills and the pin reads otherwise.
-const FIELD_BUDGET_WORLD_PIN = 2793798882;
+// FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, its split, the lists, the drain or
+// their fold changes; say why in the commit that moves it. With the budget at 1e12 (spreading off) the queue never fills and the pin reads otherwise.
+const FIELD_BUDGET_WORLD_PIN = 2027923252;
 
 describe('determinism of a world that fills the field-build budget (500-tick replay, GH-2779)', () => {
-  it('two runs from the seed agree, and both big orders queue 95 slot fields', () => {
+  it('two runs from the seed agree, and both rounds of big orders queue 135 slot fields (side 0 127, side 1 8)', () => {
     const a = fieldBudgetWorldRun();
     const b = fieldBudgetWorldRun();
     expect(b.hash).toBe(a.hash);
     expect(b.queued).toEqual(a.queued);
-    expect([a.queued[0], a.queued[2]]).toEqual([95, 95]);
+    expect([a.queued[0], a.queued[2]]).toEqual([135, 135]);
   });
 
   it('the pinned hash', () => {
