@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["Starting a new campaign when your progress could not be saved no longer causes an error; your current campaign is kept."]
-}
