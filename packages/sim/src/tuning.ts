@@ -162,6 +162,10 @@ export const PEN_HP_REF_DAMAGE = 5570560; // 85.0
 // --- suppression (5.5) -----------------------------------------------------
 /** Per-tick decay: e^(-lambda * dt), lambda = 0.15/s. */
 export const SUPP_DECAY = 65046; // 0.99253
+/** GH-298 (officers S3): lambda * dt per tick, Q16.16: 0.15/s x 0.05 s = 0.0075, 0.0075 x 65536 = 491.52, rounded
+ *  to 492. A `supp_recovery_mult` aura decays at fx.expNeg(this x mult), computed once at load (1.5 -> 64802);
+ *  fx.expNeg(492) is SUPP_DECAY within one ulp, and a mult of exactly 1 keeps SUPP_DECAY itself. */
+export const SUPP_DECAY_LAMBDA_TICK = 492;
 export const PIN_AT = 45875; // 0.70 — go to ground
 export const UNPIN_AT = 29491; // 0.45 (hysteresis)
 export const SUPP_CAP = 131072; // 2.0

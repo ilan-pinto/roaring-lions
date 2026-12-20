@@ -56,6 +56,7 @@ import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fi
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
+import { officerWorldRun } from './officer-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -2049,5 +2050,38 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 
   it('the pinned hash', () => {
     expect(turretWorldRun().hash).toBe(TURRET_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// OFFICER_WORLD_PIN (GH-298, officers build plan GH-2796 S3): a NEW pin, not a moved one. No other replay in this file
+// fields an officer, so `officerLive` is off in all of them and none folds the officer block of hash() or takes an
+// officer read; this is the replay that sees both. The world is `officer-world.test-helper.ts`'s, 600 ticks: Maya's
+// Presence over two rifle squads in a firefight, Ronen's crew drill and fire distribution over a tank, and Dalia's work
+// site over a sapper levelling a shack, with an enemy cell in ambush inside her prove-the-route. The test asserts that
+// each officer read is on the path, from the state, so a world edit that quietly drops one fails here and not only on
+// the number: tick 0's aura pass gives the covered squad decay 64802 and rout 300 (x1.5 each), the tank distribution,
+// the ambusher signature x2 (131072), the shack falls on the 70th tick (100 x 65536 / 93622 = 70.0003 -> 70; 100 alone),
+// and the squads' suppression climbs past PIN_AT 0.70 (45875), so the covered decay works on real fire.
+//
+// OFFICER_WORLD_PIN: born 2026-12-20 (GH-298 S3), read from the first run. S4 to S6 move it on purpose (fire
+// distribution, the orders, observed fire); say why in the commit that moves it.
+const OFFICER_WORLD_PIN = 634873218;
+
+describe('determinism of an officer world (600-tick replay, GH-298 S3)', () => {
+  it('two runs agree, and every officer read is on the path', () => {
+    const a = officerWorldRun();
+    const b = officerWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(a.squadDecay0).toBe(64802);
+    expect(a.squadRout0).toBe(300);
+    expect(a.tankDistribute0).toBe(1);
+    expect(a.ambusherSig0).toBe(131072);
+    expect(a.shackFellAt).toBe(69); // the loop's tick index: the 70th tick
+    expect(a.squadPeakSupp).toBeGreaterThan(45875);
+  });
+
+  it('the pinned hash', () => {
+    expect(officerWorldRun().hash).toBe(OFFICER_WORLD_PIN);
   });
 });

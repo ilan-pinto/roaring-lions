@@ -478,7 +478,14 @@ describe('snapshot format pin', () => {
     // Was 636250187. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the 1000-tick world's plain mixed group orders seat their infantry one row further back, so positions at tick 500
     // differ (the golden flat hash moves with them). With the constant put back to 1 the same run reads 636250187 again (watched), so the move is exactly the gap and no schema row.
     // 2028762725 is read off a fresh run.
-    expect(h >>> 0).toBe(2028762725);
+    // Was 2028762725. GH-298 (officers, build plan GH-2796 S3) appended sixteen rows at once: fourteen per-unit `state` columns
+    // (auraSuppDecay, auraRoutTicks, auraDistribute, auraWorkRate, auraBuildRate, auraSigMult, ordCharges and ordCooldown at
+    // capacity x 2, sigBoostUntil, assaultUntil, recoverUntil, digSettle, dugIn, bornOfOfficer), the `officerLive` scalar (state)
+    // and `firstEngager` (scratch: in the schema digest only). The state rows are encoded even when no officer exists, and this
+    // world fields none. With those sixteen rows cut from snapshot-schema.ts the same run reads 2028762725 again (watched), so
+    // the move is exactly the new rows. 3139753947 is read off a fresh run. No golden hash moved: nothing folds the block, and
+    // nothing reads a column, until an officer spawns.
+    expect(h >>> 0).toBe(3139753947);
   });
 });
 

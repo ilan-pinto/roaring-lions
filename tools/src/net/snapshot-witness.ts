@@ -984,6 +984,12 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'damaged vehicle with a component to repair, or an accuracy bonus, at a cut. Covered by a field-works world with a damaged vehicle in a repair area'
   ),
   ...rows('placedLive stChargeTicks stChargeBy', 'placed charges (setPlacedCharge): no witness driver sets one. Covered by a world whose driver places a charge on a structure'),
+  ...rows(
+    'auraSuppDecay auraRoutTicks auraDistribute auraWorkRate auraBuildRate auraSigMult ordCharges ordCooldown sigBoostUntil assaultUntil recoverUntil digSettle dugIn bornOfOfficer officerLive',
+    'officers (GH-298, build plan GH-2796 S3, which declares every sim row of the officer work at once): no witness world fields an officer, so `officerLive` never ' +
+      'latches and nothing writes a column. S5 to S7 write the order, dig-in and fallen-man rows. Covered by a world that spawns an officer (the officer world ' +
+      'of `officer-world.test-helper.ts`, or S7\'s runtime world with an officer slot) once one joins the witness matrix'
+  ),
   ...rows('beamTgt beamDwell beamHeat beamAt beamLock beamLive', 'beam weapons (stepBeam): no unit of any witness world carries one. Covered by a world that fields a beam unit'),
   ...rows('focusTarget focusLost', 'the attack order (right-click focus): no witness driver issues one, only attack-moves. Covered by a mirror world whose driver sends an `attack` order'),
   ...rows('boardGoal', 'embarking onto a transport: no witness driver issues board or air-carrier orders. Covered by a world that loads infantry into a carrier'),

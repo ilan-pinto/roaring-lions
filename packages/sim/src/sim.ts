@@ -74,6 +74,9 @@ import {
   GATE_CLOSING,
   type AreaEffect,
   type AreaEffectJson,
+  hostileAreaFromJson,
+  type HostileAreaEffect,
+  type HostileAreaJson,
   type StructureAid,
   type StructureAura,
   type StructureGate,
@@ -414,7 +417,15 @@ export interface UnitTypeJson {
   rescue?: { radius_tiles: number; treat_s: number; drag_speed_mult: number; carry_speed_mult: number; tend_radius_tiles?: number };
   /** E1 (GH-709): the field-works `aura.area` shape carried by a unit, plus the unit-only
    *  `affects: "passengers"` and `stationary`. Absent = none (every shipped unit). */
-  aura?: { area: AreaEffectJson[] };
+  aura?: {
+    area?: AreaEffectJson[];
+    /** GH-298 (officers S3), an officer's: ENEMY units in ambush near him read a larger signature to side 0. */
+    hostile_area?: HostileAreaJson[];
+    /** GH-298, an officer's fire-control eye (read at the shot, S6); parsed there, not here. */
+    observer?: { indirect_scatter_mult: number };
+  };
+  /** GH-298 (officers S1/S3): the block that makes this type an officer. Absent on every shipped unit. */
+  officer?: { branch: string };
 }
 
 /**
@@ -880,21 +891,51 @@ export interface UnitType {
   rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx; tendRadiusSq: Fx } | null;
   /** E1 (GH-709): the unit's own `aura.area`, parsed; null for every type without one. */
   aura: AreaEffect[] | null;
+  /** GH-298 (officers S3): the type carries an `officer` block. Spawning one sets `officerLive`. */
+  isOfficer: boolean;
+  /** GH-298: the officer's `aura.hostile_area`, parsed; null for every other type. */
+  hostileArea: HostileAreaEffect[] | null;
 }
 
 /** E1 (GH-709): a unit's `aura`, parsed through the structures' own area parser. An aircraft
  *  may carry only `passengers` effects: an area scope from a carrier in the air would heal
  *  the ground beneath it, which nothing in the design asks for (the medevac heals its riders). */
 function unitAuraFromJson(json: UnitTypeJson): AreaEffect[] | null {
-  if (json.aura === undefined) return null;
+  // GH-298 (officers S3): an observer aura is an officer's (the fires officer); refused here as hostile_area is.
+  if (json.aura?.observer !== undefined && json.officer === undefined) {
+    throw new Error(`unit ${json.id}: aura observer needs an officer block`);
+  }
+  if (json.aura === undefined || json.aura.area === undefined) return null;
   const area = areaEffectsFromJson(`unit ${json.id}`, json.aura.area, TICKS_PER_SECOND, true);
   if (area.length === 0) throw new Error(`unit ${json.id}: aura.area is empty`);
+  // GH-298 (officers S3): the officer fields are an officer's. validate:data refuses them on any other type
+  // (tools/validate_officers.mjs); the loader refuses them too, so a test type or a hand-built JSON cannot slip one past.
+  if (json.officer === undefined && area.some((e) => e.officer)) {
+    throw new Error(`unit ${json.id}: aura officer fields need an officer block`);
+  }
   if (json.mobility.domain === 'air') {
     for (const e of area) {
       if (e.affects !== AFFECTS_PASSENGERS) throw new Error(`unit ${json.id}: an aircraft's aura may only affect passengers`);
     }
   }
   return area;
+}
+
+/** GH-298 (officers S3): a job of `ticks` at work rate `rate` (Q16.16, ONE = none): ticks / rate, truncated, at least
+ *  one tick. 100 ticks at 10/7 (93622) take 70. */
+function workTicks(ticks: number, rate: Fx): number {
+  if (rate === ONE) return ticks;
+  const t = fx.toInt(fx.div(fx.fromInt(ticks), rate));
+  return t < 1 ? 1 : t;
+}
+
+/** GH-298 (officers S3): an officer's `aura.hostile_area`, parsed; null when absent. Refused on any non-officer. */
+function unitHostileAreaFromJson(json: UnitTypeJson): HostileAreaEffect[] | null {
+  const h = json.aura?.hostile_area;
+  if (h === undefined) return null;
+  if (json.officer === undefined) throw new Error(`unit ${json.id}: aura hostile_area needs an officer block`);
+  const out = hostileAreaFromJson(`unit ${json.id}`, h);
+  return out.length === 0 ? null : out;
 }
 
 /** Seconds of authored data to whole ticks, crossing into fixed point once (invariant 2). */
@@ -1186,6 +1227,8 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
             tendRadiusSq: json.rescue.tend_radius_tiles === undefined ? 0 : woundRadiusSq(json.id, 'rescue.tend_radius_tiles', json.rescue.tend_radius_tiles),
           },
     aura: unitAuraFromJson(json),
+    isOfficer: json.officer !== undefined,
+    hostileArea: unitHostileAreaFromJson(json),
   };
   // GH-1946: the tend job only walks a medic to a patient and stands it there; the HEAL is its aura. A medic that tends with no aura that heals a foot
   // squad to full (heal_cap 1.0) would stand beside its patient forever (regen stops at the cap), so the loader refuses that data.
@@ -2356,6 +2399,37 @@ export class Sim {
   /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
    *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
   private readonly airOnlySince = new Int32Array(2).fill(-1);
+  // --- GH-298 officers (build plan GH-2796, slice S3). EVERY sim property of the officer work, S3 to S7, is declared
+  // here once, so the snapshot schema digest (which folds every row, scratch included) and the save epoch move once
+  // (the lead's D1). Each is folded into hash() only behind `officerLive`, so a world with no officer hashes as before.
+  /** Per unit, refreshed by stepUnitAuras every AURA_CADENCE_TICKS while `officerLive`. Suppression decay per tick
+   *  (SUPP_DECAY = none; the smallest covering value wins), pinned ticks before a rout (ROUT_AFTER_TICKS = none; the
+   *  largest wins), fire distribution (S4 reads it), the work and build rates (ONE = none; the largest wins), and the
+   *  signature multiplier an ENEMY officer's `hostile_area` puts on this unit for side-0 observers (ONE = none). */
+  private readonly auraSuppDecay: Int32Array;
+  private readonly auraRoutTicks: Int16Array;
+  private readonly auraDistribute: Uint8Array;
+  private readonly auraWorkRate: Int32Array;
+  private readonly auraBuildRate: Int32Array;
+  private readonly auraSigMult: Int32Array;
+  /** S5 and S6: an officer's order charges and cooldown end ticks, two order slots per unit (`[id * 2 + slot]`). */
+  private readonly ordCharges: Uint8Array;
+  private readonly ordCooldown: Int32Array;
+  /** S5: the tick a rally's doubled signature ends, an assault order's window ends, and its after-cost ends. 0 = none. */
+  private readonly sigBoostUntil: Int32Array;
+  private readonly assaultUntil: Int32Array;
+  private readonly recoverUntil: Int32Array;
+  /** S5: dig-in's stationary countdown and the dug-in flag. */
+  private readonly digSettle: Int16Array;
+  private readonly dugIn: Uint8Array;
+  /** S7 and D2: a fallen man's officer, set in `fallMan` while `officerLive` when his squad is an officer's; -1 otherwise. */
+  private readonly bornOfOfficer: Int32Array;
+  /** S4: per target, the lowest flagged shooter id on it last tick. Scratch: refilled at the head of stepCombat before
+   *  any read, never hashed. */
+  private readonly firstEngager: Int32Array;
+  /** GH-298: true once a unit of an officer type has spawned. Gates every officer read and the hash fold. Never
+   *  cleared; not hashed itself (a function of the spawned types, the `unitAuraLive` reasoning). */
+  private officerLive = false;
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -2611,6 +2685,14 @@ export class Sim {
     readonly auraCompAt: Int32Array;
     readonly auraRepairTicks: Int32Array;
     readonly auraAccMult: Int32Array;
+    /** GH-298 (officers S3): the officer aura columns, read-only. */
+    readonly auraSuppDecay: Int32Array;
+    readonly auraRoutTicks: Int16Array;
+    readonly auraDistribute: Uint8Array;
+    readonly auraWorkRate: Int32Array;
+    readonly auraBuildRate: Int32Array;
+    readonly auraSigMult: Int32Array;
+    readonly bornOfOfficer: Int32Array;
   };
 
   /** Read-only structure view for the renderer and HUD. */
@@ -2869,6 +2951,21 @@ export class Sim {
     this.auraCompAt = new Int32Array(n);
     this.auraRepairTicks = new Int32Array(n);
     this.auraAccMult = new Int32Array(n).fill(ONE);
+    this.auraSuppDecay = new Int32Array(n).fill(SUPP_DECAY);
+    this.auraRoutTicks = new Int16Array(n).fill(ROUT_AFTER_TICKS);
+    this.auraDistribute = new Uint8Array(n);
+    this.auraWorkRate = new Int32Array(n).fill(ONE);
+    this.auraBuildRate = new Int32Array(n).fill(ONE);
+    this.auraSigMult = new Int32Array(n).fill(ONE);
+    this.ordCharges = new Uint8Array(n * 2);
+    this.ordCooldown = new Int32Array(n * 2);
+    this.sigBoostUntil = new Int32Array(n);
+    this.assaultUntil = new Int32Array(n);
+    this.recoverUntil = new Int32Array(n);
+    this.digSettle = new Int16Array(n);
+    this.dugIn = new Uint8Array(n);
+    this.bornOfOfficer = new Int32Array(n).fill(-1);
+    this.firstEngager = new Int32Array(n).fill(0x7fffffff);
     this.constructedAt = new Int32Array(n).fill(-1);
     this.sealQueue = new Int32Array(tiles);
     this.sealStamp = new Int32Array(tiles);
@@ -2975,6 +3072,13 @@ export class Sim {
       auraCompAt: this.auraCompAt,
       auraRepairTicks: this.auraRepairTicks,
       auraAccMult: this.auraAccMult,
+      auraSuppDecay: this.auraSuppDecay,
+      auraRoutTicks: this.auraRoutTicks,
+      auraDistribute: this.auraDistribute,
+      auraWorkRate: this.auraWorkRate,
+      auraBuildRate: this.auraBuildRate,
+      auraSigMult: this.auraSigMult,
+      bornOfOfficer: this.bornOfOfficer,
     };
     this.structures = {
       alive: this.stAlive,
@@ -3857,6 +3961,17 @@ export class Sim {
     return this.fwLive;
   }
 
+  /** GH-298 (officers S3): true once an officer has spawned and the officer block is folded into hash(). Read-only. */
+  get officersLive(): boolean {
+    return this.officerLive;
+  }
+
+  /** GH-298 (officers S4's scratch, declared in S3): the lowest flagged shooter on `t` last tick, 0x7fffffff for none.
+   *  Debug and test read only; nothing in the sim reads it before S4 fills it. */
+  firstEngagerOf(t: number): number {
+    return this.firstEngager[t];
+  }
+
   // ------------------------------------------------------------- field works
   // Construction (#277 Task 4, spec §1). A `construct` command writes a site
   // row; the first builder to arrive STAKES it (Q4: the footprint blocks only
@@ -4293,7 +4408,9 @@ export class Sim {
         if (this.buildSite[i] !== k || this.alive[i] === 0) continue;
         if (this.moving[i] === 1 || this.pinned[i] === 1 || !this.onSurface(i)) continue;
         if (this.siteDistSq(k, b.fw, b.fh, this.posX[i], this.posY[i]) > BUILD_RANGE_SQ) continue;
-        delta += fx.mul(b.buildStep, this.unitTypes[this.typeIdx[i]].constructRate);
+        const step = fx.mul(b.buildStep, this.unitTypes[this.typeIdx[i]].constructRate);
+        // GH-298 (officers S3): an engineer officer's work site raises it faster (build_rate_mult).
+        delta += this.officerLive && this.auraBuildRate[i] !== ONE ? fx.mul(step, this.auraBuildRate[i]) : step;
         this.constructedAt[i] = this.tickCount;
         builders++;
       }
@@ -4585,7 +4702,8 @@ export class Sim {
       if (max <= 0) return 0;
       return 1 - this.stHp[s] / max;
     }
-    return this.demoTicks[id] / type.demolitionTicks;
+    // GH-298 (officers S3): against the ticks this job takes now, an engineer officer's work rate included.
+    return this.demoTicks[id] / (this.officerLive ? workTicks(type.demolitionTicks, this.auraWorkRate[id]) : type.demolitionTicks);
   }
 
   /** Fraction of a tunnel charge set, 0..1 — ticks worked over ticks needed,
@@ -4599,7 +4717,7 @@ export class Sim {
     if (this.chargeOrder[id] < 0) return 0;
     const type = this.unitTypes[this.typeIdx[id]];
     if (!type.canTunnelCharge || type.tunnelChargeTicks <= 0) return 0;
-    return this.chargeTicks[id] / type.tunnelChargeTicks;
+    return this.chargeTicks[id] / (this.officerLive ? workTicks(type.tunnelChargeTicks, this.auraWorkRate[id]) : type.tunnelChargeTicks);
   }
 
   /** Dev/test hook: level a building instantly. */
@@ -4668,6 +4786,22 @@ export class Sim {
     this.auraCompAt[id] = 0;
     this.auraRepairTicks[id] = 0;
     this.auraAccMult[id] = ONE;
+    this.auraSuppDecay[id] = SUPP_DECAY;
+    this.auraRoutTicks[id] = ROUT_AFTER_TICKS;
+    this.auraDistribute[id] = 0;
+    this.auraWorkRate[id] = ONE;
+    this.auraBuildRate[id] = ONE;
+    this.auraSigMult[id] = ONE;
+    this.ordCharges[id * 2] = 0;
+    this.ordCharges[id * 2 + 1] = 0;
+    this.ordCooldown[id * 2] = 0;
+    this.ordCooldown[id * 2 + 1] = 0;
+    this.sigBoostUntil[id] = 0;
+    this.assaultUntil[id] = 0;
+    this.recoverUntil[id] = 0;
+    this.digSettle[id] = 0;
+    this.dugIn[id] = 0;
+    this.bornOfOfficer[id] = -1;
     this.mobilityDamaged[id] = 0;
     this.fieldFixTicks[id] = 0;
     this.airState[id] = 0; // AIR_AIRBORNE
@@ -4700,10 +4834,12 @@ export class Sim {
     // E1 (GH-709): the first aura-carrying unit turns the field-works fold on, so the aura
     // columns its heal writes are hashed (spec §2 E1). At SPAWN, not at type registration:
     // only a mission that fields one pays for it, and no shipped unit carries an aura.
-    if (type.aura !== null) {
+    if (type.aura !== null || type.hostileArea !== null) {
       this.fwLive = true;
       this.unitAuraLive = true;
     }
+    // GH-298 (officers S3): the first officer turns the officer fold and every officer read on. At SPAWN, as above.
+    if (type.isOfficer) this.officerLive = true;
     this.pendingEvents.push({ kind: 'spawn', tick: this.tickCount, entity: id, typeId: type.id, side });
     return id;
   }
@@ -7465,13 +7601,20 @@ export class Sim {
     return dSq < w.minRangeSq && this.firepowerKilled[target] === 0;
   }
 
+  /** GH-298 (officers S3): the signature multiplier a side-`oSide` unit observer reads on `tgt`: the target's
+   *  `auraSigMult` for side 0 while `officerLive`, ONE otherwise. The scan and the debug oracle both ask here, so the
+   *  detection grid's equivalence test still compares like with like. */
+  private sigMultFor(oSide: number, tgt: number): Fx {
+    return this.officerLive && oSide === 0 ? this.auraSigMult[tgt] : ONE;
+  }
+
   private detectionPair(obs: number, tgt: number): DetectionDebug {
     const oType = this.unitTypes[this.typeIdx[obs]];
     const oSide = this.side[obs];
     // The observer at its window (G1, B6): a garrisoned observer looks out of
     // the tile nearest the target. detectionFrom puts the target at ITS window.
     this.eyePoint(obs, this.posX[tgt], this.posY[tgt]);
-    const visible = this.detectionFrom(this.eyeX, this.eyeY, this.sightSqOf(obs), oType.optics, this.eyeLift(obs), tgt);
+    const visible = this.detectionFrom(this.eyeX, this.eyeY, this.sightSqOf(obs), oType.optics, this.eyeLift(obs), tgt, this.sigMultFor(oSide, tgt));
     const confidence = this.contact[oSide * this.capacity + tgt];
     if (!visible) {
       return { visible: false, p: 0, strength: 0, signature: 0, occlusion: ONE, distSq: this.detDistSq, confidence };
@@ -7496,7 +7639,7 @@ export class Sim {
    * spotting's does). Signature x strength x p, shared by unit detection, sensor structures
    * and the debug overlay.
    */
-  private detectionFrom(ox: Fx, oy: Fx, sightSq: Fx, optics: Fx, lift: number, tgt: number): boolean {
+  private detectionFrom(ox: Fx, oy: Fx, sightSq: Fx, optics: Fx, lift: number, tgt: number, sigMult: Fx): boolean {
     const tType = this.unitTypes[this.typeIdx[tgt]];
     // A garrisoned target is seen at the tile nearest the observer's own eye.
     this.eyePoint(tgt, ox, oy);
@@ -7522,6 +7665,9 @@ export class Sim {
         ? this.structureTypes[this.stTypeIdx[gIn]].garrisonCover
         : this.cover[(this.posY[tgt] >> 16) * this.width + (this.posX[tgt] >> 16)];
     sig = fx.mul(sig, COVER_SIG[tCover]);
+    // GH-298 (officers S3): an enemy officer's prove-the-route, ONE everywhere else (and skipped, so no world
+    // without an officer takes the multiply).
+    if (sigMult !== ONE) sig = fx.mul(sig, sigMult);
 
     const occl = fx.add(ONE, cov * OCCL_PER_COVER);
     const denom = fx.mul(fx.max(dSq, MIN_DETECT_DIST_SQ), occl);
@@ -7959,7 +8105,7 @@ export class Sim {
     // The observer at its window (G1, B6): a garrisoned observer looks out of
     // the tile nearest the target. detectionFrom puts the target at ITS window.
     this.eyePoint(obs, this.posX[tgt], this.posY[tgt]);
-    if (!this.detectionFrom(this.eyeX, this.eyeY, sightSq, optics, lift, tgt)) return;
+    if (!this.detectionFrom(this.eyeX, this.eyeY, sightSq, optics, lift, tgt, this.sigMultFor(oSide, tgt))) return;
     const p = this.detP;
     const k = oSide * cap + tgt;
     this.seenThisTick[k] = 1;
@@ -8445,7 +8591,8 @@ export class Sim {
       for (let tgt = 0; tgt < this.count; tgt++) {
         if (this.alive[tgt] === 0 || this.side[tgt] === owner) continue;
         if (this.tunnelIn[tgt] >= 0) continue;
-        if (!this.detectionFrom(ox, oy, sensor.sightSq, sensor.optics, 0, tgt)) continue;
+        // GH-298: prove-the-route is a unit observer's reading; a structure sensor takes none.
+        if (!this.detectionFrom(ox, oy, sensor.sightSq, sensor.optics, 0, tgt, ONE)) continue;
         const k = owner * cap + tgt;
         this.seenThisTick[k] = 1;
         const p = this.detP;
@@ -10272,6 +10419,9 @@ export class Sim {
     // `spawn` already made him DOWN and counted him on his side (a `wounded`-role body).
     this.woundParent[id] = last ? -1 : squad;
     this.woundBy[id] = by;
+    // GH-298 (officers S3, D2): an officer's fallen man is not the officer, and the last man's woundParent is -1, so
+    // his origin is kept here for the mission outcome (S7).
+    if (this.officerLive && type.isOfficer) this.bornOfOfficer[id] = squad;
     this.bleedTicks[id] = w.bleedTicks;
     this.scars[id] = this.scars[squad];
     this.pendingEvents.push({ kind: 'woundedDown', tick: this.tickCount, entity: id, parent: last ? -1 : squad, by });
@@ -12848,7 +12998,11 @@ export class Sim {
         this.demoTarget[i] = best;
         this.demoTicks[i] = 0;
       }
-      if (++this.demoTicks[i] >= type.demolitionTicks) {
+      // GH-298 (officers S3): under an engineer officer's work site the job takes fewer ticks; the blade's per-tick
+      // bite below divides by the same count, so the total is unchanged. E6's placed charge is set in this branch, so it
+      // inherits the rate with no code of its own.
+      const demoNeed = this.officerLive ? workTicks(type.demolitionTicks, this.auraWorkRate[i]) : type.demolitionTicks;
+      if (++this.demoTicks[i] >= demoNeed) {
         this.demoTicks[i] = 0;
         this.demoTarget[i] = -1;
         if (type.placed !== null) {
@@ -12873,7 +13027,7 @@ export class Sim {
         // tick count exactly rather than letting rounding drift it.
         this.damageStructure(
           best,
-          fx.div(this.stMaxHp[best], fx.fromInt(type.demolitionTicks)),
+          fx.div(this.stMaxHp[best], fx.fromInt(demoNeed)),
           i,
         );
       }
@@ -13034,7 +13188,8 @@ export class Sim {
         this.chargeTicks[i] = 0;
         continue;
       }
-      if (++this.chargeTicks[i] >= type.tunnelChargeTicks) {
+      // GH-298 (officers S3): an engineer officer's work site shortens the charge too.
+      if (++this.chargeTicks[i] >= (this.officerLive ? workTicks(type.tunnelChargeTicks, this.auraWorkRate[i]) : type.tunnelChargeTicks)) {
         this.collapseTunnel(r, i);
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
@@ -14390,6 +14545,16 @@ export class Sim {
       this.auraCompAt[i] = 0;
       this.auraAccMult[i] = ONE;
     }
+    if (this.officerLive) {
+      for (let i = 0; i < n; i++) {
+        this.auraSuppDecay[i] = SUPP_DECAY;
+        this.auraRoutTicks[i] = ROUT_AFTER_TICKS;
+        this.auraDistribute[i] = 0;
+        this.auraWorkRate[i] = ONE;
+        this.auraBuildRate[i] = ONE;
+        this.auraSigMult[i] = ONE;
+      }
+    }
     for (let s = 0; s < this.structureCount_; s++) {
       if (this.stAlive[s] === 0 || this.stProgress[s] !== ONE) continue;
       const owner = this.stOwner[s];
@@ -14438,15 +14603,22 @@ export class Sim {
     const n = this.count;
     for (let c = 0; c < n; c++) {
       if (this.alive[c] === 0) continue;
-      const area = this.unitTypes[this.typeIdx[c]].aura;
-      if (area === null) continue;
+      const cType = this.unitTypes[this.typeIdx[c]];
+      const area = cType.aura;
+      const hostile = cType.hostileArea;
+      if (area === null && hostile === null) continue;
       if (this.garrisonedIn[c] >= 0 || this.carriedBy[c] >= 0 || this.tunnelIn[c] >= 0) continue;
       // A carrier that is itself down (GH-707) projects nothing.
       if (this.woundLive && this.horsDeCombat(c)) continue;
+      // GH-298 (officers S3): a PINNED officer commands nobody (spec §1.2), so his whole aura is off until he unpins.
+      // Officer sources only: a pinned medic still heals (unit-aura.test.ts pins that).
+      if (cType.isOfficer && this.pinned[c] === 1) continue;
       const side = this.side[c];
       const cx = this.posX[c];
       const cy = this.posY[c];
       const still = this.moving[c] === 0;
+      if (hostile !== null) this.stepHostileArea(hostile, side, cx, cy);
+      if (area === null) continue;
       for (let k = 0; k < area.length; k++) {
         const e = area[k];
         if (e.stationary && !still) continue;
@@ -14467,7 +14639,34 @@ export class Sim {
           if (e.healRate > this.auraHealRate[i]) this.auraHealRate[i] = e.healRate;
           if (e.healCap > this.auraHealCap[i]) this.auraHealCap[i] = e.healCap;
           if (e.accMult > this.auraAccMult[i]) this.auraAccMult[i] = e.accMult;
+          // GH-298 (officers S3): the officer fields, the same no-stacking rule: each recipient keeps the best value over
+          // every covering effect, so two officers over one unit give the better of the two, in any spawn order.
+          if (e.officer) {
+            if (e.suppDecay < this.auraSuppDecay[i]) this.auraSuppDecay[i] = e.suppDecay;
+            if (e.routTicks > this.auraRoutTicks[i]) this.auraRoutTicks[i] = e.routTicks;
+            if (e.distribute) this.auraDistribute[i] = 1;
+            if (e.workRate > this.auraWorkRate[i]) this.auraWorkRate[i] = e.workRate;
+            if (e.buildRate > this.auraBuildRate[i]) this.auraBuildRate[i] = e.buildRate;
+          }
         }
+      }
+    }
+  }
+
+  /** GH-298 (officers S3): one officer's `hostile_area` (Dalia's prove-the-route): every living ENEMY unit of the
+   *  other fighting side, on the surface, in the ambush stance and within the radius, keeps the largest signature
+   *  multiplier over covering effects. Read by detectionFrom for side-0 observers. Allocates nothing. */
+  private stepHostileArea(hostile: readonly HostileAreaEffect[], side: number, cx: Fx, cy: Fx): void {
+    const enemy = side === 0 ? 1 : side === 1 ? 0 : -1;
+    if (enemy < 0) return;
+    const n = this.count;
+    for (let k = 0; k < hostile.length; k++) {
+      const e = hostile[k];
+      for (let i = 0; i < n; i++) {
+        if (this.alive[i] === 0 || this.side[i] !== enemy || this.stance[i] !== 1) continue;
+        if (this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
+        if (distSqFx(fx.sub(this.posX[i], cx), fx.sub(this.posY[i], cy)) > e.radiusSq) continue;
+        if (e.sigMult > this.auraSigMult[i]) this.auraSigMult[i] = e.sigMult;
       }
     }
   }
@@ -14557,7 +14756,8 @@ export class Sim {
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0) continue;
       // Suppression decays exponentially (GDD 5.5).
-      this.suppression[i] = fx.mul(this.suppression[i], SUPP_DECAY);
+      // GH-298 (officers S3): under an officer's presence (or a command tank's crew drill) it decays faster.
+      this.suppression[i] = fx.mul(this.suppression[i], this.officerLive ? this.auraSuppDecay[i] : SUPP_DECAY);
       if (this.pinned[i] === 0 && this.suppression[i] > PIN_AT) {
         this.pinned[i] = 1;
         this.pendingEvents.push({ kind: 'pinned', tick: this.tickCount, entity: i });
@@ -14576,8 +14776,12 @@ export class Sim {
       // orders and flee the kill zone instead of dying in place.
       if (this.pinned[i] === 1) {
         this.pinnedTicks[i]++;
+        // GH-298 (officers S3, the lead's D3): ONE world-wide switch. With an officer in the world the threshold is
+        // per unit and can fall mid-pin (an aura lapses), so the test is `>=`; the `routed` guard keeps it one-shot.
+        // Every world without one keeps `=== ROUT_AFTER_TICKS` to the bit (a crew-fixed soft hull pinned past 200
+        // would rout under `>=`, which is why the switch is not per unit).
         if (
-          this.pinnedTicks[i] === ROUT_AFTER_TICKS &&
+          (this.officerLive ? this.pinnedTicks[i] >= this.auraRoutTicks[i] : this.pinnedTicks[i] === ROUT_AFTER_TICKS) &&
           this.routed[i] === 0 &&
           this.unitTypes[this.typeIdx[i]].isSoft &&
           this.mobilityKilled[i] === 0
@@ -15039,6 +15243,25 @@ export class Sim {
       h = hashArray(h, this.kitStructType);
       h = hashWord(h, this.kitBans.length);
       for (let i = 0; i < this.kitBans.length; i++) h = hashWord(h, this.kitBans[i]);
+    }
+    // GH-298 (officers S3): the officer block, deferred like the set-up block. `officerLive` is latched by the first
+    // officer's spawn, so a world without one hashes as before. `firstEngager` is scratch and is not folded.
+    if (this.officerLive) {
+      h = hashWord(h, 0x4f460298); // 'OF' GH-298
+      h = hashArray(h, this.auraSuppDecay);
+      h = hashArray(h, this.auraRoutTicks);
+      h = hashArray(h, this.auraDistribute);
+      h = hashArray(h, this.auraWorkRate);
+      h = hashArray(h, this.auraBuildRate);
+      h = hashArray(h, this.auraSigMult);
+      h = hashArray(h, this.ordCharges);
+      h = hashArray(h, this.ordCooldown);
+      h = hashArray(h, this.sigBoostUntil);
+      h = hashArray(h, this.assaultUntil);
+      h = hashArray(h, this.recoverUntil);
+      h = hashArray(h, this.digSettle);
+      h = hashArray(h, this.dugIn);
+      h = hashArray(h, this.bornOfOfficer);
     }
     return h >>> 0;
   }

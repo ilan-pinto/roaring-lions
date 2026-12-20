@@ -92,6 +92,13 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 10, fingerprint 760696021: the officer columns (GH-298, officers build plan GH-2796 S3; the lead's D1: one bump, here, for every
+// sim row of the officer work). Sixteen sim snapshot rows are appended at once (fourteen per-unit state columns, the `officerLive` latch and
+// S4's `firstEngager` scratch), so the snapshot schema digest refuses every older save, as at epochs 2 to 5, and the epoch moves with it
+// (main shipped 9 in v0.139.0). It ADDED `OFFICER_WORLD_PIN` and one `tuning.ts` export (`SUPP_DECAY_LAMBDA_TICK`, 492), and moved no
+// existing pin: every officer read and the hash fold are behind `officerLive`, which no shipped world sets, so every golden pin and every
+// mission replay reads as on dev. The two old-mission-save fixtures were re-made at this build. S4 to S7 add no sim row and take no epoch of
+// their own; if another sim change lands on 10 first, whichever lands second recomputes the fingerprint under 10 with a line here.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 760696021 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

@@ -170,6 +170,8 @@ const SCRATCH = [
   'ledReserved', 'ledHeld',
   // GH-1360 S5a-1: the foot grid and its count, and the per-tick rider marks.
   'sepFootHead', 'sepFootN', 'sepOff',
+  // GH-298 (officers S3): S4's per-target lowest engager, refilled at the head of stepCombat before any read.
+  'firstEngager',
 ];
 
 describe('snapshot schema: completeness', () => {

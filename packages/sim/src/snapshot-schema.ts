@@ -426,6 +426,27 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
   { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
+  // GH-298 (officers, build plan GH-2796 S3), APPENDED: every sim property of the officer work, S3 to S7, at once, so the
+  // schema digest and the save epoch move once (the lead's D1). Fourteen per-unit `state` columns (the six officer aura
+  // columns, two order slots a unit of charges and cooldowns, the S5 timers and dig-in, and a fallen man's officer), the
+  // `officerLive` latch (state), and S4's `firstEngager` (scratch: refilled at the head of stepCombat before any read).
+  // The state rows are encoded even when no officer exists, so the format pin moves by exactly these rows.
+  { name: 'auraSuppDecay', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'auraRoutTicks', cls: 'state', kind: typed('Int16Array', 'capacity') },
+  { name: 'auraDistribute', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'auraWorkRate', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'auraBuildRate', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'auraSigMult', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'ordCharges', cls: 'state', kind: typed('Uint8Array', { capacityTimes: 2 }) },
+  { name: 'ordCooldown', cls: 'state', kind: typed('Int32Array', { capacityTimes: 2 }) },
+  { name: 'sigBoostUntil', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'assaultUntil', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'recoverUntil', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'digSettle', cls: 'state', kind: typed('Int16Array', 'capacity') },
+  { name: 'dugIn', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'bornOfOfficer', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'firstEngager', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  { name: 'officerLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */
