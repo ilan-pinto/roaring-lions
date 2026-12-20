@@ -45,7 +45,7 @@ export const FORFEIT_MS = 60_000;
 
 /** `Command['kind']` as a value, so a wire command can be checked at runtime. */
 export const COMMAND_KINDS = [
-  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend',
+  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend', 'repair',
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
   'enterTunnel', 'vent',
@@ -263,6 +263,10 @@ export function cleanCommand(v: unknown): Command | null {
     case 'rescue':
     case 'tend': // GH-1946: the medic's tend order, the same shape as a rescue
       return ids === null || !isInt(c.target) ? null : { kind, ids, target: c.target };
+    case 'repair':
+      // GH-10 S2: the ordered repair is in the sim, and OFF the wire until its net slice (S3) carries it with the versus strip: refused
+      // here on every machine, so no room and no client can send one yet.
+      return null;
     case 'reveal':
       return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;
     case 'callStrike':

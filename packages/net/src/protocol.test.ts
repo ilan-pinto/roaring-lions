@@ -124,6 +124,9 @@ describe('parseClientMsg', () => {
       expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
     }
   });
+  it('GH-10 S2: a well-formed repair is refused: the ordered repair is off the wire until its net slice (S3)', () => {
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: { kind: 'repair', ids: [3, 1], target: 9 } }))).toBeNull();
+  });
   it('GH-707: a rescue round-trips exactly, and is refused without ids or an integer target', () => {
     const ok = { kind: 'rescue', ids: [3, 1], target: 9 };
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });

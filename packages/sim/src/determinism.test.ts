@@ -56,6 +56,7 @@ import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fi
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
+import { REPAIR_HALT_A_AT, REPAIR_HULL_MOVE_AT, repairWorld, repairWorldRun } from './repair-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -2049,5 +2050,52 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 
   it('the pinned hash', () => {
     expect(turretWorldRun().hash).toBe(TURRET_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// REPAIR_WORLD_PIN (GH-10 S2, the ordered repair): a NEW pin, not a moved one. No other replay in this file sends a `repair` order, so the
+// deferred `repairLive` block (the repairer's target, the hull's worker, step and clock) is outside every one of them, and under the latch
+// (D13) none of them moved; this is the replay that sees it. The world is `repair-world.test-helper.ts`'s, 3,400 ticks: two engineers
+// ordered onto a stuck, gun-out hull, a rifle team shooting at the worker for 25 s, a move of the slowed hull, and the worker halted
+// mid-step so the stand-by works on. The test asserts that the rules are on the path, so a world edit that quietly drops one fails here and
+// not only on the number: the repairer was hit with the job in place and the clock went back to 0; the hull's move ended and a repairer was
+// back in place; after the halt the stand-by (ENG_B) is the worker and the gear clock ran through the halt (the gear completed 600 ticks
+// after it began, and it began before the halt).
+//
+// The run's hash folds `sim.hash()` every 10 ticks (`repairWorldRun`): a finished job leaves its four columns at their defaults, so an
+// end-of-run hash alone stayed green when the worker or a clock differed mid-run (watched: the lowest-id rule and the move check both
+// survived a hash taken at the end and one taken every 50 ticks).
+//
+// Falsification, run and watched (each a one-line edit of sim.ts, then restored), all red:
+// - `repairCrewHit` dropped from `stepFieldFix` (a hit on the repairer no longer zeroes the crew clock): the assertions (`fixedAt`) and the pin;
+// - `fieldFixRate`'s job case returning 2 for 3: the assertions and the pin;
+// - `assignRepairers` taking the highest id, not the lowest: the pin;
+// - the hull's move check dropped from `stepRepairJob`: the pin;
+// - the job's hp rate never raised in `stepUpkeep`: the pin.
+
+// REPAIR_WORLD_PIN: born 2026-12-20 (GH-10 S2), read from the first run. It moves when an ordered-repair rule (the gate, the walk, the reach,
+// a clock, a reset, the hp rate) or the fold of its four columns changes; say why in the commit that moves it.
+const REPAIR_WORLD_PIN = 534926874;
+
+describe('determinism of a repair world (3,400-tick replay, GH-10 S2)', () => {
+  it('two runs agree, and the run holds a repairer hit, a reset, a hull move, a hand-over and the three steps in order', () => {
+    const a = repairWorldRun();
+    const b = repairWorldRun();
+    expect(b).toEqual(a);
+    expect(a.fixedAt).toBe(1281); // the fire stopped at 700; read off the first run
+    expect(a.gearAt).toBe(2119);
+    expect(a.gunAt).toBe(2719); // 600 after the gear
+    expect(a.doneAt).toBe(2720);
+    expect(a.repairerHits).toBeGreaterThan(0);
+    expect(a.resets).toBeGreaterThan(0);
+    expect(a.hullStoppedAt).toBeGreaterThan(REPAIR_HULL_MOVE_AT);
+    expect(a.backInPlace).toBe(true);
+    expect(a.workerAfterHalt).toBe(repairWorld().engB);
+    expect(a.gearAt - 600).toBeLessThan(REPAIR_HALT_A_AT); // the gear clock began before the halt and ran through it
+  });
+
+  it('the pinned hash', () => {
+    expect(repairWorldRun().hash).toBe(REPAIR_WORLD_PIN);
   });
 });

@@ -1,10 +1,14 @@
-s5b.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1360 S5b (the
-vehicle-to-infantry gap, 1 -> 2; sim epoch 9), with the hashes of the same run carried on unbroken for
-`after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
-restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
-the next change still loads and still plays the same. A save the current code refuses turns it red.
+s2.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-10 S2 (the ordered
+repair; sim epoch 10), with the hashes of the same run carried on unbroken for `after.ticks` more ticks on that build.
+`runtime_digest_shipped.test.ts` loads each with the current code, requires it to restore (`restoreMission` ok), and requires
+the restored world to reach the same hashes: the proof that a save made before the next change still loads and still plays the
+same. A save the current code refuses turns it red.
 
-History. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved no snapshot row but changes what a recorded plain group order does, so the epoch moved to 9
+History. GH-10 S2 (the ordered repair) appended five sim snapshot rows (`repairTarget`, `repairBy`, `repairStep`, `repairTicks`,
+`repairLive`), which move the snapshot schema digest, so the epoch moved to 10 and every epoch-9 save is refused as `older_version`.
+The s5b pair was retired and re-made here with the build string `GH-10 S2, ordered repair`; both missions' `hashAtSave` and `after`
+hashes are byte for byte the retired pair's (no shipped mission sends a `repair` order, so the block stays unfolded), and each
+snapshot is 3,333 bytes larger raw (the five rows). The pair before it: GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved no snapshot row but changes what a recorded plain group order does, so the epoch moved to 9
 and every epoch-8 save is refused as `older_version`. The gh2206 pair was retired and re-made here with the build string `GH-1360 S5b,
 vehicle-to-infantry gap`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's, because neither mission
 issues a mixed vehicle-and-infantry group order in its first 2,800 ticks (the epoch moves for the worlds that do: the golden pins in

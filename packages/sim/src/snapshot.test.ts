@@ -217,6 +217,7 @@ const SAMPLE: { readonly [K in Command['kind']]: Extract<Command, { kind: K }> }
   attack: { kind: 'attack', ids: [0], target: 4 },
   rescue: { kind: 'rescue', ids: [0], target: 5 },
   tend: { kind: 'tend', ids: [0], target: 5 },
+  repair: { kind: 'repair', ids: [0], target: 5 },
   build: { kind: 'build', side: 0, unit: 'inf_squad', line: 1 },
   cancelBuild: { kind: 'cancelBuild', side: 0, line: 1, index: -1 },
   setRally: { kind: 'setRally', side: 0, line: 0, x: fx.fromInt(30), y: fx.fromInt(31) },
@@ -248,7 +249,7 @@ describe('snapshot: the command and runtime queues are state', () => {
 
   it('a command of every kind, queued between two ticks, round trips byte-equal into the right queue', () => {
     const { sim } = queued();
-    expect((props(sim).commandQueue as unknown[]).length, 'sim-run kinds').toBe(21 + 3 + 1); // + the `tend` order (GH-1946)
+    expect((props(sim).commandQueue as unknown[]).length, 'sim-run kinds').toBe(21 + 3 + 1 + 1); // + the `tend` order (GH-1946), + the `repair` order (GH-10 S2)
     expect((props(sim).runtimeQueue as unknown[]).length, 'runtime-run kinds').toBe(7 + 1);
     const S = encodeSim(sim);
     const fresh = runSetup(SEED).sim;
@@ -604,15 +605,19 @@ describe('snapshot: fuzz', () => {
     }
     expect(columnWords.length).toBeGreaterThan(100);
     expect(view0.getUint32(columnWords[columnWords.length - 1], true)).toBe(
-      // the walk lands exactly on the last state column: `airOnlySince` since GH-1896 appended it (two long, one clock a side, where
+      // the walk lands exactly on the last state column: `repairTicks` since GH-10 S2 appended the four repair columns, each capacity long (128
+      // here). A walk one to three columns short would read 128 as well, so the assertion after this one pins the column five from the end,
+      // `airOnlySince` (two long): a walk short by one lands that index on `barrierWheel` (2304) and fails there
+      // (was `airOnlySince` since GH-1896 appended it (two long, one clock a side, where
       // the column before it, `barrierWheel` (GH-66 S1), is width x height long, 2304 in this 48 x 48 world: a walk that stops one column short
       // reads 2304 and fails here)
       // (was `civFire` since GH-1438 E6, read as 128 against `stGateHold`'s 256;
       // (was `stKit`, read as 256, through GH-976 WP3's kit rows and GH-1438 E1's gate rows, whose last is also 256 long;
       // was `fmHomeY` since GH-859 P1b appended its fourteen, `fgMembers` since P1a appended the formation rows, `sepLast` since GH-421 appended its two, and
       // `prWeaponIdx` before that: each a typed column whose length word the walk must land on)
-      (props(a.sim).airOnlySince as Int32Array).length
+      (props(a.sim).repairTicks as Int32Array).length
     );
+    expect(view0.getUint32(columnWords[columnWords.length - 5], true)).toBe((props(a.sim).airOnlySince as Int32Array).length);
     // The tail: the last u32 that is the count of bytes after it, followed by '{'.
     let tailStart = -1;
     for (let p = base.length - 5; p >= 0; p--) {
