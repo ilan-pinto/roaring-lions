@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fx } from './fixed';
+import type { FormationJson } from './formation-template';
 import { FlowField } from './flowfield';
 import { Sim } from './sim';
 import { FIELD_BUILD_BUDGET_CELLS } from './tuning';
@@ -128,6 +132,110 @@ describe('the budget spreads one group order over ticks (GH-2779)', () => {
     expect(w.sim.deferredSlotFields).toBe(0);
     for (const i of ids) expect(onOwnField(w.sim, i), `unit ${i}`).toBe(true);
     expect(builds).toBeLessThanOrEqual(PER_TICK);
+  });
+});
+
+describe('what the budget defers, and what it never does', () => {
+  // Mutation: `members.length >= 2` -> `>= 1` in applyMove. The lone unit is deferred behind the spent budget and this is red.
+  it('a one-unit order in a tick whose budget is spent still builds its own field', () => {
+    const w = fieldBudgetWorld();
+    run(w, FIELD_BUDGET_ORDER_TICK);
+    w.drive(FIELD_BUDGET_ORDER_TICK); // the 160-unit order spends the budget
+    const lone = w.ids[0];
+    w.sim.queueCommand({ kind: 'move', ids: [lone], x: fx.fromInt(50), y: fx.fromInt(60) });
+    w.sim.tick();
+    expect(w.sim.deferredSlotFields).toBe(95);
+    expect(queue(w.sim)).not.toContain(lone);
+    expect(onOwnField(w.sim, lone)).toBe(true);
+  });
+
+  // With a boulder under the click, a vehicle's snapped click tile is not the foot one, so a deferred truck's anchor must be the
+  // vehicle snap, keyed in the vehicle domain. Mutation: anchor on (fgx, fgy) for every domain. The trucks' anchor is the boulder tile.
+  it('a deferred truck walks a vehicle-domain anchor toward the vehicle snap of the click, not the foot snap', () => {
+    const w = fieldBudgetWorld();
+    w.sim.setBoulder(48, 31, true);
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
+    const it = internals(w.sim);
+    const trucks = queue(w.sim).filter((i) => i >= 150);
+    expect(trucks.length).toBeGreaterThan(0);
+    for (const i of trucks) {
+      const anchor = (it.fpAnchor as Int32Array)[i];
+      expect((it.fieldDomain as number[])[anchor], `truck ${i}`).toBe(1);
+      expect((it.fieldGoalKey as number[])[anchor], `truck ${i}`).not.toBe(31 * FIELD_BUDGET_W + 48);
+    }
+  });
+
+  // On a map of more cells than the budget, no second field fits a tick, so the first build of a tick must always be affordable.
+  // Mutation: drop `this.fbUsed > 0 &&` from fieldBudgetSpent. Every slot is deferred and the drain never builds: the queue stays full.
+  it('on a map larger than the budget, a group order still gets one field a tick', () => {
+    const side = 520; // 270,400 cells > 262,144
+    expect(side * side).toBeGreaterThan(FIELD_BUILD_BUDGET_CELLS);
+    const sim = new Sim({ seed: 5, width: side, height: side, capacity: 8 });
+    const t = sim.addUnitType({ id: 'fb_big', role: 'infantry', hull: { hp: 100, armor: { front: 1, side: 1, rear: 1 } }, mobility: { speed_tiles_s: 1 }, sensors: { optics: 1, sight_tiles: 4, signature: 1 } });
+    const ids = [0, 1, 2].map((k) => sim.spawn(t, 0, fx.fromInt(5 + k), fx.fromInt(5)));
+    sim.queueCommand({ kind: 'move', ids, x: fx.fromInt(20), y: fx.fromInt(20) });
+    const perTick: number[] = [];
+    for (let k = 0; k < 4; k++) {
+      builds = 0;
+      sim.tick();
+      perTick.push(builds);
+    }
+    expect(sim.deferredSlotFields).toBe(0);
+    for (const i of ids) expect(onOwnField(sim, i), `unit ${i}`).toBe(true);
+    expect(Math.max(...perTick)).toBeLessThanOrEqual(2); // one slot field, and the anchor on the order tick
+  }, 60_000);
+});
+
+describe('a formation march deferred behind the budget', () => {
+  // A march's goal is checkpoint 1's slot, so a deferred member must walk toward checkpoint 1, not toward the final click, which may be
+  // a whole route away. Mutation: anchor on the snapped click for marches too (`const ax = vehicleAnchor ? vgx : fgx`). The anchors read
+  // the click tile and lie far from the members' goals.
+  it('a deferred column member walks an anchor at checkpoint 1, nearer its own slot than the click is', () => {
+    const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+    const column = JSON.parse(readFileSync(join(ROOT, 'data', 'formations', 'column.json'), 'utf8')) as FormationJson;
+    const w = fieldBudgetWorld();
+    w.sim.addFormationType(column);
+    run(w, FIELD_BUDGET_ORDER_TICK);
+    // A plain order for 100 walkers spends the tick's budget; then a column march for 40 more, to the far east of the wall.
+    w.sim.queueCommand({ kind: 'move', ids: w.ids.slice(0, 100), x: fx.fromInt(48), y: fx.fromInt(31) });
+    const marchers = w.ids.slice(100, 140);
+    const click = 58 * FIELD_BUDGET_W + 60;
+    w.sim.queueCommand({ kind: 'move', ids: marchers, x: fx.fromInt(60), y: fx.fromInt(58), formation: 'column' } as never);
+    w.sim.tick();
+    const it = internals(w.sim);
+    const deferred = queue(w.sim).filter((i) => marchers.includes(i));
+    expect(deferred.length).toBeGreaterThan(0);
+    for (const i of deferred) {
+      const key = (it.fieldGoalKey as number[])[(it.fpAnchor as Int32Array)[i]];
+      expect(key, `unit ${i}: anchored on the final click`).not.toBe(click);
+      const ax = key % FIELD_BUDGET_W;
+      const ay = (key - ax) / FIELD_BUDGET_W;
+      const gx = (it.goalX as Int32Array)[i] >> 16;
+      const gy = (it.goalY as Int32Array)[i] >> 16;
+      // Checkpoint 1's column file runs back along the route, so the slot is a few tiles behind it, and the click is a route away.
+      const toAnchor = Math.max(Math.abs(gx - ax), Math.abs(gy - ay));
+      const toClick = Math.max(Math.abs(gx - 60), Math.abs(gy - 58));
+      expect(toAnchor, `unit ${i}: goal (${gx}, ${gy}), anchor (${ax}, ${ay})`).toBeLessThan(toClick / 2);
+    }
+  });
+});
+
+describe('the drain charges only what it builds', () => {
+  // Tick 11 (no new commands) affords 64 builds. The 65th entry's field is built beforehand, outside any tick, so it costs that tick
+  // nothing: the drain stamps it and stops at the 66th. Mutation: drop `!this.fieldCached(gx, gy, d) &&` from the drain. It stops at
+  // the 65th, a cached field it could have taken for free, and 31 stay queued.
+  it('an entry whose field is already built is taken even when the budget is spent', () => {
+    const w = fieldBudgetWorld();
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
+    const q = queue(w.sim);
+    const it = internals(w.sim);
+    const id = q[PER_TICK];
+    const tile = (it.fpTile as Int32Array)[id];
+    const build = w.sim as unknown as { fieldFor(gx: number, gy: number, d: number): number };
+    build.fieldFor(tile % FIELD_BUDGET_W, (tile - (tile % FIELD_BUDGET_W)) / FIELD_BUDGET_W, (it.fpDomain as Uint8Array)[id]);
+    w.sim.tick();
+    expect(onOwnField(w.sim, id)).toBe(true);
+    expect(w.sim.deferredSlotFields).toBe(q.length - PER_TICK - 1);
   });
 });
 
@@ -272,6 +380,7 @@ describe('the queue in hash() and in a snapshot', () => {
     ['an empty queue whose head is not 0', (it: Record<string, unknown>) => { it.fpLen = 0; it.fpHead = 5; }, /empty with head 5/],
     ['a unit queued twice', (it: Record<string, unknown>) => { const r = it.fpRing as Int32Array; r[(it.fpHead as number) + 1] = r[it.fpHead as number]; }, /queued twice/],
     ['an id outside the capacity', (it: Record<string, unknown>) => { (it.fpRing as Int32Array)[it.fpHead as number] = 999; }, /outside the capacity/],
+    ['an id never spawned', (it: Record<string, unknown>) => { (it.fpRing as Int32Array)[it.fpHead as number] = FIELD_BUDGET_CAPACITY - 1; }, /never spawned/],
     ['a queued tile off the map', (it: Record<string, unknown>, head: number) => { (it.fpTile as Int32Array)[head] = FIELD_BUDGET_W * FIELD_BUDGET_H; }, /off the map/],
     ['a queued domain that is not one', (it: Record<string, unknown>, head: number) => { (it.fpDomain as Uint8Array)[head] = 7; }, /not a domain/],
     ['an anchor outside the pool', (it: Record<string, unknown>, head: number) => { (it.fpAnchor as Int32Array)[head] = 10_000; }, /outside the pool/],

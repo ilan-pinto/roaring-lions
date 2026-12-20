@@ -5297,6 +5297,7 @@ export class Sim {
     for (let k = 0; k < len; k++) {
       const id = this.fpRing[(head + k) % ring];
       if (id < 0 || id >= ring) return `slot-field queue entry ${k}: unit ${id} is outside the capacity`;
+      if (id >= this.count) return `slot-field queue entry ${k}: unit ${id} was never spawned (count ${this.count})`;
       if (queued[id] === 1) return `slot-field queue entry ${k}: unit ${id} is queued twice`;
       queued[id] = 1;
       if (this.fpTile[id] < 0 || this.fpTile[id] >= cells) return `unit ${id}: queued slot tile ${this.fpTile[id]} is off the map`;
@@ -6275,10 +6276,13 @@ export class Sim {
       // stamped is exactly that. (`evictableField`'s same-tick exclusion
       // is the other half of that guarantee.)
       // GH-2779: a member of a group order (a slot, two members or more) whose slot field would take this tick past the build budget
-      // walks the order's anchor field toward the click in its own domain instead, and its own field is queued for a later tick.
+      // walks the order's anchor field instead, in its own domain, and its own field is queued for a later tick. The anchor is the
+      // snapped click tile, or, on a formation march (whose goal is checkpoint 1's slot), checkpoint 1's tile.
       if (slot !== undefined && members.length >= 2 && !this.fieldCached(ufx, ufy, ufd) && this.fieldBudgetSpent()) {
         const vehicleAnchor = ufd === DOMAIN_VEHICLE;
-        this.fieldRef[id] = this.deferSlotField(id, ufx, ufy, ufd, vehicleAnchor ? vgx : fgx, vehicleAnchor ? vgy : fgy);
+        const ax = marches ? cpX[0] : vehicleAnchor ? vgx : fgx;
+        const ay = marches ? cpY[0] : vehicleAnchor ? vgy : fgy;
+        this.fieldRef[id] = this.deferSlotField(id, ufx, ufy, ufd, ax, ay);
       } else {
         this.fieldRef[id] = this.fieldFor(ufx, ufy, ufd);
       }

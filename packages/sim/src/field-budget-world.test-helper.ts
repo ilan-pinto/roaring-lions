@@ -34,20 +34,23 @@ export const FIELD_BUDGET_BACK_TICK = 300;
 export const FIELD_BUDGET_REORDERED: readonly number[] = Array.from({ length: 30 }, (_, k) => 100 + k);
 export const FIELD_BUDGET_HALTED: readonly number[] = Array.from({ length: 10 }, (_, k) => 140 + k);
 
+/** The centre of tile `t`, built from integers: this file is linted as sim source, where float literals are banned. */
+const tileCentre = (t: number): number => fx.add(fx.fromInt(t), fx.div(fx.fromInt(1), fx.fromInt(2)));
+
 const WALKER: UnitTypeJson = {
   id: 'fb_walker',
   role: 'infantry',
   hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } },
-  mobility: { speed_tiles_s: 0.9 },
-  sensors: { optics: 1.0, sight_tiles: 8, signature: 0.6 },
+  mobility: { speed_tiles_s: 1 },
+  sensors: { optics: 1, sight_tiles: 8, signature: 1 },
 };
 
 const TRUCK: UnitTypeJson = {
   id: 'fb_truck',
   role: 'transport',
-  mobility: { speed_tiles_s: 1.5, wheeled: true },
+  mobility: { speed_tiles_s: 2, wheeled: true },
   hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } },
-  sensors: { optics: 1.0, sight_tiles: 8, signature: 0.8 },
+  sensors: { optics: 1, sight_tiles: 8, signature: 1 },
 };
 
 export interface FieldBudgetWorld {
@@ -68,12 +71,12 @@ export function fieldBudgetWorld(): FieldBudgetWorld {
   const truck = sim.addUnitType(TRUCK);
   for (let k = 0; k < FIELD_BUDGET_TRUCKS; k++) ids.push(sim.spawn(truck, 0, fx.fromInt(4 + k), fx.fromInt(38)));
   const drive = (t: number): void => {
-    if (t === FIELD_BUDGET_ORDER_TICK) sim.queueCommand({ kind: 'move', ids, x: fx.from(48.5), y: fx.from(31.5) });
+    if (t === FIELD_BUDGET_ORDER_TICK) sim.queueCommand({ kind: 'move', ids, x: tileCentre(48), y: tileCentre(31) });
     if (t === FIELD_BUDGET_REORDER_TICK) {
-      sim.queueCommand({ kind: 'move', ids: [...FIELD_BUDGET_REORDERED], x: fx.from(48.5), y: fx.from(4.5) });
+      sim.queueCommand({ kind: 'move', ids: [...FIELD_BUDGET_REORDERED], x: tileCentre(48), y: tileCentre(4) });
       sim.queueCommand({ kind: 'halt', ids: [...FIELD_BUDGET_HALTED] });
     }
-    if (t === FIELD_BUDGET_BACK_TICK) sim.queueCommand({ kind: 'move', ids, x: fx.from(10.5), y: fx.from(40.5) });
+    if (t === FIELD_BUDGET_BACK_TICK) sim.queueCommand({ kind: 'move', ids, x: tileCentre(10), y: tileCentre(40) });
   };
   return { sim, ids, drive };
 }

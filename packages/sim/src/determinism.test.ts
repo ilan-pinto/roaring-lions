@@ -1995,7 +1995,7 @@ function fieldBudgetWorldRun(): { hash: number; queued: number[] } {
 
 // FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, the queue, the drain or its fold
 // changes; say why in the commit that moves it. With the budget at 1e12 (spreading off) the queue never fills and the pin reads otherwise.
-const FIELD_BUDGET_WORLD_PIN = 2589974138;
+const FIELD_BUDGET_WORLD_PIN = 2793798882;
 
 describe('determinism of a world that fills the field-build budget (500-tick replay, GH-2779)', () => {
   it('two runs from the seed agree, and both big orders queue 95 slot fields', () => {
