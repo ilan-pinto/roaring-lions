@@ -1,6 +1,0 @@
-{
-  "$comment": "GH-2526: a locale file that never arrives falls back to English after 15 s instead of holding the boot. The issue holds the release line and its copy for the lead, so none is written here.",
-  "units": [],
-  "rules": [],
-  "fixes": []
-}

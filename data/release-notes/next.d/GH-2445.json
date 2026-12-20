@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["Resetting your brigade when it could not be saved no longer leaves the Reset button stuck; the brigade stays as it was."]
-}
