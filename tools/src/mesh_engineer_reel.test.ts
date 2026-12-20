@@ -6,7 +6,7 @@
 //   - every reel vertex is rigid, weight 1, on `demo_a_spine` (the lead's ruling of 20 Dec: "move it to demo_a", upper back);
 //   - it is coloured by pinned texels of the body's own atlas (four of the team's five), never a texture of its own;
 //   - its size is the CTS 100/200 m reel's: 0.175 m fore-aft (the frame), 0.300 m across (the flange), read in its own frame
-//     (the 7.5 degree top-back tilt undone), centred where the build put it (x -0.065, y 1.170, z 0.230);
+//     (the 7.5 degree top-back tilt undone), centred where the build put it (x -0.074, y 1.260, z 0.200);
 //   - its nearest approach to the body and the kit is 10 mm in bind pose (the bar is 5 mm clear, never touching): the carrier's back
 //     bulges near the spine line, so the standoff is what keeps the disc out of it.
 import { NodeIO, type Document } from '@gltf-transform/core';
@@ -27,7 +27,7 @@ const TEXELS: Readonly<Record<string, readonly [number, number]>> = {
 };
 const ATLAS = 2048;
 const REEL_TRIS = 284;
-const CENTRE = [-0.065, 1.17, 0.23] as const;
+const CENTRE = [-0.074, 1.26, 0.2] as const;
 const TILT = (7.5 * Math.PI) / 180;
 const HD = 0.0875;
 const RAD = 0.15;
@@ -90,7 +90,7 @@ function facts(r: Reel) {
     if (r.jointNames[r.joints[v * 4]] !== 'demo_a_spine') offSpine++;
     if (Math.abs(r.weights[v * 4] - 1) > 1e-3) notWeightOne++;
   }
-  // the reel's own frame: x fore-aft, y up, z across, the tilt undone about the drum centre; the straps (local y over 0.17) left out
+  // the reel's own frame: x fore-aft, y up, z across, the tilt undone about the drum centre; the straps (local y over 0.17 or x over 0.09) left out
   const c = Math.cos(TILT);
   const sn = Math.sin(TILT);
   const local = (x: number, y: number, z: number): [number, number, number] => {
@@ -102,7 +102,7 @@ function facts(r: Reel) {
   const hi = [-Infinity, -Infinity, -Infinity];
   for (let v = 0; v < r.pos.length / 3; v++) {
     const q = local(r.pos[v * 3], r.pos[v * 3 + 1], r.pos[v * 3 + 2]);
-    if (q[1] > 0.17) continue;
+    if (q[1] > 0.17 || q[0] > 0.09) continue;
     for (let a = 0; a < 3; a++) {
       lo[a] = Math.min(lo[a], q[a]);
       hi[a] = Math.max(hi[a], q[a]);

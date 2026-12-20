@@ -23,12 +23,12 @@ Real sizes (CTS Firing Cable Reel datasheet, 100/200 m: A 300, B 130, C 125, T 1
   flanges; the U frame 0.175 deep, tube 20 mm, its top bar the handle, no stand feet; two 25 mm straps to the belt.
 Triangles: 2 x 110 (cap 14, bevel 32, rim 32, inner annulus 32) + cable 32 + three square tubes 24 + straps 8 = 284.
 (The sheet's "three 6-sided tubes: 24" does not add: 6-sided is 36. Square 20 mm tubes make its 24 and its 284.)
-Mount (demo_a; the tech-artist's measurements of the shipped kit, then a search over the bind-pose body and kit, 20 Dec): centre 1.17 m
-up and 0.230 m across (97 mm to his left of the spine line, whose joint is z 0.133, clear of the radio pouch, which ends at z 0.066);
-tilted 7.5 degrees top-back, which is the slope of his back from the belt (x 0.109 at 1.00 m) to the shoulder blades (x 0.028 at
-1.35 m). The frame's front face stands 42 mm off the carrier's rear face at the centre and 9.8 mm off its nearest point (the carrier's back
-bulges near the spine line, x 0.019-0.025 at 1.27-1.34 m), so the bar of 5 mm clear holds everywhere. Two 25 mm straps climb from the handle's front end to the yoke's lower edge (1.385 m), so it does not float
-over bare uniform. No mathutils.noise.
+Mount (demo_a; the tech-artist's two reviews of the shipped kit, 20 Dec): centre 1.26 m up and 0.200 m across (67 mm to his left of
+the spine line, whose joint is z 0.133), tilted 7.5 degrees top-back, which is the slope of his back from the belt (x 0.109 at 1.00 m) to
+the shoulder blades (x 0.028 at 1.35 m). The disc spans y 1.11-1.41 and z 0.05-0.35, all on the carrier. The frame's front face stands
+13 mm off the carrier's rear surface x at the centre; nearest points, bind pose and every clip: carrier 11.1 mm, radio pouch 11.0, arm 12.2
+(`fall`), yoke 47.9. The handle's top is at 1.44 m, level with the yoke, so the two 25 mm straps run from the handle's front end forward over
+the yoke to its top front (x 0.10, y 1.45), where they show from above. No mathutils.noise.
 """
 import json
 import math
@@ -64,11 +64,11 @@ TUBE = 0.020                    # 20 mm tube, square section here
 STRAP_W = 0.025                 # 25 mm webbing
 HANDLE_OVER = 0.030             # the handle stands 30 mm over the flange (the sheet, section 3)
 SIDES = 16
-CENTRE = (-0.0650, 1.170, 0.230)    # glTF metres: x fore-aft (front +), y up, z his left; the frame's front face at x 0.022 on the centre line
+CENTRE = (-0.0740, 1.260, 0.200)    # glTF metres: x fore-aft (front +), y up, z his left; the frame's front face at x 0.013 on the centre line
 TILT_DEG = 7.5                  # top-back, about the reel's own left axis, through the drum's centre
 STRAP_Z = 0.030                 # the two straps at the centre line +/- this
 STRAP_GAP = 0.002               # a strap stands this far off the back (a ribbon: two faces)
-YOKE_EDGE = (0.044, 1.395)      # (x, y) where the straps meet the yoke's lower edge (the yoke runs y 1.385-1.448, x 0.046-0.101)
+YOKE_EDGE = (0.100, 1.452)      # (x, y) where the straps end: over the yoke, at its top front (the yoke runs y 1.385-1.448, x 0.046-0.101)
 
 # texel names of this team's pinned set (`inf_kit_parts.TEAMS["demo_squad"].texels`)
 T_FLANGE = "olive"              # olive.2
@@ -138,7 +138,7 @@ def build_reel_piece(M):
         xc = s * (FRAME_HALF - TUBE / 2)
         _tube(pc, (xc, -TUBE / 2, 0.0), (xc, top - TUBE, 0.0), 1, T_FRAME)           # upright, along y
     _tube(pc, (-(FRAME_HALF - TUBE / 2), top - TUBE / 2, 0.0), (FRAME_HALF - TUBE / 2, top - TUBE / 2, 0.0), 0, T_FRAME)  # handle, along x
-    # two 25 mm straps, the handle's front end up to the yoke's lower edge: each a flat ribbon (width along z) lying on the back,
+    # two 25 mm straps, the handle's front end forward over the yoke to its top front: each a flat ribbon (width along z) lying on the back,
     # two quads back to back (4 triangles). Their ends are computed in world space and brought into the reel's own frame.
     th = math.radians(TILT_DEG)
     def to_local(wx, wy):

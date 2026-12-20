@@ -1217,9 +1217,9 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
 
 - **Reel.** `kit.cable_spool` (`metal`, 40 triangles, a 0.52 m octagon on edge) is replaced by a `webbing` mesh of 284 triangles: a CTS 100/200 m reel
   at 1.00x (flange 0.300, 3 mm flanges 0.125 apart, drum 0.130, cable to 0.270, a U frame 0.175 deep of 20 mm square tubes with the handle over the top,
-  two 25 mm straps up to the yoke's lower edge), worn FLAT (axis fore-aft), rigid weight 1 on `demo_a_spine` (the lead's ruling of 20 Dec: it first hung on
-  demo_b's pelvis), centre 1.17 m up and 0.230 m across, tilted 7.5 degrees top-back, the frame's front face 42 mm off the carrier at the centre and 9.8 mm at
-  the nearest point. demo_a's plate bag has no drag handle (`Team.reel_figure`): the reel hangs over it. Every face is pinned to one of the team's five texels (olive.2 flanges, olive.3 rims and straps, dust.6 / shadow.0
+  two 25 mm straps over the yoke), worn FLAT (axis fore-aft), rigid weight 1 on `demo_a_spine` (the lead's ruling of 20 Dec: it first hung on
+  demo_b's pelvis), centre 1.26 m up and 0.200 m across (disc y 1.11-1.41, z 0.05-0.35, all on the carrier), tilted 7.5 degrees top-back, nearest points 11 mm (carrier, radio
+  pouch), 12 (arm, `fall`), 48 (yoke); the straps run from the handle forward over the yoke to its top front. demo_a's plate bag has no drag handle (`Team.reel_figure`): the reel hangs over it. Every face is pinned to one of the team's five texels (olive.2 flanges, olive.3 rims and straps, dust.6 / shadow.0
   alternating cable facets, shadow.0 frame): no texture, no new material, draw calls unchanged. `inf_kit_parts.TEAMS["demo_squad"].prims`/`bank_prims`
   say `webbing` (not `metal`), so the kit's fit and census see it as body.
 - **Forward fall (G1).** `mocap.CAPTURED["demo_squad"]["death_from"] = {"fall": "fallAlt"}`: `fall` and `wreck` are the Yahalom engineer capture's forward fall

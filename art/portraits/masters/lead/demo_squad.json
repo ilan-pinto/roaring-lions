@@ -2,7 +2,7 @@
   "unit": "demo_squad",
   "variant": "lead",
   "source": "assets/meshes/demo_squad.glb",
-  "source_sha256": "7a336d381e5449f20a7ec5324e6baa8b073cad10644a4c7e5ac5969b62f92ebe",
+  "source_sha256": "586f73f3c45504abf8bf366928a348084c00241f089c75c55cddf0c705cecb8c",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
