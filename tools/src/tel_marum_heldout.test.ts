@@ -14,6 +14,16 @@
 // seedOf(76000..76287) (74000 was GH-2023's second read, and 75000 judged a table refused afterwards for a tick-0 overlap). Read once for the decision, on this table:
 // placed 50.0% / 53.8%, economy 42.7% / 43.4%. GH-2023's table reads 56.2% on the placed kdf/sarim cell here, inside the band: what it fails is the fixed block in
 // `start_layout_s4.test.ts` (62.5%), so this file's own red is the control below.
+//
+// GH-2786 re-tuned the table after GH-2750 (Sarim's Kornets now shoot KDF's unarmed D9; seedOf(76000..76287)'s placed kdf/sarim cell read 63.5% on the GH-2678 table) on
+// seedOf(0..), (2000..) and (3000..) only, so the block moves again, to seedOf(97000..97287) (93000 was builder-e's read of GH-2750 itself). No table was chosen on
+// it, and this is the only re-authored table read there; but the same block also carried the D9 diagnostics that chose a table over a D9 move (the D9 never ordered,
+// set back, in the support row) and this table's never-ordered disclosure, so it is not untouched. Read for the decision, on this table: placed 52.4% / 47.2%,
+// economy 42.4% / 43.4% (an economy room spawns the table too: on the previous table under GH-2750 the economy cells read 58.6% / 53.4% over seedOf(97000..97383),
+// and 45.6% / 44.0% before GH-2750). The S4 build gate against the pre-GH-2750 build passes both placed cells on seedOf(97000..97383). The GH-2678 table reads 62.0%
+// on the placed kdf/sarim cell over seedOf(97000..97191) under GH-2750, outside the band. On the previous block, seedOf(76000..76287), this table reads placed 50.7%
+// / 52.8%, economy 45.8% / 46.9%.
+
 import { describe, expect, it } from 'vitest';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -21,19 +31,8 @@ import type { Faction } from '@lions/net';
 import { versusAnchors } from '../../packages/app/src/net/versus-seats';
 import { play, seedOf } from './backtest/versus-probe';
 
-/**
- * GH-2786, a NAMED exemption (the lead's ruling of 20 Dec 2026 on PR 2756): GH-2750 (anti-armour weapons rank an unarmed hard hull at its plain distance) moved
- * the placed cell KDF-friendly (KDF's D9 stands in the front armour rank and draws Sarim's Kornets off the Namers). The lead shipped the rule and accepted the
- * cell outside the band until GH-2786 re-tunes it. On this block only the kdf/sarim order is outside (183 of 288, 63.5%); sarim/kdf reads 166 of 288 (57.6%),
- * inside, and stays under the band check. The listed order is PINNED at the count measured on PR 2756's head (b9600aa8a), so it goes red if the cell moves at
- * all, out or back in. GH-2786 deletes this table in the same PR that brings the cell back.
- */
-const HELD_OUT_EXEMPT_GH2786: Readonly<Record<string, { kdf: number; decided: number }>> = {
-  'placed kdf/sarim': { kdf: 183, decided: 288 },
-};
-
 /** First index (into `seedOf`) of the held-out block. */
-const HELD_OUT_FROM = 76000;
+const HELD_OUT_FROM = 97000;
 const HELD_OUT_SEEDS = 288;
 const BAND_LOW = 0.4;
 const BAND_HIGH = 0.6;
@@ -64,13 +63,6 @@ describe('Tel Marum KDF v Sarim on a held-out block of seeds (GH-2023)', () => {
         const { share, decided } = kdfShare(arrangement, economy, HELD_OUT_FROM, HELD_OUT_SEEDS);
         // A cell that decides almost nothing reads a share of nothing: the count has to be there before the share means anything.
         expect(decided, `${economy ? 'economy' : 'placed'} ${arrangement.join('/')} decided games`).toBeGreaterThan(HELD_OUT_SEEDS * 0.9);
-        const exempt = HELD_OUT_EXEMPT_GH2786[`${economy ? 'economy' : 'placed'} ${arrangement.join('/')}`];
-        if (exempt !== undefined) {
-          // Only while the cell is outside the band (a stale exemption is deleted, not kept), and only at the count it was granted for.
-          expect(exempt.kdf / exempt.decided > BAND_HIGH || exempt.kdf / exempt.decided < BAND_LOW, `GH-2786 exemption for ${arrangement.join('/')} is inside the band: delete it`).toBe(true);
-          expect({ kdf: Math.round(share * decided), decided }, `${economy ? 'economy' : 'placed'} ${arrangement.join('/')} (GH-2786 exemption)`).toEqual(exempt);
-          continue;
-        }
         expect(share, `${economy ? 'economy' : 'placed'} ${arrangement.join('/')}`).toBeLessThan(BAND_HIGH);
         expect(share, `${economy ? 'economy' : 'placed'} ${arrangement.join('/')}`).toBeGreaterThan(BAND_LOW);
       }

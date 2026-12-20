@@ -76,8 +76,10 @@ describe('G-V1: a coin-only account in a versus room', () => {
   const BEFORE: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], string | undefined, number, number][] = [
     ['tel_marum', ['kdf', 'kdf'], undefined, 2332184991, 546846075],
     // GH-2678: the tel_marum Sarim table's second Kornet line stands at dy 6..12 (was 4..10): the kdf-sarim spawn moved and nothing else (sarim-kdf reads as before). Was 3811230471, 1057606393.
-    ['tel_marum', ['kdf', 'sarim'], undefined, 3798385415, 1910098681],
-    ['tel_marum', ['sarim', 'kdf'], undefined, 2837525470, 1746508014],
+    // GH-2786: Sarim's tel_marum table re-authored after GH-2750 (the first Kornet line at dx 4, the trucks and MANPADS teams at dx -9, the whole table one tile
+    // along the line): both KDF-v-Sarim spawns moved. Were 3798385415, 1910098681 (kdf-sarim) and 2837525470, 1746508014 (sarim-kdf).
+    ['tel_marum', ['kdf', 'sarim'], undefined, 3129000711, 102136235],
+    ['tel_marum', ['sarim', 'kdf'], undefined, 4220007390, 1290967278],
     ['wadi_tarfan', ['kdf', 'kdf'], 'points', 2988762410, 2932931478],
     ['milh_flats', ['kdf', 'kdf'], 'flag', 4135369040, 3795790516],
     ['wadi_tarfan', ['kdf', 'kdf'], undefined, 1200664289, 337093325],

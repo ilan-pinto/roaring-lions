@@ -1,7 +1,7 @@
 {
   "units": [],
   "rules": [
-    "On Tel Marum, one of Sarim's two lines of anti-tank teams now starts further out, so KDF v Sarim matches stay fair from either end.",
+    "On Tel Marum, Sarim's anti-tank teams and the vehicles behind them start in new positions, so KDF v Sarim matches stay fair from either end.",
     "In a group move, vehicles now keep two rows clear of the infantry behind them."
   ],
   "fixes": []
