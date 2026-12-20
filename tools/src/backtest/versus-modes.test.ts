@@ -7,7 +7,7 @@ import { buildMatchWorld, matchTick } from '../../../packages/app/src/net/match-
 import { FLAG_SETUP_MAPS, economyRoom } from '@lions/net';
 import {
   GOAL_SHARE_MIN_PERCENT, POINTS_SPLIT, RAID_SQUADS, RAZE_MEAN_MAX_S_48, RAZE_MEAN_MAX_S_96, contestedShare, holdsBalanced, razeLimitS, razeOk, razeVerdict, withCampOverride, flagOrder, idleSidesFor, parseFlags, parseZones, raidParty, withFlagOverride, withPointsOverride, campOrder, describeTally, describeTiming, g4Verdict, massedFlagOrder, rallyPoint, rallyTile, fairWithin, fairWithinDecisive, goalShareOk, modeConfig, modeMain, modeSelfCheck, passiveLost, playMode, pointsOrder, tallyModes,
-  type ModePlayFn, type ModePlayed,
+  type ModePlayFn, type ModePlayed, middleTile, zoneAim,
 } from './versus-modes';
 import { main as probeMain, seedOf } from './versus-probe';
 import { versusModes, versusRules } from '@lions/data';
@@ -240,16 +240,38 @@ describe('both ends play the mode the same way (a half turn about the map centre
     return bySide;
   };
 
-  it.each([['wadi_tarfan', 'points'], ['milh_flats', 'points']] as const)('%s %s: side 0 and side 1 send the same number of groups to image zones', (map, mode) => {
-    const o = orders(map, mode);
-    const width = 48 * 65536;
+  // GH-2778: the image is taken in TILES, the tile the sim's goal is (`x >> 16`), and the twin of tile t on a map n wide is
+  // n - 1 - t. A point image (n - x) passed for an aim on a tile edge, which is its own point image but not its own tile's: the
+  // tells of Milh Flats (large) were aimed at 22.0 and 74.0, tiles 22 and 74, and 74 is not the twin of 22.
+  it.each([
+    ['wadi_tarfan', 48],
+    ['milh_flats', 48],
+    ['milh_flats_l', 96],
+    ['rujm_sawda', 80],
+  ] as const)('%s points: side 0 and side 1 send the same number of groups to image tiles', (map, n) => {
+    const o = orders(map, 'points');
     // Three unheld zones at the start: each end splits over three, a literal and not POINTS_SPLIT read back.
     expect(POINTS_SPLIT).toBe(3);
     expect(o.get(0)!.length).toBe(3);
     expect(o.get(1)!.length).toBe(3);
-    const image = o.get(0)!.map(([x, y]) => [width - x, width - y]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const theirs = [...o.get(1)!].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const tile = (v: number): number => v >> 16;
+    const image = o.get(0)!.map(([x, y]) => [n - 1 - tile(x), n - 1 - tile(y)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const theirs = o.get(1)!.map(([x, y]) => [tile(x), tile(y)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     expect(theirs).toEqual(image);
+    // And each aim is a tile CENTRE, so the sim's goal is that tile and no rounding stands between the two seats.
+    for (const [x, y] of [...o.get(0)!, ...o.get(1)!]) expect([x & 0xffff, y & 0xffff]).toEqual([0x8000, 0x8000]);
+  });
+
+  it('middleTile: the centre tile of an odd span, and of an even span the middle tile nearer the seat (GH-2778)', () => {
+    // Milh Flats (large): knoll_0 spans 22..28 (7), tell_nw 17..26 (10), tell_se 69..78 (10); the seats are tiles 20 and 75.
+    expect(middleTile(22, 7, 20)).toBe(25);
+    expect(middleTile(22, 7, 75)).toBe(25);
+    expect(middleTile(17, 10, 20)).toBe(21);
+    expect(middleTile(17, 10, 75)).toBe(22);
+    expect(middleTile(69, 10, 75)).toBe(74);
+    expect(middleTile(69, 10, 20)).toBe(73);
+    // The aim of tell_nw from the seat at (20, 75) is the centre of tile (21, 22): 21.5 and 22.5 in Q16.16.
+    expect(zoneAim([17, 17, 10, 10], 20, 75)).toEqual([1409024, 1474560]);
   });
 
   it.each(['wadi_tarfan', 'milh_flats'] as const)('%s camp: each end marches on the other\'s camp exit, an image of its own', (map) => {

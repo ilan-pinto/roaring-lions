@@ -112,6 +112,8 @@ plays these cells today.
 | milh_flats_l | flag | 93 / 99, 51.6% | 0.0% (every game a wipe) | does not always lose |
 | rujm_sawda | flag | 94 / 98, 51.0% | 0.5% | does not always lose |
 
+- **Superseded (GH-2778):** every `points` reading in this note used the probe's old aim, a tile off its image on even zones.
+  Fixed, Milh Flats (large) reads west 48.4% (A) and 45.3% (B), Rujm Sawda 50.0% pooled: `points-aim-gh2778.md`.
 - **`points` on `milh_flats_l` has moved since it was recorded.**
   - The 25 Nov note (`maps-and-terrain-design.md`, "Opening it") reads the shipped mode file at 53.6%.
   - The same arm on seeds 0..191 reads west 69.3% (133 / 59) on today's tree. So the change is in the tree since 25 Nov, not in the seeds.
