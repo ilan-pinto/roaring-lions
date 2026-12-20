@@ -1,10 +1,14 @@
-gh7-s2.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-7 S2 (the device contact
-ladder; sim epoch 10), with the hashes of the same run carried on unbroken for
+gh7-s3.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-7 S3 (the defuse
+order; sim epoch 10), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-7 S2 (the device contact ladder) appended two sim snapshot rows (`dvContact`, `dvContactState`), which move the snapshot
+History. GH-7 S3 (the defuse order) appended two sim snapshot rows (`defuseOrder`, `defuseTicks`), which move the snapshot schema
+digest, so every save S2's build wrote is refused as `older_version` although the epoch stays 10 (S1 to S3 land in one promotion). The
+gh7-s2 pair was retired and re-made here with the build string `GH-7 S3, the defuse order`; both missions' `hashAtSave` and `after`
+hashes are byte for byte the retired pair's (no shipped mission places a device), and each snapshot is 2,051 bytes larger raw (the two
+capacity-long columns). The pair before it: GH-7 S2 (the device contact ladder) appended two sim snapshot rows (`dvContact`, `dvContactState`), which move the snapshot
 schema digest, so every save S1's build wrote is refused as `older_version` although the epoch stays 10 (S1 and S2 land in one promotion). The
 gh7-s1 pair was retired and re-made here with the build string `GH-7 S2, device contact ladder`; both missions' `hashAtSave` and `after`
 hashes are byte for byte the retired pair's (no shipped mission places a device), and each save is 172 bytes larger raw (the new rows).

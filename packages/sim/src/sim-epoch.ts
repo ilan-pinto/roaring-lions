@@ -101,6 +101,9 @@
 // `DEVICE_SEARCH_RANGE_SQ`, `DEVICE_HALT_RANGE_SQ`), appended two sim snapshot rows (`dvContact`, `dvContactState`) and moved `DEVICE_WORLD_PIN` (the contact
 // columns folded, and the world's searcher) and the snapshot witness's tick-500 read (the rows). No golden pin moved. It lands in the same promotion as S1, which
 // already took epoch 10, so the epoch stays 10 and only the fingerprint follows (one bump per promotion).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3246690068 } as const;
+// Epoch 10, fingerprint 3429183290: the defuse order (GH-7 S3) added two `tuning.ts` exports (`DEFUSE_SECONDS`, `DEFUSE_RANGE_SQ`), a `Command` kind, appended
+// two sim snapshot rows (`defuseOrder`, `defuseTicks`) and moved `DEVICE_WORLD_PIN` (the defuse columns folded, and the world's third device defused) and the
+// snapshot witness's tick-500 read (the rows). No golden pin moved. Same promotion as S1 and S2, so the epoch stays 10 and only the fingerprint follows.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3429183290 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

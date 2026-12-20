@@ -2060,25 +2060,34 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 // and its squad device 0 at tick 97 (soft: no draw), and device 2 stays armed. The test asserts WHO and WHEN from the events, so a change that
 // quietly moves a detonation fails here and not only on the number. Slice S3 (the defuse) extends this world with the third device's defuse.
 
-function deviceWorldRun(): { hash: number; fired: [number, number, number][]; found: [number, number, number, string, number][] } {
+function deviceWorldRun(): {
+  hash: number;
+  fired: [number, number, number][];
+  found: [number, number, number, string, number][];
+  cleared: [number, number, number][];
+} {
   const w = deviceWorld();
   const fired: [number, number, number][] = [];
   const found: [number, number, number, string, number][] = [];
+  const cleared: [number, number, number][] = [];
   for (let t = 0; t < DEVICE_WORLD_TICKS; t++) {
     w.drive(t);
     for (const e of w.sim.tick()) {
       if (e.kind === 'deviceDetonated') fired.push([e.tick, e.device, e.trigger]);
       if (e.kind === 'deviceContact') found.push([e.tick, e.side, e.device, e.level, e.observer]);
+      if (e.kind === 'deviceDefused') cleared.push([e.tick, e.device, e.by]);
     }
   }
-  return { hash: w.sim.hash(), fired, found };
+  return { hash: w.sim.hash(), fired, found, cleared };
 }
 
 // DEVICE_WORLD_PIN: born 2026-12-20 (GH-7 S1), read from the first run. It moves when a device's trigger, blast, roll or fold changes; say
 // why in the commit that moves it. With the lowest arc read as the side (the falsification) it reads otherwise.
 // Was 2802384682. GH-7 S2 (the device contact ladder) folds the two contact columns into the device block and adds side 0's searcher
 // (unit 4), which finds device 2 at tick 44 and halts; the detonations keep their ticks, asserted above. Read off a fresh run.
-const DEVICE_WORLD_PIN = 1562119965;
+// Was 1562119965. GH-7 S3 (the defuse order) folds the two defuse columns into the device block, and the searcher, ordered onto device 2
+// at tick 120 with a 2 s clock, clears it at 209 (asserted above); the find and the detonations keep their ticks. Read off a fresh run.
+const DEVICE_WORLD_PIN = 2111229312;
 
 describe('determinism of a device world (400-tick replay, GH-7 S1)', () => {
   it('two runs agree, and the devices go off as the world says: the tank sets off device 1 at 80, the squad device 0 at 97', () => {
@@ -2088,9 +2097,11 @@ describe('determinism of a device world (400-tick replay, GH-7 S1)', () => {
     expect(a.fired).toEqual([[80, 1, 1], [97, 0, 0]]);
     // GH-7 S2: the searcher's find, and nothing else on the ladder (the walkers' eyes never reach suspected).
     expect(a.found).toEqual([[44, 0, 2, 'identified', 4]]);
+    // GH-7 S3: ordered onto it at tick 120, the searcher stops within a tile at 169 and its 2 s (40 ticks) of work clear device 2 at 209.
+    expect(a.cleared).toEqual([[209, 2, 4]]);
     const w = deviceWorld();
     runDeviceWorld(w, DEVICE_WORLD_TICKS);
-    expect(w.sim.deviceAlive(2)).toBe(true);
+    expect(w.sim.deviceAlive(2)).toBe(false);
   });
 
   it('the pinned hash', () => {

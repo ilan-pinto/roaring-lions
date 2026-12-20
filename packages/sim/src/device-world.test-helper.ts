@@ -15,11 +15,15 @@ import { Sim, type UnitTypeJson } from './sim';
 // GH-7 S2: side 0's searcher (a squad carrying `defuse`) starts at (12.5, 6.5) and is ordered east to (16.5, 6.5) at the same tick; at
 // four tiles short of device 2 its search identifies it and stop on find halts it, the finder, short of the device. The walkers'
 // eyes accrue on devices 0 and 1 on their way in without reaching suspected, so the two detonations keep their ticks.
+// GH-7 S3: at DEVICE_WORLD_DEFUSE_TICK the searcher is ordered to defuse device 2. It walks on, stops within a tile of it, and after
+// its type's 2 s of work clears it: the world's third device is defused, never detonated.
 
 export const DEVICE_WORLD_SEED = 0x7007;
 export const DEVICE_WORLD_TICKS = 400;
 /** The tick side 0's two units are ordered east. */
 export const DEVICE_WORLD_ORDER_TICK = 10;
+/** GH-7 S3: the tick the searcher is ordered onto device 2. */
+export const DEVICE_WORLD_DEFUSE_TICK = 120;
 
 /** The shipped first type's numbers (the charge squad vest's, slice S4's `roadside_charge`), restated: the sim imports nothing. */
 export const DW_DEVICE: DeviceTypeJson = {
@@ -49,8 +53,8 @@ export const DW_TANK: UnitTypeJson = {
   sensors: { optics: 1, sight_tiles: 8, signature: 1 },
 };
 
-/** The searcher: the rifle squad, carrying `defuse`. */
-export const DW_EOD: UnitTypeJson = { ...DW_SQUAD, id: 'dw_eod', abilities: ['defuse'] };
+/** The searcher: the rifle squad, carrying `defuse`, with a short clock so the world clears a device inside its run (GH-7 S3). */
+export const DW_EOD: UnitTypeJson = { ...DW_SQUAD, id: 'dw_eod', abilities: ['defuse'], defuse_time_s: 2 };
 
 export interface DeviceWorld {
   readonly sim: Sim;
@@ -81,6 +85,7 @@ export function deviceWorld(): DeviceWorld {
   const ownTank = sim.spawn(tankType, 1, fx.from(8.5), fx.from(10));
   const eod = sim.spawn(eodType, 0, fx.from(12.5), fx.from(6.5));
   const drive = (t: number): void => {
+    if (t === DEVICE_WORLD_DEFUSE_TICK) sim.queueCommand({ kind: 'defuse', ids: [eod], device: 2 });
     if (t !== DEVICE_WORLD_ORDER_TICK) return;
     sim.queueCommand({ kind: 'move', ids: [squad], x: fx.from(14.5), y: fx.from(3.5) });
     sim.queueCommand({ kind: 'move', ids: [tank], x: fx.from(14.5), y: fx.from(8.5) });

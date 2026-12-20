@@ -443,6 +443,9 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // GH-7 S2 (the device contact ladder), APPENDED: each side's confidence and contact state on each device.
   { name: 'dvContact', cls: 'state', kind: typed('Int32Array', { fixed: 2 * MAX_DEVICES }) },
   { name: 'dvContactState', cls: 'state', kind: typed('Uint8Array', { fixed: 2 * MAX_DEVICES }) },
+  // GH-7 S3 (the defuse order), APPENDED: the device each unit is ordered to defuse (-1 none) and its clock.
+  { name: 'defuseOrder', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'defuseTicks', cls: 'state', kind: typed('Int32Array', 'capacity') },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

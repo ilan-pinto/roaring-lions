@@ -409,6 +409,7 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   smoke: { ids: 'ids', x: 'int', y: 'int' },
   demolish: { ids: 'ids', structure: 'int' },
   chargeTunnel: { ids: 'ids', tunnel: 'int' },
+  defuse: { ids: 'ids', device: 'int' },
   enterTunnel: { ids: 'ids', tunnel: 'int' },
   vent: { ids: 'ids', mode: ['raid', 'exit'] },
   attack: { ids: 'ids', target: 'int' },
@@ -864,6 +865,16 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     if (d < dvCount && k === dvOwner[d] * dvAlive.length + d && (dvContactState[k] !== 2 || dvContact[k] !== ONE)) {
       throw new SnapshotRefused(`device contact ${k}: the owner does not hold its own device ${d} identified`);
     }
+  }
+  // GH-7 S3: a defuse order names a placed device or none, and its clock is never negative (stepDefuse ends an order whose
+  // device is gone on the next tick, so a spent one is allowed here).
+  const defuseOrder = self.defuseOrder as Int32Array;
+  const defuseTicks = self.defuseTicks as Int32Array;
+  for (let i = 0; i < defuseOrder.length; i++) {
+    if (defuseOrder[i] < -1 || defuseOrder[i] >= dvCount) throw new SnapshotRefused(`unit ${i}: defuse order ${defuseOrder[i]} names no placed device`);
+    if (defuseTicks[i] < 0) throw new SnapshotRefused(`unit ${i}: defuse clock ${defuseTicks[i]} is negative`);
+    // A slot past the spawn count holds no unit, so it holds no order (a later spawn would inherit a working one).
+    if (i >= (self.count as number) && (defuseOrder[i] !== -1 || defuseTicks[i] !== 0)) throw new SnapshotRefused(`unit ${i}: a defuse order past the unit count`);
   }
 
   // ---- the tail: bounded by a fixed cap and by what is left of the input.

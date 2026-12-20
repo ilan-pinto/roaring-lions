@@ -246,6 +246,8 @@ import {
   DEVICE_EYE_RANGE_SQ,
   DEVICE_SEARCH_RANGE_SQ,
   DEVICE_HALT_RANGE_SQ,
+  DEFUSE_SECONDS,
+  DEFUSE_RANGE_SQ,
 } from './tuning';
 import { bestCoverTile, figuresStanding, rescuePriority, scaleDown, scarredShare } from './wounds';
 
@@ -350,6 +352,8 @@ export interface UnitTypeJson {
   };
   /** Seconds of held station to set a tunnel collapse charge. Absent = CHARGE_SECONDS. */
   tunnel_charge_time_s?: number;
+  /** GH-7 S3: seconds of held work beside an identified device to clear it. Absent = DEFUSE_SECONDS (the lead's D3). */
+  defuse_time_s?: number;
   /** Field works (#277): construction speed for a `construct` unit, a multiple of the
    *  type's build time. Absent = 1 (the D9 authors 1.5). */
   construct_rate?: number;
@@ -813,8 +817,10 @@ export interface UnitType {
    *  `pre_dug` route, which never had spoil to find. */
   canMarkTunnel: boolean;
   /** GH-7 S2 (`abilities` 'defuse'): searches for devices. With a clear line inside `DEVICE_SEARCH_RANGE_SQ` it identifies
-   *  one at once (the device ladder, stepDetection). Slice S3 adds the `defuse` order itself. */
+   *  one at once (the device ladder, stepDetection), and takes the `defuse` order (GH-7 S3). */
   canDefuse: boolean;
+  /** GH-7 S3: ticks of held work beside an identified device to clear it. */
+  defuseTicks: number;
   /** Carries smoke: the counterplay to prepared fire. */
   canSmoke: boolean;
   /** Field works (#277): can raise a field work (`abilities` 'construct'). */
@@ -1146,6 +1152,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     canMarkTarget: abilities.includes('mark_target'),
     canMarkTunnel: abilities.includes('mark_tunnel'),
     canDefuse: abilities.includes('defuse'),
+    defuseTicks: fx.toInt(fx.mul(fx.from(json.defuse_time_s ?? DEFUSE_SECONDS), fx.fromInt(TICKS_PER_SECOND))),
     canSmoke: abilities.includes('smoke'),
     canConstruct: abilities.includes('construct'),
     canRepair: abilities.includes('repair'),
@@ -1296,6 +1303,13 @@ export type Command =
    */
   | { kind: 'chargeTunnel'; ids: number[]; tunnel: number }
   /**
+   * GH-7 S3: work device `device` until it is safe. Only a `defuse` unit takes it (the rest of the selection keeps its
+   * orders); it walks beside the device, and stepDefuse holds the clock at zero until the team's side has identified it and
+   * resets it whenever the team is moved, pinned, garrisoned, below ground, carried or out of reach (the lead's D7). Refused
+   * before the bell; dropped in versus rooms (`ownership.ts`), which have no devices.
+   */
+  | { kind: 'defuse'; ids: number[]; device: number }
+  /**
    * Versus tunnels (GH-681): walk to the nearer end of route `tunnel` -- the
    * mouth or the vent -- and go below there. Only foot units of the route's
    * owning side (`TunnelRouteJson.side`) take it; a route with no owner admits
@@ -1380,7 +1394,7 @@ export type Command =
  *  the bell. `support` is also dropped at the net layer; it is listed because the sim holds the invariant. The first
  *  statement of `applyCommands`' per-command loop tests it, before any side effect. */
 export const SETUP_REFUSED_KINDS: ReadonlySet<Command['kind']> = new Set<Command['kind']>([
-  'smoke', 'demolish', 'chargeTunnel', 'attack', 'enterTunnel', 'vent', 'reveal', 'callStrike', 'support', 'construct', 'cancelConstruct',
+  'smoke', 'demolish', 'chargeTunnel', 'defuse', 'attack', 'enterTunnel', 'vent', 'reveal', 'callStrike', 'support', 'construct', 'cancelConstruct',
 ]);
 
 /** The set-up phase a world is built with (`Sim.beginSetup`). */
@@ -1570,6 +1584,8 @@ export type SimEvent =
    *  `defuse` carrier whose search found it, or -1 when eyes did (or the contact was lost). The runtime marks the device's
    *  tag on side 0's `identified` (the ledger, §4.4). */
   | { kind: 'deviceContact'; tick: number; side: number; device: number; level: 'suspected' | 'identified' | 'lost'; observer: number }
+  /** GH-7 S3: unit `by` cleared device `device` at (x, y) with no blast (stepDefuse). */
+  | { kind: 'deviceDefused'; tick: number; device: number; x: Fx; y: Fx; by: number }
   | { kind: 'routed'; tick: number; entity: number }
   /** #706: a stuck ground hull's crew fixed it in the field (FIELD_FIX_TICKS of
    *  quiet, halved by a `repair` unit standing by). It is SLOWED now, not sound. */
@@ -1651,7 +1667,7 @@ export type SimEvent =
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
   'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
-  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
+  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
   'fieldFixed', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
@@ -2271,6 +2287,10 @@ export class Sim {
   /** Ticks of held station beside revealed spoil. Public like tnProgress:
    *  the HUD's charge bar reads it. */
   readonly chargeTicks: Int32Array;
+  /** GH-7 S3: the device a `defuse` order names, -1 when none. Like chargeOrder, an explicit order, never a team's initiative. */
+  private readonly defuseOrder: Int32Array;
+  /** GH-7 S3: ticks of held work beside the device (stepDefuse). Public like chargeTicks, for the HUD's bar (slice S5). */
+  readonly defuseTicks: Int32Array;
   private readonly smokeCooldown: Int32Array;
   /** Queued path: points a unit walks after its current goal. */
   private readonly wpX: Int32Array;
@@ -2873,6 +2893,8 @@ export class Sim {
     this.demolishOrder = new Int32Array(n).fill(-1);
     this.chargeOrder = new Int32Array(n).fill(-1);
     this.chargeTicks = new Int32Array(n);
+    this.defuseOrder = new Int32Array(n).fill(-1);
+    this.defuseTicks = new Int32Array(n);
     this.smokeCooldown = new Int32Array(n);
     this.wpX = new Int32Array(n * MAX_WAYPOINTS);
     this.wpY = new Int32Array(n * MAX_WAYPOINTS);
@@ -4154,6 +4176,8 @@ export class Sim {
     this.demolishOrder[id] = -1;
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
+    this.defuseOrder[id] = -1;
+    this.defuseTicks[id] = 0;
     const d = this.domainOf(id);
     this.siteApproachTile(site, id, this.maskFor(d));
     const ax = this.snapX;
@@ -4490,6 +4514,8 @@ export class Sim {
     this.demoTarget[unitId] = -1;
     this.chargeOrder[unitId] = -1;
     this.chargeTicks[unitId] = 0;
+    this.defuseOrder[unitId] = -1;
+    this.defuseTicks[unitId] = 0;
     this.tunnelGoal[unitId] = -1;
   }
 
@@ -4653,6 +4679,12 @@ export class Sim {
     const type = this.unitTypes[this.typeIdx[id]];
     if (!type.canTunnelCharge || type.tunnelChargeTicks <= 0) return 0;
     return this.chargeTicks[id] / type.tunnelChargeTicks;
+  }
+
+  /** GH-7 S3: the device unit `id` is ordered to defuse, -1 when none. Its clock is `defuseTicks[id]`, out of its type's
+   *  `defuseTicks`. For the HUD (slice S5) and tests. */
+  defuseTarget(id: number): number {
+    return id >= 0 && id < this.count ? this.defuseOrder[id] : -1;
   }
 
   /** Dev/test hook: level a building instantly. */
@@ -5185,6 +5217,8 @@ export class Sim {
     // pinned — one slot earlier in the order and the interruption lands a
     // tick late, which is the difference the pinned test measures.
     this.stepTunnelCharge();
+    // GH-7 S3: beside it and for its reasons (a pin latched in stepUpkeep resets the clock the same tick). Nothing without devices.
+    if (this.devLive) this.stepDefuse();
     // Last, so a site's builder reads this tick's `moving` and `pinned`, and a
     // site whose structure fell anywhere in this tick is freed before the next
     // tick's commands can name it.
@@ -5464,6 +5498,19 @@ export class Sim {
   ): [number, number] {
     this.snapOpenTile(gx, gy, mask);
     return [this.snapX, this.snapY];
+  }
+
+  /** GH-7 S3: where a defuse team walks for a device on tile (gx, gy): that tile when open under `mask`, else its first open
+   *  4-neighbour (north, west, east, south: one tile from the device's centre, inside DEFUSE_RANGE_SQ), else the nearest open
+   *  tile (out of reach: the order then holds, unworked, until the team is given another). */
+  private defuseGoalTile(gx: number, gy: number, mask: Uint8Array): [number, number] {
+    const w = this.width;
+    if (mask[gy * w + gx] === 0) return [gx, gy];
+    if (gy > 0 && mask[(gy - 1) * w + gx] === 0) return [gx, gy - 1];
+    if (gx > 0 && mask[gy * w + gx - 1] === 0) return [gx - 1, gy];
+    if (gx < w - 1 && mask[gy * w + gx + 1] === 0) return [gx + 1, gy];
+    if (gy < this.height - 1 && mask[(gy + 1) * w + gx] === 0) return [gx, gy + 1];
+    return this.nearestOpenTile(gx, gy, mask);
   }
 
   /**
@@ -6187,6 +6234,8 @@ export class Sim {
       // reach of that route's spoil.
       this.chargeOrder[id] = -1;
       this.chargeTicks[id] = 0;
+      this.defuseOrder[id] = -1;
+      this.defuseTicks[id] = 0;
       this.goalX[id] = ux;
       this.goalY[id] = uy;
       // Asked for and stamped into `fieldRef` in one statement, so no
@@ -7006,6 +7055,8 @@ export class Sim {
           // last building do not carry over to this one.
           this.demoTicks[id] = 0;
           this.demoTarget[id] = -1;
+          this.defuseOrder[id] = -1; // GH-7 S3: one designation at a time
+          this.defuseTicks[id] = 0;
           this.wpCount[id] = 0;
           this.boardGoal[id] = -1;
           this.garrisonGoal[id] = -1;
@@ -7073,6 +7124,8 @@ export class Sim {
           // A fresh designation restarts the clock, demolish's rule.
           this.chargeTicks[id] = 0;
           this.demolishOrder[id] = -1;
+          this.defuseOrder[id] = -1; // GH-7 S3
+          this.defuseTicks[id] = 0;
           // Walk to the nearest tile of the route itself. A route has no
           // centroid to aim at the way a building does, so each team heads
           // for the closest tile of the line. Geometry, not spoil: an
@@ -7105,6 +7158,56 @@ export class Sim {
           this.goalY[id] = fx.add(fx.fromInt(fgy), HALF);
           this.fieldRef[id] = this.fieldFor(fgx, fgy, cd);
           this.moving[id] = 1;
+          this.attackMove[id] = 0;
+          this.sweepOrder[id] = 0;
+          this.engaging[id] = 0;
+          this.stance[id] = 0;
+        }
+      } else if (cmd.kind === 'defuse') {
+        // GH-7 S3 (the design's §6.1): `chargeTunnel`'s shape. A device that is not there (never placed, spent or already
+        // cleared) refuses the whole order. Whether the side has identified it is NOT a refusal: stepDefuse holds the clock at
+        // zero until it has, as stepTunnelCharge does for a route (and a carrier's own search finds it on the way in).
+        const d = cmd.device;
+        if (d < 0 || d >= this.dvCount || this.dvAlive[d] === 0) continue;
+        const dtx = fx.toInt(this.dvX[d]);
+        const dty = fx.toInt(this.dvY[d]);
+        for (const id of cmd.ids) {
+          if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+          // Only a `defuse` team takes it, filtered as `chargeTunnel` filters on canTunnelCharge; civilians hold no contact.
+          if (!this.unitTypes[this.typeIdx[id]].canDefuse || this.side[id] > 1) continue;
+          // Nobody works a device from the air (stepDevices never triggers on an airborne unit, so it would be free).
+          if (this.unitTypes[this.typeIdx[id]].isAir) continue;
+          // Aboard a hull or below ground, a team is refused, as a move refuses it: the order is worked on the surface.
+          if (this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0) continue;
+          if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
+          this.defuseOrder[id] = d;
+          this.defuseTicks[id] = 0; // a fresh designation restarts the clock
+          this.chargeOrder[id] = -1;
+          this.chargeTicks[id] = 0;
+          this.demolishOrder[id] = -1;
+          this.wpCount[id] = 0;
+          this.boardGoal[id] = -1;
+          this.garrisonGoal[id] = -1;
+          if (distSqFx(fx.sub(this.dvX[d], this.posX[id]), fx.sub(this.dvY[d], this.posY[id])) <= DEFUSE_RANGE_SQ) {
+            // Already within reach: no step at all. stepDefuse runs after stepMovement and stepDevices, so a walked team
+            // would take one step toward the device before anything could stop it, and from inside 0.75 + one step it would
+            // set the device off under itself (the sim-guard review's B1).
+            this.goalX[id] = this.posX[id];
+            this.goalY[id] = this.posY[id];
+            this.fieldRef[id] = -1;
+            this.moving[id] = 0;
+          } else {
+            // The field routes to the device's own tile on open ground, or else the first open 4-neighbour, which is exactly
+            // one tile from the device's centre (snapOpenTile's ring scan would pick a diagonal, 1.41 tiles out, out of
+            // reach). stepDefuse stops the team on the first tick it is within reach, which from outside it is before it
+            // is within a trigger radius below it.
+            const cd = this.domainOf(id);
+            const [fgx, fgy] = this.defuseGoalTile(dtx, dty, this.maskFor(cd));
+            this.goalX[id] = fx.add(fx.fromInt(fgx), HALF);
+            this.goalY[id] = fx.add(fx.fromInt(fgy), HALF);
+            this.fieldRef[id] = this.fieldFor(fgx, fgy, cd);
+            this.moving[id] = 1;
+          }
           this.attackMove[id] = 0;
           this.sweepOrder[id] = 0;
           this.engaging[id] = 0;
@@ -7147,6 +7250,8 @@ export class Sim {
           this.demolishOrder[id] = -1;
           this.chargeOrder[id] = -1;
           this.chargeTicks[id] = 0;
+          this.defuseOrder[id] = -1;
+          this.defuseTicks[id] = 0;
           // The unit stops being an attack-mover and stops walking the leg it
           // was on, as `halt` does: nothing reads the focus yet, so leaving
           // `moving` set would keep an old leg running under an order that
@@ -7190,6 +7295,8 @@ export class Sim {
         for (const id of cmd.ids) {
           if (this.alive[id] === 0 || this.routed[id] === 1) continue;
           if (this.garrisonedIn[id] >= 0 || this.carriedBy[id] >= 0) continue; // the building or the vehicle is the hold (D2)
+          this.defuseOrder[id] = -1; // GH-7 S3: a held stance is not a defuse
+          this.defuseTicks[id] = 0;
           this.haltUnit(id);
           this.haltAir(id);
           if (cmd.stance === 'ambush') this.setAmbush(id, cmd.radius ?? AMBUSH_RADIUS_DEFAULT);
@@ -7198,6 +7305,10 @@ export class Sim {
       } else if (cmd.kind === 'halt') {
         for (const id of cmd.ids) {
           if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
+          // GH-7 S3: a halt ORDER ends a defuse. Not in haltUnit, which stop on find also calls: a find stops a team, it does
+          // not take its designation away (and the team working that device is exempt from it anyway).
+          this.defuseOrder[id] = -1;
+          this.defuseTicks[id] = 0;
           this.haltUnit(id);
           this.haltAir(id);
         }
@@ -7889,6 +8000,8 @@ export class Sim {
       this.demoTarget[id] = -1;
       this.chargeOrder[id] = -1;
       this.chargeTicks[id] = 0;
+      this.defuseOrder[id] = -1;
+      this.defuseTicks[id] = 0;
       this.goalX[id] = fx.add(fx.fromInt(gtx), HALF);
       this.goalY[id] = fx.add(fx.fromInt(gty), HALF);
       this.fieldRef[id] = this.fieldFor(gtx, gty, d);
@@ -8981,6 +9094,9 @@ export class Sim {
     // hold). Rally restores no order, so the focus is not coming back.
     this.focusTarget[i] = -1;
     this.focusLost[i] = 0;
+    // GH-7 S3: nor a defuse (else a rallied team within reach would restart its clock unordered).
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
     const mySide = this.side[i];
     let nx = 0;
     let ny = 0;
@@ -10822,6 +10938,8 @@ export class Sim {
     this.demolishOrder[id] = -1;
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
+    this.defuseOrder[id] = -1;
+    this.defuseTicks[id] = 0;
     this.moving[id] = 0;
     this.fieldRef[id] = -1;
     this.attackMove[id] = 0;
@@ -12619,6 +12737,8 @@ export class Sim {
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || this.side[i] !== s || this.moving[i] === 0) continue;
       if (!this.onSurface(i) || this.isAirborne(i)) continue;
+      // GH-7 S3: a team under a `defuse` order on this device is walking to it on purpose.
+      if (this.defuseOrder[i] === d) continue;
       if (distSqFx(fx.sub(x, this.posX[i]), fx.sub(y, this.posY[i])) > DEVICE_HALT_RANGE_SQ) continue;
       // The halt order's own steps for one unit: out of its formation, its ordered target dropped (a chase is a walk), a medic
       // PARKED as a halt parks him (else stepMedics, before stepMovement, walks him on to his casualty this very tick), halted.
@@ -12630,6 +12750,8 @@ export class Sim {
         this.medTarget[i] = -1;
         this.medTimer[i] = -1;
       }
+      this.defuseOrder[i] = -1; // GH-7 S3: halted on the way to ANOTHER device, as the halt order would end it
+      this.defuseTicks[i] = 0;
       this.haltUnit(i);
     }
   }
@@ -12723,6 +12845,8 @@ export class Sim {
   private sendToGarrison(id: number, s: number, spread: boolean): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.boardGoal[id] = -1; // a garrison order replaces a pending `load`, as move, halt and attack do
+    this.defuseOrder[id] = -1; // GH-7 S3: and a defuse (a team inside cannot work a device outside)
+    this.defuseTicks[id] = 0;
     const gx = this.stCx[s];
     const gy = this.stCy[s];
     this.garrisonGoal[id] = s;
@@ -12911,6 +13035,8 @@ export class Sim {
   /** Send one rider to walk to carrier `car` (whose position, or LZ, is `gx, gy`); the body `load` always had. */
   private sendToCarrier(id: number, car: number, gx: Fx, gy: Fx): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
+    this.defuseOrder[id] = -1; // GH-7 S3: boarding ends a defuse (nobody works a device from inside a hull)
+    this.defuseTicks[id] = 0;
     this.boardGoal[id] = car;
     this.wpCount[id] = 0;
     this.goalX[id] = gx;
@@ -13361,6 +13487,48 @@ export class Sim {
         this.collapseTunnel(r, i);
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
+      }
+    }
+  }
+
+  /**
+   * GH-7 S3 (the design's §6.2): a `defuse` team works the device it was ordered onto, and after `defuseTicks` of uninterrupted
+   * work the device is cleared with no blast and no roll (the lead's D8). stepTunnelCharge's shape, with its stop before its
+   * displaced gate (a team grinding along a wall beside the device still arrives), and one change of order: the stop comes
+   * before the identified gate too, so a team never walks onto a device it has not found yet, which would set it off. Any
+   * interruption resets the clock (the lead's D7): moved, pinned, or out of reach. The team is on the surface by construction:
+   * the order refuses a team aboard or below, leaves a building, and every way off the surface (`garrison`, `load`, going
+   * below) ENDS the order rather than pausing it, so stepTunnelCharge's garrison and tunnel clauses have no case here.
+   */
+  private stepDefuse(): void {
+    for (let i = 0; i < this.count; i++) {
+      const d = this.defuseOrder[i];
+      if (d < 0) continue;
+      // The order ends with the team, or with the device (set off, or cleared by another team).
+      if (this.alive[i] === 0 || this.dvAlive[d] === 0) {
+        this.defuseOrder[i] = -1;
+        this.defuseTicks[i] = 0;
+        continue;
+      }
+      const dSq = distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i]));
+      if (this.moving[i] === 1 && dSq <= DEFUSE_RANGE_SQ) {
+        this.moving[i] = 0;
+        this.fieldRef[i] = -1;
+      }
+      // Nobody works a device their side has not found.
+      if (this.dvContactState[this.side[i] * MAX_DEVICES + d] !== 2) {
+        this.defuseTicks[i] = 0;
+        continue;
+      }
+      if (this.displaced[i] === 1 || this.pinned[i] === 1 || dSq > DEFUSE_RANGE_SQ) {
+        this.defuseTicks[i] = 0;
+        continue;
+      }
+      if (++this.defuseTicks[i] >= this.unitTypes[this.typeIdx[i]].defuseTicks) {
+        this.dvAlive[d] = 0;
+        this.pendingEvents.push({ kind: 'deviceDefused', tick: this.tickCount, device: d, x: this.dvX[d], y: this.dvY[d], by: i });
+        this.defuseOrder[i] = -1;
+        this.defuseTicks[i] = 0;
       }
     }
   }
@@ -15376,6 +15544,8 @@ export class Sim {
       h = hashArray(h, this.dvRng);
       h = hashArray(h, this.dvContact);
       h = hashArray(h, this.dvContactState);
+      h = hashArray(h, this.defuseOrder);
+      h = hashArray(h, this.defuseTicks);
     }
     return h >>> 0;
   }

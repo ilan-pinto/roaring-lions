@@ -684,3 +684,11 @@ export const DEVICE_SEARCH_RANGE_SQ = 1048576; // 16.0
 /** Stop on find (decision D14): the tick a side identifies a device, its moving surface units inside this halt, in tile²
  *  (Q16.16): 5 tiles, wider than the search on purpose, so the finder itself is inside it. */
 export const DEVICE_HALT_RANGE_SQ = 1638400; // 25.0
+
+// --- GH-7 S3: the defuse order (the EOD and IED design, §6) -------------------------------------------------------------------
+/** Seconds of held work to clear a device when a `defuse` unit's type authors no `defuse_time_s` (the lead's D3: 15, against a
+ *  demolition's 5 and a tunnel charge's 8). A plain number of seconds, as CHARGE_SECONDS: converted to ticks at load. */
+export const DEFUSE_SECONDS = 15;
+/** A `defuse` team works a device from within this, in tile² (Q16.16): 1 tile. Wider than the 0.75-tile trigger radius of the
+ *  first device type, so a team stopped on the first tick it is within reach is never on top of it. */
+export const DEFUSE_RANGE_SQ = 65536; // 1.0
