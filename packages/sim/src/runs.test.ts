@@ -423,6 +423,17 @@ describe('a snapshot with a run the sim could not hold is refused', () => {
     expect(() => restoreSim(target(), encodeSim(w.sim))).toThrow(/leaves the map/);
   });
 
+  it('a footprint work whose far corner leaves the map (its origin alone is on it)', () => {
+    const w = world();
+    const b = w.sim.spawn(w.eng, 0, at(1.5), at(1.5)); // far: the 2x2 stays pending
+    w.sim.queueCommand({ kind: 'construct', ids: [b], structType: w.medic, x: 8, y: 4 });
+    run(w.sim, 1);
+    expect(w.sim.works.alive[0]).toBe(1);
+    restoreSim(target(), encodeSim(w.sim)); // control
+    (internals(w.sim).siteX as Int32Array)[0] = W - 1; // a 2x2 at the last column ends one column past it
+    expect(() => restoreSim(target(), encodeSim(w.sim))).toThrow(/leaves the map/);
+  });
+
   it('a free row that still holds a run shape', () => {
     const w = pending();
     (internals(w.sim).siteLen as Uint8Array)[3] = 2;

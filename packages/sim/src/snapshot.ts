@@ -847,7 +847,7 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
   const siteLen = self.siteLen as Uint8Array;
   const siteCursor = self.siteCursor as Uint8Array;
   const siteType = self.siteType as Int16Array;
-  const structTypes = self.structureTypes as { buildable: { run: boolean } | null }[];
+  const structTypes = self.structureTypes as { buildable: { run: boolean; fw: number; fh: number } | null }[];
   for (let k = 0; k < siteAlive.length; k++) {
     if (siteAlive[k] === 0) continue;
     const st = structTypes[siteType[k]];
@@ -863,8 +863,9 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     const dy = siteDir[k] === 1 ? 1 : siteDir[k] === 3 ? -1 : 0;
     const x0 = (self.siteX as Int32Array)[k];
     const y0 = (self.siteY as Int32Array)[k];
-    const x1 = x0 + dx * (siteLen[k] - 1);
-    const y1 = y0 + dy * (siteLen[k] - 1);
+    // ...and a footprint work's far corner too (`markSealBar` and the stake write its whole footprint).
+    const x1 = st.buildable.run ? x0 + dx * (siteLen[k] - 1) : x0 + st.buildable.fw - 1;
+    const y1 = st.buildable.run ? y0 + dy * (siteLen[k] - 1) : y0 + st.buildable.fh - 1;
     if (x0 < 0 || y0 < 0 || x0 >= sim.width || y0 >= sim.height || x1 < 0 || y1 < 0 || x1 >= sim.width || y1 >= sim.height) {
       throw new SnapshotRefused(`site ${k}: run from (${x0},${y0}) to (${x1},${y1}) leaves the map`);
     }
