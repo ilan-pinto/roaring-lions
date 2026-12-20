@@ -3,11 +3,12 @@
 // What `mesh_gait.test.ts` cannot say about it: that the reel IS the reel the lead approved and not some other mesh that happens
 // to clear the ground. Measured here, each with a control that builds the input to fail (a copy of the file with one thing moved):
 //   - the spool is gone (no `metal` mesh) and a `webbing` mesh of exactly 284 triangles stands in its place;
-//   - every reel vertex is rigid, weight 1, on `demo_b_spine` (the leader's trunk, never `demo_a`, never a limb);
+//   - every reel vertex is rigid, weight 1, on `demo_a_spine` (the lead's ruling of 20 Dec: "move it to demo_a", upper back);
 //   - it is coloured by pinned texels of the body's own atlas (four of the team's five), never a texture of its own;
-//   - its size is the CTS 100/200 m reel's: 0.175 m fore-aft (the frame), 0.300 m across (the flange);
-//   - it is worn FLAT with its front face 33 mm behind the rear-most body surface of its own height band (0.55-0.85 m, 0.15 m
-//     either side of his centre line), so it does not sink into the back or float off it at bind.
+//   - its size is the CTS 100/200 m reel's: 0.175 m fore-aft (the frame), 0.300 m across (the flange), read in its own frame
+//     (the 7.5 degree top-back tilt undone), centred where the build put it (x -0.065, y 1.170, z 0.230);
+//   - its nearest approach to the body and the kit is 10 mm in bind pose (the bar is 5 mm clear, never touching): the carrier's back
+//     bulges near the spine line, so the standoff is what keeps the disc out of it.
 import { NodeIO, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +27,11 @@ const TEXELS: Readonly<Record<string, readonly [number, number]>> = {
 };
 const ATLAS = 2048;
 const REEL_TRIS = 284;
-const FRONT_FACE_BEHIND_BODY_M = 0.033;
+const CENTRE = [-0.065, 1.17, 0.23] as const;
+const TILT = (7.5 * Math.PI) / 180;
+const HD = 0.0875;
+const RAD = 0.15;
+const NEAREST_M = 0.01;
 
 interface Reel {
   readonly names: string[];
@@ -36,7 +41,7 @@ interface Reel {
   readonly joints: Uint16Array | Uint8Array | Uint32Array;
   readonly weights: Float32Array;
   readonly jointNames: string[];
-  readonly bodyRearM: number;
+  readonly near: Float32Array;   // body and kit vertices (bind pose) that might be near the disc, xyz
 }
 
 function read(doc: Document): Reel {
@@ -45,8 +50,7 @@ function read(doc: Document): Reel {
   const jointNames = skin.listJoints().map((j) => j.getName());
   const names: string[] = [];
   let reel: Reel | undefined;
-  // the leader's body: vertices of uniform / boot / face whose strongest joint is one of demo_b's
-  const body: number[][] = [];
+  const near: number[] = [];
   for (const node of root.listNodes()) {
     const mesh = node.getMesh();
     if (!mesh || !node.getSkin()) continue;
@@ -55,11 +59,10 @@ function read(doc: Document): Reel {
     const pos = prim.getAttribute('POSITION')!.getArray() as Float32Array;
     const J = prim.getAttribute('JOINTS_0')!.getArray()!;
     const W = prim.getAttribute('WEIGHTS_0')!.getArray() as Float32Array;
-    if (['uniform', 'boot', 'face'].includes(mesh.getName())) {
+    if (['uniform', 'boot', 'face'].includes(mesh.getName()) || node.getName() === 'kit_uniform') {
       for (let v = 0; v < pos.length / 3; v++) {
-        let best = 0;
-        for (let k = 1; k < 4; k++) if (W[v * 4 + k] > W[v * 4 + best]) best = k;
-        if (jointNames[J[v * 4 + best]].startsWith('demo_b_')) body.push([pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]]);
+        // demo_a's neighbourhood only: the disc is on his back (z 0.08-0.38); demo_b stands at z -0.31
+        if (pos[v * 3 + 2] > 0.0 && pos[v * 3 + 2] < 0.45) near.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
       }
     }
     if (mesh.getName() === 'webbing') {
@@ -71,16 +74,12 @@ function read(doc: Document): Reel {
         joints: J as Uint16Array,
         weights: W,
         jointNames,
-        bodyRearM: 0,
+        near: new Float32Array(0),
       };
     }
   }
-  const spine = root.listNodes().find((n) => n.getName() === 'demo_b_spine');
-  if (!spine) throw new Error('no demo_b_spine');
-  const sz = spine.getWorldTranslation()[2];
-  const rear = Math.min(...body.filter((p) => p[1] > 0.55 && p[1] < 0.85 && Math.abs(p[2] - sz) < 0.15).map((p) => p[0]));
-  if (!reel) return { names, tris: 0, pos: new Float32Array(), uv: new Float32Array(), joints: new Uint16Array(), weights: new Float32Array(), jointNames, bodyRearM: rear };
-  return { ...reel, names, bodyRearM: rear };
+  if (!reel) return { names, tris: 0, pos: new Float32Array(), uv: new Float32Array(), joints: new Uint16Array(), weights: new Float32Array(), jointNames, near: new Float32Array(near) };
+  return { ...reel, names, near: new Float32Array(near) };
 }
 
 /** The facts, as pure numbers, so a control can feed a mutated copy through the same readings. */
@@ -88,16 +87,32 @@ function facts(r: Reel) {
   let offSpine = 0;
   let notWeightOne = 0;
   for (let v = 0; v < r.pos.length / 3; v++) {
-    if (r.jointNames[r.joints[v * 4]] !== 'demo_b_spine') offSpine++;
+    if (r.jointNames[r.joints[v * 4]] !== 'demo_a_spine') offSpine++;
     if (Math.abs(r.weights[v * 4] - 1) > 1e-3) notWeightOne++;
   }
+  // the reel's own frame: x fore-aft, y up, z across, the tilt undone about the drum centre; the straps (local y over 0.17) left out
+  const c = Math.cos(TILT);
+  const sn = Math.sin(TILT);
+  const local = (x: number, y: number, z: number): [number, number, number] => {
+    const dx = x - CENTRE[0];
+    const dy = y - CENTRE[1];
+    return [dx * c + dy * sn, -dx * sn + dy * c, z - CENTRE[2]];
+  };
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (let v = 0; v < r.pos.length / 3; v++) {
+    const q = local(r.pos[v * 3], r.pos[v * 3 + 1], r.pos[v * 3 + 2]);
+    if (q[1] > 0.17) continue;
     for (let a = 0; a < 3; a++) {
-      lo[a] = Math.min(lo[a], r.pos[v * 3 + a]);
-      hi[a] = Math.max(hi[a], r.pos[v * 3 + a]);
+      lo[a] = Math.min(lo[a], q[a]);
+      hi[a] = Math.max(hi[a], q[a]);
     }
+  }
+  // nearest approach of the body and kit to the disc's front face (positive: clear), in bind pose
+  let nearest = Infinity;
+  for (let v = 0; v < r.near.length / 3; v++) {
+    const q = local(r.near[v * 3], r.near[v * 3 + 1], r.near[v * 3 + 2]);
+    if (Math.hypot(q[1], q[2]) < RAD && q[0] > -0.3) nearest = Math.min(nearest, q[0] - HD);
   }
   const texels = new Set<string>();
   for (let v = 0; v < r.uv.length / 2; v++) {
@@ -106,7 +121,7 @@ function facts(r: Reel) {
     const hit = Object.entries(TEXELS).find(([, [x, y]]) => Math.abs(px - x) <= 2 && Math.abs(py - y) <= 2);
     texels.add(hit ? hit[0] : `off(${px},${py})`);
   }
-  return { offSpine, notWeightOne, size: hi.map((h, a) => h - lo[a]), frontX: hi[0], texels: [...texels].sort(), verts: r.pos.length / 3 };
+  return { offSpine, notWeightOne, size: hi.map((h, a) => h - lo[a]), mid: hi.map((h, a) => (h + lo[a]) / 2), lowY: lo[1], nearest, texels: [...texels].sort(), verts: r.pos.length / 3 };
 }
 
 async function load(file = FILE): Promise<Reel> {
@@ -133,24 +148,28 @@ describe('the Combat Engineers firing-cable reel (GH-2694)', () => {
     expect(f.texels).toEqual(['coyote_shade', 'glass', 'olive', 'olive_dark']);
   });
 
-  it('is the CTS 100/200 m reel: 0.175 m deep (the frame), 0.300 m across (the flange)', async () => {
+  it('is the CTS 100/200 m reel: 0.175 m deep (the frame), 0.300 m across (the flange), centred where it was built', async () => {
     const f = facts(await load());
     expect(f.size[0]).toBeCloseTo(0.175, 2);
     expect(f.size[2]).toBeCloseTo(0.3, 2);
+    for (const a of [0, 2]) expect(Math.abs(f.mid[a])).toBeLessThan(0.002);
+    expect(Math.abs(f.lowY + RAD)).toBeLessThan(0.002);   // the flange's lowest rim, read from the drum centre
   });
 
-  it("is worn flat, its front face 33 mm behind the leader's rear-most body surface", async () => {
-    const r = await load();
-    const f = facts(r);
-    // read off the exported bytes by vertex, not the build's ray cast: 30.5 mm measured against the 33 mm built, so a 5 mm window
-    expect(r.bodyRearM - f.frontX).toBeCloseTo(FRONT_FACE_BEHIND_BODY_M, 2);
+  it('stands 10 mm clear of the body and the kit at its nearest point, the bar being 5 mm', async () => {
+    const f = facts(await load());
+    expect(f.nearest).toBeGreaterThanOrEqual(0.005);
+    expect(f.nearest).toBeCloseTo(NEAREST_M, 2);
   });
 
   // The controls: each input is built to fail the reading above, and does.
-  it('control: a reel moved 5 cm off the back reads 5 cm off the 33 mm stand-off', async () => {
+  it('control: a reel moved 3 cm onto the back reads inside the 5 mm bar', async () => {
     const r = await load();
-    const moved = { ...r, pos: r.pos.map((x, i) => (i % 3 === 0 ? x - 0.05 : x)) as Float32Array };
-    expect(r.bodyRearM - facts(moved).frontX).not.toBeCloseTo(FRONT_FACE_BEHIND_BODY_M, 2);
+    const moved = { ...r, pos: r.pos.map((x, i) => (i % 3 === 0 ? x + 0.03 : x)) as Float32Array };
+    // moving the reel is the same as moving the body the other way
+    const f = facts({ ...r, near: r.near.map((x, i) => (i % 3 === 0 ? x - 0.03 : x)) as Float32Array });
+    expect(f.nearest).toBeLessThan(0.005);
+    expect(moved.pos.length).toBe(r.pos.length);
   });
 
   it('control: one vertex on another joint, or a half weight, is counted', async () => {

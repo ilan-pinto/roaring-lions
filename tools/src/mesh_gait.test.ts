@@ -3224,8 +3224,9 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *   `gas_detector` on both men, yah_b's `radio_pouch` (on his pack's side)
  *   and his two whips, and yah_a's `mast_sensor`. No radio panel or pack:
  *   the pack holds that slot.
- * - demo_squad: the `webbing` mesh is demo_b's firing-cable reel (GH-2694:
- *   284 triangles, 168 vertices, every one on `demo_b_spine`; it replaced the
+ * - demo_squad: the `webbing` mesh is demo_a's firing-cable reel (GH-2694:
+ *   284 triangles, 168 vertices, every one on `demo_a_spine`; worn on demo_b's lower back first, moved to demo_a's upper back by the lead's
+ *   ruling of 20 Dec; it replaced the
  *   cable spool in `metal`, GH-1509). The reel has no node or part name of its
  *   own in the GLB, and its bone is the trunk's, so the bone would sweep in
  *   the body; `webbing` is the one role it alone uses in this file. Since
@@ -3318,7 +3319,7 @@ const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; r
     meshes: ['webbing'],
     kitParts: ['carrier', 'throat', 'yoke', 'radio_pouch', 'radio_panel', 'radio_pack', 'whip_short', 'whip_long'],
     worn: {
-      webbing: ['demo_b_root'],
+      webbing: ['demo_a_root'],
       'kit:carrier': ['demo_a_root', 'demo_b_root'],
       'kit:throat': ['demo_a_root', 'demo_b_root'],
       'kit:yoke': ['demo_a_root', 'demo_b_root'],

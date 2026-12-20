@@ -23,8 +23,12 @@ Real sizes (CTS Firing Cable Reel datasheet, 100/200 m: A 300, B 130, C 125, T 1
   flanges; the U frame 0.175 deep, tube 20 mm, its top bar the handle, no stand feet; two 25 mm straps to the belt.
 Triangles: 2 x 110 (cap 14, bevel 32, rim 32, inner annulus 32) + cable 32 + three square tubes 24 + straps 8 = 284.
 (The sheet's "three 6-sided tubes: 24" does not add: 6-sided is 36. Square 20 mm tubes make its 24 and its 284.)
-Mount: the front face of the frame 33 mm behind the rear-most body surface, measured over the reel's own height band
-(0.55-0.85 m) and 0.15 m either side of his centre line; centre 0.700 m up. No mathutils.noise.
+Mount (demo_a; the tech-artist's measurements of the shipped kit, then a search over the bind-pose body and kit, 20 Dec): centre 1.17 m
+up and 0.230 m across (97 mm to his left of the spine line, whose joint is z 0.133, clear of the radio pouch, which ends at z 0.066);
+tilted 7.5 degrees top-back, which is the slope of his back from the belt (x 0.109 at 1.00 m) to the shoulder blades (x 0.028 at
+1.35 m). The frame's front face stands 42 mm off the carrier's rear face at the centre and 9.8 mm off its nearest point (the carrier's back
+bulges near the spine line, x 0.019-0.025 at 1.27-1.34 m), so the bar of 5 mm clear holds everywhere. Two 25 mm straps climb from the handle's front end to the yoke's lower edge (1.385 m), so it does not float
+over bare uniform. No mathutils.noise.
 """
 import json
 import math
@@ -46,7 +50,7 @@ import mocap  # noqa: E402
 import rig  # noqa: E402
 
 TEAM = "demo_squad"
-MAN = "demo_b"
+MAN = "demo_a"
 
 # ---- real sizes, metres -------------------------------------------------------------------------------------------
 FLANGE_R = 0.150                # 0.300 flange (CTS A)
@@ -58,13 +62,13 @@ RIM_BEVEL_R = 0.004
 FRAME_HALF = 0.0875             # 0.175 deep (CTS T)
 TUBE = 0.020                    # 20 mm tube, square section here
 STRAP_W = 0.025                 # 25 mm webbing
-STRAP_UP = 0.075                # from the handle's top to the belt line
 HANDLE_OVER = 0.030             # the handle stands 30 mm over the flange (the sheet, section 3)
 SIDES = 16
-STANDOFF_M = 0.033              # the frame's front face behind the rear-most body surface
-CENTRE_Y = 0.700                # up from the ground, metres
-BAND = (0.55, 0.85)             # the reel's own height band for the rear surface
-BAND_HALF_W = 0.15
+CENTRE = (-0.0650, 1.170, 0.230)    # glTF metres: x fore-aft (front +), y up, z his left; the frame's front face at x 0.022 on the centre line
+TILT_DEG = 7.5                  # top-back, about the reel's own left axis, through the drum's centre
+STRAP_Z = 0.030                 # the two straps at the centre line +/- this
+STRAP_GAP = 0.002               # a strap stands this far off the back (a ribbon: two faces)
+YOKE_EDGE = (0.044, 1.395)      # (x, y) where the straps meet the yoke's lower edge (the yoke runs y 1.385-1.448, x 0.046-0.101)
 
 # texel names of this team's pinned set (`inf_kit_parts.TEAMS["demo_squad"].texels`)
 T_FLANGE = "olive"              # olive.2
@@ -134,14 +138,25 @@ def build_reel_piece(M):
         xc = s * (FRAME_HALF - TUBE / 2)
         _tube(pc, (xc, -TUBE / 2, 0.0), (xc, top - TUBE, 0.0), 1, T_FRAME)           # upright, along y
     _tube(pc, (-(FRAME_HALF - TUBE / 2), top - TUBE / 2, 0.0), (FRAME_HALF - TUBE / 2, top - TUBE / 2, 0.0), 0, T_FRAME)  # handle, along x
-    # two 25 mm straps, handle to belt: each a flat ribbon, two quads back to back (4 triangles)
-    for s in (-1, 1):
-        xc = s * (FRAME_HALF - TUBE / 2)
-        y0, y1 = top - 0.001, top + STRAP_UP
+    # two 25 mm straps, the handle's front end up to the yoke's lower edge: each a flat ribbon (width along z) lying on the back,
+    # two quads back to back (4 triangles). Their ends are computed in world space and brought into the reel's own frame.
+    th = math.radians(TILT_DEG)
+    def to_local(wx, wy):
+        dx, dy = wx - CENTRE[0], wy - CENTRE[1]
+        return (dx * math.cos(th) + dy * math.sin(th), -dx * math.sin(th) + dy * math.cos(th))     # Rot(-theta)
+    x0 = FRAME_HALF - TUBE / 2
+    a = (x0, top - 0.001)
+    b = to_local(*YOKE_EDGE)
+    d = np.array([b[0] - a[0], b[1] - a[1]]); d = d / np.linalg.norm(d)
+    nrm = np.array([-d[1], d[0]])                                  # in the x-y plane, towards the back (-x side) when d points up-forward
+    if nrm[0] > 0:
+        nrm = -nrm
+    for zc in (-STRAP_Z, STRAP_Z):
         for side in (-1, 1):
-            zf = side * 0.002
-            out_face(pc, [(xc - STRAP_W / 2, y0, zf), (xc + STRAP_W / 2, y0, zf), (xc + STRAP_W / 2, y1, zf), (xc - STRAP_W / 2, y1, zf)],
-                     T_STRAP, (0, 0, side))
+            o = nrm * STRAP_GAP * side
+            q = [(a[0] + o[0], a[1] + o[1], zc - STRAP_W / 2), (a[0] + o[0], a[1] + o[1], zc + STRAP_W / 2),
+                 (b[0] + o[0], b[1] + o[1], zc + STRAP_W / 2), (b[0] + o[0], b[1] + o[1], zc - STRAP_W / 2)]
+            out_face(pc, q, T_STRAP, (nrm[0] * side, nrm[1] * side, 0))
     me, tris = pc.finish("webbing")
     return me, tris
 
@@ -175,23 +190,9 @@ def to_blender(g):
 
 def frame_matrix(centre_g):
     c = to_blender(centre_g)
-    # local x -> Blender x; local y (up) -> Blender z; local z (left) -> Blender -y
-    return Matrix(((1, 0, 0, c.x), (0, 0, -1, c.y), (0, 1, 0, c.z), (0, 0, 0, 1)))
-
-
-def man_vertices(prefix):
-    """demo_b's body vertices (uniform, boot, face) in glTF coordinates, by their dominant vertex group."""
-    pts = []
-    for nm in ("uniform", "boot", "face"):
-        ob = bpy.data.objects[nm]
-        names = {g.index: g.name for g in ob.vertex_groups}
-        for v in ob.data.vertices:
-            if not v.groups:
-                continue
-            gdom = max(v.groups, key=lambda g: g.weight).group
-            if names[gdom].startswith(prefix + "_"):
-                pts.append((v.co.x, v.co.z, -v.co.y))
-    return np.array(pts)
+    # local x -> Blender x; local y (up) -> Blender z; local z (left) -> Blender -y; then the tilt about the local z axis, applied first
+    base = Matrix(((1, 0, 0, c.x), (0, 0, -1, c.y), (0, 1, 0, c.z), (0, 0, 0, 1)))
+    return base @ Matrix.Rotation(math.radians(TILT_DEG), 4, "Z")
 
 
 def main():
@@ -202,35 +203,24 @@ def main():
     arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
     kp.use_team(TEAM)
 
-    if "webbing" in bpy.data.objects:
-        # the saved scene is already the built one (`--save` wrote it): only the export is left
-        log("the scene already carries the reel and the forward fall: exporting it as it is")
-        rig.export_glb(arm, out, materials=True, jpeg_quality=85)
-        log(f"exported {out}")
-        return
-
-    # ---- 1. G1: the forward fall ----------------------------------------------------------------------------------
-    for nm in ("fall", "wreck"):
-        a = bpy.data.actions.get(nm)
-        if a:
-            bpy.data.actions.remove(a)
-    built = mocap.build_deaths(arm, TEAM, mocap._doc(mocap.CAPTURED[TEAM]["source"])["clips"])
-    assert built == {"fall", "wreck"}, built
-    log(f"deaths rebuilt on the forward fall: {sorted(built)}")
+    rebuilt = "webbing" in bpy.data.objects
+    if not rebuilt:
+        # ---- 1. G1: the forward fall (a scene this script has built has it already) -------------------------------------
+        for nm in ("fall", "wreck"):
+            a = bpy.data.actions.get(nm)
+            if a:
+                bpy.data.actions.remove(a)
+        built = mocap.build_deaths(arm, TEAM, mocap._doc(mocap.CAPTURED[TEAM]["source"])["clips"])
+        assert built == {"fall", "wreck"}, built
+        log(f"deaths rebuilt on the forward fall: {sorted(built)}")
 
     # ---- 2. the reel ---------------------------------------------------------------------------------------------
-    body = man_vertices(MAN)
+    centre = CENTRE
     spine = arm.data.bones[f"{MAN}_spine"].head_local
-    spine_z = -spine.y
-    band = (body[:, 1] > BAND[0]) & (body[:, 1] < BAND[1]) & (abs(body[:, 2] - spine_z) < BAND_HALF_W)
-    x_rear = float(body[band, 0].min())
-    cx = x_rear - STANDOFF_M - FRAME_HALF
-    centre = (cx, CENTRE_Y, spine_z)
-    log(f"rear surface x {x_rear:.4f}; reel centre (x {cx:.4f}, y {CENTRE_Y}, z {spine_z:.4f}); "
-        f"behind the spine joint {spine.x - cx:.3f} m, below {spine.z - CENTRE_Y:.3f} m")
+    log(f"reel centre {centre} tilt {TILT_DEG} deg; {spine.x - centre[0]:.3f} m behind the {MAN} spine joint, {spine.z - centre[1]:.3f} m below")
     me, tris = build_reel_piece(frame_matrix(centre))
     log(f"reel: {tris} triangles, {len(me.vertices)} vertices")
-    old = bpy.data.objects["metal"]
+    old = bpy.data.objects["webbing" if rebuilt else "metal"]
     mat = bpy.data.objects["uniform"].data.materials[0]
     me.materials.append(mat)
     old_me = old.data

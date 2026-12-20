@@ -261,7 +261,7 @@ def v7_carrier(f, side=None):
         # the plate bag's break-up (GH-2694): binding, a lower flap, PALS, a loop panel, a drag handle, on the fitted shell
         import inf_kit_demo_detail as dd
         c = V.mean(0)
-        n = dd.bag_detail(pc, V, T, c, float(V[:, 2].min()), float(V[:, 2].max()))
+        n = dd.bag_detail(pc, V, T, c, float(V[:, 2].min()), float(V[:, 2].max()), handle=f.prefix != kp.TEAM.reel_figure)
         _stats(f, name="carrier_break_up", tris_added=n)
     return pc
 

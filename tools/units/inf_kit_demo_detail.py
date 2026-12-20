@@ -263,9 +263,10 @@ def carrier_bag_box(V, T, centre_hint=None):
     return float(V[:, 2].min()), float(V[:, 2].max())
 
 
-def bag_detail(pc, V, T, centre, z_hem, z_collar):
+def bag_detail(pc, V, T, centre, z_hem, z_collar, handle=True):
     """Add the plate bag's break-up to `pc`: binding and flap, PALS and loop panel on the front, the drag handle on the back.
-    `centre` is the figure's lateral centre line (a point), `z_hem`/`z_collar` the bag's own bottom and top."""
+    `centre` is the figure's lateral centre line (a point), `z_hem`/`z_collar` the bag's own bottom and top. `handle` False leaves the
+    back bare: the man who wears the firing-cable reel (demo_a) has it hanging over the spot, 8 mm proud of the back."""
     c = np.asarray(centre, float)
     Sf = Surf(V, T, np.array([1.0, 0.0, 0.0]), c)
     Sb = Surf(V, T, np.array([-1.0, 0.0, 0.0]), c)
@@ -305,6 +306,8 @@ def bag_detail(pc, V, T, centre, z_hem, z_collar):
     zl0, zl1 = p_top + 0.002, z1 - BAG_BIND_W - 0.002
     slab(pc, Sf, -lp["w"] / 2, lp["w"] / 2, zl0, zl1, lp["proud"], DUST6, DUST6)
     # the back drag handle: a bar between two posts, 8 mm off the back at the collar
+    if not handle:
+        return _TRIS[0]
     hd = BAG_HANDLE
     zh = z1 - 0.045
     for s in (-1, 1):

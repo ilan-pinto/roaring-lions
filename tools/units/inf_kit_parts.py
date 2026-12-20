@@ -156,6 +156,7 @@ class Team:
     stage_hide: tuple = ()             # base primitives left out of the garage / close-up / turntable stills (a world-fixed prop on the ground)
     torso_vest_lum: float = None       # fit the torso wraps to the baked vest: spine triangles whose atlas texel is darker than this (0-1)
     torso_ellipse: tuple = (0.20, 0.185)   # the section ellipse a bridged (unsampled) torso vertex stays inside
+    reel_figure: str = ""              # the figure whose back carries the firing-cable reel: his plate bag has no drag handle (the reel hangs over it; GH-2694)
     break_up: bool = False             # the apron and the plate bag carry modelled detail (GH-2694, `inf_kit_demo_detail.py`; the Combat Engineers)
     carrier_back_plate: bool = False   # the carrier's back is a flat upright plate (a plane fitted to the back wall), thin, upper back only
     helmet_front_trim: float = 0.0     # degrees either side of the front where the cover's lowest band is left off (the open face of a baked helmet)
@@ -271,7 +272,7 @@ TEAMS = {
         clips=("idle", "move", "fire", "moveFire", "kneel", "kneelIn", "kneelOut", "pinned", "work"),
         bank_clips=("idle", "move", "fire", "moveFire", "kneel", "kneelIn", "kneelOut", "pinned", "work"),
         stage_hide=("charge",), clear_pouches=True, dense_keys=True, flip_deg=120.0,
-        v7=True, part_tris=DEMO_PART_TRIS, groin_wrap=True, break_up=True,
+        v7=True, part_tris=DEMO_PART_TRIS, groin_wrap=True, break_up=True, reel_figure="demo_a",
         # The belt line. The kit's belt heights are the Rifle Squad's metres (the belt ring at 0.9125, the pouches at 0.905 and
         # 0.855), about each figure's ROOT. This body's hip joints stand higher (0.52 of the stature against 0.49: demo_a's at
         # 0.956) and its hips stand 10 cm behind its ankles, so at 0.9125 about the root the ring read the tops of the thighs
