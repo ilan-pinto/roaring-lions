@@ -140,6 +140,25 @@ export const FIELD_FIX_TICKS = 90 * 20;
  *  tiles of a stuck hull doubles its field-fix rate (45 s). 2 tiles is the
  *  spec's number (§3.4 item 3): close enough to read as "working on it". */
 export const FIELD_FIX_ASSIST_RADIUS = 2;
+/** GH-10 S2 (the repair design, D6, ruled on GH-10): an ordered repairer works a hull when the gap between them is at most this, in Q16.16
+ *  tiles (0.5): from the patient's footprint capsule (GH-421) to the repairer's capsule for a vehicle (the D9), to its centre for a foot
+ *  repairer. A gap, not a centre distance: nose to tail a D9 and a Lavi cannot bring their centres within 2.2 tiles. An estimate. */
+export const REPAIR_GAP = 32768;
+/** GH-10 S2: the clearance a repairer leaves at the patient's flank point (Q16.16 tiles, 0.25): the point is the footprint's half-width,
+ *  plus the repairer's own half-width (0 on foot), plus this, out from the footprint's centre along the side normal. Below REPAIR_GAP,
+ *  so a repairer that reaches its point is adjacent with 0.25 tiles to spare for where the walk stops. */
+export const REPAIR_FLANK_CLEAR = 16384;
+/** GH-10 S2 (D2, D3): while an ordered repairer is adjacent and still, a stuck hull's crew field-fix clock counts this many a tick, not
+ *  1 (alone) or 2 (the passive assist): FIELD_FIX_TICKS (90 s) becomes 30 s, the workshop's own `repair_components_s`. */
+export const REPAIR_FIELD_FIX_RATE = 3;
+/** GH-10 S2: the step an ordered repair is working on a hull (`repairStep`, `repairJobOf`), in the order of the design's §2.4. NONE: no
+ *  repairer is in place. STUCK: stuck to slowed, on the crew's field-fix clock. GEAR: slowed to sound. GUN: gun-out to live. HP: the
+ *  components are sound and only hp is climbing to the job's ceiling. */
+export const REPAIR_STEP_NONE = 0;
+export const REPAIR_STEP_STUCK = 1;
+export const REPAIR_STEP_GEAR = 2;
+export const REPAIR_STEP_GUN = 3;
+export const REPAIR_STEP_HP = 4;
 /** Overmatch shift: shift = clamp((z - 1) * 10, 0, 30) percentage points moved
  *  off crew_shaken as penetration overmatch grows; the rest of the table shares them
  *  (GH-560 removed the catastrophic row, so the weights total 92 - shift). The same shift

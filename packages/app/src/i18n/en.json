@@ -515,6 +515,7 @@
   "hud.card.medic.tending": "Tending {name}",
   "hud.card.medic.idle": "Heals damaged squads within {n} tiles",
   "net.advisor.cmd.tend": "Tend a damaged squad with {n, plural, one {# medic} other {# medics}}",
+  "net.advisor.cmd.repair": "Repair a damaged vehicle with {n, plural, one {# unit} other {# units}}",
   "net.advisor.cmd.reveal": "Reveal the ground near ({x}, {y})",
   "net.advisor.cmd.callStrike": "Call a strike on ({x}, {y})",
   "net.advisor.cmd.build": "Build {unit}",

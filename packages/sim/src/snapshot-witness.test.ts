@@ -478,7 +478,11 @@ describe('snapshot format pin', () => {
     // Was 636250187. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the 1000-tick world's plain mixed group orders seat their infantry one row further back, so positions at tick 500
     // differ (the golden flat hash moves with them). With the constant put back to 1 the same run reads 636250187 again (watched), so the move is exactly the gap and no schema row.
     // 2028762725 is read off a fresh run.
-    expect(h >>> 0).toBe(2028762725);
+    // Was 2028762725. GH-10 S2 (the ordered repair) appended five `state` rows (repairTarget, repairBy and repairTicks Int32Array x capacity,
+    // repairStep Uint8Array x capacity, and the `repairLive` scalar), encoded even when no world orders a repair. With those five rows cut from
+    // snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is exactly the new rows. 1982587993 is read off a fresh run.
+    // The golden hash did not move: nothing folds the block until a `repair` order is accepted.
+    expect(h >>> 0).toBe(1982587993);
   });
 });
 

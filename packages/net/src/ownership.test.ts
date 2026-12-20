@@ -167,6 +167,15 @@ describe('validateCommand: tend (GH-1946)', () => {
   });
 });
 
+describe('validateCommand: repair (GH-10 S2)', () => {
+  it('owns nothing yet, in or out of versus: the ordered repair is off the wire until its net slice (S3)', () => {
+    for (const w of [world, { ...world, versus: true }]) {
+      expect(validateCommand({ kind: 'repair', ids: [1, 2], target: 3 }, 0, w)).toBe(false);
+      expect(validateCommand({ kind: 'repair', ids: [12], target: 15 }, 1, w)).toBe(false);
+    }
+  });
+});
+
 describe('validateCommand: rescue (GH-707)', () => {
   it('accepts own medics on an existing target of either side', () => {
     expect(validateCommand({ kind: 'rescue', ids: [1, 2], target: 3 }, 0, world)).toBe(true); // own wounded

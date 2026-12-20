@@ -29,6 +29,8 @@ const SAMPLES: Record<(typeof COMMAND_KINDS)[number], Record<string, unknown> | 
   // The sim's own field-works orders never travel: refused outright, with or without a cosmetic.
   construct: null,
   cancelConstruct: null,
+  // The ordered repair (GH-10 S2) is off the wire until its net slice (S3): refused outright, like the two above.
+  repair: null,
   raiseWorks: { kind: 'raiseWorks', side: 0, works: 'kdf_forward_camp', x: 65536, y: 65536, ids: [1] },
   cancelWorks: { kind: 'cancelWorks', side: 0, site: 1 },
   enterTunnel: { kind: 'enterTunnel', ids: [1], tunnel: 0 },

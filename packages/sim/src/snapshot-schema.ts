@@ -426,6 +426,14 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
   { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
+  // GH-10 S2 (ordered repair), APPENDED. The repairer's target, the patient's worker, step and clock (per-unit state: `repairBy` is
+  // rewritten every stepUpkeep, but `repairJobOf` reads it between ticks, so it is state, not scratch) and the `repairLive` hash latch.
+  // Encoded even when no world orders a repair, so the format pin moves by exactly these five rows.
+  { name: 'repairTarget', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'repairBy', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'repairStep', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'repairTicks', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'repairLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */
