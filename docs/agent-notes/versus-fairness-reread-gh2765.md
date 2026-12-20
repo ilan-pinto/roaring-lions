@@ -13,7 +13,6 @@ Every cell outside 60/40 is named here with its lean. **Offered** means a room a
 
 | Map | Cell | Offered? | Reading (pooled where two sets were played) | Lean |
 |---|---|---|---|---|
-| milh_flats_l | **points, active seats** | **yes** | 262 / 122 over 384 seeds (A 128 / 64, B 134 / 58) | **west 68.2%** |
 | milh_flats_l | Sarim v Sarim, placed | no (report-only mirror) | 235 / 149 over 384 (A 55.2%, B 67.2%) | west 61.2% |
 | milh_flats_l | KDF friendly (KDF west, Sarim east), placed | no | Sarim 232 of 384 | Sarim 60.4% |
 | milh_flats_l | Sarim friendly (Sarim west, KDF east), placed | no | Sarim 275 of 384 | Sarim 71.6% |
@@ -33,8 +32,13 @@ Sarim 68.8%, on 45 seeds toward Sarim against 28 away (p 0.060). It is a faction
 - `milh_flats_l` east 51.0%, pooled over 384;
 - `rujm_sawda` west 52.9%.
 
-So is Rujm Sawda's offered `points` room: west 54.7%, pooled over 384. The one offered room out of band is **`points` on
-`milh_flats_l`**.
+So are both offered `points` rooms, read with the probe's fixed aim (GH-2778), pooled over 384:
+- `milh_flats_l` west 46.9% (A 48.4%, B 45.3%);
+- `rujm_sawda` 50.0% (A west 54.2%, B east 54.2%).
+
+**No offered room is out of band.** This note first recorded `points` on `milh_flats_l` at west 68.2%, out of band, and Rujm at
+54.7%. Both readings were the probe's, not the room's: its points bot aimed a tile off the mirror image of the other seat's aim on
+every even-sized zone (`points-aim-gh2778.md`). The lead keeps the Milh points room open (GH-2777, closed).
 
 ## Conditions
 
@@ -107,15 +111,19 @@ plays these cells today.
 
 | Map | Mode | Active seats | Goal share | Passive seat |
 |---|---|---|---|---|
-| milh_flats_l | points | A 128 / 64 west 66.7%; B 134 / 58 west 69.8%; **pooled west 68.2%** | 99.5% | loses every game, from either end |
-| rujm_sawda | points | A 109 / 83 west 56.8%; B 101 / 91 west 52.6%; pooled west 54.7% | 96.9% / 94.3% | loses every game |
+| milh_flats_l | points (fixed aim, GH-2778) | A 93 / 99 west 48.4%; B 87 / 105 west 45.3%; pooled west 46.9% | 99.5% / 99.0% | loses every game, from either end |
+| rujm_sawda | points (fixed aim, GH-2778) | A 104 / 88 west 54.2%; B 88 / 104 west 45.8%; pooled 50.0% | 99.5% / 97.9% | loses every game |
 | milh_flats_l | flag | 93 / 99, 51.6% | 0.0% (every game a wipe) | does not always lose |
 | rujm_sawda | flag | 94 / 98, 51.0% | 0.5% | does not always lose |
 
-- **`points` on `milh_flats_l` has moved since it was recorded.**
-  - The 25 Nov note (`maps-and-terrain-design.md`, "Opening it") reads the shipped mode file at 53.6%.
-  - The same arm on seeds 0..191 reads west 69.3% (133 / 59) on today's tree. So the change is in the tree since 25 Nov, not in the seeds.
-  - Its cause is not chased here.
+- **The points rows were first read with the probe's old aim**, and are replaced above. The old aim read Milh A 128 / 64 (66.7%),
+  B 134 / 58 (69.8%), pooled west 68.2%; and Rujm A 109 / 83 (56.8%), B 101 / 91 (52.6%), pooled 54.7%.
+- **The 25 Nov to 20 Dec drift of `points` on `milh_flats_l` was the probe's.**
+  - The 25 Nov note read the shipped mode file at 53.6%; today's tree with the old aim read west 69.3% on seeds 0..191.
+  - GH-2773 (`milh-points-bisect-gh2773.md`) bisected the move to PR 1893, the assembly start layout.
+  - GH-2778 (`points-aim-gh2778.md`) found the cause: the probe's points aim landed a tile off its mirror on even-sized zones. The
+    assembly start made that tile decide the game; the room itself did not change.
+  - With the fixed aim, the room reads west 45-49% on five seed ranges.
 - **The flag rows are not the relist's evidence.** The relist (GH-976) read a scripted attacker. This arm's attack-move blob never
   takes the flag, so its goal share says nothing about the room.
 
