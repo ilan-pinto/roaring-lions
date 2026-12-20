@@ -218,6 +218,7 @@ import { bootFailureCard, bootFailureKind, guardBoot, mountErrorCard, mountInter
 import { webgl2Available } from './ui/webgl-probe';
 import { gpuOf } from './gpu-flag';
 import { frameLoopFrozen, setFrameLoopFrozen } from './frame-freeze';
+import { consoleStep, type StepOptions } from './console-step';
 import {
   alertNotice,
   CivilianFeed,
@@ -7771,6 +7772,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // reported before its first update.
   let lastFrameMs = 1000 / 60;
 
+  // The console's stepping pair (`console-step.ts`): `__lions.step(n[, { paint: false }])` and `__lions.paint(alpha, dtMs)`.
+  const consoleSteps = consoleStep({
+    stepFrames,
+    frame: (alpha, dtMs) => renderer.frame(alpha, dtMs),
+    lastFrameMs: () => lastFrameMs,
+    tickCount: () => sim.tickCount,
+  });
+
   // Dev hook: deterministic headless stepping from the console
   // (`__lions.step(1200)` fast-forwards a minute of battle).
   Object.assign(window as unknown as Record<string, unknown>, {
@@ -7801,13 +7810,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // `net()` instead: hashes agreed, stalls, reconnects (`net/net-report.ts`).
       ...(netSeat === null
         ? {
-            step: (n: number) => {
+            step: (n: number, opts?: StepOptions) => {
               // H3: a tool never sees a half transition, and `step(n)` is
               // still n ticks from the end state.
               endIntro();
-              stepFrames(n);
-              renderer.frame(1, lastFrameMs);
-              return sim.tickCount;
+              return consoleSteps.step(n, opts);
+            },
+            // GH-1419 (the trailer's frame-stepped capture, `console-step.ts`): one frame at a chosen alpha and frame time,
+            // after `step(n, { paint: false })`. Presentation only; absent in a room like `step` itself.
+            paint: (alpha: number, dtMs: number) => {
+              endIntro();
+              return consoleSteps.paint(alpha, dtMs);
             },
           }
         : { net: () => rk().netReport(transport, netSeat, netConfig, sim.tickCount, { rejoin: settled?.rejoin ?? null, snapshot: producer?.stats() ?? null }) }),
