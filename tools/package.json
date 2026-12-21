@@ -132,7 +132,7 @@
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@types/pngjs": "^6.0.5",
     "@types/ws": "8.18.2",
     "draco3dgltf": "^1.5.9",
@@ -141,8 +141,8 @@
     "pixelmatch": "^7.2.0",
     "playwright": "^1.65.2",
     "pngjs": "^7.0.0",
-    "tsx": "^4.23.15",
-    "ws": "8.23.1",
+    "tsx": "^4.23.16",
+    "ws": "8.23.3",
     "zod": "4.6.7"
   }
 }
