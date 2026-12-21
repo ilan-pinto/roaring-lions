@@ -262,11 +262,8 @@ export function cleanCommand(v: unknown): Command | null {
     case 'attack':
     case 'rescue':
     case 'tend': // GH-1946: the medic's tend order, the same shape as a rescue
+    case 'repair': // GH-10 S3: the ordered repair, the same shape: the repairers and the hull. Whether a room takes it is `validateCommand`'s.
       return ids === null || !isInt(c.target) ? null : { kind, ids, target: c.target };
-    case 'repair':
-      // GH-10 S2: the ordered repair is in the sim, and OFF the wire until its net slice (S3) carries it with the versus strip: refused
-      // here on every machine, so no room and no client can send one yet.
-      return null;
     case 'reveal':
       return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;
     case 'callStrike':

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { doctrines, structures, units, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { matchDigest, sidesOfFactions, validateConfig, type MatchConfig, type SeatConfig } from '@lions/net';
-import type { MissionEvent } from '@lions/sim';
+import { fx, Sim, type MissionEvent, type UnitTypeJson } from '@lions/sim';
 import { campOf } from './versus-force';
 import { viewerSideOf } from './viewer';
 import { buildMatchWorld, matchTick, tunnelRouteOf, versusUnitInfo, type MatchWorld } from './match-world';
@@ -488,6 +488,51 @@ describe('buildMatchWorld: the flag set-up (GH-976 v2 WP4)', () => {
       a.sim.queueCommand({ kind: 'fortify', side: 0, kit: 0, x: tile[0], y: tile[1] });
       a.sim.tick();
       expect(a.sim.structureCount, map).toBe(before + 1);
+    }
+  });
+});
+
+// GH-10 S3 (the repair design, D9): the ordered repair is closed in every versus room. The room registers the engineer and the D9 without
+// their `repair` block, so the sim refuses the order there even if one reached it, and the `repair` ability (the passive assist) stays.
+describe('the ordered repair is closed in versus rooms (GH-10 S3, D9)', () => {
+  const ROOMS: readonly [string, () => MatchWorld][] = [
+    ['mirror tel_marum', () => buildMatchWorld(config('tel_marum', ['kdf', 'kdf']))],
+    ['economy wadi_tarfan', () => buildMatchWorld(config('wadi_tarfan', ['kdf', 'sarim']))],
+    ['economy wadi_tarfan with doctrine picks', () => buildMatchWorld(config('wadi_tarfan', ['kdf', 'sarim']), ['kdf_armour', 'sarim_raid'])],
+  ];
+  /** Spawn `repairer` and a stuck Lavi of side `side` side by side, and ask the sim's own gate whether the repairer may take the hull. */
+  const gate = (sim: Sim, repairer: number, lavi: number, side: number): boolean => {
+    const hull = sim.spawn(lavi, side, fx.from(20.5), fx.from(15.5), 0);
+    const r = sim.spawn(repairer, side, fx.from(20.28), fx.from(16.32));
+    sim.state.mobilityKilled[hull] = 1;
+    return sim.canRepairHull(r, hull);
+  };
+
+  for (const [name, build] of ROOMS) {
+    it(`${name}: the room's engineer and D9 hold no repair job, keep the assist, and the sim refuses the order`, () => {
+      const w = build();
+      const side = w.factions.indexOf('kdf'); // `factions` is by side
+      expect(side).toBeGreaterThanOrEqual(0);
+      const lavi = w.typeOfBySide[side].get('mbt_lavi');
+      expect(lavi).toBeDefined();
+      for (const id of ['demo_squad', 'dozer_d9']) {
+        const t = w.typeOfBySide[side].get(id);
+        expect(t, id).toBeDefined();
+        if (t === undefined || lavi === undefined) continue;
+        expect(w.sim.unitTypes[t].repair, id).toBeNull();
+        expect(w.sim.unitTypes[t].canRepair, id).toBe(true);
+        expect(gate(w.sim, t, lavi, side), id).toBe(false);
+      }
+    });
+  }
+
+  it('control: the same two shipped types, registered as shipped, take the same hull', () => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const lavi = sim.addUnitType(units.mbt_lavi as unknown as UnitTypeJson);
+    for (const id of ['demo_squad', 'dozer_d9'] as const) {
+      const t = sim.addUnitType(units[id] as unknown as UnitTypeJson);
+      expect(sim.unitTypes[t].repair, id).not.toBeNull();
+      expect(gate(sim, t, lavi, 0), id).toBe(true);
     }
   });
 });

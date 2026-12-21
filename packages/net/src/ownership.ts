@@ -121,8 +121,11 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       // it on both machines, and the room's roster carries no tend job either (`match-world.ts`), so the two cannot disagree.
       return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.sideOfEntity(cmd.target) === side;
     case 'repair':
-      // GH-10 S2: the ordered repair never travels yet (`cleanCommand` refuses it); its net slice (S3) opens it with the versus strip.
-      return false;
+      // GH-10 S3: own repairers, and a hull that exists on the seat's OWN side: the sim repairs only its own side's vehicles. Whether
+      // the hull is a damaged ground vehicle in reach is the sim's. CLOSED in every versus room (the repair design, D9) until a versus
+      // probe: the receiver drops it on both machines, and the room's roster carries no `repair` block either (`withoutRepair`), so the
+      // two cannot disagree.
+      return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.sideOfEntity(cmd.target) === side;
     case 'callStrike':
       return !world.versus && own(cmd.caller) && onMap(cmd.x, cmd.y);
     case 'reveal':
