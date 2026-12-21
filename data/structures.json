@@ -565,7 +565,8 @@
       "low_profile": true,
       "standing_cover": 0,
       "barrier": {
-        "blocks": "all",
+        "blocks": "wheeled",
+        "foot_cost": 30,
         "resist": {
           "small_arms": 0,
           "hmg": 0,
@@ -589,6 +590,7 @@
       "standing_cover": 2,
       "barrier": {
         "blocks": "wheeled",
+        "foot_cost": 10,
         "resist": {
           "small_arms": 0,
           "hmg": 0,

@@ -53,6 +53,7 @@ import { hullCapsule, capsuleOverlap, closestSegmentPoints, bodyGapSq, pointBody
 import { overmatchShift, penetrationHpCost } from './vehicle-health';
 import {
   structureTypeFromJson,
+  footSlowFor,
   STRUCT_DAMAGE,
   DEMO_SECONDS,
   DEMO_RANGE_SQ,
@@ -1740,6 +1741,14 @@ let flipFoot = new Int32Array(0);
 let flipFootN = 0;
 let flipVeh = new Int32Array(0);
 let flipVehN = 0;
+/** GH-73 B5: the tiles whose FOOT COST a structure op moved (a costed barrier staked, fallen or removed). Read by foot
+ *  fields only; `blocked` did not flip under them. */
+let flipCost = new Int32Array(0);
+let flipCostN = 0;
+/** GH-73 B5: the speed a foot unit keeps on a tile of each foot cost the column can hold, `COST_ORTH / (COST_ORTH + c)` as
+ *  Q16.16 (`footSlowFor`), made once at module load from integers. A barrier type's own `footSlow` is the same entry. */
+const FOOT_SLOW = new Int32Array(256);
+for (let c = 0; c < 256; c++) FOOT_SLOW[c] = footSlowFor(c);
 let flipDepth = 0;
 let flipClash = false;
 
@@ -1920,6 +1929,16 @@ export class Sim {
    *  registers the whole catalogue). hash() folds `barrierWheel` only while set (the deferred fold, field works' D1 shape),
    *  so a world with no wheeled barrier hashes exactly as it did. Never cleared. */
   private barrierLive = false;
+  /** GH-73 B5 (GH-66 S4): the per-tile foot cost, `barrier.foot_cost` of the live costed barrier standing on the tile, else 0.
+   *  Foot fields add it to the step INTO the tile; vehicle and air fields never read it; a foot unit standing on the tile
+   *  walks at `FOOT_SLOW[cost]` of its speed (`stepMovement`). State (a stake and a collapse flip it), hashed behind
+   *  `footCostLive`. Only a wheeled barrier carries a cost (`structures.ts`), so a costed tile is never in `blocked`. */
+  private readonly footCost: Uint8Array;
+  /** GH-73 B5: true once a structure whose type has a foot cost is raised. hash() folds `footCost` only while set, and the
+   *  fields and `stepMovement` read the column only while set, so a world with no costed barrier hashes, paths and walks
+   *  exactly as it did. Its own flag, not `barrierLive`: a world of Jersey barriers (wheeled, no cost) folds no new word.
+   *  Never cleared. */
+  private footCostLive = false;
   readonly cover: Uint8Array;
   /** Elevation level 0-9 per tile, row-major. Stored and hashed; line of sight
    *  reads it (E2) and, since T1-A, so does the flow field -- a climb costs
@@ -2769,6 +2788,7 @@ export class Sim {
     this.boulder = new Uint8Array(tiles);
     this.blockedVehicleMask = this.blocked;
     this.barrierWheel = new Uint8Array(tiles);
+    this.footCost = new Uint8Array(tiles);
     this.cover = new Uint8Array(tiles);
     this.elevation = new Uint8Array(tiles);
     this.openGrid = new Uint8Array(tiles);
@@ -3253,17 +3273,25 @@ export class Sim {
         if (live[idx] === 1) {
           // An air field reads nothing terrain can change; it stays as it is.
           if (d === DOMAIN_AIR) continue;
+          const foot = this.fieldFootCost(d);
           if (repairable) {
             // Exact incremental repair (GH-913 L2): the same bytes `compute` would leave, for a cost
             // proportional to what the change touches. A field whose mask did not flip is already right.
             const veh = d === DOMAIN_VEHICLE && this.hasBoulders;
             const flips = veh ? flipVeh : flipFoot;
             const flipN = veh ? flipVehN : flipFootN;
-            if (flipN > 0) this.fields[idx].repair(mask, elev, flips, flipN, change === 'opened');
+            // GH-73 B5: a foot field also takes the foot-cost flips. One op flips a mask or a cost, never both (a costed
+            // barrier is wheeled, so it never writes `blocked`); were both ever non-empty, the field is recomputed whole.
+            const costN = d === DOMAIN_FOOT ? flipCostN : 0;
+            if (flipN > 0 && costN > 0) {
+              const gx = goal % this.width;
+              this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width, foot);
+            } else if (flipN > 0) this.fields[idx].repair(mask, elev, flips, flipN, change === 'opened', foot);
+            else if (costN > 0) this.fields[idx].repair(mask, elev, flipCost, costN, change === 'opened', foot, true);
             continue;
           }
           const gx = goal % this.width;
-          this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width);
+          this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width, foot);
         } else {
           // Deleting the entry being visited is defined for a Map.
           byGoal.delete(goal);
@@ -3282,9 +3310,11 @@ export class Sim {
     if (flipFoot.length < tiles) {
       flipFoot = new Int32Array(tiles);
       flipVeh = new Int32Array(tiles);
+      flipCost = new Int32Array(tiles);
     }
     flipFootN = 0;
     flipVehN = 0;
+    flipCostN = 0;
   }
 
   /**
@@ -3299,11 +3329,18 @@ export class Sim {
     this.recomputeFields();
   }
 
-  /** Record tile `t` if the write that just happened changed what either mask says about it. */
-  private noteFlip(t: number, footWas: number, vehWas: number): void {
+  /** Record tile `t` if the write that just happened changed what either mask, or the foot cost (GH-73 B5), says about it. */
+  private noteFlip(t: number, footWas: number, vehWas: number, costWas: number): void {
     if (flipDepth !== 1) return;
     if ((footWas !== 0) !== (this.blocked[t] !== 0)) flipFoot[flipFootN++] = t;
     if (this.hasBoulders && (vehWas !== 0) !== (this.blockedVehicleMask[t] !== 0)) flipVeh[flipVehN++] = t;
+    if (costWas !== this.footCost[t]) flipCost[flipCostN++] = t;
+  }
+
+  /** GH-73 B5: the foot-cost column a field of domain `d` is computed with: the column for a foot field once a costed barrier
+   *  has stood, else null (a vehicle or air field, or a world with no cost), which adds nothing. */
+  private fieldFootCost(d: number): Uint8Array | null {
+    return d === DOMAIN_FOOT && this.footCostLive ? this.footCost : null;
   }
 
   /** The mask a unit of this domain STANDS on: what goals, slots and spreads
@@ -3372,6 +3409,10 @@ export class Sim {
     // the first tile is written, so every vehicle-mask flip below is recorded against the array that holds it.
     const wheeled = type.barrierWheeled;
     if (wheeled) this.splitVehicleMask();
+    // GH-73 B5: a costed barrier turns the foot-cost column on BEFORE its first tile is written. Every foot field computed
+    // until now read null, which is the all-zero column this is: the repair below starts from fields that agree with it.
+    const footCost = type.footCost;
+    if (footCost > 0) this.footCostLive = true;
     const id = this.structureCount_++;
     const w = this.width;
     let minX = w;
@@ -3389,10 +3430,12 @@ export class Sim {
         this.structureOfTile[t] = id;
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
+        const costWas = this.footCost[t];
         if (wheeled) this.barrierWheel[t] = 1;
         else this.blocked[t] = 1;
+        if (footCost > 0) this.footCost[t] = footCost;
         this.syncVehicleTile(t);
-        this.noteFlip(t, footWas, vehWas);
+        this.noteFlip(t, footWas, vehWas, costWas);
         if (tx < minX) minX = tx;
         if (ty < minY) minY = ty;
         if (tx > maxX) maxX = tx;
@@ -3481,18 +3524,22 @@ export class Sim {
     this.stChargeTicks[s] = 0; // a cancelled site takes any charge on it along (E6 G1)
     this.stChargeBy[s] = -1;
     const wheeledGone = this.structureTypes[this.stTypeIdx[s]].barrierWheeled;
+    const costGone = this.structureTypes[this.stTypeIdx[s]].footCost > 0;
     this.beginFlips(this.stTiles[s].length);
     let flipped = false;
     try {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
+        const costWas = this.footCost[t];
         // A wheeled barrier never wrote `blocked`: it takes only its own column away (GH-66 S1).
         if (wheeledGone) this.barrierWheel[t] = 0;
         else this.blocked[t] = 0;
+        // GH-73 B5: and its foot cost with it.
+        if (costGone) this.footCost[t] = 0;
         // A boulder under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
-        this.noteFlip(t, footWas, vehWas);
+        this.noteFlip(t, footWas, vehWas, costWas);
         this.structureOfTile[t] = -1;
       }
       for (let i = 0; i < this.count; i++) {
@@ -3636,7 +3683,7 @@ export class Sim {
         this.blocked[t] = to;
         // A boulder under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
-        this.noteFlip(t, footWas, vehWas);
+        this.noteFlip(t, footWas, vehWas, this.footCost[t]);
       }
       flipped = true;
     } finally {
@@ -5599,7 +5646,7 @@ export class Sim {
       // A slot dropped by recomputeFields holds key -1: nothing in the map to remove.
       this.fieldByGoal[this.fieldDomain[idx]].delete(this.fieldGoalKey[idx]);
     }
-    this.fields[idx].compute(this.pathMaskFor(d), d === DOMAIN_AIR ? this.openGrid : this.elevation, gx, gy);
+    this.fields[idx].compute(this.pathMaskFor(d), d === DOMAIN_AIR ? this.openGrid : this.elevation, gx, gy, this.fieldFootCost(d));
     this.fieldLastIssued[idx] = this.tickCount;
     this.fieldGoalKey[idx] = key;
     this.fieldDomain[idx] = d;
@@ -5698,10 +5745,11 @@ export class Sim {
     for (let d = 0; d < DOMAIN_COUNT; d++) {
       const mask = this.pathMaskFor(d);
       const elev = d === DOMAIN_AIR ? this.openGrid : this.elevation;
+      const foot = this.fieldFootCost(d);
       for (const idx of order[d]) {
         const goal = slots[idx].goal;
         const gx = goal % this.width;
-        this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width);
+        this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width, foot);
         this.fieldByGoal[d].set(goal, idx);
       }
     }
@@ -5784,7 +5832,9 @@ export class Sim {
     if (ux < 0 || uy < 0 || ux >= w || uy >= h || mask[uy * w + ux] !== 0) return false;
     if (this.approachField === null) this.approachField = new FlowField(w, h);
     const field = this.approachField;
-    field.compute(mask, this.elevation, ux, uy);
+    // GH-73 B5: on the foot mask the approach is priced with the foot cost, so a face behind wire reads as the dearer one. It
+    // is priced from the unit outward (tile to unit), as the climb already is: it pays the unit's own tile, not the candidate's.
+    field.compute(mask, this.elevation, ux, uy, mask === this.blocked ? this.fieldFootCost(DOMAIN_FOOT) : null);
     const maxR = w > h ? w : h;
     for (let r = 0; r <= maxR; r++) {
       let best = -1;
@@ -13625,13 +13675,16 @@ export class Sim {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
+        const costWas = this.footCost[t];
         // A wheeled barrier never wrote `blocked` (GH-66 S1); its collapse takes only its own column away.
         if (fallen.barrierWheeled) this.barrierWheel[t] = 0;
         else this.blocked[t] = 0;
+        // GH-73 B5: a cut run of wire stops costing anything to cross.
+        if (fallen.footCost > 0) this.footCost[t] = 0;
         // A collapsed building leaves rubble a vehicle can cross; a boulder
         // under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
-        this.noteFlip(t, footWas, vehWas);
+        this.noteFlip(t, footWas, vehWas, costWas);
         this.cover[t] = rubble;
       }
       this.pendingEvents.push({ kind: 'structureDestroyed', tick: this.tickCount, structure: s, by });
@@ -14247,6 +14300,13 @@ export class Sim {
         step = step >> ROUT_SPEED_SHIFT; // fleeing at a crouch-run
       } else if (this.pinned[i] === 1) {
         step = step >> PIN_SPEED_SHIFT; // gone to ground
+      }
+      // GH-73 B5 (GH-66 S4): the matched slowdown. A foot unit inside a costed tile (wire, a berm) keeps
+      // `COST_ORTH / (COST_ORTH + cost)` of its step, read from the tile it stands in, so the one tile it walks there takes
+      // `cost` field units longer: the time the field charged for entering it. Nothing at all before a costed barrier stands.
+      if (this.footCostLive && type.pathDomain === DOMAIN_FOOT) {
+        const fc = this.footCost[tileY * w + tileX];
+        if (fc !== 0) step = fx.mul(step, FOOT_SLOW[fc]);
       }
 
       let nx: Fx;
@@ -15294,6 +15354,13 @@ export class Sim {
     if (this.barrierLive) {
       h = hashWord(h, 0x42520066); // 'BR' GH-66
       h = hashArray(h, this.barrierWheel);
+    }
+    // GH-73 B5 (GH-66 S4): the foot-cost column, the deferred fold, on its own flag. Nothing, no marker and no length word,
+    // is folded before a costed barrier is raised, so no golden, versus, net or economy pin moves for a world without one
+    // (a world of Jersey barriers alone sets `barrierLive` and still folds nothing here).
+    if (this.footCostLive) {
+      h = hashWord(h, 0x46430066); // 'FC' GH-66
+      h = hashArray(h, this.footCost);
     }
     // GH-1438 E6: the civilian-fire flags, the deferred fold. Nothing before the first flag is set, so no golden,
     // versus, net or economy pin moves.

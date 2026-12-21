@@ -1,4 +1,18 @@
-gh73-b1.<mission>.json and gh73-b4.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-73 B1 (runs and the
+gh73-b5.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-73 B5 (the foot cost; sim
+epoch 10, unshipped), with the hashes of the same run carried on unbroken for `after.ticks` more ticks on that build.
+`runtime_digest_shipped.test.ts` loads each with the current code, requires it to restore (`restoreMission` ok), and requires the
+restored world to reach the same hashes: the proof that a save made before the next change still loads and still plays the same. A
+save the current code refuses turns it red.
+
+GH-73 B5 appended two sim snapshot `state` rows (`footCost`, `footCostLive`), which move the snapshot schema digest, so every save made
+on an earlier epoch-10 build (B1 to B4) is refused as `older_version`. Epoch 10 has not shipped (dev and main are at epoch 9, which B1
+already refuses), so the epoch stays 10 and no player save is newly refused. The gh73-b1 Wadi Halam I save and the gh73-b4 Beit Sahwan
+II save were retired and re-made here with the build string `GH-73 B5, the foot cost`: both missions' `hashAtSave` and `after` hashes
+are byte for byte the retired files' (Wadi Halam I sim 3751705699 / runtime 2189127896, after 4072788484 / 4259112444; Beit Sahwan II
+sim 1432107847 / runtime 2993030723, after 3946593661 / 868847867): no wire or berm is built in their first 2,800 ticks, and the column
+folds only behind `footCostLive`.
+
+The pair before it. gh73-b1.<mission>.json and gh73-b4.<mission>.json were a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-73 B1 (runs and the
 anchor seal; sim epoch 10), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before

@@ -116,6 +116,12 @@
 // and no golden pin moved (no pinned world lists a run type), so the epoch stays 10 and the fingerprint follows (2352496159 -> 4237957118).
 // The eight missions register two more structure types, so a save made in one of them on an earlier epoch-10 build is refused as
 // `world_mismatch`, as at B3.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 4237957118 } as const;
+// Epoch 10, fingerprint 2581363831: the foot cost (GH-73 B5, GH-66 S4). `data/structures.json` makes `concertina_wire` a wheeled barrier
+// with `foot_cost` 30 (it was `blocks: "all"`) and gives `earth_berm` `foot_cost` 10; the sim gains the per-tile column, the foot fields'
+// cost term and corner rule, and the matched slowdown, and appends two snapshot rows (`footCost`, `footCostLive`). Epoch 10 is unshipped
+// (dev and main are at 9), no `tuning.ts` export and no golden pin moved (no pinned world stakes a costed barrier, and the column folds
+// only behind `footCostLive`), so the epoch stays 10 and the fingerprint follows (4237957118 -> 2581363831). The new rows refuse a save
+// made on an earlier epoch-10 build as `older_version`; the old-mission-saves pair is re-made with identical hashes.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2581363831 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

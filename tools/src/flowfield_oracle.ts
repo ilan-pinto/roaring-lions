@@ -7,6 +7,11 @@
 // file changes in the same commit as the golden hash, and the reason goes in the message. It imports
 // the constants from the sim only so a change to a step cost reaches both sides identically; the
 // algorithm below is the thing being held still.
+//
+// Changed on purpose ONCE since: GH-73 B5 (GH-66 S4) added the per-tile foot cost, an optional last argument
+// that adds `foot[tile]` to the step INTO `tile` and bars a diagonal past a costed tile's corner, as past a
+// wall's. Null (the default, and every caller before B5) adds nothing,
+// so the heap below is the frozen one for every field without a cost. The golden hash did not move with it.
 import { COST_DIAG, COST_ORTH, DIR_DX, DIR_DY, DIR_NONE } from '../../packages/sim/src/flowfield';
 import { UPHILL_PER_LEVEL } from '../../packages/sim/src/tuning';
 
@@ -60,7 +65,7 @@ export class OracleFlowField {
    * and there is no symptom to notice. Flat ground is unchanged to the byte —
    * every climb is 0 there, so the arithmetic collapses to what it was.
    */
-  compute(blocked: Uint8Array, elevation: Uint8Array, gx: number, gy: number): void {
+  compute(blocked: Uint8Array, elevation: Uint8Array, gx: number, gy: number, foot: Uint8Array | null = null): void {
     const w = this.width;
     const h = this.height;
     const cost = this.cost;
@@ -132,6 +137,8 @@ export class OracleFlowField {
           // Both orthogonal companions must be open from the *neighbor's*
           // perspective too; expanding goal-outward, that is these two tiles.
           if (blocked[ty * w + nx] !== 0 || blocked[ny * w + tx] !== 0) continue;
+          // GH-73 B5: nor past the corner of a costed tile.
+          if (foot !== null && (foot[ty * w + nx] !== 0 || foot[ny * w + tx] !== 0)) continue;
         }
         // Slope. The field expands GOAL-OUTWARD, so the unit walks `n -> tile`,
         // against the direction this loop reads: the climb it pays is the
@@ -143,8 +150,9 @@ export class OracleFlowField {
         // expensive to attack and cheap to withdraw from. All integer, on the
         // one code path every unit runs every tick.
         const climb = elevation[tile] - elevation[n];
+        // GH-73 B5: the unit walks `n -> tile`, so it enters `tile` and pays its foot cost.
         const nc =
-          c + (diag ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0);
+          c + (diag ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0) + (foot === null ? 0 : foot[tile]);
         if (nc < cost[n]) {
           cost[n] = nc;
           // The neighbor travels opposite to the expansion direction.

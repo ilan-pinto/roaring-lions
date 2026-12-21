@@ -908,8 +908,9 @@ describe('GH-976 v2: flag_setup', () => {
       expect(FOOT_OPEN.has(sym), `symbol ${sym}`).toBe(parsed.blocked[0] === 0);
     }
     for (const sym of Object.keys(TERRAIN_LEGEND)) expect(FOOT_OPEN.has(sym), `terrain ${sym}`).toBe(TERRAIN_LEGEND[sym].blocked === 0);
-    // GH-66 S2: the three wheeled barriers (earth_berm, jersey_barrier, rubble_barricade) are open on foot; every other structure is a wall.
-    const wheeled = ['B', 'j', 'u'];
+    // GH-66 S2: the wheeled barriers (earth_berm, jersey_barrier, rubble_barricade, and concertina_wire since GH-73 B5) are open on
+    // foot; every other structure is a wall.
+    const wheeled = ['B', 'j', 'u', 'x'];
     for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(FOOT_OPEN.has(sym), `structure ${sym}`).toBe(wheeled.includes(sym));
   });
 

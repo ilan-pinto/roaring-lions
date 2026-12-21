@@ -1256,8 +1256,9 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   for a type that names none, so the line a shipped type runs is the line it ran. A class at 0 still LETS a unit pick the
   structure as a target (the two `STRUCT_DAMAGE[w.cls] === 0` filters read the table, not the type): wasted fire, not a bug,
   and left for the slice that gives a barrier something to be shot at.
-- **Four barrier types ship (GH-66 S2, GH-73 B0, 20 Dec).** `concertina_wire` (`x`, `blocks: all`, 40 hp, standing cover 0:
-  the lead's Q1, a cheap wall until the foot cost lands), `earth_berm` (`B`, wheeled, 800 hp), `rubble_barricade` (`u`,
+- **Four barrier types ship (GH-66 S2, GH-73 B0, 20 Dec).** `concertina_wire` (`x`, 40 hp, standing cover 0: the lead's Q1
+  shipped it as a cheap wall, `blocks: all`, until the foot cost landed; since GH-73 B5 it is wheeled with `foot_cost` 30, see
+  "The foot cost" below), `earth_berm` (`B`, wheeled, 800 hp), `rubble_barricade` (`u`,
   wheeled, 250 hp) and `jersey_barrier` (`j`, wheeled, 300 hp; it was staged in `docs/design/barriers-staged/` until its art
   came). `tools/src/barrier_types.test.ts` pins them. Adding a structure type needs, in the same commit, its `buildings/` GLB
   and wreck with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English
@@ -1356,6 +1357,51 @@ blade unit (`demolition_method: "blade"`, the D9) and by nobody else.
   berm's first home when they open. Before that mission offers it, probe a berm placed where the D9 cannot drive (boulders, a
   ditch): the charge is taken and the site waits for a builder that never arrives.
 - **Tests.** `packages/sim/src/blade-work.test.ts` (sim and runtime), `tools/src/validate_works.test.ts` (rule 10).
+
+## The foot cost (GH-73 B5, GH-66 S4, 21 Dec 2026)
+
+The design is `docs/design/barriers.md` section 2.2. A barrier type may carry `barrier.foot_cost` (an integer 0..60, on a
+`blocks: "wheeled"` barrier only: a wall's tile is never entered on foot, so `structures.ts` refuses a cost there by name).
+Wire carries 30 (a quarter of walking speed) and the berm 10 (half); the rubble barricade's 20 in the design table is not
+switched on (the issue named wire and the berm only).
+
+- **The column.** `footCost` (a `Uint8Array`, one per tile) holds the live costed barrier's cost; `addStructure` writes it and
+  `destroyStructure` / `removeStructure` clear it, in the same flip window as `barrierWheel`. `footCostLive` turns on with the
+  first costed structure, BEFORE its first tile is written. It is its own flag, not `barrierLive`: a world of Jersey barriers
+  (wheeled, no cost) folds nothing new.
+- **The field.** `FlowField.compute(blocked, elevation, gx, gy, foot)`: a foot field is handed the column (`fieldFootCost`,
+  only once `footCostLive`), vehicle and air fields never are, and null adds nothing, so every field without a cost is the
+  one it was to the byte. The cost is paid on ENTERING a tile (the step `n -> tile` pays `foot[tile]`): crossing a one-tile
+  run pays it once. **And no corner cutting past a costed tile**, exactly as past a wall: a unit follows the field from
+  wherever it stands, not from tile centres, so a diagonal that grazed a wire tile's corner dropped the unit inside, slowed,
+  on a route the field had priced as never entering it (found by the timing test: +66 ticks where +60 was charged, on a
+  lone tile walked round). The bucket ring's `MAX_EDGE` grows by `MAX_FOOT_COST` (255, the column's range).
+- **The repair.** `FlowField.repair(..., foot, costOnly)`. Cost down is the opening repair (re-seed the tile and its eight
+  neighbours, relax). Cost up is the closing repair without forcing the changed tiles into the affected set: a tile's own
+  cost never depends on its own foot cost, only the steps INTO it move. `recomputeFields` feeds a foot field the cost flips
+  (`flipCost`, `noteFlip`'s fourth argument); one structure op flips a mask or a cost, never both, and if both ever were
+  non-empty the field is recomputed whole.
+- **The matched slowdown.** In `stepMovement`, a FOOT-domain unit (`pathDomain`, so not a vehicle and not an aircraft) standing
+  in a costed tile keeps `COST_ORTH / (COST_ORTH + cost)` of its step (`FOOT_SLOW`, made once at module load by `footSlowFor`;
+  the type's own `footSlow` is the same number). Crossing one tile orthogonally then takes exactly `cost` field units longer:
+  measured +60 ticks at 30 and +20 at 10 for a 1 tile/s walker (20 ticks a tile). A diagonal crossing, the goal tile itself
+  and a partial tile are not exact (the field charges per tile entered, the walker pays per distance inside it).
+- **Hash and snapshot.** `footCost` folds behind `footCostLive` (marker `0x46430066`), the deferred fold: no shipped map
+  authors wire or a berm, so the golden, every replay and every versus pin are unchanged (a world moves only once a costed
+  barrier is staked in it). Two `state` rows appended to `snapshot-schema.ts`; `restoreSim` refuses a cost above 60, one set
+  with `footCostLive` false, one on a tile with no wheeled barrier, and the flag on a world whose vehicle mask never split.
+- **Known and left (sim-guard's review).** `selectBreachTarget` calls a route a detour when `costAt` passes the straight line by
+  `BREACH_DETOUR_SLACK` (100), and foot cost now counts in `costAt`: an AI foot unit whose route crosses four wire tiles (or two
+  and a short walk round) trips the breach scan, which skips wire for foot units and may start cutting a blocks-all structure
+  within 2.5 tiles instead. A line drag lays one row, so it needs a belt three or more rows deep; no playtest plan builds one.
+  Accept, subtract the cost from the test, or let foot units cut deep wire: open for a ruling. A wounded man's crawl
+  (`crawlWounded`) does not take the slowdown.
+- **Versus.** Unchanged: `versusFieldWorks()` leaves out every `per_tile` type, so no room can build wire or a berm
+  (`field-works-room.test.ts`), and no versus map authors one.
+- **Tests.** `packages/sim/src/foot-cost.test.ts` (the route pair across wire or round it, swapping at cost 56 on its grid; the
+  corner rule; the timing; the hash fold; the snapshot), `tools/src/flowfield_repair.test.ts` (cost rises and falls against the
+  frozen heap oracle, which takes the column as its one deliberate change; wire, berm and Jersey runs staked, cut and cancelled
+  over 80x80 followed fields), `tools/src/flowfield_exact.test.ts` (compute with costs against the oracle).
 
 ## The aircraft-only end rule (GH-1896)
 

@@ -11,6 +11,7 @@ import {
   type TypedCtor,
 } from './snapshot-schema';
 import { FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, MAX_RUN_TILES } from './tuning';
+import { MAX_BARRIER_FOOT_COST } from './structures';
 
 // encodeSim / restoreSim (net sim snapshot, stage 1, Task 3).
 //
@@ -838,6 +839,18 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     if (barrierWheel[t] > 1) throw new SnapshotRefused(`tile ${t}: barrier column ${barrierWheel[t]} is not 0 or 1`);
     if (barrierWheel[t] === 1 && self.barrierLive !== true) throw new SnapshotRefused(`tile ${t}: barrier column set with barrierLive false`);
   }
+  // GH-73 B5: the foot-cost column is inside the data's range, and a costed tile needs the fold on (`addStructure` writes both
+  // together): a cost with `footCostLive` false would slow foot units while hash() and the fields ignored it.
+  const footCost = self.footCost as Uint8Array;
+  for (let t = 0; t < footCost.length; t++) {
+    if (footCost[t] > MAX_BARRIER_FOOT_COST) throw new SnapshotRefused(`tile ${t}: foot cost ${footCost[t]} is outside 0..${MAX_BARRIER_FOOT_COST}`);
+    if (footCost[t] !== 0 && self.footCostLive !== true) throw new SnapshotRefused(`tile ${t}: foot cost set with footCostLive false`);
+    // Only a wheeled barrier carries a cost, and it writes its `barrierWheel` tile in the same op.
+    if (footCost[t] !== 0 && barrierWheel[t] !== 1) throw new SnapshotRefused(`tile ${t}: foot cost set with no wheeled barrier on the tile`);
+  }
+  // A costed barrier is wheeled, so the vehicle mask split before the flag went on: a flag with the masks still one array would
+  // hand vehicles the foot fields (`fieldFor` shares them while there are no boulders), costs and all.
+  if (self.footCostLive === true && self.hasBoulders !== true) throw new SnapshotRefused('footCostLive set on a world whose vehicle mask never split');
 
   // GH-73 (B1): the run columns and the seal anchors. A live row's run is a legal shape whose cursor is inside it, a run
   // longer than one tile or any run at all needs the fold on (`applyConstruct` sets `runLive` with the first), and every

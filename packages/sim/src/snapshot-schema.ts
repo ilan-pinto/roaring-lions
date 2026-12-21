@@ -440,6 +440,11 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'sealBar', cls: 'scratch', kind: typed('Uint8Array', 'cells') },
   { name: 'anchorBefore', cls: 'scratch', kind: typed('Int32Array', { fixed: MAX_SEAL_ANCHORS }) },
   { name: 'anchorAfter', cls: 'scratch', kind: typed('Int32Array', { fixed: MAX_SEAL_ANCHORS }) },
+  // GH-73 (B5, the foot cost; GH-66 S4), APPENDED. The per-tile foot cost (set while a live costed barrier stands, cleared on
+  // its collapse or removal) and the flag that folds it into hash() and turns it on in the foot fields and `stepMovement`:
+  // both state. The fields themselves are rebuilt from it on restore, so it must be written before they are.
+  { name: 'footCost', cls: 'state', kind: typed('Uint8Array', 'cells') },
+  { name: 'footCostLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

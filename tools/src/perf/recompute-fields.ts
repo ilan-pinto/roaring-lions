@@ -1,13 +1,15 @@
 // What does one `recomputeFields` cost with the flow-field pool FULL? (#277 Task 3)
 //
-//   pnpm perf:recompute [-- --map=beit_sahwan_outskirts --runs=50 --live=128 --scale=80 --spot=centre --size=2]
+//   pnpm perf:recompute [-- --map=beit_sahwan_outskirts --runs=50 --live=128 --scale=80 --spot=centre --size=2 --type=<id>]
 //
 // `--scale=N` stretches the map (nearest neighbour, in memory, as the GH-913 probes do) to N x N, so the
 // 80x80 case of the large-map design can be measured without a map on disk. `--spot=first|centre` is
 // where the 2x2 goes: the first open one scanning from the top-left (the original reading), or the one
 // nearest the middle of the map. Since GH-913 L2 a stake REPAIRS the followed fields instead of
 // recomputing them, so the cost depends on where the stake falls; read both spots. `--size=1` stakes one tile instead of a
-// 2x2: a run's stake (GH-73 B1, a tile at a time) is that case.
+// 2x2: a run's stake (GH-73 B1, a tile at a time) is that case. `--type=<structure id>` stakes that catalogue type instead of
+// the first one (GH-73 B5): `--type=concertina_wire --size=1` is a costed tile, whose stake and removal flip the foot cost
+// and not the foot mask, so it reads the cost repair (`repair(..., costOnly)`) against the closing and opening one.
 //
 // Raising or removing a structure recomputes EVERY cached field (`addStructure`
 // ends in `recomputeFields`). The pool is capped at MAX_FLOW_FIELDS (128), so
@@ -120,8 +122,9 @@ for (let y = 1; y < map.height - 2 && (spot < 0 || spotMode === 'centre'); y++) 
 if (spot < 0) throw new Error('no open 2x2');
 const tiles = size === 1 ? [spot] : [spot, spot + 1, spot + map.width, spot + map.width + 1];
 const shape = size === 1 ? '1x1' : '2x2';
-const typeIdx = structIdx.values().next().value;
-if (typeIdx === undefined) throw new Error('no structure type');
+const typeArg = arg('type', '');
+const typeIdx = typeArg === '' ? structIdx.values().next().value : structIdx.get(typeArg);
+if (typeIdx === undefined) throw new Error(typeArg === '' ? 'no structure type' : `--type=${typeArg}: no such structure type`);
 
 const addMs: number[] = [];
 const removeMs: number[] = [];
@@ -154,7 +157,7 @@ function pct(a: number[], p: number): number {
 }
 const line = (name: string, a: number[]) =>
   `${name}: median ${pct(a, 0.5).toFixed(3)} ms, p95 ${pct(a, 0.95).toFixed(3)} ms, max ${Math.max(...a).toFixed(3)} ms (n=${a.length})`;
-console.log(`map ${mapId}${scale === 0 ? '' : ` stretched to ${scale}x${scale}`} ${map.width}x${map.height}, ${shape} at ${spotMode} (${spot % map.width},${Math.floor(spot / map.width)}), ${sim.flowFieldCount} fields cached, ${Math.min(live, MAX_FLOW_FIELDS)} followed, node ${process.version}`);
+console.log(`map ${mapId}${scale === 0 ? '' : ` stretched to ${scale}x${scale}`} ${map.width}x${map.height}, ${shape}${typeArg === '' ? '' : ` ${typeArg}`} at ${spotMode} (${spot % map.width},${Math.floor(spot / map.width)}), ${sim.flowFieldCount} fields cached, ${Math.min(live, MAX_FLOW_FIELDS)} followed, node ${process.version}`);
 console.log(line(`addStructure ${shape}   `, addMs));
 console.log(line(`removeStructure ${shape}`, removeMs));
 console.log(line('  cpu time add   ', addCpu));

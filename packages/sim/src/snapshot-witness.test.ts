@@ -483,7 +483,11 @@ describe('snapshot format pin', () => {
     // and three `scratch` rows (sealBar, anchorBefore, anchorAfter), encoded even when no run is laid. With those ten rows cut from
     // snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is exactly the new rows. 840261824 is read off a
     // fresh run. The golden hash did not move: nothing folds the block until a run is queued.
-    expect(h >>> 0).toBe(840261824);
+    // Was 840261824. GH-73 B5 (the foot cost, GH-66 S4) appended two `state` rows (footCost Uint8Array x cells, and the
+    // `footCostLive` scalar), encoded even when no costed barrier stands. With those two rows cut from snapshot-schema.ts the
+    // same run reads 840261824 again (watched), so the move is exactly the new rows. 3098971302 is read off a fresh run. The
+    // golden hash did not move: nothing folds the column until a costed barrier is raised.
+    expect(h >>> 0).toBe(3098971302);
   });
 });
 

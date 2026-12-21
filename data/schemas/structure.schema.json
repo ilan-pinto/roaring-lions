@@ -75,6 +75,13 @@
                 "enum": ["all", "wheeled"],
                 "default": "all"
               },
+              "foot_cost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60,
+                "default": 0,
+                "description": "GH-73 B5 (GH-66 S4): the extra flow-field cost a foot unit pays to ENTER one tile of this barrier, in the field's units (10 is one open tile), and the matched slowdown while it stands in the tile: 10 / (10 + foot_cost) of its speed. Only on blocks \"wheeled\" (a wall's tile is never entered on foot). Vehicles and aircraft ignore it."
+              },
               "resist": {
                 "type": "object",
                 "description": "Weapon class -> multiplier 0..2 on the damage a round of that class does to this structure.",

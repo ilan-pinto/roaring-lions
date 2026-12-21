@@ -320,12 +320,14 @@ describe('structureLegend (GH-66 S1): a wheeled barrier symbol is a vehicle wall
     expect(legend.h.blocked).toBe(1);
   });
 
-  it('the shipped catalogue blocks every structure symbol but its three wheeled barriers (GH-66 S2), wire included', () => {
+  it('the shipped catalogue blocks every structure symbol but its four wheeled barriers (GH-66 S2; wire since GH-73 B5)', () => {
     const legend = structureLegend(structures as Parameters<typeof structureLegend>[0]);
-    const wheeled = ['B', 'j', 'u']; // earth_berm, jersey_barrier, rubble_barricade: literals, not read from the catalogue
+    // earth_berm, jersey_barrier, rubble_barricade, concertina_wire: literals, not read from the catalogue
+    const wheeled = ['B', 'j', 'u', 'x'];
     for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(legend[sym].blocked, `symbol ${sym}`).toBe(wheeled.includes(sym) ? 0 : 1);
     for (const sym of wheeled) expect(STRUCTURE_SYMBOLS[sym], `symbol ${sym}`).toBeDefined();
-    expect(legend.x.blocked).toBe(1); // concertina wire is `blocks: all` until the foot cost lands (GH-66 Q1)
+    // Concertina wire was `blocks: all` until the foot cost landed (GH-66 Q1); since GH-73 B5 it is crossed on foot, at a cost.
+    expect(legend.x.blocked).toBe(0);
   });
 });
 
