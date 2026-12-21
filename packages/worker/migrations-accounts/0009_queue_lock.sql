@@ -6,8 +6,8 @@
 -- 1. queue_lock: an identity lock, keyed on HMAC-SHA256(QUEUE_LOCK_PEPPER, "qlock:" + provider + ":" + subject), 16 bytes, base64url (22
 --    characters). It has NO column that references member, and it is NOT in MEMBER_TABLES (account/tables.ts) and has no delete trigger: a
 --    member's deletion leaves the lock until `until`, which is the point (a deleted and re-made account keeps its lock). The retention pass
---    of the daily cron drops an expired row. `journal_id` is the admin_action row that made the lock, with NO foreign key on purpose:
---    that row belongs to the member and goes with the account (MEMBER_TABLES), and a key would block the delete or take the lock with it.
+--    of the daily cron drops an expired row. `journal_id` is always NULL and means nothing: the journal row belongs to the member and goes with the account
+--    (MEMBER_TABLES), and admin_action's rowid can be reused after that, so a stored id would point at some other row. No foreign key, on purpose.
 -- 2. admin_action is rebuilt so its CHECKs widen: action gains 'tester' (slice 2's allow-list edits, so the rebuild happens once) and 'lock';
 --    mode gains 'add', 'remove', 'lock', 'unlock'. SQLite cannot widen a CHECK in place, so it is rebuilt exactly as 0004 rebuilt
 --    coin_journal: defer_foreign_keys (checked at commit), every row copied with its id, drop, rename, re-index. Nothing references admin_action.

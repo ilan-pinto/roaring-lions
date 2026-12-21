@@ -53,12 +53,13 @@ export async function lockRoute(req: Request, env: Env, publicId: string, now: n
   });
   const statements: D1Stmt[] = [journal];
   if (action === 'lock') {
-    // The journal row's id is read back by its op id (unique, made here), so no lock row carries a member id: only the journal does.
+    // journal_id stays NULL: it would have to be read back from admin_action by op_id (no index), and that rowid can be reused after a
+    // member's deletion, so it would mean nothing. No lock row carries a member id; only the journal does.
     for (const k of keys) {
       statements.push(db.prepare(
-        `INSERT INTO queue_lock (lock_key, until, made_at, journal_id) VALUES (?1, ?2, ?3, (SELECT id FROM admin_action WHERE op_id = ?4 AND action = 'lock'))
+        `INSERT INTO queue_lock (lock_key, until, made_at, journal_id) VALUES (?1, ?2, ?3, NULL)
          ON CONFLICT (lock_key) DO UPDATE SET until = excluded.until, made_at = excluded.made_at, journal_id = excluded.journal_id`,
-      ).bind(k, until, now, opId));
+      ).bind(k, until, now));
     }
   } else {
     statements.push(db.prepare(`DELETE FROM queue_lock WHERE lock_key IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(keys)));

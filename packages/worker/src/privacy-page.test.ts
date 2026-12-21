@@ -102,7 +102,9 @@ describe('the privacy page', () => {
       'You can report another member', 'nothing that names you', 'never posted to GitHub', 'after 180 days the reported Player ID and your note are removed',
       'lock their sign-in identity out of the public queue', '30 days for a first lock', 'no longer than 365',
       'a keyed hash of the sign-in identity', 'a secret only the server holds', 'even if the account is deleted', 'within two days after its term ends',
+      'A started-count row is kept', 'a keyed hash and a number, kept for up to 180 days', 'the passkey\'s identifier',
     ]) expect(queue, m).toContain(m);
+    expect(queue, 'S1: the lock is not the one thing that outlives a deletion').not.toContain('the one thing that outlives');
   });
 
   it('escapes the contact', () => {

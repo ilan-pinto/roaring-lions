@@ -43,7 +43,8 @@ pay AS (
   FROM src, json_each(CASE WHEN json_valid(src.j) AND json_type(src.j) = 'object' THEN src.j ELSE '{}' END) e)
 SELECT m.created_at AS created_at, m.public_id AS public_id, p.display_name AS display_name, p.show_record AS show_record,
        EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = ?1) AS tester,
-       EXISTS (SELECT 1 FROM queue_lock l WHERE l.until > ?3 AND l.lock_key IN (SELECT value FROM json_each(?2))) AS locked,
+       (EXISTS (SELECT 1 FROM queue_lock l WHERE l.until > ?3 AND l.lock_key IN (SELECT value FROM json_each(?2)))
+        OR EXISTS (SELECT 1 FROM admin_action a WHERE (a.member_id = m.id AND a.action = 'lock' AND a.mode = 'lock' AND a.after > ?3 AND a.id = (SELECT MAX(b.id) FROM admin_action b WHERE b.member_id = m.id AND b.action = 'lock')))) AS locked,
        rec.won AS won, rec.lost AS lost, rec.drawn AS drawn, pay.credits AS credits,
        (SELECT CASE WHEN json_valid(paid) AND json_type(paid) = 'object' THEN NULL ELSE length(paid) END FROM brigade_state WHERE member_id = ?1) AS paid_unreadable
 FROM member m LEFT JOIN profile p ON p.member_id = m.id, rec, pay

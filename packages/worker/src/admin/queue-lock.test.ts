@@ -45,7 +45,7 @@ describe('locking an identity from /stats/members', () => {
     expect(a?.until).toBe(NOW + 30 * DAY);
     const journal = await k.actions();
     expect(journal).toEqual([{ id: 1, at: NOW, admin_id: 'adm', member_id: 'm1', action: 'lock', mode: 'lock', delta: 30, before: null, after: NOW + 30 * DAY, reason: REASON }]);
-    expect((await k.rows()).map((r) => r.journal_id)).toEqual([1, 1]);   // the journal row that made it
+    expect((await k.rows()).map((r) => r.journal_id)).toEqual([null, null]);   // N1: never a rowid (it could be reused after a deletion)
   });
 
   it('the key is the keyed HMAC, not a bare hash: no row is found under the bare sha256 of provider and subject', async () => {
@@ -182,6 +182,30 @@ describe('a locked member\'s join, through the real lock route', () => {
     expect(await ask()).toEqual({ refused: 'locked' });
     await k.post({ action: 'unlock', reason: 'lifted after the review' });
     expect(await ask()).toBe('admitted');
+  });
+});
+
+describe('S2 (review): a member cannot shed a lock by changing sign-ins', () => {
+  it('lock, change every sign-in (a new passkey, the old ones deleted), join: still closed{locked}; unlock, join: admitted', async () => {
+    resetCasualCache();
+    const k = await seeded();
+    await setFlag(k.db, 'testers');
+    await k.db.prepare("INSERT INTO queue_tester (member_id, added_at) VALUES ('m1', 1)").run();
+    await k.post({});
+    // The member now has only an identity that holds no lock row.
+    await k.db.prepare("DELETE FROM member_identity WHERE member_id = 'm1'").run();
+    await k.db.prepare("INSERT INTO member_identity (id, member_id, provider, subject, state, created_at) VALUES ('new1', 'm1', 'passkey', 'c-fresh', 'active', 1)").run();
+    const QUEUE: DurableObjectNamespaceLike = { idFromName: (n) => n, get: () => ({ fetch: async () => new Response('forwarded') }) };
+    const io: QueueIo = { refuse: (reason) => Response.json({ refused: reason }) };
+    const env = { ...k.env, TICKET_SECRET: 'sekrit', QUEUE, QUEUE_LIMIT: { limit: async () => ({ success: true }) } } as unknown as Env;
+    const ask = async (at: number): Promise<unknown> => (await handleQueue(new Request(`https://roaring-lions.pint12.workers.dev${QUEUE_PATH}`, {
+      headers: { origin: 'https://roaring-lions.pint12.workers.dev', upgrade: 'websocket', cookie: await cookieFor(k.db, 'm1', at) },
+    }), env, at, io)).json().catch(() => 'admitted');
+    expect(await ask(NOW)).toEqual({ refused: 'locked' });
+    expect(await ask(NOW + 31 * DAY), 'the term has ended').toBe('admitted');
+    // The unlock journal row is the latest, so it clears the member-level reading too (its identity-key rows never matched the new sign-in).
+    await k.post({ action: 'unlock', reason: 'lifted after the review' });
+    expect(await ask(NOW)).toBe('admitted');
   });
 });
 

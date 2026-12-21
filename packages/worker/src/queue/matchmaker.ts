@@ -94,7 +94,8 @@ interface Wake { end: number; calls: number; mode: CasualMode }
  *  member's lock keys as a JSON array. A missing row is a deleted member. */
 export const MINT_RECHECK_SQL = `SELECT m.id AS id,
   (?3 = 1 OR EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)) AS allowed,
-  EXISTS (SELECT 1 FROM queue_lock l WHERE l.until > ?4 AND l.lock_key IN (SELECT value FROM json_each(CASE WHEN m.id = ?1 THEN ?5 ELSE ?6 END))) AS locked
+  (EXISTS (SELECT 1 FROM queue_lock l WHERE l.until > ?4 AND l.lock_key IN (SELECT value FROM json_each(CASE WHEN m.id = ?1 THEN ?5 ELSE ?6 END)))
+   OR EXISTS (SELECT 1 FROM admin_action a WHERE (a.member_id = m.id AND a.action = 'lock' AND a.mode = 'lock' AND a.after > ?4 AND a.id = (SELECT MAX(b.id) FROM admin_action b WHERE b.member_id = m.id AND b.action = 'lock')))) AS locked
 FROM member m WHERE m.id IN (?1, ?2)`;
 
 const send = (ws: WebSocket, msg: ServerMsg): void => { try { ws.send(JSON.stringify(msg)); } catch { /* already gone */ } };

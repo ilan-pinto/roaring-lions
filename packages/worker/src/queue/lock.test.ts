@@ -252,6 +252,27 @@ describe('the mint re-checks the lock and the switch (the same one statement)', 
     expect(lastOf(b.B.ws, 'closed')?.reason).toBe('switch');
     expect(narrow.rooms.requests).toHaveLength(0);
   });
+  it('S2 (review): a member locked by the page whose sign-ins changed (no key matches) is closed{locked} at the mint, until an unlock is the latest row', async () => {
+    const q = await makeQueue({ env: { QUEUE_LOCK_PEPPER: 'pepper-A' } });
+    const { A, B } = await pair(q, { aKeys: ['f'.repeat(22)] });
+    const ins = q.db.prepare("INSERT INTO admin_action (at, admin_id, member_id, action, mode, delta, before, after, reason) VALUES (?1, NULL, 'member-1', 'lock', ?2, ?3, NULL, ?4, 'r')");
+    await ins.bind(1, 'lock', 30, T0 + DAY).run();
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('locked');
+    expect(q.rooms.requests).toHaveLength(0);
+  });
+  it('S2 (review): a later unlock row, or a lock row whose term ended, leaves the mint open', async () => {
+    for (const rows of [[['lock', 30, T0 + DAY], ['unlock', null, null]], [['lock', 30, T0]]] as const) {
+      const q = await makeQueue({ env: { QUEUE_LOCK_PEPPER: 'pepper-A' } });
+      const { A, B } = await pair(q, { aKeys: ['f'.repeat(22)] });
+      let at = 1;
+      for (const [mode, delta, after] of rows) await q.db.prepare("INSERT INTO admin_action (at, admin_id, member_id, action, mode, delta, before, after, reason) VALUES (?1, NULL, 'member-1', 'lock', ?2, ?3, NULL, ?4, 'r')").bind(at++, mode, delta, after).run();
+      await q.send(A.ws, { t: 'accept' });
+      await q.send(B.ws, { t: 'accept' });
+      expect(q.rooms.requests).toHaveLength(1);
+    }
+  });
   it("under 'open' a locked tester is still refused at the mint", async () => {
     const q = await makeQueue({ flag: 'open', env: { QUEUE_LOCK_PEPPER: 'pepper-A' } });
     const { A, B } = await pair(q);

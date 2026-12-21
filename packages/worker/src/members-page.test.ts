@@ -577,7 +577,7 @@ describe('the casual queue switch and the identity lock (GH-2877)', () => {
     const t = await boot({ pepper: 'pepper-A' });
     await t.openCard();
     expect(t.$('lock').hidden).toBe(false);
-    expect(t.$('lock-state').textContent).toBe('No lock has been made on this member.');
+    expect(t.$('lock-state').textContent).toBe('No lock has been made from this page on this account (a lock on a sign-in identity from an earlier account is not shown here).');
     expect(t.$('lock-days').value).toBe('30');
     expect(t.$('lock-go').disabled).toBe(true);
     t.type('lock-why', 'cheated with a map hack');

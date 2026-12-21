@@ -68,7 +68,7 @@ async function setCasual(v){
 }
 
 function lockText(q){
-  if(!q)return 'No lock has been made on this member.';
+  if(!q)return 'No lock has been made from this page on this account (a lock on a sign-in identity from an earlier account is not shown here).';
   if(q.locked)return 'Locked out of the casual queue until '+stamp(q.until)+' UTC ('+q.reason+').';
   return q.kind==='lock'?'The last lock ended '+stamp(q.until)+' UTC ('+q.reason+').':'The last lock was lifted '+stamp(q.at)+' UTC ('+q.reason+').';
 }
