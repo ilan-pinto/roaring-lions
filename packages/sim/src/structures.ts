@@ -187,6 +187,9 @@ export interface StructureProduction {
 }
 
 export interface StructureType {
+  /** GH-73 (B2): the type carries a `barrier` block. Read by the app alone (a demolish order on one reads "Breach");
+   *  the sim decides nothing on it. False for every shipped type. */
+  barrier: boolean;
   /** GH-66 (S1): the tiles of this type stop wheels and tracks only (`barrier.blocks: "wheeled"`), written to
    *  the hashed `barrierWheel` column and not to `blocked`. False for every shipped type. */
   barrierWheeled: boolean;
@@ -519,6 +522,7 @@ export function structureTypeFromJson(json: StructureTypeJson, ticksPerSecond: n
   }
   const barrier = barrierFromJson(json);
   return {
+    barrier: json.barrier !== undefined,
     barrierWheeled: barrier.wheeled,
     resist: barrier.resist,
     id: json.id,

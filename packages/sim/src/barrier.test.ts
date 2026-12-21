@@ -320,6 +320,8 @@ describe('the barrier block is refused where it makes no sense, by name', () => 
 
   it('a type with no barrier block parses as it always did', () => {
     const t = structureTypeFromJson({ id: 'plain', hp_per_tile: 100 }, TICKS_PER_SECOND);
+    expect(t.barrier).toBe(false);
+    expect(structureTypeFromJson(JERSEY, TICKS_PER_SECOND).barrier).toBe(true); // GH-73 B2: the app reads a breach off it
     expect(t.barrierWheeled).toBe(false);
     expect(t.resist).toBeNull();
   });

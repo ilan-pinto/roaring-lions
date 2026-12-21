@@ -171,7 +171,14 @@ describe('a run is settled when the sim ends it', () => {
     // 2 unstaked tiles less what the cursor tile has: between 20 and 29.
     expect(expected).toBeGreaterThanOrEqual(20);
     expect(expected).toBeLessThanOrEqual(29);
-    expect(w.runtime.unstakedWorksAtSite(0)).toEqual({ site: 0, name: 'Wire', logistics: 20 });
+    // GH-73 B2 (L5): the card's reads say what a cancel gives back NOW, the staked cursor tile's unbuilt fraction included
+    // (a tick before the cancel lands, so one builder's step less), and a run tile's price is its own share: 10, not 40.
+    const now = 20 + Math.floor((10 * (65536 - w.sim.structures.progress[s])) / 65536);
+    expect(w.runtime.unstakedWorksAtSite(0)).toEqual({ site: 0, name: 'Wire', logistics: now });
+    expect(w.runtime.worksAt(s)).toEqual({
+      typeId: 'rr_wire', name: 'Wire', site: 0, done: false, logistics: 10, intel: 0, run: { tiles: 4, built: 1, refund: now },
+    });
+    expect(w.runtime.worksAt(w.sim.structureAt(8, 5))).toEqual(expect.objectContaining({ done: true, logistics: 0, run: null }));
     expect(w.runtime.requestCancelWorks(0)).toBe(true);
     const works = worksOf(w.step(1).mission);
     expect(works).toEqual([expect.objectContaining({ phase: 'cancelled', refund: expected })]);

@@ -767,6 +767,19 @@ const VERSUS_WORKS_MARK = 0x56465731;
 export const WORKS_ONLY_AUTHORED_LINES = 0;
 
 /** One row of the dock's "Field works" group (`MissionRuntime.worksOffers`). */
+/** `MissionRuntime.worksAt`: what the runtime knows of a field work the player raised. `logistics` and `intel` are what the
+ *  structure cost (a run tile's share, GH-73 B2), 0 once it is complete. `run` is set for an unfinished run tile: the run's
+ *  tile count, the tiles finished, and whole logistics a cancel of the run gives back now. */
+export interface WorksAt {
+  typeId: string;
+  name: string;
+  site: number;
+  done: boolean;
+  logistics: number;
+  intel: number;
+  run: { tiles: number; built: number; refund: number } | null;
+}
+
 export interface WorksOffer {
   typeId: string;
   name: string;
@@ -2538,7 +2551,8 @@ export class MissionRuntime {
   }
 
   /** The same record by site row; null once the site is staked, gone, or not `side`'s. A run (GH-73 B1) answers while it has
-   *  an unstaked tile, with `logistics` the price of its unstaked tiles: what a cancel now gives back for them. */
+   *  an unstaked tile, with `logistics` what a cancel now gives back (`runCancelRefund`): its unstaked tiles in full and,
+   *  once the cursor tile is staked, that tile's unbuilt fraction (GH-73 B2, the sim-guard's L5). */
   unstakedWorksAtSite(site: number, side: 0 | 1 = 0): { site: number; name: string; logistics: number } | null {
     const w = this.sim.works;
     const c = this.sitesOf(side).get(site);
@@ -2547,26 +2561,50 @@ export class MissionRuntime {
     const unstaked = len - w.cursor[site] - (w.structure[site] >= 0 ? 1 : 0);
     if (unstaked < 1) return null;
     const entry = this.worksEntry(c.typeId);
-    return { site, name: entry === null ? c.typeId : entry.offer.name, logistics: (c.logistics / len) * unstaked };
+    return { site, name: entry === null ? c.typeId : entry.offer.name, logistics: this.runCancelRefund(site, c.logistics) };
+  }
+
+  /** GH-73 (B2): whole logistics a cancel of run site `site` (charged `cost` for all its tiles) gives back now, as the
+   *  `runEnded cancelled` settlement computes it: every unstaked tile in full, and the staked cursor tile's unbuilt
+   *  fraction, truncated. A read for the works card; the settlement itself stays in `step`. */
+  private runCancelRefund(site: number, cost: number): number {
+    const w = this.sim.works;
+    const len = w.len[site];
+    const per = cost / len;
+    const st = w.structure[site];
+    const unstaked = len - w.cursor[site] - (st >= 0 ? 1 : 0);
+    return per * unstaked + (st >= 0 ? worksRefund(per, this.sim.structures.progress[st]) : 0);
   }
 
   /** What the runtime knows of a field work the player raised, by its structure row: its type,
    *  its site row (what `requestCancelWorks` takes), whether it is complete, and what it cost
    *  (0 once complete: nothing is refundable then). Null for any other structure. Read-only. In a works-only runtime
    *  (`ctx.worksOnly`) it answers only for a work `side` owns: the other seat's works are not its to cancel. */
-  worksAt(structure: number, side: 0 | 1 = 0): { typeId: string; name: string; site: number; done: boolean; logistics: number; intel: number } | null {
+  worksAt(structure: number, side: 0 | 1 = 0): WorksAt | null {
     const w = this.worksStructures.get(structure);
     if (w === undefined) return null;
     if (this.worksBothSides && this.sim.structures.owner[structure] !== side) return null;
     const charge = w.done ? undefined : this.sitesOf(side).get(w.site);
     const entry = this.worksEntry(w.typeId);
+    const name = entry === null ? w.typeId : entry.offer.name;
+    // GH-73 (B2, the sim-guard's L5): a run tile's price is ITS share of the run's charge, never the run's whole cost, and
+    // the run block says how far the run has got and what a cancel of it gives back now.
+    const runTile = this.sim.structureTypes[this.sim.structures.typeIdx[structure]].buildable?.run === true;
+    if (runTile && charge !== undefined) {
+      const ws = this.sim.works;
+      const len = ws.len[w.site];
+      return {
+        typeId: w.typeId, name, site: w.site, done: false,
+        logistics: charge.logistics / len,
+        intel: charge.intel / len,
+        run: { tiles: len, built: ws.cursor[w.site], refund: this.runCancelRefund(w.site, charge.logistics) },
+      };
+    }
     return {
-      typeId: w.typeId,
-      name: entry === null ? w.typeId : entry.offer.name,
-      site: w.site,
-      done: w.done,
+      typeId: w.typeId, name, site: w.site, done: w.done,
       logistics: charge === undefined ? 0 : charge.logistics,
       intel: charge === undefined ? 0 : charge.intel,
+      run: null,
     };
   }
 

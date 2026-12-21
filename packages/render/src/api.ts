@@ -269,6 +269,9 @@ export interface PlacementPreview {
   readonly w: number;
   readonly h: number;
   readonly valid: boolean;
+  /** GH-73 (B2): a barrier run, drawn tile by tile, each tile tinted by its own `valid` (the pad's `valid` then says
+   *  whether any of it would be laid). Absent for a footprint work, which draws as one `w` x `h` pad. */
+  readonly tiles?: readonly { readonly x: number; readonly y: number; readonly valid: boolean }[];
 }
 
 /** Field works (#277): one aura ring, centre and radius in tiles. `dotted` is

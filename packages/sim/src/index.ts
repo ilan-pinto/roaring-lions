@@ -28,6 +28,7 @@ export {
   type ConvoyRoute,
   type DefeatCause,
   type WorksOffer,
+  type WorksAt,
   type WorksRefusal,
   worksRefund,
   NOT_ON_LINE,
@@ -142,6 +143,7 @@ export { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, FS_SMOKE_SCREEN, type F
 // (advance, enqueue, cancel, spendDown) is the runtime's own; nothing outside the sim imports it.
 export { lineContested, type LineItem, type ProductionLine } from './production';
 export { MAX_PRODUCTION_LINES, MAX_LINE_QUEUE } from './tuning';
+export { MAX_RUN_TILES } from './tuning';
 export { encodeSim, restoreSim, SNAPSHOT_FORMAT, SNAPSHOT_MATCH_DIGEST_OFFSET, SnapshotRefused, type SnapshotMeta } from './snapshot';
 // Combat formations (GH-859 P1a): the pure template. The classes, the compiled shapes and the
 // open-ground fill the HUD's schematic draws; the sim applies the order, nothing here is state.
