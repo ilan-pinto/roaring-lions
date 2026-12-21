@@ -3259,10 +3259,12 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *                   -279.8 (+15.5); demo_a's pouch -110.9 (-103.1);
  *                   carriers -35.8 / -43.8 (-30.7 / -30.7); yokes -2.7 /
  *                   -4.3 mid-fall (+24.1 / +24.7)
- *   inf_squad fall  f1 whips long -408.0 (+1.1), short -249.3 (+51.6)
+ *   inf_squad fall  (GH-2883: FORWARD only now, every piece above the ground and no line; the table below is what the men read on
+ *                   2310d576c's backward fall, kept as history)
+ *                   was: f1 whips long -408.0 (+1.1), short -249.3 (+51.6)
  *                   f1 radio pack -218.3 (-182.2), panel -106.6 (-83.1);
  *                   pouches f0 -101.6 (-93.1), f2 -69.2 (-48.4); carriers
- *                   f0 -50.4 (-17.8), f1 -42.5 (-23.2), f2 -25.3 (+13.0)
+ *                   f0 -50.4 (-17.8), f1 -42.5 (-23.2), f2 -25.3 (+13.0): all gone, fall and wreck.
  *
  * Every one, 10 in all (GH-2883; counted from the table: yahalom 2, demo 2, sarim 6; inf_squad's 15 were deleted), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
  * at 1 mm: it fails if the piece sinks deeper than its line, if it rises more
@@ -3277,9 +3279,10 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  * gear is merged into a generic role (`metal`, as demo_squad's spool is) is
  * NOT caught, because that role is every team's props.
  *
- * Falsified (re-run on GH-2800's bytes, 10 clip tests): the debt emptied -> 6 red
- * (yahalom fall, demo fall, sarim fall and fallAlt, inf_squad fall and wreck; the four
- * wrecks of yahalom, demo and sarim are clean), every line named; the gear dropped from
+ * Falsified (re-run on GH-2800's bytes, 10 clip tests): the debt emptied -> 6 red then
+ * (yahalom fall, demo fall, sarim fall and fallAlt, inf_squad fall and wreck); on GH-2883's
+ * bytes, with inf_squad's lines gone, 4 red (yahalom fall, demo fall, sarim fall and
+ * fallAlt; every wreck, inf_squad's included, is clean), every line named; the gear dropped from
  * the read (`{ meshes: [], kitParts: [] }`) -> all 10 red on "who wears what"
  * (the instrument then returns nothing, and without that check this gate
  * would pass vacuously); the instrument's kit predicate made always false ->
@@ -3726,8 +3729,9 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *
  * Read on 48349b685's bytes, mm (worst over the clip; the corpse is fall's last frame):
  *   inf_squad      GH-2883 (forward fall, the Sarim capture's `fallAlt`): rifle -362..-402 (fall and wreck; was -259..-287); suppressor -493..-545 (was
- *                  -365..-403); foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335; red_dot -35 / -39 on f0 / f1 in
- *                  fall AND wreck (f2's +9 / clear). 40 lines, up from 39: the carbine lies under the body, hidden (GH-1572)
+ *                  -365..-403); foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335; red_dot -35 / -39 on f0 / f1:
+ *                  NEW only in wreck (the body at rest; it was clear on the corpse, +31..+65), and in fall it IMPROVED (was -146..-162;
+ *                  f2 now clear, +9). 40 lines, up from 39: the carbine lies under the body, hidden (GH-1572)
  *   yahalom_squad  forward fall only since GH-2800: rifle -74.4..-79.8; suppressor -163.1..-186.1; the rest -6.5..-94.3
  *   demo_squad     a mid-fall dip: rifle -148 / -160, suppressor -215 / -249; on the
  *                  corpse demo_a's rifle -5.7 and both men's suppressor and foregrip

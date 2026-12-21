@@ -1288,7 +1288,9 @@ Same method as the Sarim Rifles gear above, on `militia_cell`'s own binding:
 ## The Rifle Squad dies forward only (GH-2883, 21 Dec 2026, 0 credits; part of GH-1572, risk R6)
 
 `inf_squad`'s `fall` is the Sarim capture's forward `fallAlt` and `wreck` its last frame (the lead's ruling A of the three options: the sarim capture, three separate
-performances f0/f1/f2, against the engineer capture, whose two figures would have given f2 a copy of f0). `mocap.CAPTURED["inf_squad"]`: `clips["fallAlt"]=("sarim_rifles", (f0, f1, f2))`,
+performances f0/f1/f2, against the engineer capture, whose two figures would have given f2 a copy of f0). The three are separate in the FALL only: all three
+figures end in the same corpse pose (the pelvis, spine, head and thigh quaternions are equal at the last frame), so the three `wreck` bodies lie alike, as
+`sarim_rifles`' `fallAlt` and the old backward fall did. `mocap.CAPTURED["inf_squad"]`: `clips["fallAlt"]=("sarim_rifles", (f0, f1, f2))`,
 `death_from={"fall": "fallAlt"}`, `drop_alt=True`: no `fallAlt`/`wreckAlt` in the file, so `pickDeathClips` names `fall`/`wreck` for every entity and no other team's bytes or pick move
 (`inf_grenadier` and `mortar_team` have their own rows and are untouched; a sha256 sweep of the other 352 GLBs under `art/meshes` and `assets/meshes` is identical to dev). The chain, on the saved
 scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and the stamped `rl_hands`/`rl_skinned`):
@@ -1303,14 +1305,21 @@ scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and 
   (`elbow-pass.ts`). The shipped kit source `art/parts/inf_kit/inf_squad.glb` grafts without a stale refusal (its `rl_kit_base` hash still matches, the live accessors being byte-identical).
 - **The motion and gait passes were run on the Nov-18 tooling** (`git show 1a1852fa8:` of `motion-pass.ts`, `gait-pass.ts` and `motion/*`, swapped in and put back; cmp identical to dev afterwards), as GH-2800
   did. The CURRENT motion pass on this scene moves f1 and f2's arms, hands and weapon in every living clip (the GH-1573 `PENDING_REBUILD` rows, f1 5.76 mm and f2 24.56 mm): left to the lead's GH-1573 rebuild. With the Nov-18
-  tooling a control build (no death change) reproduced all 11 clips of the shipped file accessor by accessor, 0 differing; the real build differs in `fall` and `wreck` only (`down`, `fire`, `idle`, `kneel`, `kneelIn`, `kneelOut`, `move`, `moveFire`, `pinned`: 0).
+  tooling a control build (no death change) reproduced all 11 clips of the shipped file accessor by accessor, 0 differing; the real build's ACCESSORS differ in `fall` and `wreck` only (`down`, `fire`, `idle`, `kneel`, `kneelIn`, `kneelOut`, `move`, `moveFire`, `pinned`: 0).
+  The file is not otherwise byte-identical: the base-colour JPEG was re-encoded on the way through Blender (559,296 -> 559,877 B, an sRGB ICC profile and 72 dpi added), with identical
+  decoded pixels (2048 x 2048, max channel delta 0).
 - **Back gear: every line clears.** In `fall` and `wreck` the radio pack (+344 / +435 mm), panel (+349 / +450), whips (+266 / +269), pouches (+475 / +569), carriers (+34 to +65) and throat and yoke all read above the ground.
   The 15 `BACK_GEAR_UNDER` lines (fall: whip_long -408.0 ... wreck: f2 pouch -48.4) are deleted, none left, the table is 10 lines.
-- **The weapon gets deeper, hidden under the body (named, not fixed; GH-1572).** Rifle -259..-287 -> -362..-402 mm, suppressor -365..-403 -> -493..-545, foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335; red_dot
-  is now -35 / -39 on f0 / f1 in `fall` AND `wreck` (clear on f2). 40 `WEAPON_UNDER` lines, up from 39 (92 in the table). The same trade the Yahalom and Engineers made (10-39 mm deeper there).
+- **The weapon gets deeper, hidden under the body (named, not fixed; GH-1572).** Rifle -259..-287 -> -362..-402 mm, suppressor -365..-403 -> -493..-545, foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335. The red_dot
+  is NEW debt only in `wreck`, the body at rest (f0 -35, f1 -39 mm; it was clear on the corpse, +31..+65). In `fall` it IMPROVED, from -146..-162 to -35 / -39, and f2 is now clear
+  (+9 mm). 40 `WEAPON_UNDER` lines, up from 39 (92 in the table). The Yahalom and the Engineers made the same kind of trade, but this one is 3-4 times larger: there the weapon went
+  10-39 mm deeper, here the rifle goes 100-115 mm deeper and the suppressor 127-142 mm.
 - **Variety.** Both teams that die forward on the engineer capture (yahalom_squad, demo_squad) share it; the Rifle Squad now shares the Sarim capture's `fallAlt` with `sarim_rifles`' alternate death. No third forward capture exists in `art/mocap`.
-- **The skinned f1 pilot** shows no new tearing: edge stretch against frame 0 over the three men's `uniform` mesh, max 14.9 / p99.9 4.0 (the backward fall: 22.0 / 6.8); the footprint table does not move (idle is byte-identical;
+- **The skinned f1 pilot** shows no new tearing: max 14.9 / p99.9 4.0 (the backward fall: 22.0 / 6.8), where each number is a unitless RATIO, an edge's length at the clip's
+  last frame over its length at the clip's FIRST frame (not the bind pose), over the three men's `uniform` mesh. It was a scratch measurement (a Blender script, not committed, its output not kept), so treat it as indicative; the footprint table does not move (idle is byte-identical;
   `inf_squad` 0.64) and the garage plate is not re-shot here (the manager's go).
+- **The `ragdoll` golden scenario will move.** It stands two `inf_squad` teams (`tools/src/golden-diff/baseline.ts`, the `ragdoll` entry at line 2102), and each ragdoll starts
+  from the `fall` clip sampled at 0.20 s (`HANDOFF_MS`, `packages/render/src/three/physics/ragdoll-rig.ts` line 32; the clip is picked at line 229). It needs a CI bless, with the lead looking at the picture.
 - **Reference photos, all PARTIAL (none shows a worn ruck on a man face-down; about 20 pages checked):**
   [prone and crawling under a full combat load](https://www.dvidshub.net/image/8893342/soldiers-conquer-25-meter-high-crawl-combat-gear-during-epfa-al-tanf-garrison) (10th Mountain, 25 m high crawl in body armour, SSG Fred Brown, 12 Feb 2025);
   [low crawl to cover in full combat gear](https://www.dvidshub.net/image/9638850/stay-low-move-fast-reacting-contact) (Best Squad lane, Steven Roussel, 18 Apr 2026);
