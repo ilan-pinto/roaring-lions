@@ -7,7 +7,7 @@
 // the pad is an outline and a grid, the rings are dashed or dotted with NO
 // fill, so neither type carries a fill field and a test holds it.
 
-import type { MissionEvent, StructureType, WorksRefusal } from '@lions/sim';
+import type { MissionEvent, SealAnchorKind, StructureType, WorksRefusal } from '@lions/sim';
 import { CONTEST_RADIUS_SQ, DOMAIN_FOOT, DOMAIN_VEHICLE, REGEN_FRAC, fx, worksRefund } from '@lions/sim';
 import type { AuraRingView, PlacementPreview } from '@lions/render';
 import { t } from '../i18n/t';
@@ -53,6 +53,15 @@ export interface WorksPreview {
 /** `works.refuse.<code>`: every refusal the runtime can return has a line. */
 export function refusalKey(r: WorksRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot'): string {
   return `works.refuse.${r}`;
+}
+
+/** GH-73 (B3): the line for refusal `r` at a placement, naming the ground a seal would wall off when `sealKind` (asked
+ *  only for `seals_passage`) gives one: `kindOf` is the runtime's `sealCutKind` for that placement. Never a wave: the
+ *  runtime answers null for the enemy's approach, and the line is the plain seal one. */
+export function placementRefusalKey(r: WorksRefusal, kindOf: () => SealAnchorKind | null): string {
+  if (r !== 'seals_passage') return refusalKey(r);
+  const kind = kindOf();
+  return kind === null ? refusalKey(r) : `works.refuse.seal.${kind}`;
 }
 
 /**

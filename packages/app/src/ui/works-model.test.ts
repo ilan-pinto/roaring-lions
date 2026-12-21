@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fx, type StructureType, type WorksRefusal } from '@lions/sim';
 import {
   auraChipKey,
+  placementRefusalKey,
   refusalKey,
   siteOfSelection,
   siteSelection,
@@ -99,6 +100,7 @@ describe('refusalKey', () => {
       not_level: 'works.refuse.not_level',
       overlap: 'works.refuse.overlap',
       seals_passage: 'works.refuse.seals_passage',
+      protected_zone: 'works.refuse.protected_zone',
     };
     for (const [r, key] of Object.entries(all)) expect(refusalKey(r as WorksRefusal)).toBe(key);
   });
@@ -217,5 +219,26 @@ describe('the works selection encoding', () => {
     expect(siteSelection(5)).toBe(-7);
     expect(siteOfSelection(-2)).toBe(0);
     expect(siteOfSelection(-7)).toBe(5);
+  });
+});
+
+describe('placementRefusalKey (GH-73 B3)', () => {
+  it('a seal names the ground the runtime says it cuts off; no kind keeps the plain seal line; other refusals never ask', () => {
+    let asked = 0;
+    const kind = (k: 'start' | 'supply' | 'objective' | 'line' | null) => () => {
+      asked++;
+      return k;
+    };
+    expect(placementRefusalKey('seals_passage', kind('supply'))).toBe('works.refuse.seal.supply');
+    expect(placementRefusalKey('seals_passage', kind('line'))).toBe('works.refuse.seal.line');
+    expect(placementRefusalKey('seals_passage', kind(null))).toBe('works.refuse.seals_passage');
+    expect(asked).toBe(3);
+    expect(placementRefusalKey('protected_zone', kind('start'))).toBe('works.refuse.protected_zone');
+    expect(asked).toBe(3);
+  });
+  it('every seal kind has a line in en.json', async () => {
+    const en = (await import('../i18n/en.json')).default as Record<string, string>;
+    for (const k of ['start', 'supply', 'objective', 'line']) expect(en[`works.refuse.seal.${k}`], k).toBeTruthy();
+    expect(en['works.refuse.protected_zone']).toBeTruthy();
   });
 });

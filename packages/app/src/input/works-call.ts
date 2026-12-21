@@ -25,7 +25,7 @@ export interface WorksRuntime {
 }
 
 /** Everything the battlefield asks of the runtime its field works are raised through, for one side. */
-export type WorksSeat = WorksRuntime & Pick<MissionRuntime, 'worksOffers' | 'worksAt' | 'unstakedWorksAt' | 'unstakedWorksAtSite'>;
+export type WorksSeat = WorksRuntime & Pick<MissionRuntime, 'worksOffers' | 'worksAt' | 'unstakedWorksAt' | 'unstakedWorksAtSite' | 'sealCutKind'>;
 
 export type WorksOutcome = { ok: true } | { ok: false; why: WorksRefusal | null };
 

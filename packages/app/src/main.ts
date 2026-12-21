@@ -109,7 +109,7 @@ import {
 // `content-wiring.test.ts` walks this file's static import graph and goes red if it reaches the JSON again.
 import { isMapId, loadMap, loadMaps, loadMission } from '@lions/data/content-lazy';
 import './ui/theme.css';
-import { refusalKey, siteOfSelection, siteSelection, worksCardModel, worksEventNotice, worksLegendKeys, worksPreview, worksRings, worksShapeOf, type WorksShape } from './ui/works-model';
+import { placementRefusalKey, siteOfSelection, siteSelection, worksCardModel, worksEventNotice, worksLegendKeys, worksPreview, worksRings, worksShapeOf, type WorksShape } from './ui/works-model';
 import { sandboxWorksBuilders, sandboxWorksMission, worksTypeIdsFor } from './sandbox-works';
 import { Hud, type HudCommanderInfo, type MissionView, type OrderHandlers, type Tone } from './ui/hud';
 import { hintFor, loadSeen, markSeen } from './ui/hint-model';
@@ -5541,7 +5541,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             renderer.placementPreview = { x: start.x, y: start.y, w: 1, h: 1, valid: plan.send > 0, tiles: plan.tiles };
             renderer.auraRingPreview = [];
             worksTip = [
-              ...(plan.why === null ? [] : [{ text: t(refusalKey(plan.why)), bad: true }]),
+              ...(plan.why === null
+                ? []
+                : [{ text: t(placementRefusalKey(plan.why, () => worksRt.sealCutKind(armedWorks ?? '', start.x, start.y, plan.dir, plan.tiles.length))), bad: true }]),
               ...(plan.send > 0 ? [{ text: runFactsLine(armedWorks, runType, plan.send, builders), bad: false }] : []),
             ];
           }
@@ -5561,11 +5563,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           renderer.auraRingPreview = [];
           worksTip = null;
         } else {
-          const pv = worksPreview(shape, tx, ty, worksRt.constructReason(armedWorks, tx, ty, builders));
+          const typeId = armedWorks;
+          const why = worksRt.constructReason(typeId, tx, ty, builders);
+          const pv = worksPreview(shape, tx, ty, why);
           renderer.placementPreview = pv.pad;
           renderer.auraRingPreview = pv.rings;
           worksTip = [
-            ...(pv.tooltipKey === null ? [] : [{ text: t(pv.tooltipKey), bad: true }]),
+            // GH-73 (B3): a seal names the ground it would wall off.
+            ...(why === null ? [] : [{ text: t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, tx, ty))), bad: true }]),
             ...worksLegendKeys(shape).map((k) => ({ text: t(k), bad: false })),
           ];
         }
@@ -5877,7 +5882,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         renderer.addOrderMarker(runStart.x + 0.5, runStart.y + 0.5);
         if (!ev.shiftKey) production?.setArmed(null);
       } else {
-        if (out.why !== null) hud.note(t(refusalKey(out.why)), 'mute');
+        const why = out.why;
+        const tiles = plan?.tiles.length ?? 1;
+        if (why !== null) hud.note(t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, runStart.x, runStart.y, plan?.dir ?? 0, tiles))), 'mute');
         audio.playCue(CRITICAL_CUES.uiDeny);
       }
       worksKey = '';
@@ -5982,7 +5989,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           renderer.addOrderMarker(tile.x + 0.5, tile.y + 0.5);
           if (!ev.shiftKey) production?.setArmed(null);
         } else {
-          if (out.why !== null) hud.note(t(`works.refuse.${out.why}`), 'mute');
+          const why = out.why;
+          if (why !== null) hud.note(t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, tile.x, tile.y))), 'mute');
           audio.playCue(CRITICAL_CUES.uiDeny);
         }
         worksKey = '';

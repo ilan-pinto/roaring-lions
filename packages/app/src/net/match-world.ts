@@ -335,13 +335,16 @@ function economyRuntime(
 }
 
 /** The field works a field-works room offers (the lead's ruling, 18 Nov 2026), in catalogue order: every buildable shipped
- *  structure that opens no production line, each with the count its price lets one purse buy (`FIELD_WORKS_LOGISTICS` over the
+ *  structure that opens no production line and is not per-tile (no barriers, 20 Dec), each with the count its price lets one purse buy (`FIELD_WORKS_LOGISTICS` over the
  *  cost, floored), so the purse is always what binds and never the count. The forward camp is held out: its line would build
  *  nothing, for a works room runs no production (HOLD FOR LEAD). */
 export function versusFieldWorks(): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const [id, t] of Object.entries(structures as Record<string, { buildable?: { cost: { logistics: number } }; production?: unknown }>)) {
+  for (const [id, t] of Object.entries(structures as Record<string, { buildable?: { cost: { logistics: number } }; production?: unknown; per_tile?: boolean }>)) {
     if (t.buildable === undefined || t.production !== undefined) continue;
+    // GH-73 (B3): no barrier in a field-works room (the lead's ruling, 20 Dec): a per-tile type (sandbags, HESCO, a T-wall,
+    // the post) stays out, or each seat would be offered `floor(1000 / cost)` tiles of it and side 1's offer is hashed.
+    if (t.per_tile === true) continue;
     const cost = t.buildable.cost.logistics;
     const n = cost > 0 ? (FIELD_WORKS_LOGISTICS - (FIELD_WORKS_LOGISTICS % cost)) / cost : 0;
     if (n > 0) out[id] = n;
