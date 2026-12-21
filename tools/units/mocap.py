@@ -105,8 +105,14 @@ CAPTURED = {
     # the skinned body. `hide_bones`: the charge on yah_b's own `yah_b_charge`
     # bone is drawn in `work` alone (the lead's decision 6; the motion pass
     # builds `work` and shows it there), so every clip built here scales it out.
+    #
+    # GH-2800 (the lead, GH-1572 R6): the Yahalom engineers die FORWARD only. `fall` and `wreck` are the engineer capture's own
+    # forward fall (`fallAlt`, `death_from`), so the assault pack and the detector on the back never lie under the ground, and the
+    # second pair is dropped (`drop_alt`): it would be the same fall twice, and with no `wreckAlt` the runtime pick
+    # (`pickDeathClips`) names `fall`/`wreck` for every entity with no change to it or to any other team.
     "yahalom_squad": dict(source="yahalom_engineer", figures=("f0", "f1"),
                           clips={"move": ("meshy_soldier", ("f0", "f1"))},
+                          death_from={"fall": "fallAlt"}, drop_alt=True,
                           hide_bones=("yah_b_charge",)),
     # Infantry upgrade unit 1 (GH-826, 12 Nov): the Combat Engineers' skinned
     # Meshy body plays the captures the Rifle Squad's does (the Sarim standing
@@ -561,10 +567,13 @@ def _build(arm_obj, team_id, name, body_clip, *, moving, firing, frames=None, ho
 def build_deaths(arm_obj, team_id, clips):
     """The captured deaths: each fall played once, and its wreck the fall's own last frame held. A team's `death_from`
     names the capture clip a fall is built from when it is not the fall's own name (GH-2694: demo_squad's `fall` is the
-    forward `fallAlt`); `clips` is the team's source document's clip table."""
+    forward `fallAlt`); `drop_alt` (GH-2800: yahalom_squad) builds no `fallAlt`/`wreckAlt` pair at all; `clips` is the
+    team's source document's clip table."""
     cfg = CAPTURED[team_id]
     built = set()
     for fall, wreck in (("fall", "wreck"), ("fallAlt", "wreckAlt")):
+        if fall == "fallAlt" and cfg.get("drop_alt"):
+            continue  # GH-2800: a team that falls forward only carries no second pair
         src = cfg.get("death_from", {}).get(fall, fall)
         if fall in clips or fall in cfg.get("death_from", {}):
             _build(arm_obj, team_id, fall, src, moving=False, firing=False)

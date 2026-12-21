@@ -3,9 +3,8 @@
  * seat's ticket, and never each other's): a leak or a test of one says nothing about the others.
  *  - `queue-member:` keys the member hash the object's rows are named by, so its storage never holds a raw member id;
  *  - `queue-requeue:` MACs the requeue token.
- * The address key is NOT here: it is `rate-day.ts`'s `ipKey` over `ipBudgetAddress` (the /64 for IPv6), as the room budget keys it.
+ * The address key is NOT here: it is `rate-day.ts`'s `ipKey`, which keys the /64 of an IPv6 address (`ipBudgetAddress`), as every per-address count does.
  */
-import { ipBudgetAddress } from '../account/limits';
 import { DAY_MS, ipKey } from '../rate-day';
 import { CASUAL_QUEUE_NAME } from './contract';
 
@@ -32,7 +31,7 @@ export async function memberHash(secret: string, memberId: string): Promise<stri
  *  (random), so it equals no other: Cloudflare always sets `cf-connecting-ip`, so only a local run reaches that. */
 export async function netKeyOf(secret: string, ip: string | null, now: number): Promise<string> {
   if (ip === null || ip === '') return `x${b64url(crypto.getRandomValues(new Uint8Array(12)))}`;
-  return ipKey(secret, ipBudgetAddress(ip), now);
+  return ipKey(secret, ip, now);
 }
 
 /** The same key for YESTERDAY's salt (GH-2234 6b). `netKey` changes at 00:00 UTC, so two entries from one address either side of it would

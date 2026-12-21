@@ -59,14 +59,15 @@ const TEAMS: Readonly<
   // 77.7 KiB of the 80, 2.3 KiB spare.
   demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_555_884, growthKiB: 80 },
   // GH-826 unit "Yahalom" (17 Nov 2026): the Combat Engineers' body, the same v7 set less the back radio (the pack holds its
-  // slot) plus the four specialist items (yah_a 6,655 and yah_b 6,910 triangles drawn). Pre-kit encode 1,638,380 (the same
-  // procedure: `stripKit`, then the encode pass's draco()); with the kit 1,715,220: +76,840 bytes, 75.0 KiB (round 2, 17 Nov:
+  // slot) plus the four specialist items (yah_a 6,655 and yah_b 6,910 triangles drawn). Pre-kit encode 1,529,300 since GH-2800
+  // (forward fall only, no fallAlt/wreckAlt: the same procedure: the motion and gait passes, then the encode pass's draco()); with the kit 1,606,140: +76,840 bytes, 75.0 KiB
+  // (as 17 Nov's 1,638,380 and 1,715,220; round 2, 17 Nov:
   // the 0.40 m pack and its conformed straps, the mast sensor a cylinder; round 1 read 1,637,336 and 1,714,364). Inside the
   // Combat Engineers' 80 KiB, so the same row. `leader` here is who carries the radio parts: yah_b, not the team's leader;
   // `radio` is what he alone carries (the pouch on his pack's side, the whips off its top) and `noRadio` what nobody does
   // (the assault pack holds the back radio's slot: the 30 Oct "baked gear wins" rule).
   yahalom_squad: {
-    figures: ['yah_a', 'yah_b'], hosts: ['uniform', 'weapon'], leader: 'yah_b', preKitEncodedBytes: 1_638_380, growthKiB: 80,
+    figures: ['yah_a', 'yah_b'], hosts: ['uniform', 'weapon'], leader: 'yah_b', preKitEncodedBytes: 1_529_300, growthKiB: 80,
     radio: ['whip_short', 'whip_long', 'radio_pouch'], noRadio: ['radio_panel', 'radio_pack'],
   },
 };

@@ -184,10 +184,10 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        294,
+        295,
         189
       ],
-      "glb_sha256": "f160662b385c97730f67928174bea4b55469219d77bb2a675fb8eb0d4901fc07",
+      "glb_sha256": "81a113f475a35fbc5b20395d3f7e5d6aa622a3b47247b768996786fecc8f68bc",
       "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "heli_peten_gunship": {

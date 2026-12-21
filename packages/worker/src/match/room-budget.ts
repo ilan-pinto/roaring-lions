@@ -12,7 +12,12 @@
  *    (`ROOM_DAY_PUBLIC_CAP`, `rooms/public`) and guest 8 (`ROOM_DAY_GUEST_CAP`, `rooms/guest`), so three anonymous
  *    addresses cannot close the queue for the day, and guests and the queue together leave members at least 7 of the 37 (and
  *    30/37 of any lowered total, `roomCaps`).
- * The per-address cap (`rooms-ip`, 10) applies to every friend room, a member's included.
+ * The per-address cap (`rooms-ip`, 10) applies to every friend room, a member's included. A GUEST's friend room is held to a lower
+ * one on the same row, 3 (`ROOM_DAY_GUEST_IP_CAP`, GH-2891), so one address cannot spend every one of the 8 guest places for the
+ * day: it takes at most 3, and the other 5 stay for other guests. The row counts every friend room the address made, so a guest
+ * behind an address that already made 3 rooms that day (as a member or a guest) is refused, and a member's 10 counts the guest
+ * rooms made from that address just as it did before: members are held to exactly what GH-2879 ruled. Everyone behind one
+ * address shares the 3: a carrier-grade NAT (a mobile network, a campus) gets 3 guest rooms a day, where it had 10.
  *
  * The counts are disjoint `rate_day` rows, one per kind (`rooms/public`, `rooms/guest`, `rooms/member`), so a room is ONE row:
  * one guarded statement admits it (`ADMIT_SQL`: its own row bumps only while its own cap, the open places' sum and the day's
@@ -56,6 +61,9 @@ export const ROOM_IP_SCOPE = 'rooms-ip';
 export const ROOM_DAY_IP_CAP_DEFAULT = 10;
 /** GH-2910: a public match's per-address count (one row an address a day, the key the entry's `netKey`). */
 export const QUEUE_NET_SCOPE = 'queue-ip';
+/** A guest's friend room is refused once its address has this many rooms today (default; GH-2891), so one address cannot spend
+ *  all 8 guest places. `roomCaps` keeps it under the per-address cap and under the guest places. */
+export const ROOM_DAY_GUEST_IP_CAP_DEFAULT = 3;
 /** The longest the count may take before the room is admitted anyway, ms. */
 export const ROOM_BUDGET_TIMEOUT_MS = 800;
 
@@ -77,22 +85,27 @@ const wholeOr = (v: string | undefined, dflt: number): number => {
   return n >= 1 ? n : dflt;
 };
 
-type CapEnv = Pick<Env, 'ROOM_DAY_CAP' | 'ROOM_DAY_OPEN_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_GUEST_CAP' | 'ROOM_DAY_IP_CAP'>;
-export interface RoomCaps { cap: number; openCap: number; publicCap: number; guestCap: number; ipCap: number }
+type CapEnv = Pick<Env, 'ROOM_DAY_CAP' | 'ROOM_DAY_OPEN_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_GUEST_CAP' | 'ROOM_DAY_IP_CAP' | 'ROOM_DAY_GUEST_IP_CAP'>;
+export interface RoomCaps { cap: number; openCap: number; publicCap: number; guestCap: number; ipCap: number; guestIpCap: number }
 
-/** The caps in force. Neither sub-cap is above the open places, and the open places are never above 30/37 of the total (at
+/** The caps in force. The guests' per-address cap is never above everyone's, and always under the guest places (one less,
+ *  at least 1), whatever the vars say, so one address never takes them all while there are two. Neither sub-cap is above the
+ *  open places, and the open places are never above 30/37 of the total (at
  *  least 1), so members keep their share of a LOWERED total too: an emergency `ROOM_DAY_CAP` of 20 leaves 16 open places and
  *  members 4, never 20 open and members none (the GH-2879 security read). */
 export function roomCaps(env: CapEnv): RoomCaps {
   const cap = wholeOr(env.ROOM_DAY_CAP, ROOM_DAY_CAP_DEFAULT);
   const openCeiling = Math.max(1, Math.floor((cap * ROOM_DAY_OPEN_CAP_DEFAULT) / ROOM_DAY_CAP_DEFAULT));
   const openCap = Math.min(wholeOr(env.ROOM_DAY_OPEN_CAP, ROOM_DAY_OPEN_CAP_DEFAULT), openCeiling);
+  const ipCap = wholeOr(env.ROOM_DAY_IP_CAP, ROOM_DAY_IP_CAP_DEFAULT);
+  const guestCap = Math.min(wholeOr(env.ROOM_DAY_GUEST_CAP, ROOM_DAY_GUEST_CAP_DEFAULT), openCap);
   return {
     cap,
     openCap,
     publicCap: Math.min(wholeOr(env.ROOM_DAY_PUBLIC_CAP, ROOM_DAY_PUBLIC_CAP_DEFAULT), openCap),
-    guestCap: Math.min(wholeOr(env.ROOM_DAY_GUEST_CAP, ROOM_DAY_GUEST_CAP_DEFAULT), openCap),
-    ipCap: wholeOr(env.ROOM_DAY_IP_CAP, ROOM_DAY_IP_CAP_DEFAULT),
+    guestCap,
+    ipCap,
+    guestIpCap: Math.min(wholeOr(env.ROOM_DAY_GUEST_IP_CAP, ROOM_DAY_GUEST_IP_CAP_DEFAULT), ipCap, Math.max(1, guestCap - 1)),
   };
 }
 
@@ -161,7 +174,8 @@ const NONE: RoomTicket = { ip: null, key: null };
 
 /**
  * Counts one room against today and answers whether it may be made, and what to give back if the create then fails.
- * The address first (so one client cannot spend the day's places), then the kind's row under every cap at once (`ADMIT_SQL`);
+ * The address first (so one client cannot spend the day's places; a guest's at its own lower cap, the same one statement), then
+ * the kind's row under every cap at once (`ADMIT_SQL`);
  * a refused room gives the address back and holds nothing. The whole thing gives up after `ROOM_BUDGET_TIMEOUT_MS` and admits
  * (a slow database never holds a create).
  */
@@ -188,7 +202,7 @@ export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?
     const secret = ipSecret(env);
     if (secret !== null && ip !== undefined && ip !== '') {
       held = await ipKey(secret, ip, now);
-      if (!(await bump(db, ROOM_IP_SCOPE, held, now, caps.ipCap))) return { ok: false, ticket: NONE };
+      if (!(await bump(db, ROOM_IP_SCOPE, held, now, kind === 'guest' ? caps.guestIpCap : caps.ipCap))) return { ok: false, ticket: NONE };
     }
     let counted: boolean;
     try {

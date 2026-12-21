@@ -109,7 +109,7 @@ h2 { font-size: 1.15rem; margin-top: 2rem; }
 </ul>
 
 <h2>What rate limiting keeps</h2>
-<p>A daily keyed hash of the connecting address, which cannot be turned back into the address. It is deleted after two days.</p>
+<p>A daily keyed hash of the connecting address, which cannot be turned back into the address. For an IPv6 address it is a hash of the address's network (its first half), so every address in that network counts as one. It is deleted after two days.</p>
 
 <h2>What Cloudflare keeps</h2>
 <p>The game runs on Cloudflare. Its request logs record the address of each request. Google's return carries a one-time code and no identifier about you. A Steam return, when Steam sign-in is on, carries your SteamID. Cloudflare keeps the logs for its own log retention period.</p>
