@@ -64,6 +64,7 @@ const PINS: Record<string, Pin> = {
   'GET members/:id/journal': ONE(200, 7, 8),
   'POST members/switch': ONE(200, 4, 6),
   'POST members/:id/lock': ONE(200, 8, 11), // GH-2877: gate reads, the member and identity reads, one batch (3 statements for two identities)
+  'POST members/:id/tester': ONE(200, 7, 9), // GH-2892: gate reads (session, admin, flags.admin, the day count), the member and tester read, one batch of 2
   'POST members/casual': ONE(200, 6, 8), // GH-2877: the gate, then the flag and the journal row in one batch
   'POST members/:id/coins': { status: [200, 200, 200, 409], calls: [10, 16, 22, 23], st: 42 },
   'POST members/:id/credits': { status: [200, 200, 200, 409], calls: [11, 17, 23, 24], st: 43 },
@@ -176,6 +177,7 @@ const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
   'members/:id/coins': { POST: 'POST members/:id/coins' },
   'members/:id/credits': { POST: 'POST members/:id/credits' },
   'members/:id/lock': { POST: 'POST members/:id/lock' },
+  'members/:id/tester': { POST: 'POST members/:id/tester' },
   'members/casual': { POST: 'POST members/casual' },
 };
 

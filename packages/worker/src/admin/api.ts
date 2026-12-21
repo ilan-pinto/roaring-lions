@@ -145,11 +145,13 @@ interface MemberRow {
   display_name: string;
   created_at: number;
   last_seen_day: number;
+  /** GH-2892: when the member joined the queue tester list, null for a non-tester (read here so the card costs no statement more). */
+  tester_at: number | null;
 }
 
 async function memberByPublicId(db: D1Like, publicId: string): Promise<MemberRow | null> {
   return db
-    .prepare('SELECT m.id AS id, m.public_id AS public_id, p.display_name AS display_name, m.created_at AS created_at, m.last_seen_day AS last_seen_day FROM member m JOIN profile p ON p.member_id = m.id WHERE m.public_id = ?1')
+    .prepare('SELECT m.id AS id, m.public_id AS public_id, p.display_name AS display_name, m.created_at AS created_at, m.last_seen_day AS last_seen_day, (SELECT t.added_at FROM queue_tester t WHERE t.member_id = m.id) AS tester_at FROM member m JOIN profile p ON p.member_id = m.id WHERE m.public_id = ?1')
     .bind(publicId)
     .first<MemberRow>();
 }
@@ -221,8 +223,6 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     .prepare(`SELECT at, mode, after, reason FROM admin_action WHERE member_id = ?1 AND action = 'lock' ORDER BY id DESC LIMIT 1`)
     .bind(m.id)
     .first<{ at: number; mode: string; after: number | null; reason: string | null }>();
-  // GH-2892: the queue tester allow-list, from the table itself (the journal is the history; this is the state).
-  const tester = await db.prepare('SELECT added_at FROM queue_tester WHERE member_id = ?1').bind(m.id).first<{ added_at: number }>();
   const queueLock = lastLock === null ? null : { locked: lastLock.mode === 'lock' && (lastLock.after ?? 0) > now, until: lastLock.mode === 'lock' ? lastLock.after : null, at: lastLock.at, kind: lastLock.mode, reason: lastLock.reason };
   // D14.2: every card opened is logged. A view from a browser with no admin game session is logged with no admin.
   const viewer = await logView(req, db, m.id, now);
@@ -234,7 +234,7 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       coins: wallet === null ? null : { free: wallet.free, paid: wallet.paid, revision: wallet.revision, updatedAt: wallet.updated_at, lastChange: last === null ? null : { at: last.at, kind: last.kind, delta: last.free_delta } },
       credits,
       queueLock,
-      queueTester: { tester: tester !== null, addedAt: tester?.added_at ?? null },
+      queueTester: { tester: m.tester_at !== null, addedAt: m.tester_at },   // GH-2892: from the table itself (the journal is the history)
     },
     viewer?.setCookie ?? null,
   );

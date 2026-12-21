@@ -116,6 +116,7 @@ describe('the member card (S3, D6) and its access log (D14)', () => {
       coins: { free: 120, paid: 0, revision: 4, updatedAt: NOW - 1000, lastChange: { at: NOW - 1000, kind: 'claim', delta: 120 } },
       credits: { balance: 70, earnedTotal: 100, grantedTotal: 30, revision: 9, syncedAt: NOW - 60_000 },
       queueLock: null,   // GH-2877: no identity lock has been made on this member
+      queueTester: { tester: false, addedAt: null },   // GH-2892: not on the queue tester list
     });
   });
 
