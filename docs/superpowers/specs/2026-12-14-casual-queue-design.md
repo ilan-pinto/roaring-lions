@@ -66,7 +66,7 @@ Issues are written GH-NNN and pull requests "PR NNN".
 | Free-text chat only | Quick chat (`QUICK_CHAT_IDS`, preset ids) exists and is "the only chat a future public room would allow"; free chat is off by default in public rooms | `protocol.ts`; chat-safety design §4 |
 | 4 fair maps | 8 versus maps; 4 of them cap at 35 minutes (`rujm_sawda`, `wadi_tarfan_l`, `milh_flats_l`, `long_crest`); KDF v Sarim on `tel_marum`, `wadi_tarfan`, `wadi_tarfan_l` | `packages/net/src/config.ts` |
 | The ranked rating to be designed | Glicko-2 is written and fenced in `packages/worker/src/ranked/` (`ranked-fence.test.ts`); ranked waits on balance | GH-1399 |
-| Lead's 30 Nov ruling | Before strangers play, account holders are exempt from the daily room cap, so guests cannot crowd out friend rooms. **Not built yet** | GH-687 comment, 30 Nov |
+| Lead's 30 Nov ruling | Before strangers play, account holders are exempt from the daily room cap, so guests cannot crowd out friend rooms. **Built in the Q3 shape (GH-2879; Q3 ruled for it): 37 total, members refused by it alone; guests 8 and public 22 within 30 open places** | GH-687 comment, 30 Nov |
 
 ---
 
