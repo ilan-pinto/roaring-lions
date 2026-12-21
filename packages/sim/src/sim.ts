@@ -531,6 +531,10 @@ const FACING_ARCS: readonly FacingArc[] = ['front', 'side', 'rear'];
  *  (ANTI_ARMOR_SOFT_RANK_SQ). An unarmed hard hull is not down-ranked (GH-2750). */
 const ANTI_ARMOR_MASK = (1 << WEAPON_CLASS.apfsds) | SHAPED_MASK;
 
+/** GH-298 (officers S4): `firstEngager`'s unset value, above any entity id, so `firstEngager[t] < shooter` is false for a
+ *  target nobody flagged holds. */
+const FIRST_ENGAGER_UNSET = 0x7fffffff;
+
 /**
  * The penetration curve's argument (GDD 5.3): how many sigmas `pen` stands
  * over `armor`. P(penetration) is `fx.normCdf` of it. The ONE place the
@@ -2965,7 +2969,7 @@ export class Sim {
     this.digSettle = new Int16Array(n);
     this.dugIn = new Uint8Array(n);
     this.bornOfOfficer = new Int32Array(n).fill(-1);
-    this.firstEngager = new Int32Array(n).fill(0x7fffffff);
+    this.firstEngager = new Int32Array(n).fill(FIRST_ENGAGER_UNSET);
     this.constructedAt = new Int32Array(n).fill(-1);
     this.sealQueue = new Int32Array(tiles);
     this.sealStamp = new Int32Array(tiles);
@@ -3967,7 +3971,8 @@ export class Sim {
   }
 
   /** GH-298 (officers S4's scratch, declared in S3): the lowest flagged shooter on `t` last tick, 0x7fffffff for none.
-   *  Debug and test read only; nothing in the sim reads it before S4 fills it. */
+   *  Debug and test read only. Filled by fillFirstEngager at the head of stepCombat while `officerLive`; between ticks
+   *  it holds what the last tick's selectTarget read. */
   firstEngagerOf(t: number): number {
     return this.firstEngager[t];
   }
@@ -8730,6 +8735,35 @@ export class Sim {
     return true;
   }
 
+  /**
+   * GH-298 (officers S4, Ronen's fire distribution; spec §2.3, build plan GH-2796 S4): one O(n) pass at the head of
+   * stepCombat, before the shooter loop overwrites `curTarget`. For every living, armed shooter flagged by an officer's
+   * `fire_distribution` aura, its LAST tick's primary target `t`, if still alive, records the lowest such shooter id:
+   * `firstEngager[t] = min(firstEngager[t], s)`. Reading only last tick's hashed `curTarget` makes it order-free, and
+   * the lowest id keeping its target while higher ids move off is what stops two tanks swapping every tick. A
+   * firepower-killed hull is skipped: stepCombat never re-selects for it, so its `curTarget` is stale. Called only
+   * while `officerLive`; allocates nothing.
+   * - The claim is slot 0's (`curTarget`), while selectTarget reads `taken` for both slots: distribution is per
+   *   vehicle, so B's coax also leaves what A's main gun holds (hurts still outranks taken, so no slot gives up the
+   *   only target it can hurt).
+   * - A shooter that went pinned, to ground, into ambush or weapons-tight since last tick still holds its claim for
+   *   this one tick (its `curTarget` is cleared later in the loop); the higher id comes back a tick later.
+   * - A claimed target that is no longer engageable pushes nobody off anything: `engageable` filters it first.
+   * - A kamikaze writes `curTarget` in stepKamikaze and would claim its dive target, but no flagged unit can be one
+   *   today: the aura skips air, and the shipped kamikazes are air or foot (`affects: vehicle`).
+   */
+  private fillFirstEngager(): void {
+    const n = this.count;
+    const fe = this.firstEngager;
+    fe.fill(FIRST_ENGAGER_UNSET, 0, n);
+    for (let s = 0; s < n; s++) {
+      if (this.auraDistribute[s] === 0 || this.alive[s] === 0 || this.firepowerKilled[s] === 1) continue;
+      const t = this.curTarget[s];
+      if (t < 0 || this.alive[t] === 0) continue;
+      if (s < fe[t]) fe[t] = s;
+    }
+  }
+
   private selectTarget(shooter: number, w: WeaponStats): number {
     // An ORDERED target first (GH-420, ruling R-2): the focus wins this slot
     // only if the slot could have picked it anyway AND can hurt it from here.
@@ -8742,8 +8776,14 @@ export class Sim {
       return focus;
     }
     const antiArmor = (ANTI_ARMOR_MASK & (1 << w.cls)) !== 0;
+    // GH-298 (officers S4): a shooter under Ronen's fire distribution counts a target as TAKEN when a lower-id flagged
+    // shooter held it last tick (fillFirstEngager). The key is (hurts, !taken, rank), after the ordered focus above,
+    // so an order always wins and a taken target is still shot when it is all there is. Unflagged, `taken` is never
+    // true and the key is today's (hurts, rank) to the bit.
+    const distribute = this.officerLive && this.auraDistribute[shooter] === 1;
     let best = -1;
     let bestHurts = false;
+    let bestTaken = false;
     // Ranked squared distance (see `rank` below), not always the raw one.
     let bestDistSq = 0x7fffffff;
     // GH-976: 0 = not asked yet, 1 = a known hostile structure is in reach of
@@ -8784,13 +8824,16 @@ export class Sim {
           rank = dSq * ANTI_ARMOR_SOFT_RANK_SQ;
         }
       }
+      const taken = distribute && this.firstEngager[t] < shooter;
       if (
         best === -1 ||
         (hurts && !bestHurts) ||
-        (hurts === bestHurts && rank < bestDistSq)
+        (hurts === bestHurts && !taken && bestTaken) ||
+        (hurts === bestHurts && taken === bestTaken && rank < bestDistSq)
       ) {
         best = t;
         bestHurts = hurts;
+        bestTaken = taken;
         bestDistSq = rank;
       }
     }
@@ -9171,6 +9214,7 @@ export class Sim {
   private stepCombat(): void {
     this.aimTurned.fill(0);
     this.braceWant.fill(0);
+    if (this.officerLive) this.fillFirstEngager();
     const tight = this.setupActive;
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || this.firepowerKilled[i] === 1) continue;

@@ -99,6 +99,10 @@
 // existing pin: every officer read and the hash fold are behind `officerLive`, which no shipped world sets, so every golden pin and every
 // mission replay reads as on dev. The two old-mission-save fixtures were re-made at this build. S4 to S7 add no sim row and take no epoch of
 // their own; if another sim change lands on 10 first, whichever lands second recomputes the fingerprint under 10 with a line here.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 760696021 } as const;
+// Epoch 10, fingerprint 3010710323: Ronen's fire distribution (GH-298 S4, GH-2836). `OFFICER_WORLD_PIN` moved (634873218 -> 1539966452):
+// its world gains two gun tanks under Ronen and two enemy hulks, and the higher-id tank now leaves the nearer hulk to the lower id. No
+// snapshot row (S3 declared `firstEngager`), `tuning.ts` export or data file moved, and every new read is behind `officerLive`, which no
+// shipped world sets, so every golden pin and every mission save resumes as before: the epoch stays 10 and only the fingerprint follows the pin.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3010710323 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

@@ -2066,7 +2066,12 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 //
 // OFFICER_WORLD_PIN: born 2026-12-20 (GH-298 S3), read from the first run. S4 to S6 move it on purpose (fire
 // distribution, the orders, observed fire); say why in the commit that moves it.
-const OFFICER_WORLD_PIN = 634873218;
+// S4 (GH-2836, 2026-12-21): Ronen's fire distribution. The world gains two gun tanks under him and two enemy hulks,
+// appended after every S3 spawn (no S3 id moved, every S3 path assertion above holds unchanged), and the higher-id tank
+// now leaves the nearer hulk to the lower id. Was 634873218. With the distribution key switched off in selectTarget
+// (the same S4 world) the replay reads 2153234167 and both tanks shoot the nearer hulk, so the move is the
+// distribution and not only the new units.
+const OFFICER_WORLD_PIN = 1539966452;
 
 describe('determinism of an officer world (600-tick replay, GH-298 S3)', () => {
   it('two runs agree, and every officer read is on the path', () => {
@@ -2079,6 +2084,8 @@ describe('determinism of an officer world (600-tick replay, GH-298 S3)', () => {
     expect(a.ambusherSig0).toBe(131072);
     expect(a.shackFellAt).toBe(69); // the loop's tick index: the 70th tick
     expect(a.squadPeakSupp).toBeGreaterThan(45875);
+    // S4: Ronen's fire distribution split the two gun tanks over the two hulks (the lower id on the nearer).
+    expect(a.gunTargets).toEqual([0, 1]);
   });
 
   it('the pinned hash', () => {
