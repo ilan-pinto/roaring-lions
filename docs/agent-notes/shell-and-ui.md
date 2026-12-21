@@ -861,6 +861,24 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
   - **Reports.** `category: 'report'`, source `match`, `report: { reported_public_id, reason }`, no other id, empty context (`feedback-meta.ts`, `feedback.schema.json`, pinned by `feedback-meta.test.ts`). Own daily bucket of 60,
     private on `/stats/feedback` (no issue link), reported id and note trimmed at 180 days. The app has no report control yet.
 
+- **Casual queue slice 2, the rest (GH-2892): tester admin, the cap at the door, the fail-closed mint, refunds, daily limits.** Spec: `2026-12-14-casual-queue-design.md`, sections 3.3, 3.4, 6, 7 item 5 B.
+  - **Tester admin** (`admin/queue-tester.ts`, `POST /stats/api/members/:publicId/tester`, `{ action: 'add' | 'remove', reason }`): the coin route's three gates (`flags.admin` closed is 503
+    `closed`), one batch of the `admin_action` row (action `tester`, mode `add`/`remove`, before/after 0/1) and the `queue_tester` write (`added_by` = the admin). A change that changes nothing is 409 `no_change` and
+    writes nothing, so the journal holds no no-op. The card's `queueTester` is read from the table inside the member lookup (no extra statement); the page's "Casual queue tester" section sits under the lock. Pinned in `stats-budget.test.ts` (7 calls, 9 statements).
+  - **The cap at the door.** The eligibility statement also returns the day's public places used (`rate_day`, the one row `queue/public-place.ts` names); `upgrade.ts` answers `closed{cap, until}` after the switch, tester, age and lock reasons,
+    with no object request and no extra statement (3 on a plain upgrade here, at most 7). `QueueIo.refuse` takes `until`.
+  - **The fail-closed mint.** `admitRoom(.., { failClosed: true })` (`match/room-budget.ts`) turns a missing database, a throw and a timeout into a refusal; `mintRoom` answers `why: 'count'`, no room is made, and the object requeues both players
+    (`requeued`, wait kept). Friend rooms still fail open: they are a person's request behind `ROOM_LIMIT`.
+  - **Refunds.** The check that finds a public room over WITHOUT starting (expired, a no-show, a face-off leave) queues one refund (`owed`, claimed once by `finishOffer`) and `refundOwed` gives the place back to the DAY IT WAS CHARGED to
+    (`offer.day`) with one bounded statement; a room that started keeps its place. A room made and charged but never announced (a seat left during the mint, a token that would not sign, a row that would not write) is given back at once
+    (the give-back slot `MINT_CALLS` already holds). A refund that fails is logged and is an over-count, never a lost room. The poll guard needs room for a poll AND its refund (`calls + 2 <= WAKE_CALLS`).
+    Bounds, measured in `queue/public-limits.test.ts`: 8 mints and 8 refunds in one wake is 25 statements; every create failing is 31 statements and exactly 45 outside calls (6 checks fit, the rest wait).
+  - **Daily limits** (`QUEUE_LIMITS.publicPerDay` and `publicPerNetDay`, 6 each, `closed{daily, until}`): counted from the object's own `offer` rows (columns `day`, `n0`, `n1`: the day minted and the two seats' address keys),
+    so there is no row of their own and `queue-budget.test.ts` is unchanged. A room counts from its mint until the check finds it ended without starting (`outcome` 2). Read at the join and again at each mint. The address match uses the
+    entry's `netKey` AND `netPrev`. The rows are kept for their UTC day past the rematch hold, swept after it, and the alarm is armed for midnight while any exist (`armAlarm`).
+  - **Stacking.** This branch is on PR 2896 (GH-2877) WITHOUT PR 2890 (GH-2879): a public room still counts in `rooms/all` against `roomCaps(env).publicCap`. When GH-2879 lands, `PUBLIC_PLACE_KEY` in `queue/public-place.ts` becomes `ROOM_PUBLIC_KEY`
+    (`ROOM_BUDGET_KEY` is gone there, so the build says so), `admitRoom`'s `failClosed` merges into its rewrite, and `public-limits.test.ts` ("the cap read, the charge and the refund name ONE row") is the guard that the three still agree.
+
 - **The coin ceiling.** Accounts spec section 2.4's 925 now reads "plus coupons and plus admin grants, journaled".
 
 ## The slow-frames suggestion (GH-1413)
