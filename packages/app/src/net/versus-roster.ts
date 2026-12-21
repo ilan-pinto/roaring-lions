@@ -65,7 +65,9 @@ export const VERSUS_HELD_UNITS: ReadonlySet<string> = new Set([
  * `units` minus `VERSUS_HELD_UNITS`. The ONE list every versus/net world walks
  * (`buildMatchWorld`, the net test world, the versus probe), so
  * the type-index layout cannot differ between them. Each type is the shipped
- * one, wounds included (see `VERSUS_HELD_UNITS`).
+ * one, wounds included (see `VERSUS_HELD_UNITS`), except where a job closed in
+ * versus is stripped: `withoutTend` (GH-1946) and `withoutRepair` (GH-10 S3, which
+ * today copies `demo_squad` and `dozer_d9` without their `repair` block).
  */
 export function versusRoster(): readonly VersusRosterUnit[] {
   return (Object.values(units) as VersusRosterUnit[]).filter((u) => !VERSUS_HELD_UNITS.has(u.id)).map(withoutTend).map(withoutRepair);

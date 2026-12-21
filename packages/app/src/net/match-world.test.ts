@@ -522,6 +522,10 @@ describe('the ordered repair is closed in versus rooms (GH-10 S3, D9)', () => {
         expect(w.sim.unitTypes[t].repair, id).toBeNull();
         expect(w.sim.unitTypes[t].canRepair, id).toBe(true);
         expect(gate(w.sim, t, lavi, side), id).toBe(false);
+        // In-room control: the SHIPPED type, registered into this same room at the same spot, is accepted, so the refusal above is
+        // the strip's and not the map's or the room's.
+        const shipped = w.sim.addUnitType(units[id as 'demo_squad' | 'dozer_d9'] as unknown as UnitTypeJson);
+        expect(gate(w.sim, shipped, lavi, side), `${id} shipped, in the room`).toBe(true);
       }
     });
   }

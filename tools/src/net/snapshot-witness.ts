@@ -435,8 +435,8 @@ export function airOnlyWorld(): SnapWorld {
 /**
  * The repair world (GH-10 S2): two engineers ordered onto a stuck, gun-out hull, a rifle team shooting at the worker, the slowed hull
  * moved, the worker halted mid-step, and the job's three steps. The only world in which a `repair` order is accepted, and so the one in
- * which `repairTarget`, `repairBy`, `repairStep`, `repairTicks` and `repairLive` move (no versus room accepts the order: it is closed on
- * the wire until a versus probe). The world is the sim package's own (`repair-world.test-helper.ts`, which `REPAIR_WORLD_PIN` also runs).
+ * which `repairTarget`, `repairBy`, `repairStep`, `repairTicks` and `repairLive` move (no versus room accepts the order: it travels since S3,
+ * and every versus room drops it until a versus probe). The world is the sim package's own (`repair-world.test-helper.ts`, which `REPAIR_WORLD_PIN` also runs).
  */
 export function repairWorld(): SnapWorld {
   const w = simRepairWorld();
