@@ -92,6 +92,12 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 10, fingerprint 22373566: surrender and prisoners B1 (GH-2813, part of GH-18; the engine, switched off). It ADDED five `tuning.ts` exports
+// (SURRENDER_REACH_SQ, SURRENDER_RALLY_REACH_SQ, SURRENDER_QUIET_TICKS, PRISONER_GUARD_REACH_SQ, PRISONER_PROCESS_TICKS) and appended seven sim snapshot
+// rows (prisoner, rearSent, prisonerBy, prisonerGuard, lastHostileTick, surrenderExempt, surrenderLive), so, as at epochs 2 to 5, the snapshot schema
+// digest already refuses every older save and the epoch moves with it. No golden pin moved and none was added: the fold is behind `surrenderLive`, which
+// only `Sim.enableSurrender()` sets and nothing calls yet, so every world plays byte for byte as before. It takes the epoch after the one the last
+// promotion shipped (9); B2, which switches surrender on in the campaign, shares it if it lands before the next promotion.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 22373566 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

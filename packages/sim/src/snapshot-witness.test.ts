@@ -478,7 +478,12 @@ describe('snapshot format pin', () => {
     // Was 636250187. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the 1000-tick world's plain mixed group orders seat their infantry one row further back, so positions at tick 500
     // differ (the golden flat hash moves with them). With the constant put back to 1 the same run reads 636250187 again (watched), so the move is exactly the gap and no schema row.
     // 2028762725 is read off a fresh run.
-    expect(h >>> 0).toBe(2028762725);
+    // Was 2028762725. GH-18 B1 (surrender and prisoners, GH-2813) added seven `state` rows after `routed` (prisoner, rearSent,
+    // prisonerBy, prisonerGuard, lastHostileTick, surrenderExempt and the `surrenderLive` scalar), encoded even when surrender
+    // is off. With those seven rows cut from snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is
+    // exactly the new rows. 4122758642 is read off a fresh run. The golden hash did not move: nothing folds the block until
+    // `enableSurrender()`, and nothing calls it yet.
+    expect(h >>> 0).toBe(4122758642);
   });
 });
 
