@@ -13,7 +13,7 @@ import { cookieFor, OLD, seedMember, setFlag, T0, until, within } from './test-k
 import type { ClosedReason } from './protocol';
 
 const URL_ = `${TEST_ORIGIN}${QUEUE_PATH}`;
-const io: QueueIo = { refuse: (reason, cookie) => Response.json({ refused: reason, cookie }) };
+const io: QueueIo = { refuse: (reason, cookie, until) => Response.json({ refused: reason, cookie, until }) };
 
 function world(extra: Partial<Env> = {}) {
   const db = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
@@ -122,6 +122,55 @@ describe('the switch, the allow-list and the account age', () => {
   });
   it("a new account that is not a tester is told 'switch', not 'new': the reply never says a list exists", async () => {
     expect((await go('testers', { tester: false, createdAt: T0 - 1000 })).reason).toBe('switch');
+  });
+});
+
+describe("the day's public cap, read before the object (GH-2892)", () => {
+  const DAY = 86_400_000;
+  const MIDNIGHT = Date.UTC(2026, 11, 21);   // T0 is 2026-12-20 12:00 UTC
+  const spend = (db: D1Like, n: number, day = Math.floor(T0 / DAY)) => db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'all', ?1, ?2)").bind(day, n).run();
+  const go = async (n: number, o: { flag?: string; tester?: boolean; createdAt?: number; env?: Partial<Env>; day?: number } = {}) => {
+    const w = world(o.env);
+    const id = await seedMember(w.db, 1, { tester: o.tester ?? true, ...(o.createdAt === undefined ? {} : { createdAt: o.createdAt }) });
+    await setFlag(w.db, o.flag ?? 'testers');
+    await spend(w.db, n, o.day);
+    const res = await w.ask({ cookie: await cookieFor(w.db, id, T0) });
+    const body = res.headers.get('content-type')?.includes('json') === true ? ((await res.json()) as { refused: ClosedReason; until?: number }) : null;
+    return { w, body };
+  };
+  it('the 30th place spent: the next join is closed{cap} with the time the day resets, and no object is reached', async () => {
+    const { w, body } = await go(30);
+    expect(body).toMatchObject({ refused: 'cap', until: MIDNIGHT });
+    expect(w.seen).toHaveLength(0);
+  });
+  it('29 places spent: the join still reaches the object (the off-by-one)', async () => {
+    const { w, body } = await go(29);
+    expect(body).toBeNull();
+    expect(w.seen).toHaveLength(1);
+  });
+  it('yesterday\'s places do not count today', async () => {
+    const { body } = await go(30, { day: Math.floor(T0 / DAY) - 1 });
+    expect(body).toBeNull();
+  });
+  it('the cap is the one admitRoom enforces: ROOM_DAY_PUBLIC_CAP lowers it, and it never rises above the total', async () => {
+    expect((await go(5, { env: { ROOM_DAY_PUBLIC_CAP: '5' } })).body).toMatchObject({ refused: 'cap' });
+    expect((await go(4, { env: { ROOM_DAY_PUBLIC_CAP: '5' } })).body).toBeNull();
+    expect((await go(20, { env: { ROOM_DAY_CAP: '20', ROOM_DAY_PUBLIC_CAP: '99' } })).body).toMatchObject({ refused: 'cap' });
+  });
+  it("under 'testers' a non-tester with the day spent is closed{switch}, and so is one made 23 hours ago: never cap, never new", async () => {
+    expect((await go(30, { tester: false })).body).toMatchObject({ refused: 'switch' });
+    expect((await go(30, { tester: false, createdAt: T0 - 23 * 3_600_000 })).body).toMatchObject({ refused: 'switch' });
+    expect((await go(30, { tester: false, createdAt: T0 - 23 * 3_600_000 })).body?.until).toBeUndefined();
+  });
+  it('a tester made 23 hours ago is closed{new} even with the day spent', async () => {
+    expect((await go(30, { createdAt: T0 - 23 * 3_600_000 })).body).toMatchObject({ refused: 'new' });
+  });
+  it('the cap read adds no statement: a refused join and an admitted one cost the same 3 here, inside the 7', async () => {
+    const spent = await go(30);
+    const free = await go(0);
+    const cost = (w: { meter: Meter }) => w.meter.n;
+    expect(cost(spent.w)).toBe(cost(free.w));
+    expect(spent.w.meter.n).toBe(3);   // the session 1, the flag 1, eligibility 1 (no identity read: no pepper; no sliding refresh: not due)
   });
 });
 
