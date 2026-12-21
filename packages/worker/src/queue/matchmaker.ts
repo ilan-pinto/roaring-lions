@@ -521,7 +521,7 @@ export class Matchmaker {
     const drawn = seats[0].att.offer as Offered;
     const qa = seats[0].att.q as Queued;
     const offerId = randomHex(16);
-    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member], onCall: () => { wake.calls++; } });
+    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member], nets: [seats[0].att.head.netKey, seats[1].att.head.netKey], netsPrev: [seats[0].att.head.netPrev ?? seats[0].att.head.netKey, seats[1].att.head.netPrev ?? seats[1].att.head.netKey], onCall: () => { wake.calls++; } });
     // BOTH tokens are signed before either seat is told (S3): a signing failure then leaves nobody told, and the check below, which
     // reads the sockets again, is followed by synchronous sends only. The tickets were both signed with the room.
     let requeues: string[] = [];
@@ -543,7 +543,10 @@ export class Matchmaker {
       if (!res.ok) {
         // GH-2892: a count that could not be taken (D1 threw or timed out) FAILS CLOSED: no room, no place held, and both players are
         // requeued with their wait kept, as a mint that did not happen. A cap closes both with the day's reset; any other failure `unavailable`.
-        if (res.why === 'count') { for (const p of mine) if (p !== undefined && holds(p)) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } } else {
+        // GH-2910: a seat whose ADDRESS has had its public matches today is `daily` until the reset; the other is requeued, its wait kept.
+        const requeue = (p: Entry): void => { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); };
+        if (res.why === 'daily') { for (const [i, p] of mine.entries()) if (p !== undefined && holds(p)) { if (res.over[i] === true) this.closeWith(p, 'daily', nextMidnight(now)); else requeue(p); } } else
+        if (res.why === 'count') { for (const p of mine) if (p !== undefined && holds(p)) requeue(p); } else {
           for (const p of mine) if (p !== undefined && holds(p)) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
         }
       } else await this.giveBackAbandoned(now, wake);   // made and charged, but not both seats still hold it: nobody is told, so it never starts

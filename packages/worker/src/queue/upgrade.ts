@@ -24,7 +24,7 @@ import { lockKeysOf } from './lock-key';
 import { CASUAL_QUEUE_NAME } from './contract';
 import { encodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { netKeysOf } from './keys';
-import type { ClosedReason, ServerMsg } from './protocol';
+import { QUEUE_LIMITS, type ClosedReason, type ServerMsg } from './protocol';
 import { withTimeout } from './timeout';
 import { publicCapReached } from './public-place';
 import { DAY_MS, dayOf } from '../rate-day';
@@ -71,7 +71,7 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
   const slid: { cookie: string | null } = { cookie: null };
   let head: QueueHead;
   try {
-    const verdict = await withTimeout((async (): Promise<ClosedReason | { cap: number } | QueueHead> => {
+    const verdict = await withTimeout((async (): Promise<ClosedReason | { cap: number } | { daily: number } | QueueHead> => {
       const got = await resolveSession(req, ACCOUNTS, now);
       if (got === null) return 'signin';
       slid.cookie = got.setCookie;
@@ -80,7 +80,9 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
       // GH-2877: the member's lock keys, one read of the identity rows and one HMAC each (none, and no read, without the pepper), then
       // the eligibility statement reads the lock with them: 2 statements for the lock, inside the design's seven.
       const lockKeys = await lockKeysOf(ACCOUNTS, env.QUEUE_LOCK_PEPPER, got.session.memberId);
-      const who = await readEligibility(ACCOUNTS, got.session.memberId, lockKeys, now);
+      // GH-2910: the address's day keys first (two HMACs, no statement): the eligibility statement reads the address's public matches with them.
+      const nets = await netKeysOf(TICKET_SECRET, req.headers.get('cf-connecting-ip'), now);
+      const who = await readEligibility(ACCOUNTS, got.session.memberId, lockKeys, now, nets);
       if (who === null) return 'signin';
       // A non-tester under `testers` gets the closed queue's own answer, whatever the account's age: the reply says no list exists.
       // Under `open` the list gates no one (it is KEPT: set back to `testers` it gates again with no deploy).
@@ -90,13 +92,16 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
       // GH-2892: the day's public places are spent, so the object is never reached. AFTER the switch and the tester clause (a non-tester
       // learns nothing of the queue's day) and read in the eligibility statement, so it costs no statement.
       if (publicCapReached(env, who.places)) return { cap: (dayOf(now) + 1) * DAY_MS };
+      // GH-2910: this address has had its public matches today (read in the same statement).
+      if (who.netN >= QUEUE_LIMITS.publicPerNetDay) return { daily: (dayOf(now) + 1) * DAY_MS };
       return {
-        memberId: who.member.memberId, ...(await netKeysOf(TICKET_SECRET, req.headers.get('cf-connecting-ip'), now)),
+        memberId: who.member.memberId, ...nets,
         band: who.band, newcomer: who.newcomer, member: who.member, ...(lockKeys.length === 0 ? {} : { lockKeys }),
       };
     })(), D1_TIMEOUT_MS);
     if (typeof verdict === 'string') return io.refuse(verdict, slid.cookie);
     if ('cap' in verdict) return io.refuse('cap', slid.cookie, verdict.cap);
+    if ('daily' in verdict) return io.refuse('daily', slid.cookie, verdict.daily);
     head = verdict;
   } catch (e) {
     console.error('queue: the upgrade could not read the accounts database, join refused', errorSummary(e));

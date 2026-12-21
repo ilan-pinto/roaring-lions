@@ -240,6 +240,7 @@ Two BLOCKERS from the security review (section 11) change how the cap is charged
   on one address (`NEW_PER_IP` is 5) and the cooldown ladder running in parallel, that would empty the day in about half an hour.
 - **Per address as well as per member.** At most 6 public matches a day per `netKey` (the /64 for IPv6), not only per member.
   **Not built in GH-2892** (the lead's ruling, 21 Dec 2026): slice 2 counts per member only, and no stored row may pair an address key with a member hash; the per-address limit is a later slice.
+  **Built in GH-2910** (the lead's ruling of 21 Dec 2026, the fold-in): the per-address count lives in D1's `rate_day` (scope `queue-ip`, the day's keyed hash of the address, alone), bumped IN the public charge's statement, so it costs no statement, no object row and no mint a wake. It counts matches made, not started: a never-started room gives back its place but not its address counts.
 - **Public mints fail CLOSED.** `admitRoom` admits a room when the count times out, the database is missing or it throws. That is
   right for a friend room a person asks for behind `ROOM_LIMIT`. It is wrong for an object that mints for a queue of up to 500:
   the moment D1 is over its Free write quota is the moment the bumps throw. So the object's own daily count is the hard ceiling,
@@ -408,7 +409,7 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | A report from a public match | the chat-safety design's report path (`category: "report"`), keyed on the member's public id; built in slice 4 | the lead or an admin can lock an IDENTITY out of the queue (§7, slice 4) |
 | Lock or deletion during a wait | re-checked at each mint (§3.3) | a locked member's entry is closed `closed{locked}` at the next wake |
 | Messages per entry, over its whole life | object | 40 (the protocol needs about 4); then the socket is closed |
-| Public matches per address a day | object (`netKey`) | 6 (**not built in GH-2892**: a later slice, by the lead's ruling of 21 Dec 2026) |
+| Public matches per address a day | D1 `rate_day` `queue-ip` (`netKey`), in the public charge (GH-2910) | 6, matches made, not started |
 | Account age | game Worker | 24 hours (`closed{new}`) |
 
 **Not stored:** no address (only the daily keyed hash, in the entry for the wait and in the object's daily count), no continent,
