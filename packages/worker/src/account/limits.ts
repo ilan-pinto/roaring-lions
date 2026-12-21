@@ -2,7 +2,7 @@
  *  the day budgets live in the ACCOUNTS database's `rate_day`. No IP is stored: only `ipKey`, which keys an IPv6
  *  address on its /64 (`ipBudgetAddress`, in `rate-day.ts` since GH-2901). */
 import type { D1Like, Env, RateLimiter } from '../d1';
-import { bump, countToday, ipKey, ipSecret } from '../rate-day';
+import { bump, countToday, ipBudgetAddress, ipKey, ipSecret } from '../rate-day';
 import { NEW_ALL, NEW_PER_IP, OPS_ALL, OPS_PER_MEMBER, START_ALL, START_PER_IP } from './config';
 
 /** True when the request is over the per-minute limit. No limiter bound means not limited here; `handleAccount`
@@ -10,7 +10,7 @@ import { NEW_ALL, NEW_PER_IP, OPS_ALL, OPS_PER_MEMBER, START_ALL, START_PER_IP }
 export async function perMinute(req: Request, limiter: RateLimiter | undefined): Promise<boolean> {
   if (!limiter) return false;
   const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
-  const { success } = await limiter.limit({ key: ip });
+  const { success } = await limiter.limit({ key: ipBudgetAddress(ip) }); // the /64 of an IPv6 address (GH-2906)
   return !success;
 }
 
