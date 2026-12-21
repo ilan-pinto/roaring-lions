@@ -38,6 +38,10 @@ export const QUEUE_LIMITS = {
   /** Matches that STARTED before a member leaves the newcomer pool, and agreed wins that also end it. */
   newcomerStarted: 5,
   newcomerWins: 3,
+  /** Public matches a member, and an address (`netKey`, the /64 for IPv6), may be in a day (GH-2892, design section 6): one person, or five
+   *  fresh accounts on one line, cannot take the day's places. A room that never started is given back and does not count. */
+  publicPerDay: 6,
+  publicPerNetDay: 6,
   /** Mints in one wake. */
   mintsPerWake: 8,
   /** `/state` polls in one wake. Each is a Durable Object call, and DO calls count against Free's 50 internal subrequests: with

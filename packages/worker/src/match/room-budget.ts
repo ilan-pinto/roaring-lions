@@ -61,12 +61,15 @@ export interface RoomTicket { ip: string | null; total: boolean }
  * Two counts, the address's first (so one client cannot spend the day's places) then the day's total; a refused room counts
  * nothing at the total. The whole thing gives up after `ROOM_BUDGET_TIMEOUT_MS` and admits (a slow database never holds a create).
  */
-export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?: string): Promise<{ ok: boolean; ticket: RoomTicket }> {
+export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?: string, opts: { failClosed?: boolean } = {}): Promise<{ ok: boolean; ticket: RoomTicket; failed?: true }> {
   const none: RoomTicket = { ip: null, total: false };
   const db = env.ACCOUNTS;
-  if (db === undefined) return { ok: true, ticket: none };
+  // GH-2892 (casual queue design 3.4): `failClosed` is a PUBLIC mint's. An object that mints for a queue of up to 500 must not read "the
+  // count timed out" as "admit": the moment D1 is over its write quota is the moment the count throws. A refusal for that cause says so (`failed`).
+  const failing = { ok: false, ticket: none, failed: true } as const;
+  if (db === undefined) return opts.failClosed === true ? failing : { ok: true, ticket: none };
   const { cap, publicCap, ipCap } = roomCaps(env);
-  const work = (async (): Promise<{ ok: boolean; ticket: RoomTicket }> => {
+  const work = (async (): Promise<{ ok: boolean; ticket: RoomTicket; failed?: true }> => {
     let held: string | null = null;
     const secret = ipSecret(env);
     if (secret !== null && ip !== undefined && ip !== '') {
@@ -80,19 +83,19 @@ export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?
       // GH-2457: the address was counted and the total threw. Give the address back (best effort), then admit fail-open holding nothing.
       console.error('room budget: total count failed, room admitted', errorSummary(e));
       if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now).catch((g: unknown) => console.error('room budget: address give-back failed', errorSummary(g)));
-      return { ok: true, ticket: none };
+      return opts.failClosed === true ? failing : { ok: true, ticket: none };
     }
     if (counted) return { ok: true, ticket: { ip: held, total: true } };
     if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now);
     return { ok: false, ticket: none };
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<{ ok: boolean; ticket: RoomTicket }>((resolve) => { timer = setTimeout(() => { console.error('room budget: count timed out, room admitted'); resolve({ ok: true, ticket: none }); }, ROOM_BUDGET_TIMEOUT_MS); });
+  const timeout = new Promise<{ ok: boolean; ticket: RoomTicket; failed?: true }>((resolve) => { timer = setTimeout(() => { console.error(`room budget: count timed out, room ${opts.failClosed === true ? 'refused' : 'admitted'}`); resolve(opts.failClosed === true ? failing : { ok: true, ticket: none }); }, ROOM_BUDGET_TIMEOUT_MS); });
   try {
     return await Promise.race([work, timeout]);
   } catch (e) {
-    console.error('room budget: count failed, room admitted', errorSummary(e));
-    return { ok: true, ticket: none };
+    console.error(`room budget: count failed, room ${opts.failClosed === true ? 'refused' : 'admitted'}`, errorSummary(e));
+    return opts.failClosed === true ? failing : { ok: true, ticket: none };
   } finally {
     clearTimeout(timer);
   }

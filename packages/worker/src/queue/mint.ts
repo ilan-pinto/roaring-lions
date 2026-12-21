@@ -4,8 +4,10 @@
  * Order, and why:
  *  1. ONE `rooms/all` bump through `admitRoom(env, 'public', now)`, with NO address argument: the per-address counter is a friend
  *     room's, and a queue's two players are not one address. A refusal is the day's cap.
- *     TODO(GH-687 slice 2): `admitRoom` fails OPEN (a timeout, a missing database or an error admits). Public mints must fail CLOSED
- *     and charge at the START, not here; slice 2 owns that check and the object's own daily count. Slice 1 does not build it.
+ *     GH-2892 (slice 2): the bump is the CHARGE, taken at the start (one guarded statement) and given back when the room is never made or
+ *     never starts (`public-place.ts`; the object's refund at the room's end). A PUBLIC mint FAILS CLOSED: `admitRoom`'s `failClosed`
+ *     option makes a missing database, a throw and a timeout a REFUSAL (`why: 'count'`, which the object answers by requeuing both players),
+ *     never `admitRoom`'s fail-open admission, which is right only for a friend room a person asked for. No room is made and nothing is held.
  *  2. `mintCode()`, `mintInst()` and a random `offerId`; each seat's `player` is a FRESH random value, never the member id.
  *  3. POST `CREATE_PUBLIC_PATH` to the room's stub (`roomsOf`, so the `ROOMS_NEW` rollback moves public rooms too):
  *     201 made; 409 with the SAME `offerId` is this offer's room already made (a retry after a lost answer) and is success; any
@@ -45,15 +47,15 @@ export interface MintInput {
 
 export type MintResult =
   | { ok: true; code: string; inst: string; offerId: string; tickets: [string, string] }
-  | { ok: false; why: 'cap' | 'unavailable' };
+  | { ok: false; why: 'cap' | 'unavailable' | 'count' };
 
 export async function mintRoom(env: Env, now: number, input: MintInput): Promise<MintResult> {
   const secret = env.TICKET_SECRET;
   const rooms = roomsOf(env);
   if (!secret || !rooms) return { ok: false, why: 'unavailable' };
-  // TODO(GH-687 slice 2): fail CLOSED here, and count the place at the start (see the header).
   input.onCall?.();
-  const counted = await admitRoom(env, 'public', now);
+  const counted = await admitRoom(env, 'public', now, undefined, { failClosed: true });
+  if (counted.failed === true) return { ok: false, why: 'count' };
   if (!counted.ok) return { ok: false, why: 'cap' };
 
   const inst = mintInst();
