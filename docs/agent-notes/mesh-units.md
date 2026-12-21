@@ -1262,3 +1262,22 @@ the CURRENT motion pass on yahalom would also bring yah_b to his own sculpted gr
 (`launcher_clearance.test.ts`, ruled 0). Those are the lead's to rule with the GH-1573 rebuild of yahalom; GH-2800 does not take them. Pre-kit encode 1,529,300 B, with the kit 1,606,140 B (the same +76,840 B as before).
 Back gear: only the carrier's FRONT plate is under the ground, mid-fall (-8.1 / -7.3 mm); the rifle and
 suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck` (the forward fall puts the carbine under the body). Against the old backward fall the weapon sits 10-39 mm DEEPER, on the corpse too (suppressor -152.6/-154.7 -> -163.1/-186.1, weapon_light -13/-19 -> -40/-58), hidden under the body. The GH-2694 pelvis hover now comes with every Yahalom death, not half: the corpse rests about 0.29 m up, propped on the carbine. Both teams that die forward (yahalom_squad, demo_squad) share one capture, so every corpse of either matches; a second forward capture is the way to restore variety. inf_squad's radio-kit burials (GH-2658) are the next follow-up.
+
+## Militia Cell base gear (GH-2799, 21 Dec 2026, Route B, 0 Meshy credits)
+
+Same method as the Sarim Rifles gear above, on `militia_cell`'s own binding:
+
+    python3 tools/units/militia_cell_gear.py      # numpy + Pillow; writes the pre-motion art/meshes/militia_cell.glb from `git show 13f667ff:`
+    pnpm motion:meshes -- --id=militia_cell --base=13f667ff+militia-gear
+    pnpm gait:meshes -- --id=militia_cell
+    pnpm encode:meshes
+    blender -b -P tools/units/save_militia_cell_blend.py ; blender -b -P tools/render_unit_portraits.py -- --only=militia_cell
+
+- The carrier is recoloured to `ramps.dust[5]` (#806032, faded dust-brown) at its own luminance, with two pouches' worth of the sibling's painted rig and a strap; the sling
+  is `ramps.dust[5]` too. `dust[4]` (#96703C) was tried first and failed `mesh_fragments.test.ts` G2 (5-triangle pieces on `mil0_spine`, Lab 56/10/38, 6.7 from the KDF claw literal
+  (54, 16, 40)): the carrier tone must stay more than 10 deltaE from the claw literals.
+- The militia's CORPSE (`death_root`, 554 triangles a man) samples 75,643 texels of the carrier's footprint (the sibling's file shares 0 such texels with a corpse). Those texels
+  are not another part's, so the ownership mask treats them by a looser texel test (`CARRIER_CORPSE_SAT`, `CARRIER_CORPSE_DARK`) instead of excluding them (excluding them left 40% of the
+  living carrier unpainted) or forcing them (the dead man's non-carrier texels would move). The post-condition now covers `others | keep_corpse`.
+- **The "33 triangles a man" in the GH-2690 notes is a log artefact** (`nt // 9`). A sling is 100 triangles a man (sarim_rifles 300 for 3 men, militia_cell 200 for 2; 200 vertices a man).
+- `wreck` scale-hides the rifle with the living men, so the sling reads nothing there: `BACK_GEAR['militia_cell.glb'].undrawnIn = ['wreck']`. `down` keeps the dropped rifle and the sling at or above the ground. No debt line.

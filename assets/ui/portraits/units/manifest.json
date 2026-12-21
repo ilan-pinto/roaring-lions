@@ -271,13 +271,13 @@
     "militia_cell": {
       "file": "militia_cell.png",
       "extent": [
-        114,
+        84,
         174
       ],
       "lead": {
         "file": "lead/militia_cell.png",
         "extent": [
-          83,
+          72,
           174
         ]
       }
