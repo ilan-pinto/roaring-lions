@@ -50,7 +50,7 @@ describe('FeedbackSession.report (GH-2911)', () => {
     // The WHOLE meta, not a subset: an added key of any kind turns this red.
     expect(await metaOf(fetch)).toEqual({
       v: 1,
-      t: 5,
+      t: 0, // `now` is 5 ms: floored to the minute
       source: 'match',
       category: 'report',
       text: 'hid units under the ridge',
@@ -105,6 +105,17 @@ describe('a report\'s request and answers (review N1, N3)', () => {
 });
 
 describe('buildReport (GH-2911)', () => {
+  it('floors a report\'s t to the minute; a form note\'s t stays exact', async () => {
+    // 1,766,000,123,456 ms is minute 29,433,335 and 23,456 ms: the minute starts at 29,433,335 x 60,000 = 1,766,000,100,000.
+    expect(buildReport({ publicId: 'K7Q2M4XA', reason: 'other', note: '' }, '0.122.0', 1_766_000_123_456)?.t).toBe(1_766_000_100_000);
+    expect(buildReport({ publicId: 'K7Q2M4XA', reason: 'other', note: '' }, '0.122.0', 1_766_000_100_000)?.t).toBe(1_766_000_100_000);
+    expect(buildReport({ publicId: 'K7Q2M4XA', reason: 'other', note: '' }, '0.122.0', 1_766_000_159_999)?.t).toBe(1_766_000_100_000);
+    const formFetch = created();
+    const context = { renderer: 'three', viewport: [1, 1], dpr: 1, locale: 'en', ua: '', route: '/', settings: { uiScale: 'auto', textSize: 1, motion: 'system', colorVision: 'default' }, errors: [] } as never;
+    await createFeedbackSession(deps(formFetch, { now: () => 1_766_000_123_456 })).send({ source: 'pause', category: 'idea', text: 'x', where: { context } });
+    expect((await metaOf(formFetch) as { t: number }).t).toBe(1_766_000_123_456);
+  });
+
   it('(c) the reasons are the server\'s fixed list, and the note cap is the server\'s', () => {
     expect([...REPORT_REASONS]).toEqual(['cheating', 'abuse', 'other']);
     expect([...REPORT_REASONS]).toEqual(schema.properties.report.properties.reason.enum);

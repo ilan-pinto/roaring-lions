@@ -1943,6 +1943,17 @@ body[data-outcome-beat] .rl-aar {
   color: var(--ink-mute);
   font: var(--t-s) / 1.5 var(--font-body);
 }
+/* GH-2911: the Report dialog's body is a column spaced as the feedback form's (`.rl-feedback__form`), so the note's
+   label (`.rl-feedback__label`, whose negative bottom margin assumes that gap) sits above its box, not under it, and the
+   reasons stand clear of the lead line. Scoped to the dialog: the feedback form is untouched. */
+.rl-report-dialog__panel > .rl-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.rl-report-dialog__panel > .rl-panel__body > p:not(.rl-feedback__label) {
+  margin: 0;
+}
 /* GH-2911: the Report dialog's reasons (`ui/report-dialog.ts`): a fieldset with no browser frame, as the other
    fieldsets here, its legend the feedback form's label and its three radios a column. */
 fieldset.rl-report-dialog__reasons {

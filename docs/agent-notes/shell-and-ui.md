@@ -867,6 +867,7 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
     hand-over); the other seat's public id rides on `SeatLabel.publicId` through the lobby's hand-over; `net/report-target.ts`'s
     `reportTargetOf` is the one predicate, and `Connected.reportTarget` is absent in a friend room, against the computer and in the campaign.
     The body is `feedback/report.ts`'s alone (`FeedbackSession.report`, never `send`): no player, session or tester id, no commit, no context,
+    and `t` floored to the minute (`REPORT_T_STEP_MS`, the manager's privacy ruling; a form note's `t` stays exact),
     and `report.test.ts` pins the WHOLE meta. Same client and gate as feedback (`feedbackSends`), but sent with `credentials: 'omit'`, and a
     report's 403 is a refusal and its 410 never calls `markClosed()` (`ClientDeps.report`), so a report cannot hide the feedback form. A
     send outlives the dialog (the match's end closes it) and is aborted only by the screen's `req.signal`. `reportOfferOf` and
