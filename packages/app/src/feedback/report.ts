@@ -9,6 +9,7 @@
  * session id), so a report never goes through it: it builds its own meta here and is handed to the same client (`sendFeedback`), so the
  * gate (`feedbackSends`: no request from dev, tests or CI), the deadline, the kill switch and the 429 reading are the feedback form's.
  */
+import type { Seat } from '@lions/net';
 import { BUILD_PATTERN } from '@lions/data/telemetry';
 import { sendFeedback, type ClientDeps, type SendResult } from './client';
 import { TEXT_MAX, clip, multiLine } from './meta';
@@ -24,6 +25,28 @@ export const PUBLIC_ID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 export const isReportReason = (r: unknown): r is ReportReason => (REPORT_REASONS as readonly unknown[]).includes(r);
 export const isPublicId = (id: unknown): id is string => typeof id === 'string' && PUBLIC_ID_PATTERN.test(id);
 
+/** GH-2249 (the chat-safety design's §3.4, D6 v1): a report opened from the chat carries the reporter's own copy of the room's last lines.
+ *  The server's caps (`feedback-meta.ts`): at most `REPORT_LINES_MAX` lines of 1 to `REPORT_LINE_MAX` code points, no control, separator
+ *  or bidi control character (`REPORT_LINE_BAD`), and the whole `report` part at most `REPORT_MAX_BYTES` serialised. */
+export const REPORT_LINES_MAX = 10;
+export const REPORT_LINE_MAX = 280;
+export const REPORT_MAX_BYTES = 9 * 1024;
+/** What the server refuses in a line (`feedback-meta.ts`'s `REPORT_LINE_BAD`), the relay's own rule; the room already removed them from
+ *  every line it relayed, so this only cleans a line that did not come through it. */
+const REPORT_LINE_BAD = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u2028\u2029]+/gu;
+
+/** One line the inbox recorded: who said it, by seat, and what arrived. */
+export interface RecordedLine {
+  seat: Seat;
+  text: string;
+}
+
+/** One line as a report carries it: the reported seat's or the reporter's. */
+export interface ReportLine {
+  by: 'reported' | 'reporter';
+  text: string;
+}
+
 /** The whole `meta` of a report: these keys and no other. */
 export interface ReportMeta {
   v: 1;
@@ -32,7 +55,7 @@ export interface ReportMeta {
   category: 'report';
   text: string;
   build: string;
-  report: { reported_public_id: string; reason: ReportReason };
+  report: { reported_public_id: string; reason: ReportReason; lines?: ReportLine[] };
   context: Record<string, never>;
 }
 
@@ -42,6 +65,46 @@ export interface ReportInput {
   reason: ReportReason;
   /** The reporter's optional note; '' for none. */
   note: string;
+  /** GH-2249: the lines a report from the chat carries, already fitted (`fitReportLines`); absent or empty for none. */
+  lines?: readonly ReportLine[];
+}
+
+/** One recorded line as the server takes it: control, separator and bidi control characters become a space, the ends are trimmed, and
+ *  it is cut to `REPORT_LINE_MAX` code points. Null when nothing is left. */
+export function reportLineOf(l: RecordedLine, reportedSeat: Seat): ReportLine | null {
+  const text = clip(l.text.replace(REPORT_LINE_BAD, ' ').trim(), REPORT_LINE_MAX);
+  return text === '' ? null : { by: l.seat === reportedSeat ? 'reported' : 'reporter', text };
+}
+
+const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
+
+/** One line of a report from the chat: as it is sent, and how the dialog may show it to the reporter (null: their own filter hid it). */
+export interface FittedLine {
+  line: ReportLine;
+  shown: string | null;
+}
+
+/**
+ * The newest recorded lines that fit the server's caps, as a report carries them, each with how the reporter may be shown it, and how many
+ * usable lines were left out for size (the oldest go first). `shown` is the inbox snapshot's, index for index with `recorded`. Measured
+ * against the largest `report` part a reason and an id can make, so the answer does not depend on the reason the player picks next and
+ * the dialog can say so before they send.
+ */
+export function fitReportLines(
+  recorded: readonly RecordedLine[],
+  reportedSeat: Seat,
+  shown: readonly (string | null)[] = [],
+): { lines: FittedLine[]; dropped: number } {
+  const usable = recorded
+    .map((l, i) => ({ line: reportLineOf(l, reportedSeat), shown: shown[i] ?? null }))
+    .slice(-REPORT_LINES_MAX)
+    .filter((z): z is FittedLine => z.line !== null);
+  const longestReason = REPORT_REASONS.reduce((a, r) => (r.length > a.length ? r : a), '');
+  const bytes = (n: number): number =>
+    utf8Bytes(JSON.stringify({ reported_public_id: 'ZZZZZZZZ', reason: longestReason, lines: usable.slice(usable.length - n).map((z) => z.line) }));
+  let keep = usable.length;
+  while (keep > 0 && bytes(keep) > REPORT_MAX_BYTES) keep -= 1;
+  return { lines: usable.slice(usable.length - keep), dropped: usable.length - keep };
 }
 
 /** The report's meta, or null when the public id or the reason is not one the server takes (nothing is then sent). */
@@ -54,7 +117,7 @@ export function buildReport(i: ReportInput, build: string, now: number): ReportM
     category: 'report',
     text: clip(multiLine(i.note).trim(), REPORT_NOTE_MAX),
     build,
-    report: { reported_public_id: i.publicId, reason: i.reason },
+    report: { reported_public_id: i.publicId, reason: i.reason, ...(i.lines !== undefined && i.lines.length > 0 ? { lines: i.lines.map((l) => ({ by: l.by, text: l.text })) } : {}) },
     context: {},
   };
 }

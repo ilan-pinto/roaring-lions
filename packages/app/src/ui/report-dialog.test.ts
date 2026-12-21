@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SendResult } from '../feedback/client';
 import { closeOpenDialog, isDialogOpen } from './confirm';
 import { reportDialog, reportResultLine } from './report-dialog';
+import { t } from '../i18n/t';
 
 afterEach(() => {
   closeOpenDialog();
@@ -160,5 +161,73 @@ describe('reportDialog (GH-2911)', () => {
     } finally {
       window.removeEventListener('keydown', game);
     }
+  });
+});
+
+// GH-2249: the chat's Report opens this one dialog with the lines it carries; a stored report mutes the reported seat.
+describe('reportDialog with chat lines (GH-2249)', () => {
+  const sends = (): HTMLDetailsElement | null => document.querySelector<HTMLDetailsElement>('.rl-report-dialog__sends');
+  const items = (): string[] => [...document.querySelectorAll('.rl-report-dialog__lines li')].map((li) => li.textContent ?? '');
+
+  it('with no lines (the pause menu, the end panel) there is no "What is sent" at all', () => {
+    reportDialog(document.body, { name: 'Bo', send: sender() });
+    expect(sends()).toBeNull();
+    reportDialog(document.body, { name: 'Bo', send: sender(), lines: { preview: [], dropped: 0 } });
+    expect(sends()).toBeNull();
+  });
+
+  it('lists the lines as player text, whose each is, a hidden one as hidden, and says how many older ones were left out', () => {
+    reportDialog(document.body, {
+      name: '<i>Bo</i>',
+      ownName: 'Me',
+      lines: { preview: [{ by: 'reported', shown: '<b>rude</b>' }, { by: 'reporter', shown: 'stop' }, { by: 'reported', shown: null }], dropped: 2 },
+      send: sender(),
+    });
+    expect(sends()?.open).toBe(false);
+    expect(sends()?.querySelector('summary')?.textContent).toBe(t('report.sends.summary', { n: 3 }));
+    expect(items()).toEqual([
+      t('net.chat.line', { name: '<i>Bo</i>', text: '<b>rude</b>' }),
+      t('net.chat.line', { name: 'Me', text: 'stop' }),
+      t('report.line.hidden', { name: '<i>Bo</i>' }),
+    ]);
+    expect(document.querySelector('.rl-report-dialog__lines b, .rl-report-dialog__lines i')).toBeNull();
+    expect(sends()?.textContent).toContain(t('report.sends.trimmed', { n: 2 }));
+    expect(sends()?.textContent).toContain(t('report.sends.body'));
+  });
+
+  it('says nothing of trimming when nothing was left out', () => {
+    reportDialog(document.body, { name: 'Bo', lines: { preview: [{ by: 'reported', shown: 'x' }], dropped: 0 }, send: sender() });
+    expect(sends()?.textContent).not.toContain(t('report.sends.trimmed', { n: 0 }));
+    expect(sends()?.querySelectorAll('p').length).toBe(1);
+  });
+
+  it('a report the server stored mutes once (onSent); a dry run, a closed switch, a refusal and a failure do not', async () => {
+    for (const r of [{ kind: 'dry-run' }, { kind: 'closed' }, { kind: 'busy' }, { kind: 'failed', status: 400 }, { kind: 'failed', status: null }] as SendResult[]) {
+      const onSent = vi.fn();
+      reportDialog(document.body, { name: 'Bo', send: sender(r), onSent });
+      pick('abuse');
+      sendBtn().click();
+      await flush();
+      expect(onSent, r.kind).not.toHaveBeenCalled();
+      closeOpenDialog();
+    }
+    const onSent = vi.fn();
+    reportDialog(document.body, { name: 'Bo', send: sender(), onSent });
+    pick('abuse');
+    sendBtn().click();
+    await flush();
+    expect(onSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('the mute holds when the dialog was closed before the answer came (the match ended over it)', async () => {
+    let answer: (r: SendResult) => void = () => undefined;
+    const onSent = vi.fn();
+    reportDialog(document.body, { name: 'Bo', send: () => new Promise<SendResult>((res) => { answer = res; }), onSent });
+    pick('abuse');
+    sendBtn().click();
+    closeOpenDialog();
+    answer({ kind: 'sent', ref: 'FB-0002' });
+    await flush();
+    expect(onSent).toHaveBeenCalledTimes(1);
   });
 });
