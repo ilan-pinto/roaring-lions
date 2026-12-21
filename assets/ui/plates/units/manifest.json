@@ -14,7 +14,8 @@
         924,
         510
       ],
-      "glb_sha256": "a77cc7473a53401c288275226332986e80823f4059758c9161e8b15a1f68d90e"
+      "glb_sha256": "a77cc7473a53401c288275226332986e80823f4059758c9161e8b15a1f68d90e",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "apc_kipod": {
       "file": "apc_kipod.jpg",
@@ -24,7 +25,8 @@
         948,
         580
       ],
-      "glb_sha256": "892188f1992b2f057b8cedb836b6f6796443fcd8010fbd7e51576cfa70f6e652"
+      "glb_sha256": "892188f1992b2f057b8cedb836b6f6796443fcd8010fbd7e51576cfa70f6e652",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "at_team": {
       "file": "at_team.jpg",
@@ -34,7 +36,8 @@
         245,
         229
       ],
-      "glb_sha256": "39e9cd80e94e08fbbc1dac80a62ad9ac24587a65ace9eced0d013106af67ff0c"
+      "glb_sha256": "39e9cd80e94e08fbbc1dac80a62ad9ac24587a65ace9eced0d013106af67ff0c",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "attack_drone": {
       "file": "attack_drone.jpg",
@@ -44,7 +47,8 @@
         221,
         208
       ],
-      "glb_sha256": "308af3dcfb68a88906069cea511e9e9c63135e26632d4bce01b5941870d7ad95"
+      "glb_sha256": "308af3dcfb68a88906069cea511e9e9c63135e26632d4bce01b5941870d7ad95",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "breach_team": {
       "file": "breach_team.jpg",
@@ -53,7 +57,8 @@
       "extent": [
         175,
         210
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "demo_squad": {
       "file": "demo_squad.jpg",
@@ -63,7 +68,8 @@
         252,
         216
       ],
-      "glb_sha256": "007f17cb880e481500ed7d6b709f2e8e323f948616b8a1c05a3f926579e93c9d"
+      "glb_sha256": "007f17cb880e481500ed7d6b709f2e8e323f948616b8a1c05a3f926579e93c9d",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "dozer_d9": {
       "file": "dozer_d9.jpg",
@@ -72,7 +78,8 @@
       "extent": [
         884,
         527
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "heli_peten": {
       "file": "heli_peten.jpg",
@@ -82,7 +89,8 @@
         1116,
         742
       ],
-      "glb_sha256": "5ec08a2949d4909a105f7d63874a36d219a4b9e973d086a345065dbcb9575bb9"
+      "glb_sha256": "5ec08a2949d4909a105f7d63874a36d219a4b9e973d086a345065dbcb9575bb9",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "ifv_namer": {
       "file": "ifv_namer.jpg",
@@ -92,7 +100,8 @@
         963,
         657
       ],
-      "glb_sha256": "016b314de339bda7234b6cb747ade8b1db4d5fd131fbcf450e06540905f247a9"
+      "glb_sha256": "016b314de339bda7234b6cb747ade8b1db4d5fd131fbcf450e06540905f247a9",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "inf_squad": {
       "file": "inf_squad.jpg",
@@ -102,7 +111,8 @@
         301,
         237
       ],
-      "glb_sha256": "4024e1417abe23d8a15adb8bcbc474dd0b4461a7decd99649c35448410445d4a"
+      "glb_sha256": "4024e1417abe23d8a15adb8bcbc474dd0b4461a7decd99649c35448410445d4a",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "jeep_shoded": {
       "file": "jeep_shoded.jpg",
@@ -112,7 +122,8 @@
         505,
         353
       ],
-      "glb_sha256": "e15972f32b842d845d229a906ed73138f8867709689a8eda8baed19ed401de72"
+      "glb_sha256": "e15972f32b842d845d229a906ed73138f8867709689a8eda8baed19ed401de72",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "mbt_lavi": {
       "file": "mbt_lavi.jpg",
@@ -122,7 +133,8 @@
         861,
         539
       ],
-      "glb_sha256": "8083617af883445c4a65c172d2d5feff9534991dc2f40aeabd90eafdd36d64b9"
+      "glb_sha256": "8083617af883445c4a65c172d2d5feff9534991dc2f40aeabd90eafdd36d64b9",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "mortar_team": {
       "file": "mortar_team.jpg",
@@ -132,7 +144,8 @@
         249,
         150
       ],
-      "glb_sha256": "00a613a5ba81a7dbe708a04d2b66c1d42fefd812a91458c2245d24f080338639"
+      "glb_sha256": "00a613a5ba81a7dbe708a04d2b66c1d42fefd812a91458c2245d24f080338639",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "recon_drone": {
       "file": "recon_drone.jpg",
@@ -142,7 +155,8 @@
         229,
         187
       ],
-      "glb_sha256": "13bb5bdbd3e2de356fe7ae797ef6f98436e5c5c88d69f2d0745ef186a6a5dc23"
+      "glb_sha256": "13bb5bdbd3e2de356fe7ae797ef6f98436e5c5c88d69f2d0745ef186a6a5dc23",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "scout_shachaf": {
       "file": "scout_shachaf.jpg",
@@ -152,7 +166,8 @@
         510,
         408
       ],
-      "glb_sha256": "9930880e9a6316d20e66608c3e1b1252aee73af2d3b30d7fa52847b0a1746394"
+      "glb_sha256": "9930880e9a6316d20e66608c3e1b1252aee73af2d3b30d7fa52847b0a1746394",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "sniper_team": {
       "file": "sniper_team.jpg",
@@ -161,7 +176,8 @@
       "extent": [
         195,
         169
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "yahalom_squad": {
       "file": "yahalom_squad.jpg",
@@ -171,7 +187,8 @@
         294,
         189
       ],
-      "glb_sha256": "f160662b385c97730f67928174bea4b55469219d77bb2a675fb8eb0d4901fc07"
+      "glb_sha256": "f160662b385c97730f67928174bea4b55469219d77bb2a675fb8eb0d4901fc07",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "heli_peten_gunship": {
       "file": "heli_peten_gunship.jpg",
@@ -180,7 +197,8 @@
       "extent": [
         549,
         389
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "recon_zikit": {
       "file": "recon_zikit.jpg",
@@ -189,7 +207,8 @@
       "extent": [
         260,
         247
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "heli_yanshuf": {
       "file": "heli_yanshuf.jpg",
@@ -198,7 +217,8 @@
       "extent": [
         570,
         441
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "air_medevac_heli": {
       "file": "air_medevac_heli.jpg",
@@ -207,7 +227,8 @@
       "extent": [
         620,
         449
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "inf_medic_squad": {
       "file": "inf_medic_squad.jpg",
@@ -216,7 +237,8 @@
       "extent": [
         184,
         263
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "veh_ambulance": {
       "file": "veh_ambulance.jpg",
@@ -225,7 +247,8 @@
       "extent": [
         1030,
         717
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "ugv_recon_dog": {
       "file": "ugv_recon_dog.jpg",
@@ -234,7 +257,8 @@
       "extent": [
         168,
         118
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "inf_grenadier": {
       "file": "inf_grenadier.jpg",
@@ -244,7 +268,8 @@
         304,
         242
       ],
-      "glb_sha256": "2e07cd10a1a823b33ff7066fefd47d7cda0aa6006a4aa35326e8462a44c8dc3f"
+      "glb_sha256": "2e07cd10a1a823b33ff7066fefd47d7cda0aa6006a4aa35326e8462a44c8dc3f",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "at_nlos_team": {
       "file": "at_nlos_team.jpg",
@@ -253,7 +278,8 @@
       "extent": [
         339,
         269
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "mbt_lavi_camo": {
       "file": "mbt_lavi_camo.jpg",
@@ -263,7 +289,8 @@
         865,
         542
       ],
-      "glb_sha256": "b13f49f812a177ab4c7f95eebe3dc60ebcd6bdcedbe2212c3ef6097de555e8cd"
+      "glb_sha256": "b13f49f812a177ab4c7f95eebe3dc60ebcd6bdcedbe2212c3ef6097de555e8cd",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "spg_long_range": {
       "file": "spg_long_range.jpg",
@@ -272,7 +299,8 @@
       "extent": [
         1057,
         502
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "spg_cluster": {
       "file": "spg_cluster.jpg",
@@ -281,7 +309,8 @@
       "extent": [
         1105,
         532
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "aa_remetz": {
       "file": "aa_remetz.jpg",
@@ -290,7 +319,8 @@
       "extent": [
         855,
         702
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "demo_tzav": {
       "file": "demo_tzav.jpg",
@@ -299,7 +329,8 @@
       "extent": [
         941,
         655
-      ]
+      ],
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     }
   }
 }
