@@ -615,3 +615,44 @@ describe('the casual queue switch and the identity lock (GH-2877)', () => {
     expect((await bare.dbOne<{ n: number }>('SELECT COUNT(*) AS n FROM queue_lock')).n).toBe(0);
   });
 });
+
+describe('the queue tester control (GH-2892)', () => {
+  it('adds the member from the card, shows the state, and removes them; each write carries the admin header and lands in the journal', async () => {
+    const t = await boot();
+    await t.openCard();
+    expect(t.$('tester').hidden).toBe(false);
+    expect(t.$('tester-state').textContent).toContain('Not on the queue tester list');
+    expect(t.$('tester-add').disabled).toBe(true);
+    expect(t.$('tester-remove').disabled).toBe(true);
+    t.type('tester-why', 'a friend of the lead');
+    expect(t.$('tester-add').disabled).toBe(false);
+    expect(t.$('tester-remove').disabled, 'a non-tester cannot be removed').toBe(true);
+    t.click(t.$('tester-add'));
+    await t.waitFor(() => t.$('tester-state').textContent?.startsWith('On the queue tester list') === true, 'added');
+    const post = t.sent.find((s) => s.path === '/stats/api/members/K7Q2ABCD/tester')!;
+    expect(post.body).toEqual({ action: 'add', reason: 'a friend of the lead' });
+    expect(post.headers['x-rl-admin']).toBe('1');
+    expect(await t.dbOne("SELECT member_id, added_by FROM queue_tester")).toEqual({ member_id: 'm1', added_by: 'adm' });
+    expect((await t.dbOne<{ n: number }>("SELECT COUNT(*) AS n FROM admin_action WHERE action = 'tester' AND mode = 'add'")).n).toBe(1);
+    expect(t.$('tester-add').disabled, 'a tester cannot be added twice').toBe(true);
+    t.type('tester-why', 'the round is over');
+    t.click(t.$('tester-remove'));
+    await t.waitFor(() => t.$('tester-state').textContent?.startsWith('Not on the queue tester list') === true, 'removed');
+    expect((await t.dbOne<{ n: number }>('SELECT COUNT(*) AS n FROM queue_tester')).n).toBe(0);
+  });
+
+  it('a short reason, a read-only browser or closed admin writes cannot send', async () => {
+    const t = await boot();
+    await t.openCard();
+    t.type('tester-why', 'short');
+    expect(t.$('tester-add').disabled).toBe(true);
+    const player = await boot({ game: 'player' });
+    await player.openCard();
+    player.type('tester-why', 'a friend of the lead');
+    expect(player.$('tester-add').disabled).toBe(true);
+    const closed = await boot({ open: false });
+    await closed.openCard();
+    closed.type('tester-why', 'a friend of the lead');
+    expect(closed.$('tester-add').disabled).toBe(true);
+  });
+});

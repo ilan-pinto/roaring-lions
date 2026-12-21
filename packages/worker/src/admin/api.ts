@@ -15,6 +15,7 @@ import { coinsRoute } from './coins';
 import { creditsRoute } from './credits';
 import { casualRoute } from './casual';
 import { lockRoute } from './queue-lock';
+import { testerRoute } from './queue-tester';
 import { CASUAL_VALUES, casualMode, openHonoured } from '../queue/casual-mode';
 import { BrigadeUnreadable, readBrigade } from '../account/credit';
 import { seedPreview } from '../account/credit-migrate';
@@ -220,6 +221,8 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     .prepare(`SELECT at, mode, after, reason FROM admin_action WHERE member_id = ?1 AND action = 'lock' ORDER BY id DESC LIMIT 1`)
     .bind(m.id)
     .first<{ at: number; mode: string; after: number | null; reason: string | null }>();
+  // GH-2892: the queue tester allow-list, from the table itself (the journal is the history; this is the state).
+  const tester = await db.prepare('SELECT added_at FROM queue_tester WHERE member_id = ?1').bind(m.id).first<{ added_at: number }>();
   const queueLock = lastLock === null ? null : { locked: lastLock.mode === 'lock' && (lastLock.after ?? 0) > now, until: lastLock.mode === 'lock' ? lastLock.after : null, at: lastLock.at, kind: lastLock.mode, reason: lastLock.reason };
   // D14.2: every card opened is logged. A view from a browser with no admin game session is logged with no admin.
   const viewer = await logView(req, db, m.id, now);
@@ -231,6 +234,7 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       coins: wallet === null ? null : { free: wallet.free, paid: wallet.paid, revision: wallet.revision, updatedAt: wallet.updated_at, lastChange: last === null ? null : { at: last.at, kind: last.kind, delta: last.free_delta } },
       credits,
       queueLock,
+      queueTester: { tester: tester !== null, addedAt: tester?.added_at ?? null },
     },
     viewer?.setCookie ?? null,
   );
@@ -329,13 +333,14 @@ export async function handleAdminApi(req: Request, env: Env, url: URL, now: numb
   if (rest === 'find') return find(req, env, url, now);
   if (rest === 'switch') return closeSwitch(req, env, now);
   if (rest === 'casual') return casualRoute(req, env, now);
-  const m = /^([^/]+)(\/journal|\/coins|\/credits|\/lock)?$/.exec(rest);
+  const m = /^([^/]+)(\/journal|\/coins|\/credits|\/lock|\/tester)?$/.exec(rest);
   if (m !== null) {
     const publicId = (m[1] ?? '').toUpperCase();
     if (!PUBLIC_ID.test(publicId)) return accountJson(400, { error: 'bad_request' });
     if (m[2] === '/coins') return coinsRoute(req, env, publicId, now);
     if (m[2] === '/credits') return creditsRoute(req, env, publicId, now);
     if (m[2] === '/lock') return lockRoute(req, env, publicId, now);
+    if (m[2] === '/tester') return testerRoute(req, env, publicId, now);
     return m[2] === undefined ? card(req, env, publicId, now) : journal(req, env, url, publicId, now);
   }
   return accountJson(404, { error: 'not_found' });
