@@ -870,8 +870,12 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
     and `report.test.ts` pins the WHOLE meta. Same client and gate as feedback (`feedbackSends`), but sent with `credentials: 'omit'`, and a
     report's 403 is a refusal and its 410 never calls `markClosed()` (`ClientDeps.report`), so a report cannot hide the feedback form. A
     send outlives the dialog (the match's end closes it) and is aborted only by the screen's `req.signal`. `reportOfferOf` and
-    `pauseOffersReport` (same file as `reportTargetOf`) are `main.ts`'s gates. Known gap: a reload of a RUNNING public match is told no
-    lobby, so it knows no labels and offers no Report.
+    `pauseOffersReport` (same file as `reportTargetOf`) are `main.ts`'s gates. **After a reload (GH-2919):** a reload of a RUNNING public
+    match is told no lobby, so it knows no labels; the hand-over therefore keeps the other seat's public id with the stored seat
+    (`ticket-store.ts`'s `peer`, this tab's `sessionStorage`), and the reload names it through the same `reportTargetOf`. A `peer` is kept
+    only beside `public` and only as a well-formed public id, on the write AND the read (a friend room never carries one; a malformed
+    one offers nothing); it is never this seat's own id, and it goes with the ticket (`forgetSeat`, or the tab closing). Tests:
+    `report-target.test.ts`, "Report after a reload".
 
 - **Casual queue slice 2, the rest (GH-2892): tester admin, the cap at the door, the fail-closed mint, refunds, daily limits.** Spec: `2026-12-14-casual-queue-design.md`, sections 3.3, 3.4, 6, 7 item 5 B.
   - **Tester admin** (`admin/queue-tester.ts`, `POST /stats/api/members/:publicId/tester`, `{ action: 'add' | 'remove', reason }`): the coin route's three gates (`flags.admin` closed is 503

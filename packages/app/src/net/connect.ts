@@ -75,7 +75,8 @@ export interface Connected {
   chatClosed?: true;
   /** GH-2911: the other seat's member public id, present only when this seat is in a PUBLIC room (its stored seat says so, the casual
    *  queue's) and that seat is a member (`reportTargetOf`). Absent everywhere else, and then no Report is offered. Set on the
-   *  handed-over path only: a reload of a running match is told no lobby, so it knows no labels (as its seat names show). */
+   *  handed-over path from the lobby's labels, and on a reload from the id the hand-over kept with the stored seat (GH-2919,
+   *  `ticket-store.ts`'s `peer`): a reload of a running match is told no lobby, so it knows no labels (as its seat names show). */
   reportTarget?: string;
 }
 
@@ -155,6 +156,8 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
       const heldTicket = held?.ticket;
       // GH-2911: a public room's other seat, as the lobby's labels named it.
       const target = reportTargetOf(held?.public === true, handed.seat, [handed.labels?.[0]?.publicId, handed.labels?.[1]?.publicId]);
+      // GH-2919: kept with the stored seat, so a reload of this running match (told no lobby) can still offer Report for that player.
+      if (held !== null && held.public === true) saveSeat(deps.session ?? null, joinCode, { ticket: held.ticket, seat: held.seat, public: true, ...(target === null ? {} : { peer: target }) });
       const withTarget: Connected = target === null ? handed : { ...handed, reportTarget: target };
       return heldTicket === undefined ? withTarget : { ...withTarget, snapshots: linkFor(joinCode, heldTicket, deps) };
     }
@@ -168,7 +171,10 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
       // `prepareRejoin` reads a caller's abort as `fetch_failed`. A page left during the GET opens no socket
       // (the disposer contract), exactly as one left during the socket wait does.
       if (deps.signal?.aborted) throw aborted();
-      return awaitStart(joinCode, stored.seat, stored.ticket, build, deps, link, rejoin);
+      // GH-2919: the room tells a reloaded seat no lobby, so the other seat's public id is the one the hand-over stored.
+      const target = reportTargetOf(stored.public === true, stored.seat, stored.seat === 0 ? [undefined, stored.peer] : [stored.peer, undefined]);
+      const started = await awaitStart(joinCode, stored.seat, stored.ticket, build, deps, link, rejoin);
+      return target === null ? started : { ...started, reportTarget: target };
     }
   }
   // `?net=new` rewrites the URL to `?net=<code>&seat=0`, so `seat` on the URL
