@@ -99,6 +99,41 @@ describe('the Q3 split at the default caps (GH-2879)', () => {
   });
 });
 
+describe('a guest\'s lower per-address cap (GH-2891)', () => {
+  const A = '203.0.113.9';
+  const B = '198.51.100.7';
+  const admitFrom = async (env: Parameters<typeof admitRoom>[0], kind: 'guest' | 'member', ip: string, n: number): Promise<boolean[]> => {
+    const out: boolean[] = [];
+    for (let i = 0; i < n; i++) out.push((await admitRoom(env, kind, NOW, ip)).ok);
+    return out;
+  };
+
+  it('one address takes 3 of the 8 guest places; a second address still makes a guest room, and the refusals hold nothing', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, TICKET_SECRET: 'secret' };
+    expect(await admitFrom(env, 'guest', A, 5)).toEqual([true, true, true, false, false]);
+    expect(counts(d)).toEqual({ all: 3, open: 3, public: 0, guest: 3 });
+    expect(await admitFrom(env, 'guest', B, 1)).toEqual([true]);
+    expect(counts(d)).toEqual({ all: 4, open: 4, public: 0, guest: 4 });
+  });
+
+  it('members are held to exactly the ruled 10 a day (GH-2879): a member at that address still makes rooms up to 10, counting its guest rooms', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, TICKET_SECRET: 'secret' };
+    expect(await admitFrom(env, 'guest', A, 4)).toEqual([true, true, true, false]);
+    expect(await admitFrom(env, 'member', A, 8)).toEqual([true, true, true, true, true, true, true, false]);
+    // A member alone still gets its 10, and then a guest from that address gets nothing.
+    expect(await admitFrom(env, 'member', B, 11)).toEqual([true, true, true, true, true, true, true, true, true, true, false]);
+    expect(await admitFrom(env, 'guest', B, 1)).toEqual([false]);
+    expect(counts(d)).toEqual({ all: 20, open: 3, public: 0, guest: 3 });
+  });
+
+  it('the cap is a vars value: ROOM_DAY_GUEST_IP_CAP 5 lets one address take 5', async () => {
+    const env = { ACCOUNTS: db(), TICKET_SECRET: 'secret', ROOM_DAY_GUEST_IP_CAP: '5' };
+    expect(await admitFrom(env, 'guest', A, 6)).toEqual([true, true, true, true, true, false]);
+  });
+});
+
 describe('POST /api/match: the member is the cookie\'s (GH-2879)', () => {
   async function world(d1: D1Like = db()) {
     const created: string[] = [];
@@ -131,6 +166,22 @@ describe('POST /api/match: the member is the cookie\'s (GH-2879)', () => {
     expect((await handleMatch(post(forged, '203.0.113.5'), w.env, NOW)).status).toBe(503);
     expect(counts(d)).toEqual({ all: 2, open: 2, public: 0, guest: 2 });
     expect(w.created).toHaveLength(2);
+  });
+
+  it('a guest refused at its per-address 3 (GH-2891) is one D1 statement, and asks no Durable Object', async () => {
+    const d = db();
+    const meter = newMeter();
+    const w = await world(metered(d, meter));
+    Object.assign(w.env, { ROOM_DAY_GUEST_CAP: '8' });
+    for (let i = 0; i < 3; i++) expect((await handleMatch(post(versus, '203.0.113.1'), w.env, NOW)).status).toBe(201);
+    Object.assign(meter, newMeter());
+    expect((await handleMatch(post(versus, '203.0.113.1'), w.env, NOW)).status).toBe(503);
+    expect(meter.n).toBe(1);
+    expect(meter.over).toBe(0);
+    expect(w.created).toHaveLength(3);
+    // A second address is not held by the first's three.
+    expect((await handleMatch(post(versus, '203.0.113.2'), w.env, NOW)).status).toBe(201);
+    expect(counts(d)).toEqual({ all: 4, open: 4, public: 0, guest: 4 });
   });
 
   it('the D1 budget of a create, metered: a guest refused at the total 3 statements, a member 5, far under 50', async () => {

@@ -15,22 +15,31 @@ const countOf = (d: ReturnType<typeof db>): number => (d.raw.prepare('SELECT COA
 
 describe('the caps', () => {
   it('default to 37 rooms, 30 open, 22 public and 8 guest, and a bad value is the default, never zero (GH-2154: the design bound is 37.6; GH-2879: Q3)', () => {
-    expect(roomCaps({})).toEqual({ cap: 37, openCap: 30, publicCap: 22, guestCap: 8, ipCap: 10 });
+    expect(roomCaps({})).toEqual({ cap: 37, openCap: 30, publicCap: 22, guestCap: 8, ipCap: 10, guestIpCap: 3 });
     expect([ROOM_DAY_CAP_DEFAULT, ROOM_DAY_OPEN_CAP_DEFAULT, ROOM_DAY_PUBLIC_CAP_DEFAULT, ROOM_DAY_GUEST_CAP_DEFAULT, ROOM_DAY_IP_CAP_DEFAULT]).toEqual([37, 30, 22, 8, 10]);
     for (const bad of ['', '0', '-3', '2.5', 'abc', '1e3', '9999999', ' 4']) {
       expect(roomCaps({ ROOM_DAY_CAP: bad }).cap, bad).toBe(37);
       expect(roomCaps({ ROOM_DAY_GUEST_CAP: bad }).guestCap, bad).toBe(8);
       expect(roomCaps({ ROOM_DAY_OPEN_CAP: bad }).openCap, bad).toBe(30);
     }
-    expect(roomCaps({ ROOM_DAY_CAP: '12', ROOM_DAY_OPEN_CAP: '9', ROOM_DAY_PUBLIC_CAP: '5', ROOM_DAY_GUEST_CAP: '3' })).toEqual({ cap: 12, openCap: 9, publicCap: 5, guestCap: 3, ipCap: 10 });
+    expect(roomCaps({ ROOM_DAY_CAP: '12', ROOM_DAY_OPEN_CAP: '9', ROOM_DAY_PUBLIC_CAP: '5', ROOM_DAY_GUEST_CAP: '3' })).toEqual({ cap: 12, openCap: 9, publicCap: 5, guestCap: 3, ipCap: 10, guestIpCap: 2 });
   });
   it('never let a sub-cap pass the cap it sits under', () => {
     // The open places are at most 30/37 of the total (at least 1): floor(10 x 30 / 37) = 8, floor(4 x 30 / 37) = 3, 1 of 1.
-    expect(roomCaps({ ROOM_DAY_CAP: '10', ROOM_DAY_PUBLIC_CAP: '30', ROOM_DAY_GUEST_CAP: '30' })).toEqual({ cap: 10, openCap: 8, publicCap: 8, guestCap: 8, ipCap: 10 });
-    expect(roomCaps({ ROOM_DAY_CAP: '4' })).toEqual({ cap: 4, openCap: 3, publicCap: 3, guestCap: 3, ipCap: 10 });
-    expect(roomCaps({ ROOM_DAY_CAP: '1' })).toEqual({ cap: 1, openCap: 1, publicCap: 1, guestCap: 1, ipCap: 10 });
+    expect(roomCaps({ ROOM_DAY_CAP: '10', ROOM_DAY_PUBLIC_CAP: '30', ROOM_DAY_GUEST_CAP: '30' })).toEqual({ cap: 10, openCap: 8, publicCap: 8, guestCap: 8, ipCap: 10, guestIpCap: 3 });
+    expect(roomCaps({ ROOM_DAY_CAP: '4' })).toEqual({ cap: 4, openCap: 3, publicCap: 3, guestCap: 3, ipCap: 10, guestIpCap: 2 });
+    expect(roomCaps({ ROOM_DAY_CAP: '1' })).toEqual({ cap: 1, openCap: 1, publicCap: 1, guestCap: 1, ipCap: 10, guestIpCap: 1 });
     expect(roomCaps({ ROOM_DAY_CAP: '20', ROOM_DAY_OPEN_CAP: '30' }).openCap).toBe(16);
-    expect(roomCaps({ ROOM_DAY_OPEN_CAP: '6' })).toEqual({ cap: 37, openCap: 6, publicCap: 6, guestCap: 6, ipCap: 10 });
+    expect(roomCaps({ ROOM_DAY_OPEN_CAP: '6' })).toEqual({ cap: 37, openCap: 6, publicCap: 6, guestCap: 6, ipCap: 10, guestIpCap: 3 });
+    // GH-2891: the guests' per-address cap is a whole number like the rest, a bad one is 3, and it is never above everyone's.
+    for (const bad of ['', '0', '-1', 'x', '2.5', '1e3']) expect(roomCaps({ ROOM_DAY_GUEST_IP_CAP: bad }).guestIpCap, bad).toBe(3);
+    expect(roomCaps({ ROOM_DAY_GUEST_IP_CAP: '5' }).guestIpCap).toBe(5);
+    // Never above everyone's 10, and always under the guest places: 8 asked is 7, and a lowered guest cap lowers it too.
+    expect(roomCaps({ ROOM_DAY_GUEST_IP_CAP: '50' }).guestIpCap).toBe(7);
+    expect(roomCaps({ ROOM_DAY_GUEST_IP_CAP: '8' }).guestIpCap).toBe(7);
+    expect(roomCaps({ ROOM_DAY_GUEST_IP_CAP: '50', ROOM_DAY_GUEST_CAP: '20', ROOM_DAY_OPEN_CAP: '30' }).guestIpCap).toBe(10);
+    expect(roomCaps({ ROOM_DAY_GUEST_CAP: '2' })).toMatchObject({ guestCap: 2, guestIpCap: 1 });
+    expect(roomCaps({ ROOM_DAY_IP_CAP: '2' })).toMatchObject({ ipCap: 2, guestIpCap: 2 });
   });
 });
 
@@ -196,14 +205,15 @@ describe('POST /api/match with the breaker', () => {
     const env = { DB: {} as Env['DB'], ASSETS: { fetch: async () => new Response('') }, TICKET_SECRET: 'secret', ROOMS: rooms, ACCOUNTS: d, ROOM_DAY_CAP: cap } as unknown as Env;
     return { env, created, d };
   }
-  const post = (body: unknown) => new Request(`${ORIGIN}/api/match`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9' }, body: JSON.stringify(body) });
+  const post = (body: unknown, ip = '203.0.113.9') => new Request(`${ORIGIN}/api/match`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': ip }, body: JSON.stringify(body) });
   const versus = { player: 'p1', callsign: 'A', build: 'b1', mode: 'versus', map: 'tel_marum' };
 
   it('with 2 places open to guests (a cap of 3, GH-2879) the third guest\'s versus room is a 503 with a Retry-After, and no Durable Object is asked for it', async () => {
+    // Three addresses, so the guests' own per-address cap (1 of these 2 places, GH-2891) is not what refuses the third.
     const w = world('3');
-    expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
-    expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
-    const res = await handleMatch(post(versus), w.env, NOW);
+    expect((await handleMatch(post(versus, '203.0.113.1'), w.env, NOW)).status).toBe(201);
+    expect((await handleMatch(post(versus, '203.0.113.2'), w.env, NOW)).status).toBe(201);
+    const res = await handleMatch(post(versus, '203.0.113.3'), w.env, NOW);
     expect(res.status).toBe(503);
     expect(Number(res.headers.get('retry-after'))).toBe(secondsToReset(NOW));
     expect(w.created).toHaveLength(2);
