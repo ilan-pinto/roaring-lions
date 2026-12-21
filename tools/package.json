@@ -33,6 +33,7 @@
     "spacing:sheet": "tsx src/backtest/spacing-sheet.ts",
     "air-assault:probe": "tsx src/backtest/air-assault-probe.ts",
     "vehicle-health:probe": "tsx src/backtest/vehicle-health-probe.ts",
+    "repair:probe": "tsx src/backtest/repair-probes.ts",
     "passive:probe": "tsx src/backtest/passive-probe.ts",
     "splash-wound:probe": "tsx src/backtest/splash-wound-probe.ts",
     "civilian-burst:probe": "tsx src/backtest/civilian-burst-probe.ts",

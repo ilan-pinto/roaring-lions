@@ -49,6 +49,7 @@
     "realism": "pnpm --filter @lions/tools realism",
     "spacing:sheet": "pnpm --filter @lions/tools spacing:sheet",
     "vehicle-health:probe": "pnpm --filter @lions/tools vehicle-health:probe",
+    "repair:probe": "pnpm --filter @lions/tools repair:probe",
     "passive:probe": "pnpm --filter @lions/tools passive:probe",
     "splash-wound:probe": "pnpm --filter @lions/tools splash-wound:probe",
     "civilian-burst:probe": "pnpm --filter @lions/tools civilian-burst:probe",
