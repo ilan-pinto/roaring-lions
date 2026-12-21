@@ -29,6 +29,9 @@ export const PLANNED_FIELD_WORKS: Record<string, string[]> = {
   wadi_halam_2_laager: ['kdf_medic_station', 'kdf_outpost', 'kdf_workshop', 'kdf_intel_centre'],
 };
 
+/** GH-73 (B3): the three barrier types a mission offers as runs (`buildable.run`). */
+const BARRIER_RUNS: readonly string[] = ['hesco', 'sandbag_wall', 't_wall'];
+
 /** Mission id -> the types its `field_works` lists, as shipped in data/missions. */
 export function shippedFieldWorks(): Record<string, string[]> {
   const out: Record<string, string[]> = {};
@@ -109,7 +112,9 @@ describe('fw-tunnel-radius', () => {
 
   it('the shipped lists are the planned lists of spec 5 for the seven missions, and no other mission lists a radius type', () => {
     const shipped = shippedFieldWorks();
-    for (const [mission, types] of Object.entries(PLANNED_FIELD_WORKS)) expect([mission, [...(shipped[mission] ?? [])].sort()]).toEqual([mission, [...types].sort()]);
+    // GH-73 (B3): the barrier runs are not spec 5's footprint works; their opt-in is pinned by its own literal (validate_works.test.ts).
+    const footprint = (types: readonly string[]): string[] => types.filter((t) => !BARRIER_RUNS.includes(t)).sort();
+    for (const [mission, types] of Object.entries(PLANNED_FIELD_WORKS)) expect([mission, footprint(shipped[mission] ?? [])]).toEqual([mission, [...types].sort()]);
     const radiusMissions = Object.entries(shipped).filter(([, types]) => types.some((t) => radiusOf(t) > 0)).map(([m]) => m).sort();
     expect(radiusMissions).toEqual(['khan_rafid_2_foothold', 'mina_sahil_3_clearance', 'qarn_hadid_2_foothold', 'tel_marum_2_foothold', 'umm_zeitoun_2_buildup', 'wadi_halam_2_laager']);
   });

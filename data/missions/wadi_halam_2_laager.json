@@ -100,6 +100,9 @@
     }
   ],
   "field_works": {
+    "sandbag_wall": 24,
+    "hesco": 12,
+    "t_wall": 6,
     "kdf_medic_station": 1,
     "kdf_outpost": 1,
     "kdf_workshop": 1,

@@ -1,0 +1,10 @@
+{
+  "units": [],
+  "rules": [
+    "In the foothold missions and the Wadi Halam laager, engineers can lay sandbag walls, HESCO and T-walls by dragging a line, and build a sandbag post.",
+    "Sandbags, HESCO and T-walls now stop rifle fire, and HESCO and T-walls stop heavy machine guns too: bring a tank gun or a charge.",
+    "Field works can no longer be placed inside a protected area.",
+    "A placement that would cut off your start, the supply road, an objective or a camp's exit now says which."
+  ],
+  "fixes": []
+}

@@ -13,7 +13,14 @@ import {
   productionWorksCount,
   tunnelSensorFailures,
   worksSymbolFailures,
+  authoredStructureCount,
+  fieldWorksAllowanceFailures,
+  footholdOnlyFailures,
+  mapStructureCeilingFailures,
+  structureBudgetFailures,
+  MAP_STRUCTURE_CEILING_EXEMPT,
 } from '../validate_works.mjs';
+import { parseMap, type MapJson } from '@lions/data';
 
 const ROOT = join(__dirname, '..', '..');
 const readJson = (p: string) => JSON.parse(readFileSync(join(ROOT, p), 'utf8'));
@@ -204,14 +211,20 @@ describe('the shipped data', () => {
     const terrain = new Set(['.', '1', '2', '3', 'r', 'o', 'n', '^', 'b', 'd']);
     expect(worksSymbolFailures(catalogue, maps, terrain)).toEqual([]);
   });
-  it('the field works are present, and exactly the six KDF ones are buildable (the forward camp joined, GH-277)', () => {
+  it('the field works are present, and exactly the six KDF ones and the four barriers (GH-73 B3) are buildable', () => {
     const ids = Object.keys(catalogue.types);
     for (const id of [
       'kdf_medic_station', 'kdf_outpost', 'kdf_intel_centre', 'kdf_workshop', 'kdf_aid_post', 'kdf_forward_camp',
       'militia_field_clinic', 'militia_firing_position', 'militia_observation_post', 'militia_weapons_workshop',
     ]) expect(ids).toContain(id);
     const buildable = Object.values(catalogue.types).filter((t) => t.buildable !== undefined).map((t) => t.id);
-    expect(buildable.sort()).toEqual(['kdf_aid_post', 'kdf_forward_camp', 'kdf_intel_centre', 'kdf_medic_station', 'kdf_outpost', 'kdf_workshop']);
+    expect(buildable.sort()).toEqual([
+      'hesco', 'kdf_aid_post', 'kdf_forward_camp', 'kdf_intel_centre', 'kdf_medic_station', 'kdf_outpost', 'kdf_workshop',
+      'sandbag_post', 'sandbag_wall', 't_wall',
+    ]);
+    // GH-73 (B3): the three walls are runs and the post is not (a literal, design §1).
+    const runs = Object.values(catalogue.types).filter((t) => (t.buildable as { run?: boolean } | undefined)?.run === true).map((t) => t.id);
+    expect(runs.sort()).toEqual(['hesco', 'sandbag_wall', 't_wall']);
   });
   it('exactly these thirteen shipped missions list field_works: Jurf Nadi II (GH-1438), Ein Qasab II (GH-912), the seven allow lists of spec 5, Ein Qasab III\'s forward camp (GH-277 Task 15) and Umm Zeitoun IV\'s (GH-277 second wave)', () => {
     const withWorks = readdirSync(join(ROOT, 'data/missions'))
@@ -222,10 +235,95 @@ describe('the shipped data', () => {
       'jurf_nadi_2_foothold.json', 'khan_rafid_2_foothold.json', 'mina_sahil_1_buildup.json', 'mina_sahil_3_clearance.json', 'qarn_hadid_2_foothold.json', 'tel_marum_2_foothold.json', 'umm_zeitoun_2_buildup.json',
       'umm_zeitoun_4_clearance.json', 'wadi_halam_2_laager.json',
     ]);
-    expect(readJson('data/missions/ein_qasab_2_foothold.json').field_works).toEqual({ kdf_outpost: 1 });
+    expect(readJson('data/missions/ein_qasab_2_foothold.json').field_works).toEqual({ sandbag_wall: 24, hesco: 12, t_wall: 6, kdf_outpost: 1 });
     expect(readJson('data/missions/ein_qasab_3_buildup.json').field_works).toEqual({ kdf_forward_camp: 1 });
     expect(readJson('data/missions/umm_zeitoun_4_clearance.json').field_works).toEqual({ kdf_forward_camp: 1 });
     // Umm Zeitoun II was measured with the camp and left without it (+28.1% median, probes.md).
     expect(readJson('data/missions/umm_zeitoun_2_buildup.json').field_works.kdf_forward_camp).toBeUndefined();
+  });
+});
+
+// GH-73 (B3): barriers as works. Each rule below is seen red on its own fixture.
+describe('GH-73 B3: a per-tile work may stand in a map row', () => {
+  it('a per-tile work symbol drawn in a row passes; a footprint work still fails', () => {
+    const terrain = new Set(['.', '^']);
+    const pt = { types: { g: { id: 'g', symbol: 'g', owner: -1, per_tile: true, buildable: { cost: { logistics: 1 }, build_time_s: 5, footprint: [1, 1], run: true } } } };
+    expect(worksSymbolFailures(pt, [{ file: 'a.json', rows: ['.gg.'] }], terrain)).toEqual([]);
+    expect(worksSymbolFailures(cat, [{ file: 'a.json', rows: ['.M.'] }], terrain)).toHaveLength(1);
+  });
+});
+
+describe('GH-73 B3: the tile allowance, the id budget, the map ceiling and the foothold-only T-wall', () => {
+  const runCat = {
+    types: {
+      ...cat.types,
+      bags: { id: 'bags', symbol: 'g', per_tile: true, buildable: { cost: { logistics: 1 }, build_time_s: 5, footprint: [1, 1], run: true } },
+    },
+  };
+  it('a run type takes up to 48 tiles, any other work up to 2', () => {
+    expect(fieldWorksAllowanceFailures({ field_works: { bags: 48, medic: 2 } }, runCat, 'm')).toEqual([]);
+    expect(fieldWorksAllowanceFailures({ field_works: { bags: 49 } }, runCat, 'm')).toHaveLength(1);
+    expect(fieldWorksAllowanceFailures({ field_works: { medic: 3 } }, runCat, 'm')).toHaveLength(1);
+  });
+  it('map structures + mission structures + every allowance fit 240 ids', () => {
+    // A 10 x 23 block of one per-tile symbol is 230 structures; 230 + 2 + 8 = 240 fits, one more does not.
+    const map = { rows: Array.from({ length: 23 }, () => 'g'.repeat(10)) };
+    const mission = (n: number) => ({ structures: [{}, {}], field_works: { bags: n } });
+    expect(authoredStructureCount(map, runCat)).toBe(230);
+    expect(structureBudgetFailures(mission(8), map, runCat, 'm')).toEqual([]);
+    expect(structureBudgetFailures(mission(9), map, runCat, 'm')).toHaveLength(1);
+  });
+  it('a contiguous run of a footprint symbol is one structure, a per-tile symbol one a tile', () => {
+    expect(authoredStructureCount({ rows: ['MM.gg', 'MM.g.'] }, runCat)).toBe(1 + 3);
+  });
+  it('a map over 200 structures fails; an exempt one passes at its count, fails over it, and fails once under 200', () => {
+    const rows = (n: number) => [Array.from({ length: n }, () => 'g').join('')];
+    expect(mapStructureCeilingFailures({ id: 'x', rows: rows(200) }, runCat, 'f')).toEqual([]);
+    expect(mapStructureCeilingFailures({ id: 'x', rows: rows(201) }, runCat, 'f')).toHaveLength(1);
+    const ex = { y: 210 };
+    expect(mapStructureCeilingFailures({ id: 'y', rows: rows(210) }, runCat, 'f', ex)).toEqual([]);
+    expect(mapStructureCeilingFailures({ id: 'y', rows: rows(211) }, runCat, 'f', ex)).toHaveLength(1);
+    expect(mapStructureCeilingFailures({ id: 'y', rows: rows(200) }, runCat, 'f', ex)[0]).toMatch(/delete its/);
+  });
+  it('the T-wall is offered in foothold missions only', () => {
+    expect(footholdOnlyFailures({ phase: 'foothold', field_works: { t_wall: 6 } }, 'm')).toEqual([]);
+    expect(footholdOnlyFailures({ phase: 'clearance', field_works: { t_wall: 6 } }, 'm')).toHaveLength(1);
+    expect(footholdOnlyFailures({ phase: 'clearance', field_works: { hesco: 6 } }, 'm')).toEqual([]);
+  });
+  it('the twin counts what parseMap builds, on every shipped map (the oracle is parseMap itself)', () => {
+    const dir = join(ROOT, 'data/maps');
+    let maps = 0;
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+      const json = readJson(`data/maps/${f}`) as MapJson;
+      expect(authoredStructureCount(json, catalogue), f).toBe(parseMap(json).structures.length);
+      maps++;
+    }
+    expect(maps).toBeGreaterThan(30); // not vacuous
+  });
+  it('every ceiling exemption is a shipped map still over 200', () => {
+    for (const [id, n] of Object.entries(MAP_STRUCTURE_CEILING_EXEMPT)) {
+      const count = authoredStructureCount(readJson(`data/maps/${id}.json`), catalogue);
+      expect(count, id).toBeGreaterThan(200);
+      expect(count, id).toBeLessThanOrEqual(n as number);
+    }
+  });
+});
+
+describe('GH-73 B3: the barrier opt-in (a literal, design §7 B3)', () => {
+  const OPTED = [
+    'beit_sahwan_2_foothold', 'deir_amun_2_foothold', 'ein_qasab_2_foothold', 'jurf_nadi_2_foothold', 'khan_rafid_2_foothold',
+    'qarn_hadid_2_foothold', 'tel_marum_2_foothold', 'wadi_halam_2_laager',
+  ];
+  it('exactly the seven Foothold missions with engineers and the Wadi Halam laager offer barriers, 24 + 12 + 6 tiles', () => {
+    const barrier = new Set(['sandbag_wall', 'hesco', 't_wall', 'sandbag_post']);
+    const withBarriers = readdirSync(join(ROOT, 'data/missions'))
+      .filter((f) => f.endsWith('.json'))
+      .filter((f) => Object.keys(readJson(`data/missions/${f}`).field_works ?? {}).some((k) => barrier.has(k)))
+      .map((f) => f.replace(/\.json$/, ''));
+    expect(withBarriers.sort()).toEqual([...OPTED].sort());
+    for (const id of OPTED) {
+      const fw = readJson(`data/missions/${id}.json`).field_works;
+      expect([fw.sandbag_wall, fw.hesco, fw.t_wall, fw.sandbag_post], id).toEqual([24, 12, 6, undefined]);
+    }
   });
 });

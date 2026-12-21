@@ -1,8 +1,15 @@
-gh73-b1.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-73 B1 (runs and the
+gh73-b1.<mission>.json and gh73-b3.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-73 B1 (runs and the
 anchor seal; sim epoch 10), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
+
+gh73-b3.beit_sahwan_2_foothold.json is the same save made at GH-73 B3 (the first barrier works, still sim epoch 10). B3 opts the seven
+Foothold missions and the Wadi Halam laager into the barrier runs, so their worlds register three more structure types, and a save
+made in one of those eight missions on an earlier build is refused as `world_mismatch` (a mission saved or paused there before B3
+restarts). The gh73-b1 Beit Sahwan II save was retired and re-made here with the build string `GH-73 B3, the first barrier works`:
+its `hashAtSave` and `after` hashes are byte for byte the retired file's (no barrier is built in its first 2,800 ticks), and it is
+43 bytes larger raw (the three registered types). gh73-b1.wadi_halam_1_fords.json is not an opted-in mission and still loads.
 
 History. GH-73 B1 (runs and the anchor seal) appended seven sim snapshot `state` rows and three scratch rows, which move the
 snapshot schema digest, so the epoch moved to 10 and every epoch-9 save is refused as `older_version` (the same ruling as at E1, E6,

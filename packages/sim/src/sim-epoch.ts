@@ -97,6 +97,15 @@
 // every world, so the snapshot schema digest refuses every older save and the epoch moves with it, as at epochs 2 to 5; epoch 9 shipped in the last
 // promotion. Two `tuning.ts` exports were added (`MAX_RUN_TILES` 12, `MAX_SEAL_ANCHORS` 64), so the fingerprint follows (3782599610 -> 1932534815). No golden
 // pin moved: the run block folds behind `runLive`, which no shipped world sets (no mission lists a run type until B3).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1932534815 } as const;
+// Epoch 10, fingerprint 2449547802: the first barrier works (GH-73 B3). `data/structures.json` gives `sandbag_wall`, `hesco` and `t_wall` a
+// run `buildable` and a `barrier.resist` (sandbags small_arms 0; HESCO small_arms 0, hmg 0, he 0.5; T-wall small_arms 0, hmg 0) and
+// `sandbag_post` a single-work `buildable`, and eight missions offer them in `field_works`. The resist changes what fire does to every
+// authored H, T and g tile, so a save under epoch 9 would resume into a different game; epoch 10 (B1) has not shipped and already refuses
+// it, so the epoch stays 10 and only the fingerprint follows (1932534815 -> 2449547802). If a promotion ships epoch 10 before this merges,
+// this takes 11 instead. No golden pin moved (no pinned world fires on a barrier tile or lists a barrier work). The same slice refuses a new
+// work with a tile inside a zone the mission's ROE flags (`protected_zone`), footprint works included, in every mission that offers works,
+// and names the anchor kind a seal would cut; neither adds state. The eight opted-in missions register three more structure types, so a
+// save made in one of them on an earlier epoch-10 build is refused as `world_mismatch`.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2449547802 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
