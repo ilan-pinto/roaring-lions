@@ -121,7 +121,9 @@ describe('a report with chat lines (GH-2249)', () => {
     ['a seat number in a line', [{ by: 'reported', text: 'x', seat: 1 }]],
     ['a right-to-left override', [{ by: 'reported', text: 'a\u202Eb' }]],
     ['eleven lines', Array.from({ length: 11 }, () => ({ by: 'reported', text: 'x' }))],
-    ['a report part over 8 KB', Array.from({ length: 10 }, () => ({ by: 'reported', text: '𝔸'.repeat(280) }))],
+    ['a report part over 9 KB', Array.from({ length: 10 }, () => ({ by: 'reported', text: '𝔸'.repeat(280) }))],
+    ['a left-to-right mark', [{ by: 'reported', text: 'a\u200Eb' }]],
+    ['a whitespace-only line', [{ by: 'reported', text: '  ' }]],
   ])('a report with %s is a 400 and stores nothing', async (_n, lines) => {
     const h = setup();
     expect((await h.post({ ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse', lines } })).status).toBe(400);

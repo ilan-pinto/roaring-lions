@@ -94,6 +94,14 @@ const INVALID: [string, unknown][] = [
   ['a report line with a left-to-right embedding', withLines([L('reported', 'a\u202Ab')])],
   ['a report line with a first-strong isolate', withLines([L('reported', 'a\u2068b')])],
   ['a report line with a pop isolate', withLines([L('reported', 'a\u2069b')])],
+  ['a report line with a left-to-right mark', withLines([L('reported', 'a\u200Eb')])],
+  ['a report line with a right-to-left mark', withLines([L('reported', 'a\u200Fb')])],
+  ['a report line with an Arabic letter mark', withLines([L('reported', 'a\u061Cb')])],
+  ['a report line with a zero-width space', withLines([L('reported', 'a\u200Bb')])],
+  ['a report line with a byte-order mark', withLines([L('reported', 'a\uFEFFb')])],
+  ['a report line with a private-use character', withLines([L('reported', 'a\uE000b')])],
+  ['a report line with a lone surrogate', withLines([L('reported', 'a\uD800b')])],
+  ['a report line with a C1 control', withLines([L('reported', 'a\u0085b')])],
   ['a report with a rating', { ...REPORT, rating: 3 }],
   ['a report with text over 2000', { ...REPORT, text: 'x'.repeat(2001) }],
   ['privacy from the pause form', { ...PRIVACY, source: 'pause' }],
@@ -159,12 +167,24 @@ describe('feedback meta: the hand-written twin agrees with data/schemas/feedback
     expect(feedbackMetaProblem(big)).toBe('context over 8 KB');
   });
 
-  it('the 8 KB cap on a report part is the twin\'s alone, and ten lines of a four-byte script are over it', () => {
+  it('the 9 KB cap on a report part is the twin\'s alone: ten lines of 280 four-byte characters are over it', () => {
     const big = withLines(Array.from({ length: 10 }, () => L('reported', '𝔸'.repeat(280))));
     expect(validate(strip(big)), JSON.stringify(validate.errors)).toBe(true);
-    expect(feedbackMetaProblem(strip(big))).toBe('report over 8 KB');
-    // The same lines in one-byte letters fit.
-    expect(feedbackMetaProblem(strip(withLines(Array.from({ length: 10 }, () => L('reported', 'x'.repeat(280))))))).toBeNull();
+    expect(feedbackMetaProblem(strip(big))).toBe('report over 9 KB');
+  });
+
+  it('the cap still takes the worst the room relays: ten lines of 280 three-byte characters, as the longest reason reports them', () => {
+    // 8,743 bytes serialised; an 8 KB cap refused this, so the reported player could make their own lines unreportable.
+    const relayed = { ...REPORT, report: { reported_public_id: 'ZZZZZZZZ', reason: 'cheating', lines: Array.from({ length: 10 }, () => L('reported', '\u2588'.repeat(280))) } };
+    expect(new TextEncoder().encode(JSON.stringify(relayed.report)).length).toBe(8743);
+    expect(validate(strip(relayed)), JSON.stringify(validate.errors)).toBe(true);
+    expect(feedbackMetaProblem(strip(relayed))).toBeNull();
+  });
+
+  it('a whitespace-only line is the twin\'s alone too', () => {
+    const blank = withLines([L('reported', '   ')]);
+    expect(validate(strip(blank))).toBe(true);
+    expect(feedbackMetaProblem(strip(blank))).toBe('report lines');
   });
 
   it('whitespace-only text is the twin\'s alone too', () => {

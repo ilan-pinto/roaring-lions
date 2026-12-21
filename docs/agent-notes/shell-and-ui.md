@@ -34,12 +34,12 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   full day of ingest; the old 2,000 a day fell behind), `purgePlayers` (a `players` row by `last_seen`, with its `accounts` row in the
   same batch, plus any orphan `accounts` row by its own `t`; strict `<`, so a row at exactly 180 days is kept) and `purgeRateDays`.
   **GH-1417 (lead, 27 Nov): the cron is two passes on alternate UTC days (`cron.ts`, `passOf`).** ODD days run the retention pass: the privacy trim
-  (`purgePrivacyRequests`, at most 2 statements; PR 1502's report delete joins it) plus the DAILY SET. EVEN days run the main pass: the DAILY SET plus the
+  (`purgePrivacyRequests`, at most 2 statements) plus the DAILY SET. EVEN days run the main pass: the DAILY SET plus the
   sweeps nothing promises daily (desync and snapshot evidence, the idle-member sweep, the tombstone reconcile). The DAILY SET runs on BOTH, so every
   delete the public /privacy page promises daily still runs every day (the day counters and the daily IP hash, "deleted after two days"; "credits
   earned today"; sessions and the 30-day request log; the ID clean-up; the view log; the feedback purge): `cron-budget.test.ts` pins each as running on
   both day kinds, and `cron-trigger.test.ts` pins `wrangler.jsonc`'s trigger as exactly one daily cron. Same one trigger, no `wrangler.jsonc` change, no limit
-  raised; each pass is metered alone, strictly under 50 (main 49, retention 26, 27 with the report delete). What is halved is only the unbounded
+  raised; each pass is metered alone, strictly under 50 (main 49, retention 27 with GH-2877's expired identity locks; a chat report's lines are cleared by the daily scrub and add nothing, GH-2249). What is halved is only the unbounded
   desync and snapshot deletes, the idle-member sweep (20 a run) and the tombstone reconcile (2 pages of 1,000 keys a run, at most 180 live tombstones acted on, GH-2310); `cron.ts`'s header has the numbers.
   A new promised-daily delete goes in `runCronPass`'s daily set and in `PROMISED` in `cron-budget.test.ts`.
   Each is a few big `DELETE ... LIMIT` statements, never a loop of small ones: the Free plan allows 50 D1 queries per invocation and
@@ -862,8 +862,10 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
   - **Reports.** `category: 'report'`, source `match`, `report: { reported_public_id, reason }`, no other id, empty context (`feedback-meta.ts`, `feedback.schema.json`, pinned by `feedback-meta.test.ts`). Own daily bucket of 60,
     private on `/stats/feedback` (no issue link), reported id and note trimmed at 180 days.
     GH-2249 (the chat-safety design's §3.4, D6 v1) adds an optional `report.lines`: 1 to 10 items `{ by: 'reported' | 'reporter', text }`,
-    each text 1 to 280 code points with no C0 control, DEL, U+2028/2029 or bidi embedding, override or isolate (GH-2263: they could
-    garble who said what on the triage page), and the whole `report` part at most 8 KB serialised (the Worker's rule alone). They are the
+    each text 1 to 280 code points, not blank, with none of what the relay's `cleanChat` removes (`\p{Cc}`, `\p{Cf}`: bidi controls, LRM,
+    RLM, zero-width; `\p{Co}`, `\p{Cs}`; U+2028/2029. GH-2263: they could garble who said what on the triage page), and the whole
+    `report` part at most 9 KB serialised (the Worker's rule alone: the room relays ten lines of 280 three-byte characters, 8,743 bytes
+    in a report, so 8 KB would let the reported player make their own lines unreportable). They are the
     reporter's own copy, shown on `/stats/feedback` apart from the table, one `<bdi>` a line, labelled unverified. They live inside the stored
     report part, so the daily 180-day scrub (`purgeExpired`) clears them with the id and the note: no cron or D1 budget change. PR 1502's
     `session`, `map`, seats, guest reports and whole-row `purgeReports` did not survive the reconcile onto this contract.
