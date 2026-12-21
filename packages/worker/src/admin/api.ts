@@ -13,6 +13,9 @@ import { ADMIN_READS_PER_DAY, FIND_MAX, FIND_NAME_MAX, FIND_NAME_MIN, JOURNAL_PA
 import { adminActionInsert } from './admin-write';
 import { coinsRoute } from './coins';
 import { creditsRoute } from './credits';
+import { casualRoute } from './casual';
+import { lockRoute } from './queue-lock';
+import { CASUAL_VALUES, casualMode, openHonoured } from '../queue/casual-mode';
 import { BrigadeUnreadable, readBrigade } from '../account/credit';
 import { seedPreview } from '../account/credit-migrate';
 import { creditsOpen } from '../account/member';
@@ -91,7 +94,14 @@ async function whoami(req: Request, env: Env, now: number): Promise<Response> {
     admin = await isAdmin(db, got.session.memberId);
     publicId = (await db.prepare('SELECT public_id FROM member WHERE id = ?1').bind(got.session.memberId).first<{ public_id: string }>())?.public_id ?? null;
   }
-  return sessionJson(200, { admin, publicId, open: await adminOpen(db) }, got?.setCookie ?? null);
+  // GH-2877: the casual switch as stored (a value the page offers, else 'closed'), what the reader makes of it, and whether 'open' could be honoured.
+  const raw = (await db.prepare(`SELECT value FROM flags WHERE name = 'casual'`).first<{ value: string }>())?.value ?? null;
+  const casual = {
+    value: raw !== null && (CASUAL_VALUES as readonly string[]).includes(raw) ? raw : 'closed',
+    effective: casualMode(raw, env),
+    openOk: openHonoured(env),
+  };
+  return sessionJson(200, { admin, publicId, open: await adminOpen(db), casual }, got?.setCookie ?? null);
 }
 
 async function find(req: Request, env: Env, url: URL, now: number): Promise<Response> {
@@ -205,6 +215,12 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       syncedAt: camp.updated_at,
     };
   }
+  // GH-2877: the identity lock, from the journal's last 'lock' row (the lock rows hold no member): locked while that row is a lock and its term runs.
+  const lastLock = await db
+    .prepare(`SELECT at, mode, after, reason FROM admin_action WHERE member_id = ?1 AND action = 'lock' ORDER BY id DESC LIMIT 1`)
+    .bind(m.id)
+    .first<{ at: number; mode: string; after: number | null; reason: string | null }>();
+  const queueLock = lastLock === null ? null : { locked: lastLock.mode === 'lock' && (lastLock.after ?? 0) > now, until: lastLock.mode === 'lock' ? lastLock.after : null, at: lastLock.at, kind: lastLock.mode, reason: lastLock.reason };
   // D14.2: every card opened is logged. A view from a browser with no admin game session is logged with no admin.
   const viewer = await logView(req, db, m.id, now);
   const [summary] = (await summaries(db, [{ ...m, coins: wallet?.free ?? null, credits: null }])) as { kinds: string[] }[];
@@ -214,6 +230,7 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       member: { publicId: m.public_id, displayName: m.display_name, created: isoDay(m.created_at), lastSeen: isoDay(m.last_seen_day * DAY_MS), kinds: summary?.kinds ?? [] },
       coins: wallet === null ? null : { free: wallet.free, paid: wallet.paid, revision: wallet.revision, updatedAt: wallet.updated_at, lastChange: last === null ? null : { at: last.at, kind: last.kind, delta: last.free_delta } },
       credits,
+      queueLock,
     },
     viewer?.setCookie ?? null,
   );
@@ -311,12 +328,14 @@ export async function handleAdminApi(req: Request, env: Env, url: URL, now: numb
   if (rest === 'whoami') return whoami(req, env, now);
   if (rest === 'find') return find(req, env, url, now);
   if (rest === 'switch') return closeSwitch(req, env, now);
-  const m = /^([^/]+)(\/journal|\/coins|\/credits)?$/.exec(rest);
+  if (rest === 'casual') return casualRoute(req, env, now);
+  const m = /^([^/]+)(\/journal|\/coins|\/credits|\/lock)?$/.exec(rest);
   if (m !== null) {
     const publicId = (m[1] ?? '').toUpperCase();
     if (!PUBLIC_ID.test(publicId)) return accountJson(400, { error: 'bad_request' });
     if (m[2] === '/coins') return coinsRoute(req, env, publicId, now);
     if (m[2] === '/credits') return creditsRoute(req, env, publicId, now);
+    if (m[2] === '/lock') return lockRoute(req, env, publicId, now);
     return m[2] === undefined ? card(req, env, publicId, now) : journal(req, env, url, publicId, now);
   }
   return accountJson(404, { error: 'not_found' });
