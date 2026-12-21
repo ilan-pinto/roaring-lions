@@ -19,14 +19,27 @@ const SRC = REPO_ROOT + 'packages/worker/src';
 
 const parse = (file: string, text: string): ts.SourceFile => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 
-/** The `Env` members whose type is `RateLimiter`, in declaration order. */
+/** A type that names `RateLimiter`: itself, or a union with it in (`RateLimiter | undefined`). */
+const namesRateLimiter = (t: ts.TypeNode): boolean =>
+  (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && t.typeName.text === 'RateLimiter') || (ts.isUnionTypeNode(t) && t.types.some(namesRateLimiter));
+
+/** The `Env` members whose type is `RateLimiter` (or a union with it), in declaration order. */
 export function declaredLimiters(d1Source: string): string[] {
-  const out: string[] = [];
+  return envMembers(d1Source).filter((m) => namesRateLimiter(m.type)).map((m) => m.name);
+}
+
+/** One line for each `Env` member named like a limiter (`*_LIMIT`) that `declaredLimiters` does not see: a type written some other way
+ *  (`NonNullable<...>`, Cloudflare's own `RateLimit`) would otherwise drop out of both scans, and its binding with them. */
+export function unseenLimiterProblems(d1Source: string): string[] {
+  const seen = new Set(declaredLimiters(d1Source));
+  return envMembers(d1Source).filter((m) => m.name.endsWith('_LIMIT') && !seen.has(m.name)).map((m) => `Env.${m.name} is named like a limiter but is not typed RateLimiter`);
+}
+
+function envMembers(d1Source: string): { name: string; type: ts.TypeNode }[] {
+  const out: { name: string; type: ts.TypeNode }[] = [];
   const visit = (n: ts.Node): void => {
     if (ts.isInterfaceDeclaration(n) && n.name.text === 'Env') {
-      for (const m of n.members) {
-        if (ts.isPropertySignature(m) && m.type !== undefined && ts.isTypeReferenceNode(m.type) && ts.isIdentifier(m.type.typeName) && m.type.typeName.text === 'RateLimiter' && ts.isIdentifier(m.name)) out.push(m.name.text);
-      }
+      for (const m of n.members) if (ts.isPropertySignature(m) && m.type !== undefined && ts.isIdentifier(m.name)) out.push({ name: m.name.text, type: m.type });
     }
     ts.forEachChild(n, visit);
   };
@@ -68,7 +81,8 @@ function workerSources(dir: string): { file: string; text: string }[] {
 }
 
 const game = readCfg('wrangler.jsonc');
-const declared = declaredLimiters(readFileSync(join(SRC, 'd1.ts'), 'utf8'));
+const d1Source = readFileSync(join(SRC, 'd1.ts'), 'utf8');
+const declared = declaredLimiters(d1Source);
 const sources = workerSources(SRC);
 const called = calledLimiters(sources, declared);
 
@@ -83,6 +97,7 @@ describe('every rate limiter the game Worker calls is bound (GH-2922)', () => {
   it('the scan finds the ten limiters, and every one Env declares is called', () => {
     expect(called).toEqual(KNOWN);
     expect([...declared].sort()).toEqual(KNOWN);
+    expect(unseenLimiterProblems(d1Source)).toEqual([]);
   });
 
   it('CRASH_LIMIT is 5 a minute in its own namespace, 1010 (as FEEDBACK_LIMIT, the nearest sibling)', () => {
@@ -112,8 +127,9 @@ describe('every rate limiter the game Worker calls is bound (GH-2922)', () => {
 
   it('falsification: Env\'s RateLimiter members are found, and nothing else', () => {
     const d1 = 'export interface RateLimiter { limit(o: { key: string }): Promise<{ success: boolean }> }\n'
-      + 'export interface Env { A_LIMIT?: RateLimiter; B: string; C_LIMIT: RateLimiter; D?: RateLimiter[] }\n'
+      + 'export interface Env { A_LIMIT?: RateLimiter; B: string; C_LIMIT: RateLimiter; D?: RateLimiter[]; F_LIMIT?: RateLimiter | undefined; G_LIMIT?: NonNullable<RateLimiter> }\n'
       + 'export interface Other { E_LIMIT?: RateLimiter }';
-    expect(declaredLimiters(d1)).toEqual(['A_LIMIT', 'C_LIMIT']);
+    expect(declaredLimiters(d1)).toEqual(['A_LIMIT', 'C_LIMIT', 'F_LIMIT']);
+    expect(unseenLimiterProblems(d1)).toEqual(['Env.G_LIMIT is named like a limiter but is not typed RateLimiter']);
   });
 });
