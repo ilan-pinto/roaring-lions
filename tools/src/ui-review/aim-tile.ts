@@ -41,3 +41,11 @@ export function aimAtTile(view: TileProjection, tx: number, ty: number): { x: nu
   }
   return null;
 }
+
+/** `aimAtTile` as one self-contained expression for a page: `new Function(`return ${src}`)()` is the function. It carries
+ *  its two constants and names nothing a page lacks. tsx compiles with keepNames, which wraps a named inner function in
+ *  `__name(...)`, a helper the page never defines; B3's cancel run died on exactly that, in the callback around the aim.
+ *  So in the page pass the renderer itself as the view (`aim(renderer, tx, ty)`), never an object of arrows. */
+export function aimAtTilePageSource(): string {
+  return `(() => { const AIM_CENTRE_TOLERANCE = ${AIM_CENTRE_TOLERANCE}; const AIM_MAX_STEPS = ${AIM_MAX_STEPS}; return (${aimAtTile.toString()}); })()`;
+}

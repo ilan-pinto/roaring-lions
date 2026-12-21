@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { aimAtTile, type TileProjection } from './aim-tile';
 
 /** A dimetric camera: x and y tiles to screen pixels, 64 x 32 a tile. `lift` tiles of drawn height shift what the app reads,
@@ -58,5 +62,23 @@ describe('aimAtTile: the pixel the app reads as the tile', () => {
     // Every pixel reads as tile (0, 0): no aim at (4, 4) exists.
     const view: TileProjection = { worldToScreen: (x, y) => ({ x: x * 10, y: y * 10 }), screenToWorld: () => ({ x: 0.5, y: 0.5 }) };
     expect(aimAtTile(view, 4, 4)).toBeNull();
+  });
+});
+
+describe('aimAtTilePageSource: the aim a page can run', () => {
+  const TOOLS = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  /** The source as a browser harness gets it: compiled by tsx (keepNames on), as `pnpm tsx` runs every harness. */
+  const viaTsx = (): string =>
+    execFileSync(process.execPath, ['--import', 'tsx', '-e', "import('./src/ui-review/aim-tile.ts').then((m) => process.stdout.write(m.aimAtTilePageSource()))"], {
+      cwd: TOOLS,
+      encoding: 'utf8',
+    });
+
+  it('under tsx it names no __name, and in a bare context (no helpers, as a page has none) it aims the raised camera', () => {
+    const src = viaTsx();
+    expect(src).not.toContain('__name');
+    const view = dimetric(() => 1);
+    const aim = runInNewContext(`(${src})`) as (v: TileProjection, tx: number, ty: number) => { x: number; y: number } | null;
+    expect(readBack(view, aim(view, 2, 16))).toEqual({ x: 2, y: 16 });
   });
 });
