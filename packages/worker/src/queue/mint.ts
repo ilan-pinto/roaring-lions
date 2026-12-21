@@ -2,8 +2,9 @@
  * GH-687 slice 1 (casual queue design sections 3.3 and 3.4): making ONE public room for two members who both accepted.
  *
  * Order, and why:
- *  1. ONE `rooms/all` bump through `admitRoom(env, 'public', now)`, with NO address argument: the per-address counter is a friend
- *     room's, and a queue's two players are not one address. A refusal is the day's cap.
+ *  1. ONE admission through `admitRoom(env, 'public', now)` (ONE guarded bump of the `rooms/public` row: its 22, the 30 open places and the day's 37 at once, GH-2879), with
+ *     NO address argument: the per-address counter is a friend room's, and a queue's two players are not one address. A refusal is
+ *     the day's cap.
  *     TODO(GH-687 slice 2): `admitRoom` fails OPEN (a timeout, a missing database or an error admits). Public mints must fail CLOSED
  *     and charge at the START, not here; slice 2 owns that check and the object's own daily count. Slice 1 does not build it.
  *  2. `mintCode()`, `mintInst()` and a random `offerId`; each seat's `player` is a FRESH random value, never the member id.

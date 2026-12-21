@@ -1,25 +1,50 @@
 /**
- * The room budget breaker (GH-687 P0, design spec §3.1 and §3.2). The account holds about 37 busy 20-minute matches a day on
- * Workers Free (rows written bind first), friend rooms included, so a day's rooms are COUNTED, and past the cap a new room is
- * refused with a 503 before any Durable Object is reached. A PUBLIC room (one a matchmaker mints, P1) is refused at a lower
- * count than a friend room, so friend rooms keep the last of the budget.
+ * The room budget breaker (GH-687 P0, design spec §3.1 and §3.2; the casual queue design's Q3, ruled by the lead for GH-2879).
+ * The account holds about 37 busy 20-minute matches a day on Workers Free (rows written bind first), so a day's rooms are
+ * COUNTED, and past a cap a new room is refused with a 503 before any Durable Object is reached.
  *
- * The count is one `rate_day` row (`rooms`/`all`) in the accounts database, bumped by the existing atomic `bump`, so two
- * simultaneous creates cannot both take the last place. The day is the UTC day. Nothing but a count is stored: no code, no
- * player, no address.
+ * Who may take which places (GH-2879, the lead's 30 Nov ruling in the Q3 shape: "before strangers play, account holders are
+ * exempt from the daily room cap, so guests cannot crowd out friend rooms"):
+ *  - every room counts against the hard total, 37 (`ROOM_DAY_CAP`): Free's allowance is not negotiable;
+ *  - a MEMBER's friend room (the session cookie names a member, `seatMemberOf`) is refused by that total and nothing else;
+ *  - a GUEST's friend room and a PUBLIC room share the open places (`rooms/open` in the design: the sum of the two kinds'
+ *    rows), 30 (`ROOM_DAY_OPEN_CAP`), with a sub-cap each: public 22
+ *    (`ROOM_DAY_PUBLIC_CAP`, `rooms/public`) and guest 8 (`ROOM_DAY_GUEST_CAP`, `rooms/guest`), so three anonymous
+ *    addresses cannot close the queue for the day, and guests and the queue together leave members at least 7 of the 37 (and
+ *    30/37 of any lowered total, `roomCaps`).
+ * The per-address cap (`rooms-ip`, 10) applies to every friend room, a member's included.
  *
- * Fails OPEN, as the record breaker does: with no accounts database bound, a failing one, or one slower than the timeout, a room is admitted and
- * the fault is logged. A budget that took the game down with its own database would cost more than it saves.
+ * The counts are disjoint `rate_day` rows, one per kind (`rooms/public`, `rooms/guest`, `rooms/member`), so a room is ONE row:
+ * one guarded statement admits it (`ADMIT_SQL`: its own row bumps only while its own cap, the open places' sum and the day's
+ * total sum all have room) and one statement gives it back. That keeps a public mint at the one statement the queue's wake
+ * budget was measured with (at most 34 D1 statements and 45 outside calls a wake, under Free's 50). One statement is atomic, so
+ * two simultaneous creates cannot both take the last place. The per-address count (`rooms-ip`) comes first, as before. The day
+ * is the UTC day. Nothing but a count is stored: no code, no player, no address.
  *
- * The caps are `vars` (`ROOM_DAY_CAP`, `ROOM_DAY_PUBLIC_CAP`): a bad or missing value is the default, never zero.
+ * Fails OPEN, as the record breaker does: with no accounts database bound, a failing one, or one slower than the timeout, a
+ * room is admitted holding nothing and the fault is logged. A count that THREW gives back the address it had taken; a count
+ * that TIMED OUT may still land after the room was admitted, and those places are then never given back (an over-count, the
+ * safe direction). A budget that took the
+ * game down with its own database would cost more than it saves.
+ *
+ * The caps are `vars`: a bad or missing value is the default, never zero, and no sub-cap is ever above the cap it sits under.
  */
 import { bump, DAY_MS, dayOf, ipKey, ipSecret } from '../rate-day';
 import type { Env } from '../d1';
 import { errorSummary } from './error-summary';
 
-/** The counter's place in `rate_day`. */
+/** The counters' scope in `rate_day`, and each kind's row. */
 export const ROOM_BUDGET_SCOPE = 'rooms';
-export const ROOM_BUDGET_KEY = 'all';
+export const ROOM_PUBLIC_KEY = 'public';
+export const ROOM_GUEST_KEY = 'guest';
+export const ROOM_MEMBER_KEY = 'member';
+/** The one row the budget kept before GH-2879, every room in it. It is never bumped now, but it is still summed into the
+ *  day's total, so the day this ships cannot hand out a second 37 on top of the morning's rooms. Swept with every old day. */
+export const ROOM_LEGACY_KEY = 'all';
+/** The rows the day's total is the sum of, and the rows the open places (guests and the queue, Q3) are the sum of. A member's
+ *  friend room is in the first and never in the second: that is the exemption. */
+export const ROOM_TOTAL_KEYS: readonly string[] = [ROOM_PUBLIC_KEY, ROOM_GUEST_KEY, ROOM_MEMBER_KEY, ROOM_LEGACY_KEY];
+export const ROOM_OPEN_KEYS: readonly string[] = [ROOM_PUBLIC_KEY, ROOM_GUEST_KEY];
 
 /** The counter one address has: a day's rooms from one IP (hashed with a daily key, never stored as an address). */
 export const ROOM_IP_SCOPE = 'rooms-ip';
@@ -29,11 +54,16 @@ export const ROOM_DAY_IP_CAP_DEFAULT = 10;
 export const ROOM_BUDGET_TIMEOUT_MS = 800;
 
 /** The design bound is 37.6 busy matches a day on Free's row budget (spec §3.1, measured in PR 2131), so the cap is 37, not 38
- *  (38 ran about 1% over the allowance; GH-2154); public rooms stop at 30 of them. */
+ *  (38 ran about 1% over the allowance; GH-2154). Guests and the queue share 30 of them, public 22 and guest friend rooms 8
+ *  (the casual queue design's Q3 and Q4, GH-2879). */
 export const ROOM_DAY_CAP_DEFAULT = 37;
-export const ROOM_DAY_PUBLIC_CAP_DEFAULT = 30;
+export const ROOM_DAY_OPEN_CAP_DEFAULT = 30;
+export const ROOM_DAY_PUBLIC_CAP_DEFAULT = 22;
+export const ROOM_DAY_GUEST_CAP_DEFAULT = 8;
 
-export type RoomKind = 'friend' | 'public';
+/** Who a room is for, which decides the places it may take: a matchmaker's room, a guest's friend room, a member's friend room.
+ *  `member` is only ever the session cookie's verdict (`seatMemberOf`), never a field of a request. */
+export type RoomKind = 'public' | 'guest' | 'member';
 
 const wholeOr = (v: string | undefined, dflt: number): number => {
   if (v === undefined || !/^[0-9]{1,6}$/.test(v)) return dflt;
@@ -41,58 +71,96 @@ const wholeOr = (v: string | undefined, dflt: number): number => {
   return n >= 1 ? n : dflt;
 };
 
-/** The caps in force. The public cap is never above the total. */
-export function roomCaps(env: Pick<Env, 'ROOM_DAY_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_IP_CAP'>): { cap: number; publicCap: number; ipCap: number } {
+type CapEnv = Pick<Env, 'ROOM_DAY_CAP' | 'ROOM_DAY_OPEN_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_GUEST_CAP' | 'ROOM_DAY_IP_CAP'>;
+export interface RoomCaps { cap: number; openCap: number; publicCap: number; guestCap: number; ipCap: number }
+
+/** The caps in force. Neither sub-cap is above the open places, and the open places are never above 30/37 of the total (at
+ *  least 1), so members keep their share of a LOWERED total too: an emergency `ROOM_DAY_CAP` of 20 leaves 16 open places and
+ *  members 4, never 20 open and members none (the GH-2879 security read). */
+export function roomCaps(env: CapEnv): RoomCaps {
   const cap = wholeOr(env.ROOM_DAY_CAP, ROOM_DAY_CAP_DEFAULT);
-  return { cap, publicCap: Math.min(wholeOr(env.ROOM_DAY_PUBLIC_CAP, ROOM_DAY_PUBLIC_CAP_DEFAULT), cap), ipCap: wholeOr(env.ROOM_DAY_IP_CAP, ROOM_DAY_IP_CAP_DEFAULT) };
+  const openCeiling = Math.max(1, Math.floor((cap * ROOM_DAY_OPEN_CAP_DEFAULT) / ROOM_DAY_CAP_DEFAULT));
+  const openCap = Math.min(wholeOr(env.ROOM_DAY_OPEN_CAP, ROOM_DAY_OPEN_CAP_DEFAULT), openCeiling);
+  return {
+    cap,
+    openCap,
+    publicCap: Math.min(wholeOr(env.ROOM_DAY_PUBLIC_CAP, ROOM_DAY_PUBLIC_CAP_DEFAULT), openCap),
+    guestCap: Math.min(wholeOr(env.ROOM_DAY_GUEST_CAP, ROOM_DAY_GUEST_CAP_DEFAULT), openCap),
+    ipCap: wholeOr(env.ROOM_DAY_IP_CAP, ROOM_DAY_IP_CAP_DEFAULT),
+  };
 }
+
+/** The row a room of this kind is counted in, and the caps its admission checks: its own cap (a member's is the total), whether
+ *  it is one of the open places, and the total. */
+export function roomRow(kind: RoomKind, caps: RoomCaps): { key: string; own: number; open: boolean } {
+  if (kind === 'member') return { key: ROOM_MEMBER_KEY, own: caps.cap, open: false };
+  return kind === 'public' ? { key: ROOM_PUBLIC_KEY, own: caps.publicCap, open: true } : { key: ROOM_GUEST_KEY, own: caps.guestCap, open: true };
+}
+
+/** The key lists are written into the SQL, so a key is a bare lower-case word or the module does not load. */
+const inList = (keys: readonly string[]): string => keys.map((k) => {
+  if (!/^[a-z]+$/.test(k)) throw new Error(`room budget: key ${JSON.stringify(k)} cannot be written into SQL`);
+  return `'${k}'`;
+}).join(', ');
+const sumOf = (keys: readonly string[]): string => `(SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?1 AND day = ?3 AND key IN (${inList(keys)}))`;
+/** Room left in the day's total and, for a guest's or a public room (?6 = 1), in the open places. */
+const GUARD = `${sumOf(ROOM_TOTAL_KEYS)} < ?5 AND (?6 = 0 OR ${sumOf(ROOM_OPEN_KEYS)} < ?7)`;
+/** ONE statement: the kind's row is made at 1, or bumped while under its own cap (?4), and only while the guard holds; no row
+ *  back is a refusal, and a refusal writes nothing. (`INSERT ... SELECT` needs its own WHERE before an upsert clause; it is the
+ *  guard, and a new row's own count, 0, is under any cap.) */
+export const ADMIT_SQL = `INSERT INTO rate_day (scope, key, day, n) SELECT ?1, ?2, ?3, 1 WHERE ${GUARD}
+       ON CONFLICT (scope, key, day) DO UPDATE SET n = n + 1 WHERE rate_day.n < ?4 AND ${GUARD}
+       RETURNING n`;
 
 /** Seconds to the next 00:00 UTC, for `Retry-After`. */
 export const secondsToReset = (now: number): number => Math.max(1, Math.ceil(((dayOf(now) + 1) * DAY_MS - now) / 1000));
 
-type BudgetEnv = Pick<Env, 'ACCOUNTS' | 'ROOM_DAY_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_IP_CAP' | 'TICKET_SECRET' | 'STATS_PASSWORD'>;
+type BudgetEnv = Pick<Env, 'ACCOUNTS' | 'TICKET_SECRET' | 'STATS_PASSWORD'> & CapEnv;
 
-/** What a counted room actually holds, so a failed create gives back exactly that and no more (GH-2457): `total` is true only when
- *  the day's total was bumped, `ip` is the address key only when the address was bumped. A fail-open admission holds neither. */
-export interface RoomTicket { ip: string | null; total: boolean }
+/** What a counted room actually holds, so a failed create gives back exactly that and no more (GH-2457): `key` is the `rooms`
+ *  row it bumped, `ip` the address key only when the address was bumped. A fail-open admission holds neither. */
+export interface RoomTicket { ip: string | null; key: string | null }
+
+const NONE: RoomTicket = { ip: null, key: null };
 
 /**
  * Counts one room against today and answers whether it may be made, and what to give back if the create then fails.
- * Two counts, the address's first (so one client cannot spend the day's places) then the day's total; a refused room counts
- * nothing at the total. The whole thing gives up after `ROOM_BUDGET_TIMEOUT_MS` and admits (a slow database never holds a create).
+ * The address first (so one client cannot spend the day's places), then the kind's row under every cap at once (`ADMIT_SQL`);
+ * a refused room gives the address back and holds nothing. The whole thing gives up after `ROOM_BUDGET_TIMEOUT_MS` and admits
+ * (a slow database never holds a create).
  */
 export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?: string): Promise<{ ok: boolean; ticket: RoomTicket }> {
-  const none: RoomTicket = { ip: null, total: false };
   const db = env.ACCOUNTS;
-  if (db === undefined) return { ok: true, ticket: none };
-  const { cap, publicCap, ipCap } = roomCaps(env);
+  if (db === undefined) return { ok: true, ticket: NONE };
+  const caps = roomCaps(env);
+  const row = roomRow(kind, caps);
   const work = (async (): Promise<{ ok: boolean; ticket: RoomTicket }> => {
     let held: string | null = null;
     const secret = ipSecret(env);
     if (secret !== null && ip !== undefined && ip !== '') {
       held = await ipKey(secret, ip, now);
-      if (!(await bump(db, ROOM_IP_SCOPE, held, now, ipCap))) return { ok: false, ticket: none };
+      if (!(await bump(db, ROOM_IP_SCOPE, held, now, caps.ipCap))) return { ok: false, ticket: NONE };
     }
     let counted: boolean;
     try {
-      counted = await bump(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now, kind === 'public' ? publicCap : cap);
+      counted = (await db.prepare(ADMIT_SQL).bind(ROOM_BUDGET_SCOPE, row.key, dayOf(now), row.own, caps.cap, row.open ? 1 : 0, caps.openCap).first<{ n: number }>()) !== null;
     } catch (e) {
-      // GH-2457: the address was counted and the total threw. Give the address back (best effort), then admit fail-open holding nothing.
+      // GH-2457: the address was counted and the day's count threw. Give the address back (best effort), then admit fail-open holding nothing.
       console.error('room budget: total count failed, room admitted', errorSummary(e));
       if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now).catch((g: unknown) => console.error('room budget: address give-back failed', errorSummary(g)));
-      return { ok: true, ticket: none };
+      return { ok: true, ticket: NONE };
     }
-    if (counted) return { ok: true, ticket: { ip: held, total: true } };
+    if (counted) return { ok: true, ticket: { ip: held, key: row.key } };
     if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now);
-    return { ok: false, ticket: none };
+    return { ok: false, ticket: NONE };
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<{ ok: boolean; ticket: RoomTicket }>((resolve) => { timer = setTimeout(() => { console.error('room budget: count timed out, room admitted'); resolve({ ok: true, ticket: none }); }, ROOM_BUDGET_TIMEOUT_MS); });
+  const timeout = new Promise<{ ok: boolean; ticket: RoomTicket }>((resolve) => { timer = setTimeout(() => { console.error('room budget: count timed out, room admitted'); resolve({ ok: true, ticket: NONE }); }, ROOM_BUDGET_TIMEOUT_MS); });
   try {
     return await Promise.race([work, timeout]);
   } catch (e) {
     console.error('room budget: count failed, room admitted', errorSummary(e));
-    return { ok: true, ticket: none };
+    return { ok: true, ticket: NONE };
   } finally {
     clearTimeout(timer);
   }
@@ -109,7 +177,7 @@ export async function refundRoom(env: Pick<Env, 'ACCOUNTS'>, t: RoomTicket, now:
   const db = env.ACCOUNTS;
   if (db === undefined) return;
   try {
-    if (t.total) await giveBack(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now);
+    if (t.key !== null) await giveBack(db, ROOM_BUDGET_SCOPE, t.key, now);
     if (t.ip !== null) await giveBack(db, ROOM_IP_SCOPE, t.ip, now);
   } catch (e) {
     console.error('room budget: refund failed', errorSummary(e));

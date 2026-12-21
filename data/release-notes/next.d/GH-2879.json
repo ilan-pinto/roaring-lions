@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": ["Signed-in players can still start a versus match with a friend when guests have used up their rooms for the day. Guests now share fewer rooms a day."],
+  "fixes": []
+}
