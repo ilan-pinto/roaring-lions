@@ -13,7 +13,7 @@ const DAY = 20717;   // literal: floor(1_790_000_000_000 / 86_400_000)
 const db = (): D1Like & { raw: ReturnType<typeof openTestD1>['raw'] } => openTestD1({ dir: ACCOUNTS_MIGRATIONS });
 const rows = (d: ReturnType<typeof db>) => d.raw.prepare('SELECT scope, key, day, n FROM rate_day ORDER BY scope, key, day').all();
 const put = (d: ReturnType<typeof db>, scope: string, key: string, n: number, day = DAY) => d.raw.prepare('INSERT INTO rate_day (scope, key, day, n) VALUES (?, ?, ?, ?)').run(scope, key, day, n);
-const nets = (a = 'net-a', b = 'net-b', cap = 6) => ({ keys: [a, b] as const, cap });
+const nets = (a = 'net-a', b = 'net-b', cap = 6, prev: readonly [string, string] = ['prev-a', 'prev-b']) => ({ keys: [a, b] as const, prev, cap });
 const charge = (env: Parameters<typeof admitRoom>[0], n = nets()) => admitRoom(env, 'public', NOW, undefined, { failClosed: true, nets: n });
 
 describe('the folded public charge (GH-2910)', () => {
@@ -36,11 +36,36 @@ describe('the folded public charge (GH-2910)', () => {
       expect(rows(d), seat).toEqual([{ scope: 'queue-ip', key: seat, day: DAY, n: 6 }]);
     }
   });
-  it('one under the cap is admitted and reaches it', async () => {
-    const d = db();
-    put(d, 'queue-ip', 'net-b', 5);
-    expect((await charge({ ACCOUNTS: d })).ok).toBe(true);
-    expect((rows(d) as { key: string; n: number }[]).find((x) => x.key === 'net-b')?.n).toBe(6);
+  it('a charge one under every cap writes all three rows (the guard is read once, before the first write: it flips within the statement)', async () => {
+    const setups: [string, [string, string, number][], Record<string, string>][] = [
+      ['seat a at 5', [['queue-ip', 'net-a', 5]], {}],
+      ['seat b at 5', [['queue-ip', 'net-b', 5]], {}],
+      ['both seats at 5', [['queue-ip', 'net-a', 5], ['queue-ip', 'net-b', 5]], {}],
+      ['public at 21', [['rooms', 'public', 21]], {}],
+      ['open at 29', [['rooms', 'public', 20], ['rooms', 'guest', 9]], { ROOM_DAY_GUEST_CAP: '30' }],
+      ['total at 36', [['rooms', 'member', 36]], {}],
+    ];
+    for (const [what, seed, env] of setups) {
+      const d = db();
+      for (const [scope, key, n] of seed) put(d, scope, key, n);
+      expect((await charge({ ACCOUNTS: d, ...env })).ok, what).toBe(true);
+      const n = (scope: string, key: string): number => ((rows(d) as { scope: string; key: string; n: number }[]).find((x) => x.scope === scope && x.key === key)?.n ?? 0);
+      const before = (scope: string, key: string): number => seed.find(([s2, k2]) => s2 === scope && k2 === key)?.[2] ?? 0;
+      expect([n('rooms', 'public'), n('queue-ip', 'net-a'), n('queue-ip', 'net-b')], what).toEqual([before('rooms', 'public') + 1, before('queue-ip', 'net-a') + 1, before('queue-ip', 'net-b') + 1]);
+    }
+  });
+  it("each seat's count is its key AND its key for the day before, today (mints after 00:00 under yesterday's key; the Opus read's S1); the bump goes to its own key", async () => {
+    const refusedWith = async (seed: [string, number, number][]) => {
+      const d = db();
+      for (const [key, n, day] of seed) put(d, 'queue-ip', key, n, day);
+      const r = await charge({ ACCOUNTS: d });
+      return { ok: r.ok, rows: (rows(d) as { key: string; day: number; n: number }[]).map((x) => `${x.key}@${x.day - DAY}=${x.n}`) };
+    };
+    expect((await refusedWith([['net-a', 3, DAY], ['prev-a', 3, DAY]])).ok, 'seat a: 3 + 3').toBe(false);
+    expect((await refusedWith([['prev-b', 6, DAY]])).ok, 'seat b: 6 under yesterday\'s key').toBe(false);
+    expect((await refusedWith([['net-a', 3, DAY], ['prev-a', 2, DAY]])).ok, 'seat a: 3 + 2').toBe(true);
+    expect((await refusedWith([['prev-a', 6, DAY - 1]])).ok, "yesterday's key on yesterday's day is yesterday's count").toBe(true);
+    expect((await refusedWith([['prev-a', 5, DAY]])).rows, 'the bump is the entry\'s own key').toEqual(['net-a@0=1', 'net-b@0=1', 'prev-a@0=5', 'public@0=1']);
   });
   it("another day's count, another scope's and another address's are not this address's", async () => {
     const d = db();
@@ -115,6 +140,7 @@ describe('the folded public charge (GH-2910)', () => {
     const d = db(); const m = newMeter();
     const env = { ACCOUNTS: metered(d, m) };
     expect((await charge(env, nets('', 'net-b'))).ok).toBe(false);
+    expect((await charge(env, nets('net-a', 'net-b', 6, ['prev-a', '']))).ok).toBe(false);
     expect((await admitRoom(env, 'guest', NOW, undefined, { failClosed: true, nets: nets() })).ok).toBe(false);
     expect((await admitRoom(env, 'public', NOW, undefined, { nets: nets() })).ok).toBe(false);
     expect(m.n).toBe(0);
@@ -127,14 +153,27 @@ describe('the folded public charge (GH-2910)', () => {
   });
 });
 
-describe('netsOver: which seat of a refused charge is at its limit (GH-2910)', () => {
-  it('reads each seat, today only, at the caller\'s cap, in ONE statement', async () => {
+describe('netsOver: why a charge was refused, one read (GH-2910)', () => {
+  it('reads each seat (its key and its key for the day before, today only) at the caller\'s cap, in ONE statement', async () => {
     const d = db(); const m = newMeter();
-    put(d, 'queue-ip', 'net-b', 6); put(d, 'queue-ip', 'net-a', 5); put(d, 'queue-ip', 'net-a', 9, DAY - 1);
-    expect(await netsOver({ ACCOUNTS: metered(d, m) }, NOW, nets())).toEqual([false, true]);
+    put(d, 'queue-ip', 'net-b', 6); put(d, 'queue-ip', 'net-a', 3); put(d, 'queue-ip', 'prev-a', 2); put(d, 'queue-ip', 'net-a', 9, DAY - 1);
+    expect(await netsOver({ ACCOUNTS: metered(d, m) }, NOW, nets())).toEqual({ over: [false, true], full: false });
     expect(m.n).toBe(1);
-    expect(await netsOver({ ACCOUNTS: d }, NOW, nets('net-a', 'net-b', 5))).toEqual([true, true]);
-    expect(await netsOver({ ACCOUNTS: d }, NOW, nets('net-x', 'net-y'))).toEqual([false, false]);
+    expect(await netsOver({ ACCOUNTS: d }, NOW, nets('net-a', 'net-b', 5))).toEqual({ over: [true, true], full: false });
+    expect(await netsOver({ ACCOUNTS: d }, NOW, nets('net-x', 'net-y'))).toEqual({ over: [false, false], full: false });
+  });
+  it('says the places are full on the public row, the open places or the day\'s total, at the caps in force', async () => {
+    const full = async (seed: [string, number][], env: Record<string, string> = {}) => {
+      const d = db();
+      for (const [key, n] of seed) put(d, 'rooms', key, n);
+      return (await netsOver({ ACCOUNTS: d, ...env }, NOW, nets())).full;
+    };
+    expect(await full([['public', 22]])).toBe(true);
+    expect(await full([['public', 21]])).toBe(false);
+    expect(await full([['public', 21], ['guest', 9]])).toBe(true);
+    expect(await full([['member', 36], ['all', 1]])).toBe(true);
+    expect(await full([['member', 36]])).toBe(false);
+    expect(await full([['public', 5]], { ROOM_DAY_PUBLIC_CAP: '5' })).toBe(true);
   });
   it('throws with no database', async () => {
     await expect(netsOver({}, NOW, nets())).rejects.toThrow();

@@ -521,7 +521,7 @@ export class Matchmaker {
     const drawn = seats[0].att.offer as Offered;
     const qa = seats[0].att.q as Queued;
     const offerId = randomHex(16);
-    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member], nets: [seats[0].att.head.netKey, seats[1].att.head.netKey], onCall: () => { wake.calls++; } });
+    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member], nets: [seats[0].att.head.netKey, seats[1].att.head.netKey], netsPrev: [seats[0].att.head.netPrev ?? seats[0].att.head.netKey, seats[1].att.head.netPrev ?? seats[1].att.head.netKey], onCall: () => { wake.calls++; } });
     // BOTH tokens are signed before either seat is told (S3): a signing failure then leaves nobody told, and the check below, which
     // reads the sockets again, is followed by synchronous sends only. The tickets were both signed with the room.
     let requeues: string[] = [];

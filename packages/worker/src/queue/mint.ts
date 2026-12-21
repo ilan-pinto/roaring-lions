@@ -11,7 +11,8 @@
  *     never `admitRoom`'s fail-open admission, which is right only for a friend room a person asked for. No room is made and nothing is held.
  *     GH-2910: the same statement counts each seat's ADDRESS (`nets`, the entries' `netKey`, held in memory only) against
  *     `QUEUE_LIMITS.publicPerNetDay`. A refusal then reads, in ONE more statement (the slot the creates would have used), which seat's
- *     address is at its limit: that seat is `daily` and the other is requeued; neither over is the day's cap, as before.
+ *     address is at its limit: that seat is `daily` and the other is requeued; a full cap is the day's cap, as before; neither (the counts
+ *     moved between the two statements) requeues both.
  *  2. `mintCode()`, `mintInst()` and a random `offerId`; each seat's `player` is a FRESH random value, never the member id.
  *  3. POST `CREATE_PUBLIC_PATH` to the room's stub (`roomsOf`, so the `ROOMS_NEW` rollback moves public rooms too):
  *     201 made; 409 with the SAME `offerId` is this offer's room already made (a retry after a lost answer) and is success; any
@@ -49,6 +50,8 @@ export interface MintInput {
   seats: [SeatMemberInfo, SeatMemberInfo];
   /** GH-2910: the seats' day keys of their addresses (the entries' `netKey`), in seat order: counted with the place, never stored by the object. */
   nets: readonly [string, string];
+  /** The same addresses' keys for the day before (the entries' `netPrev`), summed with `nets` by the charge's guard. */
+  netsPrev: readonly [string, string];
   /** Called before each outside call (the budget bump, each create, the refund): the wake's call count (GH-2234 N3). */
   onCall?: () => void;
 }
@@ -64,7 +67,7 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
   const rooms = roomsOf(env);
   if (!secret || !rooms) return { ok: false, why: 'unavailable' };
   input.onCall?.();
-  const nets: PublicNets = { keys: input.nets, cap: QUEUE_LIMITS.publicPerNetDay };
+  const nets: PublicNets = { keys: input.nets, prev: input.netsPrev, cap: QUEUE_LIMITS.publicPerNetDay };
   const counted = await admitRoom(env, 'public', now, undefined, { failClosed: true, nets });
   // A count that timed out may still LAND, and `admitRoom` then gives that place back: one more outside call the wake would not see. Its slot is
   // reserved here (GH-2892 security review S1), so a wake's REAL calls stay within `WAKE_CALLS`.
@@ -72,9 +75,12 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
   if (!counted.ok) {
     // GH-2910: which seat, if either, is over its address's limit. A read that fails or times out is a count that could not be taken.
     input.onCall?.();
-    let over: [boolean, boolean];
-    try { over = await withTimeout(netsOver(env, now, nets)); } catch (e) { console.error('queue: the address counts could not be read', errorSummary(e)); return { ok: false, why: 'count' }; }
-    return over[0] || over[1] ? { ok: false, why: 'daily', over } : { ok: false, why: 'cap' };
+    let why: Awaited<ReturnType<typeof netsOver>>;
+    try { why = await withTimeout(netsOver(env, now, nets)); } catch (e) { console.error('queue: the address counts could not be read', errorSummary(e)); return { ok: false, why: 'count' }; }
+    if (why.over[0] || why.over[1]) return { ok: false, why: 'daily', over: why.over };
+    // Neither address over and no cap full: the counts moved between the charge and the read (a late charge given back meanwhile, the
+    // Opus read's S2). Nobody is closed: both are requeued, as a count that could not be taken.
+    return why.full ? { ok: false, why: 'cap' } : { ok: false, why: 'count' };
   }
 
   const inst = mintInst();

@@ -78,7 +78,7 @@ describe('the public mint fails CLOSED (design 3.4)', () => {
     const rooms = fakeRooms();
     const env = { TICKET_SECRET: 's', ROOMS: rooms.ns } as unknown as Env;
     const q = await makeQueue();
-    const res = await mintRoom(env, T0, { offerId: 'a'.repeat(32), code: 'ABCDEF', map: 'beit_sahwan_outskirts', matchup: 'mirror', build: 'b', nets: ['na', 'nb'], seats: [(await q.join(1)).ws && { memberId: 'member-1', publicId: 'P1', name: 'n', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } }, { memberId: 'member-2', publicId: 'P2', name: 'n', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } }] as never });
+    const res = await mintRoom(env, T0, { offerId: 'a'.repeat(32), code: 'ABCDEF', map: 'beit_sahwan_outskirts', matchup: 'mirror', build: 'b', nets: ['na', 'nb'], netsPrev: ['pa', 'pb'], seats: [(await q.join(1)).ws && { memberId: 'member-1', publicId: 'P1', name: 'n', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } }, { memberId: 'member-2', publicId: 'P2', name: 'n', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } }] as never });
     expect(res).toEqual({ ok: false, why: 'count' });
     expect(rooms.requests).toHaveLength(0);
   });
@@ -369,6 +369,50 @@ describe('GH-2910: 6 public matches an address a day, counted in the public char
     await q.send(B.ws, { t: 'accept' });
     expect(q.rooms.requests, 'made: the one extra match the edge allows that entry').toHaveLength(1);
     expect(await netCount(q, 'key-of-day-1', TODAY + 1), "counted under yesterday's key, on today's row, which the door sums (upgrade.test.ts)").toBe(1);
+  });
+  it("after 00:00, six mints today under yesterday's key count against a fresh entry of that address (its netPrev; the Opus read's S1): closed{daily}, the other requeued", async () => {
+    const seatsHeld = new Set<number>();
+    for (const [first, seed] of [[true, 7], [false, 7], [true, 8], [false, 8], [true, 9], [false, 9]] as [boolean, number][]) {   // the seat is drawn: several draws, so the entry holds each seat
+      const q = await makeQueue({ env, seed });
+      await q.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('queue-ip', 'key-of-yesterday', ?1, 6)").bind(TODAY).run();
+      const join = (): Promise<[Awaited<ReturnType<Queue['join']>>, Awaited<ReturnType<Queue['join']>>]> => (first
+        ? (async () => { const a = await q.join(1, { net: 'key-of-today', netPrev: 'key-of-yesterday' }); return [a, await q.join(2, { net: 'line-2', netPrev: 'line-2-prev' })]; })()
+        : (async () => { const b = await q.join(2, { net: 'line-2', netPrev: 'line-2-prev' }); return [await q.join(1, { net: 'key-of-today', netPrev: 'key-of-yesterday' }), b]; })());
+      const [A, B] = await join();
+      const offered = A.ws.deserializeAttachment() as { offer?: { seat: number } };
+      if (offered.offer !== undefined) seatsHeld.add(offered.offer.seat);
+      await q.send(A.ws, { t: 'accept' });
+      await q.send(B.ws, { t: 'accept' });
+      expect(q.rooms.requests).toHaveLength(0);
+      expect(lastOf(A.ws, 'closed')).toEqual({ t: 'closed', reason: 'daily', until: (TODAY + 1) * DAY });
+      expect(lastOf(B.ws, 'requeued')).toBeDefined();
+    }
+    expect([...seatsHeld].sort(), 'the entry held seat 0 in some runs and seat 1 in others').toEqual([0, 1]);
+  });
+  it("a refusal that finds no address over and no cap full (the counts moved between the charge and the read; the Opus read's S2) closes nobody: both requeued", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ env });
+    const real = q.db;
+    // The charge answers "refused" (no row back) though nothing is full: what a late charge given back in between looks like to the read.
+    (q.env as { ACCOUNTS?: unknown }).ACCOUNTS = { ...real, prepare: (sql: string) => {
+      const st = real.prepare(sql);
+      if (!sql.includes('UNION SELECT ?8, ?9')) return st;
+      const none = { bind: () => none, first: async () => null, all: async () => ({ results: [] }), run: async () => ({}) };
+      return none as unknown as typeof st;
+    }, batch: real.batch.bind(real) };
+    const { A, B } = await play(q, 1, 2, { netA: 'line-1', netB: 'line-2' });
+    expect(q.rooms.requests).toHaveLength(0);
+    expect(lastOf(A.ws, 'closed')).toBeUndefined();
+    expect(lastOf(B.ws, 'closed')).toBeUndefined();
+    expect(lastOf(A.ws, 'requeued')).toBeDefined();
+    expect(lastOf(B.ws, 'requeued')).toBeDefined();
+  });
+  it('a refusal with the public places full is the day\'s cap for both, as before', async () => {
+    const q = await makeQueue();
+    await q.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'public', ?1, 22)").bind(TODAY).run();
+    const { A, B } = await play(q, 1, 2, { netA: 'line-1', netB: 'line-2' });
+    expect(lastOf(A.ws, 'closed')).toEqual({ t: 'closed', reason: 'cap', until: (TODAY + 1) * DAY });
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('cap');
   });
   it("no D1 row pairs an address key with a member: the address rows are (queue-ip, key, day, n) alone, and no row of rate_day names a member", async () => {
     const q = await makeQueue({ env });

@@ -120,19 +120,27 @@ export const ADMIT_SQL = `INSERT INTO rate_day (scope, key, day, n) SELECT ?1, ?
 
 /** GH-2910: a PUBLIC charge with both seats' address counts, ONE statement. The source is the public row and one `queue-ip` row a seat
  *  (a `UNION`, so two equal keys are one row); the WHERE is ADMIT_SQL's guard for the public row (its own cap ?4, the day's total ?5,
- *  the open places ?7) and each address under its cap (?11). SQLite computes an `INSERT ... SELECT` that reads its own target before it
- *  writes a row, so the guard is read once, before any of the three is written: all of them are written, or none (pinned on SQLite by
- *  room-budget.test.ts, "an address at its cap writes nothing"). ?8 the address scope, ?9 and ?10 the two seats' keys. */
+ *  the open places ?7) and each SEAT's address under its cap (?11): today's rows of its key AND of its key for the day before (?12, ?13,
+ *  the entries' `netPrev`), so mints under yesterday's key after 00:00 count against a fresh entry of the same address (the Opus read's
+ *  S1). The bump goes to the entry's own key. SQLite computes an `INSERT ... SELECT` that reads its own target before it writes a row, so
+ *  the guard is read once, before any of the three is written: all of them are written, or none (pinned on SQLite by
+ *  room-budget-nets.test.ts, "a charge one under every cap writes all three rows"). ?8 the address scope, ?9 and ?10 the seats' keys. */
+const seatSum = (key: string, prev: string): string => `(SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?8 AND day = ?3 AND key IN (${key}, ${prev}))`;
 export const PUBLIC_NET_ADMIT_SQL = `INSERT INTO rate_day (scope, key, day, n)
        SELECT s, k, ?3, 1 FROM (SELECT ?1 AS s, ?2 AS k UNION SELECT ?8, ?9 UNION SELECT ?8, ?10)
        WHERE COALESCE((SELECT n FROM rate_day WHERE scope = ?1 AND key = ?2 AND day = ?3), 0) < ?4 AND ${GUARD}
-         AND COALESCE((SELECT MAX(n) FROM rate_day WHERE scope = ?8 AND day = ?3 AND key IN (?9, ?10)), 0) < ?11
+         AND ${seatSum('?9', '?12')} < ?11 AND ${seatSum('?10', '?13')} < ?11
        ON CONFLICT (scope, key, day) DO UPDATE SET n = n + 1
        RETURNING n`;
 /** GH-2910: the public place and both address counts given back, ONE statement (a row at 0 is left alone). */
 export const PUBLIC_NET_GIVE_BACK_SQL = 'UPDATE rate_day SET n = n - 1 WHERE day = ?3 AND n > 0 AND ((scope = ?1 AND key = ?2) OR (scope = ?4 AND key IN (?5, ?6)))';
-/** GH-2910: the two seats' address counts today, ONE read; a mint refused by `PUBLIC_NET_ADMIT_SQL` asks it which seat (if either) is over. */
-export const PUBLIC_NET_READ_SQL = 'SELECT key, n FROM rate_day WHERE scope = ?1 AND day = ?2 AND key IN (?3, ?4)';
+/** GH-2910: why a charge was refused, ONE read: each seat's address count today (its key and its `netPrev`, as the guard sums them), and
+ *  the three sums the guard refuses the public row on. ?1 the address scope, ?2 the day, ?3 to ?6 the keys, ?7 the rooms scope, ?8 the public key. */
+const roomSum = (keys: readonly string[]): string => `(SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?7 AND day = ?2 AND key IN (${inList(keys)}))`;
+export const PUBLIC_NET_READ_SQL = `SELECT (SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?1 AND day = ?2 AND key IN (?3, ?5)) AS a,
+       (SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?1 AND day = ?2 AND key IN (?4, ?6)) AS b,
+       COALESCE((SELECT n FROM rate_day WHERE scope = ?7 AND key = ?8 AND day = ?2), 0) AS p,
+       ${roomSum(ROOM_OPEN_KEYS)} AS o, ${roomSum(ROOM_TOTAL_KEYS)} AS t`;
 
 /** Seconds to the next 00:00 UTC, for `Retry-After`. */
 export const secondsToReset = (now: number): number => Math.max(1, Math.ceil(((dayOf(now) + 1) * DAY_MS - now) / 1000));
@@ -145,8 +153,9 @@ export interface RoomTicket { ip: string | null; key: string | null;
   /** GH-2910: the two seats' address keys a public charge counted with it (`PUBLIC_NET_ADMIT_SQL`), held in memory only. */
   nets?: readonly [string, string] }
 
-/** GH-2910: a public mint's seats, by address: their day keys (`netKey`) and the limit an address has. */
-export interface PublicNets { keys: readonly [string, string]; cap: number }
+/** GH-2910: a public mint's seats, by address: their day keys (`netKey`, which the charge bumps), the same addresses' keys for the day
+ *  before (`netPrev`, summed with them), and the limit an address has. */
+export interface PublicNets { keys: readonly [string, string]; prev: readonly [string, string]; cap: number }
 
 const NONE: RoomTicket = { ip: null, key: null };
 
@@ -169,10 +178,10 @@ export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?
   const row = roomRow(kind, caps);
   const nets = opts.nets;
   // GH-2910: the address counts ride only on a public charge that fails closed; an empty key would be one shared count, so it is refused.
-  if (nets !== undefined && (kind !== 'public' || !closed || nets.keys.some((k) => k === ''))) return failing;
+  if (nets !== undefined && (kind !== 'public' || !closed || [...nets.keys, ...nets.prev].some((k) => k === ''))) return failing;
   const work = (async (): Promise<{ ok: boolean; ticket: RoomTicket; failed?: true }> => {
     if (nets !== undefined) {
-      const got = await db.prepare(PUBLIC_NET_ADMIT_SQL).bind(ROOM_BUDGET_SCOPE, row.key, dayOf(now), row.own, caps.cap, 1, caps.openCap, QUEUE_NET_SCOPE, nets.keys[0], nets.keys[1], nets.cap).first<{ n: number }>();
+      const got = await db.prepare(PUBLIC_NET_ADMIT_SQL).bind(ROOM_BUDGET_SCOPE, row.key, dayOf(now), row.own, caps.cap, 1, caps.openCap, QUEUE_NET_SCOPE, nets.keys[0], nets.keys[1], nets.cap, nets.prev[0], nets.prev[1]).first<{ n: number }>();
       return got !== null ? { ok: true, ticket: { ip: null, key: row.key, nets: nets.keys } } : { ok: false, ticket: NONE };
     }
     let held: string | null = null;
@@ -230,11 +239,14 @@ export async function refundRoom(env: Pick<Env, 'ACCOUNTS'>, t: RoomTicket, now:
   }
 }
 
-/** GH-2910: which of a refused public mint's seats has its address at the day's limit, ONE read. Throws on a database error. */
-export async function netsOver(env: Pick<Env, 'ACCOUNTS'>, now: number, nets: PublicNets): Promise<[boolean, boolean]> {
+/** GH-2910: why a public charge was refused, ONE read: which seat's address is at its limit (`over`, by seat), and whether the public
+ *  places are full (`full`: the public row, the open places or the day's total at its cap). Neither means the counts moved between the
+ *  charge and this read (a late charge given back meanwhile): the caller requeues rather than closing anyone. Throws on a database error. */
+export async function netsOver(env: Pick<Env, 'ACCOUNTS'> & CapEnv, now: number, nets: PublicNets): Promise<{ over: [boolean, boolean]; full: boolean }> {
   const db = env.ACCOUNTS;
   if (db === undefined) throw new Error('no accounts database');
-  const { results } = await db.prepare(PUBLIC_NET_READ_SQL).bind(QUEUE_NET_SCOPE, dayOf(now), nets.keys[0], nets.keys[1]).all<{ key: string; n: number }>();
-  const over = (k: string): boolean => results.some((r) => r.key === k && r.n >= nets.cap);
-  return [over(nets.keys[0]), over(nets.keys[1])];
+  const r = await db.prepare(PUBLIC_NET_READ_SQL).bind(QUEUE_NET_SCOPE, dayOf(now), nets.keys[0], nets.keys[1], nets.prev[0], nets.prev[1], ROOM_BUDGET_SCOPE, ROOM_PUBLIC_KEY).first<{ a: number; b: number; p: number; o: number; t: number }>();
+  if (r === null) throw new Error('the address counts read no row');
+  const caps = roomCaps(env);
+  return { over: [r.a >= nets.cap, r.b >= nets.cap], full: r.p >= caps.publicCap || r.o >= caps.openCap || r.t >= caps.cap };
 }
