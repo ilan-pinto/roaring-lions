@@ -45,6 +45,7 @@ describe('planRun: the longest valid prefix, and the seal marks the whole run', 
     expect(r.asked).toEqual([4]);
     expect(p.send).toBe(4);
     expect(p.why).toBe(null);
+    expect(p.whyLen).toBe(4);
     expect(p.sealed).toBe(false);
     expect(p.tiles).toEqual([
       { x: 2, y: 3, valid: true }, { x: 2, y: 4, valid: true }, { x: 2, y: 5, valid: true }, { x: 2, y: 6, valid: true },
@@ -57,6 +58,7 @@ describe('planRun: the longest valid prefix, and the seal marks the whole run', 
     expect(r.asked).toEqual([5, 1, 2, 3]);
     expect(p.send).toBe(2);
     expect(p.why).toBe('blocked');
+    expect(p.whyLen).toBe(3);
     expect(p.tiles.map((t) => t.valid)).toEqual([true, true, false, false, false]);
   });
 
@@ -71,7 +73,14 @@ describe('planRun: the longest valid prefix, and the seal marks the whole run', 
     expect(p.sealed).toBe(true);
     expect(p.send).toBe(0);
     expect(p.why).toBe('seals_passage');
+    expect(p.whyLen).toBe(4); // the seal's kind is asked of the four tiles that seal, not the five dragged
     expect(p.tiles.map((t) => t.valid)).toEqual([false, false, false, false, false]);
+  });
+
+  it('refused whole but by no shorter prefix: the refused length is the whole run', () => {
+    const p = planRun(0, 0, { dir: 0, len: 3 }, (len) => (len === 3 ? 'seals_passage' : null));
+    expect(p.whyLen).toBe(3);
+    expect(p.send).toBe(0);
   });
 });
 

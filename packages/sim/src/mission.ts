@@ -2469,18 +2469,23 @@ export class MissionRuntime {
 
   /**
    * GH-73 (B3): the kind of ground a placement refused as `seals_passage` would wall off, for the app's refusal line: of the
-   * two anchors it cuts apart (`Sim.sealCutAnchors`), the cut one's kind, else the kept one's, never a `wave` (the enemy's
-   * approach is not the player's to be told). Null when it cuts no anchor, names only waves, or the anchor table does not
-   * line up with the registration (an anchor dropped for having no open tile on either mask). Pure.
+   * anchor pairs it cuts apart (`Sim.sealCutPairs`, every one), the first with no wave in it names its later anchor's kind; a
+   * cut between the player's ground and a wave is the enemy's approach, never named. Null when it cuts no anchor, only cuts
+   * waves off, or the anchor table does not line up with the registration (an anchor dropped for having no open tile on
+   * either mask): the refusal then keeps its plain line. Pure.
    */
   sealCutKind(typeId: string, tx: number, ty: number, dir?: number, len?: number): SealAnchorKind | null {
     const i = this.worksIndex(typeId);
     if (i < 0) return null;
-    const cut = this.sim.sealCutAnchors(this.works()[i].structType, tx, ty, dir, len);
-    if (cut === null) return null;
-    for (const k of [cut[1], cut[0]]) {
-      const kind = this.sealAnchorKind(k);
-      if (kind !== null && kind !== 'wave') return kind;
+    const pairs = this.sim.sealCutPairs(this.works()[i].structType, tx, ty, dir, len);
+    if (pairs === null) return null;
+    // A pair with a wave in it is the enemy's approach being cut, which is never named: the first pair of the player's own
+    // ground names its later anchor (the earlier is nearly always the start, which registers first). None: the plain line.
+    for (const [earlier, later] of pairs) {
+      const ke = this.sealAnchorKind(earlier);
+      const kl = this.sealAnchorKind(later);
+      if (ke === null || kl === null) return null;
+      if (ke !== 'wave' && kl !== 'wave') return kl;
     }
     return null;
   }

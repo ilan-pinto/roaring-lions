@@ -273,6 +273,18 @@ describe('GH-73 B3: the tile allowance, the id budget, the map ceiling and the f
     expect(structureBudgetFailures(mission(8), map, runCat, 'm')).toEqual([]);
     expect(structureBudgetFailures(mission(9), map, runCat, 'm')).toHaveLength(1);
   });
+  it('a mission structure of a per-tile type counts a structure a tile, as the runtime raises it; any other counts one', () => {
+    // 230 map structures, then one 6x1 fence of bags: 230 + 6 + 4 = 240 fits, a seventh tile does not.
+    const map = { rows: Array.from({ length: 23 }, () => 'g'.repeat(10)) };
+    const fence = (w: number) => ({ structures: [{ type: 'bags', at: [0, 0], size: [w, 1] }], field_works: { bags: 4 } });
+    expect(structureBudgetFailures(fence(6), map, runCat, 'm')).toEqual([]);
+    expect(structureBudgetFailures(fence(7), map, runCat, 'm')).toHaveLength(1);
+    // A per-tile structure with no size is the default 2x2: four.
+    expect(structureBudgetFailures({ structures: [{ type: 'bags', at: [0, 0] }], field_works: { bags: 6 } }, map, runCat, 'm')).toEqual([]);
+    expect(structureBudgetFailures({ structures: [{ type: 'bags', at: [0, 0] }], field_works: { bags: 7 } }, map, runCat, 'm')).toHaveLength(1);
+    // A footprint type is one structure, whatever its size.
+    expect(structureBudgetFailures({ structures: [{ type: 'medic', at: [0, 0], size: [4, 4] }], field_works: { bags: 9 } }, map, runCat, 'm')).toEqual([]);
+  });
   it('a contiguous run of a footprint symbol is one structure, a per-tile symbol one a tile', () => {
     expect(authoredStructureCount({ rows: ['MM.gg', 'MM.g.'] }, runCat)).toBe(1 + 3);
   });

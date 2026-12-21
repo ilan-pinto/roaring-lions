@@ -5543,7 +5543,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             worksTip = [
               ...(plan.why === null
                 ? []
-                : [{ text: t(placementRefusalKey(plan.why, () => worksRt.sealCutKind(armedWorks ?? '', start.x, start.y, plan.dir, plan.tiles.length))), bad: true }]),
+                : [{ text: t(placementRefusalKey(plan.why, () => worksRt.sealCutKind(armedWorks ?? '', start.x, start.y, plan.dir, plan.whyLen))), bad: true }]),
               ...(plan.send > 0 ? [{ text: runFactsLine(armedWorks, runType, plan.send, builders), bad: false }] : []),
             ];
           }
@@ -5883,7 +5883,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         if (!ev.shiftKey) production?.setArmed(null);
       } else {
         const why = out.why;
-        const tiles = plan?.tiles.length ?? 1;
+        // The plan's refusal is asked of the prefix it refused; a refusal from the call itself, of the tiles it sent.
+        const tiles = plan === null ? 1 : plan.send < 1 ? plan.whyLen : plan.send;
         if (why !== null) hud.note(t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, runStart.x, runStart.y, plan?.dir ?? 0, tiles))), 'mute');
         audio.playCue(CRITICAL_CUES.uiDeny);
       }

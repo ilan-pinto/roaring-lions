@@ -229,7 +229,12 @@ export function fieldWorksAllowanceFailures(mission, catalogue, file) {
  *  MISSION_STRUCTURE_BUDGET ids (design §2.5). */
 export function structureBudgetFailures(mission, map, catalogue, file) {
   const authored = authoredStructureCount(map, catalogue);
-  const own = (mission?.structures ?? []).length;
+  // A mission structure of a `per_tile` type raises one structure a tile (`raiseMissionStructures`), any other type one.
+  let own = 0;
+  for (const spec of mission?.structures ?? []) {
+    const [w, h] = Array.isArray(spec?.size) ? spec.size : [2, 2];
+    own += catalogue?.types?.[spec?.type]?.per_tile === true ? w * h : 1;
+  }
   let works = 0;
   for (const count of Object.values(mission?.field_works ?? {})) works += Number.isInteger(count) ? count : 0;
   const total = authored + own + works;

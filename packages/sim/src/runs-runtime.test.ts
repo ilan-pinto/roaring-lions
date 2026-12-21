@@ -301,23 +301,47 @@ describe('a seal names the ground it would cut off, never the enemy approach', (
     return w;
   }
 
-  it('the sim names the two anchors it cuts apart, and none for a run that leaves a row open', () => {
+  it('the sim names every anchor pair it cuts apart, and none for a run that leaves a row open', () => {
     const w = walled('wave');
     const wire = w.sim.structureTypes.findIndex((t) => t.id === 'rr_wire');
     expect(w.runtime.constructReason('rr_wire', 12, 4, undefined, 0, 1, 4)).toBe('seals_passage');
-    const pair = w.sim.sealCutAnchors(wire, 12, 4, 1, 4);
-    expect(pair === null ? null : [...pair].sort()).toEqual([0, 1]);
-    expect(w.sim.sealCutAnchors(wire, 12, 4, 1, 3)).toBeNull();
+    expect(w.sim.sealCutPairs(wire, 12, 4, 1, 4)).toEqual([[0, 1]]);
+    expect(w.sim.sealCutPairs(wire, 12, 4, 1, 3)).toBeNull();
     // A run drawn north from the bottom of the gap is the same four tiles.
-    expect(w.sim.sealCutAnchors(wire, 12, 7, 3, 4)).not.toBeNull();
+    expect(w.sim.sealCutPairs(wire, 12, 7, 3, 4)).toEqual([[0, 1]]);
   });
 
-  it('wave west and supply east, or the other way round: the line names the supply road either way', () => {
+  it('a gap a man can cross and a wheel cannot is asked on the vehicle mask: the pairs come from it', () => {
+    const w = build(
+      { map: { file: 'none', player_start: [2, 5] }, resources: { logistics_start: 1000, intel_start: 0, supply_entry: 'east' } },
+      [1, 11],
+      { markers: { east: [17, 5] } }
+    );
+    // The gap is rows 3-7; row 3 is a boulder field: open on foot, a wall to wheels.
+    for (let y = 0; y < 12; y++) if (y < 3 || y > 7) w.sim.setBlocked(12, y, true);
+    w.sim.setBoulder(12, 3, true);
+    const wire = w.sim.structureTypes.findIndex((t) => t.id === 'rr_wire');
+    expect(w.runtime.constructReason('rr_wire', 12, 4, undefined, 0, 1, 4)).toBe('seals_passage');
+    expect(w.sim.sealCutPairs(wire, 12, 4, 1, 4)).toEqual([[0, 1]]);
+    expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4)).toBe('supply');
+  });
+
+  it('a line between the supply road and the enemy approach alone cuts only the approach: it names nothing, either way round', () => {
     for (const west of ['wave', 'supply'] as const) {
       const w = walled(west);
-      expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4), west).toBe('supply');
-      expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 3), west).toBeNull();
+      expect(w.runtime.constructReason('rr_wire', 12, 4, undefined, 0, 1, 4), west).toBe('seals_passage');
+      expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4), west).toBeNull();
     }
+  });
+
+  it('a start cut off from the supply road names the supply road', () => {
+    const w = build(
+      { map: { file: 'none', player_start: [2, 5] }, resources: { logistics_start: 1000, intel_start: 0, supply_entry: 'east' } },
+      [1, 11],
+      { markers: { east: [17, 5] } }
+    );
+    for (let y = 0; y < 12; y++) if (y < 4 || y > 7) w.sim.setBlocked(12, y, true);
+    expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4)).toBe('supply');
   });
 
   it('a start cut off from an objective names the objective (the cut one), and an unknown type names nothing', () => {
@@ -337,7 +361,7 @@ describe('a seal names the ground it would cut off, never the enemy approach', (
     expect(w.runtime.sealCutKind('rr_nothing', 12, 4, 1, 4)).toBeNull();
   });
 
-  it('a start cut off from a wave entry names the start: the wave registers after it, so it is the cut one, and is passed over', () => {
+  it('the start and the supply road kept together, the wave cut off: only the approach is cut, so it names nothing', () => {
     const w = build(
       {
         map: { file: 'none', player_start: [2, 5] },
@@ -345,14 +369,39 @@ describe('a seal names the ground it would cut off, never the enemy approach', (
           garrison: [{ unit: 'rr_dummy', count: 1, at: [19, 0] }],
           waves: [{ at_seconds: 900, units: [{ unit: 'rr_dummy', count: 1, from: 'east' }] }],
         },
+        resources: { logistics_start: 1000, intel_start: 0, supply_entry: 'west' },
       },
       [1, 11],
-      { markers: { east: [17, 5] } }
+      { markers: { east: [17, 5], west: [2, 7] } }
     );
     for (let y = 0; y < 12; y++) if (y < 4 || y > 7) w.sim.setBlocked(12, y, true);
     const wire = w.sim.structureTypes.findIndex((t) => t.id === 'rr_wire');
-    expect(w.sim.sealCutAnchors(wire, 12, 4, 1, 4)).toEqual([0, 1]); // kept: the start (0); cut: the wave (1)
-    expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4)).toBe('start');
+    // Anchors: the start (0), the wave (1), the supply road (2). Cut: start-wave and wave-supply; start-supply holds.
+    expect(w.sim.sealCutPairs(wire, 12, 4, 1, 4)).toEqual([[0, 1], [1, 2]]);
+    expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4)).toBeNull();
+  });
+
+  it('a start cut off from a wave AND an objective beyond it names the objective, though the wave pair comes first', () => {
+    const w = build(
+      {
+        map: { file: 'none', player_start: [2, 5] },
+        enemy: {
+          garrison: [{ unit: 'rr_dummy', count: 1, at: [19, 0] }],
+          waves: [{ at_seconds: 900, units: [{ unit: 'rr_dummy', count: 1, from: 'east' }] }],
+        },
+        objectives: [
+          { id: 'win', type: 'destroy_all', primary: true },
+          { id: 'hold', type: 'capture', target: 'hill', primary: false },
+        ],
+      },
+      [1, 11],
+      { markers: { east: [17, 5] }, zones: { hill: [16, 8, 2, 2] } }
+    );
+    for (let y = 0; y < 12; y++) if (y < 4 || y > 7) w.sim.setBlocked(12, y, true);
+    const wire = w.sim.structureTypes.findIndex((t) => t.id === 'rr_wire');
+    const pairs = w.sim.sealCutPairs(wire, 12, 4, 1, 4);
+    expect(pairs?.[0]).toEqual([0, 1]); // the start and the wave, first
+    expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4)).toBe('objective');
   });
 });
 

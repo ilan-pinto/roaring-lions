@@ -38,6 +38,9 @@ export interface RunPlan extends RunShape {
   tiles: { x: number; y: number; valid: boolean }[];
   /** The refusal of the first prefix the runtime would not take, or null when the whole run is taken. */
   why: WorksRefusal | null;
+  /** The length of that refused prefix (GH-73 B3: a seal names the ground THIS prefix cuts off, not the whole drag's), or
+   *  the run's length when nothing is refused. */
+  whyLen: number;
   /** The refusal is the seal: the whole run is marked invalid and nothing is sent. */
   sealed: boolean;
 }
@@ -51,6 +54,7 @@ export function planRun(x: number, y: number, shape: RunShape, reason: (len: num
   const whole = reason(shape.len);
   let send = shape.len;
   let why: WorksRefusal | null = null;
+  let whyLen = shape.len;
   if (whole !== null) {
     send = shape.len - 1;
     why = whole;
@@ -59,6 +63,7 @@ export function planRun(x: number, y: number, shape: RunShape, reason: (len: num
       if (r !== null) {
         send = k - 1;
         why = r;
+        whyLen = k;
         break;
       }
     }
@@ -67,7 +72,7 @@ export function planRun(x: number, y: number, shape: RunShape, reason: (len: num
   if (sealed) send = 0;
   const tiles: RunPlan['tiles'] = [];
   for (let i = 0; i < shape.len; i++) tiles.push({ ...runTile(x, y, shape.dir, i), valid: i < send });
-  return { dir: shape.dir, len: shape.len, send, tiles, why, sealed };
+  return { dir: shape.dir, len: shape.len, send, tiles, why, whyLen, sealed };
 }
 
 /** Seconds `len` tiles take with builders adding `rates` (each Q16.16) of `buildStep` (Q16.16) a tick, at `ticksPerSecond`:

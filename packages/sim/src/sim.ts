@@ -4185,54 +4185,67 @@ export class Sim {
    * fewer than two anchors never seals. Scratch only (`sealBar`, `sealStamp`, `anchorBefore`/`anchorAfter`); no allocation.
    */
   private anchorsSeal(rx: number, ry: number, rw: number, rh: number, foot: boolean): boolean {
-    return this.anchorsCut(rx, ry, rw, rh, foot) >= 0;
-  }
-
-  /** `anchorsSeal`, saying which anchors it cuts: -1 for none, else `kept * MAX_SEAL_ANCHORS + cut` (GH-73 B3), `cut` an
-   *  anchor no longer joined to `kept`, the first anchor of its old component. The foot mask is asked first, as before. */
-  private anchorsCut(rx: number, ry: number, rw: number, rh: number, foot: boolean): number {
-    if (this.sealAnchorCount < 2) return -1;
-    if (foot) {
-      const onFoot = this.anchorsSealOn(this.blocked, 0, rx, ry, rw, rh, true);
-      if (onFoot >= 0) return onFoot;
-    }
+    if (this.sealAnchorCount < 2) return false;
+    if (foot && this.anchorsSealOn(this.blocked, 0, rx, ry, rw, rh, true)) return true;
     return this.anchorsSealOn(this.blockedVehicleMask, 1, rx, ry, rw, rh, false);
   }
 
   /**
-   * GH-73 (B3): the two seal anchors a works placement of `structType` at (tx, ty) (a run: `dir` and `len`) would cut apart,
-   * as `[kept, cut]` indices in registration order, or null when it cuts none: what `placementReason`'s anchor rule asked,
-   * put so the app can say which kind of ground it would wall off. The local seal of a footprint work names no anchor, so it
-   * answers null. Pure: it writes nothing but the seal's own scratch, as `placementReason` does.
+   * GH-73 (B3): EVERY pair of seal anchors a works placement of `structType` at (tx, ty) (a run: `dir` and `len`) would cut
+   * apart, as `[earlier, later]` indices in registration order, ascending by `later` then `earlier`, on the first mask that
+   * seals (the foot mask first, as `anchorsSeal` asks), or null when it cuts none: what `placementReason`'s anchor rule asked,
+   * put so the app can say which kind of ground it would wall off. Every pair, not the first, because the first is nearly
+   * always the start's (it registers first) and may be only the enemy's approach. The local seal of a footprint work names no
+   * anchor, so it answers null. Pure: it writes nothing but the seal's own scratch, as `placementReason` does; it allocates
+   * its answer, so it is for the app's hover, never the tick.
    */
-  sealCutAnchors(structType: number, tx: number, ty: number, dir?: number, len?: number): readonly [number, number] | null {
+  sealCutPairs(structType: number, tx: number, ty: number, dir?: number, len?: number): readonly (readonly [number, number])[] | null {
     const type = this.structureTypes[structType];
-    if (type === undefined || type.buildable === null) return null;
+    if (type === undefined || type.buildable === null || this.sealAnchorCount < 2) return null;
     const b = type.buildable;
-    let code: number;
+    let rx = tx;
+    let ry = ty;
+    let rw = b.fw;
+    let rh = b.fh;
+    let foot = false;
     if (!b.run) {
       if (!this.runLive) return null;
-      code = this.anchorsCut(tx, ty, b.fw, b.fh, false);
     } else {
       const d = dir ?? 0;
       const n = len ?? 1;
       if (!validRun(d, n)) return null;
       const dx = runDx(d);
       const dy = runDy(d);
-      const x0 = dx < 0 ? tx - (n - 1) : tx;
-      const y0 = dy < 0 ? ty - (n - 1) : ty;
-      code = this.anchorsCut(x0, y0, dx !== 0 ? n : 1, dy !== 0 ? n : 1, !type.barrierWheeled);
+      rx = dx < 0 ? tx - (n - 1) : tx;
+      ry = dy < 0 ? ty - (n - 1) : ty;
+      rw = dx !== 0 ? n : 1;
+      rh = dy !== 0 ? n : 1;
+      foot = !type.barrierWheeled;
     }
-    if (code < 0) return null;
-    const cut = code % MAX_SEAL_ANCHORS;
-    return [(code - cut) / MAX_SEAL_ANCHORS, cut];
+    if (foot && this.anchorsSealOn(this.blocked, 0, rx, ry, rw, rh, true)) return this.brokenPairs();
+    if (this.anchorsSealOn(this.blockedVehicleMask, 1, rx, ry, rw, rh, false)) return this.brokenPairs();
+    return null;
+  }
+
+  /** Every anchor pair `anchorBefore` joins and `anchorAfter` does not, as the last `anchorsSealOn` left them. */
+  private brokenPairs(): [number, number][] {
+    const out: [number, number][] = [];
+    for (let a = 1; a < this.sealAnchorCount; a++) {
+      const la = this.anchorBefore[a];
+      if (la < 0) continue;
+      for (let b = 0; b < a; b++) {
+        if (this.anchorBefore[b] !== la) continue;
+        if (this.anchorAfter[a] < 0 || this.anchorAfter[a] !== this.anchorAfter[b]) out.push([b, a]);
+      }
+    }
+    return out;
   }
 
   /** One mask of `anchorsSeal`: label the anchors' components as the map stands, then again with the candidate and the live
    *  runs' unstaked tiles barred (on the foot mask, only runs whose type stops men), and say whether two anchors that shared
    *  a component no longer do. Comparing each anchor with the FIRST anchor of its old component is enough: all of them must
    *  still share one. */
-  private anchorsSealOn(mask: Uint8Array, slot: 0 | 1, rx: number, ry: number, rw: number, rh: number, foot: boolean): number {
+  private anchorsSealOn(mask: Uint8Array, slot: 0 | 1, rx: number, ry: number, rw: number, rh: number, foot: boolean): boolean {
     this.labelAnchors(mask, slot, this.anchorBefore);
     this.markSealBar(rx, ry, rw, rh, foot, 1);
     this.labelAnchors(mask, slot, this.anchorAfter);
@@ -4243,11 +4256,11 @@ export class Sim {
       if (la < 0) continue;
       for (let b = 0; b < a; b++) {
         if (this.anchorBefore[b] !== la) continue;
-        if (this.anchorAfter[a] < 0 || this.anchorAfter[a] !== this.anchorAfter[b]) return b * MAX_SEAL_ANCHORS + a;
+        if (this.anchorAfter[a] < 0 || this.anchorAfter[a] !== this.anchorAfter[b]) return true;
         break;
       }
     }
-    return -1;
+    return false;
   }
 
   /** Write `v` into `sealBar` over the candidate rectangle (clipped to the map), every live run's unstaked tiles (when
