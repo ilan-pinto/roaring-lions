@@ -18,6 +18,8 @@ export const REPORT_REASONS = ['cheating', 'abuse', 'other'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 /** The note's cap, in code points: the server's `text` cap for a report (`TEXT_MAX`). */
 export const REPORT_NOTE_MAX = TEXT_MAX;
+/** A report's `t` is floored to this step: the minute (privacy ruling, GH-2911 review). */
+export const REPORT_T_STEP_MS = 60_000;
 /** A member's public id: 8 characters of Crockford's base32, upper case (the Worker's `PUBLIC_ID_PATTERN`). */
 export const PUBLIC_ID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 
@@ -49,7 +51,8 @@ export function buildReport(i: ReportInput, build: string, now: number): ReportM
   if (!isPublicId(i.publicId) || !isReportReason(i.reason) || !BUILD_PATTERN.test(build)) return null;
   return {
     v: 1,
-    t: Math.max(0, Math.floor(now)),
+    // The manager's privacy ruling: a report's time is kept to the MINUTE (a form note's `t` stays exact).
+    t: Math.floor(Math.max(0, now) / REPORT_T_STEP_MS) * REPORT_T_STEP_MS,
     source: 'match',
     category: 'report',
     text: clip(multiLine(i.note).trim(), REPORT_NOTE_MAX),
