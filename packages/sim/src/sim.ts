@@ -426,6 +426,23 @@ export interface UnitTypeJson {
   };
   /** GH-298 (officers S1/S3): the block that makes this type an officer. Absent on every shipped unit. */
   officer?: { branch: string };
+  /** GH-298 (officers S5): each order's parameters, keyed by ability (`unit.schema.json`). The sim parses the three
+   *  orders it runs (`rally`, `assault_order`, `dig_in`); `call_strike` is S6's and `smoke_and_bound` is the app's. */
+  orders?: {
+    rally?: { charges: number; cooldown_s: number; radius: number; self_signature_mult: number; self_signature_s: number };
+    assault_order?: {
+      charges: number;
+      radius: number;
+      duration_s: number;
+      pin_at: number;
+      supp_taken_mult: number;
+      after_s: number;
+      after_recovery_mult: number;
+    };
+    dig_in?: { charges: number; radius: number; settle_s: number; cover_step: number; cover_cap: number };
+    call_strike?: { cooldown_s: number; free_calls: number; scatter_mult: number };
+    smoke_and_bound?: Record<string, number>;
+  };
 }
 
 /**
@@ -899,7 +916,37 @@ export interface UnitType {
   isOfficer: boolean;
   /** GH-298: the officer's `aura.hostile_area`, parsed; null for every other type. */
   hostileArea: HostileAreaEffect[] | null;
+  /** GH-298 (officers S5): the officer's orders the sim runs, parsed; null for every other type. */
+  orders: OfficerOrders | null;
 }
+
+/** GH-298 (officers S5): an officer order's place in `ordCharges` / `ordCooldown` (`[id * 2 + slot]`). Slots are
+ *  given in the fixed order rally, assault_order, dig_in, so a type's slots never depend on its JSON key order; S6's
+ *  call_strike takes the next one. No officer carries more than two. */
+export interface OfficerOrders {
+  rally: {
+    slot: number;
+    charges: number;
+    cooldownTicks: number;
+    radiusSq: Fx;
+    selfSigMult: Fx;
+    selfSigTicks: number;
+  } | null;
+  assault: {
+    slot: number;
+    charges: number;
+    radiusSq: Fx;
+    durationTicks: number;
+    pinAt: Fx;
+    suppTakenMult: Fx;
+    afterTicks: number;
+    afterRecoveryMult: Fx;
+  } | null;
+  digIn: { slot: number; charges: number; radiusSq: Fx; settleTicks: number; coverStep: number; coverCap: number } | null;
+}
+
+/** GH-298 (officers S5): the three order abilities the sim runs, by the name `orderRefused` reports. */
+export type OfficerOrderAbility = 'rally' | 'assault_order' | 'dig_in';
 
 /** E1 (GH-709): a unit's `aura`, parsed through the structures' own area parser. An aircraft
  *  may carry only `passengers` effects: an area scope from a carrier in the air would heal
@@ -945,6 +992,93 @@ function unitHostileAreaFromJson(json: UnitTypeJson): HostileAreaEffect[] | null
 /** Seconds of authored data to whole ticks, crossing into fixed point once (invariant 2). */
 function secondsToTicks(s: number): number {
   return fx.toInt(fx.mul(fx.from(s), fx.fromInt(TICKS_PER_SECOND)));
+}
+
+/** GH-298 (officers S5): the longest authored order time. 1600 s is 32,000 ticks, inside `digSettle`'s Int16. */
+const ORDER_MAX_SECONDS = 1600;
+
+/** GH-298 (officers S5): an officer's `orders`, parsed and re-checked against the schema's bounds, so a test type or a
+ *  hand-built JSON cannot slip a value past the loader. Null for a type with none of the three sim-run orders. */
+function officerOrdersFromJson(json: UnitTypeJson): OfficerOrders | null {
+  const o = json.orders;
+  if (o === undefined) return null;
+  const where = `unit ${json.id}`;
+  if (json.officer === undefined) throw new Error(`${where}: orders need an officer block`);
+  const abilities = json.abilities ?? [];
+  const has = (k: string): void => {
+    if (!abilities.includes(k)) throw new Error(`${where}: orders.${k} needs the ${k} ability`);
+  };
+  const charges = (k: string, n: number): number => {
+    if (!(Number.isInteger(n) && n >= 1 && n <= 5)) throw new Error(`${where}: orders.${k}.charges must be 1..5, got ${n}`);
+    return n;
+  };
+  const radiusSq = (k: string, r: number): Fx => {
+    if (!(r > 0 && r <= 12)) throw new Error(`${where}: orders.${k}.radius must be above 0 and at most 12, got ${r}`);
+    const f = fx.from(r);
+    return fx.mul(f, f);
+  };
+  const ticks = (k: string, s: number): number => {
+    if (!(s >= 0 && s <= ORDER_MAX_SECONDS)) throw new Error(`${where}: orders.${k} must be 0..${ORDER_MAX_SECONDS} s, got ${s}`);
+    return secondsToTicks(s);
+  };
+  const ratio = (k: string, v: number, lo: number, hi: number): Fx => {
+    if (!(v > lo && v <= hi)) throw new Error(`${where}: orders.${k} must be above ${lo} and at most ${hi}, got ${v}`);
+    return fx.from(v);
+  };
+  let slot = 0;
+  let rally: OfficerOrders['rally'] = null;
+  let assault: OfficerOrders['assault'] = null;
+  let digIn: OfficerOrders['digIn'] = null;
+  if (o.rally !== undefined) {
+    has('rally');
+    const r = o.rally;
+    if (!(r.cooldown_s > 0)) throw new Error(`${where}: orders.rally.cooldown_s must be above 0, got ${r.cooldown_s}`);
+    if (!(r.self_signature_mult >= 1 && r.self_signature_mult <= 4)) {
+      throw new Error(`${where}: orders.rally.self_signature_mult must be 1..4, got ${r.self_signature_mult}`);
+    }
+    rally = {
+      slot: slot++,
+      charges: charges('rally', r.charges),
+      cooldownTicks: ticks('rally.cooldown_s', r.cooldown_s),
+      radiusSq: radiusSq('rally', r.radius),
+      selfSigMult: fx.from(r.self_signature_mult),
+      selfSigTicks: ticks('rally.self_signature_s', r.self_signature_s),
+    };
+  }
+  if (o.assault_order !== undefined) {
+    has('assault_order');
+    const a = o.assault_order;
+    if (!(a.duration_s > 0)) throw new Error(`${where}: orders.assault_order.duration_s must be above 0, got ${a.duration_s}`);
+    assault = {
+      slot: slot++,
+      charges: charges('assault_order', a.charges),
+      radiusSq: radiusSq('assault_order', a.radius),
+      durationTicks: ticks('assault_order.duration_s', a.duration_s),
+      pinAt: ratio('assault_order.pin_at', a.pin_at, 0, 1),
+      suppTakenMult: ratio('assault_order.supp_taken_mult', a.supp_taken_mult, 0, 1),
+      afterTicks: ticks('assault_order.after_s', a.after_s),
+      afterRecoveryMult: ratio('assault_order.after_recovery_mult', a.after_recovery_mult, 0, 1),
+    };
+  }
+  if (o.dig_in !== undefined) {
+    has('dig_in');
+    const d = o.dig_in;
+    if (d.cover_step !== 1) throw new Error(`${where}: orders.dig_in.cover_step must be 1, got ${d.cover_step}`);
+    if (!(Number.isInteger(d.cover_cap) && d.cover_cap >= 1 && d.cover_cap <= 3)) {
+      throw new Error(`${where}: orders.dig_in.cover_cap must be 1..3, got ${d.cover_cap}`);
+    }
+    digIn = {
+      slot: slot++,
+      charges: charges('dig_in', d.charges),
+      radiusSq: radiusSq('dig_in', d.radius),
+      settleTicks: ticks('dig_in.settle_s', d.settle_s),
+      coverStep: d.cover_step,
+      coverCap: d.cover_cap,
+    };
+  }
+  // S6's call_strike takes a slot of its own after these; two is the column's width.
+  if (slot + (o.call_strike !== undefined ? 1 : 0) > 2) throw new Error(`${where}: an officer carries at most two charged orders`);
+  return slot === 0 ? null : { rally, assault, digIn };
 }
 
 /** GH-707: `hull.wounds`, validated: the schema's bounds, re-checked so a test type or a
@@ -1233,6 +1367,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     aura: unitAuraFromJson(json),
     isOfficer: json.officer !== undefined,
     hostileArea: unitHostileAreaFromJson(json),
+    orders: officerOrdersFromJson(json),
   };
   // GH-1946: the tend job only walks a medic to a patient and stands it there; the HEAL is its aura. A medic that tends with no aura that heals a foot
   // squad to full (heal_cap 1.0) would stand beside its patient forever (regen stops at the cap), so the loader refuses that data.
@@ -1318,6 +1453,16 @@ export type Command =
   | { kind: 'callStrike'; caller: number; x: Fx; y: Fx; profile?: number } // absent = FS_AIR_STRIKE
   /** Lay a screen: the counterplay to prepared fire. */
   | { kind: 'smoke'; ids: number[]; x: Fx; y: Fx }
+  /** GH-298 (officers S5): an officer's three orders. Each names its officer in `officer`, never in `ids`, so the
+   *  shared prelude of `applyCommands` (the containment filter, the builder, medic, tunnel, formation and focus
+   *  blocks) never runs for them: a refused order changes nothing (GH-420), and an accepted one changes only what the
+   *  order itself writes. `rally`: own soft foot near her that are pinned or routed rally now. `assaultOrder`:
+   *  `squads` (own foot near her) take a higher pin line and less suppression for a window, then pay an after-cost.
+   *  `digIn`: own foot near her dig in after standing still. Refused with `orderRefused` when she has no charge, is
+   *  cooling, is pinned or is below ground. Never in a versus room (`validateCommand`). */
+  | { kind: 'rally'; officer: number }
+  | { kind: 'assaultOrder'; officer: number; squads: number[] }
+  | { kind: 'digIn'; officer: number }
   /**
    * Bring a named building down. Charges otherwise go in automatically
    * wherever a demolisher happens to halt, which is fine for a shed and not
@@ -1634,6 +1779,15 @@ export type SimEvent =
    *  clear. Raised from command handling AND mid-tick, from the end of a LIFTING phase with a
    *  queued unload (there the riders stay aboard, AIRBORNE, with no retry). Nothing else changed. The app words it; the sim shows no text. */
   | { kind: 'landRefused'; tick: number; carrier: number; reason: 'no_clear_ground' }
+  /** GH-298 (officers S5): an officer's order that changed nothing, and why, so the HUD can say so (GDD 5.8). An order
+   *  naming a dead unit, a non-officer or an order its type does not carry is dropped with no event. */
+  | {
+      kind: 'orderRefused';
+      tick: number;
+      entity: number;
+      ability: OfficerOrderAbility;
+      reason: 'no_charges' | 'cooling' | 'pinned' | 'buried';
+    }
   /** Field works (#277): a `construct` was accepted. `builder` is the lowest qualifying id the
    *  command named. `joined`: it named a live site's type and origin and joined that site rather
    *  than opening one (nothing new to pay for). */
@@ -1677,6 +1831,7 @@ export const SIM_EVENT_KINDS = [
   'woundAdmitted', 'woundRejoined', 'woundLost',
   'setupReady', 'setupBell', 'fortified', 'fortifyRefused', 'unfortified', 'unfortifyRefused',
   'landRefused', 'constructQueued', 'constructRefused', 'constructStaked', 'structureComplete', 'constructCancelled',
+  'orderRefused', // GH-298 (officers S5)
 ] as const satisfies readonly SimEvent['kind'][];
 
 /** Compile-time proof the list above covers the whole union.
@@ -2423,7 +2578,8 @@ export class Sim {
   private readonly sigBoostUntil: Int32Array;
   private readonly assaultUntil: Int32Array;
   private readonly recoverUntil: Int32Array;
-  /** S5: dig-in's stationary countdown and the dug-in flag. */
+  /** S5: dig-in's stationary countdown, and the scrape's cover cap from the order on (0 = none). A unit is dug in
+   *  when `dugIn` is set and `digSettle` has reached 0 (`dugCover`, `isDugIn`). */
   private readonly digSettle: Int16Array;
   private readonly dugIn: Uint8Array;
   /** S7 and D2: a fallen man's officer, set in `fallMan` while `officerLive` when his squad is an officer's; -1 otherwise. */
@@ -3152,8 +3308,26 @@ export class Sim {
       }
       this.sepLive = true;
     }
+    // GH-298 (officers S5): an assaulted unit keeps only its window's end ticks (`assaultUntil`, `recoverUntil`), not who
+    // ordered it, so the window's numbers are read from THE world's one assault order (`assaultOrder`). Two types
+    // carrying one could not be told apart, so the second is refused here rather than read wrongly.
+    if ((type.orders?.assault ?? null) !== null && this.assaultOrder() !== null) {
+      throw new Error(`unit type ${type.id}: a world holds one type with an assault order`);
+    }
     this.unitTypes.push(type);
     return this.unitTypes.length - 1;
+  }
+
+  /** GH-298 (officers S5): the assault order of the one registered type that carries one (`addUnitType` refuses a
+   *  second), or null. A scan over the registered types, run only while a unit is inside an assault window or its
+   *  after-cost: no column records who gave the order, and S3 declared every officer row once (D1). */
+  private assaultOrder(): NonNullable<OfficerOrders['assault']> | null {
+    const types = this.unitTypes;
+    for (let k = 0; k < types.length; k++) {
+      const a = types[k].orders?.assault ?? null;
+      if (a !== null) return a;
+    }
+    return null;
   }
 
   /** GH-859 P1a: register a combat formation (config, like a unit type). Compiles it
@@ -3781,6 +3955,93 @@ export class Sim {
     return this.setupRegion[ty * this.width + tx] === side;
   }
 
+  /**
+   * GH-298 (officers S5): an officer's order. The officer is not in an `ids` array, so the prelude never sees him and
+   * its containment rule is applied here by hand, as `callStrike` does: a dead or wounded officer, a type without the
+   * order, or an id out of range changes nothing and says nothing; a buried, pinned, spent or cooling one changes
+   * nothing and emits `orderRefused`. An accepted order spends one charge and writes only its own columns. The
+   * targets are measured from the officer's centroid; each is the officer's side, on foot, up, not wounded and not in
+   * a carrier.
+   */
+  private applyOfficerOrder(cmd: Extract<Command, { kind: 'rally' | 'assaultOrder' | 'digIn' }>): void {
+    const o = cmd.officer;
+    if (!(o >= 0 && o < this.count) || this.alive[o] === 0 || this.woundState[o] !== WOUND_NONE) return;
+    const orders = this.unitTypes[this.typeIdx[o]].orders;
+    if (orders === null) return;
+    const ability: OfficerOrderAbility = cmd.kind === 'rally' ? 'rally' : cmd.kind === 'assaultOrder' ? 'assault_order' : 'dig_in';
+    const order = cmd.kind === 'rally' ? orders.rally : cmd.kind === 'assaultOrder' ? orders.assault : orders.digIn;
+    if (order === null) return;
+    const slot = o * 2 + order.slot;
+    const reason =
+      this.tunnelIn[o] >= 0
+        ? 'buried'
+        : this.pinned[o] === 1
+          ? 'pinned'
+          : this.ordCharges[slot] === 0
+            ? 'no_charges'
+            : this.tickCount < this.ordCooldown[slot]
+              ? 'cooling'
+              : null;
+    if (reason !== null) {
+      this.pendingEvents.push({ kind: 'orderRefused', tick: this.tickCount, entity: o, ability, reason });
+      return;
+    }
+    this.ordCharges[slot]--;
+    const side = this.side[o];
+    const ox = this.posX[o];
+    const oy = this.posY[o];
+    if (cmd.kind === 'assaultOrder') {
+      const a = orders.assault;
+      if (a === null) return;
+      for (const t of cmd.squads) {
+        if (!(t >= 0 && t < this.count) || !this.orderReaches(t, side, ox, oy, a.radiusSq)) continue;
+        this.assaultUntil[t] = this.tickCount + a.durationTicks;
+        this.recoverUntil[t] = this.tickCount + a.durationTicks + a.afterTicks;
+      }
+      return;
+    }
+    if (cmd.kind === 'rally') {
+      const r = orders.rally;
+      if (r === null) return;
+      this.ordCooldown[slot] = this.tickCount + r.cooldownTicks;
+      // She stood up: her own signature is raised for a while (`sigMultFor`, `sigBoostOf`).
+      if (r.selfSigTicks > 0) this.sigBoostUntil[o] = this.tickCount + r.selfSigTicks;
+      for (let t = 0; t < this.count; t++) {
+        if (this.pinned[t] === 0 && this.routed[t] === 0) continue;
+        if (!this.unitTypes[this.typeIdx[t]].isSoft || !this.orderReaches(t, side, ox, oy, r.radiusSq)) continue;
+        // One under UNPIN_AT: this tick's stepUpkeep decays it under the line, firing `unpinned` and, for a routed unit,
+        // `rallied`. Fire landing this tick (stepCombat runs first) can pin it again: the rally is timing, not a shield.
+        this.suppression[t] = fx.min(this.suppression[t], UNPIN_AT - 1);
+      }
+      return;
+    }
+    const d = orders.digIn;
+    if (d === null) return;
+    for (let t = 0; t < this.count; t++) {
+      if (this.dugIn[t] !== 0 || this.garrisonedIn[t] >= 0 || !this.orderReaches(t, side, ox, oy, d.radiusSq)) continue;
+      // `dugIn` holds the scrape's cover cap from the order on, and `digSettle` the ticks still to stand: the unit is
+      // dug in once the count reaches 0 (`dugCover`). Keeping the cap on the unit means no read has to find Dalia.
+      this.dugIn[t] = d.coverCap;
+      this.digSettle[t] = d.settleTicks;
+    }
+  }
+
+  /** GH-298 (officers S5): whether an officer's order on `side` from (ox, oy) reaches unit `t`: alive, the same side,
+   *  on foot, up, not wounded or shed, in no carrier, and within the order's radius. */
+  private orderReaches(t: number, side: number, ox: Fx, oy: Fx, radiusSq: Fx): boolean {
+    if (this.alive[t] === 0 || this.side[t] !== side || this.tunnelIn[t] >= 0 || this.carriedBy[t] >= 0) return false;
+    if (this.woundState[t] !== WOUND_NONE) return false;
+    const type = this.unitTypes[this.typeIdx[t]];
+    if (type.moveDomain !== DOMAIN_FOOT || type.isAir || type.isWounded) return false;
+    return distSqFx(fx.sub(this.posX[t], ox), fx.sub(this.posY[t], oy)) <= radiusSq;
+  }
+
+  /** GH-298 (officers S5): tile cover `c` as unit `t` reads it: one level more once dug in, up to the scrape's cap. */
+  private dugCover(t: number, c: number): number {
+    const cap = this.dugIn[t];
+    return cap !== 0 && this.digSettle[t] === 0 && c < cap ? c + 1 : c;
+  }
+
   /** `setupReady`: set the side's bit, and with both set, ring no later than `SETUP_BELL_DELAY_TICKS` from now. */
   private applySetupReady(side: number): void {
     if (!this.setupActive || (side !== 0 && side !== 1)) return;
@@ -3968,6 +4229,33 @@ export class Sim {
   /** GH-298 (officers S3): true once an officer has spawned and the officer block is folded into hash(). Read-only. */
   get officersLive(): boolean {
     return this.officerLive;
+  }
+
+  /** GH-298 (officers S5): an officer's order as the HUD reads it: charges left and the tick it is ready again (0 for
+   *  an order with no cooldown), or null when the unit's type does not carry `ability`. Read only. */
+  officerOrderOf(id: number, ability: OfficerOrderAbility): { charges: number; readyTick: number } | null {
+    if (!(id >= 0 && id < this.count)) return null;
+    const orders = this.unitTypes[this.typeIdx[id]].orders;
+    const order = orders === null ? null : ability === 'rally' ? orders.rally : ability === 'assault_order' ? orders.assault : orders.digIn;
+    if (order === null) return null;
+    const slot = id * 2 + order.slot;
+    return { charges: this.ordCharges[slot], readyTick: this.ordCooldown[slot] };
+  }
+
+  /** GH-298 (officers S5): unit `t` is dug in (the order's settle is done and it has not moved since). Read only. */
+  isDugIn(t: number): boolean {
+    return this.dugIn[t] !== 0 && this.digSettle[t] === 0;
+  }
+
+  /** GH-298 (officers S5): ticks of dig-in settle left on unit `t` (0 when not digging). Read only. */
+  digSettleOf(t: number): number {
+    return this.digSettle[t];
+  }
+
+  /** GH-298 (officers S5): the tick unit `t`'s assault window ends, and the tick its after-cost ends (0 = never
+   *  ordered). Read only. */
+  assaultWindowOf(t: number): { until: number; recoverUntil: number } {
+    return { until: this.assaultUntil[t], recoverUntil: this.recoverUntil[t] };
   }
 
   /** GH-298 (officers S4's scratch, declared in S3): the lowest flagged shooter on `t` last tick, 0x7fffffff for none.
@@ -4806,6 +5094,13 @@ export class Sim {
     this.recoverUntil[id] = 0;
     this.digSettle[id] = 0;
     this.dugIn[id] = 0;
+    // GH-298 (officers S5): an officer starts with each order's full charges (the type is already service-patched).
+    const orders = type.orders;
+    if (orders !== null) {
+      if (orders.rally !== null) this.ordCharges[id * 2 + orders.rally.slot] = orders.rally.charges;
+      if (orders.assault !== null) this.ordCharges[id * 2 + orders.assault.slot] = orders.assault.charges;
+      if (orders.digIn !== null) this.ordCharges[id * 2 + orders.digIn.slot] = orders.digIn.charges;
+    }
     this.bornOfOfficer[id] = -1;
     this.mobilityDamaged[id] = 0;
     this.fieldFixTicks[id] = 0;
@@ -6990,6 +7285,8 @@ export class Sim {
           count++;
         }
         this.pendingEvents.push({ kind: 'revealed', tick: this.tickCount, side: cmd.side, count });
+      } else if (cmd.kind === 'rally' || cmd.kind === 'assaultOrder' || cmd.kind === 'digIn') {
+        this.applyOfficerOrder(cmd);
       } else if (cmd.kind === 'callStrike') {
         // `caller` is not in an ids array, so the expansion filter above
         // cannot see it — the same rule is applied by hand: a unit that
@@ -7610,7 +7907,17 @@ export class Sim {
    *  `auraSigMult` for side 0 while `officerLive`, ONE otherwise. The scan and the debug oracle both ask here, so the
    *  detection grid's equivalence test still compares like with like. */
   private sigMultFor(oSide: number, tgt: number): Fx {
-    return this.officerLive && oSide === 0 ? this.auraSigMult[tgt] : ONE;
+    const base = this.officerLive && oSide === 0 ? this.auraSigMult[tgt] : ONE;
+    const boost = this.sigBoostOf(tgt);
+    return boost === ONE ? base : fx.mul(base, boost);
+  }
+
+  /** GH-298 (officers S5): an officer who rallied stood up: her type's `self_signature_mult` until `sigBoostUntil`, to
+   *  every observer (structure sensors included); ONE otherwise, and always ONE in a world with no officer. */
+  private sigBoostOf(tgt: number): Fx {
+    if (!this.officerLive || this.tickCount >= this.sigBoostUntil[tgt]) return ONE;
+    const r = this.unitTypes[this.typeIdx[tgt]].orders?.rally ?? null;
+    return r === null ? ONE : r.selfSigMult;
   }
 
   private detectionPair(obs: number, tgt: number): DetectionDebug {
@@ -8596,8 +8903,9 @@ export class Sim {
       for (let tgt = 0; tgt < this.count; tgt++) {
         if (this.alive[tgt] === 0 || this.side[tgt] === owner) continue;
         if (this.tunnelIn[tgt] >= 0) continue;
-        // GH-298: prove-the-route is a unit observer's reading; a structure sensor takes none.
-        if (!this.detectionFrom(ox, oy, sensor.sightSq, sensor.optics, 0, tgt, ONE)) continue;
+        // GH-298: prove-the-route is a unit observer's reading; a structure sensor takes none. A rallied officer's own
+        // raised signature (S5) it does see: she stood up, whoever is looking.
+        if (!this.detectionFrom(ox, oy, sensor.sightSq, sensor.optics, 0, tgt, this.sigBoostOf(tgt))) continue;
         const k = owner * cap + tgt;
         this.seenThisTick[k] = 1;
         const p = this.detP;
@@ -9585,7 +9893,9 @@ export class Sim {
     // behind, whichever is better. Taking the max rather than stacking them
     // keeps the level inside 0-3, which is all three cover tables are indexed
     // for, and makes a wall irrelevant to a man already in heavy cover.
-    const tileCover = this.cover[(ty >> 16) * this.width + (tx >> 16)];
+    const groundCover = this.cover[(ty >> 16) * this.width + (tx >> 16)];
+    // GH-298 (officers S5): a dug-in man's scrape raises his own tile's cover, then the parapet's max as ever.
+    const tileCover = this.officerLive ? this.dugCover(target, groundCover) : groundCover;
     const parapet = this.parapetCover(tx, ty, px, py);
     let coverMod = COVER_HIT[parapet > tileCover ? parapet : tileCover];
     // A weapon that ignores part of the cover bonus (the grenadier's lobbed
@@ -11441,15 +11751,24 @@ export class Sim {
     let a = fx.mul(amount, type.suppResFactor);
     const vet = this.veterancy[target];
     if (vet > 0) a = fx.mul(a, fx.sub(ONE, vet * VET_SUPP_BONUS));
+    // GH-298 (officers S5): an assault order's window takes less, after veterancy and before cover.
+    if (this.officerLive && this.assaultUntil[target] > this.tickCount) {
+      const order = this.assaultOrder();
+      if (order !== null) a = fx.mul(a, order.suppTakenMult);
+    }
     if (coverProtects) {
       // A man inside a building fights with the building's cover, not the
       // cover of the tile under its centroid -- which is a building tile, 0
       // (B1, GH-280: every near miss on a 2x2 house pinned its garrison).
       const gIn = this.garrisonedIn[target];
+      const tileCov = this.cover[(this.posY[target] >> 16) * this.width + (this.posX[target] >> 16)];
+      // GH-298 (officers S5): a dug-in man reads his scrape (`dugCover`); a garrison never digs.
       const cov =
         gIn >= 0
           ? this.structureTypes[this.stTypeIdx[gIn]].garrisonCover
-          : this.cover[(this.posY[target] >> 16) * this.width + (this.posX[target] >> 16)];
+          : this.officerLive
+            ? this.dugCover(target, tileCov)
+            : tileCov;
       let mod = COVER_SUPP[cov];
       // A round that ignores part of the cover bonus (GH-709 unit 9) closes
       // that fraction of the gap to the open ground -- on a TILE only: a
@@ -14801,8 +15120,19 @@ export class Sim {
       if (this.alive[i] === 0) continue;
       // Suppression decays exponentially (GDD 5.5).
       // GH-298 (officers S3): under an officer's presence (or a command tank's crew drill) it decays faster.
-      this.suppression[i] = fx.mul(this.suppression[i], this.officerLive ? this.auraSuppDecay[i] : SUPP_DECAY);
-      if (this.pinned[i] === 0 && this.suppression[i] > PIN_AT) {
+      let decay = this.officerLive ? this.auraSuppDecay[i] : SUPP_DECAY;
+      let pinAt = PIN_AT;
+      // GH-298 (officers S5): inside an assault window the pin line is the order's; after it, recovery is slowed by the
+      // after-cost, on top of whatever presence gives (the after-cost always applies: it scales the decay's gap to ONE).
+      if (this.officerLive && this.recoverUntil[i] > this.tickCount) {
+        const a = this.assaultOrder();
+        if (a !== null) {
+          if (this.assaultUntil[i] > this.tickCount) pinAt = a.pinAt;
+          else decay = fx.sub(ONE, fx.mul(fx.sub(ONE, decay), a.afterRecoveryMult));
+        }
+      }
+      this.suppression[i] = fx.mul(this.suppression[i], decay);
+      if (this.pinned[i] === 0 && this.suppression[i] > pinAt) {
         this.pinned[i] = 1;
         this.pendingEvents.push({ kind: 'pinned', tick: this.tickCount, entity: i });
       } else if (this.pinned[i] === 1 && this.suppression[i] < UNPIN_AT) {
@@ -14837,6 +15167,16 @@ export class Sim {
         }
       } else {
         this.pinnedTicks[i] = 0;
+      }
+      // GH-298 (officers S5): dig-in. Moving, boarding, garrisoning or going below ends the scrape (dug or still being
+      // dug); standing unpinned counts the settle down. `dugIn` alone (the cap) with `digSettle` 0 is dug in.
+      if (this.officerLive && this.dugIn[i] !== 0) {
+        if (this.moving[i] !== 0 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) {
+          this.dugIn[i] = 0;
+          this.digSettle[i] = 0;
+        } else if (this.digSettle[i] > 0 && this.pinned[i] === 0) {
+          this.digSettle[i]--;
+        }
       }
       // Field recovery: left alone for a while, crews patch up and wounded
       // walk again — but only to a ceiling. Serious damage needs M2 repair.

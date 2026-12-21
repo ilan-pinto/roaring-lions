@@ -116,6 +116,20 @@ describe('parseClientMsg', () => {
       expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
     }
   });
+  it('GH-298 S5: the three officer orders round-trip; the officer rides in its own field, and ids sent with one are dropped', () => {
+    const cmd = (c: unknown) => parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: c }));
+    for (const ok of [{ kind: 'rally', officer: 4 }, { kind: 'digIn', officer: 4 }, { kind: 'assaultOrder', officer: 4, squads: [2, 1] }]) {
+      expect(cmd(ok)).toEqual({ t: 'cmd', seq: 0, cmd: ok });
+      expect(cmd({ ...ok, pad: 1, ids: [7] })).toEqual({ t: 'cmd', seq: 0, cmd: ok }); // rebuilt: never `ids`, never a stray field
+    }
+    expect(cmd({ kind: 'assaultOrder', officer: 4, squads: [2, 2, 1] })).toEqual({ t: 'cmd', seq: 0, cmd: { kind: 'assaultOrder', officer: 4, squads: [2, 1] } });
+    for (const bad of [
+      { kind: 'rally' }, { kind: 'rally', officer: 1.5 }, { kind: 'rally', officer: '4' }, { kind: 'digIn', ids: [4] },
+      { kind: 'assaultOrder', officer: 4 }, { kind: 'assaultOrder', officer: 4, squads: [1.5] }, { kind: 'assaultOrder', squads: [1] },
+    ]) {
+      expect(cmd(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
   it('GH-1946: a tend round-trips exactly, and is refused without ids or an integer target', () => {
     const ok = { kind: 'tend', ids: [3, 1], target: 9 };
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });

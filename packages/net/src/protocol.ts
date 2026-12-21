@@ -49,6 +49,7 @@ export const COMMAND_KINDS = [
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
   'enterTunnel', 'vent',
+  'rally', 'assaultOrder', 'digIn', // GH-298 (officers S5): rebuilt here, refused in every room by `validateCommand`
   'setupReady', 'fortify', 'unfortify', // GH-976 v2: the set-up commands, open on the wire since WP4 (a set-up room only: `validateCommand`)
 ] as const satisfies readonly Command['kind'][];
 
@@ -276,6 +277,15 @@ export function cleanCommand(v: unknown): Command | null {
         : null;
     case 'smoke':
       return ids === null || !isInt(c.x) || !isInt(c.y) ? null : { kind, ids, x: c.x, y: c.y };
+    case 'rally':
+    case 'digIn':
+      // GH-298 (officers S5): the officer rides in its own field, never `ids`; an `ids` sent with it is dropped.
+      return isInt(c.officer) ? { kind, officer: c.officer } : null;
+    case 'assaultOrder': {
+      if (!isInt(c.officer)) return null;
+      const squads = cleanIds(c.squads);
+      return squads === null ? null : { kind, officer: c.officer, squads };
+    }
     case 'setStance': {
       if (ids === null) return null;
       if (c.stance === 'patrol') {

@@ -103,6 +103,10 @@
 // its world gains two gun tanks under Ronen and two enemy hulks, and the higher-id tank now leaves the nearer hulk to the lower id. No
 // snapshot row (S3 declared `firstEngager`), `tuning.ts` export or data file moved, and every new read is behind `officerLive`, which no
 // shipped world sets, so every golden pin and every mission save resumes as before: the epoch stays 10 and only the fingerprint follows the pin.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3010710323 } as const;
+// Epoch 10, fingerprint 3579877553: Maya's and Dalia's orders (GH-298 S5, GH-2837). `OFFICER_WORLD_PIN` moved (1539966452 -> 1406790861):
+// its Maya and Dalia carry their staged orders and the run gives a rally, an assault and a dig-in. Three new command kinds, each refused in
+// every versus room, and an `orderRefused` event; no snapshot row (S3 declared every column the orders write), no `tuning.ts` export and
+// no data file moved, the snapshot format pin held, and every new read is behind `officerLive`: the epoch stays 10, the fingerprint follows.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3579877553 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

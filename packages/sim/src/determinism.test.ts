@@ -2071,7 +2071,14 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 // now leaves the nearer hulk to the lower id. Was 634873218. With the distribution key switched off in selectTarget
 // (the same S4 world) the replay reads 2153234167 and both tanks shoot the nearer hulk, so the move is the
 // distribution and not only the new units.
-const OFFICER_WORLD_PIN = 1539966452;
+// S5 (GH-2837, 2026-12-21): Maya's and Dalia's orders. Maya's and Dalia's types gain their staged orders (so each spawns
+// with full charges, folded under `officerLive`), and the run gives all three: Dalia digs in before tick 0 (she and the
+// sapper are dug in from tick 399), Maya rallies at tick 110 (squad 0, pinned since tick 40, unpins on that tick) and
+// orders the assault on both squads at tick 150 (squad 1, which pinned at 172 with no order, holds to 212 under the
+// 0.85 line). No spawn moved, and every S3 and S4 assertion above holds unchanged. Was 1539966452. With the same types
+// and no order given, the replay reads 3634034963 (squad 1 pins at 172, nobody digs in), so the move is the orders
+// and not only the charges.
+const OFFICER_WORLD_PIN = 1406790861;
 
 describe('determinism of an officer world (600-tick replay, GH-298 S3)', () => {
   it('two runs agree, and every officer read is on the path', () => {
@@ -2086,6 +2093,11 @@ describe('determinism of an officer world (600-tick replay, GH-298 S3)', () => {
     expect(a.squadPeakSupp).toBeGreaterThan(45875);
     // S4: Ronen's fire distribution split the two gun tanks over the two hulks (the lower id on the nearer).
     expect(a.gunTargets).toEqual([0, 1]);
+    // S5: the rally unpinned squad 0 on its tick, the assault held squad 1 forty ticks past its old pin (172), and
+    // Dalia's settle ran its 400 ticks from the order before tick 0.
+    expect(a.rallyUnpinned).toBe(1);
+    expect(a.squadPinnedAt).toEqual([40, 212]);
+    expect(a.daliaDugAt).toBe(399);
   });
 
   it('the pinned hash', () => {

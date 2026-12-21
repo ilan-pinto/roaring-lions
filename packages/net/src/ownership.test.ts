@@ -70,6 +70,21 @@ describe('validateCommand', () => {
     expect(validateCommand({ kind: 'garrison', ids: [1, 2], structure: 3, spread: true }, 0, world)).toBe(true);
     expect(validateCommand({ kind: 'garrison', ids: [1, 12], structure: 3, spread: true }, 0, world)).toBe(false);
   });
+  it('GH-298 S5: a versus room drops every officer order; outside one, the officer and every squad are the seat\'s own', () => {
+    const versus = { ...world, versus: true };
+    const economy = { ...world, versus: true, economy: true };
+    const orders: Command[] = [{ kind: 'rally', officer: 1 }, { kind: 'digIn', officer: 1 }, { kind: 'assaultOrder', officer: 1, squads: [2, 3] }];
+    for (const o of orders) {
+      expect(validateCommand(o, 0, world), o.kind).toBe(true);
+      expect(validateCommand(o, 0, versus), o.kind).toBe(false);
+      expect(validateCommand(o, 0, economy), o.kind).toBe(false);
+    }
+    expect(validateCommand({ kind: 'rally', officer: 12 }, 0, world)).toBe(false);
+    expect(validateCommand({ kind: 'digIn', officer: 999999 }, 0, world)).toBe(false);
+    expect(validateCommand({ kind: 'assaultOrder', officer: 12, squads: [2] }, 0, world)).toBe(false);
+    expect(validateCommand({ kind: 'assaultOrder', officer: 1, squads: [2, 12] }, 0, world)).toBe(false);
+    expect(validateCommand({ kind: 'assaultOrder', officer: 1, squads: [] }, 0, world)).toBe(false);
+  });
   it('#559 F1: drops every callStrike and reveal in versus, and only those kinds', () => {
     const versus = { ...world, versus: true };
     expect(validateCommand({ kind: 'callStrike', caller: 1, x: 0, y: 0 }, 0, versus)).toBe(false);

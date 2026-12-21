@@ -80,7 +80,7 @@ import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
-import { officerIdsOf, officerNamedFailures, officerUnitFailures } from './validate_officers.mjs';
+import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerUnitFailures } from './validate_officers.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import {
@@ -1718,6 +1718,7 @@ const garrisonableSymbols = new Set(
 {
   const unitDocs = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   for (const { file, doc } of unitDocs) failures.push(...officerUnitFailures(doc, file));
+  failures.push(...assaultOrderOwnerFailures(unitDocs));
   const officerIds = officerIdsOf(unitDocs.map((u) => u.doc));
   for (const dir of ['data/missions', 'data/doctrines', 'data/versus']) {
     for (const file of jsonFilesIn(join(ROOT, dir))) failures.push(...officerNamedFailures(loadJson(file), officerIds, rel(file)));

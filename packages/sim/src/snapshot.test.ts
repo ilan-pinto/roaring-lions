@@ -210,6 +210,9 @@ const SAMPLE: { readonly [K in Command['kind']]: Extract<Command, { kind: K }> }
   reveal: { kind: 'reveal', side: 0, x: fx.fromInt(10), y: fx.fromInt(10) },
   callStrike: { kind: 'callStrike', caller: 0, x: fx.fromInt(11), y: fx.fromInt(12), profile: 1 },
   smoke: { kind: 'smoke', ids: [3], x: fx.fromInt(13), y: fx.fromInt(14) },
+  rally: { kind: 'rally', officer: 0 },
+  assaultOrder: { kind: 'assaultOrder', officer: 0, squads: [1, 2] },
+  digIn: { kind: 'digIn', officer: 1 },
   demolish: { kind: 'demolish', ids: [3], structure: 0 },
   chargeTunnel: { kind: 'chargeTunnel', ids: [3], tunnel: 0 },
   enterTunnel: { kind: 'enterTunnel', ids: [3], tunnel: 0 },
@@ -248,7 +251,7 @@ describe('snapshot: the command and runtime queues are state', () => {
 
   it('a command of every kind, queued between two ticks, round trips byte-equal into the right queue', () => {
     const { sim } = queued();
-    expect((props(sim).commandQueue as unknown[]).length, 'sim-run kinds').toBe(21 + 3 + 1); // + the `tend` order (GH-1946)
+    expect((props(sim).commandQueue as unknown[]).length, 'sim-run kinds').toBe(21 + 3 + 1 + 3); // + the `tend` order (GH-1946) + the three officer orders (GH-298 S5)
     expect((props(sim).runtimeQueue as unknown[]).length, 'runtime-run kinds').toBe(7 + 1);
     const S = encodeSim(sim);
     const fresh = runSetup(SEED).sim;
