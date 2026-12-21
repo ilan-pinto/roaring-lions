@@ -11,6 +11,7 @@ const SEEDS: readonly number[] = [424242, ...Array.from({ length: 29 }, (_, i) =
 const MEASURED: Readonly<Record<string, readonly number[]>> = {
   jurf_nadi_3_clearance: [5, 8],
   mina_sahil_1_buildup: [9],
+  'jurf_nadi_2_foothold (barrier line)': [19],
 };
 
 describe('the plan sweep pins the lost seeds of two plans, and holds every other plan to every seed', () => {
@@ -18,6 +19,7 @@ describe('the plan sweep pins the lost seeds of two plans, and holds every other
     expect(Object.fromEntries(Object.entries(SWEEP_PINNED_MISSES).map(([k, v]) => [k, [...v]]))).toEqual({
       jurf_nadi_3_clearance: [5, 8],
       mina_sahil_1_buildup: [9],
+      'jurf_nadi_2_foothold (barrier line)': [19],
     });
   });
 

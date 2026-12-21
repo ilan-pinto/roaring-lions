@@ -604,14 +604,15 @@ describe('snapshot: fuzz', () => {
     }
     expect(columnWords.length).toBeGreaterThan(100);
     expect(view0.getUint32(columnWords[columnWords.length - 1], true)).toBe(
-      // the walk lands exactly on the last state column: `airOnlySince` since GH-1896 appended it (two long, one clock a side, where
-      // the column before it, `barrierWheel` (GH-66 S1), is width x height long, 2304 in this 48 x 48 world: a walk that stops one column short
-      // reads 2304 and fails here)
+      // the walk lands exactly on the last state column: `footCost` since GH-73 B5 appended it (2304 long, one byte a tile, where the
+      // column before it, `sealAnchorTile`, is 128 long: a walk that stops one column short reads 128 and fails here)
+      // (was `sealAnchorTile` since GH-73 B1 appended it, 128 long against `siteCursor`'s 8;
+      // (was `airOnlySince` since GH-1896, two long against `barrierWheel`'s 2304;
       // (was `civFire` since GH-1438 E6, read as 128 against `stGateHold`'s 256;
       // (was `stKit`, read as 256, through GH-976 WP3's kit rows and GH-1438 E1's gate rows, whose last is also 256 long;
       // was `fmHomeY` since GH-859 P1b appended its fourteen, `fgMembers` since P1a appended the formation rows, `sepLast` since GH-421 appended its two, and
       // `prWeaponIdx` before that: each a typed column whose length word the walk must land on)
-      (props(a.sim).airOnlySince as Int32Array).length
+      (props(a.sim).footCost as Uint8Array).length
     );
     // The tail: the last u32 that is the count of bytes after it, followed by '{'.
     let tailStart = -1;

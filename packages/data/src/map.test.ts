@@ -310,7 +310,7 @@ describe('STRUCTURE_SYMBOLS', () => {
 });
 
 describe('structureLegend (GH-66 S1): a wheeled barrier symbol is a vehicle wall, never a foot wall', () => {
-  // A catalogue of the test's own (literals): the shipped one has no wheeled type until the Jersey barrier's art lands.
+  // A catalogue of the test's own (literals), so this case does not follow the shipped one.
   const TYPES = { jersey: { symbol: 'j', barrier: { blocks: 'wheeled' } }, fence: { symbol: 'f', barrier: { blocks: 'all' } }, hall: { symbol: 'h' } };
 
   it('a wheeled symbol parses unblocked and is not a boulder; every other structure symbol blocks, a barrier of "all" included', () => {
@@ -320,9 +320,14 @@ describe('structureLegend (GH-66 S1): a wheeled barrier symbol is a vehicle wall
     expect(legend.h.blocked).toBe(1);
   });
 
-  it('the shipped catalogue still blocks every one of its structure symbols (nothing shipped is wheeled yet)', () => {
+  it('the shipped catalogue blocks every structure symbol but its four wheeled barriers (GH-66 S2; wire since GH-73 B5)', () => {
     const legend = structureLegend(structures as Parameters<typeof structureLegend>[0]);
-    for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(legend[sym].blocked, `symbol ${sym}`).toBe(1);
+    // earth_berm, jersey_barrier, rubble_barricade, concertina_wire: literals, not read from the catalogue
+    const wheeled = ['B', 'j', 'u', 'x'];
+    for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(legend[sym].blocked, `symbol ${sym}`).toBe(wheeled.includes(sym) ? 0 : 1);
+    for (const sym of wheeled) expect(STRUCTURE_SYMBOLS[sym], `symbol ${sym}`).toBeDefined();
+    // Concertina wire was `blocks: all` until the foot cost landed (GH-66 Q1); since GH-73 B5 it is crossed on foot, at a cost.
+    expect(legend.x.blocked).toBe(0);
   });
 });
 

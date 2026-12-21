@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fx, type StructureType, type WorksRefusal } from '@lions/sim';
 import {
   auraChipKey,
+  placementRefusalKey,
   refusalKey,
   siteOfSelection,
   siteSelection,
@@ -92,6 +93,7 @@ describe('refusalKey', () => {
       locked: 'works.refuse.locked',
       unaffordable: 'works.refuse.unaffordable',
       needs_engineers: 'works.refuse.needs_engineers',
+      needs_blade: 'works.refuse.needs_blade',
       no_line_slot: 'works.refuse.no_line_slot',
       off_map: 'works.refuse.off_map',
       blocked: 'works.refuse.blocked',
@@ -99,6 +101,7 @@ describe('refusalKey', () => {
       not_level: 'works.refuse.not_level',
       overlap: 'works.refuse.overlap',
       seals_passage: 'works.refuse.seals_passage',
+      protected_zone: 'works.refuse.protected_zone',
     };
     for (const [r, key] of Object.entries(all)) expect(refusalKey(r as WorksRefusal)).toBe(key);
   });
@@ -169,10 +172,21 @@ describe('works rings, legend, chips, card, feed', () => {
 
   it('the card refund is (cost x (ONE - progress)) >> 16, whole units', () => {
     // 300 logistics, 25% built: 300 * 0.75 = 225.
-    expect(worksCardModel('Workshop', 16384, 65536, 300)).toEqual({ name: 'Workshop', percent: 25, refund: 225 });
+    expect(worksCardModel('Workshop', 16384, 65536, 300)).toEqual({ name: 'Workshop', percent: 25, refund: 225, tiles: null });
     expect(worksCardModel('Workshop', 0, 65536, 300).refund).toBe(300);
     // 10 logistics, one third built (21845): 10 * 43691 >> 16 = 6 (truncated).
     expect(worksCardModel('X', 21845, 65536, 10).refund).toBe(6);
+  });
+
+  it('a run tile (GH-73 B2): the run percent, its tiles, and the runtime refund for the whole run', () => {
+    // 4 tiles, 1 finished, the cursor tile half built: (1 + 0.5) / 4 = 37.5%, floored to 37. The refund is the runtime's.
+    expect(worksCardModel('Wire', 32768, 65536, 10, { tiles: 4, built: 1, refund: 25 })).toEqual({
+      name: 'Wire', percent: 37, refund: 25, tiles: { built: 1, total: 4 },
+    });
+    // Nothing staked yet: 0%, and the whole price back.
+    expect(worksCardModel('Wire', 0, 65536, 40, { tiles: 4, built: 0, refund: 40 })).toEqual({
+      name: 'Wire', percent: 0, refund: 40, tiles: { built: 0, total: 4 },
+    });
   });
 
   it('the feed escapes a structure name', () => {
@@ -206,5 +220,26 @@ describe('the works selection encoding', () => {
     expect(siteSelection(5)).toBe(-7);
     expect(siteOfSelection(-2)).toBe(0);
     expect(siteOfSelection(-7)).toBe(5);
+  });
+});
+
+describe('placementRefusalKey (GH-73 B3)', () => {
+  it('a seal names the ground the runtime says it cuts off; no kind keeps the plain seal line; other refusals never ask', () => {
+    let asked = 0;
+    const kind = (k: 'start' | 'supply' | 'objective' | 'line' | null) => () => {
+      asked++;
+      return k;
+    };
+    expect(placementRefusalKey('seals_passage', kind('supply'))).toBe('works.refuse.seal.supply');
+    expect(placementRefusalKey('seals_passage', kind('line'))).toBe('works.refuse.seal.line');
+    expect(placementRefusalKey('seals_passage', kind(null))).toBe('works.refuse.seals_passage');
+    expect(asked).toBe(3);
+    expect(placementRefusalKey('protected_zone', kind('start'))).toBe('works.refuse.protected_zone');
+    expect(asked).toBe(3);
+  });
+  it('every seal kind has a line in en.json', async () => {
+    const en = (await import('../i18n/en.json')).default as Record<string, string>;
+    for (const k of ['start', 'supply', 'objective', 'line']) expect(en[`works.refuse.seal.${k}`], k).toBeTruthy();
+    expect(en['works.refuse.protected_zone']).toBeTruthy();
   });
 });

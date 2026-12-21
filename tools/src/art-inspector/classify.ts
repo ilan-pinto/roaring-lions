@@ -50,7 +50,9 @@ export const MARK_REQUIRED: ReadonlySet<string> = new Set(['mbt_lavi', 'mbt_lavi
 export const NOT_STANDING_ADULT: ReadonlySet<string> = new Set(['wounded_kdf', 'wounded_sarim', 'ugv_recon_dog', 'civilian_child']);
 
 /** Structures that are a line of cover, not a volume: a different construction and scale from a house, so a different reference. */
-const BARRIERS = new Set(['wall', 'fence', 'hesco', 'sandbag_post', 'sandbag_wall', 't_wall', 'compound_gate', 'compound_gate_ns']);
+const BARRIERS = new Set(['wall', 'fence', 'hesco', 'sandbag_post', 'sandbag_wall', 't_wall', 'compound_gate', 'compound_gate_ns',
+  // GH-66 S2 (GH-73 B0)
+  'concertina_wire', 'earth_berm', 'rubble_barricade', 'jersey_barrier']);
 
 export interface Classified {
   /** The ledger id: the path under assets/ without its extension. */
