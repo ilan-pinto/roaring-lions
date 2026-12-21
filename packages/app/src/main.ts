@@ -4630,6 +4630,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       tick: sim.tickCount,
     };
   };
+  /** GH-2911: Report the other player, in a PUBLIC match only (`match.reportTarget`, `net/report-target.ts`: this tab's stored seat
+   *  says the casual queue gave it, and the other seat is a member). The pause menu and the end panel offer it, and the dialog
+   *  (`ui/report-dialog.ts`) stacks over either; `closeOpenDialog()` in this battlefield's teardown takes it down. Null in a friend
+   *  room, against the computer, in the campaign and for a spectator: no control is drawn. */
+  const reportTarget = !spectating && netSeat !== null ? match.reportTarget ?? null : null;
+  const reportPeer = netSeat === 0 ? 1 : 0;
+  const openReport = reportTarget === null ? null : (): void => {
+    closeOpenDialog();
+    rk().reportDialog(document.body, {
+      name: seatName(reportPeer),
+      send: (reason, note, signal) => fb.report({ publicId: reportTarget, reason, note }, { signal }),
+    });
+  };
   /** The pause menu's Quit, confirmed. Same wording as the HUD's own "leave
    *  the mission" confirm (hud.ts's leaveBtn) -- both ask the identical
    *  question. In a room the HUD's exit asks this too once the match can no
@@ -4833,6 +4846,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // An ended or voided match cannot be given up (N1b task 10): Quit,
       // which leaves, stands in for Surrender.
       ...(surrenderOffered(r.status()) ? { onSurrender } : {}),
+      // GH-2911: a public match's Report (never on a desync's report form).
+      ...(openReport !== null && !report ? { onReport: openReport } : {}),
       ...(call.note ? { pauseNote: t('pause.noPausesLeft') } : {}),
     });
   };
@@ -7757,6 +7772,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
       ...(kept !== null ? { replay: () => req.navigate(routes.replay()) } : {}),
+      // GH-2911: a public match's Report, from the end panel too.
+      ...(openReport !== null ? { report: openReport } : {}),
       // No frame runs after the tick that decided the match, so this is the
       // board both seats stopped on.
       score: { score: rk().scoreOf(sim), names: scoreNames },

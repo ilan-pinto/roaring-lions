@@ -860,7 +860,15 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
   - **Reads.** The upgrade reads the member's identity rows (1 statement, only with a pepper), then the eligibility statement carries the lock keys as a JSON array (`queue_lock` read inside it): 6 statements worst case, design 7. The entry's `lockKeys` ride
     in its socket attachment, never the object's SQLite; the mint re-check (`MINT_RECHECK_SQL`) is still one statement and reads the lock and, only while the switch reads `testers`, the allow-list.
   - **Reports.** `category: 'report'`, source `match`, `report: { reported_public_id, reason }`, no other id, empty context (`feedback-meta.ts`, `feedback.schema.json`, pinned by `feedback-meta.test.ts`). Own daily bucket of 60,
-    private on `/stats/feedback` (no issue link), reported id and note trimmed at 180 days. The app has no report control yet.
+    private on `/stats/feedback` (no issue link), reported id and note trimmed at 180 days.
+  - **The app's Report (GH-2911).** "Report player" in a PUBLIC match's pause menu and on its end panel (the chat-safety design's "pause and end
+    menus"), opening `ui/report-dialog.ts` (a `.rl-confirm`-family modal, `trackOpenDialog`, Escape closes): a reason from the server's list
+    and an optional note (2,000 code points). Public is the tab's stored seat (`ticket-store.ts`'s `public`, written only by the queue's
+    hand-over); the other seat's public id rides on `SeatLabel.publicId` through the lobby's hand-over; `net/report-target.ts`'s
+    `reportTargetOf` is the one predicate, and `Connected.reportTarget` is absent in a friend room, against the computer and in the campaign.
+    The body is `feedback/report.ts`'s alone (`FeedbackSession.report`, never `send`): no player, session or tester id, no commit, no context,
+    and `report.test.ts` pins the WHOLE meta. Same client and gate as feedback (`feedbackSends`). Known gap: a reload of a RUNNING public
+    match is told no lobby, so it knows no labels and offers no Report.
 
 - **The coin ceiling.** Accounts spec section 2.4's 925 now reads "plus coupons and plus admin grants, journaled".
 

@@ -618,6 +618,25 @@ describe('pauseMenu in a room', () => {
     expect(document.querySelector('.rl-pause')).not.toBeNull();
   });
 
+  // GH-2911: Report the other player is drawn only when the caller passes `onReport`, which it does in a PUBLIC match only.
+  it('with onReport (a public match) there is a Report button after Surrender, handed to the caller with the menu left up; without it, none', () => {
+    const { onRestart: _drop, ...rest } = deps();
+    void _drop;
+    pauseMenu(document.body, { ...rest, onSurrender: vi.fn() });
+    expect(acts()).toEqual(['resume', 'settings', 'surrender']);
+    document.body.innerHTML = '';
+    const onReport = vi.fn();
+    const d = { ...rest, onSurrender: vi.fn(), onReport };
+    pauseMenu(document.body, d);
+    expect(acts()).toEqual(['resume', 'settings', 'surrender', 'report']);
+    const btn = document.querySelector<HTMLButtonElement>('.rl-pause button[data-act="report"]');
+    expect(btn?.textContent).toBe('Report player');
+    btn?.click();
+    expect(onReport).toHaveBeenCalledTimes(1);
+    expect(d.onResume).not.toHaveBeenCalled();
+    expect(document.querySelector('.rl-pause')).not.toBeNull();
+  });
+
   it('pauseNote is a line of text under the title, ahead of the tabs', () => {
     pauseMenu(document.body, { ...deps(), pauseNote: 'No pauses left: the match keeps running <b>x</b>' });
     const note = document.querySelector<HTMLElement>('.rl-pause__note');
