@@ -6,6 +6,7 @@
  * nothing can pass for the lead's decision.
  */
 import { PAGE_CSP } from './security-headers';
+import { LOCK_DAYS_DEFAULT } from './admin/config';
 
 /** The lead's contact for privacy requests. `null` until the lead supplies it. */
 export const PRIVACY_CONTACT: string | null = 'private request form';
@@ -99,6 +100,13 @@ h2 { font-size: 1.15rem; margin-top: 2rem; }
 
 <h2>Signing in with Steam</h2>
 <p>Sign-in through Steam is paused for now. If you already linked a Steam account, what is kept about it is listed above.</p>
+
+<h2>Public matches, reports and queue locks</h2>
+<ul>
+<li>Looking for a public match keeps almost nothing: your place in the line is held in memory while you wait and is never written down. To keep one address from filling the day's places and to stop an immediate rematch, the queue keeps for one day a keyed hash of your connecting address (which cannot be turned back into the address) with counts of the matches you and that address played, and for one hour a cooldown after a declined or abandoned offer. A started-count row is kept for the same purpose: a keyed hash and a number, kept for up to 180 days, which cannot be linked back to you once your account is deleted.</li>
+<li>You can report another member from a public match. A report holds the reported member's Player ID, a reason and an optional note, and nothing that names you: no account, no Player ID of yours, no random ID from the usage reports, no address. Only the person who runs Roaring Lions reads it, it is never posted to GitHub, nothing is done to a member automatically, and after 180 days the reported Player ID and your note are removed.</li>
+<li>If a member is found cheating or abusing others, the team can lock their sign-in identity out of the public queue for a set time: ${LOCK_DAYS_DEFAULT} days for a first lock, and no longer than 365. The lock is kept as a keyed hash of the sign-in identity (the provider and Google's account number, the SteamID or the passkey's identifier, hashed with a secret only the server holds), so it names no one without that secret. It is kept for the whole term, <b>even if the account is deleted</b>, so that deleting an account and signing in again does not undo it. Nothing else about the member is kept with it. It is removed within two days after its term ends, or at once if the team lifts it.</li>
+</ul>
 
 <h2>What rate limiting keeps</h2>
 <p>A daily keyed hash of the connecting address, which cannot be turned back into the address. For an IPv6 address it is a hash of the address's network (its first half), so every address in that network counts as one. It is deleted after two days.</p>

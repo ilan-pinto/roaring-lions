@@ -17,7 +17,7 @@
  *   feedback purge (`purgeExpired`), raw events and the ID clean-up (`purgeEvents`, `purgePlayers`), the day counters (`purgeRateDays`
  *   and the accounts side's expiry batch, `accountExpiry`, which also holds the session, challenge and request-log deletes), and the
  *   admin view log (`sweepAdminViews`). Each is an idempotent DELETE or slice of what is already past its time: 24 statements at the
- *   worst (6 + 4 + 7 + 1 + 5 + 1), so the retention pass totals 26 with the trim's 2, and 27 with PR 1502's report delete. The main pass
+ *   worst (6 + 4 + 7 + 1 + 5 + 1), so the retention pass totals 26 with the trim's 2, 27 with PR 1502's report delete and 28 with GH-2877's expired identity locks (retention pass only). The main pass
  *   is the same 49 it always was: its account cron already starts with the same expiry batch, so it is not run twice.
  *
  * Each pass is metered on its own by `cron-budget.test.ts` and stays strictly under 50. The split is by `dayOf(now) % 2`, a pure
@@ -47,6 +47,7 @@ import { purgeRateDays, dayOf } from './rate-day';
 import { purgeExpired, purgePrivacyRequests } from './feedback-triage';
 import { accountCron, accountExpiry } from './account/sweep';
 import { sweepAdminViews } from './admin/view-sweep';
+import { sweepQueueLocks } from './queue/lock-sweep';
 import { purgeDesyncs } from './match/desync-log';
 import { purgeSnapMismatches } from './match/snap-mismatch-log';
 import { errorSummary } from './match/error-summary';
@@ -96,7 +97,8 @@ export async function runCronPass(env: Env, now: number, pass: CronPass): Promis
   if (pass === 'retention') {
     // ...and the accounts side (its expiry batch carries the day counter, "credits earned today", and the sessions; the admin view log),
     // then the trim. PR 1502's report delete (one statement a run) joins the trim here, not in the main pass.
-    if (accountDb !== undefined) daily.push(['accountExpiry', accountExpiry(accountDb, now)], ['sweepAdminViews', sweepAdminViews(accountDb, now)]);
+    // GH-2877: the identity locks past their term (one statement; the main pass has no room for it, so it runs here, every other day).
+    if (accountDb !== undefined) daily.push(['accountExpiry', accountExpiry(accountDb, now)], ['sweepAdminViews', sweepAdminViews(accountDb, now)], ['sweepQueueLocks', sweepQueueLocks(accountDb, now)]);
     await settleSweeps([...daily, ['purgePrivacyRequests', purgePrivacyRequests(env, now)]]);
   } else {
     // GH-1432: the sweep and the reconciler share ONE member delete batch (a delete is 19 statements), and the reconciler's scan runs
