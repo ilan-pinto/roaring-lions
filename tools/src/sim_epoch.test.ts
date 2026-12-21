@@ -61,7 +61,7 @@ function tuningPin(mod: Readonly<Record<string, unknown>>): string {
  * (presentation), nor `campaign` and `accounts` (a save freezes its campaign inputs; `min_win_seconds` is the playtest's).
  */
 export const SIM_CONTENT_DIRS = [
-  'data/units', 'data/structures.json', 'data/maps', 'data/missions', 'data/formations',
+  'data/units', 'data/structures.json', 'data/devices.json', 'data/maps', 'data/missions', 'data/formations',
   'data/doctrines', 'data/versus', 'data/difficulty', 'data/challenges', 'data/computer', 'data/layouts',
 ] as const;
 const ROOT = join(__dirname, '../..');

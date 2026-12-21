@@ -61,6 +61,7 @@ import gradeDusk from '../../../data/grades/dusk.json';
 import type { DoctrineJson, VersusModeFileJson, VersusRulesJson } from './versus';
 import type { DoctrinePickJson } from './doctrines';
 import structureCatalogue from '../../../data/structures.json';
+import deviceCatalogue from '../../../data/devices.json';
 import couponsJson from '../../../data/coupons.json';
 import minWinSecondsJson from '../../../data/accounts/min_win_seconds.json';
 import creditBoundsJson from '../../../data/accounts/credit_bounds.json';
@@ -460,6 +461,27 @@ export type { ChatFilterJson } from './chat-filters';
 /** Building types, keyed by id. Shapes match structure.schema.json. */
 export const structures = structureCatalogue.types;
 export type StructureId = keyof typeof structures;
+
+/** GH-7 S4: one explosive device type as data/devices.json authors it (device.schema.json). Every field but `munition` is
+ *  the sim's `DeviceTypeJson`; `munition` is a data/vfx/munitions.json class, for the renderer only. */
+export interface DeviceTypeData {
+  id: string;
+  trigger_radius_tiles: number;
+  splash_tiles: number;
+  damage: number;
+  penetration: number;
+  suppression: number;
+  signature: number;
+  munition: string;
+}
+
+/**
+ * GH-7 S4: the explosive device types a mission's `devices` block names, in the file's order, which is the order a world
+ * registers them (`Sim.addDeviceType`: a device's type is an INDEX into that table). Config, not state: registering them
+ * moves no hash; only a placed device latches the sim's device block (`devLive`). Pinned to data/devices.json by
+ * `index.test.ts`.
+ */
+export const deviceTypes: readonly DeviceTypeData[] = Object.values(deviceCatalogue.types);
 
 /** Brigade coupons (hashed codes; see coupons.schema.json). */
 /**
