@@ -2488,7 +2488,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // Controller Ruling 6: the brief's 0.5-2.0 s band was an unmeasured spec
   // claim. Measured from the shipped bytes, the five supplied falls run
   // 2.29-4.58 s (soldier `fall` 2.83; Sarim `fall` 4.58, `fallAlt` 2.38;
-  // Yahalom `fall` 3.58, `fallAlt` 2.29) -- the supplied clips are kept
+  // Yahalom `fall` 3.58, `fallAlt` 2.29; since GH-2800 Yahalom has one fall, 2.29 s) -- the supplied clips are kept
   // whole rather than re-cut to fit a narrower guess. The upper bound is
   // widened to 5.0 s; the 0.5 s lower bound (rejects a static hold) is
   // unchanged. (`rpg_team.glb` carries no `fall` at all -- Ruling 7, it is
@@ -3361,7 +3361,7 @@ const WEBBING_NOT_IN_DEATH: Readonly<Record<string, string>> = {
 };
 
 /** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on
- *  2310d576c. Debt, not design: each line is to be deleted by the fix. */
+ *  2310d576c (the yahalom rows re-read on GH-2800's bytes). Debt, not design: each line is to be deleted by the fix. */
 const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
   // GH-2800: the Yahalom engineers die FORWARD only (`fall` is the engineer capture's forward fall, `wreck` its last frame, no
   // `fallAlt`/`wreckAlt`): the pack, detector, pouch, whips and mast all read above the ground, and the corpse is clean. What is left
