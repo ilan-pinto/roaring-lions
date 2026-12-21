@@ -1284,3 +1284,36 @@ Same method as the Sarim Rifles gear above, on `militia_cell`'s own binding:
 - The gear script's guards (GH-2799 review): it LOGS the texels its clamp undid (7,945, the grown edge of a painted triangle) and fails above `SPILL_CEILING` 8,200, because the clamp
   itself hides a paint that spills onto a fist; and its post-condition compares the finished atlas with the bake after the last write (pin blocks, which deliberately take a pinned
   texel's own colour, are skipped).
+
+## The Rifle Squad dies forward only (GH-2883, 21 Dec 2026, 0 credits; part of GH-1572, risk R6)
+
+`inf_squad`'s `fall` is the Sarim capture's forward `fallAlt` and `wreck` its last frame (the lead's ruling A of the three options: the sarim capture, three separate
+performances f0/f1/f2, against the engineer capture, whose two figures would have given f2 a copy of f0). `mocap.CAPTURED["inf_squad"]`: `clips["fallAlt"]=("sarim_rifles", (f0, f1, f2))`,
+`death_from={"fall": "fallAlt"}`, `drop_alt=True`: no `fallAlt`/`wreckAlt` in the file, so `pickDeathClips` names `fall`/`wreck` for every entity and no other team's bytes or pick move
+(`inf_grenadier` and `mortar_team` have their own rows and are untouched; a sha256 sweep of the other 352 GLBs under `art/meshes` and `assets/meshes` is identical to dev). The chain, on the saved
+scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and the stamped `rl_hands`/`rl_skinned`):
+
+    RL_BLEND_SOURCE_ROOT=$PWD blender -b art/src/units/inf_squad.blend --python tools/units/inf_squad_forward_fall.py -- <scratch.glb> --shipped <the old art GLB> --save
+    pnpm motion:meshes -- --id=inf_squad --in=<scratch.glb> --out=art/meshes/inf_squad.glb --base="working tree"      # the Nov-18 tooling, see below
+    pnpm gait:meshes -- --id=inf_squad
+    pnpm kit:meshes -- --teams --id=inf_squad ; pnpm encode:meshes
+    blender -b -P tools/render_unit_portraits.py -- --only=inf_squad
+
+- **No hands pass, no elbow pass, no kit re-export.** The file already carries `rl_hands` (base `skinned-import`: the hands pass would refuse it) and `inf_squad` is not in `ELBOW_FIGURES`
+  (`elbow-pass.ts`). The shipped kit source `art/parts/inf_kit/inf_squad.glb` grafts without a stale refusal (its `rl_kit_base` hash still matches, the live accessors being byte-identical).
+- **The motion and gait passes were run on the Nov-18 tooling** (`git show 1a1852fa8:` of `motion-pass.ts`, `gait-pass.ts` and `motion/*`, swapped in and put back; cmp identical to dev afterwards), as GH-2800
+  did. The CURRENT motion pass on this scene moves f1 and f2's arms, hands and weapon in every living clip (the GH-1573 `PENDING_REBUILD` rows, f1 5.76 mm and f2 24.56 mm): left to the lead's GH-1573 rebuild. With the Nov-18
+  tooling a control build (no death change) reproduced all 11 clips of the shipped file accessor by accessor, 0 differing; the real build differs in `fall` and `wreck` only (`down`, `fire`, `idle`, `kneel`, `kneelIn`, `kneelOut`, `move`, `moveFire`, `pinned`: 0).
+- **Back gear: every line clears.** In `fall` and `wreck` the radio pack (+344 / +435 mm), panel (+349 / +450), whips (+266 / +269), pouches (+475 / +569), carriers (+34 to +65) and throat and yoke all read above the ground.
+  The 15 `BACK_GEAR_UNDER` lines (fall: whip_long -408.0 ... wreck: f2 pouch -48.4) are deleted, none left, the table is 10 lines.
+- **The weapon gets deeper, hidden under the body (named, not fixed; GH-1572).** Rifle -259..-287 -> -362..-402 mm, suppressor -365..-403 -> -493..-545, foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335; red_dot
+  is now -35 / -39 on f0 / f1 in `fall` AND `wreck` (clear on f2). 40 `WEAPON_UNDER` lines, up from 39 (92 in the table). The same trade the Yahalom and Engineers made (10-39 mm deeper there).
+- **Variety.** Both teams that die forward on the engineer capture (yahalom_squad, demo_squad) share it; the Rifle Squad now shares the Sarim capture's `fallAlt` with `sarim_rifles`' alternate death. No third forward capture exists in `art/mocap`.
+- **The skinned f1 pilot** shows no new tearing: edge stretch against frame 0 over the three men's `uniform` mesh, max 14.9 / p99.9 4.0 (the backward fall: 22.0 / 6.8); the footprint table does not move (idle is byte-identical;
+  `inf_squad` 0.64) and the garage plate is not re-shot here (the manager's go).
+- **Reference photos, all PARTIAL (none shows a worn ruck on a man face-down; about 20 pages checked):**
+  [prone and crawling under a full combat load](https://www.dvidshub.net/image/8893342/soldiers-conquer-25-meter-high-crawl-combat-gear-during-epfa-al-tanf-garrison) (10th Mountain, 25 m high crawl in body armour, SSG Fred Brown, 12 Feb 2025);
+  [low crawl to cover in full combat gear](https://www.dvidshub.net/image/9638850/stay-low-move-fast-reacting-contact) (Best Squad lane, Steven Roussel, 18 Apr 2026);
+  [prone on the elbows, high crawl](https://www.dvidshub.net/image/9630640/combat-field-test-trial-run) (Combat Field Test, SGT Aaron Troutman, 31 Mar 2026);
+  [high crawl during a ruck march](https://www.dvidshub.net/image/8331679/meddac-b-leader-validation-exercise) (whether the crawler wears the ruck is not stated; Sgt. Emma Roberts, 8 Apr 2024);
+  [the pack's form, a radio rucksack with its antenna, worn standing](https://www.dvidshub.net/image/4288395) (Wolfhound direction-finding training, SSG Armando Limon, 2018).

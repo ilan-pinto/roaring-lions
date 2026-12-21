@@ -3236,8 +3236,8 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *   on both men, demo_a's `radio_pouch`, and demo_b's `radio_panel`,
  *   `radio_pack` (each a `_back_piece`, slot "back") and his two whips (slot
  *   "antenna", off the panel or the pack).
- * - inf_squad: not named in GH-2658, but it carries the same kit and falls
- *   the same way (f1 wears the radio, f0 and f2 the pouches); no base gear.
+ * - inf_squad: not named in GH-2658, but it carries the same kit (f1 wears the radio, f0 and f2 the pouches); no base gear. Since GH-2883
+ *   it falls FORWARD (the Sarim capture's `fallAlt`), so every piece reads above the ground and it has no line.
  *
  * Kit parts are drawn only at a bought tier, and they are judged anyway:
  * they are shipped bytes, drawn in every mission at armour 1 (the carrier),
@@ -3264,7 +3264,7 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *                   pouches f0 -101.6 (-93.1), f2 -69.2 (-48.4); carriers
  *                   f0 -50.4 (-17.8), f1 -42.5 (-23.2), f2 -25.3 (+13.0)
  *
- * Every one, 25 in all (GH-2800; counted from the table, the earlier "50" text predated GH-2694), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
+ * Every one, 10 in all (GH-2883; counted from the table: yahalom 2, demo 2, sarim 6; inf_squad's 15 were deleted), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
  * at 1 mm: it fails if the piece sinks deeper than its line, if it rises more
  * than 1 mm (shrink the line to the new reading), and if it is out of the
  * ground ("delete its line"). Anything with no line must read at or above
@@ -3396,27 +3396,10 @@ const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<
     fall: { 'sar0_root sling': -119.0, 'sar1_root sling': -123.0, 'sar2_root sling': -114.1 },
     fallAlt: { 'sar0_root sling': -147.2, 'sar1_root sling': -148.3, 'sar2_root sling': -148.9 },
   },
-  'inf_squad.glb': {
-    fall: {
-      'f0_root kit:carrier': -50.4,
-      'f0_root kit:radio_pouch': -101.6,
-      'f1_root kit:carrier': -42.5,
-      'f1_root kit:radio_panel': -106.6,
-      'f1_root kit:radio_pack': -218.3,
-      'f2_root kit:carrier': -25.3,
-      'f2_root kit:radio_pouch': -69.2,
-      'f1_root kit:whip_long': -408.0,
-      'f1_root kit:whip_short': -249.3,
-    },
-    wreck: {
-      'f0_root kit:carrier': -17.8,
-      'f0_root kit:radio_pouch': -93.1,
-      'f1_root kit:carrier': -23.2,
-      'f1_root kit:radio_panel': -83.1,
-      'f1_root kit:radio_pack': -182.2,
-      'f2_root kit:radio_pouch': -48.4,
-    },
-  },
+  // GH-2883 (the lead, ruling A): inf_squad dies FORWARD only (the Sarim capture's `fallAlt` as `fall`, its last frame as `wreck`), so
+  // its radio pack, panel, both whips, the pouches, the carriers, throat and yoke all read ABOVE the ground in `fall` and `wreck`:
+  // the 15 lines that stood here (fall -408.0 whip_long ... wreck -48.4 f2 pouch) are deleted, none left. The rifle's burial is
+  // `WEAPON_UNDER`'s (GH-1572).
 };
 const BACK_GEAR_PIN_MM = 1;
 
@@ -3742,9 +3725,9 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  * and is judged.
  *
  * Read on 48349b685's bytes, mm (worst over the clip; the corpse is fall's last frame):
- *   inf_squad      rifle -259..-287 (fall and wreck); suppressor -365..-403; foregrip,
- *                  laser_box, lpvo, weapon_light -146..-246; red_dot -146..-162 in
- *                  fall only (clear on the corpse, +31..+65)
+ *   inf_squad      GH-2883 (forward fall, the Sarim capture's `fallAlt`): rifle -362..-402 (fall and wreck; was -259..-287); suppressor -493..-545 (was
+ *                  -365..-403); foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335; red_dot -35 / -39 on f0 / f1 in
+ *                  fall AND wreck (f2's +9 / clear). 40 lines, up from 39: the carbine lies under the body, hidden (GH-1572)
  *   yahalom_squad  forward fall only since GH-2800: rifle -74.4..-79.8; suppressor -163.1..-186.1; the rest -6.5..-94.3
  *   demo_squad     a mid-fall dip: rifle -148 / -160, suppressor -215 / -249; on the
  *                  corpse demo_a's rifle -5.7 and both men's suppressor and foregrip
@@ -3757,7 +3740,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *                  y = 0), so it passes `>= 0` with no tolerance; a 0.1 mm sink fails
  *   `down`         clear everywhere (a standing fallback in the fall files)
  *
- * Every one under, 91 in all (GH-2800; counted from the table), ships as debt in `WEAPON_UNDER`, a two-sided pin at
+ * Every one under, 92 in all (GH-2883; counted from the table: 91 before, inf_squad's 39 lines become 40), ships as debt in `WEAPON_UNDER`, a two-sided pin at
  * `WEAPON_PIN_MM` (1 mm): it fails if the piece sinks deeper than its line, if it rises
  * more than 1 mm (shrink the line), and when it is out of the ground ("delete its
  * line"); a line nobody reads fails too. Anything with no line must read at or above
@@ -3878,47 +3861,48 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
   },
   'inf_squad.glb': {
     fall: {
-      'f0_root kit:foregrip': -187.3,
-      'f0_root kit:laser_box': -228.9,
-      'f0_root kit:lpvo': -245.6,
-      'f0_root kit:red_dot': -148.5,
-      'f0_root kit:suppressor': -403.3,
-      'f0_root kit:weapon_light': -195.2,
-      'f0_root weapon': -287.2,
-      'f1_root kit:foregrip': -180.8,
-      'f1_root kit:laser_box': -223.4,
-      'f1_root kit:lpvo': -240.2,
-      'f1_root kit:red_dot': -146.5,
-      'f1_root kit:suppressor': -388.4,
-      'f1_root kit:weapon_light': -183.3,
-      'f1_root weapon': -272.0,
-      'f2_root kit:foregrip': -170.2,
-      'f2_root kit:laser_box': -218.9,
-      'f2_root kit:lpvo': -233.9,
-      'f2_root kit:red_dot': -161.7,
-      'f2_root kit:suppressor': -365.4,
-      'f2_root kit:weapon_light': -172.8,
-      'f2_root weapon': -259.7,
+      'f0_root kit:foregrip': -285.9,
+      'f0_root kit:laser_box': -279.4,
+      'f0_root kit:lpvo': -317.2,
+      'f0_root kit:red_dot': -34.9,
+      'f0_root kit:suppressor': -542.4,
+      'f0_root kit:weapon_light': -330.6,
+      'f0_root weapon': -401.8,
+      'f1_root kit:foregrip': -294.4,
+      'f1_root kit:laser_box': -282.4,
+      'f1_root kit:lpvo': -319.3,
+      'f1_root kit:red_dot': -38.5,
+      'f1_root kit:suppressor': -544.5,
+      'f1_root kit:weapon_light': -335.2,
+      'f1_root weapon': -402.3,
+      'f2_root kit:foregrip': -255.8,
+      'f2_root kit:laser_box': -233.4,
+      'f2_root kit:lpvo': -268.2,
+      'f2_root kit:suppressor': -492.6,
+      'f2_root kit:weapon_light': -289.0,
+      'f2_root weapon': -361.7,
     },
     wreck: {
-      'f0_root kit:foregrip': -187.3,
-      'f0_root kit:laser_box': -186.2,
-      'f0_root kit:lpvo': -212.6,
-      'f0_root kit:suppressor': -403.3,
-      'f0_root kit:weapon_light': -195.2,
-      'f0_root weapon': -287.2,
-      'f1_root kit:foregrip': -180.8,
-      'f1_root kit:laser_box': -173.2,
-      'f1_root kit:lpvo': -197.9,
-      'f1_root kit:suppressor': -388.4,
-      'f1_root kit:weapon_light': -183.3,
-      'f1_root weapon': -272.0,
-      'f2_root kit:foregrip': -170.2,
-      'f2_root kit:laser_box': -151.5,
-      'f2_root kit:lpvo': -173.7,
-      'f2_root kit:suppressor': -365.0,
-      'f2_root kit:weapon_light': -163.7,
-      'f2_root weapon': -259.1,
+      'f0_root kit:foregrip': -285.9,
+      'f0_root kit:laser_box': -279.4,
+      'f0_root kit:lpvo': -317.2,
+      'f0_root kit:red_dot': -34.9,
+      'f0_root kit:suppressor': -542.4,
+      'f0_root kit:weapon_light': -330.6,
+      'f0_root weapon': -401.8,
+      'f1_root kit:foregrip': -294.4,
+      'f1_root kit:laser_box': -282.4,
+      'f1_root kit:lpvo': -319.3,
+      'f1_root kit:red_dot': -38.5,
+      'f1_root kit:suppressor': -544.5,
+      'f1_root kit:weapon_light': -335.2,
+      'f1_root weapon': -402.3,
+      'f2_root kit:foregrip': -255.8,
+      'f2_root kit:laser_box': -233.4,
+      'f2_root kit:lpvo': -268.2,
+      'f2_root kit:suppressor': -492.6,
+      'f2_root kit:weapon_light': -289.0,
+      'f2_root weapon': -361.7,
     },
   },
   'mortar_team.glb': {

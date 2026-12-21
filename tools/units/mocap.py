@@ -86,8 +86,14 @@ CAPTURED = {
     # at 0.83 of standing, knees bent 72-75 deg), which read as three men
     # squatting whenever the squad stood still. The Sarim capture's standing
     # idle replaces it; the run and the deaths stay the soldier's.
+    #
+    # GH-2883 (the lead, GH-1572 R6; ruling A): the Rifle Squad dies FORWARD only. `fall` and `wreck` are the Sarim capture's forward
+    # `fallAlt` (three separate performances, f0 f1 f2), so the radio pack, panel, whips and pouches never lie under the ground, and
+    # the second pair is dropped (`drop_alt`): with no `wreckAlt` the runtime pick names `fall`/`wreck` for every entity.
     "inf_squad": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
-                      clips={"idle": ("sarim_rifles", ("f0", "f1", "f2"))}),
+                      clips={"idle": ("sarim_rifles", ("f0", "f1", "f2")),
+                             "fallAlt": ("sarim_rifles", ("f0", "f1", "f2"))},
+                      death_from={"fall": "fallAlt"}, drop_alt=True),
     "sarim_rifles": dict(source="sarim_rifles", figures=("f0", "f1", "f2")),
     # GH-709 phase 3 (22 Oct): the grenadier squad plays the SAME captures as
     # inf_squad, the rifle squad it is a sibling of -- the standing idle from the
