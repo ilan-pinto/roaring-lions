@@ -98,6 +98,7 @@ BLOCK_PX = 16
 GEAR_TEXELS = {
         "sling": ("olive", 2),         # the carrier's webbing olive (it read red-brown, next to the stock, in the Metal check)
 }
+SPILL_CEILING = 300                # measured 268 on the shipped inputs (the grown edge of a painted triangle): a spill past this fails the build
 GEAR_GAIN = 1.1                  # the carrier recolour's own gain on olive.2, so the sling and the vest are one colour
 GUTTER_MARGIN = 8                # px kept clear of every island around a block (one JPEG block, and the mip chain's reach)
 BLOCK_AT = {}                    # name -> (x, y) of the block's top-left texel, filled by `find_gutter`
@@ -572,6 +573,7 @@ def paint_body(atlas, body, m, stats):
     UV = body.uv["uniform"]
     T = body.idx["uniform"]
     H, W = ATLAS_H, ATLAS_W
+    compose_base = atlas.copy()
     base = atlas.astype(float)
     cen = (a + b + c) / 3
     core, soft, neck = carrier_triangles(body, m)
@@ -674,18 +676,27 @@ def paint_body(atlas, body, m, stats):
         img[ys_[mask], xs_[mask]] = rgb
         strap_n += int(mask.sum())
     stats["strap_texels"] = strap_n
-    # the grown edge of a painted triangle reaches into a neighbour island: whatever the carrier does not own keeps its own texel
+    # the grown edge of a painted triangle reaches into a neighbour island: whatever the carrier does not own keeps its own texel.
+    # The clamp below undoes those texels, so it MEASURES them first (a spill onto a fist would be hidden by the clamp itself) and
+    # SPILL_CEILING fails a build that reaches further than the grown edge does (GH-2799 review; the check only, the bytes are unchanged).
+    spill_undone = int(((np.abs(img - base).max(2) > 0) & others).sum())
+    stats["clamp_undone_texels"] = spill_undone
+    log(f"the clamp undid {spill_undone} texels the paint reached on a part the carrier does not own (ceiling {SPILL_CEILING})")
+    if spill_undone > SPILL_CEILING:
+        raise SystemExit(f"a paint pass spilled onto {spill_undone} texels of another part (ceiling {SPILL_CEILING}): fists, forearms or another part")
     img = np.where(others[..., None], base, img)
-    # post-condition, run on every build: no texel owned by a non-carrier triangle (fists, forearms, other men's cloth, boots, face,
-    # keffiyeh) differs from the bake's
-    if np.abs(img - base)[others].max(initial=0) > 0:
-        raise SystemExit("the carrier recolour reached a texel the carrier does not own (hands, forearms or another part)")
     # a texel a pinned triangle (a fist, an elbow) samples is the whole of its colour: spread it over 5 x 5 so the JPEG's chroma
     # blocks, which the recoloured islands around it would otherwise pull toward olive, keep it
+    pin_blocks = np.zeros((H, W), bool)                  # the spread is deliberate, so the check below skips it
     for x0, y0 in pins:
         img[max(y0 - 2, 0):y0 + 3, max(x0 - 2, 0):x0 + 3] = base[y0, x0]
+        pin_blocks[max(y0 - 2, 0):y0 + 3, max(x0 - 2, 0):x0 + 3] = True
     stats["pinned_texels"] = len(set(pins))
     atlas[:] = np.clip(img, 0, 255).round().astype(np.uint8)
+    # post-condition, run on every build AFTER the last write to the atlas: no texel owned by a non-carrier triangle (fists, forearms,
+    # other men's cloth, boots, face, keffiyeh) differs from the bake's
+    if (atlas != compose_base).any(axis=2)[others & ~pin_blocks].any():
+        raise SystemExit("the carrier recolour reached a texel the carrier does not own (hands, forearms or another part)")
     stats["painted_texels"] = int(painted.sum())
     return painted
 

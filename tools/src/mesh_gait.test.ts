@@ -3299,7 +3299,7 @@ const BACK_KIT_PARTS: readonly string[] = [
   'carrier', 'throat', 'yoke', 'radio_pouch', 'radio_panel', 'radio_pack', 'gas_detector', 'whip_short', 'whip_long', 'mast_sensor',
 ];
 
-const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; readonly kitParts: readonly string[]; readonly worn: Readonly<Record<string, readonly string[]>> }>> = {
+const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; readonly kitParts: readonly string[]; readonly worn: Readonly<Record<string, readonly string[]>>; readonly undrawnIn?: readonly string[] }>> = {
   'yahalom_squad.glb': {
     meshes: ['webbing'],
     kitParts: ['carrier', 'throat', 'yoke', 'radio_pouch', 'gas_detector', 'whip_short', 'whip_long', 'mast_sensor'],
@@ -3336,6 +3336,16 @@ const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; r
     meshes: ['sling'],
     kitParts: [],
     worn: { sling: ['sar0_root', 'sar1_root', 'sar2_root'] },
+  },
+  // GH-2799: the militia's rifle sling, the same one mesh (the carrier's recolour and its pockets are paint). The file has no `fall` or
+  // `fallAlt`, so the sling carries no debt in `BACK_GEAR_UNDER`: in `down` it is drawn (the dropped rifle) and held at or above the ground by the
+  // row below; only `wreck` scale-hides it (`undrawnIn`).
+  'militia_cell.glb': {
+    meshes: ['sling'],
+    kitParts: [],
+    worn: { sling: ['mil0_root', 'mil1_root'] },
+    // `wreck` scale-hides every living bone, the rifle's with them (measured: the sling reads nothing there); `down` keeps the dropped rifle.
+    undrawnIn: ['wreck'],
   },
   'inf_squad.glb': {
     meshes: [],
@@ -3470,7 +3480,7 @@ describe('back gear in the death clips -- at or above the ground, or held to its
     for (const clip of clips) {
       it(`${file} ${clip}: back gear at or above the ground, or at its recorded depth`, () => {
         const read = measureLowestGear(r!.path, clip, { meshes: spec.meshes, kitParts: spec.kitParts });
-        const worn = Object.entries(spec.worn).flatMap(([piece, roots]) => roots.map((root) => `${root} ${piece}`));
+        const worn = spec.undrawnIn?.includes(clip) ? [] : Object.entries(spec.worn).flatMap(([piece, roots]) => roots.map((root) => `${root} ${piece}`));
         expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${file} ${clip}: who wears what`).toEqual(worn.sort());
         const debt = BACK_GEAR_UNDER[file]?.[clip] ?? {};
         for (const f of read) {
@@ -3533,6 +3543,17 @@ describe('the sarim_rifles sling rides the rifle (GH-2690)', () => {
   it('control: the reader sees a bone for the rifle itself, and nothing for a role the file does not have', () => {
     expect(dominantJointsOf('sarim_rifles.glb', 'weapon')).toEqual({ sar0: ['sar0_weapon'], sar1: ['sar1_weapon'], sar2: ['sar2_weapon'] });
     expect(dominantJointsOf('sarim_rifles.glb', 'no_such_role')).toEqual({});
+  });
+});
+
+describe('the militia_cell sling rides the rifle (GH-2799)', () => {
+  it('every man\'s `webbing` vertices are on his weapon bone and nowhere else', () => {
+    // Red if the motion pass leaves the sling on `forearm_R` (`MotionTeam.sling` unset for militia_cell, or the rebind dropped).
+    expect(dominantJointsOf('militia_cell.glb', 'webbing')).toEqual({ mil0: ['mil0_weapon'], mil1: ['mil1_weapon'] });
+  });
+  it('control: the reader sees a bone for the rifle itself, and nothing for a role the file does not have', () => {
+    expect(dominantJointsOf('militia_cell.glb', 'weapon')).toEqual({ mil0: ['mil0_weapon'], mil1: ['mil1_weapon'] });
+    expect(dominantJointsOf('militia_cell.glb', 'no_such_role')).toEqual({});
   });
 });
 
