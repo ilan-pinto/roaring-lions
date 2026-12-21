@@ -87,7 +87,7 @@ export const ORDER_WITHHELD = {
   vent: { legal: true, why: 'observe shows no buried units yet, so a model could not name one (GH-681)' },
   // The medic's tend order (GH-1946): TEND is closed in every versus room (the medic design, D11), so a verb would be a no-op the model could not see.
   tend: { legal: false, why: 'the medic tend job is closed in versus rooms until the 54-cell fairness read (GH-1946, D11)' },
-  // The ordered repair (GH-10): closed in versus rooms until a versus probe (the repair design, D9); off the wire until its net slice.
+  // The ordered repair (GH-10): on the wire since S3, and closed in versus rooms until a versus probe (the repair design, D9).
   repair: { legal: false, why: 'the ordered repair is closed in versus rooms until a versus probe (GH-10, D9)' },
   // Capture the flag v2 (GH-976): the sim's set-up command. The wire opens in WP4 and the verbs in WP8.
   setupReady: { legal: false, why: 'set-up commands open in WP4' },

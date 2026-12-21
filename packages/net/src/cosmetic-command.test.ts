@@ -21,6 +21,7 @@ const SAMPLES: Record<(typeof COMMAND_KINDS)[number], Record<string, unknown> | 
   attack: { kind: 'attack', ids: [1], target: 9 },
   rescue: { kind: 'rescue', ids: [1], target: 9 },
   tend: { kind: 'tend', ids: [1], target: 9 },
+  repair: { kind: 'repair', ids: [1], target: 9 },
   build: { kind: 'build', side: 0, unit: 'inf_squad' },
   support: { kind: 'support', side: 0, support: 'mortar_barrage', x: 65536, y: 65536 },
   cancelBuild: { kind: 'cancelBuild', side: 0, line: 0, index: 0 },
@@ -29,8 +30,6 @@ const SAMPLES: Record<(typeof COMMAND_KINDS)[number], Record<string, unknown> | 
   // The sim's own field-works orders never travel: refused outright, with or without a cosmetic.
   construct: null,
   cancelConstruct: null,
-  // The ordered repair (GH-10 S2) is off the wire until its net slice (S3): refused outright, like the two above.
-  repair: null,
   raiseWorks: { kind: 'raiseWorks', side: 0, works: 'kdf_forward_camp', x: 65536, y: 65536, ids: [1] },
   cancelWorks: { kind: 'cancelWorks', side: 0, site: 1 },
   enterTunnel: { kind: 'enterTunnel', ids: [1], tunnel: 0 },
@@ -57,7 +56,7 @@ describe('cleanCommand drops every cosmetic field (GH-1416 guard C2, runtime hal
     expect(Object.keys(SAMPLES).sort()).toEqual([...COMMAND_KINDS].sort());
   });
 
-  it('accepts the 27 samples it is meant to, so the comparison below is not two nulls', () => {
+  it('accepts the 28 samples it is meant to, so the comparison below is not two nulls', () => {
     let accepted = 0;
     for (const kind of COMMAND_KINDS) {
       const sample = SAMPLES[kind];
@@ -68,7 +67,7 @@ describe('cleanCommand drops every cosmetic field (GH-1416 guard C2, runtime hal
       expect([kind, cleanCommand(sample) !== null]).toEqual([kind, true]);
       accepted++;
     }
-    expect(accepted).toBe(27);
+    expect(accepted).toBe(28);
   });
 
   for (const kind of COMMAND_KINDS) {
