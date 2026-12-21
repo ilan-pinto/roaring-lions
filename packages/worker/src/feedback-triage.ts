@@ -215,10 +215,24 @@ export async function sessionTimeline(db: D1Like, session: string | null) {
   ].sort((a, b) => a.t - b.t);
 }
 
+/** GH-2249: a report's chat lines, the reporter's own copy (unverified), out of its stored part, so the page lists them as lines and the
+ *  table keeps showing the id and the reason alone. Ingest validated the shape; a row that does not match it shows no lines. */
+export function splitReportLines(context: Record<string, unknown>): { context: Record<string, unknown>; lines: { by: 'reported' | 'reporter'; text: string }[] } {
+  const rep = context.report;
+  if (typeof rep !== 'object' || rep === null || Array.isArray(rep)) return { context, lines: [] };
+  const { lines, ...rest } = rep as Record<string, unknown>;
+  const ok = Array.isArray(lines)
+    ? lines.filter((l): l is { by: 'reported' | 'reporter'; text: string } =>
+        typeof l === 'object' && l !== null && ((l as { by?: unknown }).by === 'reported' || (l as { by?: unknown }).by === 'reporter') && typeof (l as { text?: unknown }).text === 'string')
+    : [];
+  return { context: { ...context, report: rest }, lines: ok.map((l) => ({ by: l.by, text: l.text })) };
+}
+
 export async function feedbackDetail(env: Env, id: number, origin: string) {
   const r = await getRow(env.DB, id);
   if (!r) return null;
-  const context = parseContext(r.context);
+  const split = r.category === 'report' ? splitReportLines(parseContext(r.context)) : { context: parseContext(r.context), lines: [] };
+  const context = split.context;
   // GH-1417 C2: a privacy request is private. No GitHub link is built for it, so no URL can carry it anywhere.
   // GH-2877: a report names another member's public id, so it is private too: no link, no URL carrying it anywhere.
   const issue: IssueLink | null = r.category === 'privacy' || r.category === 'report' ? null : buildIssueLink(
@@ -254,6 +268,8 @@ export async function feedbackDetail(env: Env, id: number, origin: string) {
     note: r.note,
     updatedAt: r.updated_at,
     context,
+    /** GH-2249: a report's chat lines, as the reporter's client recorded them (unverified); empty for every other note. */
+    lines: split.lines,
     shot: r.shot_bytes !== null,
     replay: await replaySummary(env.DB, r),
     issue,

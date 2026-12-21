@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { handleFeedback } from './feedback-ingest';
-import { applyFeedbackAction, feedbackDetail, purgeExpired } from './feedback-triage';
+import { applyFeedbackAction, feedbackDetail, purgeExpired, splitReportLines } from './feedback-triage';
 import { openTestD1 } from './test-d1';
 import type { Env } from './d1';
 
@@ -100,6 +100,53 @@ describe('a report reaches the feedback path', () => {
     };
     for (let i = 0; i < 10; i++) expect((await send()).status).toBe(201);
     expect((await send()).status).toBe(429);
+  });
+});
+
+// GH-2249: a report may carry the reporter's own copy of the room's last chat lines.
+const LINES = [{ by: 'reported', text: 'gg ez noob' }, { by: 'reporter', text: 'please stop' }];
+const WITH_LINES = { ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse', lines: LINES } };
+
+describe('a report with chat lines (GH-2249)', () => {
+  it('is stored with its lines inside the report part, and still no other id', async () => {
+    const h = setup();
+    expect((await h.post(WITH_LINES)).status).toBe(201);
+    expect(h.rows()).toEqual([expect.objectContaining({
+      category: 'report', player: null, session: null, tester: null, map: null, mission: null,
+      context: '{"report":{"reported_public_id":"K7Q2ABCD","reason":"abuse","lines":[{"by":"reported","text":"gg ez noob"},{"by":"reporter","text":"please stop"}]}}',
+    })]);
+  });
+
+  it.each([
+    ['a seat number in a line', [{ by: 'reported', text: 'x', seat: 1 }]],
+    ['a right-to-left override', [{ by: 'reported', text: 'a\u202Eb' }]],
+    ['eleven lines', Array.from({ length: 11 }, () => ({ by: 'reported', text: 'x' }))],
+    ['a report part over 8 KB', Array.from({ length: 10 }, () => ({ by: 'reported', text: '𝔸'.repeat(280) }))],
+  ])('a report with %s is a 400 and stores nothing', async (_n, lines) => {
+    const h = setup();
+    expect((await h.post({ ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse', lines } })).status).toBe(400);
+    expect(h.rows()).toEqual([]);
+  });
+
+  it('the detail lists the lines apart, and the table keeps the id and the reason alone', async () => {
+    const h = setup();
+    await h.post(WITH_LINES);
+    const d = await feedbackDetail(h.env, 1, ORIGIN);
+    expect(d).toMatchObject({ issue: null, context: { report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse' } }, lines: LINES });
+    expect((d?.context.report as Record<string, unknown>).lines).toBeUndefined();
+  });
+
+  it('a note that is not a report never has its context split (a form note may carry any context keys)', () => {
+    expect(splitReportLines({ renderer: 'three' })).toEqual({ context: { renderer: 'three' }, lines: [] });
+    expect(splitReportLines({ report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse', lines: [{ by: 'them', text: 'x' }, 'y'] } }).lines).toEqual([]);
+  });
+
+  it('at 180 days the lines go with the id and the note; the row stays as a count', async () => {
+    const h = setup();
+    await h.post({ ...WITH_LINES, text: 'a note' }, '203.0.113.1', NOW - 181 * DAY);
+    expect(await purgeExpired(h.env, NOW)).toBe(1);
+    expect(h.rows()[0]).toMatchObject({ category: 'report', text: '', context: '{}' });
+    expect(String(h.rows()[0]?.context)).not.toContain('gg ez');
   });
 });
 

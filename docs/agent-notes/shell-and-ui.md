@@ -861,6 +861,12 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
     in its socket attachment, never the object's SQLite; the mint re-check (`MINT_RECHECK_SQL`) is still one statement and reads the lock and, only while the switch reads `testers`, the allow-list.
   - **Reports.** `category: 'report'`, source `match`, `report: { reported_public_id, reason }`, no other id, empty context (`feedback-meta.ts`, `feedback.schema.json`, pinned by `feedback-meta.test.ts`). Own daily bucket of 60,
     private on `/stats/feedback` (no issue link), reported id and note trimmed at 180 days.
+    GH-2249 (the chat-safety design's §3.4, D6 v1) adds an optional `report.lines`: 1 to 10 items `{ by: 'reported' | 'reporter', text }`,
+    each text 1 to 280 code points with no C0 control, DEL, U+2028/2029 or bidi embedding, override or isolate (GH-2263: they could
+    garble who said what on the triage page), and the whole `report` part at most 8 KB serialised (the Worker's rule alone). They are the
+    reporter's own copy, shown on `/stats/feedback` apart from the table, one `<bdi>` a line, labelled unverified. They live inside the stored
+    report part, so the daily 180-day scrub (`purgeExpired`) clears them with the id and the note: no cron or D1 budget change. PR 1502's
+    `session`, `map`, seats, guest reports and whole-row `purgeReports` did not survive the reconcile onto this contract.
   - **The app's Report (GH-2911).** "Report player" in a PUBLIC match's pause menu and on its end panel (the chat-safety design's "pause and end
     menus"), opening `ui/report-dialog.ts` (a `.rl-confirm`-family modal, `trackOpenDialog`, Escape closes): a reason from the server's list
     and an optional note (2,000 code points). Public is the tab's stored seat (`ticket-store.ts`'s `public`, written only by the queue's

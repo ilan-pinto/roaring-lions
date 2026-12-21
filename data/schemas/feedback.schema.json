@@ -27,10 +27,24 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["reported_public_id", "reason"],
-      "description": "Present exactly when `category` is `report` (GH-2877). The reported member's public id (8 characters of Crockford's base32, upper case) and why; the reporter is named by nothing.",
+      "description": "Present exactly when `category` is `report` (GH-2877). The reported member's public id (8 characters of Crockford's base32, upper case) and why; the reporter is named by nothing. `lines` (GH-2249, optional) is the reporter's own copy of the room's last chat lines, each the reported seat's or the reporter's, unverified. Enforced by the Worker alone: the whole `report` part serialises to at most 8192 UTF-8 bytes.",
       "properties": {
         "reported_public_id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{8}$" },
-        "reason": { "enum": ["cheating", "abuse", "other"] }
+        "reason": { "enum": ["cheating", "abuse", "other"] },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["by", "text"],
+            "properties": {
+              "by": { "enum": ["reported", "reporter"] },
+              "text": { "type": "string", "minLength": 1, "maxLength": 280, "pattern": "^[^\\u0000-\\u001F\\u007F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+$" }
+            }
+          }
+        }
       }
     },
     "context": {
