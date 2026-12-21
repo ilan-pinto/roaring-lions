@@ -1,7 +1,7 @@
 // Whether a match offers Report, and whom it names (GH-2911): a PUBLIC match only, keyed on the other seat's public id.
 import { afterEach, describe, expect, it } from 'vitest';
 import { WsTransport, type MatchConfig } from '@lions/net';
-import { connectMatch } from './connect';
+import { connectMatch, openRoom } from './connect';
 import { dropHanded, handOver } from './handoff';
 import { HUMAN_SEAT, armOfflineMatch } from './offline-match';
 import { dropOffline } from './offline-slot';
@@ -108,7 +108,7 @@ async function handOverInto(session: StorageLike, seat: 0 | 1, pub: boolean): Pr
 }
 /** A reload of the battlefield: no hand-over, so `connectMatch` rejoins from the stored seat. The snapshot GET is answered 204
  *  (none yet) and the room answers the hello with its log, as it does a reloaded seat of a running match: no lobby, no labels. */
-async function reloadInto(session: StorageLike): Promise<string | undefined> {
+async function reloadInto(session: StorageLike, lobby?: readonly unknown[]): Promise<string | undefined> {
   const sock = { sent: [] as string[], send(d: string) { this.sent.push(d); }, close: () => {}, onopen: null as null | ((e: unknown) => void), onmessage: null as null | ((e: { data: unknown }) => void), onclose: null };
   const f = (async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
   let opened = false;
@@ -116,8 +116,21 @@ async function reloadInto(session: StorageLike): Promise<string | undefined> {
   for (let i = 0; i < 50 && !opened; i++) await new Promise((r) => setTimeout(r, 0));
   if (!opened) throw new Error('the reload opened no socket');
   sock.onopen?.({});
-  sock.onmessage?.({ data: JSON.stringify({ t: 'log', config: LOG_CONFIG, frames: [{ tick: 0, cmds: [] }] }) });
+  // With `lobby`: a battlefield loaded BEFORE the start, which waits in the room's lobby and then hears its start.
+  if (lobby !== undefined) {
+    sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats: lobby, you: 0, map: 'tel_marum' }) });
+    sock.onmessage?.({ data: JSON.stringify({ t: 'start', config: LOG_CONFIG }) });
+  } else sock.onmessage?.({ data: JSON.stringify({ t: 'log', config: LOG_CONFIG, frames: [{ tick: 0, cmds: [] }] }) });
   return (await p).reportTarget;
+}
+/** The queue's hand-over opening the face-off (`openRoom`'s `ticket` kind) as `seat`, answered with a first lobby of `seats`. */
+async function faceOff(session: StorageLike, seat: 0 | 1, seats: readonly unknown[]): Promise<void> {
+  const sock = { send: () => {}, close: () => {}, onopen: null as null | ((e: unknown) => void), onmessage: null as null | ((e: { data: unknown }) => void), onclose: null };
+  const p = openRoom({ kind: 'ticket', code: 'ABCDEF', seat, ticket: 'tk' }, 'b', { fetch: noFetch, origin: 'http://x', openSocket: () => sock, store: null, session });
+  await new Promise((r) => setTimeout(r, 0));
+  sock.onopen?.({});
+  sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats, you: seat, map: 'tel_marum' }) });
+  (await p).transport.detach();
 }
 
 describe('Report after a reload (GH-2919): the hand-over keeps the other seat\'s public id with the stored seat', () => {
@@ -179,5 +192,38 @@ describe('Report after a reload (GH-2919): the hand-over keeps the other seat\'s
     expect(session.data[KEY]).toBe('');
     expect(Object.values(session.data).join('')).not.toContain('K7Q2M4XA');
     expect(loadSeat(session, 'ABCDEF')).toBeNull();
+  });
+
+  it('review gap A: the face-off\'s first lobby keeps the id, so a reload as the room starts (no hand-over ever ran) still offers Report', async () => {
+    for (const [seat, other] of [[0, 'K7Q2M4XA'], [1, 'AAAA2222']] as const) {
+      const session = rawMemory();
+      await faceOff(session, seat, SEATS);
+      expect(JSON.parse(session.data[KEY] ?? '')).toEqual({ ticket: 'tk', seat, public: true, peer: other });
+      expect([seat, await reloadInto(session)]).toEqual([seat, other]);
+    }
+  });
+
+  it('review gap B: a public battlefield loaded before the start learns the id from the lobby it waits in, and keeps it', async () => {
+    for (const [seat, other] of [[0, 'K7Q2M4XA'], [1, 'AAAA2222']] as const) {
+      const session = rawMemory();
+      saveSeat(session, 'ABCDEF', { ticket: 'tk', seat, public: true });
+      expect([seat, await reloadInto(session, SEATS)]).toEqual([seat, other]);
+      expect(JSON.parse(session.data[KEY] ?? '')).toEqual({ ticket: 'tk', seat, public: true, peer: other });
+    }
+  });
+
+  it('a friend room waiting in a lobby, or opened by a join, keeps no id and offers nothing', async () => {
+    const session = rawMemory();
+    saveSeat(session, 'ABCDEF', { ticket: 'tk', seat: 0 });
+    expect(await reloadInto(session, SEATS)).toBeUndefined();
+    expect(JSON.parse(session.data[KEY] ?? '')).toEqual({ ticket: 'tk', seat: 0 });
+    // The friend lobby's own rejoin (`openRoom`'s join with this tab's stored ticket) hears the same lobby and keeps nothing either.
+    const sock = { send: () => {}, close: () => {}, onopen: null as null | ((e: unknown) => void), onmessage: null as null | ((e: { data: unknown }) => void), onclose: null };
+    const p = openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Ari' }, 'b', { fetch: noFetch, origin: 'http://x', openSocket: () => sock, store: null, session });
+    await new Promise((r) => setTimeout(r, 0));
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats: SEATS, you: 0, map: 'tel_marum' }) });
+    (await p).transport.detach();
+    expect(JSON.parse(session.data[KEY] ?? '')).toEqual({ ticket: 'tk', seat: 0 });
   });
 });

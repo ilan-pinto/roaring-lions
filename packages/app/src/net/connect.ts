@@ -173,7 +173,9 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
       if (deps.signal?.aborted) throw aborted();
       // GH-2919: the room tells a reloaded seat no lobby, so the other seat's public id is the one the hand-over stored.
       const target = reportTargetOf(stored.public === true, stored.seat, stored.seat === 0 ? [undefined, stored.peer] : [stored.peer, undefined]);
-      const started = await awaitStart(joinCode, stored.seat, stored.ticket, build, deps, link, rejoin);
+      const started = await awaitStart(joinCode, stored.seat, stored.ticket, build, deps, link, rejoin, stored.public === true);
+      // A lobby this reload waited in (a reload before the start) may have named the other seat when nothing was stored; a room's two
+      // seats never change, so a stored id and a lobby's are the same player.
       return target === null ? started : { ...started, reportTarget: target };
     }
   }
@@ -206,11 +208,20 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
   return awaitStart(code, seat, ticket, build, deps, linkFor(code, ticket, deps));
 }
 
+/** GH-2919: keeps the other seat's member public id with this PUBLIC seat's stored record (`ticket-store.ts`'s `peer`), and returns it;
+ *  null, writing nothing, when that seat names no well-formed public id (a guest, not yet in). Only ever called for a public seat. */
+function keepPeer(session: StorageLike | null, code: string, ticket: string, seat: Seat, seats: readonly SeatState[]): string | null {
+  const id = (n: Seat): string | undefined => seats.find((x) => x.seat === n)?.member?.publicId;
+  const target = reportTargetOf(true, seat, [id(0), id(1)]);
+  if (target !== null) saveSeat(session, code, { ticket, seat, public: true, peer: target });
+  return target;
+}
+
 /** Opens the room's socket with `ticket` and resolves at the room's `start`
  *  (a `log` on a rejoin becomes one: `WsTransport` begins from its config).
  *  A `rejoin` that found a snapshot makes the `hello` carry `from` (the frame after the snapshot's), and
  *  the transport's clock begin there; any other `rejoin`, or none, opens it as it always was. */
-function awaitStart(code: string, seat: Seat, ticket: string, build: string, deps: ConnectDeps, snapshots: SnapshotLink, rejoin?: Prepared): Promise<Connected> {
+function awaitStart(code: string, seat: Seat, ticket: string, build: string, deps: ConnectDeps, snapshots: SnapshotLink, rejoin?: Prepared, pub = false): Promise<Connected> {
   const from = rejoin?.path === 'snapshot' ? rejoin.verified.frameTick + 1 : undefined;
   const wsUrl = `${deps.origin.replace(/^http/, 'ws')}/api/match/${encodeURIComponent(code)}/ws`;
   return new Promise<Connected>((resolve, reject) => {
@@ -232,17 +243,20 @@ function awaitStart(code: string, seat: Seat, ticket: string, build: string, dep
     const onAbort = (): void => fail(aborted());
     // GH-2719: what the last lobby said of chat (silence is open), carried into the match.
     let chatClosed = false;
+    // GH-2919: a public seat that waits in a lobby here (a battlefield loaded before the start) learns the other seat from it.
+    let peer: string | null = null;
     const transport: WsTransport = new WsTransport(() => deps.openSocket(wsUrl), ticket, build, {
       // Ready only once BOTH seats are in: the room starts at the second ready.
       onLobby: (seats, _you, _map, _factions, _kit, _winMode, _fieldWorks, chat) => {
         chatClosed = chat === false;
+        if (pub) peer = keepPeer(deps.session ?? null, code, ticket, seat, seats) ?? peer;
         if (seats.length === 2 && seats.every((s) => s.connected)) transport.ready();
       },
       onStart: (config) => {
         if (settled) return;
         settled = true;
         deps.signal?.removeEventListener('abort', onAbort);
-        resolve({ transport, seat, config, snapshots, ...(rejoin ? { rejoin } : {}), ...(chatClosed ? { chatClosed: true as const } : {}) });
+        resolve({ transport, seat, config, snapshots, ...(rejoin ? { rejoin } : {}), ...(chatClosed ? { chatClosed: true as const } : {}), ...(peer === null ? {} : { reportTarget: peer }) });
       },
       onError: (c) => {
         if (c === 'bad_ticket') failStale(new Error(`room refused: ${c}`));
@@ -451,6 +465,9 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
       onLobby: (seats, _you, map, factions, kit, winMode, fieldWorks, chat) => {
         if (settled) return;
         settled = true;
+        // GH-2919: the face-off's first lobby names the other seat; kept now, so a reload as the room starts (`RoomStarted`, which
+        // sends the player to the battlefield with no hand-over) still has it.
+        if (pub) keepPeer(deps.session ?? null, code, ticket, seat, seats);
         clearTimeout(deadline);
         deps.signal?.removeEventListener('abort', onAbort);
         resolve({ code, seat, transport, lobby: { seats, map, factions: factions ?? ['kdf', 'kdf'], kit: kit ?? 'matched', ...(winMode === undefined ? {} : { winMode }), ...(fieldWorks === true ? { fieldWorks } : {}), ...(chat === false ? { chat } : {}) }, ...(pub ? { public: true as const } : {}) });
