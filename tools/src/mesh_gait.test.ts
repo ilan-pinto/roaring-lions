@@ -3338,7 +3338,8 @@ const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; r
     worn: { sling: ['sar0_root', 'sar1_root', 'sar2_root'] },
   },
   // GH-2799: the militia's rifle sling, the same one mesh (the carrier's recolour and its pockets are paint). The file has no `fall` or
-  // `fallAlt`, and `down` and `wreck` scale the living bones out, so it carries no debt in `BACK_GEAR_UNDER`.
+  // `fallAlt`, so the sling carries no debt in `BACK_GEAR_UNDER`: in `down` it is drawn (the dropped rifle) and held at or above the ground by the
+  // row below; only `wreck` scale-hides it (`undrawnIn`).
   'militia_cell.glb': {
     meshes: ['sling'],
     kitParts: [],

@@ -2,7 +2,7 @@
   "unit": "militia_cell",
   "variant": "lead",
   "source": "assets/meshes/militia_cell.glb",
-  "source_sha256": "7c525aad690d423ed401ecf225065f1e46b45348fc738027af9f24d4d2123a3a",
+  "source_sha256": "63c6c8bec7741578fec824fce6c7e6d11d93175d61d28a09b910b7cb4ee5d1e0",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

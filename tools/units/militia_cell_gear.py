@@ -1,7 +1,8 @@
-"""militia_cell' base gear on today's rigid body (GH-2690, the lead's option A, 20 Dec 2026), as the two reviews of 2e411e6fa asked
-for it: ONE rigid mesh, a rifle `sling` (role `webbing`) on the team's baked material, and everything else PAINTED: the Meshy plate
-carrier RECOLOURED, its whole footprint (the belt and cummerbund at its foot, the side pouches, the shoulder pads and their slots, the
-back panel), into one olive chest-rig garment, with four magazine pockets and two 38 mm harness straps painted on it.
+"""militia_cell's base gear on today's rigid body (GH-2799, Route B, the lead's ruling of 21 Dec 2026; the method of GH-2690's
+`sarim_rifles_gear.py`): ONE rigid mesh, a rifle `sling` (role `webbing`) on the team's baked material, and everything else PAINTED: the
+Meshy plate carrier RECOLOURED, its whole footprint (the belt and cummerbund at its foot, the side pouches, the shoulder pads and their
+slots, the back panel), into one faded dust-brown chest-rig garment (`ramps.dust[5]`), with four magazine pockets and two 38 mm
+shoulder harness straps (front and back) painted on it. No pouch pair or cross-strap: the code paints exactly those four pockets and two straps.
 
 What the reviews measured, and so what is NOT here. A belt on the pelvis floated 36 mm off the spine-bound shirt hem at rest (55 in
 idle, 74 pinned) with the shirt through it, and the bake already carries its own belt: it is recoloured, not duplicated. A yoke plate
@@ -21,7 +22,7 @@ Why a graft on bytes. The Meshy source `art/meshy/militia-cell-*-01a0f30b/model.
 motion pass, and the motion and gait passes reproduce every shipped clip from it to 0.000 mm (measured, GH-2690 sheet, section 1).
 So this module starts from `git show 13f667ff:art/meshes/militia_cell.glb`, always, and a re-run is a re-run of the whole chain.
 
-Frame. The three men are one clone (identical local vertices, one shared UV set: the three men's uniform islands overlap texel for
+Frame. The two men are one clone (identical local vertices, one shared UV set: the two men's uniform islands overlap texel for
 texel, measured), each standing on his own slot. A figure's frame is the world frame less his root's (x, z): f = +x forward,
 l = +z (his LEFT is +z, his right -z), u = +y.
 
@@ -35,7 +36,7 @@ weapon bone with the rifle (`MotionTeam.sling`, which `apply-hold.ts` checks). `
 
 Colour: the body's own 2048 x 1024 atlas, UVs untouched. The sling's one flat colour is a 16 px block in the atlas's black gutter
 (texels no island of any mesh touches, with an 8 px margin), found here and pinned per face, as `yahalom_gear.py` and
-`mortar_team_gear.py` pin theirs. The carrier is recoloured by projection: every texel of a carrier triangle takes the olive ramp at
+`mortar_team_gear.py` pin theirs. The carrier is recoloured by projection: every texel of a carrier triangle takes the dust ramp (`CARRIER_KEY`) at
 its own luminance, so the MOLLE rows and the slots stay (the upper-arm-bound panel and pads, and the neck column, only where the
 texel itself reads as carrier); then the pockets and straps are painted. No `mathutils.noise`; the weave is a hand-rolled hash.
 """
@@ -103,6 +104,7 @@ GEAR_TEXELS = {
         "sling": ("dust", 5),          # the carrier's own faded dust-brown, so the sling and the carrier are one cloth
 }
 GEAR_GAIN = 1.0                  # the carrier recolour's own gain on dust.5; the sling is the same, so the two are one colour
+SPILL_CEILING = 8200               # measured 7,945 on the shipped build (the grown edge of a painted triangle): a spill past this fails the build
 GUTTER_MARGIN = 8                # px kept clear of every island around a block (one JPEG block, and the mip chain's reach)
 BLOCK_AT = {}                    # name -> (x, y) of the block's top-left texel, filled by `find_gutter`
 
@@ -499,7 +501,7 @@ def arc_table(body, m):
 def joint_ball_triangles(body):
     """The uniform's joint balls: the importer leaves a 72-triangle icosphere at each joint (shoulders, elbows, hips, knees), a
     closed component of its own. Two of them are bound to the spine at the shoulders, inside the carrier's band and so inside its
-    footprint, and the first rework recoloured them olive: they are the fists and shoulders of the figure, not the carrier."""
+    footprint, and the first rework recoloured them: they are the fists and shoulders of the figure, not the carrier."""
     P, T = body.pos["uniform"], body.idx["uniform"]
     key = lambda v: tuple(np.round(P[v] * 1e4).astype(int))
     par = {}
@@ -571,12 +573,13 @@ def carrier_weight(img, sat_lo=None, sat_hi=None, dark=None):
 
 
 def paint_body(atlas, body, m, stats):
-    """Recolour the carrier's whole footprint to the olive ramp, then paint the four pockets on its front. The three men share the
-    uv set, so one man's triangles paint all three."""
+    """Recolour the carrier's whole footprint to the dust-brown `CARRIER_KEY`, then paint the four pockets on its front and the two
+    shoulder straps. The two men share the uv set, so one man's triangles paint both."""
     a, b, c, tri_ix, bones, nrm = body.trunk(m, bones=("spine",))
     UV = body.uv["uniform"]
     T = body.idx["uniform"]
     H, W = ATLAS_H, ATLAS_W
+    compose_base = atlas.copy()
     base = atlas.astype(float)
     cen = (a + b + c) / 3
     core, soft, neck = carrier_triangles(body, m)
@@ -589,7 +592,7 @@ def paint_body(atlas, body, m, stats):
             if tx is not None:
                 dst[tx[1], tx[0]] = True
     # A texel the carrier shares with any other triangle (the other men's non-carrier triangles, the boots, face, keffiyeh, rifle) is
-    # not the carrier's: islands overlap in this atlas, and the first rework bled olive into the fists and the sleeves that way.
+    # not the carrier's: islands overlap in this atlas, and the first rework bled colour into the fists and the sleeves that way.
     mine = set()
     for mm in MEN:
         c_, s_, n_ = carrier_triangles(body, mm)
@@ -640,9 +643,9 @@ def paint_body(atlas, body, m, stats):
     wc, _ = carrier_weight(px, *CARRIER_CORPSE_SAT, CARRIER_CORPSE_DARK)
     w = np.where(foot_forced[ys, xs], 1.0, np.where(neckm[ys, xs], wn, np.where(foot[ys, xs], wc, ws)))
     lref = float(np.percentile(lum[(lum > CARRIER_DARK[1]) & (w > 0.5)], 55))
-    olive = palette_srgb(*CARRIER_KEY) * GEAR_GAIN
+    carrier_rgb = palette_srgb(*CARRIER_KEY) * GEAR_GAIN
     k_lum = np.clip(lum / lref, 0.22, 1.5)
-    recol = olive[None, :] * k_lum[:, None]
+    recol = carrier_rgb[None, :] * k_lum[:, None]
     img = base.copy()
     img[ys, xs] = px * (1 - w[:, None]) + recol * w[:, None]
     stats["footprint_texels"] = int(foot.sum() + softm.sum() + neckm.sum())
@@ -694,7 +697,10 @@ def paint_body(atlas, body, m, stats):
         img[ys_[mask], xs_[mask]] = rgb
         strap_n += int(mask.sum())
     stats["strap_texels"] = strap_n
-    # the grown edge of a painted triangle reaches into a neighbour island: whatever the carrier does not own keeps its own texel
+    # the grown edge of a painted triangle reaches into a neighbour island: whatever the carrier does not own keeps its own texel.
+    # The clamp below undoes those texels, so it MEASURES them first: a paint pass that spills onto a fist or a sleeve would be hidden
+    # by the clamp itself, and shows up here as a count over SPILL_CEILING.
+    spill_pre = np.abs(img - base).max(2) > 0
     img = np.where(others[..., None], base, img)
     # and what the DEAD man owns that is not carrier-coloured keeps its texel, whether the recolour or a pocket or strap reached it
     w_all, _ = carrier_weight(base.reshape(-1, 3))
@@ -702,16 +708,23 @@ def paint_body(atlas, body, m, stats):
     keep_corpse = corpse & (np.where(foot, w_loose.reshape(H, W), w_all.reshape(H, W)) < 0.5)
     img = np.where(keep_corpse[..., None], base, img)
     stats["corpse_kept_texels"] = int((keep_corpse & (foot | softm | neckm | painted)).sum())
-    # post-condition, run on every build: no texel owned by a non-carrier triangle (fists, forearms, other men's cloth, boots, face,
-    # keffiyeh) differs from the bake's
-    if np.abs(img - base)[others | keep_corpse].max(initial=0) > 0:
-        raise SystemExit("the carrier recolour reached a texel the carrier does not own (hands, forearms or another part)")
+    protected = others | keep_corpse
+    stats["clamp_undone_texels"] = int((spill_pre & protected).sum())
+    log(f"the clamp undid {stats['clamp_undone_texels']} texels the paint reached on a part the carrier does not own (ceiling {SPILL_CEILING})")
+    if stats["clamp_undone_texels"] > SPILL_CEILING:
+        raise SystemExit(f"a paint pass spilled onto {stats['clamp_undone_texels']} texels of another part (ceiling {SPILL_CEILING}): fists, forearms or another part")
     # a texel a pinned triangle (a fist, an elbow) samples is the whole of its colour: spread it over 5 x 5 so the JPEG's chroma
-    # blocks, which the recoloured islands around it would otherwise pull toward olive, keep it
+    # blocks, which the recoloured islands around it would otherwise pull toward the carrier colour, keep it
+    pin_blocks = np.zeros((H, W), bool)                  # the spread is deliberate (a pinned texel's own colour), so the check skips it
     for x0, y0 in pins:
         img[max(y0 - 2, 0):y0 + 3, max(x0 - 2, 0):x0 + 3] = base[y0, x0]
+        pin_blocks[max(y0 - 2, 0):y0 + 3, max(x0 - 2, 0):x0 + 3] = True
     stats["pinned_texels"] = len(set(pins))
     atlas[:] = np.clip(img, 0, 255).round().astype(np.uint8)
+    # post-condition, run on every build AFTER the last write to the atlas: no texel owned by a non-carrier triangle (fists, forearms,
+    # other men's cloth, boots, face, keffiyeh, the dead man's non-carrier cloth) differs from the bake's
+    if (atlas != compose_base).any(axis=2)[protected & ~pin_blocks].any():
+        raise SystemExit("the carrier recolour reached a texel the carrier does not own (hands, forearms or another part)")
     stats["painted_texels"] = int(painted.sum())
     return painted
 
@@ -741,10 +754,10 @@ def blend(c0, c1, k):
 
 
 def paint_texel(s, u, P, n, xs, ys):
-    """Colour for the texels at arc position s (m) and height u (m), or None. Webbing-olive pockets, darker flaps, stitching."""
-    olive_mid = palette_srgb(*CARRIER_KEY)
-    olive_dark = palette_srgb("dust", 6)
-    olive_light = palette_srgb("dust", 3)
+    """Colour for the texels at arc position s (m) and height u (m), or None. Dust-brown pockets, darker flaps, stitching."""
+    dust_mid = palette_srgb(*CARRIER_KEY)
+    dust_dark = palette_srgb("dust", 6)
+    dust_light = palette_srgb("dust", 3)
     pw, gap = RIG_POCKET_W, RIG_GAP
     span = RIG_POCKETS * pw + (RIG_POCKETS - 1) * gap
     panel_w = span / 2 + RIG_PANEL_PAD
@@ -758,7 +771,7 @@ def paint_texel(s, u, P, n, xs, ys):
         xin = x - cell * (pw + gap)                            # inside the cell's column
         on_pocket = (cell >= 0) & (cell < RIG_POCKETS) & (xin < pw)
         weave = 0.94 + 0.06 * hash01((s * 700).astype(int), (u * 700).astype(int), 11)
-        base_col = np.where(on_pocket[:, None], olive_mid * 1.18, olive_dark * 0.75)
+        base_col = np.where(on_pocket[:, None], dust_mid * 1.18, dust_dark * 0.75)
         # a magazine's bulge: lighter in the pocket's middle, darker to its edges and its bottom
         edge = np.minimum(xin, pw - xin) / (pw / 2)
         bulge = 0.80 + 0.28 * np.clip(edge, 0, 1) ** 0.6
@@ -773,12 +786,12 @@ def paint_texel(s, u, P, n, xs, ys):
         st_v = on_pocket & ((np.abs(xin - 0.004) < 0.0011) | (np.abs(xin - (pw - 0.004)) < 0.0011)) & (u > RIG_U[0] + 0.004) & (u < RIG_FLAP_U[0] - 0.006) & dash
         dash_h = (np.floor(s / 0.005).astype(int) % 2 == 0)
         st_f = in_flap & (np.abs(u - (RIG_FLAP_U[0] + 0.005)) < 0.0011) & dash_h
-        base_col = np.where((st_v | st_f)[:, None], olive_light * 0.95, base_col)
-        # the toggle: a 9 mm dark disc at the flap's middle
+        base_col = np.where((st_v | st_f)[:, None], dust_light * 0.95, base_col)
+        # the toggle: a 9 mm dark disc at the flap's middle (gunmetal[3] at 0.8)
         cx = (xin - pw / 2)
         cu = u - (RIG_FLAP_U[0] + 0.030)
         tog = in_flap & (cx * cx + cu * cu < 0.0045 ** 2)
-        base_col = np.where(tog[:, None], np.array([38.0, 34.0, 28.0]), base_col)
+        base_col = np.where(tog[:, None], palette_srgb("gunmetal", 3) * 0.8, base_col)
         # a wear of the canvas: faint sun-faded patches
         fade = 1.0 + 0.10 * (hash01((s * 120).astype(int), (u * 120).astype(int), 3) - 0.5)
         base_col = base_col * fade[:, None]
@@ -791,7 +804,7 @@ def paint_texel(s, u, P, n, xs, ys):
 
 # ---- the graft --------------------------------------------------------------------------------------------------------------
 def build_gear(g):
-    """The gear of all three men, in each man's own frame: (body, {mesh name: Mesh}, {mesh name: tris}, info): the one mesh is the rifle's `sling`, on the rifle's joint."""
+    """The gear of both men, in each man's own frame: (body, {mesh name: Mesh}, {mesh name: tris}, info): the one mesh is the rifle's `sling`, on the rifle's joint."""
     body = Body(g)
     meshes = {"sling": Mesh()}
     tris = {"sling": []}
@@ -877,13 +890,13 @@ def main():
     total = 0
     for name in ("sling",):
         prim, nv, nt = mesh_prim(g, body, None, meshes[name], tris[name], name)
-        log(f"{name}: {nv} vertices, {nt // 3} triangles ({nt // 9} a man)")
-        total += nt // 3
+        log(f"{name}: {nv} vertices, {nt} triangles ({nt // len(MEN)} a man, {nv // len(MEN)} vertices a man)")
+        total += nt
         j["meshes"].append({"name": name, "primitives": [prim]})
         j["nodes"].append({"name": name, "mesh": len(j["meshes"]) - 1, "skin": 0, "extras": {"rl_role": "webbing"}})
         rig["children"].insert(pos, len(j["nodes"]) - 1)
         pos += 1
-    log(f"gear: {total} triangles ({total // 3} a man)")
+    log(f"gear: {total} triangles in the file ({total // len(MEN)} a man)")
     g.write(OUT)
     log(f"wrote {OUT} ({os.path.getsize(OUT)} bytes)")
     return info

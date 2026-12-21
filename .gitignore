@@ -303,3 +303,5 @@ art/meshy/militia-cell-body-20261221-01a29763/model.*
 art/meshy/militia-cell-body-20261221-01a29763/texture_*
 art/meshy/militia-cell-body-remesh-20261221-01a297ad/model.*
 art/meshy/militia-cell-body-remesh-20261221-01a297ad/texture_*
+# GH-2799: the Route A pose reference image (a nano-banana input made from existing art); the provenance register has no row class for input images, so it stays on disk and in the art backup, never tracked. Its task.json is tracked.
+art/meshy/militia-cell-pose-in-20261221-01a29759/image_*

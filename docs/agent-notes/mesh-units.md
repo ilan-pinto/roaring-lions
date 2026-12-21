@@ -1273,7 +1273,7 @@ Same method as the Sarim Rifles gear above, on `militia_cell`'s own binding:
     pnpm encode:meshes
     blender -b -P tools/units/save_militia_cell_blend.py ; blender -b -P tools/render_unit_portraits.py -- --only=militia_cell
 
-- The carrier is recoloured to `ramps.dust[5]` (#806032, faded dust-brown) at its own luminance, with two pouches' worth of the sibling's painted rig and a strap; the sling
+- The carrier is recoloured to `ramps.dust[5]` (#806032, faded dust-brown) at its own luminance, with the sibling's painted rig, as coded: four magazine pockets (flaps, stitching, a gunmetal[3] toggle) and two 38 mm shoulder harness straps, front and back (no pouch pair, no cross-strap); the sling
   is `ramps.dust[5]` too. `dust[4]` (#96703C) was tried first and failed `mesh_fragments.test.ts` G2 (5-triangle pieces on `mil0_spine`, Lab 56/10/38, 6.7 from the KDF claw literal
   (54, 16, 40)): the carrier tone must stay more than 10 deltaE from the claw literals.
 - The militia's CORPSE (`death_root`, 554 triangles a man) samples 75,643 texels of the carrier's footprint (the sibling's file shares 0 such texels with a corpse). Those texels
@@ -1281,3 +1281,6 @@ Same method as the Sarim Rifles gear above, on `militia_cell`'s own binding:
   living carrier unpainted) or forcing them (the dead man's non-carrier texels would move). The post-condition now covers `others | keep_corpse`.
 - **The "33 triangles a man" in the GH-2690 notes is a log artefact** (`nt // 9`). A sling is 100 triangles a man (sarim_rifles 300 for 3 men, militia_cell 200 for 2; 200 vertices a man).
 - `wreck` scale-hides the rifle with the living men, so the sling reads nothing there: `BACK_GEAR['militia_cell.glb'].undrawnIn = ['wreck']`. `down` keeps the dropped rifle and the sling at or above the ground. No debt line.
+- The gear script's guards (GH-2799 review): it LOGS the texels its clamp undid (7,945, the grown edge of a painted triangle) and fails above `SPILL_CEILING` 8,200, because the clamp
+  itself hides a paint that spills onto a fist; and its post-condition compares the finished atlas with the bake after the last write (pin blocks, which deliberately take a pinned
+  texel's own colour, are skipped).
