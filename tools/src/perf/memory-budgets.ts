@@ -35,9 +35,15 @@ export interface Ceiling {
   bitmapsMiB: number;
 }
 
+/** What the walk served (GH-2905): `preview`, the production bundle (`vite build` + `vite preview`, minified, no comments), or
+ *  `dev`, the Vite dev server's unbundled module text, which V8 keeps alive with every comment in it. */
+export type ServeBasis = 'dev' | 'preview';
+
 export interface MemoryBudget {
   /** How the measurements behind these numbers were taken -- printed with every verdict. */
   conditions: string;
+  /** The basis these numbers were measured on (GH-2905). A budget only ever judges a walk made on its own basis. */
+  basis: ServeBasis;
   menu: Ceiling;
   /** The JS (heap + ArrayBuffers) ceiling for a menu reached AFTER leaving a mission, when it differs from `menu`'s;
    *  every other ceiling of that reading is `menu`'s. */
@@ -364,6 +370,7 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   // mission process total of 2946.7. Leak percentages are about twice the
   // largest measured, rounded up to 5.
   'linux-x64-swiftshader': {
+    basis: 'dev',
     conditions: 'linux-x64-swiftshader: ubuntu-latest, SwiftShader, 1400x900 @1x, dev server, n=4 (process and bitmaps re-measured at GH-469 savings 1+2+3: CI n=1, Metal n=3; JS re-measured at vite 8 with inline source maps stripped: CI n=3, Metal n=3), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15',
     menu: { jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 },
     // lead ruling 10 Nov: Meshy Rifle Squad template +7.9 MiB, measured on CI run 42778024885: 68.2-68.9 MiB
@@ -409,6 +416,7 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   // 882.2 / 3207.3 MiB; after-leave JS +14.6% and GPU +0.0% over the menu,
   // DOM nodes +0.
   'darwin-arm64-metal': {
+    basis: 'dev',
     conditions: 'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, dev server, n=4 (process and bitmaps re-measured at GH-469 savings 1+2+3: CI n=1, Metal n=3; JS re-measured at vite 8 with inline source maps stripped: CI n=3, Metal n=3), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15',
     menu: { jsTotalMiB: 68, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
     board: { jsTotalMiB: 26, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },
@@ -428,6 +436,60 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     leak: { jsOverMenuPct: 30, gpuOverMenuPct: 2, maxRetainedLostContexts: 0, maxExtraNodes: 50 },
   },
 };
+
+/**
+ * GH-2905: the budgets the gate judges, on the PRODUCTION bundle. The dev-server walk counted module source: V8 keeps every
+ * module's text alive as an external string, comments and all (sim.ts is ~349 KB of comments in 762 KB), so a comment added
+ * to sim code could trip a JS budget that no player's tab ever pays, and a deleted one could hide a real gain. The production
+ * bundle is minified and carries no comments: what the gate now judges is what a player downloads. CI builds it in the
+ * `memory` job and walks it with `--serve=preview`; `MEMORY_BUDGETS` above stay as the dev-server basis for a local
+ * `--serve=dev` walk, and neither set ever judges the other's walk (`memoryBudgetFor`).
+ *
+ * SEED numbers, until the lead rules on the re-measured ones (proposed in the GH-2905 PR from its CI runs). Each ceiling is
+ * the LOWER of (a) today's dev-basis ceiling for the same check and (b) the production-bundle reading GH-2070 walked on
+ * 8 Dec (`DESKTOP_TAB_BUDGETS`' comment: SwiftShader in one Linux container, and RL Old Mac's Metal, n=3 each) x `MARGIN`,
+ * rounded up. So no ceiling here is looser than the dev one it replaces. The process total has no production reading yet
+ * and keeps the dev number (a production page holds less, never more); the leak bounds are the dev budget's.
+ *   linux  JS  menu 50.47 x1.25 = 63.1 -> 64 (dev 65); menu after 59.83 -> 74.8 -> 75 (dev 78); board 15.91 -> 19.9 -> 20 (dev 27);
+ *              mission 135.36 -> 169.2 (dev 149: 149)
+ *          GPU menu 239.35 x1.15 = 275.3 (dev 266: 266); board 138.25 -> 159.0 -> 159 (dev 159); mission 960.44 -> 1104.5 (dev 1015: 1015)
+ *   darwin JS  menu 52.10 -> 65.1 -> 66 (dev 68); menu after 60.82 -> 76.0 -> 77 (dev: the menu's 68: 68); board 16.37 -> 20.5 -> 21
+ *              (dev 26); mission 131.95 -> 164.9 (dev 153: 153), size classes the dev ones
+ *          GPU menu 239.35 -> 266 (dev); board 138.22 -> 159 (dev); mission 960.44 -> 1015 (dev)
+ *   bitmaps and process: the dev numbers, both environments. `memory-budgets.test.ts` recomputes every seed from these literals.
+ */
+export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
+  'linux-x64-swiftshader': {
+    basis: 'preview',
+    conditions:
+      'linux-x64-swiftshader: ubuntu-latest, SwiftShader, 1400x900 @1x, production bundle (vite build + vite preview), SEED: min(dev ceiling, ' +
+      'GH-2070 production reading of 8 Dec x margin), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
+    menu: { jsTotalMiB: 64, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 },
+    menuAfterJsTotalMiB: 75,
+    board: { jsTotalMiB: 20, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 },
+    mission: { jsTotalMiB: 149, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 148 },
+    leak: MEMORY_BUDGETS['linux-x64-swiftshader'].leak,
+  },
+  'darwin-arm64-metal': {
+    basis: 'preview',
+    conditions:
+      'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite build + vite preview), SEED: min(dev ceiling, ' +
+      'GH-2070 production reading of 8 Dec x margin), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
+    menu: { jsTotalMiB: 66, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
+    menuAfterJsTotalMiB: 68,
+    board: { jsTotalMiB: 21, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },
+    mission: { jsTotalMiB: 153, gpuMiB: 1015, processMiB: 2880, bitmapsMiB: 161 },
+    missionJsBySize: MEMORY_BUDGETS['darwin-arm64-metal'].missionJsBySize,
+    leak: MEMORY_BUDGETS['darwin-arm64-metal'].leak,
+  },
+};
+
+/** The budget for a walk made in capture environment `env` on `serve`: never one measured on the other basis. Undefined: no
+ *  budget for that pair, which the gate reports as exit 3 ("nothing was judged"), never a pass. */
+export function memoryBudgetFor(env: string, serve: ServeBasis): MemoryBudget | undefined {
+  const b = (serve === 'preview' ? PREVIEW_MEMORY_BUDGETS : MEMORY_BUDGETS)[env];
+  return b !== undefined && b.basis === serve ? b : undefined;
+}
 
 /** GH-2070, PROPOSED (the lead rules on a ceiling): SwiftShader, 1400x900 @1x, `--serve=preview` (the production bundle the desktop
  *  ships), `qarn_hadid_3_clearance` / `umm_zeitoun_4_clearance` / `khan_rafid_3_clearance` at 120 s of play, n=3 walks (2026-12-08,

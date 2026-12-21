@@ -1,14 +1,14 @@
 // How much memory does the game use, and does leaving a mission give it back?
 // (GH-469.)
 //
-//   pnpm perf:memory                                   # report: menu, board, 3 missions, leaves
-//   pnpm perf:memory -- --gate                         # and judge it against memory-budgets.ts
+//   pnpm build && pnpm perf:memory                     # report: menu, board, 3 missions, leaves, on the production bundle
+//   pnpm build && pnpm perf:memory -- --gate           # and judge it against memory-budgets.ts (what CI's `memory` job runs)
 //   pnpm perf:memory -- --missions=a,b --play-s=60 --out=/tmp/mem.json
 //   pnpm perf:memory -- --sandbox=rujm_sawda,wadi_tarfan --play-s=30   # a map no mission plays on (GH-913 L7)
 //   pnpm perf:memory -- --gpu=swiftshader              # CI's rasteriser, on a Mac
 //   pnpm perf:memory -- --viewport=1440x900 --dpr=2    # a retina laptop's drawing buffer
-//   pnpm perf:memory -- --serve=preview                # the production build (pnpm build first)
-//   pnpm perf:memory -- --keep-source-maps             # serve the dev server's inline maps as they are
+//   pnpm perf:memory -- --serve=dev                    # the Vite dev server instead (its own budgets, MEMORY_BUDGETS)
+//   pnpm perf:memory -- --serve=dev --keep-source-maps # ...serving the dev server's inline maps as they are
 //   pnpm perf:memory -- --desktop --gate               # GH-2070: the desktop build's per-tab budget, on the production bundle
 //
 // ONE browser, ONE page, ONE JS realm for the whole walk -- the menu, the
@@ -43,6 +43,15 @@
 // At each mission checkpoint it also reads `__lions.renderer.debugMemoryInventory()`
 // (scene and template bytes by owner) and the sim's flow-field pool.
 //
+// WHAT IT SERVES (GH-2905). By default the production bundle in packages/app/dist,
+// through `vite preview`: `pnpm build` first (CI's `memory` job builds it in the
+// job). The dev server serves every module unbundled, and V8 keeps each module's
+// source text alive, comments included, so on it the JS readings counted prose a
+// player never downloads (sim.ts alone is ~349 KB of comments): a comment added to
+// sim code tripped the board budget on 21 Dec. `--serve=dev` still walks the dev
+// server, judged by its own budgets (`MEMORY_BUDGETS`); the production walk is judged
+// by `PREVIEW_MEMORY_BUDGETS`, and neither ever judges the other's walk.
+//
 // On the dev server, every script is fetched through a Playwright route that
 // cuts the trailing `//# sourceMappingURL=data:...` off it (`strip-inline-maps.ts`)
 // before the page sees it. Vite 8 inlines a base64 map into every module it
@@ -58,7 +67,7 @@
 // a readback that came back empty), 3 `--gate` with no budget for this capture
 // environment -- the same "compared nothing" code the visual gate uses.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
@@ -68,7 +77,7 @@ import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
-import { DESKTOP_TAB_BUDGETS, envKeyFor, judge, judgeTab, MEMORY_BUDGETS, type Reading } from './memory-budgets';
+import { DESKTOP_TAB_BUDGETS, envKeyFor, judge, judgeTab, memoryBudgetFor, type MemoryBudget, type Reading } from './memory-budgets';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -100,9 +109,9 @@ interface Args {
   sliceS: number;
   gate: boolean;
   out: string | null;
-  /** `dev` (default; what CI runs) or `preview` -- the production build in
-   *  `dist/`, served by `vite preview`, which is what a player downloads.
-   *  Run `pnpm build` first. */
+  /** `preview` (default; what CI runs, GH-2905) -- the production build in
+   *  `dist/`, served by `vite preview`, which is what a player downloads; run
+   *  `pnpm build` first -- or `dev`, the Vite dev server. */
   serve: 'dev' | 'preview';
   /** Cut inline source maps off every served script (dev only; a preview
    *  build has none). Default on; `--keep-source-maps` turns it off. */
@@ -134,8 +143,8 @@ function parseArgs(argv: string[]): Args {
   const dpr = Number(get('dpr') ?? 1);
   if (!(w > 0 && h > 0 && dpr > 0)) throw new InstrumentError(`--viewport=<w>x<h> and --dpr=<n> must be positive, got ${get('viewport')} / ${get('dpr')}`);
   const desktop = argv.includes('--desktop');
-  // The desktop ships the production bundle, so its budget is judged on the production bundle: `--desktop` means preview.
-  const serve = get('serve') ?? (desktop ? 'preview' : 'dev');
+  // GH-2905: the production bundle by default, for every walk; `--desktop` refuses anything else (the desktop ships it).
+  const serve = get('serve') ?? 'preview';
   if (serve !== 'dev' && serve !== 'preview') throw new InstrumentError(`--serve must be dev or preview, got ${serve}`);
   if (desktop && serve !== 'preview') throw new InstrumentError('--desktop judges the production bundle the desktop ships: it needs --serve=preview (the default with --desktop), not the dev server');
   // Against the repo root, not the cwd: the npm script runs under
@@ -473,7 +482,7 @@ async function main(): Promise<number> {
     if (!args.gate) return EXIT_OK;
     // GH-2070: `--desktop` swaps the judge for the per-tab budget; the exit codes and the "no budget for this environment"
     // refusal (3, never a pass) are the same for both.
-    const budget = args.desktop ? DESKTOP_TAB_BUDGETS[env] : MEMORY_BUDGETS[env];
+    const budget = args.desktop ? DESKTOP_TAB_BUDGETS[env] : memoryBudgetFor(env, args.serve);
     if (budget && !args.desktop && args.serve === 'dev' && !args.stripMaps) {
       console.warn(
         `[${TAG}] --gate with --keep-source-maps: the JS budgets were measured with the inline maps stripped, ` +
@@ -481,10 +490,13 @@ async function main(): Promise<number> {
       );
     }
     if (!budget) {
-      console.error(`[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}" -- nothing was judged (exit 3).`);
+      console.error(
+        `[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}"` +
+          `${args.desktop ? '' : ` on --serve=${args.serve}`} -- nothing was judged (exit 3).`
+      );
       return EXIT_NO_BUDGET;
     }
-    const verdicts = args.desktop ? judgeTab(readings, DESKTOP_TAB_BUDGETS[env]) : judge(readings, MEMORY_BUDGETS[env]);
+    const verdicts = args.desktop ? judgeTab(readings, DESKTOP_TAB_BUDGETS[env]) : judge(readings, budget as MemoryBudget);
     for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
     const failed = verdicts.filter((v) => !v.ok).length;
     console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
@@ -543,7 +555,11 @@ async function routeStripInlineMaps(context: BrowserContext, tally: StripTally, 
 const ROUTE_FETCH_ATTEMPTS = 5;
 
 async function startPreview(port: number): Promise<ChildProcess> {
-  if (!existsSync(path.join(REPO_ROOT, 'packages', 'app', 'dist', 'index.html'))) throw new InstrumentError('--serve=preview needs a build: run `pnpm build` first');
+  const index = path.join(REPO_ROOT, 'packages', 'app', 'dist', 'index.html');
+  if (!existsSync(index)) throw new InstrumentError('--serve=preview needs a build: run `pnpm build` first');
+  // The walk measures whatever dist/ holds: a build older than the tree is the tree it was built from, not this one.
+  const built = statSync(index).mtime;
+  console.log(`[${TAG}] serving the production build in packages/app/dist, built ${built.toISOString()} (${((Date.now() - built.getTime()) / 60_000).toFixed(0)} min ago)`);
   const child = spawn('pnpm', ['--filter', '@lions/app', 'exec', 'vite', 'preview', '--port', String(port), '--strictPort'], {
     cwd: REPO_ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],

@@ -2041,6 +2041,26 @@ needs an art decision.
 
 ### The CI gate
 
+**Since GH-2905 (21 Dec 2026) the gate walks the production bundle.** The job
+runs `pnpm build`, then `pnpm perf:memory -- --gate --serve=preview`, and judges
+the walk against `PREVIEW_MEMORY_BUDGETS`. The dev server served every module
+unbundled, and V8 keeps each module's source text alive with every comment in
+it (sim.ts is ~349 KB of comments in 762 KB), so a comment added to sim code
+moved the board's JS reading on 21 Dec. The production bundle is minified and
+comment-free: 100 KB of comments appended to `sim.ts` leaves every built chunk
+byte-identical (same SHA, 6,424,484 bytes of JS either way). The draw-call census
+stays on the dev server, since it counts calls, not bytes. `MEMORY_BUDGETS`, and
+the history below, are the dev-server basis, kept for a local `--serve=dev` walk.
+A budget only ever judges a walk on its own basis (`memoryBudgetFor`), and no
+budget for the pair is exit 3. The production ceilings are SEEDS until the lead
+rules on re-measured numbers: each is min(today's dev ceiling, GH-2070's 8 Dec
+production reading x the same margin), so none is looser than the dev one
+(linux JS menu 64, menu after a leave 75, board 20, mission 149; GPU, bitmaps,
+process and leak bounds the dev numbers). The re-measured numbers, from the
+GH-2905 PR's CI runs, are proposed there.
+
+The paragraphs below describe the dev-server gate as it ran until GH-2905.
+
 A `memory` job in `ci.yml` runs `pnpm perf:memory -- --gate` on every PR and
 push to main, on its own dev server (:5179), and uploads the walk's JSON as
 the `memory-output` artifact. Budgets live in `tools/src/perf/memory-budgets.ts`,

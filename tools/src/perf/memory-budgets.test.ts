@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { envKeyFor, judge, MEMORY_BUDGETS, type MemoryBudget, type Reading } from './memory-budgets';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { envKeyFor, judge, MARGIN, MEMORY_BUDGETS, memoryBudgetFor, PREVIEW_MEMORY_BUDGETS, type MemoryBudget, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
 
@@ -27,6 +29,7 @@ function reading(
 
 const BUDGET: MemoryBudget = {
   conditions: 'test',
+  basis: 'dev',
   menu: { jsTotalMiB: 60, gpuMiB: 120, processMiB: 1200, bitmapsMiB: 16 },
   board: { jsTotalMiB: 40, gpuMiB: 80, processMiB: 800, bitmapsMiB: 16 },
   mission: { jsTotalMiB: 150, gpuMiB: 300, processMiB: 2000, bitmapsMiB: 600 },
@@ -281,5 +284,68 @@ describe('envKeyFor', () => {
 
   it('has no budget it was never measured for', () => {
     for (const k of Object.keys(MEMORY_BUDGETS)) expect(k).toMatch(/^(linux|darwin)-(x64|arm64)-(swiftshader|metal)$/);
+  });
+});
+
+// GH-2905: the gate judges the production bundle. Literal oracles: the 8 Dec production readings (GH-2070's walks) are written
+// here, not imported, and every seed ceiling is recomputed from them.
+describe('the production-bundle budgets (GH-2905)', () => {
+  const up = (x: number, m: number): number => Math.ceil(x * m);
+  it('judges a walk only by a budget measured on its own basis', () => {
+    for (const env of ['linux-x64-swiftshader', 'darwin-arm64-metal']) {
+      expect(memoryBudgetFor(env, 'preview')?.basis).toBe('preview');
+      expect(memoryBudgetFor(env, 'dev')?.basis).toBe('dev');
+      expect(memoryBudgetFor(env, 'preview')).toBe(PREVIEW_MEMORY_BUDGETS[env]);
+      expect(memoryBudgetFor(env, 'dev')).toBe(MEMORY_BUDGETS[env]);
+    }
+    expect(memoryBudgetFor('linux-x64-gpu', 'preview')).toBeUndefined();
+    expect(memoryBudgetFor('linux-x64-gpu', 'dev')).toBeUndefined();
+    for (const b of Object.values(MEMORY_BUDGETS)) expect(b.basis).toBe('dev');
+    for (const b of Object.values(PREVIEW_MEMORY_BUDGETS)) expect(b.basis).toBe('preview');
+  });
+
+  it('every seed is min(the dev ceiling, the 8 Dec production reading x MARGIN, rounded up)', () => {
+    const READ = {
+      'linux-x64-swiftshader': { menu: [50.47, 239.35], menuAfter: 59.83, board: [15.91, 138.25], mission: [135.36, 960.44] },
+      'darwin-arm64-metal': { menu: [52.1, 239.35], menuAfter: 60.82, board: [16.37, 138.22], mission: [131.95, 960.44] },
+    } as const;
+    for (const [env, r] of Object.entries(READ)) {
+      const dev = MEMORY_BUDGETS[env];
+      const p = PREVIEW_MEMORY_BUDGETS[env];
+      for (const kind of ['menu', 'board', 'mission'] as const) {
+        expect(p[kind].jsTotalMiB, `${env} ${kind} js`).toBe(Math.min(dev[kind].jsTotalMiB, up(r[kind][0], MARGIN.js)));
+        expect(p[kind].gpuMiB, `${env} ${kind} gpu`).toBe(Math.min(dev[kind].gpuMiB, up(r[kind][1], MARGIN.gpu)));
+        expect(p[kind].processMiB, `${env} ${kind} process`).toBe(dev[kind].processMiB);
+        expect(p[kind].bitmapsMiB, `${env} ${kind} bitmaps`).toBe(dev[kind].bitmapsMiB);
+      }
+      const devAfter = dev.menuAfterJsTotalMiB ?? dev.menu.jsTotalMiB;
+      expect(p.menuAfterJsTotalMiB, `${env} menu after`).toBe(Math.min(devAfter, up(r.menuAfter, MARGIN.js)));
+      expect(p.leak).toEqual(dev.leak);
+    }
+    // The literal values, so a change to MARGIN or a dev ceiling shows here as a number.
+    expect(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].board.jsTotalMiB).toBe(20);
+    expect(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].menu.jsTotalMiB).toBe(64);
+    expect(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].menuAfterJsTotalMiB).toBe(75);
+    expect(PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'].board.jsTotalMiB).toBe(21);
+  });
+
+  it('no production ceiling is looser than the dev one for the same check', () => {
+    for (const [env, p] of Object.entries(PREVIEW_MEMORY_BUDGETS)) {
+      const dev = MEMORY_BUDGETS[env];
+      for (const kind of ['menu', 'board', 'mission'] as const) {
+        for (const k of ['jsTotalMiB', 'gpuMiB', 'processMiB', 'bitmapsMiB'] as const) expect(p[kind][k], `${env} ${kind} ${k}`).toBeLessThanOrEqual(dev[kind][k]);
+      }
+      expect(p.menuAfterJsTotalMiB ?? p.menu.jsTotalMiB).toBeLessThanOrEqual(dev.menuAfterJsTotalMiB ?? dev.menu.jsTotalMiB);
+    }
+  });
+
+  it("CI's memory job builds the bundle and walks it with --serve=preview; the census stays on the dev server", () => {
+    const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const build = ci.indexOf('name: memory -- build the production bundle');
+    const walk = ci.indexOf('run: pnpm perf:memory -- --gate --serve=preview --port=5179');
+    expect(build).toBeGreaterThan(0);
+    expect(walk).toBeGreaterThan(build);
+    expect(ci.slice(build, walk)).toContain('run: pnpm build');
+    expect(ci).toContain('run: pnpm perf:census -- --port=5183');
   });
 });
