@@ -21,7 +21,7 @@
  * two simultaneous creates cannot both take the last place. The per-address count (`rooms-ip`) comes first, as before. The day
  * is the UTC day. Nothing but a count is stored: no code, no player, no address.
  *
- * Fails OPEN, as the record breaker does: with no accounts database bound, a failing one, or one slower than the timeout, a
+ * Fails OPEN for a friend room, as the record breaker does (a PUBLIC mint passes `failClosed` and is REFUSED instead, holding nothing, GH-2892): with no accounts database bound, a failing one, or one slower than the timeout, a
  * room is admitted holding nothing and the fault is logged. A count that THREW gives back the address it had taken; a count
  * that TIMED OUT may still land after the room was admitted, and those places are then never given back (an over-count, the
  * safe direction). A budget that took the
@@ -152,7 +152,7 @@ export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?
       counted = (await db.prepare(ADMIT_SQL).bind(ROOM_BUDGET_SCOPE, row.key, dayOf(now), row.own, caps.cap, row.open ? 1 : 0, caps.openCap).first<{ n: number }>()) !== null;
     } catch (e) {
       // GH-2457: the address was counted and the day's count threw. Give the address back (best effort), then admit fail-open holding nothing.
-      console.error('room budget: total count failed, room admitted', errorSummary(e));
+      console.error(`room budget: total count failed, room ${closed ? 'refused' : 'admitted'}`, errorSummary(e));
       if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now).catch((g: unknown) => console.error('room budget: address give-back failed', errorSummary(g)));
       return closed ? failing : { ok: true, ticket: NONE };
     }

@@ -367,3 +367,48 @@ describe('a wake that mints AND gives places back stays inside 34 D1 statements 
     expect(w.outside, 'the wake used its whole allowance').toBe(45);
   });
 });
+
+describe('a count that times out and lands LATER is an outside call the wake reserves (GH-2892 security review S1)', () => {
+  it('slow counts, failing creates and due refunds in one wake: the calls the fakes and the meter really received stay within 45', async () => {
+    const { openTestD1 } = await import('../test-d1');
+    const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
+    const { metered, newMeter } = await import('../test-d1-meter');
+    const raw = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+    const meter = newMeter();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const rooms = fakeRooms({});
+    const q = await makeQueue({ db: metered(raw, meter, { limit: 1_000_000 }), rooms, env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
+    const pairs: [FakeSocket, FakeSocket][] = [];
+    for (let i = 0; i < 20; i++) { pairs.push([(await q.join(2 * i + 1, { net: `na${i}` })).ws, (await q.join(2 * i + 2, { net: `nb${i}` })).ws]); }
+    const accept = (list: typeof pairs): void => { for (const [a, b] of list) for (const ws of [a, b]) { const x = ws.deserializeAttachment() as { offer: { accepted: boolean; deadline: number } }; x.offer.accepted = true; x.offer.deadline = T0 + 10 * 60_000; ws.serializeAttachment(x); } };
+    accept(pairs.slice(0, 8));
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();                                                         // wake 1: 8 rooms, their checks due
+    for (const r of q.rooms.requests) q.rooms.setPublic(r.code, { over: true, missing: [0, 1] });
+    accept(pairs.slice(8));
+    // Wake 2: the first 3 counts are slow (they time out at 800 ms and land at 1.1 s); every create answers 503.
+    const bad = fakeRooms({ serverError: 1_000_000 });
+    (q.env as { ROOMS?: unknown }).ROOMS = { idFromName: rooms.ns.idFromName, get: (id: string) => ({ fetch: (req: Request) => (new URL(req.url).pathname === '/state' ? rooms.ns.get(id) : bad.ns.get(id)).fetch(req) }) };
+    let slow = 3;
+    const real = meter;
+    const inner = q.env.ACCOUNTS as typeof q.db;
+    (q.env as { ACCOUNTS?: unknown }).ACCOUNTS = { ...inner, prepare: (sql: string) => {
+      const st = inner.prepare(sql);
+      if (!sql.includes('INSERT INTO rate_day (scope, key, day, n) SELECT') || slow === 0) return st;
+      slow--;
+      const late = (f: () => Promise<unknown>) => async () => { await new Promise((r) => setTimeout(r, 1100)); return f(); };
+      const wrap = (s: typeof st): typeof st => ({ ...s, bind: (...v: unknown[]) => wrap(s.bind(...v)), first: late(() => s.first()), all: late(() => s.all()), run: late(() => s.run()) }) as never;
+      return wrap(st);
+    }, batch: inner.batch.bind(inner) };
+    q.clock.t += 45_001;
+    real.n = 0; real.calls = 0;
+    const creates0 = bad.createCalls();
+    const states0 = rooms.stateCalls.length;
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();
+    await new Promise((r) => setTimeout(r, 1500));                              // the slow counts land, and their give-backs are made
+    const outside = real.n + (bad.createCalls() - creates0) + (rooms.stateCalls.length - states0);
+    expect(outside, `D1 ${real.n}, creates ${bad.createCalls() - creates0}, checks ${rooms.stateCalls.length - states0}`).toBeLessThanOrEqual(45);
+    expect(real.n).toBeLessThanOrEqual(34);
+  }, 30_000);
+});

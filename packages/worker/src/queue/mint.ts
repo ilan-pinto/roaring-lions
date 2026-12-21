@@ -30,7 +30,7 @@ import { errorSummary } from '../match/error-summary';
 
 export const MINT_ATTEMPTS = 5;
 /** The most outside calls ONE mint can make: the member re-check (1, the caller's), the budget bump (1), `MINT_ATTEMPTS` creates, the refund (1). */
-export const MINT_CALLS = 1 + 1 + MINT_ATTEMPTS + 1;
+export const MINT_CALLS = 1 + 1 + MINT_ATTEMPTS + 1;   // the refund's slot is also the late give-back's of a count that timed out (that path makes no create)
 /** A seat ticket's life, as `match/routes.ts` signs it. */
 export const TICKET_MS = 6 * 3600 * 1000;
 
@@ -56,7 +56,9 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
   if (!secret || !rooms) return { ok: false, why: 'unavailable' };
   input.onCall?.();
   const counted = await admitRoom(env, 'public', now, undefined, { failClosed: true });
-  if (counted.failed === true) return { ok: false, why: 'count' };
+  // A count that timed out may still LAND, and `admitRoom` then gives that place back: one more outside call the wake would not see. Its slot is
+  // reserved here (GH-2892 security review S1), so a wake's REAL calls stay within `WAKE_CALLS`.
+  if (counted.failed === true) { input.onCall?.(); return { ok: false, why: 'count' }; }
   if (!counted.ok) return { ok: false, why: 'cap' };
 
   const inst = mintInst();

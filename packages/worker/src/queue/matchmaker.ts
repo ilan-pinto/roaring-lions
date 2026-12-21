@@ -483,7 +483,7 @@ export class Matchmaker {
       return;
     }
     // GH-2892: the day's limits again, at the mint: two entries of one address (or one member's second tab) can both have joined before either
-    // match was counted. The object's own rows, read synchronously: no statement, and nothing awaits between this read and `putOffer`'s write.
+    // match was counted. The object's own rows, read synchronously: no statement. It holds because every mint runs inside the serialised settle chain (`this.chain`): another mint cannot write its row between this read and `putOffer`'s write, though this mint itself awaits the create between them.
     const spent = pair.filter((p) => this.overDaily(p.att, now));
     if (spent.length > 0) {
       for (const p of spent) this.closeWith(p, 'daily', nextMidnight(now));

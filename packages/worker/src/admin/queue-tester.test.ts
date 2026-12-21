@@ -68,6 +68,18 @@ describe('adding and removing a queue tester from /stats/members', () => {
   });
 });
 
+describe('a race past the read journals once (N3)', () => {
+  it('a write that changes no row (the member became a tester meanwhile) leaves no journal row; one that does change a row leaves one', async () => {
+    const k = await seeded();
+    const { adminActionInsert } = await import('./admin-write');
+    const row = { at: NOW, adminId: 'adm', memberId: 'm1', action: 'tester' as const, mode: 'add' as const, before: 0, after: 1, reason: REASON, onlyIfChanged: true };
+    const add = () => k.db.prepare('INSERT INTO queue_tester (member_id, added_at, added_by) VALUES (?1, ?2, ?3) ON CONFLICT (member_id) DO NOTHING').bind('m1', NOW, 'adm');
+    await k.db.batch([add(), adminActionInsert(k.db, row)]);
+    await k.db.batch([add(), adminActionInsert(k.db, row)]);   // the second add is the loser of the race: it changes nothing
+    expect((await k.actions()).length).toBe(1);
+  });
+});
+
 describe('what refuses a tester write, and writes nothing', () => {
   const nothing = async (k: Awaited<ReturnType<typeof seeded>>) => {
     expect(await k.rows()).toEqual([]);

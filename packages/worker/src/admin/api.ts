@@ -234,7 +234,7 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       coins: wallet === null ? null : { free: wallet.free, paid: wallet.paid, revision: wallet.revision, updatedAt: wallet.updated_at, lastChange: last === null ? null : { at: last.at, kind: last.kind, delta: last.free_delta } },
       credits,
       queueLock,
-      queueTester: { tester: m.tester_at !== null, addedAt: m.tester_at },   // GH-2892: from the table itself (the journal is the history)
+      queueTester: { tester: m.tester_at !== null, addedAt: m.tester_at },   // GH-2892: from the table itself (tester changes are journalled in admin_action but the page's journal view lists coins and credits only)
     },
     viewer?.setCookie ?? null,
   );
