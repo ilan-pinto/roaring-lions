@@ -26,15 +26,20 @@ export interface BlockList {
   onChange(fn: () => void): () => void;
 }
 
-function read(storage: StorageLike | null): string[] {
-  if (storage === null) return [];
+/** Longer than this is not a list this module wrote (200 ids of 8 characters serialise to about 2.2 KB): read as empty, never walked. */
+const BLOCK_RAW_MAX = 64 * 1024;
+
+/** The stored list, or null when the store cannot be read at all (then this page's own copy stands). Duplicates and anything that is
+ *  not a public id are dropped, and at most `BLOCK_MAX` of the newest are kept. */
+function read(storage: StorageLike | null): string[] | null {
+  if (storage === null) return null;
   let raw: string | null;
   try {
     raw = storage.getItem(BLOCK_KEY);
   } catch {
-    return [];
+    return null;
   }
-  if (raw === null) return [];
+  if (raw === null || raw.length > BLOCK_RAW_MAX) return [];
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -42,15 +47,24 @@ function read(storage: StorageLike | null): string[] {
     return [];
   }
   if (!Array.isArray(parsed)) return [];
-  const out: string[] = [];
-  for (const v of parsed) if (typeof v === 'string' && PUBLIC_ID.test(v) && !out.includes(v)) out.push(v);
-  return out.slice(-BLOCK_MAX);
+  const out = new Set<string>();
+  for (const v of parsed) if (typeof v === 'string' && PUBLIC_ID.test(v)) out.add(v);
+  return [...out].slice(-BLOCK_MAX);
 }
 
+/**
+ * A block list on `storage`. Every call reads the stored list afresh, so a block made in another tab holds here at once and a write here
+ * never drops it (review, GH-2249). When the store cannot be read, this page's own copy is the list.
+ */
 export function createBlockList(storage: StorageLike | null): BlockList {
-  let ids = read(storage);
+  let ids = read(storage) ?? [];
   const listeners = new Set<() => void>();
-  const commit = (): void => {
+  const current = (): string[] => {
+    ids = read(storage) ?? ids;
+    return ids;
+  };
+  const commit = (next: string[]): void => {
+    ids = next;
     try {
       storage?.setItem(BLOCK_KEY, JSON.stringify(ids));
     } catch {
@@ -59,20 +73,20 @@ export function createBlockList(storage: StorageLike | null): BlockList {
     for (const fn of [...listeners]) fn();
   };
   return {
-    has: (id) => ids.includes(id),
+    has: (id) => current().includes(id),
     add: (id) => {
       if (!PUBLIC_ID.test(id)) return false;
-      if (ids.includes(id)) return true;
-      ids = [...ids, id].slice(-BLOCK_MAX);
-      commit();
+      const now = current();
+      if (now.includes(id)) return true;
+      commit([...now, id].slice(-BLOCK_MAX));
       return true;
     },
     remove: (id) => {
-      if (!ids.includes(id)) return;
-      ids = ids.filter((x) => x !== id);
-      commit();
+      const now = current();
+      if (!now.includes(id)) return;
+      commit(now.filter((x) => x !== id));
     },
-    all: () => [...ids],
+    all: () => [...current()],
     onChange: (fn) => {
       listeners.add(fn);
       return () => listeners.delete(fn);

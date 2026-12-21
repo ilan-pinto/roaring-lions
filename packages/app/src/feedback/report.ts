@@ -65,18 +65,35 @@ export interface ReportInput {
   reason: ReportReason;
   /** The reporter's optional note; '' for none. */
   note: string;
-  /** GH-2249: the lines a report from the chat carries, already fitted (`fitReportLines`); absent or empty for none. */
+  /** GH-2249: the lines a report from the chat carries (`fitReportLines`; `buildReport` cleans and fits them again); absent or empty for none. */
   lines?: readonly ReportLine[];
 }
 
-/** One recorded line as the server takes it: control, separator and bidi control characters become a space, the ends are trimmed, and
- *  it is cut to `REPORT_LINE_MAX` code points. Null when nothing is left. */
+/** A line's text as the server takes it: control, separator and format characters become a space, the ends are trimmed, and it is
+ *  cut to `REPORT_LINE_MAX` code points. Null when nothing is left. */
+function cleanLine(by: ReportLine['by'], raw: string): ReportLine | null {
+  const text = clip(raw.replace(REPORT_LINE_BAD, ' ').trim(), REPORT_LINE_MAX);
+  return text === '' ? null : { by, text };
+}
+
+/** One recorded line as a report carries it, named from the REPORTED seat. Null when nothing usable is left. */
 export function reportLineOf(l: RecordedLine, reportedSeat: Seat): ReportLine | null {
-  const text = clip(l.text.replace(REPORT_LINE_BAD, ' ').trim(), REPORT_LINE_MAX);
-  return text === '' ? null : { by: l.seat === reportedSeat ? 'reported' : 'reporter', text };
+  return cleanLine(l.seat === reportedSeat ? 'reported' : 'reporter', l.text);
 }
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
+const LONGEST_REASON = REPORT_REASONS.reduce((a, r) => (r.length > a.length ? r : a), '');
+
+/** The newest `REPORT_LINES_MAX` of `items` (already usable), less the oldest until the largest `report` part a reason and an id can
+ *  make is at most `REPORT_MAX_BYTES`; `dropped` counts only those left out for size. */
+function fitTail<T>(items: readonly T[], lineOf: (t: T) => ReportLine): { kept: T[]; dropped: number } {
+  const usable = items.slice(-REPORT_LINES_MAX);
+  const bytes = (n: number): number =>
+    utf8Bytes(JSON.stringify({ reported_public_id: 'ZZZZZZZZ', reason: LONGEST_REASON, lines: usable.slice(usable.length - n).map(lineOf) }));
+  let keep = usable.length;
+  while (keep > 0 && bytes(keep) > REPORT_MAX_BYTES) keep -= 1;
+  return { kept: usable.slice(usable.length - keep), dropped: usable.length - keep };
+}
 
 /** One line of a report from the chat: as it is sent, and how the dialog may show it to the reporter (null: their own filter hid it). */
 export interface FittedLine {
@@ -85,10 +102,11 @@ export interface FittedLine {
 }
 
 /**
- * The newest recorded lines that fit the server's caps, as a report carries them, each with how the reporter may be shown it, and how many
- * usable lines were left out for size (the oldest go first). `shown` is the inbox snapshot's, index for index with `recorded`. Measured
- * against the largest `report` part a reason and an id can make, so the answer does not depend on the reason the player picks next and
- * the dialog can say so before they send.
+ * The newest usable recorded lines that fit the server's caps, as a report carries them, each with how the reporter may be shown it,
+ * and how many were left out for size (the oldest go first). A line with nothing usable left is dropped BEFORE the newest ten are taken,
+ * so it never costs an older line its place (review, GH-2249). `shown` is the inbox snapshot's, index for index with `recorded`.
+ * Measured against the largest `report` part a reason and an id can make, so the answer does not depend on the reason the player picks
+ * next and the dialog can say so before they send.
  */
 export function fitReportLines(
   recorded: readonly RecordedLine[],
@@ -97,19 +115,20 @@ export function fitReportLines(
 ): { lines: FittedLine[]; dropped: number } {
   const usable = recorded
     .map((l, i) => ({ line: reportLineOf(l, reportedSeat), shown: shown[i] ?? null }))
-    .slice(-REPORT_LINES_MAX)
     .filter((z): z is FittedLine => z.line !== null);
-  const longestReason = REPORT_REASONS.reduce((a, r) => (r.length > a.length ? r : a), '');
-  const bytes = (n: number): number =>
-    utf8Bytes(JSON.stringify({ reported_public_id: 'ZZZZZZZZ', reason: longestReason, lines: usable.slice(usable.length - n).map((z) => z.line) }));
-  let keep = usable.length;
-  while (keep > 0 && bytes(keep) > REPORT_MAX_BYTES) keep -= 1;
-  return { lines: usable.slice(usable.length - keep), dropped: usable.length - keep };
+  const { kept, dropped } = fitTail(usable, (z) => z.line);
+  return { lines: kept, dropped };
 }
 
 /** The report's meta, or null when the public id or the reason is not one the server takes (nothing is then sent). */
 export function buildReport(i: ReportInput, build: string, now: number): ReportMeta | null {
   if (!isPublicId(i.publicId) || !isReportReason(i.reason) || !BUILD_PATTERN.test(build)) return null;
+  // Fitted again here, whatever the caller did: a line the server would refuse loses the whole report (review, GH-2249). For lines
+  // `fitReportLines` already fitted this changes nothing.
+  const lines = fitTail(
+    (i.lines ?? []).map((l) => cleanLine(l.by, l.text)).filter((l): l is ReportLine => l !== null),
+    (l) => l,
+  ).kept;
   return {
     v: 1,
     t: Math.max(0, Math.floor(now)),
@@ -117,7 +136,7 @@ export function buildReport(i: ReportInput, build: string, now: number): ReportM
     category: 'report',
     text: clip(multiLine(i.note).trim(), REPORT_NOTE_MAX),
     build,
-    report: { reported_public_id: i.publicId, reason: i.reason, ...(i.lines !== undefined && i.lines.length > 0 ? { lines: i.lines.map((l) => ({ by: l.by, text: l.text })) } : {}) },
+    report: { reported_public_id: i.publicId, reason: i.reason, ...(lines.length > 0 ? { lines } : {}) },
     context: {},
   };
 }

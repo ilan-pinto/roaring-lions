@@ -125,6 +125,9 @@ export class ChatInbox {
 
   /** True when the player has blocked the member in this seat. Never true for a guest: there is nothing to recognise. */
   isBlocked(seat: Seat): boolean {
+    // This player's own seat is never blocked: a browser that once blocked a member who later signs in here must still show that member
+    // their own lines (review, GH-2249).
+    if (seat === this.own) return false;
     const id = this.publicIdOf(seat);
     return id !== null && this.who !== null && this.who.blocks.has(id);
   }

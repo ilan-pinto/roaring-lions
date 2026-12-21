@@ -73,6 +73,26 @@ describe('createBlockList', () => {
     expect(l.has('ABCDEFG1')).toBe(true);
   });
 
+  // GH-2249 review: two tabs hold two lists on one storage.
+  it('a block made in another tab holds here at once, and a write here never drops it', () => {
+    const s = store();
+    const a = createBlockList(s);
+    const b = createBlockList(s);
+    a.add('ABCDEFG1');
+    expect(b.has('ABCDEFG1')).toBe(true);
+    b.add('ABCDEFG2');
+    expect(JSON.parse(s.d[BLOCK_KEY] ?? '[]')).toEqual(['ABCDEFG1', 'ABCDEFG2']);
+    a.remove('ABCDEFG2');
+    expect(b.all()).toEqual(['ABCDEFG1']);
+  });
+
+  it('a stored value too long to be its own is read as empty and never walked; duplicates collapse', () => {
+    const huge = JSON.stringify(ids(7000));
+    expect(huge.length).toBeGreaterThan(64 * 1024);
+    expect(createBlockList(store({ [BLOCK_KEY]: huge })).all()).toEqual([]);
+    expect(createBlockList(store({ [BLOCK_KEY]: JSON.stringify(['ABCDEFG1', 'ABCDEFG2', 'ABCDEFG1']) })).all()).toEqual(['ABCDEFG1', 'ABCDEFG2']);
+  });
+
   it('notifies on a real change only, and the unsubscribe stops it', () => {
     const l = createBlockList(store());
     const fn = vi.fn();

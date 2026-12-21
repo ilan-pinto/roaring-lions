@@ -172,6 +172,16 @@ describe('ChatInbox block (D5, GH-2249)', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
+  it('this player\'s own seat is never blocked, even when this browser once blocked the member now signed in here', () => {
+    const blocks = createBlockList(store());
+    blocks.add(MEMBER);
+    const inbox = new ChatInbox(() => true, undefined, undefined, undefined, 0);
+    inbox.useWho(whoWith([MEMBER, null], blocks));
+    expect(inbox.isBlocked(0)).toBe(false);
+    expect(inbox.verdict(0)).toBe('show');
+    expect(lines(inbox, [[0, 'my own']])).toEqual(['0:my own']);
+  });
+
   it('inboxOf wires the list once and keeps it across the lobby-to-match handover', () => {
     const transport = {};
     const lobby = inboxOf(transport, () => true, undefined, null, whoWith([null, MEMBER]));

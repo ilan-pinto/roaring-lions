@@ -179,8 +179,25 @@ describe('a report\'s chat lines (GH-2249)', () => {
     const meta = buildReport({ publicId: 'ZZZZZZZZ', reason: 'cheating', note: '', lines: fit.lines.map((z) => z.line) }, '0.122.0', 1);
     expect(bytes(meta?.report)).toBeLessThanOrEqual(9216);
     // and one more line would not have fitted
-    const more = buildReport({ publicId: 'ZZZZZZZZ', reason: 'cheating', note: '', lines: rec.slice(-(fit.lines.length + 1)).map((l) => ({ by: 'reported' as const, text: l.text })) }, '0.122.0', 1);
-    expect(bytes(more?.report)).toBeGreaterThan(9216);
+    const more = { reported_public_id: 'ZZZZZZZZ', reason: 'cheating', lines: rec.slice(-(fit.lines.length + 1)).map((l) => ({ by: 'reported', text: l.text })) };
+    expect(bytes(more)).toBeGreaterThan(9216);
+  });
+
+  it('buildReport cleans and fits lines again, whatever its caller passed: an unfitted set still makes a report the server takes', () => {
+    const raw = Array.from({ length: 14 }, (_, i) => ({ by: 'reported' as const, text: `${i}\u202E${'\u{1D538}'.repeat(300)}` }));
+    const meta = buildReport({ publicId: 'ZZZZZZZZ', reason: 'cheating', note: '', lines: [{ by: 'reporter', text: ' \u200B ' }, ...raw] }, '0.122.0', 1);
+    const lines = meta?.report.lines ?? [];
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(10);
+    expect(lines.every((l) => [...l.text].length <= 280 && !/[\p{Cf}]/u.test(l.text))).toBe(true);
+    expect(lines[lines.length - 1]?.text.startsWith('13 ')).toBe(true);
+    expect(bytes(meta?.report)).toBeLessThanOrEqual(9216);
+    expect(validate(meta), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it('a blank line does not cost an older line its place among the newest ten', () => {
+    const rec = [R(1, 'oldest'), ...Array.from({ length: 9 }, (_, i) => R(1, `n${i}`)), R(1, '\u200B')];
+    expect(fitReportLines(rec, 1).lines.map((z) => z.line.text)).toEqual(['oldest', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8']);
   });
 
   it('a report with lines matches the schema; one with none carries no `lines` key at all', () => {
