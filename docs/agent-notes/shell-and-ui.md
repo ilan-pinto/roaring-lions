@@ -847,6 +847,21 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
   The text already says the team "can correct your coin or credit balance" (D14.1, written for the finished page); until S6
   ships only coins can be corrected. It also says a log of views is kept for 180 days (the sweep) and a log of changes while
   the account is.
+- **Casual queue slice 4 (GH-2877): the identity lock, the casual switch and reports.** Spec: `2026-12-14-casual-queue-design.md`, section 7 items 3 and 5.
+  - **Lock** (`admin/queue-lock.ts`, `POST /stats/api/members/:publicId/lock`, body `{ action: 'lock' | 'unlock', days?, reason }`): behind the coin
+    route's three gates, one batch of the `admin_action` row (action `lock`, mode `lock`/`unlock`, delta = days, after = until) and one `queue_lock` row per
+    identity (google, steam, passkey; at most 4, `queue/lock-key.ts`). The key is `HMAC-SHA256(QUEUE_LOCK_PEPPER, "qlock:" + provider + ":" + subject)`, 16 bytes,
+    base64url; no pepper means 503 `no_pepper` and nothing is written. `queue_lock` has NO member column, no foreign key and no trigger, and is not in
+    `account/tables.ts`: a deletion leaves it until `until`. `journal_id` is the journal row's id and has no key on purpose. The card's lock line is read from the last
+    `lock` journal row, never from the lock table. The retention pass of the cron drops an expired row (`queue/lock-sweep.ts`); the main pass is 49 of 50 and has no room.
+  - **Casual switch** (`admin/casual.ts`, `POST /stats/api/members/casual`, `{ value: 'closed' | 'testers' | 'open' }`): `closed` is a brake (works with `flags.admin` closed, no day
+    count); the others need `flags.admin` open and count one write; `open` is refused 409 `no_pepper` while `casualMode` would not honour it. Journalled as action `switch`, reason `casual:<value>`.
+    `whoami` carries `casual: { value, effective, openOk }`. Nothing here deletes `queue_tester`.
+  - **Reads.** The upgrade reads the member's identity rows (1 statement, only with a pepper), then the eligibility statement carries the lock keys as a JSON array (`queue_lock` read inside it): 6 statements worst case, design 7. The entry's `lockKeys` ride
+    in its socket attachment, never the object's SQLite; the mint re-check (`MINT_RECHECK_SQL`) is still one statement and reads the lock and, only while the switch reads `testers`, the allow-list.
+  - **Reports.** `category: 'report'`, source `match`, `report: { reported_public_id, reason }`, no other id, empty context (`feedback-meta.ts`, `feedback.schema.json`, pinned by `feedback-meta.test.ts`). Own daily bucket of 60,
+    private on `/stats/feedback` (no issue link), reported id and note trimmed at 180 days. The app has no report control yet.
+
 - **The coin ceiling.** Accounts spec section 2.4's 925 now reads "plus coupons and plus admin grants, journaled".
 
 ## The slow-frames suggestion (GH-1413)

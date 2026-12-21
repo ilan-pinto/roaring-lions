@@ -21,7 +21,14 @@ const RATING = { ...BASE, source: 'debrief', category: 'rating', rating: 4, text
 
 const PRIVACY = { ...BASE, source: 'privacy', category: 'privacy', build: '0.0.0', text: 'Request: deletion', contact: 'dana' };
 
+// GH-2877: a report of another member from a public match: source `match`, the reported member's PUBLIC id and a reason, and no other id.
+const REPORT = { ...BASE, source: 'match', category: 'report', text: '', report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating' } };
+
 const VALID: Record<string, unknown>[] = [
+  REPORT,
+  { ...REPORT, text: 'They saw my units through the fog.', contact: 'dana' },
+  { ...REPORT, report: { reported_public_id: '0123456Z', reason: 'abuse' } },
+  { ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'other' } },
   PRIVACY,
   { ...PRIVACY, contact: undefined, text: 'a\nb' },
   BASE,
@@ -37,6 +44,32 @@ const VALID: Record<string, unknown>[] = [
 ];
 
 const INVALID: [string, unknown][] = [
+  ['a report from the pause form', { ...REPORT, source: 'pause' }],
+  ['a report from the menu', { ...REPORT, source: 'menu' }],
+  ['a report from the privacy form', { ...REPORT, source: 'privacy' }],
+  ['a form kind on the match source', { ...BASE, source: 'match' }],
+  ['a privacy request on the match source', { ...PRIVACY, source: 'match' }],
+  ['a report with no report part', { ...REPORT, report: undefined }],
+  ['a report part on a form kind', { ...BASE, report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating' } }],
+  ['a report with no reported id', { ...REPORT, report: { reason: 'cheating' } }],
+  ['a report with no reason', { ...REPORT, report: { reported_public_id: 'K7Q2ABCD' } }],
+  ['a report with a lower-case public id', { ...REPORT, report: { reported_public_id: 'k7q2abcd', reason: 'cheating' } }],
+  ['a report with a 7-character public id', { ...REPORT, report: { reported_public_id: 'K7Q2ABC', reason: 'cheating' } }],
+  ['a report with a letter outside the alphabet (I)', { ...REPORT, report: { reported_public_id: 'K7Q2ABCI', reason: 'cheating' } }],
+  ['a report with an internal member id', { ...REPORT, report: { reported_public_id: 'member-1', reason: 'cheating' } }],
+  ['a report with an unknown reason', { ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'smell' } }],
+  ['a report with another id inside it', { ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating', reporter: 'ADMQ0001' } }],
+  ['a report with a player id', { ...REPORT, player: '0f8fad5b-d9cb-469f-a165-70867728950e' }],
+  ['a report with a session id', { ...REPORT, session: '7c9e6679-7425-40de-944b-e07fc1f90ae7' }],
+  ['a report with a tester label', { ...REPORT, tester: 'dana' }],
+  ['a report with a mission', { ...REPORT, mission: 'beit_sahwan_2_foothold' }],
+  ['a report with a map', { ...REPORT, map: 'beit_sahwan_outskirts' }],
+  ['a report with a tick', { ...REPORT, tick: 5 }],
+  ['a report with a commit', { ...REPORT, commit: '41bc520b' }],
+  ['a report with dev', { ...REPORT, dev: true }],
+  ['a report with context', { ...REPORT, context: { renderer: 'three' } }],
+  ['a report with a rating', { ...REPORT, rating: 3 }],
+  ['a report with text over 2000', { ...REPORT, text: 'x'.repeat(2001) }],
   ['privacy from the pause form', { ...PRIVACY, source: 'pause' }],
   ['privacy from the menu', { ...PRIVACY, source: 'menu' }],
   ['privacy from the debrief', { ...PRIVACY, source: 'debrief' }],

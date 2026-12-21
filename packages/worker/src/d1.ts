@@ -90,6 +90,10 @@ export interface Env {
   ROOM_DAY_IP_CAP?: string;
   /** GH-687 P0: the pepper of `pidOf` (the anonymous player id the server may keep). A secret of its own, never `TICKET_SECRET`. Unset: no pid is made. */
   RATING_PEPPER?: string;
+  /** GH-2877 (casual queue slice 4): the pepper of the identity lock's key (`queue/lock-key.ts`), a secret of its own, apart from
+   *  `RATING_PEPPER` and `TICKET_SECRET`. Unset: no lock key can be made, so `flags.casual` = 'open' reads as 'testers' and the lock
+   *  admin answers 503. Rotating it drops every lock. The lead sets it; no agent does. */
+  QUEUE_LOCK_PEPPER?: string;
   /** GH-687 slice 1: the `Matchmaker` Durable Object namespace (the casual queue, one object `mm:casual`, `queue/contract.ts`).
    *  Unbound until the lead's production step (migration tag `mm-v1`, binding `QUEUE`): the one queue path, `/api/queue/ws`,
    *  answers 503 (`handleQueue`). The relay Worker has NO such binding: the room never calls the object, the object polls it. */

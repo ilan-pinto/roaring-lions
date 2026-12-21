@@ -22,7 +22,7 @@ async function memberWith(seed: (db: D1Like, id: string) => Promise<void>): Prom
 }
 const band = async (seed: (db: D1Like, id: string) => Promise<void>): Promise<number | undefined> => {
   const { db, id } = await memberWith(seed);
-  return (await readEligibility(db, id))?.band;
+  return (await readEligibility(db, id, [], 0))?.band;
 };
 const brigadeState = (paid: string) => async (db: D1Like, id: string): Promise<void> => {
   await db.prepare(`INSERT INTO brigade_state (member_id, paid, campaign_paid, unlocks, upgrades, picks, legacy, updated_at) VALUES (?1, ?2, '{}', '[]', '{}', '{}', '{}', 1)`).bind(id, paid).run();
@@ -38,7 +38,7 @@ describe('GH-2762: a corrupt service record cannot break the queue\'s eligibilit
       // '' is the one bad column whose length is 0: the refusal must test for NULL, not for a truthy length.
       for (const paid of ['"dana"', '-5', '[6800]', '6800', 'dana: not json', '{"a": 1', '']) {
         const { db, id } = await memberWith(brigadeState(paid));
-        const err = await readEligibility(db, id).then(() => null, (e: unknown) => e);
+        const err = await readEligibility(db, id, [], 0).then(() => null, (e: unknown) => e);
         expect(err, paid).toBeInstanceOf(BrigadeUnreadable);
       }
     } finally {
@@ -53,7 +53,7 @@ describe('GH-2762: a corrupt service record cannot break the queue\'s eligibilit
   it('with no brigade_state row, a stored campaign whose paid is a string, a number or an array reads as band 0 and never throws', async () => {
     for (const paid of ['"dana"', '-5', '6800', '[6800]', '[5000, 5000]', 'null', 'true']) {
       const { db, id } = await memberWith(campaignBrigade(`{"paid": ${paid}}`));
-      const r = await readEligibility(db, id);
+      const r = await readEligibility(db, id, [], 0);
       expect(r?.band, paid).toBe(0);
       expect(r?.member.memberId, paid).toBe('member-1');
     }

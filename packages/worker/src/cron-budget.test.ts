@@ -294,8 +294,32 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
     expect(trim).toBe(2);
     expect(main).toBe(49);
     expect(daily + trim + 1).toBe(27); // + PR 1502's report delete, one statement a run, once it lands
-    expect(daily + trim + 1).toBeLessThan(LIMIT);
+    expect(daily + trim + 1 + 1).toBe(28); // + GH-2877's expired identity locks, one statement, retention pass only (the main pass has no room)
+    expect(daily + trim + 1 + 1).toBeLessThan(LIMIT);
     expect(main).toBeLessThan(LIMIT);
+  });
+
+  it('GH-2877: the retention pass drops an identity lock past its term in ONE statement and keeps a live one; the main pass leaves the table alone and stays at 49', async () => {
+    const seedLocks = (w: Awaited<ReturnType<typeof world>>) => {
+      const ins = w.acc.prepare('INSERT INTO queue_lock (lock_key, until, made_at) VALUES (?1, ?2, 1)');
+      ins.run('e'.repeat(22), ODD - 1);
+      ins.run('f'.repeat(22), ODD + 1);
+    };
+    const keys = (w: Awaited<ReturnType<typeof world>>) => (w.acc.prepare('SELECT lock_key FROM queue_lock ORDER BY lock_key').all() as { lock_key: string }[]).map((r) => r.lock_key[0]);
+    const ret = await world(NONE);
+    seedLocks(ret);
+    reset(ret);
+    await runCronPass(ret.env, ODD, 'retention');
+    expect(keys(ret)).toEqual(['f']);
+    expect(ret.meter.log.filter((l) => /DELETE FROM queue_lock WHERE until <= \?1/.test(l))).toHaveLength(1);
+    expect(ret.meter.n).toBeLessThan(LIMIT);
+    const main = await world(WORST);
+    seedLocks(main);
+    reset(main);
+    await runCronPass(main.env, EVEN, 'main');
+    expect(keys(main)).toEqual(['e', 'f']);
+    expect(main.meter.log.filter((l) => l.includes('queue_lock'))).toHaveLength(0);
+    expect(main.meter.n).toBeLessThan(LIMIT);
   });
 
   it('which pass a day runs: odd UTC days the retention pass, even days the main pass, the whole day long', () => {

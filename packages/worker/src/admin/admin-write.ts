@@ -12,8 +12,8 @@ export interface AdminActionRow {
   adminId: string | null;
   /** The member acted on; null for the switch. */
   memberId: string | null;
-  action: 'coins' | 'credits' | 'switch' | 'view';
-  mode?: 'grant' | 'deduct' | 'set' | null;
+  action: 'coins' | 'credits' | 'switch' | 'view' | 'tester' | 'lock';
+  mode?: 'grant' | 'deduct' | 'set' | 'add' | 'remove' | 'lock' | 'unlock' | null;
   delta?: number | null;
   before?: number | null;
   after?: number | null;
