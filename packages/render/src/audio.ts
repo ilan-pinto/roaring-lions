@@ -2361,6 +2361,16 @@ export class BattleAudio {
           this.tone(55, 0.7, 'triangle', 0.09);
           this.noise(0.5, 180, 0.06);
         }
+      } else if (e.kind === 'deviceDetonated') {
+        // GH-7 S5 (§10, audio): an explosive device going off reuses the existing blast set (`destroyed` in data/audio.json),
+        // at the device's own point. No new recording.
+        voices++;
+        const x = e.x / 65536;
+        const y = e.y / 65536;
+        if (!this.playSet(this.byEvent.get('destroyed'), x, y)) {
+          this.tone(55, 0.7, 'triangle', 0.09);
+          this.noise(0.5, 180, 0.06);
+        }
       }
     }
   }

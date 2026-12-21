@@ -52,6 +52,9 @@ export function simIntentWorld(sim: Sim, inFlaggedZone: (x: number, y: number) =
     canDemolish: (i) => sim.unitTypes[sim.state.typeIdx[i]].canDemolish,
     canGarrison: (i) => sim.unitTypes[sim.state.typeIdx[i]].canGarrison,
     canTunnelCharge: (i) => sim.unitTypes[sim.state.typeIdx[i]].canTunnelCharge,
+    // GH-7 S5: the device this seat knows of under the pointer, read at THIS seat's contact level.
+    knownDeviceAt: (x, y) => knownDeviceAt(sim, viewer, Math.floor(x), Math.floor(y)),
+    canDefuse: (i) => sim.unitTypes[sim.state.typeIdx[i]].canDefuse,
     inFlaggedZone,
     groundAt: (x, y) => {
       const tx = Math.floor(x);
@@ -88,6 +91,22 @@ export function identifiedRouteAt(sim: Sim, viewer: number, tx: number, ty: numb
     if (sim.tnAlive[r] === 1 && sim.tunnelContactLevel(viewer, r) === 2 && sim.tunnelUnderTile(r, tx, ty)) return r;
   }
   return -1;
+}
+
+/**
+ * GH-7 S5: the armed device on integer tile (`tx`, `ty`) that side `viewer` knows of -- suspected (contact level 1) or
+ * identified (2) -- or null. A device sits at its tile's centre (`Sim.addDevice`), so the tile is the pick. A device the side
+ * has not suspected reads exactly as an empty tile: the pointer must never be a way to find one (S3's note 3).
+ */
+export function knownDeviceAt(sim: Sim, viewer: number, tx: number, ty: number): { device: number; identified: boolean } | null {
+  for (let d = 0; d < sim.deviceCount; d++) {
+    if (!sim.deviceAlive(d)) continue;
+    const level = sim.deviceContactLevel(viewer, d);
+    if (level === 0) continue;
+    const at = sim.deviceInfo(d);
+    if (Math.floor(fx.toNumber(at.x)) === tx && Math.floor(fx.toNumber(at.y)) === ty) return { device: d, identified: level === 2 };
+  }
+  return null;
 }
 
 /** How near a route end's tile centre a right-click must land to name that
