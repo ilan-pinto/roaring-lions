@@ -2,7 +2,7 @@
   "unit": "demo_squad",
   "variant": "team",
   "source": "assets/meshes/demo_squad.glb",
-  "source_sha256": "586f73f3c45504abf8bf366928a348084c00241f089c75c55cddf0c705cecb8c",
+  "source_sha256": "007f17cb880e481500ed7d6b709f2e8e323f948616b8a1c05a3f926579e93c9d",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

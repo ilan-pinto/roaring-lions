@@ -20,8 +20,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
 /** The team's pinned 5 x 5 texels the reel may use (`inf_kit_parts.TEAMS["demo_squad"].texels`), on the 2048 x 2048 atlas. */
 const TEXELS: Readonly<Record<string, readonly [number, number]>> = {
-  coyote_shade: [995, 704], // dust.6: cable facets
-  glass: [1045, 983], // shadow.0: cable facets and the frame
+  glass: [1045, 983], // shadow.0: the cable (one dark tone) and the frame
   olive: [1969, 992], // olive.2: flange faces
   olive_dark: [1177, 1297], // olive.3: rims and straps
 };
@@ -145,7 +144,7 @@ describe('the Combat Engineers firing-cable reel (GH-2694)', () => {
 
   it("is coloured by the team's own pinned texels: cable, frame, flanges, rims", async () => {
     const f = facts(await load());
-    expect(f.texels).toEqual(['coyote_shade', 'glass', 'olive', 'olive_dark']);
+    expect(f.texels).toEqual(['glass', 'olive', 'olive_dark']);
   });
 
   it('is the CTS 100/200 m reel: 0.175 m deep (the frame), 0.300 m across (the flange), centred where it was built', async () => {

@@ -73,7 +73,7 @@ YOKE_EDGE = (0.100, 1.452)      # (x, y) where the straps end: over the yoke, at
 # texel names of this team's pinned set (`inf_kit_parts.TEAMS["demo_squad"].texels`)
 T_FLANGE = "olive"              # olive.2
 T_RIM = "olive_dark"            # olive.3
-T_CABLE = ("coyote_shade", "glass")   # dust.6 / shadow.0, alternating facets
+T_CABLE = "glass"               # shadow.0, the CTS black/brown cable: ONE dark tone (the lead, 21 Dec)
 T_FRAME = "glass"               # shadow.0
 T_STRAP = "olive_dark"          # olive.3
 
@@ -127,11 +127,11 @@ def build_reel_piece(M):
         for i in range(SIDES):
             j = (i + 1) % SIDES
             out_face(pc, [c[i], c[j], d[j], d[i]], T_FLANGE, (-s, 0, 0))
-    # the cable stack: facets alternate dust.6 / shadow.0 (32)
+    # the cable stack: 16 facets, all shadow.0 (32 triangles)
     lo, hi = ring(-BETWEEN_HALF, DRUM_R), ring(BETWEEN_HALF, DRUM_R)
     for i in range(SIDES):
         j = (i + 1) % SIDES
-        out_face(pc, [lo[i], lo[j], hi[j], hi[i]], T_CABLE[i % 2], _radial(lo[i], lo[j], 0))
+        out_face(pc, [lo[i], lo[j], hi[j], hi[i]], T_CABLE, _radial(lo[i], lo[j], 0))
     # the U frame: two uprights outside the flanges, the handle bar over the top (three square tubes, 24)
     top = FLANGE_R + HANDLE_OVER                    # the handle's top face
     for s in (-1, 1):
