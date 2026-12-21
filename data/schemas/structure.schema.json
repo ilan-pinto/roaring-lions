@@ -211,6 +211,11 @@
                 "type": "boolean",
                 "default": false,
                 "description": "GH-73 (B1): a RUN type. The player lays it as a straight orthogonal line of 1 to MAX_RUN_TILES tiles, one site row per line, staked and built tile by tile. Requires per_tile and a footprint of [1, 1]. Absent = a single work, every shipped type."
+              },
+              "blade_only": {
+                "type": "boolean",
+                "default": false,
+                "description": "GH-73 (B4): blade work. Only a unit whose demolition_method is \"blade\" (the D9) builds it; any other builder in the order is passed over. A mission that offers such a type must field a blade builder: validate_works.mjs fails it when none is in the starting force, and warns when the mission has production (one might be built). The earth berm."
               }
             }
           },

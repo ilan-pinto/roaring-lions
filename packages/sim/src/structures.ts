@@ -53,6 +53,8 @@ export interface StructureTypeJson {
     unlock?: unknown;
     /** GH-73 (B1): a run type, laid as a line of 1x1 tiles (see `StructureBuildable.run`). */
     run?: boolean;
+    /** GH-73 (B4): only a blade unit (`demolition_method: "blade"`, the D9) may build it (see `StructureBuildable.bladeOnly`). */
+    blade_only?: boolean;
   };
   /** Field works (#277, spec §3): what a COMPLETE structure owned by side 0 or 1 does to its
    *  own side's units. Absent = nothing (every shipped type today). */
@@ -350,6 +352,9 @@ export interface StructureBuildable {
   /** GH-73 (B1): a run type. `construct` may name a direction and a length of 1..MAX_RUN_TILES, and the site stakes
    *  and builds one tile at a time. Only a `per_tile` type with a [1, 1] footprint may be one. */
   run: boolean;
+  /** GH-73 (B4): blade work. Only a unit whose `demolition_method` is `"blade"` (the D9) takes a `construct` order for it,
+   *  opens its site or joins it; any other builder in the order is passed over, as a non-builder is. The berm. */
+  bladeOnly: boolean;
 }
 
 /** Parse a `buildable` block. `ticksPerSecond` is passed in by the Sim (its
@@ -378,6 +383,7 @@ function buildableFromJson(json: StructureTypeJson, ticksPerSecond: number): Str
     fw,
     fh,
     run,
+    bladeOnly: b.blade_only === true,
   };
 }
 

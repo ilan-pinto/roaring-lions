@@ -110,6 +110,12 @@
 // the earth berm, the rubble barricade and the Jersey barrier, after every shipped type so no type index moves; on its own B0 kept
 // epoch 9 and moved only the fingerprint, 3782599610 -> 3741799877). Epoch 10 is unshipped, no mission registers the four yet,
 // and no golden pin moved, so the epoch stays 10 and the fingerprint follows (2449547802 -> 2352496159).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2352496159 } as const;
+// Epoch 10, fingerprint 4237957118: the later barrier works (GH-73 B4). `data/structures.json` gives `concertina_wire`, `earth_berm` and
+// `jersey_barrier` a run `buildable` (the berm `blade_only`: a blade unit alone takes the order or joins the site), and the eight B3 missions
+// offer wire and Jersey in `field_works`; the berm is offered nowhere. Epoch 10 is unshipped, no snapshot row or `tuning.ts` export moved
+// and no golden pin moved (no pinned world lists a run type), so the epoch stays 10 and the fingerprint follows (2352496159 -> 4237957118).
+// The eight missions register two more structure types, so a save made in one of them on an earlier epoch-10 build is refused as
+// `world_mismatch`, as at B3.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 4237957118 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

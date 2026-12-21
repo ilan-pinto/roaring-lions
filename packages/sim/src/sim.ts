@@ -4377,7 +4377,7 @@ export class Sim {
     // are ignored (an order is single-side by construction anyway).
     let lead = -1;
     for (const id of ids) {
-      if (!this.canTakeConstruct(id)) continue;
+      if (!this.canTakeConstruct(id, structType)) continue;
       if (lead < 0 || id < lead) lead = id;
     }
     if (lead < 0) {
@@ -4436,18 +4436,21 @@ export class Sim {
     }
     this.pendingEvents.push({ kind: 'constructQueued', tick: this.tickCount, site, structType, x, y, builder: lead, joined, ...shape });
     for (const id of ids) {
-      if (this.side[id] === side && this.canTakeConstruct(id)) this.assignBuilder(id, site);
+      if (this.side[id] === side && this.canTakeConstruct(id, structType)) this.assignBuilder(id, site);
     }
   }
 
-  /** A unit that can be handed a `construct` order: alive, listening, a
-   *  `construct` unit of a combatant side, not riding (buried ids never get
-   *  here: applyCommands' containment filter). */
-  private canTakeConstruct(id: number): boolean {
+  /** A unit that can be handed a `construct` order for `structType`: alive,
+   *  listening, a `construct` unit of a combatant side, not riding (buried ids
+   *  never get here: applyCommands' containment filter), and a blade unit when
+   *  the type is blade work (GH-73 B4, `buildable.blade_only`: the berm). */
+  private canTakeConstruct(id: number, structType: number): boolean {
     if (id < 0 || id >= this.count) return false;
     if (this.alive[id] === 0 || this.routed[id] === 1 || this.carriedBy[id] >= 0) return false;
     if (this.side[id] > 1) return false;
-    return this.unitTypes[this.typeIdx[id]].canConstruct;
+    const unit = this.unitTypes[this.typeIdx[id]];
+    if (!unit.canConstruct) return false;
+    return this.structureTypes[structType].buildable?.bladeOnly !== true || unit.bladeDemolition;
   }
 
   /** Put `id` on `site` and walk it to the nearest open tile 4-adjacent to the

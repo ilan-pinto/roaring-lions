@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BARRIER_LINE_LOSS_EXEMPT, barrierLineVerdict, type BarrierLineSeed } from './barrier_line';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BARRIER_LINE_LOSS_EXEMPT, barrierLineVerdict, LATER_LINE_SPECS, type BarrierLineSeed } from './barrier_line';
 
 // GH-73 (B3): the playtest's barrier-line gate, on literals. Three seeds stand in for the sweep's thirty.
 let next = 0;
@@ -51,6 +53,15 @@ describe('barrierLineVerdict', () => {
 
   it('the shipped exemptions are Jurf Nadi II seed 19, and nothing else', () => {
     expect(BARRIER_LINE_LOSS_EXEMPT).toEqual({ jurf_nadi_2_foothold: [19] });
+  });
+
+  it('GH-73 B4: the later lines build each newly offered type, in a mission that offers it, and never the berm', () => {
+    const types = LATER_LINE_SPECS.map((l) => l.spec.type);
+    expect([...new Set(types)].sort()).toEqual(['concertina_wire', 'jersey_barrier']);
+    for (const { mission, spec } of LATER_LINE_SPECS) {
+      const m = JSON.parse(readFileSync(join(__dirname, '../../../../data/missions', `${mission}.json`), 'utf8')) as { field_works?: Record<string, number> };
+      expect(m.field_works?.[spec.type] ?? 0, mission).toBeGreaterThanOrEqual(spec.len);
+    }
   });
 
   it('never passes an empty sweep', () => {

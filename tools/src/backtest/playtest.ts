@@ -60,7 +60,15 @@ import { telMarum3Plan } from './plans/tel_marum';
 import { kr4Plan } from './plans/khan_rafid_4';
 import { uz2Plan } from './plans/umm_zeitoun';
 import { forwardCampPlan, FORWARD_CAMP_SPECS } from './plans/forward_camp';
-import { barrierLinePlan, barrierLineVerdict, BARRIER_LINE_LOSS_EXEMPT, BARRIER_LINE_SPECS, type BarrierLineSeed } from './plans/barrier_line';
+import {
+  barrierLinePlan,
+  barrierLineVerdict,
+  BARRIER_LINE_LOSS_EXEMPT,
+  BARRIER_LINE_SPECS,
+  laterLineLabel,
+  LATER_LINE_SPECS,
+  type BarrierLineSeed,
+} from './plans/barrier_line';
 
 // GH-73 (B3): the eight missions that offer barrier works each get a second run of their winning plan with a sandbag line
 // built first (`plans/barrier_line.ts`). `run` remembers each one's FIRST winning run (the plan and the ledger it was played on)
@@ -68,7 +76,8 @@ import { barrierLinePlan, barrierLineVerdict, BARRIER_LINE_LOSS_EXEMPT, BARRIER_
 const lineBases = new Map<string, { plan: Plan; ledger: Parameters<typeof runPlan>[2] }>();
 function run(...args: Parameters<typeof runPlan>): ReturnType<typeof runPlan> {
   const [id, plan, ledger, expect = 'victory', label = id] = args;
-  if (expect === 'victory' && label === id && BARRIER_LINE_SPECS[id] !== undefined && !lineBases.has(id)) lineBases.set(id, { plan, ledger });
+  const lined = BARRIER_LINE_SPECS[id] !== undefined || LATER_LINE_SPECS.some((l) => l.mission === id);
+  if (expect === 'victory' && label === id && lined && !lineBases.has(id)) lineBases.set(id, { plan, ledger });
   return runPlan(...args);
 }
 import { countBeams, remetzReport } from './plans/e6-remetz';
@@ -2061,6 +2070,14 @@ for (const id of Object.keys(BARRIER_LINE_SPECS)) {
   if (base === undefined) throw new Error(`barrier line ${id}: no winning run of it was made before the line runs`);
   const line = barrierLinePlan(base.plan, BARRIER_LINE_SPECS[id]);
   runPlan(id as Parameters<typeof runPlan>[0], line.plan, base.ledger, 'victory', `${id} (barrier line)`, 2,
+    undefined, undefined, undefined, undefined, undefined, undefined, line.onEvents);
+}
+// GH-73 (B4): the same, with a six-tile wire or Jersey line (`LATER_LINE_SPECS`), so each newly offered type is built in play.
+for (const { mission, spec } of LATER_LINE_SPECS) {
+  const base = lineBases.get(mission);
+  if (base === undefined) throw new Error(`later line ${mission}: no winning run of it was made before the line runs`);
+  const line = barrierLinePlan(base.plan, spec);
+  runPlan(mission as Parameters<typeof runPlan>[0], line.plan, base.ledger, 'victory', laterLineLabel(mission, spec), 2,
     undefined, undefined, undefined, undefined, undefined, undefined, line.onEvents);
 }
 
@@ -4582,7 +4599,10 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // GH-73 (B3): 62 -> 68 of 74 (was 62 of 66). The eight added winning plans are the barrier-line runs, each a second run of a plan
 // already here: six earn a sweep as their shipped plan does, and the two short ones are the two already short, `beit_sahwan_2_foothold
 // (barrier line)` 112 and `jurf_nadi_2_foothold (barrier line)` 144, the same totals as their shipped plans on seed 424242.
-const INTEL_WINNERS_ONE_SWEEP = 68;
+// GH-73 (B4): 68 -> 72 of 78 (was 68 of 74). The four added winning plans are the wire and Jersey line runs (`LATER_LINE_SPECS`),
+// each a second run of a plan already here that earns a sweep (Deir Amun II 206, Khan Rafid II 214, Tel Marum II 214, Qarn Hadid
+// II 238 on seed 424242, the same totals as their shipped plans); the short list is unchanged.
+const INTEL_WINNERS_ONE_SWEEP = 72;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend
@@ -4800,6 +4820,23 @@ const FORWARD_CAMP_BY_S = 120;
     console.log(`barrier line ${id}: ${v.summary}`);
     for (const why of v.failures) {
       console.error(`barrier line ${id}: FAILED — ${why}`);
+      process.exitCode = 1;
+    }
+  }
+  // GH-73 (B4): the wire and Jersey lines, under the same verdict, no seed exempt.
+  for (const { mission, spec } of LATER_LINE_SPECS) {
+    const label = laterLineLabel(mission, spec);
+    const seeds: BarrierLineSeed[] = [];
+    for (const [seed, runs] of planRunsBySeed) {
+      const b = runs.find((r) => r.label === mission && r.expect === 'victory');
+      const f = runs.find((r) => r.label === label);
+      if (b === undefined || f === undefined) continue;
+      seeds.push({ seed, baseWon: b.result === 'victory', baseMinutes: b.minutes, lineWon: f.result === 'victory', lineMinutes: f.minutes, doneS: f.notes?.barrierLineDoneS ?? -1 });
+    }
+    const v = barrierLineVerdict(seeds, SWEEP_SEEDS.length);
+    console.log(`barrier line ${label}: ${v.summary}`);
+    for (const why of v.failures) {
+      console.error(`barrier line ${label}: FAILED — ${why}`);
       process.exitCode = 1;
     }
   }

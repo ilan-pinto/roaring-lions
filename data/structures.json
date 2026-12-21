@@ -571,7 +571,8 @@
           "hmg": 0,
           "he": 0.3
         }
-      }
+      },
+      "buildable": { "cost": { "logistics": 10 }, "build_time_s": 4, "footprint": [1, 1], "run": true }
     },
     "earth_berm": {
       "id": "earth_berm",
@@ -595,7 +596,8 @@
           "heat": 0.2,
           "apfsds": 0.1
         }
-      }
+      },
+      "buildable": { "cost": { "logistics": 25 }, "build_time_s": 8, "footprint": [1, 1], "run": true, "blade_only": true }
     },
     "rubble_barricade": {
       "id": "rubble_barricade",
@@ -638,7 +640,8 @@
           "hmg": 0.2
         }
       },
-      "wall_tone": "karst.1"
+      "wall_tone": "karst.1",
+      "buildable": { "cost": { "logistics": 20 }, "build_time_s": 5, "footprint": [1, 1], "run": true }
     }
   }
 }

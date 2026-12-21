@@ -759,6 +759,8 @@ export type WorksRefusal =
   | 'locked'
   | 'unaffordable'
   | 'needs_engineers'
+  /** GH-73 (B4): blade work (the berm) and no blade unit (the D9) to give it to. */
+  | 'needs_blade'
   | 'protected_zone'
   | PlacementRefusal;
 
@@ -2379,14 +2381,16 @@ export class MissionRuntime {
     return false;
   }
 
-  /** A unit the sim would take a `construct` order from: alive, of `side`, a `construct` type,
-   *  on the surface, not routed and not riding. */
-  private canBuildWith(id: number, side: 0 | 1 = 0): boolean {
+  /** A unit the sim would take a `construct` order for `structType` from: alive, of `side`, a `construct` type,
+   *  on the surface, not routed and not riding, and a blade unit when the type is blade work (GH-73 B4, the berm). */
+  private canBuildWith(id: number, side: 0 | 1, structType: number): boolean {
     const st = this.sim.state;
     if (id < 0 || id >= this.sim.entityCount) return false;
     if (st.alive[id] === 0 || st.side[id] !== side || st.routed[id] === 1) return false;
     if (st.carriedBy[id] >= 0 || st.tunnelIn[id] >= 0) return false;
-    return this.sim.unitTypes[st.typeIdx[id]].canConstruct;
+    const unit = this.sim.unitTypes[st.typeIdx[id]];
+    if (!unit.canConstruct) return false;
+    return this.sim.structureTypes[structType].buildable?.bladeOnly !== true || unit.bladeDemolition;
   }
 
   /**
@@ -2397,7 +2401,7 @@ export class MissionRuntime {
   private chooseBuilders(entry: WorksEntry, tx: number | undefined, ty: number | undefined, passed?: readonly number[], side: 0 | 1 = 0): number[] {
     const picked: number[] = [];
     if (passed !== undefined) {
-      for (const id of passed) if (this.canBuildWith(id, side)) picked.push(id);
+      for (const id of passed) if (this.canBuildWith(id, side, entry.structType)) picked.push(id);
       if (picked.length > 0) return picked;
     }
     const b = this.sim.structureTypes[entry.structType].buildable;
@@ -2411,7 +2415,7 @@ export class MissionRuntime {
     const n = this.worksBothSides ? this.sim.entityCount : this.playerIds.length;
     for (let k = 0; k < n; k++) {
       const id = this.worksBothSides ? k : this.playerIds[k];
-      if (!this.canBuildWith(id, side) || st.moving[id] === 1 || st.buildSite[id] >= 0) continue;
+      if (!this.canBuildWith(id, side, entry.structType) || st.moving[id] === 1 || st.buildSite[id] >= 0) continue;
       if (tx === undefined) return [id];
       const dx = (st.posX[id] - cx) >> 8;
       const dy = (st.posY[id] - cy) >> 8;
@@ -2533,7 +2537,9 @@ export class MissionRuntime {
       const intelShort = side === 0 ? this.intelValue < offer.intel * shape.len : offer.intel > 0;
       if (this.purse[side] < offer.logistics * shape.len * PURSE_UNITS || intelShort) return 'unaffordable';
     }
-    if (this.chooseBuilders(entry, tx, ty, passed, side).length === 0) return 'needs_engineers';
+    if (this.chooseBuilders(entry, tx, ty, passed, side).length === 0) {
+      return this.sim.structureTypes[entry.structType].buildable?.bladeOnly === true ? 'needs_blade' : 'needs_engineers';
+    }
     if (placed && !join && this.worksBothSides && this.otherSidePending(entry.structType, tx, ty, side)) return 'overlap';
     // GH-73 (B3): no player work, of either side, on a tile of a flagged ROE zone (a protected site's ground).
     if (placed && !join && this.worksInProtectedZone(entry.structType, tx, ty, shape.dir, shape.len)) return 'protected_zone';

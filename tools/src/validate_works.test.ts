@@ -8,6 +8,7 @@ import {
   buildableOwnerFailures,
   fieldWorksKeyFailures,
   fieldWorksCarrierReport,
+  bladeWorksCarrierReport,
   productionPlacementFailures,
   productionTypeFailures,
   productionWorksCount,
@@ -104,6 +105,34 @@ describe('rule 3: a mission with field_works fields a construct carrier', () => 
   it('passes with a carrier, and for a mission without field_works', () => {
     expect(fieldWorksCarrierReport({ ...base, starting_force: [{ unit: 'eng', count: 1 }] }, units, 'm')).toEqual({ failures: [], warnings: [] });
     expect(fieldWorksCarrierReport({ starting_force: [] }, units, 'm')).toEqual({ failures: [], warnings: [] });
+  });
+});
+
+describe('rule 10 (GH-73 B4): a mission that offers blade work fields a blade builder', () => {
+  const units = new Map<string, { abilities?: string[]; demolition_method?: string }>([
+    ['d9', { abilities: ['demolish', 'construct', 'repair'], demolition_method: 'blade' }],
+    ['eng', { abilities: ['demolish', 'construct'], demolition_method: 'placed' }],
+    ['ram', { abilities: ['demolish'], demolition_method: 'blade' }],
+  ]);
+  // The catalogue's shape (`data/structures.json`): `types` keyed by id.
+  const cat = { types: { berm: { id: 'berm', buildable: { blade_only: true } }, wire: { id: 'wire', buildable: { run: true } } } };
+  it('RED FIXTURE berm_without_d9: engineers alone cannot raise a berm, a failure when nothing can be built', () => {
+    const r = bladeWorksCarrierReport({ field_works: { berm: 12, wire: 24 }, starting_force: [{ unit: 'eng', count: 2 }] }, cat, units, 'm');
+    expect(r.failures).toHaveLength(1);
+    expect(r.failures[0]).toContain('berm');
+    expect(r.failures[0]).not.toContain('wire');
+    expect(r.warnings).toEqual([]);
+  });
+  it('a blade unit that cannot construct is no builder either', () => {
+    expect(bladeWorksCarrierReport({ field_works: { berm: 12 }, starting_force: [{ unit: 'ram', count: 1 }] }, cat, units, 'm').failures).toHaveLength(1);
+  });
+  it('is only a warning when the mission has production that could field one', () => {
+    const r = bladeWorksCarrierReport({ field_works: { berm: 12 }, resources: { logistics_start: 400 }, starting_force: [{ unit: 'eng', count: 2 }] }, cat, units, 'm');
+    expect(r).toEqual({ failures: [], warnings: [expect.stringContaining('warning only')] });
+  });
+  it('passes with a D9, and for a mission whose works need no blade', () => {
+    expect(bladeWorksCarrierReport({ field_works: { berm: 12 }, starting_force: [{ unit: 'd9', count: 1 }] }, cat, units, 'm')).toEqual({ failures: [], warnings: [] });
+    expect(bladeWorksCarrierReport({ field_works: { wire: 24 }, starting_force: [{ unit: 'eng', count: 2 }] }, cat, units, 'm')).toEqual({ failures: [], warnings: [] });
   });
 });
 
@@ -211,7 +240,7 @@ describe('the shipped data', () => {
     const terrain = new Set(['.', '1', '2', '3', 'r', 'o', 'n', '^', 'b', 'd']);
     expect(worksSymbolFailures(catalogue, maps, terrain)).toEqual([]);
   });
-  it('the field works are present, and exactly the six KDF ones and the four barriers (GH-73 B3) are buildable', () => {
+  it('the field works are present, and exactly the six KDF ones, the four barriers (GH-73 B3) and the three later ones (B4) are buildable', () => {
     const ids = Object.keys(catalogue.types);
     for (const id of [
       'kdf_medic_station', 'kdf_outpost', 'kdf_intel_centre', 'kdf_workshop', 'kdf_aid_post', 'kdf_forward_camp',
@@ -219,12 +248,16 @@ describe('the shipped data', () => {
     ]) expect(ids).toContain(id);
     const buildable = Object.values(catalogue.types).filter((t) => t.buildable !== undefined).map((t) => t.id);
     expect(buildable.sort()).toEqual([
-      'hesco', 'kdf_aid_post', 'kdf_forward_camp', 'kdf_intel_centre', 'kdf_medic_station', 'kdf_outpost', 'kdf_workshop',
-      'sandbag_post', 'sandbag_wall', 't_wall',
+      'concertina_wire', 'earth_berm', 'hesco', 'jersey_barrier', 'kdf_aid_post', 'kdf_forward_camp', 'kdf_intel_centre', 'kdf_medic_station',
+      'kdf_outpost', 'kdf_workshop', 'sandbag_post', 'sandbag_wall', 't_wall',
     ]);
-    // GH-73 (B3): the three walls are runs and the post is not (a literal, design §1).
+    // GH-73 (B3, B4): the six walls are runs and the post is not (a literal, design §1); the rubble barricade is militia
+    // content the enemy never builds, so it stays unbuildable.
     const runs = Object.values(catalogue.types).filter((t) => (t.buildable as { run?: boolean } | undefined)?.run === true).map((t) => t.id);
-    expect(runs.sort()).toEqual(['hesco', 'sandbag_wall', 't_wall']);
+    expect(runs.sort()).toEqual(['concertina_wire', 'earth_berm', 'hesco', 'jersey_barrier', 'sandbag_wall', 't_wall']);
+    // GH-73 (B4, design Q6): the berm is blade work, and nothing else is.
+    const blade = Object.values(catalogue.types).filter((t) => (t.buildable as { blade_only?: boolean } | undefined)?.blade_only === true).map((t) => t.id);
+    expect(blade).toEqual(['earth_berm']);
   });
   it('exactly these thirteen shipped missions list field_works: Jurf Nadi II (GH-1438), Ein Qasab II (GH-912), the seven allow lists of spec 5, Ein Qasab III\'s forward camp (GH-277 Task 15) and Umm Zeitoun IV\'s (GH-277 second wave)', () => {
     const withWorks = readdirSync(join(ROOT, 'data/missions'))
@@ -235,7 +268,12 @@ describe('the shipped data', () => {
       'jurf_nadi_2_foothold.json', 'khan_rafid_2_foothold.json', 'mina_sahil_1_buildup.json', 'mina_sahil_3_clearance.json', 'qarn_hadid_2_foothold.json', 'tel_marum_2_foothold.json', 'umm_zeitoun_2_buildup.json',
       'umm_zeitoun_4_clearance.json', 'wadi_halam_2_laager.json',
     ]);
-    expect(readJson('data/missions/ein_qasab_2_foothold.json').field_works).toEqual({ sandbag_wall: 24, hesco: 12, t_wall: 6, kdf_outpost: 1 });
+    expect(readJson('data/missions/ein_qasab_2_foothold.json').field_works).toEqual({
+      sandbag_wall: 24, hesco: 12, t_wall: 6, concertina_wire: 24, jersey_barrier: 12, kdf_outpost: 1,
+    });
+    // GH-73 B4: the berm is buildable and offered NOWHERE (the lead's Q8 puts Build-ups later; mina_sahil_1_buildup, the one
+    // mission with field works and a D9, is its first home when they open).
+    for (const f of withWorks) expect(Object.keys(readJson(`data/missions/${f}`).field_works)).not.toContain('earth_berm');
     expect(readJson('data/missions/ein_qasab_3_buildup.json').field_works).toEqual({ kdf_forward_camp: 1 });
     expect(readJson('data/missions/umm_zeitoun_4_clearance.json').field_works).toEqual({ kdf_forward_camp: 1 });
     // Umm Zeitoun II was measured with the camp and left without it (+28.1% median, probes.md).

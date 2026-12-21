@@ -6,6 +6,12 @@ export declare function fieldWorksCarrierReport(
   unitsById: Map<string, { abilities?: string[] }>,
   file: string
 ): { failures: string[]; warnings: string[] };
+export declare function bladeWorksCarrierReport(
+  mission: unknown,
+  catalogue: unknown,
+  unitsById: Map<string, { abilities?: string[]; demolition_method?: string }>,
+  file: string
+): { failures: string[]; warnings: string[] };
 export declare function tunnelSensorFailures(mission: unknown, catalogue: unknown, file: string): string[];
 export declare function worksSymbolFailures(
   catalogue: unknown,

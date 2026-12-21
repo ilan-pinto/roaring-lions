@@ -29,8 +29,8 @@ export const PLANNED_FIELD_WORKS: Record<string, string[]> = {
   wadi_halam_2_laager: ['kdf_medic_station', 'kdf_outpost', 'kdf_workshop', 'kdf_intel_centre'],
 };
 
-/** GH-73 (B3): the three barrier types a mission offers as runs (`buildable.run`). */
-const BARRIER_RUNS: readonly string[] = ['hesco', 'sandbag_wall', 't_wall'];
+/** GH-73 (B3, B4): the barrier types a mission offers as runs (`buildable.run`); B4 adds wire and the Jersey barrier. */
+const BARRIER_RUNS: readonly string[] = ['concertina_wire', 'hesco', 'jersey_barrier', 'sandbag_wall', 't_wall'];
 
 /** Mission id -> the types its `field_works` lists, as shipped in data/missions. */
 export function shippedFieldWorks(): Record<string, string[]> {

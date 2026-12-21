@@ -425,6 +425,7 @@ describe('worksTileState (#277)', () => {
       ['unaffordable', 'unaffordable'],
       ['none_left', 'none_left'],
       ['needs_engineers', 'needs_engineers'],
+      ['needs_blade', 'needs_blade'], // GH-73 B4: a berm with no D9 is a locked tile, never one a click arms
       ['not_listed', 'locked'],
     ];
     for (const [reason, state] of cases) {

@@ -54,6 +54,25 @@ export function fieldWorksCarrierReport(mission, unitsById, file) {
     : { failures: [msg], warnings: [] };
 }
 
+/** 10 (GH-73 B4): a mission that offers blade work (`buildable.blade_only`: the earth berm) fields a blade builder -- a
+ *  unit with the `construct` ability and `demolition_method: "blade"`, the D9 -- in `starting_force`. The sim gives the work
+ *  to no one else. As rule 3, the absence is a WARNING when the mission has `resources` (production could field one).
+ *  Returns `{ failures, warnings }`. */
+export function bladeWorksCarrierReport(mission, catalogue, unitsById, file) {
+  const none = { failures: [], warnings: [] };
+  const blade = Object.keys(mission?.field_works ?? {}).filter((id) => catalogue?.types?.[id]?.buildable?.blade_only === true);
+  if (blade.length === 0) return none;
+  const carrier = (mission.starting_force ?? []).some((p) => {
+    const u = unitsById.get(p.unit);
+    return (u?.abilities ?? []).includes('construct') && u?.demolition_method === 'blade';
+  });
+  if (carrier) return none;
+  const msg = `${file}: field_works offers blade work (${blade.join(', ')}) and its starting_force has no blade builder (construct + demolition_method "blade", the D9) -- nobody can raise it`;
+  return mission.resources !== undefined
+    ? { failures: [], warnings: [`${msg} (production could field one: warning only)`] }
+    : { failures: [msg], warnings: [] };
+}
+
 /** True when the mission authors a `digs` or `in_tunnel` placement anywhere. */
 function authorsTunnels(node) {
   if (Array.isArray(node)) return node.some(authorsTunnels);

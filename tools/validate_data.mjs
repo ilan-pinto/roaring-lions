@@ -86,6 +86,7 @@ import {
   buildableOwnerFailures,
   fieldWorksAllowanceFailures,
   fieldWorksCarrierReport,
+  bladeWorksCarrierReport,
   footholdOnlyFailures,
   mapStructureCeilingFailures,
   structureBudgetFailures,
@@ -1110,6 +1111,10 @@ const garrisonableSymbols = new Set(
       const report = fieldWorksCarrierReport(mi, unitsById, rel(file));
       failures.push(...report.failures);
       warnings.push(...report.warnings);
+      // GH-73 (B4): rule 10, blade work (the berm) needs a blade builder (the D9).
+      const blade = bladeWorksCarrierReport(mi, structureCatalogue, unitsById, rel(file));
+      failures.push(...blade.failures);
+      warnings.push(...blade.warnings);
     }
     failures.push(...tunnelSensorFailures(mi, structureCatalogue, rel(file)));
     // GH-73 (B3): rules 6-7, the tile allowance and the structure-id budget it spends.

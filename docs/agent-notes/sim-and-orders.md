@@ -1337,6 +1337,26 @@ slice. No shipped type is a run and no mission lists one (B3), so no shipped wor
 - **Cost.** A 1x1 stake is cheaper than the 2x2 the forward camp makes, and the anchor labelling of an accepted 12-tile run at
   80x80 is 0.17 ms with 10 or 64 anchors (`docs/PERFORMANCE.md`, "Runs and the anchor seal").
 
+## Blade work (GH-73 B4, 21 Dec 2026)
+
+The design's Q6: a type whose `buildable.blade_only` is set (`StructureBuildable.bladeOnly`; today only `earth_berm`) is built by a
+blade unit (`demolition_method: "blade"`, the D9) and by nobody else.
+
+- **Sim.** `canTakeConstruct(id, structType)` passes over every other builder, both where `applyConstruct` picks the lead builder and
+  where it assigns the rest; joining an open site goes through the same call, so an engineer cannot join a dozer's berm. An order
+  with no blade unit in it is `constructRefused` `no_builder`. `assignBuilder` is the one writer of `buildSite`, so there is no
+  other path. No state, hash word or RNG draw is added.
+- **Runtime.** `canBuildWith(id, side, structType)` applies the same rule in `chooseBuilders`, and `worksReason` says `needs_blade`
+  (the dock's "bulldozer" lock word, "needs a bulldozer" at a tile) instead of `needs_engineers` for a blade type. As with
+  engineers, the fallback takes only an IDLE builder: a D9 that is driving or on another site reads `needs_blade` until it is
+  selected (named) for the order.
+- **Validator.** `validate_works.mjs` rule 10: a mission that offers blade work fields a blade builder (`construct` and
+  `demolition_method: "blade"`) in `starting_force`; without one it fails, or warns when the mission has `resources`.
+- **Where it is offered.** Nowhere yet: the lead's Q8 puts Build-ups later, and `mina_sahil_1_buildup` (field works and a D9) is the
+  berm's first home when they open. Before that mission offers it, probe a berm placed where the D9 cannot drive (boulders, a
+  ditch): the charge is taken and the site waits for a builder that never arrives.
+- **Tests.** `packages/sim/src/blade-work.test.ts` (sim and runtime), `tools/src/validate_works.test.ts` (rule 10).
+
 ## The aircraft-only end rule (GH-1896)
 
 The lead's ruling of 30 Nov 2026: in a versus annihilation room (and so every computer-seat match) a side whose every living unit is an aircraft loses

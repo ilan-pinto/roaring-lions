@@ -93,6 +93,7 @@ describe('refusalKey', () => {
       locked: 'works.refuse.locked',
       unaffordable: 'works.refuse.unaffordable',
       needs_engineers: 'works.refuse.needs_engineers',
+      needs_blade: 'works.refuse.needs_blade',
       no_line_slot: 'works.refuse.no_line_slot',
       off_map: 'works.refuse.off_map',
       blocked: 'works.refuse.blocked',

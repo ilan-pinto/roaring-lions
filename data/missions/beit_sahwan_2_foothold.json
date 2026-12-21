@@ -125,6 +125,8 @@
     "sandbag_wall": 24,
     "hesco": 12,
     "t_wall": 6,
+    "concertina_wire": 12,
+    "jersey_barrier": 5,
     "kdf_medic_station": 1,
     "kdf_outpost": 1,
     "kdf_workshop": 1

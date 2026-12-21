@@ -48,6 +48,22 @@ export const BARRIER_LINE_SPECS: Readonly<Record<string, BarrierLineSpec>> = {
   wadi_halam_2_laager: { type: 'sandbag_wall', len: 6 },
 };
 
+/** GH-73 (B4): the later runs, each laid by the same plan as a sandbag line, in two missions a type: wire (4 s a tile, blocks
+ *  everyone) and the Jersey barrier (5 s a tile, blocks wheels). Six tiles each. The berm is offered in no mission (the lead's
+ *  Q8 puts Build-ups later), so it has no line run; its blade rule is held by `packages/sim/src/blade-work.test.ts` and the
+ *  works validator's rule 10. Judged by `barrierLineVerdict`, with no seed exempt. */
+export const LATER_LINE_SPECS: readonly { mission: string; spec: BarrierLineSpec }[] = [
+  { mission: 'deir_amun_2_foothold', spec: { type: 'concertina_wire', len: 6 } },
+  { mission: 'khan_rafid_2_foothold', spec: { type: 'concertina_wire', len: 6 } },
+  { mission: 'tel_marum_2_foothold', spec: { type: 'jersey_barrier', len: 6 } },
+  { mission: 'qarn_hadid_2_foothold', spec: { type: 'jersey_barrier', len: 6 } },
+];
+
+/** The playtest label of a later line run. */
+export function laterLineLabel(mission: string, spec: BarrierLineSpec): string {
+  return `${mission} (${spec.type} line)`;
+}
+
 /** The open run of `spec` nearest the centroid of side 0's living units, east (dir 0) or south (dir 1), that the runtime
  *  would accept from `builders` now; null when there is none within 16 tiles. */
 export function lineSite(
