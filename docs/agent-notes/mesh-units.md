@@ -1261,4 +1261,4 @@ the CURRENT motion pass on yahalom would also bring yah_b to his own sculpted gr
 13 pierce rows over their ceilings (`test_inf_kit_pierce.py`: yah_b upper/forearm/hand, up to +20 edges), his support fist 0.1022 against floors of 0.12 / 0.12 / 0.11 and 2 gear samples in `move`
 (`launcher_clearance.test.ts`, ruled 0). Those are the lead's to rule with the GH-1573 rebuild of yahalom; GH-2800 does not take them. Pre-kit encode 1,529,300 B, with the kit 1,606,140 B (the same +76,840 B as before).
 Back gear: only the carrier's FRONT plate is under the ground, mid-fall (-8.1 / -7.3 mm); the rifle and
-suppressor still dip -37..-163 mm in `fall` and `wreck` (the forward fall puts the carbine under the body). inf_squad's radio-kit burials (GH-2658) are the next follow-up.
+suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck` (the forward fall puts the carbine under the body). inf_squad's radio-kit burials (GH-2658) are the next follow-up.

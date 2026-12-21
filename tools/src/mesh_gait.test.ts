@@ -3277,12 +3277,13 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  * gear is merged into a generic role (`metal`, as demo_squad's spool is) is
  * NOT caught, because that role is every team's props.
  *
- * Falsified on these bytes: the debt emptied -> 7 of the 8 clip tests red
- * (yahalom's wreck alone clean since GH-2800), every line named on the bytes it was falsified on; the gear dropped from
- * the read (`{ meshes: [], kitParts: [] }`) -> all 8 red on "who wears what"
+ * Falsified (re-run on GH-2800's bytes, 10 clip tests): the debt emptied -> 6 red
+ * (yahalom fall, demo fall, sarim fall and fallAlt, inf_squad fall and wreck; the four
+ * wrecks of yahalom, demo and sarim are clean), every line named; the gear dropped from
+ * the read (`{ meshes: [], kitParts: [] }`) -> all 10 red on "who wears what"
  * (the instrument then returns nothing, and without that check this gate
  * would pass vacuously); the instrument's kit predicate made always false ->
- * 8 red, its "no kit part" throw; a line moved 3 mm deeper or shallower ->
+ * 8 red when there were 8 (not re-run), its "no kit part" throw; a line moved 3 mm deeper or shallower ->
  * red, "shrink the line" / "deeper than its line"; a line added on a clean
  * piece -> red, "out of the ground now; delete its line"; `whip_long` dropped
  * from `BACK_KIT_PARTS` -> red, "rides the spine and is not judged";
@@ -3723,7 +3724,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *   inf_squad      rifle -259..-287 (fall and wreck); suppressor -365..-403; foregrip,
  *                  laser_box, lpvo, weapon_light -146..-246; red_dot -146..-162 in
  *                  fall only (clear on the corpse, +31..+65)
- *   yahalom_squad  rifle -65..-80; suppressor -153..-186; the rest -6.5..-94
+ *   yahalom_squad  forward fall only since GH-2800: rifle -74.4..-79.8; suppressor -163.1..-186.1; the rest -6.5..-94.3
  *   demo_squad     a mid-fall dip: rifle -148 / -160, suppressor -215 / -249; on the
  *                  corpse demo_a's rifle -5.7 and both men's suppressor and foregrip
  *   inf_grenadier  rifle -186..-286 (fall and wreck), about half the rifle under
