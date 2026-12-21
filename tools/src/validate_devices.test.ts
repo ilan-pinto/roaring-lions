@@ -406,10 +406,10 @@ function laidOutDeviceFailures(id: string, devices?: unknown[]): string[] {
 }
 
 describe('rule 3 after the start layout', () => {
-  it('every shipped mission that places devices keeps its laid-out force more than 4 tiles off (none places one yet)', () => {
+  it('every shipped mission that places devices keeps its laid-out force more than 4 tiles off (the pilot alone, since S6)', () => {
     const withDevices = Object.entries(missions).filter(([, m]) => ((m as { devices?: unknown[] }).devices ?? []).length > 0).map(([id]) => id);
-    // A tripwire, not a pass: the slice that ships the first device (S6, the pilot) changes this literal and so reads this row.
-    expect(withDevices).toEqual([]);
+    // A tripwire, not a pass: the next mission to place a device changes this literal and so reads this row.
+    expect(withDevices).toEqual(['beit_sahwan_4_subterranean']);
     expect(withDevices.flatMap((id) => laidOutDeviceFailures(id))).toEqual([]);
   });
 

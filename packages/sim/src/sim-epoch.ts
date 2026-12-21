@@ -110,6 +110,11 @@
 // no shipped mission places one yet; no pin, `tuning.ts` export or snapshot row moved. The epoch still moves for it, as the design asks, but epoch 10
 // is S1's and has not shipped (main is on 9), so this lands inside that bump: one bump per promotion. If a promotion ships 10 before this merges,
 // this takes 11 instead, with a line here.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 4031895790 } as const;
+// Epoch 10, fingerprint 2485597119: the pilot (GH-7 S6, GH-2829). `beit_sahwan_4_subterranean` places three `roadside_charge` devices on the east
+// haul road (two tagged with tags Beit Sahwan I marks, so a thorough recon pre-reveals them; one untagged at the pit gate), so the mission plays
+// differently and a save made before it would resume into other play: the epoch moves for it, as the design asks (§8). Epoch 10 is S1's and has
+// not shipped (main is on 9), so this lands inside that bump (one bump per promotion); the fingerprint follows the content (4031895790 -> 2485597119).
+// If a promotion ships 10 before this merges, this takes 11 instead, with a line here.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2485597119 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
