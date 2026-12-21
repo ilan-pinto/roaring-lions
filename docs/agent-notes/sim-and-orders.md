@@ -1248,9 +1248,10 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   so S3 must settle how a rejoin sets the target up**. Authored barriers (S1) are raised in set-up, on both sides.
 - **Readers of "a structure tile".** Several read `blocked[t] !== 0` before `structureOfTile`. `losRay` (a sight line across a
   wheeled tile costs the same concealment step a fence does, and never occludes) and `parapetCover` (directional cover) now
-  also read `barrierWheel` behind `barrierLive`. Deliberately NOT changed: `selectBreachTarget` and `rayCrossesLowStructure`
-  (the AI breach scan: foot crosses a wheeled barrier, so nothing on foot needs to breach it, and an AI vehicle does not
-  cut one yet), `footprintSeals` (foot mask only), and the called-strike splash (no weapon class to scale).
+  also read `barrierWheel` behind `barrierLive`. `selectBreachTarget` and `rayCrossesLowStructure` (the AI breach scan and
+  its "is the target walled off" ray) read it too since GH-73 B6, for a unit whose `moveDomain` is vehicle ONLY: foot crosses
+  a wheeled barrier, so nothing on foot breaches it, and for a man on foot a target beyond one is in reach. Deliberately NOT
+  changed: `footprintSeals` (foot mask only) and the called-strike splash (no weapon class to scale).
 - **`resist`** multiplies at one place, the projectile hit on a structure (`resolveProjectile`), after `STRUCT_DAMAGE`. Null
   for a type that names none, so the line a shipped type runs is the line it ran. A class at 0 still LETS a unit pick the
   structure as a target (the two `STRUCT_DAMAGE[w.cls] === 0` filters read the table, not the type): wasted fire, not a bug,
@@ -1271,11 +1272,16 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   two shipped fixtures in `tools/src/fixtures/old-mission-saves/` were re-made at this build and read byte for byte the same
   `hashAtSave` and `after` hashes as the epoch-3 pair: the evidence that no shipped mission's play moved.
 - **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled).** GH-73 B1 closed 2, 3 and 4
-  (see "Runs and the anchor seal" below); 1 is owed by B6, before any map places a wheeled barrier:
+  (see "Runs and the anchor seal" below) and B6 closed 1. (The sited-fortification design, section 2.6, numbers these three
+  gaps differently: its gap 3 is gap 1 here.)
   1. The AI breach rule cannot see a wheeled barrier (`selectBreachTarget` and `rayCrossesLowStructure` read `blocked`), so a
      vehicle stopped by a line of `j` tiles with no gap never cuts it. The fix is per domain: count `barrierWheel` tiles only when
      the unit's domain is vehicle, or infantry would cut barriers they can walk over. Design section 2.1 expects the breach scan to
-     find the barrier, so this is owed before a map places one (S5 at the latest).
+     find the barrier, so this is owed before a map places one (S5 at the latest). **Closed in GH-73 B6**: both read
+     `barrierWheel` behind `barrierLive && moveDomain === DOMAIN_VEHICLE`. An AI vehicle with a long detour cuts the line; one
+     whose gap is inside the slack drives round; one never cuts its own side's line (the `stOwner` check). An AI vehicle that
+     has finished an attack-move and has a target beyond a wheeled line cuts the line while it fights, gap or no gap (that
+     path skips the detour test), exactly as a man on foot does at a fence. The tests are `barrier.test.ts`, "GH-73 B6".
   2. `resist` is not read where a weapon is judged able to hurt a structure (`STRUCT_DAMAGE[w.cls] === 0` in the breach fire loop
      and the two target filters): a barrier with `resist: { small_arms: 0 }` and a unit with only small arms stuck at it fires
      zero-damage rounds for ever. Test the product of the table and the type's `resist`. **Closed in B1** (`hurtsStructure`,

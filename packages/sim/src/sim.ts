@@ -9252,6 +9252,10 @@ export class Sim {
     // boundary: routed to a goal, the field always finds the long way round, so
     // an assault that only ever reacts to being stuck never cuts anything.
 
+    // GH-73 B6 (sim-and-orders.md "Barriers (GH-66 S1)" known gap 1; the design's §2.6 gap 3): a wheeled barrier is in `barrierWheel`, not `blocked`. It is in the way of a unit that paths
+    // on the vehicle mask, so the scan sees it for that unit alone; a man on foot climbs it and never cuts it. False until the
+    // first wheeled barrier stands (`barrierLive`), so a world without one scans exactly as it did.
+    const wheelsToo = this.barrierLive && this.unitTypes[this.typeIdx[i]].moveDomain === DOMAIN_VEHICLE;
     let best = -1;
     let bestKey = 0x7fffffff;
     for (let y = uy - BREACH_TILES; y <= uy + BREACH_TILES; y++) {
@@ -9259,7 +9263,7 @@ export class Sim {
       for (let x = ux - BREACH_TILES; x <= ux + BREACH_TILES; x++) {
         if (x < 0 || x >= w) continue;
         const t = y * w + x;
-        if (this.blocked[t] === 0) continue;
+        if (this.blocked[t] === 0 && !(wheelsToo && this.barrierWheel[t] !== 0)) continue;
         const s = this.structureOfTile[t];
         if (s < 0 || this.stAlive[s] === 0) continue;
         const type = this.structureTypes[this.stTypeIdx[s]];
@@ -9298,8 +9302,11 @@ export class Sim {
    * ever crosses, and the wall would make the compound stronger than before it
    * could be shot over at all. A man on the far side of the wire is not the
    * objective; the hole is.
+   *
+   * `wheelsToo` (GH-73 B6): also count a wheeled barrier's tile, which is in `barrierWheel` and not `blocked`. True for a unit
+   * on the vehicle mask once a wheeled barrier has stood; a man on foot climbs one, so for him a target beyond it is in reach.
    */
-  private rayCrossesLowStructure(x0: number, y0: number, x1: number, y1: number): boolean {
+  private rayCrossesLowStructure(x0: number, y0: number, x1: number, y1: number, wheelsToo: boolean): boolean {
     const w = this.width;
     let dx = x1 - x0;
     let dy = y1 - y0;
@@ -9323,7 +9330,9 @@ export class Sim {
       }
       if (x === x1 && y === y1) return false;
       const t = y * w + x;
-      if (this.blocked[t] !== 0) {
+      // GH-73 B6: for a unit on the vehicle mask a wheeled barrier is a low wall like any other (it is `low_profile` by
+      // construction); a man on foot crosses it, so for him a target beyond it is still in reach.
+      if (this.blocked[t] !== 0 || (wheelsToo && this.barrierWheel[t] !== 0)) {
         const s = this.structureOfTile[t];
         if (s >= 0 && this.structureTypes[this.stTypeIdx[s]].lowProfile) return true;
       }
@@ -9633,7 +9642,8 @@ export class Sim {
             this.posX[i] >> 16,
             this.posY[i] >> 16,
             this.posX[tgt] >> 16,
-            this.posY[tgt] >> 16
+            this.posY[tgt] >> 16,
+            this.barrierLive && type.moveDomain === DOMAIN_VEHICLE
           );
         if (!distracted) {
           const s = this.selectBreachTarget(i);
