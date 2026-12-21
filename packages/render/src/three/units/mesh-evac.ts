@@ -157,6 +157,9 @@ export function stepMeshEvac(
   d.t += dtSeconds;
   setMeshDeathOpacity(d.swaps, meshEvacOpacity(d.t));
   advanceMeshClipFades(d.entity, dtSeconds);
+  // GH-18 B3b: a squad's figure players run on through the fade (the renderer no longer stops them for a departure),
+  // so a cross-fade they were in finishes rather than freezing half-way.
+  if (d.entity.squad) for (const f of d.entity.squad.figures) if (f.player) advanceMeshClipFades(f.player, dtSeconds);
   d.entity.mixer.update(dtSeconds);
 
   if (d.t < MESH_EVAC_SECONDS) return 'fading';
