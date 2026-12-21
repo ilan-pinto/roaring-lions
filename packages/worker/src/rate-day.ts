@@ -32,8 +32,8 @@ async function hmac(key: string | Uint8Array<ArrayBuffer>, msg: string): Promise
 
 /** The address a per-address count counts: an IPv4 address as is, an IPv6 one reduced to its /64 (one subscriber holds a whole
  *  /64, so per-address counting would be no limit). Anything unparseable is returned unchanged, and so is an address already
- *  reduced (its `/64` is not a group), so applying it twice is applying it once. `ipKey` applies it (GH-2901); the queue's
- *  per-minute limiter applies it to its own key. */
+ *  reduced (its `/64` is not a group), so applying it twice is applying it once. `ipKey` applies it (GH-2901), and so does
+ *  every per-minute rate-limit binding's key (GH-2906: the /stats login, feedback, crash, ingest, match, account, the queue). */
 export function ipBudgetAddress(ip: string): string {
   if (!ip.includes(':')) return ip;
   const zone = ip.split('%')[0] ?? ip;

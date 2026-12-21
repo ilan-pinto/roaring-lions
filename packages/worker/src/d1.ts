@@ -29,19 +29,19 @@ export interface Env {
   INGEST_LIMIT?: RateLimiter;
   /** Comma-separated extra origins allowed to POST (e.g. a custom domain). */
   ALLOWED_ORIGINS?: string;
-  /** Rate limit on POST /stats/login, keyed on the connecting IP. */
+  /** Rate limit on POST /stats/login, keyed on the connecting IP (its /64 for IPv6, GH-2906). */
   LOGIN_LIMIT?: RateLimiter;
   /** The /stats password, set as a Worker secret. Unset or empty fails closed:
    *  every /stats* path answers 403. */
   STATS_PASSWORD?: string;
-  /** GH-464: POST /api/feedback, keyed on the connecting IP (5 a minute). */
+  /** GH-464: POST /api/feedback, keyed on the connecting IP (its /64 for IPv6, GH-2906) (5 a minute). */
   FEEDBACK_LIMIT?: RateLimiter;
   /** GH-464 kill switch, the deploy-free half: any non-empty value other than
    *  "0"/"false" closes feedback. Set with `npx wrangler secret put
    *  FEEDBACK_CLOSED` (a secret survives deploys; a dashboard var does not).
    *  The other half is the D1 `flags` row, flipped from /stats/feedback. */
   FEEDBACK_CLOSED?: string;
-  /** GH-1414: POST /api/crash, keyed on the connecting IP (5 a minute). */
+  /** GH-1414: POST /api/crash, keyed on the connecting IP (its /64 for IPv6, GH-2906) (5 a minute). */
   CRASH_LIMIT?: RateLimiter;
   /** GH-1414 kill switch, the deploy-free half: any non-empty value other than "0"/"false" closes /api/crash, with no
    *  database read (`npx wrangler secret put CRASH_CLOSED`). The other half is the D1 `flags` row `crash`, which must read
@@ -63,13 +63,15 @@ export interface Env {
    *  legacy namespace; unset or any other value uses `ROOMS`. Set by the lead as a secret (`npx wrangler secret put
    *  ROOMS_NEW`, like FEEDBACK_CLOSED: a secret survives deploys, a dashboard var does not). */
   ROOMS_NEW?: string;
-  /** N0: room creation and joins, keyed on the connecting IP (6 a minute). */
+  /** N0: room creation and joins, keyed on the connecting IP (its /64 for IPv6, GH-2906) (6 a minute). */
   ROOM_LIMIT?: RateLimiter;
-  /** #559 M-1: socket upgrades, keyed on the connecting IP (60 a minute):
-   *  its own limiter, so a reconnect once a second never trips ROOM_LIMIT. */
+  /** #559 M-1: socket upgrades, keyed on the connecting IP (its /64 for IPv6, GH-2906) (60 a minute):
+   *  its own limiter, so a reconnect once a second never trips ROOM_LIMIT. The 60 is shared by everyone behind one address, as an
+   *  IPv4 NAT always shared it and now an IPv6 /64 too (GH-2906): two seats in one home both in a once-a-second reconnect loop
+   *  can trip it. */
   WS_LIMIT?: RateLimiter;
   /** Snapshot S3, Ruling 12: POST and GET of a room's snapshot, keyed on the
-   *  connecting IP (12 a minute). Its own limiter, so ROOM_LIMIT's six is not spent on it. */
+   *  connecting IP, its /64 for IPv6 (12 a minute; GH-2906). Its own limiter, so ROOM_LIMIT's six is not spent on it. */
   SNAP_LIMIT?: RateLimiter;
   /** N0: signs seat tickets. Its own secret, never STATS_PASSWORD. Unset fails
    *  closed: every /api/match path answers 503. */
@@ -104,9 +106,9 @@ export interface Env {
   ACCOUNTS?: D1Like;
   /** GH-1075: deletion tombstones (90 days). */
   ACCOUNT_TOMBSTONES?: KVLike;
-  /** GH-1075: 10 a minute per IP. */
+  /** GH-1075: 10 a minute per IP (its /64 for IPv6, GH-2906). */
   ACCOUNT_LIMIT?: RateLimiter;
-  /** GH-1075: 60 a minute per IP, for the cheap ops. */
+  /** GH-1075: 60 a minute per IP (its /64 for IPv6, GH-2906), for the cheap ops. */
   ACCOUNT_OP_LIMIT?: RateLimiter;
   /** GH-1075: comma-separated extra origins for WebAuthn client data and the Steam realm. A local relay needs this and ALLOWED_ORIGINS both set. */
   ACCOUNT_ORIGINS?: string;

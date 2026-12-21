@@ -26,7 +26,7 @@
  * list never reads a blob. No IP is ever stored.
  */
 import type { Env } from './d1';
-import { DAY_MS, bump, ipKey, ipSecret } from './rate-day';
+import { DAY_MS, bump, ipBudgetAddress, ipKey, ipSecret } from './rate-day';
 import { originAllowed } from './origin';
 import { readCapped } from './read-capped';
 import {
@@ -203,7 +203,7 @@ export async function handleFeedback(req: Request, env: Env, now: number): Promi
 
   const ip = req.headers.get('cf-connecting-ip');
   if (env.FEEDBACK_LIMIT && ip) {
-    const { success } = await env.FEEDBACK_LIMIT.limit({ key: ip }); // in memory in the binding, never stored
+    const { success } = await env.FEEDBACK_LIMIT.limit({ key: ipBudgetAddress(ip) }); // the /64 of an IPv6 address (GH-2906); in memory in the binding, never stored
     if (!success) return reply(429, { retryAfter: IP_LIMIT_RETRY_SECONDS });
   }
 
