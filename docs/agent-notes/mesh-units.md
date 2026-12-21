@@ -1242,3 +1242,23 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
 - **Re-pinned on the lead's ruling of 20 Dec (GH-1573, not the new parts):** `mesh_hand_holds` demo_b firing floor 0.14 to 0.12 (reads 0.1250; the
   instrument counts weapon surface within 8 mm of the palm and at his own sculpted grip there is little: the old 0.15 was a fist 21 mm off his grip);
   pierce demo_b kneelIn upperarm 74 to 76 and kneelOut forearm 33 to 34.
+
+## Yahalom Engineers die forward only (GH-2800, 21 Dec 2026, 0 credits; part of GH-1572, risk R6)
+
+`yahalom_squad`'s `fall` is the engineer capture's forward fall and `wreck` its last frame (`mocap.CAPTURED["yahalom_squad"]`: `death_from={"fall": "fallAlt"}`, `drop_alt=True`, which
+`build_deaths` honours by building no `fallAlt`/`wreckAlt` pair). With no `wreckAlt` in the file, `pickDeathClips` names `fall`/`wreck` for every entity: no runtime change, no other
+team's bytes or pick moves. The chain, on the saved scene (`art/src/units/yahalom_squad.blend` now carries the forward clips and the importer's `rl_hands`/`rl_gear`/`rl_skinned`):
+
+    RL_BLEND_SOURCE_ROOT=$PWD blender -b art/src/units/yahalom_squad.blend --python tools/units/yahalom_forward_fall.py -- art/meshes/yahalom_squad.glb --shipped <the old art GLB> --save
+    pnpm motion:meshes -- --id=yahalom_squad --base="working tree"      # with the Nov-18 tooling, see below
+    pnpm gait:meshes -- --id=yahalom_squad
+    blender -b -P tools/units/export_infantry_kit.py -- --team yahalom_squad ; pnpm kit:meshes -- --teams ; pnpm encode:meshes
+    PATH=<venv>:$PATH blender -b -P tools/render_unit_portraits.py -- --only=yahalom_squad     # needs PIL
+
+`yahalom_squad` is not in `ELBOW_FIGURES`. **The motion and gait passes were run on the Nov-18 tooling** (`git show 1a1852fa8:` of `motion-pass.ts`, `gait-pass.ts` and `motion/{apply-hold,hands,hold,kneel,teams}.ts`,
+swapped in for the two runs and put back), so every living clip and `down` is byte-identical to what shipped (the 12 clips compared accessor by accessor: only `fall` and `wreck` differ). Re-running
+the CURRENT motion pass on yahalom would also bring yah_b to his own sculpted grip (GH-1573, the `PENDING_REBUILD` row, which therefore stays) and move his arms in every living clip: it read
+13 pierce rows over their ceilings (`test_inf_kit_pierce.py`: yah_b upper/forearm/hand, up to +20 edges), his support fist 0.1022 against floors of 0.12 / 0.12 / 0.11 and 2 gear samples in `move`
+(`launcher_clearance.test.ts`, ruled 0). Those are the lead's to rule with the GH-1573 rebuild of yahalom; GH-2800 does not take them. Pre-kit encode 1,529,300 B, with the kit 1,606,140 B (the same +76,840 B as before).
+Back gear: only the carrier's FRONT plate is under the ground, mid-fall (-8.1 / -7.3 mm); the rifle and
+suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck` (the forward fall puts the carbine under the body). Against the old backward fall the weapon sits 10-39 mm DEEPER, on the corpse too (suppressor -152.6/-154.7 -> -163.1/-186.1, weapon_light -13/-19 -> -40/-58), hidden under the body. The GH-2694 pelvis hover now comes with every Yahalom death, not half: the corpse rests about 0.29 m up, propped on the carbine. Both teams that die forward (yahalom_squad, demo_squad) share one capture, so every corpse of either matches; a second forward capture is the way to restore variety. inf_squad's radio-kit burials (GH-2658) are the next follow-up.

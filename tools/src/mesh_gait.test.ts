@@ -2464,7 +2464,8 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // GH-826 unit 1 (13 Nov 2026): + demo_squad, a skinned Meshy body on the soldier's captures (`fall` ships, mocap.py).
   // mortar_team since the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, on its captures (mocap.py)
   const FALL_FILES: string[] = ['demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
-  const FALL_ALT_FILES: string[] = ['sarim_rifles.glb', 'yahalom_squad.glb'];
+  // GH-2800: yahalom_squad falls forward only, so it carries no `fallAlt` (the pick has no bit to draw).
+  const FALL_ALT_FILES: string[] = ['sarim_rifles.glb'];
   const withFall = RIGS.filter((r) => r.clips.includes('fall'));
   const withFallAlt = RIGS.filter((r) => r.clips.includes('fallAlt'));
 
@@ -2487,7 +2488,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // Controller Ruling 6: the brief's 0.5-2.0 s band was an unmeasured spec
   // claim. Measured from the shipped bytes, the five supplied falls run
   // 2.29-4.58 s (soldier `fall` 2.83; Sarim `fall` 4.58, `fallAlt` 2.38;
-  // Yahalom `fall` 3.58, `fallAlt` 2.29) -- the supplied clips are kept
+  // Yahalom `fall` 3.58, `fallAlt` 2.29; since GH-2800 Yahalom has one fall, 2.29 s) -- the supplied clips are kept
   // whole rather than re-cut to fit a narrower guess. The upper bound is
   // widened to 5.0 s; the 0.5 s lower bound (rejects a static hold) is
   // unchanged. (`rpg_team.glb` carries no `fall` at all -- Ruling 7, it is
@@ -3246,13 +3247,11 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  * Read on dev's bytes (2310d576c), mm under the ground, worst over every key
  * and midpoint (fall's end and the corpse in brackets where they differ):
  *
- *   yahalom fall    yah_a webbing -253.3 (-228.1; 1,251 of 1,916 under),
- *                   mast sensor -132.8 (216 of 216)
- *                   yah_b webbing -240.0 (-230.9; 592 of 1,246), pouch
- *                   -129.0, whips long -225.4, short -197.8 (48 of 48 each)
- *                   carriers -33.5 / -23.0 (-23.4 / -23.0)
- *   yahalom fallAlt the forward pair: webbing +57.5 / +55.0 (+181.7 / +171.5
- *                   at rest), but the carrier's FRONT plate -8.1 / -7.3
+ *   yahalom fall    (GH-2800: FORWARD only now; the table below is what the men read on 2310d576c's backward fall, kept as history)
+ *                   was: yah_a webbing -253.3 (-228.1; 1,251 of 1,916 under), mast sensor -132.8, yah_b webbing -240.0, pouch -129.0,
+ *                   whips long -225.4, short -197.8, carriers -33.5 / -23.0 (-23.4 / -23.0): all gone, fall and wreck.
+ *                   now: webbing +57.5 / +55.0 (+181.7 / +171.5 at rest), but the carrier's FRONT plate -8.1 / -7.3
+ *                   (24 of 1,918 and 22 of 1,992 vertices) mid-fall, clear at rest
  *   demo fall       BACKWARD (end of fall: back 80 / 88 mm up, chest 296 /
  *                   325 mm, by the spine's vertices); demo_b's spool -353.4
  *                   (-282.0, 36 of 72), radio pack -230.8 (-229.0), panel
@@ -3265,7 +3264,7 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *                   pouches f0 -101.6 (-93.1), f2 -69.2 (-48.4); carriers
  *                   f0 -50.4 (-17.8), f1 -42.5 (-23.2), f2 -25.3 (+13.0)
  *
- * Every one, 50 in all, ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
+ * Every one, 25 in all (GH-2800; counted from the table, the earlier "50" text predated GH-2694), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
  * at 1 mm: it fails if the piece sinks deeper than its line, if it rises more
  * than 1 mm (shrink the line to the new reading), and if it is out of the
  * ground ("delete its line"). Anything with no line must read at or above
@@ -3278,12 +3277,13 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  * gear is merged into a generic role (`metal`, as demo_squad's spool is) is
  * NOT caught, because that role is every team's props.
  *
- * Falsified on these bytes: the debt emptied -> 7 of the 8 clip tests red
- * (yahalom's wreckAlt alone clean), all 50 lines named; the gear dropped from
- * the read (`{ meshes: [], kitParts: [] }`) -> all 8 red on "who wears what"
+ * Falsified (re-run on GH-2800's bytes, 10 clip tests): the debt emptied -> 6 red
+ * (yahalom fall, demo fall, sarim fall and fallAlt, inf_squad fall and wreck; the four
+ * wrecks of yahalom, demo and sarim are clean), every line named; the gear dropped from
+ * the read (`{ meshes: [], kitParts: [] }`) -> all 10 red on "who wears what"
  * (the instrument then returns nothing, and without that check this gate
  * would pass vacuously); the instrument's kit predicate made always false ->
- * 8 red, its "no kit part" throw; a line moved 3 mm deeper or shallower ->
+ * 8 red when there were 8 (not re-run), its "no kit part" throw; a line moved 3 mm deeper or shallower ->
  * red, "shrink the line" / "deeper than its line"; a line added on a clean
  * piece -> red, "out of the ground now; delete its line"; `whip_long` dropped
  * from `BACK_KIT_PARTS` -> red, "rides the spine and is not judged";
@@ -3361,30 +3361,13 @@ const WEBBING_NOT_IN_DEATH: Readonly<Record<string, string>> = {
 };
 
 /** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on
- *  2310d576c. Debt, not design: each line is to be deleted by the fix. */
+ *  2310d576c (the yahalom rows re-read on GH-2800's bytes). Debt, not design: each line is to be deleted by the fix. */
 const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+  // GH-2800: the Yahalom engineers die FORWARD only (`fall` is the engineer capture's forward fall, `wreck` its last frame, no
+  // `fallAlt`/`wreckAlt`): the pack, detector, pouch, whips and mast all read above the ground, and the corpse is clean. What is left
+  // is the carrier's FRONT plate, 24 and 22 vertices 8.1 and 7.3 mm under mid-fall (the body lies on it); it is gone at rest.
   'yahalom_squad.glb': {
-    fall: {
-      'yah_a_root webbing': -253.3,
-      'yah_a_root kit:carrier': -33.5,
-      'yah_b_root webbing': -240.0,
-      'yah_b_root kit:carrier': -23.0,
-      'yah_b_root kit:radio_pouch': -129.0,
-      'yah_a_root kit:mast_sensor': -132.8,
-      'yah_b_root kit:whip_long': -225.4,
-      'yah_b_root kit:whip_short': -197.8,
-    },
-    fallAlt: { 'yah_a_root kit:carrier': -8.1, 'yah_b_root kit:carrier': -7.3 },
-    wreck: {
-      'yah_a_root webbing': -228.1,
-      'yah_a_root kit:carrier': -23.4,
-      'yah_b_root webbing': -230.9,
-      'yah_b_root kit:carrier': -23.0,
-      'yah_b_root kit:radio_pouch': -129.0,
-      'yah_a_root kit:mast_sensor': -132.8,
-      'yah_b_root kit:whip_long': -225.4,
-      'yah_b_root kit:whip_short': -197.8,
-    },
+    fall: { 'yah_a_root kit:carrier': -8.1, 'yah_b_root kit:carrier': -7.3 },
   },
   'demo_squad.glb': {
     // GH-2694 (20 Dec 2026, G1): demo_squad falls FORWARD on the Yahalom capture's `fallAlt`, so the reel (`webbing`), the radio
@@ -3741,7 +3724,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *   inf_squad      rifle -259..-287 (fall and wreck); suppressor -365..-403; foregrip,
  *                  laser_box, lpvo, weapon_light -146..-246; red_dot -146..-162 in
  *                  fall only (clear on the corpse, +31..+65)
- *   yahalom_squad  rifle -65..-80; suppressor -153..-186; the rest -6.5..-94
+ *   yahalom_squad  forward fall only since GH-2800: rifle -74.4..-79.8; suppressor -163.1..-186.1; the rest -6.5..-94.3
  *   demo_squad     a mid-fall dip: rifle -148 / -160, suppressor -215 / -249; on the
  *                  corpse demo_a's rifle -5.7 and both men's suppressor and foregrip
  *   inf_grenadier  rifle -186..-286 (fall and wreck), about half the rifle under
@@ -3753,7 +3736,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *                  y = 0), so it passes `>= 0` with no tolerance; a 0.1 mm sink fails
  *   `down`         clear everywhere (a standing fallback in the fall files)
  *
- * Every one under, 118 in all, ships as debt in `WEAPON_UNDER`, a two-sided pin at
+ * Every one under, 91 in all (GH-2800; counted from the table), ships as debt in `WEAPON_UNDER`, a two-sided pin at
  * `WEAPON_PIN_MM` (1 mm): it fails if the piece sinks deeper than its line, if it rises
  * more than 1 mm (shrink the line), and when it is out of the ground ("delete its
  * line"); a line nobody reads fails too. Anything with no line must read at or above
@@ -3941,22 +3924,9 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
       'sar2_root weapon': -312.1,
     },
   },
+  // GH-2800: forward fall only; the corpse is its last frame. The rifle and its suppressor are still pushed into the ground at arm's length.
   'yahalom_squad.glb': {
     fall: {
-      'yah_a_root kit:foregrip': -69.0,
-      'yah_a_root kit:laser_box': -10.9,
-      'yah_a_root kit:lpvo': -6.5,
-      'yah_a_root kit:suppressor': -152.6,
-      'yah_a_root kit:weapon_light': -13.4,
-      'yah_a_root weapon': -72.8,
-      'yah_b_root kit:foregrip': -78.2,
-      'yah_b_root kit:laser_box': -11.6,
-      'yah_b_root kit:lpvo': -12.4,
-      'yah_b_root kit:suppressor': -154.7,
-      'yah_b_root kit:weapon_light': -19.5,
-      'yah_b_root weapon': -65.1,
-    },
-    fallAlt: {
       'yah_a_root kit:foregrip': -78.3,
       'yah_a_root kit:suppressor': -163.1,
       'yah_a_root kit:weapon_light': -39.6,
@@ -3968,20 +3938,6 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
       'yah_b_root weapon': -79.8,
     },
     wreck: {
-      'yah_a_root kit:foregrip': -69.0,
-      'yah_a_root kit:laser_box': -10.9,
-      'yah_a_root kit:lpvo': -6.5,
-      'yah_a_root kit:suppressor': -152.6,
-      'yah_a_root kit:weapon_light': -13.4,
-      'yah_a_root weapon': -72.8,
-      'yah_b_root kit:foregrip': -78.2,
-      'yah_b_root kit:laser_box': -11.6,
-      'yah_b_root kit:lpvo': -12.4,
-      'yah_b_root kit:suppressor': -154.7,
-      'yah_b_root kit:weapon_light': -19.5,
-      'yah_b_root weapon': -65.1,
-    },
-    wreckAlt: {
       'yah_a_root kit:foregrip': -78.3,
       'yah_a_root kit:suppressor': -163.1,
       'yah_a_root kit:weapon_light': -39.6,
