@@ -20,7 +20,7 @@ export interface UnitAnimInput {
    * GH-18 B3b: the sim's `state.prisoner` column (1 once he has given himself up; it stays 1 on his corpse). Read
    * as its own input, never folded into `pinned`: the sim clears `routed` at the surrender and lets `pinned` decay.
    */
-  prisoner?: number;
+  prisoner: number;
   /** Measured ground speed in tiles/s, not the move order. */
   speed: number;
   /** True while the one-shot fire clip is still latched. */

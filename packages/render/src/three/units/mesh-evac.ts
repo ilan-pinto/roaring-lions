@@ -67,6 +67,7 @@ import {
 } from './mesh-death';
 import { advanceMeshClipFades } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
+import { reassertHiddenFigures } from './squad-rig';
 
 /**
  * Seconds an evacuated unit fades before it is removed.
@@ -161,6 +162,8 @@ export function stepMeshEvac(
   // so a cross-fade they were in finishes rather than freezing half-way.
   if (d.entity.squad) for (const f of d.entity.squad.figures) if (f.player) advanceMeshClipFades(f.player, dtSeconds);
   d.entity.mixer.update(dtSeconds);
+  // A figure already lost stays hidden: on a team drawn as one, its hide nodes are bones the running clips write.
+  reassertHiddenFigures(d.entity.squad);
 
   if (d.t < MESH_EVAC_SECONDS) return 'fading';
 

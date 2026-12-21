@@ -2637,7 +2637,7 @@ describe('mesh unit walk-and-fire -- a moving shot plays a locomotion clip', () 
     '%s: moving and firing resolves to a clip whose legs walk',
     (file, rig) => {
       const available = new Set(rig.clips.filter(isMeshClipName)) as Set<ClipName>;
-      const anim = { alive: 1, routed: 0, pinned: 0, speed: rig.speedTilesPerSecond, firing: true, working: false };
+      const anim = { alive: 1, routed: 0, pinned: 0, prisoner: 0, speed: rig.speedTilesPerSecond, firing: true, working: false };
       // The renderer's own three steps, in its own order
       // (`ThreeRenderer`'s mesh loop, then `applyMeshClip`).
       const desired = resolveMeshMotionClip(resolveClip(anim), anim.speed > 0, available.has('moveFire'));
