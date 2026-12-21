@@ -98,7 +98,7 @@ describe('the privacy page', () => {
     const html = renderPrivacy(fixtureValues);
     const queue = html.split('Public matches, reports and queue locks')[1]?.split('<h2>')[0] ?? '';
     for (const m of [
-      'keeps for one day the public matches you played, under a keyed hash of your account', 'Your connecting address is not written down with them', 'for one hour a cooldown',
+      'a record of each public room made for you (a keyed hash of your account', 'until shortly after the end of that day (UTC)', 'Your connecting address is not written down with them', 'for one hour a cooldown',
       'You can report another member', 'nothing that names you', 'never posted to GitHub', 'after 180 days the reported Player ID and your note are removed',
       'lock their sign-in identity out of the public queue', '30 days for a first lock', 'no longer than 365',
       'a keyed hash of the sign-in identity', 'a secret only the server holds', 'even if the account is deleted', 'within two days after its term ends',
