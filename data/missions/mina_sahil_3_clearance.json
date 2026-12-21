@@ -25,7 +25,8 @@
       "campaign.completed_missions",
       "campaign.mission_results",
       "intel.marked_positions",
-      "civ.settlements_evacuated"
+      "civ.settlements_evacuated",
+      "prisoners.taken"
     ]
   },
   "briefing": "The harbour is mapped but for one corner, the harbour mouth beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and the quay is thought to be hollow under them. Take the harbour square and level the works on the south quay; every berm is an order to the blade or the demolition squad. A blade stopped by fire between the city edge houses levels what it stands beside, six Conduct a house. The harbour mouth is the one corner here worth spending a look on. Whatever is in it chose it because nobody looks there, and what is found today does not fire first at the Line.",

@@ -27,7 +27,8 @@
       "campaign.completed_missions",
       "campaign.mission_results",
       "civ.hostages_recovered",
-      "intel.marked_positions"
+      "intel.marked_positions",
+      "prisoners.taken"
     ]
   },
   "briefing": "Two of the people taken at First Light are held on the second floor of a block in the upper souk. Tonight they are down at its stair door, in a walled yard with one gate. Take out the guards at the windows and bring the two to the vehicles on the south road; the houses round the block are lived in. The windows reach nine tiles, and a little before four minutes the stair door walks the two north. A camp mortar shells that block by itself while the two stand beside it. The strike is free on the north road and the mortar's lot, eleven of your twelve on the rocket team's house, and the two you came for on the block.",

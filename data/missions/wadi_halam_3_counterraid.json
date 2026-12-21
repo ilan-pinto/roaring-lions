@@ -42,7 +42,8 @@
       "campaign.completed_missions",
       "campaign.mission_results",
       "intel.marked_positions",
-      "civ.settlements_evacuated"
+      "civ.settlements_evacuated",
+      "prisoners.taken"
     ]
   },
   "starting_force": [

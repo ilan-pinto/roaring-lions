@@ -42,7 +42,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "intel.marked_positions"
+      "intel.marked_positions",
+      "prisoners.taken"
     ]
   },
   "starting_force": [

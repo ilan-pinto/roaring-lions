@@ -59,6 +59,13 @@ const TEMPLATES = [
     sample: 'cluster munition danger-close to civilians',
     cause: 'danger_close',
   },
+  // GH-18 B2: aimed player fire killing a prisoner. It reads as `other` (the sim's own words on the line) until B3a gives it a
+  // cause and its copy, which the lead approves (Q8); B2 does not promote without B3a.
+  {
+    source: "'prisoner killed'",
+    sample: 'prisoner killed',
+    cause: 'other',
+  },
 ] as const;
 
 const NAMES: PlaceNames = {

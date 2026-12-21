@@ -5,6 +5,7 @@ import { RUNTIME_ROW_SETS, RUNTIME_SNAPSHOT_SCHEMA, runtimeRowsOf, type RowSetNa
 import { props } from './runtime-snapshot-schema.test-helper';
 import {
   ABDUCT_WORLD,
+  SURRENDER_WORLD,
   ECONOMY_WORLD,
   FORWARD_WORLD,
   VERSUS_WORKS_WORLD,
@@ -144,6 +145,7 @@ const POISON_CUTS: readonly { spec: RuntimeWorldSpec; Ts: readonly number[] }[] 
   { spec: FORWARD_WORLD, Ts: [20, 100, 136, 300] },
   { spec: VERSUS_WORKS_WORLD, Ts: [3, 100, 150, 200, 330] },
   { spec: ABDUCT_WORLD, Ts: [3, 60, 80, 610] },
+  { spec: SURRENDER_WORLD, Ts: [150, 210, 300, 400, 600] },
 ];
 
 /** The value of a scratch unit (`MissionRuntime.<row>` or `RowSet.<row>` inside a state record) in a runtime. */
@@ -248,6 +250,7 @@ describe('poison: the runtime\'s state rows, before the restore', () => {
       [FORWARD_WORLD, 300],
       [VERSUS_WORKS_WORLD, 200],
       [ABDUCT_WORLD, 60],
+      [SURRENDER_WORLD, 400],
     ] as const) {
       const w = spec.hooks.build();
       for (let t = 0; t < T; t++) {
@@ -277,8 +280,10 @@ describe('poison: the runtime\'s state rows, before the restore', () => {
     );
     // 95 + ObjectiveState.completeTick (GH-976 P2) + MissionRuntime.appendedAnchors (GH-277 forward camp) + the four side-1 works
     // rows of a works-only runtime (versus field works: worksOfferList1, worksPending1, worksSites1, appendedAnchors1) + E8's
-    // MissionRuntime.abductPace (GH-1438, the escort's pacing word per trigger), a `when: 'abduct'` row the abduct world alone carries.
-    expect(seen.size, 'state rows poisoned').toBe(102);
+    // MissionRuntime.abductPace (GH-1438, the escort's pacing word per trigger), a `when: 'abduct'` row the abduct world alone carries,
+    // + MissionRuntime.aimedAtPrisoner (GH-18 B2, the prisoners a player round was aimed at), a `when: 'surrender'` row the surrender
+    // world alone carries.
+    expect(seen.size, 'state rows poisoned').toBe(103);
   }, 60_000);
 
   it('a mid-run runtime changes at every top-level state row that has a value, in some cut of some world', () => {

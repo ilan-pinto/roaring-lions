@@ -8994,6 +8994,8 @@ export class Sim {
       // one spends the trap on nothing, because selectTarget then correctly
       // refuses the shot. A SURFACED enemy (tunnelIn === -1) still springs it.
       if (this.tunnelIn[t] >= 0) continue;
+      // GH-18: a prisoner lying inside the radius is no target either (selectTarget refuses him), so he springs nothing.
+      if (this.prisoner[t] === 1) continue;
       const dSq = distSqFx(fx.sub(this.posX[t], px), fx.sub(this.posY[t], py));
       if (dSq > rSq) continue;
       if (this.losRay(px >> 16, py >> 16, this.posX[t] >> 16, this.posY[t] >> 16) >= 0) return true;
@@ -9031,6 +9033,8 @@ export class Sim {
     let bestSq = 0x7fffffff;
     for (let t = 0; t < this.count; t++) {
       if (this.alive[t] === 0 || this.side[t] === mySide || this.side[t] > 1) continue;
+      // GH-18: nobody breaks and runs from an unarmed prisoner.
+      if (this.prisoner[t] === 1) continue;
       if (mySide <= 1 && this.contact[mySide * this.capacity + t] < SUSPECTED_AT) continue;
       const dx = fx.sub(this.posX[i], this.posX[t]);
       const dy = fx.sub(this.posY[i], this.posY[t]);
@@ -13647,6 +13651,9 @@ export class Sim {
         // unit carries could engage it (a rifle squad does not chase a
         // helicopter), or it is inside something selectTarget refuses.
         if (this.contactState[k] === 2 && !this.couldEngage(i, t)) continue;
+        // GH-18: nor a prisoner, whom the automatic scan refuses: once there the sweeper would stand over a man it cannot
+        // shoot, the stall above. The memory is kept (`lastSeenValid` is the side's, and a focus chase may still read it).
+        if (this.prisoner[t] === 1) continue;
         const d = distSqFx(
           fx.sub(this.lastSeenX[k], this.posX[i]),
           fx.sub(this.lastSeenY[k], this.posY[i])

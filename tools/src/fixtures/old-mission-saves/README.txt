@@ -1,10 +1,18 @@
-gh2813.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-2813 (surrender and
-prisoners B1, the engine switched off; sim epoch 10), with the hashes of the same run carried on unbroken for
+gh2814.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-2814 (surrender and
+prisoners B2, surrender switched on in the campaign; sim epoch 10, shared with B1), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-2813 (surrender and prisoners B1, part of GH-18) appended seven sim snapshot rows (`prisoner`, `rearSent`, `prisonerBy`,
+History. GH-2814 (surrender and prisoners B2, part of GH-18) starts every campaign mission with surrender on, so its runtime
+carries the `when: 'surrender'` row `aimedAtPrisoner` and its runtime schema digest moves (65675699 -> 3001543675). B1's gh2813
+pair, saved from a surrender-off runtime, is refused as `older_version`; it never shipped (B1 and B2 promote together at epoch 10),
+so it was retired and re-made here with the build string `GH-2814, surrender on`. Both missions' runtime digests are byte for byte
+the retired pair's (`hashAtSave.runtime` 2993030723 and 2189127896, `after.runtime` 868847867 and 4259112444). Their SIM hashes
+moved (Beit Sahwan II `hashAtSave.sim` 1432107847 -> 1257416312, `after.sim` 3946593661 -> 1955244922; Wadi Halam I 3751705699 ->
+3694559279 and 4072788484 -> 2972113750) by the `surrenderLive` fold alone: neither run has a `surrendered` or `prisonerTaken`
+event in its 2,800 ticks (counted), so the switch reaches hash() and no unit's play.
+The pair before it: GH-2813 (surrender and prisoners B1, part of GH-18) appended seven sim snapshot rows (`prisoner`, `rearSent`, `prisonerBy`,
 `prisonerGuard`, `lastHostileTick`, `surrenderExempt`, `surrenderLive`), which move the snapshot schema digest, so the epoch moved
 to 10 and every epoch-9 save is refused as `older_version` (the ruling for every appended row since E1: a mission saved or paused
 before the change restarts). The s5b pair was retired and re-made here with the build string `GH-2813, surrender engine (off)`;
