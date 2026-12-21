@@ -1,5 +1,5 @@
 // GH-2892 (casual queue design sections 3.4 and 6, slice 2): the public mint fails CLOSED, a room that never started gives its place back,
-// and a member and an address each have 6 public matches a day. The real object over a real SQLite storage and the real ACCOUNTS schema.
+// and a member has 6 public matches a day (no address limit: the lead's ruling of 21 Dec). The real object over a real SQLite storage and the real ACCOUNTS schema.
 // Oracles are literals; each check names its one-line mutation in the commit message.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cookieFor, fakeRooms, hangOn, lastOf, matchedOf, makeQueue, said, seedMember, T0, type Queue } from './test-kit';
@@ -194,7 +194,7 @@ describe('the refund is claimed once, and a poll that may owe one needs room for
   });
 });
 
-describe('6 public matches a member and 6 an address a day (design 6)', () => {
+describe('6 public matches a member a day (design 6; per member only, the lead\'s ruling of 21 Dec)', () => {
   /** Plays `n` public matches to the end of the day's count: each a started room (so none is given back). */
   async function started(q: Queue, pairs: [number, number][], o: { net?: (who: number) => string } = {}) {
     for (const [a, b] of pairs) {
@@ -219,23 +219,11 @@ describe('6 public matches a member and 6 an address a day (design 6)', () => {
     await started(q, [1, 2, 3, 4, 5].map((i) => [1, 100 + i] as [number, number]));
     expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
   });
-  it('an address\'s 7th public match of the day is refused across DIFFERENT members: six members, one line, one match each', async () => {
+  it('there is NO address limit in this slice: six members on one line play one match each, and a seventh member on that line is still queued', async () => {
     const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
     await started(q, [1, 2, 3, 4, 5, 6].map((i) => [i, 100 + i] as [number, number]), { net: (who) => (who < 100 ? 'one-line' : `net-${who}`) });
     expect(q.rooms.requests).toHaveLength(6);
-    const seventh = await q.join(7, { net: 'one-line' });                      // a member who has played nothing today, on the same line
-    expect(lastOf(seventh.ws, 'closed')).toEqual({ t: 'closed', reason: 'daily', until: (TODAY + 1) * DAY });
-    expect(lastOf((await q.join(8, { net: 'another-line' })).ws, 'queued'), 'another address is not affected').toBeDefined();
-  });
-  it('the address count looks at the other day\'s key too: rooms minted just after midnight for entries that joined before it still count', async () => {
-    const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
-    q.clock.t = (TODAY + 1) * DAY + 1_000;                                      // 00:00:01 UTC on the 21st
-    // The six rooms were minted today (the 21st) by entries that joined on the 20th, so they carry the line's key OF THE 20TH.
-    await started(q, [1, 2, 3, 4, 5, 6].map((i) => [i, 100 + i] as [number, number]), { net: (who) => (who < 100 ? 'key-of-the-20th' : `net-${who}`) });
-    const seventh = await q.join(7, { net: 'key-of-the-21st', netPrev: 'key-of-the-20th' });   // today's entry: its yesterday is that key
-    expect(lastOf(seventh.ws, 'closed')?.reason).toBe('daily');
-    const other = await q.join(8, { net: 'key-of-the-21st-elsewhere', netPrev: 'key-of-the-20th-elsewhere' });
-    expect(lastOf(other.ws, 'queued')).toBeDefined();
+    expect(lastOf((await q.join(7, { net: 'one-line' })).ws, 'queued')).toBeDefined();
   });
   it('a new UTC day starts the count at 0: yesterday\'s six matches are not today\'s', async () => {
     const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
@@ -255,20 +243,48 @@ describe('6 public matches a member and 6 an address a day (design 6)', () => {
     expect(q.rooms.requests).toHaveLength(6);
     expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
   });
-  it('the mint re-checks: two entries of one line queued before either match was counted cannot both take the last place', async () => {
+  it('the mint re-checks: a room recorded for the member after the entry joined (5 of 6 then) makes the 7th, and the mint refuses it', async () => {
     const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
-    await started(q, [1, 2, 3, 4, 5].map((i) => [i, 100 + i] as [number, number]), { net: (who) => (who < 100 ? 'one-line' : `net-${who}`) });   // 5 of 6 spent
-    const A = await q.join(10, { net: 'one-line' });                           // both queue now: the count says 5, under 6
-    const C = await q.join(11, { net: 'one-line' });                           // (one address is never paired with itself, so they meet others)
-    const B = await q.join(110, { net: 'net-110' });
-    const D = await q.join(111, { net: 'net-111' });
-    for (const w of [A, B, C, D]) await q.send(w.ws, { t: 'accept' });
-    const made = q.rooms.requests.length - 5;
-    expect(made, 'the 6th place of the line is made, the 7th is refused at the mint').toBe(1);
-    const closed = [A, C].map((w) => lastOf(w.ws, 'closed')?.reason);
-    expect(closed.filter((r) => r === 'daily')).toHaveLength(1);
+    await started(q, [1, 2, 3, 4, 5].map((i) => [1, 100 + i] as [number, number]));                  // 5 of 6 spent
+    const A = await q.join(1);                                                   // the count says 5, under 6: queued
+    expect(lastOf(A.ws, 'queued')).toBeDefined();
+    const B = await q.join(200);
+    // A sixth room for member 1 is recorded meanwhile (another socket's match, already over and started): written straight to the store.
+    const h = await memberHash(q.secret, 'member-1');
+    (q.mm['store'] as { putOffer(o: unknown): void }).putOffer({ id: 'elsewhere', code: 'ELSEWHERE', s0: h, s1: 'someone', busyUntil: 0, keepUntil: q.clock.t + DAY, pollAt: 0, tries: 1, outcome: 1, absent: 0, day: TODAY });
+    for (const w of [A, B]) await q.send(w.ws, { t: 'accept' });
+    expect(q.rooms.requests, 'no 7th room is made').toHaveLength(5);
+    expect(lastOf(A.ws, 'closed')).toEqual({ t: 'closed', reason: 'daily', until: (TODAY + 1) * DAY });
+    expect(lastOf(B.ws, 'requeued'), 'the other player keeps the queue').toBeDefined();
   });
-  it('the day\'s rows (each with the address keys) are swept the day after: an alarm is wanted just after midnight, and the sweep empties the table', async () => {
+  it('no stored row carries an address key (the lead\'s ruling of 21 Dec): not at the mint, not after a start, a refund or a refused mint', async () => {
+    const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
+    const keys: string[] = [];
+    const net = (who: number) => { const o = { net: `addr-key-${who}-today`, netPrev: `addr-key-${who}-yesterday` }; keys.push(o.net, o.netPrev); return o; };
+    const stored = () => JSON.stringify(q.state.storage.dump()) + JSON.stringify([...((q.state.storage as unknown as { kv: Map<string, unknown> }).kv)]);
+    const holds = (when: string) => { const all = stored(); for (const k of keys) expect(all.includes(k), `${when}: ${k} is stored`).toBe(false); };
+    // A room that starts: stored at the mint, read at its check.
+    let A = await q.join(1, net(1)); let B = await q.join(2, net(2));
+    await q.send(A.ws, { t: 'accept' }); await q.send(B.ws, { t: 'accept' });
+    expect(q.state.storage.dump().offer, 'the room is recorded').toHaveLength(1);
+    holds('after the mint');
+    q.rooms.setPublic(q.rooms.requests.at(-1)!.body.code, { started: true, over: true });
+    await q.advance(POLL + 1);
+    holds('after a started room\'s check');
+    // A room that never starts (both no-shows): the refund.
+    A = await q.join(3, net(3)); B = await q.join(4, net(4));
+    await q.send(A.ws, { t: 'accept' }); await q.send(B.ws, { t: 'accept' });
+    q.rooms.setPublic(q.rooms.requests.at(-1)!.body.code, { over: true, missing: [0, 1] });
+    await q.advance(POLL + 1);
+    holds('after a refund');
+    // A failed count (requeued) and the remint that follows.
+    throwOn(q, 'INSERT INTO rate_day');
+    A = await q.join(5, net(5)); B = await q.join(6, net(6));
+    await q.send(A.ws, { t: 'accept' }); await q.send(B.ws, { t: 'accept' });
+    holds('after a refused mint');
+    expect(q.state.storage.dump().offer.length, 'the rows the count reads are there').toBeGreaterThanOrEqual(2);
+  });
+  it('the day\'s rows are swept the day after: an alarm is wanted just after midnight, and the sweep empties the table', async () => {
     const q = await makeQueue();
     const { body } = await play(q, 1, 2);
     q.rooms.setPublic(body!.code, { started: true, over: true });

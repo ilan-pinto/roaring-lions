@@ -38,10 +38,10 @@ export const QUEUE_LIMITS = {
   /** Matches that STARTED before a member leaves the newcomer pool, and agreed wins that also end it. */
   newcomerStarted: 5,
   newcomerWins: 3,
-  /** Public matches a member, and an address (`netKey`, the /64 for IPv6), may be in a day (GH-2892, design section 6): one person, or five
-   *  fresh accounts on one line, cannot take the day's places. A room that never started is given back and does not count. */
+  /** Public matches a member may be in a day (GH-2892, design section 6): one person cannot take the day's places. A room that never
+   *  started is given back and does not count. The design's per-address limit is NOT built: the lead's ruling of 21 Dec drops it from
+   *  this slice (a later slice), because nothing stored may pair an address key with a member hash. */
   publicPerDay: 6,
-  publicPerNetDay: 6,
   /** Mints in one wake. */
   mintsPerWake: 8,
   /** `/state` polls in one wake. Each is a Durable Object call, and DO calls count against Free's 50 internal subrequests: with

@@ -313,7 +313,7 @@ export class Matchmaker {
     // during the awaits above. A cooldown written meanwhile refuses this join (GH-2703).
     const fresh = this.store.standing(e.att.h);
     if (fresh.cooldownUntil > now) { this.closeWith(e, 'cooldown', fresh.cooldownUntil); return; }
-    // GH-2892: 6 public matches a member and 6 an address a day (the object's own rows: no D1). A room that never started was given back.
+    // GH-2892: 6 public matches a member a day (the object's own rows: no D1). A room that never started was given back.
     if (this.overDaily(e.att, now)) { this.closeWith(e, 'daily', nextMidnight(now)); return; }
     if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
     // GH-2668 (Opus read): a row written during the awaits (a dodge by another socket, `dodge`) voids a wait either token restored
@@ -482,8 +482,8 @@ export class Matchmaker {
       this.requeueRest(pair, gone);
       return;
     }
-    // GH-2892: the day's limits again, at the mint: two entries of one address (or one member's second tab) can both have joined before either
-    // match was counted. The object's own rows, read synchronously: no statement. It holds because every mint runs inside the serialised settle chain (`this.chain`): another mint cannot write its row between this read and `putOffer`'s write, though this mint itself awaits the create between them.
+    // GH-2892: the day's limit again, at the mint: the member's count can have grown since this entry joined (a room recorded for the
+    // member meanwhile, from another socket). The object's own rows, read synchronously: no statement. It holds because every mint runs inside the serialised settle chain (`this.chain`): another mint cannot write its row between this read and `putOffer`'s write, though this mint itself awaits the create between them.
     const spent = pair.filter((p) => this.overDaily(p.att, now));
     if (spent.length > 0) {
       for (const p of spent) this.closeWith(p, 'daily', nextMidnight(now));
@@ -510,10 +510,10 @@ export class Matchmaker {
     for (const p of pair) if (!closed.includes(p)) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); }
   }
 
-  /** Whether this entry's member or address already has its public matches for today (`QUEUE_LIMITS.publicPerDay`, `publicPerNetDay`). */
+  /** Whether this entry's member already has its public matches for today (`QUEUE_LIMITS.publicPerDay`). The member only: no address key is
+   *  read or stored for it (the lead's ruling of 21 Dec; the per-address limit is a later slice). */
   private overDaily(a: Att, now: number): boolean {
-    const used = this.store.publicToday(a.h, [a.head.netKey, a.head.netPrev ?? a.head.netKey], dayOf(now));
-    return used.member >= QUEUE_LIMITS.publicPerDay || used.net >= QUEUE_LIMITS.publicPerNetDay;
+    return this.store.publicToday(a.h, dayOf(now)) >= QUEUE_LIMITS.publicPerDay;
   }
 
   private async makeAndTell(seats: [Entry, Entry], now: number, wake: Wake): Promise<void> {
@@ -555,7 +555,7 @@ export class Matchmaker {
     const told = this.nowFn();
     try {
       this.store.putOffer({ id: offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: told + QUEUE_LIMITS.busyMs, keepUntil: told + QUEUE_LIMITS.busyMs, pollAt: told + POLL_AFTER_MS, tries: 0, outcome: 0, absent: 0,
-        day: dayOf(now), n0: seats[0].att.head.netKey, n1: seats[1].att.head.netKey });
+        day: dayOf(now) });
     } catch (e) {
       console.error('matchmaker: the room could not be recorded, both refused', errorSummary(e));
       await this.giveBackAbandoned(now, wake);
@@ -617,7 +617,7 @@ export class Matchmaker {
     const poll = this.store.nextPollAt();
     if (poll !== null && (want === null || poll < want)) want = poll;
     if (this.store.dirty) { const t = now + SWEEP_EVERY_MS; if (want === null || t < want) want = t; }
-    // GH-2892: the day's public count is rows (a keyed hash of each address), kept for the UTC day and no longer: a sweep is wanted just
+    // GH-2892: the day's public count is rows (the members' keyed hashes, already on the room's row), kept for the UTC day and no longer: a sweep is wanted just
     // after midnight. Lazy, as the rest: a pending alarm no later than this is left alone, so a busy day writes it once.
     if (this.store.hasDay(dayOf(now))) { const t = nextMidnight(now); if (want === null || t < want) want = t; }
     if (want === null) return;

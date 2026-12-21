@@ -37,7 +37,8 @@ export async function netKeyOf(secret: string, ip: string | null, now: number): 
 
 /** The same key for YESTERDAY's salt (GH-2234 6b). `netKey` changes at 00:00 UTC, so two entries from one address either side of it would
  *  carry different keys; each entry carries both, and two entries share an address when any of their keys is equal. Held in the
- *  entry while it waits (at most 10 minutes); since GH-2892 the `netKey` of a minted room is also kept in the object's `offer` row for the rest of its UTC day (the daily address count, swept after it). No more than the Worker could already compute. */
+ *  entry while it waits (at most 10 minutes), never stored: no more than the Worker could already compute. GH-2892 keeps it that way (the lead's ruling
+ *  of 21 Dec: no stored row carries a `netKey`; `public-limits.test.ts` reads every table of the object's storage for one). */
 export async function netKeysOf(secret: string, ip: string | null, now: number): Promise<{ netKey: string; netPrev: string }> {
   const netKey = await netKeyOf(secret, ip, now);
   if (ip === null || ip === '') return { netKey, netPrev: netKey };   // a request with no address matches nothing but itself

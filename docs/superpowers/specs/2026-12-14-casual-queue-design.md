@@ -216,7 +216,7 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 | A no-show, a face-off leave, or a public room's start or end (object asks the room, §3.5) | 0 | one `/state` subrequest about 45 s after each mint (one retry if unreachable), and one when a `busy` member joins; no binding in the relay |
 
 **The object's own SQLite** holds the cooldown ladder (as built, GH-2723: one rung on the member's row, not a row per penalty), when each member last dodged an offer at `found` (GH-2763: `dodged_at`, on the same row), each member's and each `netKey`'s public matches today
-(4 rows a pairing; **as built, GH-2892: none of their own**: the count is the `offer` rows' `day`, `n0` and `n1` columns, kept for the UTC day and swept after it, and a refunded room drops out of it by its `outcome`), the started-match count for the newcomer pool, `busy` (a member in a live public room), the requeue nonces it
+(4 rows a pairing; **as built, GH-2892: none of their own, and per MEMBER only**: the count is the `offer` rows' `day` column with their member hashes, kept for the UTC day and swept after it, and a refunded room drops out of it by its `outcome`; the per-`netKey` count is dropped from this slice by the lead's ruling of 21 Dec 2026, and no stored row carries an address key), the started-match count for the newcomer pool, `busy` (a member in a live public room), the requeue nonces it
 has spent, and the daily public count. Rows are keyed by an HMAC of the member id under a key derived from `TICKET_SECRET`, never
 the raw id, and the object's daily alarm deletes what has expired: nonces after 10 minutes, cooldowns after an hour without a new
 one, daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer: it stops at 5 and is
@@ -239,6 +239,7 @@ Two BLOCKERS from the security review (section 11) change how the cap is charged
   `rate_day` (2 statements). Without this, a member who accepts and never arrives spends a place each time. With 5 fresh accounts
   on one address (`NEW_PER_IP` is 5) and the cooldown ladder running in parallel, that would empty the day in about half an hour.
 - **Per address as well as per member.** At most 6 public matches a day per `netKey` (the /64 for IPv6), not only per member.
+  **Not built in GH-2892** (the lead's ruling, 21 Dec 2026): slice 2 counts per member only, and no stored row may pair an address key with a member hash; the per-address limit is a later slice.
 - **Public mints fail CLOSED.** `admitRoom` admits a room when the count times out, the database is missing or it throws. That is
   right for a friend room a person asks for behind `ROOM_LIMIT`. It is wrong for an object that mints for a queue of up to 500:
   the moment D1 is over its Free write quota is the moment the bumps throw. So the object's own daily count is the hard ceiling,
@@ -407,7 +408,7 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | A report from a public match | the chat-safety design's report path (`category: "report"`), keyed on the member's public id; built in slice 4 | the lead or an admin can lock an IDENTITY out of the queue (§7, slice 4) |
 | Lock or deletion during a wait | re-checked at each mint (§3.3) | a locked member's entry is closed `closed{locked}` at the next wake |
 | Messages per entry, over its whole life | object | 40 (the protocol needs about 4); then the socket is closed |
-| Public matches per address a day | object (`netKey`) | 6 |
+| Public matches per address a day | object (`netKey`) | 6 (**not built in GH-2892**: a later slice, by the lead's ruling of 21 Dec 2026) |
 | Account age | game Worker | 24 hours (`closed{new}`) |
 
 **Not stored:** no address (only the daily keyed hash, in the entry for the wait and in the object's daily count), no continent,
