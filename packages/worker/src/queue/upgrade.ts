@@ -26,7 +26,7 @@ import { encodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { netKeysOf } from './keys';
 import type { ClosedReason, ServerMsg } from './protocol';
 import { withTimeout } from './timeout';
-import { publicCapOf } from './public-place';
+import { publicCapReached } from './public-place';
 import { DAY_MS, dayOf } from '../rate-day';
 import type { UpgradeInit } from '../do-types';
 import { errorSummary } from '../match/error-summary';
@@ -89,7 +89,7 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
       if (who.locked) return 'locked';
       // GH-2892: the day's public places are spent, so the object is never reached. AFTER the switch and the tester clause (a non-tester
       // learns nothing of the queue's day) and read in the eligibility statement, so it costs no statement.
-      if (who.publicToday >= publicCapOf(env)) return { cap: (dayOf(now) + 1) * DAY_MS };
+      if (publicCapReached(env, who.places)) return { cap: (dayOf(now) + 1) * DAY_MS };
       return {
         memberId: who.member.memberId, ...(await netKeysOf(TICKET_SECRET, req.headers.get('cf-connecting-ip'), now)),
         band: who.band, newcomer: who.newcomer, member: who.member, ...(lockKeys.length === 0 ? {} : { lockKeys }),

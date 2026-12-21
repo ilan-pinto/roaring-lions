@@ -15,7 +15,7 @@ beforeEach(() => { resetCasualCache(); vi.restoreAllMocks(); });
 const DAY = 86_400_000;
 const POLL = 45_000;
 const TODAY = Math.floor(T0 / DAY);
-const placesUsed = async (q: Queue, day = TODAY): Promise<number> => (await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all' AND day = ?1").bind(day).first<{ n: number }>())?.n ?? 0;
+const placesUsed = async (q: Queue, day = TODAY): Promise<number> => (await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'public' AND day = ?1").bind(day).first<{ n: number }>())?.n ?? 0;
 
 async function play(q: Queue, a: number, b: number, o: { netA?: string; netB?: string } = {}) {
   const A = await q.join(a, { ...(o.netA === undefined ? {} : { net: o.netA }) });
@@ -132,7 +132,7 @@ describe('a public room that ends before tick 0 gives its place back (design 3.4
     q.clock.t = T0 + 11 * 3_600_000 + 59 * 60_000;           // 23:59 UTC on the 20th
     const { body } = await play(q, 1, 2);
     expect(await placesUsed(q, TODAY)).toBe(1);
-    await q.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'all', ?1, 5)").bind(TODAY + 1).run();
+    await q.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'public', ?1, 5)").bind(TODAY + 1).run();
     q.rooms.setPublic(body!.code, { over: true, missing: [0, 1] });
     await q.advance(POLL + 61_000);                          // found over after midnight
     expect(q.clock.t).toBeGreaterThan((TODAY + 1) * DAY);
@@ -304,7 +304,7 @@ describe('the cap read, the charge and the refund name ONE row', () => {
     q.rooms.setPublic(body!.code, { over: true, missing: [0, 1] });
     await q.advance(POLL + 1);
     expect(await ask(), 'the refund frees the same place').toBe('admitted');
-    expect([PUBLIC_PLACE_SCOPE, PUBLIC_PLACE_KEY]).toEqual(['rooms', 'all']);   // GH-2879 (PR 2890) makes the key 'public': this literal is the one to change
+    expect([PUBLIC_PLACE_SCOPE, PUBLIC_PLACE_KEY]).toEqual(['rooms', 'public']);   // GH-2879 (PR 2890) makes the key 'public': this literal is the one to change
   });
 });
 
@@ -356,7 +356,7 @@ describe('a wake that mints AND gives places back stays inside 34 D1 statements 
     expect(w.meter.n, w.meter.log.join('\n')).toBe(25);      // 1 flag + 8 x (re-check + charge) + 8 refunds
     expect(w.meter.n).toBeLessThanOrEqual(34);
     expect(w.outside).toBeLessThanOrEqual(45);
-    expect((await w.raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n, '8 + 8 charged, 8 given back').toBe(8);
+    expect((await w.raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'public'").first<{ n: number }>())?.n, '8 + 8 charged, 8 given back').toBe(8);
   });
   it('the worst case: every create of the wake fails (3 statements a mint) and the checks still refund: at most 34 statements, at most 45 calls', async () => {
     const w = await wake(true);

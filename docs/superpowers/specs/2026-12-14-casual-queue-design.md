@@ -569,7 +569,7 @@ put back. Oracles take literals.
 
 | Check | Falsification |
 |---|---|
-| After the 30th public place of a day, the next `join` gets `closed{cap, until}` before the upgrade reaches the object | Off-by-one on the cap, or move the check into the object: red (the DO-request count rises) |
+| After the 22nd public place of a day (or the 30th open place, or the 37th room: GH-2879's Q3 split settles the "30th" this row was written with; **as built, GH-2892**), the next `join` gets `closed{cap, until}` before the upgrade reaches the object | Off-by-one on the cap, or move the check into the object: red (the DO-request count rises) |
 | A public room that ends `expired`, or with a no-show or a face-off leave, gives its place back; one that reaches tick 0 does not | Drop the refund on `expired`: red |
 | A public mint with D1 throwing or timing out is refused and both players requeued (fail closed) | Use `admitRoom`'s fail-open path: red |
 | Closing `flags.casual` drains the queue at the next wake with `closed{switch}`, and mints nothing more | Read the flag only at the upgrade: red |
