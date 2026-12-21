@@ -1,5 +1,6 @@
 // GH-2892 (casual queue design sections 3.4 and 6, slice 2): the public mint fails CLOSED, a room that never started gives its place back,
-// and a member has 6 public matches a day (no address limit: the lead's ruling of 21 Dec). The real object over a real SQLite storage and the real ACCOUNTS schema.
+// and a member has 6 public matches a day (counted in the object's rows, by member only: the lead's ruling of 21 Dec). GH-2910: an address has 6
+// a day too, counted in D1 in the public charge's own statement (the fold-in, ruled 21 Dec). The real object over a real SQLite storage and the real ACCOUNTS schema.
 // Oracles are literals; each check names its one-line mutation in the commit message.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cookieFor, fakeRooms, hangOn, lastOf, matchedOf, makeQueue, said, seedMember, T0, type Queue } from './test-kit';
@@ -77,7 +78,7 @@ describe('the public mint fails CLOSED (design 3.4)', () => {
     const rooms = fakeRooms();
     const env = { TICKET_SECRET: 's', ROOMS: rooms.ns } as unknown as Env;
     const q = await makeQueue();
-    const res = await mintRoom(env, T0, { offerId: 'a'.repeat(32), code: 'ABCDEF', map: 'beit_sahwan_outskirts', matchup: 'mirror', build: 'b', seats: [(await q.join(1)).ws && { memberId: 'member-1', publicId: 'P1', name: 'n', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } }, { memberId: 'member-2', publicId: 'P2', name: 'n', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } }] as never });
+    const res = await mintRoom(env, T0, { offerId: 'a'.repeat(32), code: 'ABCDEF', map: 'beit_sahwan_outskirts', matchup: 'mirror', build: 'b', nets: ['na', 'nb'], seats: [(await q.join(1)).ws && { memberId: 'member-1', publicId: 'P1', name: 'n', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } }, { memberId: 'member-2', publicId: 'P2', name: 'n', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } }] as never });
     expect(res).toEqual({ ok: false, why: 'count' });
     expect(rooms.requests).toHaveLength(0);
   });
@@ -219,12 +220,6 @@ describe('6 public matches a member a day (design 6; per member only, the lead\'
     await started(q, [1, 2, 3, 4, 5].map((i) => [1, 100 + i] as [number, number]));
     expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
   });
-  it('there is NO address limit in this slice: six members on one line play one match each, and a seventh member on that line is still queued', async () => {
-    const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
-    await started(q, [1, 2, 3, 4, 5, 6].map((i) => [i, 100 + i] as [number, number]), { net: (who) => (who < 100 ? 'one-line' : `net-${who}`) });
-    expect(q.rooms.requests).toHaveLength(6);
-    expect(lastOf((await q.join(7, { net: 'one-line' })).ws, 'queued')).toBeDefined();
-  });
   it('a new UTC day starts the count at 0: yesterday\'s six matches are not today\'s', async () => {
     const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
     await started(q, [1, 2, 3, 4, 5, 6].map((i) => [1, 100 + i] as [number, number]));
@@ -300,6 +295,108 @@ describe('6 public matches a member a day (design 6; per member only, the lead\'
     q.state.storage.alarmAt = null;
     await q.mm.alarm();
     expect(q.state.storage.dump().offer).toEqual([]);
+  });
+});
+
+describe('GH-2910: 6 public matches an address a day, counted in the public charge itself (the fold-in)', () => {
+  const env = { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999', ROOM_DAY_OPEN_CAP: '9999' };
+  const netCount = async (q: Queue, key: string, day = TODAY): Promise<number> => (await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'queue-ip' AND key = ?1 AND day = ?2").bind(key, day).first<{ n: number }>())?.n ?? 0;
+  /** Six started matches, each a different member on the line `one-line` against a member on a line of its own. */
+  async function sixOnOneLine(q: Queue, o: { start: boolean } = { start: true }) {
+    for (let i = 1; i <= 6; i++) {
+      const { body } = await play(q, i, 100 + i, { netA: 'one-line', netB: `own-line-${100 + i}` });
+      q.rooms.setPublic(body!.code, o.start ? { started: true, over: true } : { over: true, missing: [0, 1] });
+      await q.advance(POLL + 1);
+      q.clock.t += 20 * 60_000;
+    }
+  }
+  it('six members on one line play one match each; the seventh member on it is refused AT THE MINT: that seat closed{daily}, the other requeued, no room, nothing charged', async () => {
+    const q = await makeQueue({ env });
+    await sixOnOneLine(q);
+    expect(q.rooms.requests).toHaveLength(6);
+    expect(await netCount(q, 'one-line')).toBe(6);
+    expect(await placesUsed(q)).toBe(6);
+    const { A, B } = await play(q, 7, 200, { netA: 'one-line', netB: 'line-200' });
+    expect(q.rooms.requests, 'no 7th room is made').toHaveLength(6);
+    expect(lastOf(A.ws, 'closed')).toEqual({ t: 'closed', reason: 'daily', until: (TODAY + 1) * DAY });
+    expect(lastOf(B.ws, 'requeued'), 'the other player keeps the queue').toBeDefined();
+    expect(lastOf(B.ws, 'closed')).toBeUndefined();
+    expect(await netCount(q, 'one-line'), 'the refusal wrote nothing').toBe(6);
+    expect(await netCount(q, 'line-200')).toBe(0);
+    expect(await placesUsed(q)).toBe(6);
+  });
+  it('the over seat is found whichever seat it holds', async () => {
+    const q = await makeQueue({ env });
+    await sixOnOneLine(q);
+    const { A, B } = await play(q, 200, 7, { netA: 'line-200', netB: 'one-line' });
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('daily');
+    expect(lastOf(A.ws, 'requeued')).toBeDefined();
+  });
+  it('five on the line leave it a sixth', async () => {
+    const q = await makeQueue({ env });
+    await sixOnOneLine(q);
+    await q.db.prepare("UPDATE rate_day SET n = 5 WHERE scope = 'queue-ip' AND key = 'one-line'").run();
+    await play(q, 7, 200, { netA: 'one-line', netB: 'line-200' });
+    expect(q.rooms.requests).toHaveLength(7);
+    expect(await netCount(q, 'one-line')).toBe(6);
+  });
+  it('matches MADE, not started (the lead accepted it): six rooms that never started give their places back but NOT the address counts', async () => {
+    const q = await makeQueue({ env });
+    await sixOnOneLine(q, { start: false });
+    expect(await placesUsed(q), 'every place given back').toBe(0);
+    expect(await netCount(q, 'one-line'), 'the address keeps its six').toBe(6);
+    expect(await netCount(q, 'own-line-101')).toBe(1);
+    const { A } = await play(q, 7, 200, { netA: 'one-line', netB: 'line-200' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('daily');
+    expect(q.rooms.requests).toHaveLength(6);
+  });
+  it('a room that could not be made gives back all three rows in the same wake (the keys are still in memory there)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const q = await makeQueue({ env, rooms: fakeRooms({ badRequest: true }) });
+    const { A, B } = await play(q, 1, 2, { netA: 'line-1', netB: 'line-2' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('unavailable');
+    expect([await placesUsed(q), await netCount(q, 'line-1'), await netCount(q, 'line-2')]).toEqual([0, 0, 0]);
+  });
+  it("the midnight edge (disclosed): an entry that joined before 00:00 carries yesterday's key, so a mint after it counts under that key and does not see today's", async () => {
+    const q = await makeQueue({ env });
+    q.clock.t = (TODAY + 1) * DAY - 5_000;                                       // 23:59:55
+    const A = await q.join(1, { net: 'key-of-day-1' });
+    const B = await q.join(2, { net: 'line-2' });
+    q.clock.t = (TODAY + 1) * DAY + 5_000;                                       // 00:00:05 the next day, inside the 15 s to accept
+    await q.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('queue-ip', 'key-of-day-2', ?1, 6)").bind(TODAY + 1).run();   // the same address, today's key: at its limit
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(q.rooms.requests, 'made: the one extra match the edge allows that entry').toHaveLength(1);
+    expect(await netCount(q, 'key-of-day-1', TODAY + 1), "counted under yesterday's key, on today's row, which the door sums (upgrade.test.ts)").toBe(1);
+  });
+  it("no D1 row pairs an address key with a member: the address rows are (queue-ip, key, day, n) alone, and no row of rate_day names a member", async () => {
+    const q = await makeQueue({ env });
+    await sixOnOneLine(q);
+    const all = (await q.db.prepare('SELECT scope, key FROM rate_day').all<{ scope: string; key: string }>()).results;
+    const hashes = await Promise.all([1, 2, 3, 4, 5, 6, 101, 102].map((i) => memberHash(q.secret, `member-${i}`)));
+    for (const r of all) {
+      expect(['queue-ip', 'rooms'], JSON.stringify(r)).toContain(r.scope);
+      for (const h of hashes) expect(r.key.includes(h), JSON.stringify(r)).toBe(false);
+      for (const i of [1, 2, 101]) expect(r.key.includes(`member-${i}`), JSON.stringify(r)).toBe(false);
+    }
+    expect(all.filter((r) => r.scope === 'queue-ip').map((r) => r.key).sort()).toEqual(['one-line', 'own-line-101', 'own-line-102', 'own-line-103', 'own-line-104', 'own-line-105', 'own-line-106']);
+  });
+  it('the refused mint costs the charge and ONE read: 2 statements, no create, and the wake pins hold (below)', async () => {
+    const { openTestD1 } = await import('../test-d1');
+    const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
+    const { metered, newMeter } = await import('../test-d1-meter');
+    const raw = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+    const meter = newMeter();
+    const q = await makeQueue({ db: metered(raw, meter, { limit: 1_000_000 }), env });
+    await raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('queue-ip', 'full-line', ?1, 6)").bind(TODAY).run();
+    const A = await q.join(1, { net: 'full-line' });
+    const B = await q.join(2, { net: 'line-2' });
+    await q.send(A.ws, { t: 'accept' });
+    meter.n = 0; meter.log.length = 0;
+    await q.send(B.ws, { t: 'accept' });
+    expect(q.rooms.requests).toHaveLength(0);
+    expect(meter.log.filter((l) => /rate_day/.test(l)), meter.log.join('\n')).toHaveLength(2);
   });
 });
 
@@ -381,6 +478,43 @@ describe('a wake that mints AND gives places back stays inside 34 D1 statements 
     expect(w.creates).toBe(8);
     expect(w.states, 'the checks that did not fit wait for the next wake').toBe(6);
     expect(w.outside, 'the wake used its whole allowance').toBe(45);
+  });
+});
+
+describe('GH-2910: a wake whose every mint an address refuses stays inside 34 statements and 45 outside calls', () => {
+  it('8 mints refused by an address (charge + read each) and 8 refunds: 1 flag + 8 x 3 + 8 = 33 statements, no create', async () => {
+    const { openTestD1 } = await import('../test-d1');
+    const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
+    const { metered, newMeter } = await import('../test-d1-meter');
+    const raw = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+    const meter = newMeter();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const rooms = fakeRooms({});
+    const q = await makeQueue({ db: metered(raw, meter, { limit: 1_000_000 }), rooms, env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999', ROOM_DAY_OPEN_CAP: '9999' } });
+    const pairs: [FakeSocket, FakeSocket][] = [];
+    for (let i = 0; i < 16; i++) pairs.push([(await q.join(2 * i + 1, { net: `na${i}` })).ws, (await q.join(2 * i + 2, { net: `nb${i}` })).ws]);
+    const accept = (list: typeof pairs): void => { for (const [a, b] of list) for (const ws of [a, b]) { const x = ws.deserializeAttachment() as { offer: { accepted: boolean; deadline: number } }; x.offer.accepted = true; x.offer.deadline = T0 + 10 * 60_000; ws.serializeAttachment(x); } };
+    accept(pairs.slice(0, 8));
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();                                                         // wake 1: 8 rooms, their checks due in 45 s
+    expect(q.rooms.requests).toHaveLength(8);
+    for (const r of q.rooms.requests) q.rooms.setPublic(r.code, { over: true, missing: [0, 1] });
+    for (let i = 8; i < 16; i++) await raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('queue-ip', ?1, ?2, 6)").bind(`na${i}`, TODAY).run();
+    accept(pairs.slice(8));
+    q.clock.t += 45_001;
+    meter.n = 0; meter.log.length = 0;
+    const creates0 = rooms.createCalls();
+    const states0 = rooms.stateCalls.length;
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();                                                         // wake 2: 8 refunds and 8 refused mints
+    const creates = rooms.createCalls() - creates0;
+    const states = rooms.stateCalls.length - states0;
+    expect(creates).toBe(0);
+    expect(states).toBe(8);
+    expect(meter.n, meter.log.join('\n')).toBe(33);
+    expect(meter.n).toBeLessThanOrEqual(34);
+    expect(meter.n + creates + states).toBeLessThanOrEqual(45);
+    for (let i = 8; i < 16; i++) expect((pairs[i]![0].sent as string[]).some((m) => m.includes('"daily"')), `na${i}`).toBe(true);
   });
 });
 

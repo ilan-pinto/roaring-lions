@@ -12,7 +12,8 @@ const NAME_MAX = 40;
 
 export interface QueueHead {
   memberId: string;
-  /** The day's keyed hash of the address (the /64 for IPv6): never stored, held in the entry while it waits. */
+  /** The day's keyed hash of the address (the /64 for IPv6): held in the entry while it waits; the object never stores it. A public mint
+   *  counts it in D1's `rate_day` (`queue-ip`, GH-2910), alone, as every per-address day count is. */
   netKey: string;
   /** The same address's key for the day before (`keys.ts`, `netKeysOf`): the same-address rule compares both days (GH-2234). */
   netPrev?: string;

@@ -14,6 +14,8 @@ import type { D1Like } from '../d1';
 import { readEligibility } from './eligibility';
 import { seedMember } from './test-kit';
 
+const NO_NET = { netKey: 'nk-none', netPrev: 'nk-none' };
+
 async function memberWith(seed: (db: D1Like, id: string) => Promise<void>): Promise<{ db: D1Like; id: string }> {
   const db = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
   const id = await seedMember(db, 1);
@@ -22,7 +24,7 @@ async function memberWith(seed: (db: D1Like, id: string) => Promise<void>): Prom
 }
 const band = async (seed: (db: D1Like, id: string) => Promise<void>): Promise<number | undefined> => {
   const { db, id } = await memberWith(seed);
-  return (await readEligibility(db, id, [], 0))?.band;
+  return (await readEligibility(db, id, [], 0, NO_NET))?.band;
 };
 const brigadeState = (paid: string) => async (db: D1Like, id: string): Promise<void> => {
   await db.prepare(`INSERT INTO brigade_state (member_id, paid, campaign_paid, unlocks, upgrades, picks, legacy, updated_at) VALUES (?1, ?2, '{}', '[]', '{}', '{}', '{}', 1)`).bind(id, paid).run();
@@ -38,7 +40,7 @@ describe('GH-2762: a corrupt service record cannot break the queue\'s eligibilit
       // '' is the one bad column whose length is 0: the refusal must test for NULL, not for a truthy length.
       for (const paid of ['"dana"', '-5', '[6800]', '6800', 'dana: not json', '{"a": 1', '']) {
         const { db, id } = await memberWith(brigadeState(paid));
-        const err = await readEligibility(db, id, [], 0).then(() => null, (e: unknown) => e);
+        const err = await readEligibility(db, id, [], 0, NO_NET).then(() => null, (e: unknown) => e);
         expect(err, paid).toBeInstanceOf(BrigadeUnreadable);
       }
     } finally {
@@ -53,7 +55,7 @@ describe('GH-2762: a corrupt service record cannot break the queue\'s eligibilit
   it('with no brigade_state row, a stored campaign whose paid is a string, a number or an array reads as band 0 and never throws', async () => {
     for (const paid of ['"dana"', '-5', '6800', '[6800]', '[5000, 5000]', 'null', 'true']) {
       const { db, id } = await memberWith(campaignBrigade(`{"paid": ${paid}}`));
-      const r = await readEligibility(db, id, [], 0);
+      const r = await readEligibility(db, id, [], 0, NO_NET);
       expect(r?.band, paid).toBe(0);
       expect(r?.member.memberId, paid).toBe('member-1');
     }
@@ -69,5 +71,26 @@ describe('GH-2762: a corrupt service record cannot break the queue\'s eligibilit
     expect(await band(brigadeState('{"a": 6800}'))).toBe(3);
     expect(await band(campaignBrigade('{"paid": {"a": 6800}}'))).toBe(3);
     expect(await band(campaignBrigade('{"paid": {"a": 5000, "b": 5000}}'))).toBe(4);
+  });
+});
+
+describe("GH-2910: the address's public matches today ride in the same statement (net_n)", () => {
+  const T = 1_790_000_000_000;   // day 20717 (literal: 1_790_000_000_000 / 86_400_000, floored)
+  it('sums the queue-ip rows of BOTH day keys for today, and nothing else', async () => {
+    const { db, id } = await memberWith(async () => undefined);
+    const put = (scope: string, key: string, day: number, n: number) => db.prepare('INSERT INTO rate_day (scope, key, day, n) VALUES (?, ?, ?, ?)').bind(scope, key, day, n).run();
+    await put('queue-ip', 'key-today', 20717, 2);
+    await put('queue-ip', 'key-yesterday', 20717, 3);     // a room minted after 00:00 for an entry that joined before it
+    await put('queue-ip', 'key-today', 20716, 9);         // yesterday's day: not counted
+    await put('queue-ip', 'key-other', 20717, 9);         // another address
+    await put('rooms-ip', 'key-today', 20717, 9);         // a friend room's address count: another scope
+    await put('rooms', 'public', 20717, 4);
+    const r = await readEligibility(db, id, [], T, { netKey: 'key-today', netPrev: 'key-yesterday' });
+    expect(r?.netN).toBe(5);
+    expect(r?.places).toEqual({ publicN: 4, openN: 4, totalN: 4 });
+  });
+  it('no row is 0', async () => {
+    const { db, id } = await memberWith(async () => undefined);
+    expect((await readEligibility(db, id, [], T, { netKey: 'a', netPrev: 'b' }))?.netN).toBe(0);
   });
 });

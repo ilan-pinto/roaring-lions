@@ -191,6 +191,58 @@ describe("the day's public cap, read before the object (GH-2892)", () => {
   });
 });
 
+describe("GH-2910: an address's public matches today, read before the object in the same statement", () => {
+  const DAY = 86_400_000;
+  const TODAY = Math.floor(T0 / DAY);
+  const MIDNIGHT = Date.UTC(2026, 11, 21);   // T0 is 2026-12-20 12:00 UTC
+  // The address's two day keys, as the object receives them (read from the head the door forwards, not recomputed here).
+  async function keysOf(ip: string): Promise<{ netKey: string; netPrev: string }> {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    await w.ask({ cookie: await cookieFor(w.db, id, T0), 'cf-connecting-ip': ip });
+    const h = decodeHead(new Map(w.seen[0]?.headers).get(HEAD_HEADER) ?? '');
+    if (h === null) throw new Error('no head');
+    return { netKey: h.netKey, netPrev: h.netPrev ?? '' };
+  }
+  const go = async (rows: [string, number, number][], ip = '198.51.100.7') => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    for (const [key, day, n] of rows) await w.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('queue-ip', ?, ?, ?)").bind(key, day, n).run();
+    const res = await w.ask({ cookie: await cookieFor(w.db, id, T0), 'cf-connecting-ip': ip });
+    const body = res.headers.get('content-type')?.includes('json') === true ? ((await res.json()) as { refused: ClosedReason; until?: number }) : null;
+    return { w, body };
+  };
+  it('6 today: closed{daily} with the time the day resets, no object reached, and the same 3 statements as an admitted join', async () => {
+    const k = await keysOf('198.51.100.7');
+    const six = await go([[k.netKey, TODAY, 6]]);
+    expect(six.body).toMatchObject({ refused: 'daily', until: MIDNIGHT });
+    expect(six.w.seen).toHaveLength(0);
+    expect(six.w.meter.n).toBe(3);
+    const five = await go([[k.netKey, TODAY, 5]]);
+    expect(five.body).toBeNull();
+    expect(five.w.seen).toHaveLength(1);
+    expect(five.w.meter.n).toBe(3);
+  });
+  it("rooms minted today under yesterday's key (entries that joined before 00:00) count too: 3 + 3 is 6", async () => {
+    const k = await keysOf('198.51.100.7');
+    expect(k.netPrev).not.toBe(k.netKey);
+    expect((await go([[k.netKey, TODAY, 3], [k.netPrev, TODAY, 3]])).body).toMatchObject({ refused: 'daily' });
+    expect((await go([[k.netKey, TODAY, 3], [k.netPrev, TODAY, 2]])).body).toBeNull();
+  });
+  it("yesterday's count and another address's do not count", async () => {
+    const k = await keysOf('198.51.100.7');
+    const other = await keysOf('203.0.113.5');
+    expect((await go([[k.netKey, TODAY - 1, 6], [other.netKey, TODAY, 6]])).body).toBeNull();
+  });
+  it('an IPv6 address counts as its /64', async () => {
+    const k = await keysOf('2001:db8:0:1:aaaa:bbbb:cccc:dddd');
+    expect((await go([[k.netKey, TODAY, 6]], '2001:db8:0:1:1111:2222:3333:4444')).body).toMatchObject({ refused: 'daily' });
+    expect((await go([[k.netKey, TODAY, 6]], '2001:db8:0:2:1111:2222:3333:4444')).body).toBeNull();
+  });
+});
+
 describe('fail closed', () => {
   it('a D1 error refuses the join with closed{unavailable} and never reaches the object', async () => {
     const w = world();

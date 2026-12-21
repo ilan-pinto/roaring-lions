@@ -19,13 +19,16 @@
  * no lock read: `[]` matches nothing. The statement stays ONE, so the upgrade stays inside its seven.
  * GH-2892 (slice 2): the day's public places used (`public_n`, `open_n`, `total_n`: the public row, the open places and the day's total in `rate_day`, the three sums `ADMIT_SQL` admits on, named in `public-place.ts`) ride in the same statement (?4 scope, ?5 key, ?6 day, ?7 and ?8 the open and total keys as JSON), so the
  * upgrade can say `closed{cap, until}` before the object is reached and the statement is still ONE.
+ * GH-2910: the address's public matches today (`net_n`, the `queue-ip` rows of the entry's two day keys, ?9 scope, ?10 `netKey`, ?11 `netPrev`,
+ * summed over today: a room minted after 00:00 UTC for an entry that joined before it is counted under yesterday's key) ride in it too, so
+ * the upgrade says `closed{daily, until}` before the object is reached. Still ONE statement.
  */
 import type { D1Like } from '../d1';
 import { BrigadeUnreadable } from '../account/credit';
 import type { SeatMemberInfo } from '../account/seat-member';
 import { QUEUE_LIMITS } from './protocol';
 import { dayOf } from '../rate-day';
-import { OPEN_PLACE_KEYS, PUBLIC_PLACE_KEY, PUBLIC_PLACE_SCOPE, TOTAL_PLACE_KEYS, type PlacesToday } from './public-place';
+import { OPEN_PLACE_KEYS, PUBLIC_NET_SCOPE, PUBLIC_PLACE_KEY, PUBLIC_PLACE_SCOPE, TOTAL_PLACE_KEYS, type PlacesToday } from './public-place';
 
 /** A twin of `LADDER_CREDITS` in tools/src/backtest/playtest.ts (the whole ladder's pay, pinned there). The band is a soft
  *  preference, so a drift moves a tie-break and nothing else; the Worker cannot import tools. */
@@ -51,6 +54,7 @@ SELECT m.created_at AS created_at, m.public_id AS public_id, p.display_name AS d
        COALESCE((SELECT n FROM rate_day WHERE scope = ?4 AND key = ?5 AND day = ?6), 0) AS public_n,
        (SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?4 AND day = ?6 AND key IN (SELECT value FROM json_each(?7))) AS open_n,
        (SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?4 AND day = ?6 AND key IN (SELECT value FROM json_each(?8))) AS total_n,
+       (SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?9 AND day = ?6 AND key IN (?10, ?11)) AS net_n,
        rec.won AS won, rec.lost AS lost, rec.drawn AS drawn, pay.credits AS credits,
        (SELECT CASE WHEN json_valid(paid) AND json_type(paid) = 'object' THEN NULL ELSE length(paid) END FROM brigade_state WHERE member_id = ?1) AS paid_unreadable
 FROM member m LEFT JOIN profile p ON p.member_id = m.id, rec, pay
@@ -58,7 +62,7 @@ WHERE m.id = ?1`;
 
 interface Row {
   created_at: number; public_id: string; display_name: string | null; show_record: number | null;
-  tester: number; locked: number; public_n: number; open_n: number; total_n: number; won: number; lost: number; drawn: number; credits: number;
+  tester: number; locked: number; public_n: number; open_n: number; total_n: number; net_n: number; won: number; lost: number; drawn: number; credits: number;
   paid_unreadable: number | null;
 }
 
@@ -69,6 +73,8 @@ export interface Eligibility {
   locked: boolean;
   /** The day's places used (GH-2892): the upgrade asks `publicCapReached` of them. */
   places: PlacesToday;
+  /** The address's public matches today (GH-2910): the door refuses `daily` at `QUEUE_LIMITS.publicPerNetDay`. */
+  netN: number;
   band: number;
   newcomer: boolean;
   member: SeatMemberInfo;
@@ -79,8 +85,8 @@ export const bandOf = (credits: number): number => Math.max(0, Math.min(4, Math.
 
 /** The member's eligibility facts, or null when the member no longer exists. A failing read THROWS (the caller refuses the join),
  *  and so does an unreadable `brigade_state.paid` (a `BrigadeUnreadable`, GH-2715). */
-export async function readEligibility(db: D1Like, memberId: string, lockKeys: readonly string[], now: number): Promise<Eligibility | null> {
-  const r = await db.prepare(ELIGIBILITY_SQL).bind(memberId, JSON.stringify(lockKeys), now, PUBLIC_PLACE_SCOPE, PUBLIC_PLACE_KEY, dayOf(now), JSON.stringify(OPEN_PLACE_KEYS), JSON.stringify(TOTAL_PLACE_KEYS)).first<Row>();
+export async function readEligibility(db: D1Like, memberId: string, lockKeys: readonly string[], now: number, nets: { netKey: string; netPrev: string }): Promise<Eligibility | null> {
+  const r = await db.prepare(ELIGIBILITY_SQL).bind(memberId, JSON.stringify(lockKeys), now, PUBLIC_PLACE_SCOPE, PUBLIC_PLACE_KEY, dayOf(now), JSON.stringify(OPEN_PLACE_KEYS), JSON.stringify(TOTAL_PLACE_KEYS), PUBLIC_NET_SCOPE, nets.netKey, nets.netPrev).first<Row>();
   if (r === null) return null;
   if (r.paid_unreadable !== null) {
     console.error('brigade_state row does not read back', memberId, 'paid', 'shape', r.paid_unreadable);
@@ -92,6 +98,7 @@ export async function readEligibility(db: D1Like, memberId: string, lockKeys: re
     tester: r.tester === 1,
     locked: r.locked === 1,
     places: { publicN: r.public_n, openN: r.open_n, totalN: r.total_n },
+    netN: r.net_n,
     band: bandOf(r.credits),
     newcomer: games < QUEUE_LIMITS.newcomerStarted && r.won < QUEUE_LIMITS.newcomerWins,
     member: { memberId, publicId: r.public_id, name: r.display_name ?? '', showRecord: r.show_record === 1, record: { won: r.won, lost: r.lost, drawn: r.drawn } },

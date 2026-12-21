@@ -21,6 +21,10 @@
  * two simultaneous creates cannot both take the last place. The per-address count (`rooms-ip`) comes first, as before. The day
  * is the UTC day. Nothing but a count is stored: no code, no player, no address.
  *
+ * GH-2910: a PUBLIC mint also counts each seat's ADDRESS in the same statement (`PUBLIC_NET_ADMIT_SQL`, scope `queue-ip`, keyed by the
+ * entry's `netKey`, the day's keyed hash of the address, the /64 for IPv6): the public row and the two address rows are written together
+ * or not at all, so the address limit costs the wake no statement. An address row is a keyed hash and a number, never beside a member.
+ *
  * Fails OPEN for a friend room, as the record breaker does (a PUBLIC mint passes `failClosed` and is REFUSED instead, holding nothing, GH-2892): with no accounts database bound, a failing one, or one slower than the timeout, a
  * room is admitted holding nothing and the fault is logged. A count that THREW gives back the address it had taken; a count
  * that TIMED OUT may still land after the room was admitted, and those places are then never given back (an over-count, the
@@ -50,6 +54,8 @@ export const ROOM_OPEN_KEYS: readonly string[] = [ROOM_PUBLIC_KEY, ROOM_GUEST_KE
 export const ROOM_IP_SCOPE = 'rooms-ip';
 /** An address may make this many versus rooms a day (default), so one client cannot spend the whole day's budget. */
 export const ROOM_DAY_IP_CAP_DEFAULT = 10;
+/** GH-2910: a public match's per-address count (one row an address a day, the key the entry's `netKey`). */
+export const QUEUE_NET_SCOPE = 'queue-ip';
 /** The longest the count may take before the room is admitted anyway, ms. */
 export const ROOM_BUDGET_TIMEOUT_MS = 800;
 
@@ -112,6 +118,22 @@ export const ADMIT_SQL = `INSERT INTO rate_day (scope, key, day, n) SELECT ?1, ?
        ON CONFLICT (scope, key, day) DO UPDATE SET n = n + 1 WHERE rate_day.n < ?4 AND ${GUARD}
        RETURNING n`;
 
+/** GH-2910: a PUBLIC charge with both seats' address counts, ONE statement. The source is the public row and one `queue-ip` row a seat
+ *  (a `UNION`, so two equal keys are one row); the WHERE is ADMIT_SQL's guard for the public row (its own cap ?4, the day's total ?5,
+ *  the open places ?7) and each address under its cap (?11). SQLite computes an `INSERT ... SELECT` that reads its own target before it
+ *  writes a row, so the guard is read once, before any of the three is written: all of them are written, or none (pinned on SQLite by
+ *  room-budget.test.ts, "an address at its cap writes nothing"). ?8 the address scope, ?9 and ?10 the two seats' keys. */
+export const PUBLIC_NET_ADMIT_SQL = `INSERT INTO rate_day (scope, key, day, n)
+       SELECT s, k, ?3, 1 FROM (SELECT ?1 AS s, ?2 AS k UNION SELECT ?8, ?9 UNION SELECT ?8, ?10)
+       WHERE COALESCE((SELECT n FROM rate_day WHERE scope = ?1 AND key = ?2 AND day = ?3), 0) < ?4 AND ${GUARD}
+         AND COALESCE((SELECT MAX(n) FROM rate_day WHERE scope = ?8 AND day = ?3 AND key IN (?9, ?10)), 0) < ?11
+       ON CONFLICT (scope, key, day) DO UPDATE SET n = n + 1
+       RETURNING n`;
+/** GH-2910: the public place and both address counts given back, ONE statement (a row at 0 is left alone). */
+export const PUBLIC_NET_GIVE_BACK_SQL = 'UPDATE rate_day SET n = n - 1 WHERE day = ?3 AND n > 0 AND ((scope = ?1 AND key = ?2) OR (scope = ?4 AND key IN (?5, ?6)))';
+/** GH-2910: the two seats' address counts today, ONE read; a mint refused by `PUBLIC_NET_ADMIT_SQL` asks it which seat (if either) is over. */
+export const PUBLIC_NET_READ_SQL = 'SELECT key, n FROM rate_day WHERE scope = ?1 AND day = ?2 AND key IN (?3, ?4)';
+
 /** Seconds to the next 00:00 UTC, for `Retry-After`. */
 export const secondsToReset = (now: number): number => Math.max(1, Math.ceil(((dayOf(now) + 1) * DAY_MS - now) / 1000));
 
@@ -119,7 +141,12 @@ type BudgetEnv = Pick<Env, 'ACCOUNTS' | 'TICKET_SECRET' | 'STATS_PASSWORD'> & Ca
 
 /** What a counted room actually holds, so a failed create gives back exactly that and no more (GH-2457): `key` is the `rooms`
  *  row it bumped, `ip` the address key only when the address was bumped. A fail-open admission holds neither. */
-export interface RoomTicket { ip: string | null; key: string | null }
+export interface RoomTicket { ip: string | null; key: string | null;
+  /** GH-2910: the two seats' address keys a public charge counted with it (`PUBLIC_NET_ADMIT_SQL`), held in memory only. */
+  nets?: readonly [string, string] }
+
+/** GH-2910: a public mint's seats, by address: their day keys (`netKey`) and the limit an address has. */
+export interface PublicNets { keys: readonly [string, string]; cap: number }
 
 const NONE: RoomTicket = { ip: null, key: null };
 
@@ -129,7 +156,7 @@ const NONE: RoomTicket = { ip: null, key: null };
  * a refused room gives the address back and holds nothing. The whole thing gives up after `ROOM_BUDGET_TIMEOUT_MS` and admits
  * (a slow database never holds a create).
  */
-export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?: string, opts: { failClosed?: boolean } = {}): Promise<{ ok: boolean; ticket: RoomTicket; failed?: true }> {
+export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?: string, opts: { failClosed?: boolean; nets?: PublicNets } = {}): Promise<{ ok: boolean; ticket: RoomTicket; failed?: true }> {
   const db = env.ACCOUNTS;
   // GH-2892 (casual queue design 3.4): `failClosed` is a PUBLIC mint's. An object that mints for a queue of up to 500 must not read "the count
   // timed out" as "admit": the moment D1 is over its write quota is the moment the count throws. A missing database, a throw (the address's count
@@ -140,7 +167,14 @@ export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?
   if (db === undefined) return closed ? failing : { ok: true, ticket: NONE };
   const caps = roomCaps(env);
   const row = roomRow(kind, caps);
+  const nets = opts.nets;
+  // GH-2910: the address counts ride only on a public charge that fails closed; an empty key would be one shared count, so it is refused.
+  if (nets !== undefined && (kind !== 'public' || !closed || nets.keys.some((k) => k === ''))) return failing;
   const work = (async (): Promise<{ ok: boolean; ticket: RoomTicket; failed?: true }> => {
+    if (nets !== undefined) {
+      const got = await db.prepare(PUBLIC_NET_ADMIT_SQL).bind(ROOM_BUDGET_SCOPE, row.key, dayOf(now), row.own, caps.cap, 1, caps.openCap, QUEUE_NET_SCOPE, nets.keys[0], nets.keys[1], nets.cap).first<{ n: number }>();
+      return got !== null ? { ok: true, ticket: { ip: null, key: row.key, nets: nets.keys } } : { ok: false, ticket: NONE };
+    }
     let held: string | null = null;
     const secret = ipSecret(env);
     if (secret !== null && ip !== undefined && ip !== '') {
@@ -188,9 +222,19 @@ export async function refundRoom(env: Pick<Env, 'ACCOUNTS'>, t: RoomTicket, now:
   const db = env.ACCOUNTS;
   if (db === undefined) return;
   try {
-    if (t.key !== null) await giveBack(db, ROOM_BUDGET_SCOPE, t.key, now);
+    if (t.nets !== undefined && t.key !== null) await db.prepare(PUBLIC_NET_GIVE_BACK_SQL).bind(ROOM_BUDGET_SCOPE, t.key, dayOf(now), QUEUE_NET_SCOPE, t.nets[0], t.nets[1]).run();
+    else if (t.key !== null) await giveBack(db, ROOM_BUDGET_SCOPE, t.key, now);
     if (t.ip !== null) await giveBack(db, ROOM_IP_SCOPE, t.ip, now);
   } catch (e) {
     console.error('room budget: refund failed', errorSummary(e));
   }
+}
+
+/** GH-2910: which of a refused public mint's seats has its address at the day's limit, ONE read. Throws on a database error. */
+export async function netsOver(env: Pick<Env, 'ACCOUNTS'>, now: number, nets: PublicNets): Promise<[boolean, boolean]> {
+  const db = env.ACCOUNTS;
+  if (db === undefined) throw new Error('no accounts database');
+  const { results } = await db.prepare(PUBLIC_NET_READ_SQL).bind(QUEUE_NET_SCOPE, dayOf(now), nets.keys[0], nets.keys[1]).all<{ key: string; n: number }>();
+  const over = (k: string): boolean => results.some((r) => r.key === k && r.n >= nets.cap);
+  return [over(nets.keys[0]), over(nets.keys[1])];
 }

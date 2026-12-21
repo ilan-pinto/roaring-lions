@@ -8,10 +8,12 @@
  * reads the same three sums in the eligibility statement (`publicCapReached`), so it never admits a join the mint would certainly refuse.
  */
 import type { D1Like } from '../d1';
-import { ROOM_BUDGET_SCOPE, ROOM_OPEN_KEYS, ROOM_PUBLIC_KEY, ROOM_TOTAL_KEYS, roomCaps } from '../match/room-budget';
+import { QUEUE_NET_SCOPE, ROOM_BUDGET_SCOPE, ROOM_OPEN_KEYS, ROOM_PUBLIC_KEY, ROOM_TOTAL_KEYS, roomCaps } from '../match/room-budget';
 
 export const PUBLIC_PLACE_SCOPE = ROOM_BUDGET_SCOPE;
 export const PUBLIC_PLACE_KEY = ROOM_PUBLIC_KEY;
+/** GH-2910: an address's public matches today, one row a day key (the mint's charge writes it; the eligibility statement reads it). */
+export const PUBLIC_NET_SCOPE = QUEUE_NET_SCOPE;
 /** The rows the open places and the day's total are summed over (bound into the eligibility statement as JSON arrays). */
 export const OPEN_PLACE_KEYS: readonly string[] = ROOM_OPEN_KEYS;
 export const TOTAL_PLACE_KEYS: readonly string[] = ROOM_TOTAL_KEYS;

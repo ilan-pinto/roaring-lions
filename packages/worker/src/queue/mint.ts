@@ -9,6 +9,9 @@
  *     never starts (`public-place.ts`; the object's refund at the room's end). A PUBLIC mint FAILS CLOSED: `admitRoom`'s `failClosed`
  *     option makes a missing database, a throw and a timeout a REFUSAL (`why: 'count'`, which the object answers by requeuing both players),
  *     never `admitRoom`'s fail-open admission, which is right only for a friend room a person asked for. No room is made and nothing is held.
+ *     GH-2910: the same statement counts each seat's ADDRESS (`nets`, the entries' `netKey`, held in memory only) against
+ *     `QUEUE_LIMITS.publicPerNetDay`. A refusal then reads, in ONE more statement (the slot the creates would have used), which seat's
+ *     address is at its limit: that seat is `daily` and the other is requeued; neither over is the day's cap, as before.
  *  2. `mintCode()`, `mintInst()` and a random `offerId`; each seat's `player` is a FRESH random value, never the member id.
  *  3. POST `CREATE_PUBLIC_PATH` to the room's stub (`roomsOf`, so the `ROOMS_NEW` rollback moves public rooms too):
  *     201 made; 409 with the SAME `offerId` is this offer's room already made (a retry after a lost answer) and is success; any
@@ -18,7 +21,8 @@
  */
 import type { Env } from '../d1';
 import { mintCode } from '../match/code';
-import { admitRoom, refundRoom } from '../match/room-budget';
+import { admitRoom, netsOver, refundRoom, type PublicNets } from '../match/room-budget';
+import { QUEUE_LIMITS } from './protocol';
 import { roomsOf } from '../match/routes';
 import { mintInst, signTicket } from '../match/ticket';
 import type { SeatMemberInfo } from '../account/seat-member';
@@ -29,7 +33,8 @@ import type { Matchup } from '@lions/net';
 import { errorSummary } from '../match/error-summary';
 
 export const MINT_ATTEMPTS = 5;
-/** The most outside calls ONE mint can make: the member re-check (1, the caller's), the budget bump (1), `MINT_ATTEMPTS` creates, the refund (1). */
+/** The most outside calls ONE mint can make: the member re-check (1, the caller's), the budget bump (1), `MINT_ATTEMPTS` creates, the refund (1).
+ *  A refused bump makes no create: its one read of the address counts (GH-2910) fits in their slots. */
 export const MINT_CALLS = 1 + 1 + MINT_ATTEMPTS + 1;   // the refund's slot is also the late give-back's of a count that timed out (that path makes no create)
 /** A seat ticket's life, as `match/routes.ts` signs it. */
 export const TICKET_MS = 6 * 3600 * 1000;
@@ -42,24 +47,35 @@ export interface MintInput {
   matchup: Matchup;
   build: string;
   seats: [SeatMemberInfo, SeatMemberInfo];
+  /** GH-2910: the seats' day keys of their addresses (the entries' `netKey`), in seat order: counted with the place, never stored by the object. */
+  nets: readonly [string, string];
   /** Called before each outside call (the budget bump, each create, the refund): the wake's call count (GH-2234 N3). */
   onCall?: () => void;
 }
 
 export type MintResult =
   | { ok: true; code: string; inst: string; offerId: string; tickets: [string, string] }
-  | { ok: false; why: 'cap' | 'unavailable' | 'count' };
+  | { ok: false; why: 'cap' | 'unavailable' | 'count' }
+  /** GH-2910: refused because a seat's address has had its public matches today; `over` is by seat. */
+  | { ok: false; why: 'daily'; over: [boolean, boolean] };
 
 export async function mintRoom(env: Env, now: number, input: MintInput): Promise<MintResult> {
   const secret = env.TICKET_SECRET;
   const rooms = roomsOf(env);
   if (!secret || !rooms) return { ok: false, why: 'unavailable' };
   input.onCall?.();
-  const counted = await admitRoom(env, 'public', now, undefined, { failClosed: true });
+  const nets: PublicNets = { keys: input.nets, cap: QUEUE_LIMITS.publicPerNetDay };
+  const counted = await admitRoom(env, 'public', now, undefined, { failClosed: true, nets });
   // A count that timed out may still LAND, and `admitRoom` then gives that place back: one more outside call the wake would not see. Its slot is
   // reserved here (GH-2892 security review S1), so a wake's REAL calls stay within `WAKE_CALLS`.
   if (counted.failed === true) { input.onCall?.(); return { ok: false, why: 'count' }; }
-  if (!counted.ok) return { ok: false, why: 'cap' };
+  if (!counted.ok) {
+    // GH-2910: which seat, if either, is over its address's limit. A read that fails or times out is a count that could not be taken.
+    input.onCall?.();
+    let over: [boolean, boolean];
+    try { over = await withTimeout(netsOver(env, now, nets)); } catch (e) { console.error('queue: the address counts could not be read', errorSummary(e)); return { ok: false, why: 'count' }; }
+    return over[0] || over[1] ? { ok: false, why: 'daily', over } : { ok: false, why: 'cap' };
+  }
 
   const inst = mintInst();
   const offerId = input.offerId;
