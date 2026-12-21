@@ -15,6 +15,7 @@ import { coinsRoute } from './coins';
 import { creditsRoute } from './credits';
 import { casualRoute } from './casual';
 import { lockRoute } from './queue-lock';
+import { testerRoute } from './queue-tester';
 import { CASUAL_VALUES, casualMode, openHonoured } from '../queue/casual-mode';
 import { BrigadeUnreadable, readBrigade } from '../account/credit';
 import { seedPreview } from '../account/credit-migrate';
@@ -144,11 +145,13 @@ interface MemberRow {
   display_name: string;
   created_at: number;
   last_seen_day: number;
+  /** GH-2892: when the member joined the queue tester list, null for a non-tester (read here so the card costs no statement more). */
+  tester_at: number | null;
 }
 
 async function memberByPublicId(db: D1Like, publicId: string): Promise<MemberRow | null> {
   return db
-    .prepare('SELECT m.id AS id, m.public_id AS public_id, p.display_name AS display_name, m.created_at AS created_at, m.last_seen_day AS last_seen_day FROM member m JOIN profile p ON p.member_id = m.id WHERE m.public_id = ?1')
+    .prepare('SELECT m.id AS id, m.public_id AS public_id, p.display_name AS display_name, m.created_at AS created_at, m.last_seen_day AS last_seen_day, (SELECT t.added_at FROM queue_tester t WHERE t.member_id = m.id) AS tester_at FROM member m JOIN profile p ON p.member_id = m.id WHERE m.public_id = ?1')
     .bind(publicId)
     .first<MemberRow>();
 }
@@ -231,6 +234,7 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       coins: wallet === null ? null : { free: wallet.free, paid: wallet.paid, revision: wallet.revision, updatedAt: wallet.updated_at, lastChange: last === null ? null : { at: last.at, kind: last.kind, delta: last.free_delta } },
       credits,
       queueLock,
+      queueTester: { tester: m.tester_at !== null, addedAt: m.tester_at },   // GH-2892: from the table itself (tester changes are journalled in admin_action but the page's journal view lists coins and credits only)
     },
     viewer?.setCookie ?? null,
   );
@@ -329,13 +333,14 @@ export async function handleAdminApi(req: Request, env: Env, url: URL, now: numb
   if (rest === 'find') return find(req, env, url, now);
   if (rest === 'switch') return closeSwitch(req, env, now);
   if (rest === 'casual') return casualRoute(req, env, now);
-  const m = /^([^/]+)(\/journal|\/coins|\/credits|\/lock)?$/.exec(rest);
+  const m = /^([^/]+)(\/journal|\/coins|\/credits|\/lock|\/tester)?$/.exec(rest);
   if (m !== null) {
     const publicId = (m[1] ?? '').toUpperCase();
     if (!PUBLIC_ID.test(publicId)) return accountJson(400, { error: 'bad_request' });
     if (m[2] === '/coins') return coinsRoute(req, env, publicId, now);
     if (m[2] === '/credits') return creditsRoute(req, env, publicId, now);
     if (m[2] === '/lock') return lockRoute(req, env, publicId, now);
+    if (m[2] === '/tester') return testerRoute(req, env, publicId, now);
     return m[2] === undefined ? card(req, env, publicId, now) : journal(req, env, url, publicId, now);
   }
   return accountJson(404, { error: 'not_found' });

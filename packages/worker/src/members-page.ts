@@ -98,6 +98,36 @@ async function lockWrite(action){
   S.busy=false;paintLock();
 }
 
+function testerText(t){
+  if(!t)return '';
+  return t.tester?'On the queue tester list since '+stamp(t.addedAt)+' UTC. While the casual switch reads "testers", this member can queue.':'Not on the queue tester list. While the casual switch reads "testers", this member is told the queue is closed.';
+}
+function paintTester(){
+  const d=S.cur;
+  $('tester').hidden=d===null;
+  if(d===null)return;
+  const t=d.queueTester;
+  $('tester-state').textContent=testerText(t);
+  const reason=clean($('tester-why').value);
+  const okReason=S.admin&&S.open&&!S.busy&&[...reason].length>=REASON_MIN&&[...reason].length<=REASON_MAX;
+  $('tester-add').disabled=!(okReason&&t&&!t.tester);
+  $('tester-remove').disabled=!(okReason&&t&&t.tester);
+}
+async function testerWrite(action){
+  const d=S.cur;
+  if(S.busy||d===null)return;
+  const reason=clean($('tester-why').value);
+  if(!confirm((action==='add'?'Add ':'Remove ')+d.displayName+' ('+d.publicId+(action==='add'?') to':') from')+' the casual queue tester list?'))return;
+  S.busy=true;paintTester();
+  try{
+    const r=await post(d.publicId+'/tester',{action,reason});
+    d.queueTester={tester:r.tester,addedAt:r.tester?r.at:null};
+    $('tester-why').value='';
+    say(action==='add'?'Added to the queue tester list.':'Removed from the queue tester list.');
+  }catch(e){fail(e)}
+  S.busy=false;paintTester();
+}
+
 function paintSwitch(){
   paintCasual();
   const chip=$('sw-chip');
@@ -107,6 +137,7 @@ function paintSwitch(){
   $('sw-who').textContent=S.admin?('Signed in as admin '+S.me):'Read only: this browser is not signed in to the game as an admin.';
   $('me').disabled=S.me===null;
   paintLock();
+  paintTester();
   $('me').title=S.me===null?'Sign in to the game in this browser first':'The member signed in to the game in this browser';
   paintForm();
 }
@@ -312,12 +343,13 @@ async function openMember(publicId){
   say('');
   try{
     const d=await get(publicId);
-    S.cur={publicId:d.member.publicId,displayName:d.member.displayName,kinds:d.member.kinds,created:d.member.created,lastSeen:d.member.lastSeen,coins:d.coins,credits:d.credits,queueLock:d.queueLock};
+    S.cur={publicId:d.member.publicId,displayName:d.member.displayName,kinds:d.member.kinds,created:d.member.created,lastSeen:d.member.lastSeen,coins:d.coins,credits:d.credits,queueLock:d.queueLock,queueTester:d.queueTester};
     S.filter='all';S.next=null;S.rows=[];S.mark=null;S.cy='coins';
     for(const b of document.querySelectorAll('#filters button'))b.setAttribute('aria-pressed',String(b.dataset.filter==='all'));
     for(const tr of document.querySelectorAll('#results-body tr'))tr.setAttribute('aria-selected',String(tr.dataset.id===publicId));
     paintCard();
     paintLock();
+    paintTester();
     renderJournal();
     await loadJournal(true);
   }catch(e){fail(e)}
@@ -350,6 +382,9 @@ $('lock-days').addEventListener('input',paintLock);
 $('lock-why').addEventListener('input',paintLock);
 $('lock-go').addEventListener('click',()=>lockWrite('lock'));
 $('lock-lift').addEventListener('click',()=>lockWrite('unlock'));
+$('tester-why').addEventListener('input',paintTester);
+$('tester-add').addEventListener('click',()=>testerWrite('add'));
+$('tester-remove').addEventListener('click',()=>testerWrite('remove'));
 $('sw-close').addEventListener('click',async()=>{
   if(!confirm('Close admin writes for everyone? Only a wrangler command can open them again.'))return;
   try{await post('switch',{open:false});S.open=false;paintSwitch();say('Admin writes are closed.')}catch(e){fail(e)}
@@ -459,6 +494,14 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-w
 <label for="lock-why" class="lbl">Reason</label><input id="lock-why" type="text" maxlength="200" autocomplete="off" style="flex:1;min-width:240px">
 <button class="btn danger" id="lock-go" type="button" disabled>Lock identity</button><button class="btn" id="lock-lift" type="button" disabled>Lift lock</button></div>
 <p class="muted note">The lock covers every sign-in of this member (Google, Steam, passkeys) by a keyed hash, so deleting the account and signing in again does not undo it. 30 days for a first lock. Written to the journal with your Player ID.</p>
+</section>
+
+<section id="tester" hidden>
+<h2>Casual queue tester</h2>
+<p id="tester-state" class="muted"></p>
+<div class="controls"><label for="tester-why" class="lbl">Reason</label><input id="tester-why" type="text" maxlength="200" autocomplete="off" style="flex:1;min-width:240px">
+<button class="btn" id="tester-add" type="button" disabled>Add tester</button><button class="btn" id="tester-remove" type="button" disabled>Remove tester</button></div>
+<p class="muted note">Only the lead's testers can queue while the casual switch reads "testers". The list is kept when the switch is set to "open". Written to the journal with your Player ID.</p>
 </section>
 
 <h2>Change a balance</h2>
