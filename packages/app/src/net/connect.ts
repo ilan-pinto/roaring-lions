@@ -33,6 +33,7 @@ import { playerId } from './player-id';
 import { takeHanded } from './handoff';
 import { OfflineMatchGone, isOfflineCode, takeOffline } from './offline-slot';
 import type { SeatLabel } from './seat-label';
+import { reportTargetOf } from './report-target';
 import { forgetSeat, loadSeat, saveSeat } from './ticket-store';
 import { shippedContentDigest } from './content-digest';
 import { prepareRejoin, snapshotLink, type Prepared, type SnapshotLink } from './snapshot-link';
@@ -72,6 +73,10 @@ export interface Connected {
   /** GH-2719 (GH-1417 S4): the last lobby this seat waited in before the start said chat is closed (the operator's kill switch).
    *  Set on the stored-ticket path, which waits in its own lobby; a handed-over seat's inbox already heard the lobby's. */
   chatClosed?: true;
+  /** GH-2911: the other seat's member public id, present only when this seat is in a PUBLIC room (its stored seat says so, the casual
+   *  queue's) and that seat is a member (`reportTargetOf`). Absent everywhere else, and then no Report is offered. Set on the
+   *  handed-over path only: a reload of a running match is told no lobby, so it knows no labels (as its seat names show). */
+  reportTarget?: string;
 }
 
 /** Thrown for a URL that carries `seat` when this tab holds no ticket for
@@ -146,8 +151,12 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
         onEnded: (reason) => deps.note(`match ended: ${reason}`),
       });
       // The lobby stored the seat's ticket when it opened the room: the producer's link uses it.
-      const heldTicket = loadSeat(deps.session ?? null, joinCode)?.ticket;
-      return heldTicket === undefined ? handed : { ...handed, snapshots: linkFor(joinCode, heldTicket, deps) };
+      const held = loadSeat(deps.session ?? null, joinCode);
+      const heldTicket = held?.ticket;
+      // GH-2911: a public room's other seat, as the lobby's labels named it.
+      const target = reportTargetOf(held?.public === true, handed.seat, [handed.labels?.[0]?.publicId, handed.labels?.[1]?.publicId]);
+      const withTarget: Connected = target === null ? handed : { ...handed, reportTarget: target };
+      return heldTicket === undefined ? withTarget : { ...withTarget, snapshots: linkFor(joinCode, heldTicket, deps) };
     }
     const stored = loadSeat(deps.session ?? null, joinCode);
     if (stored !== null) {

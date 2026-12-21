@@ -25,6 +25,9 @@ export interface NetEndDeps {
   menu(): void;
   /** GH-2062: open the replay viewer on this match. Absent when the match was not recorded whole (a rejoin), and then no button is drawn. */
   replay?(): void;
+  /** GH-2911: Report the other player. Present only for a PUBLIC match (`net/report-target.ts`); absent, no button is drawn. The
+   *  caller opens the report dialog (`report-dialog.ts`) over this panel. */
+  report?(): void;
   /** The match's scoreboard as it stood when the result was decided
    *  (`net/scoreboard.ts`): the full table under the reason line. */
   score?: { readonly score: MatchScore; readonly names: ScoreNames };
@@ -102,6 +105,16 @@ export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, dep
   again.textContent = t('versus.end.again');
   again.addEventListener('click', () => deps.again());
   foot.start.append(menu);
+  if (deps.report !== undefined) {
+    const report = document.createElement('button');
+    report.type = 'button';
+    report.className = 'rl-btn';
+    report.dataset.act = 'report';
+    report.textContent = t('report.open');
+    const open = deps.report;
+    report.addEventListener('click', () => open());
+    foot.start.append(report);
+  }
   if (deps.replay !== undefined) {
     const replay = document.createElement('button');
     replay.type = 'button';

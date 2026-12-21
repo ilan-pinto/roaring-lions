@@ -860,7 +860,18 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
   - **Reads.** The upgrade reads the member's identity rows (1 statement, only with a pepper), then the eligibility statement carries the lock keys as a JSON array (`queue_lock` read inside it): 6 statements worst case, design 7. The entry's `lockKeys` ride
     in its socket attachment, never the object's SQLite; the mint re-check (`MINT_RECHECK_SQL`) is still one statement and reads the lock and, only while the switch reads `testers`, the allow-list.
   - **Reports.** `category: 'report'`, source `match`, `report: { reported_public_id, reason }`, no other id, empty context (`feedback-meta.ts`, `feedback.schema.json`, pinned by `feedback-meta.test.ts`). Own daily bucket of 60,
-    private on `/stats/feedback` (no issue link), reported id and note trimmed at 180 days. The app has no report control yet.
+    private on `/stats/feedback` (no issue link), reported id and note trimmed at 180 days.
+  - **The app's Report (GH-2911).** "Report player" in a PUBLIC match's pause menu and on its end panel (the chat-safety design's "pause and end
+    menus"), opening `ui/report-dialog.ts` (a `.rl-confirm`-family modal, `trackOpenDialog`, Escape closes): a reason from the server's list
+    and an optional note (2,000 code points). Public is the tab's stored seat (`ticket-store.ts`'s `public`, written only by the queue's
+    hand-over); the other seat's public id rides on `SeatLabel.publicId` through the lobby's hand-over; `net/report-target.ts`'s
+    `reportTargetOf` is the one predicate, and `Connected.reportTarget` is absent in a friend room, against the computer and in the campaign.
+    The body is `feedback/report.ts`'s alone (`FeedbackSession.report`, never `send`): no player, session or tester id, no commit, no context,
+    and `report.test.ts` pins the WHOLE meta. Same client and gate as feedback (`feedbackSends`), but sent with `credentials: 'omit'`, and a
+    report's 403 is a refusal and its 410 never calls `markClosed()` (`ClientDeps.report`), so a report cannot hide the feedback form. A
+    send outlives the dialog (the match's end closes it) and is aborted only by the screen's `req.signal`. `reportOfferOf` and
+    `pauseOffersReport` (same file as `reportTargetOf`) are `main.ts`'s gates. Known gap: a reload of a RUNNING public match is told no
+    lobby, so it knows no labels and offers no Report.
 
 - **Casual queue slice 2, the rest (GH-2892): tester admin, the cap at the door, the fail-closed mint, refunds, daily limits.** Spec: `2026-12-14-casual-queue-design.md`, sections 3.3, 3.4, 6, 7 item 5 B.
   - **Tester admin** (`admin/queue-tester.ts`, `POST /stats/api/members/:publicId/tester`, `{ action: 'add' | 'remove', reason }`): the coin route's three gates (`flags.admin` closed is 503
