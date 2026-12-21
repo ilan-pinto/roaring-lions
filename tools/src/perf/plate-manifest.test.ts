@@ -78,6 +78,13 @@ describe('plate manifest merge (GH-2876)', () => {
     expect(Object.keys(merged.plates.a).at(-1)).toBe('gpu');
   });
 
+  it('serialises as two-space JSON with a trailing newline, gpu last in each plate', () => {
+    const text = serialisePlateManifest(before);
+    expect(text.endsWith('}\n')).toBe(true);
+    expect(text).toContain(`\n  "camera": {\n    "zoom": 3.2,`);
+    expect(text).toContain(`"glb_sha256": "${'a'.repeat(64)}",\n      "gpu": "${M3}"\n    }`);
+  });
+
   it('refuses a fresh capture with no gpu of its own', () => {
     const bare = entry('b', 520, SWIFT);
     delete bare.gpu;
@@ -102,6 +109,7 @@ describe('plate manifest merge (GH-2876)', () => {
     it(`${rel}: every plate records its own gpu, and camera.gpu summarises them`, () => {
       const shipped = onDisk(rel);
       const gpus = new Set(Object.values(shipped.plates).map((e) => e.gpu));
+      expect(gpus.size).toBeGreaterThan(0);
       for (const g of gpus) expect(typeof g === 'string' && g.length > 0).toBe(true);
       expect(shipped.camera.gpu).toBe(gpus.size === 1 ? [...gpus][0] : MIXED_GPU);
     });

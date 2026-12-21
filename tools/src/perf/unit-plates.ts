@@ -525,7 +525,8 @@ async function runOrchestrator(): Promise<void> {
   }
   const manifest = mergePlateManifest(prior, fresh, { zoom, dpr: DPR });
   const plates = manifest.plates;
-  fs.writeFileSync(manifestPath, serialisePlateManifest(manifest));
+  // No capture and a manifest already on disk: nothing to write.
+  if (succeeded.length > 0 || prior === null) fs.writeFileSync(manifestPath, serialisePlateManifest(manifest));
   fs.rmSync(fragmentsDir, { recursive: true, force: true });
 
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);

@@ -54,6 +54,8 @@ export function mergePlateManifest(
   fresh: Record<string, PlateManifestEntry>,
   run: { zoom: number; dpr: number }
 ): PlateManifest {
+  // A prior manifest whose camera.gpu is already MIXED_GPU was written by this
+  // rule, so every entry in it carries its own gpu; no legacy string to copy.
   const legacyGpu = typeof prior?.camera?.gpu === 'string' && prior.camera.gpu !== MIXED_GPU ? prior.camera.gpu : undefined;
   const plates: Record<string, PlateManifestEntry> = {};
   for (const [id, e] of Object.entries(prior?.plates ?? {})) {
