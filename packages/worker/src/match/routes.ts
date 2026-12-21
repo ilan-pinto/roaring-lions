@@ -150,8 +150,10 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     const member = seated?.member ?? null;
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
     // GH-687 P0: after every check that can refuse the request, so a refused one counts nothing: a day's versus rooms are counted and the cap is a 503, before a code is minted or a Durable Object reached. A sandbox
-    // room is no contest and, as the limit above, is not counted. Every room a person makes is a friend room until a matchmaker mints public ones.
-    const counted = mode === 'versus' ? await admitRoom(env, 'friend', now, req.headers.get('cf-connecting-ip') ?? undefined) : null;
+    // room is no contest and, as the limit above, is not counted. Every room a person makes is a friend room; the queue mints the public ones.
+    // GH-2879: a member's friend room is refused by the day's total alone, never by the places guests and the queue share; the
+    // member is the cookie's (`seated`, above), never a field of this body.
+    const counted = mode === 'versus' ? await admitRoom(env, member === null ? 'guest' : 'member', now, req.headers.get('cf-connecting-ip') ?? undefined) : null;
     if (counted !== null && !counted.ok) return new Response('rooms are full for today', { status: 503, headers: { 'retry-after': String(secondsToReset(now)) } });
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       const c = mintCode();

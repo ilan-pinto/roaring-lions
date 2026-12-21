@@ -78,9 +78,14 @@ export interface Env {
    *  relay (`tools/src/net/local-relay.ts`), never in `wrangler.jsonc` and never as a secret: without it the
    *  route answers 404 and the Worker cannot be watched. */
   ARENA_WATCH?: string;
-  /** GH-687 P0: the most rooms a UTC day (friend rooms included; default 37, GH-2154), and the count past which a PUBLIC room is refused first (default 30). Whole numbers as text, like every `vars` value; a bad one is the default. */
+  /** GH-687 P0: the most rooms a UTC day, every room counted (default 37, GH-2154). GH-2879 (the casual queue design's Q3):
+   *  guests' friend rooms and public rooms share `ROOM_DAY_OPEN_CAP` of them (default 30), public at most `ROOM_DAY_PUBLIC_CAP`
+   *  (default 22) and guests at most `ROOM_DAY_GUEST_CAP` (default 8); a member's friend room is refused by the total alone.
+   *  Whole numbers as text, like every `vars` value; a bad one is the default. `match/room-budget.ts`. */
   ROOM_DAY_CAP?: string;
+  ROOM_DAY_OPEN_CAP?: string;
   ROOM_DAY_PUBLIC_CAP?: string;
+  ROOM_DAY_GUEST_CAP?: string;
   /** GH-687 P0: the most versus rooms one address makes a UTC day (default 10); the address is hashed with a daily key and never stored. */
   ROOM_DAY_IP_CAP?: string;
   /** GH-687 P0: the pepper of `pidOf` (the anonymous player id the server may keep). A secret of its own, never `TICKET_SECRET`. Unset: no pid is made. */

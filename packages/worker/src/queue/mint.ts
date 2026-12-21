@@ -2,9 +2,10 @@
  * GH-687 slice 1 (casual queue design sections 3.3 and 3.4): making ONE public room for two members who both accepted.
  *
  * Order, and why:
- *  1. ONE `rooms/all` bump through `admitRoom(env, 'public', now)`, with NO address argument: the per-address counter is a friend
- *     room's, and a queue's two players are not one address. A refusal is the day's cap.
- *     GH-2892 (slice 2): the bump is the CHARGE, taken at the start (one guarded statement) and given back when the room is never made or
+ *  1. ONE admission through `admitRoom(env, 'public', now)` (ONE guarded bump of the `rooms/public` row: its 22, the 30 open places and the day's 37 at once, GH-2879), with
+ *     NO address argument: the per-address counter is a friend room's, and a queue's two players are not one address. A refusal is
+ *     the day's cap.
+ *     GH-2892 (slice 2): that bump is the CHARGE, taken at the start (one guarded statement) and given back when the room is never made or
  *     never starts (`public-place.ts`; the object's refund at the room's end). A PUBLIC mint FAILS CLOSED: `admitRoom`'s `failClosed`
  *     option makes a missing database, a throw and a timeout a REFUSAL (`why: 'count'`, which the object answers by requeuing both players),
  *     never `admitRoom`'s fail-open admission, which is right only for a friend room a person asked for. No room is made and nothing is held.
