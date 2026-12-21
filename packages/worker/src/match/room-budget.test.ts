@@ -25,8 +25,11 @@ describe('the caps', () => {
     expect(roomCaps({ ROOM_DAY_CAP: '12', ROOM_DAY_OPEN_CAP: '9', ROOM_DAY_PUBLIC_CAP: '5', ROOM_DAY_GUEST_CAP: '3' })).toEqual({ cap: 12, openCap: 9, publicCap: 5, guestCap: 3, ipCap: 10 });
   });
   it('never let a sub-cap pass the cap it sits under', () => {
-    expect(roomCaps({ ROOM_DAY_CAP: '10', ROOM_DAY_PUBLIC_CAP: '30', ROOM_DAY_GUEST_CAP: '30' })).toEqual({ cap: 10, openCap: 10, publicCap: 10, guestCap: 10, ipCap: 10 });
-    expect(roomCaps({ ROOM_DAY_CAP: '4' })).toEqual({ cap: 4, openCap: 4, publicCap: 4, guestCap: 4, ipCap: 10 });
+    // The open places are at most 30/37 of the total (at least 1): floor(10 x 30 / 37) = 8, floor(4 x 30 / 37) = 3, 1 of 1.
+    expect(roomCaps({ ROOM_DAY_CAP: '10', ROOM_DAY_PUBLIC_CAP: '30', ROOM_DAY_GUEST_CAP: '30' })).toEqual({ cap: 10, openCap: 8, publicCap: 8, guestCap: 8, ipCap: 10 });
+    expect(roomCaps({ ROOM_DAY_CAP: '4' })).toEqual({ cap: 4, openCap: 3, publicCap: 3, guestCap: 3, ipCap: 10 });
+    expect(roomCaps({ ROOM_DAY_CAP: '1' })).toEqual({ cap: 1, openCap: 1, publicCap: 1, guestCap: 1, ipCap: 10 });
+    expect(roomCaps({ ROOM_DAY_CAP: '20', ROOM_DAY_OPEN_CAP: '30' }).openCap).toBe(16);
     expect(roomCaps({ ROOM_DAY_OPEN_CAP: '6' })).toEqual({ cap: 37, openCap: 6, publicCap: 6, guestCap: 6, ipCap: 10 });
   });
 });
@@ -196,8 +199,8 @@ describe('POST /api/match with the breaker', () => {
   const post = (body: unknown) => new Request(`${ORIGIN}/api/match`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9' }, body: JSON.stringify(body) });
   const versus = { player: 'p1', callsign: 'A', build: 'b1', mode: 'versus', map: 'tel_marum' };
 
-  it('with a cap of 2 the third versus room is a 503 with a Retry-After, and no Durable Object is asked for it', async () => {
-    const w = world('2');
+  it('with 2 places open to guests (a cap of 3, GH-2879) the third guest\'s versus room is a 503 with a Retry-After, and no Durable Object is asked for it', async () => {
+    const w = world('3');
     expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
     expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
     const res = await handleMatch(post(versus), w.env, NOW);

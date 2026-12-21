@@ -10,7 +10,8 @@
  *  - a GUEST's friend room and a PUBLIC room share the open places (`rooms/open` in the design: the sum of the two kinds'
  *    rows), 30 (`ROOM_DAY_OPEN_CAP`), with a sub-cap each: public 22
  *    (`ROOM_DAY_PUBLIC_CAP`, `rooms/public`) and guest 8 (`ROOM_DAY_GUEST_CAP`, `rooms/guest`), so three anonymous
- *    addresses cannot close the queue for the day, and guests and the queue together leave members at least 7 of the 37.
+ *    addresses cannot close the queue for the day, and guests and the queue together leave members at least 7 of the 37 (and
+ *    30/37 of any lowered total, `roomCaps`).
  * The per-address cap (`rooms-ip`, 10) applies to every friend room, a member's included.
  *
  * The counts are disjoint `rate_day` rows, one per kind (`rooms/public`, `rooms/guest`, `rooms/member`), so a room is ONE row:
@@ -21,7 +22,9 @@
  * is the UTC day. Nothing but a count is stored: no code, no player, no address.
  *
  * Fails OPEN, as the record breaker does: with no accounts database bound, a failing one, or one slower than the timeout, a
- * room is admitted (holding nothing: an address already counted is given back) and the fault is logged. A budget that took the
+ * room is admitted holding nothing and the fault is logged. A count that THREW gives back the address it had taken; a count
+ * that TIMED OUT may still land after the room was admitted, and those places are then never given back (an over-count, the
+ * safe direction). A budget that took the
  * game down with its own database would cost more than it saves.
  *
  * The caps are `vars`: a bad or missing value is the default, never zero, and no sub-cap is ever above the cap it sits under.
@@ -71,10 +74,13 @@ const wholeOr = (v: string | undefined, dflt: number): number => {
 type CapEnv = Pick<Env, 'ROOM_DAY_CAP' | 'ROOM_DAY_OPEN_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_GUEST_CAP' | 'ROOM_DAY_IP_CAP'>;
 export interface RoomCaps { cap: number; openCap: number; publicCap: number; guestCap: number; ipCap: number }
 
-/** The caps in force. The open places are never above the total, and neither sub-cap above the open places. */
+/** The caps in force. Neither sub-cap is above the open places, and the open places are never above 30/37 of the total (at
+ *  least 1), so members keep their share of a LOWERED total too: an emergency `ROOM_DAY_CAP` of 20 leaves 16 open places and
+ *  members 4, never 20 open and members none (the GH-2879 security read). */
 export function roomCaps(env: CapEnv): RoomCaps {
   const cap = wholeOr(env.ROOM_DAY_CAP, ROOM_DAY_CAP_DEFAULT);
-  const openCap = Math.min(wholeOr(env.ROOM_DAY_OPEN_CAP, ROOM_DAY_OPEN_CAP_DEFAULT), cap);
+  const openCeiling = Math.max(1, Math.floor((cap * ROOM_DAY_OPEN_CAP_DEFAULT) / ROOM_DAY_CAP_DEFAULT));
+  const openCap = Math.min(wholeOr(env.ROOM_DAY_OPEN_CAP, ROOM_DAY_OPEN_CAP_DEFAULT), openCeiling);
   return {
     cap,
     openCap,
@@ -91,7 +97,11 @@ export function roomRow(kind: RoomKind, caps: RoomCaps): { key: string; own: num
   return kind === 'public' ? { key: ROOM_PUBLIC_KEY, own: caps.publicCap, open: true } : { key: ROOM_GUEST_KEY, own: caps.guestCap, open: true };
 }
 
-const inList = (keys: readonly string[]): string => keys.map((k) => `'${k}'`).join(', ');
+/** The key lists are written into the SQL, so a key is a bare lower-case word or the module does not load. */
+const inList = (keys: readonly string[]): string => keys.map((k) => {
+  if (!/^[a-z]+$/.test(k)) throw new Error(`room budget: key ${JSON.stringify(k)} cannot be written into SQL`);
+  return `'${k}'`;
+}).join(', ');
 const sumOf = (keys: readonly string[]): string => `(SELECT COALESCE(SUM(n), 0) FROM rate_day WHERE scope = ?1 AND day = ?3 AND key IN (${inList(keys)}))`;
 /** Room left in the day's total and, for a guest's or a public room (?6 = 1), in the open places. */
 const GUARD = `${sumOf(ROOM_TOTAL_KEYS)} < ?5 AND (?6 = 0 OR ${sumOf(ROOM_OPEN_KEYS)} < ?7)`;

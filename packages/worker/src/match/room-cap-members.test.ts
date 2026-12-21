@@ -64,7 +64,7 @@ describe('the Q3 split at the default caps (GH-2879)', () => {
     expect(counts(d)).toEqual({ all: 35, open: 30, public: 22, guest: 8 });
   });
 
-  it('the open places bind when the sub-caps add up to more: a guest refused by `rooms/open` gives its own count back', async () => {
+  it('the open places bind when the sub-caps add up to more: a guest refused by them writes nothing', async () => {
     const d = db();
     const env = { ACCOUNTS: d, ROOM_DAY_OPEN_CAP: '5', ROOM_DAY_PUBLIC_CAP: '4', ROOM_DAY_GUEST_CAP: '4' };
     expect(await admitN(env, 'public', 4)).toEqual([true, true, true, true]);
@@ -78,6 +78,15 @@ describe('the Q3 split at the default caps (GH-2879)', () => {
     d.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'all', ?, 35)").run(Math.floor(NOW / 86_400_000));
     expect(await admitN({ ACCOUNTS: d }, 'member', 3)).toEqual([true, true, false]);
     expect((await admitRoom({ ACCOUNTS: d }, 'guest', NOW)).ok).toBe(false);
+  });
+
+  it('a lowered total keeps members their share: with ROOM_DAY_CAP 20 the queue and guests stop at 16, members take the last 4', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, ROOM_DAY_CAP: '20', ROOM_DAY_PUBLIC_CAP: '20', ROOM_DAY_GUEST_CAP: '20', ROOM_DAY_OPEN_CAP: '30' };
+    expect((await admitN(env, 'public', 20)).filter(Boolean)).toHaveLength(16);
+    expect((await admitRoom(env, 'guest', NOW)).ok).toBe(false);
+    expect(await admitN(env, 'member', 5)).toEqual([true, true, true, true, false]);
+    expect(counts(d)).toEqual({ all: 20, open: 16, public: 16, guest: 0 });
   });
 
   it('a member is still held to the per-address 10 a day', async () => {
@@ -125,7 +134,10 @@ describe('POST /api/match: the member is the cookie\'s (GH-2879)', () => {
   });
 
   it('the D1 budget of a create, metered: a guest refused at the total 3 statements, a member 5, far under 50', async () => {
-    // A guest refused by the total, the widest guest path: the address, the guarded bump (refused), the address given back.
+    // Measured here: a guest refused by the total (the address, the guarded bump refused, the address given back) and a member's
+    // create. Not metered, derived: a create that fails after admission adds 2 give-backs, a stale cookie 1 session read, and a
+    // session that slides on its first request a 2-statement batch, so the widest path (a sliding member whose create fails) is 9.
+    // Every path is under 10 of the 50.
     const d = db();
     const meter = newMeter();
     const w = await world(metered(d, meter));
