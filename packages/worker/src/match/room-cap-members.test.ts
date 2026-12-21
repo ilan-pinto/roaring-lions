@@ -128,6 +128,16 @@ describe('a guest\'s lower per-address cap (GH-2891)', () => {
     expect(counts(d)).toEqual({ all: 20, open: 3, public: 0, guest: 3 });
   });
 
+  it('GH-2901: a guest rotating IPv6 addresses inside one /64 is one address and takes 3; another /64 still gets in', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, TICKET_SECRET: 'secret' };
+    const ok: boolean[] = [];
+    for (let i = 1; i <= 5; i++) ok.push((await admitRoom(env, 'guest', NOW, `2001:db8:4:4::${i}`)).ok);
+    expect(ok).toEqual([true, true, true, false, false]);
+    expect((await admitRoom(env, 'guest', NOW, '2001:db8:4:5::1')).ok).toBe(true);
+    expect(counts(d)).toEqual({ all: 4, open: 4, public: 0, guest: 4 });
+  });
+
   it('the cap is a vars value: ROOM_DAY_GUEST_IP_CAP 5 lets one address take 5', async () => {
     const env = { ACCOUNTS: db(), TICKET_SECRET: 'secret', ROOM_DAY_GUEST_IP_CAP: '5' };
     expect(await admitFrom(env, 'guest', A, 6)).toEqual([true, true, true, true, true, false]);
@@ -168,7 +178,7 @@ describe('POST /api/match: the member is the cookie\'s (GH-2879)', () => {
     expect(w.created).toHaveLength(2);
   });
 
-  it('a guest refused at its per-address 3 (GH-2891) is one D1 statement, and asks no Durable Object', async () => {
+  it('a guest refused at its per-address 3 (GH-2891) is one D1 statement, and asks no Durable Object; an IPv6 /64 the same (GH-2901)', async () => {
     const d = db();
     const meter = newMeter();
     const w = await world(metered(d, meter));
@@ -179,6 +189,16 @@ describe('POST /api/match: the member is the cookie\'s (GH-2879)', () => {
     expect(meter.n).toBe(1);
     expect(meter.over).toBe(0);
     expect(w.created).toHaveLength(3);
+    // The same through an IPv6 /64, every create from a new address in it: the fourth costs the same one statement.
+    const d6 = db();
+    const meter6 = newMeter();
+    const w6 = await world(metered(d6, meter6));
+    Object.assign(w6.env, { ROOM_DAY_GUEST_CAP: '8' });
+    for (let i = 1; i <= 3; i++) expect((await handleMatch(post(versus, `2001:db8:6:6::${i}`), w6.env, NOW)).status).toBe(201);
+    Object.assign(meter6, newMeter());
+    expect((await handleMatch(post(versus, '2001:db8:6:6::4'), w6.env, NOW)).status).toBe(503);
+    expect(meter6.n).toBe(1);
+    expect(w6.created).toHaveLength(3);
     // A second address is not held by the first's three.
     expect((await handleMatch(post(versus, '203.0.113.2'), w.env, NOW)).status).toBe(201);
     expect(counts(d)).toEqual({ all: 4, open: 4, public: 0, guest: 4 });

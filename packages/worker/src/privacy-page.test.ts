@@ -15,6 +15,11 @@ describe('the privacy page', () => {
     }
   });
 
+  it('GH-2901: rate limiting says an IPv6 address is hashed on its network, so a reader knows every address in it counts as one', () => {
+    const html = renderPrivacy(fixtureValues);
+    expect(html).toContain("For an IPv6 address it is a hash of the address's network (its first half), so every address in that network counts as one.");
+  });
+
   it('A2-32 names_the_a2_data: the coin journal, the save slots, the device id and 30 days', () => {
     const html = renderPrivacy(fixtureValues);
     for (const m of ['coin journal', 'save slots', 'device id', '30 days']) expect(html, m).toContain(m);
@@ -78,7 +83,7 @@ describe('the privacy page', () => {
     for (const m of ['Google', 'do not ask Google for your email', "third-party access page", 'We hold no Google token', '"openid" scope only', 'SteamID', 'Sign-in through Steam is paused']) expect(html, m).toContain(m);
     const never = html.split('What is never stored')[1]?.split('</ul>')[0] ?? '';
     expect(never).toContain('Google email address, name and profile picture');
-    expect(PRIVACY_UPDATED).toBe('2026-11-16');
+    expect(PRIVACY_UPDATED).toBe('2026-12-21');
   });
 
   // GH-1680 C3 (HOLD FOR LEAD: copy): victories write the credit journal and a per-day count of the credits granted.

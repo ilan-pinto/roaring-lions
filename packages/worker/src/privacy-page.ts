@@ -12,7 +12,7 @@ export const PRIVACY_CONTACT: string | null = 'private request form';
 /** The lead's minimum age (an integer 13 to 18). `null` until the lead decides it. */
 export const PRIVACY_MIN_AGE: number | null = 16;
 /** The date this text last changed. Set at merge. */
-export const PRIVACY_UPDATED = '2026-11-16';
+export const PRIVACY_UPDATED = '2026-12-21';
 
 /** PAGE_CSP with its inline-script allowance removed: this page has no script, so it may run none. */
 export const PRIVACY_PAGE_CSP = PAGE_CSP.replace("script-src 'unsafe-inline'", "script-src 'none'");
@@ -101,7 +101,7 @@ h2 { font-size: 1.15rem; margin-top: 2rem; }
 <p>Sign-in through Steam is paused for now. If you already linked a Steam account, what is kept about it is listed above.</p>
 
 <h2>What rate limiting keeps</h2>
-<p>A daily keyed hash of the connecting address, which cannot be turned back into the address. It is deleted after two days.</p>
+<p>A daily keyed hash of the connecting address, which cannot be turned back into the address. For an IPv6 address it is a hash of the address's network (its first half), so every address in that network counts as one. It is deleted after two days.</p>
 
 <h2>What Cloudflare keeps</h2>
 <p>The game runs on Cloudflare. Its request logs record the address of each request. Google's return carries a one-time code and no identifier about you. A Steam return, when Steam sign-in is on, carries your SteamID. Cloudflare keeps the logs for its own log retention period.</p>
