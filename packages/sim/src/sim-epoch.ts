@@ -106,6 +106,10 @@
 // work with a tile inside a zone the mission's ROE flags (`protected_zone`), footprint works included, in every mission that offers works,
 // and names the anchor kind a seal would cut; neither adds state. The eight opted-in missions register three more structure types, so a
 // save made in one of them on an earlier epoch-10 build is refused as `world_mismatch`.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2449547802 } as const;
+// Epoch 10, fingerprint 2352496159: GH-73 B4 merges B0 (GH-66 S2: four structure types appended to data/structures.json, the concertina wire,
+// the earth berm, the rubble barricade and the Jersey barrier, after every shipped type so no type index moves; on its own B0 kept
+// epoch 9 and moved only the fingerprint, 3782599610 -> 3741799877). Epoch 10 is unshipped, no mission registers the four yet,
+// and no golden pin moved, so the epoch stays 10 and the fingerprint follows (2449547802 -> 2352496159).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2352496159 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

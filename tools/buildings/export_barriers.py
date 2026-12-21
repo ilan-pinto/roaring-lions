@@ -9,6 +9,13 @@ T-wall, the sandbag wall and the sandbag post, each a `per_tile` building pair
 Writes `art/meshes/buildings/<id>.glb` and `<id>_wreck.glb`, and the standing
 scene as `art/src/buildings/<id>.blend` (the mesh's `.blend` source).
 
+GH-66 S2 (GH-73 B0) added four more, by `_out(<id>)`: concertina_wire.glb and
+concertina_wire_wreck.glb, earth_berm.glb and earth_berm_wreck.glb,
+rubble_barricade.glb and rubble_barricade_wreck.glb, jersey_barrier.glb and
+jersey_barrier_wreck.glb, each with its `.blend`:
+
+    ... -- concertina_wire | earth_berm | rubble_barricade | jersey_barrier
+
 WHY CODE AND NOT MESHY (2026-10-15). Both Meshy routes failed their preview
 and their one re-roll on the checklist (`docs/ASSET_PROVENANCE.md`, "GH-66
 field works"): the T-wall came back as offset square blocks, then as a bench;
@@ -82,6 +89,12 @@ SRC_T_WALL = os.path.join(SRC_DIR, "t_wall.blend")
 SRC_SANDBAG_WALL = os.path.join(SRC_DIR, "sandbag_wall.blend")
 SRC_SANDBAG_POST = os.path.join(SRC_DIR, "sandbag_post.blend")
 
+
+def _out(bid):
+    """(idle GLB, wreck GLB, .blend source) for a barrier id."""
+    return (os.path.join(OUT_DIR, f"{bid}.glb"), os.path.join(OUT_DIR, f"{bid}_wreck.glb"),
+            os.path.join(SRC_DIR, f"{bid}.blend"))
+
 HALF = 1.5  # half a tile, metres
 CREDIT = ("Field works (GH-66): {name} -- built in Blender from code "
           "(tools/buildings/export_barriers.py, tools/buildings/kit.py), project original")
@@ -89,6 +102,10 @@ CREDIT = ("Field works (GH-66): {name} -- built in Blender from code "
 #: Triangle caps, set from the first export and kept a little above it: every
 #: one of these is instanced on every tile of an authored run.
 TRI_CAP = {"t_wall": 2500, "sandbag_wall": 9000, "sandbag_post": 12000}
+#: GH-66 S2 (GH-73 B0): the lead's approved numbers, (idle, wreck), barriers.md section 5. The
+#: Jersey barrier's 120 is the prop cap it was approved against (the prop is 101).
+TRI_CAP_S2 = {"concertina_wire": (1500, 600), "earth_berm": (400, 200),
+              "rubble_barricade": (1200, 400), "jersey_barrier": (120, 200)}
 
 # The bag every sandbag part is laid from (kit.sandbag's own default).
 BAG = (0.58, 0.34, 0.17)
@@ -492,10 +509,338 @@ def build_sandbag_post(state):
 # driver
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# GH-66 S2 / GH-73 B0: concertina wire, earth berm, rubble barricade, Jersey
+# barrier. Numbers are the lead's approved table (barriers.md section 5).
+# --------------------------------------------------------------------------
+
+def tube_path(name, pts, radius, role, sides=3, closed=False):
+    """A thin tube along a polyline: `sides` faces round, no end caps (wire
+    is seen only from outside at play zoom). The ring frame is the path's
+    own: a parallel-transport-free frame from the tangent and a fixed up,
+    good enough for a helix whose axis is never parallel to z."""
+    v, f = [], []
+    n = len(pts)
+    for i, p in enumerate(pts):
+        a = Vector(pts[min(i + 1, n - 1)]) - Vector(pts[max(i - 1, 0)])
+        t = a.normalized()
+        up = Vector((0.0, 0.0, 1.0)) if abs(t.z) < 0.9 else Vector((0.0, 1.0, 0.0))
+        u = t.cross(up).normalized()
+        w = t.cross(u).normalized()
+        for s in range(sides):
+            ang = 2 * math.pi * s / sides
+            q = Vector(p) + radius * (math.cos(ang) * u + math.sin(ang) * w)
+            v.append(tuple(q))
+    segs = n if closed else n - 1
+    for i in range(segs):
+        j = (i + 1) % n
+        for s in range(sides):
+            s1 = (s + 1) % sides
+            f.append((i * sides + s, i * sides + s1, j * sides + s1, j * sides + s))
+    return mesh_from(name, v, f, role)
+
+
+# Concertina: three coils, two on the ground and one on top (the triple
+# coil). A deployed coil is about 0.75 m across with loops some 0.3 m apart.
+# Ten whole turns a tile, so a coil leaves x = +1.5 at the phase it entered
+# x = -1.5 and a run joins without a step.
+WIRE_R = 0.37          # coil radius
+WIRE_TURNS = 10        # per 3 m tile
+WIRE_SEG = 8           # segments a turn: octagonal, a 0.75 m loop is ~11 px at zoom 1
+WIRE_TUBE = 0.022      # drawn wire radius: 10x the real 2.5 mm, or it is sub-pixel
+WIRE_COILS = ((-0.38, WIRE_R + WIRE_TUBE), (0.38, WIRE_R + WIRE_TUBE), (0.0, WIRE_R + WIRE_TUBE + 0.58))  # (y, axis z)
+
+
+def helix(x0, x1, cy, cz, r, turns, seg, phase=0.0, squash=1.0, spread=1.0):
+    pts = []
+    n = turns * seg
+    for i in range(n + 1):
+        t = i / n
+        a = phase + 2 * math.pi * turns * t
+        pts.append((x0 + (x1 - x0) * t, cy + r * spread * math.cos(a), cz + r * squash * math.sin(a)))
+    return pts
+
+
+def picket(name, x, y, h, lean=0.0):
+    """A steel U-picket: a thin angle post driven at the coil's foot."""
+    ob = kit.box(name, (0.04, 0.04, h), (x, y, h / 2.0), "metal")
+    if lean:
+        piv = Vector((x, y, 0.0))
+        transform(ob, Matrix.Translation(piv) @ Matrix.Rotation(math.radians(lean), 4, "Y") @ Matrix.Translation(-piv))
+    return ob
+
+
+def build_concertina_wire(state):
+    parts = []
+    if state == "idle":
+        for k, (cy, cz) in enumerate(WIRE_COILS):
+            pts = helix(-HALF + 0.025, HALF - 0.025, cy, cz, WIRE_R, WIRE_TURNS, WIRE_SEG, phase=0.7 * k)
+            parts.append(tube_path(f"wire_coil_{k}", pts, WIRE_TUBE, "wall"))
+        # Two pickets on the camera side, one on the far side, inside the coils.
+        parts.append(picket("wire_picket_0", -0.75, -0.38, 1.15))
+        parts.append(picket("wire_picket_1", 0.75, 0.38, 1.15))
+        return parts
+    # Cut, not blown: the coils sag flat and part at the cut; the top coil has
+    # slid down on the camera side. Two flattened halves, spread wider.
+    for k, cy in enumerate((-0.45, 0.35)):
+        for h, (x0, x1) in enumerate(((-HALF, -0.32), (0.28, HALF))):
+            pts = helix(x0, x1, cy, 0.17, WIRE_R, 4, 6, phase=0.4 * k + 1.3 * h, squash=0.38, spread=1.35)
+            parts.append(tube_path(f"wire_flat_{k}_{h}", pts, WIRE_TUBE, "wall"))
+    parts.append(picket("wire_picket_0", -0.75, -0.6, 1.15, lean=62.0))
+    return parts
+
+
+# Earth berm: pushed soil, a run about 1.0 m high on a 2.9 m base, inside its one blocked tile.
+# The lead's ruling on GH-2854 (20 Dec): GH-66's approved 1.6 m on this base gave 59 degree flanks and
+# read as a tent, so the berm is lowered to about 1.0 m on the SAME footprint (the drawn berm still
+# matches its blocked tile; the base is not widened). Flanks about 44 degrees mid-slope, 38 toe to crest.
+# Lumpy along the run so it does not read as a poured prism, but the profile
+# at x = +-1.5 is the same exact profile, so a run of berm joins flush.
+BERM_H = 1.0
+BERM_BASE = 1.45       # half base, inside the tile
+BERM_TOP = 0.30        # half crest
+BERM_SLICES = 12
+#: The profile across the run (y, z) from the camera side over the crest:
+#: a shallow toe, the slope, a rounded crest, and the same down the far side.
+BERM_PROFILE = [(-1.45, 0.0), (-1.18, 0.14), (-0.82, 0.50), (-0.46, 0.90), (-0.16, 1.00),
+                (0.14, 0.99), (0.44, 0.90), (0.82, 0.48), (1.20, 0.13), (1.45, 0.0)]
+
+
+def soil_sheet(name, profile, slices, lump, seed, x0=-HALF, x1=HALF, role="wall", toe=0.0):
+    """A ruled soil surface over `profile`, swept along x in `slices`, every
+    interior vertex lifted by a deterministic lump that is zero at both tile
+    ends and on the ground line; both end faces capped. `toe` > 0 also pushes
+    each interior ground-line vertex in or out across the run by up to `toe`
+    metres (still exact at both tile ends), so the foot of a spill is ragged
+    instead of a ruled line; 0 (the berm) leaves every vertex as it was."""
+    n = len(profile)
+    v, f = [], []
+    for i in range(slices + 1):
+        x = x0 + (x1 - x0) * i / slices
+        edge = 0.0 if i in (0, slices) else 1.0
+        for j, (y, z) in enumerate(profile):
+            on_ground = z <= 1e-6
+            # A slow swell along the run (zero at both tile ends) plus a small per-vertex jitter: per-vertex
+            # noise alone faceted the first cut into vertical stripes at zoom 2.5.
+            swell = math.sin(math.pi * i / slices) * math.sin(2 * math.pi * (i / slices) + 1.3 * seed)
+            d = 0.0 if on_ground else edge * lump * (0.8 * swell + 0.4 * (kit._jit(seed, i, j) - 0.5))
+            dy = (edge * toe * (kit._jit(seed, i, j, 9) - 0.35) * (1.0 if y > 0 else -1.0) if on_ground
+                  else edge * 0.3 * lump * (kit._jit(seed, i, j, 7) - 0.5))
+            v.append((x, y + dy, max(0.0, z + d)))
+    for i in range(slices):
+        for j in range(n - 1):
+            a, b = i * n + j, i * n + j + 1
+            f.append((a, a + n, b + n, b))
+    f.append(tuple(range(n - 1, -1, -1)))
+    f.append(tuple(range(slices * n, slices * n + n)))
+    ob = mesh_from(name, v, f, role)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    # Pushed soil has no edges: shade the slope faces smooth, keep the two end caps flat.
+    for poly in ob.data.polygons:
+        poly.use_smooth = len(poly.vertices) == 4
+    ob.data.update()
+    return ob
+
+
+def clod(name, at, size, seed, role="wall"):
+    """A rock or clod pushed up with the soil: a jittered box, tilted."""
+    ob = kit.box(name, size, (at[0], at[1], at[2] + size[2] / 2.0), role)
+    tilt_bag(ob, seed, 30.0)
+    return ob
+
+
+def build_earth_berm(state):
+    parts = []
+    if state == "idle":
+        parts.append(soil_sheet("berm_body", BERM_PROFILE, BERM_SLICES, 0.10, seed=5))
+        for i in range(6):
+            x = -1.2 + 2.4 * kit._jit(9, i, 1)
+            y = -1.25 + 0.55 * kit._jit(9, i, 2)          # stones the blade rolled to the camera-side toe
+            s = 0.14 + 0.16 * kit._jit(9, i, 3)
+            parts.append(clod(f"berm_stone_{i}", (x, y, 0.0), (s, s * 0.8, s * 0.6), seed=40 + i))  # `wall`: `roof` drew dust.5, sat 0.61
+        return parts
+    # A blade cut is a notch, not an explosion: the berm is pushed down to a
+    # low hump each side of a gap, the spoil fanned out on the far side.
+    low = [(y, z * 0.45) for y, z in BERM_PROFILE]   # a 0.45 m hump: at 1.0 m a third of it was lost in the grass
+    parts.append(soil_sheet("berm_left", low, 4, 0.10, seed=11, x0=-HALF, x1=-0.35))
+    parts.append(soil_sheet("berm_right", low, 4, 0.10, seed=12, x0=0.35, x1=HALF))
+    fan = [(-0.9, 0.0), (-0.3, 0.14), (0.4, 0.18), (1.0, 0.08), (1.45, 0.0)]
+    parts.append(soil_sheet("berm_spoil", fan, 2, 0.06, seed=13, x0=-0.7, x1=0.7))
+    return parts
+
+
+# Rubble barricade: what a street throws across itself -- broken concrete
+# slabs, blocks, a couple of drums, tyres and bent sheet, about 1.2 m high
+# on a 2 m depth. Every part sits inside the tile and the mass reaches both
+# tile ends so a run of it reads as one barricade.
+def slab_at(name, size, at, rx, ry, rz, role="wall"):
+    ob = kit.box(name, size, (0.0, 0.0, 0.0), role)
+    m = (Matrix.Translation(at) @ Matrix.Rotation(math.radians(rz), 4, "Z")
+         @ Matrix.Rotation(math.radians(ry), 4, "Y") @ Matrix.Rotation(math.radians(rx), 4, "X"))
+    transform(ob, m)
+    lo, _ = bounds([ob])
+    if lo.z < 0.0:
+        transform(ob, Matrix.Translation((0.0, 0.0, -lo.z)))
+    return ob
+
+
+def tyre(name, at, lying=True):
+    ob = torus(name, (0.0, 0.0, 0.0), 0.27, 0.10, role="metal", seg=12, ring=5)  # `metal`: as `glass` the facing gate read it as glazing
+    m = Matrix.Translation(at)
+    if lying:
+        m = m @ Matrix.Rotation(math.radians(90.0), 4, "X")
+    transform(ob, m)
+    lo, _ = bounds([ob])
+    transform(ob, Matrix.Translation((0.0, 0.0, -lo.z + (at[2] if not lying else 0.0) * 0)))
+    return ob
+
+
+#: (size, centre, rx, ry, rz): the big broken slabs, the barricade's spine. The two long ones
+#: lie end to end across the whole tile, leaning opposite ways, so a run reads as one pile and
+#: not as a row of separate heaps (the tech-artist and art-inspector reads of the first build).
+RUBBLE_SLABS = [
+    ((1.40, 0.22, 0.85), (-0.72, 0.08, 0.0), 26.0, -5.0, 3.0),
+    ((1.40, 0.20, 0.75), (0.72, -0.12, 0.0), -30.0, 7.0, -4.0),
+    ((0.95, 0.18, 0.60), (0.10, 0.40, 0.0), 48.0, 4.0, 14.0),
+    ((0.62, 0.40, 0.24), (-0.95, -0.48, 0.0), 0.0, 12.0, 20.0),
+    ((0.75, 0.42, 0.28), (0.98, 0.50, 0.0), 6.0, -10.0, -15.0),
+]
+
+#: Broken blocks straddling the tile ends (x near +-1.3), so the mass closes the join with the
+#: next tile of the run instead of leaving a gap between heaps.
+RUBBLE_END_FILL = [(-1.22, -0.30, 0.32), (-1.22, 0.35, 0.28), (1.22, 0.20, 0.32), (1.23, -0.42, 0.26),
+                   (-1.20, -0.80, 0.22), (1.20, 0.78, 0.22)]
+
+
+#: The bed of broken fill the slabs stand in (y, z, across the run): low, continuous and exact at
+#: both tile ends (`soil_sheet`), so a run is one pile with slabs breaking out of it rather than a
+#: row of separate heaps on bare ground. Flat-shaded: crushed concrete, not pushed soil. Its foot is
+#: ragged (`toe`) and its top lumpy, because a ruled pale strip read as a kerb with the slabs as dark
+#: teeth on it (the tech-artist's re-read of the first rebuild). It stays the karst wall tone: drawn
+#: in gunmetal.2 instead, the whole pile measured about 0.26 luma, under the barrier class's 0.294 floor.
+RUBBLE_BED = [(-1.02, 0.0), (-0.78, 0.12), (-0.42, 0.26), (0.0, 0.32), (0.40, 0.28), (0.78, 0.14), (1.05, 0.0)]
+
+
+def bed_height(y):
+    """The bed's height at `y` across the run, so a block sits ON the pile, half sunk, not inside it."""
+    for (y0, z0), (y1, z1) in zip(RUBBLE_BED, RUBBLE_BED[1:]):
+        if y0 <= y <= y1:
+            return z0 + (z1 - z0) * (y - y0) / (y1 - y0)
+    return 0.0
+
+
+def rubble_bed(name, seed):
+    ob = soil_sheet(name, RUBBLE_BED, 6, 0.18, seed=seed, toe=0.34)
+    for poly in ob.data.polygons:
+        poly.use_smooth = False
+    ob.data.update()
+    return ob
+
+
+def build_rubble_barricade(state):
+    parts = []
+    if state == "idle":
+        parts.append(rubble_bed("rb_bed", seed=21))
+        for k, (size, at, rx, ry, rz) in enumerate(RUBBLE_SLABS):
+            parts.append(slab_at(f"rb_slab_{k}", size, at, rx, ry, rz))
+        for i in range(18):                        # broken blocks filling the gaps, more on the camera side
+            x = -1.15 + 2.30 * kit._jit(3, i, 1)
+            y = -0.85 + 1.6 * kit._jit(3, i, 2) ** 1.4
+            s = 0.16 + 0.22 * kit._jit(3, i, 3)
+            parts.append(clod(f"rb_block_{i}", (x, y, 0.6 * bed_height(y)), (s, s * 0.75, s * 0.55), seed=70 + i))
+        for i, (x, y, s) in enumerate(RUBBLE_END_FILL):
+            parts.append(clod(f"rb_end_{i}", (x, y, 0.6 * bed_height(y)), (s, s * 0.8, s * 0.6), seed=150 + i))
+        # The tyre lies flat on the FAR side, half on the pile: standing on the camera side under a
+        # tilted slab it read as a wheel, and the heap as a towed machine.
+        parts.append(tyre("rb_tyre_0", (0.35, 0.78, 0.0)))
+        # Bent galvanised sheet, low on the far side: `metal` (gunmetal), not `rust` -- the rust role
+        # draws terracotta.1 and put the most saturated patch in the frame on every tile.
+        parts.append(slab_at("rb_sheet", (1.1, 0.02, 0.7), (-0.35, 0.70, 0.0), 34.0, 0.0, -12.0, role="metal"))
+        for r in range(6):                         # rebar out of the broken slab ends
+            x = -1.15 + 2.3 * kit._jit(5, r, 1)
+            parts.append(slab_at(f"rb_rebar_{r}", (0.02, 0.02, 0.45 + 0.3 * kit._jit(5, r, 2)),
+                                 (x, -0.1 + 0.3 * kit._jit(5, r, 3), 0.55),
+                                 -40.0 + 80.0 * kit._jit(5, r, 4), 30.0 * kit._jit(5, r, 5), 0.0, role="rust"))
+        return parts
+    # Scattered: the spine knocked flat and the blocks thrown wide.
+    for k, (size, at, rx, ry, rz) in enumerate(RUBBLE_SLABS[:3]):
+        parts.append(slab_at(f"rb_slab_{k}", size, (at[0], at[1] - 0.2, 0.0), 80.0 + 4 * k, ry, rz + 10.0))
+    for i in range(12):
+        x = -1.4 + 2.8 * kit._jit(13, i, 1)
+        y = -1.35 + 2.7 * kit._jit(13, i, 2)
+        s = 0.14 + 0.18 * kit._jit(13, i, 3)
+        parts.append(clod(f"rb_block_{i}", (x, y, 0.0), (s, s * 0.75, s * 0.5), seed=90 + i))
+    drum = kit.cylinder("rb_drum_0", 0.29, 0.88, (0.0, 0.0, 0.0), "metal", segments=10)
+    transform(drum, Matrix.Translation((0.6, -0.95, 0.29)) @ Matrix.Rotation(math.radians(90.0), 4, "Y")
+              @ Matrix.Rotation(math.radians(30.0), 4, "Z") @ Matrix.Translation((0.0, 0.0, -0.44)))
+    parts.append(drum)
+    return parts
+
+
+# Jersey barrier: the New Jersey profile (sourced shape, est. figures:
+# 0.81 m high, 0.61 m base, 0.15 m top, a 75 mm vertical reveal, a 55 deg
+# lower face to 0.33 m, then a near-vertical face). Two 1.47 m precast
+# sections a tile with a 30 mm joint, like the T-wall, so a run reads as
+# blocks laid end to end. No lifting loops: a 12 mm bar is invisible at play zoom and
+# would cost more triangles than the whole section.
+JB_H = 0.81
+JB_PROFILE = [(-0.305, 0.0), (-0.305, 0.075), (-0.155, 0.33), (-0.075, JB_H),
+              (0.075, JB_H), (0.155, 0.33), (0.305, 0.075), (0.305, 0.0)]
+JB_SECTION = 1.47
+
+
+def jb_section(name, cx, top=None):
+    prof = JB_PROFILE if top is None else [(y, min(z, top)) for y, z in JB_PROFILE]
+    return extrude_profile(name, prof, cx - JB_SECTION / 2.0, cx + JB_SECTION / 2.0, "wall")
+
+
+def build_jersey_barrier(state):
+    parts = []
+    if state == "idle":
+        for k, cx in enumerate(X_CENTRES):
+            parts.append(jb_section(f"jb_section_{k}", cx))
+            # a forklift slot at the foot of each face, drawn as a dark recess
+            for side in (-1.0, 1.0):
+                parts.append(quad(f"jb_slot_{k}_{int(side)}",
+                                  [(cx - 0.25, side * 0.3062, 0.0), (cx + 0.25, side * 0.3062, 0.0),
+                                   (cx + 0.25, side * 0.3062, 0.07), (cx - 0.25, side * 0.3062, 0.07)][::int(-side)],
+                                  "glass"))
+        return parts
+    # Hit: one section shoved askew and cracked, the other broken in two with
+    # its upper half rolled off toward the camera.
+    left = jb_section("jb_section_0", X_CENTRES[0])
+    piv = Vector((X_CENTRES[0], 0.0, 0.0))
+    transform(left, Matrix.Translation((0.05, -0.35, 0.0)) @ Matrix.Translation(piv)
+              @ Matrix.Rotation(math.radians(14.0), 4, "Z") @ Matrix.Translation(-piv))
+    parts.append(left)
+    stub = jb_section("jb_stub_1", X_CENTRES[1], top=0.33)
+    parts.append(stub)
+    top = extrude_profile("jb_top_1", [(-0.155, 0.33), (-0.075, JB_H), (0.075, JB_H), (0.155, 0.33)],
+                          X_CENTRES[1] - 0.6, X_CENTRES[1] + 0.6, "wall")
+    lie = (Matrix.Translation((0.0, -0.55, 0.16)) @ Matrix.Rotation(math.radians(95.0), 4, "X")
+           @ Matrix.Translation((0.0, 0.0, -0.33)))
+    yaw = Matrix.Translation((X_CENTRES[1], 0.0, 0.0)) @ Matrix.Rotation(math.radians(-9.0), 4, "Z") @ Matrix.Translation((-X_CENTRES[1], 0.0, 0.0))
+    transform(top, yaw @ lie)
+    parts.append(top)
+    for r in range(5):
+        sz = 0.06 + 0.08 * kit._jit(r, 41)
+        parts.append(kit.box(f"jb_chip_{r}", (sz, sz * 0.8, sz * 0.6),
+                             (0.15 + 1.2 * kit._jit(r, 42), -0.25 - 0.8 * kit._jit(r, 43), sz * 0.3), "wall"))
+    return parts
+
+
 BUILDERS = {
     "t_wall": ("T-wall segment", build_t_wall, OUT_T_WALL, OUT_T_WALL_WRECK, SRC_T_WALL),
     "sandbag_wall": ("Sandbag wall segment", build_sandbag_wall, OUT_SANDBAG_WALL, OUT_SANDBAG_WALL_WRECK, SRC_SANDBAG_WALL),
     "sandbag_post": ("Sandbag post", build_sandbag_post, OUT_SANDBAG_POST, OUT_SANDBAG_POST_WRECK, SRC_SANDBAG_POST),
+    "concertina_wire": ("Concertina wire segment", build_concertina_wire, *_out("concertina_wire")),
+    "earth_berm": ("Earth berm segment", build_earth_berm, *_out("earth_berm")),
+    "rubble_barricade": ("Rubble barricade segment", build_rubble_barricade, *_out("rubble_barricade")),
+    "jersey_barrier": ("Jersey barrier segment", build_jersey_barrier, *_out("jersey_barrier")),
 }
 
 
@@ -540,8 +885,9 @@ def export_state(bid, state):
     for o in merged.values():
         o.data.materials.clear()
     t = tris(merged.values())
-    if t > TRI_CAP[bid]:
-        raise SystemExit(f"[{bid} {state}] {t} triangles over the cap {TRI_CAP[bid]}")
+    cap = TRI_CAP[bid] if bid in TRI_CAP else TRI_CAP_S2[bid][0 if state == "idle" else 1]
+    if t > cap:
+        raise SystemExit(f"[{bid} {state}] {t} triangles over the cap {cap}")
     if state == "idle":
         kit.save(src)
     path = out_idle if state == "idle" else out_wreck

@@ -125,7 +125,7 @@ export const RULES: readonly Rule[] = [
   { id: 'meshy-fence', match: /^art\/meshes\/buildings\/fence(_wreck)?\.glb$/, kind: 'generator', source: 'tools/buildings/export_meshy_fence.py', evidence: 'export_meshy_fence.py OUT_IDLE / OUT_WRECK' },
   { id: 'meshy-hall', match: /^art\/meshes\/buildings\/hall(_wreck)?\.glb$/, kind: 'generator', source: 'tools/buildings/export_meshy_hall.py', evidence: 'export_meshy_hall.py OUT_IDLE / OUT_WRECK' },
   { id: 'gate-wrecks', match: /^art\/meshes\/buildings\/(compound_gate|compound_gate_ns)_wreck\.glb$/, kind: 'generator', source: 'tools/buildings/export_gate.py', evidence: 'export_gate.py OUT_GATE_WRECK / OUT_GATE_NS_WRECK (the standing gates fall to the stem .blend the same script saves)' },
-  { id: 'barrier-wrecks', match: /^art\/meshes\/buildings\/(sandbag_post|sandbag_wall|t_wall)_wreck\.glb$/, kind: 'generator', source: 'tools/buildings/export_barriers.py', evidence: 'export_barriers.py OUT_*_WRECK (the standing barriers fall to the stem .blend the same script saves)' },
+  { id: 'barrier-wrecks', match: /^art\/meshes\/buildings\/(sandbag_post|sandbag_wall|t_wall|concertina_wire|earth_berm|rubble_barricade|jersey_barrier)_wreck\.glb$/, kind: 'generator', source: 'tools/buildings/export_barriers.py', evidence: 'export_barriers.py OUT_*_WRECK (the standing barriers fall to the stem .blend the same script saves)' },
   {
     id: 'field-works',
     match: /^art\/meshes\/buildings\/(kdf_(aid_post|intel_centre|medic_station|outpost|workshop)(_construction|_wreck)?|kdf_forward_camp_(construction|wreck)|militia_(field_clinic|firing_position|observation_post|weapons_workshop)(_wreck)?)\.glb$/,

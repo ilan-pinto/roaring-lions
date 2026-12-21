@@ -1256,14 +1256,14 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   for a type that names none, so the line a shipped type runs is the line it ran. A class at 0 still LETS a unit pick the
   structure as a target (the two `STRUCT_DAMAGE[w.cls] === 0` filters read the table, not the type): wasted fire, not a bug,
   and left for the slice that gives a barrier something to be shot at.
-- **The Jersey barrier is STAGED, not in the catalogue.** Its type (`jersey_barrier`, symbol `j`: `blocks: wheeled`, 300 hp a
-  tile, `low_profile`, `standing_cover` 2, `resist` small_arms 0 and hmg 0.2) is `docs/design/barriers-staged/jersey_barrier.json`,
-  held by `tools/src/barrier_staged.test.ts`. A structure type needs, in the same commit, its `buildings/` GLB and wreck (the
-  lead approved a wreck of at most 200 triangles; the prop GLB, `props/jersey_barrier.glb`, 101 triangles, is the only art
-  now) with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English name:
-  `mesh_roster`, `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them (found
-  by adding it). Blender is not on every machine; it moves into `data/structures.json` with its art (the pattern of
-  `docs/campaign/special_units/`). Until then NO shipped type is wheeled, so the sim path is exercised by tests that author their
+- **Four barrier types ship (GH-66 S2, GH-73 B0, 20 Dec).** `concertina_wire` (`x`, `blocks: all`, 40 hp, standing cover 0:
+  the lead's Q1, a cheap wall until the foot cost lands), `earth_berm` (`B`, wheeled, 800 hp), `rubble_barricade` (`u`,
+  wheeled, 250 hp) and `jersey_barrier` (`j`, wheeled, 300 hp; it was staged in `docs/design/barriers-staged/` until its art
+  came). `tools/src/barrier_types.test.ts` pins them. Adding a structure type needs, in the same commit, its `buildings/` GLB
+  and wreck with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English
+  name: `mesh_roster`, `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them.
+  No shipped map or mission authors any of the four, so `barrierWheel` and `barrierLive` still hold their build values in
+  every shipped world and witness, and the sim path is exercised by tests that author their
   own type. `parseMap`'s legend (`structureLegend`) already reads a wheeled symbol as unblocked, because `applyTerrain` only ever
   sets `blocked` true and never takes it back: a blocked legend would be a foot wall that outlives the collapse. The versus-modes
   validator's `FOOT_OPEN` reads wheeled symbols from the catalogue for the same reason (`wheeledBarrierSymbols`).

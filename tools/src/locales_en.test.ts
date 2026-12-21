@@ -273,7 +273,7 @@ describe('the English structure catalogue (GH-1406)', () => {
 
   it('has an entry for every structure type, equal to data/structures.json (hand-compared, with literal census)', () => {
     expect(Object.keys(c).sort()).toEqual(types.map((t) => t.id).sort());
-    expect(types).toHaveLength(28);
+    expect(types).toHaveLength(32);
     for (const t of types) {
       expect(c[t.id].name, t.id).toBe(t.name);
       expect(c[t.id].src.name, t.id).toBe(h8(t.name as string));
