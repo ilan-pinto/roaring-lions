@@ -17,7 +17,7 @@ import { QUEUE_WS_PATH } from '@lions/net';
 import type { Env } from '../d1';
 import { originAllowed } from '../origin';
 import { resolveSession } from '../account/session';
-import { ipBudgetAddress } from '../account/limits';
+import { ipBudgetAddress } from '../rate-day';
 import { ACCOUNT_MIN_AGE_MS, readEligibility } from './eligibility';
 import { readCasualMode } from './casual-mode';
 import { lockKeysOf } from './lock-key';
