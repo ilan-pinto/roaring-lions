@@ -1202,3 +1202,43 @@ Meshy source is not in the tree: `tools/units/sarim_rifles_gear.py` starts from 
 - The three height builds are deferred: `crew_builds.check_team` refuses the plan's table (every man is under its 5% rule).
 
 Mask ownership (GH-2690 round 3): the carrier recolour only writes texels the carrier owns. `paint_body` builds an `others` mask from every triangle of every body mesh that is not a carrier triangle (corner texels included, since the importer's 72-triangle joint balls, the fists and elbows, pin their uvs to one texel) and restores them from the bake; `joint_ball_triangles` drops those balls from the carrier sets (two shoulder balls are spine-bound). A post-condition raises if any owned-elsewhere texel moved. The orange tips at the shoulders are keffiyeh-drape texels (hiding the keffiyeh mesh removes them), untouched.
+
+## Combat Engineers' firing-cable reel, apron, plate bag and forward fall (GH-2694, 20 Dec 2026, 0 credits)
+
+Numbers: `docs/superpowers/specs/2026-12-17-engineer-reel-apron-bag-numbers.md` (the lead's ruling of 20 Dec: Plan B, a graft on the shipped model,
+G1 forward fall, no Meshy). The Meshy source is gone, so the source is the importer's own scene, `art/src/units/demo_squad.blend`, which this change
+SAVES with its edits (never a GLB without its `.blend`). The chain, each step on the file the last wrote:
+
+    blender -b art/src/units/demo_squad.blend --python tools/units/demo_squad_reel.py -- art/meshes/demo_squad.glb --save   # G1 clips, the reel, rl_hands/rl_skinned stamped on the scene
+    pnpm motion:meshes -- --id=demo_squad --base=demo_squad.blend+reel
+    pnpm gait:meshes -- --id=demo_squad
+    blender -b -P tools/units/export_infantry_kit.py -- --team demo_squad ; pnpm kit:meshes -- --teams ; pnpm encode:meshes
+    blender -b -P tools/render_unit_portraits.py -- --only=demo_squad
+
+- **Reel.** `kit.cable_spool` (`metal`, 40 triangles, a 0.52 m octagon on edge) is replaced by a `webbing` mesh of 284 triangles: a CTS 100/200 m reel
+  at 1.00x (flange 0.300, 3 mm flanges 0.125 apart, drum 0.130, cable to 0.270, a U frame 0.175 deep of 20 mm square tubes with the handle over the top,
+  two 25 mm straps over the yoke), worn FLAT (axis fore-aft), rigid weight 1 on `demo_a_spine` (the lead's ruling of 20 Dec: it first hung on
+  demo_b's pelvis), centre 1.26 m up and 0.200 m across (disc y 1.11-1.41, z 0.05-0.35, all on the carrier), tilted 7.5 degrees top-back, nearest points 11 mm (carrier, radio
+  pouch), 12 (arm, `fall`), 48 (yoke); the straps run from the handle forward over the yoke to its top front. demo_a's plate bag has no drag handle (`Team.reel_figure`): the reel hangs over it. Every face is pinned to one of the team's five texels (olive.2 flanges, olive.3 rims and straps, shadow.0 cable (one dark tone, 21 Dec),
+  shadow.0 frame): no texture, no new material, draw calls unchanged. `inf_kit_parts.TEAMS["demo_squad"].prims`/`bank_prims`
+  say `webbing` (not `metal`), so the kit's fit and census see it as body.
+- **Forward fall (G1).** `mocap.CAPTURED["demo_squad"]["death_from"] = {"fall": "fallAlt"}`: `fall` and `wreck` are the Yahalom engineer capture's forward fall
+  (`mocap.build_deaths`). The back gear then lies ABOVE the ground (reel +189 / +403 mm in `fall` / `wreck`, radio pack +242 / +507; the Opus review reads the reel +197 / +403); what is left under is the plate bag's
+  front edge in `fall` alone (-7.9 / -8.7) and the CARBINE (the corpse lies on it): `WEAPON_UNDER` rows re-pinned, the sheet's D7.
+- **Apron and bag.** `tools/units/inf_kit_demo_detail.py` adds real geometry to the fitted v7 shells of the ONE team whose row sets `break_up`; the shared
+  v7 parts are untouched. Rays onto the shell give every surface point. Apron: shield cut (0.24 to 0.13 wide) by moving each vertex ALONG the shell to its
+  narrower lateral coordinate (a plain lateral scale slid the wings into the thigh: demo_a kneelIn `groin_thigh` 92 against the ceiling 84), 15 mm binding
+  3 mm proud, a 0.20 x 0.035 flap with a fold groove, 2 x 3 slots, two tie loops (406 triangles, `DEMO_PART_TRIS` groin 440). Bag: a 15 mm binding up the
+  sides and along the hem (an OPEN U, `BAG_SIDE_RUN` 0.14 m under the collar: the sheet's closed ring put 4-8 forearm and upper-arm edges over demo_a's pierce
+  ceilings, so its top run and upper sides are dropped), a 0.11 m lower flap 15 mm proud with a 10 mm lip, three PALS rows (34 mm pitch, 9 mm gaps: the
+  0.345 m bag has no room for real PALS gaps), a loop panel, a back drag handle. Rule the pierce ratchet taught: a part added on a shell must not add pierce
+  edges, and the cause is rarely the thick part: bisect by switching features off, never by thinning them.
+- **Not fixed, measured.** The reel is rigid on `demo_a_spine`, as is the carrier it hangs over, so its gap to the back does NOT change with the lean:
+  the carrier is 42 mm off the front face at the centre (11 mm at the nearest point) in every clip, and the body-only gap is a near-constant 151-159 mm
+  in the Opus review's reading (124-156 in mine, a cell median). (The first build, on demo_b's pelvis, did hang plumb and open from 72 mm to 343.)
+- **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises to 0.29 m and rests
+  there: he is propped on his toes and on the carbine, which is why `WEAPON_UNDER` reads foregrip -75 / -67, suppressor -158 / -147, weapon -67 / -78 mm.
+  Yahalom's `wreckAlt` does the same, so it is the capture, not this team's graft.
+- **Re-pinned on the lead's ruling of 20 Dec (GH-1573, not the new parts):** `mesh_hand_holds` demo_b firing floor 0.14 to 0.12 (reads 0.1250; the
+  instrument counts weapon surface within 8 mm of the palm and at his own sculpted grip there is little: the old 0.15 was a fist 21 mm off his grip);
+  pierce demo_b kneelIn upperarm 74 to 76 and kneelOut forearm 33 to 34.

@@ -1702,7 +1702,7 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       // these six heads' facing is unread.
       'demo_squad.glb fire demo_b_head 0.0243',
       'demo_squad.glb move demo_a_head 0.0048',
-      'demo_squad.glb move demo_b_head 0.0050',
+      'demo_squad.glb move demo_b_head 0.0051',
       'demo_squad.glb moveFire demo_b_head 0.0202',
       'demo_squad.glb kneel demo_b_head 0.0228',
       'demo_squad.glb work demo_b_head 0.0228',
@@ -3224,11 +3224,14 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *   `gas_detector` on both men, yah_b's `radio_pouch` (on his pack's side)
  *   and his two whips, and yah_a's `mast_sensor`. No radio panel or pack:
  *   the pack holds that slot.
- * - demo_squad: the `metal` mesh is demo_b's cable spool (GH-1509,
- *   `kit.cable_spool`: 72 vertices, every one on `demo_b_spine`). The spool
- *   has no node or part name of its own in the GLB, and its bone is the
- *   trunk's, so the bone would sweep in the body; `metal` is the one role it
- *   alone uses in this file. Plus the kit's `carrier`, `throat` and `yoke`
+ * - demo_squad: the `webbing` mesh is demo_a's firing-cable reel (GH-2694:
+ *   284 triangles, 352 vertices, every one on `demo_a_spine`; worn on demo_b's lower back first, moved to demo_a's upper back by the lead's
+ *   ruling of 20 Dec; it replaced the
+ *   cable spool in `metal`, GH-1509). The reel has no node or part name of its
+ *   own in the GLB, and its bone is the trunk's, so the bone would sweep in
+ *   the body; `webbing` is the one role it alone uses in this file. Since
+ *   GH-2694 the team falls FORWARD (the Yahalom capture's `fallAlt`), so only
+ *   the plate bag's front edge in `fall` stays under (-7.9 / -8.7). Plus the kit's `carrier`, `throat` and `yoke`
  *   on both men, demo_a's `radio_pouch`, and demo_b's `radio_panel`,
  *   `radio_pack` (each a `_back_piece`, slot "back") and his two whips (slot
  *   "antenna", off the panel or the pack).
@@ -3313,10 +3316,10 @@ const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; r
     },
   },
   'demo_squad.glb': {
-    meshes: ['metal'],
+    meshes: ['webbing'],
     kitParts: ['carrier', 'throat', 'yoke', 'radio_pouch', 'radio_panel', 'radio_pack', 'whip_short', 'whip_long'],
     worn: {
-      metal: ['demo_b_root'],
+      webbing: ['demo_a_root'],
       'kit:carrier': ['demo_a_root', 'demo_b_root'],
       'kit:throat': ['demo_a_root', 'demo_b_root'],
       'kit:yoke': ['demo_a_root', 'demo_b_root'],
@@ -3384,26 +3387,13 @@ const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<
     },
   },
   'demo_squad.glb': {
+    // GH-2694 (20 Dec 2026, G1): demo_squad falls FORWARD on the Yahalom capture's `fallAlt`, so the reel (`webbing`), the radio
+    // pack and panel, both whips, the throat and the yoke read at or above the ground in `fall` and `wreck` (they were
+    // -353.4/-282.0, -230.8/-229.0, -130.0/-126.8, -459.8/-49.0 on the backward fall). What stays under is the plate bag's
+    // front edge in `fall` alone (the man pitches onto his chest), read on 20 Dec on the encoded-source bytes.
     fall: {
-      'demo_a_root kit:carrier': -35.8,
-      'demo_a_root kit:radio_pouch': -110.9,
-      'demo_b_root metal': -353.4,
-      'demo_b_root kit:carrier': -43.8,
-      'demo_b_root kit:radio_panel': -130.0,
-      'demo_b_root kit:radio_pack': -230.8,
-      'demo_a_root kit:yoke': -2.7,
-      'demo_b_root kit:yoke': -4.3,
-      'demo_b_root kit:whip_long': -459.8,
-      'demo_b_root kit:whip_short': -279.8,
-    },
-    wreck: {
-      'demo_a_root kit:carrier': -30.7,
-      'demo_a_root kit:radio_pouch': -103.1,
-      'demo_b_root metal': -282.0,
-      'demo_b_root kit:carrier': -30.7,
-      'demo_b_root kit:radio_panel': -126.8,
-      'demo_b_root kit:radio_pack': -229.0,
-      'demo_b_root kit:whip_long': -49.0,
+      'demo_a_root kit:carrier': -7.9,
+      'demo_b_root kit:carrier': -8.7,
     },
   },
   // GH-2690, read on this commit's bytes: the only gear mesh is the SLING, which rides the rifle on the weapon bone and so takes the
@@ -3844,28 +3834,30 @@ const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
  *  line is to be deleted by the fix. */
 const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
   'demo_squad.glb': {
+    // GH-2694 (20 Dec 2026, G1): the forward fall lays the man on his carbine, so the gun-side pieces re-read: mid-fall they dip
+    // LESS than on the backward fall (the rifle -67.0 / -77.6 against -159.8 / -147.9, the suppressor -158.1 / -147.4 against
+    // -248.6 / -214.8) and the optics, the laser and the red dot now clear the ground; at rest the corpse lies ON the carbine
+    // (rifle -67.0 / -77.6, suppressor -158.1 / -147.4, foregrip -65.5 / -64.0, light -28.6 / -21.7), where the backward one
+    // read rifle -5.7 and the suppressor -81.4 / -38.9. The sheet's D7, accepted by the lead: the gun is named for a later fix.
     fall: {
-      'demo_a_root kit:foregrip': -110.5,
-      'demo_a_root kit:laser_box': -160.0,
-      'demo_a_root kit:lpvo': -180.7,
-      'demo_a_root kit:red_dot': -54.2,
-      'demo_a_root kit:suppressor': -248.6,
-      'demo_a_root kit:weapon_light': -98.4,
-      'demo_a_root weapon': -159.8,
-      'demo_b_root kit:foregrip': -96.1,
-      'demo_b_root kit:laser_box': -144.1,
-      'demo_b_root kit:lpvo': -166.7,
-      'demo_b_root kit:red_dot': -42.2,
-      'demo_b_root kit:suppressor': -214.8,
-      'demo_b_root kit:weapon_light': -81.0,
-      'demo_b_root weapon': -147.9,
+      'demo_a_root kit:foregrip': -75.1,
+      'demo_a_root kit:suppressor': -158.1,
+      'demo_a_root kit:weapon_light': -28.6,
+      'demo_a_root weapon': -67.0,
+      'demo_b_root kit:foregrip': -67.1,
+      'demo_b_root kit:suppressor': -147.4,
+      'demo_b_root kit:weapon_light': -21.7,
+      'demo_b_root weapon': -77.6,
     },
     wreck: {
-      'demo_a_root kit:foregrip': -28.9,
-      'demo_a_root kit:suppressor': -81.4,
-      'demo_a_root weapon': -5.7,
-      'demo_b_root kit:foregrip': -3.1,
-      'demo_b_root kit:suppressor': -38.9,
+      'demo_a_root kit:foregrip': -65.5,
+      'demo_a_root kit:suppressor': -158.1,
+      'demo_a_root kit:weapon_light': -28.6,
+      'demo_a_root weapon': -67.0,
+      'demo_b_root kit:foregrip': -64.0,
+      'demo_b_root kit:suppressor': -147.4,
+      'demo_b_root kit:weapon_light': -21.7,
+      'demo_b_root weapon': -77.6,
     },
   },
   'inf_grenadier.glb': {

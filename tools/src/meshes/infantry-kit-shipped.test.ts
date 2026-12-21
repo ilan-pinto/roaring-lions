@@ -53,7 +53,11 @@ const TEAMS: Readonly<
   // encode 1,559,820 (the shipped file with its kit stripped by `stripKit`, through the encode pass's draco()); with the kit
   // 1,639,424: +79,604 bytes, 77.7 KiB, for two men where the Rifle Squad's three cost 107.5. The budget is the measured
   // growth rounded up to 80 KiB, this team's own row (the lead's ruling of 13 Nov 2026: per team, never global).
-  demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_559_820, growthKiB: 80 },
+  // GH-2694 (20 Dec 2026): the base is now the blend's own export with the firing-cable reel (`webbing`, 284 triangles, for the
+  // spool's 40, worn by demo_a) and the forward fall, and the kit carries the apron's and the plate bag's break-up: pre-kit
+  // encode 1,555,884 (the same procedure; the committed file at HEAD reads 1,560,088 by it), with the kit 1,635,468: +79,584 bytes,
+  // 77.7 KiB of the 80, 2.3 KiB spare.
+  demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_555_884, growthKiB: 80 },
   // GH-826 unit "Yahalom" (17 Nov 2026): the Combat Engineers' body, the same v7 set less the back radio (the pack holds its
   // slot) plus the four specialist items (yah_a 6,655 and yah_b 6,910 triangles drawn). Pre-kit encode 1,638,380 (the same
   // procedure: `stripKit`, then the encode pass's draco()); with the kit 1,715,220: +76,840 bytes, 75.0 KiB (round 2, 17 Nov:
@@ -124,6 +128,21 @@ describe(`${team}: the kit in art/meshes`, () => {
     const dropped = new Map([...parts].map(([h, ps]) => [h, ps.filter((p) => !(p.track === 'sensors' && p.tier === 3))]));
     expect(owes(dropped, tracks)).toContain('no part for sensors tier 3');
     expect(owes(parts, new Set(['armour', 'sensors']))).toContainEqual(expect.stringMatching(/track firepower is not declared/));
+  });
+
+  // GH-2694: the apron and the plate bag carry modelled detail on the Combat Engineers (`Team.break_up`). A kit exported with
+  // `break_up` off reads the plain v7 rows (groin 220, carrier about 1,564 / 1,600) and goes red here.
+  const DETAIL_TRIS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+    demo_squad: { 'groin demo_a': 404, 'groin demo_b': 406, 'carrier demo_a': 1924, 'carrier demo_b': 1852 },
+  };
+  it('the apron and the plate bag keep their modelled detail (break_up), by triangles per figure', async () => {
+    const pins = DETAIL_TRIS[team];
+    if (!pins) return;
+    const all = [...kitParts(await doc).values()].flat();
+    for (const [key, n] of Object.entries(pins)) {
+      const [part, figure] = key.split(' ');
+      expect(all.find((p) => p.part === part && p.figure === figure)?.tris, key).toBe(n);
+    }
   });
 
   it('is inside the triangle budgets, per figure as drawn and per file', async () => {
