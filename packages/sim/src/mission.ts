@@ -25,7 +25,7 @@ import {
 import { fx, HALF, ONE, type Fx } from './fixed';
 import { HASH_SEED, hashWord } from './hash';
 import { starsFor, betterResult, type Stars, type MissionResult } from './grade';
-import { DOMAIN_VEHICLE, TICKS_PER_SECOND, type PlacementRefusal, type Sim, type SimEvent } from './sim';
+import { DOMAIN_VEHICLE, TICKS_PER_SECOND, runDx, runDy, type PlacementRefusal, type Sim, type SimEvent } from './sim';
 import { advance, cancel, enqueue, lineContested, spendDown, type LineItem, type ProductionLine } from './production';
 import { highGroundRises } from './intel-earn';
 import {
@@ -752,7 +752,20 @@ export type MissionEventKindsAreExhaustive = AssertNoMissingMissionKind<MissingM
 export type DefeatCause = 'force_destroyed' | 'roe_collapse' | 'withdrawn' | { objective: string };
 
 /** Why a field work is refused (`MissionRuntime.constructReason`), in the order it is checked. */
-export type WorksRefusal = 'not_listed' | 'none_left' | 'no_line_slot' | 'locked' | 'unaffordable' | 'needs_engineers' | PlacementRefusal;
+export type WorksRefusal =
+  | 'not_listed'
+  | 'none_left'
+  | 'no_line_slot'
+  | 'locked'
+  | 'unaffordable'
+  | 'needs_engineers'
+  | 'protected_zone'
+  | PlacementRefusal;
+
+/** GH-73 (B3): what a seal anchor stands for, by where the runtime registered it (`registerSealAnchors`; an appended line's
+ *  exit is a `line`). The app names the ground a refused run would wall off from it; a `wave` is the enemy's own approach
+ *  and is never named. */
+export type SealAnchorKind = 'start' | 'wave' | 'supply' | 'objective' | 'line';
 
 /** The reason `buildBlockedReason` returns when the unit is not on the menu of the line asked about
  *  (a production building with `production.roles`). A CODE, not a sentence: the dock words it. */
@@ -2432,6 +2445,56 @@ export class MissionRuntime {
     return { dir: d, len: n };
   }
 
+  /** GH-73 (B3): whether a work of `structType` at (tx, ty) (a run: `dir`, `len`) has a tile inside one of the mission's
+   *  flagged ROE zones. Pure. A footprint work is its `fw` x `fh` from (tx, ty); a run is its `len` tiles along `dir`. */
+  private worksInProtectedZone(structType: number, tx: number, ty: number, dir: number, len: number): boolean {
+    // ROE switched off protects nothing, as in `stepRoe`.
+    if (this.mission.roe?.enabled === false) return false;
+    const names = this.mission.roe?.flagged_zones;
+    if (names === undefined || names.length === 0) return false;
+    const b = this.sim.structureTypes[structType].buildable;
+    if (b === null) return false;
+    const tiles = b.run ? len : b.fw * b.fh;
+    for (const name of names) {
+      const zone = this.ctx.zones[name];
+      if (zone === undefined) continue;
+      for (let k = 0; k < tiles; k++) {
+        const x = b.run ? tx + runDx(dir) * k : tx + (k % b.fw);
+        const y = b.run ? ty + runDy(dir) * k : ty + ((k - (k % b.fw)) / b.fw);
+        if (zoneContains(zone, x, y)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * GH-73 (B3): the kind of ground a placement refused as `seals_passage` would wall off, for the app's refusal line: of the
+   * two anchors it cuts apart (`Sim.sealCutAnchors`), the cut one's kind, else the kept one's, never a `wave` (the enemy's
+   * approach is not the player's to be told). Null when it cuts no anchor, names only waves, or the anchor table does not
+   * line up with the registration (an anchor dropped for having no open tile on either mask). Pure.
+   */
+  sealCutKind(typeId: string, tx: number, ty: number, dir?: number, len?: number): SealAnchorKind | null {
+    const i = this.worksIndex(typeId);
+    if (i < 0) return null;
+    const cut = this.sim.sealCutAnchors(this.works()[i].structType, tx, ty, dir, len);
+    if (cut === null) return null;
+    for (const k of [cut[1], cut[0]]) {
+      const kind = this.sealAnchorKind(k);
+      if (kind !== null && kind !== 'wave') return kind;
+    }
+    return null;
+  }
+
+  /** The kind of seal anchor `k`, derived again from the mission (nothing is stored, so the snapshot carries nothing new):
+   *  the start, wave, supply and objective anchors are `sealAnchorTiles`' and come first, and every later one is a line's
+   *  exit (registered at start or appended by `appendLine`). Null when the sim skipped an anchor (a tile closed on a mask),
+   *  since the indices may then not line up: the refusal keeps its plain line. */
+  private sealAnchorKind(k: number): SealAnchorKind | null {
+    if (this.sim.sealAnchors.skipped !== 0) return null;
+    const { kinds } = this.sealAnchorTiles();
+    return k < kinds.length ? kinds[k] : 'line';
+  }
+
   private worksReason(
     typeId: string,
     tx: number | undefined,
@@ -2467,6 +2530,8 @@ export class MissionRuntime {
     }
     if (this.chooseBuilders(entry, tx, ty, passed, side).length === 0) return 'needs_engineers';
     if (placed && !join && this.worksBothSides && this.otherSidePending(entry.structType, tx, ty, side)) return 'overlap';
+    // GH-73 (B3): no player work, of either side, on a tile of a flagged ROE zone (a protected site's ground).
+    if (placed && !join && this.worksInProtectedZone(entry.structType, tx, ty, shape.dir, shape.len)) return 'protected_zone';
     if (placed && !join) {
       return run
         ? this.sim.placementReason(entry.structType, tx, ty, side, shape.dir, shape.len)
@@ -4099,29 +4164,7 @@ export class MissionRuntime {
    * mission names but the map lacks is reported where it is used, not here: it is skipped.
    */
   private registerSealAnchors(): void {
-    const tiles: [number, number][] = [];
-    const w = this.sim.width;
-    const h = this.sim.height;
-    // One anchor a tile: every unit entry of every wave names its `from` marker, so the same tile comes up many times.
-    const seen = new Set<number>();
-    const add = (x: number, y: number): void => {
-      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= w || y >= h || seen.has(y * w + x)) return;
-      seen.add(y * w + x);
-      tiles.push([x, y]);
-    };
-    const marker = (name: string | undefined): void => {
-      const m = name === undefined ? undefined : this.ctx.markers[name];
-      if (m !== undefined) add(m[0], m[1]);
-    };
-    const ps = this.mission.map.player_start;
-    if (ps !== undefined && ps.length >= 2) add(ps[0] | 0, ps[1] | 0);
-    for (const wave of this.mission.enemy?.waves ?? []) for (const u of wave.units) marker(u.from);
-    marker(this.mission.resources?.supply_entry);
-    for (const o of this.mission.objectives) {
-      const name = o.type === 'escort' ? o.zone : o.type === 'capture' || o.type === 'hold_for' || o.type === 'raze' || o.type === 'collapse' || o.type === 'evacuate_before' ? o.target : undefined;
-      const z = name === undefined ? undefined : this.ctx.zones[name];
-      if (z !== undefined) add(z[0] + ((z[2] - (z[2] % 2)) / 2), z[1] + ((z[3] - (z[3] % 2)) / 2));
-    }
+    const { tiles, add } = this.sealAnchorTiles();
     for (const side of [0, 1] as const) {
       for (const line of this.lines[side]) {
         if (line.anchor < 0) continue;
@@ -4130,6 +4173,43 @@ export class MissionRuntime {
       }
     }
     this.sim.setSealAnchors(tiles);
+  }
+
+  /** The seal anchors that come from the mission itself, in registration order (player_start, wave `from` markers, the supply
+   *  entry, objective zone centres), one a tile, each with its kind (GH-73 B3); `add` appends more with the same de-duplication.
+   *  Pure: it reads the mission and the context, never the sim's table. */
+  private sealAnchorTiles(): { tiles: [number, number][]; kinds: SealAnchorKind[]; add: (x: number, y: number) => void } {
+    const tiles: [number, number][] = [];
+    const w = this.sim.width;
+    const h = this.sim.height;
+    // One anchor a tile: every unit entry of every wave names its `from` marker, so the same tile comes up many times.
+    const seen = new Set<number>();
+    const kinds: SealAnchorKind[] = [];
+    let kind: SealAnchorKind = 'start';
+    const add = (x: number, y: number): void => {
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= w || y >= h || seen.has(y * w + x)) return;
+      seen.add(y * w + x);
+      tiles.push([x, y]);
+      kinds.push(kind);
+    };
+    const marker = (name: string | undefined): void => {
+      const m = name === undefined ? undefined : this.ctx.markers[name];
+      if (m !== undefined) add(m[0], m[1]);
+    };
+    const ps = this.mission.map.player_start;
+    if (ps !== undefined && ps.length >= 2) add(ps[0] | 0, ps[1] | 0);
+    kind = 'wave';
+    for (const wave of this.mission.enemy?.waves ?? []) for (const u of wave.units) marker(u.from);
+    kind = 'supply';
+    marker(this.mission.resources?.supply_entry);
+    kind = 'objective';
+    for (const o of this.mission.objectives) {
+      const name = o.type === 'escort' ? o.zone : o.type === 'capture' || o.type === 'hold_for' || o.type === 'raze' || o.type === 'collapse' || o.type === 'evacuate_before' ? o.target : undefined;
+      const z = name === undefined ? undefined : this.ctx.zones[name];
+      if (z !== undefined) add(z[0] + ((z[2] - (z[2] % 2)) / 2), z[1] + ((z[3] - (z[3] % 2)) / 2));
+    }
+    kind = 'line';
+    return { tiles, kinds: [...kinds], add };
   }
 
   private markerPos(name: string): [Fx, Fx] {

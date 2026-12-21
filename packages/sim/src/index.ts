@@ -29,6 +29,7 @@ export {
   type DefeatCause,
   type WorksOffer,
   type WorksAt,
+  type SealAnchorKind,
   type WorksRefusal,
   worksRefund,
   NOT_ON_LINE,

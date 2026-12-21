@@ -283,3 +283,102 @@ describe('a restored run charge must divide by its run', () => {
     expect(() => restoreSim(b.sim, encodeSim(a.sim, {}, a.runtime), b.runtime)).toThrow(/do not divide by its run of 3/);
   });
 });
+
+// GH-73 (B3): which ground a seal would wall off, for the app's refusal line, and the protected-zone refusal.
+describe('a seal names the ground it would cut off, never the enemy approach', () => {
+  /** A wall down x = 12 with a gap at rows 4-7; `westMarker` and `eastMarker` play the roles the mission gives them. */
+  function walled(west: 'wave' | 'supply', ctx: Partial<MissionContext> = {}): World {
+    const wave = { at_seconds: 900, units: [{ unit: 'rr_dummy', count: 1, from: west === 'wave' ? 'west' : 'east' }] };
+    const w = build(
+      {
+        enemy: { garrison: [{ unit: 'rr_dummy', count: 1, at: [19, 0] }], waves: [wave] },
+        resources: { logistics_start: 1000, intel_start: 0, supply_entry: west === 'wave' ? 'east' : 'west' },
+      },
+      [1, 11],
+      { markers: { west: [2, 5], east: [17, 5] }, ...ctx }
+    );
+    for (let y = 0; y < 12; y++) if (y < 4 || y > 7) w.sim.setBlocked(12, y, true);
+    return w;
+  }
+
+  it('the sim names the two anchors it cuts apart, and none for a run that leaves a row open', () => {
+    const w = walled('wave');
+    const wire = w.sim.structureTypes.findIndex((t) => t.id === 'rr_wire');
+    expect(w.runtime.constructReason('rr_wire', 12, 4, undefined, 0, 1, 4)).toBe('seals_passage');
+    const pair = w.sim.sealCutAnchors(wire, 12, 4, 1, 4);
+    expect(pair === null ? null : [...pair].sort()).toEqual([0, 1]);
+    expect(w.sim.sealCutAnchors(wire, 12, 4, 1, 3)).toBeNull();
+    // A run drawn north from the bottom of the gap is the same four tiles.
+    expect(w.sim.sealCutAnchors(wire, 12, 7, 3, 4)).not.toBeNull();
+  });
+
+  it('wave west and supply east, or the other way round: the line names the supply road either way', () => {
+    for (const west of ['wave', 'supply'] as const) {
+      const w = walled(west);
+      expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4), west).toBe('supply');
+      expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 3), west).toBeNull();
+    }
+  });
+
+  it('a start cut off from an objective names the objective (the cut one), and an unknown type names nothing', () => {
+    const w = build(
+      {
+        map: { file: 'none', player_start: [2, 5] },
+        objectives: [
+          { id: 'win', type: 'destroy_all', primary: true },
+          { id: 'hold', type: 'capture', target: 'hill', primary: false },
+        ],
+      },
+      [1, 11],
+      { zones: { hill: [16, 4, 2, 2] } }
+    );
+    for (let y = 0; y < 12; y++) if (y < 4 || y > 7) w.sim.setBlocked(12, y, true);
+    expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4)).toBe('objective');
+    expect(w.runtime.sealCutKind('rr_nothing', 12, 4, 1, 4)).toBeNull();
+  });
+
+  it('a start cut off from a wave entry names the start: the wave registers after it, so it is the cut one, and is passed over', () => {
+    const w = build(
+      {
+        map: { file: 'none', player_start: [2, 5] },
+        enemy: {
+          garrison: [{ unit: 'rr_dummy', count: 1, at: [19, 0] }],
+          waves: [{ at_seconds: 900, units: [{ unit: 'rr_dummy', count: 1, from: 'east' }] }],
+        },
+      },
+      [1, 11],
+      { markers: { east: [17, 5] } }
+    );
+    for (let y = 0; y < 12; y++) if (y < 4 || y > 7) w.sim.setBlocked(12, y, true);
+    const wire = w.sim.structureTypes.findIndex((t) => t.id === 'rr_wire');
+    expect(w.sim.sealCutAnchors(wire, 12, 4, 1, 4)).toEqual([0, 1]); // kept: the start (0); cut: the wave (1)
+    expect(w.runtime.sealCutKind('rr_wire', 12, 4, 1, 4)).toBe('start');
+  });
+});
+
+describe('a work is refused inside a protected ROE zone', () => {
+  const roe = { enabled: true, flagged_zones: ['mosque'] };
+  it('a run that enters the zone, a footprint that overlaps it: protected_zone; one tile short of it: accepted', () => {
+    const w = build({ roe }, [7, 5], { zones: { mosque: [10, 2, 3, 3] } });
+    // The zone is x 10-12, y 2-4.
+    expect(w.runtime.constructReason('rr_wire', 6, 3, undefined, 0, 0, 4)).toBeNull(); // 6..9: one tile short of x 10
+    expect(w.runtime.constructReason('rr_wire', 7, 3, undefined, 0, 0, 4)).toBe('protected_zone'); // 7..10
+    expect(w.runtime.constructReason('rr_wire', 13, 3, undefined, 0, 2, 3)).toBe('protected_zone'); // 13, 12, 11 westward
+    expect(w.runtime.constructReason('rr_wire', 9, 1, undefined, 0, 1, 4)).toBeNull(); // column 9, beside the zone
+    expect(w.runtime.constructReason('rr_wire', 11, 7, undefined, 0, 3, 3)).toBeNull(); // y 7, 6, 5 north: one short
+    expect(w.runtime.constructReason('rr_wire', 11, 7, undefined, 0, 3, 4)).toBe('protected_zone'); // y 7..4 enters
+    expect(w.runtime.constructReason('rr_outpost', 9, 4)).toBe('protected_zone'); // 9-10 x 4-5 takes (10, 4)
+    expect(w.runtime.constructReason('rr_outpost', 8, 5)).toBeNull(); // 8-9 x 5-6, clear
+    expect(w.runtime.constructReason('rr_outpost', 10, 0)).toBeNull(); // 10-11 x 0-1, just north of it
+    expect(w.runtime.constructReason('rr_outpost', 10, 1)).toBe('protected_zone'); // its second row, y 2, is inside
+    expect(w.runtime.requestConstruct('rr_wire', 7, 3, undefined, 0, 0, 4)).toBe(false);
+  });
+  it('the same zone not flagged refuses nothing', () => {
+    const w = build({ roe: { enabled: true, flagged_zones: [] } }, [7, 5], { zones: { mosque: [10, 2, 3, 3] } });
+    expect(w.runtime.constructReason('rr_wire', 7, 3, undefined, 0, 0, 4)).toBeNull();
+  });
+  it('a flagged zone under ROE switched off refuses nothing', () => {
+    const w = build({ roe: { enabled: false, flagged_zones: ['mosque'] } }, [7, 5], { zones: { mosque: [10, 2, 3, 3] } });
+    expect(w.runtime.constructReason('rr_wire', 7, 3, undefined, 0, 0, 4)).toBeNull();
+  });
+});
