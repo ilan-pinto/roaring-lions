@@ -76,7 +76,8 @@ describe('reportDialog (GH-2911)', () => {
     expect(reportResultLine({ kind: 'busy', retryAfter: 60 })).toBe('Too many reports in a short while. Try again later.');
     expect(reportResultLine({ kind: 'closed' })).toBe('Reports are closed right now. Try again later.');
     expect(reportResultLine({ kind: 'failed', status: null })).toBe('The report could not be sent. Check your connection and try again.');
-    expect(reportResultLine({ kind: 'failed', status: 503 })).toBe('The report could not be sent. Check your connection and try again.');
+    // Review N3: an answer the server gave (an origin 403, a 400 or 413, a 503) is a neutral line, never "check your connection".
+    for (const status of [400, 403, 413, 503]) expect([status, reportResultLine({ kind: 'failed', status })]).toEqual([status, 'The report could not be sent.']);
     expect(reportResultLine({ kind: 'dry-run' })).toBe('This build does not send reports, so nothing left this machine.');
     expect(reportResultLine({ kind: 'aborted' })).toBeNull();
     reportDialog(document.body, { name: 'Bo', send: sender({ kind: 'busy', retryAfter: 60 }) });
@@ -102,7 +103,7 @@ describe('reportDialog (GH-2911)', () => {
     expect(remove.mock.calls.filter((c) => c[0] === 'keydown').length).toBe(keyRemoves.length);
   });
 
-  it('(d) Escape and Cancel close it; a send still out when it closes is aborted and its answer ignored', async () => {
+  it('(d) Escape and Cancel close it; a send still out when it closes still lands (review N2) and its answer is ignored', async () => {
     reportDialog(document.body, { name: 'Bo', send: sender() });
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(document.querySelector('.rl-report-dialog')).toBeNull();
@@ -115,14 +116,37 @@ describe('reportDialog (GH-2911)', () => {
     let seen: AbortSignal | null = null;
     const host = document.createElement('div');
     document.body.appendChild(host);
-    reportDialog(host, { name: 'Bo', send: (_r, _n, signal) => { seen = signal; return new Promise((res) => { answer = res; }); } });
+    const screen = new AbortController();
+    reportDialog(host, { name: 'Bo', signal: screen.signal, send: (_r, _n, signal) => { seen = signal; return new Promise((res) => { answer = res; }); } });
     pick('other');
     sendBtn().click();
+    // The match's end closes every dialog: the report on its way is NOT aborted.
     closeOpenDialog();
-    expect((seen as AbortSignal | null)?.aborted).toBe(true);
+    expect(host.childElementCount).toBe(0);
+    expect((seen as AbortSignal | null)?.aborted).toBe(false);
     answer({ kind: 'sent', ref: 'FB-1' });
     await flush();
     expect(host.childElementCount).toBe(0);
+  });
+
+  it('(d) the screen\'s signal (its unmount) aborts a send still out, whether or not the dialog is still open', async () => {
+    let seen: AbortSignal | null = null;
+    const screen = new AbortController();
+    reportDialog(document.body, { name: 'Bo', signal: screen.signal, send: (_r, _n, signal) => { seen = signal; return new Promise(() => {}); } });
+    pick('abuse');
+    sendBtn().click();
+    expect((seen as AbortSignal | null)?.aborted).toBe(false);
+    screen.abort();
+    expect((seen as AbortSignal | null)?.aborted).toBe(true);
+    closeOpenDialog();
+    // And a dialog closed first is still aborted by the unmount that follows it.
+    const later = new AbortController();
+    reportDialog(document.body, { name: 'Bo', signal: later.signal, send: (_r, _n, signal) => { seen = signal; return new Promise(() => {}); } });
+    pick('other');
+    sendBtn().click();
+    closeOpenDialog();
+    later.abort();
+    expect((seen as AbortSignal | null)?.aborted).toBe(true);
   });
 
   it('(d) a key typed in the note reaches the note and nothing else; any other key is held from the game', () => {

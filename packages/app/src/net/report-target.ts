@@ -16,3 +16,20 @@ export function reportTargetOf(isPublic: boolean, seat: Seat, publicIds: readonl
   const id = publicIds[seat === 0 ? 1 : 0];
   return isPublicId(id) ? id : null;
 }
+
+/** What a battlefield offers: whom a Report names and which seat that is (the name the dialog shows). */
+export interface ReportOffer {
+  target: string;
+  peer: Seat;
+}
+
+/** The battlefield's Report, or null (GH-2911, review N6): a seat of a match whose connect named a target. A spectator has no seat
+ *  of its own to report from, and a boot with no seat (the campaign, Free play) has no room. */
+export function reportOfferOf(o: { reportTarget: string | undefined; seat: Seat | null; spectating: boolean }): ReportOffer | null {
+  if (o.spectating || o.seat === null || o.reportTarget === undefined) return null;
+  return { target: o.reportTarget, peer: o.seat === 0 ? 1 : 0 };
+}
+
+/** Whether the pause menu draws Report: when there is an offer, and never on a desync's report form (that menu is the anonymous
+ *  bug note's, opened on its Feedback tab). The end panel draws it whenever there is an offer. */
+export const pauseOffersReport = (offer: ReportOffer | null, desyncForm: boolean): boolean => offer !== null && !desyncForm;

@@ -762,6 +762,7 @@
   "report.closed": "Reports are closed right now. Try again later.",
   "report.busy": "Too many reports in a short while. Try again later.",
   "report.failed": "The report could not be sent. Check your connection and try again.",
+  "report.refused": "The report could not be sent.",
   "report.close": "Close",
   "versus.score.you": "You",
   "versus.score.destroyed": "Destroyed",

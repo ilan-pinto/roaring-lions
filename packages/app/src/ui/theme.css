@@ -1943,6 +1943,24 @@ body[data-outcome-beat] .rl-aar {
   color: var(--ink-mute);
   font: var(--t-s) / 1.5 var(--font-body);
 }
+/* GH-2911: the Report dialog's reasons (`ui/report-dialog.ts`): a fieldset with no browser frame, as the other
+   fieldsets here, its legend the feedback form's label and its three radios a column. */
+fieldset.rl-report-dialog__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rl-report-dialog__reasons > legend {
+  padding: 0;
+  margin-bottom: var(--s2);
+}
+.rl-report-dialog__reasons input[type='radio'] {
+  accent-color: var(--good);
+}
 .rl-feedback__who b {
   color: var(--ink);
   font-weight: 600;

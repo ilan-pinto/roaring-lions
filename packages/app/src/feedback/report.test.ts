@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resetClosedForTest } from './gate';
+import { isClosed, resetClosedForTest } from './gate';
 import { REPORT_NOTE_MAX, REPORT_REASONS, buildReport, sendReport } from './report';
 import { createFeedbackSession, type SessionDeps } from './session';
 import { TESTER_KEY, type StorageLike } from '../telemetry/identity';
@@ -74,6 +74,33 @@ describe('FeedbackSession.report (GH-2911)', () => {
     const s = createFeedbackSession(deps(fetch, { env: { prod: true, hostname: 'localhost', query: new URLSearchParams(''), storage: store() } }));
     expect(await s.report({ publicId: 'K7Q2M4XA', reason: 'other', note: 'x' })).toEqual({ kind: 'dry-run' });
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('a report\'s request and answers (review N1, N3)', () => {
+  const init = (fetch: ReturnType<typeof created>): RequestInit => (fetch.mock.calls[0] as unknown as [string, RequestInit])[1];
+  it('(N1) a report sends no cookie; the feedback form\'s note keeps its own same-origin', async () => {
+    const fetch = created();
+    const s = createFeedbackSession(deps(fetch));
+    await s.report({ publicId: 'K7Q2M4XA', reason: 'other', note: '' });
+    expect(init(fetch).credentials).toBe('omit');
+    const formFetch = created();
+    const context = { renderer: 'three', viewport: [1, 1], dpr: 1, locale: 'en', ua: '', route: '/', settings: { uiScale: 'auto', textSize: 1, motion: 'system', colorVision: 'default' }, errors: [] } as never;
+    await createFeedbackSession(deps(formFetch)).send({ source: 'pause', category: 'idea', text: 'more smoke', where: { context } });
+    expect(init(formFetch).credentials).toBe('same-origin');
+  });
+  it('(N3) an origin 403 is a refusal, not "closed", and a report never closes the feedback form for the session', async () => {
+    const at = (status: number) => vi.fn(async () => new Response(JSON.stringify({ error: 'x' }), { status }));
+    const s = (f: ReturnType<typeof at>) => createFeedbackSession(deps(f as never));
+    expect(await s(at(403)).report({ publicId: 'K7Q2M4XA', reason: 'other', note: '' })).toEqual({ kind: 'failed', status: 403 });
+    expect(isClosed()).toBe(false);
+    expect(await s(at(410)).report({ publicId: 'K7Q2M4XA', reason: 'other', note: '' })).toEqual({ kind: 'closed' });
+    expect(isClosed()).toBe(false);
+    expect(await s(at(413)).report({ publicId: 'K7Q2M4XA', reason: 'other', note: '' })).toEqual({ kind: 'failed', status: 413 });
+    // The form's own note still reads a 410 as the kill switch, held for the session.
+    const context = { renderer: 'three', viewport: [1, 1], dpr: 1, locale: 'en', ua: '', route: '/', settings: { uiScale: 'auto', textSize: 1, motion: 'system', colorVision: 'default' }, errors: [] } as never;
+    expect(await s(at(410)).send({ source: 'pause', category: 'idea', text: 'x', where: { context } })).toEqual({ kind: 'closed' });
+    expect(isClosed()).toBe(true);
   });
 });
 

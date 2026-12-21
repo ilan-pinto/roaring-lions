@@ -7,7 +7,11 @@
  * restored, the focus trap, Escape and a scrim click to close, and a capture-phase guard that stops every key but Escape/Enter/Tab,
  * with a focused text field owning every key but Escape and Tab (D18). It registers with `closeOpenDialog()` (`trackOpenDialog`), so
  * `Router.unmount()` and `bootBattlefield`'s teardown take it down. Over the pause menu it is a `.rl-confirm`, so the menu's own Escape
- * stands aside while it is open. `close` is idempotent; a send that answers after it is ignored, and closing aborts it.
+ * stands aside while it is open. `close` is idempotent, and a send that answers after it is ignored.
+ *
+ * A send is NOT aborted by `close` (review N2): the end of a match closes every open dialog (`showMatchEnd`), and a report that is
+ * on its way still lands. It is aborted by `deps.signal`, the SCREEN's lifetime (the battlefield's `req.signal`, aborted when the
+ * router unmounts it): the disposer contract, which a dialog's close is not.
  *
  * Every string is `t()`; the other seat's name is player text and reaches the DOM through `textContent` only. No label table is
  * resolved at load: the reasons' words are read through `reportReasonLabel` at mount.
@@ -26,6 +30,8 @@ export interface ReportDialogDeps {
   name: string;
   /** Sends the report (`FeedbackSession.report`, bound to the other seat's public id by the caller). */
   send(reason: ReportReason, note: string, signal: AbortSignal): Promise<SendResult>;
+  /** The screen's lifetime: a send still out when it aborts is aborted with it. Absent: a send is never aborted. */
+  signal?: AbortSignal;
 }
 
 /** A reason's words, read when asked (never at module load). */
@@ -38,7 +44,8 @@ export function reportResultLine(r: SendResult): string | null {
     case 'dry-run': return t('report.dryRun');
     case 'closed': return t('report.closed');
     case 'busy': return t('report.busy');
-    case 'failed': return t('report.failed');
+    // No answer at all (offline, the deadline) is the connection; any answer the server gave (a 4xx refusal, a 5xx) is neutral.
+    case 'failed': return t(r.status === null ? 'report.failed' : 'report.refused');
     case 'aborted': return null;
   }
 }
@@ -116,12 +123,10 @@ export function reportDialog(host: HTMLElement, deps: ReportDialogDeps): { close
   for (const b of radios) b.addEventListener('change', paintSend);
 
   let closed = false;
-  let inflight: AbortController | null = null;
   const close = (): void => {
     if (closed) return;
     closed = true;
     release();
-    inflight?.abort();
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('keydown', onCaptureKey, true);
     disposeTrap();
@@ -136,12 +141,16 @@ export function reportDialog(host: HTMLElement, deps: ReportDialogDeps): { close
     sending = true;
     paintSend();
     status.textContent = t('report.sending');
+    // Aborted with the screen, never with this dialog (see the header).
     const ctl = new AbortController();
-    inflight = ctl;
+    const onGone = (): void => ctl.abort();
+    if (deps.signal?.aborted === true) ctl.abort();
+    deps.signal?.addEventListener('abort', onGone, { once: true });
+    const settled = (): void => deps.signal?.removeEventListener('abort', onGone);
     void deps.send(reason, note.value, ctl.signal).then(
       (r) => {
+        settled();
         if (closed) return;
-        inflight = null;
         sending = false;
         const line = reportResultLine(r);
         if (line !== null) status.textContent = line;
@@ -156,8 +165,8 @@ export function reportDialog(host: HTMLElement, deps: ReportDialogDeps): { close
         paintSend();
       },
       () => {
+        settled();
         if (closed) return;
-        inflight = null;
         sending = false;
         status.textContent = t('report.failed');
         paintSend();

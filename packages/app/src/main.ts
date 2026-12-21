@@ -364,6 +364,7 @@ import {
 import { reloadMenuHref, routes } from './shell/links';
 import { versusRoutes } from './shell/versus-routes';
 import { loadSeat } from './net/ticket-store';
+import { pauseOffersReport, reportOfferOf } from './net/report-target';
 import { pickJsonFile } from './pick-file';
 import { campaignWorldJson, demoCut, setWebDemo, webDemoActive, WEB_DEMO_OPEN } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
@@ -4633,14 +4634,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** GH-2911: Report the other player, in a PUBLIC match only (`match.reportTarget`, `net/report-target.ts`: this tab's stored seat
    *  says the casual queue gave it, and the other seat is a member). The pause menu and the end panel offer it, and the dialog
    *  (`ui/report-dialog.ts`) stacks over either; `closeOpenDialog()` in this battlefield's teardown takes it down. Null in a friend
-   *  room, against the computer, in the campaign and for a spectator: no control is drawn. */
-  const reportTarget = !spectating && netSeat !== null ? match.reportTarget ?? null : null;
-  const reportPeer = netSeat === 0 ? 1 : 0;
-  const openReport = reportTarget === null ? null : (): void => {
+   *  room, against the computer, in the campaign and for a spectator: no control is drawn (`reportOfferOf`). A send outlives the
+   *  dialog (the match's end closes it) but not this screen: `req.signal` aborts it. */
+  const reportOffer = reportOfferOf({ reportTarget: match.reportTarget, seat: netSeat, spectating });
+  const openReport = reportOffer === null ? null : (): void => {
     closeOpenDialog();
     rk().reportDialog(document.body, {
-      name: seatName(reportPeer),
-      send: (reason, note, signal) => fb.report({ publicId: reportTarget, reason, note }, { signal }),
+      name: seatName(reportOffer.peer),
+      send: (reason, note, signal) => fb.report({ publicId: reportOffer.target, reason, note }, { signal }),
+      signal: req.signal,
     });
   };
   /** The pause menu's Quit, confirmed. Same wording as the HUD's own "leave
@@ -4847,7 +4849,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // which leaves, stands in for Surrender.
       ...(surrenderOffered(r.status()) ? { onSurrender } : {}),
       // GH-2911: a public match's Report (never on a desync's report form).
-      ...(openReport !== null && !report ? { onReport: openReport } : {}),
+      ...(openReport !== null && pauseOffersReport(reportOffer, report) ? { onReport: openReport } : {}),
       ...(call.note ? { pauseNote: t('pause.noPausesLeft') } : {}),
     });
   };

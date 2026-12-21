@@ -11,7 +11,7 @@
  */
 import { BUILD_PATTERN } from '@lions/data/telemetry';
 import { sendFeedback, type ClientDeps, type SendResult } from './client';
-import { TEXT_MAX, clip } from './meta';
+import { TEXT_MAX, clip, multiLine } from './meta';
 
 /** The server's fixed list (`REPORT_REASONS` in the Worker's `feedback-meta.ts`); `report.test.ts` pins it to the schema. */
 export const REPORT_REASONS = ['cheating', 'abuse', 'other'] as const;
@@ -44,10 +44,6 @@ export interface ReportInput {
   note: string;
 }
 
-/** Text keeps tab, newline and carriage return, and nothing else below 0x20 (the server's `TEXT_BAD`). */
-// eslint-disable-next-line no-control-regex -- matching control characters is the point
-const multiLine = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
-
 /** The report's meta, or null when the public id or the reason is not one the server takes (nothing is then sent). */
 export function buildReport(i: ReportInput, build: string, now: number): ReportMeta | null {
   if (!isPublicId(i.publicId) || !isReportReason(i.reason) || !BUILD_PATTERN.test(build)) return null;
@@ -63,9 +59,11 @@ export function buildReport(i: ReportInput, build: string, now: number): ReportM
   };
 }
 
-/** Sends a report through the feedback client. A report the server could not take by shape is refused here, with no request. */
-export function sendReport(i: ReportInput, build: string, now: number, d: ClientDeps): Promise<SendResult> {
+/** Sends a report through the feedback client, with no cookie (`credentials: 'omit'`: the server reads none for a report) and a
+ *  report's reading of the answers (`ClientDeps.report`: a 403 is a refusal, and nothing marks feedback closed). A report the server
+ *  could not take by shape is refused here, with no request. */
+export function sendReport(i: ReportInput, build: string, now: number, d: Omit<ClientDeps, 'credentials' | 'report' | 'keepalive'>): Promise<SendResult> {
   const meta = buildReport(i, build, now);
   if (meta === null) return Promise.resolve({ kind: 'failed', status: null });
-  return sendFeedback({ meta }, d);
+  return sendFeedback({ meta }, { ...d, credentials: 'omit', report: true });
 }

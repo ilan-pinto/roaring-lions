@@ -5,7 +5,7 @@ import { connectMatch } from './connect';
 import { dropHanded, handOver } from './handoff';
 import { HUMAN_SEAT, armOfflineMatch } from './offline-match';
 import { dropOffline } from './offline-slot';
-import { reportTargetOf } from './report-target';
+import { pauseOffersReport, reportOfferOf, reportTargetOf } from './report-target';
 import { labelsOf } from './seat-label';
 import { saveSeat } from './ticket-store';
 import type { StorageLike } from '../telemetry/identity';
@@ -45,6 +45,24 @@ describe('reportTargetOf (GH-2911)', () => {
     // A guest (no member) or a malformed id is not reportable.
     expect(reportTargetOf(true, 0, ['AAAA2222', undefined])).toBeNull();
     expect(reportTargetOf(true, 0, ['AAAA2222', 'not-an-id'])).toBeNull();
+  });
+});
+
+describe('reportOfferOf and pauseOffersReport (review N6)', () => {
+  it('a seat of a match with a target is offered Report, naming the other seat', () => {
+    expect(reportOfferOf({ reportTarget: 'K7Q2M4XA', seat: 0, spectating: false })).toEqual({ target: 'K7Q2M4XA', peer: 1 });
+    expect(reportOfferOf({ reportTarget: 'AAAA2222', seat: 1, spectating: false })).toEqual({ target: 'AAAA2222', peer: 0 });
+  });
+  it('a spectator, a boot with no seat and a match with no target are offered nothing', () => {
+    expect(reportOfferOf({ reportTarget: 'K7Q2M4XA', seat: 0, spectating: true })).toBeNull();
+    expect(reportOfferOf({ reportTarget: 'K7Q2M4XA', seat: null, spectating: false })).toBeNull();
+    expect(reportOfferOf({ reportTarget: undefined, seat: 0, spectating: false })).toBeNull();
+  });
+  it('the pause menu draws Report for an offer, but never on a desync\'s report form', () => {
+    const offer = { target: 'K7Q2M4XA', peer: 1 as const };
+    expect(pauseOffersReport(offer, false)).toBe(true);
+    expect(pauseOffersReport(offer, true)).toBe(false);
+    expect(pauseOffersReport(null, false)).toBe(false);
   });
 });
 
