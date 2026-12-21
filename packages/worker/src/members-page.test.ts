@@ -24,8 +24,9 @@ interface Sent {
   body: unknown;
 }
 
-async function boot(opts: { admin?: boolean; open?: boolean; credits?: boolean; game?: 'admin' | 'player' | 'none'; loseReply?: (s: Sent) => boolean; slow?: (s: Sent, n: number) => number } = {}) {
+async function boot(opts: { pepper?: string; admin?: boolean; open?: boolean; credits?: boolean; game?: 'admin' | 'player' | 'none'; loseReply?: (s: Sent) => boolean; slow?: (s: Sent, n: number) => number } = {}) {
   const k = adminKit();
+  if (opts.pepper !== undefined) (k.env as { QUEUE_LOCK_PEPPER?: string }).QUEUE_LOCK_PEPPER = opts.pepper;
   await addMember(k.db, ADMIN);
   await addMember(k.db, { id: 'm1', publicId: 'K7Q2ABCD', name: HOSTILE, free: 500, walletRevision: 4, brigade: { version: 1, balance: 3180, earned_total: 3180, grants: [{ source: 'earned', amount: 3180, missionId: 'x', at: 1 }] }, campaignRevision: 7, identities: [['google', 'SECRET-GOOGLE-SUB-777']] });
   await addMember(k.db, { id: 'm2', publicId: 'HAMS0002', name: 'Hamsin Six', free: 925 });
@@ -540,5 +541,77 @@ describe('a credit change, end to end (GH-1680 C7, GH-695 S6)', () => {
     expect(t.$('review').disabled).toBe(true);
     expect(t.$('hint').textContent).toBe('The result must stay between 0 and 10,000,000.');
     expect(t.sent.filter((s) => s.method === 'POST')).toEqual([]);
+  });
+});
+
+describe('the casual queue switch and the identity lock (GH-2877)', () => {
+  const buttons = (t: Awaited<ReturnType<typeof boot>>) => Object.fromEntries([...t.w.document.querySelectorAll('#casual-set button')].map((b) => [(b as HTMLElement).dataset.casual, b as HTMLButtonElement]));
+
+  it("offers 'Open to all members' only when the pepper is bound (casualMode would honour it); the narrower two are always there for an admin", async () => {
+    const without = await boot();
+    expect(without.$('casual-chip').textContent).toBe('Casual queue: closed');
+    expect(buttons(without).open?.disabled).toBe(true);
+    expect(buttons(without).open?.title).toContain('QUEUE_LOCK_PEPPER');
+    expect(buttons(without).testers?.disabled).toBe(false);
+    const withPepper = await boot({ pepper: 'pepper-A' });
+    expect(buttons(withPepper).open?.disabled).toBe(false);
+  });
+
+  it('a click writes the value and the chip follows without a reload; open asks first', async () => {
+    const t = await boot({ pepper: 'pepper-A' });
+    t.click(buttons(t).testers!);
+    await t.waitFor(() => t.$('casual-chip').textContent === 'Casual queue: testers only', 'testers chip');
+    expect(t.sent.find((s) => s.path === '/stats/api/members/casual')?.body).toEqual({ value: 'testers' });
+    t.click(buttons(t).open!);
+    await t.waitFor(() => t.$('casual-chip').textContent === 'Casual queue: open to all members', 'open chip');
+    expect(await t.dbOne<{ value: string }>("SELECT value FROM flags WHERE name = 'casual'")).toEqual({ value: 'open' });
+    expect(buttons(t).open?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a signed-out browser or a non-admin gets no active control', async () => {
+    const t = await boot({ pepper: 'pepper-A', game: 'player' });
+    expect(Object.values(buttons(t)).every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+  });
+
+  it('locks the member from the card with the 30-day default, shows the state, and lifts it', async () => {
+    const t = await boot({ pepper: 'pepper-A' });
+    await t.openCard();
+    expect(t.$('lock').hidden).toBe(false);
+    expect(t.$('lock-state').textContent).toBe('No lock has been made on this member.');
+    expect(t.$('lock-days').value).toBe('30');
+    expect(t.$('lock-go').disabled).toBe(true);
+    t.type('lock-why', 'cheated with a map hack');
+    expect(t.$('lock-go').disabled).toBe(false);
+    t.click(t.$('lock-go'));
+    await t.waitFor(() => t.$('lock-state').textContent?.startsWith('Locked out') === true, 'locked');
+    const post = t.sent.find((s) => s.path === '/stats/api/members/K7Q2ABCD/lock')!;
+    expect(post.body).toEqual({ action: 'lock', reason: 'cheated with a map hack', days: 30 });
+    expect(post.headers['x-rl-admin']).toBe('1');
+    expect((await t.dbOne<{ n: number }>('SELECT COUNT(*) AS n FROM queue_lock')).n).toBe(1);
+    expect(t.$('lock-state').textContent).toContain('cheated with a map hack');
+    t.type('lock-why', 'the review found a misread');
+    t.click(t.$('lock-lift'));
+    await t.waitFor(() => t.$('lock-state').textContent?.startsWith('The last lock was lifted') === true, 'lifted');
+    expect((await t.dbOne<{ n: number }>('SELECT COUNT(*) AS n FROM queue_lock')).n).toBe(0);
+  });
+
+  it('a term outside 1 to 365 days, or a short reason, cannot be sent; with no pepper the server says why', async () => {
+    const t = await boot({ pepper: 'pepper-A' });
+    await t.openCard();
+    t.type('lock-why', 'cheated with a map hack');
+    t.type('lock-days', '0');
+    expect(t.$('lock-go').disabled).toBe(true);
+    t.type('lock-days', '366');
+    expect(t.$('lock-go').disabled).toBe(true);
+    t.type('lock-days', '365');
+    expect(t.$('lock-go').disabled).toBe(false);
+    t.type('lock-why', 'short');
+    expect(t.$('lock-go').disabled).toBe(true);
+    const bare = await boot();
+    await bare.openCard();
+    bare.type('lock-why', 'cheated with a map hack');
+    bare.click(bare.$('lock-go'));
+    await bare.waitFor(() => (bare.$('err').textContent ?? '').includes('QUEUE_LOCK_PEPPER'), 'the pepper message');
+    expect((await bare.dbOne<{ n: number }>('SELECT COUNT(*) AS n FROM queue_lock')).n).toBe(0);
   });
 });

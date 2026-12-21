@@ -5,13 +5,13 @@
  *   1. the Origin rule (`originAllowed`, as `handleMatch`), then 503 when `QUEUE`, `QUEUE_LIMIT`, `ACCOUNTS` or `TICKET_SECRET` is unbound;
  *   2. `QUEUE_LIMIT` per address (`ipBudgetAddress`, the /64 for IPv6), BEFORE any D1 statement; unbound it is 503, never "no limit";
  *   3. the member, from the session cookie ONLY (a guest is `closed{signin}`);
- *   4. the switch `flags.casual` (cached 60 s in the isolate), then eligibility: ONE statement (`eligibility.ts`);
+ *   4. the switch `flags.casual` (cached 60 s in the isolate), the lock keys (`lock-key.ts`), then eligibility: ONE statement (`eligibility.ts`);
  *   5. the entry goes to the object in a request built from FRESH headers.
  *
  * A refusal the client must read cannot be an HTTP status (a browser cannot read a failed upgrade's body), so the Worker accepts a
  * `WebSocketPair` itself, sends `{t:'closed', reason}` and closes it. No object is reached. FAIL CLOSED: a D1 read that throws or
- * outlasts `D1_TIMEOUT_MS` is `closed{unavailable}`; the join is never admitted on an error. At most 5 statements here (the session
- * 1, plus 2 for its sliding refresh when due; the flag 1; eligibility 1), against the 7 the design allows.
+ * outlasts `D1_TIMEOUT_MS` is `closed{unavailable}`; the join is never admitted on an error. At most 6 statements here (the session
+ * 1, plus 2 for its sliding refresh when due; the flag 1; the member's identity rows 1 (GH-2877); eligibility 1), against the 7 the design allows.
  */
 import { QUEUE_WS_PATH } from '@lions/net';
 import type { Env } from '../d1';
@@ -20,6 +20,7 @@ import { resolveSession } from '../account/session';
 import { ipBudgetAddress } from '../account/limits';
 import { ACCOUNT_MIN_AGE_MS, readEligibility } from './eligibility';
 import { readCasualMode } from './casual-mode';
+import { lockKeysOf } from './lock-key';
 import { CASUAL_QUEUE_NAME } from './contract';
 import { encodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { netKeysOf } from './keys';
@@ -74,14 +75,19 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
       slid.cookie = got.setCookie;
       const mode = await readCasualMode(ACCOUNTS, env, now);
       if (mode === 'closed') return 'switch';
-      const who = await readEligibility(ACCOUNTS, got.session.memberId);
+      // GH-2877: the member's lock keys, one read of the identity rows and one HMAC each (none, and no read, without the pepper), then
+      // the eligibility statement reads the lock with them: 2 statements for the lock, inside the design's seven.
+      const lockKeys = await lockKeysOf(ACCOUNTS, env.QUEUE_LOCK_PEPPER, got.session.memberId);
+      const who = await readEligibility(ACCOUNTS, got.session.memberId, lockKeys, now);
       if (who === null) return 'signin';
       // A non-tester under `testers` gets the closed queue's own answer, whatever the account's age: the reply says no list exists.
-      if (!who.tester) return 'switch';
+      // Under `open` the list gates no one (it is KEPT: set back to `testers` it gates again with no deploy).
+      if (mode === 'testers' && !who.tester) return 'switch';
       if (now - who.createdAt < ACCOUNT_MIN_AGE_MS) return 'new';
+      if (who.locked) return 'locked';
       return {
         memberId: who.member.memberId, ...(await netKeysOf(TICKET_SECRET, req.headers.get('cf-connecting-ip'), now)),
-        band: who.band, newcomer: who.newcomer, member: who.member,
+        band: who.band, newcomer: who.newcomer, member: who.member, ...(lockKeys.length === 0 ? {} : { lockKeys }),
       };
     })(), D1_TIMEOUT_MS);
     if (typeof verdict === 'string') return io.refuse(verdict, slid.cookie);

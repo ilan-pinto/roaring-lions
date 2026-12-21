@@ -27,7 +27,7 @@ import { roomsOf } from '../match/routes';
 import { publicRoomState, type PublicRoomState } from './state';
 import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { isWaitingToken, memberHash, randomHex, signRequeue, signWaiting, verifyRequeue, verifyWaiting } from './keys';
-import { readCasualMode } from './casual-mode';
+import { readCasualMode, type CasualMode } from './casual-mode';
 import { cryptoRandom, mintCode } from '../match/code';
 import { mintRoom, MINT_CALLS } from './mint';
 import { IO_TIMEOUT_MS, withTimeout } from './timeout';
@@ -87,7 +87,15 @@ export interface MatchmakerOptions {
 
 interface Entry { ws: HibernatingSocket; att: Att }
 /** One wake's allowance: when it must be over and how many outside calls it has made. */
-interface Wake { end: number; calls: number }
+/** One wake's bounds, and the switch's reading this wake (GH-2877: `open` and `testers` re-check a mint differently). */
+interface Wake { end: number; calls: number; mode: CasualMode }
+
+/** The mint's re-check (GH-2877), ONE statement for both members: ?1 and ?2 the member ids, ?3 1 under `open`, ?4 the clock, ?5 and ?6 each
+ *  member's lock keys as a JSON array. A missing row is a deleted member. */
+export const MINT_RECHECK_SQL = `SELECT m.id AS id,
+  (?3 = 1 OR EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)) AS allowed,
+  EXISTS (SELECT 1 FROM queue_lock l WHERE l.until > ?4 AND l.lock_key IN (SELECT value FROM json_each(CASE WHEN m.id = ?1 THEN ?5 ELSE ?6 END))) AS locked
+FROM member m WHERE m.id IN (?1, ?2)`;
 
 const send = (ws: WebSocket, msg: ServerMsg): void => { try { ws.send(JSON.stringify(msg)); } catch { /* already gone */ } };
 function attachmentOf(ws: WebSocket): Att | null {
@@ -358,7 +366,7 @@ export class Matchmaker {
 
   private async settle(fromAlarm: boolean): Promise<void> {
     const now = this.nowFn();
-    const wake: Wake = { end: this.wall() + WAKE_MS, calls: 0 };
+    const wake: Wake = { end: this.wall() + WAKE_MS, calls: 0, mode: 'closed' };
     let all = this.entries();
     // 1. Offers that lapsed (the unanswered entry is a decline, with the cooldown; one that accepted is requeued, its wait kept).
     //    Searches past the ceiling end `idle`.
@@ -411,7 +419,7 @@ export class Matchmaker {
       let why: 'switch' | 'unavailable' = 'unavailable';
       try {
         wake.calls++;
-        if (db !== undefined) { open = (await withTimeout(readCasualMode(db, this.env, now, true))) !== 'closed'; why = 'switch'; }
+        if (db !== undefined) { wake.mode = await withTimeout(readCasualMode(db, this.env, now, true)); open = wake.mode !== 'closed'; why = 'switch'; }
       } catch (e) { console.error('matchmaker: the switch could not be read, entries refused', errorSummary(e)); }
       if (!open) {
         for (const e of this.entries()) if (e.att.q !== undefined) this.closeWith(e, why);
@@ -444,21 +452,26 @@ export class Matchmaker {
     const secret = this.env.TICKET_SECRET;
     const db = this.env.ACCOUNTS;
     const ids = [pair[0].att.head.memberId, pair[1].att.head.memberId];
-    let live: Set<string>;
+    // GH-2877: per member, still there, still allowed by the switch (the allow-list only while it reads `testers`; under `open` it gates no one),
+    // and not under an unexpired identity lock on any key the entry carries. ONE statement: the lock keys travel as a JSON array each.
+    let rows: { id: string; allowed: number; locked: number }[];
     try {
       if (db === undefined || !secret) throw new Error('unbound');
       wake.calls++;
-      // Both still exist and, while the switch reads `testers`, are both still on the allow-list (slice 4 adds the lock here).
-      const rows = (await withTimeout(db.prepare('SELECT m.id AS id FROM member m WHERE m.id IN (?1, ?2) AND EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)').bind(ids[0], ids[1]).all<{ id: string }>())).results;
-      live = new Set(rows.map((r) => r.id));
+      rows = (await withTimeout(db.prepare(MINT_RECHECK_SQL).bind(
+        ids[0], ids[1], wake.mode === 'open' ? 1 : 0, now, JSON.stringify(pair[0].att.head.lockKeys ?? []), JSON.stringify(pair[1].att.head.lockKeys ?? []),
+      ).all<{ id: string; allowed: number; locked: number }>())).results;
     } catch (e) {
       console.error('matchmaker: the mint re-check failed, both refused', errorSummary(e));
       for (const p of pair) this.closeWith(p, 'unavailable');
       return;
     }
-    const gone = pair.filter((p) => !live.has(p.att.head.memberId));
+    const seen = new Map(rows.map((r) => [r.id, r]));
+    const lockedOf = (p: Entry): boolean => seen.get(p.att.head.memberId)?.locked === 1;
+    // A locked member is told `locked`; one deleted, or off the list while it is the list that admits, is told `switch` (as before).
+    const gone = pair.filter((p) => lockedOf(p) || seen.get(p.att.head.memberId)?.allowed !== 1);
     if (gone.length > 0) {
-      for (const p of gone) this.closeWith(p, 'switch');
+      for (const p of gone) this.closeWith(p, lockedOf(p) ? 'locked' : 'switch');
       for (const p of pair) if (!gone.includes(p)) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); }
       return;
     }

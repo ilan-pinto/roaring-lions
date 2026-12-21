@@ -14,8 +14,10 @@
  * column's length, or NULL for a good column or no row; `paid` is NOT NULL, so a bad one always has a length), and the join is refused `unavailable` (`upgrade.ts` fails closed),
  * logged with the member, the column and its length, never its text. The stored campaign's brigade, read only when there is no
  * row, stays as it was: a malformed one reads as band 0.
- * Slice 2 owns the day's public count and cap read; slice 4 owns the identity-lock read (`queue_lock`): both are LEFT OUT of this
- * statement on purpose, so it stays one statement and the upgrade stays inside its seven.
+ * GH-2877 (slice 4): the identity lock. The Worker computes the member's lock keys from the identity rows (`lock-key.ts`, one read and one HMAC
+ * each) and binds them here as a JSON array (?2), with the time (?3); `locked` is whether any key has an unexpired `queue_lock` row. No keys,
+ * no lock read: `[]` matches nothing. The statement stays ONE, so the upgrade stays inside its seven.
+ * Slice 2 owns the day's public count and cap read; it is LEFT OUT of this statement on purpose.
  */
 import type { D1Like } from '../d1';
 import { BrigadeUnreadable } from '../account/credit';
@@ -41,6 +43,7 @@ pay AS (
   FROM src, json_each(CASE WHEN json_valid(src.j) AND json_type(src.j) = 'object' THEN src.j ELSE '{}' END) e)
 SELECT m.created_at AS created_at, m.public_id AS public_id, p.display_name AS display_name, p.show_record AS show_record,
        EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = ?1) AS tester,
+       EXISTS (SELECT 1 FROM queue_lock l WHERE l.until > ?3 AND l.lock_key IN (SELECT value FROM json_each(?2))) AS locked,
        rec.won AS won, rec.lost AS lost, rec.drawn AS drawn, pay.credits AS credits,
        (SELECT CASE WHEN json_valid(paid) AND json_type(paid) = 'object' THEN NULL ELSE length(paid) END FROM brigade_state WHERE member_id = ?1) AS paid_unreadable
 FROM member m LEFT JOIN profile p ON p.member_id = m.id, rec, pay
@@ -48,13 +51,15 @@ WHERE m.id = ?1`;
 
 interface Row {
   created_at: number; public_id: string; display_name: string | null; show_record: number | null;
-  tester: number; won: number; lost: number; drawn: number; credits: number;
+  tester: number; locked: number; won: number; lost: number; drawn: number; credits: number;
   paid_unreadable: number | null;
 }
 
 export interface Eligibility {
   createdAt: number;
   tester: boolean;
+  /** An unexpired identity lock (GH-2877) on any of the member's keys. */
+  locked: boolean;
   band: number;
   newcomer: boolean;
   member: SeatMemberInfo;
@@ -65,8 +70,8 @@ export const bandOf = (credits: number): number => Math.max(0, Math.min(4, Math.
 
 /** The member's eligibility facts, or null when the member no longer exists. A failing read THROWS (the caller refuses the join),
  *  and so does an unreadable `brigade_state.paid` (a `BrigadeUnreadable`, GH-2715). */
-export async function readEligibility(db: D1Like, memberId: string): Promise<Eligibility | null> {
-  const r = await db.prepare(ELIGIBILITY_SQL).bind(memberId).first<Row>();
+export async function readEligibility(db: D1Like, memberId: string, lockKeys: readonly string[], now: number): Promise<Eligibility | null> {
+  const r = await db.prepare(ELIGIBILITY_SQL).bind(memberId, JSON.stringify(lockKeys), now).first<Row>();
   if (r === null) return null;
   if (r.paid_unreadable !== null) {
     console.error('brigade_state row does not read back', memberId, 'paid', 'shape', r.paid_unreadable);
@@ -76,6 +81,7 @@ export async function readEligibility(db: D1Like, memberId: string): Promise<Eli
   return {
     createdAt: r.created_at,
     tester: r.tester === 1,
+    locked: r.locked === 1,
     band: bandOf(r.credits),
     newcomer: games < QUEUE_LIMITS.newcomerStarted && r.won < QUEUE_LIMITS.newcomerWins,
     member: { memberId, publicId: r.public_id, name: r.display_name ?? '', showRecord: r.show_record === 1, record: { won: r.won, lost: r.lost, drawn: r.drawn } },
