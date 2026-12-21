@@ -88,6 +88,9 @@ export interface Env {
   ROOM_DAY_GUEST_CAP?: string;
   /** GH-687 P0: the most versus rooms one address makes a UTC day (default 10); the address is hashed with a daily key and never stored. */
   ROOM_DAY_IP_CAP?: string;
+  /** GH-2891: a GUEST's friend room is refused once its address has this many rooms today (default 3, never above
+   *  `ROOM_DAY_IP_CAP`), so one address cannot spend all 8 guest places. Members keep `ROOM_DAY_IP_CAP`. */
+  ROOM_DAY_GUEST_IP_CAP?: string;
   /** GH-687 P0: the pepper of `pidOf` (the anonymous player id the server may keep). A secret of its own, never `TICKET_SECRET`. Unset: no pid is made. */
   RATING_PEPPER?: string;
   /** GH-2877 (casual queue slice 4): the pepper of the identity lock's key (`queue/lock-key.ts`), a secret of its own, apart from
