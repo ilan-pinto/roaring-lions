@@ -1,8 +1,7 @@
 // GH-2950: when the weekly versus drift read runs, when it skips, and what its workflow may do. The skip is the dangerous half: a skip
 // that should have been a read is a week of silence, so every doubt must come out as a read.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -25,7 +24,7 @@ describe('read or skip', () => {
     expect(decide({ event: 'workflow_dispatch', last: SHA, changed: [] }).run).toBe(true);
   });
   it('the skip names the read it stands on', () => {
-    expect(decide({ event: 'schedule', last: SHA, changed: [] }).reason).toContain('aaaaaaaaa');
+    expect(decide({ event: 'schedule', last: SHA, changed: [], url: 'https://example.test/runs/2' }).reason).toMatch(/aaaaaaaaa.*warnings included.*https:\/\/example\.test\/runs\/2/);
   });
 });
 
@@ -36,13 +35,13 @@ describe('the last completed read', () => {
     const get = (p: string): Promise<unknown> => {
       asked.push(p);
       const run = /\/actions\/runs\/(\d+)\/artifacts/.exec(p);
-      return Promise.resolve(run ? { artifacts: runs.find((r) => r.id === Number(run[1]))?.artifacts.map((name) => ({ name })) ?? [] } : { workflow_runs: runs.map((r) => ({ id: r.id })) });
+      return Promise.resolve(run ? { artifacts: runs.find((r) => r.id === Number(run[1]))?.artifacts.map((name) => ({ name })) ?? [] } : { workflow_runs: runs.map((r) => ({ id: r.id, html_url: `https://example.test/runs/${r.id}` })) });
     };
     return { get, asked };
   };
   it('is the newest run that left a read behind: a run that skipped left none', async () => {
     const g = github([{ id: 3, artifacts: [] }, { id: 2, artifacts: ['versus-drift-part-0', `versus-drift-read-${SHA}`] }, { id: 1, artifacts: [`versus-drift-read-${OTHER}`] }]);
-    expect(await lastRead(g.get)).toBe(SHA);
+    expect(await lastRead(g.get)).toEqual({ sha: SHA, url: 'https://example.test/runs/2' });
     expect(g.asked[0]).toBe('/actions/workflows/versus-drift.yml/runs?status=success&per_page=30');
   });
   it('is null when there is none, or when a name carries no full commit id', async () => {
@@ -130,6 +129,9 @@ describe('versus-drift.yml', () => {
     expect(read).toContain('shell: bash');
     expect(read).toContain(`name: ${READ_PREFIX}\${{ needs.plan.outputs.sha }}`);
     expect(read).not.toMatch(/always\(\)|continue-on-error/);
+    // Without it a re-run of the whole run fails on its first attempt's artifact.
+    expect(code.match(/uses: actions\/upload-artifact/g)).toHaveLength(2);
+    expect(code.match(/\n {10}overwrite: true\n/g)).toHaveLength(2);
   });
   it('no input reaches a shell as text', () => {
     for (const run of code.matchAll(/\n +run: (.*(?:\n {10,}.*)*)/g)) expect(run[1]).not.toMatch(/\$\{\{ *(inputs|github)\./);

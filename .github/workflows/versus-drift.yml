@@ -83,10 +83,12 @@ jobs:
           path: drift-part/
           if-no-files-found: error
           retention-days: 7
+          # A re-run of the whole run replaces the first attempt's part.
+          overwrite: true
 
   read:
     needs: [plan, play]
-    # Also after a failed part: the merge then says which rooms are missing, red.
+    # Also after a failed part: the merge then prints the other parts' rooms, lists the missing ones as UNREAD, and is red.
     if: ${{ !cancelled() && needs.plan.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -114,3 +116,4 @@ jobs:
           path: drift-read.txt
           if-no-files-found: error
           retention-days: 90
+          overwrite: true

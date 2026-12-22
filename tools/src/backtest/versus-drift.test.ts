@@ -153,7 +153,7 @@ describe('an empty or partial read fails', () => {
   it('the shards must hold every offered cell once, from one build', () => {
     expect(mergeShards([fileOf(cells.slice(0, 2)), fileOf(cells.slice(2))], wanted).map((c) => c.key)).toEqual(wanted);
     expect(() => mergeShards([], wanted)).toThrow(/no shard/);
-    expect(() => mergeShards([fileOf(cells.slice(0, 3))], wanted)).toThrow(new RegExp(`missing ${wanted[3]}`));
+    expect(mergeShards([fileOf(cells.slice(0, 3))], wanted).map((c) => c.unread)).toEqual([undefined, undefined, undefined, 'no part read it']);
     expect(() => mergeShards([fileOf(cells), fileOf(cells.slice(0, 1))], wanted)).toThrow(/twice/);
     expect(() => mergeShards([fileOf(cells.slice(0, 2)), fileOf(cells.slice(2), 'def')], wanted)).toThrow(/build/);
     expect(() => mergeShards([fileOf(cells)], wanted.slice(0, 3))).toThrow(/not offered/);
@@ -265,6 +265,14 @@ describe('the command line', () => {
     expect(printed()).toContain('::error title=Versus drift could not read a cell::versus drift: wadi_tarfan mirror flag decided 82 of 192');
   });
 
+  it('a part that never arrived leaves its rooms UNREAD and exit 2, and the drift in the others still warns', async () => {
+    part((key) => (key === 'beit_sahwan_outskirts mirror annihilation' ? rows(960, 672) : rows(192, 96)), 5);
+    expect(await main([`--merge=${dir}`])).toBe(2);
+    expect(printed()).toMatch(/ 5 cells read, 1 outside 60\/40, \d\d UNREAD/);
+    expect(printed()).toContain('::warning title=Versus pairing outside 60/40::beit_sahwan_outskirts mirror annihilation: west wins 70.0%');
+    expect(printed()).toContain('UNREAD: versus drift: long_crest mirror annihilation: no part read it');
+  });
+
   it('parts played on another build than this checkout are refused', async () => {
     part(() => rows(192, 96));
     vi.stubEnv('PROBE_BUILD', 'def');
@@ -365,10 +373,8 @@ describe('the command line', () => {
     expect(printed()).toMatch(/^A look at 1 of the \d+ offered cells, not the check/);
   });
 
-  it('an empty folder, a missing cell and an unknown flag are refused', async () => {
+  it('an empty folder and an unknown flag are refused', async () => {
     await expect(main([`--merge=${dir}`])).rejects.toThrow(/no shard/);
-    part(() => rows(192, 96), 5);
-    await expect(main([`--merge=${dir}`])).rejects.toThrow(/missing/);
     await expect(main(['--seed=4'])).rejects.toThrow(/unknown argument/);
     await expect(main(['--cells=no_such_map'])).rejects.toThrow(/no cell/);
   });

@@ -5,7 +5,7 @@
 //
 // The read plays a fixed block of seeds, so a tree that changed nothing it reads would print last week's table again. A scheduled run is
 // skipped only when that is KNOWN: a completed read is found, git can compare with it, and no path of READ_PATHS differs. Any doubt (no
-// read yet, an expired record, a commit git cannot fetch) reads. A manual start always reads.
+// read yet, a failed lookup, a commit git cannot fetch) reads. A manual start always reads.
 //
 // A completed read is recorded as an artifact named `versus-drift-read-<sha>`, uploaded by the `read` job once every cell was read. The
 // commit cannot come from the run itself: a schedule runs on main's tip, and what is read is dev.
@@ -41,22 +41,22 @@ export const READ_PATHS = [
 ];
 
 /** Read or skip. `last` is the commit of the last completed read, `changed` the read paths that differ from it; null means not known. Pure. */
-export function decide({ event, last, changed }) {
+export function decide({ event, last, changed, url = null }) {
   if (event !== 'schedule') return { run: true, reason: 'started by hand' };
   if (last === null) return { run: true, reason: 'no completed read was found' };
   if (changed === null) return { run: true, reason: `git could not compare with the last completed read, ${last.slice(0, 9)}` };
   if (changed.length > 0) return { run: true, reason: `${changed.length} file(s) the check reads changed since the last completed read, ${last.slice(0, 9)}: ${changed.slice(0, 5).join(', ')}` };
-  return { run: false, reason: `no sim, data or versus file changed since the last completed read, ${last.slice(0, 9)}, so its table stands` };
+  return { run: false, reason: `no sim, data or versus file changed since the last completed read, ${last.slice(0, 9)}, so its table stands` + (url ? ` (warnings included): ${url}` : '') };
 }
 
-/** The commit of the newest completed read, or null. `get` reads one path of the repository's API. */
+/** The commit of the newest completed read and that run's page, or null. `get` reads one path of the repository's API. */
 export async function lastRead(get) {
   const { workflow_runs: runs } = await get(`/actions/workflows/${WORKFLOW}/runs?status=success&per_page=30`);
   for (const r of runs) {
     const { artifacts } = await get(`/actions/runs/${r.id}/artifacts?per_page=100`);
     for (const a of artifacts) {
       const sha = a.name.startsWith(READ_PREFIX) ? a.name.slice(READ_PREFIX.length) : '';
-      if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+      if (/^[0-9a-f]{40}$/.test(sha)) return { sha, url: r.html_url };
     }
   }
   return null;
@@ -83,10 +83,13 @@ async function main() {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const sha = git('rev-parse', 'HEAD');
   let last = null;
+  let url = null;
   let changed = null;
   if (event === 'schedule') {
     try {
-      last = await lastRead(get);
+      const read = await lastRead(get);
+      last = read?.sha ?? null;
+      url = read?.url ?? null;
     } catch (e) {
       console.log(`The last read could not be looked up (${e.message}).`);
     }
@@ -96,7 +99,7 @@ async function main() {
       changed = changedSince(last);
     }
   }
-  const { run, reason } = decide({ event, last, changed });
+  const { run, reason } = decide({ event, last, changed, url });
   const line = `Versus drift at ${sha.slice(0, 9)}: ${run ? 'reading' : 'skipped'}, ${reason}.`;
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);

@@ -4,7 +4,7 @@
 // about it is the lead's trade (GH-2898). It exits 2 when it could not read: a cell with no games, a partial or doubled seed block, a
 // missing shard, two builds in one reading, or a probe that fails its own self-check. A reading nobody made must not look like a pass.
 // A cell whose control fails, whose game throws or whose games mostly draw is listed as UNREAD beside the others' readings, so it hides
-// none of them, and the exit is 2. A dead or silent player process, or a missing part, ends the whole reading.
+// none of them, and the exit is 2; so is every room of a part that never arrived. A dead or silent player process ends its own part.
 //
 // THE CELLS come from the code's own lists (@lions/net), never from here: every map of `VERSUS_FAIR_MAPS`, every matchup
 // `matchupAllowed` lets it host, as the annihilation room (an economy room for KDF v Sarim, `economyRoom`) and as each win mode
@@ -231,7 +231,8 @@ export interface DriftFile {
   cells: CellRows[];
 }
 
-/** The parts as one reading, in `wanted`'s order; throws unless they hold each wanted cell exactly once, from one build and this seed block. */
+/** The parts as one reading, in `wanted`'s order. A wanted cell no part holds comes back `unread`; parts that contradict each other (two
+ *  builds, another seed block, a cell twice or not offered) throw. */
 export function mergeShards(files: readonly DriftFile[], wanted: readonly string[]): CellRows[] {
   if (wanted.length === 0) throw new Error('versus drift: no cell is offered, so there is nothing to read');
   if (files.length === 0) throw new Error('versus drift: no shard file to read');
@@ -246,11 +247,7 @@ export function mergeShards(files: readonly DriftFile[], wanted: readonly string
       byKey.set(c.key, c);
     }
   }
-  return wanted.map((key) => {
-    const c = byKey.get(key);
-    if (c === undefined) throw new Error(`versus drift: missing ${key}: no part read it`);
-    return c;
-  });
+  return wanted.map((key) => byKey.get(key) ?? { key, rows: [], unread: 'no part read it' });
 }
 
 // ---------------------------------------------------------------------------
