@@ -1992,6 +1992,75 @@ describe('the grade and the debrief figures', () => {
     expect(end.ledger['civ.hostages_recovered']).toEqual({ test_mission: 2 });
   });
 
+  // GH-3023 (the lead, 22 Dec 2026: "Count everyone"): a hostage recovery writes the people who CAME IN, not the objective's `count`.
+  // Winning still needs only the count; the number the campaign board keeps is the arrivals.
+  describe('civ.hostages_recovered counts the people who came in (GH-3023)', () => {
+    const REFUGE = { markers: { refuge: [2, 10] as [number, number] }, zones: { clinic: [20, 2, 4, 4], refuge_zone: [0, 8, 6, 4] as [number, number, number, number] } };
+    const ledgerOf = (mission: MissionJson, ctx = REFUGE): Record<string, number> => {
+      const w = makeWorld(mission, ctx);
+      const { mission: ev } = w.step(60 * TICKS_PER_SECOND);
+      const end = ev.find((e) => e.kind === 'missionEnd');
+      if (end?.kind !== 'missionEnd') throw new Error('no end');
+      expect(end.result).toBe('victory');
+      return end.ledger['civ.hostages_recovered'] as Record<string, number>;
+    };
+    const hold = { id: 'hold', type: 'survive_until', primary: true, seconds: 60 } as const;
+    const out = (extra: Record<string, unknown>): MissionJson['objectives'][number] =>
+      ({ id: 'out', type: 'evacuate_before', primary: false, target: 'refuge_zone', count: 2, seconds: 300, hostages: true, ...extra }) as MissionJson['objectives'][number];
+    const base = (groups: { unit: string; count: number; at: [number, number]; group?: string }[], objectives: MissionJson['objectives']): MissionJson =>
+      baseMission({
+        starting_force: [{ unit: 'm_squad', count: 1, at: [11, 6] }],
+        civilians: { groups, refuge: 'refuge' },
+        objectives,
+        ledger: { requires: [], produces: ['civ.hostages_recovered'] },
+      });
+
+    it('an unscoped evacuation asked for two writes the three who walked in', () => {
+      expect(ledgerOf(base([{ unit: 'm_civ', count: 3, at: [12, 6] }], [hold, out({})]))).toEqual({ test_mission: 3 });
+    });
+
+    it('a scoped evacuation writes its own group and not the family walking in beside it', () => {
+      const m = base(
+        [
+          { unit: 'm_civ', count: 3, at: [12, 6], group: 'held' },
+          { unit: 'm_civ', count: 2, at: [12, 7], group: 'neighbours' },
+        ],
+        [hold, out({ group: 'held' })]
+      );
+      expect(ledgerOf(m)).toEqual({ test_mission: 3 });
+    });
+
+    it('two flagged evacuations over the same people count each person once', () => {
+      // Mina Sahil IV's shape: "six of the eight" and "all eight" over the same two groups. 2 + 3 would be 5; the people are 3.
+      const m = base([{ unit: 'm_civ', count: 3, at: [12, 6], group: 'held' }], [hold, out({ id: 'some', group: 'held', count: 2 }), out({ id: 'all', group: 'held', count: 3 })]);
+      expect(ledgerOf(m)).toEqual({ test_mission: 3 });
+    });
+
+    it('one who stood in the zone uncollected and was then killed is not counted', () => {
+      // The third walks in after the objective (asked for two) is met and stands there; a round then kills him before the end.
+      const w = makeWorld(base([{ unit: 'm_civ', count: 3, at: [12, 6] }], [hold, out({})]), REFUGE);
+      const first = w.step(40 * TICKS_PER_SECOND).mission;
+      expect(first.some((e) => e.kind === 'objective' && e.id === 'out' && e.status === 'complete')).toBe(true);
+      const standing = [1, 2, 3].filter((id) => w.sim.state.alive[id] === 1);
+      expect(standing).toHaveLength(1); // the two collected, the late third left standing in the zone
+      w.sim.debugKill(standing[0]);
+      const end = w.step(21 * TICKS_PER_SECOND).mission.find((e) => e.kind === 'missionEnd');
+      if (end?.kind !== 'missionEnd') throw new Error('no end');
+      expect(end.ledger['civ.hostages_recovered']).toEqual({ test_mission: 2 });
+    });
+
+    it('a flagged evacuation beside an unflagged one counts only its own people', () => {
+      const m = base(
+        [
+          { unit: 'm_civ', count: 2, at: [12, 6], group: 'held' },
+          { unit: 'm_civ', count: 3, at: [12, 7], group: 'residents' },
+        ],
+        [hold, out({ group: 'held' }), out({ id: 'residents_out', hostages: false, group: 'residents', count: 3 })]
+      );
+      expect(ledgerOf(m)).toEqual({ test_mission: 2 });
+    });
+  });
+
   // Reuses the zone origin the 'capture: clear the zone, hold it, win' test above
   // (line 372) uses for its own zone -- an open tile of baseMission's 28x12 map.
   const ZONE_X = 19;
