@@ -104,9 +104,16 @@ export interface MotionTeam {
   readonly pinnedLays?: readonly { readonly bone: string; readonly x: number; readonly z: number }[];
 }
 
-/** `sig` and `rto` (GH-2841): their shoulder joints read 1.428 m up and 0.079 m behind the root; `sap`'s, the armpit cut the
- *  pockets were measured on, 1.24 m and 0.03 m. */
-const HUMERAL_POCKET_SHIFT = [0.05, -0.19, 0] as const;
+/**
+ * `sig` and `rto` (GH-2841): their shoulder joints read 1.428 m up and 0.079 m behind the root; `sap`'s, the armpit cut
+ * the pockets were measured on, 1.24 m and 0.03 m. The pocket is the top of the visible shoulder cap, which on this body
+ * is about 1.48 m. Swept on sig, the butt this far under the unshifted pocket (which put it at the top of his helmet):
+ * 0.19 (the armpit joint's own height) bowed his head until the helmet hid his face from the game camera, the worse hand
+ * 0.051-0.053 m from the rifle (`measureHold`) and 117 / 78 / 51 / 25 rifle samples inside him (idle / move / fire /
+ * moveFire); 0.14 read 0.043-0.045 and 78 / 50 / 43 / 25; 0.10 reads 0.036-0.039 (at_team's gunner: 0.035-0.038) and
+ * 41 / 43 / 49 / 21, his head up on the sights.
+ */
+const HUMERAL_POCKET_SHIFT = [0.05, -0.1, 0] as const;
 
 /**
  * `sap` (GH-2841): the butt 3 cm further out from his chest rig. Swept on the pass's own bytes against the rifle's samples

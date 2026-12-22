@@ -1370,7 +1370,9 @@ Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (s
   `FigureSpec.pocketShift` moves the hold's formula butt pockets: `sig` and `rto` are cut with
   `measured_elbow`, whose shoulder joint is on the humeral head (1.428 m up), 0.19 m above the
   armpit joint the pockets were measured from, and unshifted the butt sat at the top of the
-  helmet; `sap` takes 3 cm outward to keep the rifle no deeper in his chest rig than a shipped
+  helmet. They take 0.10 m down (the top of the shoulder cap; at 0.19 the head bowed until the
+  helmet hid the face from the game camera). `sap` takes 3 cm outward to keep the rifle no
+  deeper in his chest rig than a shipped
   rifleman's. `FigureSpec.kneelRests` names a held item on its own bone (Dalia's probe) that the
   kneel turns about its grip until its tip rests on the ground, instead of driving it under.
 - **Maya and Dalia kneel beside the firers** (`kneels: true`, no weapon): Maya carries nothing,

@@ -294,7 +294,7 @@ const GUARD_BACK_FRAC = 0.42;
  *   at_nlos_team nl_lead     0.065 / 0.065 / 0.069 / 0.069  0.084 / 0.083 / 0.074 / 0.074
  *   rpg_team rpg_load        0.079 / 0.083 / 0.079 / 0.079  0.125 / 0.124 / 0.102 / 0.091
  *
- * The officers after S8: sig and rto 0.088 / 0.089 / 0.090 / 0.090 and 0.083 / 0.085 / 0.058 / 0.065; sap 0.081 / 0.082 /
+ * The officers after S8: sig and rto 0.074 / 0.075 / 0.077 / 0.077 and 0.071 / 0.070 / 0.049 / 0.058; sap 0.081 / 0.082 /
  * 0.088 / 0.088 and 0.067 / 0.067 / 0.049 / 0.050 (his support hand closes at the magazine well: his upper arm is the
  * plain cut's 0.16 m). The reading is from a hand's own centroid, so 0.05-0.09 is a hand closed on the rifle. Before S8
  * (a82d442e9) the rifle rode the right forearm and the left hand hung: see the commit's red run.
@@ -310,7 +310,9 @@ const KNEEL_HIPS_MAX_M = 0.62;
  * A rifle's samples inside its holder's head, neck and torso (`measureHeldWeaponInBody`), and his arms' vertices inside
  * them (`measureArmInBody`), per clip. Ceilings: the worst shipped rifleman on the same kit rifle and the same count
  * (recon_zikit's zk_rifle, 1,268 samples), read 22 Dec: weapon idle 162 / move 164 / fire 80 / moveFire 107; arms 342 /
- * 332 / 249 / 265 of 998.
+ * 332 / 249 / 265 of 998. The officers read: sig and rto 41 / 43 / 49 / 21 and 193 / 86 / 96 / 15 of 1,109; sap 138 / 133 /
+ * 79 / 80 and 303 / 268 / 153 / 125 of 691 (as a share of his arm, 44% in idle against zk_rifle's 34%: his upper arm is
+ * the plain cut's, most of it on the torso). Falsified on sap with his pocket unshifted: 164 in idle and 93 in fire.
  */
 const RIFLE_IN_BODY_MAX: Readonly<Record<string, number>> = { idle: 162, move: 164, fire: 80, moveFire: 107 };
 const ARMS_IN_BODY_MAX: Readonly<Record<string, number>> = { idle: 342, move: 332, fire: 249, moveFire: 265 };

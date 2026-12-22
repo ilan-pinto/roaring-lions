@@ -2,7 +2,7 @@
   "unit": "officer_infantry",
   "variant": "team",
   "source": "assets/meshes/officer_infantry.glb",
-  "source_sha256": "ee3b487f88bac40958402a881f7964f0fad192e0d56c86cb8cda600c5ec9cd14",
+  "source_sha256": "554af0ba5072c80893cea75cfbdf617701e7dacead6fe6640bd0d49ca08cfd37",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,8 +11,8 @@
     0.88
   ],
   "ndc_box": [
-    0.2086,
-    0.7914,
+    0.2484,
+    0.7516,
     0.06,
     0.94
   ],
