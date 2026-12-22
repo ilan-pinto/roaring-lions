@@ -1360,7 +1360,10 @@ that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called 
   halted on its target, held at a formation checkpoint, or given a move earlier in the same tick; `displaced` alone
   is not a hull whose step was refused for one tick in the middle of a refused halt, which was stopped deeper than
   the rule had found it. What is left over on purpose: a plain mover whose step is refused on the very tick of the
-  order stops where it is, as it does without the rule. And the proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
+  order stops where it is, as it does without the rule. And one staged tick is left open: a hull that took the last
+  step of a leg on the tick before, given a move and then an attack order in the same tick, has `displaced` 1 and
+  `moving` 1 without having stepped on this leg, and is driven clear (the fifth read: 1 such arrival in 7,200
+  random worlds, and that one was not driven). And the proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
   given after the attack order in the same tick is obeyed where the hull stands.
 
 **Every refusal ends, and a stop is refused once in a place** (`sepMayRefuse`). When a refusal is over (clear, out of
