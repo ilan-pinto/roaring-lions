@@ -2130,9 +2130,9 @@ export class Sim {
    *  which no stop was ever refused hashes as it did before the rule (accepted stops, 255, are written there too,
    *  and join the hash with the first refusal). */
   private sepThruLive = false;
-  /** GH-2990: where a stop of this hull was last refused. While `sepThru` is 1..SEP_THRU_TICKS it is the origin
-   *  of that halt's distance limit; and it is the place an attack order's hold is not refused twice (site C;
-   *  0, 0 is "nowhere", and an attack order on another target writes it). Hashed with `sepThru`. */
+  /** GH-2990: where a stop of this hull was last refused (0, 0 is "nowhere"; no order writes it). A stop is
+   *  refused once in a place: not again until the hull is SEP_THRU_TILES from here (`sepMayRefuse`). While `sepThru`
+   *  is 1..SEP_THRU_TICKS it is also the origin of that halt's distance limit. Hashed with `sepThru`. */
   private readonly sepThruX: Int32Array;
   private readonly sepThruY: Int32Array;
   /** Bucket grid of this tick's separation participants (4-tile cells; `sepHead` per cell, `sepNext`
@@ -7253,11 +7253,6 @@ export class Sim {
             const want = this.airWant[id];
             if (want === AIR_WANT_LOAD || want === AIR_WANT_UNLOAD || want === AIR_WANT_UNLOAD_AT) this.airWant[id] = AIR_WANT_NONE;
           }
-          if (this.focusTarget[id] !== cmd.target) {
-            // GH-2990, site C: another target is another order, and its hold may be refused where the last one's was.
-            this.sepThruX[id] = 0;
-            this.sepThruY[id] = 0;
-          }
           this.focusTarget[id] = cmd.target;
           this.focusLost[id] = 0;
           this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
@@ -7286,8 +7281,14 @@ export class Sim {
           // was on, as `halt` does: nothing reads the focus yet, so leaving
           // `moving` set would keep an old leg running under an order that
           // supersedes it. Whatever movement the focus needs is stepFocus's.
-          this.moving[id] = 0;
-          this.fieldRef[id] = -1;
+          // GH-2990, site C: but a hull clearing the hull it stands in goes on clearing under its new order (stepFocus
+          // takes it up when it is clear), and a hull stopped here while under way is only PROPOSED to stop, as one
+          // stepFocus stops is: with the prey already in reach this is the stop that would leave it where it is.
+          if (!this.sepClearing(id)) {
+            if (this.moving[id] === 1 && this.sepIsHull(id) && this.sepMayRefuse(id)) this.sepThru[id] = SEP_THRU_HOLD;
+            this.moving[id] = 0;
+            this.fieldRef[id] = -1;
+          }
           this.attackMove[id] = 0;
           this.sweepOrder[id] = 0;
           this.engaging[id] = 0;
@@ -13816,7 +13817,8 @@ export class Sim {
           this.focusLost[i] = 0;
         }
       }
-      if (ended) {
+      // GH-2990: a hull clearing the hull it stands in finishes first (the skip below); its order ends when it is clear.
+      if (ended && !this.sepClearing(i)) {
         this.focusTarget[i] = -1;
         this.focusLost[i] = 0;
         this.attackMove[i] = 1;
@@ -13854,7 +13856,7 @@ export class Sim {
       if (!lost && this.focusInReach(i, t)) {
         // GH-2990, site C: a hull stopped here while under way is only PROPOSED to stop. stepMovement, which has
         // this tick's grid, decides.
-        if (this.moving[i] === 1 && this.sepIsHull(i)) this.sepThru[i] = SEP_THRU_HOLD;
+        if (this.moving[i] === 1 && this.sepIsHull(i) && this.sepMayRefuse(i)) this.sepThru[i] = SEP_THRU_HOLD;
         this.moving[i] = 0;
         this.fieldRef[i] = -1;
         continue;
@@ -14609,10 +14611,14 @@ export class Sim {
         if (this.sepEndRefused(i)) {
           this.sepThru[i] = SEP_THRU_CLEAR + 1;
           this.sepThruLive = true;
+          this.sepThruX[i] = nx;
+          this.sepThruY[i] = ny;
           // Its leg is over but for getting clear: the goal is where it stands, kept so by every clearing step. A
-          // goal anywhere else is therefore one somebody has since given it, and the clearing gives way to it.
+          // goal anywhere else is therefore one somebody has since given it, and the clearing gives way to it. It
+          // follows no field any more (as a hull whose hold is refused does not).
           this.goalX[i] = nx;
           this.goalY[i] = ny;
+          this.fieldRef[i] = -1;
         } else {
           this.finishLeg(i);
         }
@@ -14766,6 +14772,22 @@ export class Sim {
   }
 
   /**
+   * GH-2990: whether a stop of i's may be refused where it stands. Once in a place: a refusal is one stop put off
+   * until the hull is clear, and when it is over (clear, out of time, given somewhere else to go) no stop of that
+   * hull is refused again until it is SEP_THRU_TILES from where one last was. Without this an order given again and
+   * again started a fresh refusal each time: a hull sent every half second to a goal inside a parked hull, with a
+   * target in reach, drove for ever where before the rule it stood and fired. Nothing forgets the place but distance.
+   *
+   * One refusal may run on from a halt into the end of that leg, or into a hold: a hull whose halt is being refused
+   * now (1..SEP_THRU_TICKS) is asked no place.
+   */
+  private sepMayRefuse(i: number): boolean {
+    const p = this.sepThru[i];
+    if (p !== 0 && p <= SEP_THRU_TICKS) return true;
+    return (this.sepThruX[i] | this.sepThruY[i]) === 0 || this.sepThruFar(i);
+  }
+
+  /**
    * GH-2990, site B: whether the halt to fire that attack-mover i would begin or keep this tick is refused. A halt
    * already accepted is kept (never revoked). A halt that would begin inside a standing hull is refused, and counted,
    * until the hull is clear, SEP_THRU_TICKS have gone or it is SEP_THRU_TILES from where it was first refused,
@@ -14776,7 +14798,7 @@ export class Sim {
     if (!this.sepIsHull(i)) return false;
     const p = this.sepThru[i];
     if (p === 0) {
-      if (!this.sepInside(i)) {
+      if (!this.sepMayRefuse(i) || !this.sepInside(i)) {
         this.sepThru[i] = SEP_THRU_HELD;
         return false;
       }
@@ -14791,27 +14813,30 @@ export class Sim {
     return true;
   }
 
-  /** GH-2990, site C: whether the hold stepFocus proposed for i this tick is refused: a living hull, not pinned,
-   *  with its tracks, standing inside a standing hull, and not within 5 tiles of where a hold of this order was
-   *  refused before. Refused once in a place: where the only ground in reach is inside a hull, a hull that cleared
-   *  out of reach chases back in, and the second hold is accepted. */
+  /** GH-2990, site C: whether the hold proposed for i this tick (by stepFocus, or by the attack order itself) is
+   *  refused: a living hull, not pinned, with its tracks, standing inside a standing hull. Whoever proposed it asked
+   *  the place (`sepMayRefuse`), which is what stops a hull whose only ground in reach is inside another from
+   *  clearing out, chasing back in and clearing out again: the second hold is accepted. */
   private sepHoldRefused(i: number): boolean {
     if (this.alive[i] === 0 || this.mobilityKilled[i] === 1 || this.pinned[i] === 1) return false;
-    if ((this.sepThruX[i] | this.sepThruY[i]) !== 0 && !this.sepThruFar(i)) return false;
     return this.sepInside(i);
   }
 
   /**
    * GH-2990, site A: whether the end of i's leg, decided this tick at the pose just written, is refused: a final leg
    * of a hull that is not at its work, not in a formation, not pinned, and that stands inside a standing hull. It
-   * then clears that hull before the leg ends (`sepClearStep`). An accepted HALT does not excuse it: that halt is
-   * over, this is another stop, and a hull only still carries the mark because it has not been clear since.
+   * then clears that hull before the leg ends (`sepClearStep`). Once in a place (`sepMayRefuse`): a refused halt may
+   * run on into this, and a halt accepted without a refusal does not excuse it, but a second stop refused in the
+   * same place is none.
    */
   private sepEndRefused(i: number): boolean {
     if (this.wpCount[i] > 0 || !this.sepIsHull(i) || this.pinned[i] === 1) return false;
     if (this.fmLive && this.fmGroup[i] >= 0) return false;
-    // A leg that ends at another body, a building or a work site is where it means to be; so is a kamikaze's.
+    // A leg that ends at another body, a building or a work site is where it means to be; so is a kamikaze's, and
+    // a sweeper's: it searches what it stands on only at rest, within a tile and a half, and is given its next leg
+    // from there. Cleared out of that reach it was sent straight back, and never searched.
     if (
+      this.sweepOrder[i] === 1 ||
       this.demolishOrder[i] >= 0 ||
       this.focusTarget[i] >= 0 ||
       this.garrisonGoal[i] >= 0 ||
@@ -14823,7 +14848,7 @@ export class Sim {
     ) {
       return false;
     }
-    return this.sepInside(i);
+    return this.sepMayRefuse(i) && this.sepInside(i);
   }
 
   /**

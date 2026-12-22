@@ -104,6 +104,10 @@ interface Inner {
   pinned: Uint8Array;
   mobilityKilled: Uint8Array;
   displaced: Uint8Array;
+  sweepOrder: Uint8Array;
+  lastSeenValid: Uint8Array;
+  lastSeenX: Int32Array;
+  lastSeenY: Int32Array;
   isEffectivelyMoving(i: number): boolean;
   sepEndRefused(i: number): boolean;
   sepAtContact(i: number, j: number, jStill: boolean): boolean;
@@ -481,6 +485,7 @@ describe('who the rule reads, and what it leaves alone (GH-2990)', () => {
     expect(z.sepEndRefused(mover), 'with an accepted halt').toBe(true);
     sim.state.sepThru[mover] = 0;
     off('pinned', () => (sim.state.pinned[mover] = 1), () => (sim.state.pinned[mover] = 0));
+    off('a sweep', () => (z.sweepOrder[mover] = 1), () => (z.sweepOrder[mover] = 0));
     off('a formation member', () => ((z.fmLive = true), (z.fmGroup[mover] = 0)), () => ((z.fmLive = false), (z.fmGroup[mover] = -1)));
     for (const col of ['focusTarget', 'demolishOrder', 'garrisonGoal', 'boardGoal', 'chargeOrder', 'defuseOrder', 'buildSite'] as const) {
       // (Not the parked hull's id: a unit boarding the hull it stands in is exempt from separation anyway.)
@@ -666,7 +671,9 @@ describe('the count cannot be restarted, and a refusal gives way (GH-2990)', () 
     expect(passOf(sim, mover)).toBe(0);
   });
 
-  for (const how of ['an order', 'a goal written by the sim itself, a tile north', 'a goal written by the sim itself, a tile west'] as const) {
+  // (Not toward either parked hull: a goal one of them covers ends the leg at contact, and that end is not refused
+  // a second time in this place.)
+  for (const how of ['an order', 'a goal written by the sim itself, a tile north', 'a goal written by the sim itself, three tiles north'] as const) {
     it(`a clearing hull given somewhere to go (${how}) goes there, and the clearing is over`, () => {
       const { sim, tank, crawler } = world();
       sim.spawn(tank, 0, fx.from(29.9), fx.from(20.5), EAST);
@@ -679,8 +686,7 @@ describe('the count cannot be restarted, and a refusal gives way (GH-2990)', () 
       expect(isClearing(passOf(sim, mover))).toBe(true);
       const z = inner(sim);
       if (how === 'an order') sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(27.9), y: fx.from(10.5), exact: true });
-      else if (how.endsWith('north')) z.goalY[mover] = fx.sub(z.goalY[mover], ONE);
-      else z.goalX[mover] = fx.sub(z.goalX[mover], ONE);
+      else z.goalY[mover] = fx.sub(z.goalY[mover], how.endsWith('three tiles north') ? 3 * ONE : ONE);
       sim.tick();
       const goal = [z.goalX[mover], z.goalY[mover]];
       for (let k = 0; k < 30; k++) {
@@ -998,25 +1004,89 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     }
   });
 
-  it('the place is forgotten by an order on another target, and kept by the same order given again', () => {
-    const { sim, mover, prey } = attackFromInside(FAST, { order: false });
+  it('no order forgets the place: not the same order given again, and not one on another target', () => {
+    // (No parked hull: nothing is refused here, so nothing but an order could move the place.)
+    const { sim, mover, prey } = attackFromInside(FAST, { order: false, parked: false });
     const z = inner(sim);
     const other = sim.spawn(sim.unitTypes.findIndex((u) => u.id === 'pt_prey'), 1, fx.from(30.5), fx.from(22.5), WEST);
     for (let k = 0; k < 200 && !sim.canFocus(mover, other); k++) sim.tick();
-    const mark = (): void => {
-      z.sepThruX[mover] = fx.from(10.5);
-      z.sepThruY[mover] = fx.from(11.5);
-    };
-    const placeAfter = (target: number): number[] => {
+    z.sepThruX[mover] = fx.from(10.5);
+    z.sepThruY[mover] = fx.from(11.5);
+    for (const [target, name] of [[prey, 'a first order'], [prey, 'the same order again'], [other, 'another target']] as const) {
       sim.queueCommand({ kind: 'attack', ids: [mover], target });
       sim.tick();
-      return [z.sepThruX[mover], z.sepThruY[mover]];
-    };
-    mark();
-    expect(placeAfter(prey), 'a first order: another target than none').toEqual([0, 0]);
-    mark();
-    expect(placeAfter(prey), 'the same order again').toEqual([fx.from(10.5), fx.from(11.5)]);
-    expect(placeAfter(other), 'another target').toEqual([0, 0]);
+      expect(z.focusTarget[mover], name).toBe(target);
+      expect([z.sepThruX[mover], z.sepThruY[mover]], name).toEqual([fx.from(10.5), fx.from(11.5)]);
+    }
+  });
+
+  it('the same order given again while it clears changes nothing: it goes on clearing, and then holds', () => {
+    const { sim, parked, mover, prey } = attackFromInside(GUNNER);
+    let clearing = 0;
+    for (let t = 0; t < 500; t++) {
+      sim.tick();
+      if (isClearing(passOf(sim, mover)) && ++clearing === 5) sim.queueCommand({ kind: 'attack', ids: [mover], target: prey });
+    }
+    expect(clearing).toBeGreaterThan(10);
+    expect(sim.state.moving[mover]).toBe(0);
+    expect(inner(sim).focusTarget[mover]).toBe(prey);
+    expect(overlap(sim, parked, mover), `mover at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+  });
+
+  it('prey that dies while it clears does not end the clearing: it gets clear, and then the order is over', () => {
+    const { sim, parked, mover, prey } = attackFromInside(GUNNER);
+    let clearing = 0;
+    for (let t = 0; t < 500; t++) {
+      sim.tick();
+      if (isClearing(passOf(sim, mover)) && ++clearing === 5) sim.debugKill(prey);
+    }
+    expect(clearing).toBeGreaterThan(10);
+    expect(sim.state.moving[mover]).toBe(0);
+    expect(inner(sim).focusTarget[mover]).toBe(-1);
+    expect(overlap(sim, parked, mover), `mover at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+  });
+
+  it('an order on prey already in reach, given to a hull driving through another, is a hold proposed like any other', () => {
+    const { sim, tank } = world();
+    const parked = sim.spawn(tank, 0, fx.from(23.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(sim.addUnitType({ ...GUNNER, id: 'pt_attacker' }), 0, fx.from(21), fx.from(20.5), EAST);
+    const prey = sim.spawn(sim.addUnitType(PREY), 1, fx.from(28.5), fx.from(20.5), WEST);
+    for (let k = 0; k < 200 && !sim.canFocus(mover, prey); k++) sim.tick();
+    // A plain move east, through the parked hull once the valve opens. The order comes when it is past the middle.
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(40.5), y: fx.from(20.5), exact: true });
+    for (let k = 0; k < 900 && !(xOf(sim, mover) > 23.6 && overlap(sim, mover, parked) > 3 * TENTH); k++) sim.tick();
+    expect(overlap(sim, mover, parked), `mover at ${at(sim, mover)}`).toBeGreaterThan(3 * TENTH);
+    expect(reachOf(sim, mover, prey)).toBeLessThan(6);
+    sim.queueCommand({ kind: 'attack', ids: [mover], target: prey });
+    let clearing = 0;
+    for (let t = 0; t < 500; t++) {
+      sim.tick();
+      if (isClearing(passOf(sim, mover))) clearing++;
+    }
+    expect(clearing).toBeGreaterThan(0);
+    expect(sim.state.moving[mover]).toBe(0);
+    expect(inner(sim).focusTarget[mover]).toBe(prey);
+    expect(overlap(sim, parked, mover), `mover at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+  });
+
+  it('a refusal runs on from a halt into a hold: an order given while its halt is refused clears, although the place is this one', () => {
+    // Prey 5.6 tiles off: inside the 6 the gun fights at, so an attack-move east halts to fire at once, inside the
+    // parked hull, and that halt is refused.
+    const { sim, parked, mover, prey } = attackFromInside(GUNNER, { order: false, preyX: 29.5 });
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    let passing = 0;
+    for (let t = 0; t < 60 && passing < 3; t++) {
+      sim.tick();
+      if (isPassing(passOf(sim, mover))) passing++;
+    }
+    expect(passing, 'its halt is refused').toBe(3);
+    expect(overlap(sim, parked, mover)).toBeGreaterThan(TENTH);
+    sim.queueCommand({ kind: 'attack', ids: [mover], target: prey });
+    sim.tick();
+    expect(isClearing(passOf(sim, mover)), `column ${passOf(sim, mover)}`).toBe(true);
+    for (let t = 0; t < 300; t++) sim.tick();
+    expect(sim.state.moving[mover]).toBe(0);
+    expect(overlap(sim, parked, mover), `mover at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
   });
 
   it('a proposed hold is settled only for a living hull with its tracks, not gone to ground; and on a mover it is nothing', () => {
@@ -1061,5 +1131,126 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
       expect(restored.sim.hash(), `tick ${t} after the cut`).toBe(live.sim.hash());
     }
     expect(live.sim.state.moving[live.mover]).toBe(0);
+  });
+});
+
+describe('a stop is refused once in a place (GH-2990)', () => {
+  for (const [every, slow] of [[3, false], [10, false], [20, false], [3, true], [10, true]] as const) {
+    it(`an attack-move to a goal inside the hull, given again every ${every} ticks${slow ? ' to a slow hull' : ''}: one refusal, then it halts to fire where it is`, () => {
+      const { sim, tank, fast, gunner, target } = world();
+      sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+      const mover = sim.spawn(slow ? gunner : fast, 0, fx.from(20.6), fx.from(20.5), EAST);
+      sim.spawn(target, 1, fx.from(25.5), fx.from(22.5), WEST);
+      for (let k = 0; k < 60; k++) sim.tick(); // the target is identified
+      let owed = 0;
+      let lastStep = -1;
+      for (let t = 0; t < 800; t++) {
+        if (t % every === 0) sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(20.9), y: fx.from(20.5), exact: true });
+        const px = sim.state.posX[mover];
+        const py = sim.state.posY[mover];
+        sim.tick();
+        const p = passOf(sim, mover);
+        if (p !== 0 && p < SEP_THRU_HELD) owed++;
+        if (sim.state.posX[mover] !== px || sim.state.posY[mover] !== py) lastStep = t;
+      }
+      // One refusal: a halt (120 ticks at most) that may run on into the end of the leg (120 more).
+      expect(owed).toBeGreaterThan(0);
+      expect(owed).toBeLessThanOrEqual(2 * SEP_THRU_TICKS);
+      expect(lastStep, `its last step; mover at ${at(sim, mover)}`).toBeLessThan(2 * SEP_THRU_TICKS + 2 * every);
+      expect(haltedToFire(sim, mover)).toBe(true);
+    });
+  }
+
+  it('a move to a goal inside the hull, given again every 3 ticks: the first arrival is refused, and no other', () => {
+    const { sim, tank } = world();
+    sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(tank, 0, fx.from(20.6), fx.from(20.5), EAST);
+    let refusals = 0;
+    let was = 0;
+    let driven = 0;
+    for (let t = 0; t < 800; t++) {
+      if (t % 3 === 0) sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(20.9), y: fx.from(20.5), exact: true });
+      const px = xOf(sim, mover);
+      const py = yOf(sim, mover);
+      sim.tick();
+      const p = passOf(sim, mover);
+      if (isClearing(p) && !isClearing(was)) refusals++;
+      was = p;
+      driven += Math.hypot(xOf(sim, mover) - px, yOf(sim, mover) - py);
+    }
+    expect(refusals).toBe(1);
+    expect(driven, `tiles driven; mover at ${at(sim, mover)}`).toBeLessThan(3);
+  });
+
+  it('the end of a leg: within 5 tiles of the last refusal it ends where it is, and 0, 0 is nowhere', () => {
+    for (const [dx, refused] of [[0, true], [4.5, false], [-4.5, false], [5.5, true]] as const) {
+      const { sim, tank } = world();
+      const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+      const mover = sim.spawn(tank, 0, fx.from(20.5), fx.from(21.1), EAST);
+      const z = inner(sim);
+      // Where a stop of this hull was last refused: `dx` tiles along x from where this leg ends. 0 is none.
+      if (dx !== 0) {
+        z.sepThruX[mover] = fx.from(20.8 + dx);
+        z.sepThruY[mover] = fx.from(21.1);
+      }
+      sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(20.8), y: fx.from(21.1), exact: true });
+      let clearing = 0;
+      for (let t = 0; t < 100; t++) {
+        sim.tick();
+        if (isClearing(passOf(sim, mover))) clearing++;
+      }
+      expect(sim.state.moving[mover]).toBe(0);
+      expect(clearing > 0, `last refused ${dx} tiles off`).toBe(refused);
+      expect(overlap(sim, parked, mover) > TENTH, `last refused ${dx} tiles off: at ${at(sim, mover)}`).toBe(!refused);
+      // A refused end writes where the leg ended.
+      if (refused) expect([z.sepThruX[mover], z.sepThruY[mover]]).toEqual([fx.from(20.8), fx.from(21.1)]);
+    }
+  });
+
+  it('a halt to fire: within 5 tiles of the last refusal it is accepted where the hull is', () => {
+    // The mover takes its target, and would halt, half a tile on: at x 20.03, 6 tiles from it. `dx` is from 19.5.
+    for (const [dx, refused] of [[0, true], [4, false], [-4, false], [6, true], [-5, true]] as const) {
+      const { sim, tank, gunner, target } = world();
+      const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+      const mover = sim.spawn(gunner, 0, fx.from(19.5), fx.from(20.5), EAST);
+      sim.spawn(target, 1, fx.from(24.5), fx.from(24.5), WEST);
+      const z = inner(sim);
+      if (dx !== 0) {
+        z.sepThruX[mover] = fx.from(19.5 + dx);
+        z.sepThruY[mover] = fx.from(20.5);
+      }
+      sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+      let passing = 0;
+      for (let t = 0; t < 400; t++) {
+        sim.tick();
+        if (isPassing(passOf(sim, mover))) passing++;
+      }
+      expect(haltedToFire(sim, mover), `last refused ${dx} tiles off`).toBe(true);
+      expect(passing > 0, `last refused ${dx} tiles off`).toBe(refused);
+      expect(overlap(sim, parked, mover) > TENTH, `last refused ${dx} tiles off: at ${at(sim, mover)}`).toBe(!refused);
+    }
+  });
+
+  it('a sweeper whose leg ends inside a hull is at its work: it searches where it stands and goes on', () => {
+    const { sim, tank, target } = world();
+    sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(sim.addUnitType({ ...FAST, id: 'pt_sweeper' }), 0, fx.from(20.3), fx.from(20.5), EAST);
+    // Two enemies far out of sight, each remembered somewhere else: one on the parked hull, one 16 tiles east.
+    const near = sim.spawn(target, 1, fx.from(46.5), fx.from(38.5), WEST);
+    const far = sim.spawn(target, 1, fx.from(46.5), fx.from(2.5), WEST);
+    const z = inner(sim);
+    for (const [k, x] of [[near, 20.5], [far, 36.5]] as const) {
+      z.lastSeenValid[k] = 1;
+      z.lastSeenX[k] = fx.from(x);
+      z.lastSeenY[k] = fx.from(20.5);
+    }
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: sim.state.posX[mover], y: sim.state.posY[mover], exact: true, sweep: true });
+    let clearing = 0;
+    for (let t = 0; t < 600; t++) {
+      sim.tick();
+      if (isClearing(passOf(sim, mover))) clearing++;
+    }
+    expect(clearing).toBe(0);
+    expect([z.lastSeenValid[near], z.lastSeenValid[far]], `mover at ${at(sim, mover)}`).toEqual([0, 0]);
   });
 });
