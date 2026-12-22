@@ -1598,8 +1598,7 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'at_nlos_team.glb moveFire',
       'at_nlos_team.glb pinned',
       'at_nlos_team.glb pinned',
-      'at_team.glb down',
-      'at_team.glb down',
+      // (at_team left on 22 Dec 2026, GH-2955: the saved man's skinned body dies on its own bones, as the captured teams do)
       'atgm_cell.glb down',
       'atgm_cell.glb down',
       'atgm_cell.glb down',
@@ -1706,6 +1705,9 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'demo_squad.glb moveFire demo_b_head 0.0202',
       'demo_squad.glb kneel demo_b_head 0.0228',
       'demo_squad.glb work demo_b_head 0.0228',
+      // (at_team's observer is that f1, 1.76 m tall, since GH-2955: the same gap, his head only; the gunner's reads)
+      'at_team.glb move at_spot_head 0.0268',
+      'at_team.glb moveFire at_spot_head 0.0268',
       'rpg_team.glb pinned rpg_load_head 0.0227',
       // GH-746 Meshy pilot (9 Nov): the skinned Rifle Squad's head joint was measured on the sculpt (the chin, 1.448 m on
       // f1) and the run leans the head forward over it, so the face's centroid sits 1-3 cm from the joint in the ground
@@ -1806,7 +1808,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
  * the bore 7 cm higher) brings the cloud's centre forward past the grip and handle, whose drop under the bore now tilts
  * its axis further nose-down: aimed -6.59, carried 1.41; re-pinned. The bore itself is level as before.
  */
-const AIM_SPIKE_DEG = -6.59;
+// GH-2955 (22 Dec 2026): the code-built Spike on `at_fire_spike` (the canister and the CLU alone; the grips and the tripod
+// ride their own bones). Level on its tripod the cloud reads -0.56 (the CLU hangs under the front half); on the shoulder,
+// its bore 1.41 up, 0.84-0.85. The Meshy Spike's pins were -6.59 and 1.41.
+const AIM_SPIKE_DEG = -0.56;
 const SPIKE_CARRY_DEG = 1.41;
 
 /**
@@ -1871,7 +1876,12 @@ const WEAPON_RIGS: readonly {
   // own weapon bone, carried low in idle/move and aimed level -- the
   // importer's seat -- in fire, moveFire and the kneel); `at_spot`'s carbine
   // (GH-1847) rides `at_spot_sling`, slung, never aimed: `mesh_spotter.test.ts`.
-  { file: 'at_team.glb', role: 'weapon', joint: /^at_fire_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
+  // GH-2955 (22 Dec 2026): the code-built Spike rides `at_fire_spike` (the canister and the CLU; `at_fire_weapon` is now
+  // the gunner's own carbine, hanging on its sling, never aimed: `at_team_refit.test.ts`). Level on its tripod in `kneel`
+  // and `fire`, the two clips it is aimed in. NOT `moveFire`: the team fires from its tripod only (the lead's ruling), and
+  // on the walk the launcher is CARRIED on his shoulder, riding his shoulders' own turn (its bearing sweeps 28 deg a stride;
+  // held on his heading instead it came into his head, and his fists left the grips between keys: `motion/at-team.ts`).
+  { file: 'at_team.glb', role: 'weapon', joint: /^at_fire_spike$/, figures: 1, clips: ['fire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
   // Not `moveFire`: the gunner walks on his D6 standing walker, and the
   // tube rides the kneeling body that walker stands in for -- scaled out of
   // every moving clip (measured: bearing 0.0, elevation 0.00, hidden).
@@ -2090,7 +2100,7 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   // spike-walk (6 Oct): the Spike's `idle` was the hold's chest carry, 15 deg
   // muzzle-down; since GH-1847 it is shouldered, 8 deg up (SPIKE_CARRY_DEG above).
   // Before spike-walk, -0.8 on the forearm: the gunner knelt with it shouldered in every clip.
-  'at_team.glb at_fire_weapon': SPIKE_CARRY_DEG,
+  'at_team.glb at_fire_spike': SPIKE_CARRY_DEG,
   // Pitch 0 as before; the pistol grip and support handle hang under the
   // front half of a short fat tube and tilt its cloud's axis 5.2 deg down.
   'recoilless_team.glb rcl_fire_forearm_R': -5.2, // [-7.24, -3.15]
@@ -2463,7 +2473,8 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // `wreckAlt` is the fall's own last frame, on the living body.
   // GH-826 unit 1 (13 Nov 2026): + demo_squad, a skinned Meshy body on the soldier's captures (`fall` ships, mocap.py).
   // mortar_team since the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, on its captures (mocap.py)
-  const FALL_FILES: string[] = ['demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
+  // at_team since GH-2955 (22 Dec 2026): the Rifle Squad's saved man, falling forward only (no `fallAlt`)
+  const FALL_FILES: string[] = ['at_team.glb', 'demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
   // GH-2800: yahalom_squad falls forward only, so it carries no `fallAlt` (the pick has no bit to draw).
   const FALL_ALT_FILES: string[] = ['sarim_rifles.glb'];
   const withFall = RIGS.filter((r) => r.clips.includes('fall'));
@@ -2685,6 +2696,7 @@ describe('mesh unit walk-and-fire -- a moving shot plays a locomotion clip', () 
 const UPPER_BODY_LEAN_RANGE_FLOOR_DEG = 2.0;
 const UPPER_BODY_HEAD_SWAY_FLOOR_M = 0.04;
 const CAPTURED_MOTION_FILES: Readonly<Record<string, string>> = {
+  at_team: 'at_team.glb', // GH-2955 (22 Dec 2026): the Rifle Squad's saved man, on its captures
   demo_squad: 'demo_squad.glb', // GH-826 unit 1 (13 Nov 2026)
   inf_grenadier: 'inf_grenadier.glb',
   inf_squad: 'inf_squad.glb',
@@ -3596,7 +3608,9 @@ const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
 
 /** Every gear bone on disk, by file. Pinned against `findGearBones` and against the judged set. */
 const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
-  'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
+  // GH-2955 (22 Dec 2026): the code-built Spike (canister and CLU), its two side grips, its tripod's three legs and their
+  // lower tubes, and the observer's glasses and strap; `at_spot_sling` left with the rigid figure
+  'at_team.glb': ['at_fire_ext_a', 'at_fire_ext_b', 'at_fire_ext_c', 'at_fire_grip_l', 'at_fire_grip_r', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_spike', 'at_spot_binos', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
   'inf_medic_squad.glb': ['med_a_litter'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
@@ -3606,11 +3620,33 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
 /** The gear bones drawn in a death clip, by file, as `<root> joint:<bone>` -- the same in each of the
  *  file's death clips. Every other gear bone must read nothing there. */
 const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  // GH-2955: each man falls with what he carries, where he carried it (the plan's 6.1: measured, not posed; GH-2961
+  // settles how dropped weapons lie, for every team)
+  'at_team.glb': [
+    ...['ext_a', 'ext_b', 'ext_c', 'grip_l', 'grip_r', 'leg_a', 'leg_b', 'leg_c', 'spike'].map((b) => `at_fire_root joint:at_fire_${b}`),
+    'at_spot_root joint:at_spot_binos', 'at_spot_root joint:at_spot_strap',
+  ],
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
 };
 
 /** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */
 const BONE_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+  // GH-2955 (22 Dec 2026), read on the build's bytes: the gunner falls FORWARD with the launcher where he carried it, on
+  // his right shoulder with a metre of it ahead of him, so it ends standing muzzle-down in the ground beside him, 0.81 m of
+  // the canister under (1,782 of its 2,334 vertices), the folded tripod with it. The plan's 6.1: measured and recorded,
+  // not posed; GH-2961 (the lead, 22 Dec) settles how a dropped weapon lies, for every team, and deletes these lines.
+  'at_team.glb': {
+    fall: {
+      'at_fire_root joint:at_fire_spike': -809.8, 'at_fire_root joint:at_fire_grip_l': -60.2, 'at_fire_root joint:at_fire_grip_r': -216.2,
+      'at_fire_root joint:at_fire_leg_a': -860.7, 'at_fire_root joint:at_fire_leg_b': -802.0, 'at_fire_root joint:at_fire_leg_c': -837.3,
+      'at_fire_root joint:at_fire_ext_a': -906.4, 'at_fire_root joint:at_fire_ext_b': -847.8, 'at_fire_root joint:at_fire_ext_c': -882.9,
+    },
+    wreck: {
+      'at_fire_root joint:at_fire_spike': -809.8, 'at_fire_root joint:at_fire_grip_l': -60.2, 'at_fire_root joint:at_fire_grip_r': -189.9,
+      'at_fire_root joint:at_fire_leg_a': -860.7, 'at_fire_root joint:at_fire_leg_b': -802.0, 'at_fire_root joint:at_fire_leg_c': -837.3,
+      'at_fire_root joint:at_fire_ext_a': -906.4, 'at_fire_root joint:at_fire_ext_b': -847.8, 'at_fire_root joint:at_fire_ext_c': -882.9,
+    },
+  },
   'mortar_team.glb': {
     fall: { 'mtr_no3_root joint:mtr_no3_bag': -256.0 },
     wreck: { 'mtr_no3_root joint:mtr_no3_bag': -240.7 },
