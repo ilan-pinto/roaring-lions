@@ -171,7 +171,7 @@ describe('the report (GH-2962)', () => {
 
 describe('the isolated table (GH-2962)', () => {
   it('reads the shortfall as a straight line, so an end off to one side is not short-changed', () => {
-    expect(isolatedLine('jeep', 15.5, { x: 14.5, y: 17, ordered: false })).toContain('1.41 short');
+    expect(isolatedLine('jeep', 15.5, { x: 14.5, y: 17 })).toContain('1.41 short');
   });
 });
 
