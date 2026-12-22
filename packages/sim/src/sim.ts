@@ -15028,7 +15028,7 @@ export class Sim {
           // A goal past it is driven round until `SEP_PASS_TICKS`; otherwise the leg ends where the valve would have
           // opened. Read from the goal, the hull and the two types only, so it needs no state and cannot flip as the
           // mover turns.
-          const held = !rangeGoal && jStill ? this.sepHeld(i, px, py, nx, ny) : -1;
+          const held = !rangeGoal && jStill ? this.sepHeld(i, nx, ny) : -1;
           const round = held >= 0 && this.sepGoesRound(i, held);
           const bplus =
             !rangeGoal && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) && this.sepAtContact(i, bj, jStill);
@@ -15387,7 +15387,7 @@ export class Sim {
    * GH-2962: the first non-moving vehicle that i's step (in `sepCap` at 0 and 5, as `sepBlockedBy` left it) would go
    * deeper into and that covers i's goal, else -1. All of them are asked, not only the blocker returned first.
    */
-  private sepHeld(i: number, px: Fx, py: Fx, nx: Fx, ny: Fx): number {
+  private sepHeld(i: number, nx: Fx, ny: Fx): number {
     const ti = this.unitTypes[this.typeIdx[i]];
     const circI = ti.sepHalfLen <= ti.sepHalfWid;
     const cx = nx >> SEP_CELL_SHIFT_RAW;
