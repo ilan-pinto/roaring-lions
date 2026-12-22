@@ -1015,8 +1015,8 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ),
   ...rows(
     'barrierWheel barrierLive',
-    'wheeled barriers (GH-66 S1): the column is set, and the gate with it, by addStructure when a structure of a wheeled barrier type is raised, and no type is shipped that is wheeled ' +
-      '(the Jersey barrier is staged until its art lands), so both hold their build values (0, false) at every cut of every witness world. Their RESTORE is proved by the poisoned fork like ' +
+    'wheeled barriers (GH-66 S1): the column is set, and the gate with it, by addStructure when a structure of a wheeled barrier type is raised, and no shipped map or mission raises one ' +
+      '(four wheeled types ship since GH-66 S2, but none is authored yet), so both hold their build values (0, false) at every cut of every witness world. Their RESTORE is proved by the poisoned fork like ' +
       'every state row, and by the sim package\'s `barrier.test.ts` (a collapsed wheeled barrier restores to the same hash and the same column, and a column the fold would hide is refused). ' +
       'Covered by a world that raises a wheeled barrier, which waits on the first shipped wheeled type (S5)'
   ),
