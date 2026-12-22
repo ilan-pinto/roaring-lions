@@ -86,14 +86,22 @@ CAPTURED = {
     # at 0.83 of standing, knees bent 72-75 deg), which read as three men
     # squatting whenever the squad stood still. The Sarim capture's standing
     # idle replaces it; the run and the deaths stay the soldier's.
+    #
+    # GH-2883 (the lead, GH-1572 R6; ruling A): the Rifle Squad dies FORWARD only. `fall` and `wreck` are the Sarim capture's forward
+    # `fallAlt` (three separate performances, f0 f1 f2), so the radio pack, panel, whips and pouches never lie under the ground, and
+    # the second pair is dropped (`drop_alt`): with no `wreckAlt` the runtime pick names `fall`/`wreck` for every entity.
     "inf_squad": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
-                      clips={"idle": ("sarim_rifles", ("f0", "f1", "f2"))}),
+                      clips={"idle": ("sarim_rifles", ("f0", "f1", "f2")),
+                             "fallAlt": ("sarim_rifles", ("f0", "f1", "f2"))},
+                      death_from={"fall": "fallAlt"}, drop_alt=True),
     "sarim_rifles": dict(source="sarim_rifles", figures=("f0", "f1", "f2")),
-    # GH-709 phase 3 (22 Oct): the grenadier squad plays the SAME captures as
-    # inf_squad, the rifle squad it is a sibling of -- the standing idle from the
+    # GH-709 phase 3 (22 Oct): the grenadier squad plays the captures inf_squad,
+    # the rifle squad it is a sibling of, played then -- the standing idle from the
     # Sarim capture, the run and the deaths from the KDF soldier -- so the two
-    # squads walk, fire and fall alike, and `fall` ships (the lead's clip list is
+    # squads walk and fire alike, and `fall` ships (the lead's clip list is
     # inf_squad's). It dies on its living body, so no prone corpse is built.
+    # Since GH-2883 they no longer FALL alike: inf_squad dies forward on
+    # sarim_rifles' `fallAlt`, and the grenadiers keep the KDF soldier's deaths.
     "inf_grenadier": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
                           clips={"idle": ("sarim_rifles", ("f0", "f1", "f2"))}),
     # The engineer's own `move` is a WALK (1.04 s a cycle, 0.88 m a stride on
@@ -115,8 +123,9 @@ CAPTURED = {
                           death_from={"fall": "fallAlt"}, drop_alt=True,
                           hide_bones=("yah_b_charge",)),
     # Infantry upgrade unit 1 (GH-826, 12 Nov): the Combat Engineers' skinned
-    # Meshy body plays the captures the Rifle Squad's does (the Sarim standing
-    # idle, the KDF soldier's run and deaths), `demo_a` on the soldier's f0 and
+    # Meshy body plays the captures the Rifle Squad's did then (the Sarim standing
+    # idle, the KDF soldier's run and deaths; inf_squad dies on sarim_rifles'
+    # `fallAlt` since GH-2883), `demo_a` on the soldier's f0 and
     # the leader `demo_b` on f1 as inf_squad's leader is, so the two men do not
     # move in step. A skinned body has no posed corpse: it dies on its living
     # body, so `fall` ships. `prop_away`: the satchel charge on the team's
@@ -132,9 +141,9 @@ CAPTURED = {
                        death_from={"fall": "fallAlt"},
                        prop_away=("down", "fall", "wreck")),
     # The Mortar + Spike uplift (stage 0, 20 Nov 2026): the 60 mm crew are three scalings of the Rifle Squad's skinned body,
-    # which has no posed corpse either -- they fall on their living bodies, as the Rifle Squad does, on its captures (the
-    # Sarim standing idle, the KDF soldier's run and deaths; in TEAM_FIGURES order: the assistant gunner on f0, the gunner on
-    # f1, the bearer on f2).
+    # which has no posed corpse either -- they fall on their living bodies, as the Rifle Squad does, on the captures it played
+    # then (the Sarim standing idle, the KDF soldier's run and deaths; in TEAM_FIGURES order: the assistant gunner on f0, the
+    # gunner on f1, the bearer on f2). Since GH-2883 inf_squad dies on sarim_rifles' `fallAlt`; the crew keep the soldier's.
     # The crew-served clips are the motion pass's (`motion/mortar-crew.ts`), which keys every prop in every clip: the
     # mortar is left standing where it was when its crew is down.
     "mortar_team": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),

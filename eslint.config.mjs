@@ -234,6 +234,7 @@ export default defineConfig(
       'packages/sim/src/idle-wall-world.test-helper.ts',
       'packages/sim/src/turret-world.test-helper.ts',
       'packages/sim/src/device-world.test-helper.ts',
+      'packages/sim/src/officer-world.test-helper.ts',
     ],
     rules: {
       'no-restricted-globals': 'off',

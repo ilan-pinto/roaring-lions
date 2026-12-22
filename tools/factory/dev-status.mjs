@@ -4,12 +4,13 @@
 //
 // Run by `.github/workflows/factory-dev-status.yml` when a PR into dev is merged:
 //   1. the issues the PR's BODY closes (`Closes GH-NNN`, the PR template's line; the same reader as promote-status);
-//   2. each such open issue the factory marked status:in-progress gets status:in-dev and loses status:in-progress (an
+//   2. each such open issue the factory marked as in work, by status:in-progress or by any factory work label (GH-2959:
+//      a slice labelled factory:building alone was skipped for good), gets status:in-dev and loses status:in-progress (an
 //      issue left with both by a partly failed run has the swap finished on a re-run);
 //   3. and loses every factory work label (WORK_LABELS: building, verifying, in-review, approved, on-train,
 //      ready-to-build; the lead, 17 Dec): merged work is no longer held by a builder, and a stale `building` held its
 //      `lock:` and inflated the builder count.
-// An issue not in progress, already in dev, done, closed, missing or a PR is SKIPPED and listed, never guessed at.
+// An issue not in work, already in dev, done, closed, missing or a PR is SKIPPED and listed, never guessed at.
 //
 //   node tools/factory/dev-status.mjs --pr=<n>            # dry run: print the plan, change nothing
 //   node tools/factory/dev-status.mjs --pr=<n> --apply    # needs GITHUB_TOKEN and GITHUB_REPOSITORY
@@ -42,7 +43,8 @@ export function planDevFlip(pr, issues) {
     }
     // The same safety rule as promote-status (steward review of PR 1865): a PR body edited after the merge can name only
     // an issue that was already in work.
-    else if (!issue.labels.includes(IN_PROGRESS)) skipped.push({ issue: n, why: `not ${IN_PROGRESS} (label it by hand if it is done)` });
+    else if (!issue.labels.includes(IN_PROGRESS) && workLabelsOf(issue.labels).length === 0)
+      skipped.push({ issue: n, why: `no factory work label and not ${IN_PROGRESS} (label it by hand if it is done)` });
     else flip.push({ issue: n, addInDev: true, removeWork: workLabelsOf(issue.labels) });
   }
   return { flip, skipped };

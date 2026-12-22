@@ -121,6 +121,15 @@ export function officerNamedFailures(doc, officerIds, file) {
   return out;
 }
 
+/** GH-298 (officers S5): at most one unit type carries `orders.assault_order`. An assaulted unit keeps only its
+ *  window's end ticks, so the sim reads the window's numbers from the one type that has the order, and refuses a
+ *  second at load (`Sim.addUnitType`); this says so at validate time, naming both files. */
+export function assaultOrderOwnerFailures(unitFiles) {
+  const owners = unitFiles.filter(({ doc }) => doc && typeof doc === 'object' && doc.orders?.assault_order !== undefined);
+  if (owners.length < 2) return [];
+  return [`${owners.map((o) => o.file).join(', ')}: ${owners.length} unit types carry orders.assault_order; a world holds one (GH-298)`];
+}
+
 /** The ids of the units that carry an `officer` block. */
 export function officerIdsOf(unitDocs) {
   return new Set(unitDocs.filter((u) => u && typeof u === 'object' && u.officer && typeof u.id === 'string').map((u) => u.id));
