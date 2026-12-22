@@ -100,7 +100,7 @@ know the verb.
 5. On a building, the team walks in: the sim gives it today's `garrison` order.
 
 **What ends a breach early.** Today `move`, `attack` and a new demolition clear `demolishOrder`. These do not: `garrison`
-(`sim.ts:13495`), `load` (`13686`), `halt` (left on purpose, `6273`), `setStance`, and rout (`startRout`, `9681`). A breach must end on
+(`sim.ts:13495`), `load` (`13686`), `halt` (left on purpose, `6274`), `setStance`, and rout (`startRout`, `9681`). A breach must end on
 all five. Otherwise a halted team still blows the charge and bills Conduct, and a rallied one starts again unordered. Plain
 `demolish` keeps today's behaviour.
 
@@ -113,31 +113,37 @@ all five. Otherwise a halted team still blows the charge and bills Conduct, and 
 
 ### 2.2 The team has to live long enough
 
-I measured the approach: one team, one held house, 20 seeds an arm, the clock run as §2.1 says. "Reached" is within 2 tiles.
+I measured the approach: one team, one held house, 20 seeds an arm, the clock run as §2.1 says. "Reached" is within 2 tiles, and
+"set" is the charge going off. "Support" attacks for 5 s before the team moves and keeps firing. I counted its shots, because an arm
+whose support never fires proves nothing.
 
 | Approach, Tzinah team at 3 s | 1 `militia_cell` | 1 `sarim_rifles` | 2 `sarim_rifles` |
 |---|---|---|---|
-| Open ground, 8 tiles, alone | set 0 | set 0 | set 0 |
-| Open ground, own smoke | set 10 | set 0 | set 0 |
-| Open ground, own smoke, two rifle squads firing | set 8 | set 0 | set 0 |
-| Open ground, own smoke, a Lavi firing | reached 20, set 7 | reached 20, set 0 | reached 20, set 0 |
+| Open ground, 8 tiles, no smoke | reached 0 | reached 0 | reached 0 |
+| Open ground, own smoke | reached 20, set 10 | reached 20, set 0 | reached 20, set 0 |
+| Open ground, own smoke, two rifle squads in support | reached 20, set 10 | reached 20, set 1 | reached 20, set 0 |
+| Open ground, own smoke, a Lavi in support | reached 20, set 15 | reached 20, set 1 | reached 20, set 0 |
 | From behind the next house, 3 tiles, no smoke | reached 18, set 0 | reached 0 | reached 0 |
 | From behind the next house, own smoke | reached 20, **set 20** | reached 20, set 5 | reached 20, set 0 |
+| From behind the next house, own smoke, a Lavi in support | reached 20, set 18 | reached 20, set 4 | reached 20, set 0 |
 
-With a 5 s clock, the demo squad's and today's demolition time, no arm set a charge once.
+With a 5 s clock, the demo squad's and today's demolition time, no arm set a charge once (measured without support and with a halted
+Lavi).
 
-**Good tactics get the team to the wall. The men inside then kill it there.** Smoke, support and a covered street all pay off, up
-to the last 3 seconds.
+**Smoke gets the team to the wall every time. The men inside then kill it there.** Support hardly changes that: a man in a house
+takes so little suppression (§1.3) that the cell keeps firing.
 
 **Proposed rule: the foot of the wall is dead ground.** While a team is setting a breach charge, the men inside that building
 cannot fire at it. Every other enemy can.
 - It is true to life: a man flat against a wall is below the window's arc.
-- It rewards the approach and changes nothing before it.
-- With no other enemy near, the "reached" column becomes the ceiling on success.
+- It changes nothing before the team reaches the wall.
+- With no other enemy near, "reached" becomes the ceiling on success. So the rule makes smoke the price of a breach: a lone team with its
+  own smoke should then manage it over open ground too. What still stops it is a second enemy who can see that wall.
 - It applies to `breach` only. Demolishing a held house with infantry is as deadly as it is today.
 
 The rule itself has not been measured. **S1's pass bar:** from behind the next house with smoke, the Tzinah team sets the charge in
-at least 16 of 20 against one `sarim_rifles`; alone over open ground, in no more than 4 of 20. If S1 misses it, S2 does not start.
+at least 16 of 20 against one `sarim_rifles`; over open ground without smoke, in no more than 4 of 20; and with a second cell in view of
+that wall, in no more than 10 of 20. If S1 misses it, S2 does not start.
 
 ---
 
@@ -394,7 +400,8 @@ Each has a recommendation. It holds if the lead says nothing.
 
 **Q2. May the men inside shoot the team while it sets the charge?**
 - **Recommendation:** no. The foot of the wall is dead ground for that building's own men, and every other enemy may fire. Without this,
-  the team dies at the wall against one rifle cell in at least 15 of 20 tries, whatever its support.
+  the team failed against one rifle cell in at least 15 of 20 tries in every arm I measured, with and without support.
+- **What it means in play:** smoke becomes the price of a breach, and a house covered by a second one stays dangerous.
 - **The other choice:** leave it. Then breaching works on militia and rarely on rifles.
 
 **Q3. Which teams breach?**
