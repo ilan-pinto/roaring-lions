@@ -1353,7 +1353,12 @@ The ruling: it drives to the nearest spot it can reach, holds there, and fires i
   hashed, so the chase keeps no memory of its own, and T-D6 holds (a field per goal TILE: the stand-in moves only when
   the target changes tile or the ground changes).
 - **Holding.** It holds at the stand-in tile's CENTRE (an ordinary chase stops on entering the goal tile; here that
-  gave away up to a tile of reach). `focusInReach` and combat are untouched, so it stops short if the target is already
+  gave away up to a tile of reach). The centre is still up to half a tile farther from the target than the wall
+  face a hull used to press on, so a target in that last half tile of range is no longer hit: a Namer outside a
+  ring of radius 9, the target 0.95 into its tile, fired 188 shots in 80 s pressing on the wall at 9.99 tiles and
+  fires none holding at 10.45 (a target at its tile's centre loses nothing, radius 6 to 14). "Nearest" is measured
+  tile to tile, so a sub-tile goal is not taken: it would start the leg again each time the target shifted.
+  `focusInReach` and combat are untouched, so it stops short if the target is already
   in reach on the way, and engages a target that comes inside its reach while it holds.
 - **Nothing else changes (the lead's second ruling, 22 Dec 2026).** The goal is swapped and that is all. The chase
   is still a range leg to the separation code (`rangeGoal`): the goal being taken does not end it, and the valve
@@ -1388,5 +1393,5 @@ The ruling: it drives to the nearest spot it can reach, holds there, and fires i
 
 Tests: `focus.test.ts` ("a chase whose target stands where the chaser cannot go") and `separation.test.ts` ("hulls
 chasing a target none of them can reach": every hull reaches the stand-in and rests, and with the target in reach of
-it every hull of the group fires, which is the guard against the queue coming back). Twenty-seven one-line
-mutations of the change were run against them, all red.
+it every hull of the group fires, which is the guard against the queue coming back). Twenty-six one-line
+mutations of the change were run against them, all red (the commit that dropped the queue says 27: a miscount).

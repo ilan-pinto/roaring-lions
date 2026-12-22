@@ -1216,12 +1216,25 @@ describe('focus: a chase whose target stands where the chaser cannot go (GH-2978
     expect(sim.state.focusTarget[buggy]).toBe(target);
   });
 
-  it('a target it CAN reach is chased exactly as before: the stand-in never arms', () => {
+  it('a target it CAN reach is chased to its own tile: no stand-in is taken, and the chase closes', () => {
     // The same ground with a gap in the ring from the start. Tick for tick the same world as one built without
-    // the ring's far side at all would not be a fair twin; the claim here is only that the chase closes.
-    const { sim, buggy, target, run } = ringWorld();
+    // the ring's far side at all would not be a fair twin; the claims here are that the goal is the target's own
+    // tile on every tick it is under way, and that the chase closes.
+    const { sim, buggy, target } = ringWorld();
     sim.setBoulder(19, 16, false);
-    run(40);
+    const inner = sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+    const targetTile = [sim.state.posX[target] >> 16, sim.state.posY[target] >> 16];
+    let underWay = 0;
+    let elsewhere = 0;
+    for (let t = 0; t < 40 * TICKS_PER_SECOND; t++) {
+      sim.identifyTo(0, target);
+      sim.tick();
+      if (sim.state.moving[buggy] !== 1) continue;
+      underWay++;
+      if (inner.goalX[buggy] >> 16 !== targetTile[0] || inner.goalY[buggy] >> 16 !== targetTile[1]) elsewhere++;
+    }
+    expect(underWay).toBeGreaterThan(0);
+    expect(elsewhere).toBe(0);
     const dx = fx.toNumber(fx.sub(sim.state.posX[buggy], sim.state.posX[target]));
     expect(Math.abs(dx)).toBeLessThanOrEqual(2.5);
     expect(sim.state.moving[buggy]).toBe(0);
@@ -1307,11 +1320,11 @@ describe('focus: a chase whose target stands where the chaser cannot go (GH-2978
   });
 
   it('a kneeling man ordered again onto the stand-in he was making for gets up and walks on', () => {
-    // A man may be on one knee, which stepMovement skips: his leg must start in stepFocus, or he never rises.
+    // Halted on the way he takes a knee, at rest short of a stand-in whose tile his old goal is already on. The
+    // same order again must start his leg: "the goal tile has not changed" is not "he is there".
     // A blocked-tile ring, so there is no way in on foot either.
     const { sim, target } = ringWorld('blocked');
-    // A hull on the map, far off: separation is live in this world, so "a body that takes part in it" is a real
-    // question here and the man is the answer no.
+    // A hull on the map, far off, so separation is live in this world as it is in play.
     const hull: UnitTypeJson = { ...BUGGY, id: 'f_hull', mobility: { speed_tiles_s: 1.0, footprint: { half_length_tiles: 1, half_width_tiles: 0.5 } } };
     sim.spawn(sim.addUnitType(hull), 0, fx.from(50.5), fx.from(28.5));
     const me = sim.spawn(sim.addUnitType(RIFLES), 0, fx.from(10.5), fx.from(14.5));
