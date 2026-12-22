@@ -102,6 +102,7 @@ import {
   versusModes,
   flagBlockOf,
   structures,
+  deviceTypes,
 } from '@lions/data';
 // B6-6: no map or mission JSON is on the entry chunk. The manifest above answers every synchronous question (names, the
 // board's objectives and ledger contracts); a map or a mission loads by id, through `importWithRetry`, where a screen needs it.
@@ -2687,6 +2688,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // an INDEX into this table). Config, not state: it moves no hash until a formation is ordered. A versus room's
     // `buildMatchWorld` registered the same table already, so only the other worlds do it here.
     for (const f of formations) sim.addFormationType(f);
+    // GH-7 S4: the explosive device types, in `deviceTypes`' own order (a placed device's type is an INDEX into this
+    // table), before `MissionRuntime.start()` places a mission's `devices`. Config, not state: it moves no hash until a
+    // device is placed. No versus room places one (the design's rule 6), so only these worlds register them.
+    for (const d of deviceTypes) sim.addDeviceType(d);
   }
 
   // Which ROE reasons have already been narrated, so the advice attached to a

@@ -2,8 +2,8 @@
  * GH-1223 slice 1: the renderer's ragdolls -- claims, handoffs, stepping, freezing -- behind ONE door
  * (`ThreeRenderer.ts` is the only file outside this folder that may import it; `tools/physics_fence.mjs`).
  *
- * - **Cap:** `RenderQuality.physics.ragdolls` active FIGURES. 0 on every preset today (shipped dark, design L4), and at
- *   0 Rapier is never requested, so `low` -- and every preset until the lead turns it on -- never loads the WASM.
+ * - **Cap:** `RenderQuality.physics.ragdolls` active FIGURES. Shipped: `high` 16, `medium` 8, `low` 0 (`preset-live.ts`, ON
+ *   since 18 Nov 2026). At 0 Rapier is never requested, so `low` never loads the WASM.
  * - **Claim:** a death the caller deems eligible (seen, in view, not in a catch-up) while figures are free under the
  *   cap. Claims are served in (death tick, entity id) order.
  * - **Handoff:** at `deathTick x 50 + HANDOFF_MS` on the sim clock, the caller's death sequence is taken over: the start

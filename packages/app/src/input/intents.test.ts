@@ -47,7 +47,7 @@ describe('applyIntent', () => {
     applyIntent(s, { kind: 'order', verb: 'attackMove', ids: [1], x: 48, y: -0.5, append: false }, MAP);
     applyIntent(s, { kind: 'order', verb: 'move', ids: [1], x: 47.99, y: 0, append: false }, { width: 48, height: 30 });
     // ...so the ownership check keeps every one of them.
-    const world = { sideOfSeat: () => 0, sideOfEntity: () => 0, width: 48, height: 48, structureExists: () => true, tunnelExists: () => true, factionOfSeat: () => 'kdf' as const, tunnelOwner: () => -1, versus: false, economy: false, setupRoom: false, formationAllowed: () => true };
+    const world = { sideOfSeat: () => 0, sideOfEntity: () => 0, width: 48, height: 48, structureExists: () => true, tunnelExists: () => true, deviceExists: () => true, factionOfSeat: () => 'kdf' as const, tunnelOwner: () => -1, versus: false, economy: false, setupRoom: false, formationAllowed: () => true };
     expect(s.out.slice(0, 2).map((c) => validateCommand(c, 0, world))).toEqual([true, true]);
     expect(s.out).toMatchObject([
       { kind: 'move', x: 0, y: 48 * F - 1 },
@@ -142,9 +142,18 @@ describe('INTENT_KINDS', () => {
     // a kind missing here becomes a step nobody can complete.
     const kinds: PlayerIntent['kind'][] = [
       'select', 'order', 'attack', 'rescue', 'tend', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent',
-      'mount', 'dismount', 'smoke', 'halt', 'patrol', 'group', 'overlay', 'support',
+      'mount', 'dismount', 'smoke', 'halt', 'patrol', 'group', 'overlay', 'support', 'defuse',
     ];
     expect([...INTENT_KINDS].sort()).toEqual([...kinds].sort());
+  });
+});
+
+describe('defuse intent (GH-7 S3)', () => {
+  // Mutation: the intent mapped to any other command, or its device dropped.
+  it('turns a defuse designation into one defuse command', () => {
+    const s = sink();
+    applyIntent(s, { kind: 'defuse', ids: [4, 6], device: 2 }, MAP);
+    expect(s.out).toEqual([{ kind: 'defuse', ids: [4, 6], device: 2 }]);
   });
 });
 

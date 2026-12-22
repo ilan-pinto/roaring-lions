@@ -72,7 +72,24 @@ describe('desktop.yml: the artifact, the timeout, the privileges', () => {
     expect(up).toContain("if: ${{ always() && github.event_name != 'pull_request' }}");
     expect(up).toMatch(/\n {10}retention-days: 1\n/);
     // The packager's own name for the file is the same text.
-    expect(builder).toContain('`roaring-lions-${platform}-${arch}.${isMac ? \'zip\' : \'tar.gz\'}`');
+    expect(builder).toContain('`roaring-lions-${platform}-${arch}.${ext}`');
+    expect(builder).toContain("const ext = isMac || isWindows ? 'zip' : 'tar.gz';");
+  });
+  // GH-2953: the unsigned Windows package, cross-built on the same runner from the web build the smoke step has just made.
+  it('cross-builds the Windows package after the smoke, on every run but a push, and it cannot pass quietly', () => {
+    const win = step(workflow, 'Cross-build the unsigned Windows package');
+    expect(win).toContain('run: pnpm desktop:package --skip-build --win32-x64');
+    expect(win).not.toMatch(/continue-on-error/);
+    expect(win).not.toMatch(/\|\|/);
+    expect(win.match(/^\s*if:.*$/gm)?.map((l) => l.trim())).toEqual(["if: github.event_name != 'push'"]);
+    expect(win).toMatch(/timeout-minutes: \d+/);
+    expect(workflow.indexOf('Package the desktop build and boot First Light offline')).toBeLessThan(workflow.indexOf('Cross-build the unsigned Windows package'));
+  });
+  it('keeps the Windows package only from a dispatch, for one day (GH-2546)', () => {
+    const up = step(workflow, 'Upload the Windows package');
+    expect(up).toContain("if: github.event_name == 'workflow_dispatch'");
+    expect(up).toContain('path: dist-desktop/roaring-lions-win32-x64.zip');
+    expect(up).toMatch(/\n {10}retention-days: 1\n/);
   });
   it('the job has an integer timeout-minutes at the job level, above the packager\'s two launch deadlines', () => {
     const m = /^ {4}timeout-minutes: (\d+)\s*(#.*)?$/m.exec(workflow);
