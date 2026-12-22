@@ -449,11 +449,12 @@ describe('flipbook recipes, as shipped', () => {
     .filter((r) => r.em.flipbook !== undefined);
 
   // GH-1197 P3: `building_hit_dust` is masonry dust and no fireball: it has no fire layer and nothing scales from one.
-  const NO_FIREBALL = ['building_hit_dust.json'];
+  // GH-2887: the roadside charge's two emitters throw soil and dust and no fireball (the lead: no source shows flame there).
+  const NO_FIREBALL = ['building_hit_dust.json', 'buried_charge_blast.json', 'buried_charge_flank.json'];
 
-  it('finds the nine shipped recipes', () => {
+  it('finds the eleven shipped recipes', () => {
     expect(recipes.map((r) => r.file).sort()).toEqual([
-      'air_strike_impact.json', 'barrage_impact.json', 'building_hit_dust.json', 'catastrophic_kill.json', 'cluster_airburst.json', 'fire_apfsds.json', 'fire_heat.json', 'missile_impact.json', 'shell_impact.json',
+      'air_strike_impact.json', 'barrage_impact.json', 'building_hit_dust.json', 'buried_charge_blast.json', 'buried_charge_flank.json', 'catastrophic_kill.json', 'cluster_airburst.json', 'fire_apfsds.json', 'fire_heat.json', 'missile_impact.json', 'shell_impact.json',
     ]);
   });
 

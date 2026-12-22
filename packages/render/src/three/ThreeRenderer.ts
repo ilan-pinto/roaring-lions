@@ -921,7 +921,7 @@ import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
 import { DEVICE_MARK_LIFT_PX, deviceMarkOf, deviceMunition, identifiedDeviceTriangles } from './units/device-marks';
-import { BURIED_CHARGE_BLAST_EMITTER_ID, BURIED_CHARGE_FLANK_EMITTER_ID, DEFAULT_HULL_HALF_WIDTH_TILES, UNDER_HULL_LIGHT_SHARE, hullFlankPoints, jetsLeavingFlank, type FlankPoint } from './units/device-blast';
+import { BURIED_CHARGE_BLAST_EMITTER_ID, BURIED_CHARGE_FLANK_EMITTER_ID, DEFAULT_HULL_HALF_LENGTH_TILES, DEFAULT_HULL_HALF_WIDTH_TILES, UNDER_HULL_LIGHT_SHARE, hullFlankPoints, hullSkirtSpawns, jetsLeavingFlank, type FlankPoint, type HullFootprint } from './units/device-blast';
 
 
 
@@ -15318,6 +15318,11 @@ export class ThreeRenderer implements Renderer {
     if (flanks !== null) {
       // Under a hull: from its two sides, no flame at the centre, nothing over the deck.
       for (const f of flanks) this.spawnCollapseFx(BURIED_CHARGE_FLANK_EMITTER_ID, f.x, f.y, DEMOLITION_BLAST_POWER, salt);
+      // ...and a low skirt of dust round the hull's edge that joins the two, so the cloud wraps the ends instead of two puffs at its sides.
+      if (hull !== null && this.flipbook.ready && !this.quiet) {
+        const groundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, hull.x, hull.y);
+        for (const o of hullSkirtSpawns(hull, groundY, salt)) this.flipbook.spawn(o);
+      }
     } else {
       // No munition class here: neither emitter draws a flipbook today, and a class passed now would quietly switch on the
       // class's column if one were ever added to the emitter.
@@ -15339,15 +15344,18 @@ export class ThreeRenderer implements Renderer {
 
   /** GH-2887: the hull the sim says tripped a device, if the tripping unit is a vehicle (`wheeled` is the sim's word for wheeled and tracked):
    *  its position, facing (turns) and half-width across, from the sim's public state and the footprint table. Read-only (invariant 4). */
-  private hullUnder(trigger: number): { x: number; y: number; facing: number; halfWidth: number } | null {
+  private hullUnder(trigger: number): HullFootprint | null {
     if (trigger < 0 || trigger >= this.sim.state.typeIdx.length) return null;
     const type = this.sim.unitTypes[this.sim.state.typeIdx[trigger]];
     if (!type.wheeled) return null;
+    const e = ELLIPSE_BY_TYPE[type.id];
     return {
       x: fx.toNumber(this.sim.state.posX[trigger]),
       y: fx.toNumber(this.sim.state.posY[trigger]),
       facing: fx.toNumber(this.sim.state.facing[trigger]),
-      halfWidth: ELLIPSE_BY_TYPE[type.id]?.across ?? DEFAULT_HULL_HALF_WIDTH_TILES,
+      halfLength: e?.along ?? DEFAULT_HULL_HALF_LENGTH_TILES,
+      halfWidth: e?.across ?? DEFAULT_HULL_HALF_WIDTH_TILES,
+      offsetAlong: e?.offsetAlong ?? 0,
     };
   }
 

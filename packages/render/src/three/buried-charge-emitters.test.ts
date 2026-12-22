@@ -1,14 +1,17 @@
 /**
  * GH-2887: the roadside charge's own emitters (`data/vfx/buried_charge_blast.json`, and `buried_charge_flank.json` for a charge under a hull).
- * The lead's read of the first sheet: the first quarter second was still a white fireball, and the dust went in a second. So what is pinned here is
- * what makes the look: a DARK SOIL burst first, NO flame (no additive layer, no fire or ember colour, never `white_hot`, never the pooled fireball mesh; the three ember dots were removed on the lead's ruling, no source shows a flame there),
- * and a BROWN dust column that hangs for seconds yet stays thinner than the smoke screen (explosion-physics rule 6: under 0.45 after 0.6 s).
- * Oracles are literals; the alpha is read with the particle system's own `sampleLerp`.
+ * The lead's read of the sheets: the first quarter second was a white fireball, the dust went in a second, and (second pass) the soil was round
+ * discs, mustard, small, and gone by 4 s. So what is pinned here is what makes the look: a DARK, GREY-BROWN soil burst first made of lit RAGGED
+ * flipbook billows (never hard round discs), NO flame (no additive layer, no fire or ember colour, never `white_hot`, never the pooled fireball
+ * mesh), and a grey-brown dust column that is still visible at 4 s yet stays thinner than the smoke screen (explosion-physics rule 6: under 0.45
+ * after 0.6 s). Oracles are literals; the particle alpha is read with the particle system's own `sampleLerp`, and the flipbook's dust density with
+ * the shader's own constants (`FLIPBOOK_SMOKE_ALPHA` 0.85, its fade `1 - smoothstep(0.4, 1, t)`).
  */
 import { describe, expect, it } from 'vitest';
 import blast from '../../../../data/vfx/buried_charge_blast.json';
 import flank from '../../../../data/vfx/buried_charge_flank.json';
 import demolition from '../../../../data/vfx/demolition_blast.json';
+import { munitionRow } from './munitions';
 import { sampleLerp } from '../vfx/particles';
 
 interface Layer {
@@ -20,6 +23,23 @@ interface Layer {
   additive?: boolean;
   mesh_burst?: boolean;
 }
+interface Flip {
+  type: 'fire' | 'smoke' | 'dirt' | 'spark';
+  count: number;
+  duration_ms: [number, number];
+  scale: { base: number; rand?: number };
+  tint?: number;
+  white?: number;
+  alpha?: number;
+}
+const flipOf = (e: object): Flip[] => ((e as { flipbook?: Flip[] }).flipbook ?? []) as Flip[];
+/** The shader's smoke density at `ms` of a billow living `life` ms (`flipbook-fx.ts`: `alpha * 0.85 * (1 - smoothstep(0.4, 1, t))`; noise density is at most 1). */
+const FLIPBOOK_SMOKE_ALPHA = 0.85;
+const smoothstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const smokeDensityAt = (f: Flip, ms: number, life: number): number => (f.alpha ?? 1) * FLIPBOOK_SMOKE_ALPHA * (1 - smoothstep(0.4, 1, ms / life));
 const layers = (e: { particles: unknown[] }): Layer[] => e.particles as Layer[];
 const dustOf = (e: { particles: unknown[] }): Layer => layers(e).filter((l) => l.sprite === 'smoke_puff')[0];
 /** The densest a puff of this layer is at 0.6 s: the longest-lived one has aged least, so it is the densest. */
@@ -35,42 +55,80 @@ describe('buried_charge_blast: soil first, no flame, never the masonry charge\'s
     expect(layers(demolition).some((l) => l.color_over_life.includes('vfx.white_hot') && l.mesh_burst === true)).toBe(true);
   });
 
-  it('has no flame at all: no additive (hot) layer, no fire or ember colour, only soil and dust tones (the lead\'s ruling: no source shows flame there)', () => {
+  it('has no flame at all: no additive (hot) layer, no fire or spark billow, no fire or ember colour (the lead\'s ruling: no source shows flame there)', () => {
     expect(layers(blast).filter((l) => l.additive === true)).toHaveLength(0);
+    expect(flipOf(blast).filter((f) => f.type === 'fire' || f.type === 'spark')).toHaveLength(0);
     const soil = layers(blast).filter((l) => l.sprite !== 'smoke_puff');
-    expect(soil.length).toBeGreaterThanOrEqual(2);
-    for (const l of layers(blast)) expect(l.color_over_life.every((c) => c.startsWith('mud.') || c.startsWith('dust.'))).toBe(true);
+    expect(soil.length).toBeGreaterThanOrEqual(1);
+    for (const l of layers(blast)) expect(l.color_over_life.every((c) => /^(mud|dust|karst)\./.test(c))).toBe(true);
   });
 
-  it('the dust is brown (not the limestone grey of masonry), hangs for 3 to 5.5 seconds, and is under the 0.45 cap at 0.6 s and at its peak', () => {
+  it('the soil is lit RAGGED billows, not hard round discs: no soft_dot or hard_dot sprite, at least two dirt billow layers of different sizes', () => {
+    for (const l of layers(blast)) expect(['soft_dot', 'hard_dot']).not.toContain(l.sprite);
+    const dirt = flipOf(blast).filter((f) => f.type === 'dirt');
+    expect(dirt.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(dirt.map((f) => f.scale.base)).size).toBeGreaterThanOrEqual(2);
+    // The first version's round discs were 5 to 9 px: this is what the check refused.
+    expect(layers(blast).some((l) => l.sprite === 'soft_dot')).toBe(false);
+  });
+
+  it('the soil is grey-brown, not mustard: every dirt billow greys at least 0.4 toward gunmetal, every dust billow carries a soot share (tint under 0.7, over 0.2)', () => {
+    for (const f of flipOf(blast).filter((x) => x.type === 'dirt')) expect(f.white ?? 0).toBeGreaterThanOrEqual(0.4);
+    for (const f of flipOf(blast).filter((x) => x.type === 'smoke')) {
+      expect(f.tint ?? 1).toBeLessThan(0.7);
+      expect(f.tint ?? 1).toBeGreaterThan(0.2);
+    }
+    // The fallback particle dust is the ground-tone grey-brown ramp, not the dust ramp.
+    expect(dustOf(blast).color_over_life.every((c) => c.startsWith('karst.'))).toBe(true);
+  });
+
+  it('the soil burst is 1.5 to 2 times the first version\'s: the jets\' billows are 0.30 to 0.40 tiles (they were 0.2) and the body clods are over 0.28', () => {
+    const row = munitionRow('buried_charge').jets;
+    if (row === undefined) throw new Error('buried_charge has no jets row');
+    expect(row.puff_tiles / 0.2).toBeGreaterThanOrEqual(1.5);
+    expect(row.puff_tiles / 0.2).toBeLessThanOrEqual(2.0);
+    // ...at the same sourced height: the first wave's apex stays 1.0 tile (3 m, 0.6 x the dense column's 10 W^(1/3)).
+    expect(row.apex_tiles).toBe(1.0);
+    for (const f of flipOf(blast).filter((x) => x.type === 'dirt')) expect(f.scale.base).toBeGreaterThanOrEqual(0.28);
+  });
+
+  it('the dust hangs: still visible at 4 s (density over 0.12 for the shortest-lived billow) and under the 0.45 cap at 0.6 s and at its peak', () => {
+    const smoke = flipOf(blast).filter((f) => f.type === 'smoke');
+    expect(smoke.length).toBeGreaterThanOrEqual(1);
+    for (const f of smoke) {
+      expect(smokeDensityAt(f, 600, f.duration_ms[1])).toBeLessThanOrEqual(0.45);
+      expect(smokeDensityAt(f, 100, f.duration_ms[1])).toBeLessThanOrEqual(0.45);
+      expect(smokeDensityAt(f, 4000, f.duration_ms[0])).toBeGreaterThanOrEqual(0.12);
+    }
+    // The fallback particle puff (atlases not loaded) hangs as long, and is under the cap too.
     const d = dustOf(blast);
-    expect(d.color_over_life.every((c) => c.startsWith('dust.'))).toBe(true);
-    expect(d.lifetime_ms[0]).toBeGreaterThanOrEqual(3000);
-    expect(d.lifetime_ms[1]).toBeLessThanOrEqual(6000);
-    expect(Math.max(...(d.alpha_over_life ?? [1]))).toBeLessThanOrEqual(0.45);
+    expect(d.lifetime_ms[0]).toBeGreaterThanOrEqual(5000);
     expect(alphaAt600ms(d)).toBeLessThanOrEqual(0.45);
-    // The emitter it replaces is over the cap at 0.6 s, which is the finding: the check can fail.
+    // The emitter it replaces is over the cap at 0.6 s, which was the finding: the check can fail.
     expect(alphaAt600ms(dustOf(demolition))).toBeGreaterThan(0.45);
   });
 });
 
 describe('buried_charge_flank: under a hull, soil and dust and nothing hot', () => {
-  it('has no additive (hot) layer at all and no mesh burst: nothing bright can land on the deck', () => {
+  it('has no additive (hot) layer, no flame billow, no round disc and no mesh burst: nothing bright can land on the deck', () => {
     for (const l of layers(flank)) {
       expect(l.additive ?? false).toBe(false);
       expect(l.mesh_burst ?? false).toBe(false);
+      expect(['soft_dot', 'hard_dot']).not.toContain(l.sprite);
       expect(l.color_over_life.some((c) => c.startsWith('vfx.'))).toBe(false);
     }
+    expect(flipOf(flank).filter((f) => f.type === 'fire' || f.type === 'spark')).toHaveLength(0);
   });
 
-  it('its dust is thinner than the open-ground blast\'s (0.3 against 0.4 at the peak), so the roof panel reads through it, and hangs as long', () => {
-    const d = dustOf(flank);
-    expect(Math.max(...(d.alpha_over_life ?? [1]))).toBeLessThanOrEqual(0.3);
-    expect(Math.max(...(d.alpha_over_life ?? [1]))).toBeLessThan(Math.max(...(dustOf(blast).alpha_over_life ?? [0])));
-    expect(d.lifetime_ms[0]).toBeGreaterThanOrEqual(3000);
+  it('its dust is thinner than the open-ground blast\'s (0.3 against 0.4 at the peak), so the roof panel reads through it, and still hangs to 4 s', () => {
+    const peak = (e: object): number => Math.max(...flipOf(e).filter((f) => f.type === 'smoke').map((f) => smokeDensityAt(f, 600, f.duration_ms[1])));
+    expect(peak(flank)).toBeLessThanOrEqual(0.3);
+    expect(peak(flank)).toBeLessThan(peak(blast));
+    for (const f of flipOf(flank).filter((x) => x.type === 'smoke')) expect(smokeDensityAt(f, 4000, f.duration_ms[0])).toBeGreaterThanOrEqual(0.08);
   });
 
-  it('two flanks together throw no more dust puffs than the single open-ground blast does, plus one', () => {
-    expect(dustOf(flank).count[1] * 2).toBeLessThanOrEqual(dustOf(blast).count[1] + 1);
+  it('two flanks together throw no more dust billows than the single open-ground blast does, plus one', () => {
+    const n = (e: object): number => flipOf(e).filter((f) => f.type === 'smoke').reduce((a, f) => a + f.count, 0);
+    expect(n(flank) * 2).toBeLessThanOrEqual(n(blast) + 1);
   });
 });

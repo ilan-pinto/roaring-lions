@@ -9,6 +9,7 @@
  * is read back (invariant 4). Pure functions of the hull's position, facing and half-width.
  */
 import type { EjectaJet } from '../ejecta-jets';
+import { FLIP_SMOKE, FLIPBOOK_SMOKE_ALPHA, type FlipbookSpawn } from './flipbook-fx';
 
 /** The two emitters of a buried charge: from the centre in the open, from the two flanks under a hull (`data/vfx/`). */
 export const BURIED_CHARGE_BLAST_EMITTER_ID = 'buried_charge_blast';
@@ -17,6 +18,8 @@ export const BURIED_CHARGE_FLANK_EMITTER_ID = 'buried_charge_flank';
 export const FLANK_CLEARANCE_TILES = 0.15;
 /** A tripping unit absent from the footprint table is read as this wide (half-width, tiles). */
 export const DEFAULT_HULL_HALF_WIDTH_TILES = 0.9;
+/** ...and this long (half-length, tiles). */
+export const DEFAULT_HULL_HALF_LENGTH_TILES = 1.5;
 /** The light of a blast under a hull, as a share of the open-ground blast's: the deck stays dark. */
 export const UNDER_HULL_LIGHT_SHARE = 0.25;
 
@@ -43,4 +46,76 @@ export function hullFlankPoints(x: number, y: number, facingTurns: number, halfW
 /** The jets of a burst that leave a flank: those whose heading points to its side of the hull (positive along its outward normal). */
 export function jetsLeavingFlank(jets: readonly EjectaJet[], flank: FlankPoint): EjectaJet[] {
   return jets.filter((j) => Math.cos(j.headingRad) * flank.nx + Math.sin(j.headingRad) * flank.ny > 0);
+}
+
+/** GH-2887: how many billows ring the hull. Few and wide: a low skirt, not a wall (it joins the two flank bursts round the ends). */
+export const SKIRT_BILLOWS = 10;
+/** The skirt's drawn density, absolute, held under the thinner of the two dust clouds' (rule 6: dust is not cover, and the roof stays readable). */
+export const SKIRT_DENSITY = 0.22;
+/** How far outside the hull's ellipse the skirt's centres sit, tiles (the same clearance as the flanks'). */
+export const SKIRT_CLEARANCE_TILES = FLANK_CLEARANCE_TILES;
+const SKIRT_LIFE_MS: readonly [number, number] = [3600, 5000];
+const SKIRT_SCALE_TILES = 0.42;
+/** Drift outward after the burst, tiles/s; a smoke billow stops at `v / 1.2`, so this puts the skirt about a quarter tile further out. */
+const SKIRT_DRIFT = 0.3;
+const SKIRT_TINT = 0.45;
+
+export interface HullFootprint {
+  readonly x: number;
+  readonly y: number;
+  /** Turns (1 = a full circle). */
+  readonly facing: number;
+  /** Semi-axes of the hull's ellipse, tiles, and where its centre sits along the heading from `(x, y)`. */
+  readonly halfLength: number;
+  readonly halfWidth: number;
+  readonly offsetAlong: number;
+}
+
+/**
+ * The low skirt of dust round a hull a buried charge went off under: `SKIRT_BILLOWS` flipbook billows spaced round the hull's ellipse, a
+ * clearance outside it, so the two flank bursts read as ONE cloud that wraps the hull's ends instead of two puffs at its sides. Presentation
+ * only, a pure function of the hull and the seed (invariant 4); `(x, groundY, z)` are the flipbook's world axes (z is the tile y).
+ */
+export function hullSkirtSpawns(hull: HullFootprint, groundY: number, seed: number): FlipbookSpawn[] {
+  const a = hull.facing * Math.PI * 2;
+  const fx = Math.cos(a);
+  const fy = Math.sin(a);
+  const sx = -Math.sin(a);
+  const sy = Math.cos(a);
+  const cx = hull.x + fx * hull.offsetAlong;
+  const cy = hull.y + fy * hull.offsetAlong;
+  const A = hull.halfLength + SKIRT_CLEARANCE_TILES;
+  const B = hull.halfWidth + SKIRT_CLEARANCE_TILES;
+  const out: FlipbookSpawn[] = [];
+  for (let k = 0; k < SKIRT_BILLOWS; k++) {
+    // An even slot round the ellipse, nudged by the seed so two charges never ring a hull identically.
+    const th = (2 * Math.PI * (k + 0.6 * (hash01(seed, k) - 0.5))) / SKIRT_BILLOWS;
+    const ct = Math.cos(th);
+    const st = Math.sin(th);
+    const px = cx + fx * A * ct + sx * B * st;
+    const py = cy + fy * A * ct + sy * B * st;
+    // Outward along the ellipse's normal.
+    const nx = fx * (ct / A) + sx * (st / B);
+    const ny = fy * (ct / A) + sy * (st / B);
+    const nl = Math.hypot(nx, ny) || 1;
+    out.push({
+      x: px, y: groundY, z: py,
+      vx: (nx / nl) * SKIRT_DRIFT, vy: 0.04, vz: (ny / nl) * SKIRT_DRIFT,
+      delayMs: 90 + 120 * hash01(seed ^ 0x51, k),
+      durationMs: SKIRT_LIFE_MS[0] + (SKIRT_LIFE_MS[1] - SKIRT_LIFE_MS[0]) * hash01(seed ^ 0x77, k),
+      scale: SKIRT_SCALE_TILES,
+      type: FLIP_SMOKE,
+      tint: SKIRT_TINT,
+      alpha: SKIRT_DENSITY / FLIPBOOK_SMOKE_ALPHA,
+    });
+  }
+  return out;
+}
+
+/** A deterministic number in [0, 1) from a seed and an index (presentation only: no stream shared with anything). */
+function hash01(seed: number, k: number): number {
+  let t = (Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul(k + 1, 0x85ebca6b)) >>> 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }

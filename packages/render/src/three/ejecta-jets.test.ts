@@ -251,3 +251,63 @@ describe('the body relaxes after the jets (jetsBody)', () => {
     expect(out[3]).toEqual(recipe[4]);
   });
 });
+
+describe('GH-2887: uneven jets (a class row with `ragged`)', () => {
+  const impact = { cls: 'buried_charge' as MunitionClassId, x: 10, y: 10, salt: 3 };
+  const row = munitionRow('buried_charge');
+  const spawnsFor = (r: typeof row) => ejectaJetSpawns(ejectaJets(impact, r), r, 0, 0, 0).filter((o) => o.type === FLIP_DIRT);
+
+  it('the buried charge row declares it, and its jets are NOT even: the billows at one puff index differ in size and streak from jet to jet', () => {
+    expect(row.jets?.ragged).toBeDefined();
+    // One jet at a time (a jet's own numbers seed its own spread), the ROOT billow of each first-wave jet.
+    const first0 = ejectaJets(impact, row).filter((q) => q.wave === 0);
+    const roots = first0.map((q) => ejectaJetSpawns([q], row, 0, 0, 0).filter((o) => o.type === FLIP_DIRT)[0]);
+    expect(roots.length).toBeGreaterThanOrEqual(8);
+    const scales = roots.map((o) => o.scale);
+    const streaks = roots.map((o) => o.stretch ?? 0);
+    // Even jets (the shared look) have ONE root scale and ONE streak; ragged ones spread across the row's ranges.
+    expect(Math.max(...scales) / Math.min(...scales)).toBeGreaterThan(1.4);
+    expect(Math.max(...streaks) / Math.min(...streaks)).toBeGreaterThan(1.4);
+  });
+
+  it('some jets carry one fat lump near the tip (a billow bigger than any of the string\'s), and the share is about the row\'s', () => {
+    const j = row.jets;
+    if (j === undefined || j.ragged === undefined) throw new Error('no ragged row');
+    const jets = ejectaJets(impact, row);
+    const all = ejectaJetSpawns(jets, row, 0, 0, 0).filter((o) => o.type === FLIP_DIRT);
+    const perJet = j.puffs;
+    const withClump = jets.length * perJet < all.length ? all.length - jets.length * perJet : 0;
+    expect(withClump).toBeGreaterThan(0);
+    expect(withClump).toBeLessThan(jets.length);
+    const biggest = Math.max(...all.map((o) => o.scale));
+    expect(biggest).toBeGreaterThanOrEqual(j.puff_tiles * j.ragged.clump_scale * 0.99 * SECOND_WAVE_SCALE_FLOOR);
+  });
+
+  it('a class with no `ragged` is byte for byte the even string it was: one scale per puff index, one streak, no extra billow', () => {
+    const plain = munitionRow('heavy_artillery');
+    expect(plain.jets?.ragged).toBeUndefined();
+    const jets = ejectaJets({ ...impact, cls: 'heavy_artillery' }, plain);
+    const all = ejectaJetSpawns(jets, plain, 0, 0, 0).filter((o) => o.type === FLIP_DIRT);
+    expect(all.length).toBe(jets.length * (plain.jets?.puffs ?? 0));
+    expect(new Set(all.map((o) => o.stretch)).size).toBe(1);
+    expect(all.every((o) => o.white === undefined)).toBe(true);
+  });
+
+  it('the buried charge\'s jet billows grey (`white`) and its sheath and surge carry a soot share (tint under 1)', () => {
+    expect(spawnsFor(row).every((o) => (o.white ?? 0) >= 0.4)).toBe(true);
+    const sm = ejectaJetSpawns(ejectaJets(impact, row), row, 0, 0, 0).filter((o) => o.type === FLIP_SMOKE);
+    expect(sm.length).toBeGreaterThan(0);
+    expect(sm.every((o) => (o.tint ?? 1) < 1)).toBe(true);
+    const surge = ejectaSurgeSpawns(impact, row, 0, 0, 0);
+    expect(surge.length).toBeGreaterThan(0);
+    expect(surge.every((o) => (o.tint ?? 1) < 1)).toBe(true);
+  });
+
+  it('the sheath, the surge and the second wave still hang to 4 s for the buried charge (the dust is still there when the soil is down)', () => {
+    const sm = ejectaJetSpawns(ejectaJets(impact, row), row, 0, 0, 0).filter((o) => o.type === FLIP_SMOKE);
+    expect(Math.min(...sm.map((o) => o.durationMs))).toBeGreaterThanOrEqual(3500);
+    expect(Math.min(...ejectaSurgeSpawns(impact, row, 0, 0, 0).map((o) => o.durationMs))).toBeGreaterThanOrEqual(3600);
+  });
+});
+
+const SECOND_WAVE_SCALE_FLOOR = 1;

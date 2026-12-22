@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { EjectaJet } from '../ejecta-jets';
-import { DEFAULT_HULL_HALF_WIDTH_TILES, FLANK_CLEARANCE_TILES, hullFlankPoints, jetsLeavingFlank } from './device-blast';
+import { DEFAULT_HULL_HALF_WIDTH_TILES, FLANK_CLEARANCE_TILES, SKIRT_BILLOWS, SKIRT_DENSITY, hullFlankPoints, hullSkirtSpawns, jetsLeavingFlank, type HullFootprint } from './device-blast';
 
 const jet = (headingTurns: number): EjectaJet => ({
   headingRad: headingTurns * Math.PI * 2, elevationRad: 1.2, speed: 6, apexTiles: 1.6, reachAtApexTiles: 1, wave: 1, delayMs: 100,
@@ -55,5 +55,52 @@ describe('jetsLeavingFlank', () => {
     const fromB = jetsLeavingFlank(jets, b);
     expect(fromA.length + fromB.length).toBe(jets.length);
     expect(fromA.some((j) => fromB.includes(j))).toBe(false);
+  });
+});
+
+describe('hullSkirtSpawns (GH-2887: a low skirt of dust joining the two flank bursts round the hull)', () => {
+  const hull: HullFootprint = { x: 10, y: 20, facing: 0, halfLength: 1.61, halfWidth: 1.05, offsetAlong: 0 };
+  const inEllipse = (h: HullFootprint, px: number, py: number): number => {
+    const a = h.facing * Math.PI * 2;
+    const dx = px - (h.x + Math.cos(a) * h.offsetAlong);
+    const dy = py - (h.y + Math.sin(a) * h.offsetAlong);
+    const u = (dx * Math.cos(a) + dy * Math.sin(a)) / h.halfLength;
+    const v = (-dx * Math.sin(a) + dy * Math.cos(a)) / h.halfWidth;
+    return u * u + v * v;
+  };
+
+  it('rings the hull: SKIRT_BILLOWS billows, every one OUTSIDE the hull\'s ellipse (nothing over the deck), on the ground', () => {
+    const s = hullSkirtSpawns(hull, 0.4, 7);
+    expect(s).toHaveLength(SKIRT_BILLOWS);
+    for (const o of s) {
+      expect(inEllipse(hull, o.x, o.z)).toBeGreaterThan(1);
+      expect(o.y).toBe(0.4);
+    }
+  });
+
+  it('wraps the ENDS as well as the sides (that is what joins the two flank bursts): billows exist ahead of and behind the hull, and on both sides', () => {
+    const s = hullSkirtSpawns(hull, 0, 7);
+    expect(s.some((o) => o.x > hull.x + hull.halfLength)).toBe(true);
+    expect(s.some((o) => o.x < hull.x - hull.halfLength)).toBe(true);
+    expect(s.some((o) => o.z > hull.y + hull.halfWidth)).toBe(true);
+    expect(s.some((o) => o.z < hull.y - hull.halfWidth)).toBe(true);
+  });
+
+  it('follows the hull\'s facing: turned a quarter circle, the long axis lies north and south', () => {
+    const s = hullSkirtSpawns({ ...hull, facing: 0.25 }, 0, 7);
+    expect(Math.max(...s.map((o) => Math.abs(o.z - hull.y)))).toBeGreaterThan(hull.halfLength);
+    expect(Math.max(...s.map((o) => Math.abs(o.x - hull.x)))).toBeLessThan(hull.halfLength);
+  });
+
+  it('is thin (drawn density SKIRT_DENSITY, under 0.3 so the roof panel reads), drifts outward, lives past 3.5 s, and is the same for the same seed', () => {
+    const s = hullSkirtSpawns(hull, 0, 7);
+    for (const o of s) {
+      expect((o.alpha ?? 1) * 0.85).toBeCloseTo(SKIRT_DENSITY, 9);
+      expect(o.durationMs).toBeGreaterThanOrEqual(3500);
+      expect(inEllipse(hull, o.x + (o.vx ?? 0), o.z + (o.vz ?? 0))).toBeGreaterThan(inEllipse(hull, o.x, o.z));
+    }
+    expect(SKIRT_DENSITY).toBeLessThan(0.3);
+    expect(hullSkirtSpawns(hull, 0, 7)).toEqual(s);
+    expect(hullSkirtSpawns(hull, 0, 8)).not.toEqual(s);
   });
 });
