@@ -36,10 +36,10 @@ export interface FigureSpec {
    *  its own and, in `move` and `moveFire`, lifted up the torso until it is
    *  never lower than it stands (`motion/carry.ts`). */
   readonly lift?: { readonly role: string; readonly bone: string };
-  /** GH-2841: added to the hold's formula butt pockets (forward, up, medial; metres), for a rifleman whose shoulder
+  /** GH-2841: added to the hold's formula butt pockets, the ready carry's and the aim's (forward, up, medial; metres), for a rifleman whose shoulder
    *  joint is on the humeral head (the importer's `measured_elbow` cut) and not at the armpit they were measured from
    *  (`HoldFigure.pocketShift`). */
-  readonly pocketShift?: readonly [number, number, number];
+  readonly pocketShift?: { readonly ready: readonly [number, number, number]; readonly aim: readonly [number, number, number] };
   /** GH-2841: a long item this unarmed kneeler holds in one hand, on its own bone `${prefix}_${kneelRests}`: where the
    *  kneel would carry its tip under the ground it is turned about its grip until the tip rests on it (`kneel.ts`,
    *  `restItem`). */
@@ -113,18 +113,21 @@ export interface MotionTeam {
  * moveFire); 0.14 read 0.043-0.045 and 78 / 50 / 43 / 25; 0.10 reads 0.036-0.039 (at_team's gunner: 0.035-0.038) and
  * 41 / 43 / 49 / 21, his head up on the sights.
  */
-const HUMERAL_POCKET_SHIFT = [0.05, -0.1, 0] as const;
+const HUMERAL_POCKET_SHIFT = { ready: [0.05, -0.1, 0], aim: [0.05, -0.1, 0] } as const;
 
 /**
- * `sap` (GH-2841): the butt 3 cm further out from his chest rig. Swept on the pass's own bytes against the rifle's samples
+ * `sap` (GH-2841). Ready: the butt 3 cm further out from his chest rig. Swept on the pass's own bytes against the rifle's samples
  * and his arms' vertices inside him (`measureHeldWeaponInBody`, `measureArmInBody`; idle / move / fire / moveFire), with
  * recon_zikit's zk_rifle (the same kit rifle; 162 / 164 / 80 / 107 and 342 / 332 / 249 / 265) as the line to hold:
  * unshifted 164 / 144 / 93 / 103 and 318 / 298 / 184 / 142; [0, 0, -0.03] 138 / 133 / 79 / 80 and 303 / 268 / 153 / 125;
  * [0.02, 0.02, 0] 116 / 130 / 74 / 89 and 318 / 269 / 169 / 136; [0, 0.03, 0] 138 / 146 / 78 / 96; [0, -0.03, 0] 188 / 164
  * / 108 / 107. Further out or forward his arms (the plain cut's, 0.16 m of upper arm) do not reach: [0, 0, -0.06],
  * [0.02, 0, -0.03], [0.04, 0, 0] and [0.08, 0, 0] leave a hand 0.042-0.059 m off its grip, and the pass refuses.
+ * Aim: 8 cm up and 2 cm back. On the ready shift his head pitched 77 / 62 degrees down onto the stock (fire / moveFire) and
+ * the game camera saw a helmet and no face; here 48 / 31, and rifle samples inside him 72 / 44 for 79 / 80. The same shift on
+ * the ready carry took his worse hand from 0.038 to 0.093 m off the rifle in idle, so the two are set apart.
  */
-const SAP_POCKET_SHIFT = [0, 0, -0.03] as const;
+const SAP_POCKET_SHIFT = { ready: [0, 0, -0.03], aim: [-0.02, 0.08, 0] } as const;
 
 const rifles = (prefixes: string[], slots?: [number, number][]): FigureSpec[] =>
   prefixes.map((prefix, i) => ({ prefix, weapon: 'rifle', kneels: true, ...(slots ? { slot: slots[i] } : {}) }));

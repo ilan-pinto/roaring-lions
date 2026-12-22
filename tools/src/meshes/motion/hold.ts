@@ -256,12 +256,12 @@ export interface HoldFigure {
    *  right forearm; before, on the left (`holdSide` -1). Read off the rig: the forearm that carries the weapon. */
   readonly spikeRight?: boolean;
   /**
-   * GH-2841, a formula-grip rifle only (`FigureSpec.pocketShift`): added to RIFLE_POCKET and READY_POCKET (forward, up,
-   * medial). Those two were measured from a shoulder joint at the armpit cut; a figure cut with `measured_elbow` has its
+   * GH-2841, a formula-grip rifle only (`FigureSpec.pocketShift`): `aim` is added to RIFLE_POCKET and `ready` to
+   * READY_POCKET (forward, up, medial). Those two were measured from a shoulder joint at the armpit cut; a figure cut with `measured_elbow` has its
    * joint on the humeral head, 0.19 m higher and 0.05 m further back, and unshifted the butt sat at the top of his
    * helmet. Absent, nothing changes.
    */
-  readonly pocketShift?: V3;
+  readonly pocketShift?: { readonly ready: V3; readonly aim: V3 };
 }
 
 /** The importer's elbow hinges (`rl_elbow_hinge`, GH-1847): upper-arm joint name -> its bind-pose front. */
@@ -647,7 +647,7 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
     if (h.kind === 'rifle') {
       if (aim) {
         const pk0 = h.restCarry ? (h.pocket ?? REST_CARRY_RIFLE_POCKET) : h.hands ? HANDS_RIFLE_POCKET : RIFLE_POCKET;
-        const pk = h.pocketShift && !h.restCarry && !h.hands ? add(pk0, h.pocketShift) : pk0;
+        const pk = h.pocketShift && !h.restCarry && !h.hands ? add(pk0, h.pocketShift.aim) : pk0;
         const butt = add(shoulder, [pk[0], pk[1], -side * pk[2]]);
         return { butt, dir: weaponDir(AIM_ELEVATION_DEG.rifle, 0, side) };
       }
@@ -659,7 +659,7 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
         return { butt: apply(moved, h.butt), dir: qrot(moved.r, h.axis), r: moved.r };
       }
       const rk0 = h.hands ? HANDS_READY_POCKET : READY_POCKET;
-      const rk = h.pocketShift && !h.hands ? add(rk0, h.pocketShift) : rk0;
+      const rk = h.pocketShift && !h.hands ? add(rk0, h.pocketShift.ready) : rk0;
       const butt = add(shoulder, [rk[0], rk[1], -side * rk[2]]);
       return { butt, dir: weaponDir(READY_PITCH_DEG, READY_YAW_DEG, side) };
     }

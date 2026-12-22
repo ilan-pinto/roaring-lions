@@ -317,6 +317,10 @@ const KNEEL_HIPS_MAX_M = 0.62;
 const RIFLE_IN_BODY_MAX: Readonly<Record<string, number>> = { idle: 162, move: 164, fire: 80, moveFire: 107 };
 const ARMS_IN_BODY_MAX: Readonly<Record<string, number>> = { idle: 342, move: 332, fire: 249, moveFire: 265 };
 
+/** An aiming rifleman's head, turned down from how it sits at rest. The first S8 bytes read 77 / 62 on sap (fire / moveFire)
+ *  and the game camera saw a helmet and no face; he reads 48 / 31 now. */
+const HEAD_BOW_MAX_DEG = 55;
+
 type P3 = readonly number[];
 const mean = (ps: readonly P3[]): number[] => [0, 1, 2].map((k) => ps.reduce((a, q) => a + q[k], 0) / ps.length);
 const dist = (a: P3, b: P3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -388,6 +392,22 @@ describe.each(Object.entries(RIFLEMEN))('%s: the rifleman holds his rifle as the
   }
 
   for (const clip of ['fire', 'moveFire']) {
+    it(`${clip}: his head is up behind the sights, not bowed onto the stock`, () => {
+      const rest = file.tris.flatMap((t) => t.v).filter((v) => v.joint === `${p}_head`);
+      const xs = rest.map((v) => v.rest[0]);
+      const [back, front] = [Math.min(...xs) + 0.03, Math.max(...xs) - 0.03];
+      const pitch = (at: (v: Vert) => readonly number[], vs: readonly Vert[]): number => {
+        const [f, b] = [mean(vs.filter((v) => v.rest[0] > front).map(at)), mean(vs.filter((v) => v.rest[0] < back).map(at))];
+        return (Math.atan2(f[1] - b[1], Math.hypot(f[0] - b[0], f[2] - b[2])) * 180) / Math.PI;
+      };
+      const down = Array.from({ length: 41 }, (_, s) => {
+        const at = new Map(file.posedAt(clip, s, (v) => v.joint === `${p}_head`).map((q) => [q.v, q.p]));
+        return pitch((v) => v.rest, [...at.keys()]) - pitch((v) => at.get(v)!, [...at.keys()]);
+      });
+      expect(Math.min(...down), `${p} ${clip}: head bowed, degrees`).toBeGreaterThan(5);
+      expect(Math.max(...down), `${p} ${clip}: head bowed, degrees`).toBeLessThan(HEAD_BOW_MAX_DEG);
+    });
+
     it(`${clip}: the muzzle points forward and near level`, () => {
       const r = rifleReading(file, p, clip);
       expect(Math.max(...r.map((x) => Math.abs(x.yaw))), `${p} ${clip}: the bore off his forward, degrees`).toBeLessThan(AIMED_BORE_MAX_DEG);
@@ -405,4 +425,71 @@ describe.each(Object.entries(KNEEL_TO_FIRE))('%s: the team kneels to fire', (id,
       expect(Math.min(...hips), `${f}: hips in fire, m`).toBeGreaterThan(0.25);
     }
   });
+});
+
+/** Every clip a living team plays. */
+const LIVING = ['idle', 'move', 'fire', 'moveFire', 'kneelIn', 'kneel', 'kneelOut', 'pinned'];
+type Pt = readonly [number, number, number];
+type Face = readonly [Pt, Pt, Pt];
+const minus = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: Pt, b: Pt): Pt => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a: Pt, b: Pt): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** Does the segment `a`-`b` pass through the triangle (Moller-Trumbore)? */
+function pierces(a: Pt, b: Pt, t: Face): boolean {
+  const d = minus(b, a);
+  const e1 = minus(t[1], t[0]);
+  const e2 = minus(t[2], t[0]);
+  const p = cross(d, e2);
+  const det = dot(e1, p);
+  if (Math.abs(det) < 1e-12) return false;
+  const s = minus(a, t[0]);
+  const u = dot(s, p) / det;
+  if (u < 0 || u > 1) return false;
+  const q = cross(s, e1);
+  const v = dot(d, q) / det;
+  if (v < 0 || u + v > 1) return false;
+  const k = dot(e2, q) / det;
+  return k >= 0 && k <= 1;
+}
+const edges = (t: Face): [Pt, Pt][] => [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]];
+const boxOf = (ts: readonly Face[]): [number, number][] =>
+  [0, 1, 2].map((i) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const t of ts) for (const q of t) { lo = Math.min(lo, q[i]); hi = Math.max(hi, q[i]); }
+    return [lo, hi];
+  });
+const apart = (a: [number, number][], b: [number, number][]): boolean => a.some((r, i) => r[0] > b[i][1] || r[1] < b[i][0]);
+/** How many pairs of triangles, one from each, pass through each other. */
+function crossings(a: readonly Face[], b: readonly Face[]): number {
+  const whole = boxOf(b);
+  const near = b.map((t) => ({ t, box: boxOf([t]) }));
+  let n = 0;
+  for (const t of a) {
+    const box = boxOf([t]);
+    if (apart(box, whole)) continue;
+    for (const u of near) {
+      if (apart(box, u.box)) continue;
+      if (edges(t).some(([p, q]) => pierces(p, q, u.t)) || edges(u.t).some(([p, q]) => pierces(p, q, t))) n++;
+    }
+  }
+  return n;
+}
+
+// The art review of 22 Dec: with the rifle in both hands sap's crossed Dalia's probe in idle, move and the kneel, and her
+// forearm in the huddle; two grey rods read as one, and the probe as his.
+describe.each(Object.entries(FIGURES))('%s: nobody, and nothing he holds, passes through his team mate', (id, figures) => {
+  const file = load(id);
+  // `sagi` and `sagiw` are one man; `figureOf` tells them apart.
+  const second = figures.find((f) => !f.startsWith('sagi') && f !== 'maya' && f !== 'dalia')!;
+  it.each(LIVING)('%s', (clip) => {
+    for (let s = 0; s <= 40; s += 2.5) {
+      const at = new Map(file.posedAt(clip, s, () => true).map((q) => [q.v, q.p as unknown as Pt]));
+      const own = (mine: boolean): Face[] =>
+        file.tris.filter((t) => t.v[0].figure !== '' && (t.v[0].figure === second) === mine).map((t) => t.v.map((v) => at.get(v)!) as unknown as Face);
+      const [a, b] = [own(true), own(false)];
+      expect(Math.min(a.length, b.length), `${id}: triangles of each`).toBeGreaterThan(1000);
+      expect(crossings(a, b), `${id} ${clip} at ${s}/40: triangles of ${second} through his team mate`).toBe(0);
+    }
+  }, 60_000);
 });

@@ -104,7 +104,7 @@ text or markings of any kind.
 
 | item | number |
 |---|---|
-| figures | `dalia` standing at (0.50, −0.14), 1.70 m, a mine probe (kit tube 1.30 m, r 0.022) held a third of the way down in the right hand, pitched 35° down and yawed 35° toward the camera, swept ahead of her; `sap` (demo_squad remesh) standing at (−0.42, 0.24), 1.78 m, kit rifle, a satchel charge (`kit.box` 0.34 × 0.14 × 0.24, role `charge`) slung on the left hip, whip antenna 0.85 m |
+| figures | `dalia` standing at (0.28, −0.14), 1.70 m, a mine probe (kit tube 1.30 m, r 0.022) held a third of the way down in the right hand, pitched 35° down and yawed 35° toward the camera, swept ahead of her; `sap` (demo_squad remesh) standing at (−0.60, 0.39) (S8, GH-2841: was (−0.50, 0.24), where the rifle in both hands crossed her probe), 1.78 m, kit rifle, a satchel charge (`kit.box` 0.34 × 0.14 × 0.24, role `charge`) slung on the left hip, whip antenna 0.85 m |
 | headgear | helmet with a bulky headset over it (the helmet clause kept; the headset widens the head profile) |
 | nearest neighbours | `officer_infantry` (two standing + whip), `yahalom_engineer`, `demo_squad`. Levers: the pair is IN FILE along `+X` rather than side by side, the diagonal probe, the satchel |
 | IoU | measured by the gate |

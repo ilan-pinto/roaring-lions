@@ -169,7 +169,8 @@ TEAMS = {
     ],
     "officer_engineer": [
         _spec("dalia", "officer_engineer", 0.28, -0.14, scrub=True, probe=True),
-        _spec("sap", "demo_squad", -0.50, 0.24, weapon="rifle", whip=0.85, satchel=True, scrub=True),
+        # (-0.50, 0.24) until his rifle came into both hands: it crossed her probe in idle, move and the kneel.
+        _spec("sap", "demo_squad", -0.60, 0.39, weapon="rifle", whip=0.85, satchel=True, scrub=True),
     ],
 }
 
@@ -609,8 +610,8 @@ def _probe(spec, info):
     tube = kit.tube(f"{prefix}_probe", PROBE_LEN, PROBE_R, tuple(centre), yaw=yw, pitch=p, sides=6, role="metal")
     tip = centre + d * (PROBE_LEN / 2.0)
     log(f"{prefix}: probe tip at ({tip.x:.2f}, {tip.y:.2f}, {tip.z:.2f})")
-    # Its own bone, a child of the hand's forearm, so `pinned` can hide it
-    # (the motion pass's `pinnedHides`): swung by the huddle it hit the ground
+    # Its own bone, a child of the hand's forearm, so `pinned` can lay it down
+    # (the motion pass's `pinnedLays`): swung by the huddle it hit the ground
     # and kept her from kneeling.
     name = f"{prefix}_probe"
     bone = (name, f"{prefix}_forearm_R", tuple(hold), tuple(hold + d * 0.2))
