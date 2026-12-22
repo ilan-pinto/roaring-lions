@@ -209,6 +209,7 @@ describe('officer orders: rally', () => {
     sim.tick();
     expect(sim.officerOrderOf(w.maya, 'rally')).toEqual({ charges: 1, readyTick: t0 + 600 });
     run(sim, 598); // now at tick t0 + 599
+    pin(sim, w.near); // pinned again by the end of this tick: a rally with nobody to rally is refused
     sim.queueCommand({ kind: 'rally', officer: w.maya });
     let ev = sim.tick();
     expect(refusals(ev)).toEqual([{ kind: 'orderRefused', tick: t0 + 599, entity: w.maya, ability: 'rally', reason: 'cooling' }]);
@@ -227,6 +228,7 @@ describe('officer orders: rally', () => {
     const { sim, t } = world([SQUAD, MAYA]);
     const maya = sim.spawn(t[1], 0, at(10.5), at(10.5));
     const obs = sim.spawn(t[0], 1, at(15.5), at(10.5));
+    pin(sim, sim.spawn(t[0], 0, at(8.5), at(10.5))); // the man she stands up for
     sim.tick();
     const base = sim.debugDetection(obs, maya)?.signature ?? -1;
     expect(base).toBeGreaterThan(0);
@@ -242,7 +244,7 @@ describe('officer orders: rally', () => {
 
 describe('officer orders: the rally paints her to a structure sensor too', () => {
   /** An enemy observation post (sight 9, optics 1.2) 8 tiles from a Maya with no unit observer near: ticks until it
-   *  identifies her, with and without a rally on the first tick. */
+   *  identifies her, with and without a rally on the second tick. */
   function ticksToIdentify(rally: boolean): number {
     const { sim, t } = world([SQUAD, MAYA]);
     const op = sim.addStructureType({ id: 'oo_op', hp_per_tile: 300, garrison_slots: 0, aura: { sensor: { sight: 9, optics: 1.2 } } });
@@ -250,6 +252,8 @@ describe('officer orders: the rally paints her to a structure sensor too', () =>
     for (let y = 10; y < 12; y++) for (let x = 20; x < 22; x++) tiles.push(y * sim.width + x);
     sim.addStructure(op, tiles, { owner: 1 });
     const maya = sim.spawn(t[1], 0, at(12.5), at(11));
+    pin(sim, sim.spawn(t[0], 0, at(9.5), at(11))); // the man she stands up for, in both arms
+    sim.tick();
     if (rally) sim.queueCommand({ kind: 'rally', officer: maya });
     for (let k = 0; k < 200; k++) {
       sim.tick();
@@ -591,12 +595,79 @@ describe('officer orders: dig in', () => {
     const { sim } = w;
     sim.queueCommand({ kind: 'digIn', officer: w.dalia });
     sim.tick();
+    sim.spawn(w.t[0], 0, at(9.5), at(12.5)); // a squad not yet digging, 2.24 off: the second order has someone to reach
     sim.queueCommand({ kind: 'digIn', officer: w.dalia });
     let ev = sim.tick();
     expect(refusals(ev)).toEqual([]);
     sim.queueCommand({ kind: 'digIn', officer: w.dalia });
     ev = sim.tick();
     expect(refusals(ev).map((e) => e.kind === 'orderRefused' && e.reason)).toEqual(['no_charges']);
+  });
+});
+
+// The lead's ruling of 22 Dec (PR 2894): an order that reaches nobody is refused, `no_one`, and costs nothing: no charge, no
+// cooldown, no raised signature. "Reaches" means a unit the order would change: a rally with only calm men near her, or a
+// dig-in round men who already dig, reaches nobody.
+describe('officer orders: an order that reaches nobody is refused and costs nothing', () => {
+  /** Two worlds alike; the first gets `cmd`. The squad is id 0 at `squadAt`, the officer id 1 at (10.5, 10.5). */
+  function pairOf(officer: UnitTypeJson, squadAt: readonly [number, number], cmd: Parameters<Sim['queueCommand']>[0], prep: (sim: Sim) => void = () => {}) {
+    const make = () => {
+      const { sim, t } = world([SQUAD, officer]);
+      sim.spawn(t[0], 0, at(squadAt[0]), at(squadAt[1]));
+      sim.spawn(t[1], 0, at(10.5), at(10.5));
+      prep(sim);
+      sim.tick();
+      return sim;
+    };
+    const a = make();
+    const b = make();
+    a.queueCommand(cmd);
+    const tick = a.tickCount;
+    const ev = a.tick();
+    b.tick();
+    return { a, b, tick, ev };
+  }
+  const RALLY = { kind: 'rally', officer: 1 } as const;
+  const cases: readonly [string, UnitTypeJson, readonly [number, number], Parameters<Sim['queueCommand']>[0], 'rally' | 'assault_order' | 'dig_in', ((sim: Sim) => void)?][] = [
+    ['a rally with only a calm squad beside her', MAYA, [12.5, 10.5], RALLY, 'rally'],
+    ['a rally whose one pinned squad is 5 tiles off, outside 4', MAYA, [5.5, 10.5], RALLY, 'rally', (sim) => pin(sim, 0)],
+    ['an assault that names nobody', MAYA, [12.5, 10.5], { kind: 'assaultOrder', officer: 1, squads: [] }, 'assault_order'],
+    ['an assault on a squad 8 tiles off, outside 6', MAYA, [18.5, 10.5], { kind: 'assaultOrder', officer: 1, squads: [0] }, 'assault_order'],
+  ];
+  it.each(cases)('%s', (_name, officer, squadAt, cmd, ability, prep) => {
+    const w = pairOf(officer, squadAt, cmd, prep);
+    expect(refusals(w.ev)).toEqual([{ kind: 'orderRefused', tick: w.tick, entity: 1, ability, reason: 'no_one' }]);
+    expect(w.a.officerOrderOf(1, ability)).toEqual({ charges: ability === 'rally' ? 2 : 1, readyTick: 0 });
+    expect(w.a.hash()).toBe(w.b.hash());
+  });
+
+  it('a dig-in when everyone in reach already digs, herself too: the second order is refused and the charge stays', () => {
+    const w = pairOf(DALIA, [12.5, 10.5], { kind: 'digIn', officer: 1 });
+    expect(refusals(w.ev)).toEqual([]);
+    expect(w.a.officerOrderOf(1, 'dig_in')).toEqual({ charges: 1, readyTick: 0 });
+    const settle = [0, 1].map((u) => w.a.digSettleOf(u));
+    w.a.queueCommand({ kind: 'digIn', officer: 1 });
+    const t = w.a.tickCount;
+    expect(refusals(w.a.tick())).toEqual([{ kind: 'orderRefused', tick: t, entity: 1, ability: 'dig_in', reason: 'no_one' }]);
+    expect(w.a.officerOrderOf(1, 'dig_in')).toEqual({ charges: 1, readyTick: 0 });
+    expect([0, 1].map((u) => w.a.digSettleOf(u))).toEqual(settle.map((n) => n - 1)); // not started over
+  });
+
+  it('she is on foot herself, so Dalia alone reaches someone: she digs in, and it costs the charge', () => {
+    const w = pairOf(DALIA, [30.5, 10.5], { kind: 'digIn', officer: 1 });
+    expect(refusals(w.ev)).toEqual([]);
+    expect(w.a.officerOrderOf(1, 'dig_in')).toEqual({ charges: 1, readyTick: 0 });
+    expect(w.a.digSettleOf(1)).toBeGreaterThan(0);
+  });
+
+  it('a refused rally is free: she may give it on the next tick, and the older reasons still speak first', () => {
+    const w = pairOf(MAYA, [12.5, 10.5], RALLY);
+    pin(w.a, 0);
+    w.a.tick();
+    w.a.queueCommand(RALLY);
+    expect(refusals(w.a.tick())).toEqual([]);
+    w.a.queueCommand(RALLY); // nobody is pinned now, and she is cooling: `cooling`, not `no_one`
+    expect(refusals(w.a.tick()).map((e) => e.kind === 'orderRefused' && e.reason)).toEqual(['cooling']);
   });
 });
 

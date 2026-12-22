@@ -1459,7 +1459,7 @@ export type Command =
    *  order itself writes. `rally`: own soft foot near her that are pinned or routed rally now. `assaultOrder`:
    *  `squads` (own foot near her) take a higher pin line and less suppression for a window, then pay an after-cost.
    *  `digIn`: own foot near her dig in after standing still. Refused with `orderRefused` when she has no charge, is
-   *  cooling, is pinned or is below ground. Never in a versus room (`validateCommand`). */
+   *  cooling, is pinned, is below ground, or when the order would reach nobody. Never in a versus room (`validateCommand`). */
   | { kind: 'rally'; officer: number }
   | { kind: 'assaultOrder'; officer: number; squads: number[] }
   | { kind: 'digIn'; officer: number }
@@ -1786,7 +1786,7 @@ export type SimEvent =
       tick: number;
       entity: number;
       ability: OfficerOrderAbility;
-      reason: 'no_charges' | 'cooling' | 'pinned' | 'buried';
+      reason: 'no_charges' | 'cooling' | 'pinned' | 'buried' | 'no_one';
     }
   /** Field works (#277): a `construct` was accepted. `builder` is the lowest qualifying id the
    *  command named. `joined`: it named a live site's type and origin and joined that site rather
@@ -3959,7 +3959,9 @@ export class Sim {
    * GH-298 (officers S5): an officer's order. The officer is not in an `ids` array, so the prelude never sees him and
    * its containment rule is applied here by hand, as `callStrike` does: a dead or wounded officer, a type without the
    * order, or an id out of range changes nothing and says nothing; a buried, pinned, spent or cooling one changes
-   * nothing and emits `orderRefused`. An accepted order spends one charge and writes only its own columns. The
+   * nothing and emits `orderRefused`. So does one that reaches nobody it would change (`no_one`, the lead's ruling of
+   * 22 Dec): no charge, no cooldown, no raised signature. An accepted order spends one charge and writes only its own
+   * columns. The
    * targets are measured from the officer's centroid; each is the officer's side, on foot, up, not wounded and not in
    * a carrier.
    */
@@ -3986,44 +3988,65 @@ export class Sim {
       this.pendingEvents.push({ kind: 'orderRefused', tick: this.tickCount, entity: o, ability, reason });
       return;
     }
+    if (!this.writeOfficerOrder(cmd, orders, o)) {
+      this.pendingEvents.push({ kind: 'orderRefused', tick: this.tickCount, entity: o, ability, reason: 'no_one' });
+      return;
+    }
     this.ordCharges[slot]--;
+    if (cmd.kind === 'rally' && orders.rally !== null) {
+      this.ordCooldown[slot] = this.tickCount + orders.rally.cooldownTicks;
+      // She stood up: her own signature is raised for a while (`sigMultFor`, `sigBoostOf`).
+      if (orders.rally.selfSigTicks > 0) this.sigBoostUntil[o] = this.tickCount + orders.rally.selfSigTicks;
+    }
+  }
+
+  /** GH-298 (officers S5): write an officer's order on the units it reaches. False when there is none, and then nothing
+   *  was written; the officer's own price (charge, cooldown, signature) is the caller's. The officer is on foot himself, so
+   *  an order may reach him: Dalia alone digs herself in. */
+  private writeOfficerOrder(
+    cmd: Extract<Command, { kind: 'rally' | 'assaultOrder' | 'digIn' }>,
+    orders: NonNullable<UnitType['orders']>,
+    o: number,
+  ): boolean {
     const side = this.side[o];
     const ox = this.posX[o];
     const oy = this.posY[o];
+    let reached = false;
     if (cmd.kind === 'assaultOrder') {
       const a = orders.assault;
-      if (a === null) return;
+      if (a === null) return false;
       for (const t of cmd.squads) {
         if (!(t >= 0 && t < this.count) || !this.orderReaches(t, side, ox, oy, a.radiusSq)) continue;
+        reached = true;
         this.assaultUntil[t] = this.tickCount + a.durationTicks;
         this.recoverUntil[t] = this.tickCount + a.durationTicks + a.afterTicks;
       }
-      return;
+      return reached;
     }
     if (cmd.kind === 'rally') {
       const r = orders.rally;
-      if (r === null) return;
-      this.ordCooldown[slot] = this.tickCount + r.cooldownTicks;
-      // She stood up: her own signature is raised for a while (`sigMultFor`, `sigBoostOf`).
-      if (r.selfSigTicks > 0) this.sigBoostUntil[o] = this.tickCount + r.selfSigTicks;
+      if (r === null) return false;
       for (let t = 0; t < this.count; t++) {
         if (this.pinned[t] === 0 && this.routed[t] === 0) continue;
         if (!this.unitTypes[this.typeIdx[t]].isSoft || !this.orderReaches(t, side, ox, oy, r.radiusSq)) continue;
         // One under UNPIN_AT: this tick's stepUpkeep decays it under the line, firing `unpinned` and, for a routed unit,
         // `rallied`. Fire landing this tick (stepCombat runs first) can pin it again: the rally is timing, not a shield.
         this.suppression[t] = fx.min(this.suppression[t], UNPIN_AT - 1);
+        reached = true;
       }
-      return;
+      return reached;
     }
     const d = orders.digIn;
-    if (d === null) return;
+    if (d === null) return false;
     for (let t = 0; t < this.count; t++) {
       if (this.dugIn[t] !== 0 || this.garrisonedIn[t] >= 0 || !this.orderReaches(t, side, ox, oy, d.radiusSq)) continue;
       // `dugIn` holds the scrape's cover cap from the order on, and `digSettle` the ticks still to stand: the unit is
       // dug in once the count reaches 0 (`dugCover`). Keeping the cap on the unit means no read has to find Dalia.
       this.dugIn[t] = d.coverCap;
       this.digSettle[t] = d.settleTicks;
+      reached = true;
     }
+    return reached;
   }
 
   /** GH-298 (officers S5): whether an officer's order on `side` from (ox, oy) reaches unit `t`: alive, the same side,
