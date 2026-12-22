@@ -157,7 +157,7 @@ describe(`${SHOTS_FILE}: the trailer's shots, against the shipped content`, () =
   it('a moving camera that stops before the window ends is an error; one key is a static camera', () => {
     const bad = mutate('s02_the_valley', (s) => ((s.camera as Record<string, unknown>[])[1].at_s = 12));
     expect(shotErrors(bad, facts).join('\n')).toMatch(/moving camera's last key must be at or after to_s/);
-    const late = mutate('s01_rocket_salvo', (s) => ((s.camera as Record<string, unknown>[])[0].at_s = 60));
+    const late = mutate('s01_rocket_salvo', (s) => ((s.camera as Record<string, unknown>[])[0].at_s = (s.from_s as number) + 1));
     expect(shotErrors(late, facts).join('\n')).toMatch(/first camera key must be at or before from_s/);
   });
 
