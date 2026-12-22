@@ -37,7 +37,7 @@ const TAG = 'defilade-25';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
-const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/defilade-25'));
+const OUT = path.resolve(REPO_ROOT, flag('out') ?? '.superpowers/defilade-25');
 const only = new Set((flag('only') ?? 'stills,shimmer,cost').split(','));
 const subjectsWanted = flag('subjects')?.split(',');
 fs.mkdirSync(OUT, { recursive: true });
