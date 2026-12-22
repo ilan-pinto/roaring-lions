@@ -39,6 +39,12 @@
  * a player's loop sees, and the two disagree (docs/PERFORMANCE.md, GH-829). `--burn=2` draws two
  * extra frames per rAF, the falsification: the cadence must stop reading 16.7 ms.
  *
+ * GH-2954 `--breakdown --glint-pairs=<blocks>x<frames>` (with `--map=`): the sun glint alone, on the boot camera at its own
+ * zoom, 1.6 and 2.5. Each arm is timed against the baseline in ABBA blocks, and the arms take turns within a block so load
+ * drift lands on all of them: `null` (baseline against baseline, the noise floor), `glint` (the debug layer hidden: the gain
+ * uniform is 0 but the lobe still runs, so it cannot see the lobe's cost) and `glint-program` (the glint materials recompiled
+ * without the lobe: `GLINT_PROGRAM_EDIT`). Differences are baseline minus arm, so a cost reads POSITIVE.
+ *
  * WHY readPixels AND NOT gl.finish() (GH-777, `_coord/high-perf/report.md` point 1):
  * on ANGLE/Metal `gl.finish()` does not wait for the whole frame when no pass
  * samples a render target back -- `medium` read 3 ms with it and 13.9 ms with a
@@ -53,6 +59,10 @@ import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import {
   BASELINE,
+  BREAKDOWN_LAYERS,
+  GLINT_ARMS,
+  GLINT_PROGRAM_EDIT,
+  pairStats,
   buildSchedule,
   deltaRow,
   formatDelta,
@@ -175,6 +185,160 @@ async function bootPage(quality: 'high' | 'medium' | 'low', mapId: string, befor
     process.exit(2);
   }
   return { page, gpu };
+}
+
+/** GH-2954: the sun glint's three paired arms on the boot camera (see the header). Prints what each arm had to act on: a
+ *  `glint` row with 0 glint clones, or a `glint-program` row with 0 materials drawn without the lobe, is an instrument
+ *  fault and reads n/a, never 0.00. */
+async function runGlintPairs(page: Page, quality: string, gpu: string, pairs: { blocks: number; frames: number }): Promise<void> {
+  await page.waitForTimeout(4000);
+  const before = os.loadavg();
+  const out = await page.evaluate(
+    ([arms, edit, blocks, per]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const L = (window as any).__lions;
+      const r = L.renderer;
+      window.requestAnimationFrame = () => 0; // freeze the app's loop; we pump frames
+      const canvas: HTMLCanvasElement = r.canvas;
+      const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
+      const info = r.renderer.info;
+      const syncPx = new Uint8Array(4);
+      const sync = (): void => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx);
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const materials = new Set<any>();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      r.scene.traverse((o: any) => {
+        if (!o.isMesh) return;
+        for (const m of [o.material].flat()) if (m?.userData?.rlSunGlint) materials.add(m);
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const kept = new Map<any, { hook: unknown; key: () => string }>();
+      const lobeOff = (): void => {
+        for (const m of materials) {
+          const hook = m.onBeforeCompile;
+          const key = m.customProgramCacheKey;
+          kept.set(m, { hook, key });
+          m.customProgramCacheKey = () => `${key.call(m)}|fx-no-glint`;
+          m.onBeforeCompile = (shader: { fragmentShader: string }, renderer: unknown) => {
+            hook.call(m, shader, renderer);
+            if (!shader.fragmentShader.includes(edit[0])) throw new Error(`fx-cost: glint-program: a glint shader has no "${edit[0]}" to change`);
+            shader.fragmentShader = shader.fragmentShader.replace(edit[0], edit[1]);
+          };
+          m.needsUpdate = true;
+        }
+      };
+      const lobeOn = (): void => {
+        for (const [m, k] of kept) {
+          m.onBeforeCompile = k.hook;
+          m.customProgramCacheKey = k.key;
+          m.needsUpdate = true;
+        }
+      };
+      let clones = 0;
+      const arm: Record<string, { off: () => void; on: () => void }> = {
+        null: { off: () => {}, on: () => {} },
+        glint: {
+          off: () => {
+            clones = r.setDebugLayerVisible('glint', false);
+          },
+          on: () => void r.setDebugLayerVisible('glint', true),
+        },
+        'glint-program': { off: lobeOff, on: lobeOn },
+      };
+
+      const block = (): number => {
+        for (let i = 0; i < 2; i++) r.frame(1, 16);
+        sync();
+        const w: number[] = [];
+        for (let i = 0; i < per; i++) {
+          const t0 = performance.now();
+          r.frame(1, 0);
+          sync();
+          w.push(performance.now() - t0);
+        }
+        w.sort((a, b) => a - b);
+        return w[Math.floor(per / 2)];
+      };
+      /** What the arm draws: calls, triangles, the pre-bloom peak and the drawn materials with the lobe compiled out. */
+      const facts = (): { calls: number; tris: number; max: number | null; over: number | null; compiledOut: number } => {
+        info.autoReset = false;
+        info.reset();
+        r.frame(1, 16);
+        const { calls, triangles: tris } = info.render;
+        info.autoReset = true;
+        sync();
+        let compiledOut = 0;
+        for (const m of materials) if (String(r.renderer.properties.get(m).currentProgram?.cacheKey).includes('fx-no-glint')) compiledOut++;
+        const lum = r.debugPreBloomLuminance(2);
+        return { calls, tris, max: lum ? lum.max : null, over: lum ? lum.fracOverThreshold : null, compiledOut };
+      };
+
+      const boot = { x: r.camera.x, y: r.camera.y, zoom: r.camera.zoom };
+      const views = [['boot', boot.zoom], ['boot-z1.6', 1.6], ['boot-z2.5', 2.5]] as const;
+      const res = views.map(([view, zoom]) => {
+        r.camera.x = boot.x;
+        r.camera.y = boot.y;
+        r.camera.zoom = zoom;
+        for (let i = 0; i < 40; i++) r.frame(1, 16);
+        const base = facts();
+        // Compile both sides of every arm once, outside the timed blocks.
+        const seen: Record<string, ReturnType<typeof facts>> = {};
+        for (const name of arms) {
+          arm[name].off();
+          seen[name] = facts();
+          arm[name].on();
+          r.frame(1, 16);
+        }
+        const diffs: Record<string, number[]> = {};
+        const bases: number[] = [];
+        for (let b = 0; b < blocks; b++) {
+          for (const name of arms) {
+            const a = (): number => block();
+            const x = (): number => {
+              arm[name].off();
+              try {
+                return block();
+              } finally {
+                arm[name].on();
+              }
+            };
+            let av: number;
+            let xv: number;
+            if (b % 2 === 1) {
+              xv = x();
+              av = a();
+            } else {
+              av = a();
+              xv = x();
+            }
+            (diffs[name] ??= []).push(av - xv);
+            bases.push(av);
+          }
+        }
+        bases.sort((p, q) => p - q);
+        return { view, zoom, base, baseMs: bases[Math.floor(bases.length / 2)], seen, diffs };
+      });
+      return { res, clones, materials: materials.size, tick: L.sim.tickCount as number, pr: r.renderer.getPixelRatio(), size: [canvas.width, canvas.height] };
+    },
+    [GLINT_ARMS, GLINT_PROGRAM_EDIT, pairs.blocks, pairs.frames] as const
+  );
+  const after = os.loadavg();
+  console.log(
+    `${label} GLINT map=${MAP}${extra ? ` query=${extra}` : ''} quality=${quality} gpu=${gpu} dprRequested=${DPR} pixelRatio=${out.pr} canvas=${out.size.join('x')} tick=${out.tick} blocks=${pairs.blocks} frames=${pairs.frames} glintClones=${out.clones} glintMaterialsInScene=${out.materials}`
+  );
+  console.log(formatLoadLine(quality, before, after));
+  const peak = (f: { max: number | null; over: number | null }): string => (f.max === null ? 'n/a' : `${f.max.toFixed(2)} over=${(100 * (f.over as number)).toFixed(3)}%`);
+  for (const v of out.res) {
+    console.log(` view ${v.view} zoom=${v.zoom} baseline med ${v.baseMs.toFixed(2)} ms calls ${v.base.calls} tris ${(v.base.tris / 1000).toFixed(0)}k preBloomPeak ${peak(v.base)}`);
+    for (const name of GLINT_ARMS) {
+      const s = pairStats(v.diffs[name] as number[]);
+      const f = v.seen[name] as { calls: number; tris: number; max: number | null; over: number | null; compiledOut: number };
+      const dead = (name === 'glint' && out.clones === 0) || (name === 'glint-program' && f.compiledOut === 0);
+      const cost = dead ? 'n/a (instrument fault: nothing to hide)' : `${s.median.toFixed(3)} ms [q1 ${s.q1.toFixed(3)}, q3 ${s.q3.toFixed(3)}] n=${s.n}`;
+      console.log(`  ${name.padEnd(14)} baseline - arm ${cost}  calls ${f.calls} tris ${(f.tris / 1000).toFixed(0)}k preBloomPeak ${peak(f)} lobeCompiledOut=${f.compiledOut}`);
+    }
+  }
 }
 
 /** Free-running cadence with the app's own loop on (GH-829): rAF-to-rAF intervals per view,
@@ -985,11 +1149,16 @@ try {
         if (/rapier3d/i.test(req.url())) rapier++;
       });
     });
+    if (BREAKDOWN && COST.glintPairs) {
+      await runGlintPairs(page, quality, gpu, COST.glintPairs);
+      await page.close();
+      continue;
+    }
     if (BREAKDOWN) {
       await page.waitForTimeout(4000);
       await reportCadence(page, '');
       const out = await page.evaluate(
-        ([rounds, n]) => {
+        ([rounds, n, layers]) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const L = (window as any).__lions;
           const r = L.renderer;
@@ -1045,7 +1214,7 @@ try {
           cfgs.push(passCfg('OutputPass', 'OutputPass'));
           if (present('VignettePass')) cfgs.push(passCfg('vignette', 'VignettePass')); // retired from the chain; the legacy breakdown threw on it (GH-913 L7)
           if (present('SMAAPass')) cfgs.push(passCfg('SMAA', 'SMAAPass'));
-          for (const [l, k] of [['units', 'units'], ['buildings', 'buildings'], ['decals', 'decals'], ['scatter', 'scatter'], ['decor', 'decor'], ['props', 'props'], ['overlays', 'overlays'], ['ground-albedo', 'ground-albedo'], ['macro', 'macro'], ['roads', 'roads'], ['haze', 'haze']] as const) {
+          for (const [l, k] of layers) {
             cfgs.push(layerCfg(l, k));
           }
           // Ground only: every object layer hidden, the ground shader still drawn.
@@ -1109,7 +1278,7 @@ try {
             r.camera.y = y;
             r.camera.zoom = z;
             res[vn] = {};
-            for (let round = 0; round < (rounds as number); round++) {
+            for (let round = 0; round < rounds; round++) {
               for (const cfg of cfgs) {
                 cfg.off();
                 (res[vn][cfg.name] ??= []).push(time());
@@ -1119,7 +1288,7 @@ try {
           }
           return { res, boot, passes: post.passNames.join('>'), size: [canvas.width, canvas.height], map: [L.sim.width, L.sim.height], pr: r.renderer.getPixelRatio(), sunFound: !!sun, entities: L.sim.entityCount };
         },
-        [ROUNDS, FRAMES] as const
+        [ROUNDS, FRAMES, BREAKDOWN_LAYERS] as const
       );
       console.log(`${label} BREAKDOWN map=${MAP} quality=${quality} dprRequested=${DPR} pixelRatio=${out.pr} canvas=${out.size.join('x')} gpu=${gpu} loadavg=${os.loadavg().map((v) => v.toFixed(1)).join('/')} (before) passes=${out.passes} sun=${out.sunFound} entities=${out.entities} map=${out.map.join('x')} boot=${JSON.stringify(out.boot)}`);
       type Cell = { med: number; p95: number; cpu: number; calls: number; tris: number };

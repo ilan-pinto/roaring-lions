@@ -101,6 +101,42 @@ export function wetConfigList(probes: readonly string[] = [], only: readonly str
 }
 
 // ---------------------------------------------------------------------------
+// GH-829's layer rows, and the sun glint (GH-2954)
+// ---------------------------------------------------------------------------
+
+/** The single-map breakdown's layer rows: [row name, debug layer hidden for it]. */
+export const BREAKDOWN_LAYERS: readonly (readonly [string, string])[] = [
+  ['units', 'units'],
+  ['buildings', 'buildings'],
+  ['decals', 'decals'],
+  ['scatter', 'scatter'],
+  ['decor', 'decor'],
+  ['props', 'props'],
+  ['overlays', 'overlays'],
+  ['ground-albedo', 'ground-albedo'],
+  ['macro', 'macro'],
+  ['roads', 'roads'],
+  ['haze', 'haze'],
+  ['glint', 'glint'],
+];
+
+/**
+ * Hiding the `glint` layer writes 0 into the lobe's gain uniform. Every glint program still computes the lobe, so
+ * `baseline - glint` cannot see what the lobe costs (the `wet-all` against `wet-program` trap above). This edit,
+ * made to the compiled fragment shader of each glint material on the live page, hands `RE_Direct` back to three's
+ * own function: the lobe is then dead code and the compiler drops it. `--glint-pairs` times both.
+ */
+export const GLINT_PROGRAM_EDIT: readonly [string, string] = ['#define RE_Direct RE_Direct_Glint', '#define RE_Direct RE_Direct_Physical'];
+
+/** `--glint-pairs`' arms, each against the baseline. `null` is the baseline against itself: the noise floor. */
+export const GLINT_ARMS = ['null', 'glint', 'glint-program'] as const;
+
+/** The paired differences of one arm: nearest-rank quartiles. */
+export function pairStats(diffs: readonly number[]): { readonly q1: number; readonly median: number; readonly q3: number; readonly n: number } {
+  return { q1: quantileOf(diffs, 0.25), median: medianOf(diffs), q3: quantileOf(diffs, 0.75), n: diffs.length };
+}
+
+// ---------------------------------------------------------------------------
 // Options
 // ---------------------------------------------------------------------------
 
@@ -132,6 +168,8 @@ export interface CostArgs {
   /** `--pairs=<blocks>x<frames>`: time every config as ABBA blocks against the baseline, in one
    *  cell (see `runWet`); null is the P4 design (a config per cell, differences of medians). */
   readonly pairs: { readonly blocks: number; readonly frames: number } | null;
+  /** `--glint-pairs=<blocks>x<frames>` (single map): the sun glint's ABBA blocks in place of the config table. */
+  readonly glintPairs: { readonly blocks: number; readonly frames: number } | null;
   /** `--configs=`: the built-in wet configs to time (a subset of `WET_CONFIG_NAMES`); null is all. */
   readonly configs: readonly string[] | null;
   /** `--probes=`: names in `PROGRAM_PROBES` / `RAIN_PROBES`, wet mode only. */
@@ -267,6 +305,15 @@ export function parseCostArgs(argv: readonly string[]): CostArgs {
     if (m === null || Number(m[1]) < 2 || Number(m[2]) < 1) throw new Error(`fx-cost: --pairs wants <blocks>x<frames> (blocks >= 2), got "${rawPairs}"`);
     pairs = { blocks: Number(m[1]), frames: Number(m[2]) };
   }
+  const rawGlint = flag(argv, 'glint-pairs');
+  let glintPairs: { blocks: number; frames: number } | null = null;
+  if (rawGlint !== undefined) {
+    const m = /^(\d+)x(\d+)$/.exec(rawGlint);
+    if (!breakdown) throw new Error('fx-cost: --glint-pairs is a --breakdown option');
+    if (wet) throw new Error('fx-cost: --glint-pairs takes --map, not --maps');
+    if (m === null || Number(m[1]) < 2 || Number(m[2]) < 1) throw new Error(`fx-cost: --glint-pairs wants <blocks>x<frames> (blocks >= 2), got "${rawGlint}"`);
+    glintPairs = { blocks: Number(m[1]), frames: Number(m[2]) };
+  }
   const rawConfigs = flag(argv, 'configs');
   const configs = rawConfigs === undefined ? null : rawConfigs.split(',').map((c) => c.trim()).filter((c) => c !== '');
   if (configs !== null) {
@@ -287,6 +334,7 @@ export function parseCostArgs(argv: readonly string[]): CostArgs {
     maps,
     configs,
     pairs,
+    glintPairs,
     probes,
     dpr: rawDpr === undefined ? 2 : positiveNumber('dpr', rawDpr),
     rounds: rawRounds === undefined ? (wet ? WET_ROUNDS : LEGACY_ROUNDS) : positiveInt('rounds', rawRounds),
