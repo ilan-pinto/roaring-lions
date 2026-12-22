@@ -948,6 +948,33 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     expect(overlap(sim, parked, mover)).toBeGreaterThan(TENTH);
   });
 
+  it('a hull halted on its target with a friend parked in it, given an order on that target, stays where it is: an accepted stop is never re-opened', () => {
+    // Found by the sim-guard read of the merge with GH-2962. A halted attack-mover still has `moving` 1, and the
+    // order took that for a hull under way: it proposed a hold, the hold was refused, and the hull drove 1.8 tiles
+    // out of its post.
+    const { sim, tank, gunner, target } = world();
+    const post = sim.spawn(gunner, 0, fx.from(20.5), fx.from(20.5), EAST);
+    const friend = sim.spawn(tank, 0, fx.from(4.5), fx.from(4.5), EAST);
+    const prey = sim.spawn(target, 1, fx.from(25.5), fx.from(22.5), WEST);
+    sim.queueCommand({ kind: 'attackMove', ids: [post], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    for (let t = 0; t < 200; t++) sim.tick();
+    expect(haltedToFire(sim, post), `post at ${at(sim, post)}`).toBe(true);
+    expect(passOf(sim, post)).toBe(255);
+    expect(sim.canFocus(post, prey), 'the target is identified').toBe(true);
+    sim.teleport(friend, sim.state.posX[post], fx.add(sim.state.posY[post], fx.from(0.6)));
+    for (let t = 0; t < 40; t++) sim.tick();
+    const from = at(sim, post);
+    sim.queueCommand({ kind: 'attack', ids: [post], target: prey });
+    for (let t = 0; t < 300; t++) {
+      sim.tick();
+      expect(sim.state.moving[post], `under way at tick ${t}, at ${at(sim, post)}`).toBe(0);
+      expect(isClearing(passOf(sim, post)), `clearing at tick ${t}`).toBe(false);
+    }
+    expect(at(sim, post)).toBe(from);
+    expect(inner(sim).focusTarget[post]).toBe(prey);
+    expect(overlap(sim, post, friend)).toBeGreaterThan(TENTH);
+  });
+
   it('by the corner of the map a first hold is refused like any other: 0, 0 is no place', () => {
     // The hold is proposed at about 2.5, 1.5: under 3 tiles from the corner, where an unwritten place reads.
     const { sim, parked, mover } = attackFromInside(FAST, { corner: true });

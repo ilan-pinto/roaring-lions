@@ -7799,8 +7799,12 @@ export class Sim {
           // GH-2990, site C: but a hull clearing the hull it stands in goes on clearing under its new order (stepFocus
           // takes it up when it is clear), and a hull stopped here while under way is only PROPOSED to stop, as one
           // stepFocus stops is: with the prey already in reach this is the stop that would leave it where it is.
+          // Not a hull whose stop was accepted (SEP_THRU_HELD): halted on its target it still has `moving` 1, and
+          // an accepted stop is not tested again until the hull has really driven off.
           if (!this.sepClearing(id)) {
-            if (this.moving[id] === 1 && this.sepIsHull(id) && this.sepMayRefuse(id)) this.sepThru[id] = SEP_THRU_HOLD;
+            if (this.moving[id] === 1 && this.sepThru[id] !== SEP_THRU_HELD && this.sepIsHull(id) && this.sepMayRefuse(id)) {
+              this.sepThru[id] = SEP_THRU_HOLD;
+            }
             this.moving[id] = 0;
             this.fieldRef[id] = -1;
           }
