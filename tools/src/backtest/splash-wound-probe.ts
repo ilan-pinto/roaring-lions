@@ -9,6 +9,8 @@
 // (`later`). On the code before the rule `sameRound` is the men the rule now spares; after it, it reads 0. A `naive` plan (every side-0
 // ground unit attack-moves on the enemy's centroid at tick 0) makes battles happen on every mission; `none` is the control.
 //
+// What it cannot see: a salvo of bomblets. No shipped mission fields a weapon with `submunitions` (`spg_cluster`, the one unit that
+// carries one, is in no mission file), so the cluster path is read from `same-round-wounded.test.ts` and the golden world, not from this table.
 // The world is `run()`'s own (`playtest-run.ts`), seeded per run by `setSweep`, on an EMPTY ledger, as `passive-probe.ts` builds it.
 // "Same round" is read as same shooter, same tick: a salvo of bomblets is one round (GH-2946), and two rifle squads' splashes on one
 // tick are different shooters. A shooter that fires two rounds in one tick has no such weapon in the shipped roster (rof is per minute).
