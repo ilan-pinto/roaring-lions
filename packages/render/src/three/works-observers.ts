@@ -9,11 +9,10 @@
  *    centroid at its own sight plus the bonus -- the sim's `garrisonAura`
  *    returns null while `progress !== ONE`, so an unfinished site gives none.
  *
- * Fog note (accepted): these reveal with line of sight in fog
- * (`computeFog`'s `revealFrom`), while the sim's sensor detection has no
- * line-of-sight test. The fog can therefore show slightly LESS than the
- * sensor detects behind a wall. Presentation only; nothing here reaches the
- * sim.
+ * These reveal along the same sight line as a unit (`computeFog`'s
+ * `revealFrom`: walls and rising ground), as the sim's sensor detection does
+ * (`Sim.detectionFrom` asks `losRay`). Presentation only; nothing here
+ * reaches the sim.
  */
 export interface WorksAura {
   /** Sensor sight in tiles, or null when the aura has no sensor. */
