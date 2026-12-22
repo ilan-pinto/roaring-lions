@@ -1328,3 +1328,44 @@ gone and no "stuck with an order" count sees it. A goal clear of the hull is rea
 through after the valve. A destroyed hull has no body and blocks nothing. A friendly order onto the parked hull's own
 tile is a different path: `reservedTilesFor` moves the slot to a free tile. Pinned by
 `packages/sim/src/contact-stop.test.ts`; `pnpm contact-stop:probe` prints the case and counts it in play.
+
+## A vehicle may not stop inside a standing vehicle (GH-2990, the pass-through rule)
+
+The lead's ruling of 22 Dec 2026: a vehicle passing through another on the separation valve may not stop, or halt to
+fire, until it is clear. Design and measurements: the GH-2990 issue. Spec: `packages/sim/src/pass-through.test.ts`.
+
+**The principle: a stop may be refused, never revoked.** A hull at rest, or halted on its target, is never put under
+way by this rule. A player's halt is always obeyed. Only a stop of the sim's own making is refused, and only for a
+hull (a separation participant longer than wide) whose body is more than `SEP_INSIDE_MIN` (0.1 tile) inside a hull
+that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called only from `stepMovement`).
+
+**Three stops are refused:**
+- **The end of a leg** (`sepEndRefused`, at the tail of `stepMovement`). The hull then clears: `sepClearStep` takes,
+  each tick, the first step the ground allows that goes no deeper into anything (straight on, then 45 and 90 degrees
+  to each side). While it clears its goal is its own position, so a goal anywhere else is one it has since been
+  given, and the clearing gives way to it. Not refused: a queued leg, a formation member, a pinned unit, a kamikaze,
+  a sweeper, and a leg that ends at its work (demolish, focus, garrison, board, charge, defuse, a build site).
+- **An attack-mover's halt to fire** (`sepHaltRefused`). It drives on as any mover (and has the moving stance)
+  until it is clear, `SEP_THRU_TICKS` (120) have gone or it is `SEP_THRU_TILES_SQ` (5 tiles) from where the halt was
+  first refused, whichever comes first; then the halt is accepted where it stands.
+- **The hold of an attack order.** `stepFocus`, and the attack order itself when the prey is already in reach,
+  only PROPOSE the stop of a hull that was under way (`SEP_THRU_HOLD`, which never outlives the tick);
+  `stepMovement` settles it on this tick's grid, and inside a standing hull the hull clears first. `stepFocus`
+  leaves a clearing hull alone, and the order's end waits for it.
+
+**Every refusal ends, and a stop is refused once in a place** (`sepMayRefuse`). When a refusal is over (clear, out of
+time, pinned, no way out, or given somewhere else to go) no stop of that hull is refused again until it is 5 tiles
+from where one last was (`sepThruX`, `sepThruY`). Nothing forgets the place but distance: no order does. One refusal
+may run on from a halt into the end of that leg or into a hold. Without this an order given again and again started
+a fresh refusal each time, and a hull sent twice a second to a goal inside a parked hull never stood. Do not add a
+reset on an order.
+
+**State.** `sepThru` (one byte: 0 nothing owed; 1 to 120 a halt refused; 127 a hold proposed; 129 to 248 clearing;
+255 a stop accepted, forgotten at the first step that leaves the hull clear) and the place. All three are snapshot
+rows and fold into `hash()` only after the first refusal (`sepThruLive`), so a world that never refuses hashes as
+before. A body at rest owes nothing: the count is zeroed in the one skip every resting body takes, not at the forty
+places that stop a unit.
+
+**Not covered, on purpose:** the attack order's other stops (prey dead or lost with the hull at rest, guns gone),
+turning on the spot, and a sweeper that ARRIVES at a remembered place under a parked hull (the contact stop ends its
+leg more than the tile and a half it searches from: an older stall, with or without this rule).
