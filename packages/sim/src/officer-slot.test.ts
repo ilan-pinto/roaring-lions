@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { fx } from './fixed';
 import type { LedgerRosterEntry, MissionEvent, MissionRuntime } from './mission';
-import { MAYA, OR_AMBULANCE_ID, OR_OFFICER_ID, OR_SQUAD_ID, OR_TANK_0, RONEN, officerRuntimeWorld, type OfficerRuntimeWorld } from './officer-runtime-world.test-helper';
+import { MAYA, OR_AMBULANCE_ID, OR_LEDGER, OR_OFFICER_ID, OR_SQUAD_ID, OR_TANK_0, RONEN, officerRuntimeWorld, type OfficerRuntimeWorld } from './officer-runtime-world.test-helper';
 import { RUNTIME_SNAPSHOT_SCHEMA } from './runtime-snapshot-schema';
 import { encodeRuntimeSection, officerRuntime, runtimeSchemaDigest, runtimeSchemaDigestOf } from './runtime-snapshot';
 import { SNAPSHOT_FIXED_HEADER_BYTES, encodeSim, restoreSim } from './snapshot';
@@ -48,6 +49,27 @@ describe('officers S7: the slot', () => {
     const walled = (sim: Parameters<NonNullable<Parameters<typeof officerRuntimeWorld>[3]>>[0]): void => { for (const [x, y] of walls) sim.setBlocked(x, y, true); };
     expect(first(MAYA, walled)).toEqual([19.5, 4.5]);
     expect(first({ unit: 'or_ronen' }, walled)).toEqual([18.5, 4.5]);
+  });
+
+  it('walks a hull round boulders, which are open ground to Maya on foot', () => {
+    const beside = (officer: typeof MAYA): number[] => {
+      const w = officerRuntimeWorld(officer, { starting_force: [{ unit: 'or_squad', count: 1, at: [20.5, 4.5] }] }, {}, (sim) => { for (const y of [2, 3]) sim.setBoulder(20, y, true); });
+      return at(w, w.sim.entityCount - 1);
+    };
+    expect(beside(MAYA)).toEqual([20.5, 3.5]);
+    expect(beside({ unit: 'or_ronen' })).toEqual([22.5, 4.5]); // north is shut to him, so he goes east
+  });
+
+  it.each(['carriedBy', 'garrisonedIn', 'tunnelIn'] as const)('a body in %s is not on the ground, so he may stand there', (column) => {
+    const start = (inside: boolean): number[] => {
+      const w = officerRuntimeWorld(MAYA, { officer_at: 'command_post' }, OR_LEDGER, (sim) => {
+        const other = sim.spawn(sim.unitTypes.findIndex((t) => t.id === 'or_squad'), 0, fx.from(10.5), fx.from(3.5));
+        if (inside) sim.state[column][other] = 0;
+      });
+      return at(w, w.sim.entityCount - 1);
+    };
+    expect(start(true)).toEqual([10.5, 3.5]);
+    expect(start(false)).not.toEqual([10.5, 3.5]);
   });
 
   it('stands him at `officer_at` when the mission names a marker', () => {
@@ -104,6 +126,15 @@ describe('officers S7: N-2, the command tank takes the place of one tank', () =>
       expect(at(w, 0)).toEqual([4, 4]);
       expect(() => officerRuntimeWorld(RONEN, { starting_force: [named] })).toThrow(/fields none that is free of a tag and a group/);
     }
+  });
+
+  it('refuses to take the place of the only body the force fields: an officer alone has lost, and no wipe would say so', () => {
+    const only = { starting_force: [{ unit: 'or_tank', count: 2, at: [4, 4] as [number, number], from_ledger: true }] };
+    // No tank on the roster, so the placement of two fields one, and he would take its place.
+    expect(() => officerRuntimeWorld(RONEN, only, { 'roster.surviving_units': [] })).toThrow(/replaces the only body of the starting force/);
+    expect(types(officerRuntimeWorld(RONEN, only))).toEqual(['or_tank', 'or_cell', 'or_cell', 'or_ronen']);
+    // On top of the force he takes nobody's place.
+    expect(types(officerRuntimeWorld({ unit: 'or_ronen' }, only, { 'roster.surviving_units': [] }))).toEqual(['or_tank', 'or_cell', 'or_cell', 'or_ronen']);
   });
 
   it('a placement of one is his whole', () => {
@@ -196,14 +227,17 @@ describe('officers S7: the men of his team (D2)', () => {
 
 /** The runtime schema digest of every shipped mission's runtime but an abducting one (`abduct-snapshot-row.test.ts`). */
 const DIGEST_BEFORE = 65675699;
-/** An officer runtime's: the table with `officerIds|when:officer` folded in (measured, then pinned). */
-const DIGEST_OFFICER = 2173986392;
+/** An officer runtime's: the table with `officerIds|when:officer` folded in (measured, then pinned). S6 added
+ *  `priorityCalls` and `priorityReadyTick`. Was 2173986392. */
+const DIGEST_OFFICER = 4133808249;
 const headerDigest = (bytes: Uint8Array): number => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(SNAPSHOT_FIXED_HEADER_BYTES - 4, true);
 const idsOf = (rt: MissionRuntime): number[] => (rt as unknown as { officerIds: number[] }).officerIds;
 
 describe('officers S7: the `when: officer` runtime row', () => {
   it('is `officerIds`, config: rebuilt by the target\'s own `start()`, never written', () => {
-    expect(RUNTIME_SNAPSHOT_SCHEMA.filter((r) => r.when === 'officer').map((r) => [r.name, r.cls])).toEqual([['officerIds', 'config']]);
+    expect(RUNTIME_SNAPSHOT_SCHEMA.filter((r) => r.when === 'officer').map((r) => [r.name, r.cls])).toEqual([
+      ['officerIds', 'config'], ['priorityCalls', 'state'], ['priorityReadyTick', 'state'], // the last two are S6's
+    ]);
     const w = officerRuntimeWorld(MAYA);
     expect(JSON.parse(new TextDecoder().decode(encodeRuntimeSection(w.rt, w.sim)))).not.toHaveProperty('officerIds');
   });

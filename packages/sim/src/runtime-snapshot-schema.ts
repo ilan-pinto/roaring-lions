@@ -426,6 +426,9 @@ export const RUNTIME_SNAPSHOT_SCHEMA: readonly RuntimeRow[] = [
   // with. Every runtime HAS it (empty); only one with an officer fielded folds it, so every shipped mission's runtime
   // digest stays the one an earlier build wrote, and an officer's save is refused by a world built without him.
   { name: 'officerIds', cls: 'config', kind: IDS, when: 'officer' },
+  // GH-298 (officers S6): the fires officer's priority call: how many were made (the first is free), and when the next may be.
+  { name: 'priorityCalls', cls: 'state', kind: SCALAR, when: 'officer' },
+  { name: 'priorityReadyTick', cls: 'state', kind: SCALAR, when: 'officer' },
 ];
 
 // --- the objects a runtime owns -------------------------------------------------------------
