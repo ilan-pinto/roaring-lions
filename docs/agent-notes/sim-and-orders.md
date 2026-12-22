@@ -1328,3 +1328,43 @@ gone and no "stuck with an order" count sees it. A goal clear of the hull is rea
 through after the valve. A destroyed hull has no body and blocks nothing. A friendly order onto the parked hull's own
 tile is a different path: `reservedTilesFor` moves the slot to a free tile. Pinned by
 `packages/sim/src/contact-stop.test.ts`; `pnpm contact-stop:probe` prints the case and counts it in play.
+
+## A chase to a target with no route waits on its own ground (GH-2978, the lead's ruling of 22 Dec 2026)
+
+A focus chase (`attack`, `stepFocus`) walks to where the side last saw its target, snapped by `snapOpenTile` to a tile the
+chaser's mask leaves **open**. Open is not **reachable**: a target behind a T-wall no vehicle passes, or inside a ring
+of boulders, stands on open ground with no route to it. The field for that goal is all `DIR_NONE`, and
+`stepMovement`'s last-leg fallback then drove the unit straight at the goal to grind on the wall with its leg live
+(`bir_tarsha_4_clearance`, seed 1: a Lavi and a Namer pressed on the east T-wall for about 47 s). `demolish`, `garrison`
+and the tunnel charge each guarded that trap; the chase did not.
+
+The ruling: it drives to the nearest spot it can reach, holds there, and fires if the target comes in range.
+
+- **Ground labels.** `reachLabelsFor(domain)` gives one label per tile for the foot mask and one set for the vehicle mask
+  (0 is blocked). Two tiles share a label exactly when a flow field leads from one to the other: the flood steps as
+  `flowfield.ts` does, eight ways, a diagonal only between two open companions. Heights are not read (a climb costs,
+  it never closes a way). The labels are rebuilt lazily after any mask change (`recomputeFields` marks them stale; so
+  does `restoreFieldPool`, because a restore writes the terrain under the sim).
+- **The stand-in.** When the chaser's label and the goal's differ, the goal becomes the tile of the chaser's own label
+  nearest the target in a straight line (`nearestOwnGround`). Among equally near tiles: the goal it already holds, then
+  the one nearest the chaser, then the first found. It is worked out again every tick from state that is already hashed,
+  so the chase keeps no memory of its own, and T-D6 holds (a field per goal TILE: the stand-in moves only when the target
+  changes tile or the ground changes).
+- **Holding.** On the stand-in tile the existing "already on the goal tile" stop holds it. `focusInReach` and combat are
+  untouched, so it engages a target that comes inside its reach from there.
+- **Several hulls, one stand-in.** A focus leg is a range leg to the separation code (`rangeGoal`): the goal being taken
+  does not end it, and the valve lets the hull through in the end. A stand-in leg is a leg to a tile, so
+  `focusStandIn[i]` (rewritten by `stepFocus` for every unit each tick, read by `stepMovement` alone) takes it out of
+  `rangeGoal`, and B+ ends it at contact with the hull holding the tile. `stepFocus` starts the leg again next tick and it
+  ends again; the hull rests clear and moves up if the one ahead leaves. Without that, three hulls sent after one
+  unreachable target ghosted into one another at the tile.
+- **Not covered.** A unit standing on a tile its own mask blocks has label 0 and takes no stand-in: it did not move
+  before and does not now (pinned). Aircraft are never snapped and never stand in. The hull does not turn to face the
+  target while it holds.
+- **State.** Nothing new is hashed or encoded. The five new properties are `scratch` rows, which still move the snapshot
+  schema digest (it folds every row's name), so the tick-500 format pin moved and the old-save pair was re-made; the epoch
+  moved to 11 because a shipped mission plays differently.
+
+Tests: `focus.test.ts` ("a chase whose target stands where the chaser cannot go") and `separation.test.ts` ("hulls
+chasing a target none of them can reach"). Thirteen one-line mutations of the change were run against them and all
+thirteen went red.

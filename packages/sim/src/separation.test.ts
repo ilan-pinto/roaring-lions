@@ -713,3 +713,33 @@ describe('B+ before the valve is for the FINAL leg only (GH-1360 S5a-2)', () => 
     expect(near(sim, a, 30.5, 30.5, 0.3)).toBe(true);
   });
 });
+
+// GH-2978: hulls sent after a target none of them can reach all take the same stand-in, the tile of their own
+// ground nearest it. That leg is a leg to a TILE, so B+ ends it at contact with the hull already holding the
+// tile. Before, every focus leg was a range leg: the valve opened after 2 s and each hull ghosted into the
+// one ahead to rest inside it.
+describe('hulls chasing a target none of them can reach (GH-2978)', () => {
+  it('queue at the stand-in tile and rest clear of one another', () => {
+    const { sim, gunner, target } = world();
+    // A closed boulder ring, x 14..34 and y 8..32. The target at its centre is 11 tiles from the nearest tile
+    // outside it, (13, 20): past the gun's 8, so nobody is ever in reach and the order stands.
+    for (let x = 14; x <= 34; x++) for (const y of [8, 32]) sim.setBoulder(x, y, true);
+    for (let y = 9; y <= 31; y++) for (const x of [14, 34]) sim.setBoulder(x, y, true);
+    const hulls = [18.5, 20.5, 22.5].map((y) => sim.spawn(gunner, 0, fx.from(4.5), fx.from(y), EAST));
+    const foe = sim.spawn(target, 1, fx.from(24.5), fx.from(20.5));
+    sim.identifyTo(0, foe);
+    sim.queueCommand({ kind: 'attack', ids: hulls, target: foe });
+    let worst = 0;
+    for (let t = 0; t < 60 * 20; t++) {
+      sim.identifyTo(0, foe);
+      sim.tick();
+      // Past the approach (4.5 to 13.5 at 3 tiles/s is 3 s): from here on nothing may sit inside anything.
+      if (t >= 10 * 20) for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) worst = Math.max(worst, overlap(sim, hulls[a], hulls[b]));
+    }
+    expect(hulls.map((id) => sim.state.focusTarget[id])).toEqual([foe, foe, foe]);
+    expect(hulls.map((id) => sim.state.moving[id])).toEqual([0, 0, 0]);
+    // One of them holds the tile itself.
+    expect(hulls.filter((id) => sim.state.posX[id] >> 16 === 13 && sim.state.posY[id] >> 16 === 20)).toHaveLength(1);
+    expect(worst).toBeLessThanOrEqual(3277); // 0.05 tile, the separation spec's bound
+  });
+});

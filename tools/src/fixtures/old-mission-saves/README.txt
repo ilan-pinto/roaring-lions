@@ -1,10 +1,16 @@
-gh7-s3.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-7 S3 (the defuse
-order; sim epoch 10), with the hashes of the same run carried on unbroken for
+gh2978.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-2978 (a chase to a
+target with no route waits on its own ground; sim epoch 11), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-7 S3 (the defuse order) appended two sim snapshot rows (`defuseOrder`, `defuseTicks`), which move the snapshot schema
+History. GH-2978 (a unit ordered to attack a target its own ground does not reach drives to the nearest tile it can reach and
+holds there) moved no golden pin and no `tuning.ts` export, but a shipped mission plays differently (`bir_tarsha_4_clearance`), so
+the epoch moved to 11 and every epoch-10 save is refused as `older_version`; its five scratch snapshot rows move the schema digest
+as well. The gh7-s3 pair was retired and re-made here with the build string `GH-2978, chase stand-in`; both missions' `hashAtSave`
+and `after` hashes are byte for byte the retired pair's (neither mission orders a chase after a target with no route in its first
+2,800 ticks), and each save is a few bytes smaller raw (7 and 3: the compressed snapshot, whose header carries the new digest).
+The pair before it: GH-7 S3 (the defuse order) appended two sim snapshot rows (`defuseOrder`, `defuseTicks`), which move the snapshot schema
 digest, so every save S2's build wrote is refused as `older_version` although the epoch stays 10 (S1 to S3 land in one promotion). The
 gh7-s2 pair was retired and re-made here with the build string `GH-7 S3, the defuse order`; both missions' `hashAtSave` and `after`
 hashes are byte for byte the retired pair's (no shipped mission places a device), and each snapshot is 2,051 bytes larger raw (the two

@@ -110,6 +110,12 @@
 // no shipped mission places one yet; no pin, `tuning.ts` export or snapshot row moved. The epoch still moves for it, as the design asks, but epoch 10
 // is S1's and has not shipped (main is on 9), so this lands inside that bump: one bump per promotion. If a promotion ships 10 before this merges,
 // this takes 11 instead, with a line here.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 4031895790 } as const;
+// Epoch 11, fingerprint 4031895790 (unchanged): a chase to a target with no route (GH-2978, the lead's ruling of 22 Dec 2026). A unit ordered to
+// attack something its own ground does not reach used to drive straight at it and grind on the wall with its leg live; it now drives to the
+// nearest tile it can reach and holds there. No golden pin, `tuning.ts` export or content file moved, so the fingerprint stays. The epoch moves
+// because a shipped mission plays differently (`bir_tarsha_4_clearance`: every seed still won, with the same stars; its times move by seconds), and five scratch
+// snapshot rows move the schema digest, so a save made before it is refused either way. It takes 11, not 10: epoch 10 ships with the promotion
+// before this lands.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 4031895790 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

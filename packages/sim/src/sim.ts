@@ -2012,6 +2012,17 @@ export class Sim {
    *  the focus is held. Hashed, and added with the column above so the focus
    *  behaviour that follows is hash-neutral. */
   private readonly focusLost: Uint16Array;
+  /** GH-2978: 1 while this unit's chase goal is a STAND-IN -- the tile of its own ground nearest a target it has
+   *  no route to. Scratch: stepFocus rewrites it for every unit each tick, before stepMovement (its one reader)
+   *  runs. Never hashed, never in a snapshot. */
+  private readonly focusStandIn: Uint8Array;
+  /** GH-2978: connected ground, one label per tile (0 = blocked), for the foot mask and for the vehicle mask.
+   *  Two tiles share a label exactly when a flow field leads from one to the other. A pure function of the mask,
+   *  rebuilt lazily (`reachLabelsFor`) after any change to it. Scratch: never hashed, never in a snapshot. */
+  private readonly reachFoot: Int32Array;
+  private readonly reachVehicle: Int32Array;
+  private reachFootOk = false;
+  private reachVehicleOk = false;
   /** GH-698: air flight state, AIR_AIRBORNE..AIR_LIFTING (tuning.ts). 0 (AIRBORNE)
    *  for every ground unit, and for every non-carrier aircraft until a mobility kill
    *  brings it down (#706 §3.5, the forced landing). Folded into hash() only once
@@ -2820,6 +2831,7 @@ export class Sim {
     this.curTarget = new Int32Array(n).fill(-1);
     this.focusTarget = new Int32Array(n).fill(-1);
     this.focusLost = new Uint16Array(n);
+    this.focusStandIn = new Uint8Array(n);
     this.airState = new Uint8Array(n);
     this.airTimer = new Uint16Array(n);
     this.airWant = new Uint8Array(n);
@@ -2946,6 +2958,8 @@ export class Sim {
     this.auraAccMult = new Int32Array(n).fill(ONE);
     this.constructedAt = new Int32Array(n).fill(-1);
     this.sealQueue = new Int32Array(tiles);
+    this.reachFoot = new Int32Array(tiles);
+    this.reachVehicle = new Int32Array(tiles);
     this.sealStamp = new Int32Array(tiles);
     this.stCx = new Int32Array(sc);
     this.stCy = new Int32Array(sc);
@@ -3239,6 +3253,9 @@ export class Sim {
       flipDepth--;
       if (flipDepth === 0) flipClash = false;
     }
+    // GH-2978: every caller is here because a mask or a height moved, so the ground labels are stale.
+    this.reachFootOk = false;
+    this.reachVehicleOk = false;
     const n = this.fields.length;
     if (n === 0) return;
     if (this.fieldLive.length < n) this.fieldLive = new Uint8Array(n);
@@ -5300,6 +5317,9 @@ export class Sim {
    * bad input; the pool is the encoding's, whatever the target already held.
    */
   restoreFieldPool(keys: FieldPoolKeys): void {
+    // GH-2978: the terrain columns were just written under this sim, so its ground labels describe another map.
+    this.reachFootOk = false;
+    this.reachVehicleOk = false;
     const cells = this.width * this.height;
     const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
     const { watermark, slots, order } = keys;
@@ -13761,6 +13781,7 @@ export class Sim {
   private stepFocus(): void {
     const cap = this.capacity;
     for (let i = 0; i < this.count; i++) {
+      this.focusStandIn[i] = 0;
       const t = this.focusTarget[i];
       if (t < 0) continue;
       if (this.alive[i] === 0) {
@@ -13855,6 +13876,23 @@ export class Sim {
           gx = fx.add(fx.fromInt(gtx), HALF);
           gy = fx.add(fx.fromInt(gty), HALF);
         }
+        // GH-2978: an OPEN tile is not a REACHABLE one. A target behind a wall this unit cannot pass (a T-wall
+        // to a vehicle, a ring of boulders) gave an all-DIR_NONE field, and stepMovement's last-leg fallback drove
+        // the unit straight at it, to grind on the wall with its leg live. The lead's ruling (22 Dec 2026): it
+        // drives to the nearest spot it can reach, holds there, and fires if the target comes in range. So the
+        // goal becomes the tile of this unit's OWN ground nearest the target. Recomputed every tick from state
+        // that is already hashed (its tile, its goal, the masks): no memory of its own, nothing new in a snapshot.
+        // A unit standing on a blocked tile (label 0) is left to the fallback, as before.
+        const labels = this.reachLabelsFor(domain);
+        const mine = labels[(this.posY[i] >> 16) * this.width + (this.posX[i] >> 16)];
+        if (mine !== 0 && labels[gty * this.width + gtx] !== mine) {
+          const r = this.nearestOwnGround(labels, mine, gtx, gty, i);
+          gtx = r % this.width;
+          gty = (r - gtx) / this.width;
+          gx = fx.add(fx.fromInt(gtx), HALF);
+          gy = fx.add(fx.fromInt(gty), HALF);
+          this.focusStandIn[i] = 1;
+        }
       }
       // Already standing on the goal tile: wait there (for the lost counter,
       // or for the side to see the target again). Walking "to" the tile it
@@ -13872,6 +13910,96 @@ export class Sim {
       if (newTile || this.fieldRef[i] < 0) this.fieldRef[i] = this.fieldFor(gtx, gty, domain);
       this.moving[i] = 1;
     }
+  }
+
+  /**
+   * GH-2978. The ground labels for `domain`'s mask, rebuilt if a mask has changed since they were last read. One
+   * pass over the map: every open tile not yet labelled starts a flood that steps as the flow field does (eight
+   * ways, a diagonal only between two open companions, `stepCost`), so a shared label is a route and a different
+   * one is none. Heights are not read: a climb costs, it never closes a way. Allocates nothing.
+   */
+  private reachLabelsFor(domain: number): Int32Array {
+    const vehicle = domain === DOMAIN_VEHICLE && this.hasBoulders;
+    const labels = vehicle ? this.reachVehicle : this.reachFoot;
+    if (vehicle ? this.reachVehicleOk : this.reachFootOk) return labels;
+    const mask = vehicle ? this.blockedVehicleMask : this.blocked;
+    const w = this.width;
+    const h = this.height;
+    const queue = this.sealQueue;
+    labels.fill(0);
+    let next = 0;
+    for (let seed = 0; seed < labels.length; seed++) {
+      if (mask[seed] !== 0 || labels[seed] !== 0) continue;
+      next++;
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = seed;
+      labels[seed] = next;
+      while (head < tail) {
+        const c = queue[head++];
+        const cx = c % w;
+        const cy = (c - cx) / w;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = cx + dx;
+            if (nx < 0 || nx >= w) continue;
+            const nc = ny * w + nx;
+            if (mask[nc] !== 0 || labels[nc] !== 0) continue;
+            if (dx !== 0 && dy !== 0 && (mask[cy * w + nx] !== 0 || mask[ny * w + cx] !== 0)) continue;
+            labels[nc] = next;
+            queue[tail++] = nc;
+          }
+        }
+      }
+    }
+    if (vehicle) this.reachVehicleOk = true;
+    else this.reachFootOk = true;
+    return labels;
+  }
+
+  /**
+   * GH-2978. The tile labelled `mine` nearest (gx, gy) by straight-line tile distance: where unit `i` waits for
+   * a target it cannot reach. Rings outward from the target, each walked once along its edge, until no farther
+   * ring can hold a nearer tile; the unit's own tile carries the label, so the search always ends. Among tiles
+   * equally near: the goal the unit already holds (so the answer does not wander while it drives), then the
+   * one nearest the unit, then the first found. Returns the unit's own tile if it finds nothing.
+   */
+  private nearestOwnGround(labels: Int32Array, mine: number, gx: number, gy: number, i: number): number {
+    const w = this.width;
+    const h = this.height;
+    const ux = this.posX[i] >> 16;
+    const uy = this.posY[i] >> 16;
+    const held = (this.goalY[i] >> 16) * w + (this.goalX[i] >> 16);
+    let best = -1;
+    let bestD = 0x7fffffff;
+    let bestU = 0x7fffffff;
+    const maxR = w > h ? w : h;
+    for (let r = 1; r <= maxR; r++) {
+      if (best >= 0 && r * r > bestD) break;
+      const y0 = gy - r;
+      const y1 = gy + r;
+      for (let y = y0; y <= y1; y++) {
+        if (y < 0 || y >= h) continue;
+        // The top and bottom edges whole; between them only the two ends of the row.
+        const step = y === y0 || y === y1 ? 1 : 2 * r;
+        for (let x = gx - r; x <= gx + r; x += step) {
+          if (x < 0 || x >= w) continue;
+          const c = y * w + x;
+          if (labels[c] !== mine) continue;
+          const d = (x - gx) * (x - gx) + (y - gy) * (y - gy);
+          if (d > bestD) continue;
+          const u = c === held ? -1 : (x - ux) * (x - ux) + (y - uy) * (y - uy);
+          if (d < bestD || u < bestU) {
+            best = c;
+            bestD = d;
+            bestU = u;
+          }
+        }
+      }
+    }
+    return best < 0 ? uy * w + ux : best;
   }
 
   /**
@@ -14363,9 +14491,12 @@ export class Sim {
           const jStill = this.sepHitStationary;
           // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
           // by the goal being taken: the hull keeps trying, and the valve frees it in the end.
+          // GH-2978: a chase to a STAND-IN is a leg to a tile, not to a range, so the goal being taken ends it
+          // (B+ below). stepFocus starts that leg again next tick and it ends again at contact: the hull rests
+          // clear of the one holding the tile, and moves up if that one leaves.
           const rangeGoal =
             this.demolishOrder[i] >= 0 ||
-            this.focusTarget[i] >= 0 ||
+            (this.focusTarget[i] >= 0 && this.focusStandIn[i] === 0) ||
             this.garrisonGoal[i] >= 0 ||
             this.boardGoal[i] >= 0 ||
             this.chargeOrder[i] >= 0;
