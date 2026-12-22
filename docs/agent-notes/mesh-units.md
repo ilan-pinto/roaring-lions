@@ -75,7 +75,10 @@ profile out of the source and the shipped file (`tools/src/meshes/image-profile.
   its own path to its slot (`units/squad-rig.ts`), the kneel is read through
   `stanceOf(i)` (`units/stance.ts`, #402's `brace`/`braceTicks`,
   feature-detected), and recoil is a spine kick after the mixer, one figure
-  per shot. Gates: `mesh_hold.test.ts` (hands on the weapon, eye on the bore)
+  per shot. **What turns a bone after the mixer takes the turn off again before the
+  next update** (`keepClean`, `putBackClean`, GH-3037): three writes a bone only
+  when its clip's value changed, so on a paused frame, or on a head no kneel clip
+  keys, the kicks and leans piled up and the man span. Gates: `mesh_hold.test.ts` (hands on the weapon, eye on the bore)
   and `mesh_gait.test.ts`.
 - **Nothing a living team draws is under the ground** (ground-fix and
   ground-debt, 6 Oct; `motion/ground.ts`, `motion/carry.ts`). Every rigged
