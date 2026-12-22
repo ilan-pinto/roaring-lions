@@ -3731,7 +3731,9 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *   inf_squad      GH-2883 (forward fall, the Sarim capture's `fallAlt`): rifle -362..-402 (fall and wreck; was -259..-287); suppressor -493..-545 (was
  *                  -365..-403); foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335; red_dot -35 / -39 on f0 / f1:
  *                  NEW only in wreck (the body at rest; it was clear on the corpse, +31..+65), and in fall it IMPROVED (was -146..-162;
- *                  f2 now clear, +9). 40 lines, up from 39: the carbine lies under the body, hidden (GH-1572)
+ *                  f2 now clear, +9). 40 lines, up from 39 (GH-1572). NOT under the body: on the corpse each rifle stands
+ *                  muzzle-down beside the head, 61-69 deg from horizontal, its top 388-427 mm above the ground; only the
+ *                  buried part is hidden, by the ground (measured 22 Dec 2026; mesh-units.md, GH-2883)
  *   yahalom_squad  forward fall only since GH-2800: rifle -74.4..-79.8; suppressor -163.1..-186.1; the rest -6.5..-94.3
  *   demo_squad     a mid-fall dip: rifle -148 / -160, suppressor -215 / -249; on the
  *                  corpse demo_a's rifle -5.7 and both men's suppressor and foregrip
