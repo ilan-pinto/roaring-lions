@@ -84,6 +84,7 @@ import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerS
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import { deviceFailures, deviceTypeFailures } from './validate_devices.mjs';
+import { intelTagFailures, tagKilledFailures } from './validate_tags.mjs';
 import {
   buildableOwnerFailures,
   fieldWorksCarrierReport,
@@ -888,7 +889,6 @@ const garrisonableSymbols = new Set(
     // needs its role. Left to runtime these throw mid-mission, which means the
     // failure surfaces in a playtest rather than in CI.
     const declaredGroups = new Set();
-    const declaredTags = new Set();
     const walkPlacements = (node, visit) => {
       if (Array.isArray(node)) {
         for (const v of node) walkPlacements(v, visit);
@@ -899,7 +899,6 @@ const garrisonableSymbols = new Set(
     };
     walkPlacements(mi, (pl) => {
       if (pl.group) declaredGroups.add(pl.group);
-      if (pl.tag) declaredTags.add(pl.tag);
       if (pl.in_tunnel !== undefined) {
         const route = tunnelsById.get(pl.in_tunnel);
         if (!route) {
@@ -1008,17 +1007,9 @@ const garrisonableSymbols = new Set(
         );
       }
     });
-    // A mission that declares it consumes intel but tags nothing is a no-op: the
-    // requirement reads a list that can never match anything it spawns. Invisible in
-    // play, which is the whole failure the carry-over spine exists to remove.
-    const consumesIntel = (mi.ledger?.requires ?? []).includes('intel.marked_positions');
-    const producesIntel = (mi.ledger?.produces ?? []).includes('intel.marked_positions');
-    if ((consumesIntel || producesIntel) && declaredTags.size === 0) {
-      failures.push(
-        `${rel(file)}: declares intel.marked_positions in its ledger contract but no ` +
-          `placement carries a "tag" — nothing can be marked or matched`
-      );
-    }
+    // The tags a trigger or the ledger names (a `tag_killed` nothing can satisfy, an intel contract with nothing to mark):
+    // tools/validate_tags.mjs.
+    failures.push(...tagKilledFailures(mi, rel(file)), ...intelTagFailures(mi, rel(file)));
     // The grade is written only where the contract asks for it (`checkEnd`'s produce
     // loop), so a campaign mission that omits the key is ungraded forever and the
     // board's stars read 0 with every test green -- exactly how this shipped. The rule
@@ -1044,23 +1035,6 @@ const garrisonableSymbols = new Set(
         failures.push(
           `${rel(file)}: ${t.on.kind} trigger "${name}" watches group "${t.on.group}", which no placement declares`
         );
-      }
-      // GH-298 (officers S2, design rule 6): a `tag_killed` watching a tag no placement declares waits on an empty tag
-      // for ever, so the enemy leader's fall never plays.
-      if (t.on?.kind === 'tag_killed' && !declaredTags.has(t.on.tag)) {
-        failures.push(`${rel(file)}: tag_killed trigger "${name}" watches tag "${t.on.tag}", which no placement declares`);
-      }
-      // The trigger reads the tag as it stands when evaluated, so a tag carried by a placement there at the start AND by
-      // one that arrives later (a wave, a `spawn`, a `reinforce`) fires once the first batch is dead, before the later
-      // one exists; and a tag spanning sides mixes a leader with someone else's men. Both are authoring mistakes: refuse.
-      if (t.on?.kind === 'tag_killed' && declaredTags.has(t.on.tag)) {
-        const use = tagKilledUse(mi, t.on.tag);
-        if (use.times.size > 1) {
-          failures.push(`${rel(file)}: tag_killed trigger "${name}" watches tag "${t.on.tag}", carried both by placements present at the start and by ones that arrive later -- it would fire before the later ones exist`);
-        }
-        if (use.sides.size > 1) {
-          failures.push(`${rel(file)}: tag_killed trigger "${name}" watches tag "${t.on.tag}", carried on more than one side (${[...use.sides].sort().join(', ')})`);
-        }
       }
       // A commit or withdraw_to with no destination is a silent no-op: the
       // runtime only queues the order when `to` is present, so the trigger
@@ -1743,33 +1717,6 @@ const garrisonableSymbols = new Set(
   const en = loadJson(join(ROOT, 'packages/app/src/i18n/en.json')) ?? {};
   const unitFiles = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   failures.push(...validateBranches(unitFiles, { en }));
-}
-
-/** GH-298 (officers S2): when (`start` or `later`) and on which side (0 player, 1 enemy, 2 civilian) the placements
- *  carrying `tag` spawn, by the section each sits in. A carrier's `passengers` inherit their carrier's section. */
-function tagKilledUse(mi, tag) {
-  const times = new Set();
-  const sides = new Set();
-  const walk = (node, time, side) => {
-    if (Array.isArray(node)) {
-      for (const v of node) walk(v, time, side);
-    } else if (node && typeof node === 'object') {
-      if (typeof node.unit === 'string' && node.tag === tag) {
-        times.add(time);
-        sides.add(side);
-      }
-      for (const v of Object.values(node)) walk(v, time, side);
-    }
-  };
-  walk(mi.starting_force, 'start', 0);
-  walk(mi.enemy?.garrison, 'start', 1);
-  walk(mi.civilians?.groups, 'start', 2);
-  walk(mi.enemy?.waves, 'later', 1);
-  for (const t of mi.triggers ?? []) {
-    if (t.do?.kind === 'spawn') walk(t.do.units, 'later', 1);
-    if (t.do?.kind === 'reinforce') walk(t.do.units, 'later', 0);
-  }
-  return { times, sides };
 }
 
 // --- field commanders (GH-298, build plan GH-2796 S1): the rules the unit schema cannot hold -------

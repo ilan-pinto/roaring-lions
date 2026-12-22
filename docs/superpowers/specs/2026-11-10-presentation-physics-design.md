@@ -236,7 +236,8 @@ bone's parts move exactly with one body.
 - **The bodies:** these become **10 bodies**, with `neck` and `head` merged.
   - Each body is a capsule along the bone's head-to-tail segment, except `pelvis` and `spine`, which are boxes.
   - Each body's radius comes from its own bone's vertex bounds, measured at GLB load.
-  - Hands, the weapon and carried kit ride the forearm or spine they are bound to. A free-falling rifle is decision L7.
+  - Hands and carried kit ride the forearm or spine they are bound to. A weapon with a bone of its own is a body roped to
+    the man, so it falls and lies by him (decision L7, GH-2960); one modelled into a forearm's mesh stays in that hand.
 - **Joints:**
   - **Elbows and knees:** revolute, with limits (`setLimits`).
   - **Shoulders, hips, neck and waist:** spherical. Rapier 0.21's JS API exposes no cone limit, so each axis gets a
@@ -325,7 +326,7 @@ as far as is known. The npm package declares Apache-2.0 only.
 | L4 | Presets: ship dark (all 0), then medium 8 / high 16 after the lead's look | **Yes**: low is always 0 |
 | L5 | `perf:memory`: if `menuAfter` breaks, raise it by the measured WASM high-water | **Yes**, by the measured amount only |
 | L6 | A new gated `ragdoll` scenario (renderer-only showcase, mid-flight and settled figures at tick 300) | **Yes**: the strongest determinism falsifier the gate can hold |
-| L7 | Rifle stays in hand, or becomes a free body | **In hand** for slice 1 |
+| L7 | Rifle stays in hand, or becomes a free body | **It falls** (the lead, 22 Dec 2026, GH-2960): the rifle drops to the ground and does not stay in the hand. Slice 1 shipped it in hand |
 | L8 | The CLAUDE.md wording in section 5 | **Adopt as written** |
 
 **Risks:**
