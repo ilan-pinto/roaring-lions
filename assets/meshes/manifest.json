@@ -111,11 +111,11 @@
     "decor/wet_grass_0.glb": "a4e5e75458d2c2d3ac4e37b166ae765801f15f684357f4340efdadf9ebb2a5a8",
     "decor/wet_grass_1.glb": "02f369779f6811b6a0be37b9163d6973ba824d8b60443f707b68f262f2629d8c",
     "decor/wet_grass_2.glb": "adfd54195f05a0863e77017114968cc8685441f0342bdd31f8eb6c5c4835415a",
-    "demo_squad.glb": "14f128f387c910bcda6c915c89c36f52f0ea4d3df555a7b9ae6bb5088789f569",
+    "demo_squad.glb": "c7c0c8869ef1bda4a923d6f6b0a1ec2f4737fc834b8231b4cf2a312949f95d44",
     "digger_crew.glb": "9d2b3ee02ed9a0d54a1821d422a78c9f66dbb82a002dfadffb31c078b7bc9de0",
     "inf_grenadier.glb": "79bcd844032a253d5e6a175da772742612e061a78bec55dc8fb7bac568a371a1",
     "inf_medic_squad.glb": "0afaa6c11a1dcc6f660f2fef66fc887203d2d01fe8c530b6219074ac8930761f",
-    "inf_squad.glb": "b5978886530fcd7b71db816f23ded32b959bb04c49dc3de5807f06c2a11236b4",
+    "inf_squad.glb": "145a9f560d6ed18a52cdb6c480e1fcd19703c3209cbff2d5c4fb36edac142c61",
     "manpad_team.glb": "c4c1fb390a5befd2147d89baf8a7be936ff3ba346f4572b443a24478dea199f2",
     "militia_cell.glb": "16f3bda30eddb957ef7e46da62fe7a3b209e942547fe0acc8ab7cb9011fd08c1",
     "mortar_crew.glb": "6d3beccded120dd388701ff648770068ab7679905a55879113a057f844ded714",
@@ -176,6 +176,6 @@
     "vfx/strike_jet.glb": "2d6e4de74c77b518475fd95743c4c6aa9389ffaa2dcb7588d040878cace5bbf0",
     "wounded_kdf.glb": "bcc0c7b5afade68168bd3f337daf1b1aef20591b07fa5ad5cf0444cac8cd647e",
     "wounded_sarim.glb": "5e5f44c44331de805d4147d844544538c0468367329ca18036c6620bc6d90c38",
-    "yahalom_squad.glb": "49278fb7332898ba348b7742f0dd6f9594623277eb706c5951176660caba5b12"
+    "yahalom_squad.glb": "607f01ccd5cdb676d24431caa561e75df4d4dcf9c4d3698e2d0166cb3eeb78f4"
   }
 }
