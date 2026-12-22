@@ -11,10 +11,11 @@
 // squads only toward the 25% still standing: `urbanAssault`'s own `won` would count the officer as a squad.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { Sim, TICKS_PER_SECOND, fx, type UnitTypeJson } from '@lions/sim';
 import { countAlive, units, unitsAtMaxTier, withRoster } from './harness';
 import { urbanAssault } from './targets';
+import { isMain } from '../../is-main.mjs';
 
 const STAGED = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'campaign', 'heroes', 'staged');
 export const officer = (id: string): UnitTypeJson => JSON.parse(readFileSync(join(STAGED, `${id}.json`), 'utf8')) as UnitTypeJson;
@@ -403,4 +404,4 @@ function main(): void {
   console.log('\nNot measured here: Dalia\'s prove-the-route and work rates, Ronen\'s smoke-and-bound, a real priority call in play.');
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (isMain(import.meta.url, process.argv[1])) main();
