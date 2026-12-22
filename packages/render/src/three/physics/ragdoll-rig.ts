@@ -6,13 +6,18 @@
  * - **Figures** are `liveFigureRoots` (a parentless bone at scale 1 with a bone child), as the topple finds them, less the
  *   ones a depleted squad no longer draws (`drawnFigureRoots`).
  * - **Bodies** are the LINK bones under a figure root: a bone with at least one bone child (pelvis, spine, neck, the
- *   upper and fore arms, thighs and shins of a rig.py figure: 11). A LEAF bone (no bone child: head, hand, foot, hip,
- *   weapon) rides its parent body rigidly, so the rifle stays where it is carried (design L7).
+ *   upper and fore arms, thighs and shins of a rig.py figure: 11). A LEAF bone (no bone child: head, hand, foot, hip)
+ *   rides its parent body rigidly.
  * - **Shapes** come from the figure's own vertices (the rig is rigid, one part per bone, so each vertex has one
  *   dominant joint): a capsule along the longest axis of the bone-local box of the body's own vertices -- and of its
  *   leaves' too when the body ends a chain (no link children: the neck takes the head, a forearm the hand, a shin the
- *   foot; the design's "neck and head merged"). A leaf as long as a limb (`LIMB_LEAF_M`: a rifle, a forearm with no hand
- *   bone) is a capsule of its own on the body it rides, along its own axis, where the start pose holds it.
+ *   foot; the design's "neck and head merged"). A leaf as long as a limb (`LIMB_LEAF_M`) on a body that ENDS a chain is the rest
+ *   of that limb (a forearm with no hand bone, a shin with no foot): a capsule of its own on the body it rides, along its own
+ *   axis, where the start pose holds it.
+ * - **Carried things** are the limb leaves of a body that carries on (the trunk: a rifle, a launcher tube, a shield, a mortar's
+ *   plate). Every rig binds them to the spine, so held stiff they stood in the air over a man lying on his back (the rifle's top
+ *   over 0.5 m on 78 of 128 Rifle Squad deaths, 22 Dec). A dead man holds nothing: each is a body of its own, tied to the body
+ *   that carried it by a rope as long as it was held from it (its sling), and falls (design L7: it stays with him, not in hand).
  * - **Joints** are at each body's bone origin. A body that ends a two-link chain (its parent body has no other link
  *   child: forearm, shin) is a HINGE about the figure's lateral axis; every other is a ball.
  *
@@ -101,6 +106,8 @@ export interface RagdollLink {
   readonly parent: number;
   readonly shapeBones: readonly THREE.Bone[];
   readonly hinge: boolean;
+  /** No link child: the last body of an arm, a leg or the neck. */
+  readonly endsChain: boolean;
 }
 
 /** The bodies of the figure under `figureRoot`, parents before children (`traverse` order). */
@@ -126,7 +133,7 @@ export function figureLinks(figureRoot: THREE.Bone): RagdollLink[] {
     const endsChain = linkKids(bone) === 0;
     const shapeBones = endsChain ? [bone, ...boneChildren(bone)] : [bone];
     const hinge = parent >= 0 && endsChain && linkKids(links[parent]) === 1;
-    return { bone, parent, shapeBones, hinge };
+    return { bone, parent, shapeBones, hinge, endsChain };
   });
 }
 
@@ -178,11 +185,18 @@ function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]
   };
 }
 
-/** The leaves riding `link` that are limbs of their own (`LIMB_LEAF_M`), each with its capsule in its own frame. */
+/**
+ * A bone the pose draws. A clip hides a part by scaling its bone to nothing (a mortar's tube once the mortar stands), and a hidden
+ * part has no shape: its capsule was an unseen rod on the trunk, as long as the tube, that propped the man up. The determinant,
+ * not the decomposed scale: three's `decompose` answers scale 1 for a collapsed matrix.
+ */
+const drawn = (bone: THREE.Bone): boolean => Math.abs(bone.matrixWorld.determinant()) > 1e-12;
+
+/** The drawn leaves riding `link` that are limbs of their own (`LIMB_LEAF_M`), each with its capsule in its own frame. */
 function limbLeaves(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>): { bone: THREE.Bone; capsule: LocalCapsule }[] {
   const out: { bone: THREE.Bone; capsule: LocalCapsule }[] = [];
   for (const bone of boneChildren(link.bone)) {
-    if (boneChildren(bone).length > 0) continue;
+    if (boneChildren(bone).length > 0 || !drawn(bone)) continue;
     const capsule = rodCapsule(bone, sources);
     if (capsule !== null) out.push({ bone, capsule });
   }
@@ -370,21 +384,16 @@ export function buildFigures(
     // A rig with no fall clip starts the topple's spin about its feet, away from the killer (`FREE_TOPPLE_RAD_S` if thrown).
     const spinAxis = up.clone().cross(new THREE.Vector3(ax, 0, az)).normalize();
     const pivot = fw.p.clone().multiplyScalar(M);
-    const bodies: RagdollBodySpec[] = links.map((link) => {
-      const w1 = worldOf(link.bone);
-      const w2 = later.get(link.bone) ?? w1;
-      const limbs = limbLeaves(link, sources);
-      const cap = localCapsule(link, sources, limbs.map((l) => l.bone));
-      const scale = w1.s.x * M;
-      const atM = w1.p.clone().multiplyScalar(M);
-      const inWorld = (c: LocalCapsule, bone: THREE.Bone, q: THREE.Quaternion): RagdollCapsule => {
-        const r = q.clone().multiply(c.rot);
-        return {
-          centre: v3(c.centre.clone().applyMatrix4(bone.matrixWorld).multiplyScalar(M)),
-          rot: [r.x, r.y, r.z, r.w], halfHeight: c.halfHeight * scale, radius: c.radius * scale,
-        };
+    const inWorld = (c: LocalCapsule, bone: THREE.Bone, w: ReturnType<typeof worldOf>): RagdollCapsule => {
+      const r = w.q.clone().multiply(c.rot);
+      const scale = w.s.x * M;
+      return {
+        centre: v3(c.centre.clone().applyMatrix4(bone.matrixWorld).multiplyScalar(M)),
+        rot: [r.x, r.y, r.z, r.w], halfHeight: c.halfHeight * scale, radius: c.radius * scale,
       };
-      const rot = w1.q.clone().multiply(cap.rot);
+    };
+    /** A bone's velocities at the handoff: off the two samples, or the topple's spin about the feet; then the push. */
+    const motionOf = (w1: ReturnType<typeof worldOf>, w2: ReturnType<typeof worldOf>, atM: THREE.Vector3): { linvel: V3; angvel: V3 } => {
       let linvel = w2.p.clone().sub(w1.p).multiplyScalar(M / (h / 1000));
       const dq = w2.q.clone().multiply(w1.q.clone().invert());
       if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w);
@@ -396,6 +405,18 @@ export function buildFigures(
         linvel = angvel.clone().cross(atM.clone().sub(pivot));
       }
       linvel.add(push);
+      return { linvel: v3(linvel), angvel: v3(angvel) };
+    };
+    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number }[] = [];
+    const bodies: RagdollBodySpec[] = links.map((link, index) => {
+      const w1 = worldOf(link.bone);
+      const w2 = later.get(link.bone) ?? w1;
+      const leaves = limbLeaves(link, sources);
+      const limbs = link.endsChain ? leaves : [];
+      if (!link.endsChain) for (const l of leaves) carried.push({ ...l, parent: index });
+      const cap = localCapsule(link, sources, limbs.map((l) => l.bone));
+      const atM = w1.p.clone().multiplyScalar(M);
+      const rot = w1.q.clone().multiply(cap.rot);
       let hinge: V3 | null = null;
       if (link.hinge) {
         const axisDir = new THREE.Vector3(0, 1, 0).applyQuaternion(rot);
@@ -408,13 +429,21 @@ export function buildFigures(
       return {
         parent: link.parent,
         at: v3(atM),
-        capsule: inWorld(cap, link.bone, w1.q),
-        ...(limbs.length > 0 && { extra: limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone).q)) }),
+        capsule: inWorld(cap, link.bone, w1),
+        ...(limbs.length > 0 && { extra: limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }),
         hinge,
-        linvel: v3(linvel),
-        angvel: v3(angvel),
+        ...motionOf(w1, w2, atM),
       };
     });
+    // After the links, so a link's index is its body's and a carried thing's parent is written before it (`writePose`).
+    for (const c of carried) {
+      const w1 = worldOf(c.bone);
+      const atM = w1.p.clone().multiplyScalar(M);
+      bones.push(c.bone);
+      rot0.push(w1.q.clone());
+      scale0.push(w1.s.clone());
+      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true, ...motionOf(w1, later.get(c.bone) ?? w1, atM) });
+    }
     figures.push({ bodies });
   });
   return { figures, driver: { bones, rot0, scale0 } };

@@ -204,7 +204,7 @@ describe('a ragdoll still fits its capsules', () => {
     expect(R).toBeTruthy();
   }, 60_000);
 
-  it('and they are the capsules the point lists made: the first Rifle Squad figure, eleven bodies, to the last digit', async () => {
+  it('and they are the capsules the point lists made: the first Rifle Squad figure, eleven bodies and his rifle, to the last digit', async () => {
     // Literals, taken from `ragdoll-rig.ts` on a template nobody held (re-taken at GH-2960, whose sample pose moves them), on
     // `art/meshes/inf_squad.glb`. A fit that drifted a bit (a rounded point, a box taken in the wrong frame) fails here.
     const radiusHalfHeight = [
@@ -214,6 +214,8 @@ describe('a ragdoll still fits its capsules', () => {
       [0.06066411512679946, 0.12069857364646129], [0.11681434229781162, 0.09038221250806139],
       [0.10165196811179025, 0.13416418993652773], [0.11859286207056587, 0.0948378888714447],
       [0.09980466784769969, 0.13834347049680765],
+      // The twelfth is his rifle, a body of its own on its sling.
+      [0.04847821402804649, 0.2798062176868544],
     ];
     const held = await template('inf_squad');
     holdMeshTemplateOnGpu(held);
@@ -261,19 +263,19 @@ describe('a spawn after the first upload, on every shipped rigged figure file', 
 
 describe('every capsule of eight shipped teams is the one the point-list fit made', () => {
   // Literals, taken from `ragdoll-rig.ts` on a template NOBODY held (its arrays still there; re-taken at GH-2960, which starts a
-  // body in the clip's own pose and not the bind pose, and gives a rifle a capsule), on the shipped GLBs with the `AT` and `SEED` above: the figure count, the first figure's body count, a sha-256 prefix of
+  // body in the clip's own pose and not the bind pose, and makes what the trunk carried (a rifle, a tube) a body of its own), on the shipped GLBs with the `AT` and `SEED` above: the figure count, the first figure's body count, a sha-256 prefix of
   // `JSON.stringify(figures)` (every body of every figure: radius, half height, centre, rotation, joint wiring, to the last
   // digit) and the first body's capsule in full. A fit that drifts anywhere (a rounded point, a box in the wrong frame, a
   // kid box taken in the child's frame, a centre or a rotation moved) changes the hash.
   const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
-    inf_squad: { figures: 3, bodies: 11, digest: 'a8b5961fa4946764', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
-    sniper_team: { figures: 2, bodies: 9, digest: '0f794d5ef5568e38', first: { centre: [31.697049910203376, 0.9473692661496885, 37.705684346548516], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
-    at_team: { figures: 2, bodies: 9, digest: '00cc7aef0accdba8', first: { centre: [31.87326374356779, 0.8508925597649208, 37.619118024106506], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
-    mortar_team: { figures: 3, bodies: 11, digest: '551fd27bc122370f', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
-    rpg_team: { figures: 2, bodies: 9, digest: '0dd64810b803f241', first: { centre: [31.546375265759934, 0.8577114711357721, 37.092528317282515], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
-    sarim_rifles: { figures: 3, bodies: 9, digest: 'bc4c3456f465b21e', first: { centre: [31.982621190858076, 0.876180017946885, 38.5547750177807], rot: [-0.14326489209916388, 0.7117793945914005, -0.6798319185818589, -0.10331421298264434], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
-    inf_medic_squad: { figures: 2, bodies: 9, digest: 'd6df070ef30ccffc', first: { centre: [31.960494704066512, 0.8816754292249439, 37.66856828033208], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
-    recon_zikit: { figures: 3, bodies: 9, digest: 'fcef1a5d29a369db', first: { centre: [31.220316839901194, 0.8446371602825531, 37.67589727205856], rot: [-0.24698511187491567, 0.65161974865997, -0.6766186286667362, -0.2378598095719375], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
+    inf_squad: { figures: 3, bodies: 12, digest: 'd0905a7eb4e50dc3', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
+    sniper_team: { figures: 2, bodies: 9, digest: '853635c1e351e905', first: { centre: [31.697049910203376, 0.9473692661496885, 37.705684346548516], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
+    at_team: { figures: 2, bodies: 10, digest: '76ab5c7f62e4bb38', first: { centre: [31.87326374356779, 0.8508925597649208, 37.619118024106506], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
+    mortar_team: { figures: 3, bodies: 12, digest: '13b95788955fbf00', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
+    rpg_team: { figures: 2, bodies: 10, digest: 'bbc013a19e90e769', first: { centre: [31.546375265759934, 0.8577114711357721, 37.092528317282515], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
+    sarim_rifles: { figures: 3, bodies: 10, digest: '82652b146109857a', first: { centre: [31.982621190858076, 0.876180017946885, 38.5547750177807], rot: [-0.14326489209916388, 0.7117793945914005, -0.6798319185818589, -0.10331421298264434], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
+    inf_medic_squad: { figures: 2, bodies: 10, digest: 'bc3e7626e670bb5e', first: { centre: [31.960494704066512, 0.8816754292249439, 37.66856828033208], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
+    recon_zikit: { figures: 3, bodies: 9, digest: 'f60045e8e1097caf', first: { centre: [31.220316839901194, 0.8446371602825531, 37.67589727205856], rot: [-0.24698511187491567, 0.65161974865997, -0.6766186286667362, -0.2378598095719375], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
   };
 
   it.each(Object.keys(PINNED))('%s: held and uploaded, its figures hash to the pre-change digest', async (team) => {

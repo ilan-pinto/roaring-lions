@@ -37,6 +37,9 @@ export interface SettledFigure {
   readonly weaponMm: number | null;
   /** A radio's whip or a tool lashed to the trunk: thin, no shape of its own in the physics. */
   readonly aerialMm: number | null;
+  /** The highest point of the weapon, and of what is worn or lashed on (null: none), millimetres: a rifle lying down is low. */
+  readonly weaponTopMm: number | null;
+  readonly kitTopMm: number | null;
   /** How far the pelvis came to rest from where it was at the handoff, metres. */
   readonly slidM: number;
 }
@@ -94,6 +97,8 @@ export function settle(R: Rapier, t: MeshUnitTemplate, typeId: string, raw: THRE
         wornMm: mm(x.low.worn),
         weaponMm: mm(x.low.weapon),
         aerialMm: mm(x.low.aerial),
+        weaponTopMm: mm(x.high.weapon),
+        kitTopMm: mm(Math.max(x.high.worn, x.high.aerial)),
         slidM: Math.hypot(p.x - start[i].x, p.z - start[i].z),
       };
     }),
@@ -112,6 +117,7 @@ function find(r: THREE.Object3D, part: string): THREE.Bone {
 interface Reach {
   top: number;
   readonly low: Record<PartKind, number>;
+  readonly high: Record<PartKind, number>;
 }
 
 /** Per figure root: the highest body vertex and the lowest of each kind, metres, from the GLB's own meshes on the settled bones. */
@@ -138,7 +144,9 @@ function extents(root: THREE.Object3D, raw: THREE.Object3D): Map<string, Reach> 
     // `kit_weapon` holds every dark kit part: on a leaf it is the weapon's or the head's, on a body bone it is lashed to the man.
     const lashed = bones.map((b) => b.children.some((c) => (c as THREE.Bone).isBone));
     const onHead = bones.map((b) => b.name.endsWith('_head'));
-    const shown = bones.map((b) => b.getWorldScale(new THREE.Vector3()).x > 1e-3);
+    // The determinant, not the decomposed scale: three's `decompose` answers scale 1 for a collapsed matrix, and a part a clip
+    // hides (a mortar's tube, a round) then counted as a point at its bone, a metre up.
+    const shown = bones.map((b) => Math.abs(b.matrixWorld.determinant()) > 1e-12);
     const { position: P, skinIndex: J, skinWeight: W } = mesh.geometry.attributes;
     for (let i = 0; i < P.count; i++) {
       acc.set(0, 0, 0);
@@ -153,9 +161,14 @@ function extents(root: THREE.Object3D, raw: THREE.Object3D): Map<string, Reach> 
       const y = acc.y * METRES;
       const part: PartKind = mesh.name !== 'kit_weapon' ? kind : lashed[joint] ? 'aerial' : onHead[joint] ? 'worn' : 'weapon';
       let r = out.get(names[joint]);
-      if (r === undefined) out.set(names[joint], (r = { top: -Infinity, low: { body: Infinity, worn: Infinity, weapon: Infinity, aerial: Infinity } }));
+      if (r === undefined) out.set(names[joint], (r = {
+        top: -Infinity,
+        low: { body: Infinity, worn: Infinity, weapon: Infinity, aerial: Infinity },
+        high: { body: -Infinity, worn: -Infinity, weapon: -Infinity, aerial: -Infinity },
+      }));
       if (kind === 'body' && y > r.top) r.top = y;
       if (y < r.low[part]) r.low[part] = y;
+      if (y > r.high[part]) r.high[part] = y;
     }
   });
   return out;

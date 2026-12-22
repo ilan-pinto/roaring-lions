@@ -64,6 +64,8 @@ export interface RagdollBodySpec {
   readonly extra?: readonly RagdollCapsule[];
   /** A hinge's axis (world), or null for a ball joint. Ignored on a root body. */
   readonly hinge: V3 | null;
+  /** A thing the man carried (a rifle): no joint, only a rope to its parent body as long as it was held from it. */
+  readonly slung?: boolean;
   readonly linvel: V3;
   readonly angvel: V3;
 }
@@ -172,6 +174,11 @@ export class RagdollIncident {
         const p = fig.bodies[b.parent];
         const a1 = { x: b.at[0] - p.at[0], y: b.at[1] - p.at[1], z: b.at[2] - p.at[2] };
         const a2 = { x: 0, y: 0, z: 0 };
+        if (b.slung) {
+          // No limits and no tone: nothing holds it. The rope only keeps it by the man.
+          world.createImpulseJoint(R.JointData.rope(Math.hypot(a1.x, a1.y, a1.z), a2, a2), own[b.parent], own[i], true).setContactsEnabled(false);
+          return;
+        }
         const data = b.hinge !== null
           ? R.JointData.revolute(a1, a2, { x: b.hinge[0], y: b.hinge[1], z: b.hinge[2] })
           : R.JointData.spherical(a1, a2);

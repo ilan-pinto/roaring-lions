@@ -159,7 +159,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayers, type SquadRig } from './units/squad-rig';
+import { concealFigures, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
 import {
@@ -11612,7 +11612,8 @@ export class ThreeRenderer implements Renderer {
       detachMeshSilhouette(entity.root);
       // A squad's figure players hand every bone back to the team's death
       // clips (`squad-rig.ts`): stopped here, before anything plays a fall.
-      if (entity.squad) stopSquadPlayers(entity.squad);
+      // GH-2960: and the figure trees stay as drawn (a topple plays no clip).
+      if (entity.squad) stopSquadPlayersForDeath(entity.squad);
       // The one fork: was this entity KILLED, or did it get out? `alive === 0`
       // cannot answer -- `MissionRuntime.stepObjectives` clears it for a
       // civilian who reaches the evacuation zone using the identical write a

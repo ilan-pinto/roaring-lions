@@ -25,7 +25,7 @@ const TEAMS: readonly (readonly [string, readonly ('idle' | 'move')[]])[] = [
   ['sniper_team', ['move']],
 ];
 
-/** Millimetres under the ground, and degrees. Worst read over 48 deaths a team: body -340, weapon -413, trunk 67. */
+/** Millimetres under the ground, and degrees. Worst read over 48 deaths a team: body -340, weapon -284, trunk 54. */
 const BODY_FLOOR_MM = -450;
 const WEAPON_FLOOR_MM = -550;
 const UPRIGHT_DEG = 75;
@@ -34,6 +34,18 @@ const TOP_FLOOR_MM = 200;
 /** The lowest point of a man at rest is on the ground, not above it; and he is still on the patch (18 m each way). */
 const HOVER_MM = 30;
 const SLIDE_M = 17;
+/**
+ * A weapon at rest lies by the man, not in the air over him. Its highest point, a team: the median man's, and the worst man's.
+ * Read over 96 to 288 deaths a team: the worst median 326 (the Sniper Team's long rifle), the worst man 745. While the rifle rode
+ * the trunk the Rifle Squad's median was 738 and its worst 1310: a rifle standing on end.
+ */
+const WEAPON_TOP_MEDIAN_MM = 450;
+const WEAPON_TOP_MM = 850;
+/**
+ * The teams whose weapon is no bone of its own but part of a forearm's mesh: it stays in the hand, wherever the arm ends up
+ * (medians 621 to 701). Named, and held to their own reading: when one lies down, its line below fails and its name comes out.
+ */
+const WEAPON_ON_FOREARM = new Set(['officer_engineer', 'officer_fires', 'officer_infantry', 'recoilless_team']);
 
 interface PushJson {
   readonly horizontal_m_s: number;
@@ -67,7 +79,9 @@ function row(team: string, men: SettledFigure[]): string {
   };
   const trunk = men.map((m) => m.trunkDeg);
   const top = men.map((m) => m.topMm);
-  return `| ${team} | ${men.length} | ${at(trunk, 0.5)} / ${at(trunk, 1)} | ${at(top, 0)} / ${at(top, 0.5)} / ${at(top, 1)} | ${depth('bodyMm')} | ${depth('wornMm')} | ${depth('weaponMm')} | ${depth('aerialMm')} | ${Math.max(...men.map((m) => m.slidM)).toFixed(1)} |`;
+  const gun = men.map((m) => m.weaponTopMm).filter((v): v is number => v !== null);
+  const gunTop = gun.length ? `${at(gun, 0.5)} / ${at(gun, 1)}` : '-';
+  return `| ${team} | ${men.length} | ${at(trunk, 0.5)} / ${at(trunk, 1)} | ${at(top, 0)} / ${at(top, 0.5)} / ${at(top, 1)} | ${depth('bodyMm')} | ${depth('wornMm')} | ${depth('weaponMm')} | ${gunTop} | ${depth('aerialMm')} | ${Math.max(...men.map((m) => m.slidM)).toFixed(1)} |`;
 }
 
 let R: Rapier;
@@ -96,10 +110,19 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
       if (m.weaponMm !== null) expect(m.weaponMm, `${m.name}: weapon under the ground, mm`).toBeGreaterThan(WEAPON_FLOOR_MM);
       expect(Math.abs(m.trunkDeg), `${m.name}: trunk above the horizontal, degrees`).toBeLessThan(UPRIGHT_DEG);
     }
+    const tops = men.flatMap((m) => (m.weaponTopMm === null ? [] : [m.weaponTopMm])).sort((a, b) => a - b);
+    if (tops.length > 0) {
+      const median = tops[Math.floor(tops.length / 2)];
+      if (WEAPON_ON_FOREARM.has(team)) expect(median, `${team}: named as carrying its weapon on a forearm, and its weapon lies down`).toBeGreaterThan(WEAPON_TOP_MEDIAN_MM);
+      else {
+        expect(median, `${team}: the median weapon's highest point, mm`).toBeLessThan(WEAPON_TOP_MEDIAN_MM);
+        expect(tops[tops.length - 1], `${team}: the highest weapon, mm`).toBeLessThan(WEAPON_TOP_MM);
+      }
+    }
   }, 120_000);
 
   it.runIf(OUT !== undefined)('writes the table when asked', () => {
-    const head = '| team | men | trunk deg median / max | top mm least / median / max | body mm median / worst | worn | weapon | aerial | farthest slide m |\n|---|---|---|---|---|---|---|---|---|';
+    const head = '| team | men | trunk deg median / max | top mm least / median / max | body mm median / worst | worn | weapon | weapon top mm median / max | aerial | farthest slide m |\n|---|---|---|---|---|---|---|---|---|---|';
     writeFileSync(OUT!, `${head}\n${rows.join('\n')}\n`);
   });
 });

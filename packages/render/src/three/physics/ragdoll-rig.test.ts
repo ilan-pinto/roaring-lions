@@ -176,8 +176,8 @@ describe('a squad that has lost men falls as the men it has left (GH-2960)', () 
   });
 });
 
-describe('a rifle has a shape of its own (GH-2960)', () => {
-  it('one capsule on the trunk, along the rifle, where the start pose holds it', async () => {
+describe('a rifle is a body of its own, on its sling (GH-2960)', () => {
+  it('one more body than the links, roped to the trunk that carried it, its capsule along the rifle where the start pose holds it', async () => {
     // The oracle: the two farthest vertices of f0's rifle in the file, in the weapon bone's frame.
     const raw = (await parseGlbHeadless(readFileSync(`${REPO}art/meshes/inf_squad.glb`))).scene;
     let gun: THREE.SkinnedMesh | null = null;
@@ -197,10 +197,21 @@ describe('a rifle has a shape of its own (GH-2960)', () => {
 
     const e = instantiateMeshUnit(squad, 'inf_squad');
     const { figures } = buildFigures(e, squad, AT, SEED);
-    const extras = figures[0].bodies.map((x) => x.extra?.length ?? 0);
-    expect(extras.reduce((x, y) => x + y, 0)).toBe(1);
-    const cap = figures[0].bodies[extras.indexOf(1)].extra![0];
+    const bodies = figures[0].bodies;
+    const links = figureLinks(liveFigureRoots(e.root)[0]);
+    // Held stiff on the trunk (an `extra` capsule of the spine's body) it stood in the air over a man on his back.
+    expect(bodies.flatMap((x) => x.extra ?? [])).toHaveLength(0);
+    expect(bodies).toHaveLength(links.length + 1);
+    const slung = bodies.filter((x) => x.slung);
+    expect(slung).toHaveLength(1);
+    expect(bodies.indexOf(slung[0])).toBe(links.length); // after every link: a link's index is its body's
     const bone = e.root.getObjectByName('f0_weapon')!;
+    expect(links[slung[0].parent].bone).toBe(bone.parent);
+    expect(slung[0].hinge).toBeNull();
+    const cap = slung[0].capsule;
+    // Its origin is the weapon bone's, and it starts with the man's own motion (the fall clip's, plus the push).
+    expect(new THREE.Vector3(...slung[0].at).distanceTo(bone.getWorldPosition(new THREE.Vector3()).multiplyScalar(3))).toBeLessThan(1e-9);
+    expect(Math.hypot(...slung[0].linvel)).toBeGreaterThan(0.3);
     const world = (v: THREE.Vector3): THREE.Vector3 => v.clone().applyMatrix4(bone.matrixWorld).multiplyScalar(3);
     const along = world(b).sub(world(a));
     const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(...cap.rot));
@@ -232,12 +243,34 @@ describe('a limb capsule is no longer than its part (GH-2960)', () => {
   it("a breach shield's: 1.2 m, not the 2 m its end-heavy vertices spread to, and not half the man's volume", async () => {
     const t = await template('breach_team');
     const { figures } = buildFigures(instantiateMeshUnit(t, 'breach_team'), t, AT, SEED);
-    const extras = figures.flatMap((f) => f.bodies.flatMap((b) => b.extra ?? []));
+    const extras = figures.flatMap((f) => f.bodies.filter((b) => b.slung).map((b) => b.capsule));
     expect(extras.length).toBeGreaterThan(0);
     const long = Math.max(...extras.map((c) => 2 * (c.halfHeight + c.radius)));
     expect(long).toBeGreaterThan(0.8);
     expect(long).toBeLessThan(1.25);
     for (const c of extras) expect(c.radius).toBeLessThan(0.1);
+  });
+});
+
+describe('the rest of a limb stays on it; only what the trunk carried is let go (GH-2960)', () => {
+  it('a forearm with no hand bone is a capsule on its upper arm; a man carrying nothing has no roped body', async () => {
+    const t = await template('sarim_rifles');
+    const e = instantiateMeshUnit(t, 'sarim_rifles');
+    const { figures, driver } = buildFigures(e, t, AT, SEED);
+    const links = figureLinks(liveFigureRoots(e.root)[0]);
+    const bodies = figures[0].bodies;
+    // Two forearms and the head: the ends of their chains, rigid on them. The rifle: carried by the trunk, roped.
+    const rigid = bodies.map((b, i) => (b.extra?.length ? links[i].bone.name : null)).filter((n) => n !== null);
+    expect(rigid.sort()).toEqual(['sar0_neck', 'sar0_upperarm_L', 'sar0_upperarm_R']);
+    for (const name of rigid) expect(links.find((l) => l.bone.name === name)!.endsChain).toBe(true);
+    expect(bodies.filter((b) => b.slung)).toHaveLength(1);
+    // One driven bone a body, in the bodies' order, across the figures.
+    expect(driver.bones).toHaveLength(figures.reduce((n, f) => n + f.bodies.length, 0));
+    expect(driver.bones[links.length].name).toBe('sar0_weapon');
+
+    const breach = await template('breach_team');
+    const built = buildFigures(instantiateMeshUnit(breach, 'breach_team'), breach, AT, SEED).figures;
+    expect(built.map((f) => f.bodies.filter((b) => b.slung).length).sort()).toEqual([0, 1]); // the cover man carries no limb-long thing
   });
 });
 

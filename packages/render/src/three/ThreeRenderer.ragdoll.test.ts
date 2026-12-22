@@ -347,3 +347,45 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
     w.r.dispose();
   });
 });
+
+describe('a dying man is drawn once (GH-2960)', () => {
+  // A kit figure ships two bone trees: the living man, and his lying twin (`<prefix>_death_root`) that a `wreck` clip swaps in.
+  // The living clips hold the twin at scale 0, and a stopped player puts every bone back to rest, where both are at scale 1.
+  // A team with no `fall` clip plays nothing between the kill and the topple's end (or the ragdoll's handoff), so each of its
+  // men was drawn twice, standing and lying at his own feet: 300 ms with the ragdolls on, the whole 617 ms topple with them off.
+  /** How many of each man's bone trees are drawn (a world matrix that is not collapsed). */
+  function copies(root: THREE.Object3D): number[] {
+    root.updateMatrixWorld(true);
+    const n = new Map<string, number>();
+    root.traverse((o) => {
+      if (!/_root$/.test(o.name) || (o.parent as THREE.Bone | null)?.isBone) return;
+      const man = o.name.replace(/_death_root$|_root$/, '');
+      n.set(man, (n.get(man) ?? 0) + (Math.abs(o.matrixWorld.determinant()) > 1e-9 ? 1 : 0));
+    });
+    return [...n.values()];
+  }
+
+  it.each([['on', ON], ['off', QUALITY_PRESETS.low]] as const)('a Rocket team, with no fall clip, ragdolls %s: one of each man from the kill to the rest', async (_name, quality) => {
+    const rpg = buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/rpg_team.glb`)), 'enemy', 'rpg_team.glb');
+    const w = await world(quality, rpg);
+    const root = w.p.meshUnitEntities.get(w.victim)!.root;
+    for (let i = 0; i < 6; i++) tick(w.sim, w.r, 3);
+    expect(copies(root)).toEqual([1, 1]);
+    w.sim.debugKill(w.victim);
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const ev = w.sim.tick();
+      w.r.snapshot();
+      w.r.onEvents(ev);
+      for (let k = 1; k <= 3; k++) {
+        w.r.frame(k / 3, 50 / 3);
+        seen.add(copies(root).join(','));
+      }
+    }
+    expect([...seen]).toEqual(['1,1']);
+    // And the path under test ran: a ragdoll took the death, or the topple ended in a wreck.
+    if (quality === ON) expect(w.p.ragdollRoots.has(root)).toBe(true);
+    else expect(w.p.meshWrecks.some((x) => x.root === root)).toBe(true);
+    w.r.dispose();
+  }, 60_000);
+});
