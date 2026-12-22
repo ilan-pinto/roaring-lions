@@ -33,6 +33,9 @@ export type PlayerIntent =
   | { kind: 'rescue'; ids: number[]; target: number }
   /** GH-1946 (the medic heal design, D3): these medics go and stand beside THIS damaged friendly squad until it is healed. Only the right-click on one makes it. */
   | { kind: 'tend'; ids: number[]; target: number }
+  /** GH-10 S4 (the repair design, §3): these repairers (an engineer, a D9) go to THIS damaged own ground vehicle's flank and work it step by
+   *  step until it is done or they are given another order. Only the right-click on one makes it; shift does not append (as `tend`). */
+  | { kind: 'repair'; ids: number[]; target: number }
   | { kind: 'garrison'; ids: number[]; structure: number }
   | { kind: 'demolish'; ids: number[]; structure: number }
   | { kind: 'chargeTunnel'; ids: number[]; tunnel: number }
@@ -61,7 +64,7 @@ export type PlayerIntent =
 /** Every kind in the union. Kept as a value so data can be validated against
  *  it — a `type` alone cannot be iterated at runtime. */
 export const INTENT_KINDS = [
-  'select', 'order', 'attack', 'rescue', 'tend', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent', 'mount',
+  'select', 'order', 'attack', 'rescue', 'tend', 'repair', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent', 'mount',
   'dismount', 'smoke', 'halt', 'patrol', 'group', 'overlay', 'support',
 ] as const satisfies readonly PlayerIntent['kind'][];
 
@@ -116,6 +119,9 @@ export function applyIntent(sink: CommandSink, intent: PlayerIntent, map: MapSiz
       return;
     case 'tend':
       sink.queueCommand({ kind: 'tend', ids: intent.ids, target: intent.target });
+      return;
+    case 'repair':
+      sink.queueCommand({ kind: 'repair', ids: intent.ids, target: intent.target });
       return;
     case 'garrison':
       // GH-972: two or more units are a group, and a group is shared out across the houses in reach by the
@@ -293,6 +299,9 @@ export interface IntentWorld {
   canRescue(id: number, target: number): boolean;
   /** GH-1946: may medic `id` be sent to tend the damaged friendly squad `target`? The sim's own gate (`Sim.canTend`), asked, never re-derived. */
   canTend(id: number, target: number): boolean;
+  /** GH-10 S4: may repairer `id` be sent onto the damaged own ground vehicle `target`? The sim's own gate (`Sim.canRepairHull`), asked,
+   *  never re-derived. Optional so a fake world need not answer it (absent: nobody can). */
+  canRepair?(id: number, target: number): boolean;
   /** True for a unit inside a building. A click on an enemy never sends one
    *  out (R-20): the sim's order branches all call `leaveStructure`, so an
    *  attack-move would empty the building. The test `haltTargets` takes. */
@@ -477,6 +486,22 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
         (i) => world.garrisoned(i)
       );
       const intents: PlayerIntent[] = [{ kind: 'tend', ids: tenders, target: damagedId }];
+      if (rest.length > 0) intents.push({ kind: 'order', verb: 'attackMove', ids: rest, x: at.x, y: at.y, append: false });
+      return { intents, roe: roeTierAt(world, at.x, at.y), marker: true, at };
+    }
+    // GH-10 S4 (the repair design, §3): beside the tend, the same shape -- an own damaged ground vehicle under the pointer and a repairer
+    // in the selection the sim says can work it: the repairers get the `repair`, the rest attack-move to the hull's tile. A squad is the
+    // medic's and a hull the engineer's, so the two never answer the same click; the tend rung keeps its place. Shift does not append:
+    // the job ends only when it is done or replaced (`append` falls through to the plain order below).
+    const repairers = world.canRepair === undefined ? [] : ids.filter((i) => world.canRepair?.(i, damagedId) === true);
+    if (repairers.length > 0) {
+      const at = ctx.damagedAt ?? { x, y };
+      const repairerSet = new Set(repairers);
+      const rest = haltTargets(
+        ids.filter((i) => !repairerSet.has(i) && i !== damagedId),
+        (i) => world.garrisoned(i)
+      );
+      const intents: PlayerIntent[] = [{ kind: 'repair', ids: repairers, target: damagedId }];
       if (rest.length > 0) intents.push({ kind: 'order', verb: 'attackMove', ids: rest, x: at.x, y: at.y, append: false });
       return { intents, roe: roeTierAt(world, at.x, at.y), marker: true, at };
     }

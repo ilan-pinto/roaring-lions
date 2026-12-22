@@ -53,7 +53,7 @@ import type { CursorName } from '../input/cursor';
 import { ORDER_SIGHT } from './order-sight';
 import { isMountCarrier, roleBadgeSvg, roleBucket } from './role';
 import { HALF_INK_CLASS, slowedSymbolSvg, symbolLabel, symbolSvg, type SymbolId } from './symbol';
-import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repairResetByFire, repairTicksLeft, suppressionMeter, SHAKEN_FROM, vehicleDamage } from './combat-state';
+import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repairTicksLeft, suppressionMeter, SHAKEN_FROM, vehicleDamage } from './combat-state';
 import { bindDelegatedTip, bindTip } from './tooltip';
 import { VoiceCaption } from './voice-caption';
 import { weaponName } from './weapon-name';
@@ -76,6 +76,7 @@ import { formationGlyphHtml, formationTipHtml } from './formation-view';
 import { heldHoverTarget, heldReadout, silentInBuilding, type HeldReadout } from './held-readout';
 import { auraChipKey, type WorksCardModel } from './works-model';
 import { medicCardLine } from './medic-card';
+import { engineerChip, patientStepLine, repairerCardLine, repairResetCue } from './repair-card';
 import {
   beatDwellMs,
   clockText,
@@ -2969,12 +2970,23 @@ export class Hud {
     // GH-706: a stuck GROUND hull of ours counts down its crew's field fix, from
     // the sim's hashed clock at the sim's own rate (2 while an engineer
     // assists). `fieldFixRate` is 0 for an aircraft, so it never shows there.
+    // GH-10 S4: with an ordered repairer in place that rate is the job's (`fieldFixRate` 3), so this same line counts at it.
     const repairLeft = own && st.mobilityKilled[id] === 1 ? repairTicksLeft(st.fieldFixTicks[id], sim.fieldFixRate(id), FIELD_FIX_TICKS) : null;
+    // GH-10 S4: the ordered repair on this hull (`repairJobOf`, null with no repairer in place), and its worker's last hit, which zeroes
+    // the clock as the hull's own does (the design's §2.5): the reset cue answers both.
+    const job = own ? sim.repairJobOf(id) : null;
+    const resetCue = repairResetCue(sim.ticksSinceDamaged(id), job === null ? null : sim.ticksSinceDamaged(job.by));
     if (repairLeft !== null) {
       flags.push(`<span class="rl-info">${t('hud.state.repairing', { left: clockText(repairLeft) })}</span>`);
       // GH-560 N-4: a hit, or a bounce that could have come through, zeroes the clock (the sim's
       // stepFieldFix). Say why the countdown is not moving, only while fire is what holds it.
-      if (repairResetByFire(sim.ticksSinceDamaged(id))) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
+      if (resetCue) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
+    }
+    // GH-10 S4: the job's next two steps, running gear then the gun, each its own countdown at the job's rate (card text, never a mark).
+    const stepLine = patientStepLine({ job });
+    if (stepLine !== null) {
+      flags.push(`<span class="rl-info">${t(stepLine.key, { left: clockText(stepLine.left) })}</span>`);
+      if (resetCue) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
     }
     if (st.garrisonedIn[id] >= 0) {
       flags.push(`<span class="rl-live">${t('hud.card.inBuilding')}</span>`);
@@ -3009,9 +3021,30 @@ export class Hud {
         })
       : null;
     if (auraChip !== null) flags.push(`<span class="rl-good">${t(auraChip)}</span>`);
+    // GH-10 S4: an engineer (or a D9) at work on this hull, as the workshop's chip says the workshop is.
+    if (engineerChip(job)) flags.push(`<span class="rl-good">${t('hud.card.chip.engineer')}</span>`);
     // GH-1946: a medic with the tend job says what it is doing (own units only; card text, never a world mark).
     const medicLine = own && type.rescue !== null ? medicCardLine({ tendRadiusSq: type.rescue.tendRadiusSq, state: st.medState[id], patientName: st.medTarget[id] >= 0 ? sim.unitTypes[st.typeIdx[st.medTarget[id]]].name : null }) : null;
     if (medicLine !== null) flags.push(t(medicLine.key, medicLine.params));
+    // GH-10 S4: a repairer with a job says what it is repairing and the step's time left, or why it waits (own units only; card text).
+    const repairTarget = own && type.repair !== null ? sim.repairTargetOf(id) : -1;
+    if (repairTarget >= 0) {
+      const line = repairerCardLine({
+        self: id,
+        selfMoving: st.moving[id] !== 0,
+        target: repairTarget,
+        // The type's display name, escaped as the card's own name is (`rl-card__name`).
+        hullName: escapeHtml(sim.unitTypes[st.typeIdx[repairTarget]].name),
+        job: sim.repairJobOf(repairTarget),
+        hullMoving: st.moving[repairTarget] !== 0 && st.mobilityKilled[repairTarget] === 0,
+        sinceHitSelf: sim.ticksSinceDamaged(id),
+        sinceHitHull: sim.ticksSinceDamaged(repairTarget),
+      });
+      if (line !== null) {
+        const text = line.key === 'hud.repair.by' ? t(line.key, { name: line.params.name, left: clockText(line.params.left) }) : t(line.key, line.params);
+        flags.push(`<span class="${line.tone === 'warn' ? 'rl-warn' : line.tone === 'dim' ? 'rl-dim' : 'rl-info'}">${text}</span>`);
+      }
+    }
     if (type.hasAps) {
       // GH-884: a type with a reserve names it (card text only, never a world mark).
       const apsText =
