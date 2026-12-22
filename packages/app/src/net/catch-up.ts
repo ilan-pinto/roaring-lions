@@ -89,15 +89,20 @@ export const QUIET_BEHIND_TICKS = 20;
  */
 export class CatchUpQuiet {
   private held = 0;
+  private all = false;
 
-  begin(heldFrames: number): void {
+  /** `all`: every tick of this batch is quiet whatever the backlog -- a batch run
+   *  while the tab is hidden (GH-2958), which nobody sees or hears, and whose
+   *  events must not burst out when the tab is shown again. */
+  begin(heldFrames: number, all = false): void {
     this.held = Number.isFinite(heldFrames) ? Math.max(0, Math.floor(heldFrames)) : 0;
+    this.all = all;
   }
 
   /** True when the tick about to run still has more than `QUIET_BEHIND_TICKS`
-   *  frames waiting behind it. */
+   *  frames waiting behind it, or the batch was begun quiet throughout. */
   next(): boolean {
-    const quiet = this.held - 1 > QUIET_BEHIND_TICKS;
+    const quiet = this.all || this.held - 1 > QUIET_BEHIND_TICKS;
     if (this.held > 0) this.held--;
     return quiet;
   }

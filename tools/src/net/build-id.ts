@@ -10,16 +10,17 @@
  */
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = new URL('../../../', import.meta.url);
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-function appCommit(env: NodeJS.ProcessEnv): string {
+function appCommit(env: NodeJS.ProcessEnv, root: string): string {
   const fromEnv = env.WORKERS_CI_COMMIT_SHA ?? env.GITHUB_SHA;
   let sha = fromEnv ?? '';
   if (sha === '') {
     try {
-      sha = execSync('git rev-parse HEAD', { cwd: fileURLToPath(ROOT), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+      sha = execSync('git rev-parse HEAD', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     } catch {
       sha = '';
     }
@@ -28,7 +29,9 @@ function appCommit(env: NodeJS.ProcessEnv): string {
   return /^[0-9a-f]{7,40}$/.test(sha) ? sha : '';
 }
 
-export function buildId(env: NodeJS.ProcessEnv = process.env): string {
-  const pkg = JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')) as { version: string };
-  return `${pkg.version}+${appCommit(env)}`;
+/** `root`: the checkout whose app is served (default this one). A harness that serves another checkout's app
+ *  (`net:hidden-tab --app-repo`, GH-2958) labels its rooms with THAT build, or the browser is refused. */
+export function buildId(env: NodeJS.ProcessEnv = process.env, root: string = ROOT): string {
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
+  return `${pkg.version}+${appCommit(env, root)}`;
 }

@@ -328,6 +328,7 @@ import type * as SandboxSarim from './sandbox-sarim';
 import { OfflineMatchGone, dropOffline, isOfflineTransport } from './net/offline-slot';
 import { blockedOrderNotes, dockHeld, escapeOpensPause, hudExit, matchLeaveCopy, ordersWait, pauseEndClosesMenu, quitHref, roomExitCopy, roomOrderSink, roomPauseCall, surrenderCopy, surrenderOffered } from './net/room-pause';
 import { CatchUpQuiet, roomTickCap, tickCostEma, INITIAL_TICK_COST_MS } from './net/catch-up';
+import { HiddenFrames } from './net/hidden-frames';
 import { safeStorage as safeStorageLike } from './telemetry/identity';
 import { accountsEnabled } from './account/enabled';
 import { readBinding } from './account/binding';
@@ -7731,10 +7732,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         }
       : {}),
   };
-  const stepFrames = (maxTicks: number): number => {
+  const stepFrames = (maxTicks: number, hidden = false): number => {
     // What is still waiting behind the first tick of this batch: the room's
-    // backlog (a rejoin's log), nothing in single-player.
-    catchUpQuiet.begin(room?.behind() ?? 0);
+    // backlog (a rejoin's log), nothing in single-player. A batch run while the
+    // tab is hidden (GH-2958) is quiet throughout: nobody is there to see or hear it.
+    catchUpQuiet.begin(room?.behind() ?? 0, hidden);
     const { ran, dropped } = runFramesWith(frameStep, maxTicks, roomDigestAbsent);
     if (dropped > 0) console.warn(`[net] dropped ${dropped} command(s) naming units this seat does not command (tick ${sim.tickCount})`);
     return ran;
@@ -8345,6 +8347,28 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  compares this frame's with. */
   let roomStatusSeen: TransportStatus = room?.status() ?? { kind: 'local' };
   let telFrameAt = 0;
+  /** One batch of the room's frames, from the frame loop or, while the tab is hidden, from the frame's own arrival (GH-2958):
+   *  the room's frames are the only clock (R33) either way. `hidden` runs the batch quiet and the caller draws nothing. */
+  const runRoomFrames = (now: number, hidden: boolean): void => {
+    const t0 = performance.now();
+    // A spectated game stops at the arena's cap tick, as the arena's own players do.
+    const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind());
+    // GH-2104: a replayed mission stops where the recording does, as a spectated game stops at the arena's cap.
+    const cap = replay?.capTicks ?? spectate?.capTicks;
+    const ran = stepFrames(cap === undefined ? room1 : Math.max(0, Math.min(room1, cap - sim.tickCount)), hidden);
+    if (ran > 0) {
+      lastTickAt = now;
+      tickCostMs = tickCostEma(tickCostMs, (performance.now() - t0) / ran);
+    }
+    // N1b task 10 (R-B11): the sim's own result shows at once; a room's
+    // surrender or leave only once the drain has nothing left to run.
+    if (replay !== undefined && sim.tickCount >= replay.capTicks) endReplay();
+    if (versusRoom) {
+      const result = rk().matchResult(matchDecided?.result ?? null, roomEnding, ran === 0);
+      if (result !== null) showMatchEnd(result);
+      else if (spectate !== undefined && sim.tickCount >= spectate.capTicks) endSpectate('cap');
+    }
+  };
   const loop = (): void => {
     rafId = requestAnimationFrame(loop);
     // GH-943 P0: the harness's frame-loop freeze (`frame-freeze.ts`). The loop keeps re-arming through the NATIVE rAF, runs no
@@ -8390,24 +8414,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         }
       }
     } else if (netEnd === null) {
-      const t0 = performance.now();
-      // A spectated game stops at the arena's cap tick, as the arena's own players do.
-      const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind());
-      // GH-2104: a replayed mission stops where the recording does, as a spectated game stops at the arena's cap.
-      const cap = replay?.capTicks ?? spectate?.capTicks;
-      const ran = stepFrames(cap === undefined ? room1 : Math.max(0, Math.min(room1, cap - sim.tickCount)));
-      if (ran > 0) {
-        lastTickAt = now;
-        tickCostMs = tickCostEma(tickCostMs, (performance.now() - t0) / ran);
-      }
-      // N1b task 10 (R-B11): the sim's own result shows at once; a room's
-      // surrender or leave only once the drain has nothing left to run.
-      if (replay !== undefined && sim.tickCount >= replay.capTicks) endReplay();
-      if (versusRoom) {
-        const result = rk().matchResult(matchDecided?.result ?? null, roomEnding, ran === 0);
-        if (result !== null) showMatchEnd(result);
-        else if (spectate !== undefined && sim.tickCount >= spectate.capTicks) endSpectate('cap');
-      }
+      runRoomFrames(now, false);
     }
     if (netEnd === null) netScore?.update(rk().scoreOf(sim));
     if (netEnd === null && netPoints !== null) { const pv = pointsViewNow(); if (pv !== null) netPoints.update(pv); }
@@ -8536,6 +8543,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     updateHover();
   };
   rafId = requestAnimationFrame(loop);
+  // GH-2958: a hidden tab gets no animation frames, so the loop above stops and this seat would stop acking; the room
+  // behind-stalls on it within 2 s and both players wait for as long as the tab stays hidden. The room's frames keep arriving
+  // on the socket, so while the tab is hidden each arrival runs what it released, quiet and undrawn. Only a seat in a live
+  // room: a spectator and a replay ack nothing. The tick still comes from the room's frame, never from wall time.
+  if (room !== null && netSeat !== null && !spectating && replay === undefined) {
+    const hiddenFrames = new HiddenFrames(
+      () => document.visibilityState === 'hidden' && netEnd === null,
+      () => runRoomFrames(performance.now(), true),
+    );
+    room.setHooks({ onFrame: () => hiddenFrames.onFrame() });
+    onDispose(() => hiddenFrames.dispose());
+  }
   // GH-2104: the viewer reads the replayed sim through these two and nothing else.
   replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash() }) });
   if (spectate !== undefined && netConfig !== null) {
