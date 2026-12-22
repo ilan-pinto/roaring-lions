@@ -137,6 +137,14 @@ import {
   MOB_DAMAGED_PCT,
   FIELD_FIX_TICKS,
   FIELD_FIX_ASSIST_RADIUS,
+  REPAIR_GAP,
+  REPAIR_FLANK_CLEAR,
+  REPAIR_FIELD_FIX_RATE,
+  REPAIR_STEP_NONE,
+  REPAIR_STEP_STUCK,
+  REPAIR_STEP_GEAR,
+  REPAIR_STEP_GUN,
+  REPAIR_STEP_HP,
   SUPP_DECAY,
   PIN_AT,
   UNPIN_AT,
@@ -261,6 +269,8 @@ const AIR_SPREAD_DY = [0, -1, 0, 0, 1, -1, -1, 1, 1] as const;
 
 /** #706: FIELD_FIX_ASSIST_RADIUS squared, Q16.16 square tiles (distSqFx's unit). */
 const FIELD_FIX_ASSIST_RADIUS_SQ = fx.fromInt(FIELD_FIX_ASSIST_RADIUS * FIELD_FIX_ASSIST_RADIUS);
+/** GH-10 S2: centres further apart than this on an axis (Q16.16 tiles, 8) are never repair-adjacent; `repairAdjacent`'s broad phase. */
+const REPAIR_NEAR = fx.fromInt(8);
 
 export const TICKS_PER_SECOND = 20;
 /** Tick length in Q16.16 seconds (65536 / 20, rounded). Time IS the tick
@@ -360,6 +370,10 @@ export interface UnitTypeJson {
   /** Field works (#277): construction speed for a `construct` unit, a multiple of the
    *  type's build time. Absent = 1 (the D9 authors 1.5). */
   construct_rate?: number;
+  /** GH-10 S2: the ordered repair job's numbers (`unit.schema.json`'s `repair` block, S1): each component step's quiet
+   *  seconds, the hp fraction a second it restores alongside, and the fraction of max hp it stops at. Read only for a type
+   *  that also has the `repair` ability (`validate:data` refuses one without the other). */
+  repair?: { component_s: number; hp_per_s: number; hp_cap: number };
   /** Authored cost, mirroring data/schemas/unit.schema.json. Only `population` is
    *  read by the sim (UnitType.population); the rest are the app's and the balance
    *  tool's. The other keys are declared, not just `population`, because TypeScript's
@@ -867,6 +881,10 @@ export interface UnitType {
   partialMobility: boolean;
   /** Field works: progress multiplier, Q16.16 (`construct_rate`, default ONE). */
   constructRate: Fx;
+  /** GH-10 S2: the ordered repair job (`repairJobFromJson`), null for every type that cannot take a `repair` order: a type
+   *  needs the `repair` ability AND the `repair` block. `componentTicks` is one component step's clock; `hpRate` the
+   *  fraction of max hp a tick (the aura's `healRate` rounding); `hpCap` the fraction it stops at. */
+  repair: { componentTicks: number; hpRate: Fx; hpCap: Fx } | null;
   hp: Fx;
   armorFront: Fx;
   armorSide: Fx;
@@ -1337,6 +1355,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     canRepair: abilities.includes('repair'),
     partialMobility: json.mobility.gear === 'wheels',
     constructRate: fx.from(json.construct_rate ?? 1),
+    repair: repairJobFromJson(json, abilities.includes('repair')),
     hp: fx.from(json.hull.hp),
     armorFront,
     armorSide,
@@ -1393,6 +1412,29 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     if (!heals) throw new Error(`unit ${json.id}: rescue.tend_radius_tiles needs an aura that heals foot units to full (heal_per_s above field regen, heal_cap 1.0)`);
   }
   return type;
+}
+
+/**
+ * GH-10 S2: a type's ordered-repair numbers, converted once at load (invariant 1: authored in seconds, counted in ticks). The
+ * component clock is the aura's `repair_components_s` conversion, the hp rate the aura's `healRate` rounding, so 30 s and 1%/s
+ * mean exactly what they mean on the workshop. Null without the ability or without the block. A block outside the schema's
+ * bounds (`unit.schema.json`) throws, so a hand-built type cannot give a job a zero clock or a ceiling above max hp.
+ */
+function repairJobFromJson(json: UnitTypeJson, hasAbility: boolean): { componentTicks: number; hpRate: Fx; hpCap: Fx } | null {
+  const r = json.repair;
+  if (r === undefined || !hasAbility) return null;
+  // The bounds are compared in Q16.16, after `fx.from` (the one float boundary), rounded as it rounds the schema's own: 0.05 is 3277, 0.7 is 45875.
+  const seconds = fx.from(r.component_s);
+  const rate = fx.from(r.hp_per_s);
+  const cap = fx.from(r.hp_cap);
+  if (!(seconds >= ONE && seconds <= fx.fromInt(600))) throw new Error(`unit ${json.id}: repair.component_s must be 1..600 s, got ${r.component_s}`);
+  if (!(rate > 0 && rate <= (((ONE * 5 + 50) / 100) | 0))) throw new Error(`unit ${json.id}: repair.hp_per_s must be above 0 and at most 0.05, got ${r.hp_per_s}`);
+  if (!(cap >= (((ONE * 7 + 5) / 10) | 0) && cap <= ONE)) throw new Error(`unit ${json.id}: repair.hp_cap must be 0.7..1, got ${r.hp_cap}`);
+  return {
+    componentTicks: fx.toInt(fx.mul(seconds, fx.fromInt(TICKS_PER_SECOND))),
+    hpRate: ((rate + (TICKS_PER_SECOND >> 1)) / TICKS_PER_SECOND) | 0,
+    hpCap: cap,
+  };
 }
 
 /** GH-707: `hull.figures`, an integer 1-8, absent 1. */
@@ -1539,6 +1581,13 @@ export type Command =
    * its own side that is damaged. A refused id changes nothing.
    */
   | { kind: 'tend'; ids: number[]; target: number }
+  /**
+   * GH-10 S2 (the repair design, ruled on GH-10): go to THIS damaged friendly ground vehicle, stand at its nearer flank and repair it
+   * step by step (running gear, then the gun, with hp alongside) until it is sound and at the job's ceiling, or another order
+   * replaces this one. Taken by a type with a `repair` block that is not routed, carried, garrisoned or underground, for a living
+   * ground vehicle of its own side on the surface that is not itself and is damaged (`canRepairHull`). A refused id changes nothing.
+   */
+  | { kind: 'repair'; ids: number[]; target: number }
   /** N2: buy a unit. The MissionRuntime prices and queues it; the sim never
    *  executes it (R-3). Any human-held side (N3 Task 4; `MissionRuntime.applyQueued`). */
   | { kind: 'build'; side: number; unit: string; line?: number }
@@ -1782,6 +1831,10 @@ export type SimEvent =
   /** #706: a stuck ground hull's crew fixed it in the field (FIELD_FIX_TICKS of
    *  quiet, halved by a `repair` unit standing by). It is SLOWED now, not sound. */
   | { kind: 'fieldFixed'; tick: number; entity: number }
+  /** GH-10 S2: an ordered repair finished a step on hull `entity`: `gear` (slowed to sound), `gun` (gun-out to live) or `done` (the
+   *  hull is sound and at the job's ceiling, and the job ended). `by` is the repairer that worked it. Stuck to slowed is the
+   *  crew's own `fieldFixed`, counted faster while the job is in place. */
+  | { kind: 'repaired'; tick: number; entity: number; by: number; step: 'gear' | 'gun' | 'done' }
   | { kind: 'rallied'; tick: number; entity: number }
   | { kind: 'pinned'; tick: number; entity: number }
   | { kind: 'unpinned'; tick: number; entity: number }
@@ -1869,7 +1922,7 @@ export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
   'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
   'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
-  'fieldFixed', 'beam',
+  'fieldFixed', 'repaired', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
   'setupReady', 'setupBell', 'fortified', 'fortifyRefused', 'unfortified', 'unfortifyRefused',
@@ -2662,6 +2715,22 @@ export class Sim {
   /** GH-298: true once a unit of an officer type has spawned. Gates every officer read and the hash fold. Never
    *  cleared; not hashed itself (a function of the spawned types, the `unitAuraLive` reasoning). */
   private officerLive = false;
+  // --- ordered repair (GH-10 S2, the design ruled on GH-10). Every column folds into hash() only behind `repairLive`.
+  /** GH-10 S2: per REPAIRER, the hull it is ordered onto, -1 for none. Set by an accepted `repair` order; cleared by any later order
+   *  naming the repairer, and by `stepRepairers` when the job ends (done, the hull gone, the repairer dead, routed or aboard). */
+  private readonly repairTarget: Int32Array;
+  /** GH-10 S2: per PATIENT, the repairer working it this tick (the lowest id in place: ordered onto it, still and adjacent), -1 for
+   *  none. Rewritten for every unit at the top of every `stepUpkeep` (`assignRepairers`) before any read. */
+  private readonly repairBy: Int32Array;
+  /** GH-10 S2: per PATIENT, the step under way (REPAIR_STEP_*), NONE while nobody is in place. */
+  private readonly repairStep: Uint8Array;
+  /** GH-10 S2: per PATIENT, the GEAR or GUN step's clock in ticks, 0..the worker's `componentTicks`. The clock belongs to the hull, so a
+   *  stand-by repairer that takes over keeps it. STUCK counts on `fieldFixTicks`, and HP has no clock. */
+  private readonly repairTicks: Int32Array;
+  /** GH-10 S2 (D13): true once one `repair` order has been accepted. hash() folds the four columns only while set (the deferred fold, as
+   *  `fmLive`), and every repair pass returns at once while it is false, so a world that never orders a repair runs exactly the code it
+   *  ran before and moves no pin. Never cleared. */
+  private repairLive = false;
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -3221,6 +3290,10 @@ export class Sim {
     this.apsLastTick = new Int32Array(n).fill(-100000);
     this.apsReserveLeft = new Int32Array(n);
     this.apsRearmClock = new Int32Array(n);
+    this.repairTarget = new Int32Array(n).fill(-1);
+    this.repairBy = new Int32Array(n).fill(-1);
+    this.repairStep = new Uint8Array(n);
+    this.repairTicks = new Int32Array(n);
     this.contact = new Int32Array(2 * n);
     this.contactState = new Uint8Array(2 * n);
     this.seenThisTick = new Uint8Array(2 * n);
@@ -5624,6 +5697,9 @@ export class Sim {
     // GH-707 Task 5: medics after the bleed (a man who bled out this tick is not walked to)
     // and before movement, so the leg a medic is given walks this same tick.
     this.stepMedics();
+    // GH-10 S2: ordered repairers, beside the medics and for the same reason: a walk given here runs this tick. Nothing before the first
+    // accepted `repair` order.
+    this.stepRepairers();
     // GH-859 P1b: after combat and before movement, so a checkpoint released here sends its members on this very
     // tick, and last tick's arrivals are the ones it counts (a one-tick delay, the same for every member).
     if (this.fmLive) this.stepFormationMarch();
@@ -7316,7 +7392,7 @@ export class Sim {
         // picked straight back up. `rescue` and `attack` touch only the ids they accept (their
         // branches): a refused order changes nothing (GH-420). Nothing here without wound
         // content.
-        if (this.woundLive && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'attack') {
+        if (this.woundLive && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'repair' && cmd.kind !== 'attack') {
           const park = cmd.kind === 'halt' || cmd.kind === 'setStance' || cmd.kind === 'unload';
           for (const id of cmd.ids) {
             if (id < 0 || id >= this.count || this.unitTypes[this.typeIdx[id]].rescue === null) continue;
@@ -7339,7 +7415,7 @@ export class Sim {
         // GH-859 P1a: any later order takes a unit out of its formation, through the one exit. Not
         // `attack` and `rescue`: a refused order changes nothing (GH-420), so their branches call it
         // for the ids they accept. Behind `fmLive`, so a world with no formation order reads nothing.
-        if (this.fmLive && cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend') {
+        if (this.fmLive && cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'repair') {
           for (const id of cmd.ids) {
             // A member leaving the ring by any order (smoke, a refused order) leaves its trap too: an
             // ambush stance it holds was the formation's (a stance of its own goes through `setStance`,
@@ -7348,7 +7424,10 @@ export class Sim {
             this.fmForget(id);
           }
         }
-        if (cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend') {
+        if (cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'repair') {
+          // GH-10 S2: any order but the four that touch only the ids they accept takes a repairer off its job. Behind `repairLive`, so a
+          // world that never ordered a repair touches nothing.
+          if (this.repairLive) for (const id of cmd.ids) this.repairTarget[id] = -1;
           for (const id of cmd.ids) {
             if (this.focusTarget[id] >= 0) {
               this.moving[id] = 0;
@@ -7671,6 +7750,7 @@ export class Sim {
           this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
           this.sepLast[id] = 0;
           if (this.fmLive) this.fmForget(id); // GH-859 P1a: an accepted order leaves its formation
+          if (this.repairLive) this.repairTarget[id] = -1; // GH-10 S2: and a repairer off its job
           // GH-707: an accepted fire order takes a medic off his automatic job (the generic
           // reset above skips `attack`, so a refused id keeps his).
           if (this.woundLive && this.unitTypes[this.typeIdx[id]].rescue !== null) {
@@ -7707,6 +7787,7 @@ export class Sim {
         for (const id of cmd.ids) {
           if (!this.rescueGate(id, cmd.target)) continue;
           if (this.fmLive) this.fmForget(id); // GH-859 P1a: an accepted order leaves its formation
+          if (this.repairLive) this.repairTarget[id] = -1; // GH-10 S2
           this.beginRescue(id, cmd.target, false);
         }
       } else if (cmd.kind === 'tend') {
@@ -7714,8 +7795,16 @@ export class Sim {
         for (const id of cmd.ids) {
           if (!this.tendGate(id, cmd.target)) continue;
           if (this.fmLive) this.fmForget(id);
+          if (this.repairLive) this.repairTarget[id] = -1; // GH-10 S2
           this.beginRescue(id, cmd.target, false); // the same clean-up of every other job ...
           this.medState[id] = MED_TENDING_ORDERED; // ... then a tend, not a rescue
+        }
+      } else if (cmd.kind === 'repair') {
+        // GH-10 S2: like `tend`, before the bare halt `else`, and a refused id changes nothing (the generic releases above skip it).
+        for (const id of cmd.ids) {
+          if (!this.repairGate(id, cmd.target)) continue;
+          if (this.fmLive) this.fmForget(id);
+          this.beginRepair(id, cmd.target);
         }
       } else if (cmd.kind === 'enterTunnel') {
         this.applyEnterTunnel(cmd.ids, cmd.tunnel);
@@ -15534,6 +15623,357 @@ export class Sim {
     }
   }
 
+  // ------------------------------------------------------------------ ordered repair (GH-10 S2)
+  //
+  // The repair design ruled on GH-10 (docs/superpowers/specs/2026-12-20-repair-resupply-design.md §2): a `repair` order sends a repairer
+  // (a type with a `repair` block) to a damaged friendly ground vehicle's flank, and while it stands there, still and unhit, the hull is
+  // worked one step at a time -- stuck to slowed on the crew's own field-fix clock at REPAIR_FIELD_FIX_RATE, then slowed to sound, then
+  // gun-out to live, `componentTicks` each -- with hp climbing alongside at the job's rate to its ceiling. No RNG, no float, no allocation.
+
+  /** GH-10 S2: may `r` hold a repair job at all -- alive, a type with a `repair` block, not routed, carried, garrisoned or underground. */
+  private repairerFit(r: number): boolean {
+    if (r < 0 || r >= this.count || this.alive[r] === 0 || this.unitTypes[this.typeIdx[r]].repair === null) return false;
+    return this.routed[r] === 0 && this.carriedBy[r] < 0 && this.garrisonedIn[r] < 0 && this.tunnelIn[r] < 0;
+  }
+
+  /** GH-10 S2: is `p` a hull repairer `r` may work -- a living ground vehicle of `r`'s side, not `r`, on the surface (not carried,
+   *  garrisoned or underground). `moveDomain` is DOMAIN_FOOT for every aircraft, so the vehicle test refuses air too (D8). Says nothing
+   *  about damage (`repairDamaged`). */
+  private repairHull(r: number, p: number): boolean {
+    if (p < 0 || p >= this.count || p === r || this.alive[p] === 0 || this.side[p] !== this.side[r]) return false;
+    if (this.unitTypes[this.typeIdx[p]].moveDomain !== DOMAIN_VEHICLE) return false;
+    return this.carriedBy[p] < 0 && this.garrisonedIn[p] < 0 && this.tunnelIn[p] < 0;
+  }
+
+  /** GH-10 S2: has hull `p` anything left for repairer `r`'s job -- stuck, slowed, gun-out, or hp below `r`'s ceiling. */
+  private repairDamaged(r: number, p: number): boolean {
+    if (this.mobilityKilled[p] !== 0 || this.mobilityDamaged[p] !== 0 || this.firepowerKilled[p] !== 0) return true;
+    const job = this.unitTypes[this.typeIdx[r]].repair;
+    return job !== null && this.hp[p] < fx.mul(this.unitTypes[this.typeIdx[p]].hp, job.hpCap);
+  }
+
+  /** GH-10 S2: the `repair` order's gate for one id. A stuck repairer (a D9 with its running gear out) cannot walk, so it takes only a
+   *  hull it is already adjacent to. GH-2939: one that can walk needs a point to walk to (`repairPoint`): a hull with both flanks and both
+   *  ends closed to it is refused, as the walk would end the job at once. */
+  private repairGate(id: number, p: number): boolean {
+    if (!this.repairerFit(id) || !this.repairHull(id, p) || !this.repairDamaged(id, p)) return false;
+    if (this.repairAdjacent(id, p)) return true;
+    return this.mobilityKilled[id] === 0 && this.repairPoint(id, p, false);
+  }
+
+  /** GH-10 S2: the app's read of the `repair` gate, so the click and the sim's refusal cannot drift (as `canTend`). Read-only. */
+  canRepairHull(id: number, target: number): boolean {
+    return this.repairGate(id, target);
+  }
+
+  /** GH-10 S2: the hull repairer `r` is ordered onto, -1 for none (or an id out of range). Read-only, for the repairer's card. */
+  repairTargetOf(r: number): number {
+    return r >= 0 && r < this.count ? this.repairTarget[r] : -1;
+  }
+
+  /** The writes of an accepted `repair` (GH-10 S2), after the order's exit from any formation: the repairer drops every other job and
+   *  stops; `stepRepairers`, later this tick, walks it to the hull's flank (it owns its movement from now on). The first one sets the
+   *  latch. */
+  private beginRepair(id: number, p: number): void {
+    this.repairLive = true;
+    this.repairTarget[id] = p;
+    this.focusTarget[id] = -1;
+    this.focusLost[id] = 0;
+    this.wpCount[id] = 0;
+    this.boardGoal[id] = -1;
+    this.garrisonGoal[id] = -1;
+    this.demolishOrder[id] = -1;
+    this.chargeOrder[id] = -1;
+    this.chargeTicks[id] = 0;
+    this.moving[id] = 0;
+    this.fieldRef[id] = -1;
+    this.attackMove[id] = 0;
+    this.sweepOrder[id] = 0;
+    this.engaging[id] = 0;
+    this.stance[id] = 0;
+    // A type that is a medic as well (none ships) leaves its medic job, as an accepted attack does.
+    if (this.woundLive && this.unitTypes[this.typeIdx[id]].rescue !== null) {
+      this.medState[id] = MED_IDLE;
+      this.medTarget[id] = -1;
+      this.medTimer[id] = 0;
+    }
+  }
+
+  /** GH-10 S2: unit `i`'s body into the capsule scratch at `o` for the repair reach, and its radius: a ground vehicle's GH-421 footprint
+   *  capsule (`sepPlace`; a vehicle with no footprint is a point of radius 0), anything else (foot, and air, whose `moveDomain` is foot)
+   *  a point of radius 0. */
+  private repairBody(i: number, o: number): Fx {
+    const t = this.unitTypes[this.typeIdx[i]];
+    if (t.moveDomain === DOMAIN_VEHICLE) this.sepPlace(this.posX[i], this.posY[i], this.facing[i], t, o);
+    else pointBody(this.posX[i], this.posY[i], 0, this.sepCap, o);
+    return this.sepCap[o + 4];
+  }
+
+  /**
+   * GH-10 S2 (D6): is repairer `r` adjacent to hull `p` -- the gap between `p`'s footprint capsule and `r`'s body (its capsule for a
+   * vehicle, its centre on foot) at most REPAIR_GAP. Compared as squares (`bodyGapSq`, no root). Centres more than 8 tiles apart on an axis
+   * are never adjacent (the widest footprint pair is under 4 tiles), which also keeps the squares inside Q16.16.
+   */
+  private repairAdjacent(r: number, p: number): boolean {
+    const dx = this.posX[r] - this.posX[p];
+    const dy = this.posY[r] - this.posY[p];
+    if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) return false;
+    const reach = REPAIR_GAP + this.repairBody(p, 0) + this.repairBody(r, 10);
+    return bodyGapSq(this.sepCap, 10, 0, this.sepOut) <= fx.mul(reach, reach);
+  }
+
+  /** GH-10 S2: is repairer `r` in place on hull `p` this tick -- ordered onto it, fit, still, and adjacent. The one rule behind
+   *  `repairBy`, `fieldFixRate`'s third case and the hit set of §2.5. The hull's own state is its callers': `stepUpkeep` reads only the
+   *  living, `fieldFixRate` and `repairJobOf` check theirs, and `stepRepairers` ends a job on a hull that is gone. A pure read but for
+   *  the capsule scratch. */
+  private repairInPlace(r: number, p: number): boolean {
+    if (this.repairTarget[r] !== p || this.moving[r] !== 0 || !this.repairerFit(r)) return false;
+    return this.repairAdjacent(r, p);
+  }
+
+  /** GH-10 S2 (D5, §2.5): has any repairer ordered onto hull `p` and adjacent to it this tick (fit; moving or not) been hit within the last
+   *  `within` ticks (1: this tick). The repairer half of "a hit on either": the patient's own hit is read beside it. Adjacent, not in
+   *  place: a stand-by that came into reach during this tick's movement is still `moving`, and a hit on it counts all the same. */
+  private repairCrewHit(p: number, within: number): boolean {
+    return this.repairCrewSince(p) < within;
+  }
+
+  /** GH-2939: ticks since the latest hit on any repairer ordered onto hull `p` and adjacent to it now (fit; moving or not): the set
+   *  `repairCrewHit` reads, as a number. 0x7fffffff with none. */
+  private repairCrewSince(p: number): number {
+    let since = 0x7fffffff;
+    for (let r = 0; r < this.count; r++) {
+      if (this.repairTarget[r] !== p) continue;
+      const t = this.tickCount - this.lastDamagedTick[r];
+      if (t < since && this.repairerFit(r) && this.repairAdjacent(r, p)) since = t;
+    }
+    return since;
+  }
+
+  /**
+   * GH-2939: the HUD's read of a hit on hull `p`'s repair crew -- ticks since any repairer ordered onto it and adjacent to it (the worker or
+   * a stand-by) was last hit, as `ticksSinceDamaged` reads one unit; a huge number with no crew or for an id out of range. The set whose
+   * hit zeroes the job's clock (§2.5), so the card's reset cue answers a hit on a stand-by too without re-deriving adjacency. A read but
+   * for the capsule scratch.
+   */
+  repairCrewTicksSinceHit(p: number): number {
+    if (!this.repairLive || p < 0 || p >= this.count) return 0x7fffffff;
+    return this.repairCrewSince(p);
+  }
+
+  /**
+   * GH-10 S2: one tick of every ordered repairer, after the medics and before movement (as `stepMedics`), so a walk set here runs this
+   * tick. A repairer that is no longer fit loses its job and nothing else (a rout or a carrier owns its movement now). A job whose hull is
+   * gone or ineligible ends, and one whose hull is sound and at the ceiling ends with a `repaired` `done`; either way the repairer holds
+   * where it stands (D7: no automatic pick). Otherwise an adjacent repairer stops and works, and one that is not walks to the hull's
+   * nearer flank point, which follows the hull when it moves.
+   */
+  private stepRepairers(): void {
+    if (!this.repairLive) return;
+    for (let r = 0; r < this.count; r++) {
+      const p = this.repairTarget[r];
+      if (p < 0) continue;
+      if (!this.repairerFit(r)) {
+        this.repairTarget[r] = -1;
+        continue;
+      }
+      if (!this.repairHull(r, p) || !this.repairDamaged(r, p)) {
+        // One `done` a hull, from the repairer that worked it last tick (`repairBy`, written in the last `stepUpkeep`): not from a
+        // stand-by, and not for a hull a workshop or the field regen finished while nobody was in place.
+        if (this.repairHull(r, p) && this.repairBy[p] === r) this.pendingEvents.push({ kind: 'repaired', tick: this.tickCount, entity: p, by: r, step: 'done' });
+        this.repairStop(r);
+        continue;
+      }
+      if (this.repairAdjacent(r, p)) {
+        this.moving[r] = 0;
+        this.fieldRef[r] = -1;
+        this.wpCount[r] = 0;
+        continue;
+      }
+      // A repairer stuck out of reach can never arrive (stepMovement moves no stuck unit): the job ends, as an unfit repairer's does.
+      if (this.mobilityKilled[r] !== 0) {
+        this.repairStop(r);
+        continue;
+      }
+      this.repairWalk(r, p);
+    }
+  }
+
+  /** GH-10 S2: repairer `r`'s job ends; it holds where it stands (D7: no automatic pick). */
+  private repairStop(r: number): void {
+    this.repairTarget[r] = -1;
+    this.moving[r] = 0;
+    this.fieldRef[r] = -1;
+    this.wpCount[r] = 0;
+  }
+
+  /**
+   * GH-10 S2 (D6): walk repairer `r` to hull `p`'s nearer flank point (`repairPoint`). GH-2939: with no point open to it the job ends
+   * (`repairStop`) rather than walking to a tile that cannot reach the hull and standing there for good.
+   */
+  private repairWalk(r: number, p: number): void {
+    if (!this.repairPoint(r, p, true)) this.repairStop(r);
+  }
+
+  /**
+   * GH-10 S2 (D6): repairer `r`'s point on hull `p`, walked to (`medicGoTo`) when `go`. The flanks first: the footprint's centre (the
+   * hull's position moved `sepCentre` along its facing) offset along the side normal by the hull's half-width, plus `r`'s own (0 on foot),
+   * plus REPAIR_FLANK_CLEAR. A flank whose tile `r` cannot stand on yields to the other. A VEHICLE repairer (a D9) is a separation body,
+   * so a flank another ground vehicle stands on would hold it short of reach for good: an open flank with no other vehicle on it beats an
+   * open one with one (`repairFlankTaken`). A foot repairer is a point and is never held off.
+   *
+   * GH-2939: with both flanks closed (a hull in a one-tile alley) the two ends of the footprint on its axis, at the same clearance past
+   * `sepHalfLen` (the capsule's tip), ranked the same way. Before, the nearer closed flank went to `medicGoTo`, whose snap to open ground
+   * can land on the far side of a wall (the scan takes the lowest row first): the repairer stood there out of reach with its order set,
+   * for good. Every point is within REPAIR_GAP of the footprint by construction, so a repairer that stands on one is in reach: no point
+   * is ever snapped. False, and no walk, when all four are closed. A pure read when `go` is false, but for the capsule scratch.
+   */
+  private repairPoint(r: number, p: number, go: boolean): boolean {
+    const tp = this.unitTypes[this.typeIdx[p]];
+    const tr = this.unitTypes[this.typeIdx[r]];
+    const c = fx.cos(this.facing[p]);
+    const s = fx.sin(this.facing[p]);
+    const cx = fx.add(this.posX[p], fx.mul(c, tp.sepCentre));
+    const cy = fx.add(this.posY[p], fx.mul(s, tp.sepCentre));
+    const own = tr.moveDomain === DOMAIN_VEHICLE ? tr.sepHalfWid : 0;
+    const off = tp.sepHalfWid + own + REPAIR_FLANK_CLEAR;
+    if (this.repairPick(r, p, fx.sub(cx, fx.mul(s, off)), fx.add(cy, fx.mul(c, off)), fx.add(cx, fx.mul(s, off)), fx.sub(cy, fx.mul(c, off)), own, go)) {
+      return true;
+    }
+    const end = tp.sepHalfLen + own + REPAIR_FLANK_CLEAR;
+    return this.repairPick(r, p, fx.add(cx, fx.mul(c, end)), fx.add(cy, fx.mul(s, end)), fx.sub(cx, fx.mul(c, end)), fx.sub(cy, fx.mul(s, end)), own, go);
+  }
+
+  /** GH-10 S2 (D6): of two points A and B on hull `p`, the one repairer `r` takes, walked to when `go`; false when neither tile is open to
+   *  it. Rank each: 2 open and free, 1 open (a vehicle on it, read only for a vehicle repairer), 0 closed. The higher rank wins; a tie goes
+   *  to the nearer, and an exact tie to A. */
+  private repairPick(r: number, p: number, ax: Fx, ay: Fx, bx: Fx, by: Fx, own: Fx, go: boolean): boolean {
+    const tr = this.unitTypes[this.typeIdx[r]];
+    const mask = this.maskFor(tr.moveDomain);
+    const aOpen = this.repairTileOpen(ax, ay, mask);
+    const bOpen = this.repairTileOpen(bx, by, mask);
+    if (!aOpen && !bOpen) return false;
+    if (!go) return true;
+    const dA = distSqFx(fx.sub(ax, this.posX[r]), fx.sub(ay, this.posY[r]));
+    const dB = distSqFx(fx.sub(bx, this.posX[r]), fx.sub(by, this.posY[r]));
+    const veh = tr.moveDomain === DOMAIN_VEHICLE;
+    const rankA = aOpen ? (veh && this.repairFlankTaken(r, p, ax, ay, own) ? 1 : 2) : 0;
+    const rankB = bOpen ? (veh && this.repairFlankTaken(r, p, bx, by, own) ? 1 : 2) : 0;
+    const takeB = rankA === rankB ? dB < dA : rankB > rankA;
+    if (takeB) this.medicGoTo(r, bx, by);
+    else this.medicGoTo(r, ax, ay);
+    return true;
+  }
+
+  /** GH-10 S2: would a body of radius `rad` at (x, y) overlap a living ground vehicle on the surface other than repairer `r` and hull `p`.
+   *  Read only for a vehicle repairer, and only while it walks. */
+  private repairFlankTaken(r: number, p: number, x: Fx, y: Fx, rad: Fx): boolean {
+    pointBody(x, y, rad, this.sepCap, 10);
+    for (let j = 0; j < this.count; j++) {
+      if (j === r || j === p || this.alive[j] === 0 || this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
+      const t = this.unitTypes[this.typeIdx[j]];
+      if (t.moveDomain !== DOMAIN_VEHICLE) continue;
+      const dx = this.posX[j] - x;
+      const dy = this.posY[j] - y;
+      if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) continue;
+      this.sepPlace(this.posX[j], this.posY[j], this.facing[j], t, 0);
+      const reach = rad + this.sepCap[4];
+      if (bodyGapSq(this.sepCap, 10, 0, this.sepOut) < fx.mul(reach, reach)) return true;
+    }
+    return false;
+  }
+
+  /** GH-10 S2: is the tile under (x, y) on the map and open on `mask`. */
+  private repairTileOpen(x: Fx, y: Fx, mask: Uint8Array): boolean {
+    const tx = x >> 16;
+    const ty = y >> 16;
+    return tx >= 0 && ty >= 0 && tx < this.width && ty < this.height && mask[ty * this.width + tx] === 0;
+  }
+
+  /** GH-10 S2: who works each hull this tick, at the top of `stepUpkeep` (after movement, so on the positions the clocks are judged on):
+   *  `repairBy` is the lowest-id repairer in place on it, -1 for none. Rates never add: one worker, one job's numbers. */
+  private assignRepairers(): void {
+    for (let i = 0; i < this.count; i++) this.repairBy[i] = -1;
+    for (let r = 0; r < this.count; r++) {
+      const p = this.repairTarget[r];
+      if (p >= 0 && this.repairBy[p] < 0 && this.repairInPlace(r, p)) this.repairBy[p] = r;
+    }
+  }
+
+  /** GH-10 S2 (D4, D5): does the job's hp rate run on hull `i` this tick -- a repairer in place, the hull still (a stuck hull counts as
+   *  still), and no repairer in place hit within REGEN_DELAY_TICKS. The hull's own delay is `stepUpkeep`'s regen gate, read around it. */
+  private repairHpRuns(i: number): boolean {
+    if (this.repairBy[i] < 0) return false;
+    if (this.moving[i] !== 0 && this.mobilityKilled[i] === 0) return false;
+    return !this.repairCrewHit(i, REGEN_DELAY_TICKS);
+  }
+
+  /**
+   * GH-10 S2: one tick of the job's component clock on hull `i`, from `stepUpkeep` after the crew's field fix. The step is read off the
+   * hull (stuck, then slowed, then the gun, then hp only), and a new step starts its clock at 0. STUCK counts on `fieldFixTicks` in
+   * `stepFieldFix` and HP has no clock, so only GEAR and GUN count here: one a tick while the hull is still and neither it nor any
+   * repairer in place was hit this tick (D5: a hit or a move zeroes the clock; a step already finished stays finished). At the worker's
+   * `componentTicks` the step is done and a `repaired` event says which.
+   */
+  private stepRepairJob(i: number): void {
+    const r = this.repairBy[i];
+    if (r < 0) {
+      this.repairStep[i] = REPAIR_STEP_NONE;
+      this.repairTicks[i] = 0;
+      return;
+    }
+    const step =
+      this.mobilityKilled[i] !== 0
+        ? REPAIR_STEP_STUCK
+        : this.mobilityDamaged[i] !== 0
+          ? REPAIR_STEP_GEAR
+          : this.firepowerKilled[i] !== 0
+            ? REPAIR_STEP_GUN
+            : REPAIR_STEP_HP;
+    if (step !== this.repairStep[i]) {
+      this.repairStep[i] = step;
+      this.repairTicks[i] = 0;
+    }
+    if (step !== REPAIR_STEP_GEAR && step !== REPAIR_STEP_GUN) return;
+    const job = this.unitTypes[this.typeIdx[r]].repair;
+    if (job === null) return;
+    if (this.moving[i] !== 0 || this.lastDamagedTick[i] === this.tickCount || this.repairCrewHit(i, 1)) {
+      this.repairTicks[i] = 0;
+      return;
+    }
+    if (++this.repairTicks[i] < job.componentTicks) return;
+    this.repairTicks[i] = 0;
+    if (step === REPAIR_STEP_GEAR) this.mobilityDamaged[i] = 0;
+    else this.firepowerKilled[i] = 0;
+    this.pendingEvents.push({ kind: 'repaired', tick: this.tickCount, entity: i, by: r, step: step === REPAIR_STEP_GEAR ? 'gear' : 'gun' });
+  }
+
+  /**
+   * GH-10 S2: the HUD's read of an ordered repair on hull `i` (design §3: one pure read, as `fieldFixRate` serves the countdown), or null
+   * while no repairer is in place on it. `step` is REPAIR_STEP_*; `ticks` the step's clock and `need` where it completes (STUCK: the
+   * crew's `fieldFixTicks` against FIELD_FIX_TICKS; GEAR and GUN: `repairTicks` against the worker's `componentTicks`; HP: both 0);
+   * `rate` how much the clock counts a tick (`fieldFixRate` for STUCK, 1 for GEAR and GUN, 0 while the hull moves; for HP, which has no
+   * clock, 1 while the job's hp rate runs and 0 while it is held, GH-2939); `by` the repairer. As of the last
+   * tick: `repairBy` is written in `stepUpkeep`. The app turns it into time left; it never re-derives the rule.
+   */
+  repairJobOf(i: number): { step: number; ticks: number; need: number; rate: number; by: number } | null {
+    if (!this.repairLive || i < 0 || i >= this.count || this.alive[i] === 0) return null;
+    const by = this.repairBy[i];
+    if (by < 0) return null;
+    const step = this.repairStep[i];
+    if (step === REPAIR_STEP_STUCK) return { step, ticks: this.fieldFixTicks[i], need: FIELD_FIX_TICKS, rate: this.fieldFixRate(i), by };
+    if (step === REPAIR_STEP_GEAR || step === REPAIR_STEP_GUN) {
+      const job = this.unitTypes[this.typeIdx[by]].repair;
+      // 0 while the hull moves: the clock is held at 0 (`stepRepairJob`), so the card can say why it waits without re-deriving the rule.
+      return { step, ticks: this.repairTicks[i], need: job === null ? 0 : job.componentTicks, rate: this.moving[i] !== 0 ? 0 : 1, by };
+    }
+    // GH-2939: HP has no clock, so `rate` says only whether the job's hp rate runs on the next tick (1) or is held (0): the hull's own
+    // regen delay (`stepUpkeep`'s gate) and `repairHpRuns` (still, and no crew hit within REGEN_DELAY_TICKS), the two halves of the rule
+    // `stepUpkeep` applies. `tickCount` is already the next tick's here, as it is in `stepUpkeep` then.
+    const runs = this.tickCount - this.lastDamagedTick[i] >= REGEN_DELAY_TICKS && this.repairHpRuns(i);
+    return { step, ticks: 0, need: 0, rate: runs ? 1 : 0, by };
+  }
+
   /**
    * #706 §3.4 items 2-3: one tick of a stuck hull's crew field fix. Called from
    * stepUpkeep for a living unit with `mobilityKilled === 1`. Only a ground hull
@@ -15548,7 +15988,9 @@ export class Sim {
   private stepFieldFix(i: number): void {
     const rate = this.fieldFixRate(i);
     if (rate === 0) return;
-    if (this.lastDamagedTick[i] === this.tickCount) {
+    // GH-10 S2 (D5): with an ordered repairer in place (rate 3), a hit on it this tick zeroes the clock as a hit on the hull does. At any
+    // other rate no repairer is in place, so there is nothing more to read.
+    if (this.lastDamagedTick[i] === this.tickCount || (rate === REPAIR_FIELD_FIX_RATE && this.repairCrewHit(i, 1))) {
       this.fieldFixTicks[i] = 0;
       return;
     }
@@ -15575,11 +16017,15 @@ export class Sim {
   /**
    * #706: how fast unit `i`'s crew field fix counts -- 0 when it cannot count
    * at all (dead, not stuck, an aircraft, carried, garrisoned or underground),
-   * 2 while a living same-side `repair` unit stands still on the surface
-   * within FIELD_FIX_ASSIST_RADIUS, else 1. It does NOT read this tick's hit
+   * REPAIR_FIELD_FIX_RATE (3) while a repairer ordered onto it is in place
+   * (GH-10 S2: still and adjacent, `repairInPlace`), else 2 while a living
+   * same-side `repair` unit stands still on the surface within
+   * FIELD_FIX_ASSIST_RADIUS, else 1. It does NOT read this tick's hit
    * (that reset is `stepFieldFix`'s). The one source of the rule: the sim's
-   * own field fix and the HUD's repair countdown both call it. A pure read,
-   * no allocation.
+   * own field fix and the HUD's repair countdown both call it. No allocation;
+   * a read but for the capsule scratch (`sepCap`, `sepOut`) that
+   * `repairInPlace` writes once the repair latch is on, which separation
+   * rewrites before every read of its own.
    */
   fieldFixRate(i: number): number {
     if (
@@ -15597,11 +16043,14 @@ export class Sim {
     const side = this.side[i];
     const px = this.posX[i];
     const py = this.posY[i];
+    let rate = 1;
     for (let j = 0; j < this.count; j++) {
+      if (j === i || this.alive[j] === 0 || this.side[j] !== side) continue;
+      // GH-10 S2 (§2.6): a repairer ordered onto this hull, in place (still and adjacent), beats the assist. No world reaches it before the
+      // first accepted `repair` order, so without one the scan returns exactly what it did.
+      if (this.repairLive && this.repairTarget[j] === i && this.repairInPlace(j, i)) return REPAIR_FIELD_FIX_RATE;
       if (
-        j === i ||
-        this.alive[j] === 0 ||
-        this.side[j] !== side ||
+        rate === 2 ||
         this.moving[j] !== 0 ||
         this.carriedBy[j] >= 0 ||
         this.garrisonedIn[j] >= 0 ||
@@ -15610,12 +16059,17 @@ export class Sim {
       ) {
         continue;
       }
-      if (distSqFx(fx.sub(this.posX[j], px), fx.sub(this.posY[j], py)) <= FIELD_FIX_ASSIST_RADIUS_SQ) return 2;
+      if (distSqFx(fx.sub(this.posX[j], px), fx.sub(this.posY[j], py)) <= FIELD_FIX_ASSIST_RADIUS_SQ) {
+        if (!this.repairLive) return 2;
+        rate = 2; // an ordered repairer later in the scan would still beat it
+      }
     }
-    return 1;
+    return rate;
   }
 
   private stepUpkeep(): void {
+    // GH-10 S2: who works each hull this tick, before the loop reads it (the regen branch and the job clock).
+    if (this.repairLive) this.assignRepairers();
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0) continue;
       // Suppression decays exponentially (GDD 5.5).
@@ -15686,8 +16140,17 @@ export class Sim {
       // cloud only ever shrinks, so the regen below skips it.
       if (this.tickCount - this.lastDamagedTick[i] >= REGEN_DELAY_TICKS && this.unitTypes[this.typeIdx[i]].swarm === null) {
         const type = this.unitTypes[this.typeIdx[i]];
-        const auraCap = this.auraHealCap[i];
-        const auraRate = this.auraHealRate[i];
+        let auraCap = this.auraHealCap[i];
+        let auraRate = this.auraHealRate[i];
+        // GH-10 S2 (D4): an ordered repair in place raises the rate and the ceiling as an aura does, each the larger, never a sum. Here,
+        // not in stepAuras: that pass runs only with field works and on its cadence, and a world with neither must still heal.
+        if (this.repairLive && this.repairHpRuns(i)) {
+          const job = this.unitTypes[this.typeIdx[this.repairBy[i]]].repair;
+          if (job !== null) {
+            if (job.hpCap > auraCap) auraCap = job.hpCap;
+            if (job.hpRate > auraRate) auraRate = job.hpRate;
+          }
+        }
         let cap = fx.mul(type.hp, auraCap > REGEN_CAP ? auraCap : REGEN_CAP);
         // GH-707: a team that has lost men heals only its standing men's shares.
         const up = this.figuresUp[i];
@@ -15705,6 +16168,8 @@ export class Sim {
           // #706: a workshop puts the running gear right too, slowed included.
           this.mobilityDamaged[i] = 0;
           this.fieldFixTicks[i] = 0;
+          // GH-10 S2: an ordered repair's clock needs no write here. `stepRepairJob`, below in this same pass, reads the step off the
+          // hull, finds it sound and zeroes the clock (a new step starts at 0); the job goes on with the hp to its ceiling.
           // GH-884: the same moment the components are mended, the interceptor stock refills fully.
           const rt = this.unitTypes[this.typeIdx[i]];
           if (rt.apsReserve >= 0) {
@@ -15722,6 +16187,8 @@ export class Sim {
       // tick restarts it, the aura's own "under fire" rule. At FIELD_FIX_TICKS
       // it steps down to SLOWED, never to sound; a lost gun stays lost.
       if (this.mobilityKilled[i] === 1) this.stepFieldFix(i);
+      // GH-10 S2: an ordered repair's component clock, after the field fix (which may have just made the hull slowed).
+      if (this.repairLive) this.stepRepairJob(i);
       // Weapon cooldowns.
       if (this.cooldown[i * 2] > 0) this.cooldown[i * 2]--;
       if (this.cooldown[i * 2 + 1] > 0) this.cooldown[i * 2 + 1]--;
@@ -16162,6 +16629,16 @@ export class Sim {
       h = hashArray(h, this.digSettle);
       h = hashArray(h, this.dugIn);
       h = hashArray(h, this.bornOfOfficer);
+    }
+    // GH-10 S2 (D13): the ordered-repair block, deferred like the formation block. `repairLive` is set by the first accepted `repair`
+    // order, never by registering a type with a `repair` block, so every world that never orders one hashes as before. Nothing (no
+    // marker, no length word) until then.
+    if (this.repairLive) {
+      h = hashWord(h, 0x52500010); // 'RP' GH-10
+      h = hashArray(h, this.repairTarget);
+      h = hashArray(h, this.repairBy);
+      h = hashArray(h, this.repairStep);
+      h = hashArray(h, this.repairTicks);
     }
     return h >>> 0;
   }

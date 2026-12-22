@@ -47,6 +47,7 @@ export const FORFEIT_MS = 60_000;
 export const COMMAND_KINDS = [
   'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend',
   'defuse', // GH-7 S3: appended, so no existing kind moves
+  'repair', // GH-10 S3
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
   'enterTunnel', 'vent',
@@ -267,6 +268,7 @@ export function cleanCommand(v: unknown): Command | null {
     case 'attack':
     case 'rescue':
     case 'tend': // GH-1946: the medic's tend order, the same shape as a rescue
+    case 'repair': // GH-10 S3: the ordered repair, the same shape: the repairers and the hull. Whether a room takes it is `validateCommand`'s.
       return ids === null || !isInt(c.target) ? null : { kind, ids, target: c.target };
     case 'reveal':
       return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;

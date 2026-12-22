@@ -67,6 +67,7 @@ import { GATE_WORLD_TICKS, gateWorld as simGateWorld } from '../../../packages/s
 import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../packages/sim/src/civ-fire-world.test-helper';
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../packages/sim/src/device-world.test-helper';
+import { REPAIR_WORLD_TICKS, repairWorld as simRepairWorld } from '../../../packages/sim/src/repair-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -443,6 +444,17 @@ export function deviceWorld(): SnapWorld {
   const w = simDeviceWorld();
   return simWorld(w.sim, w.drive);
 }
+
+/**
+ * The repair world (GH-10 S2): two engineers ordered onto a stuck, gun-out hull, a rifle team shooting at the worker, the slowed hull
+ * moved, the worker halted mid-step, and the job's three steps. The only world in which a `repair` order is accepted, and so the one in
+ * which `repairTarget`, `repairBy`, `repairStep`, `repairTicks` and `repairLive` move (no versus room accepts the order: it travels since S3,
+ * and every versus room drops it until a versus probe). The world is the sim package's own (`repair-world.test-helper.ts`, which `REPAIR_WORLD_PIN` also runs).
+ */
+export function repairWorld(): SnapWorld {
+  const w = simRepairWorld();
+  return simWorld(w.sim, w.drive);
+}
 /**
  * The forward-camp world (GH-277 follow-on): an engineer raises a production work beside the authored camp, it completes at
  * tick 136 and opens a second production line at the tail of side 0's lines, and both lines take builds (one refused: a tank
@@ -714,6 +726,21 @@ export function worldSpecs(): WorldSpec[] {
       if (it.dvAlive[0] !== 0 || it.dvAlive[1] !== 0 || it.dvAlive[2] !== 0) return 'the device world stopped setting off devices 0 and 1 and defusing device 2';
       if (a.sim.deviceContactLevel(0, 2) !== 2) return 'the device world stopped finding device 2 (GH-7 S2)';
       return null;
+    },
+  });
+  out.push({
+    id: `ordered repair (${REPAIR_WORLD_TICKS})`,
+    // Both engineers walking (40), the worker in place on the stuck hull (150), under fire (400), the crew clock running after the
+    // fire (1000), the hull moving (1420), the hand-over to the stand-by (1910), mid-GEAR after it (2000), mid-GUN (2400) and the job's
+    // end (2700, the gun at 2719 and the done at 2720 inside the horizon). The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 40, 150, 400, 1000, 1420, 1910, 2000, 2400, 2700], horizon: 150, tailFrom: 200, end: REPAIR_WORLD_TICKS },
+    build: repairWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { repairLive: boolean };
+      if (!it.repairLive) return 'the repair world stopped ordering a repair: repairLive is false at its end';
+      return a.sim.state.firepowerKilled.some((f, i) => i < a.sim.entityCount && f !== 0)
+        ? 'the repair world stopped finishing its job: a gun is still out at its end'
+        : null;
     },
   });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });
