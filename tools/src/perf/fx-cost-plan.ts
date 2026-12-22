@@ -128,12 +128,31 @@ export const BREAKDOWN_LAYERS: readonly (readonly [string, string])[] = [
  */
 export const GLINT_PROGRAM_EDIT: readonly [string, string] = ['#define RE_Direct RE_Direct_Glint', '#define RE_Direct RE_Direct_Physical'];
 
-/** `--glint-pairs`' arms, each against the baseline. `null` is the baseline against itself: the noise floor. */
-export const GLINT_ARMS = ['null', 'glint', 'glint-program'] as const;
+/**
+ * `--glint-pairs`' arms, each against the baseline. `null` is the baseline against itself: the noise floor.
+ * `glint-same` recompiles the glint materials with the SAME shader under a new cache key: what swapping a program
+ * costs by itself, which `glint-program` must be read against.
+ */
+export const GLINT_ARMS = ['null', 'glint', 'glint-program', 'glint-same'] as const;
 
-/** The paired differences of one arm: nearest-rank quartiles. */
-export function pairStats(diffs: readonly number[]): { readonly q1: number; readonly median: number; readonly q3: number; readonly n: number } {
-  return { q1: quantileOf(diffs, 0.25), median: medianOf(diffs), q3: quantileOf(diffs, 0.75), n: diffs.length };
+/** The paired differences of one arm: nearest-rank quartiles, and the mean with its 95% half-width. */
+export function pairStats(diffs: readonly number[]): { readonly q1: number; readonly median: number; readonly q3: number; readonly mean: number; readonly half: number; readonly n: number } {
+  const n = diffs.length;
+  const mean = diffs.reduce((a, b) => a + b, 0) / n;
+  const variance = diffs.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, n - 1);
+  return { q1: quantileOf(diffs, 0.25), median: medianOf(diffs), q3: quantileOf(diffs, 0.75), mean, half: 1.96 * Math.sqrt(variance / n), n };
+}
+
+/** The sun-glint design's estimate for the lobe (section 6), ms a frame. */
+export const GLINT_ESTIMATE_MS = 0.05;
+
+/** The rule, fixed before a run: a call needs the whole 95% interval on one side of the estimate, and every control
+ *  arm's interval to include 0. Anything else is "not resolved", never a number read off a median. */
+export function glintVerdict(cost: { readonly mean: number; readonly half: number }, controls: readonly { readonly mean: number; readonly half: number }[]): string {
+  if (controls.some((c) => Math.abs(c.mean) > c.half)) return 'not resolved: a control arm reads nonzero';
+  if (cost.mean + cost.half < GLINT_ESTIMATE_MS) return `under ${GLINT_ESTIMATE_MS} ms`;
+  if (cost.mean - cost.half > GLINT_ESTIMATE_MS) return `over ${GLINT_ESTIMATE_MS} ms`;
+  return `not resolved against ${GLINT_ESTIMATE_MS} ms`;
 }
 
 // ---------------------------------------------------------------------------

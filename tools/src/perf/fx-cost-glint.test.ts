@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEBUG_LAYERS } from '../../../packages/render/src/three/debug-layers';
 import { patchSunGlint } from '../../../packages/render/src/three/units/sun-glint';
-import { BREAKDOWN_LAYERS, GLINT_ARMS, GLINT_PROGRAM_EDIT, pairStats, parseCostArgs } from './fx-cost-plan';
+import { BREAKDOWN_LAYERS, GLINT_ARMS, GLINT_ESTIMATE_MS, GLINT_PROGRAM_EDIT, glintVerdict, pairStats, parseCostArgs } from './fx-cost-plan';
 
 describe('GH-2954: the single-map breakdown hides the glint layer', () => {
   it('times exactly these layers, each hiding the layer it is named for', () => {
@@ -40,8 +40,8 @@ describe('GH-2954: the lobe compiled out, which hiding the layer does not do', (
     expect(out).not.toContain('#define RE_Direct RE_Direct_Glint');
   });
 
-  it('times a null arm beside the two glint arms', () => {
-    expect(GLINT_ARMS).toEqual(['null', 'glint', 'glint-program']);
+  it('times a null arm and a same-shader recompile beside the two glint arms', () => {
+    expect(GLINT_ARMS).toEqual(['null', 'glint', 'glint-program', 'glint-same']);
   });
 });
 
@@ -62,7 +62,31 @@ describe('GH-2954: --glint-pairs', () => {
     }
   });
 
-  it('summarises the paired differences as median and quartiles', () => {
-    expect(pairStats([5, 1, 4, 2, 3, 8, 7, 6])).toEqual({ q1: 3, median: 5, q3: 7, n: 8 });
+  it('summarises the paired differences as median, quartiles, mean and its 95% half-width', () => {
+    const s = pairStats([5, 1, 4, 2, 3, 8, 7, 6]);
+    expect([s.q1, s.median, s.q3, s.n, s.mean]).toEqual([3, 5, 7, 8, 4.5]);
+    // 1.96 * sqrt(6) / sqrt(8): the sample variance of 1..8 is 6.
+    expect(s.half).toBeCloseTo(1.697, 3);
+  });
+});
+
+describe('GH-2954: the verdict against the design estimate, written before the run', () => {
+  const arm = (mean: number, half: number) => ({ mean, half });
+  const quiet = [arm(0.005, 0.01), arm(-0.004, 0.01)];
+
+  it('holds the design estimate', () => {
+    expect(GLINT_ESTIMATE_MS).toBe(0.05);
+  });
+
+  it('calls under or over only when the whole interval clears the estimate', () => {
+    expect(glintVerdict(arm(0.02, 0.01), quiet)).toBe('under 0.05 ms');
+    expect(glintVerdict(arm(0.09, 0.02), quiet)).toBe('over 0.05 ms');
+    expect(glintVerdict(arm(0.06, 0.02), quiet)).toBe('not resolved against 0.05 ms');
+    expect(glintVerdict(arm(0.04, 0.02), quiet)).toBe('not resolved against 0.05 ms');
+  });
+
+  it('calls nothing when a control arm reads a cost of its own', () => {
+    expect(glintVerdict(arm(0.09, 0.02), [arm(0.005, 0.01), arm(0.03, 0.01)])).toBe('not resolved: a control arm reads nonzero');
+    expect(glintVerdict(arm(0.09, 0.02), [arm(-0.03, 0.01)])).toBe('not resolved: a control arm reads nonzero');
   });
 });
