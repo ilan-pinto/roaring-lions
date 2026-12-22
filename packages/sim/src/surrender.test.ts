@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { Sim, TICKS_PER_SECOND, type SimEvent, type UnitTypeJson } from './sim';
-import { encodeSim, restoreSim } from './snapshot';
+import { encodeSim, internals, restoreSim } from './snapshot';
 import { IDENTIFIED_AT, PRISONER_PROCESS_TICKS, SURRENDER_QUIET_TICKS, UNPIN_AT } from './tuning';
 
 // GH-18 B1 (GH-2813): surrender and prisoners, the engine (design GH-2794 §2, §3, §9 T1-T11). Every world here calls
@@ -526,5 +526,70 @@ describe('surrender B2: the ground-truth readers a prisoner fooled (GH-18 B2, th
     for (let t = 0; t < 5 * S; t++) step(w.sim, [w.enemy]);
     expect(w.sim.isPrisoner(w.enemy) && w.sim.state.alive[w.enemy] === 1).toBe(true);
     expect(w.sim.state.posX[sweeper]).toBe(x);
+  });
+});
+
+// A campaign save carries these seven rows, and the tools census (`tools/src/net/snapshot-witness.ts`) exempts them by the
+// name of this test, because no witness world there turns surrender on. So this one is cut MID-surrender, with every row off
+// the value a freshly built world holds, and each row has its own failure: put back the fresh value, as a restore that
+// dropped the row would leave it, and the hash must differ.
+describe('T12: a save taken mid-surrender carries every surrender row (GH-18)', () => {
+  // Written out, not read from the schema.
+  const ROWS = ['prisoner', 'rearSent', 'prisonerBy', 'prisonerGuard', 'lastHostileTick', 'surrenderExempt', 'surrenderLive'] as const;
+
+  /** What a save is restored onto: the same table and the same units, never ticked, with surrender OFF. */
+  function fresh(): { sim: Sim; first: number; second: number; spared: number } {
+    const w = world(false);
+    const captor = w.sim.spawn(w.types[CAPTOR.id], 0, fx.from(13.5), Y);
+    const second = w.sim.spawn(w.types[CELL.id], 1, fx.from(16.5), fx.from(9.5));
+    const spared = w.sim.spawn(w.types[CELL.id], 1, fx.from(30.5), Y);
+    expect(captor).toBe(1);
+    return { sim: w.sim, first: w.enemy, second, spared };
+  }
+
+  /** The first man sent to the rear, the second a prisoner part-way through being processed, a third exempt. */
+  function midSurrender(): ReturnType<typeof fresh> {
+    const w = fresh();
+    w.sim.enableSurrender();
+    w.sim.exemptFromSurrender(w.spared);
+    rout(w.sim, w.first);
+    w.sim.queueCommand({ kind: 'move', ids: [1], x: fx.from(15.0), y: Y });
+    for (let t = 0; t < 40 * S && !w.sim.wasSentToRear(w.first); t++) step(w.sim, [w.first]);
+    expect(w.sim.wasSentToRear(w.first)).toBe(true);
+    rout(w.sim, w.second);
+    for (let t = 0; t < 20 * S && !w.sim.isPrisoner(w.second); t++) step(w.sim, [w.second]);
+    expect(w.sim.isPrisoner(w.second)).toBe(true);
+    for (let t = 0; t < 40; t++) step(w.sim, [w.second]);
+    return w;
+  }
+  const valueOf = (sim: Sim, row: string): unknown => {
+    const v = internals(sim)[row];
+    return ArrayBuffer.isView(v) ? Array.from(v as unknown as ArrayLike<number>) : v;
+  };
+
+  it('restores to the same hash, and plays on to the same hash through the send-to-rear', () => {
+    const a = midSurrender();
+    const b = fresh();
+    for (const row of ROWS) expect(valueOf(b.sim, row), `${row} is off its fresh value at the cut`).not.toEqual(valueOf(a.sim, row));
+    restoreSim(b.sim, encodeSim(a.sim));
+    expect(b.sim.hash()).toBe(a.sim.hash());
+    for (const row of ROWS) expect(valueOf(b.sim, row), row).toEqual(valueOf(a.sim, row));
+    for (let t = 0; t < PRISONER_PROCESS_TICKS + 20; t++) {
+      step(a.sim, [a.second]);
+      step(b.sim, [b.second]);
+      expect(b.sim.hash(), `tick ${a.sim.tickCount}`).toBe(a.sim.hash());
+    }
+    expect(a.sim.wasSentToRear(a.second)).toBe(true);
+  });
+
+  it.each(ROWS)('a restore that dropped %s would not hash the same', (row) => {
+    const a = midSurrender();
+    const b = fresh();
+    const kept = valueOf(b.sim, row);
+    restoreSim(b.sim, encodeSim(a.sim));
+    const self = internals(b.sim);
+    if (Array.isArray(kept)) (self[row] as Int32Array).set(kept as number[]);
+    else self[row] = kept;
+    expect(b.sim.hash()).not.toBe(a.sim.hash());
   });
 });
