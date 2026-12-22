@@ -225,7 +225,7 @@ credits, about half a day [E]:
 If the proof fails twice, that is the **two-failure stop**. The work goes back to the lead with a sheet, and no
 Meshy spend follows without a new ruling.
 
-**Result, 22 Dec (step 1 run; 0 credits; nothing written to `art/`, `assets/` or `data/`): STOPPED, back to the lead.**
+**Result, 22 Dec (step 1 run; 0 credits; nothing written to `art/`, `assets/` or `data/`): stopped, and sent back to the lead, who ruled (below).**
 
 - Attempt 1, f1 → f0 in `inf_squad.blend`: **FAIL**, 98.288 % within 2 mm. It counted 1,062 f1 vertices that sit on no
   face.
@@ -238,6 +238,22 @@ Meshy spend follows without a new ruling.
 - So the skeleton, head and boots reproduce from a saved `.blend`; the hands, weapon and torso area do not meet the
   bar. The script is `tools/units/from_blend_proof.py`. Pictures (f0 or the target in grey, the rebuild in green,
   misses in red) went to the lead through the manager.
+
+**The lead's ruling, 22 Dec (owner comment on GH-2955, 14:17Z):** build `at_team` from the saved Blender men,
+accepting the measured 98.887 % rebuild (joints within 0.05 mm). The hands and the weapon are refitted in the build.
+0 Meshy credits. Pictures go to the lead before the merge. The earlier approved numbers stand (tripod fire, 1.80 /
+1.76 m, the spare missiles on the gunner).
+
+**So the misses get their own check in the build, not a waiver.** The proof's misses were the hands, the weapon and
+the chest rig around them. The build must therefore prove, on the shipped bytes, with a falsified gate:
+- each firing fist sits **0.0 mm** off its object station (the CLU grips, the tripod, the carry handle) in every clip
+  (§7, the per-man hold station);
+- no part of the Spike, the CLU or the tripod lies inside either man's hand or forearm, and no part of either man's
+  carbine lies inside his own torso: zero interpenetrating vertices, measured as in the G4 weapon-inside check;
+- the chest-rig and forearm surface near the refitted hands has no torn seam: every hand-to-forearm seam vertex is
+  welded within 0.1 mm.
+
+These checks stand in for the 1.1 % the rebuild missed; the 99 % surface bar is not re-run on the final figure.
 
 ### 3.2 The routes
 
