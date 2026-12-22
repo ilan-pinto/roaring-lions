@@ -601,7 +601,7 @@ describe('buried_charge: the roadside device\'s class (GH-2887), by cube-root sc
   // never read back from the row. 1.7 kg is the charge the issue names; one tile is 3 m.
   const W = 1.7;
   const w = Math.cbrt(W); // 1.1935
-  const row = (): MunitionClassRow => munitionRow('buried_charge');
+  const row = (): ReturnType<typeof munitionRow> => munitionRow('buried_charge');
   const DEVICE_SPLASH = JSON.parse(readFileSync(new URL('../../../../data/devices.json', import.meta.url), 'utf8')).types.roadside_charge.splash_tiles as number;
 
   it('draws the sim\'s own reach as the inner ring (rule 1): 1.6 tiles is the 10 psi line, 4.0 w = 4.77 m, within 2%', () => {
