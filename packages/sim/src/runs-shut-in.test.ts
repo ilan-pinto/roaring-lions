@@ -253,13 +253,11 @@ describe('judged by what each unit can cross, and only the asking side\'s units'
     expect(w.sim.placementReason(w.wall, 10, 9, 0, 0, 1)).toBe(null);
   });
 
-  it('a hull closed in somewhere else does not count, even when the flood stamp runs out between two pieces', () => {
+  it('a hull closed in somewhere else does not count', () => {
     const w = world();
     alley(w);
     for (const [x, y] of [[2, 4], [1, 5], [3, 5], [2, 6]]) w.sim.setBlocked(x, y, true);
     w.sim.spawn(w.dozer, 0, at(2.5), at(5.5));
-    expect(w.sim.placementReason(w.wall, 10, 9, 0, 0, 1)).toBe(null);
-    (w.sim as unknown as { sealGen: number }).sealGen = 0x7ffffffe; // one stamp left, and the line has two pieces beside it
     expect(w.sim.placementReason(w.wall, 10, 9, 0, 0, 1)).toBe(null);
   });
 
@@ -293,7 +291,6 @@ describe('asked again as each tile stakes', () => {
     expect(ev.find((e) => e.kind === 'runEnded')).toMatchObject({ reason: 'sealed', cursor: 2, len: 3, unstaked: 1 });
     expect(w.sim.structureAt(11, 9)).toBeGreaterThanOrEqual(0);
     expect(w.sim.structureAt(12, 9)).toBe(-1);
-    expect((internals(w.sim) as unknown as { sealBar: Uint8Array }).sealBar.some((v) => v !== 0)).toBe(false); // the scratch is clean
     w.sim.queueCommand({ kind: 'move', ids: [w.d], x: at(11.5), y: at(16.5) });
     steps(w.sim, 600);
     expect(xy(w.sim, w.d)).toEqual([11, 16]);
@@ -364,7 +361,6 @@ describe('asked again as each tile stakes', () => {
     return steps(w.sim, 900);
   };
   const ended = (ev: SimEvent[]): SimEvent | undefined => ev.find((x) => x.kind === 'runEnded');
-  const noBar = (w: World): boolean => (internals(w.sim) as unknown as { sealBar: Uint8Array }).sealBar.every((v) => v === 0);
 
   it('houses along the outer side of a line\'s first tiles: it is laid to the end, by a man and by a D9', () => {
     for (const who of ['eng', 'dozer'] as const) {
@@ -376,7 +372,6 @@ describe('asked again as each tile stakes', () => {
       const e = w.sim.spawn(w[who], 0, at(12.5), at(14.5));
       expect(ended(lay(w, e, 0, 10, 9, 4)), who).toMatchObject({ reason: 'complete', cursor: 4 });
       expect(xy(w.sim, e)[1], who).toBeGreaterThan(9);
-      expect(noBar(w), who).toBe(true); // nothing left behind to bend the next flood
     }
   });
 
@@ -388,7 +383,6 @@ describe('asked again as each tile stakes', () => {
       const e = w.sim.spawn(w.eng, 0, at(10.5), at(14.5));
       expect(ended(lay(w, e, dir, 10, y, 3)), `dir ${dir}`).toMatchObject(end);
       expect(xy(w.sim, e)[1], `dir ${dir}`).toBeGreaterThan(9);
-      expect(noBar(w), `dir ${dir}`).toBe(true);
     }
   });
 
@@ -459,30 +453,90 @@ describe('asked again as each tile stakes', () => {
     expect(w.sim.structureAt(10, 8)).toBeGreaterThanOrEqual(0); // two tiles up, the third out of everybody's reach
   });
 
-  it('a line whose builder is still on his way when another closes it ends, and he stops; one already at work is left alone', () => {
-    const go = (len: number): { w: World; a: number; ev: SimEvent[]; moved: boolean } => {
+  it('a line whose builder is still on his way when another of his side closes it ends, and he stops; an enemy\'s stake tells nothing', () => {
+    // A wall with one gap at (10, 9): `a` is south of it. His line is north, past the gap, or south beside him.
+    const go = (closer: 0 | 1, lineY: number, who: 'eng' | 'dozer' = 'eng'): { a: number; ev: SimEvent[]; moving: Uint8Array; moved: number } => {
       const w = world();
-      for (let x = 0; x < W; x++) if (x !== 10) w.sim.setBlocked(x, 9, true); // a wall with one gap
-      const a = w.sim.spawn(w.eng, 0, at(2.5), at(len === 1 ? 18.5 : 5.5)); // south of it, or at work north of it
-      const b = w.sim.spawn(w.eng, 1, at(10.5), at(11.5));
-      w.sim.queueCommand({ kind: 'construct', ids: [a], structType: w.wall, x: 2, y: 4, dir: 0, len: 1 });
-      steps(w.sim, len === 1 ? 1 : 12);
+      for (let x = 0; x < W; x++) if (x !== 10) w.sim.setBlocked(x, 9, true);
+      const a = w.sim.spawn(w[who], 0, at(2.5), at(18.5));
+      const b = w.sim.spawn(w.eng, closer, at(10.5), at(13.5));
+      const moving = (internals(w.sim) as unknown as { moving: Uint8Array }).moving;
+      w.sim.queueCommand({ kind: 'construct', ids: [a], structType: w.wall, x: 2, y: lineY, dir: 0, len: 1 });
+      steps(w.sim, 12);
       w.sim.queueCommand({ kind: 'construct', ids: [b], structType: w.wall, x: 10, y: 9, dir: 0, len: 1 });
-      const m = internals(w.sim) as unknown as { moving: Uint8Array };
       const ev: SimEvent[] = [];
-      let moved = false;
-      for (let i = 0; i < 60; i++) {
+      let moved = 0;
+      for (let i = 0; i < 24; i++) {
         ev.push(...w.sim.tick());
-        if (m.moving[a] === 1) moved = true;
+        moved += moving[a];
       }
-      return { w, a, ev, moved };
+      expect(ev.some((v) => v.kind === 'constructStaked'), 'the gap is staked').toBe(true);
+      return { a, ev, moving, moved };
     };
-    const cut = go(1);
-    expect(ended(cut.ev)).toMatchObject({ reason: 'sealed', unstaked: 1, structure: -1 });
-    expect((internals(cut.w.sim) as unknown as { moving: Uint8Array }).moving[cut.a]).toBe(0);
-    const near = go(2);
-    expect(near.ev.some((v) => v.kind === 'constructStaked')).toBe(true);
-    expect(near.moved).toBe(false);
+    for (const who of ['eng', 'dozer'] as const) {
+      const cut = go(0, 4, who);
+      expect(ended(cut.ev), who).toMatchObject({ reason: 'sealed', unstaked: 1, structure: -1 });
+      expect(cut.moving[cut.a], who).toBe(0);
+    }
+    const enemy = go(1, 4);
+    expect(ended(enemy.ev)).toBeUndefined();
+    expect(enemy.moving[enemy.a]).toBe(1);
+    expect(go(0, 17).moved).toBe(0); // at work beside it: left alone
+  });
+
+  it('a carried builder holds the line open, and a stake elsewhere leaves alone a 2x2 and an enemy line whose builders have stopped short', () => {
+    const w = world();
+    anchored(w);
+    const a = w.sim.spawn(w.eng, 0, at(5.5), at(5.5));
+    const c = w.sim.spawn(w.eng, 0, at(15.5), at(6.5));
+    const b = w.sim.spawn(w.eng, 0, at(5.5), at(15.5));
+    for (let x = 13; x <= 17; x++) for (let y = 4; y <= 8; y++) if (x === 13 || x === 17 || y === 4 || y === 8) w.sim.setBlocked(x, y, true);
+    const d = w.sim.spawn(w.eng, 1, at(18.5), at(18.5));
+    const p = internals(w.sim) as unknown as { carriedBy: Int32Array; siteAlive: Uint8Array; moving: Uint8Array };
+    w.sim.queueCommand({ kind: 'construct', ids: [a], structType: w.wall, x: 5, y: 1, dir: 0, len: 3 });
+    w.sim.queueCommand({ kind: 'construct', ids: [c], structType: w.medic, x: 1, y: 8 });
+    w.sim.queueCommand({ kind: 'construct', ids: [d], structType: w.wall, x: 18, y: 1, dir: 0, len: 1 });
+    w.sim.tick();
+    p.carriedBy[a] = b;
+    for (const i of [a, c, d]) p.moving[i] = 0;
+    w.sim.queueCommand({ kind: 'construct', ids: [b], structType: w.wall, x: 5, y: 16, dir: 0, len: 1 });
+    const ev = steps(w.sim, 100);
+    expect(ev.filter((v) => v.kind === 'runEnded').length).toBe(1); // b's own
+    expect([p.siteAlive[0], p.siteAlive[1], p.siteAlive[2]]).toEqual([1, 1, 1]);
+    expect([p.moving[a], p.moving[c], p.moving[d]]).toEqual([0, 0, 0]); // none of them sent
+  });
+
+  it('reads nothing left in the seal\'s scratch, which a snapshot does not carry: every answer and the line come out the same', () => {
+    const go = (dirty: number | null): unknown[] => {
+      const w = world();
+      alley(w);
+      anchored(w);
+      w.sim.spawn(w.dozer, 0, at(10.5), at(5.5));
+      const e = w.sim.spawn(w.eng, 0, at(5.5), at(14.5));
+      const p = internals(w.sim) as unknown as { sealStamp: Int32Array; sealBar: Uint8Array; sealGen: number };
+      const soil = (): void => {
+        if (dirty === null) return;
+        p.sealStamp.fill(dirty);
+        p.sealBar.fill(dirty);
+      };
+      const ask = <T,>(f: () => T): T => {
+        soil();
+        return f();
+      };
+      const out: unknown[] = [
+        ask(() => w.sim.placementReason(w.wall, 10, 9, 0, 0, 1)), // shuts the hull in
+        ask(() => w.sim.placementReason(w.wall, 3, 14, 0, 0, 3)),
+        ask(() => w.sim.placementReason(w.medic, 14, 14, 0)),
+        ask(() => w.sim.sealCutPairs(w.wall, 0, 15, 0, 12)),
+      ];
+      w.sim.queueCommand({ kind: 'construct', ids: [e], structType: w.wall, x: 5, y: 12, dir: 0, len: 3 });
+      for (let t = 0; t < 200; t++) out.push(...ask(() => w.sim.tick()));
+      return [...out, xy(w.sim, e), w.sim.hash()];
+    };
+    const clean = go(null);
+    expect(clean.slice(0, 3)).toEqual(['seals_passage', null, null]);
+    // The stamps a question starts from (0), then uses first (1), a later one, and one past any it could reach.
+    for (const dirty of [1, 2, 90, 0x7fffffff, -1]) expect(go(dirty), String(dirty)).toEqual(clean);
   });
 
   it('a second line that cuts the first one\'s builder off ends the first, and takes down a tile he had begun', () => {

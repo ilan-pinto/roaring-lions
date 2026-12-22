@@ -3467,9 +3467,12 @@ advances a tile: median 1.24 to 1.29 -> 1.36 to 1.58 ms with 10 anchors, 0.72 to
 50 ms tick, about twice in a tile's build time. A refused drag asks prefix by prefix (`planRun`), so its hover pays up to 12 of
 these.
 
-Where each builder goes next is asked per builder, so a tile's completion grows with them: on an open 96x96 with 10 anchors at
-load 11 to 33, a 12-tile wall, six runs, median 0.30 to 0.47 -> 0.51 to 0.60 ms with one builder, 0.60 to 0.69 -> 1.54 to
-1.67 ms with six (worst single tick 1.92 ms), once per tile laid.
+Where each builder goes next is asked per builder as a tile is finished: on an open 96x96 with 10 anchors at load 23, a 12-tile
+wall, two runs, median 0.38 to 0.48 -> 0.63 to 0.67 ms with one builder, 0.72 to 0.73 -> 1.78 to 1.79 ms with six (worst single
+tick 2.07 ms), once per tile laid. When a tile stakes the builders are asked once a tick, one flood for all on the same ground,
+so the ceiling (`MAX_SITES` 8 lines, all in step) does not grow with stakes times builders: stake and finish ticks, median 10.7
+-> 10.6 ms with 6 builders a line and 10.5 -> 9.9 ms with 12, worst 17.3 -> 14.2 and 16.0 -> 23.3 ms. An earlier cut asked at
+every stake and read 43 and 71 ms there at a lower load.
 
 ## The foot cost's repair (GH-73 B5, 21 Dec 2026)
 

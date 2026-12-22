@@ -1345,11 +1345,17 @@ slice. No shipped type is a run and no mission lists one (B3), so no shipped wor
   line does not shut off, and never one the line has still to lay unless there is no other. A unit standing on the cursor tile
   is put out by the same rule, so a hull on the mouth of a lane goes out into the open and not along the line. `runSpot` sends
   him there only if he can walk there; else to the nearest tile in build range (2 tiles, so also across a one-tile wall) that he
-  can. `sendRunBuilders` asks as each tile is finished, and of EVERY run as any run's tile stakes, since that closes ground: when
-  no builder can go on, the run ends `sealed` with the rest refunded and a cursor tile already begun taken down, as on a cancel.
-  A broken or carried builder holds the run open. Before that the nearest tile was taken as the crow flies: he could wall himself
+  can. The run's own builders are sent as each tile is finished; and once at the end of a tick in which a side staked a run tile,
+  since that closes ground, `resendRunBuilders` asks every run builder OF THAT SIDE who is out of range or whose way is cut
+  (never the other side's: a line ending would tell of a work nobody has seen). When no builder can go on, `endStuckRun` ends
+  the run `sealed` with the rest refunded and a cursor tile already begun taken down, as on a cancel. It runs after the site
+  loop, so a tile shot down that tick has already ended its run `wrecked`. A broken or carried builder holds the run open. Before that the nearest tile was taken as the crow flies: he could wall himself
   in, or walk for ever to a place his line had just closed off. Known: a hull that stops against another out of build range (the
   GH-421 contact stop) is not sent on until a stake or a finished tile asks again, so a lone one waits for the player.
+  With no majority piece (three or more parts, each under half) every part is shut, so a unit on the line may still end in a small one.
+- **Every seal question starts with `clearSeal` (GH-2957).** `sealBar` and `sealStamp` are scratch rows: a snapshot does not carry
+  them, so a check may read nothing an earlier one left, and stamps count from 1 in each. The witness's `runs` and `wire` worlds
+  fill both with garbage after a restore; they went red in 28 forks when a flood trusted what it found.
 - **A wall over a vehicle's body does not hold it.** `stepMovement` reads only the tile under a unit's centre. The first theory of
   GH-2957 was the opposite; about 20,000 cases did not show it, and a test pins it. Do not add a body check to placement: a D9 is
   1.46 tiles wide and always overlaps the tile it is building.
