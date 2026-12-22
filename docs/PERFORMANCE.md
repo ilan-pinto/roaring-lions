@@ -229,8 +229,12 @@ Not 300-unit figures, kept here because they are quoted beside them: GH-829's 19
 | C6c | amortised 0.07-0.15 ms a tick on the mean (quiet pass 0.09-0.10), 0.06-0.12 on the median; presence test 38-45 us a tick (4 zones x 300 units); a recheck 0.53-0.94 ms median steady and 1.1-2.4 ms interdicted, ~80% of it `FlowField.compute` (2-3 computes, ~0.2-0.3 ms each); a flapping holder ~0.7 ms a tick on the median when quiet (1.2-1.4 loaded); `control` worst tick 19.6 ms (`node --trace-gc`: longest scavenge 3.76 ms) | `MissionRuntime.stepIncome`, Task 10's reading, before Task 11 | 300 living | `deir_amun_2`, the older staging (no `roadMask` line, the old `held4-interdict`) | CPU only; machine **unknown** (not stated for Task 10); load 11-44 | n/a | three passes, 5 runs of 2,000 ticks | date not recorded (before Task 11, 2026-10-15); harness `752e78d0` | `income-cost.ts`; "Held-ground income", "Task 10's reading" | history: superseded by C6 |
 | C7 | 4.5 ms | sim tick | 324 | **unknown** | **unknown** | n/a | **unknown** | 2026-11-15 | the readiness audit of 15 Nov (the page GH-1411 links); tool, machine, statistic and commit not recorded in the repository | not re-read: its conditions are unknown; C8 is a reading with them |
 | C8 | **avg 4.35 / 3.93, p95 5.09 / 4.66, max 5.32 / 4.67 ms** (two fresh processes) | as C1 | 300 / 295 | as C1 | CPU only, node v22.23.4, `Intel(R) Xeon(R) Processor @ 2.30GHz`, 4 cores (a cloud container, not the M3 Pro: **not comparable with C1 to C7**); load (1 / 5 / 15 min) 2.97 / 4.69 / 2.59 before and after run 1, 2.89 / 4.65 / 2.59 before and after run 2 | n/a | 40 timed after 5 warm-up, checkpoints 150, 300, 600 | 2026-11-17, origin/main `1e6d60b3` plus this change (tools only; `packages/sim` unchanged) | `pnpm --filter @lions/tools exec tsx src/perf/sim-scaling.ts --checkpoints=150,300,600 --ticks=40 --warmup=5`, which now prints its conditions block first (GH-1411) | measured here |
+| C9 | base avg 2.82 / 2.21, p95 5.22 / 3.02 ms; with one Ronen 2.31 / 2.21, p95 3.35 / 3.09 ms (runs 1 and 3 base, 2 and 4 officers; run 1 the coldest) | as C1, without and with `--officers` (GH-298 S4: one staged `officer_armour` at the friendly anchor, so `officerLive` is on and 55 vehicles are flagged for fire distribution) | 300 / 300 | as C1 | CPU only, Node v25.9.0, Apple M3 Pro (12 cores, 36 GB), macOS 27.3, on AC power (RL Old Mac); **not quiet: load (1 min) 9.3-11.8**, Spotlight, another session's git and other apps busy, so absolute ms are noisy | n/a | 200 timed after 20 warm-up, checkpoints 300 and 600, four fresh processes alternating base / officers / base / officers | 2026-12-21, `27280d0fb` (clean) | `pnpm --filter @lions/tools exec tsx src/perf/sim-scaling.ts --checkpoints=300,600 --ticks=200 --warmup=20 --select-target` (and `--officers`); the paragraph under C8's | measured here; runs 3 and 4 are the like-for-like pair |
+| C9a | `fillFirstEngager` 0.0007-0.0011 ms a tick: 0.02-0.04% of the tick, 0.03-0.08% of `stepCombat` | GH-298 S4's O(n) pass at the head of `stepCombat` alone (`--officers`' table), with 55 flagged; the `taken` read inside `selectTarget` is in C9's `selectTarget` column | 300 / 300 and 600 / 518 | as C9 | as C9 | n/a | as C9 | as C9 | as C9 | measured here |
 
 C8's other checkpoints, run 1 / run 2: 150 / 150 living, avg 1.95 / 2.05, p95 4.99 / 5.76 ms; 600 / 539 living, avg 11.14 / 10.91, p95 12.74 / 12.45 ms. At 300 units the tick uses **8-9% of its 50 ms budget on the average and 9-10% at p95** on this container; detection's pair scan (1.91-2.16 ms) and `stepCombat` (1.32-1.41 ms) are about 80% of it.
+
+C9's selectTarget and 600 checkpoint (GH-2836, officers S4), run by run in the order base, officers, base, officers: `stepCombat` 1.421 / 1.167 / 1.147 / 1.116 ms and `selectTarget` 1.358 / 1.125 / 1.106 / 1.079 ms at 300 (223 / 220 / 223 / 220 calls a tick, 48-50% of the tick); at 600 the tick reads 5.82 / 5.29 / 5.21 / 5.21 ms avg (p95 7.80 / 6.64 / 6.47 / 6.39), `stepCombat` 3.549 / 3.255 / 3.221 / 3.194 and `selectTarget` 3.460 / 3.187 / 3.152 / 3.128 ms (388 calls, about 60% of the tick). **The 600 rows are not like for like**: the officers arm has 518 living units against the base arm's 509 (the extra Ronen changes the fight before the checkpoint). Read with that and the load: **the fire-distribution fill costs about a microsecond a tick (C9a), and no officers-minus-base difference in the tick, `stepCombat` or `selectTarget` stands out above run-to-run noise** (runs 3 and 4 at 300: tick 2.21 against 2.21 ms, `selectTarget` 1.106 against 1.079). The design's estimate was under 1% of `stepCombat` (spec 2026-09-30 §2.3); C9a reads under 0.1%.
 
 ### Why the figures disagree
 
@@ -247,7 +251,7 @@ C8's other checkpoints, run 1 / run 2: 150 / 150 living, avg 1.95 / 2.05, p95 4.
 - F10 against F12: the same n300 scene read twice in one hold, to find what moved;
 - a live fight (every 300-unit frame figure above is parked or held still);
 - any GPU other than this one Apple M3 Pro: a Windows or Linux machine, an integrated GPU, a discrete one. CI reads SwiftShader only, which is not a frame-time instrument;
-- the sim tick on the M3 Pro on the current build (C5, 22 Oct, is the last), with `sim-scaling.ts`'s conditions block quoted beside it.
+- ~~the sim tick on the M3 Pro on the current build (C5, 22 Oct, is the last), with `sim-scaling.ts`'s conditions block quoted beside it~~: read 2026-12-21 as C9, on a loaded machine (load 9-12); a quiet re-read is still wanted.
 
 **Last measured:** each section below is dated on its own; the first pass is 2026-08-30, this branch's HEAD (`15bd819` + this session's
 uncommitted `tools/src/perf/` changes). **Re-run before quoting these numbers
@@ -2041,6 +2045,53 @@ needs an art decision.
 
 ### The CI gate
 
+**Since GH-2905 (21 Dec 2026) the gate walks the production bundle.** The job
+runs `pnpm build`, then `pnpm perf:memory -- --gate --serve=preview`, and judges
+the walk against `PREVIEW_MEMORY_BUDGETS`. The dev server served every module
+unbundled, and V8 keeps each module's source text alive with every comment in
+it (sim.ts is ~349 KB of comments in 762 KB), so a comment added to sim code
+moved the board's JS reading on 21 Dec. The production bundle is minified and
+comment-free: 100 KB of comments appended to `sim.ts` leaves every built chunk
+byte-identical (same SHA, 6,424,484 bytes of JS either way). The draw-call census
+stays on the dev server, since it counts calls, not bytes. `MEMORY_BUDGETS`, and
+the history below, are the dev-server basis, kept for a local `--serve=dev` walk.
+A budget only ever judges a walk on its own basis (`memoryBudgetFor`, picked in
+`memory-args.ts`'s `gateFor`), and no budget for the pair is exit 3. The JS, GPU
+and bitmap ceilings are min(today's dev ceiling, GH-2070's 8 Dec production
+reading x the same margin), accepted by the lead on 22 Dec: linux JS menu 64,
+menu after a leave 75, board 20, mission 149; GPU and bitmaps the dev numbers;
+leak bounds the dev ones.
+
+**The process ceilings, and the service worker (lead's ruling (a), 22 Dec: measure
+what ships).** A production build registers the service worker
+(`service-worker.ts` is PROD only), and it costs process memory the dev server
+never showed. Everything the page measures (JS heap, GL ledger, bitmaps) is the
+same; the cost is in the renderer and browser processes. On CI (n=1, PR 2913) the
+menu after a mission read 1413 / 1504 / 1567 MiB against the dev server's 1152 /
+1223 / 1276. A Metal walk of each kind, menu, board and one mission (M5 Pro,
+1400x900, production build), all Chromium processes, MiB, total / renderer / browser:
+
+| reading | worker on (the gate) | worker blocked | worker on, persistent profile |
+|---|---|---|---|
+| menu | 1033 / 322 / 52 | 922 / 232 / 31 | 1152 / 421 / 36 |
+| board | 732 / 294 / 60 | 597 / 184 / 33 | 854 / 404 / 37 |
+| menu, again | 1228 / 423 / 70 | 1068 / 297 / 46 | 1396 / 601 / 50 |
+| mission | 2490 / 791 / 129 | 2252 / 569 / 71 | 2741 / 1083 / 79 |
+| menu after the mission | 1681 / 706 / 148 | 1391 / 454 / 85 | 1974 / 1084 / 94 |
+
+The worker cached 49.7 MiB (152 entries); the walk's context is off-the-record,
+so Cache Storage sits in the browser process, about the browser share. Most of
+the cost is the renderer's, about 250 MiB after a mission, which a player with a
+normal profile pays too (the persistent profile reads more, not less). The gate
+keeps the worker on. Linux process ceilings, the largest reading of CI run
+50863353431 x 1.25, rounded up, from ONE run (re-derive at the next re-measure):
+menu 1299 (dev 1406), the menu after a mission 1959 in its own field
+(`menuAfterProcessMiB`, so the first menu stays tighter), board 810 (the dev
+ceiling; 680 x 1.25 would be 851), mission 3037 (dev 2511). Darwin keeps the dev
+process ceilings, not re-measured on this basis.
+
+The paragraphs below describe the dev-server gate as it ran until GH-2905.
+
 A `memory` job in `ci.yml` runs `pnpm perf:memory -- --gate` on every PR and
 push to main, on its own dev server (:5179), and uploads the walk's JSON as
 the `memory-output` artifact. Budgets live in `tools/src/perf/memory-budgets.ts`,
@@ -2240,9 +2291,9 @@ run over it: 26 red, one survivor (a strict `<` on the tab total: an at-the-ceil
 
 **In CI**: the `tab-memory` job of `.github/workflows/desktop.yml`, its own job with a 30-minute timeout, on a push to dev or main, on a
 pull request that touches the desktop wrapper or `tools/src/perf/memory*.ts`, and on dispatch. It is not a step of `ci.yml`'s `memory` job
-(that one judges the dev server on every pull request, and its GPU and bitmap ceilings are the same logical bytes).
+(that one judged the dev server on every pull request until GH-2905 and walks the production bundle since; its GPU and bitmap ceilings are the same logical bytes).
 
-**Already red on the dev walk, reported and not changed.** On the dev server (`pnpm perf:memory -- --gate`, same container, SwiftShader)
+**Already red on the dev walk, reported and not changed.** On the dev server (`pnpm perf:memory -- --gate --serve=dev` today, same container, SwiftShader)
 the CI ceilings all hold (board JS 26.4 against 27; menu after a mission 68.4 / 69.9 / 70.4 against 78). The Metal ceilings, the
 `darwin-arm64-metal` block, are 26 for the board and 68 for the menu after a mission, so the same readings read 26.4 > 26 and 68.4-70.4 > 68
 there: that is the failure the lead sees on a Mac, and it is not new. Neither ceiling moved in this change; a ceiling change is the lead's.

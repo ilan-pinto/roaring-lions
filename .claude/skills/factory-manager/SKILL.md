@@ -72,7 +72,8 @@ rulings win over everything else, this skill included. The station playbooks are
    its own `Closes GH-NNN`. Never bundle unrelated slices, and never put two slices in one PR. A bundle still counts
    as one builder against the pace cap. Pick the whole bundle from one `queue.mjs` read BEFORE labelling any of it:
    once one slice is `factory:building`, the queue (and `dispatch.mjs`) holds the rest behind its `lock:`. Label each
-   issue `factory:building` when its slice starts.
+   issue `factory:building` and `status:in-progress` when its slice starts, and `factory:in-review` (in place of
+   `building`) when its PR opens.
 5. **Watch, every hour, by itself** (see "The watch" below). `fleet.mjs` reports idle, failed, blocked and
    disconnected workers and green PRs left unmerged; `queue.mjs` ends with the queue's health. Read the weekly CI
    report and the CI-watch findings with `node tools/factory/reports.mjs` (PR 1770). They report; you act.
@@ -104,7 +105,7 @@ merge. The manager acted only when the lead typed. So these are duties, not advi
   `queue.mjs`. It returns one short report. You keep the conclusions, not the dumps.
 - **Act on the report within that tick:**
   - an idle builder while the pace allows one more and a slice is eligible: brief it now (one slice, or a bundle of related
-    slices, the template below), and label the issue `factory:building`;
+    slices, the template below), and label the issue `factory:building` and `status:in-progress`;
   - a worker blocked on a question: answer it if it is yours, take it to the lead if it is the lead's, the same hour;
   - a green PR left unmerged: tell the steward which, and why it is waiting;
   - `building but merged to dev`: ask that slice's worker whether it is building again. If not, the label is stale:
@@ -135,6 +136,8 @@ Slice: GH-<n> "<title>"   lane <L>   risk <Rk>   branch claude/gh<n>-<slug>   ba
        (a bundle: one Slice line per related slice, in build order; one PR each, stacked if one needs the last)
 Agent: <from queue.mjs>   reviewer: <from queue.mjs>   domain skills: <the slice's skills>
 Acceptance: <the issue's criteria>
+Labels: at the start, the slice issue carries factory:building AND status:in-progress; when its PR opens,
+       factory:in-review in place of building. Set them if you can; if not, say so in your report.
 Gates: pnpm factory:verify (gates by path, cheapest first); pnpm test:determinism for any sim change
 Rules: PR into dev using the template, its body with `Closes GH-<n>` and the skills you opened (factory-pr-body
        checks both); every new check ships with a red-first falsification;
@@ -150,7 +153,8 @@ Rules: PR into dev using the template, its body with `Closes GH-<n>` and the ski
 blocker.
 
 **Issue status** (the lead's rules, 27 Nov and 2 Dec) runs alongside the factory state, on the slice issue:
-- `status:in-progress` goes on an issue being worked.
+- `status:in-progress` goes on an issue being worked, beside its factory state: a slice gets both `factory:building`
+  and `status:in-progress` at its start, and `factory:in-review` when its PR opens.
 - `status:in-dev` replaces it when the issue's PR merges into `dev` (`factory-dev-status.yml`): done for its week, and
   "Ready for release" on the lead's board. A `dev` merge closes nothing. The queue never offers a slice that carries
   `status:in-progress`, `status:in-dev` or `status:done`.

@@ -748,7 +748,8 @@
                   "timer_s",
                   "zone_entered",
                   "group_in_zone",
-                  "group_fired"
+                  "group_fired",
+                  "tag_killed"
                 ]
               },
               "value": {
@@ -762,6 +763,10 @@
               "group": {
                 "type": "string",
                 "description": "group_in_zone: the placement group (garrison, wave or spawn) watched. True once one living member stands in `zone`; a group not yet spawned waits (GH-912). group_fired: the group whose first shot fires the trigger, once: the step of the first `fire` event whose shooter is a member, at any target (GH-1438 E7). Being shot at is not firing. A Remetz laser's `beam` and an air `strike` are not `fire` events and do not count, and a carrier's embarked `passengers` are not members of the carrier's group (a passenger placement that names its own `group` is a member of that group)."
+              },
+              "tag": {
+                "type": "string",
+                "description": "tag_killed: the placement tag (garrison, wave, spawn or reinforce) watched. True once the tag holds at least one unit and every one of them is DEAD: `alive` 0 and not `removed` (a unit taken off the board by an abduction or a `remove` trigger is not killed, so a tag holding one never fires). A tag whose units have not spawned yet (a wave's) waits; it never fires on an empty tag. It reads the tag as it stands when evaluated, so validate:data refuses a tag carried both at the start and by a later wave, spawn or reinforce, and one carried on more than one side. A unit that goes down in place (an `in_place` wound type, today only civilians) is not dead and holds the trigger open (GH-298, the enemy-leader trigger; officers build plan GH-2796 S2)."
               }
             },
             "if": {
@@ -778,7 +783,12 @@
               "required": [
                 "group",
                 "zone"
-              ]
+              ],
+              "not": {
+                "required": [
+                  "tag"
+                ]
+              }
             },
             "else": {
               "if": {
@@ -796,9 +806,41 @@
                   "group"
                 ],
                 "not": {
-                  "required": [
-                    "zone"
+                  "anyOf": [
+                    { "required": ["zone"] },
+                    { "required": ["tag"] }
                   ]
+                }
+              },
+              "else": {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "tag_killed"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "tag"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      { "required": ["group"] },
+                      { "required": ["zone"] },
+                      { "required": ["value"] }
+                    ]
+                  }
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "tag"
+                    ]
+                  }
                 }
               }
             }
@@ -936,6 +978,35 @@
             "type": "integer",
             "enum": [-1, 0, 1],
             "description": "Field works (#277): overrides the structure type's owner for this placement (-1 neutral, 0 or 1 a side). Not `side`, which is produces_for."
+          }
+        }
+      }
+    },
+    "devices": {
+      "type": "array",
+      "description": "GH-7 (the EOD and IED design, GH-2791, section 3.2): explosive devices the enemy (side 1) placed before the bell, placed by MissionRuntime.start() after the mission's structures and before any force, in this order (a device's index is its place here). On the mission, not the map, for the reason `structures` is: a map's grid is shared by every mission that names it. tools/validate_devices.mjs holds the rest: the type exists, the tile is open and inside the map, no device lies within 4 tiles of the player's start or a starting_force body, a mission with any device fields a defuse carrier, the tag is unique and is no unit placement's tag, and at most 16 (the sim's MAX_DEVICES).",
+      "items": {
+        "type": "object",
+        "required": ["type", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Device type id from data/devices.json."
+          },
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "The tile."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Optional, unique in the mission and never a unit placement's tag: the intel.marked_positions key a device is marked by when side 0 identifies it, and revealed by at placement in a later mission."
           }
         }
       }

@@ -60,7 +60,7 @@ if (gpuMode !== 'metal' && gpuMode !== 'swiftshader') {
 }
 const dpr = Number(flag('dpr') ?? SHEET_CONDITIONS.dpr);
 const evidence = gpuMode === 'metal' && dpr === SHEET_CONDITIONS.dpr;
-const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/hero-sheet'));
+const OUT = path.resolve(REPO_ROOT, flag('out') ?? '.superpowers/hero-sheet');
 const frames = selectFrames(flag('only'));
 const chromiumPath = flag('chromium');
 

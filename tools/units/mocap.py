@@ -86,14 +86,22 @@ CAPTURED = {
     # at 0.83 of standing, knees bent 72-75 deg), which read as three men
     # squatting whenever the squad stood still. The Sarim capture's standing
     # idle replaces it; the run and the deaths stay the soldier's.
+    #
+    # GH-2883 (the lead, GH-1572 R6; ruling A): the Rifle Squad dies FORWARD only. `fall` and `wreck` are the Sarim capture's forward
+    # `fallAlt` (three separate performances, f0 f1 f2), so the radio pack, panel, whips and pouches never lie under the ground, and
+    # the second pair is dropped (`drop_alt`): with no `wreckAlt` the runtime pick names `fall`/`wreck` for every entity.
     "inf_squad": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
-                      clips={"idle": ("sarim_rifles", ("f0", "f1", "f2"))}),
+                      clips={"idle": ("sarim_rifles", ("f0", "f1", "f2")),
+                             "fallAlt": ("sarim_rifles", ("f0", "f1", "f2"))},
+                      death_from={"fall": "fallAlt"}, drop_alt=True),
     "sarim_rifles": dict(source="sarim_rifles", figures=("f0", "f1", "f2")),
-    # GH-709 phase 3 (22 Oct): the grenadier squad plays the SAME captures as
-    # inf_squad, the rifle squad it is a sibling of -- the standing idle from the
+    # GH-709 phase 3 (22 Oct): the grenadier squad plays the captures inf_squad,
+    # the rifle squad it is a sibling of, played then -- the standing idle from the
     # Sarim capture, the run and the deaths from the KDF soldier -- so the two
-    # squads walk, fire and fall alike, and `fall` ships (the lead's clip list is
+    # squads walk and fire alike, and `fall` ships (the lead's clip list is
     # inf_squad's). It dies on its living body, so no prone corpse is built.
+    # Since GH-2883 they no longer FALL alike: inf_squad dies forward on
+    # sarim_rifles' `fallAlt`, and the grenadiers keep the KDF soldier's deaths.
     "inf_grenadier": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
                           clips={"idle": ("sarim_rifles", ("f0", "f1", "f2"))}),
     # The engineer's own `move` is a WALK (1.04 s a cycle, 0.88 m a stride on
@@ -105,24 +113,37 @@ CAPTURED = {
     # the skinned body. `hide_bones`: the charge on yah_b's own `yah_b_charge`
     # bone is drawn in `work` alone (the lead's decision 6; the motion pass
     # builds `work` and shows it there), so every clip built here scales it out.
+    #
+    # GH-2800 (the lead, GH-1572 R6): the Yahalom engineers die FORWARD only. `fall` and `wreck` are the engineer capture's own
+    # forward fall (`fallAlt`, `death_from`), so the assault pack and the detector on the back never lie under the ground, and the
+    # second pair is dropped (`drop_alt`): it would be the same fall twice, and with no `wreckAlt` the runtime pick
+    # (`pickDeathClips`) names `fall`/`wreck` for every entity with no change to it or to any other team.
     "yahalom_squad": dict(source="yahalom_engineer", figures=("f0", "f1"),
                           clips={"move": ("meshy_soldier", ("f0", "f1"))},
+                          death_from={"fall": "fallAlt"}, drop_alt=True,
                           hide_bones=("yah_b_charge",)),
     # Infantry upgrade unit 1 (GH-826, 12 Nov): the Combat Engineers' skinned
-    # Meshy body plays the captures the Rifle Squad's does (the Sarim standing
-    # idle, the KDF soldier's run and deaths), `demo_a` on the soldier's f0 and
+    # Meshy body plays the captures the Rifle Squad's did then (the Sarim standing
+    # idle, the KDF soldier's run and deaths; inf_squad dies on sarim_rifles'
+    # `fallAlt` since GH-2883), `demo_a` on the soldier's f0 and
     # the leader `demo_b` on f1 as inf_squad's leader is, so the two men do not
     # move in step. A skinned body has no posed corpse: it dies on its living
     # body, so `fall` ships. `prop_away`: the satchel charge on the team's
     # `prop` bone is gone in the clips a body lies in, as rig.py's posed-corpse
     # `down`/`wreck` hid it (`_key_death_visibility`, alive=False).
+    #
+    # GH-2694 (the lead, 20 Dec 2026): `fall` and `wreck` come from the Yahalom engineer capture's FORWARD fall (`fallAlt`,
+    # `death_from`), the same Meshy body, because no firing-cable reel worn on the back can stay above ground in the KDF
+    # soldier's backward fall (the numbers sheet, section 6, G1). The posed corpse's back gear then lands above the ground.
     "demo_squad": dict(source="meshy_soldier", figures=("f0", "f1"),
-                       clips={"idle": ("sarim_rifles", ("f0", "f1"))},
+                       clips={"idle": ("sarim_rifles", ("f0", "f1")),
+                              "fallAlt": ("yahalom_engineer", ("f0", "f1"))},
+                       death_from={"fall": "fallAlt"},
                        prop_away=("down", "fall", "wreck")),
     # The Mortar + Spike uplift (stage 0, 20 Nov 2026): the 60 mm crew are three scalings of the Rifle Squad's skinned body,
-    # which has no posed corpse either -- they fall on their living bodies, as the Rifle Squad does, on its captures (the
-    # Sarim standing idle, the KDF soldier's run and deaths; in TEAM_FIGURES order: the assistant gunner on f0, the gunner on
-    # f1, the bearer on f2).
+    # which has no posed corpse either -- they fall on their living bodies, as the Rifle Squad does, on the captures it played
+    # then (the Sarim standing idle, the KDF soldier's run and deaths; in TEAM_FIGURES order: the assistant gunner on f0, the
+    # gunner on f1, the bearer on f2). Since GH-2883 inf_squad dies on sarim_rifles' `fallAlt`; the crew keep the soldier's.
     # The crew-served clips are the motion pass's (`motion/mortar-crew.ts`), which keys every prop in every clip: the
     # mortar is left standing where it was when its crew is down.
     "mortar_team": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
@@ -552,6 +573,24 @@ def _build(arm_obj, team_id, name, body_clip, *, moving, firing, frames=None, ho
           f"{n} frames{' + rig.py shot' if firing else ''}")
 
 
+def build_deaths(arm_obj, team_id, clips):
+    """The captured deaths: each fall played once, and its wreck the fall's own last frame held. A team's `death_from`
+    names the capture clip a fall is built from when it is not the fall's own name (GH-2694: demo_squad's `fall` is the
+    forward `fallAlt`); `drop_alt` (GH-2800: yahalom_squad) builds no `fallAlt`/`wreckAlt` pair at all; `clips` is the
+    team's source document's clip table."""
+    cfg = CAPTURED[team_id]
+    built = set()
+    for fall, wreck in (("fall", "wreck"), ("fallAlt", "wreckAlt")):
+        if fall == "fallAlt" and cfg.get("drop_alt"):
+            continue  # GH-2800: a team that falls forward only carries no second pair
+        src = cfg.get("death_from", {}).get(fall, fall)
+        if fall in clips or fall in cfg.get("death_from", {}):
+            _build(arm_obj, team_id, fall, src, moving=False, firing=False)
+            _build(arm_obj, team_id, wreck, src, moving=False, firing=False, frames=2, hold_last=True)
+            built |= {fall, wreck}
+    return built
+
+
 def build_captured_clips(arm_obj, team_id):
     """`idle`, `move`, `fire`, `moveFire` for a CAPTURED team. The caller
     (`rig.build_clips`) adds `down`/`wreck` (the posed corpse) and `work`."""
@@ -577,11 +616,7 @@ def build_captured_clips(arm_obj, team_id):
     # frame held (mesh_gait.test.ts: within 1 deg and 1 cm), so a body never
     # pops between the two. `down` (pinned, routed and stopped) is the
     # capture's own prone pose.
-    for fall, wreck in (("fall", "wreck"), ("fallAlt", "wreckAlt")):
-        if fall in clips:
-            _build(arm_obj, team_id, fall, fall, moving=False, firing=False)
-            _build(arm_obj, team_id, wreck, fall, moving=False, firing=False, frames=2, hold_last=True)
-            built |= {fall, wreck}
+    built |= build_deaths(arm_obj, team_id, clips)
     if "down" in clips:
         _build(arm_obj, team_id, "down", "down", moving=False, firing=False, frames=2, hold=True)
         built.add("down")

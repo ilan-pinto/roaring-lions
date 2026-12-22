@@ -26,7 +26,7 @@
  * list never reads a blob. No IP is ever stored.
  */
 import type { Env } from './d1';
-import { DAY_MS, bump, ipKey, ipSecret } from './rate-day';
+import { DAY_MS, bump, ipBudgetAddress, ipKey, ipSecret } from './rate-day';
 import { originAllowed } from './origin';
 import { readCapped } from './read-capped';
 import {
@@ -60,6 +60,10 @@ export const FEEDBACK_IP_PER_DAY = 10;
 /** GH-1417 L3: privacy requests count in their OWN daily bucket, and are left out of the anonymous and global ones above,
  *  so neither a flood of them starves feedback nor a feedback flood blocks a person asking for their data. */
 export const PRIVACY_PER_DAY = 30;
+/** GH-2877: a report of another member from a public match counts in its OWN daily bucket too, and is left out of the anonymous and global
+ *  ones, so a flood of reports cannot starve feedback and a feedback flood cannot silence a report. Reports are anonymous (no player or
+ *  session id by design), so the per-address count below (`FEEDBACK_IP_PER_DAY`) is their per-reporter limit. */
+export const REPORT_PER_DAY = 60;
 
 /** What attachments may add to D1, which is also the telemetry store (free
  *  tier 500 MB). Past either budget a note still lands, without its
@@ -92,16 +96,16 @@ export type DropReason = 'too_large' | 'storage_full';
 
 /** The Nth-newest row inside a window, or null when under the limit. `anonymous`
  *  counts only the notes that named neither a player nor a session. */
-async function limitedFor(env: Env, column: 'session' | 'player' | 'anonymous' | 'privacy' | null, value: string | undefined, max: number, windowMs: number, now: number): Promise<number | null> {
+async function limitedFor(env: Env, column: 'session' | 'player' | 'anonymous' | 'privacy' | 'report' | null, value: string | undefined, max: number, windowMs: number, now: number): Promise<number | null> {
   if ((column === 'session' || column === 'player') && value === undefined) return null;
   const sql = column === null
-    ? "SELECT received_at FROM feedback WHERE category != 'privacy' AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?"
+    ? "SELECT received_at FROM feedback WHERE category NOT IN ('privacy', 'report') AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?"
     : column === 'anonymous'
-      ? "SELECT received_at FROM feedback WHERE category != 'privacy' AND player IS NULL AND session IS NULL AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?"
-      : column === 'privacy'
-        ? "SELECT received_at FROM feedback WHERE category = 'privacy' AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?"
+      ? "SELECT received_at FROM feedback WHERE category NOT IN ('privacy', 'report') AND player IS NULL AND session IS NULL AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?"
+      : column === 'privacy' || column === 'report'
+        ? `SELECT received_at FROM feedback WHERE category = '${column}' AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?`
         : `SELECT received_at FROM feedback WHERE ${column} = ? AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?`;
-  const args = column === null || column === 'anonymous' || column === 'privacy' ? [now - windowMs, max - 1] : [value, now - windowMs, max - 1];
+  const args = column === null || column === 'anonymous' || column === 'privacy' || column === 'report' ? [now - windowMs, max - 1] : [value, now - windowMs, max - 1];
   const row = await env.DB.prepare(sql).bind(...args).first<{ received_at: number }>();
   if (!row) return null;
   return Math.max(1, Math.ceil((row.received_at + windowMs - now) / 1000));
@@ -203,7 +207,7 @@ export async function handleFeedback(req: Request, env: Env, now: number): Promi
 
   const ip = req.headers.get('cf-connecting-ip');
   if (env.FEEDBACK_LIMIT && ip) {
-    const { success } = await env.FEEDBACK_LIMIT.limit({ key: ip }); // in memory in the binding, never stored
+    const { success } = await env.FEEDBACK_LIMIT.limit({ key: ipBudgetAddress(ip) }); // the /64 of an IPv6 address (GH-2906); in memory in the binding, never stored
     if (!success) return reply(429, { retryAfter: IP_LIMIT_RETRY_SECONDS });
   }
 
@@ -229,7 +233,9 @@ export async function handleFeedback(req: Request, env: Env, now: number): Promi
     const anonymous = meta.player === undefined && meta.session === undefined;
     const wait = meta.category === 'privacy'
       ? await limitedFor(env, 'privacy', undefined, PRIVACY_PER_DAY, DAY, now)
-      : (await limitedFor(env, 'session', meta.session, L.session.max, L.session.windowMs, now)) ??
+      : meta.category === 'report'
+        ? await limitedFor(env, 'report', undefined, REPORT_PER_DAY, DAY, now)
+        : (await limitedFor(env, 'session', meta.session, L.session.max, L.session.windowMs, now)) ??
       (await limitedFor(env, 'player', meta.player, L.player.max, L.player.windowMs, now)) ??
       (anonymous ? await limitedFor(env, 'anonymous', undefined, L.anonymous.max, L.anonymous.windowMs, now) : null) ??
       (await limitedFor(env, null, undefined, L.global.max, L.global.windowMs, now));
@@ -268,7 +274,7 @@ export async function handleFeedback(req: Request, env: Env, now: number): Promi
       .bind(
         now, meta.t, meta.player ?? null, meta.session ?? null, meta.tester ?? null, meta.build, meta.commit ?? null,
         meta.source, meta.category, meta.rating ?? null, meta.text, meta.contact ?? null, meta.mission ?? null,
-        meta.map ?? null, meta.tick ?? null, JSON.stringify(meta.context), shot?.byteLength ?? null,
+        meta.map ?? null, meta.tick ?? null, JSON.stringify(meta.category === 'report' ? { report: meta.report } : meta.context), shot?.byteLength ?? null,
         replay?.byteLength ?? null, meta.dev ? 1 : 0, now
       )
       .first<{ id: number }>();
