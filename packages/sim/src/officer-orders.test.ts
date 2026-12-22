@@ -653,6 +653,26 @@ describe('officer orders: an order that reaches nobody is refused and costs noth
     expect([0, 1].map((u) => w.a.digSettleOf(u))).toEqual(settle.map((n) => n - 1)); // not started over
   });
 
+  it('a dig-in given on the march is refused, for a walking man does not dig; halted, the same order is taken', () => {
+    const w = pairOf(DALIA, [12.5, 10.5], { kind: 'digIn', officer: 1 }, (sim) => sim.queueCommand({ kind: 'move', ids: [0, 1], x: at(30.5), y: at(10.5) }));
+    expect([w.b.state.moving[0], w.b.state.moving[1]]).toEqual([1, 1]);
+    expect(refusals(w.ev).map((e) => e.kind === 'orderRefused' && e.reason)).toEqual(['no_one']);
+    expect(w.a.officerOrderOf(1, 'dig_in')).toEqual({ charges: 2, readyTick: 0 });
+    expect(w.a.hash()).toBe(w.b.hash());
+    w.a.queueCommand({ kind: 'halt', ids: [0, 1] });
+    w.a.tick();
+    w.a.queueCommand({ kind: 'digIn', officer: 1 });
+    expect(refusals(w.a.tick())).toEqual([]);
+    expect([0, 1].map((u) => w.a.digSettleOf(u))).toEqual([399, 399]);
+  });
+
+  it('one man standing among the walking is reached, and only he digs', () => {
+    const w = pairOf(DALIA, [12.5, 10.5], { kind: 'digIn', officer: 1 }, (sim) => sim.queueCommand({ kind: 'move', ids: [1], x: at(30.5), y: at(10.5) }));
+    expect(refusals(w.ev)).toEqual([]);
+    expect(w.a.officerOrderOf(1, 'dig_in')).toEqual({ charges: 1, readyTick: 0 });
+    expect([0, 1].map((u) => w.a.digSettleOf(u))).toEqual([399, 0]);
+  });
+
   it('she is on foot herself, so Dalia alone reaches someone: she digs in, and it costs the charge', () => {
     const w = pairOf(DALIA, [30.5, 10.5], { kind: 'digIn', officer: 1 });
     expect(refusals(w.ev)).toEqual([]);

@@ -4039,7 +4039,8 @@ export class Sim {
     const d = orders.digIn;
     if (d === null) return false;
     for (let t = 0; t < this.count; t++) {
-      if (this.dugIn[t] !== 0 || this.garrisonedIn[t] >= 0 || !this.orderReaches(t, side, ox, oy, d.radiusSq)) continue;
+      // A man on the move is not reached: this tick's stepUpkeep would wipe his scrape, so the order would change nothing.
+      if (this.dugIn[t] !== 0 || this.garrisonedIn[t] >= 0 || this.moving[t] !== 0 || !this.orderReaches(t, side, ox, oy, d.radiusSq)) continue;
       // `dugIn` holds the scrape's cover cap from the order on, and `digSettle` the ticks still to stand: the unit is
       // dug in once the count reaches 0 (`dugCover`). Keeping the cap on the unit means no read has to find Dalia.
       this.dugIn[t] = d.coverCap;
