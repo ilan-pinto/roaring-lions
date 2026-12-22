@@ -1154,14 +1154,11 @@ describe('focus: a chase whose target stands where the chaser cannot go (GH-2978
 
   it('it closes to the tile of its own ground nearest the target, holds there, and follows when the target moves', () => {
     const { sim, buggy, target, run, tile } = ringWorld();
-    // The flag stepMovement reads (a stand-in leg ends at contact, a range leg does not): scratch, through a cast.
-    const standIn = (sim as unknown as { focusStandIn: Uint8Array }).focusStandIn;
     run(30);
     // Four tiles are 5 from the target, one outside each side of the ring; the west one is nearest the chaser.
     expect(tile()).toEqual([18, 16]);
     expect(sim.state.moving[buggy]).toBe(0);
     expect(sim.state.focusTarget[buggy]).toBe(target);
-    expect(standIn[buggy]).toBe(1);
     // The target steps one tile south: the tile below the ring is now 4 from it, and the chaser goes round.
     sim.teleport(target, fx.from(23.5), fx.from(17.5));
     run(60);
@@ -1174,8 +1171,6 @@ describe('focus: a chase whose target stands where the chaser cannot go (GH-2978
     const dx = fx.toNumber(fx.sub(sim.state.posX[buggy], sim.state.posX[target]));
     const dy = fx.toNumber(fx.sub(sim.state.posY[buggy], sim.state.posY[target]));
     expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(2.5);
-    // A chase with a route is a range leg again, and so is no chase at all.
-    expect(standIn[buggy]).toBe(0);
   });
 
   it('a chaser standing on a tile its own mask blocks takes no stand-in: that case is as it was', () => {
@@ -1189,8 +1184,7 @@ describe('focus: a chase whose target stands where the chaser cannot go (GH-2978
     sim.identifyTo(0, target);
     sim.queueCommand({ kind: 'attack', ids: [buggy], target });
     runCollect(sim, 30 * TICKS_PER_SECOND, () => sim.identifyTo(0, target));
-    const inner = sim as unknown as { focusStandIn: Uint8Array; goalX: Int32Array; goalY: Int32Array };
-    expect(inner.focusStandIn[buggy]).toBe(0);
+    const inner = sim as unknown as { goalX: Int32Array; goalY: Int32Array };
     expect([inner.goalX[buggy] >> 16, inner.goalY[buggy] >> 16]).toEqual([20, 16]);
     expect([sim.state.posX[buggy] >> 16, sim.state.posY[buggy] >> 16]).toEqual([10, 16]);
   });
@@ -1298,23 +1292,23 @@ describe('focus: a chase whose target stands where the chaser cannot go (GH-2978
     const target = sim.spawn(sim.addUnitType(POST), 1, fx.from(23.5), fx.from(16.5));
     sim.identifyTo(0, target);
     sim.queueCommand({ kind: 'attack', ids: [me], target });
-    const standIn = (sim as unknown as { focusStandIn: Uint8Array }).focusStandIn;
-    let stoodIn = 0;
+    // His goal is the target's own tile throughout, never a tile outside the ring.
+    const inner = sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+    let elsewhere = 0;
     for (let t = 0; t < 60 * TICKS_PER_SECOND; t++) {
       sim.identifyTo(0, target);
       sim.tick();
-      stoodIn += standIn[me];
+      if (sim.state.moving[me] === 1 && (inner.goalX[me] >> 16 !== 23 || inner.goalY[me] >> 16 !== 16)) elsewhere++;
     }
-    expect(stoodIn).toBe(0);
+    expect(elsewhere).toBe(0);
     const dx = fx.toNumber(fx.sub(sim.state.posX[me], sim.state.posX[target]));
     const dy = fx.toNumber(fx.sub(sim.state.posY[me], sim.state.posY[target]));
     expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(2);
   });
 
   it('a kneeling man ordered again onto the stand-in he was making for gets up and walks on', () => {
-    // A queued HULL's leg is started again by stepMovement, on its own turn (the separation tests). A man has no
-    // body to queue behind and may be on one knee, which stepMovement skips: his leg must start here, in
-    // stepFocus, or he never rises. A blocked-tile ring, so there is no way in on foot either.
+    // A man may be on one knee, which stepMovement skips: his leg must start in stepFocus, or he never rises.
+    // A blocked-tile ring, so there is no way in on foot either.
     const { sim, target } = ringWorld('blocked');
     // A hull on the map, far off: separation is live in this world, so "a body that takes part in it" is a real
     // question here and the man is the answer no.

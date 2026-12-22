@@ -6,7 +6,7 @@ the next change still loads and still plays the same. A save the current code re
 
 History. GH-2978 (a unit ordered to attack a target its own ground does not reach drives to the nearest tile it can reach and
 holds there) moved no golden pin and no `tuning.ts` export, but a shipped mission plays differently (`bir_tarsha_4_clearance`), so
-the epoch moved to 11 and every epoch-10 save is refused as `older_version`; its five scratch snapshot rows move the schema digest
+the epoch moved to 11 and every epoch-10 save is refused as `older_version`; its four scratch snapshot rows move the schema digest
 as well. The gh7-s3 pair was retired and re-made here with the build string `GH-2978, chase stand-in`; both missions' `hashAtSave`
 and `after` hashes are byte for byte the retired pair's (neither mission orders a chase after a target with no route in its first
 2,800 ticks), and each save is a few bytes smaller raw (7 and 3: the compressed snapshot, whose header carries the new digest).

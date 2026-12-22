@@ -715,35 +715,13 @@ describe('B+ before the valve is for the FINAL leg only (GH-1360 S5a-2)', () => 
 });
 
 // GH-2978: hulls sent after a target none of them can reach all take the same stand-in, the tile of their own
-// ground nearest it. That leg is a leg to a TILE, so B+ ends it at contact with the hull already holding the
-// tile. Before, every focus leg was a range leg: the valve opened after 2 s and each hull ghosted into the
-// one ahead to rest inside it.
+// ground nearest it. The lead's second ruling (22 Dec 2026): the goal is swapped and NOTHING else changes. The
+// chase is still a leg that ends in a range test, so a group closes up on the stand-in exactly as a group attack
+// closes up on any target, stacking included (that is GH-2990's subject, for every group attack at once). A first
+// version queued the group nose to tail behind the hull holding the tile; it was clear of overlap and only the
+// first hull ever fired, and the lead chose against it.
 describe('hulls chasing a target none of them can reach (GH-2978)', () => {
-  it('queue at the stand-in tile and rest clear of one another', () => {
-    const { sim, gunner, target } = world();
-    // A closed boulder ring, x 14..34 and y 8..32. The target at its centre is 11 tiles from the nearest tile
-    // outside it, (13, 20): past the gun's 8, so nobody is ever in reach and the order stands.
-    for (let x = 14; x <= 34; x++) for (const y of [8, 32]) sim.setBoulder(x, y, true);
-    for (let y = 9; y <= 31; y++) for (const x of [14, 34]) sim.setBoulder(x, y, true);
-    const hulls = [18.5, 20.5, 22.5].map((y) => sim.spawn(gunner, 0, fx.from(4.5), fx.from(y), EAST));
-    const foe = sim.spawn(target, 1, fx.from(24.5), fx.from(20.5));
-    sim.identifyTo(0, foe);
-    sim.queueCommand({ kind: 'attack', ids: hulls, target: foe });
-    let worst = 0;
-    for (let t = 0; t < 60 * 20; t++) {
-      sim.identifyTo(0, foe);
-      sim.tick();
-      // Past the approach (4.5 to 13.5 at 3 tiles/s is 3 s): from here on nothing may sit inside anything.
-      if (t >= 10 * 20) for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) worst = Math.max(worst, overlap(sim, hulls[a], hulls[b]));
-    }
-    expect(hulls.map((id) => sim.state.focusTarget[id])).toEqual([foe, foe, foe]);
-    expect(hulls.map((id) => sim.state.moving[id])).toEqual([0, 0, 0]);
-    // One of them holds the tile itself.
-    expect(hulls.filter((id) => sim.state.posX[id] >> 16 === 13 && sim.state.posY[id] >> 16 === 20)).toHaveLength(1);
-    expect(worst).toBeLessThanOrEqual(3277); // 0.05 tile, the separation spec's bound
-  });
-
-  /** The ring of the test above, hulls at `starts` (ids in that order) ordered onto the target at its centre. */
+  /** A closed boulder ring, x 14..34 and y 8..32, hulls at `starts` (ids in that order) ordered onto the target at its centre. */
   function ringAttack(
     starts: readonly (readonly [number, number])[],
     extra: readonly (readonly [number, number])[] = [],
@@ -781,88 +759,46 @@ describe('hulls chasing a target none of them can reach (GH-2978)', () => {
     return { sim, hulls, foe, run, shots, apart };
   }
 
-  // The sim-guard read of this change found the first version of it stacking a column. stepFocus started every
-  // queued hull's leg again each tick, so a follower that stepMovement reached BEFORE the hull ahead of it (a lower
-  // id) saw a mover, not a stopped hull; B+ could not end its leg, its valve opened and it drove in to rest inside.
-  // Three abreast never showed it. A queued hull now tries its step on its own turn in stepMovement, and reads as
-  // stopped to everyone else until it has really moved.
   it.each([
-    ['three in column, the lead with the highest id', [5.5, 8.5, 11.5]],
-    ['three in column, the lead with the lowest id', [11.5, 8.5, 5.5]],
-    ['four in column, the lead with the highest id', [2.5, 5.5, 8.5, 11.5]],
-    ['four in column, ids in no order', [8.5, 2.5, 11.5, 5.5]],
-  ] as const)('%s: they queue nose to tail and none rests inside another', (_name, xs) => {
-    const { sim, hulls, foe, run } = ringAttack(xs.map((x) => [x, 20.5] as const));
-    expect(run(60, 10)).toBeLessThanOrEqual(3277);
+    ['three abreast', [[4.5, 18.5], [4.5, 20.5], [4.5, 22.5]]],
+    ['three in column, the lead with the highest id', [[5.5, 20.5], [8.5, 20.5], [11.5, 20.5]]],
+    ['three in column, the lead with the lowest id', [[11.5, 20.5], [8.5, 20.5], [5.5, 20.5]]],
+  ] as const)('%s: every one of them reaches the stand-in and rests, its order standing; none is left pressing', (_name, starts) => {
+    // The target at the ring's centre is 11 tiles from the nearest tile outside it, (13, 20): past the gun's 8, so
+    // nobody is ever in reach and the order stands.
+    const { sim, hulls, foe, run, shots } = ringAttack(starts);
+    run(60);
     expect(hulls.map((id) => sim.state.focusTarget[id])).toEqual(hulls.map(() => foe));
     expect(hulls.map((id) => sim.state.moving[id])).toEqual(hulls.map(() => 0));
-    expect(hulls.map((id) => sim.state.sepWait[id])).toEqual(hulls.map(() => 0));
-    expect(hulls.filter((id) => sim.state.posX[id] >> 16 === 13 && sim.state.posY[id] >> 16 === 20)).toHaveLength(1);
-  });
-
-  it('a queued hull moves up when the one ahead of it is gone', () => {
-    const { sim, hulls, run } = ringAttack([[8.5, 20.5], [11.5, 20.5]]);
-    const [rear, lead] = hulls;
-    run(30);
-    expect([sim.state.posX[lead] >> 16, sim.state.posY[lead] >> 16]).toEqual([13, 20]);
-    const restedAt = sim.state.posX[rear];
-    expect(restedAt >> 16).toBeLessThan(13);
-    expect(sim.state.moving[rear]).toBe(0);
-    run(10);
-    expect(sim.state.posX[rear]).toBe(restedAt); // holding: not a creep
-    sim.debugKill(lead);
-    run(20);
-    expect([sim.state.posX[rear] >> 16, sim.state.posY[rear] >> 16]).toEqual([13, 20]);
-    expect(sim.state.moving[rear]).toBe(0);
-  });
-
-  it('a queued hull moves up along its route, not in a straight line at the tile', () => {
-    // A boulder wall west of the stand-in, x 11 and y 18..26: the way to (13, 20) from the west is round its north
-    // end. Four hulls queue along that way, and the last rests west of the wall with the tile due east-south-east
-    // of it, the wall between. When the queue moves up it has to take a field again: steering straight at the tile
-    // would run it south down the wall's west face, away from the queue.
-    const wall = [18, 19, 20, 21, 22, 23, 24, 25, 26].map((y) => [11, y] as const);
-    const { sim, hulls, run } = ringAttack([[8.5, 20.5], [6.0, 20.5], [3.5, 20.5], [1.0, 20.5]], wall);
-    expect(run(60, 20)).toBeLessThanOrEqual(3277);
-    const last = hulls[3];
-    const x0 = fx.toNumber(sim.state.posX[last]);
-    expect(x0).toBeLessThan(10.5); // west of the wall
-    expect(fx.toNumber(sim.state.posY[last])).toBeLessThan(18.5); // level with its north end
-    sim.debugKill(hulls[0]);
-    // No hull is ever under way without a field, the tick it starts again included: its first step is along the
-    // route too. (Read before each tick, so it is the state the tick before left.)
-    const fieldRef = (sim as unknown as { fieldRef: Int16Array | Int32Array }).fieldRef;
-    let fieldless = 0;
+    expect(hulls.map((id) => [sim.state.posX[id], sim.state.posY[id]])).toEqual(hulls.map(() => [fx.from(13.5), fx.from(20.5)]));
+    expect(shots.size).toBe(0);
+    // And they stay: no leg starts again.
     let underWay = 0;
-    const worst = run(40, 0, () => {
-      for (const id of hulls.slice(1)) {
-        if (sim.state.moving[id] !== 1) continue;
-        underWay++;
-        if (fieldRef[id] < 0) fieldless++;
-      }
-    });
-    expect(worst).toBeLessThanOrEqual(3277);
-    expect(underWay).toBeGreaterThan(0);
-    expect(fieldless).toBe(0);
-    expect(hulls.slice(1).map((id) => sim.state.moving[id])).toEqual([0, 0, 0]);
-    expect([sim.state.posX[hulls[1]] >> 16, sim.state.posY[hulls[1]] >> 16]).toEqual([13, 20]);
-    // One place up the queue: further east, and still round the wall's end, not down its face.
-    expect(fx.toNumber(sim.state.posX[last])).toBeGreaterThan(x0 + 1);
-    expect(fx.toNumber(sim.state.posY[last])).toBeLessThan(18.5);
+    run(20, 0, () => void (underWay += hulls.reduce((k, id) => k + sim.state.moving[id], 0)));
+    expect(underWay).toBe(0);
   });
 
-  // The second sim-guard read. Every chaser of one target has the same stand-in for a goal, and a goal outlives the
-  // stop that ends a leg. So to B+ ("stopped, bound for my goal tile, nearer to it") ANY stopped hull ahead looked
-  // queued for the tile, however far short of it and whyever it stopped, and the hull behind parked there for good:
-  // out of range, the stand-in free. A stand-in leg now queues only behind a hull that is itself on a stand-in leg
-  // or holding the stand-in; any other stopped hull is a parked hull, steered round like one.
+  it.each([
+    ['three abreast', [[4.5, 18.5], [4.5, 20.5], [4.5, 22.5]]],
+    ['three in column', [[5.5, 20.5], [8.5, 20.5], [11.5, 20.5]]],
+  ] as const)('%s, the target in reach of the stand-in: every hull of the group fires, not only the first', (_name, starts) => {
+    // The target 6 tiles inside the ring from the stand-in: no route to it, and a gun good to 8 reaches it from there.
+    const { sim, hulls, foe, run, shots, apart } = ringAttack(starts, [], { foeX: 19.5 });
+    run(60);
+    for (const id of hulls) {
+      expect(apart(id, foe)).toBeLessThanOrEqual(8.05);
+      expect(shots.get(id) ?? 0).toBeGreaterThan(0);
+      expect(sim.state.moving[id]).toBe(0);
+    }
+  });
+
   it('a lead that stops short because its longer gun already reaches does not hold up the hull behind it', () => {
     // The target is 5 tiles inside the ring from the stand-in (13, 20). The lead's gun is good to 9 tiles and it
     // stops at about x 9.5; the follower's is good to 6, so it has to pass the lead to x 12.5 before it can fire.
     const long: UnitTypeJson = { ...GUNNER, id: 'sep_long_gun', weapons: [{ id: 'long_gun', ...GUN, range_tiles: 12, effective_range_tiles: 9 }] };
     const { sim, hulls, foe, run, shots, apart } = ringAttack([[6.5, 20.5], [3.5, 20.5]], [], { foeX: 18.5, lead: long });
     const [lead, follower] = hulls;
-    expect(run(60, 20)).toBeLessThanOrEqual(3277);
+    run(60);
     expect(apart(lead, foe)).toBeGreaterThan(8);
     expect(shots.get(lead) ?? 0).toBeGreaterThan(0);
     expect(apart(follower, foe)).toBeLessThanOrEqual(6.05);
@@ -873,13 +809,12 @@ describe('hulls chasing a target none of them can reach (GH-2978)', () => {
   it.each([
     ['halted', (sim: Sim, id: number): void => sim.queueCommand({ kind: 'halt', ids: [id] })],
     ['left with no working gun', (sim: Sim, id: number): void => sim.debugDisableFirepower(id)],
-  ] as const)('a lead %s on the way does not hold up the hull behind it: that one goes round to the stand-in', (_name, stop) => {
+  ] as const)('a lead %s on the way does not hold up the hull behind it: that one goes on to the stand-in', (_name, stop) => {
     const { sim, hulls, foe, run } = ringAttack([[5.5, 20.5], [2.5, 20.5]]);
     const [lead, follower] = hulls;
-    const worst = run(60, 0, (t) => {
+    run(60, 0, (t) => {
       if (t === 20) stop(sim, lead);
     });
-    expect(worst).toBeLessThanOrEqual(3277);
     expect(sim.state.posX[lead] >> 16).toBeLessThan(11); // stopped well short
     expect(sim.state.moving[lead]).toBe(0);
     expect(sim.state.focusTarget[follower]).toBe(foe);
@@ -887,72 +822,14 @@ describe('hulls chasing a target none of them can reach (GH-2978)', () => {
     expect(sim.state.moving[follower]).toBe(0);
   });
 
-  // The third sim-guard read. The rule above asks whether the stopped hull ahead is standing in, and a pinned hull
-  // at rest had no flag (stepFocus skips a pinned unit, and flagged it only while it was under way). So pinning a
-  // QUEUED hull made it a parked hull to the one behind, which steered, opened its valve and drove into it.
-  it('a queued hull that is pinned where it waits is still in the queue: the hull behind does not drive into it', () => {
-    const { sim, hulls, run } = ringAttack([[8.5, 20.5], [5.5, 20.5], [2.5, 20.5]]);
-    expect(run(40, 20)).toBeLessThanOrEqual(3277);
-    expect(hulls.map((h) => sim.state.moving[h])).toEqual([0, 0, 0]);
-    const before = hulls.map((h) => [sim.state.posX[h], sim.state.posY[h]]);
-    let pinnedTicks = 0;
-    const worst = run(60, 0, (t) => {
-      if (t < 20) sim.debugSuppress(hulls[1], fx.from(50));
-      pinnedTicks += sim.state.pinned[hulls[1]];
+  it('a hull pinned on the way still gets there: the pin slows the leg and does not end it', () => {
+    const { sim, hulls, foe, run } = ringAttack([[11.5, 20.5], [8.5, 20.5]]);
+    run(120, 0, (t) => {
+      if (t >= 5 && t < 40 * 20) sim.debugSuppress(hulls[1], fx.from(50));
     });
-    expect(pinnedTicks).toBeGreaterThan(100); // pinned for seconds, and the pin has ended by the end
     expect(sim.state.pinned[hulls[1]]).toBe(0);
-    expect(worst).toBeLessThanOrEqual(3277);
-    expect(hulls.map((h) => [sim.state.posX[h], sim.state.posY[h]])).toEqual(before);
-  });
-
-  it('a pinned hull on an ordinary chase, to a target it can reach, is not on a stand-in leg', () => {
-    // Open ground, no ring. The flag is decided by the target, never by the pin: flagged, the pinned follower would
-    // queue behind the lead (it ended at x 16.8, out of reach of a target at 20.5, for good).
-    const { sim, target } = world();
-    const short: UnitTypeJson = { ...GUNNER, id: 'sep_short_gun', weapons: [{ id: 'short_gun', ...GUN, range_tiles: 2.8, effective_range_tiles: 1.8 }] };
-    const type = sim.addUnitType(short);
-    const lead = sim.spawn(type, 0, fx.from(12.5), fx.from(20.5), EAST);
-    const follower = sim.spawn(type, 0, fx.from(9.5), fx.from(20.5), EAST);
-    const foe = sim.spawn(target, 1, fx.from(20.5), fx.from(20.5));
-    sim.identifyTo(0, foe);
-    sim.queueCommand({ kind: 'attack', ids: [lead, follower], target: foe });
-    const flag = (sim as unknown as { focusStandIn: Uint8Array }).focusStandIn;
-    let flagged = 0;
-    let pinnedTicks = 0;
-    for (let t = 0; t < 200 * 20; t++) {
-      sim.identifyTo(0, foe);
-      if (t > 20) sim.debugSuppress(follower, fx.from(50));
-      sim.tick();
-      flagged += flag[follower] + flag[lead];
-      pinnedTicks += sim.state.pinned[follower];
-    }
-    expect(pinnedTicks).toBeGreaterThan(3000);
-    expect(flagged).toBe(0);
-    expect(fx.toNumber(fx.sub(sim.state.posX[foe], sim.state.posX[follower]))).toBeLessThan(2.9);
-  });
-
-  it('a queued hull is one stop to the diagnostics, not one every tick', () => {
-    const { sim, run } = ringAttack([[5.5, 20.5], [8.5, 20.5], [11.5, 20.5]]);
-    sim.sepDiag.on = true;
-    run(60);
-    // Two hulls queue behind the one on the tile. Before, each logged a stop every tick it stood there: 2,000 odd.
-    expect(sim.sepDiag.arrive).toBeGreaterThanOrEqual(2);
-    expect(sim.sepDiag.arrive).toBeLessThanOrEqual(6);
-    expect(sim.sepDiag.valve).toBe(0);
-  });
-
-  it('a follower pinned on the way keeps the stand-in rule: it does not drive into the hull ahead', () => {
-    // A pinned unit still walks its leg, slowly, and stepFocus leaves a pinned unit's order alone. The first
-    // version cleared the flag for it, so its leg read as a range leg again and the valve let it through.
-    const { sim, hulls, run } = ringAttack([[11.5, 20.5], [8.5, 20.5]]);
-    // Pinned, it crawls: 45 s to reach the hull ahead, and the valve would open 2 s after that.
-    const worst = run(90, 0, (t) => {
-      if (t >= 5) sim.debugSuppress(hulls[1], fx.from(50));
-    });
-    expect(sim.state.pinned[hulls[1]]).toBe(1);
-    expect(sim.state.moving[hulls[1]]).toBe(0); // it got there, and its leg ended at contact
-    expect(worst).toBeLessThanOrEqual(3277);
-    expect(sim.state.sepWait[hulls[1]]).toBeLessThan(SEP_VALVE_TICKS);
+    expect(hulls.map((id) => sim.state.focusTarget[id])).toEqual([foe, foe]);
+    expect(hulls.map((id) => [sim.state.posX[id], sim.state.posY[id]])).toEqual(hulls.map(() => [fx.from(13.5), fx.from(20.5)]));
+    expect(hulls.map((id) => sim.state.moving[id])).toEqual([0, 0]);
   });
 });

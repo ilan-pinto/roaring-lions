@@ -173,8 +173,8 @@ const SCRATCH = [
   // GH-1360 S5a-1: the foot grid and its count, and the per-tick rider marks.
   'sepFootHead', 'sepFootN', 'sepOff',
   // GH-2978: the ground labels (a pure function of the masks, rebuilt on demand; `restoreFieldPool` marks them
-  // stale) and the stand-in flag stepFocus rewrites for every unit each tick.
-  'reachFoot', 'reachVehicle', 'reachFootOk', 'reachVehicleOk', 'focusStandIn',
+  // stale).
+  'reachFoot', 'reachVehicle', 'reachFootOk', 'reachVehicleOk',
 ];
 
 describe('snapshot schema: completeness', () => {

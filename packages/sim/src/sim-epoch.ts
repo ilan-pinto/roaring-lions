@@ -113,7 +113,7 @@
 // Epoch 11, fingerprint 4031895790 (unchanged): a chase to a target with no route (GH-2978, the lead's ruling of 22 Dec 2026). A unit ordered to
 // attack something its own ground does not reach used to drive straight at it and grind on the wall with its leg live; it now drives to the
 // nearest tile it can reach and holds there. No golden pin, `tuning.ts` export or content file moved, so the fingerprint stays. The epoch moves
-// because a shipped mission plays differently (`bir_tarsha_4_clearance`: every seed still won, with the same stars; its times move by seconds), and five scratch
+// because a shipped mission plays differently (`bir_tarsha_4_clearance`: every seed still won, with the same stars; its times move by seconds), and four scratch
 // snapshot rows move the schema digest, so a save made before it is refused either way. It takes 11, not 10: epoch 10 ships with the promotion
 // before this lands.
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 4031895790 } as const;
