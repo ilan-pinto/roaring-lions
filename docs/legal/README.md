@@ -6,13 +6,15 @@ Everything in this folder was written by an AI coding assistant from the content
 
 **Third version: 18 Dec 2026, from `dev` as it stood on 18 Dec 2026.** Every citation in the four files was re-checked against that tree. Each changed clause, row or question is marked **[changed 18 Dec]** in its file, and the list below names every one and why, so the lead's promotion-time legal read can cover only the change. (The deploy step that carried that read, `gh1417-legal-read`, was retired as done at the v0.135.0 deploy, PR 1760; a new step is needed if the lead wants this read on the checklist.) Nothing else in the pack moved.
 
+**Update of 22 Dec 2026 (GH-2938):** reporting, Block and the queue lock merged to `dev` after the third version. The parts they touch were re-checked against `dev` `48f12dd4b` and are marked **[changed 22 Dec]**; see "What changed on 22 Dec" below. Other citations were not re-read.
+
 Second version: 18 Nov 2026, from `origin/dev` `e1845a77e`. The first was PR 1475 (15 Nov). This version catches up with what has landed or opened since: the chat safety work (PRs 1476, 1479, 1484, 1488, 1490 merged; 1492 and 1502 open), the private privacy form (PR 1481, open) and the coins-for-cosmetics switch (PR 1565, closed unmerged on 18 Nov, when the lead ruled that coins buy units; the coin clauses follow that ruling and the same day's ruling that coin-bought units work everywhere, PvP included).
 
 | File | What it is |
 |---|---|
 | `terms-of-use-draft.md` | Terms for the hosted web game: the free game, the optional Google account, Roar coins, versus and chat, conduct, feedback, the code and art licences, "as is", ending, changes, contact. Each clause names the file it rests on. 21 open questions at the end. |
 | `age-rating-questionnaire-draft.md` | IARC-style answers prepared from the game's actual content, as question/answer tables with a "source in repo" column and a certainty mark. Every uncertain answer is listed again in its section 10. |
-| `privacy-contact-paragraph.md` | The privacy and security contact wording, copied from PR 1481 (and PR 1502 for chat reports), the exact names and routes, the lead's rulings C1 to C5 and the later ones, and 7 open questions. It replaces `privacy-contact-proposal.md`. |
+| `privacy-contact-paragraph.md` | The privacy and security contact wording, copied from PR 1481 (and, for chat reports, from GH-2249 as it landed), the exact names and routes, the lead's rulings C1 to C5 and the later ones, and 7 open questions. It replaces `privacy-contact-proposal.md`. |
 | `naming-review.md` | The neutral-register naming review, ruled and applied by the lead on 18 Nov 2026 (four display-text renames). Kept as the record; its census is as of `74f9a0ff3`. |
 
 ## What changed in the third version, and why
@@ -88,9 +90,19 @@ The big change is the lead's **premium ruling of 4 Dec 2026**: the game is sold 
 
 The three drafts keep their DRAFT, not-legal-advice header (the naming review never had one: it is a ruled record, not a draft). Nothing was published, served or wired anywhere, and no bracket was filled.
 
+## What changed on 22 Dec, and why
+
+PR 1502 closed unmerged. Its work landed as Report player (GH-2911), the server's report path and queue lock (GH-2877), and chat Block and Report (GH-2249, PRs 2928 and 2930). All of it is on `dev` and none is on `main`. The queue itself is now on `main`.
+
+1. **Terms, section 7**: new "Report a player" and "Public-match lock" items in place of the PR 1502 bullet; Block added to "Your controls"; the chat switch (GH-2718, on `main`) added; typed chat is for rooms opened with a code only; "Find an opponent" now says the released game has the queue.
+2. **Terms, sections 8, 9, 14 and 15**: the report limits as built; a report's own retention; the chat switch and player reports among the switches; the lock as the one lockout tool.
+3. **Terms, Q8 and Q19**: Q8 narrowed to what tools exist now, and asks whether a room opened with a code should offer Report. Q19 adds that a lock is journalled but not in the member's data download. Neither is decided.
+4. **Age-rating answers**: rows 7.2, 7.3, 7.4 and 8.3, and section 10 items 5 and 6.
+5. **Privacy contact**: the two `/privacy` chat bullets are approved (22 Dec); `PRIVACY_UPDATED` is current; the reader now has three names, not four.
+
 ## How to read the citations
 
-- A path, or a path and a symbol, is the file an answer comes from, on `dev` as of 18 Dec 2026 (the third version). A row not marked **[changed 18 Dec]** was re-checked and still holds.
+- A path, or a path and a symbol, is the file an answer comes from, on `dev` as of 18 Dec 2026 (the third version). A row not marked **[changed 18 Dec]** was re-checked and still holds. A part marked **[changed 22 Dec]** was read on `dev` of 22 Dec.
 - **Open PR n** means the fact is true only once that pull request merges. Re-check it then.
 - **(not verified)**, **CHECKED** or **UNCERTAIN** means I looked and could not settle it. That is weaker than a proof.
 - **PLAN** (age-rating draft) marks an answer that rests on a lead ruling not yet built, such as the desktop build of the bought game; it is true of the game only once it ships.
@@ -102,8 +114,9 @@ Brackets `[LIKE THIS]` belong to the lead or the lawyer: the operator's legal na
 
 ## Re-check this pack when
 
-- PR 1502 (block and report, GH-2249) merges, or its wording changes again;
-- the queue's deploy steps run (`gh687-*` in `data/release/deploy-steps.json`), or "Find an opponent" opens beyond its tester list (slice 4, lead ruling D10), or the `casual` flag's meaning changes;
+- the release that carries reporting, Block and the queue lock reaches `main` (drop the "Not released yet" marks), or `QUEUE_LOCK_PEPPER` is set (`gh2877-queue-lock-pepper`);
+- the lead rules on a Report in rooms opened with a code;
+- "Find an opponent" opens beyond its tester list (the `casual` flag set to `open`), or that flag's meaning changes;
 - the web demo cut is switched on (`WEB_DEMO_OPEN`), the desktop build ships, or a store build (Steam, GH-200) exists, which brings its own content survey and the sale's terms (terms Q3, Q21);
 - the lead rules on the legacy `paid` zeros (GH-2046, option A or B), or anything is ever sold in the game;
 - open PR 2304 (GH-2248, branched upgrade tiers, part of GH-1384) merges: no clause rests on it, but the Stores grow;

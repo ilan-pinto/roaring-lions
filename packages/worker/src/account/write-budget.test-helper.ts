@@ -34,7 +34,8 @@ export const T0 = 20_000 * DAY + 3_600_000;
 export const LIMIT = 50;
 const MIN = 120_000;
 export const [M1 = '', M2 = ''] = worldMissionIds(parseWorld(world));
-const CODE = 'WRITE-BUDGET-CODE';
+/** The code every `POST coupon` row redeems. */
+export const CODE = 'WRITE-BUDGET-CODE';
 let seq = 1;
 const op = (): string => `${String(seq++).padStart(8, '0')}-e0e0-4e0e-8e0e-e0e0e0e0e0e0`;
 /** The session refresh `readSession` batches on a session's first request of the day: not the route's own batch. */
@@ -94,12 +95,15 @@ export interface Ctx {
 
 const db0 = (h: { db: unknown }): DatabaseSync => (h.db as { raw: DatabaseSync }).raw;
 
+/** A coupon table entry, as `deps.coupons` takes it. */
+export type CouponEntry = { id: string; sha256: string; credits?: number; coins?: number };
+
 /** A fresh member in the worst-case world described above. With `branched` (the open file), every store holds the Lavi's
  *  firepower at the legacy tier 3, unsettled: the wallet's entitlement, the `brigade_state` row and the campaign mirror, so
  *  every route that settles a branched tier on its way (`settleRow`) does, and `branch/switch` and `branch/return` land. */
 /** With `full` (GH-2271, the read routes), the member is the largest the limits allow where a read's size could grow: every
  *  player and system slot, more coin-history rows and matches than a full page, every identity and a stored campaign. */
-export async function writeWorld(o: { race: readonly string[]; branched?: boolean; unmigrated?: boolean; full?: boolean; seed?: (db: DatabaseSync) => void }): Promise<WriteWorld> {
+export async function writeWorld(o: { race: readonly string[]; branched?: boolean; unmigrated?: boolean; full?: boolean; seed?: (db: DatabaseSync) => void; coupons?: readonly CouponEntry[] }): Promise<WriteWorld> {
   const meter: Meter = newMeter();
   const clock = { now: T0 };
   let metering = false;
@@ -129,7 +133,7 @@ export async function writeWorld(o: { race: readonly string[]; branched?: boolea
         // telemetry database (`env.DB`). No other account route touches it.
         metering ? { ...env, ACCOUNTS: metered(env.ACCOUNTS, meter, meterOpts), DB: metered(env.DB, meter, meterOpts) } : env,
         clock.now,
-        { fetch: async () => new Response('no', { status: 500 }), minWinSeconds: { [M1]: 60, [M2]: 60 }, coupons: testCouponTable(CODE) },
+        { fetch: async () => new Response('no', { status: 500 }), minWinSeconds: { [M1]: 60, [M2]: 60 }, coupons: o.coupons ?? testCouponTable(CODE) },
       ),
   });
   raw = db0(h);
