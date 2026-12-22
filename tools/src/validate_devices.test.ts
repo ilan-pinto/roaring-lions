@@ -58,14 +58,23 @@ describe('the shipped catalogue and missions pass', () => {
   });
   it('no shipped mission breaks a placement rule', () => {
     const out: string[] = [];
-    let count = 0;
+    // How many devices the sweep really read: `deviceFailures` returns at once for a mission that places none, so a count of
+    // MISSIONS passed says nothing (GH-2829; before the pilot this row read nothing at all).
+    const read: Record<string, number> = {};
     for (const [id, m] of Object.entries(missions)) {
       const map = (maps as Record<string, unknown>)[(m as { map: { file: string } }).map.file];
       expect(map, id).toBeDefined();
+      const devices = (m as { devices?: { at: [number, number] }[] }).devices ?? [];
       out.push(...deviceFailures(m, map, STRUCTURES, CATALOGUE.types, unitsById, id));
-      count++;
+      if (devices.length === 0) continue;
+      read[id] = devices.length;
+      // The same mission with its first device put on the player's start is refused, so the rules do run on it.
+      const start = (m as { map: { player_start: [number, number] } }).map.player_start;
+      const bad = { ...(m as object), devices: [{ ...devices[0], at: start }, ...devices.slice(1)] };
+      expect(deviceFailures(bad, map, STRUCTURES, CATALOGUE.types, unitsById, id).join('\n'), id).toContain('tiles from the player start');
     }
-    expect(count).toBeGreaterThan(40);
+    // A tripwire: the next mission to place a device, or a fourth one in the pilot, changes this literal and so reads this row.
+    expect(read).toEqual({ beit_sahwan_4_subterranean: 3 });
     expect(out).toEqual([]);
   });
 });
