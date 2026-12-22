@@ -84,6 +84,7 @@ import {
   CONTROL_BOUND_MS,
   RAGDOLL_GATE_MS,
   TWO_FIGURE_TEAMS,
+  depletedVictims,
   abSchedule,
   abVerdict,
   isPresetLiveModule,
@@ -708,6 +709,8 @@ interface RagdollRead {
   ready: boolean;
   killed: number;
   victims: number;
+  /** Each victim's men still up at the kill (0: already dead). */
+  menUp: number[];
   peakActiveFigures: number;
   peakInUse: number;
   maxSteps: number;
@@ -755,6 +758,12 @@ async function ragdollScenarioInPage(cfg: { view: [number, number, number]; perT
   const spread = spots.filter((_, i) => i % 2 === 0);
   const total = cfg.perTick.reduce((a, b) => a + b, 0);
   if (spread.length < total) throw new Error(`fx-ragdoll: ${spread.length} open spots for ${total} victims`);
+  // GH-2960: the sandbox's opposition shoots (and its raiders blow up) whatever stands here, and a team down a man fills one
+  // place under the cap, not two. It is taken out of play before the victims arrive, in both arms alike: `removeFromPlay`, which
+  // draws no death and offers no ragdoll. Headless on this map and seed: with it nine whole teams and no death in 400 ticks,
+  // without it eight of nine dead inside 90. `depletedVictims` refuses a read where a victim was hit anyway.
+  const st = L.sim.state;
+  for (let i = 0; i < st.alive.length; i++) if (st.alive[i] === 1 && st.side[i] === 1) L.sim.removeFromPlay(i);
   const victims: number[] = [];
   for (let i = 0; i < total; i++) victims.push(L.sim.spawn(idx(team), 0, spread[i][0] * FIXED, spread[i][1] * FIXED));
   r.snapshot();
@@ -824,6 +833,7 @@ async function ragdollScenarioInPage(cfg: { view: [number, number, number]; perT
   const presentation = (alpha: number): number => Math.max(0, (L.sim.tickCount - 1 + alpha) * 50);
   const recorded: { simMs: number; ms: number }[] = [];
   let next = 0;
+  const menUp: number[] = victims.map((v) => (st.alive[v] === 1 ? st.figuresUp[v] : 0));
   for (let k = 0; k < cfg.perTick.length; k++) {
     for (let j = 0; j < cfg.perTick[k]; j++) L.sim.debugKill(victims[next++]);
     for (let f = 1; f <= 3; f++) {
@@ -853,6 +863,7 @@ async function ragdollScenarioInPage(cfg: { view: [number, number, number]; perT
     ready: r.ragdolls.ready,
     killed,
     victims: victims.length,
+    menUp,
     peakActiveFigures,
     peakInUse,
     maxSteps,
@@ -893,6 +904,8 @@ async function runRagdollRows(page: Page, expectCap: number, liveCap: number, ra
     sweepMs: [...sweepMs],
   });
   if (read.killed !== plan.victims) throw new Error(`fx-ragdoll: ${read.killed} of ${plan.victims} victims died`);
+  const depleted = depletedVictims(read.menUp);
+  if (depleted !== null) throw new Error(depleted);
   // The cap held and was full: every figure it allows was IN FLIGHT (active, stepping), and the extra team was refused.
   if (read.peakActiveFigures !== expectedPeakFigures) {
     throw new Error(`fx-ragdoll: peak active ragdoll figures ${read.peakActiveFigures}, expected ${expectedPeakFigures} (cap ${cap})`);

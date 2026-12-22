@@ -45,6 +45,11 @@ export function deviceMunition(typeId: string): Munition | null {
 
 type Pt = readonly [number, number];
 
+/** How far above the device its diamond is drawn, overlay px: not at all. The mark lies on the road where the device is, so a
+ *  click on it is a click on the device's own tile, which is how the game picks one (`knownDeviceAt`, app). A unit's contact
+ *  mark floats over a body (`CONTACT_MARK.liftPx`); a device has none. */
+export const DEVICE_MARK_LIFT_PX = 0;
+
 /** The identified mark: a filled diamond of half-diagonal `h` overlay px, centred on the anchor (two triangles). */
 export function identifiedDeviceTriangles(h: number): ContactTri[] {
   const n: Pt = [0, -h];

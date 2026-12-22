@@ -383,6 +383,9 @@
   --chip-w: 11.5rem;
   --card-w: 28.75rem;
   --minimap: 13.125rem;
+  /* The steel bezel round the minimap (GH-2992): its band (--s1) and the 1 px line outside it. Paint only (a
+     box-shadow), so it takes no room of its own: the group bar and the centred rows read this to clear it. */
+  --minimap-frame: calc(var(--s1) + 1px);
   /* The feed, the controls hint and the order row all share one x: centred on
      the map, pushed clear of the reinforcements dock on the left. The offset
      is its own token because anything centred on --hud-centre and bounded by
@@ -2944,7 +2947,7 @@ fieldset.rl-report-dialog__reasons {
      minimap. Without it a nowrap line ran 100 to 200 px under the minimap at a 1.4 UI scale on 1280x720
      (GH-920), and the line only exists to be read, so past the bound it ends in an ellipsis. */
   box-sizing: border-box; /* the bound is the plate's outer edge, padding and border included */
-  max-width: calc(100vw - 2 * var(--minimap) - 4 * var(--s2) - 2 * var(--hud-centre-offset));
+  max-width: calc(100vw - 2 * var(--minimap) - 2 * var(--minimap-frame) - 4 * var(--s2) - 2 * var(--hud-centre-offset));
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -2979,21 +2982,40 @@ fieldset.rl-report-dialog__reasons {
    hardware (ANGLE/Metal, M3 Pro) does not reproduce it, so nothing a player
    sees was ever wrong — but the visual gate captures on SwiftShader, and a
    gate that cannot see the frame is worse than no gate. */
-/* The frame is the 1px hairline below: under validate:ui's px threshold, so
-   it carries no px-ok tag. Since Task 10 the box is a CONTROL -- click to
+/* Since Task 10 the box is a CONTROL -- click to
    jump, drag to pan, right-click to order, alt-click to ping -- which is what
    the two properties beside it are for. The crosshair is the affordance that
    says so, and touch-action none is what keeps a drag alive: without it a
    pointer drag on a touch or pen device is taken over by the browser's own
    scroll gesture, which fires pointercancel and stops delivering the
-   pointermove events the pan is made of. */
+   pointermove events the pan is made of.
+
+   The frame is a steel bezel (GH-2992, the lead's pick of 22 Dec), and it is PAINT: a box-shadow outside the
+   box, which takes no room and no pointer. `Minimap.pointAt` reads a pointer against this element's border box
+   and scales by its content width, so a thicker border, padding, a margin, box-sizing, a transform or a wrapper
+   would move every click, drag, order and ping. `minimap-frame.test.ts` pins the box and allows nothing else.
+   From the map outward: the 1 px border, now the dark plate colour, so bright ground on the map never touches
+   the steel; a gunmetal band --s1 wide, its outer pixel lit on the top and left and shaded on the bottom and
+   right (the two layers offset by 1 px; the full-width band under them fills the two corners they leave); a
+   1 px dark line; a soft cast shadow. The hard edge ends at --minimap-frame.
+
+   The fog hole described above was checked for this frame in the gate's own relief capture (darwin-arm64
+   SwiftShader, 1400x900, tick 500): an opaque background on purpose changed 43,663 px in the mirror, the
+   bezel changed none there and 9,656 at the map. CI's visual gate is still the judge on Linux. */
 .rl-minimap {
   position: absolute;
   right: var(--s2);
   bottom: var(--s2);
   width: var(--minimap);
   height: var(--minimap);
-  border: 1px solid var(--panel-frame);
+  border: 1px solid var(--panel-bg-solid);
+  box-shadow:
+    0 0 0 calc(var(--s1) - 1px) var(--frame-steel-mid),
+    -1px -1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-hi) 85%, var(--frame-steel-mid)),
+    1px 1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-lo) 85%, var(--frame-steel-mid)),
+    0 0 0 var(--s1) var(--frame-steel-mid),
+    0 0 0 var(--minimap-frame) var(--panel-bg-solid),
+    0 0.125rem 0.5rem var(--minimap-frame) color-mix(in srgb, var(--panel-bg-solid) 55%, transparent);
   cursor: crosshair;
   touch-action: none;
   z-index: 5;
@@ -3011,7 +3033,8 @@ fieldset.rl-report-dialog__reasons {
 /* Stacked directly above the minimap and sharing its right edge and width, so
    a slot chip is never more than a glance from the panel it recalls into and
    the bar never competes with the centred selection cluster or the
-   bottom-left reinforcements dock for room. Capped at --minimap wide rather
+   bottom-left reinforcements dock for room. It stands one gap above the minimap's
+   bezel (--minimap-frame, GH-2992), not above the bare box. Capped at --minimap wide rather
    than left free to grow: that is the exact band the cluster's own max-width
    calc already treats as spoken for on this side, so a full row of nine
    wraps onto more rows (growing upward, since the box is anchored by
@@ -3021,7 +3044,7 @@ fieldset.rl-report-dialog__reasons {
 .rl-group-bar {
   position: absolute;
   right: var(--s2);
-  bottom: calc(var(--minimap) + var(--s2) * 2);
+  bottom: calc(var(--minimap) + var(--minimap-frame) + var(--s2) * 2);
   width: var(--minimap);
   display: flex;
   flex-wrap: wrap;
@@ -3100,11 +3123,13 @@ fieldset.rl-report-dialog__reasons {
    --hud-centre, so the widest it can be while its right edge clears a
    --minimap inset by --s2 is 100vw - 2*minimap - 4*s2 - 2*offset. At 1440 that
    is 53rem (five chips a row); measured without it, ten unit types drew a
-   80.25rem row whose last chip sat under the minimap. */
+   80.25rem row whose last chip sat under the minimap. Since GH-2992 the
+   minimap wears a bezel --minimap-frame wide outside its box, so the bound
+   gives up that much on each side too and the gap is kept to the steel. */
 .rl-orders,
 .rl-cluster {
   max-width: calc(
-    100vw - 2 * var(--minimap) - 4 * var(--s2) - 2 * var(--hud-centre-offset)
+    100vw - 2 * var(--minimap) - 2 * var(--minimap-frame) - 4 * var(--s2) - 2 * var(--hud-centre-offset)
   );
 }
 .rl-orders {
