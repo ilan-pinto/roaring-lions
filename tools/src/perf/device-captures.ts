@@ -1,20 +1,20 @@
 /**
  * The explosive-device hero sheet (GH-7 S6, GH-2829): what the tech-artist judges before devices ship in a mission.
  * A found device and a suspected one at play zoom and close up, under each of the four colour-vision settings (the four
- * team-colour sets, `reserved.team.variants`), and a detonation in the pilot's own dusk light -- all on the REAL mission,
+ * team-colour sets, `reserved.team.variants`), a team defusing one, and a detonation in the pilot's own dusk light -- all on the REAL mission,
  * `beit_sahwan_4_subterranean`, whose `devices` block places the belt this photographs.
  *
- *   cd tools && npx tsx src/perf/device-captures.ts <out dir> [--only=marks|blast] [--gpu=metal|swiftshader] [--port=5251] [--attach]
+ *   cd tools && npx tsx src/perf/device-captures.ts <out dir> [--only=marks,defuse,blast] [--gpu=metal|swiftshader] [--port=5251] [--attach]
  *
  * It serves its own tree on `--port=<n>` (else DEVICE_CAPTURE_PORT, else 5251; never 5177, the lead's) or drives one you
  * started (`--attach`). Music is off before boot (`musicOffInitScript`), one browser, headless, Metal by default on macOS.
  *
  * Staging, all through the sim's own rules (nothing here sets a contact level by hand: `revealDevice` is load-time only):
- * the frame loop is frozen and the sim stepped by hand; enemies within 4 tiles of the belt are removed (`debugKill`, a
- * scene-setting shortcut, so the marks are not hidden behind a firefight); a Yahalom team placed 3 tiles from device 0
+ * the frame loop is frozen and the sim stepped by hand; every enemy is removed as it appears (`debugKill`, a
+ * scene-setting shortcut, so no firefight stands in the picture); a Yahalom team placed 3 tiles from device 0
  * FINDS it with its search, and a rifle squad 2 tiles from device 1 SUSPECTS it with its eyes. The pit-gate device (2)
- * stays unknown and draws nothing. The blast is device 1 going off under a carrier driven onto it, photographed on a
- * frame ladder with the sim stepped in lockstep (one tick every third 60 fps frame).
+ * stays unknown and draws nothing. The defuse is that Yahalom team under a real `defuse` order, half way through its clock. The blast is device 1 going off under a carrier driven onto it, photographed on a
+ * frame ladder with the sim stepped in lockstep (one tick every third 60 fps frame), its fireball frame at play zoom and close up too.
  */
 import { chromium, type Page } from 'playwright';
 import fs from 'node:fs';
@@ -44,8 +44,11 @@ interface LionsWindow {
     renderer: { camera: { x: number; y: number; zoom: number }; frame(a: number, dt: number): void };
     sim: {
       entityCount: number;
-      unitTypes: { id: string }[];
-      state: { alive: Uint8Array; side: Uint8Array; posX: Int32Array; posY: Int32Array };
+      unitTypes: { id: string; hp: number; defuseTicks: number }[];
+      defuseTicks: Int32Array;
+      defuseTarget(id: number): number;
+      queueCommand(c: { kind: 'defuse'; ids: number[]; device: number }): void;
+      state: { alive: Uint8Array; hp: Int32Array; side: Uint8Array; typeIdx: Uint16Array; posX: Int32Array; posY: Int32Array };
       spawn(typeIdx: number, side: number, x: number, y: number): number;
       debugKill(id: number): void;
       deviceAlive(d: number): boolean;
@@ -60,12 +63,12 @@ const argv = process.argv.slice(2);
 refuseRetiredBaseUrl(TAG, argv);
 const [outArg] = argv.filter((a) => !a.startsWith('--'));
 if (!outArg) {
-  console.error('usage: device-captures.ts <out dir> [--only=marks|blast] [--gpu=metal|swiftshader] [--port=<n>] [--attach]');
+  console.error('usage: device-captures.ts <out dir> [--only=marks,defuse,blast] [--gpu=metal|swiftshader] [--port=<n>] [--attach]');
   process.exit(2);
 }
 const out = path.resolve(outArg);
 const only = argv.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? '';
-const wants = (job: string): boolean => only === '' || only === job;
+const wants = (job: string): boolean => only === '' || only.split(',').includes(job);
 const { port } = await claimPortOrAttach(TAG, 'DEVICE_CAPTURE_PORT', 5251);
 fs.mkdirSync(out, { recursive: true });
 const stopServer = devServerStopper(
@@ -130,6 +133,21 @@ async function lockstep(page: Page, ticks: number): Promise<void> {
   }, ticks);
 }
 
+/** Kills every enemy alive now. Called before each step of a scene, because the mission keeps bringing them on (tunnel mouths, waves):
+ *  a firefight shot the engineers down to a fifth of their health, and its explosions stood beside the device's. */
+async function clearEnemies(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const { sim } = (window as unknown as W).__lions;
+    for (let i = 0; i < sim.entityCount; i++) if (sim.state.alive[i] === 1 && sim.state.side[i] === 1) sim.debugKill(i);
+  });
+}
+
+/** Steps the sim alone, then draws a few lockstep ticks: a long wait costs no frames (a software renderer draws about one a second). */
+async function skip(page: Page, ticks: number): Promise<void> {
+  await clearEnemies(page);
+  await page.evaluate((n) => void (window as unknown as W).__lions.step(n), ticks);
+}
+
 async function cam(page: Page, x: number, y: number, zoom: number): Promise<void> {
   await page.evaluate(
     ([cx, cy, cz]) => {
@@ -145,33 +163,24 @@ async function cam(page: Page, x: number, y: number, zoom: number): Promise<void
 
 async function shot(page: Page, name: string): Promise<string> {
   const file = path.join(out, `${name}.png`);
-  await page.screenshot({ path: file });
+  // 3 minutes: Playwright's 30 s ran out on SwiftShader with the CPU shared (GH-2829).
+  await page.screenshot({ path: file, timeout: 180_000 });
   console.log('saved', file);
   return file;
 }
 
-/** Clears the belt of enemies, then stages one found and one suspected device through the sim's own contact ladder. */
-async function stageBelt(page: Page): Promise<void> {
-  await page.evaluate(
-    ([belt, f]) => {
-      const L = (window as unknown as W).__lions;
-      const s = L.sim.state;
-      for (let i = 0; i < L.sim.entityCount; i++) {
-        if (s.alive[i] !== 1 || s.side[i] !== 1) continue;
-        const near = (belt as { x: number; y: number }[]).some((b) => Math.hypot(s.posX[i] / (f as number) - b.x, s.posY[i] / (f as number) - b.y) < 4);
-        if (near) L.sim.debugKill(i);
-      }
-    },
-    [BELT as unknown as { x: number; y: number }[], FIXED] as const
-  );
-  await spawn(page, 'yahalom_squad', BELT[0].x - 3, BELT[0].y); // 3 tiles: inside the 4-tile search
+/** Clears the map of enemies, then stages one found and one suspected device through the sim's own contact ladder. Returns the engineers. */
+async function stageBelt(page: Page): Promise<number> {
+  await clearEnemies(page);
+  const team = await spawn(page, 'yahalom_squad', BELT[0].x - 3, BELT[0].y); // 3 tiles: inside the 4-tile search
   await spawn(page, 'inf_squad', BELT[1].x - 2, BELT[1].y); // 2 tiles: inside the 3-tile eyes, no search
   for (let n = 0; n < 40; n++) {
-    await lockstep(page, 5);
+    await skip(page, 5);
     const lv = await page.evaluate(() => [0, 1].map((d) => (window as unknown as W).__lions.sim.deviceContactLevel(0, d)));
     if (lv[0] === 2 && lv[1] >= 1) {
       console.log(`  belt staged after ${(n + 1) * 5} ticks: device 0 level ${lv[0]}, device 1 level ${lv[1]}`);
-      return;
+      await lockstep(page, 4);
+      return team;
     }
   }
   throw new Error('the belt never reached found + suspected in 200 ticks');
@@ -193,6 +202,41 @@ if (wants('marks')) {
   }
 }
 
+if (wants('defuse')) {
+  const page = await boot('default');
+  const team = await stageBelt(page);
+  let share = 0;
+  for (let n = 0; n < 200 && share < 0.5; n++) {
+    // Ordered again whenever the team holds no order, as a player clicks again: on the way it finds device 1, and a find halts it
+    // and ends its order (D14), so one order alone never reaches the charge here.
+    await page.evaluate((id) => {
+      const s = (window as unknown as W).__lions.sim;
+      if (s.defuseTarget(id) !== 0) s.queueCommand({ kind: 'defuse', ids: [id], device: 0 });
+    }, team);
+    await skip(page, 5);
+    share = await page.evaluate((id) => {
+      const s = (window as unknown as W).__lions.sim;
+      return s.defuseTicks[id] / s.unitTypes[s.state.typeIdx[id]].defuseTicks;
+    }, team);
+  }
+  if (!(share >= 0.5 && share < 1)) throw new Error(`the engineers are ${share} of the way through the defuse, wanted about half`);
+  console.log(`  defusing device 0: ${(share * 100).toFixed(0)}% of the clock`);
+  const hp = await page.evaluate(
+    (id) => {
+      const s = (window as unknown as W).__lions.sim;
+      return s.state.hp[id] / s.unitTypes[s.state.typeIdx[id]].hp;
+    },
+    team
+  );
+  if (hp < 1) throw new Error(`the engineers are at ${(hp * 100).toFixed(0)}% health: something is still shooting at the scene`);
+  await lockstep(page, 6);
+  for (const z of [1.0, 2.5]) {
+    await cam(page, BELT[0].x, BELT[0].y, z);
+    sheet.push({ row: 'being defused', label: `device 0 z${z}`, file: await shot(page, `defuse-z${z}`) });
+  }
+  await page.close();
+}
+
 if (wants('blast')) {
   const page = await boot('default');
   await stageBelt(page);
@@ -203,6 +247,7 @@ if (wants('blast')) {
   let tick = 0;
   for (const want of BLAST_FRAMES) {
     while (frame < want) {
+      if (frame % 3 === 0) await clearEnemies(page);
       await page.evaluate((stepNow) => {
         const L = (window as unknown as W).__lions;
         if (stepNow) L.step(1);
@@ -215,6 +260,14 @@ if (wants('blast')) {
     if (alive) throw new Error(`device 1 still armed ${tick} ticks after a carrier was set on it`);
     const ms = Math.round((frame * 1000) / 60);
     sheet.push({ row: 'blast (dusk)', label: `+${ms} ms`, file: await shot(page, `blast-${String(ms).padStart(4, '0')}ms`) });
+    // The same instant at play zoom and close up (`cam` draws at zero elapsed time, so the blast does not age).
+    if (want === 6) {
+      for (const z of [1.0, 2.5]) {
+        await cam(page, BELT[1].x, BELT[1].y, z);
+        sheet.push({ row: 'blast, +100 ms', label: `device 1 z${z}`, file: await shot(page, `blast-0100ms-z${z}`) });
+      }
+      await cam(page, BELT[1].x, BELT[1].y, 1.6);
+    }
   }
   await cam(page, BELT[1].x, BELT[1].y, 1.0);
   sheet.push({ row: 'blast (dusk)', label: 'after z1', file: await shot(page, 'blast-after-z1') });
