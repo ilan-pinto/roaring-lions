@@ -145,6 +145,8 @@ import { clock as missionClock, showDebrief, type DebriefCoins, type DebriefCred
 import { campaignComplete, closingExchange } from './campaign-close';
 import { ratingPrompt, type RatingPrompt } from './ui/feedback-prompt';
 import { browserFeedbackSession, type FeedbackSession, type SessionNote } from './feedback/session';
+import { fitReportLines } from './feedback/report';
+import { reportOnce } from './feedback/report-once';
 import { collectContext, type ContextInput } from './feedback/context';
 import { installErrorRing, recentErrors } from './feedback/errors';
 import { holdDraft, readDraft } from './feedback/draft';
@@ -4444,11 +4446,32 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  this one's own echoed back -- go to the HUD feed. The feed sets
    *  `innerHTML`, so the callsign and the text both go through `chatFeedLine`,
    *  which escapes them. */
+  /** GH-2911: whom a Report names, a PUBLIC match's other seat (`net/report-target.ts`), or null. Read here, before the chat, because the
+   *  chat offers Report too (GH-2249) and the block reads the same id; `openReport` below opens the one dialog. */
+  const reportOffer = reportOfferOf({ reportTarget: match.reportTarget, seat: netSeat, spectating });
+  /** GH-2249 (GH-2920 part 2, the lead's ruling of 22 Dec): one report per match, for every entry. */
+  const reportSent = reportOnce();
+  /** GH-2249: a seat's member public id, for the persistent block: the lobby's labels (the hand-over), else the report target the
+   *  connect step kept for the other seat of a public match (GH-2919's reload path). A reload of a FRIEND room keeps no id, so a block
+   *  cannot recognise the member until the next room (disclosed in the PR). */
+  const seatPublicId = (seat: Seat): string | null =>
+    match.labels?.[seat]?.publicId ?? (reportOffer !== null && seat === reportOffer.peer ? reportOffer.target : null);
   const chatInbox = room !== null && netConfig !== null && !spectating
-    ? rk().inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat)
+    ? rk().inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat, {
+        blocks: rk().browserBlockList(),
+        publicIdOf: seatPublicId,
+      })
     : null;
   const netChat = room !== null && netConfig !== null && !spectating && chatInbox !== null && netSeat !== null
-    ? new (rk().NetChat)(document.body, { send: (text) => room.chat(text), sendQuick: (id) => room.quick(id), nameOf: (seat) => seatName(seat), inbox: chatInbox, peer: netSeat === 0 ? 1 : 0 })
+    ? new (rk().NetChat)(document.body, {
+        send: (text) => room.chat(text),
+        sendQuick: (id) => room.quick(id),
+        nameOf: (seat) => seatName(seat),
+        inbox: chatInbox,
+        peer: netSeat === 0 ? 1 : 0,
+        // GH-2249: Report from the chat, with the room's last lines; only where a Report is offered at all.
+        ...(reportOffer !== null ? { report: () => openReport?.(true), reportState: reportSent } : {}),
+      })
     : null;
   if (netChat !== null) onDispose(() => netChat.dispose());
   // GH-2719: a seat that waited in its own lobby (a reload) brings what that lobby said of chat; a handed-over seat's inbox has it.
@@ -4636,12 +4659,35 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  (`ui/report-dialog.ts`) stacks over either; `closeOpenDialog()` in this battlefield's teardown takes it down. Null in a friend
    *  room, against the computer, in the campaign and for a spectator: no control is drawn (`reportOfferOf`). A send outlives the
    *  dialog (the match's end closes it) but not this screen: `req.signal` aborts it. */
-  const reportOffer = reportOfferOf({ reportTarget: match.reportTarget, seat: netSeat, spectating });
-  const openReport = reportOffer === null ? null : (): void => {
+  /** GH-2249: from the chat (`fromChat`), the report carries the room's last lines, taken ONCE as the dialog opens: what it shows is
+   *  what every send and retry carries. From the pause menu or the end panel it carries none. Either way a report the server stored
+   *  mutes the reported seat for the rest of the room (the chat-safety design's automatic mute). */
+  const openReport = reportOffer === null ? null : (fromChat = false): void => {
+    // One on its way, or sent already: the entries are disabled and open nothing; this is the one place that holds it.
+    if (reportSent.busy()) return;
     closeOpenDialog();
+    const peer = reportOffer.peer;
+    const snap = fromChat && chatInbox !== null ? chatInbox.snapshot() : null;
+    const fit = snap === null ? null : fitReportLines(snap.lines, peer, snap.shown);
+    const lines = fit === null || fit.lines.length === 0 ? null : fit;
     rk().reportDialog(document.body, {
-      name: seatName(reportOffer.peer),
-      send: (reason, note, signal) => fb.report({ publicId: reportOffer.target, reason, note }, { signal }),
+      name: seatName(peer),
+      ...(netSeat !== null ? { ownName: seatName(netSeat) } : {}),
+      ...(lines !== null ? { lines: { preview: lines.lines.map((z) => ({ by: z.line.by, shown: z.shown })), dropped: lines.dropped } } : {}),
+      // The wait: from Send until the answer, no entry opens another report, even after this dialog was closed (its send is not
+      // aborted by a close) or the match ended over it. A stored report ends it as sent; anything else leaves Report open again.
+      send: async (reason, note, signal) => {
+        if (!reportSent.begin()) return { kind: 'aborted' };
+        let stored = false;
+        try {
+          const r = await fb.report({ publicId: reportOffer.target, reason, note, ...(lines !== null ? { lines: lines.lines.map((z) => z.line) } : {}) }, { signal });
+          stored = r.kind === 'sent';
+          return r;
+        } finally {
+          reportSent.settle(stored);
+        }
+      },
+      onSent: () => chatInbox?.setMuted(peer, true),
       signal: req.signal,
     });
   };
@@ -4849,7 +4895,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // which leaves, stands in for Surrender.
       ...(surrenderOffered(r.status()) ? { onSurrender } : {}),
       // GH-2911: a public match's Report (never on a desync's report form).
-      ...(openReport !== null && pauseOffersReport(reportOffer, report) ? { onReport: openReport } : {}),
+      ...(openReport !== null && pauseOffersReport(reportOffer, report) ? { onReport: () => openReport(), reportState: reportSent } : {}),
       ...(call.note ? { pauseNote: t('pause.noPausesLeft') } : {}),
     });
   };
@@ -7775,7 +7821,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       menu: () => req.navigate(routes.menu()),
       ...(kept !== null ? { replay: () => req.navigate(routes.replay()) } : {}),
       // GH-2911: a public match's Report, from the end panel too.
-      ...(openReport !== null ? { report: openReport } : {}),
+      ...(openReport !== null ? { report: () => openReport(), reportState: reportSent } : {}),
       // No frame runs after the tick that decided the match, so this is the
       // board both seats stopped on.
       score: { score: rk().scoreOf(sim), names: scoreNames },

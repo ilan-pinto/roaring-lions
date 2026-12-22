@@ -13,8 +13,14 @@
  * on its way still lands. It is aborted by `deps.signal`, the SCREEN's lifetime (the battlefield's `req.signal`, aborted when the
  * router unmounts it): the disposer contract, which a dialog's close is not.
  *
- * Every string is `t()`; the other seat's name is player text and reaches the DOM through `textContent` only. No label table is
- * resolved at load: the reasons' words are read through `reportReasonLabel` at mount.
+ * GH-2249: the chat's Report opens this same dialog with `lines`, the reporter's own copy of the room's last messages, taken once when
+ * the dialog opened. It shows them under "What is sent" (what is shown is what every send and retry carries; a line the player's own
+ * filter hid says so, and is still sent), says how many older ones were left out to fit, and says they cannot be checked. `onSent`
+ * runs once a report the server STORED answers: the chat-safety design's automatic mute (a dry run, a closed switch and a failure leave
+ * the room as it was).
+ *
+ * Every string is `t()`; the other seat's name and every chat line are player text and reach the DOM through `textContent` only. No
+ * label table is resolved at load: the reasons' words are read through `reportReasonLabel` at mount.
  */
 import { t } from '../i18n/t';
 import { isTextEntry } from '../input/keymap';
@@ -25,9 +31,21 @@ import { trackOpenDialog } from './confirm';
 import { focusTrap } from './focus-trap';
 import { panel } from './panel';
 
+/** One line of a report's "What is sent" list: whose it is, and how the reporter may be shown it (null: their filter hid it). */
+export interface ReportPreviewLine {
+  by: 'reported' | 'reporter';
+  shown: string | null;
+}
+
 export interface ReportDialogDeps {
   /** The other seat's name as the match shows it (player text). */
   name: string;
+  /** GH-2249: the reporter's own name as the chat shows it, for their own lines in the preview. */
+  ownName?: string;
+  /** GH-2249: the chat's lines this report carries, as previewed, and how many older ones were left out to fit. Absent: no lines. */
+  lines?: { preview: readonly ReportPreviewLine[]; dropped: number };
+  /** GH-2249: runs once, when the server stored the report (`sent`): the automatic mute. */
+  onSent?: () => void;
   /** Sends the report (`FeedbackSession.report`, bound to the other seat's public id by the caller). */
   send(reason: ReportReason, note: string, signal: AbortSignal): Promise<SendResult>;
   /** The screen's lifetime: a send still out when it aborts is aborted with it. Absent: a send is never aborted. */
@@ -95,6 +113,21 @@ export function reportDialog(host: HTMLElement, deps: ReportDialogDeps): { close
   noteRow.appendChild(noteLabel);
   p.body.append(noteRow, note);
 
+  if (deps.lines !== undefined && deps.lines.preview.length > 0) {
+    const sends = el('details', 'rl-report-dialog__sends');
+    sends.appendChild(el('summary', '', t('report.sends.summary', { n: deps.lines.preview.length })));
+    const list = el('ol', 'rl-report-dialog__lines');
+    for (const l of deps.lines.preview) {
+      const who = l.by === 'reported' ? deps.name : (deps.ownName ?? '');
+      // Typed by players: text nodes only.
+      list.appendChild(el('li', '', l.shown === null ? t('report.line.hidden', { name: who }) : t('net.chat.line', { name: who, text: l.shown })));
+    }
+    sends.appendChild(list);
+    if (deps.lines.dropped > 0) sends.appendChild(el('p', 'rl-settings__hint', t('report.sends.trimmed', { n: deps.lines.dropped })));
+    sends.appendChild(el('p', 'rl-settings__hint', t('report.sends.body')));
+    p.body.appendChild(sends);
+  }
+
   p.body.appendChild(el('p', 'rl-settings__hint rl-report-dialog__who', t('report.who')));
 
   const status = el('p', 'rl-report-dialog__status');
@@ -131,7 +164,12 @@ export function reportDialog(host: HTMLElement, deps: ReportDialogDeps): { close
     window.removeEventListener('keydown', onCaptureKey, true);
     disposeTrap();
     scrim.remove();
-    opener?.focus();
+    // The opener may be a Report entry that a stored report has just disabled (GH-2249): focus then goes to the first control beside it
+    // that can take it, never to nowhere.
+    const back = opener instanceof HTMLButtonElement && opener.disabled
+      ? opener.parentElement?.querySelector<HTMLElement>('button:not(:disabled):not([hidden]), input:not(:disabled), [href]') ?? null
+      : opener;
+    back?.focus();
   };
   const release = trackOpenDialog(close);
 
@@ -150,6 +188,8 @@ export function reportDialog(host: HTMLElement, deps: ReportDialogDeps): { close
     void deps.send(reason, note.value, ctl.signal).then(
       (r) => {
         settled();
+        // The automatic mute holds whether or not the dialog is still open: the report is stored either way.
+        if (r.kind === 'sent') deps.onSent?.();
         if (closed) return;
         sending = false;
         const line = reportResultLine(r);

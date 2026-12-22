@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isClosed, resetClosedForTest } from './gate';
-import { REPORT_NOTE_MAX, REPORT_REASONS, buildReport, sendReport } from './report';
+import { REPORT_NOTE_MAX, REPORT_REASONS, buildReport, fitReportLines, reportLineOf, sendReport, type RecordedLine } from './report';
 import { createFeedbackSession, type SessionDeps } from './session';
 import { TESTER_KEY, type StorageLike } from '../telemetry/identity';
 
@@ -140,5 +140,102 @@ describe('buildReport (GH-2911)', () => {
     const fetch = created();
     expect(await sendReport({ publicId: 'K7Q2M4XA', reason: 'spam' as never, note: '' }, '0.122.0', 1, { sends: true, url: 'https://x.example/api/feedback', fetch })).toEqual({ kind: 'failed', status: null });
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+// GH-2249: a report from the chat carries the reporter's copy of the room's last lines. The server's caps, as literals (oracles take
+// literals): at most 10 lines, 1 to 280 code points each, none of \p{Cc} \p{Cf} \p{Co} \p{Cs} U+2028 U+2029, not blank, and the whole
+// `report` part at most 9216 bytes serialised.
+describe('a report\'s chat lines (GH-2249)', () => {
+  const R = (seat: 0 | 1, text: string): RecordedLine => ({ seat, text });
+  const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
+
+  it('names each line by whose it is, from the REPORTED seat, whichever seat this player sits in', () => {
+    expect(reportLineOf(R(1, 'hi'), 1)).toEqual({ by: 'reported', text: 'hi' });
+    expect(reportLineOf(R(0, 'hi'), 1)).toEqual({ by: 'reporter', text: 'hi' });
+    expect(reportLineOf(R(0, 'hi'), 0)).toEqual({ by: 'reported', text: 'hi' });
+  });
+
+  it('cleans what the server refuses: controls, separators, bidi and zero-width marks become a space, then trimmed; blank is dropped', () => {
+    expect(reportLineOf(R(1, 'a\u202Eb\u200Fc\u2028d\u0007e\uFEFFf'), 1)?.text).toBe('a b c d e f');
+    expect(reportLineOf(R(1, ' \u200B\u0009 '), 1)).toBeNull();
+    expect(reportLineOf(R(1, 'x'.repeat(300)), 1)?.text).toHaveLength(280);
+    // cut by code point, never through a surrogate pair
+    expect([...(reportLineOf(R(1, '\u{1F981}'.repeat(300)), 1)?.text ?? '')]).toHaveLength(280);
+  });
+
+  it('keeps the newest ten, oldest first, with each line\'s preview beside it', () => {
+    const rec = Array.from({ length: 12 }, (_, i) => R((i % 2) as 0 | 1, `n${i}`));
+    const shown = rec.map((l, i) => (i === 11 ? null : l.text));
+    const fit = fitReportLines(rec, 1, shown);
+    expect(fit.dropped).toBe(0);
+    expect(fit.lines.map((z) => z.line.text)).toEqual(['n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9', 'n10', 'n11']);
+    expect(fit.lines[9]?.shown).toBeNull();
+    expect(fit.lines[0]?.shown).toBe('n2');
+  });
+
+  it('the worst the room relays fits whole: ten lines of 280 three-byte characters', () => {
+    const fit = fitReportLines(Array.from({ length: 10 }, () => R(1, '\u2588'.repeat(280))), 1);
+    expect(fit).toMatchObject({ dropped: 0 });
+    expect(fit.lines).toHaveLength(10);
+  });
+
+  it('over 9 KB it leaves out the OLDEST until the report fits, and says how many', () => {
+    // 280 code points of a four-byte letter: ten serialise to about 11.5 KB.
+    const rec = Array.from({ length: 10 }, (_, i) => R(1, `${i}${'\u{1D538}'.repeat(279)}`));
+    const fit = fitReportLines(rec, 1);
+    expect(fit.dropped).toBeGreaterThan(0);
+    expect(fit.lines.length + fit.dropped).toBe(10);
+    expect(fit.lines[fit.lines.length - 1]?.line.text.startsWith('9')).toBe(true);
+    const meta = buildReport({ publicId: 'ZZZZZZZZ', reason: 'cheating', note: '', lines: fit.lines.map((z) => z.line) }, '0.122.0', 1);
+    expect(bytes(meta?.report)).toBeLessThanOrEqual(9216);
+    // and one more line would not have fitted
+    const more = { reported_public_id: 'ZZZZZZZZ', reason: 'cheating', lines: rec.slice(-(fit.lines.length + 1)).map((l) => ({ by: 'reported', text: l.text })) };
+    expect(bytes(more)).toBeGreaterThan(9216);
+  });
+
+  it('buildReport cleans and fits lines again, whatever its caller passed: an unfitted set still makes a report the server takes', () => {
+    const raw = Array.from({ length: 14 }, (_, i) => ({ by: 'reported' as const, text: `${i}\u202E${'\u{1D538}'.repeat(300)}` }));
+    const meta = buildReport({ publicId: 'ZZZZZZZZ', reason: 'cheating', note: '', lines: [{ by: 'reporter', text: ' \u200B ' }, ...raw] }, '0.122.0', 1);
+    const lines = meta?.report.lines ?? [];
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(10);
+    expect(lines.every((l) => [...l.text].length <= 280 && !/[\p{Cf}]/u.test(l.text))).toBe(true);
+    expect(lines[lines.length - 1]?.text.startsWith('13 ')).toBe(true);
+    expect(bytes(meta?.report)).toBeLessThanOrEqual(9216);
+    expect(validate(meta), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it('a blank line does not cost an older line its place among the newest ten', () => {
+    const rec = [R(1, 'oldest'), ...Array.from({ length: 9 }, (_, i) => R(1, `n${i}`)), R(1, '\u200B')];
+    expect(fitReportLines(rec, 1).lines.map((z) => z.line.text)).toEqual(['oldest', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8']);
+  });
+
+  it('a report with lines matches the schema; one with none carries no `lines` key at all', () => {
+    const fit = fitReportLines([R(1, 'you are bad'), R(0, 'gg')], 1);
+    const withLines = buildReport({ publicId: 'K7Q2M4XA', reason: 'abuse', note: '', lines: fit.lines.map((z) => z.line) }, '0.122.0', 1);
+    expect(withLines?.report.lines).toEqual([{ by: 'reported', text: 'you are bad' }, { by: 'reporter', text: 'gg' }]);
+    expect(validate(withLines), JSON.stringify(validate.errors)).toBe(true);
+    const none = buildReport({ publicId: 'K7Q2M4XA', reason: 'abuse', note: '', lines: [] }, '0.122.0', 1);
+    expect(none !== null && 'lines' in none.report).toBe(false);
+    expect(validate(none)).toBe(true);
+  });
+
+  it('a line the schema refuses never leaves a fitted report: every refused class is cleaned or dropped', () => {
+    const nasty = ['\u0000', '\u001F', '\u007F', '\u0085', '\u061C', '\u200B', '\u200E', '\u202A', '\u2066', '\u2069', '\u2028', '\u2029', '\uFEFF', '\uE000', '\uD800'];
+    const fit = fitReportLines(nasty.map((c) => R(1, `a${c}b`)).slice(-10), 1);
+    const meta = buildReport({ publicId: 'K7Q2M4XA', reason: 'other', note: '', lines: fit.lines.map((z) => z.line) }, '0.122.0', 1);
+    expect(fit.lines.every((z) => z.line.text === 'a b')).toBe(true);
+    expect(validate(meta), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it('the session sends the lines it is given, under the same no-identity rules', async () => {
+    const fetch = created();
+    const session = createFeedbackSession(deps(fetch));
+    await session.report({ publicId: 'K7Q2M4XA', reason: 'abuse', note: '', lines: [{ by: 'reported', text: 'hi' }] });
+    const meta = JSON.stringify(await metaOf(fetch));
+    expect(meta).not.toContain(PLAYER);
+    expect(meta).not.toContain('dana');
+    expect(meta).toContain('"lines":[{"by":"reported","text":"hi"}]');
   });
 });
