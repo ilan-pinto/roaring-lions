@@ -1317,3 +1317,14 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - **Closed in versus rooms (D11)**: `validateCommand` refuses `tend` whole in a room, and `versusRoster()`/`appendedSpecials` register the medic through `withoutTend` (no `tend_radius_tiles`), so a room never runs the job. Open it by data when the 54-cell read rules.
 - Presentation: a tending medic does not play the `treat` kneel (the renderer's rescue pose keys on TREATING/CARRYING/DELIVERING only): a follow-up if the lead wants it. The card line is `hud.card.medic.*` (`ui/medic-card.ts`).
 - Known and left: a second medic still walks to a squad a first medic is merely standing beside (it is only excluded when it is that medic's tend JOB); heals take the max over medics and never stack, so the walk is wasted, not harmful.
+
+## A goal just past a parked hull ends the order short (GH-2962, as it behaves today)
+
+The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg where the hull stands when a stationary
+hull would overlap it **at its goal**. It asks nothing about where the mover stands. So a goal a little way past a
+parked, friendly, enemy or mobility-killed hull ends the order at first contact, on the near side: on open ground a D9,
+Lavi or Namer ordered 1 to 2 tiles past a parked Lavi stops 3 to 4.5 tiles short. `moving` goes to 0, so the order is
+gone and no "stuck with an order" count sees it. A goal clear of the hull is reached: the mover steers round, or ghosts
+through after the valve. A destroyed hull has no body and blocks nothing. A friendly order onto the parked hull's own
+tile is a different path: `reservedTilesFor` moves the slot to a free tile. Pinned by
+`packages/sim/src/contact-stop.test.ts`; `pnpm contact-stop:probe` prints the case and counts it in play.

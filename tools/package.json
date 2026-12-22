@@ -25,6 +25,7 @@
     "snapshot:witness": "tsx src/net/snapshot-witness.ts",
     "vehicle-overlap:probe": "tsx src/backtest/vehicle-overlap-probe.ts",
     "spacing:census": "tsx src/backtest/spacing-census.ts",
+    "contact-stop:probe": "tsx src/backtest/contact-stop-probe.ts",
     "readability": "tsx src/readability/cli.ts",
     "realism": "tsx src/realism/cli.ts",
     "spacing:sheet": "tsx src/backtest/spacing-sheet.ts",
