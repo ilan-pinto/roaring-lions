@@ -1,0 +1,480 @@
+# The Spike AT Team figure and tier kit: plan and numbers for the lead (GH-2955, part of GH-826)
+
+**Status: PLAN ONLY.** Nothing here is built. No Meshy call, no render, no browser, no GLB, `.blend`, code or data
+change (risk R6: the lead approves the numbers first). Written 22 Dec 2026 against `origin/dev` `f7444efd1`. It
+follows the shape of the Breach plan (GH-2931, parked behind this one), the `militia_cell` (20 Dec) and `sarim_rifles`
+(17 Dec) plans, and the `demo_squad` (12 Nov) and `yahalom_squad` (15 Nov) approvals on GH-826.
+
+**Why this team now.** The lead's ruling of 22 Dec on GH-2931: `at_team` goes before Breach, because it is fielded in
+37 missions against Breach's 5. That changes the 30 Oct order (Demolition, Breach, Yahalom, Anti-tank) [S].
+
+Tags: **[M]** measured here (headless reads of the shipped GLBs and the tracked `.blend` files, scratch scripts only,
+nothing written to `art/` or `assets/`), **[S]** sourced (a file, a page or a ruling named), **[E]** estimate. Domain
+skills opened: `rts-art-direction`, `infantry-movement`, `explosion-physics` (for the back-blast; it has no back-blast
+entry).
+
+---
+
+## 0. The first question, and the plan's defaults
+
+**The first question for the lead: should the Spike fire from its tripod?** Today the gunner kneels and fires the
+1.2 m Spike from his shoulder, like an RPG. Every firing photo found (§1, photos 1, 2 and 4) shows the Spike MR/LR on
+its tripod, with the gunner kneeling or sitting behind the command-and-launch unit (CLU). The published system weights
+include a 2.8 kg tripod [S]. No source was found for firing the MR/LR from the shoulder. So the plan recommends the
+tripod: its legs fold along the tube on the march, and spread in `kneelIn`, `kneel` and `fire`. The alternative keeps
+today's shoulder fire. Either way the lead's 30 Nov ruling ("the soldier should kneel when shooting") holds.
+
+**Defaults** (each can be changed):
+
+1. **Fire:** from the tripod, the gunner kneeling behind the CLU (§6.2).
+2. **Body:** the Rifle Squad's skinned Meshy body (the GH-746 pilot f1, already used by `mortar_team`), at
+   **0 Meshy credits**. It is taken from the tracked `art/src/units/inf_squad.blend`, because the Meshy `model.glb` is
+   on no machine we can reach (§3).
+3. **Men:** `at_fire` (the gunner) 1.80 m, girth +6 %; `at_spot` (the observer and team leader) 1.76 m, girth -2 % (§4).
+4. **The Spike:** rebuilt in code at its sourced size (1.20 m long, 130 mm missile) on its own bone, with the CLU, two
+   grips, the carry handle and the tripod. It is coloured from the recovered Spike bake, at 0 credits (§5.1).
+5. **Kit:** the v7 tier kit, fitted once on the final figure, at most 7,200 kit triangles a man. It adds the 30 Oct
+   specialist rule (a spare Spike round at T2 and two at T3), and a part for each side of the sensors T3 branch (§5.2).
+6. **`work`:** none. Clips: today's ten plus a forward `fall` (§6.1).
+7. **Reviews:** at most 4 Opus high-effort rounds. **Metal:** one check for the figure, one for the kit (§7).
+8. **Meshy:** **0 planned, hard cap 0.** Route A, a new body, is priced at 40 planned, cap 60 (§3).
+
+---
+
+## 1. Reference photos (links only)
+
+All of these are on Wikimedia Commons, under the licences named on each page. Nothing is downloaded into the repo.
+Each page's caption and description were read on 22 Dec 2026, and each image was viewed (as a thumbnail, in
+scratch). **DVIDS could not be searched from this station:** its search answered HTTP 202 with an empty body. Single
+DVIDS pages load, but no DVIDS Spike or Javelin page id could be verified, so none is listed.
+
+| # | View wanted | Page | Caption on the page | What the image shows (viewed) | Cover |
+|---|---|---|---|---|---|
+| 1 | **Firing; the loader; the back-blast** | [Italian Army, 8th Bersaglieri, Capo Teulada, 18 Nov 2022](https://commons.wikimedia.org/wiki/File:Italian_Army_-_8th_Bersaglieri_Regiment_-_Spike_ATGM_launch_during_an_exercise_at_Capo_Teulada_November_2022.jpg) (CC BY 2.5) | "Spike ATGM launch during an exercise" | The gunner kneels low behind the CLU on its tripod. A flash and a dust cloud a few metres across come out of the tube's rear. A second man stands to the left with binoculars. A third kneels to the right, hands at his ears, beside a **spare canister lying on the ground**. Nobody is behind the tube. | YES |
+| 2 | **Readying to fire on the tripod** | [Defensie (NL), Bergen-Hohne, 24 Nov 2016](https://commons.wikimedia.org/wiki/File:Spike_LR_2016_Dutch_army.jpg) (CC BY-SA 4.0) | "Een Gill raket wordt klaargezet om afgevuurd te worden" ("a Gill missile is being made ready to fire") | The gunner sits low behind the CLU on its tripod, with the canister above it. A second man kneels beside him and points. | YES |
+| 3 | **Carrying** | [Defensie (NL), 21 Jan 2019, "Spike LR Nederlands 2"](https://commons.wikimedia.org/wiki/File:Spike_LR_Nederlands_2.jpg) (CC BY-SA 4.0) | the title only | A soldier walks with the long tube on his right shoulder, its front end raised behind his head at about 45 degrees. A rifleman with a pack walks beside him. | PARTIAL: the caption says nothing, and it is not certain the CLU is on the tube |
+| 4 | **Launcher size, with a person; an Israeli soldier** | ["Spike LR 3", 2008](https://commons.wikimedia.org/wiki/File:Spike_LR_3.jpg) (CC BY-SA 3.0) | "Spike LR ATGM" | An IDF soldier kneels at a tripod-mounted Spike LR, her eye at the CLU's eyepiece. The canister reaches from beside her head well past her shoulder. | PARTIAL: an exhibition stand, not the field |
+| 5 | **The system: CLU, canister and tripod** | [Defensie (NL), 21 Jan 2019, "Spike LR Nederlands"](https://commons.wikimedia.org/wiki/File:Spike_LR_Nederlands.jpg) (CC BY-SA 4.0) | "Fotoreportage mijn uitrusting ... Spikeschutter, Oirschot" | A studio shot: the canister, the CLU with its top handle, day and thermal lenses and side grip, and the tripod with a carry strap on one leg | YES (shape; no scale) |
+| 6 | **The CLU's rear: eyepiece, grips, handle** | ["Spike missile launcher 3"](https://commons.wikimedia.org/wiki/File:Spike_missile_launcher_3.jpg) (CC BY-SA 3.0) | "Wyrzutnia pocisków p.panc Spike." ("Spike anti-tank launcher") | The eyepiece with its rubber cup, the carry handle over the top, two side grips, and the tripod head | YES (shape; no scale) |
+| 7 | **A thermal sight at the gunner's face** (the `launcher_optic` branch) | [Defensie (NL), 21 Jan 2019, "Spike LR Nederlands 3"](https://commons.wikimedia.org/wiki/File:Spike_LR_Nederlands_3.jpg) (CC BY-SA 4.0) | "Fotoreportage mijn uitrusting ... Spikeschutter, Oirschot" | The gunner's face at the CLU, with the large thermal lens beside the day lens, and his gloved hand on the grip | YES |
+| 8 | **A newer launch unit** (iCLU, Spike LR2) | [Italian Army Alpini, 2024](https://commons.wikimedia.org/wiki/File:Spike_LR_with_Alpini_of_the_Italian_Army,_iCLU_launcher.png) (CC BY 2.5) | "Spike LR with Alpini of the Italian Army, iCLU launcher" | A kneeling man at the iCLU, and a rifleman beside him | PARTIAL: a different launch unit |
+
+**The numbers** come from Wikipedia's [Spike (missile)](https://en.wikipedia.org/wiki/Spike_(missile)) infobox, which
+cites EuroSpike (an archived page). It is a secondary source, flagged as such [S]. For the MR/LR:
+
+- length 1,200 mm and diameter 130 mm;
+- weights: the missile round 14 kg, the CLU 5 kg, the tripod 2.8 kg, the battery 1 kg and the thermal sight 4 kg
+  (26.8 kg for the whole system);
+- "ready to launch 30 s, time to reload 15 s";
+- a **soft launch**: "the motor firing after the missile has left the launcher", so it can be fired from confined
+  spaces.
+
+**Gaps, said plainly:**
+
+- No photo shows a reload, or spare rounds carried on a man (on the back or anywhere else). Photo 1's spare canister
+  lies on the ground.
+- No public source gives the Spike's back-blast danger area.
+- The only Israeli soldier in the set is at an exhibition (photo 4). No IDF field photo was found.
+- No source was found for firing the MR/LR from the shoulder.
+- No published dimensions were found for the CLU or the tripod. Every size for them in this plan is an estimate from
+  the photos.
+
+---
+
+## 2. Today's `at_team` (measured)
+
+`art/meshes/at_team.glb` is 2,108,624 bytes and `assets/meshes/at_team.glb` (Draco) is 1,332,488 bytes. Both were last
+written by `970bc8826` (GH-1847, 30 Nov). The `art/` copy has git blob `084b5c41d3e9`.
+
+| Fact | Today | Tag |
+|---|---|---|
+| Men | 2: `at_fire` (the gunner, with the Spike) and `at_spot` (the spotter, with binoculars and a slung carbine). `hull.figures` 2, crew 3 | [M], [S] `data/units/kdf/at_team.json` |
+| Height (helmet top) | **1.780 m on both men**: one Meshy body, cut twice, the same girth | [M] |
+| Triangles | **8,162 in the file**. Living: **3,013** (`at_fire`) and **3,099** (`at_spot`). Each man also has a **1,025-triangle corpse twin** on `death_root` | [M] |
+| Meshes and skin | `boot`, `face`, `uniform`, `weapon`; 1 skin, **40 joints**. Gear bones: `at_spot_binos` (68 triangles), `at_spot_strap` (24) and `at_spot_sling` (the carbine, 380) | [M] |
+| Binding | rigid: **0 of 15,744 vertices have a second influence** | [M] |
+| Hands | "open claws, half size (0.086 m)" | [S] `mesh_hand_census.test.ts:42` |
+| Spike | **1.199 m** long (PCA), 386 triangles (the 350-triangle Meshy Spike recovered from bytes, plus two 12-triangle grip boxes). Rigid on `at_fire_weapon`. At rest it lies on the right shoulder at y 1.443 to 1.865 m: the rear 0.19 m behind his centre, the muzzle 1.01 m ahead, the bore 6.6 degrees nose-down. The length matches the sourced 1,200 mm | [M], [S] |
+| Spotter's carbine | **0.853 m**, slung on `at_spot_sling` | [M] |
+| Atlas | **one JPEG, 3072 x 1024**, 404,495 bytes, **16.00 MiB** on the GPU with mips. It is in thirds: the figure, the Spike, the carbine. That is the infantry width limit (3072 px), under the 32 MiB ceiling | [M], [S] `mesh_spike_atlas.test.ts` |
+| Clips (10) | `down 0.042 s`, `fire 1.333`, `idle 1.333`, `move 0.667`, `moveFire 0.667`, `wreck 0.042`, `kneel 1.333`, `kneelIn 0.2`, `kneelOut 0.2`, `pinned 1.333`. **No `fall`** | [M] |
+| Gait | `rl_gait` stride 1.541 m, cycle 0.667 s; the speed is 0.7 tiles/s | [M], [S] unit JSON |
+| On the ground | the living men are 0.8 to 3.0 mm above the ground in every clip. The Spike's lowest point is 1,032 mm up in `fire` and `kneel`. The spotter's carbine comes down to **10.3 mm** in `fire`/`kneel` and 100.7 mm in `pinned` | [M] |
+| Death | `down` and `wreck` hide the living man and show the corpse twin, 0.1 mm above the ground. **Neither the Spike nor the carbine is drawn in death** | [M] |
+| Firing | `fire` is the finished kneel, both men down (the lead, 30 Nov). The spotter raises his glasses in `fire`, `moveFire` and `kneel` (`teams.ts`). The renderer throws `rpg_backblast` at magnitude 0.4, a quarter tile behind the unit's CENTRE, not the tube's rear (`ThreeRenderer.ts` about 7717 and 11316) | [M] code |
+| Kit | **none**: `INFANTRY_KIT_TEAMS` is `inf_squad`, `demo_squad`, `yahalom_squad` (`kit-contract.ts:77`). The unit sells 3 tracks of 3 tiers, and sensors T3 is **branched** (`launcher_optic` or `forward_spotter`). So today a bought tier changes nothing on the figure | [M], [S] |
+| Source | `art/src/units/at_team.blend` is tracked. The importer is `tools/units/import_meshy_kdf_team.py`. The body's Meshy remesh `01a0f2fd` **is on this Mac** (main checkout, gitignored, 10,973,180 B). The Spike's remesh `01a10c61` is gone: GH-1847 recovers it from the bytes at revision `65526e65d` | [M], [S] |
+| Where fielded | **38 placements in 37 shipped missions** (two in `beit_sahwan_breach`). Also framed by the gated `kitted`, `vehicle`, `graded` and `fogged` baselines (all blessed for the Spike in GH-1847) and by the report-only `combat` scenario | [M] grep, [S] commit `970bc8826` |
+
+**Rows that name the file** (re-read in the build, none silenced) [M, grep]:
+
+- `mesh_gait.test.ts`: the facing list (217), `ACTIVE_BOOT_VERTICES` 514 for `move` and `moveFire` (858, 908), the
+  rig lists (1205, 1517), the `down` census (1601), the weapon axis with `AIM_SPIKE_DEG` -6.59 (1874), the
+  `SPIKE_CARRY_DEG` 1.41 idle elevation (2093), the facing and grounded sets (2192, 2616), `GROUNDED_DRAWN` (3006), and
+  `GEAR_BONES` (3599).
+- The hand tests: `mesh_hand_census.test.ts:42` and `mesh_hand_holds.test.ts:121`.
+- Tests on this team's figure: `mesh_fragments.test.ts:129` (at_team's claw as a constructed input),
+  `mesh_armed.test.ts:127` (a constructed input), `mesh_hinge.test.ts`, `mesh_at_team_shoulders.test.ts`,
+  `mesh_spotter.test.ts` and `mesh_spike_atlas.test.ts`.
+- Tests on the launcher: `launcher_clearance.test.ts:44`, `launcher_arms.test.ts:41` and `mesh_hold.test.ts`.
+- Mesh ownership: `mesh_ownership.test.ts:241` and `rig.py` `TEAM_MESH_OWNER` (`:236`).
+- Tools: `binoculars-graft.ts` (pins the pre-graft revision), `validate_mesh_assets.py:329` (the textured-infantry
+  set), and `teams.ts:175` (the `spotter`, `fireKneels` and `pinnedFold` rows).
+
+`at_team` is **not** in `ELBOW_FIGURES`: GH-1847 rebuilt it with the corrected `rig.py`.
+
+### 2.1 The three figures a reviewer re-reads from the shipped bytes
+
+The acceptance asks a reviewer to re-read at least three measured figures, and a figure that does not reproduce
+blocks the plan. Three are read by one command, a fourth (the clip list) with them:
+
+| Figure | Expected |
+|---|---|
+| Triangles in the file | **8162** |
+| Vertices with a second skin influence (weight > 0.01) | **0 of 15744** |
+| Atlas | **3072 x 1024** |
+| Clips | **10**: `down fire idle kneel kneelIn kneelOut move moveFire pinned wreck` |
+
+Run from the repo root (it needs numpy):
+
+```bash
+python3 -I - art/meshes/at_team.glb <<'EOF'
+import json, struct, sys
+import numpy as np
+b = open(sys.argv[1], 'rb').read()
+jl = struct.unpack_from('<I', b, 12)[0]; j = json.loads(b[20:20 + jl]); off = 20 + jl + 8
+CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
+def acc(i):
+    a = j['accessors'][i]; v = j['bufferViews'][a['bufferView']]; dt = np.dtype(CT[a['componentType']]); n = NC[a['type']]
+    start = off + v.get('byteOffset', 0) + a.get('byteOffset', 0); stride = v.get('byteStride', dt.itemsize * n)
+    rows = np.frombuffer(b, np.uint8, count=stride * (a['count'] - 1) + dt.itemsize * n, offset=start)
+    out = np.lib.stride_tricks.as_strided(rows, (a['count'], dt.itemsize * n), (stride, 1)).copy().view(dt).reshape(a['count'], n)
+    return out.astype(np.float64) / (255.0 if a['componentType'] == 5121 and a.get('normalized') else 65535.0 if a['componentType'] == 5123 and a.get('normalized') else 1.0)
+tris = sum(j['accessors'][p['indices']]['count'] // 3 for m in j['meshes'] for p in m['primitives'])
+verts = second = 0
+for m in j['meshes']:
+    for p in m['primitives']:
+        w = acc(p['attributes']['WEIGHTS_0']); verts += len(w); second += int(((w > 0.01).sum(1) > 1).sum())
+im = j['bufferViews'][j['images'][0]['bufferView']]; jp = b[off + im.get('byteOffset', 0): off + im.get('byteOffset', 0) + im['byteLength']]
+k = 2
+while not (jp[k] == 0xFF and 0xC0 <= jp[k + 1] <= 0xC2): k += 2 + struct.unpack_from('>H', jp, k + 2)[0] if jp[k] == 0xFF else 1
+h, wd = struct.unpack_from('>HH', jp, k + 5)
+print('triangles', tris, '| vertices with a 2nd influence', second, 'of', verts, '| atlas', wd, 'x', h, '| clips', len(j['animations']), sorted(a['name'] for a in j['animations']))
+EOF
+```
+
+Output on `f7444efd1`: `triangles 8162 | vertices with a 2nd influence 0 of 15744 | atlas 3072 x 1024 | clips 10 [...]`.
+
+**The command can fail.** On `art/meshes/demo_squad.glb` the same command reads `36013`, `25693 of 79507`,
+`2048 x 2048` and 12 clips, so it does not read zero for every input.
+
+---
+
+## 3. The body route, and its Meshy cost
+
+### 3.1 What is established at 0 credits (measured 22 Dec)
+
+| Source | On this Mac? | What it holds | Tag |
+|---|---|---|---|
+| The pilot body's Meshy `model.glb` (`01a197a3`, the Rifle Squad f1) | **No.** `art/meshy/inf-squad-f1-*/` holds only `task.json` and thumbnails; the file is not in `roaring-lions-art-backup` (which holds only the militia body) or anywhere else on the disk | | [M] find |
+| The demo body's Meshy `model.glb` (`01a1d151`) | **No**, as the manager said: only `task.json` and a thumbnail, in the main checkout and 10 scratch worktrees | | [M] find |
+| `art/src/units/inf_squad.blend` (tracked) | yes | **f1 unscaled, at 1.78 m**, smooth-skinned (2,288 of 4,434 `uniform` vertices carry two or more weights), next to f0 (1.84 m) and f2 (1.72 m). **0 vertices weighted to two men**, so each man can be cut out by his vertex groups. `rl_hands` is in the scene | [M] Blender, headless |
+| `art/src/units/mortar_team.blend` (tracked) | yes | the same body three times; `mtr_no3` is at scale 1.0 but with his shoulders widened 7 % | [M] |
+| `art/src/units/demo_squad.blend`, `yahalom_squad.blend` (tracked) | yes | the demo body **only scaled** (1.84 / 1.74 m; 1.76 / 1.86 m), with no unscaled man. 0 cross-man vertices | [M] |
+| `at_team`'s own rigid body source (`01a0f2fd/model.glb`) | **yes** | the 2,051-triangle remesh that today's figure was cut from | [M] |
+
+**What is NOT established.** The skinned importer (`import_meshy_skinned_team.py`, `build_team`) starts from the
+Meshy `model.glb`. For each man it warps the source, runs Blender's bone-heat weights, fixes the weights, shrinks the
+fists and cuts the seams. A man saved in a `.blend` has been through all of that already. Every 0-credit precedent
+on a saved `.blend` (`inf_squad_forward_fall.py`, `yahalom_forward_fall.py`, `demo_squad_reel.py`) re-exports the
+SAME team with new clips or gear. **No new team has yet been built from a man taken out of a `.blend`.** GH-1847
+recovered a rigid Spike from GLB bytes, which is not the same problem. So step 1 of the build is a proof at 0
+credits, about half a day [E]:
+
+> Write the "from-blend" source path: cut f1 out of `inf_squad.blend` by his vertex groups, and apply f0's
+> scaling (1.84/1.78, 0.98, the head keeping its width). Then compare the result with the `.blend`'s own f0: at
+> least 99 % of the vertices within 2 mm of f0's surface, and every joint within 2 mm [E thresholds]. Only after
+> that, build `at_team` from it.
+
+If the proof fails twice, that is the **two-failure stop**. The work goes back to the lead with a sheet, and no
+Meshy spend follows without a new ruling.
+
+### 3.2 The routes
+
+| Route | Credits | For | Against |
+|---|---|---|---|
+| **P (recommended): the pilot body, from `inf_squad.blend` f1** | **0** | The man exists unscaled, so one scaling step makes each man. This body already holds a tube in station tables: `mortar_team` places the fists by `object frame . F^-1 . handRest` and refuses wrist stretch over 30 mm. Its fused carbine is cut free and hangs in front (`mesh-units.md`, Mortar Team section). The v7 kit was first fitted to this body, and that fit is the accepted reference (12 Nov). The pilot body would then carry three teams (`inf_squad`, `mortar_team`, `at_team`) and the demo body three (with Breach) | A gunner would read as a Rifle Squad man carrying a Spike. The Spike and the tripod are the tell against `inf_squad` and `mortar_team`; the IoU gate (limit 0.88) checks it. The from-blend path is unproven (§3.1) |
+| D: the demo body, from `demo_squad.blend` | 0 | the demo body's fists and fall are proven | No unscaled man exists, so `_figure_shell`'s warp has to be undone first, including the blended head-width step: a harder proof than P's. Breach is planned on this body |
+| R: keep today's rigid body (its `model.glb` is on this Mac) | 0 | the source exists; it re-imports through `import_meshy_kdf_team.py` | Open claws at half size. The v7 kit was never fitted to a rigid cut body (PR 906 was parked: belt 6 to 16 cm off the body, the groin a flat plank). The lead called Yahalom's rigid figures "terrible, disproportionate" (15 Nov) |
+| A: a new Meshy body | **40 planned, cap 60**: preview 20, refine 15, remesh 5; two previews at most | a figure of its own | The posed-body prompts failed the pose gate on Yahalom (twice), `sarim_rifles` (twice) and `militia_cell` (the import failed). A body posed with its fists on a CLU's grips is a harder prompt than a carbine at the low ready [E] |
+
+**This week's Meshy spend** comes from `art/meshy/ledger.jsonl` on `dev` (the repo's ledger). Since Sunday 20 Dec it
+shows **61 credits**: the second `sarim_rifles` preview (20) and the militia body (i2i 6, image-to-3D 30, remesh 5).
+That is 81 since 14 Dec. No row is dated 22 Dec in the ledger of any worktree on this Mac [M]. So against the standing
+500 a week, **at most 439 remain**. Other stations' spend is not visible here, so 439 is an upper bound.
+
+- Route P: **0 planned, hard cap 0.**
+- Route A, if chosen: 40 planned, **hard cap 60**, which fits. Every call is announced in the ledger with its credits
+  first, the prompt text and the dry run are shown to the lead first, and every download is backed up the same day
+  (to `roaring-lions-art-backup`, where the militia body's models are kept).
+
+**No Meshy part is planned** for the Spike, the CLU or the tripod: they are built in code from the photos (§5.1), as
+`mortar_team`'s tube, baseplate and socket were rebuilt in code (20 Nov).
+
+---
+
+## 4. The men
+
+| Man | Role | Today | Proposed | Why |
+|---|---|---|---|---|
+| `at_fire` | gunner; carries the Spike, kneels at the CLU | 1.78 m, 0 % | **1.80 m, +6 %** | He carries the 26.8 kg system [S]. Not one of the pilot's existing builds (1.84/-2, 1.78/0, 1.72/+8, 1.75/+8, 1.83/-2) |
+| `at_spot` | observer and team leader; binoculars, carbine | 1.78 m, 0 % | **1.76 m, -2 %** | 8 girth points and 4 cm apart. Reads as a second man, not a clone |
+
+The statures are proposals, with no source. The head does not widen with girth (13 Nov ruling). The pilot's gloves and
+retints stay as shipped on `inf_squad`. Textured infantry carry no team colour in the world: the team reads on the
+ring and the icon. Value against the ground: the pilot bake, already accepted on `inf_squad`. Nothing here changes it.
+
+**Load.** `infantry-movement` gives 2 to 11 degrees of extra forward trunk lean under load [S]. The gunner gets **+4
+degrees** in `move`, authored in code and never hand-posed [E], and the gait pass re-measures his stride. The speed
+(0.7 tiles/s) is data and does not change.
+
+---
+
+## 5. The Spike, the tripod and the tier kit
+
+### 5.1 Base gear (always on)
+
+| Item | Today | Proposed | Tag |
+|---|---|---|---|
+| Canister | Meshy, 350 triangles, recovered from bytes; 1.199 m | **rebuilt in code on its measured axis**: 1.20 m long, a 130 mm missile inside a canister about 150 mm across, end caps and a band, about 600 triangles. Coloured by barycentric UV from the recovered Spike's faces, as the mortar tube was | [S] length and missile diameter; [E] canister |
+| CLU | a box beside the eye, 2 x 12-triangle grip boxes | the body, the day lens, the eyepiece and its cup, the top carry handle, two side grips; about 0.30 x 0.25 x 0.20 m (from photos 5, 6 and 9), about 700 triangles | [S] 5 kg and the shape; [E] size |
+| Tripod | none | three legs about 0.75 m with feet, a head with a pan joint, about 300 triangles. **Each leg on its own bone** under the weapon bone: folded along the canister on the march, spread on the ground in `kneelIn`, `kneel` and `fire` | [S] 2.8 kg and the shape; [E] size |
+| Spotter's binoculars | 68 + 24 triangles on their own bones (GH-1706) | kept at their real size, re-seated on the new chest | [S] GH-1706 |
+| Carbines | the spotter's, slung | **both men**: the pilot body's carbine (0.818 m on f1 [M]; scaled by girth, about 0.80 to 0.87 m, inside the 0.72 to 0.98 m band) is cut free and **hangs in front**, as on `mortar_team`. It must stay: removing it opens a 0.35 x 0.43 m hole in the chest shell | [M], [S] `mesh-units.md` |
+
+The whole Spike system is at most **2,000 triangles** [E], on the `weapon` role. Its colours come from the recovered
+Spike bake (the middle third of today's atlas, mean sRGB 58.3, 50.2, 27.1) [S].
+
+### 5.2 The tier kit, fitted once on the final figure
+
+`tools/units/inf_kit_parts.py` gets an `at_team` row with the pilot flags (`inf_squad`'s row): `v7`, `baked_mount`,
+`helmet_front_trim` 60, `torso_ring_cap`, drop `nvg_mount`, `deltoid`, `sleeve` and `eud`. It also gets
+`own_parts` for the team's items, and the team joins `INFANTRY_KIT_TEAMS`. The order: figure, motion and gait frozen,
+then `export_infantry_kit.py` from the SHIPPED GLB, then `pnpm kit:meshes -- --teams`, then encode.
+
+**Leader:** `at_spot`. Colours come from the new atlas's own texels, within dE 6. Corpses keep the base gear. The
+lead's 26 Oct rule puts firepower kit on `weapons[0]` only, which here is the Spike. So the carbines get no optics,
+light, laser or suppressor.
+
+| Track / tier | `at_fire` (gunner) | `at_spot` (leader) | Tag |
+|---|---|---|---|
+| armour 1 | plate carrier, helmet cover | the same | [S] v7 |
+| armour 2 | throat, **wrapped** groin | the same | [S] v7 |
+| armour 3 | yoke | the same | [S] v7 |
+| sensors 1 | headset, IR strobe | the same | [S] v7 |
+| sensors 2 | monocular and counterweight; radio pouch | monocular and counterweight; radio panel and short whip | [S] v7 |
+| sensors 3, **branch 1 `launcher_optic`** | binocular NVG; **the CLU's thermal sight** (the big lens of photos 5 and 7, about 250 triangles, on the weapon bone) | binocular NVG; radio pack and long whip | [S] thermal sight 4 kg; [E] size |
+| sensors 3, **branch 2 `forward_spotter`** | binocular NVG | binocular NVG; radio pack and long whip; **a laser-rangefinding thermal binocular in his day glasses' slot** (about 250 triangles) | [E] item and size |
+| firepower 1 | battle belt, magazine pouches | the same | [S] v7 |
+| firepower 2 | **one spare Spike round** in its canister, on his back (about 160 triangles) | none | [S] the lead, 30 Oct |
+| firepower 3 | **two spare rounds**; grenade pouches | grenade pouches | [S] the lead, 30 Oct |
+
+**The branch.** The renderer's kit choice (`infantry-kit.ts`, `keptPartIds`) reads tiers and slots, not branches, and
+`BRANCHES_OPEN` is `false`. While it is false, a branched tier plays as its envelope, and the legacy owner takes
+branch 1 (`packages/data/src/branches-open.ts`, `economy/src/wallet.ts:20`) [S]. `inf_squad`'s branched firepower T3
+draws one set today. So the kit file carries both branches' parts tagged with their branch, and the exporter **emits
+branch 1 only**, until a separate render slice (R2) teaches `keptPartIds` the pick. That slice is not part of this
+art build.
+
+**Budgets.** At most **7,200 kit triangles a man** and 23,200 a file (`INFANTRY_KIT_FIGURE_TRIS` and
+`INFANTRY_KIT_FILE_TRIS`) [S]. At_team's additions (spare rounds about 320, thermal sight about 250, binocular about
+250) are fewer than the rifle optics it does not take (red dot, LPVO, laser, light, suppressor, foregrip: about
+1,100) [E].
+
+**Clearances, each read by a check that is watched red first:**
+
+- the Spike against the yoke and carrier straps on the gunner's right shoulder: at least 10 mm in every living clip
+  [E];
+- the Spike's rear against the spare rounds on his back, in the carry: at least 10 mm [E]. If they cannot clear, the
+  spare rounds move to his left hip, and that goes back to the lead;
+- PR 906's three faults, read by `tools/inf_kit_standoff.py`: belt median at most 35 mm, groin median at most 105 mm,
+  optics base at most 5 mm.
+
+Readability floors at zoom 1 are printed, never grown (28 Oct).
+
+---
+
+## 6. Death clips; carry, kneel and fire
+
+### 6.1 The death clip: forward fall, back gear, the dropped weapon
+
+- **Today nothing can bury, because nothing is drawn:** `down` and `wreck` hide the man, the Spike and the carbine,
+  and show the corpse twin [M].
+- **The new figure falls on its own body.** It carries back gear: the carrier's back plate (armour 1), the spotter's
+  radio panel, pack and whips (sensors 2 and 3), and the gunner's spare rounds (firepower 2 and 3). So it **dies
+  forward only**, as GH-2800 (Yahalom) and GH-2883 (the Rifle Squad, on this same body) do. `fall` and `wreck` come
+  from the forward fall; there is no `fallAlt`/`wreckAlt`. **Build after GH-2883 merges**, and take its retarget for
+  this body.
+- **GH-1572 / GH-2658 (back gear):** a forward fall buries no back gear. The carrier's front plate is expected 8 to 9 mm
+  under mid-fall (the `demo_squad` rows) [S]. Each line is recorded as `BACK_GEAR_UNDER` debt, or cleared.
+- **GH-2680 (the weapon under the ground) and GH-2961 (the rest pass):** the Spike is 1.2 m long and rigid on the
+  weapon bone, so in a fall it can stand in the ground. The build **measures** where it lies (angle, top and bottom),
+  records each line as `WEAPON_UNDER` debt, and shows an in-game corpse crop before the lead judges it. It does NOT
+  invent a rest pose: GH-2961 (the lead, 22 Dec) settles how dropped weapons lie ("along the body like a dropped
+  weapon"), in one pass for every team, after the ragdoll fix. `at_team` joins that pass with the Spike and both
+  carbines. Do not assume the weapon hides under the body: on the Rifle Squad the rifle ended standing muzzle-down,
+  about 400 mm proud (GH-2883) [S].
+- **Ragdolls:** `ragdoll-rig.ts` builds its shapes from rigid, one-part-per-bone figures. Whether a skinned team is
+  ragdolled is not established here.
+
+### 6.2 Carry, kneel and fire, against the realism bar
+
+The lead's bar (`infantry-movement`): right-shoulder grip with recoil, halt and kneel to fire, every figure armed,
+varied bodies. "RPG on the shoulder with backblast" is the RPG's rule, not the Spike's.
+
+| Phase | Real | Today | Proposed | Verdict |
+|---|---|---|---|---|
+| Carry | the canister on the shoulder, front raised (photo 3); the whole system weighs 26.8 kg [S] | Spike level on the right shoulder (`SPIKE_CARRY_DEG` 1.41), upright walk | the same shouldered carry with the tripod legs folded along the canister; **+4 degrees of load lean**; the carbine hangs in front | more real; the carry angle stays (lead-accepted 6 Oct) |
+| Kneel (0.2 s, the sim's `KNEEL_DROP_TICKS`) | readying takes up to 30 s [S] | he kneels with the tube still on his shoulder | in 0.2 s he kneels and the tripod's legs spread to the ground ahead of him; the tripod head stays at his kneeling eye height | compressed to the sim's window, as every kneel is; the clip must finish inside it (pitfall in `infantry-movement`) |
+| Fire | from the tripod, the gunner kneeling or sitting behind the CLU, eye at the eyepiece, both hands on the side grips (photos 1, 2, 4, 6) | fired from the shoulder, kneeling | **from the tripod**: fists on the CLU grips (object stations), eye within 30 mm of the eyepiece [E], a small recoil key | **more real; the lead's question 1** |
+| Observer | standing or kneeling to the side with binoculars (photo 1) | the spotter kneels beside him, glasses raised | the same; his kneel slot **outside a 30-degree cone behind the tube's rear** [E] | more real (in photo 1, nobody stands behind the tube) |
+| Loader / reload | a third man and a spare canister on the ground (photo 1); "reload 15 s" [S] | none | none: a reload clip needs a sim event, and crew 3 is drawn as 2 figures | GAP, kept |
+| Back-blast | a soft launch [S], but photo 1 still shows a rear flash and dust a few metres across; no danger-area number found | `rpg_backblast` at 0.4, a quarter tile behind the unit's centre | magnitude unchanged. **Follow-up (R2, render):** move its origin to the tube's rear through `extras.rl_fire.backblast`, as `atgm_cell`'s Kornet does, so it leaves the canister and not the middle of the team | the size is unsourced; the origin is a real fix |
+
+Readability: the tripod is a new tell against `rpg_team` and `inf_squad`, and the back-blast is over in about 650 ms
+(the emitter's smoke life), so it does not hide the fight after its peak.
+
+---
+
+## 7. Reviews, Metal checks, the hold, fixture, exemptions and effort
+
+**Reviews.** At most **4** Opus high-effort rounds: the figure and the Spike hold; the clips, the tripod and the
+death; the kit fit; the kit in the game. Every approval render has the garage close-up at four turntable angles
+(15 Nov). `tech-artist` reviews realism, readability and cost; the builder does not judge its own work.
+
+**Metal checks** (own port, never 5177, music off, one browser; a second run is asked of the manager first; long
+headless runs go to RL Old Mac):
+
+1. **The figure:** one sandbox capture with `at_team` beside `inf_squad` and `mortar_team` (the same body) and
+   `rpg_team` (the other tube), at min, default and max zoom, in `fire` and `move`.
+2. **The kit:** one `pnpm inf-kit:capture -- --unit=at_team`, in the game and in the garage. It needs a `TEAM_CHECKS`
+   row in `inf-kit-capture-check.ts`.
+
+Portraits are re-rendered, and the garage plate and kit plate re-shot, after the manager's go (the art-freshness rows
+`plate:at_team`, `portrait:at_team`, `closeup:at_team_armour`, `kit-plate:at_team`).
+
+**The per-man hold station (GH-1573) applies, and cannot be deferred.** The two men hold different things: the CLU's
+grips and the tripod, against the glasses and the carbine. They also differ by 8 girth points: on this pattern the
+second man's fist sat 17.8 to 21.4 mm off its grip on the sister teams [S]. So each man gets his own station, for
+this team only, and no other team's bytes move. Done when each man's firing fist reads **0.0 mm** off its station in
+every clip. GH-1573 stays open for `demo_squad` and `yahalom_squad`.
+
+**Work pose: none** (`garrison` needs none). The clips are `idle move fire moveFire kneel kneelIn kneelOut pinned
+fall wreck down`. The kneel set stays (`fireKneels`). Every armed walker ships `moveFire`. A clamp doing real work in
+the gait pass is a defect to report.
+
+**Fixture: mandatory.** Freeze today's file as `tools/src/fixtures/at_team_rigid_970bc8826.glb`. Three tests use
+today's rigid bytes as a CONSTRUCTED input: `mesh_armed.test.ts:127` (rebinding the sling), `mesh_fragments.test.ts:129`
+(rebinding the claw) and `mesh_hinge.test.ts` (the rigid arms). Those move to the fixture. The tests that guard the
+shipped figure are rewritten for the new one and watched red first: `mesh_at_team_shoulders`, `mesh_spotter`,
+`mesh_spike_atlas`, `launcher_clearance`, `launcher_arms` and the `mesh_gait` rows of §2. `binoculars-graft.ts` and
+the `at_team` row of `import_meshy_kdf_team.py` are retired, with the revision pins kept in their history.
+
+**Exemptions.**
+
+- These rows demote: the two "open claws" rows (`mesh_hand_census`, `mesh_hand_holds`) and the `mesh_fragments` claw.
+- These rows move to the skinned importer: `rig.py` `TEAM_MESH_OWNER["at_team"]` and `mesh_ownership.test.ts`.
+- `GEAR_BONES` lists the tripod legs and the spare rounds.
+- Expected named items, each a ratchet: the pilot's firing-fist and contact floors; the gunner's fists on the CLU
+  (G3 object holds); the `WEAPON_UNDER` and `BACK_GEAR_UNDER` lines of §6.1.
+- **Anything else goes back to the lead.** `IOU_LIMIT`, the fill minimum and the texture budget do not move. The
+  textured-infantry exempt set already names the type.
+
+**The gun band:** the global band is 0.72 to 0.98 m. The pilot carbine reads 0.818 m [M], about 0.80 to 0.87 m after
+girth [E], so no team band is needed. The Spike is not a gun under that test; its length is pinned at 1.20 m (± 10 mm)
+by a new row.
+
+**The golden baselines:** `kitted`, `vehicle`, `graded` and `fogged` frame the Spike [S], so they are re-blessed from CI
+numbers after merge, by the `visual-baseline-bless` workflow. Look at the picture. Never bless from the branch.
+
+**Effort: about 5 to 7 days** [E]. Yahalom took 3 to 4 days [S, the 15 Nov approval]. Add about 1 day for the
+from-blend proof, and 1 to 2 days for the tripod, the code-built Spike and the object stations.
+
+**Build order.**
+
+1. The from-blend proof (§3.1).
+2. The `at_team` row in the skinned importer, from f1 (two scalings, the code Spike and tripod on their bones), with
+   a tracked `art/src/units/at_team.blend`.
+3. `pnpm motion:meshes`: the tripod deploy, the per-man stations, the load lean, the forward fall.
+4. `pnpm gait:meshes` (no `elbow:meshes`; no hands pass, because the importer writes `rl_hands`).
+5. `export_infantry_kit.py`, then `pnpm kit:meshes -- --teams`, then `pnpm encode:meshes`.
+6. `pnpm validate:meshes` and `npx vitest run tools/src/mesh_roster.test.ts tools/src/mesh_gait.test.ts`.
+
+Set `RL_BLEND_SOURCE_ROOT` and never use `mathutils.noise`. Disclose the AI-generated base body in the PR,
+`art/ATTRIBUTION.md` and `docs/ASSET_PROVENANCE.md`.
+
+---
+
+## 8. Triangles, atlas and cost
+
+| | Today | Proposed |
+|---|---|---|
+| Body, per man | 3,013 / 3,099 living + 1,025 corpse [M] | about 11,000 (the pilot's f1 reads 10,970 with its carbine [M]) |
+| Spike, CLU and tripod | 386 [M] | at most 2,000 [E] |
+| File, base | 8,162 [M] | about 24,000 [E] |
+| Kit, per man at max | 0 [M] | **at most 7,200** [S] |
+| File, max kit | 8,162 | at most about 38,000; kit nodes at most 14,400 against the 23,200 file cap [E] |
+| Atlas | 3072 x 1024, 16.00 MiB [M] | **2048 x 2048, 21.33 MiB**, laid out as `mortar_team`'s: the body in 2048 x 1536, the Spike, tripod and spare rounds in the 2048 x 512 strip [S] layout. That is 10.67 MiB and 1,024 px under the 32 MiB / 3072 px ceiling, +5.33 MiB where fielded |
+| Shipped bytes | 1,332,488 [M] | about 1.9 MB (`mortar_team` 1,815,736, `inf_squad` 2,058,852) [M]/[E] |
+| Draw calls | one baked material | +0: one material, and the kit joins its hosts [E]. CI's `pnpm perf:census` gates it |
+
+**Mission cost:** 38 placements in 37 missions, usually one team each: about +16k skinned triangles a team at base,
+and up to about +30k at max kit [E]. Memory is gated by `pnpm perf:memory`. Nothing here raises a ratchet.
+
+---
+
+## 9. Numbers for the lead
+
+| Number | Today | Proposed | Why |
+|---|---|---|---|
+| How the Spike fires | from the shoulder, kneeling | **from its tripod**, kneeling behind the CLU | every firing photo; 2.8 kg tripod [S] |
+| Body | rigid Meshy B0b, open claws 0.086 m | the Rifle Squad's skinned body, from `inf_squad.blend` | modelled fists, a proven tube hold, the reference v7 fit |
+| Meshy credits | - | **0, hard cap 0** (Route A: 40, cap 60) | 61 spent since 20 Dec; at most 439 of 500 left |
+| Gunner | 1.78 m, 0 % | 1.80 m, +6 %, +4 degree load lean | he carries 26.8 kg [S] |
+| Observer / leader | 1.78 m, 0 % | 1.76 m, -2 % | a second man, not a clone |
+| Spike | Meshy 1.199 m, 386 triangles, a box CLU | code: 1.20 m, a 130 mm missile, CLU, handle, grips, tripod; at most 2,000 triangles | real size, real shape |
+| Body triangles a man | about 3,050 + 1,025 corpse | about 11,000 | the shipped body |
+| Kit triangles a man | 0 (no kit today) | at most 7,200 | contract cap |
+| Atlas | 3072 x 1024, 16.00 MiB | 2048 x 2048, 21.33 MiB | under 32 MiB |
+| Spare rounds | - | one at firepower 2, two at firepower 3, on the gunner's back | the lead, 30 Oct |
+| Sensors T3 branch | - | branch 1: thermal sight on the CLU; branch 2: the observer's thermal LRF binocular; branch 1 drawn until the branches open | `BRANCHES_OPEN` false |
+| Death | corpse twin, nothing drawn | forward fall only | GH-1572 |
+| Dropped Spike | not drawn | measured and recorded; rest pose in GH-2961's pass | the lead, 22 Dec |
+| Back-blast | 0.4, at the unit's centre | unchanged; origin to the tube's rear later (R2) | the size is unsourced |
+| Reviews / Metal | - | at most 4 / one figure, one kit | |
+| Effort | - | **about 5 to 7 days** [E] | |
+
+**Questions for the lead:**
+
+1. **Tripod or shoulder?** Fire from the tripod (recommended), or keep today's shoulder fire?
+2. **Body:** the Rifle Squad's body at 0 credits (recommended), the demo body at 0, or a new Meshy body at up to 60?
+3. **Spare rounds:** on the gunner's back, as ruled on 30 Oct, or on the observer? In photo 1 the third man keeps the
+   spare canister on the ground; the loader's carry is not sourced.
+4. **Heights:** 1.80 m / +6 % and 1.76 m / -2 %?
+5. **The branch:** draw branch 1 (the launcher's thermal sight) for sensors T3 until the branches open?
+
+## Not established here
+
+- Whether a new team can be built from a man taken out of a saved `.blend`. That is the §3.1 proof.
+- Whether the pilot fist, sculpted round a carbine, closes on the CLU's side grips inside the 30 mm wrist-stretch
+  limit.
+- Whether the tripod's spread, and the eye at the eyepiece, fit the sim's 0.2 s kneel.
+- IoU, the G4 count, every death-clip depth and the Spike's rest in `fall`/`wreck` on the new figure (nothing was
+  built or rendered).
+- Whether a skinned `at_team` death is ragdolled on `high`/`medium`.
+- The CLU, tripod, canister and thermal-sight sizes, which are estimated from photos. The back-blast danger area,
+  which has no source.
+- Other stations' Meshy spend this week. Whether RL Old Mac holds either lost Meshy `model.glb` (not checked from
+  here).
+- The effort: the 3 to 4 days are the Yahalom approval's [S]; the rest is a guess.
