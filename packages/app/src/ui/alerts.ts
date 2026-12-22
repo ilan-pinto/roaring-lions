@@ -90,7 +90,7 @@ export interface AlertLine {
 }
 
 export interface Alert {
-  kind: 'unitLost' | 'kill' | 'wounded' | 'conductGain' | 'underFire' | 'objective' | 'wave' | 'arrival' | 'pinned' | 'ambush' | 'ambushSprung' | 'formationContact' | 'formationCall' | 'landRefused' | 'removed' | 'roe' | 'broken' | 'damaged' | 'tunnel' | 'zone' | 'supply' | 'production';
+  kind: 'unitLost' | 'kill' | 'surrendered' | 'wounded' | 'conductGain' | 'underFire' | 'objective' | 'wave' | 'arrival' | 'pinned' | 'ambush' | 'ambushSprung' | 'formationContact' | 'formationCall' | 'landRefused' | 'removed' | 'roe' | 'broken' | 'damaged' | 'tunnel' | 'zone' | 'supply' | 'production';
   tier: AlertTier;
   /** Good or bad, as the minimap ring wears it (VR-36): the line's own tone
    *  where there is a line, and for a lineless alert the tone its line would
@@ -250,6 +250,7 @@ export const MAN_DOWN_COOLDOWN_TICKS = 100;
 function conductGainKey(reason: string): string {
   if (reason === 'enemy wounded rescued') return 'alert.conductGain.enemy';
   if (reason === 'civilian wounded rescued') return 'alert.conductGain.civilian';
+  if (reason === 'prisoner taken') return 'alert.conductGain.prisoner';
   return 'alert.conductGain.other';
 }
 
@@ -581,6 +582,8 @@ export function alertsForTick(
   /** Pass C2/C4 (A1): ours broken this tick, and our vehicles hit in a
    *  component -- by what the hit took. */
   const brokenOwn: number[] = [];
+  /** GH-18 B3a: enemies who gave up this tick. */
+  const gaveUp: number[] = [];
   const damagedOwn = new Map<'immobilised' | 'gunOut' | 'outOfAction', number[]>();
   /** GH-706: ours slowed (a wheel shot out) this tick, and ours a crew freed
    *  from stuck to slowed -- quieter than a kill, and never "immobilised". */
@@ -603,6 +606,10 @@ export function alertsForTick(
     }
     if (e.kind === 'routed') {
       if (isOwnSide(world.sideOf(e.entity), viewer) && !lostEntities.has(e.entity)) brokenOwn.push(e.entity);
+      continue;
+    }
+    if (e.kind === 'surrendered') {
+      if (isHostileSide(world.sideOf(e.entity), viewer)) gaveUp.push(e.entity);
       continue;
     }
     if (e.kind === 'fieldFixed') {
@@ -849,6 +856,27 @@ export function alertsForTick(
       at: null,
       marks: [],
       count: entities.length,
+    });
+  }
+  // GH-18 B3a: enemies who gave up, one line a tick, grouped like the broken line and worded by the type (an enemy has no
+  // name). As quiet as a kill of a man on foot, and Space goes to trouble, never to a man out of the fight. The Conduct gain
+  // beside it is the one with a chime; at full Conduct, or past the rescue cap, there is none, and the line stands alone.
+  if (gaveUp.length > 0) {
+    const points = gaveUp.map((e) => world.posOf(e)).filter((p): p is { x: number; y: number } => p !== null);
+    alerts.push({
+      kind: 'surrendered',
+      tier: 'minor',
+      tone: 'good',
+      line: {
+        key: 'alert.surrendered',
+        params: { unit: world.unitName(world.typeOf(gaveUp[0])), more: gaveUp.length - 1 },
+        tone: 'good',
+        place: distinctPlaces(points.map((p) => world.placeOf(p.x, p.y))),
+      },
+      cue: null,
+      at: null,
+      marks: [],
+      count: gaveUp.length,
     });
   }
   // Pass C2/C4 (A1): one of ours broken, and one of our vehicles that can

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { economySetup, ECONOMY_SEED, RELIEF_ECO_SEED, reliefEconomySetup } from './golden-worlds.test-helper';
+import { fx } from './fixed';
 import type { MissionRuntime } from './mission';
 import { RUNTIME_ROW_SETS, RUNTIME_SNAPSHOT_SCHEMA, runtimeRowsOf, type RowSetName } from './runtime-snapshot-schema';
 import { props } from './runtime-snapshot-schema.test-helper';
+import { SW_CELL_ID, SW_GUNNER_ID } from './runtime-surrender-world.test-helper';
 import {
   ABDUCT_WORLD,
   SURRENDER_WORLD,
@@ -528,6 +530,31 @@ describe('runtime self-checks that must stay red', () => {
         return before !== '';
       });
     }
+  }, 60_000);
+
+  // GH-18 B2: a campaign save carries this row, and the tools census exempts it by this check's label. The surrender world cut
+  // at 400 (he was first shot at on 368), and then a splash of the player's kills him before another round is aimed: only the
+  // saved row says he was a target, so losing it loses the Conduct charge. Left to the gunner, his next round would fill the row
+  // again and the fork would end equal.
+  it('the prisoners a player round was aimed at emptied is red', () => {
+    const splashed: RuntimeWorldSpec = {
+      ...SURRENDER_WORLD,
+      hooks: {
+        ...SURRENDER_WORLD.hooks,
+        drive: (w, t) => {
+          if (t < 400) SURRENDER_WORLD.hooks.drive(w, t);
+          const st = w.sim.state;
+          if (t === 400) w.sim.debugSplash(st.posX[SW_CELL_ID], st.posY[SW_CELL_ID], fx.from(1), fx.from(30000), 0, SW_GUNNER_ID, -1);
+        },
+      },
+    };
+    const v = selfCheck('aimed-at prisoners emptied', splashed, 400, (b) => {
+      const aimed = props(b.runtime).aimedAtPrisoner as Set<number>;
+      const had = aimed.size;
+      aimed.clear();
+      return had > 0;
+    });
+    expect(v.hashDivergedAt, 'the charge is in the score, and the score is hashed').not.toBeNull();
   }, 60_000);
 
   it('a neutered mutation is caught as "not evidence", not counted as red', () => {
