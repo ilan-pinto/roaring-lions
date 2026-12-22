@@ -710,6 +710,12 @@
       "default": 8.0,
       "description": "Seconds a `tunnel_charge` unit must hold station to set a tunnel collapse charge. Absent means 8.0. Longer than a building demolition: the team digs down to the void first."
     },
+    "breach_time_s": {
+      "type": "number",
+      "minimum": 0.5,
+      "default": 5.0,
+      "description": "GH-3031: seconds a `breach` unit must hold station at a wall, still and unpinned, to blow a breach (the `breach` mode of the demolish order). Absent means 5.0 (the lead's ruling of 22 Dec 2026). An interruption starts the clock again. No shipped world takes the order yet."
+    },
     "defuse_time_s": {
       "type": "number",
       "minimum": 0.5,

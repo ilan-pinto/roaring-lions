@@ -4649,6 +4649,17 @@ export class MissionRuntime {
         // Round half up without Math (invariant 2): (2v + 1) / 2 truncated.
         const cost = ((type.roePenalty * mult * 2 + 1) / 2) | 0;
         if (cost > 0) deduct(cost, `${type.id.charAt(0).toUpperCase()}${type.id.slice(1)} destroyed`);
+      } else if (e.kind === 'structureBreached') {
+        // GH-3031 (design section 5): a breach leaves the building standing, so without a rule it would be free. Each
+        // breach costs a third of levelling, after the mission's multiplier. Judged as a demolition is: the player's
+        // only, and a raze target costs nothing (breaching one does not complete the raze: the building stands).
+        if (e.by < 0 || st.side[e.by] !== 0) continue;
+        if (this.razeExempt.has(e.structure)) continue;
+        const mult = roe?.structure_penalty_mult ?? 1;
+        const type = this.sim.structureTypes[this.sim.structures.typeIdx[e.structure]];
+        // A third, rounded half up without Math (invariant 2): (2v + 3) / 6 truncated.
+        const cost = ((type.roePenalty * mult * 2 + 3) / 6) | 0;
+        if (cost > 0) deduct(cost, `${type.id.charAt(0).toUpperCase()}${type.id.slice(1)} breached`);
       } else if (e.kind === 'destroyed' && this.civIds.includes(e.entity)) {
         // A civilian downed in place keeps his entity and `by` is the man who downed him, so
         // this fires at his DEATH (bled out or finished), never at the hit, and a rescued

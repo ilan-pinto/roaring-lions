@@ -244,6 +244,9 @@ export function cleanCommand(v: unknown): Command | null {
       if (c.x === undefined && c.y === undefined) return { kind, ids };
       return isInt(c.x) && isInt(c.y) ? { kind, ids, x: c.x, y: c.y } : null;
     case 'demolish':
+      // GH-3031: a breach (`mode`) is refused WHOLE until its room gate exists (S2). Dropping the field alone would turn the
+      // order into a plain demolition, which levels the building the sender meant to leave standing.
+      if (c.mode !== undefined) return null;
       return ids === null || !isInt(c.structure) ? null : { kind, ids, structure: c.structure };
     case 'garrison':
       // GH-972: `spread` rides the wire, or a versus seat's group order would be a plain one on every machine

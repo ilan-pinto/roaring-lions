@@ -4673,6 +4673,78 @@ describe('buildings in missions (garrison stance + structure ROE)', () => {
     w.runtime.step([{ kind: 'structureDestroyed', tick: 1, structure: w.hall, by: 0 }]);
     expect(w.runtime.roeScore).toBe(100);
   });
+
+  // GH-3031 (the player's breach, design section 5): a breach leaves the building standing and costs a third of levelling
+  // it, rounded half up, after the mission's multiplier. The house is 6 to level and the hall 30.
+  // Mutations: the full price billed; the multiplier skipped; the half-up dropped (a floor); the raze exemption dropped;
+  // the enemy's breach billed.
+  it('a breach costs a third of levelling: 2 for the house, 10 for the hall, and each breach is billed', () => {
+    const w = buildingWorld({
+      starting_force: [{ unit: 'm_squad', count: 1, at: [3, 6] }],
+      roe: { enabled: true },
+    });
+    let out = w.runtime.step([{ kind: 'structureBreached', tick: 1, structure: w.house, by: 0 }]);
+    expect(out.filter((e) => e.kind === 'roe').length).toBe(1);
+    expect(w.runtime.roeScore).toBe(98);
+    out = w.runtime.step([{ kind: 'structureBreached', tick: 2, structure: w.hall, by: 0 }]);
+    expect(w.runtime.roeScore).toBe(88);
+    const ev = out.find((e) => e.kind === 'roe');
+    expect(ev?.kind === 'roe' && ev.penalty).toBe(10);
+    expect(ev?.kind === 'roe' && ev.reason).toBe('Hall breached');
+    // A second breach of the same hall is billed again.
+    w.runtime.step([{ kind: 'structureBreached', tick: 3, structure: w.hall, by: 0 }]);
+    expect(w.runtime.roeScore).toBe(78);
+  });
+
+  it('the enemy\'s breach is not the player\'s to pay for', () => {
+    const w = buildingWorld({
+      starting_force: [{ unit: 'm_squad', count: 1, at: [3, 6] }],
+      enemy: { garrison: [{ unit: 'b_inf', count: 1, at: [24, 10] }] },
+      roe: { enabled: true },
+    });
+    const out = w.runtime.step([{ kind: 'structureBreached', tick: 1, structure: w.house, by: 1 }]);
+    expect(out.filter((e) => e.kind === 'roe').length).toBe(0);
+    expect(w.runtime.roeScore).toBe(100);
+  });
+
+  it('a breach is billed after the multiplier: the hall costs 20 at 2, the house 1 at one half, and nothing at 0', () => {
+    const at = (mult: number, structure: 'house' | 'hall'): number => {
+      const w = buildingWorld({
+        starting_force: [{ unit: 'm_squad', count: 1, at: [3, 6] }],
+        roe: { enabled: true, structure_penalty_mult: mult },
+      });
+      w.runtime.step([{ kind: 'structureBreached', tick: 1, structure: w[structure], by: 0 }]);
+      return 100 - w.runtime.roeScore;
+    };
+    expect(at(2, 'hall')).toBe(20);
+    expect(at(2, 'house')).toBe(4);
+    // 3 to level at one half: a third is 1.
+    expect(at(0.5, 'house')).toBe(1);
+    // Half up: 7.5 to level at one quarter, a third is 2.5, billed as 3; 4.5 at 0.15, a third is 1.5, billed as 2.
+    expect(at(0.25, 'hall')).toBe(3);
+    expect(at(0.15, 'hall')).toBe(2);
+    // And down: 1.2 to level at one fifth, a third is 0.4, and nothing is billed.
+    expect(at(0.2, 'house')).toBe(0);
+    expect(at(0, 'hall')).toBe(0);
+  });
+
+  it('breaching a raze target costs nothing, and the raze stays open', () => {
+    const w = buildingWorld(
+      {
+        starting_force: [{ unit: 'm_squad', count: 1, at: [3, 6] }],
+        objectives: [{ id: 'level_it', type: 'raze', primary: true, target: 'depot', seconds: 300 }],
+        roe: { enabled: true, structure_penalty_mult: 1 },
+      },
+      { zones: { depot: [14, 6, 2, 2] }, secondHouse: true }
+    );
+    const onTarget = w.runtime.step([{ kind: 'structureBreached', tick: 1, structure: w.house, by: 0 }]);
+    expect(onTarget.filter((e) => e.kind === 'roe').length).toBe(0);
+    expect(w.runtime.roeScore).toBe(100);
+    expect(w.runtime.objectiveStatus('level_it')).toBe('active');
+    // The house next door is still judged.
+    w.runtime.step([{ kind: 'structureBreached', tick: 2, structure: w.house2, by: 0 }]);
+    expect(w.runtime.roeScore).toBe(98);
+  });
 });
 
 // Mounted delivery (GDD §6). The mission is the only way an AI-driven transport

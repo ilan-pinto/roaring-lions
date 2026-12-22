@@ -67,6 +67,7 @@ import { GATE_WORLD_TICKS, gateWorld as simGateWorld } from '../../../packages/s
 import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../packages/sim/src/civ-fire-world.test-helper';
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../packages/sim/src/device-world.test-helper';
+import { BREACH_WORLD_TICKS, breachWorld as simBreachWorld } from '../../../packages/sim/src/breach-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -444,6 +445,17 @@ export function deviceWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The breach world (GH-3031 S1): the only world built with the `breach` option. Side 0's breach team is ordered onto a held house at
+ * tick 20, stops inside the reach at 85 and fires its charge at 125 (the cell inside is put out and routed; the team walks in at 137),
+ * and its sappers bring a wall's tile down at 153 and are then held off automatic demolition. The only world in which `breachLive`
+ * latches and `demoMode` moves (1 on the order, 0 at the charge, 2 on the sappers). The world is the sim package's own
+ * (`breach-world.test-helper.ts`, which `BREACH_WORLD_PIN` and `player-breach.test.ts` also run).
+ */
+export function breachWorld(): SnapWorld {
+  const w = simBreachWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The forward-camp world (GH-277 follow-on): an engineer raises a production work beside the authored camp, it completes at
  * tick 136 and opens a second production line at the tail of side 0's lines, and both lines take builds (one refused: a tank
  * is off the forward line's menu), a rally and a cancel. The only world in which a field work is staked, completed and
@@ -713,6 +725,22 @@ export function worldSpecs(): WorldSpec[] {
       const it = internals(a.sim) as unknown as { dvAlive: Uint8Array };
       if (it.dvAlive[0] !== 0 || it.dvAlive[1] !== 0 || it.dvAlive[2] !== 0) return 'the device world stopped setting off devices 0 and 1 and defusing device 2';
       if (a.sim.deviceContactLevel(0, 2) !== 2) return 'the device world stopped finding device 2 (GH-7 S2)';
+      return null;
+    },
+  });
+  out.push({
+    id: `breach (${BREACH_WORLD_TICKS})`,
+    // Before the order (0, 19), on it and walking (21, 60), a tick short of the stop and on the clock's first tick (84, 86), mid-clock
+    // (105), a tick short of the charge (124), the men out and the team walking in (126), a tick short of the door and inside (136,
+    // 138), the wall a tick short of falling and down (152, 154), and late (200, 250). The horizon is 120 so the last cut ends inside
+    // the run.
+    plan: { Ts: [0, 19, 21, 60, 84, 86, 105, 124, 126, 136, 138, 152, 154, 200, 250], horizon: 120, tailFrom: 100, end: BREACH_WORLD_TICKS },
+    build: breachWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { demoMode: Uint8Array; breachLive: boolean; garrisonedIn: Int32Array; stAlive: Uint8Array };
+      if (!it.breachLive) return 'the breach world stopped taking its breach order';
+      if (it.garrisonedIn[1] !== 0 || it.stAlive[0] !== 1) return 'the breach world stopped breaching its house and walking the team in';
+      if (it.stAlive[1] !== 0 || it.demoMode[2] !== 2) return 'the breach world stopped bringing its wall down and holding the sappers off';
       return null;
     },
   });

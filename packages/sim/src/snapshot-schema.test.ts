@@ -161,6 +161,8 @@ const CONFIG = [
   'airOnlyGrace',
   // GH-7 S1: the registered device types (registered by the setup, like unitTypes).
   'deviceTypes',
+  // GH-3031 S1: whether this world takes the breach order (a constructor option; no shipped world sets it).
+  'breachOpen',
 ];
 const DERIVED = ['fields'];
 const SCRATCH = [
