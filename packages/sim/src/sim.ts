@@ -15527,12 +15527,12 @@ export class Sim {
     d.log[o + 3] = j;
   }
 
-  /** The unit has reached its goal: carry straight on to the next queued leg, or stop. */
   /** GH-2962: what `sepLast` holds while i goes round a parked hull, 2..255 from the goal's tile. */
   private sepPassMark(i: number): number {
     return (((this.goalX[i] >> 16) * 97 + (this.goalY[i] >> 16)) % 254) + 2;
   }
 
+  /** The unit has reached its goal: carry straight on to the next queued leg, or stop. */
   private finishLeg(i: number): void {
     // GH-2962: a pass ends with its leg. First, so a member held at a checkpoint is cleared too.
     if (this.sepLast[i] >= 2) {

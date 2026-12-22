@@ -51,6 +51,9 @@ with the mover, a second parked hull, and a second hull reached only by going ro
 - A formation member held at a checkpoint past a parked hull starts its pass again each tick and shuffles until
   released (no overlap added).
 - A mover already inside `j` when `j` parks ends no deeper, but not outside.
+- The pass mark is one byte made from the goal's tile, so two goals 13 tiles east and 9 south of each other (among
+  other offsets) share it. A new order to such a tile from a building job, a released checkpoint or a rout would keep
+  the pass and could end short.
 
 ## Something simpler than a flag?
 
