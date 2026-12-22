@@ -1025,6 +1025,11 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'APS stock (GH-884): set once, by addUnitType, when a registered type declares `aps.reserve`, so it holds its build value at every cut. ' +
       'Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first reserve-carrying type mid-match'
   ),
+  ...rows(
+    'prisoner rearSent prisonerBy prisonerGuard lastHostileTick surrenderExempt surrenderLive',
+    'surrender and prisoners (GH-18): nothing writes these rows until `enableSurrender()`, and no witness world calls it (a versus room never does), so they hold their build values at every cut. ' +
+      'Their RESTORE is proved by the poisoned fork like every state row. Covered by a campaign mission replay in which a broken enemy gives up'
+  ),
   // GH-859 P1b: the fourteen formation march/call rows. Each task that makes the formation world move them
   // deletes its own line (the census fails an exemption whose row moved: "delete this exemption").
   // (fgQuiet fgCallX fgCallY left this list in Task 4: a group in contact counts the quiet clock and records its call point.)
