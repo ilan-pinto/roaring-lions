@@ -3,7 +3,7 @@
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  APP_LOGIN, APPROVED, MARK_DISABLED, MARK_ENABLED, SIM_GUARD, appJwt, approvedShaFrom, approvedShaOf, checkRunOf, checksVerdict, commitBody,
+  APP_LOGIN, APPROVED, MARK_DISABLED, MARK_ENABLED, SIM_GUARD, appJwt, approvedShaFrom, approvedShaOf, checkRunOf, checkRunsFrom, checksVerdict, commitBody,
   commitHeadline, decide, fetchAllComments, labelAppliedBy, latestRuns, mergeMutation, parseApprovers, repeatsLastWord, runIdOf,
   type CheckRun, type GateEvent, type Pr, type Who,
 } from '../../factory/gatekeeper.mjs';
@@ -453,6 +453,14 @@ describe('latestRuns: the newest run of each name, by id', () => {
     expect(r.id).toBe(42);
     expect(r.run).toBe(49428989273);
   });
+  it('the event is not in the key (GH-2570 item 2): a newer green push or dispatch run of ci.yml supersedes an older red pull_request one, as GitHub\'s required checks read it', () => {
+    // The two runs differ only in the event that made them, which no CheckRun carries: what they share is the whole key. The
+    // newer run stands for a push run or a workflow_dispatch run of ci.yml on the head sha alike.
+    const prRun = at(100, 'gates', 'failure');
+    const pushRun = at(200, 'gates');
+    expect(latestRuns([prRun, pushRun])).toEqual([pushRun]);
+    expect(checksVerdict([...READY_RUN.filter((r) => r.name !== 'gates'), prRun, pushRun])).toEqual({ ok: true, reasons: [] });
+  });
   it('runIdOf reads only an Actions job url', () => {
     expect(runIdOf('https://github.com/o/r/actions/runs/7/job/8')).toBe(7);
     expect(runIdOf('https://coderabbit.ai/x/runs/7/job/8')).toBeNull();
@@ -503,5 +511,66 @@ describe('every page of the comments is read', () => {
     expect(n).toBe(1);
     expect(await approvedShaOf(empty, 'o/r', 1)).toBeNull();
     expect(repeatsLastWord([], MARK_DISABLED, 'Not merged.')).toBe(false);
+  });
+});
+
+// GH-2570 item 1: the run-path step of checkRunsFrom (each Actions run's workflow file), with the API injected. Literal responses:
+// the draft run (Actions run 11) and the ready run (Actions run 22) of ci.yml on the same head sha, as on a draft marked ready.
+describe('checkRunsFrom: each Actions run\'s workflow file is read, once, and a read that fails keeps none', () => {
+  const REPO = 'o/r';
+  const job = (id: number, name: string, conclusion: string, actionsRun: number) => ({
+    id, name, status: 'completed', conclusion, app: { slug: 'github-actions' },
+    details_url: `https://github.com/o/r/actions/runs/${actionsRun}/job/${id + 1000}`,
+  });
+  const REQUIRED = ['gates', 'visual', 'memory', 'determinism (ubuntu-latest)', 'determinism (macos-latest)', 'determinism (windows-latest)'];
+  const DRAFT = REQUIRED.map((n, i) => job(100 + i, n, n === 'gates' || n === 'visual' ? 'failure' : 'success', 11));
+  const READY = REQUIRED.map((n, i) => job(200 + i, n, 'success', 22));
+  const fake = (paths: Record<number, string | Error>, statuses: unknown[] = []) => {
+    const calls: string[] = [];
+    const getJson = async (path: string): Promise<unknown> => {
+      calls.push(path);
+      if (path === `/repos/${REPO}/commits/${SHA}/check-runs?per_page=100&page=1`) return { check_runs: [...DRAFT, ...READY] };
+      if (path === `/repos/${REPO}/commits/${SHA}/status`) return { statuses };
+      const m = /^\/repos\/o\/r\/actions\/runs\/(\d+)$/.exec(path);
+      const got = m ? paths[Number(m[1])] : undefined;
+      if (got instanceof Error) throw got;
+      if (got !== undefined) return { path: got };
+      throw new Error(`unexpected GET ${path}`);
+    };
+    return { getJson, calls };
+  };
+
+  it('a draft PR marked ready: both runs read as ci.yml, so the ready run supersedes the draft run\'s red placeholders', async () => {
+    const { getJson, calls } = fake({ 11: CI, 22: CI });
+    const runs = await checkRunsFrom(getJson, REPO, SHA);
+    expect(runs.filter((r) => r.run === 11).map((r) => r.workflow)).toEqual(REQUIRED.map(() => CI));
+    expect(runs.filter((r) => r.run === 22).map((r) => r.workflow)).toEqual(REQUIRED.map(() => CI));
+    expect(checksVerdict(runs)).toEqual({ ok: true, reasons: [] });
+    // one GET per Actions run, not one per check run
+    expect(calls.filter((c) => c.includes('/actions/runs/'))).toEqual([`/repos/${REPO}/actions/runs/11`, `/repos/${REPO}/actions/runs/22`]);
+  });
+  it('a run whose workflow cannot be read keeps none, so the draft red still refuses (fail closed)', async () => {
+    const { getJson } = fake({ 11: new Error('404'), 22: CI });
+    const runs = await checkRunsFrom(getJson, REPO, SHA);
+    expect(runs.filter((r) => r.run === 11).every((r) => r.workflow === undefined)).toBe(true);
+    expect(checksVerdict(runs).reasons).toEqual(['gates failed.', 'visual failed.']);
+  });
+  it('an empty or missing path is no workflow either', async () => {
+    const { getJson } = fake({ 11: '', 22: CI });
+    const runs = await checkRunsFrom(getJson, REPO, SHA);
+    expect(runs.filter((r) => r.run === 11).every((r) => r.workflow === undefined)).toBe(true);
+    expect(checksVerdict(runs).reasons).toEqual(['gates failed.', 'visual failed.']);
+  });
+  it('two different workflow files are never ordered against each other', async () => {
+    const { getJson } = fake({ 11: CI, 22: '.github/workflows/visual-baseline.yml' });
+    expect(checksVerdict(await checkRunsFrom(getJson, REPO, SHA)).reasons).toEqual(['gates failed.', 'visual failed.']);
+  });
+  it('commit statuses follow the check runs, in the same shape', async () => {
+    const { getJson } = fake({ 11: CI, 22: CI }, [{ context: 'ext/ci', state: 'pending' }, { context: 'ext/lint', state: 'error' }]);
+    const runs = await checkRunsFrom(getJson, REPO, SHA);
+    expect(runs.slice(-2)).toEqual([
+      { name: 'ext/ci', status: 'in_progress', conclusion: null },
+      { name: 'ext/lint', status: 'completed', conclusion: 'failure' },
+    ]);
   });
 });

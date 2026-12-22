@@ -38,7 +38,8 @@ export interface ChatDeps {
   nameOf(seat: Seat): string;
   /** GH-1417 S1: the room's inbox and the OTHER seat. With both, the chat shows a button that mutes that seat for the rest of the room,
    *  and when the inbox says chat is off the chat shows a line saying so and offers no input. The lines themselves reach `receive`
-   *  only through the inbox (`chat-inbox.ts`); this class never decides what is shown. */
+   *  only through the inbox (`chat-inbox.ts`); this class never decides what is shown. GH-2719: when the room says chat is closed
+   *  (the operator's kill switch), the same: one line saying so, and no input, no quick chat and no mute. */
   inbox?: ChatInbox;
   peer?: Seat;
   /** GH-1417 S1b: with it, the chat shows a "Quick chat" menu of preset phrases. It sends an id, never text. */
@@ -107,9 +108,10 @@ export class NetChat {
       if (!this.docked) btn.addEventListener('blur', this.onMuteBlur);
       this.muteBtn = btn;
       this.entry.appendChild(btn);
-      this.unsub = inbox.onChange(() => this.paintMute());
       this.paintMute();
     }
+    // A mute, and (GH-2719) the room closing or reopening chat, repaint the chat.
+    if (inbox !== undefined) this.unsub = inbox.onChange(() => { this.paintMute(); this.applyEnabled(); });
     if (deps.sendQuick !== undefined) {
       // A native select: keyboard and screen-reader complete for free, and it keeps focus inside the chat row.
       const sel = document.createElement('select');
@@ -139,14 +141,17 @@ export class NetChat {
     parent.appendChild(this.root);
   }
 
-  /** Whether the inbox lets chat show; true when this chat has no inbox. */
+  /** Whether the inbox lets chat show: the room has not closed it (GH-2719) and the setting is on; true when this chat has no inbox. */
   private get on(): boolean {
-    return this.deps.inbox?.isEnabled() ?? true;
+    const inbox = this.deps.inbox;
+    return inbox === undefined || (!inbox.roomClosed() && inbox.isEnabled());
   }
 
-  /** Shows or hides the input, the log and the "chat is off" line to match the setting, read now. */
+  /** Shows or hides the input, the log and the one "chat is off" line to match the room and the setting, read now. The room's close
+   *  (GH-2719) wins: its line says the switch is off for everyone, where the setting's says how to turn it on. */
   private applyEnabled(): void {
     const on = this.on;
+    this.off.textContent = t(this.deps.inbox?.roomClosed() === true ? 'net.chat.closed' : 'net.chat.off');
     this.off.hidden = on;
     this.log.hidden = !on;
     if (!on) this.entry.hidden = true;

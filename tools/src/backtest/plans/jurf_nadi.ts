@@ -356,13 +356,21 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
   const works: [number, number][] = [[25, 23], [26, 23], [27, 23], [28, 23], [29, 21], [26, 20], [25, 15], [28, 17], [30, 14], [33, 15], [32, 19], [36, 18], [33, 23], [34, 23], [35, 23], [36, 23]];
   let atgm = -1;
   let tube = -1;
+  // GH-2649: the first second the demolition loop below runs past its gate and finds the tube down (0 until then).
+  let yardOpenAt = 0;
   at(0, () => { atgm = foeAt(sim, 'atgm_cell', 36.5, 24.5); tube = foeAt(sim, 'mortar_crew', 34.5, 21.5); });
   for (let s = 45; s < 360; s += 3)
     at(s, () => {
       // Nothing soft goes into the yard while the missile team or the tube stands.
       if (s < 100 && (atgm < 0 || sim.state.alive[atgm] === 1 || sim.state.alive[tube] === 1)) return;
       const standing = works.map(([x, y]) => sim.structureAt(x, y)).filter((st) => st >= 0);
-      const hands = aliveOf(sim, [...d9, ...demo]);
+      // GH-2649: the demolition squad dies at the house cell (dev seeds 16, 19 and 424242: 76 to 99 s), and the blade finishes the yard alone
+      // before the north wave comes; the tube falls at 26 to 38 s there. With a turret that traverses (GH-1889) the hull is slower on it (70
+      // and 79 s on seeds 16 and 19), and the wave catches the blade alone with works standing. So when the yard opened after 60 s, the squad
+      // stays out of it until the house cell is down (or the blade is lost), and the blade starts alone. Over the 30 dev seeds this moves seed 15 only (4.8 -> 4.4 min).
+      if (yardOpenAt === 0 && tube >= 0 && sim.state.alive[tube] !== 1) yardOpenAt = s;
+      const holdDemo = yardOpenAt > 60 && house >= 0 && sim.state.alive[house] === 1 && aliveOf(sim, d9).length > 0;
+      const hands = aliveOf(sim, [...d9, ...(holdDemo ? [] : demo)]);
       hands.forEach((d, k) => {
         if (standing.length > k) sim.queueCommand({ kind: 'demolish', ids: [d], structure: standing[k] });
       });

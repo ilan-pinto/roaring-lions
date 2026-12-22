@@ -29,6 +29,8 @@ export const PRE_QUEUE: readonly string[];
 export function markerOf(key: string): string;
 export function keyOf(body: string | null | undefined): string | null;
 export function privacyProblem(s: string): string | null;
+export const SKILLED_RISKS: readonly string[];
+export function skillWarnings(doc: { items?: readonly { key?: string; risk?: string; skills?: readonly string[] }[] }): string[];
 export function validatePlan(doc: unknown, ctx?: { exists?: (path: string) => boolean; locks?: readonly string[] }): string[];
 export function bodyOf(item: PlanItem): string;
 export function refreshBody(existing: string, item: PlanItem): string;

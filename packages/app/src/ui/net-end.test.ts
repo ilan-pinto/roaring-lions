@@ -16,6 +16,20 @@ const reason = (): string => (document.querySelector('.rl-net-end__reason')?.tex
 const button = (act: string): HTMLButtonElement | null => document.querySelector(`.rl-net-end button[data-act="${act}"]`);
 
 describe('showNetEnd', () => {
+  // GH-2911: the end panel's Report, drawn only when the caller passes `report` (a PUBLIC match only).
+  it('draws Report player only with a report hook, beside Main menu, and hands the click to the caller', () => {
+    showNetEnd(document.body, { kind: 'won', side: 0, by: 'annihilation' }, 0, deps());
+    expect(button('report')).toBeNull();
+    document.body.innerHTML = '';
+    const report = vi.fn();
+    showNetEnd(document.body, { kind: 'won', side: 0, by: 'annihilation' }, 0, { ...deps(), report });
+    const b = button('report');
+    expect(b?.textContent).toBe('Report player');
+    expect([...document.querySelectorAll<HTMLElement>('.rl-net-end button')].map((x) => x.dataset.act)).toEqual(['menu', 'report', 'again']);
+    b?.click();
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
   it('viewer 0 with side 0 winning reads Victory, with the reason', () => {
     showNetEnd(document.body, { kind: 'won', side: 0, by: 'annihilation' }, 0, deps());
     expect(title()).toBe('Victory');

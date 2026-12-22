@@ -113,9 +113,11 @@ export const SOFT_ARMOR_LIMIT = 1966080; // 30 mm
  *  preference to a target the weapon can hurt. 0.05 separates a 30 mm on an
  *  Eitan's side (0.08) from the same gun on a Lavi's rear (0.02). */
 export const PEN_HURTS_MIN = 3277; // 0.05
-/** Anti-armour weapons (apfsds, heat, atgm, rpg) rank a soft or unarmed
- *  target -- infantry, a jeep, a D9, a firepower-killed hull -- as if it stood
- *  further away, so a hurtable armed vehicle at similar range wins the shot.
+/** Anti-armour weapons (apfsds, heat, atgm, rpg) rank a soft target --
+ *  infantry, a jeep -- or an armed hull with its firepower killed as if it
+ *  stood further away, so a hurtable armed vehicle at similar range wins the
+ *  shot. An unarmed HARD hull (the D9) is not down-ranked: the breacher is a
+ *  prime target (GH-2750, the lead, 18 Dec).
  *  A plain integer multiplier on squared distance: 4 = twice the distance. */
 export const ANTI_ARMOR_SOFT_RANK_SQ = 4; // 2x distance
 

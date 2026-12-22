@@ -73,13 +73,13 @@ import { challengeDifference, withChallengeFlags } from '@lions/economy/challeng
 import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { brigadeBody, CampaignUnreadable, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade, storedLedger, STORAGE_BODY, STORAGE_STATUS } from './campaign';
+import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade, storedLedger, STORAGE_BODY, STORAGE_STATUS } from './campaign';
 import { creditsFactsOf, creditsViewOf, isDeviceClaimTaken, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
 import { seedPreview } from './credit-migrate';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { CAMPAIGN_MAX_BYTES, CLAIMS_PER_DAY, CLAIM_BODY_MAX, CLAIM_COUPON_COINS_CAP, DEVICE_CLAIMS_MAX, PLAYER_SLOTS, SLOT_NAME_MAX } from './config';
 import { accountJson, readAccountBody } from './http';
-import { OpReject, validOpId } from './op';
+import { OpReject, StorageUnreadable, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
 import { slotCounts, validSlotName } from './slots';
@@ -529,8 +529,9 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
     try {
       return sessionJson(200, { ...out.body, state: await stateOf(db, memberId, k?.open, credits) }, setCookie);
     } catch (err) {
-      // GH-2482: a stored campaign that does not read back; the session cookie still goes out.
-      if (err instanceof CampaignUnreadable) return sessionJson(err.status, err.body, setCookie);
+      // GH-2482: a stored campaign that does not read back; the session cookie still goes out. GH-2592: the credits row too,
+      // which this read is the first to parse when the claim is a replay (no build ran, so `known` is null).
+      if (err instanceof StorageUnreadable) return sessionJson(err.status, err.body, setCookie);
       throw err;
     }
   }

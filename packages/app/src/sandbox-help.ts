@@ -60,7 +60,7 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
     labelKey: 'freePlay.option.tunnel',
     kdfOnly: true,
   },
-  { name: 'sur', blurb: 'the four Sarim units no mission fields', labelKey: 'freePlay.option.sur', kdfOnly: true },
+  { name: 'sur', blurb: 'the Sarim roster for the enemy: two rifle squads, a recoilless team, a MANPAD team and a Grad battery', labelKey: 'freePlay.option.sur', kdfOnly: true },
   {
     name: 'civ',
     blurb: 'a mixed crowd of eight civilians, and a refuge to shepherd them to',
