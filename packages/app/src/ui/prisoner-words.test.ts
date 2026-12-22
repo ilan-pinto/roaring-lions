@@ -4,6 +4,9 @@ import { alertsForTick, initAlertState, type AlertWorld } from './alerts';
 import { newMissionLog } from '../mission-log';
 import { afterAction, type AfterActionInputs } from './after-action';
 import { livingHostiles, prisonersTaken } from './withdrew';
+import { alertNotice } from './mission-notice';
+import { reasonLabel } from './conduct-invoice';
+import { t } from '../i18n/t';
 
 // GH-18 B3a (GH-2815, design GH-2794 sections 8.2 and 8.3). Entities 0-9 are ours, 10-29 the enemy's, 30+ civilians.
 const world: AlertWorld = {
@@ -74,6 +77,22 @@ const STATE = {
   rearSent: [0, 0, 0, 1, 0, 0, 0],
 };
 
+const input = (prisoners: number): AfterActionInputs => ({
+  result: 'defeat',
+  stars: 0,
+  roe: 80,
+  roeFloor: 60,
+  ticks: 100,
+  objectives: [],
+  log: newMissionLog(),
+  invoice: [],
+  promotions: [],
+  replacements: [],
+  unlocks: [],
+  typeName: (id) => id,
+  prisoners,
+}) as AfterActionInputs;
+
 describe('the debrief counts', () => {
   it('prisoners taken are the campaign record: on the field, sent to the rear, and one killed after he gave up', () => {
     expect(prisonersTaken(STATE, 7)).toBe(3);
@@ -85,25 +104,29 @@ describe('the debrief counts', () => {
     expect(livingHostiles(STATE, 7)).toBe(1);
   });
 
-  const input = (prisoners: number): AfterActionInputs => ({
-    result: 'defeat',
-    stars: 0,
-    roe: 80,
-    roeFloor: 60,
-    ticks: 100,
-    objectives: [],
-    log: newMissionLog(),
-    invoice: [],
-    promotions: [],
-    replacements: [],
-    unlocks: [],
-    typeName: (id) => id,
-    prisoners,
-  }) as AfterActionInputs;
-
   it('is a thing done well, win or lose, and says nothing when there were none', () => {
     const marks = (n: number): string[] => afterAction(input(n)).well.map((w) => w.mark);
     expect(marks(3)).toEqual(['80', '3']);
     expect(marks(0)).toEqual(['80']);
+  });
+});
+
+// The copy, word for word from design section 8.3 (the lead's question 8).
+describe('the words', () => {
+  const said = (sim: SimEvent[], mission: MissionEvent[] = []): string =>
+    alertNotice(alertsForTick(initAlertState(), sim, mission, world, 40).alerts[0].line as never)[0];
+
+  it('the feed', () => {
+    expect(said([gaveUp(20)])).toBe('<b>surrendered</b> — Militia Cell · east');
+    expect(said([gaveUp(12), gaveUp(13), gaveUp(14)])).toBe('<b>surrendered</b> — RPG Team and 2 more · in view');
+    expect(said([], [gain('prisoner taken')])).toBe('<b>Prisoner taken +2</b> · Conduct 87');
+  });
+
+  it('the invoice, the card and the debrief', () => {
+    expect(reasonLabel('prisoner killed', { zone: () => null, structure: () => null })).toBe('Prisoner killed');
+    expect(t('unit.state.prisoner')).toBe('Prisoner');
+    expect(t('unit.state.prisoner.tip')).toBe('Gave up when your men reached them with their fire held. Out of the fight. Shooting one costs Conduct.');
+    expect(afterAction(input(1)).well[1].text).toBe('1 prisoner taken');
+    expect(afterAction(input(3)).well[1].text).toBe('3 prisoners taken');
   });
 });
