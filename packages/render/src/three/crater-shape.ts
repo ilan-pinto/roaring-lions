@@ -115,6 +115,8 @@ const CLASS_INDEX: Readonly<Record<MunitionClassId, number>> = {
   // GH-1947: the Hellfire and the kamikaze warhead leave `direct_he`'s row for their own; the vest leaves `demolition`'s.
   missile_he: 9,
   vest: 10,
+  // GH-2887: a buried or ground charge (the roadside device).
+  buried_charge: 11,
 };
 
 function smoothstep(e0: number, e1: number, x: number): number {

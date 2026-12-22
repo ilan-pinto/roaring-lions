@@ -10,7 +10,7 @@
     "description": { "type": "string" },
     "classes": {
       "type": "object",
-      "propertyNames": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest"] },
+      "propertyNames": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest", "buried_charge"] },
       "additionalProperties": { "$ref": "#/$defs/class" }
     },
     "weapons": {
@@ -33,7 +33,7 @@
     }
   },
   "$defs": {
-    "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest"] },
+    "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest", "buried_charge"] },
     "palette_ref": {
       "type": "string",
       "description": "Palette key, e.g. 'vfx.white_hot' or 'dust.2'. Raw hex is rejected.",

@@ -29,7 +29,7 @@ import { jetsBody, type JetsRow } from './ejecta-jets';
 import type { HoleShape } from './units/building-holes';
 import { FLIPBOOK_FIT, FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 
-export type MunitionClassId = 'grenade' | 'mortar' | 'direct_he' | 'heavy_artillery' | 'air_strike' | 'demolition' | 'blade' | 'tank_gun' | 'missile_he' | 'vest';
+export type MunitionClassId = 'grenade' | 'mortar' | 'direct_he' | 'heavy_artillery' | 'air_strike' | 'demolition' | 'blade' | 'tank_gun' | 'missile_he' | 'vest' | 'buried_charge';
 
 export interface MunitionRingRow {
   inner_ms: number;

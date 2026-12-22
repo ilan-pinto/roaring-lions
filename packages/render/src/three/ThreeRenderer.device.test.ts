@@ -1,7 +1,7 @@
 /**
  * GH-7 S5: how an explosive device reads and goes off, through the real `ThreeRenderer` (the `vi.mock('three')` stand-in
  * `ThreeRenderer.munition-blast.test.ts` uses: everything but the WebGL context). Oracles are literals: the roadside charge's
- * trigger radius 0.75 and splash 1.6 (`data/devices.json`), the demolition class's `scorch_s` 0.4 (`data/vfx/munitions.json`),
+ * trigger radius 0.75 and splash 1.6 (`data/devices.json`), the buried_charge class's `scorch_s` 0.4 (`data/vfx/munitions.json`),
  * and the overlay's 64x32 tile at ISO_K = sqrt(1/2).
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -212,7 +212,7 @@ describe('a device going off draws its class blast at its own splash (GH-7 S5)',
   const event = (x: number, y: number): SimEvent =>
     ({ kind: 'deviceDetonated', tick: 1, device: 0, typeId: 'roadside_charge', x: fx.from(x), y: fx.from(y), trigger: -1 }) as SimEvent;
 
-  it('the demolition ring at splash 1.6, at the device, and a 0.64-tile scorch (0.4 x 1.6) through the ground-decal entry', () => {
+  it('the buried_charge ring at splash 1.6, at the device, and a 0.64-tile scorch (0.4 x 1.6) through the ground-decal entry', () => {
     const { r, p } = world();
     const stamps = vi.spyOn(p, 'stampGroundDecal');
     const light = vi.spyOn(p.flashLights, 'spawn');
@@ -226,10 +226,11 @@ describe('a device going off draws its class blast at its own splash (GH-7 S5)',
     expect(rings[0].z).toBeCloseTo(12.5, 6);
     const scorch = stamps.mock.calls.find(([s]) => s.kind === 'scorch')?.[0];
     expect(scorch?.halfLength).toBeCloseTo(0.64, 6);
-    // The demolition row's light (3.0 over its nominal 5 tiles, 300 ms) and a round crater: no line of flight. The row
-    // authors a 5 px shake with no falloff, which `munitionShake` reads as none -- as it does for every demolition blast.
+    // The buried_charge row's light (1.4 over 2.0 x the 1.6-tile splash = 3.2 tiles, 200 ms) and a round crater: no line of
+    // flight. The row authors a 2 px shake with no falloff, which `munitionShake` reads as none -- as it does for every
+    // demolition blast.
     const spec = light.mock.calls[0]?.[3] as { intensity: number; radius_tiles: number; decay_ms: number } | undefined;
-    expect([spec?.intensity, spec?.radius_tiles, spec?.decay_ms]).toEqual([3.0, 5, 300]);
+    expect([spec?.intensity, spec?.radius_tiles, spec?.decay_ms]).toEqual([1.4, 3.2, 200]);
     expect(p.shakeState.live).toEqual([]);
     const crater = stamps.mock.calls.find(([s]) => s.kind === 'crater')?.[0];
     expect(crater).toBeDefined();
