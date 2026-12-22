@@ -2,7 +2,7 @@
   "unit": "officer_infantry",
   "variant": "lead",
   "source": "assets/meshes/officer_infantry.glb",
-  "source_sha256": "4f8d2605132bba855cfe869af427a80e77f05b16f9783697345f2bae732de78b",
+  "source_sha256": "a1771da27b8275babeda6d081bcca89a01cab0a5eee362a78d98ea6c3e4f361c",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

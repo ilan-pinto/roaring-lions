@@ -2,7 +2,7 @@
   "unit": "officer_fires",
   "variant": "team",
   "source": "assets/meshes/officer_fires.glb",
-  "source_sha256": "a97daad2f7e0c422332a753a5685cd8d7a640be5b4556ce2028d4453e66310c2",
+  "source_sha256": "6954b0e13f37f12238c7a7cd65d19a9af2a4cc67782e55686af9af018abfef81",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
