@@ -15,7 +15,7 @@ Written 18 Nov 2026 by an AI coding assistant from the repository at `origin/dev
 - **The form has shipped.** PR 1481 merged on 23 Nov and went live with the v0.135.0 deploy of 24 Nov (PR 1760). `/privacy` now carries the paragraph in section 2, and `/privacy/request`, `SECURITY.md` and `/.well-known/security.txt` exist on `dev` and `main`.
 - **C4 (no interim change)** is spent: the page kept the GitHub-issue sentence until the form shipped.
 - **Migration `0007_feedback_privacy.sql` and the wording read** moved to the promotion checklist by the lead's ruling of 23 Nov on GH-1417, and the v0.135.0 deploy (PR 1760) recorded `gh1417-d1-0007`, `gh1417-privacy-read` and `gh1417-legal-read` as done.
-- **PR 1502** (chat Block and Report) is still **open**; its refresh is GH-2249, with the report purge moved onto the odd-day retention pass. The lead approved its `/privacy` paragraph wording on 17 Nov; its text has changed since (section 4).
+- **PR 1502** (chat Block and Report) is being replaced by GH-2249's refresh onto GH-2877's report (21 Dec). Its own `/privacy` paragraph, approved on 17 Nov, is replaced by two bullets the lead has not read (section 4).
 
 ## 2. The paragraph on `/privacy` (from PR 1481)
 
@@ -37,11 +37,15 @@ For `terms-of-use-draft.md` section 13, and a store page's privacy or support fi
 
 *Source:* the form's intro text (`packages/worker/src/privacy-request.ts`, PR 1481); `SECURITY.md` and `packages/worker/src/security-txt.ts` (`SECURITY_REPORT_URL`, PR 1481). `[GAME ADDRESS]` is `roaring-lions.pint12.workers.dev` today (`README.md`); the lead decides whether launch uses another.
 
-## 4. The chat-report paragraph (from open PR 1502, for reference) **[changed 18 Dec]**
+## 4. The chat-report text (GH-2249, replacing PR 1502's paragraph) **[changed 21 Dec]**
 
-Its own heading on `/privacy`, "Reports of another player's chat". Re-copied from PR 1502's head of 15 Dec (`191d66cec`). The lead approved the 17 Nov wording; since then it gained "the time it was sent and your game's version", and the session-ID clause was rewritten, so the new text has not been read by the lead:
+PR 1502's own section, "Reports of another player's chat", did not survive. Its refresh (GH-2249) put chat reports on the report GH-2877 shipped, which names no session, map or guest, so that paragraph would no longer be true. On `/privacy` the chat now has two bullets under "Public matches, reports and queue locks", copied from GH-2249's branch. The lead has not read them yet:
 
-> If you report a player from the chat box of a versus room, we keep that report for 180 days and then delete all of it. It holds the last messages your game received in that room (at most ten, including any you had muted or blocked, as your game received them and unchecked), the reason you chose and any note you typed, the map, the time it was sent and your game's version, the other player's public ID if they are a signed-in member (never anything for a guest), and the random session ID your game makes for each visit (none at all if you have turned the anonymous usage reports off). That session ID is not tied to an account. It also labels the same visit's anonymous usage reports, but the team's report page never shows a report beside those, or beside your other feedback. Only the project lead reads reports, and nothing happens to the other player automatically. Chat messages are not stored anywhere else: a room relays them and keeps none. Your block list stays in this browser and is never sent.
+> You can report another member from a public match. A report holds the reported member's Player ID, a reason and an optional note. A report made from the chat also holds the room's last messages as your game received them: at most ten, yours included, and any you had muted or blocked, unchecked. A report holds nothing that names you: no account, no Player ID of yours, no random ID from the usage reports, no address. Only the person who runs Roaring Lions reads it, it is never posted to GitHub, nothing is done to a member automatically, and after 180 days the reported Player ID, the messages and your note are removed.
+>
+> Chat messages are not stored anywhere else: a room relays them and keeps none. Muting a player lasts for that room. Your block list stays in this browser and is never sent.
+
+"The project lead" (PR 1502's phrase) is gone with it; the bullets say "the person who runs Roaring Lions", as PR 1481 does.
 
 **One wording mismatch to settle, now four names:** PR 1481 says "the person who runs Roaring Lions"; PR 1502 says "the project lead"; `/privacy` on `dev` also says (since 15 Nov: missed by the second draft) "The Roaring Lions team" ("What the team can see"), while `SECURITY.md` says "the maintainer". They mean the same person (C3). Which phrase the page uses is the lead's choice (open question 1).
 

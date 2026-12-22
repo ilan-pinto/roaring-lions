@@ -1,0 +1,47 @@
+{
+  "request": {
+    "ai_model": "nano-banana-2",
+    "prompt": "Keep the exact pose, framing and rifle position of the input image. A single game-ready infantry rifleman, an irregular fighter of a fictional militia, in mismatched civilian layers: faded dark olive-grey cotton trousers, a worn plain grey-green long-sleeved shirt under a plain faded dust-brown canvas chest carrier, worn dark brown boots, dark brown cloth gloves, a plain single-colour sand-brown headwrap wound round the head and neck with no pattern. Lean build, 1.70 m tall. His AK-pattern rifle has a wooden stock and handguard and a curved magazine, 0.88 m long. He holds it in BOTH hands at low ready, a hand's width out in front of his chest: butt at the front of his right shoulder, in view, right hand closed round the pistol grip, left hand closed under the handguard ahead of the magazine, barrel pointing forward, muzzle down at the ground ahead. Both hands closed on the one gun, fingers closed, in clear view. Elbows out from his sides, air between each arm and his torso. Standing still and upright, both feet flat, side by side, head level. Real-world scale. Even lighting, no ground, no base, one figure, facing forward. No insignia, flag, patch, slogan, text or checked pattern.",
+    "reference_image_urls": [
+      "<data-uri, 114678 chars, not printed>"
+    ]
+  },
+  "response": {
+    "id": "01a29759-e8df-7786-8b5b-043a81af217f",
+    "type": "image-to-image",
+    "ai_model": "nano-banana-2",
+    "prompt": "Keep the exact pose, framing and rifle position of the input image. A single game-ready infantry rifleman, an irregular fighter of a fictional militia, in mismatched civilian layers: faded dark olive-grey cotton trousers, a worn plain grey-green long-sleeved shirt under a plain faded dust-brown canvas chest carrier, worn dark brown boots, dark brown cloth gloves, a plain single-colour sand-brown headwrap wound round the head and neck with no pattern. Lean build, 1.70 m tall. His AK-pattern rifle has a wooden stock and handguard and a curved magazine, 0.88 m long. He holds it in BOTH hands at low ready, a hand's width out in front of his chest: butt at the front of his right shoulder, in view, right hand closed round the pistol grip, left hand closed under the handguard ahead of the magazine, barrel pointing forward, muzzle down at the ground ahead. Both hands closed on the one gun, fingers closed, in clear view. Elbows out from his sides, air between each arm and his torso. Standing still and upright, both feet flat, side by side, head level. Real-world scale. Even lighting, no ground, no base, one figure, facing forward. No insignia, flag, patch, slogan, text or checked pattern.",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "created_at": 1797835582458,
+    "started_at": 1797835582472,
+    "finished_at": 1797835594052,
+    "expires_at": 1798094794052,
+    "image_urls": [
+      "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/uploads/image_01a29759-e8df-7786-8b5b-043a81af217f_0.png?Expires=1798094794&Signature=GIcJFlZDOxUAKI-6HAAnB2ZO3QQfukR0W1z1JiIVFxhrdj8vkxAxIc850l2H~w5o9xVLIkPmYLrl7TaYVUb3iAq~txAyJGngpKwMHrOngXVZsGeZ37iyzrrz8yzkFLtt6Pqk8lJLoWN5LnXdMNX7WJvN~qLAgTP-3zUluEJld0qSENOl1CSeFx7sqR9jQnvDmDEFmjlyiQ7hA2Odc1nvGU17P9uH~Ln8bY4kEoUvkU9ZAoULhh4MPWIasRtlV4yedvW4aw9--zWeWT-Mz~350K2jjF~BmUelhVxz71rw-9rfd92lIGdlt5jD6aLd3QKzUDnlzmZrHneFyXyuhNiprw__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    ],
+    "consumed_credits": 6
+  },
+  "plan": "unknown",
+  "model_requested": "nano-banana-2",
+  "model_run": "nano-banana-2",
+  "prompt_sha256": "e293cec2432ed3ec0bf87f0bca19ed2181c39193c280d9fa5b50b6396fa45da0",
+  "references": [
+    {
+      "source": "/private/tmp/claude-501/s/561460604673/scratchpad/wmilb/art/meshy/inf-squad-f1-20261101-01a197a3/thumbnail.png",
+      "sha256": "2ddd0996a2eb1e34a538a734663a3147fcd515d3087698fc4208148810c5d87b",
+      "bytes": 85990
+    }
+  ],
+  "files": [
+    "image_0.png"
+  ],
+  "consumed_credits": 6,
+  "timestamps": {
+    "created_at": 1797835582458,
+    "started_at": 1797835582472,
+    "finished_at": 1797835594052,
+    "expires_at": 1798094794052
+  },
+  "usd_estimated": 0.12
+}

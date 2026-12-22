@@ -125,6 +125,17 @@
 				"period": 60
 			}
 		},
+		// GH-1414, bound in GH-2922 (the lead's ruling of 21 Dec): POST /api/crash,
+		// per address (the /64 for IPv6), never stored. 5 a minute, as feedback;
+		// the launch, address and global day caps are counted in D1 instead.
+		{
+			"name": "CRASH_LIMIT",
+			"namespace_id": "1010",
+			"simple": {
+				"limit": 5,
+				"period": 60
+			}
+		},
 		// N0: POST /api/match and /api/match/:code/join, per connecting IP.
 		// Never the socket upgrade: a reconnect loop would trip it.
 		{

@@ -119,7 +119,7 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   },
   militia_cell: {
     figures: rifles(['mil0', 'mil1'], [[0.35, -0.3], [-0.35, 0.45]]),
-    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.95,
+    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.95, sling: true,
   },
   // Infantry upgrade unit "Yahalom" (GH-826, 17 Nov 2026): both men carry the
   // skinned Meshy body's own carbine (the mast, its tip-up carry and the

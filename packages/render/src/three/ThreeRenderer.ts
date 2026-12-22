@@ -115,7 +115,7 @@
  */
 import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
-import { setSunGlintPass, stepSunGlint } from './units/sun-glint';
+import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
@@ -13995,6 +13995,8 @@ export class ThreeRenderer implements Renderer {
       const heading = tileHash(id, 2) * Math.PI * 2;
       const template = variants[0];
       const entity = instantiateMeshUnit(template, RAGDOLL_SHOWCASE_TYPE);
+      // GH-2869: a showcase body is a dying figure from its first frame, as `beginMeshDeath` makes a killed one: no glint lobe.
+      stripSunGlint(entity.root);
       this.queueNodeAdoption(entity.root);
       entity.root.position.set(x, y, z);
       entity.root.rotation.y = yaw;

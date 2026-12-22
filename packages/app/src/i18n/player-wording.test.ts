@@ -43,6 +43,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'profile.publicId': 'GH-1075 A1: the player\'s own public account id, shown on their profile so they can quote it when they ask for help; the copy is the spec\'s',
   'versus.public.setup.seen': 'GH-2250 (casual queue design §5.1): Set up says a stranger will see the member\'s public account id, named "Player ID" as on the profile (`profile.publicId`)',
   'versus.public.setup.id': 'GH-2250 (casual queue design §5.1): the label beside the member\'s public account id on Set up, the profile\'s own words (`profile.publicId`)',
+  'report.who': 'GH-2911: the Report dialog says what names whom: the other player by their "Player ID", the reporter by nothing; the profile\'s own words (`profile.publicId`)',
   'profile.identity.steam': 'GH-1075 A1: the linked Steam account is named by its SteamID on the profile, the number a player knows from Steam; the copy is the spec\'s',
   'versus.win.flag': 'GH-976 P3: "flag" here is the game mode\'s own name, Capture the flag, a banner a player carries off, not a setting',
   'versus.win.flag.hint': 'GH-976 P3: "flag" here is the game mode\'s own name, Capture the flag, a banner a player carries off, not a setting',
