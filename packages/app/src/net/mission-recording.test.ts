@@ -89,7 +89,7 @@ function richInputs(): MissionReplayInputs {
     ownedTiers: { inf_squad: { armour: 3, firepower: 2 } },
     ownedPicks: {},
     deploy: { chosen: new Set([2]) },
-    amendments: [],
+    amendments: [], officer: null,
   };
 }
 

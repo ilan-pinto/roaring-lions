@@ -193,6 +193,24 @@ stepped, and records.
 - The music bed is added in the edit (Q1).
 - No sound is captured from the browser, so "music off" during capture costs nothing.
 
+**As built (T2, GH-2952).** `pnpm trailer:audio -- --dir=<capture out>` does not lay files itself, and does not read
+`audio.engineState()`:
+- **Why not `engineState()`:** in a capture it lists nothing until a gesture starts the AudioContext and the loops decode, on
+  the wall clock.
+- **What the capture logs instead:** `trailer:capture` writes `sound-log.json` beside each motion capture. Per tick, from 2 s
+  before the window, it holds the events the renderer was handed, the board the mixer reads (positions, alive, type, side,
+  carried and tunnel state, the fog over each unit) and the camera.
+- **How the stem is made:** `trailer:audio` hands that log, tick by tick, to the shipped `BattleAudio` (`onEvents`,
+  `updateEngines`) in an `OfflineAudioContext`, the `pnpm audio:mix` technique (`tools/src/audio/mixer-page.ts` is shared by
+  both). So the stem carries the game's own cue map, placement and engine mix. The mixer's randomness is a seeded xorshift,
+  so one log always renders one stem.
+- **What a stem is:** 48 kHz stereo float, exactly frames x 800 samples. Each tick starts on the first frame painted after it.
+- **What it refuses:** a render that slips a frame from its plan (`renderPlan`, from `tickSample`), a stem not its frame run long, a missing cue file (named), and a silent stem whose
+  window holds cues (`trailer-sound.ts`, tested).
+- **Two limits:** ambience follows `ambienceBedToPlay`, so no bed is laid while `AMBIENCE_ENABLED` is false (the lead,
+  9 Oct). The fire-support jet flyby and incoming whistles come from a renderer-built plan, not events, so no stem carries
+  them.
+
 ### 3.5 What is checked, and shown failing
 
 Each of T1's checks arrives with an input that makes it fail, run once, as the repository requires:

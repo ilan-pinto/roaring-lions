@@ -129,12 +129,13 @@ const ALL_STEPS = readdirSync(WORKFLOWS)
     return jobIds(text).flatMap((id) => steps(job(id, text)).map((s) => ({ where: `${file} ${id}`, step: s })));
   });
 /** The offset of the first line (not a comment) that runs apt against its sources: Playwright's install with its system
- * packages, install-deps that is not a dry run, or apt-get update/install itself; -1 when there is none. */
+ * packages, install-deps that is not a dry run (by name, or through Playwright's `cli.js` where root runs it, GH-2972), or
+ * apt-get update/install itself; -1 when there is none. */
 function aptAt(step: string): number {
   let at = 0;
   for (const line of step.split('\n')) {
     const code = line.trim().replace(/^run: /, '');
-    if (!code.startsWith('#') && /playwright (install (\$deps|--with-deps) |install-deps (?!--dry-run))|apt-get (-\S+ )*(update|install)\b/.test(code)) return at;
+    if (!code.startsWith('#') && /playwright(\/cli\.js)? (install (\$deps|--with-deps) |install-deps (?!--dry-run))|apt-get (-\S+ )*(update|install)\b/.test(code)) return at;
     at += line.length + 1;
   }
   return -1;

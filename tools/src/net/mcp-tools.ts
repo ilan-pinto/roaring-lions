@@ -87,6 +87,10 @@ export const ORDER_WITHHELD = {
   vent: { legal: true, why: 'observe shows no buried units yet, so a model could not name one (GH-681)' },
   // The medic's tend order (GH-1946): TEND is closed in every versus room (the medic design, D11), so a verb would be a no-op the model could not see.
   tend: { legal: false, why: 'the medic tend job is closed in versus rooms until the 54-cell fairness read (GH-1946, D11)' },
+  // Officers (GH-298 S5): officers stay out of versus (the officers build plan, section 5), and `validateCommand` drops their orders in every room.
+  rally: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
+  assaultOrder: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
+  digIn: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
   // Capture the flag v2 (GH-976): the sim's set-up command. The wire opens in WP4 and the verbs in WP8.
   setupReady: { legal: false, why: 'set-up commands open in WP4' },
   fortify: { legal: false, why: 'set-up commands open in WP4' },

@@ -36,6 +36,8 @@ const SYNTHETIC = new Set([
   'packages/sim/src/runtime-versus-works-world.test-helper.ts',
   // The abduct world (GH-1438 E8 pacing): a synthetic strip with one escort and one captive, no map and no road.
   'packages/sim/src/runtime-abduct-world.test-helper.ts',
+  // The officer runtime world (GH-298 S7): a 30x16 field with an officer in the mission's slot, no map and no road.
+  'packages/sim/src/officer-runtime-world.test-helper.ts',
 ]);
 
 describe('the road mask reaches every mission runtime (C-R4)', () => {
@@ -44,13 +46,15 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
     .map((p) => relative(ROOT, p))
     .sort();
 
-  it('the eighteen sites are the ones on the tree', () => {
+  it('the nineteen sites are the ones on the tree', () => {
     expect(sites).toEqual([
       'packages/app/src/mission-start.ts',
       // N3 Task 3: a KDF-v-Sarim room's economy runtime.
       'packages/app/src/net/match-world.ts',
       // Net snapshot S1 Task 1: the golden economy replay's world, importable (synthetic, no map).
       'packages/sim/src/golden-worlds.test-helper.ts',
+      // GH-298 S7: a mission with an officer in its slot (synthetic, no map, no road).
+      'packages/sim/src/officer-runtime-world.test-helper.ts',
       // GH-1438 E8 pacing: the abduct world, an escort and its captive on a synthetic strip (no map, no road).
       'packages/sim/src/runtime-abduct-world.test-helper.ts',
       // GH-277 forward camp: the world with a production work raised and its line opened (synthetic, no map, no road).

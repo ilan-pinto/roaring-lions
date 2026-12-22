@@ -120,6 +120,10 @@ export function describeCommand(cmd: Command): string {
     case 'tend': return t('net.advisor.cmd.tend', { n });
     case 'reveal': return t('net.advisor.cmd.reveal', { x: tile(cmd.x), y: tile(cmd.y) });
     case 'callStrike': return t('net.advisor.cmd.callStrike', { x: tile(cmd.x), y: tile(cmd.y) });
+    // GH-298 (officers S5): every room drops these (`validateCommand`), so an advisor's proposal of one never runs.
+    case 'rally': return t('net.advisor.cmd.rally');
+    case 'assaultOrder': return t('net.advisor.cmd.assaultOrder', { n: cmd.squads.length });
+    case 'digIn': return t('net.advisor.cmd.digIn');
     case 'build': return t('net.advisor.cmd.build', { unit: cmd.unit });
     case 'cancelBuild':
       return cmd.index < 0
