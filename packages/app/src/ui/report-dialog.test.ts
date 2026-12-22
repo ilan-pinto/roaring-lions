@@ -195,6 +195,14 @@ describe('reportDialog with chat lines (GH-2249)', () => {
     expect(sends()?.textContent).toContain(t('report.sends.body'));
   });
 
+  it('in the shipped words: the summary counts the lines, a hidden one says so, and the trim names how many', () => {
+    reportDialog(document.body, { name: 'Bo', ownName: 'Me', lines: { preview: [{ by: 'reported', shown: 'hi' }, { by: 'reported', shown: null }], dropped: 1 }, send: sender() });
+    expect(sends()?.querySelector('summary')?.textContent).toBe('What is sent (2 messages)');
+    expect(items()).toEqual(['Bo: hi', 'Bo: [hidden by your word filter; still sent]']);
+    expect(sends()?.textContent).toContain('The oldest message is left out so the report fits.');    // One report per match (GH-2920 part 2): every entry's sent state, in the shipped words.
+    expect(t('report.done')).toBe('Report sent');
+  });
+
   it('says nothing of trimming when nothing was left out', () => {
     reportDialog(document.body, { name: 'Bo', lines: { preview: [{ by: 'reported', shown: 'x' }], dropped: 0 }, send: sender() });
     expect(sends()?.textContent).not.toContain(t('report.sends.trimmed', { n: 0 }));
@@ -217,6 +225,23 @@ describe('reportDialog with chat lines (GH-2249)', () => {
     sendBtn().click();
     await flush();
     expect(onSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('focus returns to the opener, or, when a stored report has disabled it, to the first control beside it that can take it', () => {
+    const row = document.createElement('div');
+    const other = document.createElement('button');
+    const opener = document.createElement('button');
+    row.append(other, opener);
+    document.body.appendChild(row);
+    opener.focus();
+    let d = reportDialog(document.body, { name: 'Bo', send: sender() });
+    d.close();
+    expect(document.activeElement).toBe(opener);
+    opener.focus();
+    d = reportDialog(document.body, { name: 'Bo', send: sender() });
+    opener.disabled = true;
+    d.close();
+    expect(document.activeElement).toBe(other);
   });
 
   it('the mute holds when the dialog was closed before the answer came (the match ended over it)', async () => {
