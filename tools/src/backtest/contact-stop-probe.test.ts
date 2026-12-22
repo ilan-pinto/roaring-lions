@@ -118,8 +118,9 @@ describe('coming to rest overlapping another hull (GH-2962)', () => {
 });
 
 describe('why a vehicle came to rest, and how two stationary hulls came to overlap (GH-2990)', () => {
-  /** A mover and a hull parked at (14, 16), both side 0, watched for `ticks`; `each` runs before every tick. */
-  function pair(opts: { moverX: number; moverY?: number; goalX?: number; ticks: number; each?: (sim: Sim, mover: number, t: number) => void; mover?: UnitTypeJson }) {
+  /** A mover and a hull parked at (14, 16), both side 0, watched for `ticks`; `each` runs before every tick, and
+   *  `wait` is written as the mover's valve count after it (an order taken up resets the sim's own). */
+  function pair(opts: { moverX: number; moverY?: number; goalX?: number; ticks: number; each?: (sim: Sim, mover: number, t: number) => void; wait?: (t: number) => number; mover?: UnitTypeJson }) {
     const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
     const a = sim.spawn(sim.addUnitType(opts.mover ?? hull('probe_mover', 3)), 0, fx.from(opts.moverX), fx.from(opts.moverY ?? 16), 0);
     sim.spawn(sim.addUnitType(hull('probe_parked', 3)), 0, fx.from(14), fx.from(16), 0);
@@ -128,6 +129,7 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
     for (let t = 0; t < opts.ticks; t++) {
       opts.each?.(sim, a, t);
       sim.tick();
+      if (opts.wait !== undefined) sim.state.sepWait[a] = opts.wait(t);
       tracker.sample();
     }
     return tracker;
@@ -147,9 +149,10 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
 
   it('the same arrival with the separation valve open is a valve arrival', () => {
     // The fixture writes the valve count: a hull driving OUT of another is never held, so nothing here opens it.
-    const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60, each: (sim, a) => void (sim.state.sepWait[a] = 60) });
+    const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60, wait: () => 60 });
     expect(t.restsBy).toEqual({ valve: 1 });
     expect(spells(t)).toEqual([['valve', 56, true]]);
+    expect(t.onsets[0].made).toBe('valve one');
   });
 
   it('a hull halted while it is inside another: a halt, not an arrival', () => {
@@ -230,9 +233,64 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
     expect(tracker.onsets.map((o) => [o.cause, o.into, o.before])).toEqual([['halt', false, true]]);
   });
 
+  it('a mover the valve lets through a hull parked across its road, halted while inside it: made in motion, by the valve', () => {
+    // The GH-2962 fixture above: the parked hull stands across the road and the 2 s valve lets the mover through.
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const a = sim.spawn(sim.addUnitType(hull('probe_mover', 3)), 0, fx.from(6), fx.from(16), 0);
+    const b = sim.spawn(sim.addUnitType(hull('probe_parked', 3)), 0, fx.from(14), fx.from(16), ONE / 8);
+    const tracker = new ContactTracker(sim);
+    sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(24), y: fx.from(16) });
+    let halted = false;
+    for (let t = 0; t < 400; t++) {
+      sim.tick();
+      tracker.sample();
+      // Halt it the first time it is well inside the parked hull.
+      if (!halted && Math.hypot(sim.state.posX[a] - sim.state.posX[b], sim.state.posY[a] - sim.state.posY[b]) / ONE < 1.1) {
+        sim.queueCommand({ kind: 'halt', ids: [a] });
+        halted = true;
+      }
+    }
+    expect(halted).toBe(true);
+    expect(tracker.onsets.map((o) => [o.cause, o.into, o.before, o.made])).toEqual([['halt', true, true, 'valve one']]);
+  });
+
+  it('a hull that was inside another from the start and stops there: made in motion with nobody held', () => {
+    const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60 });
+    expect(t.onsets.map((o) => o.made)).toEqual(['free one']);
+  });
+
+  it('the same, with the mover held by separation but its valve not yet open: held, not free and not the valve', () => {
+    // The fixture writes the count, as the valve case above does.
+    const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60, wait: () => 10 });
+    expect(t.onsets.map((o) => o.made)).toEqual(['held one']);
+  });
+
+  it('how it was made is read on the tick the bodies first overlap, and kept: a valve open then and shut after is still the valve', () => {
+    const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60, wait: (k) => (k === 0 ? 60 : 0) });
+    expect(t.onsets.map((o) => [o.cause, o.made])).toEqual([['arrived', 'valve one']]);
+  });
+
+  it('two hulls under way together, one inside the other, halted on the same tick: both were under way', () => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const type = sim.addUnitType(hull('probe_mover', 3));
+    const ids = [14, 14.5].map((x) => sim.spawn(type, 0, fx.from(x), fx.from(16), 0));
+    const tracker = new ContactTracker(sim);
+    // They stand overlapping for two ticks first (that spell is not made in motion, and nothing of it is remembered).
+    for (let t = 0; t < 30; t++) {
+      if (t === 2) sim.queueCommand({ kind: 'move', ids, x: fx.from(40), y: fx.from(16) });
+      if (t === 6) sim.queueCommand({ kind: 'halt', ids });
+      sim.tick();
+      tracker.sample();
+    }
+    expect(tracker.onsets.map((o) => [o.cause, o.made])).toEqual([
+      ['spawn', undefined],
+      ['halt', 'free both'],
+    ]);
+  });
+
   it('a hull that turns into its neighbour did not stop inside it, and the overlap was not made in motion', () => {
     const t = pair({ moverX: 14, moverY: 17.2, ticks: 20, each: (sim, a, k) => void (k === 5 && (sim.state.facing[a] = fx.from(0.25))) });
-    expect(t.onsets.map((o) => [o.into, o.before])).toEqual([[false, false]]);
+    expect(t.onsets.map((o) => [o.into, o.before, o.made])).toEqual([[false, false, undefined]]);
   });
 
   it('a leg that ends in reach of its work (a demolish order) is a work rest, not an unexplained one', () => {
@@ -349,6 +407,16 @@ describe('the summary lines (GH-2990)', () => {
 
   it('the halted-to-fire line counts only a halt inside a hull that had already stopped', () => {
     expect(lines).toContain('an attack-mover halted to fire inside a hull that had already stopped: 1 of 5 spells');
+  });
+});
+
+describe('how the overlaps made in motion began, in the report (GH-2990)', () => {
+  it('shares the time spent deep inside another hull out by how the overlap was made', () => {
+    const o = (made: Onset['made'], ticks: number, depth = 0.5): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause: 'contact', friendly: true, first: true, into: true, before: made !== undefined, made, depth, ticks, open: false });
+    const lines = causeReport([{ name: 'g', group: 'm', offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, restsBy: {}, onsets: [o('valve one', 600), o('valve one', 100, 0.2), o('free both', 300), o(undefined, 100)] }]);
+    expect(lines).toContain('    valve one        2 spells   60.0% of the time');
+    expect(lines).toContain('    free both        1 spells   30.0% of the time');
+    expect(lines.join('\n')).not.toContain('not seen');
   });
 });
 

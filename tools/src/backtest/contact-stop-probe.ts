@@ -103,6 +103,15 @@ export const ONSET_CAUSES: readonly OnsetCause[] = [...REST_CAUSES, 'engaged', '
 /** The causes where the sim itself chose where a leg ended. With `into` (below), what "a move never ends inside a stopped hull" could remove. */
 export const ENDS_BY_THE_SIM: readonly OnsetCause[] = ['arrived', 'formation', 'valve', 'contact', 'work', 'fire'];
 
+/**
+ * How two bodies first came to overlap while at least one was under way (GH-2990):
+ * `valve`: a vehicle under way had its separation valve open (it had been held for 2 s and was let through);
+ * `held`: one was being held by separation, its valve not yet open; `free`: neither was held at all.
+ * The second word is who was under way: `one` (the other stood) or `both`.
+ */
+export type Made = 'valve one' | 'valve both' | 'held one' | 'held both' | 'free one' | 'free both';
+export const MADES: readonly Made[] = ['valve one', 'valve both', 'held one', 'held both', 'free one', 'free both'];
+
 /** One spell of two stationary vehicles overlapping, from the tick it began to the tick it ended (or the run did). */
 export interface Onset {
   a: string;
@@ -115,6 +124,8 @@ export interface Onset {
   into: boolean;
   /** Their bodies already overlapped the tick before, with at least one of them under way: the overlap was made in motion. */
   before: boolean;
+  /** For a spell made in motion: how the two bodies first came to overlap (`Made`). Absent when it was not, or not seen. */
+  made?: Made;
   /** Deepest overlap while it lasted, tiles. */
   depth: number;
   /** Sampled ticks it lasted. */
@@ -183,6 +194,9 @@ export class ContactTracker {
   /** The spells now open, by pair key (lower id * capacity + higher id); and every pair that has had one. */
   private readonly open = new Map<number, Onset>();
   private readonly met = new Set<number>();
+  /** Pairs whose bodies overlap now with at least one under way, and how that began. */
+  private touching = new Map<number, Made>();
+  private readonly ground: number[] = [];
   /** This tick: B+ ended this vehicle's leg; and the cause of the rest it came to, as an index into REST_CAUSES + 1. */
   private readonly contactNow: Uint8Array;
   private readonly restNow: Uint8Array;
@@ -368,6 +382,7 @@ export class ContactTracker {
             first: !this.met.has(key),
             into: wasStill(i) !== wasStill(j),
             before: onGround && this.depthBefore(i, j) > 0,
+            made: this.touching.get(key),
             depth: 0,
             ticks: 0,
             open: true,
@@ -385,6 +400,37 @@ export class ContactTracker {
       o.open = false;
       this.open.delete(key);
     }
+    // Bodies that overlap with at least one of the two under way: remembered from the tick it begins, with the valve
+    // count of whoever was under way then. (Read after the spells above, which ask about the tick BEFORE.)
+    const ground = this.ground;
+    ground.length = 0;
+    for (let i = 0; i < n; i++) if (s.alive[i] === 1 && s.carriedBy[i] < 0 && this.isHull(i)) ground.push(i);
+    const isStill = new Set(ids);
+    const now = new Map<number, Made>();
+    for (let x = 0; x < ground.length; x++) {
+      const i = ground[x];
+      const bi = this.typeOf(i).sepBound;
+      for (let y = x + 1; y < ground.length; y++) {
+        const j = ground[y];
+        const si = isStill.has(i);
+        const sj = isStill.has(j);
+        if (si && sj) continue;
+        const reach = (bi + this.typeOf(j).sepBound) / ONE;
+        const dx = (s.posX[j] - s.posX[i]) / ONE;
+        const dy = (s.posY[j] - s.posY[i]) / ONE;
+        if (dx * dx + dy * dy > reach * reach || this.depth(i, j) <= 0) continue;
+        const key = i * cap + j;
+        const had = this.touching.get(key);
+        if (had !== undefined) {
+          now.set(key, had);
+          continue;
+        }
+        const wait = Math.max(si ? 0 : s.sepWait[i], sj ? 0 : s.sepWait[j]);
+        const who = si || sj ? 'one' : 'both';
+        now.set(key, `${wait >= VALVE_OPEN ? 'valve' : wait > 0 ? 'held' : 'free'} ${who}`);
+      }
+    }
+    this.touching = now;
     // What the next tick compares against.
     this.seen.fill(0, 0, n);
     for (let i = 0; i < n; i++) {
@@ -692,6 +738,15 @@ export function causeReport(records: readonly GameRecord[]): string[] {
     share('an attack-mover halted to fire inside a hull that had already stopped', onsets.filter((o) => o.cause === 'engaged' && o.into)),
     share('made in motion (already overlapping the tick before, one of them under way)', onsets.filter((o) => o.before)),
   );
+  const deepTicks = (xs: readonly Onset[]): number => xs.filter((o) => o.depth > 0.3).reduce((k, o) => k + o.ticks, 0);
+  const allDeep = deepTicks(onsets);
+  lines.push(`  how the spells made in motion first came to overlap (share of ALL the time spent over 0.3 tile inside another hull):`);
+  for (const made of MADES) {
+    const mine = onsets.filter((o) => o.made === made);
+    if (mine.length > 0) lines.push(`    ${made.padEnd(11)} ${String(mine.length).padStart(6)} spells  ${pct(deepTicks(mine), allDeep).padStart(6)} of the time`);
+  }
+  const unseen = onsets.filter((o) => o.before && o.made === undefined);
+  if (unseen.length > 0) lines.push(`    ${'not seen'.padEnd(11)} ${String(unseen.length).padStart(6)} spells  ${pct(deepTicks(unseen), allDeep).padStart(6)} of the time`);
   const pairs = new Map<string, number>();
   for (const o of onsets.filter((x) => x.depth > 0.3)) {
     const k = [o.a, o.b].sort().join(' + ');
