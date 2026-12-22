@@ -13826,9 +13826,10 @@ export class Sim {
         // GH-2978: a pinned unit is left alone here but still walks the leg it has (stepMovement, at a crawl). If
         // that leg is one to a stand-in it stays one: without this its flag read 0, the leg was a range leg again
         // and the valve let it drive into the hull ahead. (A routed unit is never here: a rout drops the order.)
+        // At rest too: `sepAtContact` asks whether a STOPPED hull ahead is standing in, and a pinned hull waiting
+        // in the queue is. With no flag it read as a parked hull, and the one behind drove into it.
         if (
           this.pinned[i] === 1 &&
-          this.moving[i] === 1 &&
           this.lastSeenValid[k] === 1 &&
           !this.unitTypes[this.typeIdx[i]].isAir
         ) {

@@ -887,6 +887,51 @@ describe('hulls chasing a target none of them can reach (GH-2978)', () => {
     expect(sim.state.moving[follower]).toBe(0);
   });
 
+  // The third sim-guard read. The rule above asks whether the stopped hull ahead is standing in, and a pinned hull
+  // at rest had no flag (stepFocus skips a pinned unit, and flagged it only while it was under way). So pinning a
+  // QUEUED hull made it a parked hull to the one behind, which steered, opened its valve and drove into it.
+  it('a queued hull that is pinned where it waits is still in the queue: the hull behind does not drive into it', () => {
+    const { sim, hulls, run } = ringAttack([[8.5, 20.5], [5.5, 20.5], [2.5, 20.5]]);
+    expect(run(40, 20)).toBeLessThanOrEqual(3277);
+    expect(hulls.map((h) => sim.state.moving[h])).toEqual([0, 0, 0]);
+    const before = hulls.map((h) => [sim.state.posX[h], sim.state.posY[h]]);
+    let pinnedTicks = 0;
+    const worst = run(60, 0, (t) => {
+      if (t < 20) sim.debugSuppress(hulls[1], fx.from(50));
+      pinnedTicks += sim.state.pinned[hulls[1]];
+    });
+    expect(pinnedTicks).toBeGreaterThan(100); // pinned for seconds, and the pin has ended by the end
+    expect(sim.state.pinned[hulls[1]]).toBe(0);
+    expect(worst).toBeLessThanOrEqual(3277);
+    expect(hulls.map((h) => [sim.state.posX[h], sim.state.posY[h]])).toEqual(before);
+  });
+
+  it('a pinned hull on an ordinary chase, to a target it can reach, is not on a stand-in leg', () => {
+    // Open ground, no ring. The flag is decided by the target, never by the pin: flagged, the pinned follower would
+    // queue behind the lead (it ended at x 16.8, out of reach of a target at 20.5, for good).
+    const { sim, target } = world();
+    const short: UnitTypeJson = { ...GUNNER, id: 'sep_short_gun', weapons: [{ id: 'short_gun', ...GUN, range_tiles: 2.8, effective_range_tiles: 1.8 }] };
+    const type = sim.addUnitType(short);
+    const lead = sim.spawn(type, 0, fx.from(12.5), fx.from(20.5), EAST);
+    const follower = sim.spawn(type, 0, fx.from(9.5), fx.from(20.5), EAST);
+    const foe = sim.spawn(target, 1, fx.from(20.5), fx.from(20.5));
+    sim.identifyTo(0, foe);
+    sim.queueCommand({ kind: 'attack', ids: [lead, follower], target: foe });
+    const flag = (sim as unknown as { focusStandIn: Uint8Array }).focusStandIn;
+    let flagged = 0;
+    let pinnedTicks = 0;
+    for (let t = 0; t < 200 * 20; t++) {
+      sim.identifyTo(0, foe);
+      if (t > 20) sim.debugSuppress(follower, fx.from(50));
+      sim.tick();
+      flagged += flag[follower] + flag[lead];
+      pinnedTicks += sim.state.pinned[follower];
+    }
+    expect(pinnedTicks).toBeGreaterThan(3000);
+    expect(flagged).toBe(0);
+    expect(fx.toNumber(fx.sub(sim.state.posX[foe], sim.state.posX[follower]))).toBeLessThan(2.9);
+  });
+
   it('a queued hull is one stop to the diagnostics, not one every tick', () => {
     const { sim, run } = ringAttack([[5.5, 20.5], [8.5, 20.5], [11.5, 20.5]]);
     sim.sepDiag.on = true;
