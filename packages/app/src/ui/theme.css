@@ -11689,7 +11689,11 @@ fieldset.rl-versus__maps {
 
 /* GH-2058, GH-2749: the Skirmish screen (`skirmish.ts`), the lead's pick of 18 Dec: the maps as a grid of picture cards on the
    left, and one setup panel on the right (the chosen ground, the face-off, the side, the level, Start). Semantic tokens only. */
-.rl-menu.rl-menu--skirmish { width: min(78rem, 96vw); text-align: start; }
+.rl-menu.rl-menu--skirmish { width: min(78rem, 96vw); text-align: start; scroll-padding-bottom: 8rem; }
+/* GH-2969: the screen is the only scroller. A panel body is one by default, and the Start block below would then hold to a box
+   that never scrolls. With it goes the gutter that box kept for a scrollbar it never showed here, so the panel is that
+   much (about 11 px) wider inside at every text size. */
+.rl-menu--skirmish .rl-panel__body { overflow: visible; }
 .rl-skirmish__lead { margin: 0 0 var(--s2); text-align: start; }
 .rl-skirmish__specials { margin: 0 0 var(--s2); text-align: start; }
 .rl-skirmish__grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--s4); align-items: start; }
@@ -11774,6 +11778,7 @@ fieldset.rl-versus__maps {
   padding: var(--s3);
   background: var(--well);
   border: 1px solid var(--panel-frame);
+  container: skirmish-rail / inline-size;
 }
 .rl-skirmish__hero { display: flex; gap: var(--s3); }
 .rl-skirmish__heroimg { width: 5.5rem; height: 5.5rem; }
@@ -11812,7 +11817,18 @@ fieldset.rl-versus__maps {
 .rl-skirmish__level { flex: 1; padding: var(--s2) var(--s3); text-align: center; font-size: var(--t-m); }
 .rl-skirmish__level + .rl-skirmish__level { margin-inline-start: -1px; }
 .rl-skirmish__level-blurb { margin: var(--s1) 0 0; min-height: 2.6em; font-size: var(--t-body); color: var(--ink-mute); }
-.rl-skirmish__go { display: flex; flex-direction: column; gap: var(--s2); }
+/* GH-2969: where the screen scrolls (large text on a short window) Start stays at its foot. The shadows carry the fill over the
+   gap above and the panel's own padding below: empty well at rest, so the block looks as before where the screen fits. */
+.rl-skirmish__go {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  background: var(--well);
+  box-shadow: 0 calc(-1 * var(--s2)) 0 0 var(--well), 0 var(--s3) 0 0 var(--well);
+}
 .rl-skirmish__summary { margin: 0; font-size: var(--t-body); color: var(--ink-mute); }
 .rl-skirmish__start.rl-menu__item {
   width: 100%;
@@ -11830,6 +11846,11 @@ fieldset.rl-versus__maps {
 .rl-skirmish__start.rl-menu__item[disabled] { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .rl-skirmish__msg { margin: 0; color: var(--bad-text); }
 .rl-skirmish__msg:empty { display: none; }
+/* GH-2969: in a narrow setup panel (large text) the two seats stand their figures over their words, so the row fits. */
+@container skirmish-rail (max-width: 24rem) {
+  .rl-skirmish__seat,
+  .rl-skirmish__seat:last-child { flex-direction: column; text-align: center; }
+}
 /* Narrow screens: the panel goes under the grid, and the grid narrows. */
 @media (max-width: 60rem) {
   .rl-skirmish__grid { grid-template-columns: minmax(0, 1fr); }
