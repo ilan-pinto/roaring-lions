@@ -52,8 +52,8 @@ describe('prefers-contrast: more', () => {
     expect(ground).toMatch(/^#[0-9A-Fa-f]{6}$/);
   });
 
-  it('re-points exactly three tokens, each at a plain palette ramp key', () => {
-    expect(Object.keys(more).sort()).toEqual(['--ink-dim', '--panel-frame', '--panel-rule']);
+  it('re-points exactly five tokens, each at a plain palette ramp key', () => {
+    expect(Object.keys(more).sort()).toEqual(['--ink-dim', '--minimap-frame-band', '--minimap-frame-shade', '--panel-frame', '--panel-rule']);
     for (const v of Object.values(more)) expect(hexOf(v), v).not.toBeNull();
   });
 
@@ -68,7 +68,32 @@ describe('prefers-contrast: more', () => {
     expect(contrast(hexOf(more['--panel-rule'] ?? '') ?? '', ground)).toBeGreaterThanOrEqual(3);
   });
 
+  // GH-3033: the minimap's steel frame. Its band lies between two lines of the panel ground (the gap inside it and the
+  // line outside it), so the ground is what the band has to stand out from, on any map.
+  it('the minimap frame\'s band reads at 3:1 against the dark lines beside it, where the base band does not', () => {
+    const baseBand = hexOf(base[(/^var\((--[a-z-]+)\)$/.exec(base['--minimap-frame-band'] ?? '') ?? [])[1] ?? ''] ?? '') ?? '';
+    expect(contrast(baseBand, ground)).toBeCloseTo(2.94, 2);
+    expect(contrast(hexOf(more['--minimap-frame-band'] ?? '') ?? '', ground)).toBeCloseTo(5.94, 2);
+  });
+
+  it('the band is as clear as the hairline the frame replaced, which this block sets to the same rung', () => {
+    const band = contrast(hexOf(more['--minimap-frame-band'] ?? '') ?? '', ground);
+    expect(band).toBeGreaterThanOrEqual(contrast(hexOf(more['--panel-frame'] ?? '') ?? '', ground));
+  });
+
+  it('the frame stays lit from the top left: the light edge above the band, the band above the shaded edge', () => {
+    const lit = luminance(hexOf(base['--frame-steel-hi'] ?? '') ?? '');
+    const band = luminance(hexOf(more['--minimap-frame-band'] ?? '') ?? '');
+    const shade = luminance(hexOf(more['--minimap-frame-shade'] ?? '') ?? '');
+    expect([lit > band, band > shade, shade > luminance(ground)]).toEqual([true, true, true]);
+    // The steps as ratios, literal: light edge over band, band over shaded edge.
+    expect((lit + 0.05) / (band + 0.05)).toBeCloseTo(1.81, 2);
+    expect((band + 0.05) / (shade + 0.05)).toBeCloseTo(2.02, 2);
+  });
+
   it('the block comes after the :root block it overrides (same specificity, later wins)', () => {
     expect(css.indexOf('@media (prefers-contrast: more)')).toBeGreaterThan(css.indexOf('--panel-frame: var(--rl-gunmetal-3);'));
+    expect(css.indexOf('@media (prefers-contrast: more)')).toBeGreaterThan(css.indexOf('--minimap-frame-band: var(--frame-steel-mid);'));
+    expect(css.indexOf('--minimap-frame-band: var(--frame-steel-mid);')).toBeGreaterThan(0);
   });
 });

@@ -383,6 +383,10 @@
   /* The steel bezel round the minimap (GH-2992): its band (--s1) and the 1 px line outside it. Paint only (a
      box-shadow), so it takes no room of its own: the group bar and the centred rows read this to clear it. */
   --minimap-frame: calc(var(--s1) + 1px);
+  /* The bezel's steel: its band and its shaded edge. Names of their own so that `prefers-contrast: more` can lift the
+     frame without lifting the avatar crest, which is drawn from the same steel (GH-3033). */
+  --minimap-frame-band: var(--frame-steel-mid);
+  --minimap-frame-shade: var(--frame-steel-lo);
   /* The feed, the controls hint and the order row all share one x: centred on
      the map, pushed clear of the reinforcements dock on the left. The offset
      is its own token because anything centred on --hud-centre and bounded by
@@ -531,12 +535,22 @@
  * already clear 7:1 and are left alone; no hue changes, so no team colour, tone
  * or colour-vision variant moves. tools/src/prefers-contrast.test.ts reads the
  * palette and holds the numbers above. Placed after the :root block (same
- * specificity, later wins). */
+ * specificity, later wins).
+ *
+ * GH-3033: the minimap's steel frame moves with it. The frame replaced a
+ * hairline drawn in --panel-frame, which this block lifts, so its band goes one
+ * rung up as well: gunmetal-2 (2.94:1 against the dark lines either side of it)
+ * to gunmetal-1 (5.94:1, the hairline's own rung, on a band four times as
+ * wide), and its shaded edge from gunmetal-3 to gunmetal-2 so the frame is
+ * still lit from the top left. The light edge is already the top of the ramp.
+ * Only the two colours answer: the box, its width and its place do not. */
 @media (prefers-contrast: more) {
   :root {
     --ink-dim: var(--rl-gunmetal-0);
     --panel-frame: var(--rl-gunmetal-1);
     --panel-rule: var(--rl-gunmetal-1);
+    --minimap-frame-band: var(--rl-gunmetal-1);
+    --minimap-frame-shade: var(--rl-gunmetal-2);
   }
 }
 
@@ -3045,10 +3059,10 @@ fieldset.rl-report-dialog__reasons {
   height: var(--minimap);
   border: 1px solid var(--panel-bg-solid);
   box-shadow:
-    0 0 0 calc(var(--s1) - 1px) var(--frame-steel-mid),
-    -1px -1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-hi) 85%, var(--frame-steel-mid)),
-    1px 1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-lo) 85%, var(--frame-steel-mid)),
-    0 0 0 var(--s1) var(--frame-steel-mid),
+    0 0 0 calc(var(--s1) - 1px) var(--minimap-frame-band),
+    -1px -1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-hi) 85%, var(--minimap-frame-band)),
+    1px 1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--minimap-frame-shade) 85%, var(--minimap-frame-band)),
+    0 0 0 var(--s1) var(--minimap-frame-band),
     0 0 0 var(--minimap-frame) var(--panel-bg-solid),
     0 0.125rem 0.5rem var(--minimap-frame) color-mix(in srgb, var(--panel-bg-solid) 55%, transparent);
   cursor: crosshair;
