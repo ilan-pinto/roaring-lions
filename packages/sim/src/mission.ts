@@ -357,16 +357,16 @@ export interface MissionJson {
   ledger: { requires: readonly string[]; produces: readonly string[] };
   objectives: readonly ObjectiveJson[];
   starting_force?: readonly PlacementJson[];
-  /** GH-7 S2: explosive devices the enemy (side 1) placed before the bell, by `start()`, in this order: the position in this
-   *  array IS the sim's device index. `type` names a device type the world registered (`Sim.addDeviceType`), `at` is a tile and
-   *  `tag`, optional and unique in the mission, is the ledger key a device is marked and revealed by (`intel.marked_positions`).
-   *  The JSON Schema and its validation are slice S4. */
-  devices?: readonly { type: string; at: readonly number[]; tag?: string }[];
   /** GH-298 (officers S7): how many officers the mission may be sent in with, 0 or 1. ABSENT is 0. It is the OFFER; who
    *  goes is `MissionContext.officer`, and `start()` refuses an officer a mission has no slot for. */
   officer_slots?: number;
   /** GH-298: the map marker he starts at. Absent: beside the first `starting_force` placement. */
   officer_at?: string;
+  /** GH-7 S2: explosive devices the enemy (side 1) placed before the bell, by `start()`, in this order: the position in this
+   *  array IS the sim's device index. `type` names a device type the world registered (`Sim.addDeviceType`), `at` is a tile and
+   *  `tag`, optional and unique in the mission, is the ledger key a device is marked and revealed by (`intel.marked_positions`).
+   *  The JSON Schema and its validation are slice S4. */
+  devices?: readonly { type: string; at: readonly number[]; tag?: string }[];
   /** Buildings this mission raises on top of its map's own. See the schema. */
   structures?: readonly {
     type: string;
@@ -3196,6 +3196,10 @@ export class MissionRuntime {
       }
       if (loaned.has(i)) for (const id of ids) this.onLoan.add(id);
       if (force[i].in_tunnel === undefined && force[i].stance?.kind !== 'garrison') laid.push(...ids);
+    }
+    // An officer is not in the wipe (`forceWiped`), so in the place of the last body there would be nothing left to lose.
+    if (replaced >= 0 && this.playerIds.length === 0) {
+      throw new Error(`mission ${this.mission.id}: officer ${this.ctx.officer?.unit} replaces the only body of the starting force, and an officer alone has lost`);
     }
     this.rosterPool.push(...stoodDown); // and goes home on the roster with everyone else who was not drawn
     // After the ledger draw (inside spawnPlacement) and after `resolveUpgrades` (the caller's): both change

@@ -21,6 +21,16 @@ describe('parseClientMsg', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'hash', tick: 20, h: -5 }))).toEqual({ t: 'hash', tick: 20, h: -5 });
     expect(parseClientMsg(JSON.stringify({ t: 'bye' }))).toEqual({ t: 'bye' });
   });
+  it('an ack or hash tick outside 0..0x7fffffff is refused, like hello.from; the bounds themselves parse (GH-2595)', () => {
+    for (const tick of [-1, 2147483648, 9007199254740991]) {
+      expect(parseClientMsg(`{"t":"ack","tick":${tick}}`), `ack ${tick}`).toBeNull();
+      expect(parseClientMsg(`{"t":"hash","tick":${tick},"h":7}`), `hash ${tick}`).toBeNull();
+    }
+    expect(parseClientMsg('{"t":"ack","tick":0}')).toEqual({ t: 'ack', tick: 0 });
+    expect(parseClientMsg('{"t":"ack","tick":2147483647}')).toEqual({ t: 'ack', tick: 2147483647 });
+    expect(parseClientMsg('{"t":"hash","tick":0,"h":-5}')).toEqual({ t: 'hash', tick: 0, h: -5 });
+    expect(parseClientMsg('{"t":"hash","tick":2147483647,"h":7}')).toEqual({ t: 'hash', tick: 2147483647, h: 7 });
+  });
   it('returns null on malformed JSON, an unknown kind, a wrong field type, and a message over the cap', () => {
     expect(parseClientMsg('{not json')).toBeNull();
     expect(parseClientMsg(JSON.stringify({ t: 'teleport' }))).toBeNull();
@@ -298,6 +308,13 @@ describe('N1b messages', () => {
     expect(parseServerMsg(JSON.stringify({ ...lobby, factions: ['sarim', 'rif'] }))).toBeNull();
   });
 
+  it('refuses a paused with a negative remainingMs or a pausesLeft entry outside 0..3; the bounds parse (GH-2595)', () => {
+    expect(parseServerMsg('{"t":"paused","seat":0,"remainingMs":-1,"pausesLeft":[3,3]}')).toBeNull();
+    expect(parseServerMsg('{"t":"paused","seat":0,"remainingMs":1,"pausesLeft":[-3,3]}')).toBeNull();
+    expect(parseServerMsg('{"t":"paused","seat":0,"remainingMs":1,"pausesLeft":[3,99]}')).toBeNull();
+    expect(parseServerMsg('{"t":"paused","seat":0,"remainingMs":1,"pausesLeft":[3,4]}')).toBeNull();
+    expect(parseServerMsg('{"t":"paused","seat":1,"remainingMs":0,"pausesLeft":[0,3]}')).toEqual({ t: 'paused', seat: 1, remainingMs: 0, pausesLeft: [0, 3] });
+  });
   it('refuses a lobby with no map, and malformed paused, chat and ended seats', () => {
     expect(parseServerMsg(JSON.stringify({ t: 'lobby', config: null, seats: [], you: 0 }))).toBeNull();
     expect(parseServerMsg(JSON.stringify({ t: 'lobby', config: null, seats: [], you: 0, map: 3 }))).toBeNull();

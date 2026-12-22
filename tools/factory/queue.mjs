@@ -6,10 +6,12 @@
 //   node tools/factory/queue.mjs [--lane=A] [--floor=14] [--json]
 //
 // With GITHUB_TOKEN and GITHUB_REPOSITORY it reads the open issues labelled factory:ready-to-build, building, ruled, triaged
-// and awaiting-ruling, and ends with the queue's health against its floor (`--floor=<n>`, default QUEUE_FLOOR).
+// and awaiting-ruling, and ends with the queue's health against its floor (`--floor=<n>`, default QUEUE_FLOOR). It reads
+// the pull requests too, for the label audit: merged but still in work, and building with a PR already open (GH-2959).
 // Node built-ins only (fetch is global in Node 22).
 
 import { BUILDER_CAP } from './pace.mjs';
+import { IN_PROGRESS, closingRefsOf, github, workLabelsOf } from './promote-status.mjs';
 import { isMain } from '../is-main.mjs';
 
 export const SKILLS = ['explosion-physics', 'infantry-movement', 'levant-terrain', 'rts-art-direction', 'vehicle-movement'];
@@ -212,6 +214,75 @@ export function locksHeld(open, inWork) {
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
 
+/** The labels that make an issue read as in work. Pure. */
+const inWorkLabels = (labels) => [...workLabelsOf(labels), ...(labels.includes(IN_PROGRESS) ? [IN_PROGRESS] : [])];
+
+/**
+ * The labels against the pull requests (GH-2959). Report only. `mergedInWork`: open issues that a PR merged into dev or
+ * main closes (its body, read as the flip tools read it) and that still read as in work. `buildingWithOpenPr`:
+ * factory:building issues an open PR closes, which should be factory:in-review. Pure; both by issue number.
+ * @param {readonly {number: number, state: string, labels: string[]}[]} issues
+ * @param {readonly {number: number, state: string, mergedAt: string | null, base: string, draft: boolean, body?: string | null}[]} prs
+ */
+export function prAuditOf(issues, prs) {
+  const merged = new Map(); // issue number -> merged PR numbers
+  const opened = new Map(); // issue number -> open PRs
+  for (const pr of [...prs].sort((a, b) => a.number - b.number)) {
+    const into = pr.state === 'open' ? opened : pr.mergedAt && (pr.base === 'dev' || pr.base === 'main') ? merged : null;
+    if (!into) continue;
+    const entry = into === opened ? { number: pr.number, draft: pr.draft } : pr.number;
+    for (const n of closingRefsOf(pr.body)) (into.get(n) ?? into.set(n, []).get(n)).push(entry);
+  }
+  const mergedInWork = [];
+  const buildingWithOpenPr = [];
+  for (const i of [...issues].sort((a, b) => a.number - b.number)) {
+    if (i.state !== 'open') continue;
+    const L = labelsOf(i);
+    const work = inWorkLabels(L);
+    if (work.length && merged.has(i.number)) mergedInWork.push({ issue: i.number, prs: merged.get(i.number), labels: work });
+    if (L.includes('factory:building') && opened.has(i.number)) buildingWithOpenPr.push({ issue: i.number, prs: opened.get(i.number) });
+  }
+  return { mergedInWork, buildingWithOpenPr };
+}
+
+/**
+ * Closed PRs, newest update first, back to `since`: a PR that merged after an issue was opened was also updated after it,
+ * so nothing older than the oldest in-work issue can close one. `truncated` says the page cap stopped it first.
+ * @template {{updatedAt: string}} T
+ * @param {(page: number) => Promise<T[]>} readPage
+ * @param {string} since ISO time
+ * @param {{pageSize?: number, maxPages?: number}} [opts]
+ * @returns {Promise<{prs: T[], truncated: boolean}>}
+ */
+export async function closedPrsSince(readPage, since, { pageSize = 100, maxPages = 30 } = {}) {
+  const prs = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await readPage(page);
+    prs.push(...batch);
+    if (batch.length < pageSize || batch[batch.length - 1].updatedAt < since) return { prs, truncated: false };
+  }
+  return { prs, truncated: true };
+}
+
+async function pullsPage(repo, token, query, page) {
+  const batch = (await github('GET', `/repos/${repo}/pulls?${query}&per_page=100&page=${page}`, token)) ?? [];
+  return batch.map((p) => ({ number: p.number, state: p.state, mergedAt: p.merged_at, updatedAt: p.updated_at, base: p.base.ref, draft: Boolean(p.draft), body: p.body ?? '' }));
+}
+
+/** Every open PR, and the closed ones back to the oldest open issue that reads as in work. */
+async function auditPrs(repo, token, issues) {
+  const prs = [];
+  for (let page = 1; ; page++) {
+    const batch = await pullsPage(repo, token, 'state=open', page);
+    prs.push(...batch);
+    if (batch.length < 100) break;
+  }
+  const since = issues.filter((i) => i.state === 'open' && inWorkLabels(i.labels).length).map((i) => i.createdAt).sort()[0];
+  if (!since) return { prs, truncated: false };
+  const closed = await closedPrsSince((page) => pullsPage(repo, token, 'state=closed&sort=updated&direction=desc', page), since);
+  return { prs: [...prs, ...closed.prs], truncated: closed.truncated };
+}
+
 async function openIssues(repo, token, label) {
   const all = [];
   for (let page = 1; ; page++) {
@@ -222,13 +293,13 @@ async function openIssues(repo, token, label) {
     const batch = await res.json();
     for (const i of batch) {
       if (i.pull_request) continue;
-      all.push({ number: i.number, title: i.title, state: i.state, labels: i.labels.map((l) => (typeof l === 'string' ? l : l.name)), body: i.body ?? '' });
+      all.push({ number: i.number, title: i.title, state: i.state, labels: i.labels.map((l) => (typeof l === 'string' ? l : l.name)), body: i.body ?? '', createdAt: i.created_at });
     }
     if (batch.length < 100) return all;
   }
 }
 
-async function main(argv) {
+export async function main(argv) {
   const token = process.env.GITHUB_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY;
   if (!token || !repo) {
@@ -243,8 +314,13 @@ async function main(argv) {
   }
   const result = nextSlices([...byNumber.values()], { lane });
   const health = queueHealth([...byNumber.values()], floorArg === undefined ? {} : { floor: Number(floorArg) });
+  // The audit is extra: a refused or rate-limited pull request read must not lose the queue report.
+  const audit = await auditPrs(repo, token, [...byNumber.values()]).then(
+    ({ prs, truncated }) => ({ ...prAuditOf([...byNumber.values()], prs), truncated, error: null }),
+    (err) => ({ mergedInWork: [], buildingWithOpenPr: [], truncated: false, error: (err instanceof Error ? err.message : String(err)).split('\n')[0] }),
+  );
   if (argv.includes('--json')) {
-    console.log(JSON.stringify({ ...result, health }, null, 2));
+    console.log(JSON.stringify({ ...result, health, audit }, null, 2));
     return;
   }
   for (const [name, slices] of Object.entries(result.byLane).sort()) {
@@ -266,6 +342,12 @@ async function main(argv) {
   if (health.staleBuilding.length) console.log(`building but merged to dev (rebuilding, or a stale label?): ${gh(health.staleBuilding)}`);
   console.log(`label audit: ${health.building} slice(s) labelled building (builder cap ${BUILDER_CAP}); ${health.contradictions.length} contradiction(s)`);
   for (const c of health.contradictions) console.log(`  GH-${c.issue}: ${c.why}`);
+  const prList = (ns) => ns.map((n) => `PR ${n}`).join(', ');
+  for (const m of audit.mergedInWork) console.log(`  GH-${m.issue}: merged (${prList(m.prs)}) but still ${m.labels.join(', ')}`);
+  for (const b of audit.buildingWithOpenPr)
+    console.log(`  GH-${b.issue}: factory:building but ${b.prs.map((p) => `PR ${p.number}${p.draft ? ' (draft)' : ''}`).join(', ')} is open: label it factory:in-review`);
+  if (audit.error) console.log(`  the pull requests could not be read, so merged and open-PR findings are missing: ${audit.error}`);
+  if (audit.truncated) console.log('  the closed PRs were not all read (page cap): the merged list may be short');
   for (const [lock, holders] of Object.entries(health.locks)) console.log(`  ${lock} held by ${gh(holders)}: is each one's PR moving? A waiting PR holds every slice behind it.`);
 }
 

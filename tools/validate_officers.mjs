@@ -123,15 +123,6 @@ export function officerNamedFailures(doc, officerIds, file) {
   return out;
 }
 
-/** GH-298 (officers S5): at most one unit type carries `orders.assault_order`. An assaulted unit keeps only its
- *  window's end ticks, so the sim reads the window's numbers from the one type that has the order, and refuses a
- *  second at load (`Sim.addUnitType`); this says so at validate time, naming both files. */
-export function assaultOrderOwnerFailures(unitFiles) {
-  const owners = unitFiles.filter(({ doc }) => doc && typeof doc === 'object' && doc.orders?.assault_order !== undefined);
-  if (owners.length < 2) return [];
-  return [`${owners.map((o) => o.file).join(', ')}: ${owners.length} unit types carry orders.assault_order; a world holds one (GH-298)`];
-}
-
 /** Rule 4's phases. A breach is held against the clock, and a free suppression aura on a still perimeter is what the passive
  *  control exists to catch; recon runs on drones and scouts, where an officer is inert or a spotter shortcut (design §3.1). */
 const NO_OFFICER_PHASES = ['breach', 'recon'];
@@ -172,6 +163,15 @@ export function officerSlotFailures(mission, map, structureSyms, file) {
     }
   }
   return out;
+}
+
+/** GH-298 (officers S5): at most one unit type carries `orders.assault_order`. An assaulted unit keeps only its
+ *  window's end ticks, so the sim reads the window's numbers from the one type that has the order, and refuses a
+ *  second at load (`Sim.addUnitType`); this says so at validate time, naming both files. */
+export function assaultOrderOwnerFailures(unitFiles) {
+  const owners = unitFiles.filter(({ doc }) => doc && typeof doc === 'object' && doc.orders?.assault_order !== undefined);
+  if (owners.length < 2) return [];
+  return [`${owners.map((o) => o.file).join(', ')}: ${owners.length} unit types carry orders.assault_order; a world holds one (GH-298)`];
 }
 
 /** The ids of the units that carry an `officer` block. */
