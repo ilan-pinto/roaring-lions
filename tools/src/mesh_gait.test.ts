@@ -398,6 +398,13 @@ function riggedFiles(): RiggedFile[] {
 
 const RIGS = riggedFiles();
 
+/** GH-2841: the three officer teams are HELD art (`HELD_MESH_FILES`), outside
+ *  `RIGS` until their unit types land; the gates that name them read them now.
+ *  A literal: a list derived from the directory could read as empty. */
+const HELD_OFFICERS = ['officer_infantry', 'officer_fires', 'officer_engineer'] as const;
+/** `docs/campaign/heroes/staged/officer_*.json`'s own speed, tiles/s. */
+const HELD_OFFICER_SPEED = 0.9;
+
 // ---------------------------------------------------------------------------
 // Step 1 -- the playback multiplier, across every rigged type.
 // ---------------------------------------------------------------------------
@@ -2741,21 +2748,17 @@ const UPRIGHT_IN_MOTION_FRACTION = 0.65;
 /**
  * Figures still deployed on a knee in `move`: a kneeler with no D6 walker,
  * beside a ground prop that travels with the team. The SAME defect as the
- * Spike gunner's. demo_squad's demo_a and recon_zikit's zk_spot were here too
- * and were stood up in the same branch (the lead's ruling, 6 Oct); sagi is
- * held art the game does not draw yet, so he waits for his type to land.
- * Asserted in both directions: an entry that stands up fails and must be
- * deleted.
+ * Spike gunner's. Empty since GH-2841: the last entry, officer_fires' sagi,
+ * walks on a D6 standing walker (`sagiw`); demo_a and zk_spot were stood up on
+ * 6 Oct. Asserted in both directions: an entry that stands up fails and must
+ * be deleted, and an entry with no figure on screen fails too.
  */
-const KNEELING_IN_MOTION: Readonly<Record<string, string>> = {
-  'officer_fires.glb move sagi': 'import_meshy_officers.py: kneels behind the designator tripod, no walker (held art)',
-};
+const KNEELING_IN_MOTION: Readonly<Record<string, string>> = {};
 
 describe('upright in motion -- every figure walks on its feet', () => {
   // The officers are held art (`HELD_MESH_FILES`) and outside `RIGS`; they
   // walk the same clips once their types land, so they are read now.
-  const OFFICERS = ['officer_infantry.glb', 'officer_fires.glb', 'officer_engineer.glb'];
-  const files = [...RIGS.map((r) => r.file), ...OFFICERS];
+  const files = [...RIGS.map((r) => r.file), ...HELD_OFFICERS.map((id) => `${id}.glb`)];
   const rows: { key: string; ratio: number }[] = [];
   for (const file of files) {
     const clips = (readGlb(`${MESHES}${file}`).json.animations ?? []).map((a) => a.name ?? '');
@@ -2776,7 +2779,13 @@ describe('upright in motion -- every figure walks on its feet', () => {
     // GH-707 P2 (22 Oct): + 4, the medics' two men over `move` and `moveFire`.
     // GH-709 Phase 3 and Phase 7: + 6 each, inf_grenadier's and at_nlos_team's three men
     // over `move` and `moveFire`.
-    expect(rows).toHaveLength(95);
+    // GH-2841: + 6, the officers' `moveFire` (two men each; `sagiw` took sagi's `move` row). Was 95.
+    expect(rows).toHaveLength(101);
+    for (const id of HELD_OFFICERS) {
+      for (const clip of ['move', 'moveFire']) {
+        expect(rows.filter((r) => r.key.startsWith(`${id}.glb ${clip} `)), `${id} ${clip}: figures`).toHaveLength(2);
+      }
+    }
     for (const key of Object.keys(KNEELING_IN_MOTION)) {
       expect(rows.map((r) => r.key), `${key}: an exemption with no figure behind it`).toContain(key);
     }
@@ -2796,6 +2805,37 @@ describe('upright in motion -- every figure walks on its feet', () => {
       );
     });
   }
+});
+
+/**
+ * The held officers (GH-2841), which every sweep over `RIGS` skips: the same
+ * three rules a walker in the catalogue is held to -- a `moveFire` beside
+ * `move` (without one a unit firing on the move slides in its `fire` brace),
+ * a declared `rl_gait` that matches its own bytes, and planted feet that stay
+ * put at the rate the renderer plays the clip.
+ */
+describe('the held officer teams ship what an armed walker ships', () => {
+  it.each(HELD_OFFICERS)('%s: move and moveFire, their rl_gait fresh, and no skating', (id) => {
+    const path = `${MESHES}${id}.glb`;
+    const glb = readGlb(path);
+    const clips = (glb.json.animations ?? []).map((a) => a.name ?? '');
+    expect(clips, `${id}: an armed walker with no moveFire`).toEqual(expect.arrayContaining(['move', 'moveFire']));
+    const declared = parseGaitExtras(glb.json.scenes?.[glb.json.scene ?? 0]?.extras?.rl_gait, id);
+    for (const clip of ['move', 'moveFire'] as const) {
+      const gait = declared?.get(clip);
+      expect(gait, `${id} ${clip}: no declared gait`).toBeDefined();
+      // Motion-passed rigs declare the ground their PLANTED feet cover.
+      const fresh = measurePlantedGround(path, clip);
+      expect(gait!.strideM, `${id} ${clip}: declared stride against the bytes`).toBeCloseTo(fresh.groundPerCycleM, 6);
+      expect(gait!.cycleS, `${id} ${clip}: declared cycle against the bytes`).toBeCloseTo(fresh.clipSeconds, 6);
+      const figures = measureFootSkate(path, clip, HELD_OFFICER_SPEED * 3, multiplierFor(gait!, HELD_OFFICER_SPEED));
+      expect(figures, `${id} ${clip}: figures read`).toHaveLength(2);
+      for (const f of figures) {
+        expect(f.samples, `${id} ${clip} ${f.figure}: contact samples`).toBeGreaterThan(20);
+        expect(f.skate, `${id} ${clip} ${f.figure}: planted-foot speed / body speed`).toBeLessThan(FOOT_SKATE_MAX);
+      }
+    }
+  }, 60_000);
 });
 
 /**
@@ -3053,6 +3093,10 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   office_worker: { standing: ['Hips'], walking: ['Hips'], clips: ['idle', 'move'] },
   // GH-709 Phase 8: the robot is one rigid body on `dog_root`, standing and trotting.
   ugv_recon_dog: { standing: ['dog_root'], walking: ['dog_root'], clips: ['idle', 'move', 'pinned'] },
+  // GH-2841: the held officers. Sagi's kneeling body stands down for his walker.
+  officer_infantry: { standing: ['maya_root', 'sig_root'], walking: ['maya_root', 'sig_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
+  officer_fires: { standing: ['prop', 'rto_root', 'sagi_root'], walking: ['rto_root', 'sagiw_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
+  officer_engineer: { standing: ['dalia_root', 'sap_root'], walking: ['dalia_root', 'sap_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
 };
 
 const groundedFile = (id: string): string => `${MOTION_TEAMS[id].dir ? `${MOTION_TEAMS[id].dir}/` : ''}${id}.glb`;
@@ -3086,20 +3130,29 @@ const BELOW_GROUND_BY_DESIGN: Readonly<Record<string, { readonly root: string; r
   },
 };
 
+/** What the grounded gate reads: every rigged file, and the held officers. */
+const GROUND_SUBJECTS = [
+  ...RIGS.map(({ file, path, clips }) => ({ file, path, clips })),
+  ...HELD_OFFICERS.map((id) => {
+    const path = `${MESHES}${id}.glb`;
+    return { file: `${id}.glb`, path, clips: (readGlb(path).json.animations ?? []).map((a) => a.name ?? '') };
+  }),
+];
+
 describe('on the ground in the living clips -- every figure and held item', () => {
   it('grounds every rigged team, and spells out what each draws', () => {
     const grounded = Object.keys(MOTION_TEAMS).filter((id) => MOTION_TEAMS[id].ground).sort();
     expect(grounded).toEqual(Object.keys(GROUNDED_DRAWN).sort());
     // The nine #414 grounded and the thirteen files it recorded as debt, plus
     // inf_medic_squad (GH-707 P2), ugv_recon_dog (GH-709 Phase 8), inf_grenadier
-    // (Phase 3) and at_nlos_team (Phase 7). Was 22.
-    expect(grounded).toHaveLength(26);
-    expect([...GROUNDED_FILES].sort()).toEqual(RIGS.map((r) => r.file).sort());
+    // (Phase 3) and at_nlos_team (Phase 7). Was 22. + 3, the held officers (GH-2841).
+    expect(grounded).toHaveLength(29);
+    expect([...GROUNDED_FILES].sort()).toEqual(GROUND_SUBJECTS.map((r) => r.file).sort());
   });
 
   for (const team of Object.keys(GROUNDED_DRAWN)) {
     const file = groundedFile(team);
-    const r = RIGS.find((x) => x.file === file);
+    const r = GROUND_SUBJECTS.find((x) => x.file === file);
     const clips = GROUNDED_DRAWN[team].clips ?? LIVING_CLIPS;
     const design = BELOW_GROUND_BY_DESIGN[file];
     it(`${team}: has exactly the living clips it is judged in`, () => {

@@ -1,0 +1,24 @@
+{
+  "unit": "officer_fires",
+  "variant": "lead",
+  "source": "assets/meshes/officer_fires.glb",
+  "source_sha256": "f37de26643ba74f2d159218e97a04fa72681cbb39392f9138ec2651113a961fb",
+  "yaw_deg": -125.0,
+  "elevation_deg": 12.0,
+  "fov_deg": 30.0,
+  "fill": [
+    "longer",
+    0.88
+  ],
+  "ndc_box": [
+    0.3241,
+    0.6759,
+    0.06,
+    0.94
+  ],
+  "materials": {
+    "baked": 3,
+    "flat": 2
+  },
+  "lead_figure": "sagi"
+}

@@ -1,0 +1,23 @@
+{
+  "unit": "officer_engineer",
+  "variant": "team",
+  "source": "assets/meshes/officer_engineer.glb",
+  "source_sha256": "c718a7f150966cca0c75a86f7f3d94f72f9739e7af77cf2fd6def19bded74d0c",
+  "yaw_deg": -125.0,
+  "elevation_deg": 12.0,
+  "fov_deg": 30.0,
+  "fill": [
+    "longer",
+    0.88
+  ],
+  "ndc_box": [
+    0.1905,
+    0.8095,
+    0.06,
+    0.94
+  ],
+  "materials": {
+    "baked": 3,
+    "flat": 3
+  }
+}

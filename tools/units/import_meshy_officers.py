@@ -51,6 +51,14 @@ still declared and binding nothing. He kneels (the legs are the kneel's own
 re-arrangement) behind a kit designator on a tripod; a kneeling observer
 holding his weapon still is a pose, not a defect, and it costs no re-roll.
 
+**He STANDS to move (GH-2841): rig.py's D6 walker.** A second body, `sagiw`,
+is cut from the same source with the same rigid torso and left standing; it is
+drawn in `move` and `moveFire` alone, the kneeling body in every other living
+clip, and the designator tripod is packed away while he walks
+(`rig._key_death_visibility`, as every team's ground prop is). His arms and
+rifle ride the torso, so `moveFire` cannot raise the weapon: it reads as his
+`move`.
+
 **Sleeve patches are scrubbed from the bake.** All three prompts said "no
 insignia, flags, patches" and Meshy painted a small badge on a sleeve of
 each figure anyway. Every texel under the figure's own arm faces (the hung
@@ -63,11 +71,16 @@ replaced by the median, before the atlas is built. Logged as a count; the
 
 The cut, the blob joints with pinned UVs, the kneel solved from the figure's
 own segments, the hung arms at `ARM_HANG_DEG`, the corpse per figure, the
-rigid one-part-one-bone bind, `rig.py`'s idle/move/fire and the static
-`down`/`wreck`. The gait is sized from `inf_squad.json`'s
+rigid one-part-one-bone bind, `rig.py`'s idle/move/fire/moveFire and the
+static `down`/`wreck`. The gait is sized from `inf_squad.json`'s
 `mobility.speed_tiles_s` because an officer team has no unit JSON yet
 (`docs/art/meshy-prompts-officers.md`, "Held, not wired") -- re-run this
 importer if the staged JSON declares another speed.
+
+AFTER THIS FILE the house passes run, in this order: `pnpm motion:meshes --
+--id=<the three>` (planted feet and the realistic cadence, grounding and the
+pinned huddle), `pnpm gait:meshes -- --id=<the three>`, `pnpm encode:meshes`.
+`elbow:meshes` is not run: it corrects files exported before rig.py's sign fix.
 
 No `mathutils.noise` anywhere in this file.
 """
@@ -136,7 +149,7 @@ TEAMS = {
         # the first layout had Sagi at (0.26, 0.30) behind the RTO and the
         # 64 px silhouette read as one man and a tripod.
         _spec("sagi", "officer_fires", -0.10, -0.40, posture="kneeling", animates=False,
-              arms="rigid", scrub=True, tripod=True),
+              arms="rigid", scrub=True, tripod=True, move_posture="standing"),
         _spec("rto", "at_team", -0.20, 0.45, weapon="rifle", whip=0.85),
     ],
     "officer_engineer": [
@@ -387,6 +400,17 @@ def _build_figure(src, height, mat, spec):
     for ob in death:
         forced[ob] = death_bone[0]
     out += death
+    if spec["move_posture"] == "standing":
+        # The D6 walker: the same source cut again and left standing, sharing
+        # the figure's bake (so its atlas square) and its scrubbed texels. It
+        # has no corpse of its own -- the kneeling half owns that.
+        if spec["arms"] != "rigid" or spec["posture"] != "kneeling":
+            raise SystemExit(f"{prefix}: only the rigid-arm kneeler is built as a walker here")
+        wp = rig._walker_prefix(spec)
+        walker, wjoints, _ = cut_figure_rigid_arms(src, height, wp, mat)
+        bones += kdf.standing_bones(wp, wjoints, x, y)
+        kdf._place(walker, x, y)
+        out += list(walker.values())
     return out, bones, forced, info
 
 
@@ -629,7 +653,7 @@ def build_team(team_id):
                 f"z {c[:, 2].min():+.2f}..{c[:, 2].max():+.2f} -> {forced.get(ob, '(table)')}")
 
     arm_obj = rig.build_armature(bones)
-    prefixes = {s["prefix"] for s in figures}
+    prefixes = {s["prefix"] for s in figures} | {s["prefix"] for s in rig._walker_specs(figures)}
     rig.rig_parts(parts, arm_obj, forced, prefixes)
     merged = rig.join_by_role(parts)
     for role, ob in merged.items():
@@ -638,9 +662,10 @@ def build_team(team_id):
             raise SystemExit(f"{team_id}: role {role} joined with {n_mat} materials -- the atlas missed a part")
 
     rig.build_idle_clip(arm_obj, figures)
-    rig.build_move_clip(arm_obj, figures, _gait(team_id))
-    if any(s["weapon"] for s in figures):
-        rig.build_fire_clip(arm_obj, figures)
+    gait = _gait(team_id)
+    rig.build_move_clip(arm_obj, figures, gait)
+    rig.build_fire_clip(arm_obj, figures)
+    rig.build_move_fire_clip(arm_obj, figures, gait)   # every armed walker ships one
     for clip in ("down", "wreck"):
         rig._new_action(arm_obj, clip)
         rig._key_death_visibility(arm_obj.pose.bones, figures, has_prop, alive=False)

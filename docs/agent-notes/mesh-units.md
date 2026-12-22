@@ -1345,3 +1345,30 @@ scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and 
   [prone on the elbows, high crawl](https://www.dvidshub.net/image/9630640/combat-field-test-trial-run) (Combat Field Test, SGT Aaron Troutman, 31 Mar 2026);
   [high crawl during a ruck march](https://www.dvidshub.net/image/8331679/meddac-b-leader-validation-exercise) (whether the crawler wears the ruck is not stated; Sgt. Emma Roberts, 8 Apr 2024);
   [the pack's form, a radio rucksack with its antenna, worn standing](https://www.dvidshub.net/image/4288395) (Wolfhound direction-finding training, SSG Armando Limon, 2018).
+
+## The officer teams (GH-298, reworked in GH-2841, 0 Meshy credits)
+
+Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (sagi, rto),
+`officer_engineer` (dalia, sap). Sources are tracked under `art/meshy/`, so they re-export:
+
+    tools/units/import_meshy_officers.py -- all
+      -> pnpm motion:meshes -- --id=officer_infantry,officer_fires,officer_engineer
+      -> pnpm gait:meshes -- --id=officer_infantry --id=officer_fires --id=officer_engineer
+      -> pnpm encode:meshes
+      -> tools/render_unit_portraits.py -- --only=officer_infantry,officer_fires,officer_engineer
+
+- **No hands pass, no elbow pass.** The export uses `rig.py`'s corrected elbow sign, so
+  `elbow:meshes` has nothing to do (their `ELBOW_FIGURES` rows record the earlier graft).
+- **The motion pass gives them stride, ground and `pinned` only** (`motion/teams.ts`): no hold,
+  no kneel clips, no wedge. Rifles stay where the importer put them; Maya carries none.
+- **Sagi is a D6 walker.** He kneels behind the designator in `idle`, `fire` and `pinned`, and
+  `sagiw` stands in `move` and `moveFire` with the tripod packed away. His arms and rifle are one
+  rigid torso part, so `moveFire` cannot raise the weapon.
+- **His team's `pinned` folds 10 degrees, not 40** (`pinnedFold`): at the default his head goes
+  61 mm into the designator.
+- **Gates.** They are outside `RIGS`; `mesh_gait.test.ts` reads them by name (`HELD_OFFICERS`):
+  upright in motion, ground contact, `moveFire`, gait freshness and foot skate. When their types
+  land they move into `RIGGED_UNIT_MESHES` and leave `HELD_OFFICERS` and `HELD_GAIT_MESHES`.
+- **Portraits** are rendered; add the three to `ROSTER` in `render_unit_portraits.py` when the
+  types land.
+

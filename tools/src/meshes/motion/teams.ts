@@ -242,6 +242,18 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // planted; the bike's wheels are held out of the ground under its bob.
   sniper_team: { figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 0.45 },
   moto_rpg: { figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 3.4 },
+  // GH-2841: the three held officer teams (`import_meshy_officers.py`): stride
+  // and ground only. Their rifles stay where the importer put them (no hold,
+  // no kneel clips, no wedge); Sagi kneels at his tripod by rig.py's own pose
+  // and walks on his D6 standing walker.
+  officer_infantry: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9 },
+  // Sagi kneels behind the designator: at the default fold his head and neck go
+  // 61 mm into it in `pinned` (20 degrees of spine still 65 mm); 10 and no neck clear it.
+  officer_fires: {
+    figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9,
+    pinnedFold: { spine: 10, neck: 0 },
+  },
+  officer_engineer: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9 },
   // GH-709 unit 10 (22 Oct): the Chadaf recon robot, four legs on planted foot
   // paths (rig.py's dog topology). Ground only, like the bike: no figure, no
   // hold, no kneel, and no stride re-solve -- its trot is IK-planted already.

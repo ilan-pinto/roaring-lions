@@ -18,9 +18,8 @@ claims them at Stage 5 (spec §8.2 E1). Two consequences are stated rather than 
   The officer teams walk with a rifle company, so the importer reads **`inf_squad.json`'s
   `speed_tiles_s`** through `rig.unit_speed_tiles_s("inf_squad")` and says so in its log. When
   the staged JSON lands with a different speed, re-run the importer.
-- `pnpm gait:meshes` is scoped to `RIGGED_UNIT_MESHES`, so a held team GLB carries no
-  `rl_gait` extra until Stage 5 adds its catalogue entry and re-runs the pass. The runtime
-  reads a missing gait as "no rate-match", nothing worse (`mesh-unit.ts`).
+- `pnpm gait:meshes` reads `RIGGED_UNIT_MESHES` plus its own `HELD_GAIT_MESHES`, which names the
+  three officer teams until their types land (GH-2841), so their GLBs declare `rl_gait`.
 
 ## Credits, planned against the 155
 
@@ -160,7 +159,8 @@ the A-pose; a sleeve badge on every figure) were absorbed in the importer. Captu
 gameplay scale, zoom 2.5 and as 64 px silhouettes are in the task's scratchpad
 (`officers-art/captures/`, `index.md`).
 
-Things a Stage 5 reader should know: the teams' stride is `inf_squad`'s; `pnpm gait:meshes`
-has not run on them (catalogue-scoped); `officer_fires`' `fire` clip animates the radio
-operator only (Sagi holds his rifle still); the importer's sleeve scrub replaces 1,285 / 186 /
+Things a Stage 5 reader should know: the teams' stride is `inf_squad`'s; `officer_fires`' `fire`
+clip animates the radio operator only (Sagi holds his rifle still); the GH-2841 rework (motion,
+gait, `moveFire`, Sagi's walker, portraits) is in `docs/agent-notes/mesh-units.md`, "The officer
+teams"; the importer's sleeve scrub replaces 1,285 / 186 /
 262 texels of the three officers' upper sleeves with the sleeve median.
