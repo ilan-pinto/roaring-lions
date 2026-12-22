@@ -2459,7 +2459,7 @@ export class Sim {
    *  `isConstructing` (the render's `work` clip); never read by the sim, never hashed. */
   private readonly constructedAt: Int32Array;
   /** Field works: `placementReason`'s seal flood. A BFS queue and a per-cell visit stamp
-   *  (a cell is visited when it equals `sealGen`), preallocated so the flood allocates
+   *  (`clearSeal` zeroes it as each question starts, and each flood stamps its own number), preallocated so the flood allocates
    *  nothing. Scratch, never hashed. */
   private readonly sealQueue: Int32Array;
   private readonly sealStamp: Int32Array;
@@ -4111,8 +4111,8 @@ export class Sim {
    * footprint is open ground and 4-connected in itself, so before it is added
    * every open 4-neighbour of it is in ONE component, and the footprint splits
    * that component exactly when the flood cannot reach them all around it.
-   * Allocates nothing: `sealQueue` and the generation-stamped `sealStamp` are
-   * preallocated scratch, never hashed.
+   * Allocates nothing: `sealQueue` and `sealStamp` are preallocated scratch,
+   * never hashed.
    */
   private footprintSeals(tx: number, ty: number, fw: number, fh: number): boolean {
     const w = this.width;

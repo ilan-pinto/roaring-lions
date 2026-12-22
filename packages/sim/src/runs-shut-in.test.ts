@@ -484,6 +484,31 @@ describe('asked again as each tile stakes', () => {
     expect(go(0, 17).moved).toBe(0); // at work beside it: left alone
   });
 
+  it('a builder with no way is found out though the place he makes for is open to another, asked before him', () => {
+    const w = world();
+    for (let x = 0; x < W; x++) w.sim.setBlocked(x, 9, true);
+    const north = w.sim.spawn(w.eng, 0, at(18.5), at(2.5));
+    const south = w.sim.spawn(w.eng, 0, at(12.5), at(18.5));
+    const d = w.sim.spawn(w.eng, 0, at(5.5), at(15.5));
+    for (const [id, x, y] of [[north, 1, 1], [south, 12, 5], [d, 5, 14]] as const) {
+      w.sim.queueCommand({ kind: 'construct', ids: [id], structType: w.wall, x, y, dir: 0, len: 1 });
+    }
+    const ev = steps(w.sim, 900).filter((v) => v.kind === 'runEnded');
+    expect(ev.map((v) => (v.kind === 'runEnded' ? [v.site, v.reason] : [])).sort()).toEqual([[0, 'complete'], [1, 'sealed'], [2, 'complete']]);
+  });
+
+  it('a builder stopped short on open ground, as against another hull, goes on when another line stakes', () => {
+    const w = world();
+    const a = w.sim.spawn(w.eng, 0, at(3.5), at(3.5));
+    const d = w.sim.spawn(w.eng, 0, at(5.5), at(18.5));
+    w.sim.queueCommand({ kind: 'construct', ids: [a], structType: w.wall, x: 15, y: 3, dir: 0, len: 2 });
+    w.sim.queueCommand({ kind: 'construct', ids: [d], structType: w.wall, x: 5, y: 12, dir: 0, len: 1 });
+    const ev = steps(w.sim, 5);
+    (internals(w.sim) as unknown as { moving: Uint8Array }).moving[a] = 0;
+    ev.push(...steps(w.sim, 900));
+    expect(ev.filter((v) => v.kind === 'runEnded' && v.reason === 'complete')).toHaveLength(2);
+  });
+
   it('a carried builder holds the line open, and a stake elsewhere leaves alone a 2x2 and an enemy line whose builders have stopped short', () => {
     const w = world();
     anchored(w);
