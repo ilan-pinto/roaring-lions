@@ -194,3 +194,88 @@ describe('the service worker cache name', () => {
     expect(vm.runInContext('BASE', context)).toBe('/roaring-lions/');
   });
 });
+
+/**
+ * GH-2929: what the fetch handler does with a response body, driven through the shipped file with a fake `fetch` and Cache
+ * Storage. A `clone()` tees the body, and a branch no one reads buffers the whole body until the response is collected: in
+ * the browser that was a second copy of every mesh and texture a refresh fetched, about half the worker's renderer cost after
+ * a mission. So the refresh of a stale-while-revalidate HIT is stored whole and never cloned; a MISS clones once, because the
+ * page and the cache both read it.
+ */
+describe('the service worker and response bodies (GH-2929)', () => {
+  const HREF = 'http://localhost:4173/sw.js?v=1';
+  interface FakeResponse { status: number; type: string; clones: number; cancelled: number; body: { cancel(): Promise<void> }; clone(): FakeResponse; tag: string }
+  const response = (tag: string, status = 200): FakeResponse => {
+    const r: FakeResponse = {
+      tag, status, type: 'basic', clones: 0, cancelled: 0,
+      body: { cancel: async () => { r.cancelled++; } },
+      clone: () => { r.clones++; return response(`${tag}:clone`, status); },
+    };
+    return r;
+  };
+
+  /** Evaluates the worker with `stored` in its cache and `network` as every fetch's answer, then runs one fetch event. */
+  async function run(path: string, stored: FakeResponse | undefined, network: FakeResponse, fail: { network?: true; put?: true } = {}) {
+    const listeners: Record<string, (e: unknown) => void> = {};
+    const put: { key: unknown; value: FakeResponse }[] = [];
+    let fetches = 0;
+    const cache = { match: async () => stored, put: async (key: unknown, value: FakeResponse) => { put.push({ key, value }); if (fail.put) throw new Error('quota'); } };
+    const context = vm.createContext({
+      URL, URLSearchParams, console,
+      self: { location: { href: HREF, origin: new URL(HREF).origin }, addEventListener: (t: string, fn: (e: unknown) => void) => { listeners[t] = fn; } },
+      caches: { open: async () => cache, match: async () => stored, keys: async () => [] },
+      fetch: async () => { fetches++; if (fail.network) throw new Error('offline'); return network; },
+    });
+    vm.runInContext(readFileSync(SW_PATH, 'utf8'), context);
+    let served: Promise<FakeResponse> | undefined;
+    const waits: Promise<unknown>[] = [];
+    const request = { url: new URL(path, HREF).href, method: 'GET', mode: 'no-cors', headers: { get: () => null } };
+    listeners.fetch?.({ request, respondWith: (p: Promise<FakeResponse>) => { served = p; }, waitUntil: (p: Promise<unknown>) => { waits.push(p); } });
+    const page = await served;
+    await Promise.all(waits);
+    return { page, put, fetches };
+  }
+
+  it('a stale-while-revalidate HIT serves the cached copy and stores the refresh itself, never a clone', async () => {
+    const stored = response('stored');
+    const fresh = response('fresh');
+    const r = await run('/meshes/lavi.glb', stored, fresh);
+    expect(r.page?.tag).toBe('stored');
+    expect(r.fetches).toBe(1);
+    expect(r.put.map((p) => p.value.tag)).toEqual(['fresh']);
+    expect(fresh.clones).toBe(0);
+    expect(stored.clones).toBe(0);
+  });
+
+  it('a refresh not worth storing has its body cancelled, and nothing is stored', async () => {
+    const fresh = response('fresh', 404);
+    const r = await run('/meshes/lavi.glb', response('stored'), fresh);
+    expect(r.page?.tag).toBe('stored');
+    expect(r.put).toEqual([]);
+    expect([fresh.clones, fresh.cancelled]).toEqual([0, 1]);
+  });
+
+  it('a MISS serves the network response and stores ONE clone of it: both branches are read', async () => {
+    const fresh = response('fresh');
+    const r = await run('/meshes/lavi.glb', undefined, fresh);
+    expect(r.page).toBe(fresh);
+    expect(r.put.map((p) => p.value.tag)).toEqual(['fresh:clone']);
+    expect(fresh.clones).toBe(1);
+  });
+
+  it('a HIT whose refresh fails, or whose store is refused, still serves the cached copy and throws nothing', async () => {
+    for (const fail of [{ network: true }, { put: true }] as const) {
+      const r = await run('/meshes/lavi.glb', response('stored'), response('fresh'), fail);
+      expect([fail, r.page?.tag]).toEqual([fail, 'stored']);
+    }
+  });
+
+  it('a MISS with no network rejects, as it always did: there is nothing to serve', async () => {
+    await expect(run('/meshes/lavi.glb', undefined, response('fresh'), { network: true })).rejects.toThrow('offline');
+  });
+
+  it('a cache-first HIT (Vite\'s hashed output) is served with no fetch at all', async () => {
+    const r = await run('/assets/index-abc123.js', response('stored'), response('fresh'));
+    expect([r.page?.tag, r.fetches, r.put.length]).toEqual(['stored', 0, 0]);
+  });
+});
