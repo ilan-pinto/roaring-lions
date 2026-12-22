@@ -105,6 +105,7 @@ function contextRows(d){
   for(const [k,v] of Object.entries(d.context))rows.push(kvRow(k,ctxValue(v)));
   return rows.join('');
 }
+function chatLine(l){return '<li><b>'+(l.by==='reported'?'Reported player':'Reporter')+':</b> <bdi dir="auto">'+esc(l.text)+'</bdi></li>'}
 function timelineRow(e){return '<tr><td>'+when(e.t)+'</td><td>'+esc(e.type)+'</td><td>'+esc(e.mission??'')+'</td><td>'+esc(e.result??'')+'</td></tr>'}
 function detailHtml(d){
   const can=(s)=>d.transitions.includes(s);
@@ -117,13 +118,14 @@ function detailHtml(d){
   if(d.shot)acts.push('<a href="/stats/api/feedback/'+esc(d.id)+'/shot?download=1" download>Download picture</a>');
   acts.push('<button data-act="delete">Delete</button>');
   return '<div><h3>'+esc(d.ref)+' · '+esc(d.category==='rating'?'rating '+d.rating+'/5':d.category)+' · '+esc(d.who)+' · '+when(d.receivedAt)+' · <span class="status">'+esc(d.status)+(d.issueNumber?' #'+esc(d.issueNumber):'')+'</span></h3>'
-    +(d.text?'<p class="note">'+esc(d.text)+'</p>':'<p class="muted">No note: a rating only.</p>')
+    +(d.text?'<p class="note">'+esc(d.text)+'</p>':'<p class="muted">'+(d.category==='report'?'No note was written.':'No note: a rating only.')+'</p>')
+    +(d.lines&&d.lines.length?'<h3>Chat lines</h3><p class="muted">The reporter\\'s own copy of the room\\'s last lines, as their game received them. Unverified: nothing proves the other player sent them.</p><ol class="lines">'+d.lines.map(chatLine).join('')+'</ol>':'')
     +(d.shot?'<img class="shot" alt="What the player saw" src="/stats/api/feedback/'+esc(d.id)+'/shot">':'')
     +'<div class="actions">'+acts.join('')+'</div>'
     +'<div class="actions">'+(d.issue?'<input id="fb-issue-no" type="number" min="1" placeholder="Filed as issue #" aria-label="Filed as issue number" value="'+esc(d.issueNumber??'')+'">':'')
     +'<input id="fb-note" maxlength="2000" placeholder="Triage note (private)" aria-label="Triage note (private)" value="'+esc(d.note??'')+'" style="flex:1"></div>'
     +(d.issue?'<p class="muted">File opens github.com/ilan-pinto/roaring-lions/issues/new with this title and body filled in. You read and edit it there; nothing is posted until you press Submit. The tester\\'s name and contact never go into the issue.'+(d.issue.truncated?' The note is cut to fit the link.':'')+'</p>'
-      +'<pre class="issue">'+esc(d.issue.title)+'\\n\\n'+esc(d.issue.body)+'</pre>':'<p class="muted">A private privacy request. It is never turned into a GitHub issue link; answer it yourself.</p>')+'</div>'
+      +'<pre class="issue">'+esc(d.issue.title)+'\\n\\n'+esc(d.issue.body)+'</pre>':'<p class="muted">A private note: a privacy request, or a report of a member (the reported Player ID is in the table; look it up on Members to lock the identity). It is never turned into a GitHub issue link; answer it yourself.</p>')+'</div>'
     +'<div><table class="kv">'+contextRows(d)+'</table>'
     +'<h3 id="fb-timeline">Session timeline</h3>'
     +(d.timeline.length?'<div class="wrap"><table><tr><th>When (UTC)</th><th>Event</th><th>Mission</th><th>Result</th></tr>'+d.timeline.map(timelineRow).join('')+'</table></div>':'<p class="muted">No session id was sent with this note, so there is nothing to join.</p>')

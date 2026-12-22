@@ -69,7 +69,7 @@ if (gpuMode !== 'metal' && gpuMode !== 'swiftshader') {
   console.error(`[${TAG}] --gpu must be metal or swiftshader`);
   process.exit(2);
 }
-const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/key-art'));
+const OUT = path.resolve(REPO_ROOT, flag('out') ?? '.superpowers/key-art');
 const SCOUT_ONLY = args.includes('--scout-only');
 
 const VIEWPORT = { width: 1920, height: 1080 } as const;

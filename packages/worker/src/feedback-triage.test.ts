@@ -446,6 +446,7 @@ describe('the pages', () => {
       grab(/function kvRow\(k,v\)\{[\s\S]*?\}\n/),
       grab(/function ctxValue\(v\)\{[\s\S]*?\n\}\n/),
       grab(/function contextRows\(d\)\{[\s\S]*?\n\}\n/),
+      grab(/function chatLine\(l\)\{[\s\S]*?\}\n/),
       grab(/function timelineRow\(e\)\{[\s\S]*?\}\n/),
       grab(/function detailHtml\(d\)\{[\s\S]*?\n\}\n/),
     ].join('');
@@ -468,6 +469,25 @@ describe('the pages', () => {
     });
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;');
+  });
+
+  it('a report\'s chat lines are escaped, isolated one by one, labelled by side, and said to be unverified (GH-2249)', () => {
+    const { detailHtml } = renderers();
+    const d = {
+      id: 1, ref: 'FB-0001', receivedAt: NOW, who: 'anonymous', tester: null, player: null, session: null, contact: null, build: '0.1.0', commit: null,
+      source: 'match', category: 'report', rating: null, text: '', mission: null, tick: null, status: 'new', transitions: ['triaged'], issueNumber: null,
+      note: null, context: { report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse' } }, shot: false, replay: null, issue: null, timeline: [],
+      lines: [{ by: 'reported', text: EVIL }, { by: 'reporter', text: 'שלום' }],
+    };
+    const html = detailHtml(d);
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('<li><b>Reported player:</b> <bdi dir="auto">&lt;img src=x onerror=alert(1)&gt;&quot;&#39;</bdi></li>');
+    expect(html).toContain('<li><b>Reporter:</b> <bdi dir="auto">שלום</bdi></li>');
+    expect(html).toContain('Unverified: nothing proves the other player sent them.');
+    // GH-2263: an empty note on a report does not say "a rating only"; a note with no lines shows no lines section.
+    expect(html).toContain('No note was written.');
+    expect(html).not.toContain('a rating only');
+    expect(detailHtml({ ...d, lines: [] })).not.toContain('Chat lines');
   });
 
   it('the /stats header links to the feedback view and shows the "N new" badge from its own guarded fetch', () => {

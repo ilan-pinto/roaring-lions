@@ -17,6 +17,7 @@ import { feedbackOpen, sendFeedback, type SendResult } from './client';
 import type { FeedbackContext } from './context';
 import { browserFeedbackEnv, feedbackSends, feedbackShown, testerLabel, type FeedbackEnv } from './gate';
 import { buildMeta, type FeedbackCategory, type FeedbackSource, type SenderIds } from './meta';
+import { sendReport, type ReportInput } from './report';
 
 export interface FeedbackSession {
   shown: boolean;
@@ -28,6 +29,9 @@ export interface FeedbackSession {
   /** Resolves false when the server's switch is off (asked once a session). */
   open(): Promise<boolean>;
   send(note: SessionNote, opts?: { signal?: AbortSignal; keepalive?: boolean }): Promise<SendResult>;
+  /** GH-2911: a report of the other seat of a public match. Sent as NOBODY, whoever the player is (a tester included): it never
+   *  goes through `send`'s ids, and carries no commit, no context and no contact (`report.ts`). Same gate and client as `send`. */
+  report(r: ReportInput, opts?: { signal?: AbortSignal }): Promise<SendResult>;
 }
 
 export interface SessionNote {
@@ -96,6 +100,7 @@ export function createFeedbackSession(d: SessionDeps): FeedbackSession {
         },
         { sends, url: d.url, fetch: d.fetch, signal: opts?.signal, keepalive: opts?.keepalive }
       ),
+    report: (r, opts) => sendReport(r, d.build, d.now(), { sends, url: d.url, fetch: d.fetch, signal: opts?.signal }),
   };
 }
 

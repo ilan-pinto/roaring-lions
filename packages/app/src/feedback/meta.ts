@@ -70,9 +70,10 @@ export const clip = (s: string, n: number): string => {
 /** A one-line field keeps no control character at all. */
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const oneLine = (s: string): string => s.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim();
-/** Text keeps tab, newline and carriage return, and nothing else below 0x20. */
+/** Text keeps tab, newline and carriage return, and nothing else below 0x20. The one rule for a note's text: a report's
+ *  (`report.ts`, GH-2911) uses it too. */
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
-const multiLine = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+export const multiLine = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
 
 export function buildMeta(i: MetaInput): FeedbackMeta {
   const rating = i.category === 'rating';
