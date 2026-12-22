@@ -937,6 +937,14 @@ export const BLAST_SUBJECTS: readonly BlastSubject[] = [
   // which already carried them (see `LAYER_FLOORS`).
 ];
 
+/**
+ * How far round a hero subject the field is cleared, tiles. 14 left the sandbox's own `mortar_team` standing 17 tiles
+ * off on Tel Marum, inside its range: at the pinned tick its bombs landed in the C1, C3 and C4 limestone frames, and
+ * C1's and C4's target died to them (howitzer kill at tick 440, against 489 by the subject's own gun alone).
+ * `blast-hero-subjects.test.ts` stages the real sandbox and fails if anyone but the subject's shooters fires.
+ */
+export const HERO_CLEAR_TILES = 20;
+
 // ---------------------------------------------------------------------------
 // The hero-moment "before" subjects (docs/art/hero-moments.md, "Capture requests", C1, C3 and C4; C2 is
 // `aa-tracer-capture.ts --burst`). NONE is in `BLAST_SUBJECTS`: the default run never boots one, and they are
@@ -984,7 +992,7 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
         standoffTiles: 6.5,
         baitId: 'digger_crew',
         followImpact: true,
-        clearTiles: 14,
+        clearTiles: HERO_CLEAR_TILES,
         ladderZoom: z,
         isolate: true,
         toggles: false,
@@ -1013,7 +1021,7 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
       x: 22,
       y: 30,
       standoffTiles: 3,
-      clearTiles: 14,
+      clearTiles: HERO_CLEAR_TILES,
       isolate: true,
       handTick: true,
       simClock: true,
@@ -1046,7 +1054,7 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
       y: 30,
       spotter: { typeId: 'recon_zikit', at: [0, 11] },
       standoffTiles: 6.5,
-      clearTiles: 14,
+      clearTiles: HERO_CLEAR_TILES,
       flags: ['ragdoll'],
       ladderZoom: z,
       isolate: true,
@@ -1073,7 +1081,7 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
       y: 30,
       spotter: { typeId: 'recon_zikit', at: [0, 11] },
       standoffTiles: 2,
-      clearTiles: 14,
+      clearTiles: HERO_CLEAR_TILES,
       flags: ['ragdoll'],
       ladderZoom: z,
       isolate: true,
