@@ -348,13 +348,13 @@
     "officer_infantry": {
       "file": "officer_infantry.png",
       "extent": [
-        112,
+        118,
         174
       ],
       "lead": {
         "file": "lead/officer_infantry.png",
         "extent": [
-          59,
+          68,
           174
         ]
       }

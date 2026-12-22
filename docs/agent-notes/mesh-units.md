@@ -1393,7 +1393,13 @@ Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (s
   it ran through her own thigh and shin. She holds it near its tail and `carry` keeps it steady
   (`bone` names an item on a bone of its own). `pinnedLays` is in team coordinates: move her and it
   moves too.
-- **Maya and Dalia kneel beside the firers** (`kneels: true`, no weapon): Maya carries nothing,
+- **Maya's rifle is slung, and rides her spine** (`_slung_rifle`, the lead's yes of 22 Dec): the `at_team` spotter's carbine,
+  butt at her right shoulder, muzzle 30 degrees below level. The pose was searched, not eyeballed: every other part of her in
+  all eight living clips was put in her spine's frame, so a rifle clear there needs no swing of its own (52 mm to her arms, 4 to a thigh when pinned;
+  at 60 degrees her forearms go through it in `move` and `pinned`). The strap ends on the vest beside her left arm, because
+  there is no room under it. A role is ONE material in the game, so `sig`'s bare kit rifle takes the carbine's median colour:
+  left bare, `weapon` had two primitives and `mesh-unit.ts` refused the team, which only the ragdoll settle test caught.
+- **Maya and Dalia kneel beside the firers** (`kneels: true`, no weapon in the hands): Maya's stay empty,
   Dalia keeps the probe. An officer standing upright beside a kneeling rifleman read badly.
 - **Sagi is a D6 walker, and no figure of the motion pass.** He kneels behind the designator in
   `idle`, `fire`, the kneel clips and `pinned`, and `sagiw` stands in `move` and `moveFire` with

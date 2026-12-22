@@ -64,7 +64,7 @@ material, as the mesh contract and `import_meshy_kdf_team.py`'s own join check r
 
 | item | number |
 |---|---|
-| figures | `maya` standing at (0.16, −0.42), 1.68 m, no rifle (map case in her hands is the bake's); `sig` (at_team remesh) standing at (−0.24, 0.49), 1.78 m, kit rifle in both hands, whip antenna 0.85 m rising from the rucksack top |
+| figures | `maya` standing at (0.16, −0.42), 1.68 m, the KDF carbine slung across her chest (GH-2841, 22 Dec; `art/parts/kdf_carbine`, 0 credits), hands empty; `sig` (at_team remesh) standing at (−0.24, 0.49), 1.78 m, kit rifle in both hands, whip antenna 0.85 m rising from the rucksack top |
 | headgear | soft olive patrol cap (the one deviation from the KDF faction line's helmet clause, for the headgear tell the brief asks for) |
 | nearest neighbours | `yahalom_engineer` (two standing, horizontal mast), `meshy_soldier` (three standing), `officer_engineer` (below). Levers: side-by-side pair, the whip's height doubling the frame, the map case |
 | IoU | measured by `pnpm validate:meshes`; anchors are free to move if it reads ≥ 0.88 |

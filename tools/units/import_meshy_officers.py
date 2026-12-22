@@ -66,6 +66,10 @@ as `rifle` figures, and the hold moves the rifle onto a bone of its own with
 both hands on it, shoulders it in `fire` and `moveFire`, and kneels the team to
 fire. A file straight out of this importer still shows the one-hand carry.
 
+**Maya's rifle is slung (GH-2841, the lead's yes of 22 Dec).** `_slung_rifle` lays the KDF carbine
+(`art/parts/kdf_carbine`, 0 credits) across her chest with a strap, on her spine; its bake is the
+atlas's third square, and her signaller's bare rifle takes its colour (one material a role).
+
 **Sleeve patches are scrubbed from the bake.** All three prompts said "no
 insignia, flags, patches" and Meshy painted a small badge on a sleeve of
 each figure anyway. Every texel under the figure's own arm faces (the hung
@@ -137,6 +141,16 @@ PROBE_LEN, PROBE_PITCH_DEG, PROBE_YAW_DEG, PROBE_R = 1.30, -35.0, 10.0, 0.022
 # Yaw: she holds it in her LEFT hand (`_R` is the +Y arm), so it points a little to her left. At -35 it ran across her
 # and through her own thigh and shin at every step and in the kneel. Grip: of its length, from the tail.
 PROBE_GRIP = 0.10
+# Maya's rifle (GH-2841, the lead's yes of 22 Dec): the KDF carbine at_team's spotter wears, lying flat across her chest,
+# butt at her right shoulder. Chosen by measuring every other part of her in all eight living clips, in her spine's own
+# frame. Read off the built file it stays 52 mm off her arms and 95 off her head, and 4 off a thigh in the pinned huddle (113
+# or more elsewhere), so it rides the spine with no swing of its own. Steeper (45 deg) leaves her arms 2 cm; higher puts the stock beside her face.
+SLING_SLOPE_DEG, SLING_LEAN = 30.0, 0.4   # muzzle below level; and how far forward of the stock, over her pouches
+SLING_Z = 1.25                       # the carbine's own origin, m up: the stock at her shoulder, not her cheek
+SLING_GAP = 0.012                    # off her chest
+SLING_REAR, SLING_FRONT = -0.36, 0.12   # where the strap leaves the rifle, m along it from its origin
+SLING_WIDTH, SLING_THICK = 0.032, 0.005
+SLING_RIBS = 0.10                    # where it meets her left ribs, m from her centre line
 SCRUB_CHROMA, SCRUB_LUM = 0.10, 0.30
 # The A-pose sources (maya, dalia, the demo_squad man) carry cloth at the shoulder further off the arm's axis than
 # `kdf.R_ARM_F` reaches, and what stays on the torso stands out beside the hung arm as a shard. A wider cut takes it and
@@ -158,7 +172,7 @@ def _spec(prefix, src, x, y, posture="standing", animates=True, weapon=None, arm
 #: Anchors from the numbers table (`docs/art/meshy-prompts-officers.md`).
 TEAMS = {
     "officer_infantry": [
-        _spec("maya", "officer_infantry", 0.16, -0.42, scrub=True),
+        _spec("maya", "officer_infantry", 0.16, -0.42, scrub=True, sling=True),
         _spec("sig", "at_team", -0.24, 0.49, weapon="rifle", whip=0.85, scrub=True, measured_elbow=True),
     ],
     "officer_fires": [
@@ -619,6 +633,107 @@ def _probe(spec, info):
     return [tube], {tube: name}, bone
 
 
+def _slung_rifle(spec, info):
+    """The carbine across her chest and its strap, all on her spine. Returns (parts, forced, the carbine's material)."""
+    from mathutils.bvhtree import BVHTree
+    prefix, x, y = spec["prefix"], spec["x"], spec["y"]
+    ob, bake = kdf._carbine_part()
+    ob.name = ob.data.name = f"{prefix}_carbine"
+    mat = ob.data.materials[0]
+    next(n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE").image = bake   # the part file's own is black
+    a = math.radians(SLING_SLOPE_DEG)
+    X = Vector((SLING_LEAN, math.cos(a), -math.sin(a))).normalized()   # butt to muzzle: her right (-y) to her left, down and forward
+    Z = Vector((1.0, 0.0, 0.0)).cross(X).normalized()                  # its top edge up, so it lies on its side
+    R = Matrix((X, Z.cross(X), Z)).transposed()
+    kdf._transform(ob, Matrix.Translation((x, y, SLING_Z)) @ R.to_4x4())
+    verts, polys = [], []
+    for n in ("torso", "hips"):
+        base = len(verts)
+        verts += [tuple(v.co) for v in info["parts"][n].data.vertices]
+        polys += [tuple(base + i for i in p.vertices) for p in info["parts"][n].data.polygons]
+    bvh = BVHTree.FromPolygons(verts, polys)
+
+    def skin(py, pz, side):
+        """Her surface at (py, pz), seen from in front (+1) or behind (-1)."""
+        return bvh.ray_cast(Vector((x + 2.0 * side, py, pz)), Vector((-side, 0.0, 0.0)))[0]
+    need = [h.x + SLING_GAP - v.co.x for v in ob.data.vertices if (h := skin(v.co.y, v.co.z, 1.0)) is not None]
+    if not need:
+        raise SystemExit(f"{prefix}: no chest behind the carbine")
+    kdf._transform(ob, Matrix.Translation((max(need), 0.0, 0.0)))
+    at = Vector((x + max(need), y, SLING_Z))
+
+    # The strap: from the butt over her right shoulder and down her back to the left ribs, and from the ribs forward to the
+    # handguard. Under the arm itself there is no room between arm and vest, so each length ends on the vest beside it.
+    crest = max((v for v in info["parts"]["torso"].data.vertices if -0.19 < v.co.y - y < -0.14), key=lambda v: v.co.z).co
+    path = [at + X * SLING_REAR]
+    for t in (0.35, 0.7):
+        py, pz = path[0].y + (crest.y - path[0].y) * t, path[0].z + (crest.z - path[0].z) * t
+        h = skin(py, pz, 1.0)
+        path.append(Vector((max(h.x if h else -9.0, path[0].x + (crest.x - path[0].x) * t) + SLING_THICK, py, pz)))
+    path.append(Vector((crest.x, crest.y, crest.z + SLING_THICK)))
+    low = Vector((0.0, y + SLING_RIBS, SLING_Z - 0.10))
+    # Down her back: each point stands off the proudest of the vest from one point to the next, so no stretch sinks in.
+    steps = 12
+    back = []
+    for i in range(1, 4 * steps):
+        py, pz = crest.y + (low.y - crest.y) * i / (4 * steps), crest.z + (low.z - crest.z) * i / (4 * steps)
+        hits = [h.x for d in (-0.6, 0.0, 0.6) if (h := skin(py, pz + d * SLING_WIDTH, -1.0)) is not None]
+        back.append((py, pz, min(hits) if hits else None))
+    for i in range(3, len(back), 4):
+        near = [b[2] for b in back[max(0, i - 4):i + 5] if b[2] is not None]
+        if near:
+            path.append(Vector((min(near) - SLING_THICK, back[i][0], back[i][1])))
+    h = skin(y + SLING_RIBS, low.z, 1.0)
+    if h is None or len(path) < 8:
+        raise SystemExit(f"{prefix}: no vest under the strap ({h}, {len(path)} points)")
+    front = [Vector((h.x + SLING_THICK, y + SLING_RIBS, low.z)), at + X * SLING_FRONT]
+    vs, fs = [], []
+    for run_of in (path, front):
+        first = len(vs)
+        for i, p in enumerate(run_of):
+            run = (run_of[min(i + 1, len(run_of) - 1)] - run_of[max(i - 1, 0)]).normalized()
+            out = Vector((p.x - x, p.y - y, 0.25 if run_of is path and i in (2, 3, 4) else 0.0))
+            out = (out - run * out.dot(run)).normalized()
+            w = run.cross(out)
+            vs += [tuple(p + w * (sw * SLING_WIDTH / 2) + out * (so * SLING_THICK / 2)) for sw, so in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            if i:
+                b = first + 4 * (i - 1)
+                fs += [(b + k, b + (k + 1) % 4, b + 4 + (k + 1) % 4, b + 4 + k) for k in range(4)]
+        fs += [tuple(first + k for k in (3, 2, 1, 0)), tuple(len(vs) - 4 + k for k in range(4))]
+    me = bpy.data.meshes.new(f"{prefix}_sling")
+    me.from_pydata(vs, [], fs)
+    strap = bpy.data.objects.new(f"{prefix}_sling", me)
+    bpy.context.scene.collection.objects.link(strap)
+    strap["rl_role"] = "weapon"
+    skin_mat = info["parts"]["torso"].data.materials[0]
+    uv, rgb, _ = kdf._dark_uv(info["parts"]["torso"], skin_mat, x)   # her carrier's own black
+    for loop in me.uv_layers.new(name=info["parts"]["torso"].data.uv_layers.active.name).data:
+        loop.uv = uv
+    me.materials.append(skin_mat)
+    c = kdf._coords(ob)
+    log(f"{prefix}: carbine slung, {max(need):+.3f} forward to clear her by {SLING_GAP}; x {c[:, 0].min():+.2f}..{c[:, 0].max():+.2f} "
+        f"y {c[:, 1].min():+.2f}..{c[:, 1].max():+.2f} z {c[:, 2].min():.2f}..{c[:, 2].max():.2f}; strap of {len(path)} + {len(front)} points, rgb {rgb}")
+    return [ob, strap], {o: f"{prefix}_spine" for o in (ob, strap)}, mat
+
+
+def _paint_from(carbine, mat, parts):
+    """Give every bare weapon part the carbine's own gunmetal, one texel of its bake. A role is one material in the game:
+    a mate's kit rifle left bare beside a textured one is a `weapon` mesh of two, which it refuses to draw."""
+    img = next(n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE").image
+    w, h = img.size
+    px = _pixels(img)
+    _, uvs = kdf._face_uv_table(carbine)
+    lum = [float(px[min(h - 1, int(v * h)), min(w - 1, int(u * w)), :3] @ np.array([0.2126, 0.7152, 0.0722])) for u, v in uvs]
+    uv = uvs[int(np.argsort(lum)[len(lum) // 2])]
+    bare = [ob for ob in parts if ob.get("rl_role") == "weapon" and not [m for m in ob.data.materials if m is not None]]
+    for ob in bare:
+        for loop in ob.data.uv_layers.new(name=carbine.data.uv_layers.active.name).data:
+            loop.uv = (float(uv[0]), float(uv[1]))
+        ob.data.materials.clear()
+        ob.data.materials.append(mat)
+    log(f"{len(bare)} bare weapon part(s) take the carbine's median colour, luminance {sorted(lum)[len(lum) // 2]:.3f}")
+
+
 def _satchel(spec, info):
     prefix, x, y = spec["prefix"], spec["x"], spec["y"]
     box = kit.box(f"{prefix}_satchel", (0.34, 0.14, 0.24), (x + 0.02, y - 0.30, 0.98), "charge")
@@ -757,7 +872,7 @@ def build_team(team_id):
     for src in srcs:
         bpy.data.objects.remove(src, do_unlink=True)
 
-    has_prop = False
+    has_prop, slung = False, None
     for spec in figures:
         info = infos[spec["prefix"]]
         if spec.get("whip"):
@@ -779,11 +894,20 @@ def build_team(team_id):
             parts += p
             forced.update(f)
             bones.append(bone)
+        if spec.get("sling"):
+            p, f, mat = _slung_rifle(spec, info)
+            parts += p
+            slung = (p[0], mat)
+            forced.update(f)
+            mats.append(mat)
+            scrubs.append(None)
         if spec.get("satchel"):
             p, f = _satchel(spec, info)
             parts += p
             forced.update(f)
 
+    if slung is not None:
+        _paint_from(*slung, parts)
     build_atlas(team_id, mats, scrubs, parts)
 
     if os.environ.get("KDF_DEBUG"):

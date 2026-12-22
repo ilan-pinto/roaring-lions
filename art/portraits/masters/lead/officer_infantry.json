@@ -2,7 +2,7 @@
   "unit": "officer_infantry",
   "variant": "lead",
   "source": "assets/meshes/officer_infantry.glb",
-  "source_sha256": "a1771da27b8275babeda6d081bcca89a01cab0a5eee362a78d98ea6c3e4f361c",
+  "source_sha256": "13ac17721207f519663cb8a9c17bd403be28b8abb80ebe8e008f154a8059f71a",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,14 +11,14 @@
     0.88
   ],
   "ndc_box": [
-    0.3593,
-    0.6407,
+    0.3359,
+    0.6641,
     0.06,
     0.94
   ],
   "materials": {
-    "baked": 3,
-    "flat": 2
+    "baked": 4,
+    "flat": 1
   },
   "lead_figure": "maya"
 }

@@ -292,7 +292,7 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   moto_rpg: { figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 3.4 },
   // GH-2841: the three held officer teams (`import_meshy_officers.py`). S8 (the lead's infantry rules): each team's
   // rifleman (sig, rto, sap) holds the kit rifle in both hands on a bone of its own (the hold), and the team halts and
-  // kneels to fire: `fire` is the finished kneel (`fireKneels`), `moveFire` the standing aim on the walk. Maya (unarmed)
+  // kneels to fire: `fire` is the finished kneel (`fireKneels`), `moveFire` the standing aim on the walk. Maya (rifle slung)
   // and Dalia kneel beside them; Dalia rests the probe's tip on the ground (`kneelRests`). Sagi kneels at his tripod by
   // the importer's own seat in every standing clip and walks on his D6 walker, so he is no figure of the pass. No wedge
   // (their slots are the importer's), and one player a team (`squad: false`: officer_fires shares a `prop`).

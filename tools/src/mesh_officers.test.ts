@@ -542,6 +542,34 @@ describe("officer_engineer: Dalia's probe", () => {
   }, 60_000);
 });
 
+/** How near Maya's rifle may come to an arm, m: it is measured at 52 mm when built. */
+const SLUNG_CLEAR_MIN_M = 0.03;
+const CARBINE_TRIS = 380;
+
+describe("officer_infantry: Maya's slung rifle", () => {
+  const file = load('officer_infantry');
+  const ARM = /^maya_(upperarm|forearm)_/;
+  it.each(LIVING)('%s: it touches nothing of hers, and its strap no more than her hair', (clip) => {
+    let near = Infinity;
+    for (let s = 0; s <= 40; s += 2.5) {
+      const at = new Map(file.posedAt(clip, s, (v) => v.figure === 'maya').map((q) => [q.v, q.p as unknown as Pt]));
+      const faces = (keep: (v: { joint: string; role: string }) => boolean): Face[] =>
+        file.tris.filter((t) => t.v[0].figure === 'maya' && keep(t.v[0])).map((t) => t.v.map((v) => at.get(v)!) as unknown as Face);
+      const slung = faces((v) => v.role === 'weapon');
+      const body = (but: string): Face[] => faces((v) => v.role !== 'weapon' && v.joint !== 'maya_spine' && v.joint !== but);
+      // The carbine is the first 380 triangles, the strap the rest: were they ever swapped, the strap's would fail here.
+      const [rifle, strap] = [slung.slice(0, CARBINE_TRIS), slung.slice(CARBINE_TRIS)];
+      expect([rifle.length, strap.length > 100, body('').length > 1000], 'the rifle, its strap and the body').toEqual([CARBINE_TRIS, true, true]);
+      expect(crossings(rifle, body('')), `${clip} at ${s}/40: triangles of her rifle through her`).toBe(0);
+      // Her hair hangs over her shoulders on the neck's bone, and the strap passes under it.
+      expect(crossings(strap, body('maya_neck')), `${clip} at ${s}/40: triangles of the strap through her`).toBe(0);
+      const arms = faces((v) => ARM.test(v.joint)).flat();
+      for (const p of rifle.flat()) for (const q of arms) near = Math.min(near, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+    }
+    expect(near, `${clip}: her rifle to her nearest arm, m`).toBeGreaterThan(SLUNG_CLEAR_MIN_M);
+  }, 60_000);
+});
+
 describe.each([
   ['officer_infantry', 'maya', ['L', 'R']],
   ['officer_engineer', 'dalia', ['L']],
