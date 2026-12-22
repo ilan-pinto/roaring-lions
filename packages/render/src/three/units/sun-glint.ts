@@ -26,6 +26,8 @@
  * 0.4 before bloom and a glint of about 4 would still bloom through the shroud. `stripSunGlint` (called by `pushMeshWreck`, the one
  * entry every settled corpse and ragdoll passes) swaps each glint material for a memoised twin that runs the SAME hook chain (so a
  * rain rim, a mark, a wounded floor all stay) with its glint gain bound to a constant 0. Living units are drawn only where visible.
+ * GH-2869: a killed figure is stripped at the KILL (`beginMeshDeath`), not first at the settle: a falling weapon swings through every
+ * angle, and one lined up with the sun bloomed mid-fall. A death-fade clone cut from a stripped twin stays dead (`carrySunGlint`).
  *
  * **The sun.** The unit programs light with the sun as their only `DirectionalLight` (`lighting.ts`; the muzzle-flash lights are point
  * lights), so the term is restricted to the directional loop and, in the shader, to the light whose direction IS
@@ -44,9 +46,20 @@
  * separate hook in `terrain/mesh.ts` and is not built here. The WebGPU twin of G is not built either: the segment is declared in
  * `UNIT_HOOK_SEGMENTS` with no node term, so the node census names it (`rl-unit: rl-sun-glint`) rather than hiding it.
  *
+ * **The barrel tier (GH-2158, decided 8 Dec 2026: option B with D, on vehicle `gunmetal` only).** A straight tube lined up with the
+ * fixed half-vector glints along its whole length, so the D5 "small bloomed point" became a full-length white rod at zoom 3 that read
+ * as a tracer. A vehicle's `gunmetal` clone (`surfaceMaterialFor(..., { vehicle: true })`) is cut as the `barrel` tier: its own pair
+ * of shared uniforms, a 6-degree cone (`SUN_GLINT_BARREL_CONE_DEG`) at `HDR_GAINS.sunGlintBarrel` 0.45, so a lined-up barrel draws a
+ * thin line, like the hard-sun photograph in the issue, instead of a rod. Measured (Metal, z3, facing 0.375): the Lavi's pre-bloom
+ * peak 4.56 -> 1.49, a one-pixel line along the tube top at 1.07-1.32; the Eitan 3.92 -> 0.98. `glass` and every
+ * infantry weapon stay the `point` tier (10 degrees, gain 2). The tier rides `userData` (`SUN_GLINT_TIER_KEY`), which
+ * `Material.clone()` copies, so `carrySunGlint` re-binds a scar, running-gear or death-fade clone to the SAME tier. The GLSL is one
+ * string for both tiers (only the uniform objects differ), so the tier adds no program key and no program.
+ *
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as THREE from 'three';
+import { isTwin, type HasUserData } from '../twin-identity';
 import { HDR_GAINS } from './hdr-gains';
 import type { SurfaceClass } from './unit-surface';
 
@@ -63,10 +76,19 @@ export function surfaceGlints(cls: SurfaceClass): boolean {
   return SUN_GLINT_CLASSES.has(cls);
 }
 
+/** The two glint tiers: `point` (glass and infantry weapons, D5) and `barrel` (a vehicle's gunmetal, GH-2158). */
+export type SunGlintTier = 'point' | 'barrel';
+/** The `userData` key naming a glint material's tier; absent means `point`. */
+export const SUN_GLINT_TIER_KEY = 'rlSunGlintTier';
+
 /** The cone's half-angle, degrees (ruling D5: "about 10 degrees"). The lobe is 1 inside `SUN_GLINT_INNER` of it and 0 beyond. */
 export const SUN_GLINT_CONE_DEG = 10;
 /** `cos(SUN_GLINT_CONE_DEG)`: the n.h at which the lobe starts to rise. */
 export const SUN_GLINT_COS = Math.cos((SUN_GLINT_CONE_DEG * Math.PI) / 180);
+/** GH-2158: the barrel tier's half-angle, degrees (option B). */
+export const SUN_GLINT_BARREL_CONE_DEG = 6;
+/** `cos(SUN_GLINT_BARREL_CONE_DEG)`. */
+export const SUN_GLINT_BARREL_COS = Math.cos((SUN_GLINT_BARREL_CONE_DEG * Math.PI) / 180);
 /** The smoothstep's upper edge is `mix(cosCone, 1, SUN_GLINT_INNER)`. */
 export const SUN_GLINT_INNER = 0.6;
 
@@ -86,8 +108,8 @@ export function sunGlintLobe(nDotH: number, nDotL: number, cosCone = SUN_GLINT_C
 }
 
 /** The lobe added to `directSpecular` at one fragment, as a multiple of the sun's (shadowed) colour. */
-export function sunGlintAdd(nDotH: number, nDotL: number, gain: number): number {
-  return gain * sunGlintLobe(nDotH, nDotL);
+export function sunGlintAdd(nDotH: number, nDotL: number, gain: number, cosCone = SUN_GLINT_COS): number {
+  return gain * sunGlintLobe(nDotH, nDotL, cosCone);
 }
 
 /** The declarations and the wrapper, spliced after `#include <lights_physical_pars_fragment>`. */
@@ -110,6 +132,9 @@ void RE_Direct_Glint( const in IncidentLight directLight, const in vec3 geometry
 `;
 
 const ANCHOR = '#include <lights_physical_pars_fragment>';
+/** The lobe's gain term in `SUN_GLINT_GLSL`, and what a merged team's patch makes of it (`vRlGlint`: 1 on a glint part, 0 on cloth). */
+export const GLINT_LOBE_TERM = '( uGlintGain * rlGlintLobe';
+export const GLINT_LOBE_TERM_MASKED = '( uGlintGain * vRlGlint * rlGlintLobe';
 
 function replaceOnce(src: string, find: string, by: string): string {
   const at = src.indexOf(find);
@@ -119,7 +144,12 @@ function replaceOnce(src: string, find: string, by: string): string {
 
 /** The glint patch of a meshphysical fragment shader. */
 export function patchSunGlint(fragmentShader: string): string {
-  return replaceOnce(fragmentShader, ANCHOR, `${ANCHOR}\n${SUN_GLINT_GLSL}`);
+  // GH-2066: a merged team's one material (`role-merge.ts`) declares `vRlGlint`, a per-vertex 0/1 mask of the parts that glint
+  // (the weapon and metal, never the cloth), and the lobe is scaled by it. A shader without it is exactly today's.
+  // `replaceOnce` THROWS when the lobe's term is not where this expects it: a silent no-op here would draw every merged part's glint
+  // at full gain (the cloth too), which no compile error and no draw-call count would show.
+  const glsl = fragmentShader.includes('vRlGlint') ? replaceOnce(SUN_GLINT_GLSL, GLINT_LOBE_TERM, GLINT_LOBE_TERM_MASKED) : SUN_GLINT_GLSL;
+  return replaceOnce(fragmentShader, ANCHOR, `${ANCHOR}\n${glsl}`);
 }
 
 export interface SunGlintUniforms {
@@ -128,22 +158,37 @@ export interface SunGlintUniforms {
 }
 
 let passOn = true;
-const shared: SunGlintUniforms = { gain: { value: HDR_GAINS.sunGlint }, cos: { value: SUN_GLINT_COS } };
+/** Each tier's gain and cone: the numbers the per-frame write puts in its uniforms while the layer shows. */
+const TIER_NUMBERS: Readonly<Record<SunGlintTier, { gain: () => number; cos: number }>> = {
+  point: { gain: () => HDR_GAINS.sunGlint, cos: SUN_GLINT_COS },
+  barrel: { gain: () => HDR_GAINS.sunGlintBarrel, cos: SUN_GLINT_BARREL_COS },
+};
+const shared: Readonly<Record<SunGlintTier, SunGlintUniforms>> = {
+  point: { gain: { value: HDR_GAINS.sunGlint }, cos: { value: SUN_GLINT_COS } },
+  barrel: { gain: { value: HDR_GAINS.sunGlintBarrel }, cos: { value: SUN_GLINT_BARREL_COS } },
+};
 
-/** The one set of uniform objects every glint program is handed. */
-export function sunGlintUniforms(): SunGlintUniforms {
-  return shared;
+/** The one set of uniform objects every glint program of `tier` is handed. */
+export function sunGlintUniforms(tier: SunGlintTier = 'point'): SunGlintUniforms {
+  return shared[tier];
 }
 
-/** What the shaders read now: the gain is 0 while the `glint` layer is hidden. (The seam water glitter reads in slice 2.) */
-export function sunGlintGainNow(): number {
-  return passOn ? HDR_GAINS.sunGlint : 0;
+/** What a `tier` shader reads now: the gain is 0 while the `glint` layer is hidden. (The seam water glitter reads `point` in slice 2.) */
+export function sunGlintGainNow(tier: SunGlintTier = 'point'): number {
+  return passOn ? TIER_NUMBERS[tier].gain() : 0;
 }
 
-/** The per-frame write. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
+/** The per-frame write, both tiers. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
 export function stepSunGlint(): void {
-  shared.gain.value = sunGlintGainNow();
-  shared.cos.value = SUN_GLINT_COS;
+  for (const tier of ['point', 'barrel'] as const) {
+    shared[tier].gain.value = sunGlintGainNow(tier);
+    shared[tier].cos.value = TIER_NUMBERS[tier].cos;
+  }
+}
+
+/** The tier a glint material was made as (read from `userData`, which a clone copies). */
+export function sunGlintTierOf(mat: THREE.Material): SunGlintTier {
+  return (mat.userData as Record<string, unknown>)[SUN_GLINT_TIER_KEY] === 'barrel' ? 'barrel' : 'point';
 }
 
 /** The `glint` debug layer: the lobe on (true) or off (false). Idempotent both ways. */
@@ -166,9 +211,10 @@ function install(mat: THREE.MeshStandardMaterial, addKey: boolean): void {
     const baseKey = mat.customProgramCacheKey();
     mat.customProgramCacheKey = () => `${baseKey}|${SUN_GLINT_PROGRAM_KEY}`;
   }
+  const tier = sunGlintTierOf(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prior.call(mat, shader, renderer);
-    const u = sunGlintUniforms();
+    const u = sunGlintUniforms(tier);
     shader.uniforms.uGlintGain = u.gain;
     shader.uniforms.uGlintCos = u.cos;
     shader.fragmentShader = patchSunGlint(shader.fragmentShader);
@@ -179,11 +225,13 @@ function install(mat: THREE.MeshStandardMaterial, addKey: boolean): void {
 }
 
 /**
- * Makes `mat` a glint material: its fragment shader gains the lobe, its program its own cache key, and the compile hook it
- * already has (if any) still runs first. Idempotent. `mat` must be a standard / physical material.
+ * Makes `mat` a glint material of `tier`: its fragment shader gains the lobe, its program its own cache key, and the compile hook it
+ * already has (if any) still runs first. Idempotent (a second call, whatever its tier, changes nothing). `mat` must be a standard /
+ * physical material.
  */
-export function applySunGlint(mat: THREE.MeshStandardMaterial): void {
+export function applySunGlint(mat: THREE.MeshStandardMaterial, tier: SunGlintTier = 'point'): void {
   if (hooked.has(mat)) return;
+  if (tier === 'barrel') mat.userData = { ...mat.userData, [SUN_GLINT_TIER_KEY]: 'barrel' };
   install(mat, !mat.customProgramCacheKey().includes(SUN_GLINT_PROGRAM_KEY));
 }
 
@@ -203,6 +251,10 @@ export function carrySunGlint(clone: THREE.Material, source: THREE.Material): vo
   const std = clone as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial) return;
   install(std, !std.customProgramCacheKey().includes(SUN_GLINT_PROGRAM_KEY));
+  // GH-2869: a clone cut from a corpse's twin (a death fade of a figure stripped at the kill) stays a corpse: its gain is the
+  // constant 0, not the live pair the install just bound. Note `carryTeamMark` finds its source by identity, so a fade cut from
+  // a twin would lose a team mark; harmless today, since only vehicles carry a mark and no vehicle reaches `beginMeshDeath`.
+  if (deadTwins.has(source)) bindDead(std);
 }
 
 /** The constant-zero gain a corpse's twin is bound to. */
@@ -210,20 +262,35 @@ const deadGain: { value: number } = { value: 0 };
 const twinOf = new WeakMap<THREE.Material, THREE.Material>();
 const deadTwins = new WeakSet<THREE.Material>();
 
+/** Chains `mat`'s compile hook so its glint gain is the constant 0, and marks it a corpse material. */
+function bindDead(mat: THREE.Material): void {
+  const prior = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prior.call(mat, shader, renderer);
+    shader.uniforms.uGlintGain = deadGain;
+  };
+  deadTwins.add(mat);
+}
+
+/** True for a material that draws with the glint gain held at 0: a corpse's twin, or a clone `carrySunGlint` cut from one. */
+export function isDeadSunGlintMaterial(mat: THREE.Material): boolean {
+  return deadTwins.has(mat);
+}
+
 /** The material a corpse draws with: `mat`'s twin, whose glint gain is a constant 0 (everything else `mat` does it still does). */
 export function deadSunGlintMaterial(mat: THREE.Material): THREE.Material {
+  // GH-2869: a node twin copies its legacy `userData` (so it reads as a glint material) but has no glint term to strip
+  // (`UNIT_SEGMENTS_WITHOUT_NODE_TERM`), and a clone of it would drop the hidden legacy record a later death fade reads.
+  if (isTwin(mat as HasUserData)) return mat;
   if (!isSunGlintMaterial(mat) || deadTwins.has(mat)) return mat;
   const hit = twinOf.get(mat);
   if (hit) return hit;
   const src = mat as THREE.MeshStandardMaterial;
   const twin = src.clone();
   twin.customProgramCacheKey = src.customProgramCacheKey.bind(src);
-  twin.onBeforeCompile = (shader, renderer) => {
-    src.onBeforeCompile(shader, renderer);
-    shader.uniforms.uGlintGain = deadGain;
-  };
+  twin.onBeforeCompile = (shader, renderer) => src.onBeforeCompile(shader, renderer);
+  bindDead(twin);
   hooked.add(twin);
-  deadTwins.add(twin);
   twinOf.set(mat, twin);
   mat.addEventListener('dispose', () => {
     twinOf.delete(mat);

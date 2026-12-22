@@ -33,11 +33,12 @@ more than shape, read the linked source itself.
 
 ---
 
-## 0. The opening (already transposed; not re-studied)
+## 0. The opening (no real reference)
 
-**P0. The surprise attack, 7 October 2023.** This is the structural reference for First
-Light (`storyline.md` §0.2, D12). Its transposition is settled canon, so it is not re-opened
-here. Everything below follows from it.
+**P0. Retired.** First Light follows no real event. Since ruling 6 (GH-2076, 2026-12-08) the
+opening is the fiction's own: the night the Beit Sahwan road was cut (`storyline.md` §0.2,
+D12). This file holds no beat for it. The phases below are read for their shape only, and
+the separate audit of the later arc (ruling 6, point 7) covers them.
 
 ---
 

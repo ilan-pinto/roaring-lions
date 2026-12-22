@@ -252,3 +252,42 @@ describe('the type count (N8)', () => {
     expect(run(many(256))).toEqual(['256 formations; at most 255 (the sim keeps a group\'s type in one byte)']);
   });
 });
+
+// GH-2621: the schema carries compileFormation's upper bounds, so validate:data refuses a file the sim would throw on at compile.
+// The bounds are literals here, read off compileFormation's int(...) calls by hand, never imported from the sim.
+describe('the schema maxima match compileFormation (GH-2621)', () => {
+  const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
+  const ajv = new (Ajv2020 as unknown as new (o: object) => { compile: (s: object) => (d: unknown) => boolean })({ allErrors: true, strict: false });
+  const schema = ajv.compile(JSON.parse(readFileSync(join(ROOT, 'data', 'schemas', 'formation.schema.json'), 'utf8')) as object);
+  /** The shipped Column, deep-copied, with `mutate` applied: elements[1] is a `files` shape, elements[6] a `rank` shape. */
+  const column = (mutate: (d: Doc) => void): Doc => variant('column', mutate)[0].doc;
+  const shape = (d: Doc, i: number): Record<string, unknown> => d.elements[i].shape as Record<string, unknown>;
+  const CASES: [string, number, (d: Doc, v: number) => void][] = [
+    ['min_members', 255, (d, v) => (d.min_members = v)],
+    ['elements[].gap', 64, (d, v) => (d.elements[1].gap = v)],
+    ['elements[].standoff', 64, (d, v) => (d.elements[1].standoff = v)],
+    ['shape.file_gap', 16, (d, v) => (shape(d, 1).file_gap = v)],
+    ['shape.depth', 16, (d, v) => (shape(d, 1).depth = v)],
+    ['shape.stagger', 16, (d, v) => (shape(d, 1).stagger = v)],
+    ['shape.spacing', 16, (d, v) => (shape(d, 6).spacing = v)],
+    ['shape.rank_depth', 16, (d, v) => (shape(d, 6).rank_depth = v)],
+  ];
+  it('the eight cases reach the fields they name (a files shape at 1, a rank shape at 6)', () => {
+    const d = column(() => undefined);
+    expect([shape(d, 1).kind, shape(d, 6).kind]).toEqual(['files', 'rank']);
+  });
+  for (const [field, max, set] of CASES) {
+    it(`${field}: ${max} passes and ${max + 1} is refused`, () => {
+      expect(schema(column((d) => set(d, max))), `${field} ${max}`).toBe(true);
+      expect(schema(column((d) => set(d, max + 1))), `${field} ${max + 1}`).toBe(false);
+    });
+  }
+  it('every shipped formation and layout still passes the schema', () => {
+    const dirs = ['formations', 'layouts'];
+    const files = dirs.flatMap((dir) =>
+      readdirSync(join(ROOT, 'data', dir)).filter((f) => f.endsWith('.json')).map((f) => `data/${dir}/${f}`),
+    );
+    expect(files.length).toBeGreaterThan(3);
+    for (const f of files) expect(schema(JSON.parse(readFileSync(join(ROOT, f), 'utf8'))), f).toBe(true);
+  });
+});

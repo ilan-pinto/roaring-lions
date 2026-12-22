@@ -94,12 +94,19 @@ export interface SelectionFacts {
   underway: number;
   /** How many carry smoke. */
   smokers: number;
-  /** How many are transports. */
+  /** How many are transports (any seats at all: Unload's question). */
   carriers: number;
   /** Seats across those transports. */
   slots: number;
   /** Passengers currently in them. */
   aboard: number;
+  /** GH-2201: how many of those transports a rider can be loaded into (`isMountCarrier`: not one that
+   *  carries only the wounded, the medevac or the ambulance). Load's question, as the `g` key asks it. */
+  mountCarriers: number;
+  /** Seats across those mount carriers. */
+  mountSlots: number;
+  /** Passengers currently in them. */
+  mountAboard: number;
   /** How many selected units could board a transport. */
   riders: number;
 }
@@ -166,10 +173,11 @@ export function orderRow(facts: SelectionFacts, armed: OrderId | null): OrderVie
         shown = facts.smokers > 0;
         break;
       case 'load':
-        shown = facts.carriers > 0;
+        // GH-2201: a wounded-only carrier is not one the key loads, so it neither shows Load nor counts in it.
+        shown = facts.mountCarriers > 0;
         inert = facts.riders === 0;
         inertReason = 'hud.order.inert.load';
-        capacity = `${facts.aboard}/${facts.slots}`;
+        capacity = `${facts.mountAboard}/${facts.mountSlots}`;
         break;
       case 'unload':
         shown = facts.carriers > 0;

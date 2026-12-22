@@ -655,19 +655,59 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   fades over 0.6 s).
 - **Bones to bodies, structurally** (`physics/ragdoll-rig.ts`; the contract forbids bone names): bodies are the LINK
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
-  hip, weapon) ride their parent, so the rifle stays on the spine it is bound to. Capsules from the body's own
+  hip) ride their parent. Capsules from the body's own
   vertices (plus its leaves' when it ends a chain); a hinge where a body ends a two-link chain (elbow, knee).
+  A leaf as long as a limb (0.35 GLB m) on a body that ENDS a chain is the rest of that limb (a forearm with no hand bone, a
+  shin): its own capsule on the body it rides, along the axis its vertices lie on (`JointShape.moments`): its box is useless, a
+  rifle lies diagonally in its bone's frame. A radio's whip has none and may lie up to 1.02 m under the ground.
+- **What the trunk carried is roped to it (GH-2960; design L7, changed).** In every kit rig the `weapon` bone is a child of the
+  SPINE (so are a tube, a breach shield, a bag), so a rifle that rode its parent was stiff to the trunk and stood on end when the
+  man landed on his back (Rifle Squad: weapon's highest point median 738 mm, worst 1310). A limb-length leaf of a body that
+  carries on is now a body of its own (`RagdollBodySpec.slung`), joined to its carrier by `JointData.rope` as long as it was held
+  from it: no limits, no tone, it falls and lies by him (median 182, worst 350). One more body a carried thing (a rifleman 11 to
+  12). It is not in his hand: nothing ties it to the forearm. A weapon that is no bone of its own but part of a forearm's mesh
+  (the three officer teams, the recoilless tube) stays in the hand and can still stand up (`WEAPON_ON_FOREARM` in the settle
+  test, held to its own reading); so does kit that is part of the trunk's mesh (packs, aerials, the medics' stretcher poles).
+- **A hidden part has no shape (GH-2960).** A clip hides a part by scaling its bone to 0 (the mortar's tube once the mortar
+  stands). three's `decompose` answers scale 1 for a collapsed matrix, so it kept a full-size unseen capsule on the spine that
+  propped the man up (Mortar Team trunk worst 45 degrees, 21 without it). `limbLeaves` and the settle table both test the
+  world matrix's determinant, never the decomposed scale.
+- **A dying man is drawn once (GH-2960).** A kit figure ships two bone trees, the living man and his lying twin
+  (`<prefix>_death_root`; a medic's litter too), and the living clips hold the twin at scale 0. `stopSquadPlayers` at the death
+  puts every bone back to REST, where both are at scale 1; a death clip rewrites them on its first frame, but a team with no
+  `fall` clip plays nothing, so each of its men was drawn twice, standing and lying at his own feet: for the 300 ms to the
+  ragdoll's blend, for the whole 617 ms topple with ragdolls off, and on dev with ragdolls on for ever beside the ragdoll. The
+  death handoff calls `stopSquadPlayersForDeath`, which keeps each figure tree's scale across the stop.
 - **Handoff:** claimed at the death (seen, in the camera's view, not in a catch-up, under the cap, in (tick, id)
   order); the death sequence plays as today until `deathTick x 50 + 200 ms`, when the start pose is SAMPLED from the
-  death clip (`fall`/`fallAlt`, else `idle` with the topple's spin) at the sim's position and facing -- never read off
+  death clip (`fall`/`fallAlt`, else `idle`, or `move` when that draws the men on screen, with the topple's spin) at the sim's position and facing -- never read off
   the frame-clock screen -- and the screen blends into the ragdoll over 100 ms. Freeze at 30 quiet steps or 240 steps;
   the entity is then a `MeshWreck` (fog-revealed as usual).
+- **`stopAllAction()` RESTORES the bones (GH-2960).** three.js puts every bone back to what it held before the action played,
+  so `sampleClipPose` reads the sampled pose first and puts it back after the stop. Until 22 Dec 2026 it did not: every ragdoll
+  started from the standing rest pose at zero clip speed. A body already lying (`beginMeshDeath` went straight to `settling`:
+  a prone sniper, a wounded man) starts no ragdoll.
+- **The ground patch and the walls reach 6 tiles (`PATCH_HALF_TILES`).** At 2, a man thrown by a shell ran off the edge and fell for
+  ever. `physics/ragdoll-settle.test.ts` settles every team on its shipped GLB, at full strength and down to one man, and gates
+  lost, buried, hovering and upright bodies, and a weapon standing over the man; `RAGDOLL_SETTLE=<file>` writes the whole table. Flat ground only.
+- **A squad's lost men are not figures (GH-2960).** They are drawn at scale 0 by a node above their bones or by the bones
+  themselves, so `drawnFigureRoots`, not `liveFigureRoots`, is what a ragdoll claims and builds; `sampleClipPose` hides them
+  again after its sample. Before, a squad down to one built invisible, three-times-size bodies that threw the last man away.
+- **The start spin (GH-2960).** A team with no `fall` clip starts at the drawn topple's 2.51 rad/s when shot, and at the 0.73 of a
+  man simply falling over when a munition throws him: his push is the munition's, and the faster spin added 2.4 m/s to it.
+- **Known limit: a knee can bend backwards.** `HINGE_LIMIT_RAD` is either side of the START pose, so a bent start leaves room past
+  straight. The six teams with a `fall` clip rarely show it now (22 of 768 rifle deaths, 464 before).
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never
   reads as an air strike. Known limit: a strike or charge names every kill its caller makes in the same event batch (one
   tick). A `strike` event is raised on the tick the call RESOLVES, after its delay, not when it was called, so a round the
   caller fires in that same tick takes the strike's push. Rare, accepted.
+- **The frame-cost burst needs WHOLE teams (`pnpm perf:fx -- --ragdoll-ab`, GH-2960).** A team down a man draws one figure and takes
+  one place under the cap. The sandbox's opposition stands five tiles from the burst's view and killed eight of the nine victim teams
+  inside 90 ticks (headless, this map and seed), so a read peaked at 12 figures of 16. The harness takes side 1 out of play before the
+  victims arrive (`removeFromPlay`: no death drawn, no ragdoll offered) and refuses a read where a victim was not whole at the kill
+  (`depletedVictims`).
 - **The `ragdolls` debug layer** hides every root the ragdolls hold or froze (a flag re-applied after the wreck reveal).
 - Tests: `physics/ragdoll-world.test.ts` (a committed digest, so CI's Linux and a developer's macOS must agree),
   `physics/ragdoll-rig.test.ts` (the shipped GLBs), `ThreeRenderer.ragdoll*.test.ts` (wiring, the sim hash with physics
@@ -875,6 +915,18 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   (`units/sun-glint.ts`): `directSpecular += directLight.color * gain * smoothstep(cos 10deg, mix(cos, 1, 0.6), n.h) * step(0, n.l)`. Gain 2
   (`HDR_GAINS.sunGlint`), all three presets, no palette key (it rides the sun's colour). `directLight.color` already holds the sun's
   shadow, so a part in a building's shadow cannot glint. Reasoning and rulings: `docs/superpowers/specs/2026-11-16-sun-glint-design.md`.
+- **The barrel tier (GH-2158, 8 Dec 2026, option B with D).** A straight tube lined up with H glints along its whole length, so on a
+  vehicle the D5 point became a full-length white rod at zoom 3 that read as a tracer. A VEHICLE's `gunmetal` clone is now the `barrel`
+  tier: its own shared uniforms, a 6-degree cone (`SUN_GLINT_BARREL_CONE_DEG`) at `HDR_GAINS.sunGlintBarrel` 0.45. Glass and every
+  infantry weapon keep the `point` tier (10 degrees, gain 2). Only the caller can tell the two apart (a vehicle and a figure both name the
+  role `metal`), so `mesh-vehicle.ts` passes `surfaceMaterialFor(..., { vehicle: true })`. The tier rides `userData`
+  (`SUN_GLINT_TIER_KEY`), so `carrySunGlint` keeps it on a scar, running-gear or death-fade clone. Both tiers splice one GLSL string, so
+  there is no new key and no new program. Measured on Metal (M5 Pro, 3840x2160, high, tick 30, arid, facing 0.375, z3), pre-bloom max:
+  Lavi 4.56 -> 1.49 (0.76 with the glint hidden), Eitan 3.92 -> 0.98. The decision's "about 0.97" estimate assumed the peak was all
+  glint; the Lavi's brightest barrel pixel is about 0.60 base plus 1.98 per unit of gain, so 0.20 would be needed for under 1.0 (measured
+  0.990), and at 0.20 the line nearly disappears. The done-when was amended to a Lavi peak <= 1.5. Of the Lavi's 409 pre-bloom pixels
+  over 1.0, 352 are the line itself (one pixel high, 176 px along each tube top, 1.01-1.32) and 57 are the bore evacuator and mantlet;
+  bloom's high-pass is fully open by 1.01, so the line feeds a faint bloom.
 - **Geometry.** The camera is orthographic, so the half-vector H is the same everywhere: a glint depends on the surface NORMAL, never on
   screen position, and it moves as a unit turns. No flat surface can mirror this sun (water, roofs, windows), which is why only
   tilted and curved parts glint, and why water (W) is a separate stylised term in slice 2.
@@ -888,3 +940,37 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   Slice 2 reads `sunGlintGainNow()` for W's gain.
 - **Gate consequences.** The glint is an HDR point on a lined-up barrel, so `vehicle` and `kitted` hold pixels over 1.0 and left
   `BLOOM_ZERO_SCENARIOS` (hiding bloom there moves 485 / 55 px). `glint` is checked on those two frames.
+
+## The vehicle death-program warm-up (GH-2217)
+
+- **The hitch.** A living hull never draws its own parts (GH-2099 draws them through instanced sets) and its `WRECK_` subtree is
+  hidden. The frame it dies, `releaseVehicleParts` hands the parts back to the clone and the wreck appears, so three compiled 4-5
+  programs (the plain parts, their glint and `rl-unit-mark-3` variants, the charred `rl-soot` wreck) in that one frame, and the
+  wreck's shadow depth program a few frames later. On ANGLE/Metal (M3 Pro) at the 150 and 400 checkpoints of
+  `backend-curve-gate.ts`, merge on or off, that frame read 46.2 and 48.0 ms with the machine quiet (1-minute load 6-15, the
+  GH-2217 A/B, the figures PR 2219 quotes) and up to 136 ms with it busy (load 16-46, GH-2215's runs).
+- **The cure.** `warmVehiclePrograms` (`units/program-warm.ts`) compiles them at a template's FIRST clone, before the silhouette joins:
+  the clone as drawn, its death fade (`beginMeshDeathFade`'s transparent clones, since `opaque` is a program parameter), and a depth
+  stand-in per shadow-casting part built as `WebGLShadowMap.getDepthMaterial` builds its own. It compiles with a 1x1 off-screen
+  target bound (tone mapping and output colour space are the only target-dependent parameters, and the game draws into the
+  composer's target); the fade clones and stand-ins are kept for the renderer's life, or three would release their programs.
+  Legacy path only. `window.__rlProgramWarm = false` (`--no-program-warm`) is the A arm.
+- **Measured** (14 Dec 2026, M3 Pro, ANGLE Metal, 1280x720 DPR 1, `high`, 1-minute load 6-15): 42 programs, 32.9 ms of main thread
+  summed over the roster's first spawns; timed frames that first drew a wreck compiled 0 programs (warm-up off: +5 and +1 at 150,
+  +4 at 400), render max 12.6 / 19.4 ms at 150 / 400 against 46.2 / 48.0. The check is `--trace-draw-states`'s `wreck frames`
+  line (`wreckFrameCompiles`, report-only).
+- **The first blast (GH-2217, second slice).** The debris pool and the blast rings stand in the scene from boot and draw nothing until
+  the first landing, so their 4 programs compiled in that frame: the debris colour (`rl-debris`) and shadow-depth (`rl-debris-depth`)
+  programs, and the additive ring's two. A transparent `DoubleSide` material draws back faces then front faces, `flipSided` off and
+  on, and `WebGLRenderer.compile` builds both. `warmBlastPrograms` hands both groups to the warmer at the FIRST frame, after the
+  scene's lights and passes are in place (keys `fx:blast-rings`, `fx:debris`; once, by the warmer's key set).
+- **A custom depth material is not compiled as it stands.** `WebGLShadowMap.getDepthMaterial` writes the part's side (flipped),
+  `visible` and `wireframe` onto a `customDepthMaterial` before every shadow draw, so the warm sets the same three for its compile
+  (`shadowSideOf`) and restores them; compiled as it stood (FrontSide), it built a program the shadow pass never used, and the
+  debris depth program still compiled at the first blast.
+- **Counting.** Three numbers programs from one counter shared by every renderer on the page, so the warm counts this renderer's
+  programs newer than its highest id (`programsSince`), never an id difference: the blast warm is the first warm on a renderer
+  that has drawn nothing, and an id difference read 62 programs for its 4. `programWarmStats().fx` is the blast pools' share.
+- **Measured** (15 Dec 2026, M5 Pro, ANGLE Metal, 1280x720 DPR 1, `high`, 1-minute load 17-18): the 65 checkpoint's timed frames
+  compiled 0 programs (before: `render#7 +2` debris, `render#151 +2` rings); the blast pools' warm is 4 programs (p60-p63 in the
+  trace) and 1.6 ms of main thread at the first frame.

@@ -8,6 +8,7 @@ import type { UnlockGate } from '@lions/sim';
 import type { LedgerData } from '@lions/sim';
 import type { BrigadeAccount } from './brigade';
 import type { CoinHalf, StoreInput, StoreUnit } from './stores';
+import { inheritedKey } from './branches';
 import { coinTiers, singlePlayerView, type RoarWallet } from './wallet';
 
 /** A KDF unit JSON entry's `unlock` gate, mapped from the authored
@@ -48,7 +49,10 @@ export function buildCoinHalf(
   }
   // A unit or track the account holds that `units` does not list keeps its stored value.
   for (const [id, tracks] of Object.entries(account.upgrades)) {
-    earnedTiers[id] = { ...earnedTiers[id], ...tracks };
+    // GH-2580 (5): as `coinTiers`. A migrated account holds no inherited-member key; assigned, `__proto__` would reset
+    // `earnedTiers`' prototype, and every unit it does not list would then read that unit's tiers.
+    if (inheritedKey(id)) continue;
+    earnedTiers[id] = { ...(Object.hasOwn(earnedTiers, id) ? earnedTiers[id] : {}), ...tracks };
   }
   return {
     earnedUnits: new Set(account.unlocks),
@@ -59,12 +63,31 @@ export function buildCoinHalf(
   };
 }
 
+/** One unit JSON entry, as `storeUnitsOf` reads it: the shipped `units` values, or a staged file in a test. */
+type UnitEntry = (typeof units)[keyof typeof units];
+
 /** The KDF units the Stores sells, off one account's bought set: a casualty the sim makes
  *  (`wounded`) is not a unit anyone buys, fields or upgrades (GH-707 P2). */
 export function storeUnits(bought: ReadonlySet<string>): StoreUnit[] {
-  return Object.values(units)
+  return storeUnitsOf(Object.values(units), bought);
+}
+
+/**
+ * `storeUnits` over a given list of unit JSON entries. GH-298 (S9a): an officer type (one with an `officer` block)
+ * stays in the catalogue, because credits still price and buy him (`credit-spend.ts`, `buyUnlock`), but is marked
+ * `noCoins`, which takes him off the Roar-coin path (`unitItem`, `buyWithCoins`). Inert until an officer is in
+ * `data/units`.
+ */
+export function storeUnitsOf(list: readonly UnitEntry[], bought: ReadonlySet<string>): StoreUnit[] {
+  return list
     .filter((u) => u.faction === 'kdf' && u.role !== 'wounded')
-    .map((u) => ({ id: u.id, name: u.name, unlock: kdfUnlockGate(u, bought), upgrades: 'upgrades' in u ? u.upgrades : undefined }));
+    .map((u) => ({
+      id: u.id,
+      name: u.name,
+      unlock: kdfUnlockGate(u, bought),
+      upgrades: 'upgrades' in u ? u.upgrades : undefined,
+      ...('officer' in u ? { noCoins: true as const } : {}),
+    }));
 }
 
 /**

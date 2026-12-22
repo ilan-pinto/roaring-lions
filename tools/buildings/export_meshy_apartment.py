@@ -344,15 +344,14 @@ sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
 import kit as building_kit  # noqa: E402 -- tools/buildings/kit.py, ROLES
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import textured  # noqa: E402 -- tools/buildings/textured.py, the shipped-material path
 
 REPO = os.path.dirname(TOOLS)
-# `art/blend/` is gitignored (blanket rule, too large for git) and therefore
-# does not exist inside a worktree checkout at all -- these sources live only
-# in the main repo's own local, untracked working directory, the exact
-# absolute path this task was given. NOT derived from REPO for that reason.
+# `art/blend/` is gitignored and local-only: `blend_source` reads it under
+# RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
 # The trailing space in the directory name is in the source tree, not a typo.
-SRC_DIR = "/Users/ilpinto/dev/roaring-lions/art/blend/enemy/enemy building 2 "
+SRC_DIR = blend_source("art", "blend", "enemy", "enemy building 2 ")
 SRC_INTACT = os.path.join(SRC_DIR, "Meshy_AI_levantine_house_4stor_0830170357_image-to-3d-texture.blend")
 SRC_WRECK = os.path.join(SRC_DIR, "Meshy_AI_levantine_house_4stor_0830172141_image-to-3d-texture.blend")
 
@@ -928,7 +927,7 @@ def _finalize_and_export(role_objs, out_path):
 
 
 def _open_source(path, label):
-    bpy.ops.wm.open_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(path))
     ob = bpy.data.objects["mesh_node"]
     if ob.modifiers:
         raise SystemExit(f"apartment {label}: mesh_node carries {len(ob.modifiers)} modifier(s)")

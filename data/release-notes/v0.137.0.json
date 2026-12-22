@@ -1,0 +1,25 @@
+{
+  "version": "0.137.0",
+  "units": [],
+  "rules": [
+    "The Stores no longer shows coin packs or an empty Cosmetics shelf: nothing in the game is sold for money.",
+    "Matches now field the standard kit for both sides; Bring your brigade is gone. Reload an old tab to join.",
+    "Ground that vehicles and troops keep crossing, or that vehicles park on, now wears into paler, trampled patches that stay for the rest of the mission.",
+    "The main menu has a Skirmish screen: play the computer commander on any versus map, as either side, on your own device with no room.",
+    "After a versus match you can watch it again: pause it, play it at half speed up to 4x, and move the camera freely. You can also save the replay to a file.",
+    "After a mission you can watch it again from the report: pause, play at up to 4x and move the camera freely. Watching changes nothing in your campaign."
+  ],
+  "fixes": [
+    "The training range lessons no longer get stuck if you clear every target before reading them.",
+    "A group ordered to move now lines up the same way for both sides on a symmetric map.",
+    "Muzzle flashes no longer change how a battlefield is lit when a fight breaks out off screen.",
+    "Houses, sheds and other buildings in towns now draw faster, so crowded town maps run smoother.",
+    "On Milh Flats the two armies now start facing north and south, so tank fights there are no longer twice as slow.",
+    "Ground you have never scouted no longer goes near-black: the shroud keeps a readable dark floor, still clearly darker than ground you have seen.",
+    "A dropped versus match now shows how long you have to get back before it is forfeited, then says so plainly.",
+    "In the tutorial, clicking empty ground no longer counts as taking command: the step waits until you click your rifle squad.",
+    "Armoured vehicles now take less work to draw in big tank battles, on the march as well as parked.",
+    "After a win, the button that starts the mission over now reads Play again, so it is no longer confused with Watch replay.",
+    "The game now holds less memory while it runs, for armoured vehicles and buildings as well as soldiers, which helps on machines with little to spare."
+  ]
+}

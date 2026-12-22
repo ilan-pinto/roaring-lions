@@ -1,0 +1,40 @@
+# The PR-body check (the lead, 17 Dec 2026): tools/factory/pr-body.mjs. A PR into dev names the issue it finishes
+# (`Closes GH-NNN`, or `Closes: none (<why>)`), because the dev and main status steps read only the body; and, when its
+# paths call for a domain skill (gate-matrix.json), its "Domain skills consulted" section names one or says why none
+# applies. Red until the body says both; editing the description re-runs it. It reads the PR's file list and nothing
+# else, and writes nothing. A bot's PR (dependency bumps), a draft and the main -> dev back-merge are not checked.
+# Tested by tools/src/factory/pr-body.test.ts. Node built-ins only, so no `pnpm install`.
+name: factory-pr-body
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [dev]
+
+# Reading the PR's files. Nothing else.
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: factory-pr-body-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  body:
+    if: github.event.pull_request.draft == false && github.event.pull_request.user.type != 'Bot' && github.event.pull_request.head.ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: The body names its issue and its domain skills
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node tools/factory/pr-body.mjs

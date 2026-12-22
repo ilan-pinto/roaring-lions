@@ -93,7 +93,7 @@ function mobilityKill(sim: Sim, id: number): void {
   const real = rng.nextU32;
   rng.nextU32 = () => U_MOBILITY;
   try {
-    (sim as unknown as { rollComponent(t: number, s: number, z: Fx): void }).rollComponent(id, id, ONE);
+    (sim as unknown as { rollComponent(t: number, z: Fx, u32: number): void }).rollComponent(id, ONE, rng.nextU32(id));
   } finally {
     rng.nextU32 = real;
   }

@@ -27,6 +27,9 @@ export interface SeatLabel {
   tag: 'member' | 'guest' | 'bot' | null;
   record: string | null;
   model: string | null;
+  /** A member's public id as the lobby named it, whole (GH-2911: what a report of a public match's other seat names). Absent for a
+   *  guest or a bot. Data, never shown through this field: `text` is what is drawn. */
+  publicId?: string;
 }
 
 const modelText = (m: BotModel | undefined): string | null => {
@@ -51,6 +54,7 @@ export function seatLabel(
       tag: opts.sandbox === true ? null : 'member',
       record: s.member.record === undefined ? null : recordText(s.member.record),
       model: null,
+      publicId: s.member.publicId,
     };
   }
   if (kind === 'bot') {

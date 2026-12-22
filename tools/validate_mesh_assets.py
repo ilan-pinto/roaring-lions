@@ -1360,6 +1360,69 @@ def glb_images(path):
     return out
 
 
+def image_profile(data):
+    """What colour profile an embedded image carries ('ICC profile, N bytes'), or None. Stdlib only.
+
+    GH-3007: a JPEG holds one in APP2 segments that start `ICC_PROFILE\\0`, a PNG in an `iCCP` chunk. Chrome for Testing
+    159.0.8154.6, started plainly, refuses to decode a JPEG with the sRGB profile three squads shipped on 21-22 Dec
+    2026 (`InvalidStateError`), and the unit then draws with no texture; Playwright's headless Chromium, which CI
+    uses, decodes it, so no capture sees the fault. The game never reads a profile: the loader asks for
+    `colorSpaceConversion: 'none'`."""
+    if data[:2] == b"\xff\xd8":
+        i, size = 2, 0
+        while i + 4 <= len(data) and data[i] == 0xFF and data[i + 1] != 0xDA:
+            n = struct.unpack(">H", data[i + 2:i + 4])[0]
+            if data[i + 1] == 0xE2 and data[i + 4:i + 16] == b"ICC_PROFILE\0":
+                size += n - 16
+            i += 2 + n
+        if size:
+            return f"ICC profile, {size} bytes"
+        if data[i:i + 2] != b"\xff\xda":
+            raise ValueError("a JPEG whose headers do not lead to its scan, so its profile cannot be read")
+        return None
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        i = 8
+        while i + 8 <= len(data):
+            n = struct.unpack(">I", data[i:i + 4])[0]
+            if data[i + 4:i + 8] == b"iCCP":
+                return f"iCCP chunk, {n} bytes"
+            i += 12 + n
+        return None
+    if data[:12] == b"\xabKTX 20\xbb\r\n\x1a\n":
+        return None  # GPU blocks, never a browser image decode
+    raise ValueError("an image that is neither PNG, JPEG nor KTX2")
+
+
+def check_image_profiles(roots):
+    """(failures, images read). No image embedded in a GLB under `roots` (walked) carries a colour profile. Every root
+    must exist and hold an image, or the check has read nothing and says so."""
+    failures, total = [], 0
+    for root in roots:
+        seen = 0
+        for path in sorted(glob.glob(os.path.join(root, "**", "*.glb"), recursive=True)):
+            js, bin_ = _read_glb_chunks(path)
+            for i, im in enumerate(js.get("images", [])):
+                if "bufferView" not in im:
+                    continue
+                bv = js["bufferViews"][im["bufferView"]]
+                off = bv.get("byteOffset", 0)
+                seen += 1
+                try:
+                    found = image_profile(bin_[off:off + bv["byteLength"]])
+                except ValueError as e:
+                    failures.append(f"{os.path.relpath(path, REPO)}: image {i}: {e}")
+                    continue
+                if found:
+                    failures.append(
+                        f"{os.path.relpath(path, REPO)}: image {i} ({im.get('name') or 'unnamed'}) carries a colour profile "
+                        f"({found}); some Chromium builds refuse to decode it and the unit draws untextured (GH-3007). "
+                        "Run `pnpm encode:meshes`, which removes it")
+        if seen == 0:
+            failures.append(f"colour profiles: no embedded image under {root}, so nothing was checked")
+        total += seen
+    return failures, total
+
+
 def glb_texture_bytes(path):
     """The logical GPU bytes of one GLB's images."""
     return sum(size for _n, _w, _h, size in glb_images(path))
@@ -3623,6 +3686,10 @@ def main():
                 top = max(mine, key=lambda r: r[2])
                 print(f"    {cls}: heaviest {top[1]} {top[2]:.1f} MiB (ceiling {TEXTURE_BUDGET[cls][0]:g}), "
                       f"widest image {max(r[3] for r in mine)} px (limit {TEXTURE_BUDGET[cls][1]})")
+        profile_failures, n_images = check_image_profiles(
+            (meshes_root, os.path.join(REPO, "assets", "meshes")))
+        failures.extend(profile_failures)
+        print(f"  colour profiles (GH-3007): {n_images} embedded image(s) read in both trees, {len(profile_failures)} refused")
         mark_failures, mark_lines = check_team_marks(vehicles_dir)
         failures.extend(mark_failures)
         print(f"  team mark: {len(mark_lines)} vehicle(s) carry one --")

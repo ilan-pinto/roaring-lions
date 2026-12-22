@@ -48,3 +48,14 @@ describe('applyUnitLocale', () => {
     expect(out.blurb).toBe(u.blurb);
   });
 });
+
+describe('applyUnitLocale reads only own overlay members (GH-2600)', () => {
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('a unit with id %s and an empty overlay comes back unchanged, by reference', (id) => {
+    const unit = { id, name: 'X', blurb: 'Y' };
+    expect(applyUnitLocale(unit, {})).toBe(unit);
+  });
+  it('an own entry under such an id still applies', () => {
+    const overlay = Object.fromEntries([['constructor', { name: 'Z' }]]) as UnitLocaleOverlay;
+    expect(applyUnitLocale({ id: 'constructor', name: 'X' }, overlay)).toEqual({ id: 'constructor', name: 'Z' });
+  });
+});

@@ -4,7 +4,9 @@
 //   - the winning plan wins with all four blades;
 //   - one blade lost at tick 0 still wins (the tolerance is real);
 //   - two blades lost at tick 0 is a DEFEAT whose cause is the escort (`objective:blades`), not the clock or the ceiling;
-//   - a naive attack-move of the whole force to the far gate loses the mission, and loses a blade on the way.
+//   - a naive attack-move of the whole force to the far gate loses the mission, and the cause is the escort: two blades lost on the way.
+//     (Asserted on the cause, not on the 5 s blade sample: the mission ends the tick the second blade goes, and on the ledger II's plan
+//     produces since GH-1889 T1 both went inside one 5 s window, so the sample read 4 on a run the escort had already lost.)
 // The scenarios kill with `debugKill` at tick 0 (the repository's way to isolate a unit: kill it, never remove its entry).
 import { describe, expect, it } from 'vitest';
 import type { LedgerData } from '@lions/sim';
@@ -68,6 +70,6 @@ describe('Bir Tarsha IV: the escort tolerance', () => {
     };
     const o = play(led, naive, 'defeat');
     expect(o.result).toBe('defeat');
-    expect(o.fewest).toBeLessThan(4);
+    expect(o.cause).toBe('objective:blades');
   }, 300_000);
 });

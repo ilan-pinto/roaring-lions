@@ -7,6 +7,7 @@
  * you started yourself (never 5177), on the real Metal GPU, music off, one browser:
  *
  *   cd tools && npx tsx src/perf/wounded-read-captures.ts --port=5183 --attach --out=<dir> [--only=enemy,own-dusk]
+ *   Output lands in --out, read from the repo root (default .superpowers/wounded-read there), wherever the tool is run from (GH-2448).
  *
  * Scenes are sandboxes with wounded men SPAWNED beside corpses (`sim.spawn` of a `wounded_*` type,
  * `debugKill` for the corpses): a scene-setting shortcut, which is fine for a look -- the pulse and
@@ -18,6 +19,7 @@
 import { chromium, type Page } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FREEZE_FRAME_LOOP_SCRIPT } from '../golden-diff/capture-protocol';
 import { readUnmaskedRenderer } from '../golden-diff/browser';
 import { musicOffInitScript } from '../ui-review/music-off';
@@ -29,7 +31,8 @@ const PORT = Number(arg('port', '0'));
 if (!PORT) throw new Error('--port=<n> is required (your own dev server; 5177 is the lead’s)');
 if (PORT === 5177) throw new Error('5177 is the lead’s dev server');
 await requireAttach('wounded-read', [PORT]);
-const OUT = path.resolve(arg('out', '.superpowers/wounded-read'));
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const OUT = path.resolve(REPO_ROOT, arg('out', '.superpowers/wounded-read'));
 const REDUCED = args.includes('--reduced');
 const SWEEP = args.includes('--sweep');
 const CVD = args.includes('--cvd');

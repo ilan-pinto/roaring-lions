@@ -28,9 +28,9 @@ if (arg('port', '') === '5177') {
 // holds is refused (exit 2) before anything starts (`ui-review/port.ts`).
 const PORT = await claimPort('tunnel-xray', 'TUNNEL_CAPTURE_PORT', 5194);
 
-const OUT = resolve(arg('out', 'tunnel-xray-out'));
-const ONLY = arg('only', '');
 const ROOT = resolve(import.meta.dirname, '../../..');
+const OUT = resolve(ROOT, arg('out', '.superpowers/tunnel-xray'));
+const ONLY = arg('only', '');
 mkdirSync(OUT, { recursive: true });
 const log: string[] = [];
 const say = (s: string): void => {

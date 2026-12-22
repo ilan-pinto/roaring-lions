@@ -36,8 +36,8 @@ import type { GroveFamily, TerrainTones } from '@lions/render';
  * decor ramp's lift, `olive.1` -- the KDF uniform's own albedo, so a squad in a grove was olive
  * on olive, and a Namer's olive bake sat within ΔE2000 2.0-3.6 of arid
  * foliage. A theme `decorColors` tint is an instance tone (+0 draw calls, the
- * channel GH-322's highland already used). `leafDark/Mid/Lit` stay: they feed
- * `grove.ts`, which draws nothing since the mesh trees, and the mock left them.
+ * channel GH-322's highland already used). `leafDark/Mid/Lit` stay, as the mock left them; they
+ * fed `grove.ts`, and since GH-2257 deleted it nothing reads them (removing the fields is a follow-up).
  * GREEN is left as it was (the lead's ruling): the Wadi Halam frames were
  * mixed, the Eitan reads worse on scrub, so green carries no `decorColors` and
  * its `low` stays `scrub.0`.

@@ -198,3 +198,100 @@ describe('keymapRows', () => {
     }
   });
 });
+
+describe('the key capture waits past a bare modifier or dead key (GH-2561)', () => {
+  it('Change on Halt, then Shift, then J: Halt is bound to J, once', () => {
+    const d = deps();
+    const { table } = mount(d);
+    const row = rowFor(table, 'Halt');
+    changeBtn(row).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true }));
+    expect(d.set).not.toHaveBeenCalled();
+    expect(row.querySelector('.rl-settings__hint')?.textContent ?? '').toBe('');
+    expect(row.querySelector('kbd')?.textContent).toBe('press a key…');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    expect(d.set).toHaveBeenCalledTimes(1);
+    expect(d.set.mock.calls[0][0].halt).toBe('j');
+  });
+
+  it('Change on Select every unit, then Control, then b with ctrl held: Select all is bound to B', () => {
+    const d = deps();
+    const { table } = mount(d);
+    changeBtn(rowFor(table, 'Select every unit')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true }));
+    expect(d.set).toHaveBeenCalledTimes(1);
+    expect(d.set.mock.calls[0][0].selectAll).toBe('b');
+  });
+
+  it('every modifier-only or composing key is passed over, and the next real key is the one bound', () => {
+    const keys = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'Super', 'Hyper', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock'];
+    keys.push('Symbol', 'SymbolLock', 'Dead', 'Process', 'Compose', 'Unidentified'); // every NOT_A_BINDING entry
+    for (const key of keys) {
+      const d = deps();
+      const { table } = mount(d);
+      changeBtn(rowFor(table, 'Halt')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      expect(d.set, key).not.toHaveBeenCalled();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+      expect(d.set.mock.calls.map((c) => c[0].halt), key).toEqual(['j']);
+      document.body.replaceChildren();
+    }
+  });
+
+  it('a passed-over modifier is still swallowed: no bubble-phase listener on window sees it', () => {
+    const d = deps();
+    const { table } = mount(d);
+    const seen: string[] = [];
+    const spy = (ev: KeyboardEvent): void => void seen.push(ev.key);
+    window.addEventListener('keydown', spy);
+    try {
+      changeBtn(rowFor(table, 'Halt')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      const shift = new KeyboardEvent('keydown', { key: 'Shift', cancelable: true });
+      window.dispatchEvent(shift);
+      expect(shift.defaultPrevented).toBe(true);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+      expect(seen).toEqual([]);
+    } finally {
+      window.removeEventListener('keydown', spy);
+    }
+  });
+
+  it('a second Change after a skipped modifier still captures once, onto the newest row', () => {
+    const d = deps();
+    const { table } = mount(d);
+    changeBtn(rowFor(table, 'Halt')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    changeBtn(rowFor(table, 'Halt')).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    expect(d.set.mock.calls.map((c) => c[0].halt)).toEqual(['j']);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k' }));
+    expect(d.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('dispose after a skipped modifier cancels the capture: a later key binds nothing', () => {
+    const d = deps();
+    const { table, rows } = mount(d);
+    const row = rowFor(table, 'Halt');
+    changeBtn(row).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    rows.dispose();
+    expect(row.querySelector('kbd')?.textContent).toBe('H');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    expect(d.set).not.toHaveBeenCalled();
+  });
+
+  it('Escape after a bare Shift still cancels, with nothing changed', () => {
+    const d = deps();
+    const { table } = mount(d);
+    const row = rowFor(table, 'Halt');
+    changeBtn(row).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(d.set).not.toHaveBeenCalled();
+    expect(row.querySelector('kbd')?.textContent).toBe('H');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    expect(d.set).not.toHaveBeenCalled();
+  });
+});

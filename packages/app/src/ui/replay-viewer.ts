@@ -27,6 +27,7 @@ import { REPLAY_SPEEDS, ReplayTransport, type ReplaySpeed } from '../net/replay-
 import { viewerFor, type SpectateHooks, type SpectatorHandle, type SpectatorReading, type ViewChoice, VIEW_CHOICES } from '../net/spectator';
 import type { Connected } from '../net/connect';
 import { t } from '../i18n/t';
+import { createReplaySpeedMeter } from './replay-speed-meter';
 import type { Disposer } from '../shell/router';
 import { matchClock } from './net-status';
 
@@ -157,7 +158,9 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     try { disposeBattlefield(); } finally {
       stage?.remove();
       transport?.close();
-      host.replaceChildren();
+      // GH-2521: only this screen's own nodes, never the host's other children. On the router's stale path the host
+      // already holds the winner's screen when this runs.
+      root.remove();
     }
   };
 
@@ -299,16 +302,9 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     pauseBtn.addEventListener('click', () => { if (!disposed) { tr.setPaused(!tr.paused); paint(); } });
 
     // The measured speed: ticks run per second of wall time, in units of 20 a second. Reset whenever what is asked changes.
-    let sample: { tick: number; ms: number; speed: number } | null = null;
-    let achieved: number | null = null;
-    const measure = (tick: number): void => {
-      const at = now();
-      if (tr.paused || ended) { sample = null; achieved = null; return; }
-      if (sample === null || sample.speed !== tr.speed) { sample = { tick, ms: at, speed: tr.speed }; achieved = null; return; }
-      if (at - sample.ms < 1000) return;
-      achieved = ((tick - sample.tick) / (at - sample.ms)) * 1000 / 20;
-      sample = { tick, ms: at, speed: tr.speed };
-    };
+    // One copy, shared with the other replay screen (`replay-speed-meter.ts`, GH-2292).
+    const meter = createReplaySpeedMeter(now);
+    const measure = (tick: number): void => { meter.measure(tick, tr.speed, tr.paused || ended); };
     const paint = (): void => {
       if (disposed || !live) return;
       const tick = tickNow;
@@ -318,9 +314,9 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
       if (match !== null) for (const [c, b] of viewBtns) { b.textContent = viewLabel(c, match); b.setAttribute('aria-checked', String(c === view)); }
       clock.textContent = t('replay.progress', { time: matchClock(tick), total: matchClock(replay.end.ticks) });
       line.value = Math.min(tick, replay.end.ticks);
-      const slow = achieved !== null && achieved < tr.speed * 0.9;
-      actual.hidden = !slow;
-      actual.textContent = slow && achieved !== null ? t('replay.actual', { speed: Math.round(achieved * 10) / 10 }) : '';
+      const shown = meter.slowAt(tr.speed);
+      actual.hidden = shown === null;
+      actual.textContent = shown !== null ? t('replay.actual', { speed: shown }) : '';
       verdict.textContent = !ended ? '' : mission !== null ? missionVerdictText(mission) : match !== null ? verdictText(match) : '';
       verdict.hidden = !ended;
       digest.textContent = result === null ? '' : result.text;

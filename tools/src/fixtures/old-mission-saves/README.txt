@@ -1,10 +1,39 @@
-gh1907.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1907 (the unordered-enemy
-breach fix, PR 1937; sim epoch 7), with the hashes of the same run carried on unbroken for
-`after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
-restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
-the next change still loads and still plays the same. A save the current code refuses turns it red.
+gh298-gh7.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-298 S5 with
+GH-7 S4 merged in (the officer columns and the explosive devices; sim epoch 10), with the hashes of the same run carried on
+unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code,
+requires it to restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a
+save made before the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
+History. The merge of GH-298 S5 (officers) and GH-7 S4 (devices), both on epoch 10: each branch had re-made the s5b pair with only its own
+snapshot rows, so the merged schema refuses both pairs, and one pair replaces them, built `GH-298 S5 on GH-7 S4, officers and devices`. Both
+missions' `hashAtSave` and `after` hashes are byte for byte those of BOTH retired pairs, so neither change moves the other in a shipped mission.
+The officer pair before it: GH-298 S3 (officers build plan GH-2796, the officer columns) appended sixteen sim snapshot rows, which move the snapshot schema
+digest, so the epoch moved to 10 and every epoch-9 save is refused as `older_version` (the lead's D1: one bump for every sim row of the
+officer work). The s5b pair was retired and re-made here with the build string `GH-298 S3, officer columns`; both missions' `hashAtSave`
+and `after` hashes are byte for byte the retired pair's (no shipped mission fields an officer, and every officer read is behind
+`officerLive`).
+The device pair before it: GH-7 S3 (the defuse order) appended two sim snapshot rows (`defuseOrder`, `defuseTicks`), which move the snapshot schema
+digest, so every save S2's build wrote is refused as `older_version` although the epoch stays 10 (S1 to S3 land in one promotion). The
+gh7-s2 pair was retired and re-made here with the build string `GH-7 S3, the defuse order`; both missions' `hashAtSave` and `after`
+hashes are byte for byte the retired pair's (no shipped mission places a device), and each snapshot is 2,051 bytes larger raw (the two
+capacity-long columns). The pair before it: GH-7 S2 (the device contact ladder) appended two sim snapshot rows (`dvContact`, `dvContactState`), which move the snapshot
+schema digest, so every save S1's build wrote is refused as `older_version` although the epoch stays 10 (S1 and S2 land in one promotion). The
+gh7-s1 pair was retired and re-made here with the build string `GH-7 S2, device contact ladder`; both missions' `hashAtSave` and `after`
+hashes are byte for byte the retired pair's (no shipped mission places a device), and each save is 172 bytes larger raw (the new rows).
+The pair before it: GH-7 S1 (explosive devices, the core) appended nine sim snapshot rows (`deviceTypes`, `dvAlive`, `dvX`, `dvY`, `dvType`, `dvOwner`,
+`dvCount`, `dvRng`, `devLive`), which move the snapshot schema digest, so the epoch moved to 10 and every epoch-9 save is refused as
+`older_version`. The s5b pair was retired and re-made here with the build string `GH-7 S1, explosive devices`; both missions' `hashAtSave` and
+`after` hashes are byte for byte the retired pair's (no shipped mission places a device), and each save is 275 bytes larger raw (the new rows). The pair before it: GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved no snapshot row but changes what a recorded plain group order does, so the epoch moved to 9
+and every epoch-8 save is refused as `older_version`. The gh2206 pair was retired and re-made here with the build string `GH-1360 S5b,
+vehicle-to-infantry gap`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's, because neither mission
+issues a mixed vehicle-and-infantry group order in its first 2,800 ticks (the epoch moves for the worlds that do: the golden pins in
+determinism.test.ts). The pair before it: GH-2206 (a fleeing civilian is no longer sent to a medic team's stretcher seat, which never takes him) moved no snapshot
+row, pin or tuning export, but shipped missions play differently (Jurf Nadi II among them), so the epoch moved to 8 and every
+epoch-7 save is refused as `older_version`. The gh1907 pair was retired and re-made here with the build string `GH-2206, civilian
+stretcher fix`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (neither mission puts a
+fleeing resident beside a medic team in its first 2,800 ticks). Epoch 8 is shared with GH-1387 (PR 2090), which re-makes this pair
+too: whichever lands second keeps the first's files if its own hashes agree, and says so here.
+The pair before that: GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
 moved no snapshot row, but eleven playtest missions change outcome, so the epoch moved to 7 and every epoch-6 save is refused as
 `older_version`. The gh1946-s1 pair was retired and re-made here with the build string `GH-1907, unordered-enemy breach fix`.
 Wadi Halam I's `hashAtSave` and `after` hashes are byte for byte the retired pair's. Beit Sahwan II's SIM hashes moved

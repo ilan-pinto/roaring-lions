@@ -539,6 +539,13 @@ describe('retreat: a losing group walks home, regroups, and is let go again', ()
     expect([...out.keep].sort()).toEqual([1, 2]);
   });
 
+  it('GH-1626: with retreatRatio 2 a group walks home only from a foe worth more than twice it: 584 against 906 fights on, against 1,812 it still goes', () => {
+    const squad = [away(1), away(2)];
+    expect(moves(retreat()(view({ units: [...squad, ...reserve(5)], contacts: tanks(1) }), ctx()).commands)).toHaveLength(1);
+    expect(moves(retreat({ retreatRatio: 2 })(view({ units: [...squad, ...reserve(5)], contacts: tanks(1) }), ctx()).commands)).toHaveLength(0);
+    expect(moves(retreat({ retreatRatio: 2 })(view({ units: [...squad, ...reserve(5)], contacts: tanks(2) }), ctx()).commands)).toHaveLength(1);
+  });
+
   it('a group with nothing to join fights on: walking home to the same strength only gives up its shots', () => {
     const out = retreat()(view({ units: [away(1), away(2)], contacts: tanks(2) }), ctx());
     expect(moves(out.commands)).toHaveLength(0);

@@ -128,24 +128,58 @@ import json
 import math
 import os
 import struct
+import sys
 import tempfile
 
 import bpy
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2470: where art/blend/ is read from
 
-#: The unzipped Meshy delivery. `art/blend/` is gitignored and exists only in
-#: the MAIN checkout, so a run from a git worktree must point this at that
-#: checkout -- hence the env override rather than a bare repo-relative path.
-SRC_DIR = os.environ.get(
-    "RL_YAHALOM_SRC",
-    os.path.join(
-        REPO, "art", "blend", "KDF", "Yaalom",
+
+def yahalom_src_dir(environ=None):
+    """The unzipped Meshy delivery's directory. Precedence, first match wins:
+
+        RL_YAHALOM_SRC set        -> that value, verbatim (even when empty), exactly as
+                                     before GH-2470: it names the delivery directory itself
+        RL_BLEND_SOURCE_ROOT set  -> art/blend/KDF/Yaalom/... under that root
+        neither                   -> art/blend/KDF/Yaalom/... under this repository
+
+    An EMPTY RL_YAHALOM_SRC still wins (and then names no directory), unlike an
+    empty RL_BLEND_SOURCE_ROOT, which the helper treats as unset.
+
+    `art/blend/` is gitignored and local-only. The last two are `blend_source`'s
+    rule, the same as every other importer's. Pure (os and the helper only), so
+    tools/test_blend_source_root.py compiles it alone, without Blender.
+    """
+    env = os.environ if environ is None else environ
+    if "RL_YAHALOM_SRC" in env:
+        return env["RL_YAHALOM_SRC"]
+    return blend_source(
+        "art", "blend", "KDF", "Yaalom",
         "Meshy_AI_combat_engineer_soldi_biped",
         "Meshy_AI_combat_engineer_soldi_biped",
-    ),
-)
+        environ=env,
+    )
+
+
+SRC_DIR = yahalom_src_dir()
+
+
+def _require_src(path):
+    """`path` through `require_blend_source` (GH-2470), so a missing source names
+    RL_BLEND_SOURCE_ROOT; when the override chose the path, the message says that too."""
+    try:
+        return require_blend_source(path)
+    except SystemExit as missing:
+        if "RL_YAHALOM_SRC" in os.environ:
+            raise SystemExit(
+                f"{missing.code}\n  RL_YAHALOM_SRC={os.environ['RL_YAHALOM_SRC']} is set, and it wins over "
+                "RL_BLEND_SOURCE_ROOT: unset it, or point it at the delivery directory."
+            ) from None
+        raise
 OUT_PATH = os.environ.get("RL_YAHALOM_OUT", os.path.join(REPO, "art", "meshes", "yahalom_engineer.glb"))
 SRC_PREFIX = "Meshy_AI_combat_engineer_soldi_biped_Animation_"
 
@@ -1116,22 +1150,17 @@ def merge_clip_glbs(clip_paths, out_path, forward_fix_deg=0.0):
 
 
 def main():
-    if not os.path.isdir(SRC_DIR):
-        raise SystemExit(
-            f"source not found: {SRC_DIR}\n"
-            "art/blend/ is gitignored and lives only in the main checkout -- from a worktree, set\n"
-            "  RL_YAHALOM_SRC=/path/to/Meshy_AI_combat_engineer_soldi_biped/Meshy_AI_combat_engineer_soldi_biped"
-        )
+    _require_src(SRC_DIR)
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
     # --- 1. import: base rig from Walking, then the three clips read for pose.
     scratch_arm, scratch_mesh, move_src = import_base_clip(
-        os.path.join(SRC_DIR, MOVE_SOURCE), "move_src"
+        _require_src(os.path.join(SRC_DIR, MOVE_SOURCE)), "move_src"
     )
-    scratch_src = import_clip(os.path.join(SRC_DIR, IDLE_SOURCE), "scratch_src")
-    crouch_src = import_clip(os.path.join(SRC_DIR, CROUCH_SOURCE), "crouch_src")
-    fall_src = import_clip(os.path.join(SRC_DIR, FALL_SOURCE), "fall_src")
-    fall_alt_src = import_clip(os.path.join(SRC_DIR, FALL_SOURCE_ALT), "fall_alt_src")
+    scratch_src = import_clip(_require_src(os.path.join(SRC_DIR, IDLE_SOURCE)), "scratch_src")
+    crouch_src = import_clip(_require_src(os.path.join(SRC_DIR, CROUCH_SOURCE)), "crouch_src")
+    fall_src = import_clip(_require_src(os.path.join(SRC_DIR, FALL_SOURCE)), "fall_src")
+    fall_alt_src = import_clip(_require_src(os.path.join(SRC_DIR, FALL_SOURCE_ALT)), "fall_alt_src")
 
     # --- 2. classify every vertex's rl_role from the mesh's OWN base-color
     # texture, BEFORE the material is stripped.

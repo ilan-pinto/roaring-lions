@@ -15,7 +15,7 @@ content claim cites a path or a measurement taken today.
 
 | # | decision | source | consequence here |
 |---|---|---|---|
-| **D12** | The lead's structural reference for how the war opens is the surprise attack on Israel of 7 October 2023, transposed **entirely** into the fiction — no real name, place, date, flag, faith or people anywhere in the design. | lead, 2026-09-03 (`storyline.md` §0.2) | *This is the only sentence in this document that names anything real.* Everything below is Kedem, the KDF 401st "Ari'im", the Marj Strip and the Ashwar Front. |
+| **D12** | The opening is the fiction's own event: the night the Beit Sahwan road was cut (`storyline.md` §0.2). Nothing in this design names or follows anything real (GDD §2: no real name, place, date, flag, faith or people). | lead, 2026-09-03; rewritten by ruling 6 (GH-2076, 2026-12-08) | Everything below is Kedem, the KDF 401st "Ari'im", the Marj Strip and the Ashwar Front. Where an older section below still describes the dawn chain (mortars, paramotors, an overrun post, a soldier taken), it is marked retired. |
 | D4 | One villain per front, atrocity at the opening, captured or killed at the end | lead | **Nadir Sahim**, Idit's file **SPADE**, the digger. Atrocity: First Light. End: Beit Sahwan IV |
 | D1/D2 | Shai Hammai, Idit Zohar; two voices of the HUD | lead | Shai is a **Captain** for the whole of Act I. No promotion inside the town |
 | D9 | Static continuity, authored text only | 2026-08-21 spec | **No line in Act I may branch on the ledger.** The taking is stated, never conditionally narrated |
@@ -32,15 +32,20 @@ afterwards"*, and that is the ceiling this design writes to, not a floor to exce
 
 ### The premise
 
-A perimeter compound on the Beit Sahwan road, held by a company of the 401st. At
-dawn the Ashwar Front comes over and through the wire at every approach at once,
-under mortar fire, with a spotter already aloft. The villages outside the wire are
-hit in the same minute as the compound. A forward section is overrun. Relief takes
-five minutes to arrive and the ring closes thirty seconds before it does.
+> **Ruling 6 (GH-2076, 2026-12-08).** The premise below is the as-ruled one. The
+> earlier premise (a dawn assault under mortar fire, a spotter aloft, a forward section
+> overrun, soldiers taken with the families) is retired, and so are the parts of §5.2
+> and §6.2 built on it. The plot options that follow were written against the old
+> premise; where they name those elements, read them as history.
+
+A post on the Beit Sahwan road, held by a company of the 401st. A rising the Ashwar
+Front prepared for years under the Marj breaks in one night: shafts open under the
+road, the road is cut, and the post is surrounded on every side. The villages around
+its wire fill with cells. The relief column comes up the road at first light, five
+minutes into the fight, and the ring closes thirty seconds before it arrives.
 
 Two families come inside. Nine people do not, and they are not left — **they are
-taken, back across the line, together with whoever was still alive at the forward
-post.** Act I is the war that opens as the search for them.
+taken into the district.** Act I is the war that opens as the search for them.
 
 Three plots follow. They differ in **where the chain of events lives** and in
 **what the player decides**, not in names.
@@ -395,23 +400,29 @@ reading it as documentation: it says *"104 attackers… over thirteen minutes"*,
 
 ### 5.2 The chain, as a timeline
 
+> **Retired by ruling 6 (GH-2076, 2026-12-08).** The rows marked *retired* below (the
+> spotter and the mortar at t=0, the forward section at t=0 and 120, the paramotors at
+> t=50 and 250, the soldier taken at t=165) are the unbuilt half of the old dawn chain.
+> None of them is in the data, and none is to be rebuilt. The other rows describe what
+> ships (`tools/src/first_light_fence.test.ts` pins it).
+
 `to` on a wave and on `commit` resolves through **markers only**
 (`markerPos`); `zone_entered` and `hold_for` take **zones**. Both namespaces are
 separate, which is why `outpost` (marker) and `outpost_ground` (zone) can coexist.
 
 | t (s) | event | mechanism, in the real vocabulary | what the player decides | status |
 |---|---|---|---|---|
-| **0** | **Dawn. A spotter is already aloft and the mortars are already laid.** | `enemy.garrison` +2: `paramotor ×1` at `[24.5,10.5]`, `stance patrol` waypoints `[[14,10],[34,10]]`, `tag bs0_spotter_aloft`; `mortar_crew ×1` at `[21.5,10.5]`, `hold_position`, `group barrage`, `tag bs0_barrage` | **the sniper's attention.** `paramotor` sight 14 sees the yard from 13 tiles; the only KDF weapon in the compound that reaches it is `sniper_team`'s `amr` at range 15 (`rws_50` 9, `pintle_mg` 8, `rifles` 8). Kill the eye and the barrage goes blind — and the sniper is not shooting the assault while it does | **expressible** — measurement required (§5.5) |
-| **0** | **A forward section is outside the wire.** | `starting_force`: **move** one `inf_squad` from `[21,18]` to `[20,14]`, add `group: "outpost_section"`. New secondary `hold_for(outpost_ground, 120)` | **pull them in or leave them.** In: the compound's north-west corner is manned again. Out: they are 4.1 tiles from the enemy mortar — inside `rifles` range 8 — so the forward post is the only position that can silence the barrage without leaving the wire | `group` on `starting_force` is a **schema** field (§6.2); the rest **expressible** |
-| **0–60** | **Counter-battery, or not.** | shipped `mortar_team` (`mortar_60`, range 18, `collateral_risk` 0.7) versus `bs0_barrage`: `[24,25]` to `(21,10)` is **15.3 tiles**, inside range 18 and well outside effective 12 | spend the yard's only indirect asset on the enemy mortar, or hold it for the wire. `collateral_risk` 0.7 ≥ the 0.5 heavy-ordnance threshold, so **the same tube is the mission's ROE bait** the moment it fires near the families | **expressible** |
+| **0** | **Dawn. A spotter is already aloft and the mortars are already laid.** | `enemy.garrison` +2: `paramotor ×1` at `[24.5,10.5]`, `stance patrol` waypoints `[[14,10],[34,10]]`, `tag bs0_spotter_aloft`; `mortar_crew ×1` at `[21.5,10.5]`, `hold_position`, `group barrage`, `tag bs0_barrage` | **the sniper's attention.** `paramotor` sight 14 sees the yard from 13 tiles; the only KDF weapon in the compound that reaches it is `sniper_team`'s `amr` at range 15 (`rws_50` 9, `pintle_mg` 8, `rifles` 8). Kill the eye and the barrage goes blind — and the sniper is not shooting the assault while it does | **retired** (ruling 6) |
+| **0** | **A forward section is outside the wire.** | `starting_force`: **move** one `inf_squad` from `[21,18]` to `[20,14]`, add `group: "outpost_section"`. New secondary `hold_for(outpost_ground, 120)` | **pull them in or leave them.** In: the compound's north-west corner is manned again. Out: they are 4.1 tiles from the enemy mortar — inside `rifles` range 8 — so the forward post is the only position that can silence the barrage without leaving the wire | **retired** (ruling 6) |
+| **0–60** | **Counter-battery, or not.** | shipped `mortar_team` (`mortar_60`, range 18, `collateral_risk` 0.7) versus `bs0_barrage`: `[24,25]` to `(21,10)` is **15.3 tiles**, inside range 18 and well outside effective 12 | spend the yard's only indirect asset on the enemy mortar, or hold it for the wire. `collateral_risk` 0.7 ≥ the 0.5 heavy-ordnance threshold, so **the same tube is the mission's ROE bait** the moment it fires near the families | **retired** (ruling 6): there is no enemy mortar to answer |
 | **18** | **The wire, at every approach at once.** | **two waves at `at_seconds: 18`** (a wave has one `to`): W1a `to compound_centre`, `militia_cell ×2` from each of `raid_nw raid_n raid_ne raid_w raid_e`; W1b `to assault_sw`, `militia_cell ×2` from each of `raid_sw raid_s raid_se`. **Eight breach points, all eight `raid_*` markers, one clock tick** | which face to reinforce first — and both blind faces have no gate, so the wall is all there is | **expressible** |
-| **50** | **Paramotors over the wire.** | wave `to compound_centre`: `paramotor ×2` from `raid_n`. `domain: air`, so they cross a wall the ground waves must go through | keep an air-capable mount looking up. In the yard that is `inf_squad`, `sniper_team`, `demo_squad`, `apc_eitan` and `jeep_shoded` — **and the jeep is the shepherd** | **expressible** |
+| **50** | **Paramotors over the wire.** | wave `to compound_centre`: `paramotor ×2` from `raid_n`. `domain: air`, so they cross a wall the ground waves must go through | keep an air-capable mount looking up. In the yard that is `inf_squad`, `sniper_team`, `demo_squad`, `apc_eitan` and `jeep_shoded` — **and the jeep is the shepherd** | **retired** (ruling 6) |
 | **~55** | **The villages are hit in the same minute as the compound.** | re-split the shipped ambush garrison into four groups — `ring_nw` (`militia_cell ×2` @ `[6,8]`), `ring_ne` (`×2` @ `[37,8]`), `ring_sw` (`×2` @ `[6,39]`), `ring_se` (`rpg_team ×1` @ `[38,39]`) — and give each a trigger `commit`ing it to its own `families_*` marker: `villages_rise` (`first_contact` → `ring_ne`), `they_take_the_south_village` (`first_contact` → `ring_se`), `they_come_for_the_west_families` (`timer_s 150` → `ring_nw`), `the_last_village_goes` (`timer_s 190` → `ring_sw`) | **which two families, and with what.** The jeep is 2.9 tiles/s with 2 slots; the Eitan is 1.8 with 2 and smoke. Staggering the west pair last preserves the shipped plan's route and reads as *the far side went first* | **expressible.** Trigger `id`s are shown verbatim as `enemy reacts (<id>)` — these are written to be read |
-| **120** | **The forward post is overrun.** | wave `to outpost`: `militia_cell ×3` from `raid_nw`, `charge_squad ×1` from `raid_n`. `charge_squad` is the Ashwar vest — `demolition`, 420 damage, 1.6 splash, `suppression_resistance 0.85` — the doctrine's answer to a dug-in section, and it ships | nothing new; this is the consequence of t=0. `hold_for(outpost_ground, 120)` completes just as the assault lands, which is the beat: *they held for two minutes and then they were gone* | **expressible** |
+| **120** | **The forward post is overrun.** | wave `to outpost`: `militia_cell ×3` from `raid_nw`, `charge_squad ×1` from `raid_n`. `charge_squad` is the Ashwar vest — `demolition`, 420 damage, 1.6 splash, `suppression_resistance 0.85` — the doctrine's answer to a dug-in section, and it ships | nothing new; this is the consequence of t=0. `hold_for(outpost_ground, 120)` completes just as the assault lands, which is the beat: *they held for two minutes and then they were gone* | **retired** (ruling 6) |
 | **160** | The ring tightens on the near ground. | wave `to compound_centre`: `technical ×2` from `raid_w`, `rpg_team ×2` from `raid_sw` (the shipped t=140 wave, moved) | where to spend the corridor | **expressible** |
-| **165** | **A soldier is taken from the post.** | `triggers`: `they_take_the_section`, `on timer_s 165` → `do { kind: "remove", group: "outpost_section", zone: "outpost_ground" }` | nothing — but the outcome was decided at t=0. Three endings: withdrawn (they live), killed (they died fighting), still out there and alive (**taken**) | **engine** — §6.2. Fallback §6.3 |
+| **165** | **A soldier is taken from the post.** | `triggers`: `they_take_the_section`, `on timer_s 165` → `do { kind: "remove", group: "outpost_section", zone: "outpost_ground" }` | nothing — but the outcome was decided at t=0. Three endings: withdrawn (they live), killed (they died fighting), still out there and alive (**taken**) | **retired** (ruling 6) |
 | **205** | The armour. | wave `to assault_se`: `moto_rpg ×3` from `raid_se`, `militia_cell ×4` from `raid_s` (shipped t=190) | — | **expressible** |
-| **250** | The second lift. | wave `to compound_centre`: `paramotor ×2` from `raid_n`, `militia_cell ×4` from `raid_e` (shipped t=245) | the last of the logistics | **expressible** |
+| **250** | The second lift. | wave `to compound_centre`: `paramotor ×2` from `raid_n`, `militia_cell ×4` from `raid_e` (shipped t=245) | the last of the logistics | **retired** (ruling 6): the paramotors go; the shipped t=245 wave is unaffected |
 | **270** | **The ring closes.** | `evac_settlements` resolves — **completely unchanged**, `count 2`, `seconds 270` | — | **live** |
 | **272** | **The families still outside are taken.** | `triggers`: `the_ring_closes`, `on timer_s 272` → `do { kind: "remove", group: "families" }`, with `group: "families"` on all four shipped `civilians.groups` | — | **engine** — §6.1. Fallback §6.3 |
 | **300** | **Relief.** | `survive_until 300` completes | — | **live** |
@@ -595,6 +606,10 @@ do: { kind: "remove", group: "families", zone?: "<zone id>" }
 - **Owner:** `sim-guard` (schema + `mission.ts` + `sim.ts`), `render-vfx` (notice).
 
 ### 6.2 A soldier taken from an overrun post
+
+> **Retired by ruling 6 (GH-2076, 2026-12-08).** No soldier is taken and no post is
+> overrun in the as-ruled opening. This section was never built and is not to be built;
+> it stays as the record of the proposal.
 
 **Player units are not addressable by group today.** `starting_force` is
 deliberately **not** the shared placement `$def`: its shape is `unit count

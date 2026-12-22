@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PER_SEED_SCHEMA, type PerSeedFile, type PerSeedRow } from './per-seed';
+import { PER_SEED_SCHEMA, parsePerSeed, type PerSeedFile, type PerSeedOverrides, type PerSeedRow } from './per-seed';
 import { countsOf, gate, judgeCell, main, signTestP, type EndsCarrying, type GateInput } from './s4-gate';
 
 /** Rows of `n` games from game index `from`, for the pairing `spec`, as the END `end` sees them. The first
@@ -263,6 +263,10 @@ describe('the pairing guard (exit 2)', () => {
   it('refuses a different seat table or cap, no cells, no games, and a cell twice', () => {
     expect(gate(input({ baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, { rules: 'default' }) }] })).code).toBe(2);
     expect(gate(input({ baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, { capSeconds: 300 }) }] })).code).toBe(2);
+    // GH-2298: a file played under the aircraft-only rule does not pair with one played without it.
+    const mixedAir = gate(input({ baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, { airOnly: true }) }] }));
+    expect(mixedAir.code).toBe(2);
+    expect(mixedAir.faults.join('\n')).toContain('aircraft-only rule');
     expect(gate(input({ baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, { cells: [] }) }], armA: [{ name: 'arm-a', file: file(KEY, ok.arm, FORMED.both, { cells: [] }) }] })).code).toBe(2);
     const noGames = file(KEY, [], null);
     expect(gate(input({ baseA: [{ name: 'base-a', file: noGames }], armA: [{ name: 'arm-a', file: file(KEY, [], FORMED.both) }] })).code).toBe(2);
@@ -283,6 +287,84 @@ describe('the pairing guard (exit 2)', () => {
     expect(gate(input({ baseB: [{ name: 'base-b', file: file('wadi_tarfan kdf/kdf placed', later.base, null) }], armB: [{ name: 'arm-b', file: file('wadi_tarfan kdf/kdf placed', later.arm, FORMED.both) }] })).code).toBe(2);
     expect(gate(input({ baseB: [{ name: 'base-b', file: file(KEY, later.base, null) }] })).code).toBe(2);
     expect(gate(input({ baseB: [{ name: 'base-b', file: file(KEY, later.base, null) }], armB: [{ name: 'arm-b', file: file(KEY, later.arm, FORMED.both) }] })).code).toBe(0);
+  });
+});
+
+describe('the overrides a per-seed file records (GH-2294, M-6)', () => {
+  // Literals, by hand: what a probe run with none of --start, --pop-cap, --rate-scale or --rescue-buy records.
+  const NONE: PerSeedOverrides = { start: null, popCap: null, rateScalePercent: null, rescueBuy: null };
+  const ok = pair({ n: 192, base: 100, arm: 104, toward: 4, away: 0 });
+  const later = pair({ n: 192, from: 192, base: 100, arm: 104, toward: 4, away: 0 });
+  /** A set-A pairing whose base and arm record `base` and `arm` (undefined: the file is unrecorded, played before GH-2294). */
+  const input = (base: PerSeedOverrides | undefined, arm: PerSeedOverrides | undefined): GateInput => ({
+    kind: 'both',
+    baseA: [{ name: 'base-a', file: file(KEY, ok.base, null, base === undefined ? {} : { overrides: base }) }],
+    armA: [{ name: 'arm-a', file: file(KEY, ok.arm, FORMED.both, arm === undefined ? {} : { overrides: arm }) }],
+  });
+  // One row per flag: the field, the flag the fault names, a value, and a different value.
+  const FIELDS: [keyof PerSeedOverrides, string, PerSeedOverrides[keyof PerSeedOverrides], PerSeedOverrides[keyof PerSeedOverrides]][] = [
+    ['start', '--start', [2400, 3840], [2400, 3841]],
+    ['popCap', '--pop-cap', [60, 80], [61, 80]],
+    ['rateScalePercent', '--rate-scale', 50, 75],
+    ['rescueBuy', '--rescue-buy', 'reserve', 'off'],
+  ];
+  it('has a row per flag (a count, so an emptied table cannot pass)', () => {
+    expect(FIELDS.map((f) => f[0])).toEqual(['start', 'popCap', 'rateScalePercent', 'rescueBuy']);
+  });
+  it('pairs two files with no override, an unrecorded file with one that records none, and two unrecorded files', () => {
+    expect(gate(input(NONE, NONE)).faults).toEqual([]);
+    expect(gate(input(undefined, NONE)).faults).toEqual([]);
+    expect(gate(input(NONE, undefined)).faults).toEqual([]);
+    expect(gate(input(undefined, undefined)).code).toBe(0);
+  });
+  for (const [field, flag, v, w] of FIELDS) {
+    it(`${field}: refuses a base and an arm played under different ${flag}, and an unrecorded file beside a ${flag} one`, () => {
+      const at = (x: PerSeedOverrides[keyof PerSeedOverrides]): PerSeedOverrides => ({ ...NONE, [field]: x });
+      // The same override on both: a pairing (so the refusals below are the guard, not the fixture).
+      expect(gate(input(at(v), at(v))).faults).toEqual([]);
+      for (const [b, a] of [[NONE, at(v)], [at(v), NONE], [at(v), at(w)]] as const) {
+        const r = gate(input(b, a));
+        expect(r.code, `${JSON.stringify(b)} v ${JSON.stringify(a)}`).toBe(2);
+        expect(r.faults.join('\n')).toContain(flag);
+        expect(r.faults.join('\n')).toContain('same overrides');
+        expect(r.reports).toEqual([]);
+      }
+      for (const [b, a] of [[undefined, at(v)], [at(v), undefined]] as const) {
+        const r = gate(input(b, a));
+        expect(r.code).toBe(2);
+        expect(r.faults.join('\n')).toContain('does not record its overrides');
+        expect(r.faults.join('\n')).toContain(flag);
+      }
+      // Set B pooled with set A: the same guard across the sets.
+      const pooled = input(at(v), at(v));
+      pooled.baseB = [{ name: 'base-b', file: file(KEY, later.base, null, { overrides: at(w) }) }];
+      pooled.armB = [{ name: 'arm-b', file: file(KEY, later.arm, FORMED.both, { overrides: at(w) }) }];
+      expect(gate(pooled).code).toBe(2);
+      expect(gate(pooled).faults.join('\n')).toContain(flag);
+    });
+  }
+  it('the parser reads the four fields back, keeps an unrecorded file unrecorded, and refuses a bad value field by field', () => {
+    const raw = { ...file(KEY, ok.base.slice(0, 2), null) };
+    const set = { start: [2400, 3840], popCap: [60, 80], rateScalePercent: 50, rescueBuy: 'reserve' };
+    const back = parsePerSeed({ ...raw, overrides: set }, 'x.json');
+    expect(back.faults).toEqual([]);
+    expect(back.file.overrides).toEqual({ start: [2400, 3840], popCap: [60, 80], rateScalePercent: 50, rescueBuy: 'reserve' });
+    expect(parsePerSeed({ ...raw, overrides: NONE }, 'n.json').file.overrides).toEqual(NONE);
+    const old = parsePerSeed(raw, 'old.json');
+    expect(old.faults).toEqual([]);
+    expect('overrides' in old.file).toBe(false);
+    expect(parsePerSeed({ ...raw, overrides: 7 }, 'o.json').faults.join('\n')).toContain('overrides is neither');
+    const badOf = (over: Record<string, unknown>): string => parsePerSeed({ ...raw, overrides: { ...set, ...over } }, 'b.json').faults.join('\n');
+    expect(badOf({ start: [2400] })).toContain('overrides.start');
+    expect(badOf({ start: undefined })).toContain('overrides.start');
+    expect(badOf({ popCap: [60, 1.5] })).toContain('overrides.popCap');
+    expect(badOf({ popCap: '60/80' })).toContain('overrides.popCap');
+    expect(badOf({ rateScalePercent: -1 })).toContain('overrides.rateScalePercent');
+    expect(badOf({ rateScalePercent: '50' })).toContain('overrides.rateScalePercent');
+    expect(badOf({ rescueBuy: 'always' })).toContain('overrides.rescueBuy');
+    expect(badOf({ rescueBuy: undefined })).toContain('overrides.rescueBuy');
+    // Each bad value faults its own field and no other.
+    expect(badOf({ rescueBuy: 'always' })).not.toContain('overrides.start');
   });
 });
 

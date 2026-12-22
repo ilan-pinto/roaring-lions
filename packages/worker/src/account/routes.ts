@@ -8,8 +8,9 @@ import { deleteAccount, gone } from './delete';
 import { exportAccount } from './export';
 import { claim } from './claim';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
+import { queueAvailable } from '../queue/availability';
 import { branchReturn, branchSwitch } from './branch';
-import { getState, putCampaign } from './campaign';
+import { CampaignUnreadable, getState, putCampaign } from './campaign';
 import { coins } from './coin-history';
 import { matches } from './matches';
 import { me, patchProfile } from './profile';
@@ -66,8 +67,11 @@ export const ACCOUNT_ROUTES: readonly AccountRoute[] = [
     pattern: 'open',
     handler: async (ctx) => {
       const db = ctx.env.ACCOUNTS;
-      if (db === undefined) return accountJson(200, { open: false, providers: [] });
-      return accountJson(200, { open: await accountsOpen(db), providers: await openProviders(db, ctx.env) });
+      if (db === undefined) return accountJson(200, { open: false, providers: [], queue: false });
+      // GH-2250: `queue` says whether the app draws "Find an opponent"; a boolean only (queue/availability.ts).
+      return accountJson(200, {
+        open: await accountsOpen(db), providers: await openProviders(db, ctx.env), queue: await queueAvailable(db, ctx.env, ctx.now),
+      });
     },
   },
   { method: 'GET', pattern: 'me', handler: me },
@@ -175,7 +179,14 @@ export async function handleAccount(req: Request, env: Env, now: number, deps?: 
     if (params === null) continue;
     // The signed-in class (everything but the sign-in class, which limits itself) shares ACCOUNT_OP_LIMIT.
     if (!UNLIMITED_HERE.has(route.pattern) && (await perMinute(req, env.ACCOUNT_OP_LIMIT))) return accountJson(429, { error: 'limit' });
-    return route.handler({ req, env, now, deps: deps ?? DEFAULT_DEPS, path, params });
+    try {
+      return await route.handler({ req, env, now, deps: deps ?? DEFAULT_DEPS, path, params });
+    } catch (err) {
+      // GH-2482: the backstop for a stored campaign that does not read back. The two reads outside `budgetedOp` answer it
+      // themselves, with the session cookie; this answer has none to send.
+      if (err instanceof CampaignUnreadable) return accountJson(err.status, err.body);
+      throw err;
+    }
   }
   return accountJson(404, { error: 'not_found' });
 }

@@ -14,23 +14,87 @@ const BUDGET: CensusBudget = {
   shadowPerUnit: 4,
   shadowTolerance: 0.02,
   maxEmptyShadowCalls: 40,
+  farShadowPerUnit: 3,
+  farShadowTolerance: 0.02,
 };
 
 const stats = { samples: 1, avgMs: 0, medianMs: 0, p95Ms: 0, maxMs: 0, totalMs: 0 };
-function checkpoint(target: number, living: number, calls: number[], shadow: number): CheckpointReport {
+function checkpoint(target: number, living: number, calls: number[], shadow: number, farShadow?: number): CheckpointReport {
   const shadowCalls = calls.map(() => shadow);
-  return { target, livingAtMeasure: living, tickCount: 135, tick: stats, render: null, synced: null, census: { calls, triangles: calls.map(() => 1), shadowCalls } };
+  const farCensus = farShadow === undefined ? {} : { farCensus: { calls, triangles: calls.map(() => 1), shadowCalls: calls.map(() => farShadow) } };
+  return { target, livingAtMeasure: living, tickCount: 135, tick: stats, render: null, synced: null, census: { calls, triangles: calls.map(() => 1), shadowCalls }, ...farCensus };
 }
 /** `shadow300` is the shadow-pass calls at the 300 checkpoint (the empty scene draws 30): 1030 = 4 a unit over 250 living. */
-function report(emptyCalls: number[], at300: number[], living = 250, shadow300 = 1030): BackendReport {
+function report(emptyCalls: number[], at300: number[], living = 250, shadow300 = 1030, farShadow300: number | null = 780): BackendReport {
   return {
     backend: 'three',
     quality: 'high',
     canvas: { cssWidth: 1280, cssHeight: 720, pixelRatio: 1, bufferWidth: 1280, bufferHeight: 720 },
     emptyCensus: { calls: emptyCalls, triangles: emptyCalls.map(() => 1), shadowCalls: emptyCalls.map(() => 30) },
-    checkpoints: [checkpoint(65, 65, [900, 900, 900], 300), checkpoint(300, living, at300, shadow300)],
+    checkpoints: [checkpoint(65, 65, [900, 900, 900], 300), checkpoint(300, living, at300, shadow300, farShadow300 ?? undefined)],
   };
 }
+
+describe('the far-zoom shadow reading (GH-2067)', () => {
+  // 780 shadow calls at zoom 0.5 over an empty scene of 30: (780 - 30) / 250 = 3 a unit, the pinned figure.
+  it('passes at the pinned figure', () => {
+    const v = censusVerdict(report([100, 100, 100], [3100, 3100, 3100]), BUDGET, []);
+    expect(v.kind).toBe('pass');
+    if (v.kind === 'pass') expect(v.reading.farShadowPerUnit).toBe(3);
+  });
+
+  it('fails OVER when the foot figures are back in the pass: 1030 calls is the play-zoom figure, 4 a unit against 3', () => {
+    // mutation: setFarShadow a no-op (every figure keeps casting at any zoom), the far census reads what play zoom reads
+    expect(censusVerdict(report([100, 100, 100], [3100, 3100, 3100], 250, 1030, 1030), BUDGET, []).kind).toBe('over-budget');
+  });
+
+  it('fails UNDER when more than the figures left it, and reads an unrun census as the instrument failing, never a pass', () => {
+    // mutation: the `farShadowPerUnit < flo` branch dropped; the missing-census guard returning pass
+    expect(censusVerdict(report([100, 100, 100], [3100, 3100, 3100], 250, 1030, 600), BUDGET, []).kind).toBe('over-budget');
+    expect(censusVerdict(report([100, 100, 100], [3100, 3100, 3100], 250, 1030, null), BUDGET, []).kind).toBe('instrument');
+  });
+
+  it('is pinned: finite and held to a band no wider than the play-zoom shadow figure', () => {
+    expect(Number.isFinite(CENSUS_BUDGET.farShadowPerUnit)).toBe(true);
+    expect(CENSUS_BUDGET.farShadowTolerance).toBeLessThanOrEqual(CENSUS_BUDGET.shadowTolerance);
+    // far is a saving over play zoom, never more: a pin above the play-zoom pin is a gate that lets the figures back in
+    expect(CENSUS_BUDGET.farShadowPerUnit).toBeLessThan(CENSUS_BUDGET.shadowPerUnit);
+  });
+});
+
+/** Zoom 0.5 on the combined tree: CI ci.yml run 49244027057 (head 0d75e4614: GH-2067 merged with dev after GH-2066, the
+ *  dead following the far state), two pages agreeing to the call: 112 of the 1048 calls are the sun's depth pass. 122
+ *  before the corpses followed (run 49232717280), 142 before the skinned merge (run 49146966285). A LITERAL. */
+const FAR_COMBINED = 112;
+
+describe('the shipped pin (GH-2066 with GH-2099 and GH-2067)', () => {
+  // Play zoom: CI ci.yml run 49153139901 (GH-2066 merged with dev at 4cee6537f), SwiftShader, two pages agreeing to the call:
+  // empty scene 131 calls, 31 of them shadow; at the 300 checkpoint 1048 calls, 238 of them shadow, 267 living. LITERALS, not
+  // CENSUS_BUDGET's own fractions: the oracle must not import what it checks.
+  const ci = (calls: number, shadow: number, farShadow = FAR_COMBINED): BackendReport => ({
+    backend: 'three',
+    quality: 'high',
+    canvas: { cssWidth: 1280, cssHeight: 720, pixelRatio: 1, bufferWidth: 1280, bufferHeight: 720 },
+    emptyCensus: { calls: [131, 131], triangles: [1, 1], shadowCalls: [31, 31] },
+    checkpoints: [checkpoint(300, 267, [calls, calls], shadow, farShadow)],
+  });
+  it('passes the CI reading of the combined tree, at play zoom and zoomed out', () => {
+    expect(censusVerdict(ci(1048, 238), CENSUS_BUDGET, []).kind).toBe('pass');
+  });
+  it("refuses the merge undone: dev's own reading, 2164 calls and 610 shadow, is the role meshes drawn one by one", () => {
+    expect(censusVerdict(ci(2164, 610), CENSUS_BUDGET, []).kind).toBe('over-budget');
+  });
+  it("refuses the zoomed-out pass as it read before the skinned merge: 142 calls, the old pin's own reading", () => {
+    expect(censusVerdict(ci(1048, 238, 142), CENSUS_BUDGET, []).kind).toBe('over-budget');
+  });
+  it('refuses the corpses back in the zoomed-out pass: 122 calls, the reading while a dead figure kept casting', () => {
+    expect(censusVerdict(ci(1048, 238, 122), CENSUS_BUDGET, []).kind).toBe('over-budget');
+  });
+  it('refuses the foot figures back in the zoomed-out pass: the far census reading what play zoom reads', () => {
+    // FAR_SHADOW_ZOOM 0.0 (the mutation run on CI at 2444f72d1): every figure keeps casting at zoom 0.5
+    expect(censusVerdict(ci(1048, 238, 238), CENSUS_BUDGET, []).kind).toBe('over-budget');
+  });
+});
 
 describe('censusVerdict', () => {
   it('passes inside the band: (3100 - 100) / 250 = 12 calls a unit', () => {

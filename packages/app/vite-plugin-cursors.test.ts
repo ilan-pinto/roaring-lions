@@ -712,7 +712,7 @@ describe('animated cursor frames', () => {
     // A silent eighth entry (or the loss of one) would otherwise only
     // surface as a visual difference nobody happened to look for.
     expect(Object.keys(ANIMATED_CURSORS).sort()).toEqual(
-      ['advance', 'attack', 'barrage', 'charge', 'demolish', 'formationAmbush', 'formationAttack', 'formationColumn', 'move', 'moveOnly', 'patrol', 'rescue', 'smoke', 'smokeScreen', 'strike', 'sweep']
+      ['advance', 'attack', 'barrage', 'charge', 'defuse', 'demolish', 'formationAmbush', 'formationAttack', 'formationColumn', 'move', 'moveOnly', 'patrol', 'rescue', 'smoke', 'smokeScreen', 'strike', 'sweep']
     );
   });
 
@@ -1062,8 +1062,9 @@ describe('colour-vision variants -- team.* follows the setting (Q9)', () => {
     expect(tritKeys).not.toContain('advance');
     expect(tritKeys).not.toContain('strike');
     // tritanopia swaps only team.neutral, which the housing's warn draws -- and the ambush
-    // cursor's glyph, whose family (control) is team.neutral (GH-859).
-    expect(new Set(tritKeys)).toEqual(new Set(['costly', 'charge', 'formationAmbush']));
+    // cursor's glyph, whose family (control) is team.neutral (GH-859). `defuse` (GH-7 S5) is the
+    // charge rule's alias, so it answers in the same selector list, not with a rule of its own.
+    expect(new Set(tritKeys)).toEqual(new Set(['costly', 'charge', 'defuse', 'formationAmbush']));
   });
 
   it('merges variants whose markup is byte-identical into one selector list', () => {
@@ -1204,6 +1205,15 @@ describe('the composer and the plugin agree on every key -- Important 2', () => 
     { world: fakeWorld({ inFlaggedZone: () => true }), confirms: [false] },
     { world: fakeWorld({ tunnelAt: () => 0 }), confirms: [false] },
     { world: fakeWorld({ tunnelAt: () => 0, inFlaggedZone: () => true }), confirms: [false] },
+    // GH-7 S5: a device the side has found, and one it only suspects, under the pointer (the defuse rung).
+    {
+      world: fakeWorld({ knownDeviceAt: () => ({ device: 0, identified: true }), canDefuse: (id) => unitTypes[id].canDefuse }),
+      confirms: [false],
+    },
+    {
+      world: fakeWorld({ knownDeviceAt: () => ({ device: 0, identified: false }), canDefuse: (id) => unitTypes[id].canDefuse }),
+      confirms: [false],
+    },
   ];
 
   // Each hostile/blocked pair twice: once plain, once with the smoke order
@@ -1369,6 +1379,15 @@ describe('the composer and the plugin agree on every key -- Important 2', () => 
     expect(garrison.every((l) => l.includes("canvas[data-cursor='tunnel-enter']"))).toBe(true);
     expect(lines.filter((l) => l.startsWith("canvas[data-cursor='tunnel-enter"))).toEqual([]);
     expect(css).not.toContain("canvas[data-cursor='tunnel-enter-");
+  });
+
+  it('answers the defuse key (GH-7 S5) with the charge rules, and gives it no rule of its own', () => {
+    expect(produced.has('defuse-soft')).toBe(true);
+    const lines = css.split('\n');
+    const charge = lines.filter((l) => l.startsWith("canvas[data-cursor='charge-soft']"));
+    expect(charge.length).toBeGreaterThan(0);
+    expect(charge.every((l) => l.includes("canvas[data-cursor='defuse-soft']"))).toBe(true);
+    expect(lines.filter((l) => l.startsWith("canvas[data-cursor='defuse"))).toEqual([]);
   });
 
   it('emits a rule for every key the real cursorFor/badgeFor can compose', () => {

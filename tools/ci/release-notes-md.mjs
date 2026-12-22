@@ -15,8 +15,8 @@
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { foldNotes } from './release-notes-fold.mjs';
+import { isMain } from '../is-main.mjs';
 
 /** The directory, relative to the repository root. */
 export const DIR = 'data/release-notes';
@@ -180,4 +180,4 @@ function main(argv) {
   throw new Error(`release-notes: the mode is cut or render (got "${mode ?? ''}")`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

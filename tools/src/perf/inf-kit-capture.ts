@@ -133,7 +133,7 @@ function parseArgs(argv: readonly string[]): { out: string; gpu: ReturnType<type
   for (const a of argv) {
     if (a === '--') continue;
     if (a === '--garage') garage = true;
-    else if (a.startsWith('--out=')) out = path.resolve(a.slice('--out='.length));
+    else if (a.startsWith('--out=')) out = path.resolve(REPO_ROOT, a.slice('--out='.length));
     else if (a.startsWith('--unit=')) {
       const id = a.slice('--unit='.length);
       if (!(id in TEAM_CHECKS)) usage(`--unit=${id}: no merge numbers for it (teams: ${Object.keys(TEAM_CHECKS).join(', ')})`);

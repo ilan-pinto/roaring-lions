@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { REPORTS, downloadArgs, latestRun, listArgs, section } from '../../factory/reports.mjs';
+import { fileURLToPath } from 'node:url';
 
-const CLI = new URL('../../factory/reports.mjs', import.meta.url).pathname;
+const CLI = fileURLToPath(new URL('../../factory/reports.mjs', import.meta.url));
 const WEEKLY = REPORTS[0];
 const WATCH = REPORTS[1];
 

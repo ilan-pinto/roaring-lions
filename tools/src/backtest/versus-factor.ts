@@ -12,7 +12,6 @@
 //
 // Every game checks that the two forces start as exact half-turn images (placement index by placement index) and
 // prints the count of mismatches; a nonzero count means the read is not a seat read at all.
-import { fileURLToPath } from 'node:url';
 import { fx, type Sim } from '@lions/sim';
 import { parseMap, type MapId } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -24,6 +23,7 @@ import { placeOnOpen } from '../../../packages/app/src/sandbox-place';
 import { outcomeOf, unitCost } from '../../../packages/app/src/net/outcome';
 import { DECIDE_EVERY_TICKS, ORDER_EVERY_TICKS, centroid, humanHeldOf, seedOf, world } from './versus-probe';
 import { laneFor, lanesOf, splitOrders, type Point, type Splitter } from './lane-probe';
+import { isMain } from '../../is-main.mjs';
 
 export interface FactorCell {
   /** The splitter's seat: W the friendly anchor, E the hostile one. */
@@ -167,4 +167,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return mismatches === 0 ? 0 : 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

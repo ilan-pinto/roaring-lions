@@ -13,12 +13,12 @@
     "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions", "civ.settlements_evacuated"]
   },
   "dispatch": "The man who prepared the Marj has been at brigade a week, answering questions. Seven kilometres up the coast road the town he built for this is still holding, and nobody in it has had a new order since the morning he was taken.",
-  "briefing": "Khan Rafid has house numbers, a market day, a clinic and a civic hall, and every one of those is why he chose it. The man who chose it is answering questions at brigade, and none of his answers say who is holding the town this week. Push the drone up the centre and identify the posts in the two Old Town alleys. It can have both in one sortie; nothing on the ground can, because an alley one tile wide sees along its own axis and nowhere else. The third post is a missile cell nineteen tiles east on Main Street, and Main Street is the only road across this town. It runs the full width, it is straight, and there is no cover on it. Four people are stopped in the Old Town alleys, thirty tiles out and past both the road and the ward. Get two of them back inside the ward inside four minutes. The jeep and the Eitan carry two each, and nothing boards until a soldier is within four tiles of it. The walk back from there is nine tiles and the walk out is thirty, which is the whole of this clock. Bring back the posts, and do not cross that street twice for a picture you already have.",
+  "briefing": "Khan Rafid has house numbers, a market day, a clinic and a civic hall, and every one of those is why he chose it. The man who chose it is answering questions at brigade, and none of his answers say who is holding the town this week. Identify the posts in the two Old Town alleys with the drone; an alley one tile wide sees only along itself. Four people are stopped in those alleys, and the jeep and the carrier take two each once a soldier is within four tiles. Main Street is the only road across, straight and bare, with a missile cell nineteen tiles east on it. Do not cross it twice for a picture you already have.",
   "briefing_sections": [
     {"id": "situation", "text": "Khan Rafid has house numbers, a market day, a clinic and a civic hall, and every one of those is why he chose it. The man who chose it is answering questions at brigade, and none of his answers say who is holding the town this week."},
-    {"id": "mission", "text": "Push the drone up the centre and identify the posts in the two Old Town alleys. It can have both in one sortie; nothing on the ground can, because an alley one tile wide sees along its own axis and nowhere else."},
-    {"id": "execution", "text": "The third post is a missile cell nineteen tiles east on Main Street, and Main Street is the only road across this town. It runs the full width, it is straight, and there is no cover on it. Four people are stopped in the Old Town alleys, thirty tiles out and past both the road and the ward. Get two of them back inside the ward inside four minutes. The jeep and the Eitan carry two each, and nothing boards until a soldier is within four tiles of it. The walk back from there is nine tiles and the walk out is thirty, which is the whole of this clock."},
-    {"id": "notes", "text": "Bring back the posts, and do not cross that street twice for a picture you already have."}
+    {"id": "mission", "text": "Identify the posts in the two Old Town alleys with the drone; an alley one tile wide sees only along itself."},
+    {"id": "execution", "text": "Four people are stopped in those alleys, and the jeep and the carrier take two each once a soldier is within four tiles."},
+    {"id": "notes", "text": "Main Street is the only road across, straight and bare, with a missile cell nineteen tiles east on it. Do not cross it twice for a picture you already have."}
   ],
   "briefing_image": "ui/plates/units/recon_drone.jpg",
   "starting_force": [
@@ -34,7 +34,7 @@
       "text": "Identify the three posts covering the ward crossing",
       "say": { "speaker": "idit", "text": "Three posts, and not one of them can put a round inside the ward. Every one of them can put a round on anybody crossing to it. That is not an accident of ground; it was laid that way." } },
     { "id": "get_two_in", "type": "evacuate_before", "primary": true, "target": "ward", "count": 2, "seconds": 240,
-      "text": "Get two families into the ward inside four minutes",
+      "text": "Get two people into the ward inside four minutes",
       "say": { "speaker": "shai", "text": "Two inside the wall. Whatever is still in that alley is not worth a second run across the street." },
       "say_on_fail": { "speaker": "shai", "text": "Four minutes, and no one on the ground reached them in time. They are somebody else's problem now, and there is nobody left in this town whose problem that is." } },
     { "id": "find_the_west_lane", "type": "locate", "primary": false, "carries": true, "target": "kr_lane_west",
@@ -80,12 +80,12 @@
   },
   "triggers": [
     { "id": "the_compound_was_never_empty",
-      "label": "Militia enters through the north gate",
+      "label": "Militia comes in through the ward's north gate",
       "on": { "kind": "zone_entered", "zone": "ward" },
       "do": { "kind": "spawn", "units": [{ "unit": "militia_cell", "count": 1, "marker": "ward_north_gate" }] },
       "say": { "speaker": "idit", "text": "There is a section coming in through the north gate. The compound was never empty — he has been walking men through it since before we crossed the perimeter." } },
     { "id": "he_gives_up_the_crossing",
-      "label": "Ward party falls back to the souk",
+      "label": "Cells forward of the ward fall back to the souk",
       "on": { "kind": "casualties_pct", "value": 35 },
       "do": { "kind": "withdraw_to", "group": "ward_party", "to": "souk_alley" },
       "say": { "speaker": "net", "text": "The party forward of the ward is falling back into the souk. The crossing is open." } },
@@ -96,6 +96,6 @@
   ],
   "debrief": {
     "victory": { "speaker": "shai", "text": "Two into the ward and two still in the alley. Four seats, one street and thirty tiles — that arithmetic does not get better by being braver." },
-    "defeat": { "speaker": "idit", "text": "No one on the ground reached those alleys in time, and the drone walks nobody out. The picture we did bring back is of a town that still has people living in it." }
+    "defeat": { "speaker": "idit", "text": "Not today. The town still has people living in it, and we know less of who is holding it than we came for." }
   }
 }

@@ -19,3 +19,4 @@ export function planWeek(input: {
   milestones: readonly { number: number; title: string; state: string }[];
   issues: readonly { number: number; labels: string[]; milestone: string | null; isPr?: boolean }[];
 }): WeekPlan;
+export const WEEK_START_HOUR: number;

@@ -33,7 +33,7 @@ function fmt(v: number, digits = 1): string {
 
 /**
  * GH-34 acceptance 2: how many tiles the building a shooter stands in adds to `weaponId`'s reach, for the roll feed's factor
- * line ("inside +1.0 tiles"), or null when nothing is added: the shooter is in the open, the weapon does not fire from a
+ * line ("inside +1.0 tiles"), or null when nothing is added: the shooter is in the open, its building adds 0 tiles, the weapon does not fire from a
  * building (`fires_from_building: false`, which shipped data sets on mortars and rockets), or the shooter or weapon is unknown. Read from the structure type's own
  * `garrisonRangeBonus` (the same field the sim's reach uses), so it needs no sim change and moves no byte of the `fire` event.
  * A field work's aura bonus is not included: the sim keeps it private.
@@ -50,7 +50,9 @@ export function garrisonRangeTerm(
   if (!(s >= 0)) return null;
   const w = sim.unitTypes[sim.state.typeIdx[shooter]]?.weapons.find((x) => x.id === weaponId);
   if (w === undefined || !w.firesFromBuilding) return null;
-  return sim.structureTypes[sim.structures.typeIdx[s]].garrisonRangeBonus;
+  // GH-2620: a building that authors `garrison_range_bonus: 0` (the schema's minimum) adds nothing, so it is no term.
+  const bonus = sim.structureTypes[sim.structures.typeIdx[s]].garrisonRangeBonus;
+  return bonus > 0 ? bonus : null;
 }
 
 export class DebugOverlay {

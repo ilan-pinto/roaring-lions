@@ -21,6 +21,27 @@ describe('GET export', () => {
     expect(body.tables.match_seat?.length).toBe(2);
   });
 
+  it('F6: the export carries tester status and when it began, and never who added it', async () => {
+    const h = accountHarness({ now: NOW });
+    const { cookie } = await seedFullMember(h.db, NOW);
+    await h.db.prepare("UPDATE queue_tester SET added_by = 'n1' WHERE member_id = 'm1'").run();
+    const body = (await (await h.call('GET', '/api/account/export', { cookie })).json()) as { tables: Record<string, Record<string, unknown>[]> };
+    expect(body.tables.queue_tester).toEqual([{ added_at: NOW }]);
+    expect(JSON.stringify(body)).not.toContain('"n1"');
+  });
+
+  it('A: an export still works when queue_tester does not exist yet (0008 applied after the deploy), while the switch is closed too', async () => {
+    const h = accountHarness({ now: NOW });
+    const { cookie } = await seedFullMember(h.db, NOW);
+    await h.db.prepare('DROP TABLE queue_tester').run();
+    expect((await h.db.prepare("SELECT COUNT(*) AS n FROM flags").first<{ n: number }>())?.n).toBe(0);
+    const res = await h.call('GET', '/api/account/export', { cookie });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { tables: Record<string, Record<string, unknown>[]> };
+    expect(body.tables.queue_tester).toBeUndefined();
+    expect(body.tables.member?.[0]?.public_id).toBe(SEED_PUBLIC_ID);
+  });
+
   it('the profile export carries the avatar columns (GH-1075 P4)', async () => {
     const h = accountHarness({ now: NOW });
     const { cookie } = await seedFullMember(h.db, NOW);

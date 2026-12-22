@@ -155,14 +155,15 @@ export interface RuntimeRow {
   readonly cls: RuntimeClass;
   readonly kind: RuntimeKind;
   /** A top-level row that belongs to ONE kind of runtime only: `worksOnly` is a works-only runtime's (versus field works,
-   *  `MissionContext.worksOnly`), `abduct` one whose mission has an `abduct` trigger (GH-1438 E8 pacing). Elsewhere the row is
+   *  `MissionContext.worksOnly`), `abduct` one whose mission has an `abduct` trigger (GH-1438 E8 pacing), `officer` one with
+   *  an officer in its slot (`MissionContext.officer`, GH-298 S7). Elsewhere the row is
    *  not written, not read and not folded into `runtimeSchemaDigest`, so a runtime of any other kind has the section and the
    *  digest it had before the row existed. */
   readonly when?: RuntimeWhen;
 }
 
 /** The kinds of runtime a `when` row can belong to (`RuntimeRow.when`). */
-export type RuntimeWhen = 'worksOnly' | 'abduct';
+export type RuntimeWhen = 'worksOnly' | 'abduct' | 'officer';
 
 // --- kind builders ---------------------------------------------------------------------
 
@@ -421,6 +422,13 @@ export const RUNTIME_SNAPSHOT_SCHEMA: readonly RuntimeRow[] = [
   // Every runtime HAS it; only one whose mission has an `abduct` trigger writes it, so only that one carries it: no shipped
   // mission authors an abduct, and every shipped mission's runtime digest stays the one an earlier build wrote (65675699).
   { name: 'abductPace', cls: 'state', kind: array(SCALAR), when: 'abduct' },
+  // GH-298 (officers S7): config, for `start()` alone writes it, from `ctx.officer`, which the target of a restore is built
+  // with. Every runtime HAS it (empty); only one with an officer fielded folds it, so every shipped mission's runtime
+  // digest stays the one an earlier build wrote, and an officer's save is refused by a world built without him.
+  { name: 'officerIds', cls: 'config', kind: IDS, when: 'officer' },
+  // GH-298 (officers S6): the fires officer's priority call: how many were made (the first is free), and when the next may be.
+  { name: 'priorityCalls', cls: 'state', kind: SCALAR, when: 'officer' },
+  { name: 'priorityReadyTick', cls: 'state', kind: SCALAR, when: 'officer' },
 ];
 
 // --- the objects a runtime owns -------------------------------------------------------------

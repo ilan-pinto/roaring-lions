@@ -52,6 +52,17 @@ const AIR: UnitTypeJson = {
   weapons: [],
 };
 
+/** GH-2206: a medic team, shaped as `inf_medic_squad` is: one seat, and it is a stretcher (`can_carry: ["wounded"]`). */
+const MEDIC: UnitTypeJson = {
+  id: 'x_medic',
+  name: 'Medic Team',
+  role: 'support',
+  hull: { hp: 300, armor: { front: 10, side: 10, rear: 10 }, figures: 2, transport_slots: 1, can_carry: ['wounded'] },
+  mobility: { speed_tiles_s: 0.9 },
+  sensors: { optics: 1, sight_tiles: 8, signature: 0.6 },
+  weapons: [],
+};
+
 /** A tile centre, the way `main.ts` and `markerPos` both build one. */
 const at = (x: number, y: number): readonly [number, number] =>
   [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)] as const;
@@ -62,17 +73,19 @@ function world(): {
   soldier: (x: number, y: number) => number;
   apc: (x: number, y: number) => number;
   drone: (x: number, y: number) => number;
+  medic: (x: number, y: number) => number;
 } {
   const sim = new Sim({ seed: 11, width: 40, height: 40, capacity: 32 });
   const tCiv = sim.addUnitType(CIVILIANS);
   const tInf = sim.addUnitType(RIFLES);
   const tApc = sim.addUnitType(CARRIER);
   const tAir = sim.addUnitType(AIR);
+  const tMed = sim.addUnitType(MEDIC);
   const spawn = (t: number, side: number) => (x: number, y: number) => {
     const [px, py] = at(x, y);
     return sim.spawn(t, side, px, py, 0);
   };
-  return { sim, civ: spawn(tCiv, 2), soldier: spawn(tInf, 0), apc: spawn(tApc, 0), drone: spawn(tAir, 0) };
+  return { sim, civ: spawn(tCiv, 2), soldier: spawn(tInf, 0), apc: spawn(tApc, 0), drone: spawn(tAir, 0), medic: spawn(tMed, 0) };
 }
 
 // The refuge the sandbox synthesises: a point, and the 4x4 box around it.
@@ -132,6 +145,32 @@ describe('CivilianFlight without a mission', () => {
     const c = civ(10, 10);
     const v = apc(11, 10);
     new CivilianFlight({ shepherd: true }).step(sim, [c], [v], REFUGE);
+    sim.tick();
+    expect(sim.state.carriedBy[c]).toBe(v);
+  });
+
+  // GH-2206 (the lead, 14 Dec: fix it in the sim): a medic team's one seat is a stretcher (`can_carry: ["wounded"]`), which
+  // never seats a fleeing resident (`seatEligible`'s role filter). The flight must not send him to it: he goes for the
+  // refuge at once, or for a carrier that would seat him. The medic is listed FIRST, so a choice that ignored `can_carry`
+  // takes it before the APC.
+  it('GH-2206: a resident beside a medic team flees to the refuge, never to its stretcher', () => {
+    const { sim, civ, medic } = world();
+    const c = civ(10, 10);
+    const m = medic(11, 10);
+    new CivilianFlight({ shepherd: true }).step(sim, [c], [m], REFUGE);
+    const y0 = sim.state.posY[c];
+    for (let t = 0; t < 40; t++) sim.tick();
+    expect(sim.state.carriedBy[c]).toBe(-1);
+    // Two seconds at 0.8 tiles a second toward (30, 30): well over a tile south. The stretcher detour stays on row 10.
+    expect(sim.state.posY[c] - y0).toBeGreaterThan(fx.fromInt(1));
+  });
+
+  it('GH-2206: with a medic team and an APC both beside him, a resident boards the APC', () => {
+    const { sim, civ, medic, apc } = world();
+    const c = civ(10, 10);
+    const m = medic(11, 10);
+    const v = apc(9, 10);
+    new CivilianFlight({ shepherd: true }).step(sim, [c], [m, v], REFUGE);
     sim.tick();
     expect(sim.state.carriedBy[c]).toBe(v);
   });

@@ -14,6 +14,7 @@
  */
 import { fx, type Command } from '@lions/sim';
 import type { Seat, Stamped } from '@lions/net';
+import type { ComputerLevelId } from '@lions/data';
 import type { MatchWorld } from '../match-world';
 import { FogTracker } from './fog-tracker';
 import { OrderDesk } from './order-desk';
@@ -34,6 +35,8 @@ export interface ComputerSeatOptions {
   commander?: CommanderPolicy;
   /** Ticks between decisions; default `REALTIME_EVERY_TICKS`. */
   every?: number;
+  /** GH-2202: the computer level the commander was built for (informational: the behaviour is the commander's own options). */
+  level?: ComputerLevelId;
 }
 
 /** The room's cap on ids in one command (GH-566), as `rush` keeps it. */
@@ -84,6 +87,9 @@ export class ComputerSeat {
   readonly every: number;
   /** Decisions taken, for the tests and the console. */
   decisions = 0;
+
+  /** The computer level this seat was built for (GH-2202), or undefined for the commander with no level. For the tests and the console. */
+  get level(): ComputerLevelId | undefined { return this.o.level; }
 
   /** Which seat this is: the commander (what the lobby offers, GH-1391 row 1) or a bare script (`rush`, the arena's control). For the tests and the console. */
   get kind(): 'commander' | 'script' { return this.o.commander === undefined ? 'script' : 'commander'; }

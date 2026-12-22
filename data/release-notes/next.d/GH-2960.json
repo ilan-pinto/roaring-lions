@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Soldiers killed in battle now fall at once instead of standing for a moment first, and their rifles drop to the ground."
+  ]
+}

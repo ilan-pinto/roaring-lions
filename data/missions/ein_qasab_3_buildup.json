@@ -7,7 +7,7 @@
   "time_limit_s": 840,
   "start_layout": "assembly",
   "start_front": "N",
-  "briefing": "Below the hamlet the fen is two reed channels with one causeway over them, and every vehicle you own crosses on it. Hallaq's man on the winter road is in the yard at the causeway head, with the stock barn beside him. Burn the stock, hold the causeway head for four minutes, and kill or capture him. The camp builds what you pay for, and anything on wheels it builds goes up that one road in single file, under the terrace. The moment you set foot on the north end of the mill islet he runs for the north road, and it goes up through the hamlet. You came with the Intel for one smoke screen; a sweep of the dead ground behind the lip costs half as much again. Buy feet. A squad wades where a Namer cannot, and an AT team sent early across the west island reaches the lip before he does. Reed cells will wade out for the camp's door and the supply road; while one stands at the door, the camp builds nothing. What you marked on the causeways and at the saddle this week comes back with its ambush spent. Stop him beyond the hamlet, or chase him through it and pay for every shot.",
+  "briefing": "Below the hamlet the fen is two reed channels with one causeway over them, and every vehicle crosses on it. Hallaq's man on the winter road is in the yard at the causeway head, with the stock barn beside him. Burn the stock, hold the causeway head and take him, and buy feet: a squad wades where wheels cannot. Set foot on the north end of the mill islet and he runs up through the hamlet, so have something on the lip before he does. Reed cells wade out for the camp's door, and while one stands at it the camp builds nothing. Stop him beyond the hamlet, or chase him through it and pay for every shot.",
   "briefing_image": "ui/plates/units/at_team.jpg",
   "debrief": {
     "victory": {
@@ -175,10 +175,10 @@
       "primary": false,
       "target": "mill_islet",
       "seconds": 15,
-      "text": "Take the mill islet and hold it for 15 seconds",
+      "text": "Take the mill islet and hold it for fifteen seconds",
       "say": {
         "speaker": "idit",
-        "text": "There are families in the mill. The hamlet sent them down to the one building on the fen with a floor above the water, and every vehicle you own stops beside it."
+        "text": "There are people in the mill. The hamlet sent them down to the one building on the fen with a floor above the water, and every vehicle you own stops beside it."
       }
     }
   ],
@@ -413,7 +413,7 @@
         ],
         "say": {
           "speaker": "idit",
-          "text": "Two cells wading for the mill. If the families are still inside it, that is where this fight is now."
+          "text": "Two cells wading for the mill. If the people are still inside it, that is where this fight is now."
         }
       }
     ]

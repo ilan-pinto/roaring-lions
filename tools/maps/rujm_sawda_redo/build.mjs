@@ -38,9 +38,10 @@
 //
 // What the generator will not do is decide fairness. B4 (versus:probe, KDF v KDF) reads it once on seeds 0-191 and 4000-4287.
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { halfTurnOf, hash, runCli, serialise, sortedByKey } from '../lib/common.mjs';
 import { ringTiles, scatterPatches, stampChain } from '../lib/shapes.mjs';
+import { isMain } from '../../is-main.mjs';
 
 export { serialise };
 
@@ -409,7 +410,7 @@ export function build() {
   return { map, versus };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { map, versus } = build();
   if (process.argv.includes('--print')) {
     console.log('   ' + [...Array(SIZE).keys()].map((i) => String(Math.floor(i / 10) % 10)).join(''));

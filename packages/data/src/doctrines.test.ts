@@ -146,3 +146,42 @@ describe('resolveDoctrine refuses a pick that does not fit its base', () => {
     ).toThrow(/set_price "heli_peten"/);
   });
 });
+
+describe('a price must name a unit on the FINAL menu, as the doc promises (GH-2601)', () => {
+  // Literal inputs: a two-unit base and a pick built here, so no shipped file is the oracle.
+  const base = { id: 'kdf', faction: 'kdf', budget: { logistics_start: 800 }, menu: ['inf_squad', 'mbt_lavi'] } as unknown as Parameters<typeof resolveDoctrine>[0];
+  const lit = (ops: DoctrinePickJson['ops']): DoctrinePickJson => ({
+    id: 'kdf_lit',
+    extends: 'kdf',
+    label: 'doctrine.kdf_lit.label',
+    blurb: 'doctrine.kdf_lit.blurb',
+    gives_up: 'doctrine.kdf_lit.gives_up',
+    signature: { formation: 'wedge' },
+    status: 'proposed',
+    ops,
+  });
+
+  it('a price, then a removal of that unit, throws naming the pick and the unit (it once returned the off-menu price)', () => {
+    const p = lit([{ op: 'set_price', unit: 'mbt_lavi', logistics: 800 }, { op: 'menu_remove', units: ['mbt_lavi'] }]);
+    expect(() => resolveDoctrine(base, p)).toThrow('doctrine pick "kdf_lit": set_price "mbt_lavi" is not on the resolved menu');
+  });
+
+  it('a price on an id that is no own key of an object (`__proto__`) is refused too', () => {
+    const p = lit([{ op: 'set_price', unit: '__proto__', logistics: 800 }]);
+    expect(() => resolveDoctrine(base, p)).toThrow('doctrine pick "kdf_lit": set_price "__proto__" is not on the resolved menu');
+  });
+
+  it('a removal, then a price, still throws at the price as before', () => {
+    const p = lit([{ op: 'menu_remove', units: ['mbt_lavi'] }, { op: 'set_price', unit: 'mbt_lavi', logistics: 800 }]);
+    expect(() => resolveDoctrine(base, p)).toThrow('doctrine pick "kdf_lit": set_price "mbt_lavi" is not on the resolved menu');
+  });
+
+  it('a price on a unit still on the final menu resolves, and a removed unit put back keeps its price', () => {
+    expect(resolveDoctrine(base, lit([{ op: 'set_price', unit: 'mbt_lavi', logistics: 800 }])).prices).toEqual({ mbt_lavi: 800 });
+    const back = resolveDoctrine(
+      base,
+      lit([{ op: 'set_price', unit: 'mbt_lavi', logistics: 700 }, { op: 'menu_remove', units: ['mbt_lavi'] }, { op: 'menu_add', units: ['mbt_lavi'] }]),
+    );
+    expect([back.menu, back.prices]).toEqual([['inf_squad', 'mbt_lavi'], { mbt_lavi: 700 }]);
+  });
+});

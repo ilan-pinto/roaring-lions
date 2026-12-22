@@ -28,23 +28,23 @@
       "civ.hostages_recovered"
     ]
   },
-  "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. It is marked down the west edge of the band, crossed by the north, harbour and south roads, with the Cut below. Bring the two squads in the square, the Lavi at the ring junction and the Namer on the south quay back across it. Lose one of the four and it is over. The terms name eight of the people taken at First Light, the last they name. Four walk to the north crossing at the start and four at three minutes, and they come in once one of ours is within four tiles. So someone stands just over the north crossing, twice. Six at the refuge behind it by the hour is the order, and all eight is what I want. Until the hour the cells probe the forward posts and the crossings, out of the city edge houses. The cell from the harbour mouth lies on the road from the square, and if it was not found it fires first. West of the Line is flagged: a heavy round there is three Conduct, and more than ten ends it. You have the Intel for two smoke screens, for the crossings, and they cost no Conduct. The square you took is on the far side of the Line now. Bring everyone across, and answer nothing into the houses.",
+  "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. They name eight of the people taken at First Light, who walk to the north crossing, four now and four at three minutes. Bring the squads in the square, the tank at the ring junction and the carrier on the south quay back over the Line, losing none. The eight come in once one of ours is within four tiles, so someone stands over the north crossing, twice. West of the Line a heavy round is three Conduct, and the two smoke screens for the crossings cost none. The square you took is on the far side now: bring everyone across, and answer nothing into the houses.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. It is marked down the west edge of the band, crossed by the north, harbour and south roads, with the Cut below."
+      "text": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. They name eight of the people taken at First Light, who walk to the north crossing, four now and four at three minutes."
     },
     {
       "id": "mission",
-      "text": "Bring the two squads in the square, the Lavi at the ring junction and the Namer on the south quay back across it. Lose one of the four and it is over."
+      "text": "Bring the squads in the square, the tank at the ring junction and the carrier on the south quay back over the Line, losing none."
     },
     {
       "id": "execution",
-      "text": "The terms name eight of the people taken at First Light, the last they name. Four walk to the north crossing at the start and four at three minutes, and they come in once one of ours is within four tiles. So someone stands just over the north crossing, twice. Six at the refuge behind it by the hour is the order, and all eight is what I want. Until the hour the cells probe the forward posts and the crossings, out of the city edge houses. The cell from the harbour mouth lies on the road from the square, and if it was not found it fires first. West of the Line is flagged: a heavy round there is three Conduct, and more than ten ends it. You have the Intel for two smoke screens, for the crossings, and they cost no Conduct."
+      "text": "The eight come in once one of ours is within four tiles, so someone stands over the north crossing, twice."
     },
     {
       "id": "notes",
-      "text": "The square you took is on the far side of the Line now. Bring everyone across, and answer nothing into the houses."
+      "text": "West of the Line a heavy round is three Conduct, and the two smoke screens for the crossings cost none. The square you took is on the far side now: bring everyone across, and answer nothing into the houses."
     }
   ],
   "dispatch": "A ceasefire was agreed in the night. It has an hour and a Line, and everything of the brigade's on the far side of the Line has until the hour to be on this side of it.",
@@ -158,7 +158,7 @@
         "the_hour",
         "bring_them_in"
       ],
-      "text": "Bring the forward force back behind the Line",
+      "text": "Bring all four forward units back behind the Line, losing none",
       "say": {
         "speaker": "shai",
         "text": "Everyone is behind the Line. Nothing of ours stands west of it."
@@ -173,7 +173,7 @@
       "type": "survive_until",
       "primary": true,
       "seconds": 330,
-      "text": "Hold until the hour"
+      "text": "Hold until the hour, five and a half minutes away"
     },
     {
       "id": "bring_them_in",
@@ -188,7 +188,7 @@
       ],
       "hostages": true,
       "clock": false,
-      "text": "Bring six of the eight to the refuge behind the Line",
+      "text": "Bring six of the eight to the refuge behind the Line by the hour",
       "say": {
         "speaker": "idit",
         "text": "Six in from the north crossing. Whoever is still at the handover has until the hour, and it is the same walk."
@@ -203,7 +203,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 10,
-      "text": "Lose no more than 10 Conduct",
+      "text": "Lose no more than ten Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past ten. A round went into the houses on the far side of the Line, and the terms counted it."
@@ -221,7 +221,7 @@
         "taken_second"
       ],
       "clock": false,
-      "text": "Bring all eight to the refuge",
+      "text": "Bring all eight to the refuge by the hour",
       "say": {
         "speaker": "idit",
         "text": "All eight are in. That is every one the terms named."
@@ -311,7 +311,7 @@
         ],
         "say": {
           "speaker": "idit",
-          "text": "Three out of the south end of the coast road, for the Namer on the south quay. It is the nearest of ours to them."
+          "text": "Three out of the south end of the coast road, for the carrier on the south quay. It is the nearest of ours to them."
         }
       },
       {
@@ -357,7 +357,7 @@
   "triggers": [
     {
       "id": "ms4_first_walk",
-      "label": "The first group is walking to the crossing",
+      "label": "The first released walk to the north crossing",
       "on": {
         "kind": "timer_s",
         "value": 2
@@ -374,7 +374,7 @@
     },
     {
       "id": "ms4_second_walk",
-      "label": "The second group is walking to the crossing",
+      "label": "More of the released walk to the north crossing",
       "on": {
         "kind": "timer_s",
         "value": 180
@@ -391,7 +391,7 @@
     },
     {
       "id": "ms4_the_hour",
-      "label": "The hour: the cells are falling back",
+      "label": "The hour: the cells fall back from the Line",
       "on": {
         "kind": "timer_s",
         "value": 330
@@ -434,7 +434,7 @@
     },
     {
       "id": "ms4_the_hour_road",
-      "label": "The cell on the road back is leaving it",
+      "label": "The cell on the road back pulls out",
       "on": {
         "kind": "timer_s",
         "value": 333
@@ -462,7 +462,7 @@
     },
     {
       "id": "ms4_north_cue",
-      "label": "A unit is over the north crossing",
+      "label": "Troops are over the north crossing",
       "on": {
         "kind": "zone_entered",
         "zone": "north_crossing"
@@ -492,7 +492,7 @@
     },
     {
       "id": "ms4_lore_crossing",
-      "label": "The middle crossing, where the firing line stood",
+      "label": "Troops cross where the firing line stood",
       "on": {
         "kind": "zone_entered",
         "zone": "crossing_mid"

@@ -98,6 +98,16 @@ WHERE s.member_id = ?1 ORDER BY r.started_at`,
   },
 ];
 
+/** Member tables cleared by a TRIGGER on `DELETE FROM member` (the migration that makes the table), not by a statement of their own
+ *  above: the cron deletes up to 40 members in one batch and its budget test pins 49 of the 50 statements an invocation may
+ *  spend, so one more delete statement would make 50. They ARE exported: the export is not that batch. Each has an `exportSql`
+ *  selecting the member's own columns only, never another member's id (GH-687 review F6). `test-kit.ts`'s `TRIGGER_CLEARED` names
+ *  the same tables by literal, and tables.test.ts holds the two together. */
+export const TRIGGER_CLEARED_TABLES: readonly { table: string; exportSql: string }[] = [
+  // The queue tester allow-list (0008): that the member is on it, and since when. Never `added_by`: that is another member's id.
+  { table: 'queue_tester', exportSql: 'SELECT added_at FROM queue_tester WHERE member_id = ?1' },
+];
+
 /** Run right after `match_seat`'s delete and before `member`'s, in the same batch. Takes NO bound parameter.
  *  Not a MEMBER_TABLES row: `match_record` has no `member_id` (test A1-8 excludes it by name). */
 export const MATCH_ORPHAN_SWEEP_SQL =

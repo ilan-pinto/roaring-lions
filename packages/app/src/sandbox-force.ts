@@ -82,8 +82,8 @@ export const SANDBOX_ENEMY: readonly SandboxPlacement[] = [
 
 /** The Sarim roster (`&sur`), as offsets from the hostile anchor. `atgm_cell`
  *  and `loiter_drone` are already in the base set, so only the four the
- *  sandbox could not otherwise reach are here. No mission fields any of them
- *  yet. */
+ *  sandbox could not otherwise reach are here. The Sur missions field them too
+ *  (GH-2746: this comment and the option's label once said none did). */
 export const SANDBOX_SUR: readonly SandboxPlacement[] = [
   ['sarim_rifles', -3, -4],
   ['sarim_rifles', -3, 4],

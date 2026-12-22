@@ -1,8 +1,8 @@
 /**
  * Barrel for the terrain pipeline's PURE builders only.
  *
- * `app`-level code (the terrain-parity conformance suite, `packages/app/src/
- * terrain-parity.test.ts`) needs `buildGround`/`buildScatter`/`buildGroves`/
+ * `app`-level tests (`scatter-density.test.ts`, `terrain-chunks.test.ts` and
+ * their neighbours in `packages/app/src/`) need `buildGround`/`buildScatter`/
  * `buildBuildings` to build real geometry from shipped map data, but
  * `packages/render/src/**\/*.ts` may not import `@lions/data` (see
  * `eslint.config.mjs`), so that suite cannot live inside this package -- and
@@ -44,7 +44,7 @@
  * same binding by construction.
  *
  * The "except `mesh.ts`" claim above was FALSE for a while and nothing
- * caught it: `ground.ts`, `buildings.ts` and `grove.ts` all reached
+ * caught it: `ground.ts`, `buildings.ts` and `grove.ts` (deleted since, GH-2257) all reached
  * `WORLD_Y_PER_LIFT_PIXEL` via `import ... from '../camera'`, and importing
  * any binding from a module runs that module's own top-level imports too --
  * `camera.ts` does `import * as THREE from 'three'` unconditionally, so this
@@ -68,7 +68,6 @@ export * from './tones';
 export * from './surface';
 export * from './ground';
 export * from './scatter';
-export * from './grove';
 export * from './buildings';
 export * from './clamp';
 export * from './decor-role';

@@ -11,3 +11,4 @@ export declare function keepCliffs(el: number[][], elev: number[][]): number[][]
 export declare function tileMap(): { t: string[][]; el: number[][]; rows: string[][]; elev: number[][] };
 export declare function build(): { map: Record<string, unknown>; versus: Record<string, unknown> };
 export declare function serialise(doc: unknown): string;
+export declare function layout(t: string[][]): Record<string, unknown>;

@@ -14,6 +14,7 @@ import { QUALITY_PRESETS, type RenderQuality } from '../quality';
 import { ThreeRenderer } from './ThreeRenderer';
 import { parseGlbHeadless } from './units/headless-gltf';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
+import { applyMeshClip } from './units/mesh-clip';
 import { beginMeshDeathFade, type DyingMeshUnit, type MeshWreck } from './units/mesh-death';
 import { loadRapier } from './physics/rapier';
 
@@ -87,14 +88,14 @@ beforeAll(async () => {
 }, 60_000);
 
 /** A 20 x 20 world: two squads, one killed at tick 3 by the other (`debugKill` plus a hand-made killer). */
-async function world(quality: RenderQuality) {
+async function world(quality: RenderQuality, mesh: MeshUnitTemplate = template) {
   const sim = new Sim({ seed: 7, width: 20, height: 20, capacity: 4 });
   const t = sim.addUnitType(SQUAD);
   const victim = sim.spawn(t, 0, fx.from(10.5), fx.from(10.5));
   const other = sim.spawn(t, 1, fx.from(14.5), fx.from(9.5));
   const r = new ThreeRenderer(sim, makeOpts(quality));
   const p = r as unknown as Priv;
-  p.meshUnitTemplates.set(SQUAD.id, [template]);
+  p.meshUnitTemplates.set(SQUAD.id, [mesh]);
   p.cssWidth = 1400;
   p.cssHeight = 900;
   r.camera.x = 10.5;
@@ -292,6 +293,28 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
     w.r.dispose();
   });
 
+  /** `mesh` on `world()`'s ground, killed while it plays `clip`: how many ragdoll incidents the death starts. */
+  const killedIn = async (mesh: string, clip: 'idle' | 'move' | 'idleWounded'): Promise<number> => {
+    const t = buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${mesh}.glb`)), 'kdf', `${mesh}.glb`);
+    const w = await world(ON, t);
+    tick(w.sim, w.r, 1);
+    applyMeshClip(w.p.meshUnitEntities.get(w.victim)!, clip, { cut: true });
+    w.sim.debugKill(w.victim);
+    const ev = w.sim.tick();
+    w.r.snapshot();
+    w.r.onEvents(ev);
+    w.r.frame(1, 50);
+    const n = w.p.ragdolls.incidents;
+    w.r.dispose();
+    return n;
+  };
+
+  it('a man already lying down is no ragdoll: a wounded man and a prone Sniper Team stay as they lay, a walking one falls (GH-2960)', async () => {
+    expect(await killedIn('wounded_kdf', 'idleWounded')).toBe(0);
+    expect(await killedIn('sniper_team', 'idle')).toBe(0);
+    expect(await killedIn('sniper_team', 'move')).toBe(1);
+  });
+
   it('forgets the root of a corpse the wreck cap evicted (no leak of its skeleton graph)', async () => {
     const { sim, r, p } = await killAndSettle(ON, 1);
     const root = p.meshWrecks[0].root;
@@ -323,4 +346,46 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
     expect(d.swaps).toHaveLength(0);
     w.r.dispose();
   });
+});
+
+describe('a dying man is drawn once (GH-2960)', () => {
+  // A kit figure ships two bone trees: the living man, and his lying twin (`<prefix>_death_root`) that a `wreck` clip swaps in.
+  // The living clips hold the twin at scale 0, and a stopped player puts every bone back to rest, where both are at scale 1.
+  // A team with no `fall` clip plays nothing between the kill and the topple's end (or the ragdoll's handoff), so each of its
+  // men was drawn twice, standing and lying at his own feet: 300 ms with the ragdolls on, the whole 617 ms topple with them off.
+  /** How many of each man's bone trees are drawn (a world matrix that is not collapsed). */
+  function copies(root: THREE.Object3D): number[] {
+    root.updateMatrixWorld(true);
+    const n = new Map<string, number>();
+    root.traverse((o) => {
+      if (!/_root$/.test(o.name) || (o.parent as THREE.Bone | null)?.isBone) return;
+      const man = o.name.replace(/_death_root$|_root$/, '');
+      n.set(man, (n.get(man) ?? 0) + (Math.abs(o.matrixWorld.determinant()) > 1e-9 ? 1 : 0));
+    });
+    return [...n.values()];
+  }
+
+  it.each([['on', ON], ['off', QUALITY_PRESETS.low]] as const)('a Rocket team, with no fall clip, ragdolls %s: one of each man from the kill to the rest', async (_name, quality) => {
+    const rpg = buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/rpg_team.glb`)), 'enemy', 'rpg_team.glb');
+    const w = await world(quality, rpg);
+    const root = w.p.meshUnitEntities.get(w.victim)!.root;
+    for (let i = 0; i < 6; i++) tick(w.sim, w.r, 3);
+    expect(copies(root)).toEqual([1, 1]);
+    w.sim.debugKill(w.victim);
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const ev = w.sim.tick();
+      w.r.snapshot();
+      w.r.onEvents(ev);
+      for (let k = 1; k <= 3; k++) {
+        w.r.frame(k / 3, 50 / 3);
+        seen.add(copies(root).join(','));
+      }
+    }
+    expect([...seen]).toEqual(['1,1']);
+    // And the path under test ran: a ragdoll took the death, or the topple ended in a wreck.
+    if (quality === ON) expect(w.p.ragdollRoots.has(root)).toBe(true);
+    else expect(w.p.meshWrecks.some((x) => x.root === root)).toBe(true);
+    w.r.dispose();
+  }, 60_000);
 });

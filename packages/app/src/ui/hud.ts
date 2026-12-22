@@ -51,7 +51,7 @@ import { invoiceClock, type InvoiceLine } from './conduct-invoice';
 import type { HudElement } from './hud-elements';
 import type { CursorName } from '../input/cursor';
 import { ORDER_SIGHT } from './order-sight';
-import { roleBadgeSvg, roleBucket } from './role';
+import { isMountCarrier, roleBadgeSvg, roleBucket } from './role';
 import { HALF_INK_CLASS, slowedSymbolSvg, symbolLabel, symbolSvg, type SymbolId } from './symbol';
 import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repairResetByFire, repairTicksLeft, suppressionMeter, SHAKEN_FROM, vehicleDamage } from './combat-state';
 import { bindDelegatedTip, bindTip } from './tooltip';
@@ -2572,6 +2572,9 @@ export class Hud {
       carriers: 0,
       slots: 0,
       aboard: 0,
+      mountCarriers: 0,
+      mountSlots: 0,
+      mountAboard: 0,
       riders: 0,
     };
     for (const i of mine) {
@@ -2583,6 +2586,11 @@ export class Hud {
         facts.carriers++;
         facts.slots += type.transportSlots;
         facts.aboard += sim.passengerCount(i);
+        if (isMountCarrier(type)) {
+          facts.mountCarriers++;
+          facts.mountSlots += type.transportSlots;
+          facts.mountAboard += sim.passengerCount(i);
+        }
       }
     }
     const rows = orderRow(facts, this.deps.armedOrder?.() ?? null);

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roaringlions.dev/schemas/device.schema.json",
+  "title": "Explosive device catalogue",
+  "description": "GH-7 (the EOD and IED design, GH-2791, section 3.1): the types of explosive device a mission may place (`devices` in mission.schema.json). A device is a hidden hazard on a tile, not a unit: the sim keeps its own table (`Sim.addDeviceType`, `Sim.addDevice`). Authored in tiles and 0-1 fractions; the sim converts every number to Q16.16 at registration. tools/validate_devices.mjs adds the rules a schema cannot state (the munition class exists, the key is the id, and a defuse team can stop short of the trigger radius).",
+  "type": "object",
+  "required": ["types"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "types": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["id", "trigger_radius_tiles", "splash_tiles", "damage", "penetration", "suppression", "signature", "munition"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Equal to its key (tools/validate_devices.mjs)."
+          },
+          "trigger_radius_tiles": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 2,
+            "description": "A unit of the opposing side whose centroid comes this close sets it off. tools/validate_devices.mjs also requires it plus the fastest defuse carrier's step a tick to stay under the defuse reach (1 tile, DEFUSE_RANGE_SQ), or the team sent to clear it sets it off on the way in."
+          },
+          "splash_tiles": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "The blast's radius for the in-place splash, and the ring the renderer draws."
+          },
+          "damage": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Soft-target damage at the centre, linear falloff to the splash edge."
+          },
+          "penetration": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Rolled against the triggering hull's lowest armour arc."
+          },
+          "suppression": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Suppression dealt in the splash, and to a hull it bounces off."
+          },
+          "signature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How easily eyes find it (the device contact ladder)."
+          },
+          "munition": {
+            "type": "string",
+            "description": "A munition class key of data/vfx/munitions.json: what the renderer draws. Presentation only; the sim never reads it."
+          }
+        }
+      }
+    }
+  }
+}

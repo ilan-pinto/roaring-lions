@@ -7,8 +7,16 @@ instead of forty.
 
 Runs as its own headless process, so it does not disturb the GUI session or the
 Cycles render already in flight.
+
+Writes `art/showcase/apc_drive_preview.mp4` in THIS checkout (`art/showcase/*.mp4`
+is gitignored), found from this file's own path rather than a home directory
+(GH-2449).
 """
+import os
+
 import bpy
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 sc = bpy.context.scene
 sc.render.engine = "BLENDER_WORKBENCH"
@@ -23,7 +31,7 @@ im.file_format = "FFMPEG"
 sc.render.ffmpeg.format = "MPEG4"
 sc.render.ffmpeg.codec = "H264"
 sc.render.ffmpeg.constant_rate_factor = "MEDIUM"
-sc.render.filepath = "/Users/ilpinto/dev/roaring-lions/art/showcase/apc_drive_preview.mp4"
+sc.render.filepath = os.path.join(REPO, "art", "showcase", "apc_drive_preview.mp4")
 
 # Workbench needs its own look; studio lighting plus cavity reads geometry well.
 shading = sc.display.shading

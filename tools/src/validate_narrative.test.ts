@@ -7,6 +7,9 @@
 // and exits the process -- a test cannot import it. See map_grid.test.ts for
 // the same idiom against the map gate's own elevation check.
 import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   buildEnglishChallenges,
@@ -22,7 +25,10 @@ import {
   englishRegionTextFailures,
   englishStructureFailures,
   englishUnitFailures,
+  englishMissionText,
+  narrativeIdFailures,
   narrativeTextFailures,
+  objectiveRepeatFailures,
   overlayFailures,
   regionTextOverlayFailures,
   sourceHash,
@@ -31,6 +37,8 @@ import {
   removeTriggerFailures,
   triggerLabelFailures,
 } from '../validate_narrative.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 describe('remove trigger guards', () => {
   const mission = (overrides: Record<string, unknown>) => ({
@@ -261,6 +269,124 @@ describe('commander.json rank ordering', () => {
     expect(out).toHaveLength(1);
     expect(out[0]).toContain('Captain');
     expect(out[0]).toContain('only the final');
+  });
+});
+
+describe('objectiveRepeatFailures (GH-2075)', () => {
+  const m = (text: string) => ({ objectives: [{ id: 'six_out', text }] });
+  // Falsify (run, watched red, reverted): `validate:data` on the PR head before the copy fix refused the three
+  // doubled timers; and dropping `seen.add(phrase)` turns the first case green.
+  it('refuses a phrase said twice: the timer doubled in three shipped objectives', () => {
+    expect(objectiveRepeatFailures(m('Walk six residents out to the refuge inside five minutes inside five minutes'), 'a.json')).toEqual([
+      'a.json: objective "six_out" says "inside five minutes" twice: "Walk six residents out to the refuge inside five minutes inside five minutes"',
+    ]);
+  });
+  it('folds case and punctuation', () => {
+    expect(objectiveRepeatFailures(m('Hold the gate. hold THE GATE'), 'a.json')).toHaveLength(1);
+  });
+  it('passes a word repeated alone, a two-word repeat, and the fixed line', () => {
+    expect(objectiveRepeatFailures(m('Take out the guard on the west block'), 'a.json')).toEqual([]);
+    expect(objectiveRepeatFailures(m('Hold the gate, then hold the roof'), 'a.json')).toEqual([]);
+    expect(objectiveRepeatFailures(m('Walk six residents out to the refuge inside five minutes'), 'a.json')).toEqual([]);
+  });
+  it('reads every shipped objective clean', () => {
+    const dir = join(ROOT, 'data/missions');
+    const failures = readdirSync(dir).filter((f) => f.endsWith('.json'))
+      .flatMap((f) => objectiveRepeatFailures(JSON.parse(readFileSync(join(dir, f), 'utf8')), f));
+    expect(failures).toEqual([]);
+  });
+});
+
+describe('narrativeIdFailures (GH-2455)', () => {
+  const on = { kind: 'timer_s', value: 5 };
+  it('refuses a labelled trigger with no id, which the English catalogue drops', () => {
+    const mission = {
+      objectives: [{ id: 'hold', text: 'Hold the gate' }],
+      triggers: [
+        { id: 'a', on, do: { kind: 'commit', group: 'g' }, label: 'Enemy commits' },
+        { on, do: { kind: 'spawn', units: [] }, label: 'A second wave moves' },
+      ],
+    };
+    expect(narrativeIdFailures(mission, 'm.json')).toEqual([
+      'm.json: trigger "trigger_1" (spawn) has a label and no id; the locale catalogue drops text with no id',
+    ]);
+    // the defect it guards: the line is not in the catalogue at all
+    expect(englishMissionText(mission).triggers).toEqual({ a: 'Enemy commits' });
+  });
+  it('refuses a trigger with a say line and no id, whatever its kind', () => {
+    const mission = {
+      objectives: [{ id: 'hold' }],
+      triggers: [{ on, do: { kind: 'remove', group: 'g' }, say: { speaker: 'net', text: 'They are pulling back' } }],
+    };
+    expect(narrativeIdFailures(mission, 'm.json')).toEqual([
+      'm.json: trigger "trigger_0" (remove) has a say line and no id; the locale catalogue drops text with no id',
+    ]);
+  });
+  it('refuses a labelled remove trigger with no id: the feed shows its label too', () => {
+    const mission = {
+      objectives: [{ id: 'hold' }],
+      triggers: [{ on, do: { kind: 'remove', group: 'g' }, label: 'Families walked off' }],
+    };
+    expect(narrativeIdFailures(mission, 'm.json')).toEqual([
+      'm.json: trigger "trigger_0" (remove) has a label and no id; the locale catalogue drops text with no id',
+    ]);
+  });
+  it('passes a trigger with no id that carries no text, silent removes', () => {
+    const mission = {
+      objectives: [{ id: 'hold' }],
+      triggers: [
+        { on, do: { kind: 'remove', group: 'g' } },
+        { on, do: { kind: 'remove', group: 'h' } },
+      ],
+    };
+    expect(narrativeIdFailures(mission, 'm.json')).toEqual([]);
+  });
+  it('refuses two objectives with one id, which the catalogue merges into the last', () => {
+    const mission = {
+      objectives: [
+        { id: 'hold', text: 'Hold the gate' },
+        { id: 'clear', text: 'Clear the market' },
+        { id: 'hold', text: 'Hold the second line' },
+        { id: 'hold', text: 'Hold the third line' },
+      ],
+      triggers: [],
+    };
+    expect(narrativeIdFailures(mission, 'm.json')).toEqual([
+      'm.json: objective id "hold" is used twice; the locale catalogue keys objectives by id and keeps only the last',
+    ]);
+    expect(englishMissionText(mission).objectives).toEqual({ hold: 'Hold the third line', clear: 'Clear the market' });
+  });
+  it('refuses two triggers with one id', () => {
+    const mission = {
+      objectives: [{ id: 'hold' }],
+      triggers: [
+        { id: 'wave', on, do: { kind: 'spawn', units: [] }, label: 'The first wave moves' },
+        { id: 'wave', on, do: { kind: 'spawn', units: [] }, label: 'A second wave moves' },
+      ],
+    };
+    expect(narrativeIdFailures(mission, 'm.json')).toEqual([
+      "m.json: trigger id \"wave\" is used twice; the locale catalogue keys triggers by id and keeps only the last, and the feed shows the first one's label whichever fires",
+    ]);
+  });
+  it('keeps objective and trigger ids in separate tables, and reports every repeated id', () => {
+    const mission = {
+      objectives: [{ id: 'gate' }, { id: 'roof' }, { id: 'roof' }, { id: 'gate' }],
+      triggers: [{ id: 'gate', on, do: { kind: 'commit', group: 'g' }, label: 'Enemy commits' }],
+    };
+    expect(narrativeIdFailures(mission, 'm.json')).toEqual([
+      'm.json: objective id "roof" is used twice; the locale catalogue keys objectives by id and keeps only the last',
+      'm.json: objective id "gate" is used twice; the locale catalogue keys objectives by id and keeps only the last',
+    ]);
+  });
+  it('throws rather than silently returning [] when the arguments are swapped', () => {
+    // @ts-expect-error -- exercising the swapped-argument call the gate must reject
+    expect(() => narrativeIdFailures('m.json', { triggers: [] })).toThrow(/expected a mission object/);
+  });
+  it('reads every shipped mission clean', () => {
+    const dir = join(ROOT, 'data/missions');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+    expect(files.length).toBeGreaterThan(40);
+    expect(files.flatMap((f) => narrativeIdFailures(JSON.parse(readFileSync(join(dir, f), 'utf8')), f))).toEqual([]);
   });
 });
 

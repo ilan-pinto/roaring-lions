@@ -211,6 +211,7 @@ sys.path.insert(0, HERE)
 #: (`import_meshy_civilians.py` already imports this module the same way; it
 #: has no module-level side effects, only constants and definitions.)
 import import_meshy_soldier as soldier  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2470: where art/blend/ is read from
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: Corrected 2026-09-06: the supplied asset actually lives one level deeper,
@@ -218,9 +219,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: sources (`art/blend/enemy/Sarim irregular/...`) -- this constant's own
 #: original value omitted "enemy" and would fail FileNotFoundError from a
 #: fresh checkout that actually has `art/blend` populated. Verified against
-#: the real directory, not assumed.
-SRC_DIR = os.path.join(
-    REPO, "art", "blend", "enemy", "Sarim irregular", "Meshy_AI_irregular_fighter_rig_biped"
+#: the real directory, not assumed. `art/blend/` is gitignored and local-only:
+#: `blend_source` reads it under RL_BLEND_SOURCE_ROOT when that is set, else
+#: under this repository.
+SRC_DIR = blend_source(
+    "art", "blend", "enemy", "Sarim irregular", "Meshy_AI_irregular_fighter_rig_biped"
 )
 OUT_PATH = os.path.join(REPO, "art", "meshes", "sarim_rifles.glb")
 
@@ -1647,12 +1650,14 @@ def main():
     # the firing POSE source (one frame of it, see `build_move_fire_src`),
     # and both fall clips.
     scratch_arm, scratch_mesh, move_src = import_base_clip(
-        os.path.join(SRC_DIR, CLIP_SOURCES["move"]), "move_src"
+        require_blend_source(os.path.join(SRC_DIR, CLIP_SOURCES["move"])), "move_src"
     )
-    idle_src = import_clip(os.path.join(SRC_DIR, CLIP_SOURCES["idle"]), "idle_src")
-    firing_pose_src = import_clip(os.path.join(SRC_DIR, FIRING_POSE_SOURCE), "firing_pose_src")
-    fall_src = import_clip(os.path.join(SRC_DIR, FALL_SOURCE), "fall_src")
-    fall_alt_src = import_clip(os.path.join(SRC_DIR, FALL_SOURCE_ALT), "fall_alt_src")
+    idle_src = import_clip(require_blend_source(os.path.join(SRC_DIR, CLIP_SOURCES["idle"])), "idle_src")
+    firing_pose_src = import_clip(
+        require_blend_source(os.path.join(SRC_DIR, FIRING_POSE_SOURCE)), "firing_pose_src"
+    )
+    fall_src = import_clip(require_blend_source(os.path.join(SRC_DIR, FALL_SOURCE)), "fall_src")
+    fall_alt_src = import_clip(require_blend_source(os.path.join(SRC_DIR, FALL_SOURCE_ALT)), "fall_alt_src")
 
     # --- 2. classify every vertex's rl_role from the mesh's OWN base-color
     # texture, BEFORE the material is stripped.

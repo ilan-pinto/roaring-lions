@@ -140,6 +140,8 @@ import {
   envKey,
   evaluateBaseline,
   evaluateLayerCheck,
+  layerVerdictWord,
+  votingFailures,
   evaluateToneCheck,
   isGated,
   specFor,
@@ -439,11 +441,13 @@ async function runSelfChecks(
     lines.push(
       `layer "${check.layer}": hiding it moved ${summary.diffPixels} px / ` +
         `${summary.meanAbsChannelDelta.toFixed(4)} (floor >=${check.minDiffPixels} px / ` +
-        `${check.minMeanAbsChannelDelta}) -> ${verdict.ok ? 'PASS' : 'FAIL'} ` +
+        `${check.minMeanAbsChannelDelta}) -> ${layerVerdictWord(verdict)} ` +
         `[${objects} scene object(s) toggled -- diagnostic only, the verdict is the pixels]`
     );
     lines.push(`layer "${check.layer}" floor: ${check.rationale}`);
-    for (const f of verdict.failures) failures.push(f);
+    if (check.reportOnly !== undefined) lines.push(`layer "${check.layer}" REPORT-ONLY: ${check.reportOnly}`);
+    // GH-2170: a report-only check's failures are printed above and vote on nothing.
+    for (const f of votingFailures(verdict)) failures.push(f);
 
     // The tone-collapse ratio: the SAME layer's footprint measured a second
     // time against a flattened backdrop. Two more photographs, and the
@@ -506,9 +510,11 @@ async function runSelfChecks(
   // scatter no-op while the floor passes), so leaving it out would understate
   // exactly the check that is hardest to explain from the summary line.
   const toneChecks = checks.filter((c) => c.toneCheck).length;
+  // GH-2170: a report-only check did not vote, so it is not counted among the checks that did.
+  const reportOnly = checks.filter((c) => c.reportOnly !== undefined).length;
   const readings: ScenarioReadings = { repaintControl: readingOf(control), layers: layerReadings };
   writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({ arm, scenario: scenario.id, readings }, null, 2));
-  return { ok: failures.length === 0, checks: checks.length + toneChecks + fogFloorChecks + 1, lines, failures, readings };
+  return { ok: failures.length === 0, checks: checks.length - reportOnly + toneChecks + fogFloorChecks + 1, lines, failures, readings };
 }
 
 async function main(): Promise<void> {

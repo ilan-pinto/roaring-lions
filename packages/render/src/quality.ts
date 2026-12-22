@@ -114,11 +114,11 @@ export interface RenderQuality {
   nature?: NatureQuality;
   /**
    * GH-1223: presentation-only physics (Rapier; `three/physics/`). `ragdolls` is how many dying infantry FIGURES may be
-   * ragdolls at once; past it a death keeps the animated fall. **0 on every preset** (shipped dark, the lead's ruling
-   * L4, 10 Nov 2026) until the lead has seen them: the sandbox flag `&ragdoll` raises it to 16 for a look. At 0 the
-   * WASM is never even fetched, so `low` pays nothing, ever. Absent reads 0. GH-1400: the lead's caps (16 Nov 2026: `high` 16,
-   * `medium` 8, `low` 0) are wired in `three/preset-live.ts` behind `RAGDOLL_PRESETS_LIVE`, OFF until the Metal read; they are
-   * not written here because this table is on the entry's static closure, at its byte ceiling; the renderer's lazy chunk resolves them.
+   * ragdolls at once; past it a death keeps the animated fall. **0 on every preset IN THIS TABLE** (design L4), which is
+   * not what ships: GH-1400's caps (`high` 16, `medium` 8, `low` 0; the lead, 16 Nov 2026) are laid over it by
+   * `three/preset-live.ts`, ON since 18 Nov 2026 (`RAGDOLL_PRESETS_LIVE`). They are not written here because this table is
+   * on the entry's static closure, at its byte ceiling; the renderer's lazy chunk resolves them. The sandbox flag
+   * `&ragdoll` raises the cap to 16. At 0 the WASM is never even fetched, so `low` pays nothing, ever. Absent reads 0.
    */
   physics?: PhysicsQuality;
   /**

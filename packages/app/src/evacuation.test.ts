@@ -100,15 +100,15 @@ describe('activeRefuge', () => {
 // eight beats `docs/campaign/beit_sahwan/narrative.md` §2.3 tabulates.
 describe("First Light's briefing states the flight rule", () => {
   const beats = briefingBeats(firstLight.briefing);
-  // GH-345 cut the briefing with the mission (two problems, no mortar, no
-  // outpost, no corridor): five beats now, the flight rule still the last.
+  // GH-2075 cut every briefing to three beats (story, objective, tip): the
+  // flight rule is the tip, so still the last.
   it('names both triggers: a soldier within four tiles, and fire', () => {
-    expect(beats[4]).toMatch(/within four tiles/);
-    expect(beats[4]).toMatch(/under fire/);
+    expect(beats[2]).toMatch(/within four tiles/);
+    expect(beats[2]).toMatch(/under fire/);
   });
-  it('stays inside the authored band and the tabulated five beats', () => {
+  it('stays inside the authored band and the tabulated three beats', () => {
     expect(firstLight.briefing.length).toBeGreaterThanOrEqual(385);
     expect(firstLight.briefing.length).toBeLessThanOrEqual(1225);
-    expect(beats).toHaveLength(5);
+    expect(beats).toHaveLength(3);
   });
 });

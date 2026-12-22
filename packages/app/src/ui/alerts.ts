@@ -50,7 +50,7 @@
  */
 
 import type { MissionEvent, ObjectiveStatus, SimEvent } from '@lions/sim';
-import { FM_DRILL_HALT, TICKS_PER_SECOND } from '@lions/sim';
+import { FM_DRILL_HALT, TICKS_PER_SECOND, fx } from '@lions/sim';
 import { isHostileSide, isOwnSide } from '@lions/render';
 import { distinctPlaces, type Place } from './alert-place';
 import { ALERT_CUE, OBJECTIVE_CUE, type CueId } from './cues';
@@ -90,7 +90,7 @@ export interface AlertLine {
 }
 
 export interface Alert {
-  kind: 'unitLost' | 'kill' | 'wounded' | 'conductGain' | 'underFire' | 'objective' | 'wave' | 'arrival' | 'pinned' | 'ambush' | 'ambushSprung' | 'formationContact' | 'formationCall' | 'landRefused' | 'removed' | 'roe' | 'broken' | 'damaged' | 'tunnel' | 'zone' | 'supply' | 'production';
+  kind: 'unitLost' | 'kill' | 'wounded' | 'conductGain' | 'underFire' | 'objective' | 'wave' | 'arrival' | 'pinned' | 'ambush' | 'ambushSprung' | 'formationContact' | 'formationCall' | 'landRefused' | 'removed' | 'roe' | 'broken' | 'damaged' | 'tunnel' | 'device' | 'zone' | 'supply' | 'production';
   tier: AlertTier;
   /** Good or bad, as the minimap ring wears it (VR-36): the line's own tone
    *  where there is a line, and for a lineless alert the tone its line would
@@ -571,6 +571,9 @@ export function alertsForTick(
   /** GH-1007: our carriers whose landing order was refused this tick (no clear ground). */
   const landRefusedOwn: number[] = [];
   const tunnelsFound: number[] = [];
+  /** GH-7 S5: explosive devices that went off under one of ours this tick, and ones a team of ours cleared, where they lay. */
+  const devicesOff: { x: number; y: number }[] = [];
+  const devicesCleared: { x: number; y: number }[] = [];
   let tunnelsAnnounced = state.tunnelsAnnounced;
   /** VR-37: the first of ours a round was aimed at this tick -- where an
    *  ambush is marked. Never the ambusher: pointing at a hidden enemy is
@@ -652,6 +655,17 @@ export function alertsForTick(
         tunnelsFound.push(e.observer);
         tunnelsAnnounced = new Set(tunnelsAnnounced).add(e.tunnel);
       }
+      continue;
+    }
+    // GH-7 S5: a device going off is news when one of OURS set it off (the device is always the other side's, and the blast is
+    // where our man stood, so naming it shows nothing he could not see); a device cleared, when our team cleared it. The
+    // point is the device's own tile centre, from the event.
+    if (e.kind === 'deviceDetonated') {
+      if (e.trigger >= 0 && isOwnSide(world.sideOf(e.trigger), viewer)) devicesOff.push({ x: fx.toNumber(e.x), y: fx.toNumber(e.y) });
+      continue;
+    }
+    if (e.kind === 'deviceDefused') {
+      if (isOwnSide(world.sideOf(e.by), viewer)) devicesCleared.push({ x: fx.toNumber(e.x), y: fx.toNumber(e.y) });
       continue;
     }
     if (e.kind === 'ambushSprung') {
@@ -875,6 +889,32 @@ export function alertsForTick(
       at,
       marks: at === null ? [] : [at],
       count: tunnelsFound.length,
+    });
+  }
+  if (devicesOff.length > 0) {
+    const at = devicesOff[0];
+    alerts.push({
+      kind: 'device',
+      tier: 'important',
+      tone: 'bad',
+      line: { key: 'alert.deviceDetonated', params: { n: devicesOff.length }, tone: 'bad', place: [world.placeOf(at.x, at.y)] },
+      cue: ALERT_CUE.important,
+      at,
+      marks: devicesOff,
+      count: devicesOff.length,
+    });
+  }
+  if (devicesCleared.length > 0) {
+    const at = devicesCleared[0];
+    alerts.push({
+      kind: 'device',
+      tier: 'minor',
+      tone: 'good',
+      line: { key: 'alert.deviceDefused', params: { n: devicesCleared.length }, tone: 'good', place: [world.placeOf(at.x, at.y)] },
+      cue: ALERT_CUE.minor,
+      at,
+      marks: devicesCleared,
+      count: devicesCleared.length,
     });
   }
   if (ambushed) {

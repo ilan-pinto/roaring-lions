@@ -74,7 +74,7 @@ describe('loadUnitOverlay', () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ a: { name: 'A' } })));
     vi.stubGlobal('fetch', f);
     expect(await loadUnitOverlay('fr', '/game/')).toEqual({ a: { name: 'A' } });
-    expect(f).toHaveBeenCalledWith('/game/locales/fr/units.json');
+    expect(f).toHaveBeenCalledWith('/game/locales/fr/units.json', { signal: expect.any(AbortSignal) }); // GH-2526: the deadline's abort signal
   });
 
   it('degrades to a null overlay on a 404 and on a network failure, never a boot failure', async () => {

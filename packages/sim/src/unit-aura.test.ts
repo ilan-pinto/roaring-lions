@@ -219,6 +219,19 @@ describe('unit aura: a medic heals in range and not out of it', () => {
     expect(sim.state.moving[medic]).toBe(0);
     expect(sim.state.auraHealRate[id]).toBe(66);
   });
+  // GH-298 (officers S3): a PINNED officer commands nobody, and that rule is for officer sources only. This case is the
+  // guard on the "only": the medic is held pinned (suppressed to the cap every 50 ticks, so it never decays under
+  // UNPIN_AT 0.45) through the cadence tick 200 and still heals on tick 200, exactly as unpinned.
+  it('a pinned medic still heals (only an officer source goes off while pinned)', () => {
+    const { sim, medic, id } = healed(22.5);
+    for (let t = 0; t <= 200; t++) {
+      if (t % 50 === 0) sim.debugSuppress(medic, at(2));
+      sim.tick();
+    }
+    expect(sim.state.pinned[medic]).toBe(1);
+    expect(sim.state.auraHealRate[id]).toBe(66);
+    expect(sim.state.hp[id]).toBe(HURT + 26400);
+  });
   it('without stationary a moving medic still covers (the control)', () => {
     const { sim, medic, id } = healed(22.5, { medic: 'always' });
     sim.queueCommand({ kind: 'move', ids: [medic], x: at(21.5), y: at(15.5), exact: true });

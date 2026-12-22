@@ -155,8 +155,11 @@ export function abductFailures(mission, map, blockedSyms, file) {
     }
     // Rule 4 (and 5). Needs a `to`, an escort and captives to measure; their absence is reported above or elsewhere.
     if (to === undefined || escort.length === 0 || civ.length === 0) continue;
-    const eb = authoredBodies(escort, markers, map?.player_start);
-    const cb = authoredBodies(civ, markers, map?.player_start);
+    // A placement with no `at` or marker spawns at the MISSION's `map.player_start`, which is where the runtime reads it
+    // (GH-2597: this read the map file's, which map.schema.json refuses, so it was always undefined).
+    const playerStart = mission?.map?.player_start;
+    const eb = authoredBodies(escort, markers, playerStart);
+    const cb = authoredBodies(civ, markers, playerStart);
     let gap = 0;
     for (const e of eb) for (const c of cb) gap = Math.max(gap, Math.hypot(e.x - c.x, e.y - c.y));
     const field = routeField(map, blockedSyms, to);

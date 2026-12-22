@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { BASELINES, checksForArm } from '../golden-diff/baseline';
 import { isContentRefusalLine } from '../golden-diff/frame-content';
 import { HEIGHT_BLEND_LAYER } from '../golden-diff/height-blend-gate';
+import { isMain } from '../../is-main.mjs';
 
 /** The layer checks that vote on a node arm (GH-1226 decision 11(a)). */
 export const VOTED_LAYERS: readonly string[] = [HEIGHT_BLEND_LAYER];
@@ -137,4 +138,4 @@ function main(argv: readonly string[]): number {
   return 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

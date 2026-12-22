@@ -75,6 +75,17 @@ export interface WinFacts {
   groundOnly?: boolean;
   /** Points: the target. */
   pointsTarget?: number;
+  /** GH-2375: the aircraft-only end rule's grace in seconds, from the room's own sim (`sim.airOnlyRule` / 20); 0 or absent: the rule is off. */
+  airOnlySeconds?: number;
+}
+
+/** GH-2375 (GH-1896): the aircraft-only end rule, said only when the room's sim has it on (an annihilation room: `buildMatchWorld`), so the
+ *  paragraph of a room without it stays byte for byte what it was. The sim's own rule (`Sim.stepAirOnly`): any living unit that is not an
+ *  aircraft and not a casualty is ground, a passenger aboard included. Text for bots: no t(). */
+function airOnlyLine(f: WinFacts): string {
+  const s = f.airOnlySeconds ?? 0;
+  if (s <= 0) return '';
+  return ` AIRCRAFT ONLY: a side whose only living units have been aircraft for ${s} s in a row loses (both sides at once: a draw), whatever they are armed with; a living ground unit anywhere resets that clock to 0 (a passenger aboard counts, a wounded man does not).`;
 }
 
 /**
@@ -84,6 +95,10 @@ export interface WinFacts {
  * room's. Pure: facts in, a string out.
  */
 export function winConditionOf(f: WinFacts): string {
+  return modeRuleOf(f) + airOnlyLine(f);
+}
+
+function modeRuleOf(f: WinFacts): string {
   const limit = `At the time limit (${f.capMinutes} minutes; an arena match may stop sooner), or if no unit on either side can move,`;
   const atCap = `At the time limit (${f.capMinutes} minutes; an arena match may stop sooner),`;
   switch (f.mode) {

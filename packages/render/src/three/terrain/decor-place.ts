@@ -3,7 +3,7 @@
  *
  * Headless on purpose -- no three.js -- so the placement rule is unit-tested
  * directly rather than inferred from a render, exactly like `buildScatter`
- * and `buildGroves` already are.
+ * already is.
  *
  * Derived from what a builder can actually read. NOTE: the design doc's table
  * is keyed by map SYMBOL; `TerrainInput` carries no symbols, only the decoded

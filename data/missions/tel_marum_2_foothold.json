@@ -14,14 +14,14 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "We did not hold the ground the engineers were marking. There is no start line, so there is no pass."
+      "text": "There is no start line tonight, so there is no pass. Whatever is still standing on that slope is waiting for the next attempt."
     }
   },
-  "briefing": "The picture says the Grad cannot see past the wall — it doesn't have to. It fires wherever the Sarim line can see, and the best eyes on that ground belong to the man on the west shelf. Take the approach and hold it for four minutes while the engineers mark the start line behind you. Kill him and the shelling slackens — he is not the only pair of eyes on that ground, so do not expect it to stop. The pockets on the wall shoot from an ammunition cache in the draw below it: burn it inside five minutes, or they fight the whole night on what it holds. The slope climbs in three terraces, and each riser hides the ground at its foot from the one above it: not every tile of the approach is watched. Pick your ground before you are made to.",
+  "briefing": "The picture says the battery cannot see past the wall — it doesn't have to. It fires wherever the Sarim line can see, and the best eyes on that ground belong to the man on the west shelf. Hold the approach while the engineers mark the start line, and burn the cache in the draw that feeds the wall's pockets. Kill him and the shelling slackens — he is not the only pair of eyes on that ground, so do not expect it to stop. The slope climbs in three terraces, and each riser hides the ground at its foot from the one above: pick your ground before you are made to.",
   "briefing_sections": [
-    {"id": "situation", "text": "The picture says the Grad cannot see past the wall — it doesn't have to. It fires wherever the Sarim line can see, and the best eyes on that ground belong to the man on the west shelf."},
-    {"id": "mission", "text": "Take the approach and hold it for four minutes while the engineers mark the start line behind you. Kill him and the shelling slackens — he is not the only pair of eyes on that ground, so do not expect it to stop. The pockets on the wall shoot from an ammunition cache in the draw below it: burn it inside five minutes, or they fight the whole night on what it holds."},
-    {"id": "execution", "text": "The slope climbs in three terraces, and each riser hides the ground at its foot from the one above it: not every tile of the approach is watched. Pick your ground before you are made to."}
+    {"id": "situation", "text": "The picture says the battery cannot see past the wall — it doesn't have to. It fires wherever the Sarim line can see, and the best eyes on that ground belong to the man on the west shelf."},
+    {"id": "mission", "text": "Hold the approach while the engineers mark the start line, and burn the cache in the draw that feeds the wall's pockets."},
+    {"id": "execution", "text": "Kill him and the shelling slackens — he is not the only pair of eyes on that ground, so do not expect it to stop. The slope climbs in three terraces, and each riser hides the ground at its foot from the one above: pick your ground before you are made to."}
   ],
   "briefing_image": "ui/plates/units/inf_squad.jpg",
   "map": {
@@ -91,7 +91,7 @@
       "primary": true,
       "target": "ammo_draw",
       "seconds": 300,
-      "text": "Burn the ammunition cache in the draw below the wall",
+      "text": "Burn the ammunition cache in the draw below the wall inside five minutes",
       "say": {
         "speaker": "idit",
         "text": "That cache was feeding the pockets on the wall. They fight on what is left in their pouches now."

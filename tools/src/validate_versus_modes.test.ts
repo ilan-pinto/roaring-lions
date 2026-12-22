@@ -187,18 +187,15 @@ describe('the shipped win-mode files', () => {
     // layout, which retired the two wadi_tarfan entries. A room of two factions is an ECONOMY room: `reservedTiles` keeps its camps and income zones clear and plays no win
     // mode, so a flag or points ground is not reserved there, and on tel_marum (whose assemblies are the largest and the nearest the middle) the layout and the GH-1900 table
     // leave fourteen units on one (twelve before GH-2023; its two lines of seven Kornet teams put one more `atgm_cell` on `approach_s` in the KDF-host room and one on `valley_s`
-    // in the Sarim-host room, in cells that are not offered, and the 60/40 reading it was tuned to is on the placed and economy cells). That is a list, not a licence: the day a
+    // in the Sarim-host room, in cells that are not offered, and the 60/40 reading it was tuned to is on the placed and economy cells). GH-2786's table leaves nine: in the KDF-host room
+    // its first Kornet line stands one tile further out and the whole table one tile along the line, which takes the six Sarim units off the friendly flag and
+    // `approach_s`, and its rear cluster one tile back puts one more `gun_truck` on the hostile flag in the Sarim-host room. That is a list, not a licence: the day a
     // tel_marum win-mode cell is offered, this is the work (reserve the mode's grounds in an economy room and re-read the 60/40 band), and the count is not to go up again.
     expect(found).toEqual([
-      'tel_marum kdf/sarim flag friendly flag atgm_cell',
-      'tel_marum kdf/sarim flag friendly flag atgm_cell',
-      'tel_marum kdf/sarim flag friendly flag sarim_rifles',
       'tel_marum kdf/sarim flag hostile flag dozer_d9',
       'tel_marum kdf/sarim flag hostile flag ifv_namer',
-      'tel_marum kdf/sarim points approach_s atgm_cell',
-      'tel_marum kdf/sarim points approach_s atgm_cell',
-      'tel_marum kdf/sarim points approach_s atgm_cell',
       'tel_marum kdf/sarim points valley_s dozer_d9',
+      'tel_marum sarim/kdf flag hostile flag gun_truck',
       'tel_marum sarim/kdf flag hostile flag gun_truck',
       'tel_marum sarim/kdf points valley_s gun_truck',
       'tel_marum sarim/kdf points valley_s gun_truck',

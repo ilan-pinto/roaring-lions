@@ -15,15 +15,15 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "We had four minutes and two vehicles and we spent them on the wall. The road party was eleven tiles away the whole time."
+      "text": "We did not bring back what we came for. Whatever we missed on this wall, the next crossing pays for it."
     }
   },
-  "briefing": "The wall across this pass has two ways through it: a shoulder at the crest, and a notch at plain level with the road in it. Somebody has cut an anti-tank ditch across the notch, so your men go low and your vehicles go high. Push the drone through the notch and identify the post over each gate. It can have both in one sortie; nothing on the ground can, because neither gate sees the other from any range on this map. What the drone cannot buy is the eastern pocket. A missile team on the scree covers it out to thirteen tiles, air only, and the battery it protects sits in a bowl nothing here can see into. Four families are stopped on the pass road east of the staging ground, inside that battery's arc. Get two of them back to the staging ground inside four minutes. The jeep and the Eitan carry two each, and the same men are the only ones who can reach anything east. Driving is how you beat that clock; walking is how you lose it. Bring back both gate posts, and do not buy the pocket with the drone.",
+  "briefing": "The wall has two ways through: a shoulder at the crest, and a notch at plain level with an anti-tank ditch across it, so men go low and vehicles go high. Four people are stopped on the pass road east of the staging ground, under a battery. Push the drone through the notch and identify the post over each gate; nothing on the ground sees both. Then drive east for the people on the road: the jeep and the carrier take two each, and walking loses that clock. A missile team on the scree covers the eastern pocket out to thirteen tiles and fires only at aircraft. Do not buy the pocket with the drone.",
   "briefing_sections": [
-    {"id": "situation", "text": "The wall across this pass has two ways through it: a shoulder at the crest, and a notch at plain level with the road in it. Somebody has cut an anti-tank ditch across the notch, so your men go low and your vehicles go high."},
-    {"id": "mission", "text": "Push the drone through the notch and identify the post over each gate. It can have both in one sortie; nothing on the ground can, because neither gate sees the other from any range on this map."},
-    {"id": "execution", "text": "What the drone cannot buy is the eastern pocket. A missile team on the scree covers it out to thirteen tiles, air only, and the battery it protects sits in a bowl nothing here can see into. Four families are stopped on the pass road east of the staging ground, inside that battery's arc. Get two of them back to the staging ground inside four minutes. The jeep and the Eitan carry two each, and the same men are the only ones who can reach anything east. Driving is how you beat that clock; walking is how you lose it."},
-    {"id": "notes", "text": "Bring back both gate posts, and do not buy the pocket with the drone."}
+    {"id": "situation", "text": "The wall has two ways through: a shoulder at the crest, and a notch at plain level with an anti-tank ditch across it, so men go low and vehicles go high. Four people are stopped on the pass road east of the staging ground, under a battery."},
+    {"id": "mission", "text": "Push the drone through the notch and identify the post over each gate; nothing on the ground sees both."},
+    {"id": "execution", "text": "Then drive east for the people on the road: the jeep and the carrier take two each, and walking loses that clock."},
+    {"id": "notes", "text": "A missile team on the scree covers the eastern pocket out to thirteen tiles and fires only at aircraft. Do not buy the pocket with the drone."}
   ],
   "briefing_image": "ui/plates/units/recon_drone.jpg",
   "map": {
@@ -57,7 +57,7 @@
       "text": "Identify the post over the low gate",
       "say": { "speaker": "idit", "text": "The one over the notch is in heavy cover and has the whole of it, twenty tiles out of twenty. Anything that crosses low crosses in front of him." } },
     { "id": "get_the_road_party_clear", "type": "evacuate_before", "primary": true, "target": "south_staging", "count": 2, "seconds": 240,
-      "text": "Get two families off the pass road inside four minutes",
+      "text": "Get two of the four people on the pass road back to the staging ground inside four minutes",
       "say": { "speaker": "shai", "text": "Two into the staging ground. Whatever is still on that road is not worth a second run east." },
       "say_on_fail": { "speaker": "shai", "text": "Four minutes, and no one on the ground reached that road in time. They will be moved by somebody else now." } },
     { "id": "find_the_tube", "type": "locate", "primary": false, "carries": true, "target": "qh_hvt_tube",
@@ -67,8 +67,8 @@
       "text": "Identify the observer on the boulder bench",
       "say": { "speaker": "idit", "text": "That is the tube's eye. Take him off the bench and the battery is firing at the last place somebody told it about." } },
     { "id": "find_the_ditch_gun", "type": "locate", "primary": false, "carries": true, "target": "qh_atgm_ditch",
-      "text": "Identify the ATGM pair over the west ditch end",
-      "say": { "speaker": "idit", "text": "ATGM pair seventeen tiles past the notch, laid on the west end of a second ditch nobody has been close enough to draw. Those guns are on the board now." } },
+      "text": "Identify the anti-tank missile pair over the west ditch end",
+      "say": { "speaker": "idit", "text": "Anti-tank missile pair seventeen tiles past the notch, laid on the west end of a second ditch nobody has been close enough to draw. Those guns are on the board now." } },
     { "id": "screen_out", "type": "survive_until", "primary": false, "seconds": 300,
       "text": "Stay in the field for five minutes" }
   ],
@@ -109,13 +109,13 @@
       "do": { "kind": "spawn", "units": [ { "unit": "sarim_rifles", "count": 1, "marker": "scree_north" } ] },
       "say": { "speaker": "idit", "text": "There is a section in the boulders and it did not walk in behind you. That pocket has been held since before anybody came up this road." } },
     { "id": "he_will_not_leave_the_tube",
-      "label": "Mortar tube falls back to the square",
+      "label": "Battery pulls back to the village square",
       "on": { "kind": "casualties_pct", "value": 40 },
       "do": { "kind": "withdraw_to", "group": "tube", "to": "village_square" },
       "say": { "speaker": "idit", "text": "The tube is out of the hollow and driving for the high gate. He does not leave one standing on a floor he can be walked onto." } },
     { "id": "they_move_the_road_party_off",
       "on": { "kind": "timer_s", "value": 250 },
       "do": { "kind": "remove", "group": "road_party" },
-      "say": { "speaker": "idit", "text": "The road is empty. Nobody fought over it — they were walked off it while the drone was over the wall." } }
+      "say": { "speaker": "idit", "text": "The pass road is empty. Anyone still on it at four minutes was walked off it while the drone was over the wall." } }
   ]
 }

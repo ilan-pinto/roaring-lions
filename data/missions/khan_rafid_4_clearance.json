@@ -30,7 +30,7 @@
       "intel.marked_positions"
     ]
   },
-  "briefing": "Two of the people taken at First Light are held on the second floor of a block in the upper souk. Tonight they are down at its stair door, in a walled yard with one gate. Take out the guards at the windows and bring the two to the vehicles on the south road inside five minutes. The houses round that block are lived in, and more than twelve Conduct lost ends it. The windows reach nine tiles, and their first shot brings the street at the souk corner up the lane. One man holds the stair door, and a little before four minutes are up he walks them north. One of ours at the yard gate is close enough for them to come to, guards upstairs or not. The first thing the camp can afford is a mortar, and a mortar shells that block by itself while they stand beside it. A rocket team sits in a lived-in house beside the lane, and a mortar on the north lot is laid on the yard. You have Intel for a sweep that finds both, or five identifications more for the strike. The strike costs nothing on the north road, on the mortar's lot or on the lane behind them. On the rocket team's house it is eleven of your twelve, and on the block it is the two you came for.",
+  "briefing": "Two of the people taken at First Light are held on the second floor of a block in the upper souk. Tonight they are down at its stair door, in a walled yard with one gate. Take out the guards at the windows and bring the two to the vehicles on the south road; the houses round the block are lived in. The windows reach nine tiles, and a little before four minutes the stair door walks the two north. A camp mortar shells that block by itself while the two stand beside it. The strike is free on the north road and the mortar's lot, eleven of your twelve on the rocket team's house, and the two you came for on the block.",
   "briefing_sections": [
     {
       "id": "situation",
@@ -38,15 +38,15 @@
     },
     {
       "id": "mission",
-      "text": "Take out the guards at the windows and bring the two to the vehicles on the south road inside five minutes. The houses round that block are lived in, and more than twelve Conduct lost ends it."
+      "text": "Take out the guards at the windows and bring the two to the vehicles on the south road; the houses round the block are lived in."
     },
     {
       "id": "execution",
-      "text": "The windows reach nine tiles, and their first shot brings the street at the souk corner up the lane. One man holds the stair door, and a little before four minutes are up he walks them north. One of ours at the yard gate is close enough for them to come to, guards upstairs or not. The first thing the camp can afford is a mortar, and a mortar shells that block by itself while they stand beside it."
+      "text": "The windows reach nine tiles, and a little before four minutes the stair door walks the two north."
     },
     {
       "id": "notes",
-      "text": "A rocket team sits in a lived-in house beside the lane, and a mortar on the north lot is laid on the yard. You have Intel for a sweep that finds both, or five identifications more for the strike. The strike costs nothing on the north road, on the mortar's lot or on the lane behind them. On the rocket team's house it is eleven of your twelve, and on the block it is the two you came for."
+      "text": "A camp mortar shells that block by itself while the two stand beside it. The strike is free on the north road and the mortar's lot, eleven of your twelve on the rocket team's house, and the two you came for on the block."
     }
   ],
   "starting_force": [
@@ -126,7 +126,7 @@
       "hostages": true,
       "group": "kr4_taken",
       "counts_rescued": true,
-      "text": "Bring the two taken out to the vehicles inside five minutes",
+      "text": "Bring the two out to the vehicles on the south road inside five minutes",
       "say": {
         "speaker": "idit",
         "text": "Two at the vehicles. The count from First Light moves by two tonight, and I write it down when the road is behind you."
@@ -141,7 +141,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 12,
-      "text": "Lose no more than 12 Conduct",
+      "text": "Lose no more than twelve Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past twelve. The second floor was never worth the street round it."
@@ -153,7 +153,7 @@
       "primary": false,
       "target": "souk_corner",
       "seconds": 15,
-      "text": "Take the souk corner and hold it for 15 seconds",
+      "text": "Take the souk corner and hold it for fifteen seconds",
       "say": {
         "speaker": "net",
         "text": "Souk corner is ours. The stalls pay the brigade for as long as nobody else stands in it."
@@ -362,7 +362,7 @@
     },
     {
       "id": "kr4_second_floor_comes_down",
-      "label": "The second floor is coming down",
+      "label": "Guards come down from the second floor",
       "on": {
         "kind": "group_fired",
         "group": "block"
@@ -375,7 +375,7 @@
     },
     {
       "id": "kr4_they_are_moved",
-      "label": "The stair door has its order to move",
+      "label": "The stair door's order to move comes in",
       "on": {
         "kind": "timer_s",
         "value": 230
@@ -394,7 +394,7 @@
     },
     {
       "id": "kr4_corner_holds",
-      "label": "What is left of the street falls back",
+      "label": "The street party falls back to the souk corner",
       "on": {
         "kind": "casualties_pct",
         "value": 40

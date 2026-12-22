@@ -36,6 +36,24 @@ const LIGHT: UnitTypeJson = {
   weapons: [{ id: 'rws', type: 'hmg', range_tiles: 8, accuracy: 0.5, penetration: 25, damage: 20, rof_per_min: 400 }],
 };
 
+/** dozer_d9's hull: hard (front 240) and unarmed. */
+const D9: UnitTypeJson = {
+  id: 't_d9',
+  hull: { hp: 3200, armor: { front: 240, side: 170, rear: 110 } },
+  mobility: { speed_tiles_s: 0.6 },
+  sensors: { optics: 1.0, sight_tiles: 6, signature: 1.0 },
+  weapons: [],
+};
+
+/** atgm_cell's kornet (pen 900, range 14, min 1), with a long eye so the camp latches without a spotter. */
+const KORNET: UnitTypeJson = {
+  id: 't_kornet',
+  hull: { hp: 360, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 0.7 },
+  sensors: { optics: 1.1, sight_tiles: 24, signature: 0.5 },
+  weapons: [{ id: 'kornet', type: 'atgm', range_tiles: 14, effective_range_tiles: 8, accuracy: 0.75, penetration: 900, damage: 400, suppression: 10, rof_per_min: 3, min_range_tiles: 1 }],
+};
+
 interface Pick {
   target: number;
   structure: number;
@@ -126,5 +144,61 @@ describe('skip a firepower-killed hull when a known hostile structure is in reac
     sim.tick();
     expect(sim.state.curTarget[shooter]).toBe(apc);
     expect(sim.state.curStructure[shooter]).toBe(-1);
+  });
+});
+
+// GH-2783 (follow-up to GH-2750): the skip above is for a hull that has LOST its firepower. An unarmed hard hull
+// (the D9) never had any, so a firepower_kill component on it leaves it a target, with a hostile structure in reach,
+// for a weapon that can hurt it, exactly as GH-2750 keeps it one in the rank. A weapon that cannot hurt it still
+// goes to the structure: the D9 does not shoot back, so pinning on it is GH-976's waste again.
+const RIFLES: UnitTypeJson = {
+  ...MORTAR,
+  id: 't_rifles',
+  weapons: [{ id: 'rifle', type: 'small_arms', range_tiles: 18, accuracy: 0.5, penetration: 10, damage: 20, rof_per_min: 60 }],
+};
+const AMBULANCE: UnitTypeJson = { ...D9, id: 't_ambulance', hull: { hp: 1500, armor: { front: 240, side: 150, rear: 90 } } };
+
+describe('GH-2783: an unarmed hard hull is skipped for a structure only by a weapon that cannot hurt it', () => {
+  it('a Kornet and a firepower-killed unarmed D9 with a known camp in reach: the D9 stays the target', () => {
+    const r = pick({ shooter: KORNET, hull: D9 });
+    expect(r.hurts).toBe(true); // the premise: the Kornet defeats the D9's front
+    expect(r.target).toBe(r.apc);
+    expect(r.structure).toBe(-1);
+  });
+
+  it('the same for the other unarmed hard hull a Kornet meets, the ambulance', () => {
+    const r = pick({ shooter: KORNET, hull: AMBULANCE });
+    expect(r.hurts).toBe(true);
+    expect(r.target).toBe(r.apc);
+    expect(r.structure).toBe(-1);
+  });
+
+  it('a mortar that cannot hurt the D9: it takes the camp, not the firepower-killed D9 (GH-976 holds)', () => {
+    const r = pick({ hull: D9 });
+    expect(r.hurts).toBe(false);
+    expect(r.target).toBe(-1);
+    expect(r.structure).toBe(r.camp);
+  });
+
+  it('rifles that cannot hurt the D9: they take the camp too', () => {
+    const r = pick({ shooter: RIFLES, hull: D9 });
+    expect(r.hurts).toBe(false);
+    expect(r.target).toBe(-1);
+    expect(r.structure).toBe(r.camp);
+  });
+
+  it('a Kornet and a firepower-killed ARMED hull with the camp in reach: still skipped for the camp', () => {
+    // Guards the over-correction: only the unarmed hull leaves the skip.
+    const r = pick({ shooter: KORNET, hull: APC });
+    expect(r.hurts).toBe(true);
+    expect(r.target).toBe(-1);
+    expect(r.structure).toBe(r.camp);
+  });
+
+  it('the camp is really in the Kornet\'s reach: it takes the camp over a firepower-killed armed hull it hurts', () => {
+    // Without this, the first test could pass because the camp never latched for the Kornet.
+    const armed = pick({ shooter: KORNET, hull: LIGHT });
+    expect(armed.hurts).toBe(true);
+    expect(armed.structure).toBe(armed.camp);
   });
 });

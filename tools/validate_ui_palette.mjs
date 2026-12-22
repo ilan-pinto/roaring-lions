@@ -34,6 +34,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const THEME = 'packages/app/src/ui/theme.css';
@@ -82,7 +83,26 @@ function walk(dir, out = []) {
 // "#stage" or a fragment link is not mistaken for #stage-as-colour; requiring
 // 3, 4, 6 or 8 hex digits terminated by a non-word character does that.
 const HEX = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/g;
-const RGB = /\brgba?\(\s*\d/g;
+// Every CSS colour function written with numbers (GH-2598): a digit, a leading dot or a sign after the parenthesis, in
+// any case. `color-mix(in oklch, ...)` and `oklch(from var(--ink) l c h)` pass: the first names no colour, and the
+// second starts from a token. The scan is per line, so a literal split across lines (`rgb(\n 255 ...)`) is not seen, as
+// before GH-2598.
+const COLOUR_FN = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(\s*[-+]?\.?\d/gi;
+
+/** Every colour literal in one file's source, a line each: a hex, or a colour function written with numbers. The
+ *  palette is the one place a hex is the point, and it is data, not source; everything reaching here must be clean. */
+export function colourLiteralFailures(file, src) {
+  const out = [];
+  src.split('\n').forEach((line, i) => {
+    for (const m of line.matchAll(HEX)) {
+      out.push(`${file}:${i + 1}  colour literal ${m[0]} — use a semantic class or token`);
+    }
+    for (const m of line.matchAll(COLOUR_FN)) {
+      out.push(`${file}:${i + 1}  ${m[0].slice(0, m[0].indexOf('(')).toLowerCase()}() literal — use color-mix(in srgb, var(--token) N%, transparent)`);
+    }
+  });
+  return out;
+}
 const VAR = /var\(\s*(--[\w-]+)/g;
 
 // Strips shadow/filter DECLARATIONS (not whole lines) before the px scan --
@@ -239,21 +259,8 @@ function main() {
   for (const file of files) {
     const rel = relative(ROOT, file);
     const src = readFileSync(file, 'utf8');
-    const lines = src.split('\n');
 
-    lines.forEach((line, i) => {
-      // The palette is the one place a hex is the point, and it is data, not
-      // source — it is not in ROOTS. Everything reaching here must be clean.
-      for (const m of line.matchAll(HEX)) {
-        failures.push(`${rel}:${i + 1}  colour literal ${m[0]} — use a semantic class or token`);
-      }
-      if (RGB.test(line)) {
-        RGB.lastIndex = 0; // /g regex: a stateful test() would skip the next line
-        failures.push(
-          `${rel}:${i + 1}  rgb()/rgba() literal — use color-mix(in srgb, var(--token) N%, transparent)`
-        );
-      }
-    });
+    failures.push(...colourLiteralFailures(rel, src));
 
     if (rel.endsWith('.css')) {
       failures.push(...pxFailures(rel, src));
@@ -318,6 +325,7 @@ function main() {
   console.log(`UI palette gate: ${files.length} file(s) clean, ${known.size} token(s) known.`);
 }
 
-if (fileURLToPath(import.meta.url) === process.argv[1]) {
+// tools/is-main.mjs (GH-2576): real paths, so a symlinked folder still runs the gate.
+if (isMain(import.meta.url, process.argv[1])) {
   main();
 }

@@ -46,3 +46,72 @@ describe('pickJsonFile settles on every path', () => {
     await expect(pick([file(async () => 'ok', 1000)], '.json', 1000)).resolves.toBe('ok');
   });
 });
+
+describe('GH-2491: a dismissed dialog settles the pick', () => {
+  /** A hidden input whose click() opens nothing: the test fires what the browser would. */
+  function silentInput(): { input: () => HTMLInputElement } {
+    let el: HTMLInputElement | null = null;
+    const real = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+      const made = real(tag);
+      if (tag === 'input') {
+        el = made as HTMLInputElement;
+        (made as HTMLInputElement).click = (): void => undefined;
+      }
+      return made;
+    });
+    return {
+      input: () => {
+        if (el === null) throw new Error('no input was made');
+        return el;
+      },
+    };
+  }
+  /** Settles `p`, or 'never settled' once a second of fake time has passed. */
+  async function within(p: Promise<string | null>): Promise<string | null> {
+    const race = Promise.race([p, new Promise<string>((res) => setTimeout(() => res('never settled'), 1000))]);
+    await vi.advanceTimersByTimeAsync(1000);
+    return race;
+  }
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('resolves null on the input\'s cancel event (current browsers fire cancel, not change, on a dismissed dialog)', async () => {
+    vi.useFakeTimers();
+    const s = silentInput();
+    const p = pickJsonFile();
+    s.input().dispatchEvent(new Event('cancel'));
+    await expect(within(p)).resolves.toBeNull();
+  });
+
+  it('with neither cancel nor change, it is still pending (the bound above can see a hang)', async () => {
+    vi.useFakeTimers();
+    silentInput();
+    await expect(within(pickJsonFile())).resolves.toBe('never settled');
+  });
+
+  it('a change after a cancel does not read the file: the pick already settled null', async () => {
+    vi.useFakeTimers();
+    const s = silentInput();
+    const text = vi.fn(async () => 'late');
+    const p = pickJsonFile();
+    s.input().dispatchEvent(new Event('cancel'));
+    Object.defineProperty(s.input(), 'files', { value: [{ size: 4, text }] });
+    s.input().dispatchEvent(new Event('change'));
+    await expect(within(p)).resolves.toBeNull();
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it('a cancel after a change with a file does not turn the read into null', async () => {
+    vi.useFakeTimers();
+    const s = silentInput();
+    let finish: (t: string) => void = () => undefined;
+    const p = pickJsonFile();
+    Object.defineProperty(s.input(), 'files', { value: [{ size: 4, text: () => new Promise<string>((res) => { finish = res; }) }] });
+    s.input().dispatchEvent(new Event('change'));
+    s.input().dispatchEvent(new Event('cancel')); // while the text is still being read
+    finish('read');
+    await expect(within(p)).resolves.toBe('read');
+  });
+});

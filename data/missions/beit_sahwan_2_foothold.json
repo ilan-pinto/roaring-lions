@@ -13,12 +13,12 @@
       "text": "They spent a night's men on a line they did not want, to buy a day on a shaft they did."
     }
   },
-  "briefing": "The battalion has its foothold on the western terraces and Ashwar knows it. Idit is reading spoil in the dry channel below the line \u2014 disturbed earth creeping toward you, which means a crew is cutting a shaft out of town right now. Take the crest of the top terrace and hold it for five minutes while the engineers dig in behind you. The corridor delivers reinforcements \u2014 spend them well; what survives tonight clears the town tomorrow. You hold the top terrace and everything they send has to climb out of the channel to reach you. Ashwar dug this ground for years before the war reached it, and a route that comes up in the channel bed under your wall is worth more to them than every man they will spend in front of it. Keep the Yahalom engineers alive; they are the only team that can bring a tunnel down.",
+  "briefing": "Fresh spoil is creeping up the dry channel below the western terraces, toward our line. That is a crew cutting a shaft out of town right now, under ground Ashwar has known for years. Take the crest of the top terrace and hold it while the engineers dig in behind you. Everything they send has to climb out of the channel to reach you. Keep the engineers alive: they are the only team that can bring a tunnel down, and what survives tonight clears the town tomorrow.",
   "briefing_sections": [
-    {"id": "situation", "text": "The battalion has its foothold on the western terraces and Ashwar knows it. Idit is reading spoil in the dry channel below the line — disturbed earth creeping toward you, which means a crew is cutting a shaft out of town right now."},
-    {"id": "mission", "text": "Take the crest of the top terrace and hold it for five minutes while the engineers dig in behind you."},
-    {"id": "execution", "text": "The corridor delivers reinforcements — spend them well; what survives tonight clears the town tomorrow. You hold the top terrace and everything they send has to climb out of the channel to reach you. Ashwar dug this ground for years before the war reached it, and a route that comes up in the channel bed under your wall is worth more to them than every man they will spend in front of it."},
-    {"id": "notes", "text": "Keep the Yahalom engineers alive; they are the only team that can bring a tunnel down."}
+    {"id": "situation", "text": "Fresh spoil is creeping up the dry channel below the western terraces, toward our line. That is a crew cutting a shaft out of town right now, under ground Ashwar has known for years."},
+    {"id": "mission", "text": "Take the crest of the top terrace and hold it while the engineers dig in behind you."},
+    {"id": "execution", "text": "Everything they send has to climb out of the channel to reach you."},
+    {"id": "notes", "text": "Keep the engineers alive: they are the only team that can bring a tunnel down, and what survives tonight clears the town tomorrow."}
   ],
   "briefing_image": "ui/plates/units/yahalom_squad.jpg",
   "map": {

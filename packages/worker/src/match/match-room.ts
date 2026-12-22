@@ -81,13 +81,27 @@ import { readCapped } from '../read-capped';
 import { LOG_FROM_SQL, SNAP_CREATE_SQL, SNAP_GET_SQL, SNAP_PUT_SQL, SNAP_TICK_SQL } from './snapshot-sql';
 import { PendingBook, ReservationBook, admitTick, decide } from './snapshot-intake';
 import { SNAP_MISMATCH_PER_ROOM, writeSnapMismatch } from './snap-mismatch-log';
-import { createRoom, endedMsg, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
+import { createRoom, endedMsg, missingSeats, publicDueAt, publicNoShow, publicStart, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
 import { writeMatchRecord, type RecordSeat } from './record';
 import { isInst, ticketNamesRoom, verifyTicket } from './ticket';
-import { DEFAULT_MAP, callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField, type Kit, type SeatKind } from './room-fields';
+import { isCode } from './code';
+import { DEFAULT_MAP, MAX_FIELD_CHARS, callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField, type Kit, type SeatKind } from './room-fields';
 import { compactLog, writeDesync } from './desync-log';
+import { errorSummary } from './error-summary';
+import { CASUAL_MAPS, CREATE_PUBLIC_PATH, type PublicRoomState } from './public-room';
+import { chatClosedByEnv, chatOpen } from '../chat-switch';
 
 export const TICK_MS = 50;
+/** GH-2718 (GH-1417 S4): how long a room trusts its last read of the chat kill switch's D1 row. A flip from /stats reaches a
+ *  room within this, at no more than one one-row read per room per period, and only while the room is in its lobby or a seat
+ *  is talking. The env half (`CHAT_CLOSED`) is read on every message and needs no database. */
+export const CHAT_FLAG_TTL_MS = 30_000;
+/** GH-2718 (review of PR 2725): the longest a room waits for that read before it carries on with its last answer (open before
+ *  any). The lobby's read sits on the `hello` path, so a hanging D1 must never stall a seat's join for longer than this. */
+export const CHAT_FLAG_READ_TIMEOUT_MS = 1_500;
+/** GH-2718: where a room keeps the switch's last read answer. Written only when the answer changes from what is kept (absent
+ *  reads as open), so a room nobody ever closed writes nothing. */
+export const CHAT_FLAG_STORAGE_KEY = 'chatOpen';
 /** The local relay's options (N4b task 11). workerd never passes them. */
 export interface MatchRoomOptions {
   /** The clock's period in ms; default `TICK_MS`. */
@@ -109,6 +123,17 @@ const SIM_SEED_N0 = 20260727;
 export const BATCH_TICKS = 20;
 /** R38: the watchdog alarm's period. 5 s, not 1 s: each `setAlarm` is a row written (R-N12). */
 export const WATCHDOG_MS = 5000;
+/** GH-2513: the most distinct clock failure kinds one instance logs; past it a new kind is dropped, so a message carrying a
+ *  per-tick detail cannot log every 50 ms either. */
+export const CLOCK_FAILURE_KINDS = 8;
+/** GH-2715: the longest a failing clock waits between tries, in ticks (1 s at `TICK_MS`). After each failed tick in a row the
+ *  wait doubles (0, 1, 3, 7, 15, then 19 ticks skipped), so a tick that throws every time is tried about once a second, not 20
+ *  times; the first tick that lands resets it. One failure costs nothing: the next tick runs as before. */
+export const CLOCK_BACKOFF_MAX_TICKS = 20;
+/** GH-2513: how long a failed cold load's rejection is still answered before the next caller loads again. A failure that
+ *  repeats (a bad frames row) would otherwise re-run the whole cold load, frames scan included, on every socket message,
+ *  before any per-socket budget is spent; a second's hold caps that at one load a second. */
+export const LOAD_RETRY_MS = 1000;
 /**
  * #559 H-1: how long an ended room keeps its tombstone before `deleteAll`
  * wipes it -- the meta, the state and every frame row. Two minutes, the same
@@ -157,6 +182,18 @@ interface RoomMeta {
   /** GH-1797: the room instance id the Worker minted at `/create` (`ticket.ts`), signed into every ticket for this room.
    *  Absent in a room made before the field: it then takes only tickets that carry none. */
   inst?: string;
+  /** GH-687 slice 1 (casual queue design §3.1): a PUBLIC room, minted by the queue object through `/create-public`. Absent on a
+   *  friend room, whose meta is byte-for-byte what it was. A public room has no free seat, no advisor, no free-text chat and
+   *  no Ready step: both seats are pre-assigned, and the match starts after the face-off. */
+  public?: true;
+  /** The queue's offer this room was minted for; a retried create naming it is answered 409 with it (success to the object). */
+  offerId?: string;
+  /** The two seats' tickets' `player`, fixed at `/create-public`: a hello whose ticket names another is refused. */
+  players?: [string, string];
+  /** When the second seat said `hello` (the face-off began); absent before. The match starts `PUBLIC_FACEOFF_MS` later. */
+  faceoffAtMs?: number;
+  /** The seats that sent `bye` in the lobby, before the match started (reported by `/state`; the room never tells anyone). */
+  left?: Seat[];
 }
 /** 16 random hex characters: 64 bits from `crypto.getRandomValues`. */
 function mintToken(): string {
@@ -194,6 +231,14 @@ function legacyMeta(m: Partial<RoomMeta>, st: RoomState | null): RoomMeta {
     botModels: Array.isArray(m.botModels) && m.botModels.length === 2 ? [storedBotModel(m.botModels[0]), storedBotModel(m.botModels[1])] : [null, null],
     // GH-1797: kept as stored, if it is a valid id; a room from before the field has none.
     ...(isInst(m.inst) ? { inst: m.inst } : {}),
+    // GH-687 slice 1: a public room keeps what makes it one. A friend room's stored meta has none of these keys.
+    ...(m.public === true && typeof m.offerId === 'string' && Array.isArray(m.players) && m.players.length === 2 && typeof m.players[0] === 'string' && typeof m.players[1] === 'string'
+      ? {
+        public: true as const, offerId: m.offerId, players: [m.players[0], m.players[1]] as [string, string],
+        ...(typeof m.faceoffAtMs === 'number' ? { faceoffAtMs: m.faceoffAtMs } : {}),
+        ...(Array.isArray(m.left) ? { left: m.left.filter((x): x is Seat => x === 0 || x === 1) } : {}),
+      }
+      : {}),
   };
 }
 /** The room trusts nothing it is sent or stored: a declared model is parsed again, and a malformed one is null. */
@@ -315,6 +360,13 @@ export class MatchRoom {
   private meta: RoomMeta | null = null;
   private loading: Promise<RoomState | null> | null = null;
   private clock: ReturnType<typeof setInterval> | null = null;
+  /** GH-2513: the clock's failure kinds already logged by this instance. */
+  private readonly clockFailures = new Set<string>();
+  /** GH-2715: failed clock ticks in a row, and the ticks still to skip before the next try. */
+  private clockStreak = 0;
+  private clockSkip = 0;
+  /** GH-2513: when the memoised load failed (wall ms), or null while it is pending or there is none. */
+  private loadFailedAt: number | null = null;
   /** The batch not yet closed: memory only, until it closes or the state is written. */
   private open: Frame[] = [];
   /** Each socket's message budget (#559 M-1): memory only, so a woken room starts every socket full. */
@@ -327,6 +379,13 @@ export class MatchRoom {
   private savedKey: string | null = null;
   /** Set once this instance has logged a desync: the match is void after the first, so one write is the bound. */
   private desyncLogged = false;
+  /** GH-2718: the chat kill switch's D1 half as this instance last read it, or null before its first read this instance. */
+  private chatFlag: { open: boolean; atMs: number } | null = null;
+  /** GH-2718 (review of PR 2725): the last answer a read gave, as kept in room storage (`CHAT_FLAG_STORAGE_KEY`), so a room that
+   *  wakes from hibernation during a D1 outage keeps a known `closed`. Null until this instance has loaded it. */
+  private chatStored: boolean | null = null;
+  /** GH-2718: the read in flight, shared by every message that arrives while it is pending, so a burst issues one read. */
+  private chatRead: Promise<boolean> | null = null;
 
   /** The clock's period: `TICK_MS` unless the local relay asked for another. */
   private readonly tickMs: number;
@@ -368,10 +427,19 @@ export class MatchRoom {
   // --- storage --------------------------------------------------------------
 
   /** Once per instance; memoised so two handlers racing a cold start cannot
-   *  each read their own copy and lose the other's writes. */
+   *  each read their own copy and lose the other's writes. A load that THROWS
+   *  is forgotten (GH-2513): the callers racing it share its rejection, it is
+   *  still answered for LOAD_RETRY_MS, and the next caller after that tries
+   *  again, instead of every later request awaiting the same rejected promise
+   *  for the life of the instance. */
   private load(): Promise<RoomState | null> {
     if (this.st) return Promise.resolve(this.st);
-    this.loading ??= (async () => {
+    if (this.loading) {
+      if (this.loadFailedAt === null || Date.now() - this.loadFailedAt < LOAD_RETRY_MS) return this.loading;
+      this.loading = null;
+    }
+    this.loadFailedAt = null;
+    const loading = (async () => {
       const stored = (await this.ctx.storage.get<Partial<RoomMeta>>('meta')) ?? null;
       const st = (await this.ctx.storage.get<RoomState>('state')) ?? null;
       this.meta = stored === null ? null : legacyMeta(stored, st);
@@ -389,7 +457,7 @@ export class MatchRoom {
         gone = this.reconcileSockets(st);
         // A room from before every room kept an alarm (#559 H-1) gets one now, so it cannot outlive its TTL.
         if (!wantsClock(st) && (await this.ctx.storage.getAlarm()) === null) {
-          const at = alarmFor(st, Date.now());
+          const at = this.alarmTime(st, Date.now());
           await this.ctx.storage.setAlarm(at);
           this.alarmAt = at;
         }
@@ -400,7 +468,11 @@ export class MatchRoom {
       if (gone.length > 0) await this.apply(gone);
       return this.st;
     })();
-    return this.loading;
+    this.loading = loading;
+    // Registered before any caller's own handler. Only this load's own memo is marked failed, never a later one; it is
+    // answered for LOAD_RETRY_MS more, then the next caller loads again.
+    loading.catch(() => { if (this.loading === loading) this.loadFailedAt = Date.now(); });
+    return loading;
   }
   /** A revived instance's persisted `connected` can be stale. An EVICTION
    *  keeps hibernated sockets listed, but a deploy or reset drops every
@@ -480,10 +552,26 @@ export class MatchRoom {
     if (st) {
       const fx = expire(st, Date.now());
       if (fx.length > 0) await this.apply(fx);
+      // A public room's no-show and its face-off's end are dated like the TTL: asked by every handler and by the alarm.
+      if (this.meta?.public === true) {
+        const due = this.publicDue(st, Date.now());
+        if (due.length > 0) await this.apply(due);
+      }
       const forfeit = forfeitIfDue(st, Date.now());
       if (forfeit.length > 0) await this.apply(forfeit);
     }
     return st;
+  }
+
+  /** `alarmFor`, and for a public lobby no later than its no-show deadline or the face-off's end (GH-687 slice 1). */
+  private alarmTime(st: RoomState, nowMs: number): number {
+    const base = alarmFor(st, nowMs);
+    return this.meta?.public === true && st.status === 'lobby' ? Math.min(base, publicDueAt(st, this.meta.faceoffAtMs)) : base;
+  }
+  /** What a public lobby owes at `nowMs`: the no-show's end, or the match's start once the face-off has run. */
+  private publicDue(st: RoomState, nowMs: number): Effect[] {
+    const noShow = publicNoShow(st, nowMs);
+    return noShow.length > 0 ? noShow : publicStart(st, this.meta?.faceoffAtMs, nowMs, () => this.mintConfig(st));
   }
 
   // --- effects --------------------------------------------------------------
@@ -553,7 +641,53 @@ export class MatchRoom {
       ...msg, seats, you: seat, ...(this.meta?.mode === 'versus' && this.meta.winMode !== undefined ? { winMode: this.meta.winMode } : {}),
       // Versus field works: both seats see the host's choice before Ready.
       ...(this.meta?.mode === 'versus' && this.meta.fieldWorks === true ? { fieldWorks: true as const } : {}),
+      // GH-2718 (GH-1417 S4): the chat kill switch, as each seat's lobby tells it; absent while chat is open.
+      ...(this.chatClosed() ? { chat: false as const } : {}),
     };
+  }
+  /** GH-2718: whether chat is closed as this instance knows it now: the env half, or the D1 half's last read. No database. */
+  private chatClosed(): boolean {
+    return chatClosedByEnv(this.env) || this.chatFlag?.open === false;
+  }
+  /** GH-2718: the chat kill switch, its D1 half read at most once per `CHAT_FLAG_TTL_MS`, one read in flight at a time. A read
+   *  that fails, or takes longer than `CHAT_FLAG_READ_TIMEOUT_MS`, keeps the last answer, logged: this instance's, else the one
+   *  kept in room storage (so a known `closed` survives a wake during a D1 outage), else open. A D1 fault therefore neither
+   *  opens a room an operator closed nor stalls a join; a room with no answer ever read stays open (`CHAT_CLOSED`, which needs
+   *  no database, is the backstop for that). */
+  private async chatIsOpen(now: number): Promise<boolean> {
+    if (chatClosedByEnv(this.env)) return false;
+    const last = this.chatFlag;
+    if (last !== null && now - last.atMs < CHAT_FLAG_TTL_MS) return last.open;
+    if (this.chatRead !== null) return this.chatRead;
+    this.chatRead = (async () => {
+      try {
+        if (this.chatStored === null) {
+          try { this.chatStored = (await this.ctx.storage.get<boolean>(CHAT_FLAG_STORAGE_KEY)) ?? true; }
+          catch (e) { console.error('MatchRoom: chat flag load failed', errorSummary(e)); this.chatStored = true; }
+        }
+        let open = last?.open ?? this.chatStored;
+        // GH-2736: what the seats were last told, so a changed answer is told to them.
+        const told = open;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          open = await Promise.race([
+            chatOpen(this.env),
+            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), CHAT_FLAG_READ_TIMEOUT_MS); }),
+          ]);
+          if (open !== this.chatStored) { await this.ctx.storage.put(CHAT_FLAG_STORAGE_KEY, open); this.chatStored = open; }
+        } catch (e) {
+          console.error('MatchRoom: chat flag read failed', errorSummary(e));
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+        }
+        this.chatFlag = { open, atMs: now };
+        if (open !== told) for (const seat of [0, 1] as const) this.send(seat, { t: 'chatState', chat: open });
+        return open;
+      } finally {
+        this.chatRead = null;
+      }
+    })();
+    return this.chatRead;
   }
   /** `'all'` reaches every seated socket and its advisors (not for chat or quick chat), each `lobby` naming
    *  the socket's own seat; a seat-targeted message reaches that seat's own sockets and never its advisor. */
@@ -639,7 +773,7 @@ export class MatchRoom {
         seats: [seat(0), seat(1)],
       });
     } catch (e) {
-      console.error('MatchRoom: record write failed', e instanceof Error ? e.message : String(e));
+      console.error('MatchRoom: record write failed', errorSummary(e));
     }
   }
   /** The pair's hashes for a snapshot tick agreed on `h`: remember the two
@@ -655,7 +789,7 @@ export class MatchRoom {
     try {
       await this.settleSnapshot(tick);
     } catch (e) {
-      console.error('MatchRoom: snapshot settle failed', e);
+      console.error('MatchRoom: snapshot settle failed', errorSummary(e));
     }
   }
   /** Decides `tick`'s pending uploads (the pure `decide`) and acts: `stored`
@@ -692,7 +826,7 @@ export class MatchRoom {
         if (!written) console.warn('MatchRoom: snapshot mismatch not logged, the daily budget is spent', st.code, tick);
       } catch (e) {
         // A missing table (migration not applied), a D1 outage or a missing binding never breaks the room.
-        console.error('MatchRoom: snapshot mismatch log failed', e);
+        console.error('MatchRoom: snapshot mismatch log failed', errorSummary(e));
       }
     }
     return 'mismatch';
@@ -715,40 +849,60 @@ export class MatchRoom {
       });
       if (!written) console.warn('MatchRoom: desync not logged, the daily budget is spent', st.code, tick);
     } catch (e) {
-      console.error('MatchRoom: desync log failed', e);
+      console.error('MatchRoom: desync log failed', errorSummary(e));
     }
   }
   private ensureClock(): void {
     const st = this.st;
     const live = st !== null && wantsClock(st);
     if (live && this.clock === null) {
-      this.clock = setInterval(() => { void this.onClock(); }, this.tickMs);
+      // GH-2513: a tick that throws (a load or an apply) is caught here, never an unhandled rejection every 50 ms; each
+      // failure kind is logged once per instance, at most CLOCK_FAILURE_KINDS of them, then one line says the rest are dropped.
+      // GH-2715: the kind is `errorSummary`'s (no quoted text, never the error object), and failures in a row back off.
+      this.clock = setInterval(() => {
+        if (this.clockSkip > 0) { this.clockSkip--; return; }
+        this.onClock().then(() => { this.clockStreak = 0; }, (e: unknown) => {
+          this.clockStreak++;
+          this.clockSkip = Math.min(2 ** Math.min(this.clockStreak - 1, 16), CLOCK_BACKOFF_MAX_TICKS) - 1;
+          const kind = errorSummary(e);
+          if (this.clockFailures.has(kind) || this.clockFailures.size > CLOCK_FAILURE_KINDS) return;
+          this.clockFailures.add(kind);
+          if (this.clockFailures.size > CLOCK_FAILURE_KINDS) console.error('MatchRoom: further clock failure kinds suppressed', CLOCK_FAILURE_KINDS);
+          else console.error('MatchRoom: clock tick failed', kind);
+        });
+      }, this.tickMs);
       this.armAlarm();
     } else if (!live && this.clock !== null) {
-      clearInterval(this.clock);
-      this.clock = null;
+      this.stopClock();
       // Re-aimed: at the wipe if the room ended, else the armed close or the TTL.
       this.armAlarm();
-    } else if (!live && st !== null && st.status === 'ended' && this.alarmAt !== alarmFor(st, Date.now())) {
+    } else if (!live && st !== null && st.status === 'ended' && this.alarmAt !== this.alarmTime(st, Date.now())) {
       // A room that ended with no clock of its own (a lobby, an abandoned
       // match, a revived instance): its alarm is aimed at the wipe, once.
       this.armAlarm();
     }
+  }
+  /** The clock stops, and its backoff with it (GH-2715): a later clock on this instance starts with its first tick, not the
+   *  rest of a wait a failing clock left behind. The one place the interval is cleared. */
+  private stopClock(): void {
+    if (this.clock !== null) { clearInterval(this.clock); this.clock = null; }
+    this.clockStreak = 0;
+    this.clockSkip = 0;
   }
   /** Unawaited, as the clock's start and stop are synchronous; a refusal
    *  (storage over quota, say) must not become an unhandled rejection. The
    *  cost of a lost arm is only R38's protection, until the next start. */
   private armAlarm(): void {
     if (this.st === null) return;
-    const at = alarmFor(this.st, Date.now());
+    const at = this.alarmTime(this.st, Date.now());
     this.alarmAt = at;
-    this.ctx.storage.setAlarm(at).catch((e: unknown) => { console.error('MatchRoom: setAlarm failed', e); });
+    this.ctx.storage.setAlarm(at).catch((e: unknown) => { console.error('MatchRoom: setAlarm failed', errorSummary(e)); });
   }
   /** #559 H-1: the room is over and its grace has passed. Every socket goes,
    *  then every key, the frame table and the alarm; the instance forgets the
    *  room, so the code answers as one that never existed. */
   private async purge(): Promise<void> {
-    if (this.clock !== null) { clearInterval(this.clock); this.clock = null; }
+    this.stopClock();
     for (const ws of this.ctx.getWebSockets()) { disown(ws); shut(ws, 1000, 'ended'); }
     this.st = null;
     this.meta = null;
@@ -779,7 +933,7 @@ export class MatchRoom {
       const st = await this.begin();   // the TTL, too: an abandoned lobby ends here
       if (st === null) return;
       if (st.status === 'ended') {
-        if (Date.now() >= alarmFor(st, Date.now())) await this.purge();
+        if (Date.now() >= this.alarmTime(st, Date.now())) await this.purge();
         return;
       }
       const closed = closeIfDue(st, Date.now());
@@ -869,6 +1023,7 @@ export class MatchRoom {
       this.armAlarm();
       return Response.json({ ok: true });
     }
+    if (pathname === CREATE_PUBLIC_PATH && req.method === 'POST') return this.createPublic(req);
     if (pathname === '/ws' && !st) {
       // #559 H-1: no room (never made, or wiped after it ended). The socket is
       // told so and closed, touching no storage: a seat that missed the end
@@ -890,8 +1045,20 @@ export class MatchRoom {
     }
     // GH-954 W1: the Worker's watch route asks whether both seats are bots. Read-only.
     if (pathname === '/kinds') return Response.json({ kinds: (this.meta ?? legacyMeta({}, st)).kinds });
-    if (pathname === '/state') return Response.json({ status: st.status, seats: st.seats.filter((s) => s !== null).length });
+    if (pathname === '/state') {
+      const seats = st.seats.filter((s) => s !== null).length;
+      // GH-687 slice 1: a public room adds what the queue object asks for (it is never told by the room). A friend room's answer is unchanged.
+      const meta = this.meta;
+      if (meta?.public !== true || meta.offerId === undefined) return Response.json({ status: st.status, seats });
+      // F2 of the slice 1 review: a seat that LEFT ended the room, so nobody was a no-show; `missing` names a no-show only when no one
+      // left (one seat's lobby `bye` must never put the no-show penalty on a seat that still had time to arrive).
+      const left = meta.left ?? [];
+      const pub: PublicRoomState = { offerId: meta.offerId, started: st.startedMs !== null, over: st.status === 'ended', missing: left.length > 0 ? [] : missingSeats(st), left };
+      return Response.json({ status: st.status, seats, public: pub });
+    }
     if (pathname === '/join' && req.method === 'POST') {
+      // GH-687 slice 1 (§5.2): a public room's seats are the two the queue named; there is no seat to take.
+      if (this.meta?.public === true) return new Response('public room', { status: 403 });
       // The body is read BEFORE the check-and-set below: an await between them lets a
       // second /join pass the same check (a non-storage await does not hold the input gate).
       let body: Record<string, unknown> = {};
@@ -919,6 +1086,63 @@ export class MatchRoom {
       return new Response(null, { status: 101, webSocket: pair[0] } as UpgradeInit);
     }
     return new Response('not found', { status: 404 });
+  }
+
+  /** GH-687 slice 1 (§5.3): the face-off begins when the SECOND seat has said `hello`; the alarm is aimed at its end. */
+  private async beginFaceoff(st: RoomState): Promise<void> {
+    const meta = this.meta;
+    if (meta === null || meta.public !== true || meta.faceoffAtMs !== undefined || st.status !== 'lobby' || missingSeats(st).length > 0) return;
+    meta.faceoffAtMs = Date.now();
+    await this.ctx.storage.put('meta', meta);
+    this.armAlarm();
+  }
+
+  /** `POST https://room/create-public` (GH-687 slice 1, `queue/contract.ts`'s `CreatePublicBody`): the queue object mints a public
+   *  room with both seats pre-assigned. Reached only through the Worker's room stub: `handleMatch` never forwards it. Every
+   *  field is checked here as the contract states it, and a refusal creates nothing. An existing room is never touched:
+   *  409, naming the room's offer so the object can tell its own retried mint from a taken code. */
+  private async createPublic(req: Request): Promise<Response> {
+    // Read BEFORE the check-and-set, as /create reads it.
+    let body: Record<string, unknown> | null = null;
+    try { const v: unknown = await req.json(); if (typeof v === 'object' && v !== null) body = v as Record<string, unknown>; } catch { /* refused below */ }
+    if (this.st) return Response.json(this.meta?.public === true && this.meta.offerId !== undefined ? { offerId: this.meta.offerId } : {}, { status: 409 });
+    const bad = (why: string): Response => new Response(why, { status: 400 });
+    if (body === null) return bad('bad body');
+    const id = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= MAX_FIELD_CHARS;
+    if (!id(body.code) || !isCode(body.code) || !id(body.matchId) || !id(body.offerId) || !id(body.build)) return bad('bad body');
+    if (!isInst(body.inst)) return bad('bad inst');
+    // GH-2045 and §5.2: no kit claim and no declared bot, anywhere in the body or on a seat.
+    const rawSeats: unknown = body.seats;
+    if (!Array.isArray(rawSeats) || rawSeats.length !== 2) return bad('two seats');
+    for (const holder of [body, ...rawSeats as unknown[]]) {
+      if (typeof holder !== 'object' || holder === null) return bad('bad seat');
+      if (kitClaimRefusal(holder) !== null || (holder as Record<string, unknown>).kit !== undefined) return bad('kit not offered');
+      const h = holder as Record<string, unknown>;
+      if ((h.kind !== undefined && h.kind !== 'human') || h.botModel !== undefined) return bad('bot seat not offered');
+    }
+    const map = body.map;
+    if (typeof map !== 'string' || !(CASUAL_MAPS as readonly string[]).includes(map) || !versusMapAllowed(map)) return bad('map not offered');
+    if (body.matchup !== 'mirror' && body.matchup !== 'kdf' && body.matchup !== 'sarim') return bad('bad matchup');
+    const matchup = matchupField(body.matchup);
+    if (!matchupAllowed(matchup, map)) return bad('matchup not offered on this map');
+    const seats = (rawSeats as Record<string, unknown>[]).map((r) => ({ player: r.player, member: seatMemberShape(r.member) }));
+    const [a, b] = seats;
+    if (!id(a.player) || !id(b.player) || a.member === null || b.member === null) return bad('bad seat');
+    if (a.player === b.player || a.member.memberId === b.member.memberId) return bad('seats must differ');
+    const code = body.code;
+    const seed = this.seedFor !== null ? this.seedFor(code) | 0 : crypto.getRandomValues(new Uint32Array(1))[0] | 0;
+    this.st = createRoom(code, body.matchId, Date.now(), map, factionsOfMatchup(matchup));
+    this.meta = {
+      map, build: body.build, mode: 'versus', seed, callsigns: [callsignField(a.member.name), callsignField(b.member.name)], seat1Reserved: false,
+      tokens: mintTokens(), kinds: ['human', 'human'], pace: { kind: 'realtime' }, kit: 'matched', members: [a.member, b.member], botModels: [null, null],
+      inst: body.inst, public: true, offerId: body.offerId, players: [a.player, b.player],
+    };
+    this.ctx.storage.sql.exec(CREATE_SQL);
+    this.openSnapshotStore();
+    await this.ctx.storage.put('meta', this.meta);
+    await this.save();
+    this.armAlarm();
+    return Response.json({ ok: true }, { status: 201 });
   }
 
   // --- snapshots --------------------------------------------------------------
@@ -988,7 +1212,7 @@ export class MatchRoom {
       outcome = await this.settleSnapshot(tick);
     } catch (e) {
       // Storage refused the row: nothing was changed past the upload's own record, and the tick is not retried.
-      console.error('MatchRoom: snapshot settle failed', e);
+      console.error('MatchRoom: snapshot settle failed', errorSummary(e));
       return new Response('store failed', { status: 500 });
     }
     if (outcome === 'stored') return new Response('stored', { status: 201 });
@@ -1086,8 +1310,27 @@ export class MatchRoom {
         if (seat === null && advisor === null) { disown(ws); shut(ws, POLICY_CLOSE, 'bad message'); }
         return;
       }
+      // GH-2718: a lobby is about to be told to someone, so the chat switch is read first (cached; see `chatIsOpen`). Only a
+      // lobby: a hello into a started room must not wait on D1 (GH-2736, PR 2740 review F1: the clock could forfeit a seat that
+      // came back in time while it waited); it is told the switch after its log instead (`hello`).
+      if (st.status === 'lobby') await this.chatIsOpen(now);
       if (advisor !== null) { this.advisorMessage(ws, advisor, msg, now); return; }
       if (seat === null) { await this.hello(ws, st, msg); return; }
+      // GH-2736: a started match reads the chat switch on its seats' messages (acks and hashes run all match, even from a seat
+      // whose input is hidden and who therefore sends no line), not awaited (no frame or ack waits on D1). Each read belongs
+      // to the message's own event, and the cache holds them to one D1 read per CHAT_FLAG_TTL_MS; a changed answer is told to
+      // both seats (`chatIsOpen`), so a flip after the start, either way, reaches them.
+      if (st.status !== 'lobby' && st.status !== 'ended') void this.chatIsOpen(now).catch(() => undefined);
+      // GH-2718 (GH-1417 S4, the lead's D8): with chat closed, a seat's chat and quick chat reach nobody. Dropped before
+      // `seatMessage`, so the line touches no state either; the seats learned it from the lobby's `chat: false`.
+      if ((msg.t === 'chat' || msg.t === 'quick') && !(await this.chatIsOpen(now))) return;
+      // GH-687 slice 1: a public room has no Ready step (the match starts after the face-off) and no free text (quick chat only).
+      if (this.meta?.public === true && (msg.t === 'ready' || msg.t === 'chat')) return;
+      // ...and a leave in the face-off is remembered, for `/state`'s `left`.
+      if (this.meta?.public === true && msg.t === 'bye' && st.status === 'lobby' && this.meta.left?.includes(seat) !== true) {
+        this.meta.left = [...(this.meta.left ?? []), seat].sort();
+        await this.ctx.storage.put('meta', this.meta);
+      }
       const effects = seatMessage(st, seat, msg, Date.now(), () => this.mintConfig(st));
       // The human's half of its pair: to its own advisor, never the other seat; nothing stored.
       if (msg.t === 'advisor') {
@@ -1138,11 +1381,22 @@ export class MatchRoom {
     const build = this.meta?.build ?? '';
     // The ticket verified above, so only a seat of THIS match learns the room's build, which the client bundle already carries.
     if (build === '' || msg.build !== build) { reply(ws, build === '' ? { t: 'error', code: 'build_mismatch' } : { t: 'error', code: 'build_mismatch', build }); shut(ws, 4002, 'build'); return; }
+    // GH-687 slice 1 (§5.2): `/advisor` mints its ticket without asking the room, so a public room refuses it here, in both scopes
+    // (and a spectator's ticket with it): only the two seats the queue named.
+    if (this.meta?.public === true && (ticket.role !== 'seat' || ticket.player !== this.meta.players?.[ticket.seat])) { reply(ws, { t: 'error', code: 'bad_ticket' }); shut(ws, 4001, 'bad ticket'); return; }
     if (ticket.role === 'advisor' && ticket.scope !== undefined) { this.advisorHello(ws, st, ticket.seat, ticket.scope, msg.from); return; }
     if (ticket.role === 'watch') { this.watchHello(ws, st, msg.from); return; }
     if (ticket.role !== 'seat') { reply(ws, { t: 'error', code: 'bad_ticket' }); shut(ws, 4001, 'bad ticket'); return; }
     (ws as HibernatingSocket).serializeAttachment({ seat: ticket.seat } satisfies SocketAttachment);
     await this.apply(seatJoin(st, ticket.seat, ticket.player, this.meta?.callsigns[ticket.seat] ?? '', Date.now(), () => this.readLogFrom(msg.from), msg.from), ws);
+    await this.beginFaceoff(st);
+    // GH-2736: a seat back in a started room heard no lobby, so it is told the chat switch after its log, open or closed: a
+    // seat whose socket dropped (the same tab, the same transport) may have missed a flip, and an older client drops it. The
+    // read is not awaited (nothing of the rejoin waits on D1); its answer, cached, last-known on a fault, follows the log.
+    if (this.st !== null && this.st.status !== 'lobby' && this.st.status !== 'ended') {
+      // (a seat whose match ended while the read ran heard `ended`; it is told nothing more)
+      void this.chatIsOpen(Date.now()).then((open) => { if (this.st?.status !== 'ended') reply(ws, { t: 'chatState', chat: open }); }, () => undefined);
+    }
     // A seat that (re)joins is told the advisor badges it would otherwise have missed.
     const present = this.advisorsPresent();
     if (present.present.some((p) => p !== null)) reply(ws, present);

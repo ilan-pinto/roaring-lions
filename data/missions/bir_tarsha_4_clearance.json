@@ -26,7 +26,7 @@
       "campaign.mission_results"
     ]
   },
-  "briefing": "Between the Fence and the hamlet is a belt of works thirty tiles long: firing positions, posts, workshops and berms. If you found the east works crew I can say which are theirs, and if you did not, all of them are. Four D9s are yours for this, and the battalion goes with them. Level every work in the belt and bring the blades through to the far gate, and lose two blades and the work is over. A hamlet stands north of the belt, eight tiles from the nearest post, and it is lived in. I expect fire out of its lee as soon as anything of ours enters the belt, and it is meant to be answered into a house. Do not answer into a house. A house is six Conduct, two are twelve, and a third is the mission. A T-wall closes the road at the east end, and a D9 will cut it where wheels cannot cross it. Until it is down the far gate is out of reach, and three shafts in the belt vent behind whoever is looking at the wall. Berms are low and a blade will not take one by passing it, so each is an order. Shafts down, works level, blades through.",
+  "briefing": "Between the Fence and the hamlet runs a belt of works thirty tiles long: firing positions, posts, workshops, berms and three shafts. If the east works crew was found, which posts are theirs is known; if not, any of them can be. Level every work and drop the shafts, then take the blades through the wall at the east end to the far gate. A blade passing a berm does not take it, so each work is its own order. The hamlet eight tiles north is lived in, and fire will come out of its lee to draw your answer into a house. A house is six Conduct, and a third is the mission.",
   "debrief": {
     "victory": {
       "speaker": "shai",
@@ -34,7 +34,7 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "Not this time. Whatever was left standing on the Fence Road is still facing the gate, and the blades that did not come back are not ours to count."
+      "text": "Not this time. What stands of the belt is still facing the gate, and the Fence Road is still theirs."
     }
   },
   "starting_force": [
@@ -306,7 +306,7 @@
         "clear_works",
         "drop_shafts"
       ],
-      "text": "Bring the four blades through to the far gate",
+      "text": "Bring the four blades through to the far gate, losing fewer than two",
       "say": {
         "speaker": "shai",
         "text": "Blades through the fence line. Count them on the far side."
@@ -322,7 +322,7 @@
       "primary": true,
       "target": "fence_works",
       "seconds": 390,
-      "text": "Level the works along the Fence Road in six and a half minutes",
+      "text": "Level the works along the Fence Road inside six and a half minutes",
       "say": {
         "speaker": "shai",
         "text": "The belt is level. Everything on that strip is flat except the wall."
@@ -335,7 +335,7 @@
       "primary": true,
       "target": "fence_works",
       "seconds": 390,
-      "text": "Bring down the three shafts in the works",
+      "text": "Bring down the three shafts in the works inside six and a half minutes",
       "say": {
         "speaker": "idit",
         "text": "Three shafts down. Nothing in the belt runs under the road any more."
@@ -346,7 +346,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 12,
-      "text": "Lose no more than 12 Conduct",
+      "text": "Lose no more than twelve Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past twelve. There is a house in the count that should not be in it."
@@ -569,7 +569,7 @@
   "triggers": [
     {
       "id": "bt4_lee_opens",
-      "label": "Fire is coming from the hamlet's lee",
+      "label": "Missile teams open from the hamlet's lee",
       "on": {
         "kind": "zone_entered",
         "zone": "fence_works"
@@ -598,7 +598,7 @@
     },
     {
       "id": "bt4_vent_opens",
-      "label": "A shaft has opened behind the escort",
+      "label": "Fighters come up a shaft behind the blades",
       "on": {
         "kind": "timer_s",
         "value": 240

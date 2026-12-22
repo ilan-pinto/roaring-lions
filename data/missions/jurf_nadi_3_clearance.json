@@ -27,25 +27,25 @@
       "campaign.mission_results"
     ]
   },
-  "briefing": "Four houses on the main lane hold the cells I named in the quarter, and I can show you every one. Their doors are belted, and how many of those belts I can show you depends on what was seen on that lane the first day back. Level the workshop in the north of the square inside five and a half minutes, and hold the square for twenty seconds. The sandbags round the workshop are low, so each one is its own order. The short road is the main lane, and every tile of it is within two tiles of a house. A demolition squad that halts there sets a charge in the nearest one, and the Lavi fires on any house it can see men inside. So the demolishers go the long way, up the order road and west along the north lane, and the Lavi stays out of reach of the lane. One house is six Conduct, and a second is past ten and ends it. The workshop has a crew and a man who runs it, the charge chief. Once four in ten of theirs are down he makes for the west end of the north lane, and later two charge squads come in along that lane from the west. The camp buys a rifle squad for two hundred and ninety-two, and that is the price of a house cleared without the gun. Pay it in Logistics, not in the lane.",
+  "briefing": "Four houses on the main lane hold the cells named in the quarter, their doors belted; how many belts are marked depends on what was seen there the first day back. The charge chief runs the workshop in the north of the square. Level the workshop and hold the square, sending the demolishers the long way, up the order road and west along the north lane. A demolition squad halted on the main lane sets a charge in the nearest house. One house is six Conduct, and a second is past ten and ends it. A rifle squad from the camp is the price of a house cleared without the gun: pay in Logistics, not in the lane.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "Four houses on the main lane hold the cells I named in the quarter, and I can show you every one. Their doors are belted, and how many of those belts I can show you depends on what was seen on that lane the first day back.",
+      "text": "Four houses on the main lane hold the cells named in the quarter, their doors belted; how many belts are marked depends on what was seen there the first day back. The charge chief runs the workshop in the north of the square.",
       "image": "ui/portraits/idit_zohar.png"
     },
     {
       "id": "mission",
-      "text": "Level the workshop in the north of the square inside five and a half minutes, and hold the square for twenty seconds. The sandbags round the workshop are low, so each one is its own order.",
+      "text": "Level the workshop and hold the square, sending the demolishers the long way, up the order road and west along the north lane.",
       "image": "ui/portraits/shai_hammai.png"
     },
     {
       "id": "execution",
-      "text": "The short road is the main lane, and every tile of it is within two tiles of a house. A demolition squad that halts there sets a charge in the nearest one, and the Lavi fires on any house it can see men inside. So the demolishers go the long way, up the order road and west along the north lane, and the Lavi stays out of reach of the lane. One house is six Conduct, and a second is past ten and ends it. The workshop has a crew and a man who runs it, the charge chief. Once four in ten of theirs are down he makes for the west end of the north lane, and later two charge squads come in along that lane from the west."
+      "text": "A demolition squad halted on the main lane sets a charge in the nearest house."
     },
     {
       "id": "notes",
-      "text": "The camp buys a rifle squad for two hundred and ninety-two, and that is the price of a house cleared without the gun. Pay it in Logistics, not in the lane."
+      "text": "One house is six Conduct, and a second is past ten and ends it. A rifle squad from the camp is the price of a house cleared without the gun: pay in Logistics, not in the lane."
     }
   ],
   "debrief": {
@@ -55,7 +55,7 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "Not today. The workshop is still making what it makes, and the lane has learned where we walk."
+      "text": "Not today. Whatever we finished on the lane, the quarter is still theirs, and it has learned where we walk."
     }
   },
   "starting_force": [
@@ -271,7 +271,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 10,
-      "text": "Lose no more than 10 Conduct",
+      "text": "Lose no more than ten Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past ten. There is a second house in the count, and the lane is what we were sent to keep."
@@ -282,7 +282,7 @@
       "type": "eliminate_hvt",
       "primary": false,
       "target": "jn_charge_chief",
-      "text": "Take the charge chief",
+      "text": "Take the charge chief before he leaves by the west edge",
       "say": {
         "speaker": "shai",
         "text": "That is the charge chief. Whoever lays belts in this quarter now has to learn it from somebody else."
@@ -500,7 +500,7 @@
   "triggers": [
     {
       "id": "jn3_crew_out",
-      "label": "The workshop crew is coming out",
+      "label": "The workshop crew comes out into the square",
       "on": {
         "kind": "zone_entered",
         "zone": "camp_square"
@@ -517,7 +517,7 @@
     },
     {
       "id": "jn3_chief_runs",
-      "label": "The charge chief is making for the west edge",
+      "label": "The charge chief makes for the west edge",
       "on": {
         "kind": "casualties_pct",
         "value": 40

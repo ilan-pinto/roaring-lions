@@ -26,7 +26,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { matchCapMinutesOf } from '@lions/net';
 import { buildId } from './build-id';
 import { countRows, logStats } from './budget-measure';
@@ -35,6 +35,7 @@ import { startLocalRelay, type LocalRelay } from './local-relay';
 import { runJobs } from './soak-child';
 import type { SeatJob } from './soak-host';
 import { isMass, judgeSoak, parseArgs, planOf, type Args, type RelayReading, type RoomPlan, type RoomReading, type SeatReport, type SoakVerdict } from './soak-plan';
+import { isMain } from '../../is-main.mjs';
 
 interface OpenRoom {
   plan: RoomPlan;
@@ -230,6 +231,6 @@ async function main(): Promise<number> {
   return r.verdict.ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then((c) => { process.exit(c); }, (e: unknown) => { process.stderr.write(`${e instanceof Error ? e.stack : String(e)}\n`); process.exit(2); });
 }

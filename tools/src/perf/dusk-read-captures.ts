@@ -73,7 +73,10 @@ if (!REPORT_ONLY) {
 }
 const SUBJECT = arg('subject', 'ring');
 if (SUBJECT !== 'ring' && SUBJECT !== 'read') throw new Error(`--subject must be ring or read, got ${SUBJECT}`);
-const OUT = path.resolve(arg('out', SUBJECT === 'ring' ? '../.superpowers/gh1403/run3' : '../.superpowers/gh1403/run2'));
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
+// A relative --out resolves from the repo root, never the current directory (GH-2468): the old `../.superpowers` default
+// assumed a run from tools/.
+const OUT = path.resolve(REPO_ROOT, arg('out', SUBJECT === 'ring' ? '.superpowers/gh1403/run3' : '.superpowers/gh1403/run2'));
 // `--quality=` and `--viewport=` (hero-capture-conditions.ts), absent meaning today's 1600x900 and nothing seeded.
 // `--dpr=` other than 1 is REFUSED, not honoured: the CIEDE2000 report reads figure masks off the PNGs in CSS
 // pixels (`wet-readability.ts`, the crop sheets), and a 2x image would put every mask a factor of two off.

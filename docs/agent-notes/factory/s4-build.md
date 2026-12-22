@@ -1,6 +1,6 @@
 # S4 Build playbook
 
-Station purpose: implement one slice on its lane, small and tested, with a falsification for each new check.
+Station purpose: implement one slice on its lane (or a brief's bundle of related slices, one PR each; the lead, 15 Dec), small and tested, with a falsification for each new check.
 
 ## Entries
 

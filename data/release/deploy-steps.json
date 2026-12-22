@@ -1,14 +1,35 @@
 {
   "steps": [
     {
-      "id": "gh1416-d1-0006",
-      "issue": "GH-1416",
-      "text": "Apply migration 0006 (`packages/worker/migrations-accounts/0006_cosmetics.sql`, two ADD COLUMNs: `wallet.cosmetics` and `profile.frame`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys. Nothing writes either column yet and the shelf stays closed."
+      "id": "gh2901-pseudo-ipv4",
+      "issue": "GH-2901",
+      "text": "Before this promotion merges, in the Cloudflare dashboard (the zone that serves the game, Network), confirm Pseudo IPv4 is `Off` or `Add header`, never `Overwrite headers`. Every per-address limit and day count now keys an IPv6 address on its /64 (GH-2901, GH-2906), read from `cf-connecting-ip`; with `Overwrite headers` that header becomes a 240.x address hashed from the whole IPv6 address, and the /64 keying silently undoes itself. Nothing else: reading the setting changes nothing."
     },
     {
-      "id": "gh1416-d1-0007",
-      "issue": "GH-1416",
-      "text": "Apply migration 0007 (`packages/worker/migrations-accounts/0007_badge.sql`, one ADD COLUMN: `profile.badge`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0006. Nothing writes it yet and the shelf stays closed."
+      "id": "gh687-open-testers",
+      "issue": "GH-687",
+      "text": "OPENING the casual queue to testers, by hand, only after every step above is done: insert the testers into `queue_tester` in the PRODUCTION accounts D1 (`INSERT INTO queue_tester (member_id, added_at) VALUES ('<member id>', <epoch ms>)`, one row each; the admin UI is slice 2)."
+    },
+    {
+      "id": "gh687-open-flag",
+      "issue": "GH-687",
+      "text": "Then set the D1 `flags` row `casual` to 'testers' in the PRODUCTION accounts D1 (`INSERT INTO flags (name, value, updated_at) VALUES ('casual', 'testers', <epoch ms>) ON CONFLICT (name) DO UPDATE SET value = 'testers'`). The value 'open' admits every eligible member ONLY while the secret `QUEUE_LOCK_PEPPER` is bound (GH-2877); without it a hand-written 'open' reads as 'testers' and the Worker logs the cause once. Any other value, or no row, keeps it closed. Closing it again is the same statement with 'closed'."
+    },
+    {
+      "id": "gh2718-relay-watch-chat-switch",
+      "issue": "GH-2718",
+      "text": "In the Cloudflare dashboard, add `packages/worker/src/chat-switch.ts` to the RELAY Worker's (`roaring-lions-relay`) Workers Builds watch paths (include). The room now imports it, and `RELAY_WATCH_INCLUDE` in `relay-config.test.ts` names it; this deploy redeploys the relay anyway (`match/*` changed), but without the path a later change to that file alone would not. Nothing else: the chat kill switch ships open, and `CHAT_CLOSED` is only for closing it."
+    },
+    {
+      "id": "gh2877-d1-0009",
+      "issue": "GH-2877",
+      "text": "Apply migration 0009 (`packages/worker/migrations-accounts/0009_queue_lock.sql`: a new table `queue_lock`, the casual queue's identity lock, with no column that names a member and no trigger, so an account deletion leaves it until its term ends; and a rebuild of `admin_action` so its CHECKs accept the actions `tester` and `lock`, every row copied with its id as migration 0004 rebuilt `coin_journal`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0008 (`npx wrangler d1 migrations apply roaring-lions-accounts --remote`; dry-run it with `--local` first). It must come first: the queue's eligibility read names `queue_lock`, and a missing table refuses every join. The queue stays closed until `flags.casual` reads 'testers'."
+    },
+    {
+      "id": "gh2877-queue-lock-pepper",
+      "issue": "GH-2877",
+      "when": "deferred",
+      "text": "Set the secret `QUEUE_LOCK_PEPPER` on the GAME Worker only (never the relay), a long random value of its own, apart from `RATING_PEPPER` and `TICKET_SECRET` (`npx wrangler secret put QUEUE_LOCK_PEPPER`). With it unset, no identity lock can be made or read: the lock admin on /stats/members answers 503, and `flags.casual` = 'open' reads as 'testers' (the /stats switch refuses to write open). Rotating it drops every lock at once, which is the stated recovery. Do this before opening the queue to anyone but testers, and before locking anyone."
     }
   ]
 }

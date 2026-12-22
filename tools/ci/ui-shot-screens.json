@@ -1,0 +1,47 @@
+{
+  "$comment": "GH-2684: which shell screen (a route name the router registers: packages/app/src/main.ts, and each route module it spreads in, such as shell/versus-routes.ts) each `ui:shots` capture shows, at the one resolution CI takes. `tools/src/ui-review/shot-screens.test.ts` is the gate: every route is here, under `screens` or `notShot`, and the shots listed are exactly the ones `tools/src/ui-review/shoot.ts` takes. `tools/ci/ui-shots-index.mjs --screens=` counts a run's PNGs against it, as a report in the run summary. A new screen is added here with its shots, or under `notShot` with the reason.",
+  "resolution": "1400x900",
+  "screens": {
+    "menu": ["01-menu", "01b-menu-plate"],
+    "versus": ["01c-versus"],
+    "versus-room": ["01d-versus-join", "01e-versus-lobby"],
+    "campaign": ["02-campaign"],
+    "brigade": ["03-brigade", "03b-brigade-kitted", "03c-brigade-preview", "03d-brigade-locked"],
+    "free-play": ["04-sandboxes"],
+    "mission": [
+      "05-briefing",
+      "06-hud-idle",
+      "07-hud-selection-squad",
+      "08-hud-selection-mixed",
+      "09-hud-zoom2.5",
+      "10-hud-zoom0.5",
+      "11-hud-combat",
+      "15-pause",
+      "17-debrief",
+      "18-hud-alert",
+      "19-objectives",
+      "20-keys",
+      "21-tooltip",
+      "22-groups",
+      "23-minimap-ping",
+      "24-outcome-victory",
+      "25-outcome-defeat",
+      "26-dock-kitted"
+    ],
+    "sandbox": ["07c-hud-card-kitted", "07d-hud-chips-kitted", "07e-hud-card-kit-sign", "27-cursor-sheet", "28-pinned-card", "28-pinned-chips"],
+    "settings": ["12-settings"],
+    "credits": ["13-credits"],
+    "saves": ["14-saves"]
+  },
+  "notShot": {
+    "briefing": "a redirect onto /mission/<id>, which is shot",
+    "profile": "accounts are off under the dev server CI runs, so the route does not exist there",
+    "versus-public": "drawn only with accounts on and the server's queue open (GH-2250); accounts are off under the dev server CI runs, so the path leaves for /versus",
+    "skirmish": "not walked by ui:shots yet (GH-2058's screen)",
+    "replay": "needs a recorded match to open; not walked by ui:shots yet",
+    "arena-setup": "a DEV-only tool screen (GH-954), not a player screen",
+    "arena-watch": "a DEV-only tool screen (GH-954), not a player screen",
+    "arena-results": "a DEV-only tool screen (GH-954), not a player screen",
+    "arena-replay": "a DEV-only tool screen (GH-954), not a player screen"
+  }
+}

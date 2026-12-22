@@ -1,0 +1,21 @@
+{
+  "version": "0.139.0",
+  "units": [],
+  "rules": [
+    "On Tel Marum, Sarim's anti-tank teams and the vehicles behind them start in new positions, so KDF v Sarim matches stay fair from either end.",
+    "In a group move, vehicles now keep two rows clear of the infantry behind them.",
+    "The Skirmish screen is a proper setup now: pick a ground from picture cards, then your side and the computer's level, and press Start.",
+    "Anti-tank teams and tank guns no longer pass over an armoured bulldozer for a tank further away: the D9 is now a target like any other armoured vehicle.",
+    "Free play has left the main menu. To play the computer on any versus map, use Skirmish."
+  ],
+  "fixes": [
+    "A level uses less memory: a building's collapsed model now loads only once that kind of building is first hit.",
+    "Finishing the tutorial while your progress is being moved to your account no longer freezes the battlefield.",
+    "A credit purchase in the Garage or the Stores that could not be saved now buys nothing and the Buy button comes back, instead of staying greyed out.",
+    "Resetting your brigade when it could not be saved no longer leaves the Reset button stuck; the brigade stays as it was.",
+    "Starting a new campaign when your progress could not be saved no longer causes an error; your current campaign is kept.",
+    "A vehicle whose gun is knocked out now shows its drooping barrel in its outline behind a wall, or in smoke for your own.",
+    "The training lesson on what a shot costs no longer gets stuck if you clear the clinic before the mortar fires.",
+    "The training lessons no longer wait for a wounded enemy to bleed out before letting you move on."
+  ]
+}

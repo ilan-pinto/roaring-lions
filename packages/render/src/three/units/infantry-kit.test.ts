@@ -426,14 +426,21 @@ describe('buildMeshUnitTemplate carries the kit', () => {
     const f = team();
     const t = buildMeshUnitTemplate(gltf(f), 'kdf', 'team.glb', false);
     expect(f.hosts.uniform.geometry).toBe(f.hostGeometry.uniform);
-    expect(t.geometries).toContain(f.hostGeometry.uniform);
-    expect(t.geometries).toHaveLength(2);
+    // GH-2066: the two role meshes are one merged mesh, whose geometry is the two shipped ones end to end.
+    expect(t.geometries).toHaveLength(1);
+    expect(t.geometries[0].getAttribute('position').count).toBe(
+      f.hostGeometry.uniform.getAttribute('position').count + f.hosts.weapon.geometry.getAttribute('position').count
+    );
   });
 
   it('registers the MERGED geometries for disposal, not the discarded ones', () => {
     const f = team();
     const t = buildMeshUnitTemplate(gltf(f), 'kdf', 'team.glb', false, { armour: 3, firepower: 3 }, true);
-    expect(t.geometries).toContain(f.hosts.uniform.geometry);
+    // GH-2066: the kit-merged host geometries are merged again into the team's one mesh; neither the discarded host nor the kit node's own is registered.
+    expect(t.geometries).toHaveLength(1);
+    expect(t.geometries[0].getAttribute('position').count).toBe(
+      f.hosts.uniform.geometry.getAttribute('position').count + f.hosts.weapon.geometry.getAttribute('position').count
+    );
     expect(t.geometries).not.toContain(f.hostGeometry.uniform);
     expect(t.geometries).not.toContain(f.kits.uniform.geometry);
   });

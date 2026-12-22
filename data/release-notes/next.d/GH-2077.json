@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["In the tutorial, clicking empty ground no longer counts as taking command: the step waits until you click your rifle squad."]
-}

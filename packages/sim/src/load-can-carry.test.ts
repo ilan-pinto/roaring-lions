@@ -7,8 +7,8 @@ import { AIR_AIRBORNE, AIR_WANT_LOAD, AIR_WANT_NONE } from './tuning';
 // (`seatEligible`) already does. On dev a healthy squad ordered into a wounded-only medevac was never
 // seated, but the order was accepted: the medevac landed to load and waited with its want held, and the
 // squad stood at it with its board goal set, forever. The ground path (an ambulance, a medic team's
-// stretcher seat) is left as it is on purpose: CivilianFlight reaches it and its fix moves shipped play,
-// so it is its own issue; the last case pins that it is unchanged here. Literal types: the shapes of
+// stretcher seat) is left as it is on purpose: it is its own change (GH-2206 already keeps a fleeing
+// resident off such a seat); the last case pins that it is unchanged here. Literal types: the shapes of
 // `air_medevac_heli` and `veh_ambulance` (role apc, can_carry ["wounded"]) with nothing else from data.
 
 const RIFLES: UnitTypeJson = {

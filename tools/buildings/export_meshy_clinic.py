@@ -227,12 +227,13 @@ sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
 import kit as building_kit  # noqa: E402 -- tools/buildings/kit.py, ROLES
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import textured  # noqa: E402 -- tools/buildings/textured.py, the shipped-material path
 
 REPO = os.path.dirname(TOOLS)
-# `art/blend/` is gitignored and local-only, same as every prior Meshy
-# source in this pipeline (see export_meshy_warehouse.py's identical note).
-SRC_DIR = "/Users/ilpinto/dev/roaring-lions/art/blend/enemy/clinic"
+# `art/blend/` is gitignored and local-only: `blend_source` reads it under
+# RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
+SRC_DIR = blend_source("art", "blend", "enemy", "clinic")
 SRC_INTACT = os.path.join(SRC_DIR, "Meshy_AI_clinic_intact_3d_0906092201_image-to-3d-texture.blend")
 SRC_WRECK = os.path.join(SRC_DIR, "Meshy_AI_clinic_destroyed_3d_0906100207_image-to-3d-texture.blend")
 
@@ -307,7 +308,7 @@ CREDIT = (
 
 
 def _open_source(path, label):
-    bpy.ops.wm.open_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(path))
     ob = bpy.data.objects["mesh_node"]
     if ob.modifiers:
         raise SystemExit(f"clinic {label}: mesh_node carries {len(ob.modifiers)} modifier(s)")

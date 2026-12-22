@@ -96,9 +96,14 @@ describe('Save and quit (main.ts)', () => {
     expect(body.indexOf('if (disposed || stale()) return null; // left, resumed or ended while the digest loaded')).toBeLessThan(body.indexOf('const cut = cutMission('));
   });
 
+  it('the runtime a save or a replay is put back onto is built with the officer it was sent in with (GH-298 S7)', () => {
+    expect(main).toMatch(/const officer = replay !== undefined \? replay\.inputs\.officer : \(resumed\?\.inputs\.officer \?\? null\);/);
+    expect(main).toMatch(/runtime = startMission\(sim, resolvedMission, \{[\s\S]*?\n {8}officer,\n[\s\S]*?\}, renderer\);/);
+  });
+
   it('what is saved is what the mission was started from, and the shell', () => {
     // GH-1395 slice 2 (D10): the run's amendment ids are a start input too.
-    expect(main).toMatch(/startInputs = sk\?\.startInputsJson\(\{ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null \? null : picks\.chosen, amendments: runAmendments \}\) \?\? null;/);
+    expect(main).toMatch(/startInputs = sk\?\.startInputsJson\(\{ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null \? null : picks\.chosen, amendments: runAmendments, officer \}\) \?\? null;/);
     expect(main).toMatch(/shell: shellJson\(captureShell\(\{ log: missionLog, deductions, lost: lostThisMission, narratedRoe: narratedRoeReasons, evacuated: evacuatedSoFar, deadlinesWarned, limitWarned \}\)\),/);
   });
 });

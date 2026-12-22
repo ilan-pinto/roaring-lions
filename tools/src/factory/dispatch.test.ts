@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { branchOf, planDispatch, type DispatchSlice } from '../../factory/dispatch.mjs';
+import { fileURLToPath } from 'node:url';
 
 const slice = (number: number, lane: string, extra: Partial<DispatchSlice> = {}): DispatchSlice => ({
   number,
@@ -107,7 +108,7 @@ describe('planDispatch', () => {
 });
 
 describe('dispatch.mjs as a script', () => {
-  const CLI = new URL('../../factory/dispatch.mjs', import.meta.url).pathname;
+  const CLI = fileURLToPath(new URL('../../factory/dispatch.mjs', import.meta.url));
   const run = (args: string[], env: Record<string, string> = {}) =>
     spawnSync('node', [CLI, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env } });
 
@@ -118,7 +119,11 @@ describe('dispatch.mjs as a script', () => {
       .join('\n');
     expect(code).not.toMatch(/child_process|worker_threads|\bspawn(Sync)?\(|\bexec(Sync|File)?\(|\bfork\(|require\(|\bimport\(/);
     expect(code).not.toMatch(/process\.kill|\bnew Worker\b|method:\s*['"](?!GET)/);
-    expect([...code.matchAll(/from '([^']+)'/g)].map((m) => m[1])).toEqual(['node:fs', 'node:url', './queue.mjs', './pace.mjs']);
+    expect([...code.matchAll(/from '([^']+)'/g)].map((m) => m[1])).toEqual(['node:fs', './queue.mjs', './pace.mjs', '../is-main.mjs']);
+    // The shared entry test (GH-2591) is held to the same: it reads real paths and nothing else.
+    const isMainSrc = readFileSync(fileURLToPath(new URL('../../is-main.mjs', import.meta.url)), 'utf8');
+    expect(isMainSrc).not.toMatch(/child_process|worker_threads|\bspawn(Sync)?\(|\bexec(Sync|File)?\(|\bfork\(|require\(|\bimport\(|process\.kill|\bwrite\w*\(/);
+    expect([...isMainSrc.matchAll(/from '([^']+)'/g)].map((m) => m[1])).toEqual(['node:fs', 'node:path', 'node:url']);
   });
 
   it('prints only the pace line for the reading, never its digits', () => {

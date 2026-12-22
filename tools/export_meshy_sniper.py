@@ -140,7 +140,12 @@ bpy = None
 Quaternion = Vector = None
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC_DIR = "/Users/ilpinto/dev/roaring-lions/art/blend/KDF/sniper"
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
+
+#: `art/blend/` is gitignored and local-only: read under RL_BLEND_SOURCE_ROOT
+#: when that is set, else under this repository.
+SRC_DIR = blend_source("art", "blend", "KDF", "sniper")
 SRC = {
     "prone": os.path.join(
         SRC_DIR, "Meshy_AI_sniper_team_prone_0831163759_image-to-3d-texture.blend"
@@ -433,7 +438,7 @@ def sample_vertex_colours(ob, img, size=512):
 # ==========================================================================
 def load_pose(pose):
     """Append `mesh_node` from one source blend and rename it uniquely."""
-    path = SRC[pose]
+    path = require_blend_source(SRC[pose])
     with bpy.data.libraries.load(path) as (src, dst):
         dst.objects = [n for n in src.objects if n == "mesh_node"]
     ob = dst.objects[0]

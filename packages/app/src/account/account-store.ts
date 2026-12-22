@@ -31,6 +31,12 @@ export class ServerCreditsError extends Error {
   }
 }
 
+/** A write that reached the wrong store (`ServerCoinsError`, `ServerCreditsError`) is a bug to go red, never a refused
+ *  write: every catch that answers a refusal calls this first, so neither class is logged and swallowed (GH-2566). */
+export function rethrowMisrouted(err: unknown): void {
+  if (err instanceof ServerCoinsError || err instanceof ServerCreditsError) throw err;
+}
+
 export interface AccountStoreOptions {
   storage: StorageLike | null;
   cache: AccountCache;
@@ -57,6 +63,8 @@ export interface StoreSyncApi {
   setBase(n: number | undefined): void;
   /** The op was handed to the network: a later append may no longer coalesce into it. */
   markSent(opId: string): void;
+  /** GH-2525, a test-only read: how many op ids are marked sent. Never above the queue's length. */
+  sentSize(): number;
   markPending(key: string): void;
   clearPending(key: string): void;
   /** GH-1680 C5: the loop's `credits/new-campaign` call, which "New campaign" (`startCampaign`) makes while the server holds
@@ -161,6 +169,13 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
     ops: () => ops,
     setOps: (next) => {
       ops = [...next];
+      // GH-2525: an op that left the queue (acknowledged, dropped, failed for good) leaves `sent` with it, so the set holds at
+      // most this tab's outbox. An op id never comes back once cut (a new op gets a new id), and coalesce asks only about
+      // ops still queued, so its answers are unchanged.
+      if (sent.size > 0) {
+        const live = new Set(ops.map((x) => x.opId));
+        for (const id of sent) if (!live.has(id)) sent.delete(id);
+      }
       cached = null;
       return writeOutbox(o.storage, tabId, ops, o.cache.publicId, base);
     },
@@ -171,6 +186,7 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
       writeOutbox(o.storage, tabId, ops, o.cache.publicId, base);
     },
     markSent: (opId) => void sent.add(opId),
+    sentSize: () => sent.size,
     markPending: (key) => void pendingSpends.add(key),
     clearPending: (key) => void pendingSpends.delete(key),
     bindNewCampaign: (fn) => {

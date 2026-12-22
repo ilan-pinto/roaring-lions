@@ -61,6 +61,15 @@ const meshesOf = (root: THREE.Object3D): THREE.Mesh[] => {
 const AT = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
 const SEED = { entityId: 7, deathTick: 40, away: [0.6, 0.8] as const };
 
+/**
+ * Every number in `v` on a grid of 1e-7 (a tenth of a micron, or of a microradian a second), for a literal every machine must
+ * read alike. `buildFigures` goes through `acos`, `sin` and `cos`, whose last digit is the CPU's: the same bundle reads the Rifle
+ * Squad's start spin up to 2.7e-14 apart on x64 and arm64 (Node 22, Linux), and a digest of the raw digits then fails on one.
+ */
+const GRID = 1e7;
+const steady = <T>(v: T): T =>
+  JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? Math.round(x * GRID) / GRID : x))) as T;
+
 let R: Rapier;
 beforeAll(async () => {
   R = await loadRapier();
@@ -204,22 +213,24 @@ describe('a ragdoll still fits its capsules', () => {
     expect(R).toBeTruthy();
   }, 60_000);
 
-  it('and they are the capsules the point lists made: the first Rifle Squad figure, eleven bodies, to the last digit', async () => {
-    // Literals, taken from `ragdoll-rig.ts` as it stood before the arrays were let go (the points-by-joint fit), on
+  it('and they are the capsules the point lists made: the first Rifle Squad figure, eleven bodies and his rifle', async () => {
+    // Literals, taken from `ragdoll-rig.ts` on a template nobody held (re-taken at GH-2960, whose sample pose moves them), on
     // `art/meshes/inf_squad.glb`. A fit that drifted a bit (a rounded point, a box taken in the wrong frame) fails here.
     const radiusHalfHeight = [
-      [0.12145018905945623, 0.019763973392885593], [0.1500000000000017, 0.12737728804350043],
-      [0.12877979571573117, 0.0723280609155501], [0.06962715745314695, 0.10586537261357433],
-      [0.056593737986267004, 0.1414927532489658], [0.06103448674508195, 0.12899571121401837],
-      [0.060664108938261706, 0.12069856133361903], [0.11681433878839192, 0.09038220979273455],
-      [0.10165197740140101, 0.13416420219731445], [0.11859284602105796, 0.0948378760367646],
-      [0.09980466227815588, 0.13834346277662743],
+      [0.12145018860640623, 0.01976397331915933], [0.14999999944931164, 0.1273772875758644],
+      [0.12877978756890854, 0.07232805633995748], [0.06962716735048954, 0.10586538766209706],
+      [0.056593755542430804, 0.14149279714198368], [0.061034487988197224, 0.1289957138413287],
+      [0.06066411512679946, 0.12069857364646129], [0.11681434229781162, 0.09038221250806139],
+      [0.10165196811179025, 0.13416418993652773], [0.11859286207056587, 0.0948378888714447],
+      [0.09980466784769969, 0.13834347049680765],
+      // The twelfth is his rifle, a body of its own on its sling.
+      [0.04847821402804649, 0.2798062176868544],
     ];
     const held = await template('inf_squad');
     holdMeshTemplateOnGpu(held);
     drawOnce(renderer(), instantiateMeshUnit(held, 'inf_squad').root);
     const bodies = buildFigures(instantiateMeshUnit(held, 'inf_squad'), held, AT, SEED).figures[0].bodies;
-    expect(bodies.map((b) => [b.capsule.radius, b.capsule.halfHeight])).toEqual(radiusHalfHeight);
+    expect(steady(bodies.map((b) => [b.capsule.radius, b.capsule.halfHeight]))).toEqual(steady(radiusHalfHeight));
   }, 60_000);
 });
 
@@ -260,24 +271,24 @@ describe('a spawn after the first upload, on every shipped rigged figure file', 
 });
 
 describe('every capsule of eight shipped teams is the one the point-list fit made', () => {
-  // Literals, taken from `ragdoll-rig.ts` as it stood at f867ce1b6 (the points-by-joint fit, before the arrays were let go),
-  // on the shipped GLBs with the `AT` and `SEED` above: the figure count, the first figure's body count, a sha-256 prefix of
-  // `JSON.stringify(figures)` (every body of every figure: radius, half height, centre, rotation, joint wiring, to the last
-  // digit) and the first body's capsule in full. A fit that drifts anywhere (a rounded point, a box in the wrong frame, a
+  // Literals, taken from `ragdoll-rig.ts` on a template NOBODY held (its arrays still there; re-taken at GH-2960, which starts a
+  // body in the clip's own pose and not the bind pose, and makes what the trunk carried (a rifle, a tube) a body of its own), on the shipped GLBs with the `AT` and `SEED` above: the figure count, the first figure's body count, a sha-256 prefix of
+  // `JSON.stringify(steady(figures))` (every body of every figure: radius, half height, centre, rotation, joint wiring, velocities, on
+  // `steady`'s grid) and the first body's capsule in full. A fit that drifts anywhere (a rounded point, a box in the wrong frame, a
   // kid box taken in the child's frame, a centre or a rotation moved) changes the hash.
   const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
-    inf_squad: { figures: 3, bodies: 11, digest: 'ee9f1ef48f393ead', first: { centre: [31.772298086285147, 0.8807036578655243, 38.60981051309375], rot: [-0.664236797010357, 0.6642367970103571, 0.24246541505423352, -0.24246541505423355], halfHeight: 0.019763973392885593, radius: 0.12145018905945623 } },
-    sniper_team: { figures: 2, bodies: 9, digest: '8ccb9a43eacaff83', first: { centre: [31.690808350474136, 0.890446662902832, 37.702960991014564], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
-    at_team: { figures: 2, bodies: 9, digest: '91c3be6e7afc4fb2', first: { centre: [31.871592862412843, 0.8521024286746979, 37.61713428679356], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
-    mortar_team: { figures: 3, bodies: 11, digest: 'a48126234867928c', first: { centre: [31.285276341713878, 0.8298226594924926, 37.10921581786505], rot: [-0.664236797010357, 0.6642367970103571, 0.24246541505423352, -0.24246541505423355], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
-    rpg_team: { figures: 2, bodies: 9, digest: '60256937a099c85d', first: { centre: [31.544293846384853, 0.8583752512931824, 37.090057169376664], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
-    sarim_rifles: { figures: 3, bodies: 9, digest: '9a7846b58d3a8134', first: { centre: [31.95359569312462, 0.8560561239719391, 38.58449267326671], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
-    inf_medic_squad: { figures: 2, bodies: 9, digest: '678b18447f0e416b', first: { centre: [31.95863946888987, 0.8826404809951782, 37.666365657260876], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
-    recon_zikit: { figures: 3, bodies: 9, digest: '52596d85671c016b', first: { centre: [31.22172173836421, 0.8444321155548096, 37.67756523242379], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
+    inf_squad: { figures: 3, bodies: 12, digest: '81b68e3af733371d', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
+    sniper_team: { figures: 2, bodies: 9, digest: '58fc94c9c10c5964', first: { centre: [31.697049910203376, 0.9473692661496885, 37.705684346548516], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
+    at_team: { figures: 2, bodies: 10, digest: 'e174d495475194ae', first: { centre: [31.87326374356779, 0.8508925597649208, 37.619118024106506], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
+    mortar_team: { figures: 3, bodies: 12, digest: '90037c219348cc03', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
+    rpg_team: { figures: 2, bodies: 10, digest: '4c524bdcb90156cd', first: { centre: [31.546375265759934, 0.8577114711357721, 37.092528317282515], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
+    sarim_rifles: { figures: 3, bodies: 10, digest: 'b6bc15ddf0c816d0', first: { centre: [31.982621190858076, 0.876180017946885, 38.5547750177807], rot: [-0.14326489209916388, 0.7117793945914005, -0.6798319185818589, -0.10331421298264434], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
+    inf_medic_squad: { figures: 2, bodies: 10, digest: 'ddda2902f97d870a', first: { centre: [31.960494704066512, 0.8816754292249439, 37.66856828033208], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
+    recon_zikit: { figures: 3, bodies: 9, digest: 'a6b205cc740ddfb6', first: { centre: [31.220316839901194, 0.8446371602825531, 37.67589727205856], rot: [-0.24698511187491567, 0.65161974865997, -0.6766186286667362, -0.2378598095719375], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
   };
 
   it.each(Object.keys(PINNED))('%s: held and uploaded, its figures hash to the pre-change digest', async (team) => {
-    // Red if the joint boxes in `joint-shapes.ts` or the frame `ragdoll-rig.ts` reads them in drift by one bit.
+    // Red if the joint boxes in `joint-shapes.ts` or the frame `ragdoll-rig.ts` reads them in drift by a tenth of a micron.
     const held = await template(team);
     holdMeshTemplateOnGpu(held);
     drawOnce(renderer(), instantiateMeshUnit(held, team).root);
@@ -286,8 +297,8 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
     const want = PINNED[team];
     expect(figures).toHaveLength(want.figures);
     expect(figures[0].bodies).toHaveLength(want.bodies);
-    expect(figures[0].bodies[0].capsule).toEqual(want.first);
-    expect(createHash('sha256').update(JSON.stringify(figures)).digest('hex').slice(0, 16)).toBe(want.digest);
+    expect(steady(figures[0].bodies[0].capsule)).toEqual(steady(want.first));
+    expect(createHash('sha256').update(JSON.stringify(steady(figures))).digest('hex').slice(0, 16)).toBe(want.digest);
   }, 60_000);
 });
 
@@ -343,7 +354,9 @@ describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)',
     // if it swaps one that was never held (the unheld box would lose its triangles).
     const s = await stage(true);
     const heldMeshes = meshesOf(s.figure);
-    expect(heldMeshes.length).toBeGreaterThan(2);
+    // A team draws one merged mesh a draw state (GH-2066, `role-merge.ts`), so the Rifle Squad is two bodies, not its old parts:
+    // the premise is that there are held bodies at all, and the triangle count below says they are the whole figure.
+    expect(heldMeshes.length).toBeGreaterThan(0);
     expect(heldMeshes.every((m) => isHeldGeometry(m.geometry))).toBe(true);
     s.r.info.reset();
     s.r.render(s.scene, s.cam);
@@ -371,7 +384,7 @@ describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)',
     s.scene.add(ragdoll.root);
     s.r.render(s.scene, s.cam);
     const bodies = meshesOf(ragdoll.root);
-    expect(bodies.length).toBeGreaterThan(2);
+    expect(bodies.length).toBeGreaterThan(0); // merged by draw state (GH-2066): two bodies, not the old parts
     expect(bodies.every((m) => isHeldGeometry(m.geometry))).toBe(true);
     s.lose();
     s.restore();

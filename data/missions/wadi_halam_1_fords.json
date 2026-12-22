@@ -7,12 +7,12 @@
   "time_limit_s": 720,
   "start_layout": "assembly",
   "start_front": "E",
-  "briefing": "Naharin opens at the wadi. Two fords cross it, and the Rif who work this corridor disperse the moment they are seen — so the job tonight is to see them first. Push a screen across the tree line, build the picture, and hold the ford watch for four minutes while the column crosses behind you — riders will keep coming at the crossing out of the east the whole time you sit on it. Four of them are carrying for him at the south ford tonight and cannot get off it on their own. Do not chase what runs.",
+  "briefing": "Naharin opens at the wadi: two fords cross it, and the Rif who work this corridor disperse the moment they are seen. Four people who carry for Jubran Hallaq are stopped at the south ford tonight and cannot get off it on their own. Push a screen across the tree line, see their sites before they see you, and hold the ford watch while the column crosses behind you. Walk the carriers off the south ford to the refuge on the way. Riders will keep coming at both fords, a few at a time, for as long as you sit on the watch. Do not chase what runs.",
   "briefing_sections": [
-    {"id": "situation", "text": "Naharin opens at the wadi. Two fords cross it, and the Rif who work this corridor disperse the moment they are seen — so the job tonight is to see them first."},
-    {"id": "mission", "text": "Push a screen across the tree line, build the picture, and hold the ford watch for four minutes while the column crosses behind you — riders will keep coming at the crossing out of the east the whole time you sit on it."},
-    {"id": "execution", "text": "Four of them are carrying for him at the south ford tonight and cannot get off it on their own."},
-    {"id": "notes", "text": "Do not chase what runs."}
+    {"id": "situation", "text": "Naharin opens at the wadi: two fords cross it, and the Rif who work this corridor disperse the moment they are seen. Four people who carry for Jubran Hallaq are stopped at the south ford tonight and cannot get off it on their own."},
+    {"id": "mission", "text": "Push a screen across the tree line, see their sites before they see you, and hold the ford watch while the column crosses behind you."},
+    {"id": "execution", "text": "Walk the carriers off the south ford to the refuge on the way."},
+    {"id": "notes", "text": "Riders will keep coming at both fords, a few at a time, for as long as you sit on the watch. Do not chase what runs."}
   ],
   "briefing_image": "ui/plates/units/scout_shachaf.jpg",
   "dispatch": "The corridor into Naharin has carried somebody else's war for four years, and the people who live on it carry it by hand. One hamlet stopped hauling for Jubran Hallaq last spring. Nobody on that road has stopped since.",
@@ -23,7 +23,7 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "We have part of the picture and they have the crossing. Whatever we did not see tonight goes east tomorrow."
+      "text": "The corridor kept something from us tonight. Whatever we did not see, or did not bring off the ford, goes east tomorrow."
     }
   },
   "map": {
@@ -120,7 +120,7 @@
       "type": "survive_until",
       "primary": false,
       "seconds": 200,
-      "text": "Stay in the field for the first three minutes twenty"
+      "text": "Stay in the field for three minutes and twenty seconds"
     },
     {
       "id": "get_the_carriers_out",
@@ -129,9 +129,9 @@
       "target": "refuge",
       "count": 3,
       "seconds": 300,
-      "text": "Get three carriers off the south ford to the refuge",
+      "text": "Get three carriers off the south ford to the refuge inside five minutes",
       "say": { "speaker": "shai", "text": "Three of them off the ford and out of the corridor. They were on his road because somebody put them on it; tonight they are not." },
-      "say_on_fail": { "speaker": "shai", "text": "The crossing shut with them still on it. We were eight tiles away and looking the other way." }
+      "say_on_fail": { "speaker": "shai", "text": "Five minutes, and the crossing shut with them still on it. They carry for him again tomorrow." }
     }
   ],
   "roe": {
@@ -328,7 +328,7 @@
   "triggers": [
     {
       "id": "the_bank_patrol_turns_for_the_ford",
-      "label": "Bank patrols turn for the ford",
+      "label": "Bank patrols turn for the north ford",
       "on": {
         "kind": "zone_entered",
         "zone": "ford_watch"
