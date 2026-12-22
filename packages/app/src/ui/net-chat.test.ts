@@ -768,6 +768,68 @@ describe('NetChat in a public match (quickOnly, GH-2948)', () => {
     expect(entry.hidden).toBe(true);
   });
 
+  // Some browsers fire `change` on every key that steps a CLOSED menu, and the menu is what `open()` focuses: a phrase goes out only on a
+  // deliberate pick. `pick` is that browser's event, a `change` with the new value.
+  it('a phrase stepped to with a key is held, not sent, until Enter sends it once', () => {
+    for (const k of ['ArrowDown', 'Home', 'PageDown', 'g']) {
+      const { chat, sel, entry, pick, sendQuick } = mountPublic();
+      chat.open();
+      key(sel, k);
+      pick('gg');
+      expect(sendQuick, k).not.toHaveBeenCalled();
+      expect(entry.hidden, k).toBe(false);
+      expect(sel.value, k).toBe('gg');
+      expect(key(sel, 'Enter').defaultPrevented, k).toBe(true);
+      expect(sendQuick.mock.calls, k).toEqual([['gg']]);
+      expect(entry.hidden, k).toBe(true);
+      chat.dispose();
+    }
+  });
+
+  it('a key held down from before the chat opened steps the menu without sending', () => {
+    const { chat, sel, pick, sendQuick } = mountPublic();
+    chat.open();
+    sel.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', repeat: true, bubbles: true, cancelable: true }));
+    pick('gg');
+    expect(sendQuick).not.toHaveBeenCalled();
+  });
+
+  it('a click in the list sends at once, also after keys held another phrase', () => {
+    const { chat, sel, pick, sendQuick } = mountPublic();
+    chat.open();
+    key(sel, 'ArrowDown');
+    pick('gg');
+    sel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    // The list opens on the prompt, so a click on the very phrase that was held still changes the value.
+    expect(sel.value).toBe('');
+    pick('gg');
+    expect(sendQuick.mock.calls).toEqual([['gg']]);
+  });
+
+  it('Escape or leaving the chat drops a held phrase: the next open starts on the prompt and Enter sends nothing', () => {
+    const { chat, sel, entry, pick, sendQuick } = mountPublic();
+    for (const leave of [() => key(sel, 'Escape'), () => sel.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }))]) {
+      chat.open();
+      key(sel, 'ArrowDown');
+      pick('gg');
+      leave();
+      expect(entry.hidden).toBe(true);
+      chat.open();
+      expect(sel.value).toBe('');
+      key(sel, 'Enter');
+      expect(entry.hidden).toBe(true);
+      expect(sendQuick).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a friend room\'s menu is as it was: it sends on change, after a key too', () => {
+    const { chat, sel, pick, sendQuick } = mountPublic({ quickOnly: false });
+    chat.open();
+    key(sel, 'ArrowDown');
+    pick('gg');
+    expect(sendQuick.mock.calls).toEqual([['gg']]);
+  });
+
   it('the room closing chat takes the row away, open() then does nothing, and dispose still works', () => {
     const { chat, inbox, entry, parent } = mountPublic();
     chat.open();

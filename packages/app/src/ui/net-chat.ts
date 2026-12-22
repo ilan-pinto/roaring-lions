@@ -82,6 +82,9 @@ export class NetChat {
   private readonly quick: HTMLSelectElement | null = null;
   /** GH-2948: whether the quick menu has been used since `open()` (a key or a click), so its list may be open. */
   private quickTouched = false;
+  /** GH-2948, public rooms: a key other than Enter has been pressed on the menu since it was last clicked, so a `change` may be the
+   *  browser stepping the CLOSED menu (some do, on every arrow or letter) and not a pick. It is held until Enter. */
+  private quickBrowsed = false;
   private readonly unsub: (() => void) | null = null;
   private readonly unwatchReport: (() => void) | null = null;
 
@@ -173,7 +176,7 @@ export class NetChat {
       }
       sel.addEventListener('change', this.onQuickChange);
       sel.addEventListener('keydown', deps.quickOnly === true ? this.onQuickOnlyKey : this.onMuteKey);
-      sel.addEventListener('mousedown', this.onQuickUsed);
+      if (deps.quickOnly === true) sel.addEventListener('mousedown', this.onQuickUsed);
       if (!this.docked) sel.addEventListener('blur', this.onMuteBlur);
       this.quick = sel;
       // With no input the menu takes its place, first in the row: open() focuses it and Tab goes on to Mute, Block and Report.
@@ -251,12 +254,14 @@ export class NetChat {
     this.entry.hidden = false;
     this.paintMute();
     this.quickTouched = false;
+    this.quickBrowsed = false;
     (this.input ?? this.quick)?.focus();
   }
 
   /** Hides the input (the docked one stays) and gives the keys back to the game. */
   close(): void {
     if (this.input !== null) this.input.value = '';
+    if (this.quick !== null) this.quick.value = '';
     this.refused.hidden = true;
     if (!this.docked) this.entry.hidden = true;
     const active = document.activeElement;
@@ -299,22 +304,33 @@ export class NetChat {
     }
   };
 
-  /** GH-2948: the quick menu's keys where there is no input. Enter closes the chat only as the first thing done on the menu: after any
-   *  other key or a click the list may be open, and a browser that hands the list's Enter to the menu would close the chat and lose the
-   *  pick. A held key counts for nothing, so the Enter that opened the chat cannot close it again. */
+  /** GH-2948: the quick menu's keys where there is no input. A phrase goes out only on a deliberate pick: a click in the list (its
+   *  `change`, below) or Enter with the phrase showing. With the prompt showing, Enter closes the chat only as the first thing done on
+   *  the menu: after any other key or a click the list may be open, and a browser that hands the list's Enter to the menu would close
+   *  the chat and lose the pick. A held Enter counts for nothing, so the one that opened the chat cannot close it again. */
   private readonly onQuickOnlyKey = (ev: KeyboardEvent): void => {
     this.onMuteKey(ev);
+    if (ev.key === 'Escape') return;
+    // Before the repeat check: a key still held from the match (a pan arrow) steps the menu too.
+    if (ev.key !== 'Enter') this.quickBrowsed = true;
     if (ev.repeat) return;
     const first = !this.quickTouched;
     this.quickTouched = true;
-    if (ev.key === 'Enter' && first) {
+    if (ev.key !== 'Enter') return;
+    if (this.quick !== null && this.quick.value !== '') {
+      ev.preventDefault();
+      this.sendPicked();
+    } else if (first) {
       ev.preventDefault();
       this.close();
     }
   };
 
+  /** A click on the menu: what follows in the list is a pick. The prompt comes back first, so clicking a held phrase still changes it. */
   private readonly onQuickUsed = (): void => {
     this.quickTouched = true;
+    this.quickBrowsed = false;
+    if (this.quick !== null) this.quick.value = '';
   };
 
   private readonly onKey = (ev: KeyboardEvent): void => {
@@ -341,8 +357,15 @@ export class NetChat {
     }
   };
 
-  /** A phrase chosen from the quick menu is sent by id and the menu goes back to its prompt; in the match the chat then closes, as a send does. */
+  /** The menu's value changed: a pick, unless a public room is holding a change that followed a key (GH-2948; only that room's key
+   *  handler sets the hold, so a friend room's menu sends on every change, as before). */
   private readonly onQuickChange = (): void => {
+    if (this.quickBrowsed) return;
+    this.sendPicked();
+  };
+
+  /** A phrase chosen from the quick menu is sent by id and the menu goes back to its prompt; in the match the chat then closes, as a send does. */
+  private readonly sendPicked = (): void => {
     const sel = this.quick;
     if (sel === null) return;
     const id = QUICK_CHAT_IDS.find((x) => x === sel.value);
