@@ -51,22 +51,25 @@ Play a match against the computer without needing a friend. Most of this is alre
 
 ### Campaign: missions that make you spend and choose
 
-- **Income and production on at least half the missions.** Holding ground earns money and builds units on
-  18 of the 40 missions today.
+- **Shipped: income and production on at least half the missions.** Holding ground earns money and builds
+  units on 25 of the 49 missions.
 - **Objectives where saving everything stops working.** On the economy missions, hoarding money and doing
   nothing should lose, and calling in fire support should be worth the cost.
 - **A few missions where the enemy has a camp of its own** and builds against you. Only in missions that
   declare it.
-- **Beit Sahwan II asks something of you.** A player who gives no orders will lose it instead of winning by
-  waiting. This is a content change to the mission's objective and waves.
-- **A second campaign arc of about ten missions** in two or three towns, aiming for six hours or more of
-  campaign in total.
-- **Three campaign difficulty settings**, chosen per campaign and changeable between missions.
-- **Replay value.** Optional modifiers on won missions and a third star for a named challenge.
-- **Either/or upgrade branches** on at least ten unit types, with the Garage showing what you give up.
-- **Save and resume in the middle of a mission.**
-- **Why did that unit die?** A one-line cause (weapon, which side was hit, whether it penetrated, whether it
-  was pinned) on the unit card and in the debrief.
+- **Shipped: Beit Sahwan II asks something of you.** A player who gives no orders loses it instead of
+  winning by waiting.
+- **Shipped: a second campaign arc.** The Long Ground adds 19 missions: Qasr Liwan, Bir Tarsha, Jurf Nadi
+  and Mina Sahil, and a fourth mission at Khan Rafid.
+- **Shipped: three campaign difficulty settings** (Easier, Standard and Harder), chosen on the campaign
+  board and changeable between missions.
+- **Shipped, on six missions: replay value.** Optional amendments to a mission's orders, and a named
+  challenge that pays Roar coins when you beat it.
+- **Either/or upgrade branches** on at least ten unit types, with the Garage showing what you give up. They
+  are built and waiting to be switched on.
+- **Shipped: save and resume in the middle of a mission.**
+- **Shipped: why did that unit die?** A one-line cause (weapon, which side was hit, whether it penetrated,
+  whether it was pinned) on the unit card and in the debrief.
 - **A better first hour.** We are fixing what stalls first-time players in the tutorial, from watching new
   testers.
 
@@ -76,8 +79,8 @@ Play a match against the computer without needing a friend. Most of this is alre
   that KDF weapons must actually penetrate.
 - **Doctrines.** Three per side; you pick one before a match. Each changes your unit menu, your cap and one
   signature call.
-- **A smarter commander.** It scouts before committing, changes its build to answer what it sees, defends its
-  camp and income, and pulls back from a losing fight.
+- **A smarter commander.** It already defends its ground and holds income zones. Next, it scouts before
+  committing, changes its build to answer what it sees, and pulls back from a losing fight.
 
 ### Online
 
@@ -88,29 +91,28 @@ Play a match against the computer without needing a friend. Most of this is alre
 
 - **Launch languages:** English plus Simplified Chinese, Russian, German, French and Spanish (Spain).
   Brazilian Portuguese follows right after launch. Unit names and mission text are already in the language
-  files, and draft German, French and Spanish translations exist; today the game can be played in English only.
+  files, and draft German, French, Spanish and Russian translations exist; today the game can be played in
+  English only.
 - **Spoken briefings and radio lines** with captions.
-- **Ambience.** The ambience beds have been off since 9 October. They return only after a redesign and a
-  mix pass, and only if the lead approves them by ear.
+- **Ambience.** The ambience beds have been off since 9 October. They come back only after a redesign and a
+  new mix.
 - **Dusk that reads as clearly as day.**
-- **Ground beyond the edge of every map**, instead of an abrupt edge.
+- **Ground beyond the edge of every map**, instead of an abrupt edge. Three maps have it so far.
 - **One art style for props and terrain dressing.**
-- **Finished features that are switched off today** get a decision each: switched on, or removed.
+- **Shipped: finished features that were switched off** each got a decision: switched on, or removed.
 
 ### Getting the game to more players
 
-- **Performance.** A tested minimum spec, a notice if your browser is drawing in software, and a suggestion
-  (never an automatic change) to lower the quality preset if frames run slow. We will not claim "300 units
-  at 60 fps" anywhere until measured figures support it.
+- **Performance.** Shipped: a notice if your browser is drawing without a graphics card, and a suggestion
+  (never an automatic change) to switch to Low quality if frames run slow. Next: a tested minimum spec. We
+  will not claim "300 units at 60 fps" anywhere until measured figures support it.
 - **A free demo on Steam**, a trailer and store screenshots.
-- **Roar coins buy units.** Coins can buy units and their upgrade tiers, as the credits you earn in play
-  can. Everything coins buy can also be earned by playing: the intended pace is about twelve full campaigns
-  to own every unit and tier with earned credits. A unit bought with coins is yours in versus too: in a
-  room whose host turns on "Bring your brigade", each KDF player fields the upgrades and Store special units
-  they own, however they got them. A room on standard kit stays equal: it fields nobody's owned kit.
-- **A first shelf of cosmetics**, such as emblems, colour sets and banners. A cosmetic changes only how
-  something looks.
-- **Crash reporting**, with an opt-out, and clearer terms and privacy pages.
+- **Shipped: Roar coins are free.** You earn them in the campaign, and they buy units and upgrade tiers as
+  credits do. Nothing in the game is sold for money. A match against a friend fields the standard kit for
+  both sides, whatever either of you owns.
+- **Crash reporting and clearer legal pages.** Shipped: the web game sends anonymous crash reports, with an
+  opt-out in Settings, and a privacy page with a private request form. Next: crash reports from the desktop
+  build, and clearer terms of use.
 
 ## What we are not planning
 
@@ -188,11 +190,48 @@ plays (`blurb_key` in `data/computer/levels.json`, shown by `ui/skirmish.ts`), a
 name the KDF's Lavi tanks, so a computer playing Sarim is described as leaving tanks at home when it holds back
 anti-tank teams.
 
-**The undated "Later" items were not re-checked (outside GH-2653).** The fresh review of 18 Dec found one
-stale player-facing number there: "on 18 of the 40 missions today" now reads 25 of the 49 mission files with
-`resources.income_zones` on dev, so "Income and production on at least half the missions" is met (51%), and its
-ticket, GH-1386, closed on 18 Nov. The 19 Nov table below already lists other "Later" items as live. A full
-re-check of the "Later" section is still owed before publishing.
+**The undated "Later" items were outside GH-2653.** Its fresh review of 18 Dec found the stale income count
+there (18 of 40, now 25 of 49). They were re-checked on 18 Dec under GH-2733, in the next section.
+
+### Re-check of the "Later" section against dev, 18 Dec 2026 (GH-2733)
+
+Read from `origin/dev` at a69318f8f; `origin/main` at 9c3490367 carries the same missions, strings and switches
+read here. Every item, with the change and the ticket behind it:
+
+| Item | Change | Ticket | Evidence on dev |
+|---|---|---|---|
+| Income and production on half the missions | Marked shipped; 18 of 40 becomes 25 of 49 | GH-1386 (closed 18 Nov) | 25 of the 49 files in `data/missions/` author `resources.income_zones` |
+| Objectives where saving stops working | None | Open GH-1387 (the Tel Marum III purse trial, draft PR 2090) | |
+| Enemy camps in a few missions | None | Open GH-1387: the lead's ruling of 2 Dec chose its slice S3, enemy camps on three clearances | `validate:data` still refuses `enemy.production` (D7) |
+| Beit Sahwan II asks something of you | Marked shipped; the internal sentence on how it was done dropped | Ruling 12 of GH-1378 (PR 1483) | The 19 Nov fact-check |
+| A second campaign arc | Marked shipped, with what shipped (19 missions); "about ten missions in two or three towns, aiming for six hours or more" dropped: it shipped larger, and the lead's ruling of 22 Nov (recorded on GH-1396) restated the hours bar as 5.5 designed hours with tester hours beside it | GH-1396 (still open for the tester hours) | `qasr_liwan` 5, `bir_tarsha` 5, `jurf_nadi` 4, `mina_sahil` 4 and `khan_rafid_4` in `data/missions/` and `data/campaign/world.json` |
+| Three campaign difficulty settings | Marked shipped, with their names | GH-1394 (closed 27 Nov; PRs 1504, 1548) | `difficulty.*` in `en.json` |
+| Replay value | Marked shipped on six missions; "a third star for a named challenge" becomes a challenge that pays Roar coins (the challenge counts toward no star) | GH-1395 (closed 27 Nov) | `amend.*` and `amend.pays` in `en.json`; six challenge files in `data/challenges/` |
+| Either/or upgrade branches | Says they are built and waiting to be switched on (the lead ruled on 27 Nov to switch them on about a month later) | Open GH-1384 | `BRANCHES_OPEN` is `false` (`packages/data/src/branches-open.ts`) |
+| Save and resume | Marked shipped | GH-1393 (closed 27 Nov) | The 19 Nov fact-check (PR 1478) |
+| Why did that unit die? | Marked shipped | GH-1380 (closed 27 Nov) | The 19 Nov fact-check (PR 1435) |
+| A better first hour | None | Open GH-1408 | |
+| Sarim grows to 15 types | None | Open GH-1382 | |
+| Doctrines | None | Open GH-1383 | |
+| A smarter commander | Says it already defends its ground and holds income zones; the rest stays as next | Open GH-1391 | `versus.cpu.note` in `en.json` |
+| A ranked queue | None | Open GH-1399 (parked behind the casual queue, 4 Dec) | |
+| Launch languages | Russian added to the draft translations | Open GH-1406, GH-1407 | `data/locales/` and `packages/app/src/i18n/` hold `de`, `es-ES`, `fr`, `ru`; `LOCALES` is English only |
+| Spoken briefings | None | Open GH-1404 (parked) | |
+| Ambience | "only if the lead approves them by ear" becomes "after a redesign and a new mix": internal process words out of player text | Open GH-1405 (parked) | `AMBIENCE_ENABLED` is `false` |
+| Dusk | None | Open GH-1403 | |
+| Ground beyond the edge | Adds "three maps have it so far" | Open GH-1402 | `backdrop` blocks on `ein_qasab_3`, `jebel_matar`, `wadi_halam_4` |
+| One art style for props | None | Open GH-1401 | |
+| Finished features switched off | Marked shipped | GH-1400 (closed 30 Nov) | |
+| Performance | The notice and the Low suggestion marked shipped; the minimum spec stays next | GH-1411 (closed), open GH-1412, GH-1413 (its minimum-spec part) | `softwareHint.*`, `qualityHint.*` in `en.json` |
+| A free demo, a trailer, screenshots | None | Open GH-1418, GH-1419 | |
+| Roar coins buy units | Rewritten to what ships: coins are free, earned in the campaign, buy what credits buy; nothing is sold; a friend match fields the standard kit. Dropped: the twelve-campaign pace and "Bring your brigade", which the premium ruling retired | GH-1415 (closed), GH-2043 (closed: no paid client path remains) | `stores.about`, `stores.lede`, `stores.honest.coins` in `en.json`; no "Bring your brigade" string |
+| A first shelf of cosmetics | **Dropped**: no open ticket. GH-1416 closed on 4 Dec as obsolete under the premium ruling | GH-1416 (closed), GH-2043 | |
+| Crash reporting, terms and privacy pages | The web game's crash reports with an opt-out and the privacy page with its request form marked shipped; the desktop build's crash reports and clearer terms stay next | Open GH-1414, GH-1417 | `settings.reports` in `en.json`; `/privacy` and `/privacy/request` in the Worker |
+
+**The premium ruling of 4 Dec 2026** (recorded in `docs/superpowers/plans/2026-12-04-commercial-readiness-plan.md`): the
+game is sold once, with no paid coin packs and no store. It reverses the money side of the 18 Nov rulings in "Basis"
+above and of judgement call 5, and retires the cosmetics shelf. The "Ruling to page-text map" rows for ruling 6 and
+the two 18 Nov rows describe the page before it; the page now follows the premium ruling.
 
 ### Community channel comparison, 19 Nov 2026 (kept for the record)
 
@@ -311,8 +350,8 @@ report feature, the draft sign-in age) were read from the repository.
 | 4 | "Income and production on at least half the missions" |
 | 5 | "A few missions where the enemy has a camp" |
 | 6 | About twelve campaigns (the ownership target stands). Its first half, "paid coins buy cosmetics only at launch", was reversed on 18 Nov, so the draft's "No selling of power" bullet is gone |
-| 18 Nov | "Roar coins buy units" |
-| 18 Nov (scope) | "A unit bought with coins is yours in versus too" (judgement call 5, answered; standard-kit rooms stay equal) |
+| 18 Nov | "Roar coins buy units" (its money side and the twelve-campaign line superseded by the 4 Dec premium ruling; see GH-2733 below) |
+| 18 Nov (scope) | "A unit bought with coins is yours in versus too" (judgement call 5, answered; standard-kit rooms stay equal; superseded 4 Dec, "Bring your brigade" is retired) |
 | 7 | Launch languages (the gate A14 wishlist figure is internal and left off the page) |
 | 8 | The premise line and the no-real-names rule; no store copy is written here |
 | 9 | Ambience beds |
@@ -342,9 +381,11 @@ report feature, the draft sign-in age) were read from the repository.
 2. Ranked play (GH-1399) is phase 6 and listed as later, undated.
 3. Voiced briefings (GH-1404) is a large item with no ruling; kept, undated.
 4. Whether to name the languages and Steam publicly before the store page exists.
-5. **Coins and matches against a person: ANSWERED, 18 Nov 2026.** The lead ruled (relayed by the PM):
+5. **Coins and matches against a person: ANSWERED, 18 Nov 2026; superseded by the premium ruling of 4 Dec
+   2026,** which retired paid coins and "Bring your brigade" (see the GH-2733 re-check). The 18 Nov answer, kept
+   for the record: The lead ruled (relayed by the PM):
    "coin-bought units work EVERYWHERE, PvP included; the 29 Sep 'no pay-to-win' (G7) rule is RETIRED."
-   The page now says a coin-bought unit is yours in versus too. It describes the mechanism as built: a friends' room whose host turns on "Bring your brigade" fields
+   The page then said a coin-bought unit is yours in versus too. It described the mechanism as built: a friends' room whose host turns on "Bring your brigade" fields
    what each KDF player owns, coin-bought included (ruled 11 Oct, D4); a matched versus room (the default)
    fields nobody's owned kit, coins or credits alike. The lead ruled the matched-room question the same day
    (relayed by the PM): "standard-kit rooms stay EQUAL (no owned kit, coins or credits); coin-bought units
@@ -352,6 +393,9 @@ report feature, the draft sign-in age) were read from the repository.
 6. **Co-op and its date (added 18 Dec).** Co-op against the computer (GH-1392) sits under the 16 April date, but
    its design is not approved: the lead held it on 27 Nov, and it awaits a ruling. The date rests on that ruling.
    The lead may keep it under the date, move it to "Later", or keep it with a note.
+7. **Saying "sold once" in public (added 18 Dec).** The page says only that nothing in the game is sold for
+   money. Whether it should also say the game will be sold once, before a store page exists, is the lead's call
+   (it is the 4 Dec premium ruling, but no player-facing text says it yet).
 
 ### Fact-check against dev, 19 Nov 2026
 
@@ -378,6 +422,6 @@ whole or in part, so the page as written undersells them:
 | Save and resume in the middle of a mission | Live: "Save and quit" and the Resume card (PR 1478) |
 | Why did that unit die? | Live: the debrief and card line (PR 1435) |
 | Performance: the Low-preset suggestion | Live for slow frames (PR 1430); the software-renderer suggestion is on dev (PR 1523) |
-| Roar coins buy units | Live: "Coins buy what credits buy" (`stores.lede`); paid packs stay off (`PURCHASES_OPEN` false) |
+| Roar coins buy units | Live: "Coins buy what credits buy" (`stores.lede`); paid packs stay off (`PURCHASES_OPEN` false; both since removed under the 4 Dec premium ruling, GH-2043) |
 | Crash reporting, with an opt-out | The web build already sends crash reports with an opt-out ("Anonymous usage and crash reports" in Settings); GH-1414 is the packaged build's |
 | Either/or upgrade branches | Built and shipped off on dev (PR 1584, PR 1608; `BRANCHES_OPEN`) |
