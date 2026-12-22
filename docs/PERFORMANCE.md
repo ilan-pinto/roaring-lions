@@ -3485,6 +3485,60 @@ ms, mean and 95% half-width; "other layers" is the range of the means of ground,
 `units` reads about -0.3 at zoom 1 because only the control draws units there. CPU submit is not higher on the redos, so this is not scene traversal. Each
 part is only good to about 0.2 to 0.6 ms, and the parts do not add up exactly (the unattributed column), so trust the ranking more than a cell.
 
+Draw calls / triangles each layer takes out of the `high` frame when hidden, zoom 1 then zoom 1.6 (the same every round):
+
+| Layer | Rujm Sawda | Milh Flats (large) | Wadi Tarfan (large) | control |
+|---|---|---|---|---|
+| ground | 12 / 321k, 12 / 321k | 14 / 457k, 14 / 457k | 14 / 459k, 14 / 459k | 2 / 147k, 2 / 147k |
+| structures | 48 / 215k, 46 / 200k | 24 / 223k, 24 / 223k | 32 / 156k, 24 / 130k | 20 / 63k, 18 / 57k |
+| scatter | 12 / 81k, 12 / 81k | 14 / 116k, 14 / 116k | 14 / 119k, 14 / 119k | 2 / 39k, 2 / 39k |
+| decor | 8 / 422k, 8 / 160k | 8 / 324k, 8 / 85k | 8 / 396k, 8 / 130k | 10 / 383k, 10 / 187k |
+| props | 2 / 7k, 2 / 5k | 2 / 14k, 2 / 9k | 2 / 7k, 2 / 5k | 2 / 9k, 2 / 8k |
+| units | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 15 / 66k, 0 / 0k |
+| overlays | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 9 / 18k, 6 / 1k |
+| decals | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k |
+| shadow-pass | 30 / 420k, 28 / 275k | 17 / 387k, 17 / 238k | 21 / 371k, 18 / 225k | 26 / 322k, 16 / 193k |
+| ao | 46 / 523k, 45 / 384k | 36 / 566k, 36 / 444k | 40 / 569k, 36 / 421k | 29 / 346k, 22 / 219k |
+| post-rest | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k |
+
+Draw calls / triangles each layer takes out of the `medium` frame when hidden, zoom 1 then zoom 1.6 (the same every round):
+
+| Layer | Rujm Sawda | Milh Flats (large) | Wadi Tarfan (large) | control |
+|---|---|---|---|---|
+| ground | 6 / 161k, 6 / 161k | 7 / 228k, 7 / 228k | 7 / 230k, 7 / 230k | 1 / 74k, 1 / 74k |
+| structures | 24 / 108k, 23 / 100k | 12 / 111k, 12 / 111k | 16 / 78k, 12 / 65k | 10 / 32k, 9 / 29k |
+| scatter | 6 / 40k, 6 / 40k | 7 / 58k, 7 / 58k | 7 / 60k, 7 / 60k | 1 / 20k, 1 / 20k |
+| decor | 4 / 211k, 4 / 80k | 4 / 162k, 4 / 42k | 4 / 198k, 4 / 65k | 5 / 191k, 5 / 93k |
+| props | 1 / 4k, 1 / 3k | 1 / 7k, 1 / 4k | 1 / 3k, 1 / 2k | 1 / 5k, 1 / 4k |
+| units | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 9 / 41k, 0 / 0k |
+| overlays | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 9 / 18k, 6 / 1k |
+| decals | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k |
+| shadow-pass | 30 / 420k, 28 / 275k | 17 / 387k, 17 / 238k | 21 / 372k, 18 / 225k | 26 / 322k, 16 / 193k |
+| ao | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k |
+| post-rest | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k |
+
+On `high` the geometry rows count the AO pre-pass as well as the main pass, so they are about double `medium`'s.
+
+**Where the structure triangles are.** The redos place 208 to 256 structure tiles against the control's 42, most of them walls. Walls, shanties and houses
+already draw a lighter twin below zoom 2.0 (310, 2,878 and 516 triangles); pump houses (7,594) and concrete (7,155) have none. Over the whole map, tiles times
+triangles at these zooms:
+
+| Map | wall | shanty | pump house | concrete | house | all |
+|---|---|---|---|---|---|---|
+| Rujm Sawda redo | 64k | 69k | 122k | 0 | 4k | 259k |
+| Milh Flats (large) redo | 53k | 104k | 15k | 57k | 12k | 242k |
+| Wadi Tarfan (large) redo | 55k | 46k | 61k | 0 | 4k | 166k |
+| `milh_flats` | 4k | 17k | 0 | 57k | 8k | 86k |
+
+**What each fix would be.** None is made here, and which redo opens is the lead's call.
+
+1. *Lighter art for the sheds at play zoom*: a new twin for the pump house (and concrete), a leaner one for the shanty. Art work per building (mesh, bake,
+   one catalogue line, `validate:meshes`); no map, rule or balance change. In the picture: simpler sheds and pump houses below zoom 2.0.
+2. *No shadow, or a cheaper caster, for small structures*: a small renderer change, no art. It can give back at most the shadow part (about 0.25 ms). In the
+   picture: walls and sheds stop grounding, so yards look flatter, on every map that uses them.
+3. *Fewer structure tiles in the redos*: `map.json` edits. It changes cover and the fight, so the versus probes run again. In the picture: emptier yards. A
+   shanty tile costs about 9 wall tiles and a pump house about 24, so sheds pay and walls barely do.
+
 ## Wetland cheap wet (GH-871 cheap-wet follow-up, 1 Nov 2026)
 
 P4 merged with `medium` over its wet budget (NET total wet 0.9 / 1.0 ms at zoom 1.6 / 2.5 against 0.7) and `low` at or over its 0.4. This follow-up gives
