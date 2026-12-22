@@ -4083,7 +4083,8 @@ export class Sim {
     const d = orders.digIn;
     if (d === null) return false;
     for (let t = 0; t < this.count; t++) {
-      if (this.dugIn[t] !== 0 || this.garrisonedIn[t] >= 0 || !this.orderReaches(t, side, ox, oy, d.radiusSq)) continue;
+      // A man on the move is not reached: this tick's stepUpkeep would wipe his scrape, so the order would change nothing.
+      if (this.dugIn[t] !== 0 || this.garrisonedIn[t] >= 0 || this.moving[t] !== 0 || !this.orderReaches(t, side, ox, oy, d.radiusSq)) continue;
       // `dugIn` holds the scrape's cover cap from the order on, and `digSettle` the ticks still to stand: the unit is
       // dug in once the count reaches 0 (`dugCover`). Keeping the cap on the unit means no read has to find Dalia.
       this.dugIn[t] = d.coverCap;
@@ -9154,9 +9155,10 @@ export class Sim {
     // GH-298 (officers S4): a shooter under Ronen's fire distribution counts a target as TAKEN when a lower-id flagged
     // shooter held it last tick (fillFirstEngager). The key is (hurts, armourPreferred, !taken, rank), after the ordered
     // focus above, so an order always wins and a taken target is still shot when it is all there is. `armourPreferred`
-    // (the lead's ruling, 22 Dec) is an anti-armour weapon's own preference, a tank it can hurt over a soft target or a
-    // firepower-killed armed hull: distribution never turns a sabot off a taken tank onto a free squad. Unflagged, both are
-    // never true and the key is today's (hurts, rank) to the bit.
+    // (the lead's ruling, 22 Dec) is an anti-armour weapon's own preference: any hard hull it can hurt, an APC or an unarmed
+    // D9 too, over a soft target or a firepower-killed armed hull (the targets GH-976 and GH-2750 rank further off).
+    // Distribution never turns a sabot off a taken tank onto a free squad. Unflagged, both are never true and the key is
+    // today's (hurts, rank) to the bit.
     const distribute = this.officerLive && this.auraDistribute[shooter] === 1;
     let best = -1;
     let bestHurts = false;

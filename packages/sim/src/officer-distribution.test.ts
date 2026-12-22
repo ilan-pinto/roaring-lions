@@ -254,6 +254,35 @@ describe('anti-armour rounds stay on the tank (the ruling of 22 Dec)', () => {
     expect(targets(plain)).toEqual([SECOND_ID, SECOND_ID]);
   });
 
+  it('an unarmed hard hull (a D9) counts as armour, its firepower killed or not (GH-2750): both leave the near squad', () => {
+    for (const killed of [false, true]) {
+      const sim = new Sim({ seed: 0x2880, width: 48, height: 32, capacity: 16 });
+      const [ronen, tank, squad, dozer] = [RONEN, SABOT_TANK, { ...HULK, id: 'od_squad' }, { ...MBT, id: 'od_d9', weapons: [] }].map((t) => sim.addUnitType(t));
+      sim.spawn(ronen, 0, at(6.5), at(10.5));
+      sim.spawn(tank, 0, at(8.5), at(9.5));
+      sim.spawn(tank, 0, at(8.5), at(11.5));
+      sim.spawn(squad, 1, at(10.5), at(10.5)); // id 3
+      const d9 = sim.spawn(dozer, 1, at(15.5), at(10.5)); // id 4
+      if (killed) sim.debugDisableFirepower(d9);
+      run(sim, 60);
+      expect(targets(sim), `killed ${killed}`).toEqual([4, 4]);
+    }
+  });
+
+  it('a dead tie goes to the lower id, with the aura and without', () => {
+    for (const plain of [false, true]) {
+      // A (8.5, 9.5) to (15.5, 8.5) and to (15.5, 10.5): sqrt(7^2 + 1^2) both ways.
+      const sim = new Sim({ seed: 0x2880, width: 48, height: 32, capacity: 16 });
+      const [cmd, tank, mbt] = [plain ? PLAIN_COMMANDER : RONEN, SABOT_TANK, MBT].map((t) => sim.addUnitType(t));
+      sim.spawn(cmd, 0, at(6.5), at(10.5));
+      sim.spawn(tank, 0, at(8.5), at(9.5));
+      sim.spawn(mbt, 1, at(15.5), at(8.5)); // id 2
+      sim.spawn(mbt, 1, at(15.5), at(10.5)); // id 3
+      run(sim, 60);
+      expect(sim.state.curTarget[1], `plain ${plain}`).toBe(2);
+    }
+  });
+
   it('the squad seen first changes nothing: the tank still wins the scan', () => {
     const sim = new Sim({ seed: 0x2880, width: 48, height: 32, capacity: 16 });
     const [ronen, tank, squad, mbt] = [RONEN, SABOT_TANK, { ...HULK, id: 'od_squad' }, MBT].map((t) => sim.addUnitType(t));

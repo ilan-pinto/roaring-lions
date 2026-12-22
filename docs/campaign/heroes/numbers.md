@@ -197,7 +197,7 @@ holds even for a perfect free strike:** 1:1 + smoke stays under 25%.
 
 | ability | radius | duration | cooldown | magnitude | table step it moves |
 |---|---|---|---|---|---|
-| **Fire distribution** (passive aura, own vehicles) | **6** | while the source is live | — | key `(hurts, !taken, distance)`. **No accuracy, penetration or damage change.** | target choice only |
+| **Fire distribution** (passive aura, own vehicles) | **6** | while the source is live | — | key `(hurts, armourPreferred, !taken, distance)` (the lead, 22 Dec 2026). **No accuracy, penetration or damage change.** | target choice only |
 | **Crew drill** (same aura) | **6** | the same | — | vehicle `supp_recovery_mult` **1.5**, decay **64802** | crew-shaken recovery |
 | **Smoke and bound** (app-side fan-out) | **6**, 4 screens 6 tiles apart | each screen is `SMOKE_MAX` 255 at 1 per tick (about 13 s) | each hull's own `SMOKE_COOLDOWN` 45 s | none of its own: it spends smoke, which is itself one step (D1) | — |
 | hull | — | — | — | `mbt_lavi`'s, including `smoke` | **a whole MBT** (§4.3) |
