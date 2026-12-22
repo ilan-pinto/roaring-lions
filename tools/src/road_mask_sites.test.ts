@@ -38,6 +38,8 @@ const SYNTHETIC = new Set([
   'packages/sim/src/runtime-abduct-world.test-helper.ts',
   // The officer runtime world (GH-298 S7): a 30x16 field with an officer in the mission's slot, no map and no road.
   'packages/sim/src/officer-runtime-world.test-helper.ts',
+  // The priority-call world (GH-298, officers S6): a flat 40x12 synthetic mission, no map and no road.
+  'packages/sim/src/runtime-priority-world.test-helper.ts',
 ]);
 
 describe('the road mask reaches every mission runtime (C-R4)', () => {
@@ -46,7 +48,7 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
     .map((p) => relative(ROOT, p))
     .sort();
 
-  it('the nineteen sites are the ones on the tree', () => {
+  it('the twenty sites are the ones on the tree', () => {
     expect(sites).toEqual([
       'packages/app/src/mission-start.ts',
       // N3 Task 3: a KDF-v-Sarim room's economy runtime.
@@ -59,6 +61,8 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
       'packages/sim/src/runtime-abduct-world.test-helper.ts',
       // GH-277 forward camp: the world with a production work raised and its line opened (synthetic, no map, no road).
       'packages/sim/src/runtime-forward-world.test-helper.ts',
+      // GH-298 officers S6: the priority-call world, a fires officer in the slot (synthetic, no map, no road).
+      'packages/sim/src/runtime-priority-world.test-helper.ts',
       // Net snapshot S2 Task 3: the sink world, a small synthetic mission with its own hand-laid road (no map).
       'packages/sim/src/runtime-sink-world.test-helper.ts',
       // Versus field works: the works-only world (synthetic, no map, no road).

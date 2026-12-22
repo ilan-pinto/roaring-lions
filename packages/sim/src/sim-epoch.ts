@@ -132,13 +132,19 @@
 // Epoch 10, fingerprint 2737678948: the officer runtime world (GH-298, officers S7) ADDED `OFFICER_RUNTIME_DIGEST_PIN` and moved none, and no sim snapshot
 // row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `TURRET_WORLD_PIN` at epoch 8, the epoch stays 10
 // and only the fingerprint follows the pin list (2873372013 -> 2737678948; 2104126534 on its own branch, before S4, S5 and the devices). The runtime's new row, `officerIds`, belongs to a runtime with an officer in its slot, which no saved mission has.
-// Epoch 10, fingerprint 3816082240: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Epoch 10, fingerprint 1608482226: observed indirect fire and the priority call (GH-298 S6, GH-2840). `OFFICER_WORLD_PIN` moved (1406790861 ->
+// 1920941908): its world gains the fires officer, a mortar and its target, and one call lands. `tuning.ts` gains `FS_PRIORITY_CALL`, its row in
+// `FIRE_SUPPORT` and the call's cooldown and free count; no existing value moved. No sim snapshot row: the two runtime rows belong to a runtime
+// with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
+// Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
+// `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
+// Epoch 10, fingerprint 3672756628: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
 // Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
 // both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
 // waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line.
 // The releases that shipped epochs 8 and 9 went out without it, so a Tel Marum III save from them would resume into other rules: it
 // shares epoch 10 with GH-7 S1 (one bump per promotion, the lead, 14 Dec). No golden pin, `tuning.ts` export or snapshot row moved; the
-// fingerprint follows the content pin alone (2737678948 -> 3816082240 merged over this tree).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3816082240 } as const;
+// fingerprint follows the content pin alone (1014928180 -> 3672756628 merged over this tree).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3672756628 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

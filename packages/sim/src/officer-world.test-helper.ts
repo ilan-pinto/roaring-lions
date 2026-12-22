@@ -15,6 +15,9 @@ import { Sim, type UnitTypeJson } from './sim';
 // - Dalia (work site 10/7 and build 4/3 for foot within 4; prove-the-route x2 on ambushers within 3) beside a sapper
 //   who levels the shack (5 s alone, 70 ticks under her), with an enemy cell lying in ambush 2.8 tiles from her
 //   (a one-tile trigger radius, so it never springs on her).
+// - Sagi (S6: an indirect miss he sees lands at half the scatter) six tiles from an unarmed hulk a mortar crew beside him
+//   shells for the whole run, and one priority call on that hulk. In the north-east corner, out of every other unit's
+//   sight and range, and appended after every S4 spawn, so no earlier id moved.
 
 export const OFFICER_WORLD_SEED = 0x2980;
 export const OFFICER_WORLD_TICKS = 600;
@@ -104,6 +107,27 @@ const DALIA: UnitTypeJson = {
   orders: { dig_in: { charges: 2, radius: 3, settle_s: 20, cover_step: 1, cover_cap: 1 } },
 };
 
+/** S6: a mortar that hurts little (10 a round against 3000 hp) and suppresses nothing, so its hulk stands all 600 ticks. */
+const MORTAR: UnitTypeJson = {
+  ...SQUAD,
+  id: 'ow_mortar',
+  weapons: [
+    { id: 'tube', type: 'mortar', range_tiles: 12, effective_range_tiles: 10, accuracy: 0.3, penetration: 10, damage: 10, suppression: 0, rof_per_min: 30, splash_tiles: 2 },
+  ],
+};
+/** S6: the staged numbers (docs/campaign/heroes/staged/officer_fires.json). */
+const SAGI: UnitTypeJson = {
+  ...SQUAD,
+  id: 'ow_sagi',
+  role: 'support',
+  sensors: { optics: 1.6, sight_tiles: 12, signature: 0.5 },
+  weapons: [],
+  officer: { branch: 'fires' },
+  aura: { observer: { indirect_scatter_mult: 0.5 } },
+  abilities: ['call_strike'],
+  orders: { call_strike: { cooldown_s: 60, free_calls: 1, scatter_mult: 0.5 } },
+};
+
 export interface OfficerWorld {
   readonly sim: Sim;
   readonly maya: number;
@@ -116,6 +140,10 @@ export interface OfficerWorld {
   /** S4: the two gun tanks under Ronen (lower id first) and the two hulks (nearer first). */
   readonly gunTanks: readonly [number, number];
   readonly hulks: readonly [number, number];
+  /** S6: the fires officer, his mortar crew and the hulk it shells. */
+  readonly sagi: number;
+  readonly mortar: number;
+  readonly shelled: number;
 }
 
 export function officerWorld(): OfficerWorld {
@@ -130,6 +158,8 @@ export function officerWorld(): OfficerWorld {
     dalia: sim.addUnitType(DALIA),
     gunTank: sim.addUnitType(GUN_TANK),
     hulk: sim.addUnitType(HULK),
+    sagi: sim.addUnitType(SAGI),
+    mortar: sim.addUnitType(MORTAR),
   };
   const shack = sim.addStructureType({ id: 'ow_shack', hp_per_tile: 100 });
   sim.addStructure(shack, [OFFICER_WORLD_SHACK[1] * 40 + OFFICER_WORLD_SHACK[0]]);
@@ -147,7 +177,11 @@ export function officerWorld(): OfficerWorld {
   // the hulks: (6, 1) = 6.08 and (8, 1) = 8.06; (10.5, 22.5) to them: 5.00 and 7.00; the coax reaches 10.
   const gunTanks: [number, number] = [sim.spawn(t.gunTank, 0, at(9.5), at(21.5)), sim.spawn(t.gunTank, 0, at(10.5), at(22.5))];
   const hulks: [number, number] = [sim.spawn(t.hulk, 1, at(15.5), at(22.5)), sim.spawn(t.hulk, 1, at(17.5), at(22.5))];
-  return { sim, maya, squads, ronen, tank, dalia, sapper, ambusher, gunTanks, hulks };
+  // S6. Sagi (30.5, 4.5) to the hulk (36.5, 4.5): 6 tiles, inside his 12. The nearest other enemy cell is 15.7 off.
+  const sagi = sim.spawn(t.sagi, 0, at(30.5), at(4.5));
+  const mortar = sim.spawn(t.mortar, 0, at(31.5), at(2.5));
+  const shelled = sim.spawn(t.hulk, 1, at(36.5), at(4.5));
+  return { sim, maya, squads, ronen, tank, dalia, sapper, ambusher, gunTanks, hulks, sagi, mortar, shelled };
 }
 
 export interface OfficerWorldRun {
@@ -169,12 +203,21 @@ export interface OfficerWorldRun {
   readonly squadPinnedAt: readonly [number, number];
   /** S5: the tick Dalia (who dug in before tick 0) first read dug in, -1 never. */
   readonly daliaDugAt: number;
+  /** S6: the mortar's misses, and how far from the hulk the closest and the farthest was aimed (Q16.16 tiles). */
+  readonly mortarMisses: number;
+  readonly missNear: number;
+  readonly missFar: number;
+  /** S6: the tick the priority call's round landed and how far from the hulk (Q16.16 tiles), -1 if none did. */
+  readonly priorityLandedAt: number;
+  readonly priorityOff: number;
 }
 
 /** S5: the ticks the officer world's orders are queued before (Dalia's dig-in goes in before tick 0). Squad 0 is pinned
  *  from tick 40 under the cells' fire; squad 1 pinned at 172 before the orders existed. */
 export const OFFICER_WORLD_RALLY_AT = 110;
 export const OFFICER_WORLD_ASSAULT_AT = 150;
+/** S6: the tick the priority call is queued before; its one round lands 60 ticks later. */
+export const OFFICER_WORLD_PRIORITY_AT = 200;
 
 export function officerWorldRun(): OfficerWorldRun {
   const w = officerWorld();
@@ -183,6 +226,14 @@ export function officerWorldRun(): OfficerWorldRun {
   let squadPeakSupp = 0;
   let rallyUnpinned = 0;
   let daliaDugAt = -1;
+  let mortarMisses = 0;
+  let missNear = Number.POSITIVE_INFINITY;
+  let missFar = -1;
+  let priorityLandedAt = -1;
+  let priorityOff = -1;
+  const hx = sim.state.posX[w.shelled];
+  const hy = sim.state.posY[w.shelled];
+  const shots = sim as unknown as { prActive: Uint8Array; prShooter: Int32Array; prWillHit: Uint8Array; prAimX: Int32Array; prAimY: Int32Array };
   const squadPinnedAt: [number, number] = [-1, -1];
   sim.queueCommand({ kind: 'digIn', officer: w.dalia });
   sim.tick();
@@ -193,7 +244,20 @@ export function officerWorldRun(): OfficerWorldRun {
   for (let t = 1; t < OFFICER_WORLD_TICKS; t++) {
     if (t === OFFICER_WORLD_RALLY_AT) sim.queueCommand({ kind: 'rally', officer: w.maya });
     if (t === OFFICER_WORLD_ASSAULT_AT) sim.queueCommand({ kind: 'assaultOrder', officer: w.maya, squads: [...w.squads] });
+    if (t === OFFICER_WORLD_PRIORITY_AT) sim.queueCommand({ kind: 'callStrike', caller: w.sagi, x: hx, y: hy, profile: 3 });
     for (const e of sim.tick()) {
+      if (e.kind === 'strike') {
+        priorityLandedAt = t;
+        priorityOff = Math.round(Math.hypot(e.x - hx, e.y - hy));
+      }
+      if (e.kind === 'fire' && e.shooter === w.mortar && !e.willHit) {
+        // One round in the air at a time (40 ticks a round), so the crew's active slot is this shot's.
+        const k = shots.prActive.findIndex((on, i) => on === 1 && shots.prShooter[i] === w.mortar);
+        const d = Math.round(Math.hypot(shots.prAimX[k] - hx, shots.prAimY[k] - hy));
+        mortarMisses++;
+        if (d < missNear) missNear = d;
+        if (d > missFar) missFar = d;
+      }
       if (e.kind === 'unpinned' && t === OFFICER_WORLD_RALLY_AT && w.squads.includes(e.entity)) rallyUnpinned++;
       if (e.kind === 'pinned') {
         const k = w.squads.indexOf(e.entity);
@@ -221,5 +285,10 @@ export function officerWorldRun(): OfficerWorldRun {
     rallyUnpinned,
     squadPinnedAt,
     daliaDugAt,
+    mortarMisses,
+    missNear,
+    missFar,
+    priorityLandedAt,
+    priorityOff,
   };
 }

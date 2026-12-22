@@ -6,15 +6,16 @@
  * Small on purpose: this file is in the main chunk (`connect.ts` and `main.ts` import it), while the computer seat itself (the view, the
  * fog, the desk, the script) is loaded only when the player asks for it (`offline-match.ts`, a dynamic import from `main.ts`).
  */
-import type { MatchTransport } from '@lions/net';
+import { OFFLINE_MATCH_CODE, type MatchTransport } from '@lions/net';
 import type { Connected } from './connect';
 import type { MatchWorld } from './match-world';
 
 /**
  * The `?net=` value of an offline match. A real room code is exactly six characters from an alphabet with no `-`
- * (`filterCode`, `mintCode`), so this value can never be one.
+ * (`filterCode`, `mintCode`), so this value can never be one. It is `@lions/net`'s `OFFLINE_MATCH_CODE` (GH-2362), because the
+ * config validator's room guard keys on it too.
  */
-export const OFFLINE_CODE = 'OFFLINE';
+export const OFFLINE_CODE = OFFLINE_MATCH_CODE;
 
 export const isOfflineCode = (net: string): boolean => net.toUpperCase() === OFFLINE_CODE;
 
