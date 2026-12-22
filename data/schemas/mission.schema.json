@@ -91,6 +91,17 @@
       "minimum": 600,
       "description": "#540: seconds of sim time before a mission with a primary still open ends as a defeat whose cause is 'withdrawn' (MissionRuntime.checkEnd). The house rule is 120 x target_minutes, a floor enforced by tools/validate_time_limit.mjs together with a 60 s clearance over every primary deadline; pnpm playtest holds a 120 s and 20% margin over the slowest 30-seed win. 600 is twice the smallest target (5)."
     },
+    "officer_slots": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0,
+      "description": "GH-298: how many officers (field commanders) the player may send into this mission, 0 or 1. Absent is 0. It offers the slot; the deploy choice fills it (MissionContext.officer), and an empty slot changes nothing. validate:data refuses a slot in a breach or a recon mission."
+    },
+    "officer_at": {
+      "type": "string",
+      "description": "GH-298: the map marker the officer starts at. Absent, he starts in the free spot nearest the first starting_force placement. validate:data checks the marker exists."
+    },
     "start_layout": {
       "enum": ["assembly", "authored"],
       "description": "GH-1360 S3b: how the starting force stands at tick zero. 'assembly' re-lays it in the data/layouts/assembly.json shape (vehicles in the front rank, infantry 2 behind, support weapons, medics and drones at the rear), facing start_front; positions and facings only, so spawn order, entity ids and every RNG stream are unchanged. 'authored' keeps every `at` and only moves a body that overlaps one placed before it, to the free spot. Optional in the schema, so test fixtures keep today's spread byte for byte; validate:data requires it on every shipped mission."

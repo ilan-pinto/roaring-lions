@@ -107,6 +107,11 @@
 // its Maya and Dalia carry their staged orders and the run gives a rally, an assault and a dig-in. Three new command kinds, each refused in
 // every versus room, and an `orderRefused` event; no snapshot row (S3 declared every column the orders write), no `tuning.ts` export and
 // no data file moved, the snapshot format pin held, and every new read is behind `officerLive`: the epoch stays 10, the fingerprint follows.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3579877553 } as const;
+// Epoch 10, fingerprint 2104126534: the officer runtime world (GH-298, officers S7) ADDED `OFFICER_RUNTIME_DIGEST_PIN` and moved none, and no sim snapshot
+// row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `TURRET_WORLD_PIN` at epoch 8, the epoch stays 10
+// and only the fingerprint follows the pin list (760696021 -> 2104126534). The runtime's new row, `officerIds`, belongs to a runtime with an officer in its slot, which no saved mission has.
+// Epoch 10, fingerprint 3478238580: S5 and S7 in one tree (GH-298): `OFFICER_WORLD_PIN` as S5 left it beside S7's `OFFICER_RUNTIME_DIGEST_PIN`.
+// Nothing else moved.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3478238580 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
