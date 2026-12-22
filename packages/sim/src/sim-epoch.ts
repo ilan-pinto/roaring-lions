@@ -132,9 +132,9 @@
 // Epoch 10, fingerprint 1897836148: the pilot (GH-7 S6, GH-2829), on the officers and devices above. `beit_sahwan_4_subterranean` places three
 // `roadside_charge` devices on the east haul road (two tagged with tags Beit Sahwan I marks, so a thorough recon pre-reveals them; one untagged at
 // the pit gate), so the mission plays differently and a save made before it would resume into other play: the epoch moves for it, as the design asks
-// (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); the fingerprint follows the content
-// (2873372013 -> 1897836148; 2485597119 on its own branch, before the officer work). If a promotion ships 10 before this merges, this takes 11 instead,
-// with a line here.
+// (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
+// before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
+// work; 2873372013 -> 1897836148 on the merged tree).
 export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1897836148 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
