@@ -4679,6 +4679,7 @@ export class Sim {
   private assignBuilder(id: number, site: number): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.buildSite[id] = site;
+    this.sepEndPass(id); // GH-2962: a building job is a new leg
     this.wpCount[id] = 0;
     this.boardGoal[id] = -1;
     this.garrisonGoal[id] = -1;
@@ -9720,6 +9721,7 @@ export class Sim {
    * ran west into the shooter's sight.
    */
   private startRout(i: number): void {
+    this.sepEndPass(i); // GH-2962: flight is a new leg
     // Broken troops drop their fire order, on either exit below (flee or
     // hold). Rally restores no order, so the focus is not coming back.
     this.focusTarget[i] = -1;
@@ -15845,6 +15847,15 @@ export class Sim {
     d.log[o + 3] = j;
   }
 
+  /** GH-2962: drop a pass and its count, for a writer of a new goal that does not finish the old leg. A new goal the
+   *  other writers give drops it too, unless the two goals share a mark. */
+  private sepEndPass(i: number): void {
+    if (this.sepLast[i] >= 2) {
+      this.sepLast[i] = 0;
+      this.sepWait[i] = 0;
+    }
+  }
+
   /** GH-2962: what `sepLast` holds while i goes round a parked hull, 2..255 from the goal's tile. */
   private sepPassMark(i: number): number {
     return (((this.goalX[i] >> 16) * 97 + (this.goalY[i] >> 16)) % 254) + 2;
@@ -15853,10 +15864,7 @@ export class Sim {
   /** The unit has reached its goal: carry straight on to the next queued leg, or stop. */
   private finishLeg(i: number): void {
     // GH-2962: a pass ends with its leg. First, so a member held at a checkpoint is cleared too.
-    if (this.sepLast[i] >= 2) {
-      this.sepLast[i] = 0;
-      this.sepWait[i] = 0;
-    }
+    this.sepEndPass(i);
     if (this.fmLive && this.fmGroup[i] >= 0) {
       // GH-859 P1b (Ruling 12): a member away on a call stops where it was sent and never takes its queue.
       const duty = this.fmDuty[i];
@@ -15888,6 +15896,7 @@ export class Sim {
 
   /** Next leg: shift the queue down and carry straight on. The caller has checked `wpCount[i] > 0`. */
   private advanceLeg(i: number): void {
+    this.sepEndPass(i); // GH-2962: a released checkpoint comes here without finishing its leg
     const queued = this.wpCount[i];
     const base = i * MAX_WAYPOINTS;
     this.goalX[i] = this.wpX[base];
