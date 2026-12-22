@@ -1959,7 +1959,7 @@
   "works.refuse.no_site_slot": "no free site",
   "works.refuse.no_structure_slot": "no room for more works",
   "works.refuse.no_builder": "no engineer could take it",
-  "works.refuse.protected_zone": "inside a protected zone",
+  "works.refuse.protected_zone": "inside a protected area",
   "works.refuse.seal.start": "would cut off your start",
   "works.refuse.seal.supply": "would cut the supply road",
   "works.refuse.seal.objective": "would wall off an objective",
