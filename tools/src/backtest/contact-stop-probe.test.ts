@@ -2,7 +2,8 @@
 // how often the fault happens in play; the probe prints that.
 import { describe, expect, it } from 'vitest';
 import { ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
-import { ContactTracker, isolatedCase, report, type GameRecord, type Stop, isolatedLine } from './contact-stop-probe';
+import { formations } from '@lions/data';
+import { ContactTracker, causeReport, isolatedCase, report, type GameRecord, type Onset, type Stop, isolatedLine } from './contact-stop-probe';
 
 const hull = (id: string, speed: number): UnitTypeJson => ({
   id,
@@ -113,6 +114,191 @@ describe('coming to rest overlapping another hull (GH-2962)', () => {
   it('a hull that stops in the open is a rest with no overlap', () => {
     const t = watched(9, { ticks: 100 });
     expect([t.rests, t.overlaps.length, t.record('r', 'g').overlapPairsAtEnd]).toEqual([1, 0, 0]);
+  });
+});
+
+describe('why a vehicle came to rest, and how two stationary hulls came to overlap (GH-2990)', () => {
+  /** A mover and a hull parked at (14, 16), both side 0, watched for `ticks`; `each` runs before every tick. */
+  function pair(opts: { moverX: number; moverY?: number; goalX?: number; ticks: number; each?: (sim: Sim, mover: number, t: number) => void; mover?: UnitTypeJson }) {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const a = sim.spawn(sim.addUnitType(opts.mover ?? hull('probe_mover', 3)), 0, fx.from(opts.moverX), fx.from(opts.moverY ?? 16), 0);
+    sim.spawn(sim.addUnitType(hull('probe_parked', 3)), 0, fx.from(14), fx.from(16), 0);
+    const tracker = new ContactTracker(sim);
+    if (opts.goalX !== undefined) sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(opts.goalX), y: fx.from(16) });
+    for (let t = 0; t < opts.ticks; t++) {
+      opts.each?.(sim, a, t);
+      sim.tick();
+      tracker.sample();
+    }
+    return tracker;
+  }
+  const spells = (t: ContactTracker): (string | number | boolean)[][] => t.onsets.map((o) => [o.cause, o.ticks, o.open]);
+
+  it('a hull that reaches its goal inside a parked one: the rest is an arrival, and so is the spell it starts', () => {
+    // It rests on its fifth tick (0.7 tiles at 3 tiles a second), so the spell has run 56 of the 60 at the end.
+    const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60 });
+    expect(t.restsBy).toEqual({ arrived: 1 });
+    expect(t.overlaps.map((o) => o.cause)).toEqual(['arrived']);
+    expect(spells(t)).toEqual([['arrived', 56, true]]);
+    expect(t.onsets[0]).toMatchObject({ a: 'probe_mover', b: 'probe_parked', friendly: true, first: true });
+    expect(t.onsets[0].depth).toBeGreaterThan(0.7);
+  });
+
+  it('the same arrival with the separation valve open is a valve arrival', () => {
+    // The fixture writes the valve count: a hull driving OUT of another is never held, so nothing here opens it.
+    const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60, each: (sim, a) => void (sim.state.sepWait[a] = 60) });
+    expect(t.restsBy).toEqual({ valve: 1 });
+    expect(spells(t)).toEqual([['valve', 56, true]]);
+  });
+
+  it('a hull halted while it is inside another: a halt, not an arrival', () => {
+    const t = pair({ moverX: 14.5, goalX: 30, ticks: 60, each: (sim, a, k) => k === 3 && sim.queueCommand({ kind: 'halt', ids: [a] }) });
+    expect(t.restsBy).toEqual({ halt: 1 });
+    expect(t.overlaps.map((o) => o.cause)).toEqual(['halt']);
+    expect(spells(t)).toEqual([['halt', 57, true]]);
+  });
+
+  it('a leg B+ ends against a parked hull is a contact rest', () => {
+    const t = watched(15.5);
+    expect(t.stops).toHaveLength(1);
+    expect(t.restsBy).toEqual({ contact: 1 });
+  });
+
+  it('a hull stopped by an order that is not a halt (a move to where it already is): an order, not a halt', () => {
+    const t = pair({
+      moverX: 14.5,
+      goalX: 30,
+      ticks: 60,
+      each: (sim, a, k) => k === 3 && sim.queueCommand({ kind: 'move', ids: [a], x: sim.state.posX[a], y: sim.state.posY[a], exact: true }),
+    });
+    expect(t.restsBy).toEqual({ order: 1 });
+    expect(t.onsets.map((o) => o.cause)).toEqual(['order']);
+  });
+
+  it('a hull whose tracks go while it is inside another keeps its order, so it is no rest, but the spell is counted', () => {
+    const t = pair({ moverX: 14.5, goalX: 30, ticks: 60, each: (sim, a, k) => void (k === 3 && (sim.state.mobilityKilled[a] = 1)) });
+    expect(t.rests).toBe(0);
+    expect(spells(t)).toEqual([['immobilised', 57, true]]);
+    // The older count, which asks for `moving` 0, does not see this pair.
+    expect(t.record('r', 'g').overlapPairsAtEnd).toBe(0);
+  });
+
+  it('two hulls placed overlapping, with no order: placed that way', () => {
+    const t = pair({ moverX: 14.5, ticks: 20 });
+    expect(t.rests).toBe(0);
+    expect(spells(t)).toEqual([['spawn', 20, true]]);
+  });
+
+  it('a hull that turns where it stands into its neighbour: a turn', () => {
+    // Side by side, 1.2 apart, they clear each other (0.5 + 0.5); a quarter turn swings a 1.0 half-length across.
+    const t = pair({ moverX: 14, moverY: 17.2, ticks: 20, each: (sim, a, k) => void (k === 5 && (sim.state.facing[a] = fx.from(0.25))) });
+    expect(t.rests).toBe(0);
+    expect(spells(t)).toEqual([['turn', 15, true]]);
+  });
+
+  it('an attack-mover that halts to fire while it is inside another keeps its order: no rest, a spell begun by firing', () => {
+    const gun = { id: 'gun', type: 'small_arms', range_tiles: 8, effective_range_tiles: 6, accuracy: 0.6, penetration: 8, damage: 1, suppression: 0, rof_per_min: 60 };
+    const gunner: UnitTypeJson = { ...hull('probe_mover', 3), sensors: { optics: 1, sight_tiles: 12, signature: 1 }, weapons: [gun] };
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const a = sim.spawn(sim.addUnitType(gunner), 0, fx.from(13.2), fx.from(16), 0);
+    sim.spawn(sim.addUnitType(hull('probe_parked', 3)), 0, fx.from(14), fx.from(16), 0);
+    const foe = sim.spawn(sim.addUnitType({ ...hull('probe_foe', 3), hull: { hp: 900000, armor: { front: 900, side: 900, rear: 900 } } }), 1, fx.from(19), fx.from(16), 0);
+    const tracker = new ContactTracker(sim);
+    sim.queueCommand({ kind: 'attackMove', ids: [a], x: fx.from(40), y: fx.from(16) });
+    for (let t = 0; t < 60; t++) {
+      if (t >= 2) sim.identifyTo(0, foe);
+      sim.tick();
+      tracker.sample();
+    }
+    expect(sim.state.moving[a]).toBe(1);
+    expect(tracker.rests).toBe(0);
+    expect(tracker.onsets.map((o) => [o.cause, o.open, o.a, o.b])).toEqual([['fire', true, 'probe_mover', 'probe_parked']]);
+  });
+
+  it('members of a formation that reach their places are formation rests', () => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const column = formations.find((f) => f.id === 'column');
+    if (column === undefined) throw new Error('no column formation');
+    sim.addFormationType(column as never);
+    const type = sim.addUnitType(hull('probe_mover', 3));
+    const ids = [6, 9, 12].map((x) => sim.spawn(type, 0, fx.from(x), fx.from(16), 0));
+    const tracker = new ContactTracker(sim);
+    sim.queueCommand({ kind: 'move', ids, x: fx.from(30), y: fx.from(16), formation: 'column' } as never);
+    for (let t = 0; t < 900; t++) {
+      sim.tick();
+      tracker.sample();
+    }
+    expect(ids.map((i) => sim.state.moving[i])).toEqual([0, 0, 0]);
+    expect(tracker.restsBy).toEqual({ formation: 3 });
+  });
+
+  it('a pair that parts closes its spell, and overlapping again is a second spell of the same pair', () => {
+    // In at tick 5, ordered on at tick 40 and clear soon after, at rest at x 30 by tick 150; put back by hand at 160.
+    const t = pair({
+      moverX: 14.5,
+      goalX: 15.2,
+      ticks: 200,
+      each: (sim, a, k) => {
+        if (k === 40) sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(30), y: fx.from(16) });
+        if (k === 160) sim.state.posX[a] = fx.from(15.2);
+      },
+    });
+    expect(t.onsets.map((o) => [o.cause, o.first, o.open])).toEqual([
+      ['arrived', true, false],
+      ['shoved', false, true],
+    ]);
+    expect(t.onsets[0].ticks).toBe(36);
+  });
+
+  it('the tracker leaves the sim with the same commands and no property a listing would see', () => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const before = Object.keys(sim);
+    const a = sim.spawn(sim.addUnitType(hull('probe_mover', 3)), 0, fx.from(6), fx.from(16), 0);
+    new ContactTracker(sim);
+    expect(Object.keys(sim)).toEqual(before);
+    sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(9), y: fx.from(16) });
+    sim.tick();
+    expect(sim.state.moving[a]).toBe(1);
+  });
+});
+
+describe('the causes in the report (GH-2990)', () => {
+  const onset = (cause: Onset['cause'], depth: number, ticks: number, open: boolean, first = true): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first, depth, ticks, open });
+  const game = (over: Partial<GameRecord>): GameRecord => ({ name: 'g', group: 'm1', offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, ...over });
+
+  it('prints nothing for records written before the causes were', () => {
+    expect(causeReport([game({})])).toEqual([]);
+  });
+
+  it('counts rests and overlapping rests by cause, and the spells the sim chose the spot of', () => {
+    const lines = causeReport([
+      game({
+        restsBy: { arrived: 8, halt: 2 },
+        overlaps: [
+          { unit: 'ifv_namer', id: 1, with: 'apc_eitan', depth: 0.5, cause: 'arrived' },
+          { unit: 'ifv_namer', id: 2, with: 'apc_eitan', depth: 0.2, cause: 'halt' },
+        ],
+        onsets: [onset('arrived', 0.5, 2000, true), onset('halt', 0.2, 40, false), onset('turn', 0.4, 100, false), onset('arrived', 0.1, 20, false, false)],
+      }),
+    ]).join('\n');
+    expect(lines).toMatch(/\n {2}arrived +8 +1 +12\.5% +1 +0\.50\n/);
+    expect(lines).toMatch(/\n {2}halt +2 +1 +50\.0% +0 +0\.20\n/);
+    // spells, pairs, over 0.3, deepest, median seconds, over 60 s, open at end, enemy pairs
+    expect(lines).toMatch(/\n {2}arrived +2 +1 +1 +0\.50 +51 +1 +1 +0\n/);
+    expect(lines).toMatch(/\n {2}turn +1 +1 +1 +0\.40 +5 +0 +0 +0\n/);
+    expect(lines).toMatch(/\n {2}all +4 +3 +2 +0\.50 /);
+    expect(lines).toContain('2 of 4 spells (50.0%); over 0.3 tile 1 of 2; open at the end 1 of 1');
+    expect(lines).toContain('most often over 0.3 tile: apc_eitan + ifv_namer 2');
+    expect(lines).toContain('by mission or map: m1 1');
+  });
+});
+
+describe('the pairs that never parted (GH-2990)', () => {
+  it('names a mission only for a deep, long spell still open at the end', () => {
+    const o = (depth: number, ticks: number, open: boolean): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause: 'arrived', friendly: true, first: true, depth, ticks, open });
+    const g = (group: string, onset: Onset): GameRecord => ({ name: 'g', group, offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, restsBy: {}, onsets: [onset] });
+    const last = causeReport([g('open', o(0.5, 2000, true)), g('parted', o(0.5, 2000, false)), g('shallow', o(0.2, 2000, true)), g('brief', o(0.5, 600, true))]).at(-1);
+    expect(last).toBe('  never parted (over 0.3 tile, over 60 s, open at the end), by mission or map: open 1');
   });
 });
 

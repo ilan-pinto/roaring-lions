@@ -12,7 +12,7 @@
 //     asks for), classed by the sim's own reason for holding it.
 // The hook is a read of a finished tick. Float maths is fine here: this file is a tool, never the sim.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { FM_DUTY_WAIT, ONE, Sim, TICKS_PER_SECOND, fx, type UnitTypeJson } from '@lions/sim';
+import { FM_DUTY_WAIT, ONE, Sim, TICKS_PER_SECOND, fx, type Command, type UnitTypeJson } from '@lions/sim';
 import { units, type MapId } from '@lions/data';
 import { isMain } from '../../is-main.mjs';
 import { capsuleOverlap, hullCapsule } from '../../../packages/sim/src/separation';
@@ -59,12 +59,60 @@ export interface Stall {
   gy: number;
 }
 
+/**
+ * Why a vehicle came to rest (GH-2990), first match wins:
+ * `contact`: B+ ended its leg against a stopped hull (a contact stop, above).
+ * `halt`, `unload`, `order`: a command for it was applied on that tick: a halt, an unload, any other.
+ * `immobilised`: its tracks or wheels are gone.
+ * `valve`: it reached its goal with the separation valve open, so it had been driving THROUGH hulls to get there.
+ * `formation`: it reached its goal as a member of a formation (a slot, or a checkpoint).
+ * `arrived`: it reached its goal, none of the above.
+ * `fire`: short of its goal, with a target: it stopped to fire. (An attack-mover halted to fire keeps its order, so it
+ * is never a rest; the overlap spells below count it.)
+ * `other`: short of its goal, none of the above.
+ */
+export type RestCause = 'contact' | 'halt' | 'unload' | 'order' | 'immobilised' | 'valve' | 'formation' | 'arrived' | 'fire' | 'other';
+export const REST_CAUSES: readonly RestCause[] = ['arrived', 'formation', 'valve', 'contact', 'fire', 'halt', 'unload', 'order', 'immobilised', 'other'];
+/** "Reached its goal": within this of it, in tiles. A leg ends on the goal point or on its tile. */
+export const AT_GOAL_TILES = 0.75;
+/** The separation valve is open from this many blocked ticks (`SEP_VALVE_TICKS`, tuning.ts; a tool never imports tuning). */
+export const VALVE_OPEN = 40;
+
 /** A vehicle that came to rest (its order ended) with its body inside another stationary vehicle's. `depth` in tiles. */
 export interface RestOverlap {
   unit: string;
   id: number;
   with: string;
   depth: number;
+  /** GH-2990. Absent in a record from before it. */
+  cause?: RestCause;
+}
+
+/**
+ * How two stationary vehicles came to overlap (GH-2990): a rest cause, when one of them came to rest that tick, or
+ * `spawn`: one of them was not in the world the tick before; `unloaded`: one was being carried;
+ * `turn`: neither moved, one turned where it stood; `shoved`: one changed place though it has no order;
+ * `unknown`: none of those.
+ */
+export type OnsetCause = RestCause | 'spawn' | 'unloaded' | 'turn' | 'shoved' | 'unknown';
+export const ONSET_CAUSES: readonly OnsetCause[] = [...REST_CAUSES, 'spawn', 'unloaded', 'turn', 'shoved', 'unknown'];
+/** The onsets a rule "a move never ends inside a stopped hull" could remove: the sim chose where the leg ended. */
+export const ENDS_BY_THE_SIM: readonly OnsetCause[] = ['arrived', 'formation', 'valve', 'contact', 'fire'];
+
+/** One spell of two stationary vehicles overlapping, from the tick it began to the tick it ended (or the run did). */
+export interface Onset {
+  a: string;
+  b: string;
+  cause: OnsetCause;
+  friendly: boolean;
+  /** The first spell of this pair in the run: a pair can part and overlap again. */
+  first: boolean;
+  /** Deepest overlap while it lasted, tiles. */
+  depth: number;
+  /** Sampled ticks it lasted. */
+  ticks: number;
+  /** Still overlapping when the run ended. */
+  open: boolean;
 }
 
 /** What one game yielded. */
@@ -83,6 +131,9 @@ export interface GameRecord {
   overlaps: RestOverlap[];
   /** Pairs of stationary vehicles whose bodies overlap at the last sampled tick, however they got there. */
   overlapPairsAtEnd: number;
+  /** GH-2990: rests by cause, and every spell of two stationary vehicles overlapping. Absent in a record from before it. */
+  restsBy?: Partial<Record<RestCause, number>>;
+  onsets?: Onset[];
 }
 
 /** The private columns the tracker reads. */
@@ -93,7 +144,13 @@ interface Columns {
   engaging: Uint8Array;
   fmDuty: Uint8Array;
   brace: Uint8Array;
+  fmGroup: Int16Array;
+  fmLive: boolean;
 }
+
+/** What the pair tracker remembers of a vehicle from the tick before. */
+const SEEN_STILL = 1;
+const SEEN_GROUND = 2;
 
 /** Feed it every finished tick of one sim. */
 export class ContactTracker {
@@ -112,10 +169,54 @@ export class ContactTracker {
   private readonly lastGoalY: Int32Array;
   private readonly still: Int32Array;
   private readonly counted: Uint8Array;
+  // GH-2990.
+  readonly restsBy: Partial<Record<RestCause, number>> = {};
+  readonly onsets: Onset[] = [];
+  /** The spells now open, by pair key (lower id * capacity + higher id); and every pair that has had one. */
+  private readonly open = new Map<number, Onset>();
+  private readonly met = new Set<number>();
+  /** This tick: B+ ended this vehicle's leg; and the cause of the rest it came to, as an index into REST_CAUSES + 1. */
+  private readonly contactNow: Uint8Array;
+  private readonly restNow: Uint8Array;
+  /** The last command queued for a vehicle, and the tick count it was queued at. */
+  private readonly cmdKind: (Command['kind'] | undefined)[] = [];
+  private readonly cmdAt: Int32Array;
+  private readonly seen: Uint8Array;
+  /** Ever seen alive, on the ground or carried: a vehicle that is not was placed or built this tick. */
+  private readonly known: Uint8Array;
+  private readonly seenFacing: Int32Array;
+  private readonly seenX: Int32Array;
+  private readonly seenY: Int32Array;
+  private readonly ids: number[] = [];
 
   constructor(readonly sim: Sim) {
     sim.sepDiag.on = true;
     const n = sim.capacity;
+    this.contactNow = new Uint8Array(n);
+    this.restNow = new Uint8Array(n);
+    this.cmdAt = new Int32Array(n).fill(-9);
+    this.seen = new Uint8Array(n);
+    this.known = new Uint8Array(n);
+    this.seenFacing = new Int32Array(n);
+    this.seenX = new Int32Array(n);
+    this.seenY = new Int32Array(n);
+    // Commands are read on their way in. An own property that is not enumerable: nothing that lists the sim's
+    // properties sees it, and the sim's own method runs unchanged.
+    const queue = sim.queueCommand.bind(sim);
+    Object.defineProperty(sim, 'queueCommand', {
+      enumerable: false,
+      configurable: true,
+      value: (cmd: Command): void => {
+        if ('ids' in cmd) {
+          for (const id of cmd.ids) {
+            if (id < 0 || id >= n) continue;
+            this.cmdKind[id] = cmd.kind;
+            this.cmdAt[id] = sim.tickCount;
+          }
+        }
+        queue(cmd);
+      },
+    });
     this.wasMoving = new Uint8Array(n);
     this.lastX = new Int32Array(n);
     this.lastY = new Int32Array(n);
@@ -143,6 +244,7 @@ export class ContactTracker {
       const i = d.log[o + 1];
       const j = d.log[o + 3];
       if (d.log[o + 2] !== 2 || !this.isHull(i)) continue;
+      this.contactNow[i] = 1;
       const ordered = s.moving[i] === 1;
       const gx = ordered ? this.lastGoalX[i] : c.goalX[i];
       const gy = ordered ? this.lastGoalY[i] : c.goalY[i];
@@ -167,7 +269,7 @@ export class ContactTracker {
       if (s.alive[i] !== 1 || !this.isHull(i)) continue;
       const moving = s.moving[i] === 1;
       if (moving && this.wasMoving[i] === 0) this.spells++;
-      if (!moving && this.wasMoving[i] === 1) this.rested(i);
+      if (!moving && this.wasMoving[i] === 1) this.rested(i, c);
       if (moving && this.wasMoving[i] === 1 && s.posX[i] === this.lastX[i] && s.posY[i] === this.lastY[i]) this.still[i]++;
       else {
         this.still[i] = 0;
@@ -193,6 +295,105 @@ export class ContactTracker {
         });
       }
     }
+    this.pairs(c);
+  }
+
+  /** Why vehicle i, which had an order last tick and has none now, came to rest. */
+  private restCause(i: number, c: Columns): RestCause {
+    const s = this.sim.state;
+    if (this.contactNow[i] === 1) return 'contact';
+    // A command queued at count T is applied in the tick that ends at T + 1 (or the one after, queued behind the tap).
+    if (this.sim.tickCount - this.cmdAt[i] <= 2) {
+      const kind = this.cmdKind[i];
+      return kind === 'halt' ? 'halt' : kind === 'unload' ? 'unload' : 'order';
+    }
+    if (s.mobilityKilled[i] === 1) return 'immobilised';
+    const short = Math.hypot(this.lastGoalX[i] - s.posX[i], this.lastGoalY[i] - s.posY[i]) / ONE;
+    if (short <= AT_GOAL_TILES) {
+      if (s.sepWait[i] >= VALVE_OPEN) return 'valve';
+      return c.fmLive && c.fmGroup[i] >= 0 ? 'formation' : 'arrived';
+    }
+    if (c.engaging[i] === 1 || s.focusTarget[i] >= 0) return 'fire';
+    return 'other';
+  }
+
+  /**
+   * GH-2990: every pair of stationary vehicles whose bodies overlap, followed from the tick the overlap begins.
+   * Stationary here is wider than "no order": a vehicle whose tracks are gone, and an attack-mover halted to fire,
+   * both keep `moving` 1 and neither moves.
+   */
+  private pairs(c: Columns): void {
+    const s = this.sim.state;
+    const n = this.sim.entityCount;
+    const cap = this.sim.capacity;
+    const ids = this.ids;
+    ids.length = 0;
+    for (let i = 0; i < n; i++) {
+      if (s.alive[i] !== 1 || s.carriedBy[i] >= 0 || !this.isHull(i)) continue;
+      if (s.moving[i] === 0 || s.mobilityKilled[i] === 1 || (c.attackMove[i] === 1 && c.engaging[i] === 1)) ids.push(i);
+    }
+    const live = new Set<number>();
+    for (let x = 0; x < ids.length; x++) {
+      const i = ids[x];
+      const bi = this.typeOf(i).sepBound;
+      for (let y = x + 1; y < ids.length; y++) {
+        const j = ids[y];
+        const reach = (bi + this.typeOf(j).sepBound) / ONE;
+        const dx = (s.posX[j] - s.posX[i]) / ONE;
+        const dy = (s.posY[j] - s.posY[i]) / ONE;
+        if (dx * dx + dy * dy > reach * reach) continue;
+        const depth = this.depth(i, j);
+        if (depth <= 0) continue;
+        const key = i * cap + j;
+        live.add(key);
+        let o = this.open.get(key);
+        if (o === undefined) {
+          o = { a: this.typeOf(i).id, b: this.typeOf(j).id, cause: this.onsetCause(i, j, c), friendly: s.side[i] === s.side[j], first: !this.met.has(key), depth: 0, ticks: 0, open: true };
+          this.met.add(key);
+          this.open.set(key, o);
+          this.onsets.push(o);
+        }
+        o.ticks++;
+        if (depth > o.depth) o.depth = depth;
+      }
+    }
+    for (const [key, o] of this.open) {
+      if (live.has(key)) continue;
+      o.open = false;
+      this.open.delete(key);
+    }
+    // What the next tick compares against.
+    this.seen.fill(0, 0, n);
+    for (let i = 0; i < n; i++) {
+      this.contactNow[i] = 0;
+      this.restNow[i] = 0;
+      if (s.alive[i] !== 1 || !this.isHull(i)) continue;
+      this.known[i] = 1;
+      if (s.carriedBy[i] < 0) this.seen[i] |= SEEN_GROUND;
+      this.seenFacing[i] = s.facing[i];
+      this.seenX[i] = s.posX[i];
+      this.seenY[i] = s.posY[i];
+    }
+    for (const i of ids) this.seen[i] |= SEEN_STILL;
+  }
+
+  /** How the overlap of stationary i and j, which was not there the tick before, came about. */
+  private onsetCause(i: number, j: number, c: Columns): OnsetCause {
+    const s = this.sim.state;
+    // One of them stopped this tick: its order ended, or its tracks went under way, or it halted to fire.
+    for (const k of [j, i]) {
+      if (this.restNow[k] !== 0) return REST_CAUSES[this.restNow[k] - 1];
+      if ((this.seen[k] & SEEN_GROUND) === 0 || (this.seen[k] & SEEN_STILL) !== 0) continue;
+      return s.mobilityKilled[k] === 1 ? 'immobilised' : c.attackMove[k] === 1 && c.engaging[k] === 1 ? 'fire' : 'other';
+    }
+    // One of them was not on the ground the tick before.
+    for (const k of [j, i]) {
+      if ((this.seen[k] & SEEN_GROUND) !== 0) continue;
+      return this.known[k] === 1 ? 'unloaded' : 'spawn';
+    }
+    for (const k of [j, i]) if (s.posX[k] !== this.seenX[k] || s.posY[k] !== this.seenY[k]) return 'shoved';
+    for (const k of [j, i]) if (s.facing[k] !== this.seenFacing[k]) return 'turn';
+    return 'unknown';
   }
 
   /** How far i's body is inside j's, in tiles (0 or less: apart or touching). */
@@ -211,9 +412,12 @@ export class ContactTracker {
     return s.alive[j] === 1 && s.moving[j] === 0 && s.carriedBy[j] < 0 && this.isHull(j);
   }
 
-  private rested(i: number): void {
+  private rested(i: number, c: Columns): void {
     if (this.sim.state.carriedBy[i] >= 0) return;
     this.rests++;
+    const cause = this.restCause(i, c);
+    this.restNow[i] = REST_CAUSES.indexOf(cause) + 1;
+    this.restsBy[cause] = (this.restsBy[cause] ?? 0) + 1;
     let deepest = 0;
     let other = -1;
     for (let j = 0; j < this.sim.entityCount; j++) {
@@ -224,7 +428,7 @@ export class ContactTracker {
         other = j;
       }
     }
-    if (other >= 0) this.overlaps.push({ unit: this.typeOf(i).id, id: i, with: this.typeOf(other).id, depth: deepest });
+    if (other >= 0) this.overlaps.push({ unit: this.typeOf(i).id, id: i, with: this.typeOf(other).id, depth: deepest, cause });
   }
 
   private pairsInside(): number {
@@ -272,7 +476,7 @@ export class ContactTracker {
   }
 
   record(name: string, group: string, offPlan = false): GameRecord {
-    return { name, group, offPlan, spells: this.spells, stops: this.stops, stalls: this.stalls, rests: this.rests, overlaps: this.overlaps, overlapPairsAtEnd: this.pairsInside() };
+    return { name, group, offPlan, spells: this.spells, stops: this.stops, stalls: this.stalls, rests: this.rests, overlaps: this.overlaps, overlapPairsAtEnd: this.pairsInside(), restsBy: this.restsBy, onsets: this.onsets };
   }
 }
 
@@ -405,6 +609,65 @@ export function report(label: string, records: readonly GameRecord[]): string[] 
     `came to rest: ${records.reduce((k, r) => k + r.rests, 0)} times; overlapping another hull ${inside.length} (over 0.1 tile ${inside.filter((o) => o.depth > 0.1).length}), ` +
       `deepest ${inside.reduce((d, o) => Math.max(d, o.depth), 0).toFixed(2)}; pairs still overlapping at the end ${records.reduce((k, r) => k + r.overlapPairsAtEnd, 0)}`,
   );
+  lines.push(...causeReport(records));
+  return lines;
+}
+
+/** GH-2990: the rests and the overlaps by cause. Empty for records written before the causes were. */
+export function causeReport(records: readonly GameRecord[]): string[] {
+  const withCauses = records.filter((r) => r.onsets !== undefined && r.restsBy !== undefined);
+  if (withCauses.length === 0) return [];
+  const rests = (cause: RestCause): number => withCauses.reduce((k, r) => k + (r.restsBy?.[cause] ?? 0), 0);
+  const inside = withCauses.flatMap((r) => r.overlaps);
+  const onsets = withCauses.flatMap((r) => r.onsets ?? []);
+  const secs = (ticks: number): string => (ticks / TICKS_PER_SECOND).toFixed(0);
+  const pct = (a: number, b: number): string => (b === 0 ? '-' : `${((100 * a) / b).toFixed(1)}%`);
+  const lines = [
+    `rests by cause (a rest is an order ending; "overlapping" as above, against any stationary hull):`,
+    `  ${'cause'.padEnd(12)} ${'rests'.padStart(7)} ${'overlapping'.padStart(11)} ${'share'.padStart(6)} ${'over 0.3'.padStart(8)} ${'deepest'.padStart(7)}`,
+  ];
+  for (const cause of REST_CAUSES) {
+    const mine = inside.filter((o) => o.cause === cause);
+    if (rests(cause) === 0 && mine.length === 0) continue;
+    lines.push(
+      `  ${cause.padEnd(12)} ${String(rests(cause)).padStart(7)} ${String(mine.length).padStart(11)} ${pct(mine.length, rests(cause)).padStart(6)} ` +
+        `${String(mine.filter((o) => o.depth > 0.3).length).padStart(8)} ${mine.reduce((d, o) => Math.max(d, o.depth), 0).toFixed(2).padStart(7)}`,
+    );
+  }
+  lines.push(
+    `overlap spells (two stationary hulls, from the tick their bodies overlap to the tick they part; stationary includes a hull with no tracks ` +
+      `and an attack-mover halted to fire; "pairs" counts a pair once a run): ${onsets.length}`,
+    `  ${'began by'.padEnd(12)} ${'spells'.padStart(7)} ${'pairs'.padStart(6)} ${'over 0.3'.padStart(8)} ${'deepest'.padStart(7)} ${'median s'.padStart(8)} ${'over 60 s'.padStart(9)} ${'open at end'.padStart(11)} ${'enemy pair'.padStart(10)}`,
+  );
+  const row = (name: string, xs: readonly Onset[]): string =>
+    `  ${name.padEnd(12)} ${String(xs.length).padStart(7)} ${String(xs.filter((o) => o.first).length).padStart(6)} ${String(xs.filter((o) => o.depth > 0.3).length).padStart(8)} ` +
+    `${xs.reduce((d, o) => Math.max(d, o.depth), 0).toFixed(2).padStart(7)} ${secs(median(xs.map((o) => o.ticks))).padStart(8)} ` +
+    `${String(xs.filter((o) => o.ticks > 60 * TICKS_PER_SECOND).length).padStart(9)} ${String(xs.filter((o) => o.open).length).padStart(11)} ${String(xs.filter((o) => !o.friendly).length).padStart(10)}`;
+  for (const cause of ONSET_CAUSES) {
+    const mine = onsets.filter((o) => o.cause === cause);
+    if (mine.length > 0) lines.push(row(cause, mine));
+  }
+  const bySim = onsets.filter((o) => ENDS_BY_THE_SIM.includes(o.cause));
+  lines.push(
+    row('all', onsets),
+    `  where the sim chose the spot (${ENDS_BY_THE_SIM.join(', ')}): ${bySim.length} of ${onsets.length} spells (${pct(bySim.length, onsets.length)}); ` +
+      `over 0.3 tile ${bySim.filter((o) => o.depth > 0.3).length} of ${onsets.filter((o) => o.depth > 0.3).length}; ` +
+      `open at the end ${bySim.filter((o) => o.open).length} of ${onsets.filter((o) => o.open).length}`,
+  );
+  const pairs = new Map<string, number>();
+  for (const o of onsets.filter((x) => x.depth > 0.3)) {
+    const k = [o.a, o.b].sort().join(' + ');
+    pairs.set(k, (pairs.get(k) ?? 0) + 1);
+  }
+  const top = [...pairs].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 6);
+  lines.push(`  most often over 0.3 tile: ${top.map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  const stuck = new Map<string, number>();
+  for (const r of withCauses) {
+    const k = (r.onsets ?? []).filter((o) => o.open && o.ticks > 60 * TICKS_PER_SECOND && o.depth > 0.3).length;
+    if (k > 0) stuck.set(r.group, (stuck.get(r.group) ?? 0) + k);
+  }
+  const worst = [...stuck].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
+  lines.push(`  never parted (over 0.3 tile, over 60 s, open at the end), by mission or map: ${worst.map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
   return lines;
 }
 
