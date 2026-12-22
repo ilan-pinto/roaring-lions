@@ -329,3 +329,137 @@ describe('the barrier block is refused where it makes no sense, by name', () => 
     expect([...WEAPON_CLASS_NAMES]).toEqual(byIndex);
   });
 });
+
+// GH-73 B1: three of the four gaps the S1 sim-guard read found (sim-and-orders.md, "Known gaps"; the breach scan's, which reads
+// `blocked` and so never sees a wheeled barrier, is B6's). Each test is red under the one-line mutation named in the commit.
+describe('GH-73 B1: resist is read where fire is chosen (gap 2 in the S1 notes)', () => {
+  /** A gunner with a rifle in slot 0 and an RPG in slot 1. */
+  const MIXED: UnitTypeJson = {
+    ...RPG,
+    id: 'b_mixed',
+    weapons: [
+      { id: 'rifle', type: 'small_arms', range_tiles: 5, effective_range_tiles: 4, accuracy: 0.5, penetration: 5, damage: 30, suppression: 5, rof_per_min: 60, can_target: ['ground', 'structure'] },
+      ...(RPG.weapons ?? []),
+    ],
+  };
+
+  /** Every round fired at a structure in 60 s by a unit attack-moving into the line of `spec`, as `weaponId` -> count. */
+  function rounds(spec: StructureTypeJson, unit: UnitTypeJson): Record<string, number> {
+    const { sim } = sealedWith(spec);
+    const t = sim.addUnitType(unit);
+    const u = sim.spawn(t, 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(8.5) });
+    const out: Record<string, number> = {};
+    for (let i = 0; i < 60 * TICKS_PER_SECOND; i++) {
+      for (const e of sim.tick()) if (e.kind === 'fire' && e.shooter === u && e.target === -1) out[e.weaponId] = (out[e.weaponId] ?? 0) + 1;
+    }
+    return out;
+  }
+
+  it('a rifle the panel shrugs off (small_arms 0) never fires at it; the RPG beside it does', () => {
+    const r = rounds(FENCE_R({ small_arms: 0 }), MIXED);
+    expect(r.rifle ?? 0).toBe(0);
+    expect(r.rpg7 ?? 0).toBeGreaterThan(0);
+  });
+
+  it('control: with no resist the rifle fires at the panel too (small arms do 0.01 of their damage to a structure)', () => {
+    expect(rounds(FENCE_R(), MIXED).rifle ?? 0).toBeGreaterThan(0);
+  });
+
+  it('a unit none of whose weapons hurt the line cuts nothing and fires no round at it', () => {
+    expect(rounds(FENCE_R({ rpg: 0 }), RPG)).toEqual({});
+  });
+
+  it('it cuts a panel it CAN hurt: a line of rpg-proof panels with one plain panel, off its axis, is cut at the plain one', () => {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const proof = sim.addStructureType(FENCE_R({ rpg: 0 }));
+    const plain = sim.addStructureType({ ...FENCE_R(), id: 'fence_plain' });
+    const walls: number[] = [];
+    for (let y = 0; y < H; y++) walls.push(sim.addStructure(y === 10 ? plain : proof, [y * W + 16]));
+    const t = sim.addUnitType(RPG);
+    const u = sim.spawn(t, 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(8.5) });
+    let hitPlain = false;
+    for (let i = 0; i < 60 * TICKS_PER_SECOND && !hitPlain; i++) {
+      for (const e of sim.tick()) if (e.kind === 'structureHit' && e.structure === walls[10]) hitPlain = true;
+    }
+    expect(hitPlain).toBe(true);
+  });
+});
+
+describe('GH-73 B1: resist is read where a structure is chosen as a target (gap 2, the target filter)', () => {
+  /** Rounds an idle side-1 RPG gunner fires in 30 s at a side-0 fence tile of `spec` 3 tiles off: an owned enemy work is a
+   *  target in its own right once seen (#277). */
+  function roundsAtOwned(spec: StructureTypeJson): number {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 8 });
+    const type = sim.addStructureType(spec);
+    sim.addStructure(type, [8 * W + 16], { owner: 0 });
+    const u = sim.spawn(sim.addUnitType(RPG), 1, fx.from(13.5), fx.from(8.5));
+    let n = 0;
+    for (let i = 0; i < 30 * TICKS_PER_SECOND; i++) for (const e of sim.tick()) if (e.kind === 'fire' && e.shooter === u && e.target === -1) n++;
+    return n;
+  }
+
+  it('control: a plain owned fence is shot at', () => {
+    expect(roundsAtOwned(FENCE_R())).toBeGreaterThan(0);
+  });
+
+  it('an owned fence the RPG cannot hurt (rpg 0) is never chosen', () => {
+    expect(roundsAtOwned(FENCE_R({ rpg: 0 }))).toBe(0);
+  });
+});
+
+describe('GH-73 B1: a snapshot split mid-mission by a staked wheeled barrier restores onto a fresh target (gap 3)', () => {
+  const ENGINEER: UnitTypeJson = { ...FOOT, id: 'b_engineer', role: 'engineer', abilities: ['construct'] };
+  const JERSEY_RUN: StructureTypeJson = { ...JERSEY, id: 'jersey_run', owner: 0, buildable: { cost: { logistics: 20 }, build_time_s: 2, footprint: [1, 1], run: true } };
+
+  function fresh(): { sim: Sim; type: number; eng: number } {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const type = sim.addStructureType(JERSEY_RUN);
+    const eng = sim.addUnitType(ENGINEER);
+    return { sim, type, eng };
+  }
+
+  it('the source split when the first tile staked; the target, set up without one, splits on restore and plays on alike', () => {
+    const a = fresh();
+    const b = a.sim.spawn(a.eng, 0, fx.from(4.5), fx.from(5.5));
+    a.sim.queueCommand({ kind: 'construct', ids: [b], structType: a.type, x: 6, y: 5, dir: 0, len: 2 });
+    run(a.sim, 30);
+    expect((internals(a.sim) as { hasBoulders: boolean }).hasBoulders).toBe(true);
+    const target = fresh();
+    target.sim.spawn(target.eng, 0, fx.from(4.5), fx.from(5.5));
+    expect((internals(target.sim) as { hasBoulders: boolean }).hasBoulders).toBe(false);
+    restoreSim(target.sim, encodeSim(a.sim));
+    expect(target.sim.hash()).toBe(a.sim.hash());
+    expect((internals(target.sim) as { hasBoulders: boolean }).hasBoulders).toBe(true);
+    expect(internals(target.sim).blockedVehicleMask).not.toBe(internals(target.sim).blocked);
+    run(a.sim, 100);
+    run(target.sim, 100);
+    expect(target.sim.hash()).toBe(a.sim.hash());
+  });
+});
+
+describe('GH-73 B1: exitTile never sets a unit down on a wheeled barrier tile (gap 4)', () => {
+  it('a Jersey on the first tile of the scan: the exit is the next tile open to wheels as well', () => {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 8 });
+    const house = sim.addStructureType({ id: 'b_house', hp_per_tile: 200, garrison_slots: 2 });
+    const jersey = sim.addStructureType(JERSEY);
+    const s = sim.addStructure(house, [5 * W + 5]);
+    sim.addStructure(jersey, [4 * W + 4]); // (4, 4): the top-left neighbour, the scan's first tile
+    const self = internals(sim) as unknown as { exitTile(s: number): [number, number] };
+    const [x, y] = self.exitTile.call(sim, s);
+    expect([fx.toNumber(x), fx.toNumber(y)]).toEqual([5.5, 4.5]);
+  });
+});
+
+describe('GH-73 B1: the restore split is refused when the vehicle mask is not the target\'s ground', () => {
+  it('a source split by boulders (and holding a barrier) onto a target set up without the boulders', () => {
+    const { sim: source } = sealedWith(JERSEY);
+    source.setBoulder(3, 3, true);
+    // sealedWith(JERSEY) splits the source at set-up (its barrierLive is 1); a fresh target with no barrier and no boulder is unsplit.
+    const fresh = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    fresh.addStructureType(JERSEY);
+    expect((internals(fresh) as { hasBoulders: boolean }).hasBoulders).toBe(false);
+    expect(() => restoreSim(fresh, encodeSim(source))).toThrow(/boulders differ/);
+  });
+});

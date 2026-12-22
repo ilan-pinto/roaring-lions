@@ -42,6 +42,21 @@ describe('rule 1: buildable requires owner 0', () => {
     expect(buildableOwnerFailures(enemy, 'f')).toHaveLength(1);
     expect(buildableOwnerFailures(neutral, 'f')).toHaveLength(1);
   });
+  it('GH-73 (B1): a per-tile type may be neutral or the player\'s, never the enemy\'s', () => {
+    const b = { cost: { logistics: 1 }, build_time_s: 5 };
+    expect(buildableOwnerFailures({ types: { w: { id: 'w', symbol: 'W', per_tile: true, buildable: b } } }, 'f')).toEqual([]);
+    expect(buildableOwnerFailures({ types: { w: { id: 'w', symbol: 'W', per_tile: true, owner: 0, buildable: b } } }, 'f')).toEqual([]);
+    expect(buildableOwnerFailures({ types: { w: { id: 'w', symbol: 'W', per_tile: true, owner: 1, buildable: b } } }, 'f')).toHaveLength(1);
+  });
+  it('RED FIXTURE run_not_per_tile: a run type must be per_tile with a [1, 1] footprint', () => {
+    const run = (extra: Record<string, unknown>, fp?: number[]) => ({
+      types: { w: { id: 'w', symbol: 'W', owner: 0, ...extra, buildable: { cost: { logistics: 1 }, build_time_s: 5, run: true, ...(fp ? { footprint: fp } : {}) } } },
+    });
+    expect(buildableOwnerFailures(run({ per_tile: true }, [1, 1]), 'f')).toEqual([]);
+    expect(buildableOwnerFailures(run({}, [1, 1]), 'f')).toHaveLength(1);
+    expect(buildableOwnerFailures(run({ per_tile: true }), 'f')).toHaveLength(1);
+    expect(buildableOwnerFailures(run({ per_tile: true }, [2, 1]), 'f')).toHaveLength(1);
+  });
   it('passes owner 0, and a type that is not buildable at any owner', () => {
     expect(buildableOwnerFailures(cat, 'f')).toEqual([]);
     expect(buildableOwnerFailures({ types: { c: { id: 'c', symbol: 'C', owner: 1 } } }, 'f')).toEqual([]);

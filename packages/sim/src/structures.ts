@@ -51,6 +51,8 @@ export interface StructureTypeJson {
     build_time_s: number;
     footprint?: readonly number[];
     unlock?: unknown;
+    /** GH-73 (B1): a run type, laid as a line of 1x1 tiles (see `StructureBuildable.run`). */
+    run?: boolean;
   };
   /** Field works (#277, spec §3): what a COMPLETE structure owned by side 0 or 1 does to its
    *  own side's units. Absent = nothing (every shipped type today). */
@@ -342,6 +344,9 @@ export interface StructureBuildable {
   unlock: unknown;
   fw: number;
   fh: number;
+  /** GH-73 (B1): a run type. `construct` may name a direction and a length of 1..MAX_RUN_TILES, and the site stakes
+   *  and builds one tile at a time. Only a `per_tile` type with a [1, 1] footprint may be one. */
+  run: boolean;
 }
 
 /** Parse a `buildable` block. `ticksPerSecond` is passed in by the Sim (its
@@ -357,6 +362,9 @@ function buildableFromJson(json: StructureTypeJson, ticksPerSecond: number): Str
   const fw = fp[0] ?? 2;
   const fh = fp[1] ?? 2;
   if (fp.length !== 2 || fw < 1 || fh < 1) throw new Error(`structure type ${json.id}: footprint must be [w, h], each >= 1`);
+  const run = b.run === true;
+  if (run && json.per_tile !== true) throw new Error(`structure type ${json.id}: a run type must be per_tile`);
+  if (run && (fw !== 1 || fh !== 1)) throw new Error(`structure type ${json.id}: a run type's footprint must be [1, 1]`);
   return {
     costLogistics: b.cost.logistics,
     costIntel: b.cost.intel ?? 0,
@@ -366,6 +374,7 @@ function buildableFromJson(json: StructureTypeJson, ticksPerSecond: number): Str
     buildStep: (ONE - (ONE % ticks)) / ticks,
     fw,
     fh,
+    run,
   };
 }
 
