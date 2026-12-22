@@ -311,20 +311,20 @@ export const SEP_VALVE_TICKS = 40;
 export const SEP_INSIDE_MIN = 6554;
 /** The longest a stop is refused (120 ticks, 6 s): after it the vehicle stops where it is, as it did before the
  *  rule. Measured on the unchanged sim: a refused halt lasts 69 ticks at the 90th percentile and 124 at the 99th. */
-export const SEP_PASS_TICKS = 120;
+export const SEP_THRU_TICKS = 120;
 /** The furthest a vehicle is taken from where its stop was refused, in a straight line (4 tiles; squared, in the
  *  units `distSqFx` returns: 4 x 4 x 65536). Whichever of the two limits comes first ends the refusal: a fast
  *  vehicle must not drive on through the enemy for the sake of a parking rule. */
-export const SEP_PASS_TILES_SQ = 1048576;
-/** `sepPass` values. 0: nothing owed. 1..SEP_PASS_TICKS: PASSING, the count of ticks since a halt to fire was
- *  refused. SEP_PASS_CLEAR+1..SEP_PASS_CLEAR+SEP_PASS_TICKS: CLEARING, the count since the end of a leg was refused.
- *  SEP_PASS_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,
- *  not a pinned crawl, that leaves it clear of every standing hull. SEP_PASS_HOLD: stepFocus stopped the vehicle
+export const SEP_THRU_TILES_SQ = 1048576;
+/** `sepThru` values. 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
+ *  refused. SEP_THRU_CLEAR+1..SEP_THRU_CLEAR+SEP_THRU_TICKS: CLEARING, the count since the end of a leg was refused.
+ *  SEP_THRU_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,
+ *  not a pinned crawl, that leaves it clear of every standing hull. SEP_THRU_HOLD: stepFocus stopped the vehicle
  *  this tick to hold an attack order, and stepMovement has yet to say whether it may (never outlives the tick).
  *  Nothing writes 121..126, 128 or 249..254. */
-export const SEP_PASS_HOLD = 127;
-export const SEP_PASS_CLEAR = 128;
-export const SEP_PASS_HELD = 255;
+export const SEP_THRU_HOLD = 127;
+export const SEP_THRU_CLEAR = 128;
+export const SEP_THRU_HELD = 255;
 /** cos 45 = sin 45 in Q16.16 (0.70711 x 65536 = 46340.95, rounded): the steering turn. */
 export const SEP_COS_45 = 46341;
 /** Halvings of a follow step: a hull behind a same-way mover closes up to within 1/32 of its step of contact. */

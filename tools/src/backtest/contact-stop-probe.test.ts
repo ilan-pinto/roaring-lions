@@ -2,9 +2,9 @@
 // how often the fault happens in play; the probe prints that.
 import { describe, expect, it } from 'vitest';
 import { FM_DUTY_WAIT, ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
-import { SEP_PASS_CLEAR, SEP_PASS_HELD, SEP_PASS_TICKS, SEP_VALVE_TICKS } from '../../../packages/sim/src/tuning';
+import { SEP_THRU_CLEAR, SEP_THRU_HELD, SEP_THRU_TICKS, SEP_VALVE_TICKS } from '../../../packages/sim/src/tuning';
 import { formations } from '@lions/data';
-import { ContactTracker, DEEP_TILES, PASS_HELD, VALVE_OPEN, causeReport, haltedToFire, isolatedCase, refusalReport, refusalState, report, type GameRecord, type Onset, type Refusal, type Stop, isolatedLine } from './contact-stop-probe';
+import { ContactTracker, DEEP_TILES, THRU_HELD, VALVE_OPEN, causeReport, haltedToFire, isolatedCase, refusalReport, refusalState, report, type GameRecord, type Onset, type Refusal, type Stop, isolatedLine } from './contact-stop-probe';
 
 const hull = (id: string, speed: number): UnitTypeJson => ({
   id,
@@ -20,8 +20,8 @@ const hull = (id: string, speed: number): UnitTypeJson => ({
  *  makes the rule give up on that tick, so the hull rests where its leg ended, one tick late, and the probe is read
  *  on the overlap it exists to measure. */
 const acceptStop = (sim: Sim, id: number): void => {
-  const p = sim.state.sepPass[id];
-  if (p > 128 && p < 255) sim.state.sepPass[id] = 248;
+  const p = sim.state.sepThru[id];
+  if (p > 128 && p < 255) sim.state.sepThru[id] = 248;
 };
 
 function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number; staged?: boolean } = {}) {
@@ -458,17 +458,17 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
 
 describe('a hull whose halt the pass-through rule refused is under way (GH-2990)', () => {
   it("pins the probe's accepted-stop floor to the sim's, and the sim's ranges to the literals the probe assumes", () => {
-    expect(PASS_HELD).toBe(SEP_PASS_HELD);
-    expect([SEP_PASS_TICKS, SEP_PASS_CLEAR, SEP_PASS_HELD]).toEqual([120, 128, 255]);
+    expect(THRU_HELD).toBe(SEP_THRU_HELD);
+    expect([SEP_THRU_TICKS, SEP_THRU_CLEAR, SEP_THRU_HELD]).toEqual([120, 128, 255]);
   });
 
   it('reads halted to fire only with nothing owed or an accepted stop, and never without a held target', () => {
     // Units 0..5 hold a target under an attack-move; 6 holds none; 7 is not attack-moving.
     const attackMove = Uint8Array.from([1, 1, 1, 1, 1, 1, 1, 0]);
     const engaging = Uint8Array.from([1, 1, 1, 1, 1, 1, 0, 1]);
-    const sepPass = Uint8Array.from([0, 1, 120, 129, 248, 255, 0, 0]);
+    const sepThru = Uint8Array.from([0, 1, 120, 129, 248, 255, 0, 0]);
     const read = (c: Parameters<typeof haltedToFire>[0]): boolean[] => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => haltedToFire(c, i));
-    expect(read({ attackMove, engaging, sepPass })).toEqual([true, false, false, false, false, true, false, false]);
+    expect(read({ attackMove, engaging, sepThru })).toEqual([true, false, false, false, false, true, false, false]);
     // A sim without the rule has no column: every held target is a halt, as before.
     expect(read({ attackMove, engaging })).toEqual([true, true, true, true, true, true, false, false]);
   });

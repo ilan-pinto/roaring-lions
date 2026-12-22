@@ -193,11 +193,11 @@ export interface Refusal {
 }
 
 /** The pass-through rule's ranges, as tuning.ts has them (pinned in the spec). */
-export const PASS_TICKS = 120;
-export const PASS_CLEAR = 128;
+export const THRU_TICKS = 120;
+export const THRU_CLEAR = 128;
 /** 0 nothing, 1 a refused halt, 2 a refused end of a leg. */
 export function refusalState(p: number): 0 | 1 | 2 {
-  return p >= 1 && p <= PASS_TICKS ? 1 : p > PASS_CLEAR && p < PASS_HELD ? 2 : 0;
+  return p >= 1 && p <= THRU_TICKS ? 1 : p > THRU_CLEAR && p < THRU_HELD ? 2 : 0;
 }
 
 /** The private columns the tracker reads. */
@@ -211,16 +211,16 @@ interface Columns {
   fmGroup: Int16Array;
   fmLive: boolean;
   /** GH-2990's pass-through rule; absent on a sim that does not have it. */
-  sepPass?: Uint8Array;
+  sepThru?: Uint8Array;
 }
 
-/** `sepPass` values under which a hull's stop has been refused and it drives on (1..248: tuning.ts' SEP_PASS_*). */
-export const PASS_HELD = 255;
+/** `sepThru` values under which a hull's stop has been refused and it drives on (1..248: tuning.ts' SEP_THRU_*). */
+export const THRU_HELD = 255;
 /** An attack-mover that holds a target and has halted on it: not one whose halt the pass-through rule refused. */
-export function haltedToFire(c: { attackMove: Uint8Array; engaging: Uint8Array; sepPass?: Uint8Array }, i: number): boolean {
+export function haltedToFire(c: { attackMove: Uint8Array; engaging: Uint8Array; sepThru?: Uint8Array }, i: number): boolean {
   if (c.attackMove[i] !== 1 || c.engaging[i] !== 1) return false;
-  const p = c.sepPass === undefined ? 0 : c.sepPass[i];
-  return p === 0 || p >= PASS_HELD;
+  const p = c.sepThru === undefined ? 0 : c.sepThru[i];
+  return p === 0 || p >= THRU_HELD;
 }
 
 /** What the pair tracker remembers of a vehicle from the tick before. */
@@ -362,7 +362,7 @@ export class ContactTracker {
     for (let i = 0; i < this.sim.entityCount; i++) {
       if (s.alive[i] !== 1 || !this.isHull(i)) continue;
       const moving = s.moving[i] === 1;
-      if (c.sepPass !== undefined) this.refusal(i, refusalState(c.sepPass[i]), c);
+      if (c.sepThru !== undefined) this.refusal(i, refusalState(c.sepThru[i]), c);
       if (moving && this.wasMoving[i] === 0) this.spells++;
       if (!moving && this.wasMoving[i] === 1) this.rested(i, c);
       if (moving && this.wasMoving[i] === 1 && s.posX[i] === this.lastX[i] && s.posY[i] === this.lastY[i]) this.still[i]++;
@@ -671,12 +671,12 @@ export class ContactTracker {
   record(name: string, group: string, offPlan = false): GameRecord {
     const c = this.sim as unknown as Columns;
     const refusals = [...this.refusals];
-    if (c.sepPass !== undefined) {
+    if (c.sepThru !== undefined) {
       const live = this.refusals.length;
       for (let i = 0; i < this.sim.entityCount; i++) if (this.refState[i] !== 0) this.closeRefusal(i, false, true, c);
       refusals.push(...this.refusals.splice(live));
     }
-    return { name, group, offPlan, spells: this.spells, stops: this.stops, stalls: this.stalls, rests: this.rests, overlaps: this.overlaps, overlapPairsAtEnd: this.pairsInside(), refusals: c.sepPass === undefined ? undefined : refusals, restsBy: this.restsBy, onsets: this.onsets };
+    return { name, group, offPlan, spells: this.spells, stops: this.stops, stalls: this.stalls, rests: this.rests, overlaps: this.overlaps, overlapPairsAtEnd: this.pairsInside(), refusals: c.sepThru === undefined ? undefined : refusals, restsBy: this.restsBy, onsets: this.onsets };
   }
 }
 

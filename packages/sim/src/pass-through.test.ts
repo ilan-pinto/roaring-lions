@@ -9,7 +9,7 @@ import { fx, ONE, type Fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
 import { capsuleOverlap, hullCapsule } from './separation';
 import { encodeSim, restoreSim } from './snapshot';
-import { SEP_PASS_CLEAR, SEP_PASS_HELD, SEP_PASS_HOLD, SEP_PASS_TICKS, SEP_PASS_TILES_SQ } from './tuning';
+import { SEP_THRU_CLEAR, SEP_THRU_HELD, SEP_THRU_HOLD, SEP_THRU_TICKS, SEP_THRU_TILES_SQ } from './tuning';
 
 const TENTH = 6554;
 const EAST = 0;
@@ -98,9 +98,9 @@ interface Inner {
   buildSite: Int8Array;
   fmGroup: Int16Array;
   fmLive: boolean;
-  sepPassLive: boolean;
-  sepPassX: Int32Array;
-  sepPassY: Int32Array;
+  sepThruLive: boolean;
+  sepThruX: Int32Array;
+  sepThruY: Int32Array;
   pinned: Uint8Array;
   mobilityKilled: Uint8Array;
   displaced: Uint8Array;
@@ -137,14 +137,14 @@ function boxedIn(): { sim: Sim; parked: number; mover: number; target: number } 
   sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
   return { sim, parked, mover, target: tgt };
 }
-const passOf = (sim: Sim, id: number): number => sim.state.sepPass[id];
-const isPassing = (p: number): boolean => p >= 1 && p <= SEP_PASS_TICKS;
-const isClearing = (p: number): boolean => p > SEP_PASS_CLEAR && p < SEP_PASS_HELD;
+const passOf = (sim: Sim, id: number): number => sim.state.sepThru[id];
+const isPassing = (p: number): boolean => p >= 1 && p <= SEP_THRU_TICKS;
+const isClearing = (p: number): boolean => p > SEP_THRU_CLEAR && p < SEP_THRU_HELD;
 
 describe('the three ranges of the column (GH-2990)', () => {
   it('are the literals the design names: 120 ticks of passing, clearing from 129, accepted at 255; and 4 tiles', () => {
-    expect([SEP_PASS_TICKS, SEP_PASS_CLEAR, SEP_PASS_HELD]).toEqual([120, 128, 255]);
-    expect(SEP_PASS_TILES_SQ).toBe(4 * 4 * 65536);
+    expect([SEP_THRU_TICKS, SEP_THRU_CLEAR, SEP_THRU_HELD]).toEqual([120, 128, 255]);
+    expect(SEP_THRU_TILES_SQ).toBe(4 * 4 * 65536);
   });
 });
 
@@ -283,7 +283,7 @@ describe('every refusal ends (GH-2990)', () => {
       if (isPassing(passOf(sim, mover))) refusedTicks++;
       if (acceptedAt < 0 && refusedTicks > 0 && passOf(sim, mover) === 255) acceptedAt = t;
     }
-    expect(refusedTicks).toBe(SEP_PASS_TICKS);
+    expect(refusedTicks).toBe(SEP_THRU_TICKS);
     expect(acceptedAt).toBeGreaterThan(0);
     expect(haltedToFire(sim, mover), `mover at ${at(sim, mover)}`).toBe(true);
     expect(overlap(sim, parked, mover)).toBeGreaterThan(TENTH);
@@ -325,7 +325,7 @@ describe('every refusal ends (GH-2990)', () => {
       }
     }
     expect(sim.state.moving[mover], `mover at ${at(sim, mover)}`).toBe(0);
-    expect(clearingTicks).toBe(SEP_PASS_TICKS);
+    expect(clearingTicks).toBe(SEP_THRU_TICKS);
     expect(overlap(sim, beside, mover)).toBeGreaterThan(TENTH);
     expect(overlap(sim, goalHolder, mover)).toBeLessThanOrEqual(TENTH);
     expect(passOf(sim, mover)).toBe(0);
@@ -374,7 +374,7 @@ describe('the column is saved and hashed (GH-2990)', () => {
       }
       live.run(3);
       expect(want(passOf(live.sim, live.id)), `${name}: cut mid-count`).toBe(true);
-      expect(inner(live.sim).sepPassLive, `${name}: the refusal latched the fold`).toBe(true);
+      expect(inner(live.sim).sepThruLive, `${name}: the refusal latched the fold`).toBe(true);
       const restored = make();
       restoreSim(restored.sim, encodeSim(live.sim));
       expect(passOf(restored.sim, restored.id), name).toBe(passOf(live.sim, live.id));
@@ -394,14 +394,14 @@ describe('the column is saved and hashed (GH-2990)', () => {
     for (let t = 0; t < 10; t++) sim.tick();
     // No stop has been refused in this world: a value in the column does not move the hash.
     const before = sim.hash();
-    sim.state.sepPass[a] = 255;
+    sim.state.sepThru[a] = 255;
     expect(sim.hash()).toBe(before);
-    const z = sim as unknown as { sepPassLive: boolean; sepPassX: Int32Array; sepPassY: Int32Array };
-    z.sepPassLive = true;
+    const z = sim as unknown as { sepThruLive: boolean; sepThruX: Int32Array; sepThruY: Int32Array };
+    z.sepThruLive = true;
     const folded = sim.hash();
     expect(folded).not.toBe(before);
     // And each of the three columns is in it.
-    for (const col of [sim.state.sepPass, z.sepPassX, z.sepPassY]) {
+    for (const col of [sim.state.sepThru, z.sepThruX, z.sepThruY]) {
       col[a] ^= 1;
       expect(sim.hash()).not.toBe(folded);
       col[a] ^= 1;
@@ -477,9 +477,9 @@ describe('who the rule reads, and what it leaves alone (GH-2990)', () => {
     };
     off('a queued leg', () => (z.wpCount[mover] = 1), () => (z.wpCount[mover] = 0));
     // An accepted halt does not excuse the end of a leg: that halt is over.
-    sim.state.sepPass[mover] = 255;
+    sim.state.sepThru[mover] = 255;
     expect(z.sepEndRefused(mover), 'with an accepted halt').toBe(true);
-    sim.state.sepPass[mover] = 0;
+    sim.state.sepThru[mover] = 0;
     off('pinned', () => (sim.state.pinned[mover] = 1), () => (sim.state.pinned[mover] = 0));
     off('a formation member', () => ((z.fmLive = true), (z.fmGroup[mover] = 0)), () => ((z.fmLive = false), (z.fmGroup[mover] = -1)));
     for (const col of ['focusTarget', 'demolishOrder', 'garrisonGoal', 'boardGoal', 'chargeOrder', 'defuseOrder', 'buildSite'] as const) {
@@ -504,7 +504,7 @@ describe('who the rule reads, and what it leaves alone (GH-2990)', () => {
     }
     expect(z.sepAtContact(i, j, false), 'j under way to the goal').toBe(true);
     for (const [value, want, name] of [[5, true, 'passing'], [255, true, 'an accepted stop'], [129, false, 'clearing'], [248, false, 'clearing, last tick']] as const) {
-      sim.state.sepPass[j] = value;
+      sim.state.sepThru[j] = value;
       expect(z.sepAtContact(i, j, false), name).toBe(want);
     }
   });
@@ -517,7 +517,7 @@ describe('an accepted stop (GH-2990)', () => {
     const mover = sim.spawn(tank, 0, fx.from(20.5), fx.from(21.1), EAST);
     sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(30.5), y: fx.from(21.1), exact: true });
     sim.tick();
-    sim.state.sepPass[mover] = 255;
+    sim.state.sepThru[mover] = 255;
     let insideTicks = 0;
     let firstClear = -1;
     for (let t = 0; t < 60 && firstClear < 0; t++) {
@@ -559,7 +559,7 @@ describe('an accepted stop (GH-2990)', () => {
     const { sim, tank } = world();
     const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
     const mover = sim.spawn(tank, 0, fx.from(20.5), fx.from(21.1), EAST);
-    sim.state.sepPass[mover] = 255;
+    sim.state.sepThru[mover] = 255;
     sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(20.8), y: fx.from(21.1), exact: true });
     for (let t = 0; t < 100; t++) sim.tick();
     expect(sim.state.moving[mover]).toBe(0);
@@ -586,7 +586,7 @@ describe('the count cannot be restarted, and a refusal gives way (GH-2990)', () 
         expect(p, `tick ${t}`).toBe(255);
       }
     }
-    expect(passingTicks).toBe(SEP_PASS_TICKS);
+    expect(passingTicks).toBe(SEP_THRU_TICKS);
     expect(after).toBeGreaterThan(300);
   });
 
@@ -733,7 +733,7 @@ describe('the distance limit: 4 tiles from where the halt was refused, whichever
         }
       }
       expect(from, 'a halt was refused').toBeGreaterThan(0);
-      expect(passingTicks).toBeLessThan(SEP_PASS_TICKS);
+      expect(passingTicks).toBeLessThan(SEP_THRU_TICKS);
       // One step of 0.15 tile is taken on the tick the limit is found passed.
       expect(furthest).toBeGreaterThan(3.8);
       expect(furthest).toBeLessThan(4.2);
@@ -831,7 +831,7 @@ describe('a refused halt with no target left (GH-2990)', () => {
         expect(p, `tick ${t}`).toBe(255);
       }
     }
-    expect(passingTicks).toBe(SEP_PASS_TICKS);
+    expect(passingTicks).toBe(SEP_THRU_TICKS);
   });
 });
 
@@ -879,12 +879,12 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
       for (let t = 0; t < 400; t++) {
         sim.tick();
         const p = passOf(sim, mover);
-        expect(p, `tick ${t}: a proposed hold never outlives its tick`).not.toBe(SEP_PASS_HOLD);
+        expect(p, `tick ${t}: a proposed hold never outlives its tick`).not.toBe(SEP_THRU_HOLD);
         if (isClearing(p)) {
           clearing++;
           expect(rested, `tick ${t}: clearing again after it came to rest`).toBe(-1);
           expect(sim.state.moving[mover]).toBe(1);
-          expect(inner(sim).sepPassLive, 'the refusal joins the hash').toBe(true);
+          expect(inner(sim).sepThruLive, 'the refusal joins the hash').toBe(true);
         } else if (clearing > 0 && rested < 0) {
           rested = t;
         }
@@ -896,7 +896,7 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
         if (clearing === 0 && reachOf(sim, mover, prey) <= 6) expect(sim.state.moving[mover], `tick ${t}`).toBe(1);
       }
       expect(clearing, 'ticks clearing').toBeGreaterThan(0);
-      expect(clearing).toBeLessThan(SEP_PASS_TICKS);
+      expect(clearing).toBeLessThan(SEP_THRU_TICKS);
       expect(rested).toBeGreaterThan(0);
       expect(overlap(sim, parked, mover), `mover at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
       expect(inner(sim).focusTarget[mover], 'the order stands').toBe(prey);
@@ -955,7 +955,7 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
         // The prey steps out of reach, still in plain sight, on the first clearing tick.
         if (clearing === 0) sim.teleport(prey, fx.from(36.5), fx.from(20.5));
         clearing++;
-        expect(p, `tick ${t}: the count only rises`).toBe(last === 0 ? SEP_PASS_CLEAR + 1 : last + 1);
+        expect(p, `tick ${t}: the count only rises`).toBe(last === 0 ? SEP_THRU_CLEAR + 1 : last + 1);
         last = p;
         expect([z.goalX[mover], z.goalY[mover]], `tick ${t}`).toEqual([sim.state.posX[mover], sim.state.posY[mover]]);
       } else if (clearing > 0) {
@@ -978,8 +978,8 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
       sim.tick();
       expect(z.focusTarget[mover]).toBeGreaterThanOrEqual(0);
       if (dx !== 0) {
-        z.sepPassX[mover] = fx.from(24.5);
-        z.sepPassY[mover] = fx.from(20.5 + dx);
+        z.sepThruX[mover] = fx.from(24.5);
+        z.sepThruY[mover] = fx.from(20.5 + dx);
       }
       let clearing = 0;
       for (let t = 0; t < 200; t++) {
@@ -991,8 +991,8 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
       expect(overlap(sim, parked, mover) > TENTH, `last refused ${dx} tiles off: at ${at(sim, mover)}`).toBe(!refused);
       // A refused hold writes where it was proposed: the first step inside 6 tiles of the prey, on the mover's row.
       if (refused) {
-        expect(fx.toNumber(z.sepPassX[mover]), 'the place is written').toBeCloseTo(24.5, 2);
-        expect(z.sepPassY[mover]).toBe(fx.from(20.5));
+        expect(fx.toNumber(z.sepThruX[mover]), 'the place is written').toBeCloseTo(24.5, 2);
+        expect(z.sepThruY[mover]).toBe(fx.from(20.5));
       }
     }
   });
@@ -1003,13 +1003,13 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     const other = sim.spawn(sim.unitTypes.findIndex((u) => u.id === 'pt_prey'), 1, fx.from(30.5), fx.from(22.5), WEST);
     for (let k = 0; k < 200 && !sim.canFocus(mover, other); k++) sim.tick();
     const mark = (): void => {
-      z.sepPassX[mover] = fx.from(10.5);
-      z.sepPassY[mover] = fx.from(11.5);
+      z.sepThruX[mover] = fx.from(10.5);
+      z.sepThruY[mover] = fx.from(11.5);
     };
     const placeAfter = (target: number): number[] => {
       sim.queueCommand({ kind: 'attack', ids: [mover], target });
       sim.tick();
-      return [z.sepPassX[mover], z.sepPassY[mover]];
+      return [z.sepThruX[mover], z.sepThruY[mover]];
     };
     mark();
     expect(placeAfter(prey), 'a first order: another target than none').toEqual([0, 0]);
@@ -1026,7 +1026,7 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
       const z = inner(sim);
       sim.tick();
       // Staged: at rest inside the parked hull, with a hold proposed this tick.
-      sim.state.sepPass[mover] = SEP_PASS_HOLD;
+      sim.state.sepThru[mover] = SEP_THRU_HOLD;
       if (how === 'dead') sim.debugKill(mover);
       if (how === 'tracks gone') z.mobilityKilled[mover] = 1;
       if (how === 'gone to ground') z.pinned[mover] = 1;
@@ -1048,7 +1048,7 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     let cut = false;
     for (let t = 0; t < 120 && !cut; t++) {
       live.sim.tick();
-      cut = passOf(live.sim, live.mover) > SEP_PASS_CLEAR + 5;
+      cut = passOf(live.sim, live.mover) > SEP_THRU_CLEAR + 5;
     }
     expect(cut, 'it is clearing').toBe(true);
     const restored = attackFromInside(GUNNER, { order: false });
