@@ -43,7 +43,7 @@ export const MISSION_SEED = 20260727;
 
 /** The inputs of a plain run: a campaign that has played nothing, no kit, no pick. */
 export function plainInputs(): MissionReplayInputs & { ledger: LedgerData } {
-  return { ledger: {}, boughtUnits: new Set(), ownedTiers: {}, ownedPicks: {}, deploy: null, amendments: [] };
+  return { ledger: {}, boughtUnits: new Set(), ownedTiers: {}, ownedPicks: {}, deploy: null, amendments: [], officer: null };
 }
 
 export interface MissionWorld {

@@ -129,6 +129,9 @@
 // new pins, every `tuning.ts` export and `data/devices.json`; neither side's number holds alone. The officer rows follow the device rows, so the
 // snapshot witness's tick-500 read moved and the two old-mission saves were re-made. No pin moved: `OFFICER_WORLD_PIN` and `DEVICE_WORLD_PIN` read
 // as on their own branches, so neither block reaches the other's world. Same promotion, so the epoch stays 10.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2873372013 } as const;
+// Epoch 10, fingerprint 2737678948: the officer runtime world (GH-298, officers S7) ADDED `OFFICER_RUNTIME_DIGEST_PIN` and moved none, and no sim snapshot
+// row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `TURRET_WORLD_PIN` at epoch 8, the epoch stays 10
+// and only the fingerprint follows the pin list (2873372013 -> 2737678948; 2104126534 on its own branch, before S4, S5 and the devices). The runtime's new row, `officerIds`, belongs to a runtime with an officer in its slot, which no saved mission has.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2737678948 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

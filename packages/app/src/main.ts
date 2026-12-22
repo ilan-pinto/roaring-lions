@@ -3631,6 +3631,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   if (chatFilterLoad !== null) await rk().untilLoadedOrAborted(chatFilterLoad, req.signal);
   if (req.signal.aborted) abandon('left while the chat filter loaded');
   if (resolvedMission) {
+    // GH-298 (officers S7): the officer this run was sent in with. The deploy screen offers none yet (officers S10), so today only
+    // a save or a replay can carry one, and the runtime it is restored onto must be built with him.
+    const officer = replay !== undefined ? replay.inputs.officer : (resumed?.inputs.officer ?? null);
     try {
       // One ledger for the runtime and the loadout (GH-254), so the roster
       // draw telemetry reports can never read a different pool than the one
@@ -3651,6 +3654,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         ledger: sentLedger,
         loaned: loanedForce,
         loanedReinforce,
+        officer,
         unitInfo: (id) => {
           const u = (units as Record<string, (typeof units)[keyof typeof units] | undefined>)[id];
           if (!u || u.faction !== 'kdf') return null;
@@ -3670,7 +3674,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // it is assigned only inside the deploy screen's callback.
       const picks = deploySelection as DeploySelection | null;
       // GH-1395 slice 2 (D10): the amendment ids are a start input, so Save and quit carries them and a resume rebuilds the amended mission.
-      startInputs = sk?.startInputsJson({ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null ? null : picks.chosen, amendments: runAmendments }) ?? null;
+      startInputs = sk?.startInputsJson({ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null ? null : picks.chosen, amendments: runAmendments, officer }) ?? null;
       // GH-2104: the same descriptor, plus the sim's seed and this build, is the header of the replay of this mission.
       if (sk !== null && startInputs !== null && typeof startInputs === 'object' && !Array.isArray(startInputs) && resumed === null && !replaying && !isTutorialMission) {
         missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim });
