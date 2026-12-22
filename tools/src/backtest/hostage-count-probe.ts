@@ -2,8 +2,10 @@
 //
 // It runs `pnpm playtest` unchanged (a dynamic import of `playtest.ts`, so every plan, ledger and seed is the shipped one) with a tap on the
 // mission events, and at exit prints, for every winning run of a mission that declares a `hostages` evacuation: the people placed,
-// the `evacuated` events, the number written, and the verdict. The number written should equal the people who arrived (the lead's
-// ruling, 22 Dec 2026: "Count everyone"); it used to equal the objective's `count`, the target.
+// the `evacuated` events (EVERY civilian counted out, residents included, and not an uncollected late arrival), and the number
+// written. The number written is the people of the hostages evacuations who came in (the lead's ruling, 22 Dec 2026: "Count
+// everyone"); it used to be the objective's `count`, the target. So `written` can sit below `arrived` (Beit Sahwan IV counts out
+// its residents too) and above it (a late arrival stands in the zone, uncollected, and still came in).
 //
 //   cd tools && pnpm exec tsx src/backtest/hostage-count-probe.ts      (about as long as `pnpm playtest`; it prints the playtest's own lines too)
 //
