@@ -198,16 +198,29 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   // GH-1360 S5b, re-read on origin/dev of 15 Dec 2026 (the first reading, on the 30 Nov base, recorded five other monotone cells; they pass now and their entries are gone). Measured at the CI ladder's 8 seeds.
   // `mina_sahil_1_buildup` loses one pinned Standard seed (`sweep-rate-bound.ts`), so Easier 8/8 >= Standard 29/30 >= Harder 8/8 fails across the two sample sizes. `bir_tarsha_3_clearance` and
   // `beit_sahwan_4_subterranean` each lose one Easier seed (1 and 5) while Standard wins 30/30: Easier 7/8 < Standard. None of the four is covered by the lead's "Accept it" of 30 Nov, which was given on the earlier reading.
+  // GH-73 (B3): `bir_tarsha_3_clearance`'s two entries are gone. The sandbag wall's small-arms resist (0, the GH-66 table) keeps its
+  // eight authored g tiles standing, and Easier now wins 8/8 (seed 1 included), so both cells pass and the exemption read stale.
   ...(
     [
       ['mina_sahil_1_buildup', 'easier', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
       ['mina_sahil_1_buildup', 'easier+relief', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
-      ['bir_tarsha_3_clearance', 'easier', 'all-seeds', '7/8, missed 1 (defeat)'],
-      ['bir_tarsha_3_clearance', 'easier', 'monotone', 'Easier 7/8, Standard 30/30, Harder 8/8'],
       ['beit_sahwan_4_subterranean', 'easier', 'all-seeds', '7/8, missed 5 (defeat)'],
       ['beit_sahwan_4_subterranean', 'easier', 'monotone', 'Easier 7/8, Standard 30/30, Harder 8/8'],
     ] as const
   ).map(([plan, variant, check, measured]): PostureExemption => ({ plan, variant, check, seeds: 8, measured, issue: S5B_ISSUE, ruling: S5B_RULING })),
+  // GH-73 (B3): Jurf Nadi II's barrier-line plan loses its named Standard seed 19 (`BARRIER_LINE_LOSS_EXEMPT`), so Easier 8/8 >= Standard 29/30 fails
+  // across the two sample sizes, as Mina Sahil I's does above. Measured on the B3 branch at the CI ladder's 8 seeds.
+  ...(['easier', 'easier+relief'] as const).map(
+    (variant): PostureExemption => ({
+      plan: 'jurf_nadi_2_foothold (barrier line)',
+      variant,
+      check: 'monotone',
+      seeds: 8,
+      measured: 'Easier 8/8, Standard 29/30, Harder 8/8',
+      issue: 'GH-2857',
+      ruling: "the factory manager's ruling of 21 Dec 2026 (the four-tile line, seed 19 named)",
+    })
+  ),
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;

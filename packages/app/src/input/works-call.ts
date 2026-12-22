@@ -18,12 +18,14 @@ import type { Command, MissionRuntime, WorksRefusal } from '@lions/sim';
 /** The slice of `MissionRuntime` a works click reads. The questions are ONE side's: a mission's runtime answers for side 0
  *  by default, and a versus field-works room hands a view bound to the seat's side (`net/room-works.ts`). */
 export interface WorksRuntime {
-  constructReason(typeId: string, tx?: number, ty?: number, builders?: readonly number[]): WorksRefusal | null;
+  /** `side` is the runtime's own default where the view is bound to a seat (`net/room-works.ts` ignores it); `dir` and `len`
+   *  ask for a run (GH-73 B2), absent for a footprint work. */
+  constructReason(typeId: string, tx?: number, ty?: number, builders?: readonly number[], side?: 0 | 1, dir?: number, len?: number): WorksRefusal | null;
   canCancelWorks(site: number): boolean;
 }
 
 /** Everything the battlefield asks of the runtime its field works are raised through, for one side. */
-export type WorksSeat = WorksRuntime & Pick<MissionRuntime, 'worksOffers' | 'worksAt' | 'unstakedWorksAt' | 'unstakedWorksAtSite'>;
+export type WorksSeat = WorksRuntime & Pick<MissionRuntime, 'worksOffers' | 'worksAt' | 'unstakedWorksAt' | 'unstakedWorksAtSite' | 'sealCutKind'>;
 
 export type WorksOutcome = { ok: true } | { ok: false; why: WorksRefusal | null };
 
@@ -38,11 +40,17 @@ export function callWorks(
   ty: number,
   builders: readonly number[],
   /** The side the command acts for: the one `rt` answers for (0 off a field-works room). */
-  side: 0 | 1 = 0
+  side: 0 | 1 = 0,
+  /** GH-73 (B2): a run's direction and length (`input/works-run.ts`); absent for a footprint work. */
+  run?: { dir: number; len: number }
 ): WorksOutcome {
-  const why = rt.constructReason(typeId, tx, ty, builders.length > 0 ? builders : undefined);
+  const why = rt.constructReason(typeId, tx, ty, builders.length > 0 ? builders : undefined, side, run?.dir, run?.len);
   if (why !== null) return { ok: false, why };
-  sink.queueCommand({ kind: 'raiseWorks', side, works: typeId, x: tx, y: ty, ids: [...builders] });
+  sink.queueCommand(
+    run === undefined
+      ? { kind: 'raiseWorks', side, works: typeId, x: tx, y: ty, ids: [...builders] }
+      : { kind: 'raiseWorks', side, works: typeId, x: tx, y: ty, ids: [...builders], dir: run.dir, len: run.len }
+  );
   return { ok: true };
 }
 

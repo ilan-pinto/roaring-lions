@@ -196,7 +196,11 @@ export const ql3Plan: Plan = (sim, rt, ids, at) => {
 // IV — The Clinic Yard. The squads walk the forecourt out through the south gate (it is one tile wide: armour parked in it
 // strands the people, so the armour waits outside until `walk_the_forecourt_out` is done); the armour then takes the yard from
 // the gate with the Lavi, the Namer and the Eitan, none of which bills while its target is west of the clinic, and the
-// engineers charge the shaft once the dog has found it. 30 of 30 sweep seeds win (slowest 4.3 min), two stars, Conduct 100.
+// engineers charge the shaft once the dog has found it. GH-73 (B3): with the yard's bags proof against rifles the tunnel cells
+// no longer shoot at them; they cut the compound wall (about 170 s) and come for the gate past the families. The Lavi and the
+// Namer back out of reach at 150 s and come back only when no fighter stands by the families or the clinic; the rifles and the
+// Eitan's fifty meet the cells at the gate. 30 of 30 sweep seeds win (slowest 4.3 min), two stars, Conduct 100 on seed 424242;
+// Easier and Harder 8 of 8; seed 30, outside the sweep, wins too (4.1 min, Conduct 100).
 export const ql4Plan: Plan = (sim, rt, ids, at) => {
   const squads = ids('inf_squad');
   const feet = [...squads, ...ids('inf_medic_squad')];
@@ -213,9 +217,46 @@ export const ql4Plan: Plan = (sim, rt, ids, at) => {
   });
   // The south gate is one tile wide: the armour waits outside it until the forecourt has walked out through it.
   let pushed = false;
+  // GH-73 (B3): the yard's sandbags stop rifle fire now (GH-66, small_arms 0), so the yard-tunnel cells no longer spend the
+  // fight shooting them: they cut the compound wall (about 170 s) and come for the gate past the families. The Lavi's gun and
+  // the Namer's 30mm bill the clinic and danger-close at a man there (collateral 0.55 and 0.35; the bar is 0.3), so those two
+  // back out of reach before the cells come and wait; the Eitan's fifty (0.25) bills neither, and it stays with the rifles.
+  const heavy = [...namer, ...ids('mbt_lavi')];
+  at(150, () => {
+    if (pushed) return;
+    sim.queueCommand({ kind: 'move', ids: heavy.filter((i) => sim.state.alive[i] === 1), ...M(29.5, 41) });
+  });
+  // A fighter of theirs within four tiles of a family (danger-close is two), or within two of the clinic (`clinic`, 30-34 x 21-28) short
+  // of the firing position at 37,23, which is the Lavi's: a miss at him lands in the clinic, so the Lavi and the Namer stay out while
+  // there is one, the families gone or not. The yard commander (27,18) and a cell dug in behind the yard's bags are neither, and only
+  // the armour reaches them there.
+  const nearFamilies = (): boolean => {
+    for (let i = 0; i < sim.entityCount; i++) {
+      if (sim.state.side[i] !== 1 || sim.state.alive[i] !== 1 || sim.unitTypes[sim.state.typeIdx[i]].isWounded) continue;
+      const x = sim.state.posX[i] >> 16;
+      const y = sim.state.posY[i] >> 16;
+      if (x >= 28 && x <= 35 && y >= 19 && y <= 30) return true;
+      for (let c = 0; c < sim.entityCount; c++) {
+        if (sim.state.side[c] !== 2 || sim.state.alive[c] !== 1) continue;
+        const dx = (sim.state.posX[c] >> 16) - x;
+        const dy = (sim.state.posY[c] >> 16) - y;
+        if (dx * dx + dy * dy <= 16) return true;
+      }
+    }
+    return false;
+  };
   for (let s = 20; s < 360; s += 5)
     at(s, () => {
-      if (pushed || (rt.objectiveStatus('walk_the_forecourt_out') !== 'complete' && s < 200)) return;
+      if (pushed) return;
+      if (nearFamilies() || (rt.objectiveStatus('walk_the_forecourt_out') !== 'complete' && s < 200)) {
+        // From the forecourt the compound wall hides him: the rifles go in by the gate and take him there, the Eitan's fifty
+        // covering them from just outside it (in the gate it would strand the families).
+        if (s >= 150 && nearFamilies()) {
+          sim.queueCommand({ kind: 'attackMove', ids: feet.filter((i) => sim.state.alive[i] === 1), ...M(29.5, 27.5) });
+          sim.queueCommand({ kind: 'attackMove', ids: apc.filter((i) => sim.state.alive[i] === 1), ...M(29.5, 31.5) });
+        }
+        return;
+      }
       pushed = true;
       sim.queueCommand({ kind: 'attackMove', ids: armour.filter((i) => sim.state.alive[i] === 1), ...M(28.5, 28.5) });
       // The Namer's 30mm bills a stray when a target stands behind the clinic from where it sits (the Harder posture's extra militia do): it takes the

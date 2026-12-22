@@ -102,6 +102,9 @@
     }
   ],
   "field_works": {
+    "sandbag_wall": 24,
+    "hesco": 12,
+    "t_wall": 6,
     "kdf_outpost": 1
   },
   "resources": {

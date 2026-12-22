@@ -6,12 +6,22 @@ const isBuildable = (spec) => spec?.buildable !== undefined;
 /** A work: a type that raises or carries an effect (buildable, or an aura). */
 const isWork = (spec) => spec?.buildable !== undefined || spec?.aura !== undefined;
 
-/** 1: `buildable` requires `owner` 0. An absent owner is -1 (neutral), which is not 0. */
+/** 1: `buildable` requires `owner` 0. An absent owner is -1 (neutral), which is not 0. GH-73 (B1): a `per_tile` type
+ *  may also be neutral, since its owner is the map's for a wall the grid draws and the builder's for one a player lays
+ *  (`addStructure`'s `owner`); it may never be the enemy's. And a `buildable.run` type is `per_tile` with a [1, 1]
+ *  footprint, as `structureTypeFromJson` refuses at registration. */
 export function buildableOwnerFailures(catalogue, file) {
   const out = [];
   for (const [id, spec] of Object.entries(catalogue?.types ?? {})) {
-    if (isBuildable(spec) && spec.owner !== 0) {
-      out.push(`${file}: "${id}" is buildable and has owner ${spec.owner ?? -1} -- the player raises only its own side's works (owner 0)`);
+    if (!isBuildable(spec)) continue;
+    const owner = spec.owner ?? -1;
+    if (owner !== 0 && !(spec.per_tile === true && owner === -1)) {
+      out.push(`${file}: "${id}" is buildable and has owner ${owner} -- the player raises only its own side's works (owner 0; a per-tile type may also be neutral)`);
+    }
+    if (spec.buildable.run === true) {
+      const fp = spec.buildable.footprint ?? [2, 2];
+      if (spec.per_tile !== true) out.push(`${file}: "${id}" is a run type (buildable.run) and is not per_tile -- a run is laid a tile at a time`);
+      if (fp[0] !== 1 || fp[1] !== 1) out.push(`${file}: "${id}" is a run type (buildable.run) with footprint [${fp.join(', ')}] -- a run's tile is [1, 1]`);
     }
   }
   return out;
@@ -78,12 +88,15 @@ export function tunnelSensorFailures(mission, catalogue, file) {
 }
 
 /** 5: a work's symbol is neither a terrain symbol nor drawn in any shipped map row. A work is
- *  placed by a command or a mission, never by the grid. `maps` is `[{ file, rows }]`. */
+ *  placed by a command or a mission, never by the grid. `maps` is `[{ file, rows }]`. GH-73 (B3): a `per_tile` work
+ *  (a barrier the player may lay: sandbags, HESCO, a T-wall, a post) is map content too: its grid tiles are the map's,
+ *  with the map's owner, and only a tile the player lays is a work (design §1). Its symbol may stand in a map row. */
 export function worksSymbolFailures(catalogue, maps, terrainSymbols) {
   const out = [];
   for (const [id, spec] of Object.entries(catalogue?.types ?? {})) {
     if (!isWork(spec)) continue;
     if (terrainSymbols.has(spec.symbol)) out.push(`data/structures.json: work "${id}" claims symbol "${spec.symbol}", a terrain symbol`);
+    if (spec.per_tile === true) continue;
     for (const m of maps) {
       const y = (m.rows ?? []).findIndex((r) => typeof r === 'string' && r.includes(spec.symbol));
       if (y >= 0) out.push(`${m.file}: row ${y} uses "${spec.symbol}", the symbol of work "${id}" -- works are never drawn into a map grid`);
@@ -145,4 +158,119 @@ export function productionWorksCount(mission, catalogue) {
     if (catalogue?.types?.[id]?.production !== undefined) n += Number.isInteger(count) ? count : 0;
   }
   return n;
+}
+
+// ---- GH-73 (B3): barriers as works (the sited-fortification design, §4 and §2.5) ------------------------------------
+
+/** The most tiles a mission may offer of one run type (`buildable.run`), and the most of any other work. */
+export const MAX_RUN_TILE_ALLOWANCE = 48;
+export const MAX_WORK_ALLOWANCE = 2;
+/** A mission's map structures, its own structures and every works allowance must fit inside this many structure ids, so a
+ *  player who spends the whole allowance never meets `no_structure_slot` (MAX_STRUCTURES is 256; design §2.5). */
+export const MISSION_STRUCTURE_BUDGET = 240;
+/** The most structures a map may author (the lead's GH-66 Q9). */
+export const MAP_STRUCTURE_CEILING = 200;
+
+/** How many structures a map's grid authors: parseMap's rule (`@lions/data` map.ts), twinned here because this module is
+ *  plain JS. A contiguous run of one building symbol is one structure; every tile of a `per_tile` type is its own.
+ *  `tools/src/validate_works.test.ts` holds this equal to parseMap on every shipped map. */
+export function authoredStructureCount(map, catalogue) {
+  const bySymbol = new Map();
+  for (const spec of Object.values(catalogue?.types ?? {})) if (typeof spec?.symbol === 'string') bySymbol.set(spec.symbol, spec);
+  const rows = map?.rows ?? [];
+  const h = rows.length;
+  const w = h > 0 ? rows[0].length : 0;
+  const seen = new Uint8Array(w * h);
+  let n = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sym = rows[y][x];
+      const spec = bySymbol.get(sym);
+      if (spec === undefined || seen[y * w + x] === 1) continue;
+      n++;
+      seen[y * w + x] = 1;
+      if (spec.per_tile === true) continue;
+      const stack = [y * w + x];
+      while (stack.length > 0) {
+        const cur = stack.pop();
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const t = ny * w + nx;
+          if (seen[t] === 1 || rows[ny][nx] !== sym) continue;
+          seen[t] = 1;
+          stack.push(t);
+        }
+      }
+    }
+  }
+  return n;
+}
+
+/** 6: a `field_works` value is at most 48 for a run type (tiles) and at most 2 for any other work (a count). */
+export function fieldWorksAllowanceFailures(mission, catalogue, file) {
+  const out = [];
+  for (const [id, count] of Object.entries(mission?.field_works ?? {})) {
+    const spec = catalogue?.types?.[id];
+    if (spec?.buildable === undefined) continue;
+    const run = spec.buildable.run === true;
+    const max = run ? MAX_RUN_TILE_ALLOWANCE : MAX_WORK_ALLOWANCE;
+    if (count > max) {
+      out.push(`${file}: field_works offers ${count} of "${id}" -- at most ${max} ${run ? 'tiles of a run type' : 'of a work that is not a run'}`);
+    }
+  }
+  return out;
+}
+
+/** 7: the map's structures, plus the mission's own, plus every works allowance (a run's tiles, a work's count), fit in
+ *  MISSION_STRUCTURE_BUDGET ids (design §2.5). */
+export function structureBudgetFailures(mission, map, catalogue, file) {
+  const authored = authoredStructureCount(map, catalogue);
+  // A mission structure of a `per_tile` type raises one structure a tile (`raiseMissionStructures`), any other type one.
+  let own = 0;
+  for (const spec of mission?.structures ?? []) {
+    const [w, h] = Array.isArray(spec?.size) ? spec.size : [2, 2];
+    own += catalogue?.types?.[spec?.type]?.per_tile === true ? w * h : 1;
+  }
+  let works = 0;
+  for (const count of Object.values(mission?.field_works ?? {})) works += Number.isInteger(count) ? count : 0;
+  const total = authored + own + works;
+  if (total <= MISSION_STRUCTURE_BUDGET) return [];
+  return [
+    `${file}: ${authored} map structures + ${own} mission structures + ${works} works allowance = ${total} structure ids, over ` +
+      `${MISSION_STRUCTURE_BUDGET} -- a player spending the whole allowance would run out (offer fewer tiles)`,
+  ];
+}
+
+/** Maps that shipped over the ceiling before it was built (GH-73 B3), by map id, each at the count it shipped with: a
+ *  ratchet, never raised. `khan_rafid_3` is a clearance map (no works offered on it). An exempt map over its own count
+ *  fails, and one that comes back under the ceiling fails too, so the exemption is deleted then. */
+export const MAP_STRUCTURE_CEILING_EXEMPT = Object.freeze({ khan_rafid_3: 219 });
+
+/** 8: a map authors at most MAP_STRUCTURE_CEILING structures (the lead's GH-66 Q9), or its exempt count. */
+export function mapStructureCeilingFailures(map, catalogue, file, exempt = MAP_STRUCTURE_CEILING_EXEMPT) {
+  const n = authoredStructureCount(map, catalogue);
+  const own = map?.id === undefined ? undefined : exempt[map.id];
+  if (own !== undefined) {
+    if (n <= MAP_STRUCTURE_CEILING) {
+      return [`${file}: authors ${n} structures, inside the ceiling of ${MAP_STRUCTURE_CEILING}: delete its MAP_STRUCTURE_CEILING_EXEMPT entry`];
+    }
+    return n <= own ? [] : [`${file}: authors ${n} structures, over its exempt count of ${own} (GH-66 Q9: an exemption is a ratchet, never raised)`];
+  }
+  return n <= MAP_STRUCTURE_CEILING ? [] : [`${file}: authors ${n} structures, over the ceiling of ${MAP_STRUCTURE_CEILING} (GH-66 Q9)`];
+}
+
+/** Works offered only in a mission whose `phase` is foothold: the T-wall, the expensive slab (the lead's Q1 on the
+ *  sited-fortification design). */
+export const FOOTHOLD_ONLY_WORKS = Object.freeze(['t_wall']);
+
+/** 9: a FOOTHOLD_ONLY_WORKS type is listed in `field_works` only by a foothold mission. */
+export function footholdOnlyFailures(mission, file) {
+  if (mission?.phase === 'foothold') return [];
+  return Object.keys(mission?.field_works ?? {})
+    .filter((id) => FOOTHOLD_ONLY_WORKS.includes(id))
+    .map((id) => `${file}: field_works offers "${id}" in a ${mission?.phase ?? 'phaseless'} mission -- it is offered in foothold missions only`);
 }

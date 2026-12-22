@@ -40,7 +40,7 @@ import { payVictory } from '../../../packages/app/src/campaign-pay';
 import { stagedUnit } from './e5-probes';
 import { NINE } from './special-units-probes';
 import { aloneAtMax, judge as judgeTracks, orphanExemptions, trackChecks, tracksOf } from './bought-tracks';
-import { challengeReadingOn, challengeRun, currentPosture, registeredUnits, run, runLog, type Plan, missionStars, missionCredits, missionMinutes, missionRoe, missionRosterOut, missionPopulation, maxTierProbes } from './playtest-run';
+import { challengeReadingOn, challengeRun, currentPosture, registeredUnits, run as runPlan, runLog, type Plan, missionStars, missionCredits, missionMinutes, missionRoe, missionRosterOut, missionPopulation, maxTierProbes } from './playtest-run';
 import { censusViolations, populationLine } from './population-census';
 import { passiveAcrossSeeds, drainPassiveSweeps, controlIntel, SWEEP_SEEDS } from './passive-sweep';
 import { reportIntel, seedsNotSpent } from './intel-gate';
@@ -60,6 +60,17 @@ import { telMarum3Plan } from './plans/tel_marum';
 import { kr4Plan } from './plans/khan_rafid_4';
 import { uz2Plan } from './plans/umm_zeitoun';
 import { forwardCampPlan, FORWARD_CAMP_SPECS } from './plans/forward_camp';
+import { barrierLinePlan, barrierLineVerdict, BARRIER_LINE_LOSS_EXEMPT, BARRIER_LINE_SPECS, type BarrierLineSeed } from './plans/barrier_line';
+
+// GH-73 (B3): the eight missions that offer barrier works each get a second run of their winning plan with a sandbag line
+// built first (`plans/barrier_line.ts`). `run` remembers each one's FIRST winning run (the plan and the ledger it was played on)
+// so the line run below replays exactly that, with no plan body copied; every call still goes through `runPlan` unchanged.
+const lineBases = new Map<string, { plan: Plan; ledger: Parameters<typeof runPlan>[2] }>();
+function run(...args: Parameters<typeof runPlan>): ReturnType<typeof runPlan> {
+  const [id, plan, ledger, expect = 'victory', label = id] = args;
+  if (expect === 'victory' && label === id && BARRIER_LINE_SPECS[id] !== undefined && !lineBases.has(id)) lineBases.set(id, { plan, ledger });
+  return runPlan(...args);
+}
 import { countBeams, remetzReport } from './plans/e6-remetz';
 
 
@@ -251,6 +262,8 @@ const led2 = run(
 passiveAcrossSeeds('beit_sahwan_2_foothold', 'beit_sahwan_2_foothold (no orders)', 'withdrawn');
 // GH-277 Task 15: the same passive player, who orders ONE medic station at 1 s and does nothing else, must be beaten too.
 passiveAcrossSeeds('beit_sahwan_2_foothold', 'beit_sahwan_2_foothold (medic only)', 'withdrawn', {}, SWEEP_SEEDS, 'medic');
+// GH-73 (B3): the same passive player with a twelve-tile sandbag line at 1 s, and nothing else, must be beaten too.
+passiveAcrossSeeds('beit_sahwan_2_foothold', 'beit_sahwan_2_foothold (line only)', 'withdrawn', {}, SWEEP_SEEDS, 'line');
 
 // III — Clearance: combined arms, with the armour held off the clinic.
 //
@@ -433,6 +446,8 @@ const wh2 = run('wadi_halam_2_laager', wadiHalam2Plan, wh1);
 passiveAcrossSeeds('wadi_halam_2_laager', 'wadi_halam_2_laager (no orders)', 'defeat', wh1);
 // GH-277 Task 15: the same passive player, who orders ONE medic station at 1 s and does nothing else, must be beaten too.
 passiveAcrossSeeds('wadi_halam_2_laager', 'wadi_halam_2_laager (medic only)', 'defeat', wh1, SWEEP_SEEDS, 'medic');
+// GH-73 (B3): the same passive player with a twelve-tile sandbag line at 1 s, and nothing else, must be beaten too.
+passiveAcrossSeeds('wadi_halam_2_laager', 'wadi_halam_2_laager (line only)', 'defeat', wh1, SWEEP_SEEDS, 'line');
 
 const wh3 = run(
   'wadi_halam_3_counterraid',
@@ -519,6 +534,8 @@ const eq1 = run('ein_qasab_1_recon', EIN_QASAB_PLANS.ein_qasab_1_recon, wh3, 'vi
 passiveAcrossSeeds('ein_qasab_1_recon', 'ein_qasab_1_recon (no orders)', 'defeat', wh3);
 const eq2 = run('ein_qasab_2_foothold', EIN_QASAB_PLANS.ein_qasab_2_foothold, eq1, 'victory', 'ein_qasab_2_foothold', 3);
 passiveAcrossSeeds('ein_qasab_2_foothold', 'ein_qasab_2_foothold (no orders)', 'defeat', eq1);
+// GH-73 (B3): the same passive player with a twelve-tile sandbag line at 1 s, and nothing else, must be beaten too.
+passiveAcrossSeeds('ein_qasab_2_foothold', 'ein_qasab_2_foothold (line only)', 'defeat', eq1, SWEEP_SEEDS, 'line');
 const eq3 = run('ein_qasab_3_buildup', EIN_QASAB_PLANS.ein_qasab_3_buildup, eq2, 'victory', 'ein_qasab_3_buildup', 2);
 passiveAcrossSeeds('ein_qasab_3_buildup', 'ein_qasab_3_buildup (no orders)', 'defeat', eq2);
 run('ein_qasab_3_buildup', EIN_QASAB_PLANS.ein_qasab_3_buildup, { ...eq2, 'intel.marked_positions': [] }, 'victory', 'ein_qasab_3_buildup (no marks)', 2);
@@ -619,6 +636,8 @@ passiveAcrossSeeds('jurf_nadi_1_recon', 'jurf_nadi_1_recon (no orders)', 'defeat
 const jnLed1 = { ...jn1 };
 const jn2 = run('jurf_nadi_2_foothold', JURF_NADI_PLANS.jurf_nadi_2_foothold, jnLed1, 'victory', 'jurf_nadi_2_foothold');
 passiveAcrossSeeds('jurf_nadi_2_foothold', 'jurf_nadi_2_foothold (no orders)', 'defeat', jnLed1);
+// GH-73 (B3): the same passive player with a twelve-tile sandbag line at 1 s, and nothing else, must be beaten too.
+passiveAcrossSeeds('jurf_nadi_2_foothold', 'jurf_nadi_2_foothold (line only)', 'defeat', jnLed1, SWEEP_SEEDS, 'line');
 const jnLed2 = { ...jnLed1, ...jn2 };
 const jn3 = run('jurf_nadi_3_clearance', JURF_NADI_PLANS.jurf_nadi_3_clearance, jnLed2, 'victory', 'jurf_nadi_3_clearance');
 passiveAcrossSeeds('jurf_nadi_3_clearance', 'jurf_nadi_3_clearance (no orders)', 'defeat', jnLed2);
@@ -1016,6 +1035,8 @@ run(
 passiveAcrossSeeds('khan_rafid_2_foothold', 'khan_rafid_2_foothold (passive control)', 'defeat');
 // GH-277 Task 15: the same passive player, who orders ONE medic station at 1 s and does nothing else, must be beaten too.
 passiveAcrossSeeds('khan_rafid_2_foothold', 'khan_rafid_2_foothold (medic only)', 'defeat', {}, SWEEP_SEEDS, 'medic');
+// GH-73 (B3): the same passive player with a twelve-tile sandbag line at 1 s, and nothing else, must be beaten too.
+passiveAcrossSeeds('khan_rafid_2_foothold', 'khan_rafid_2_foothold (line only)', 'defeat', {}, SWEEP_SEEDS, 'line');
 
 // KR II (GH-382: the ward stands on a mound in a market plain, ring road at its foot) -- clear
 // the ward with the hold force (rifles + one Eitan, both under the 0.3 structural-collateral
@@ -1395,6 +1416,8 @@ run(
 passiveAcrossSeeds('deir_amun_2_foothold', 'deir_amun_2_foothold (passive control)', 'defeat');
 // GH-277 Task 15: the same passive player, who orders ONE medic station at 1 s and does nothing else, must be beaten too.
 passiveAcrossSeeds('deir_amun_2_foothold', 'deir_amun_2_foothold (medic only)', 'defeat', {}, SWEEP_SEEDS, 'medic');
+// GH-73 (B3): the same passive player with a twelve-tile sandbag line at 1 s, and nothing else, must be beaten too.
+passiveAcrossSeeds('deir_amun_2_foothold', 'deir_amun_2_foothold (line only)', 'defeat', {}, SWEEP_SEEDS, 'line');
 
 // DA II -- both Yahalom teams charge `da_tn_pump` together the moment the
 // hold force clears the yard's one gate, then pull straight back out: their
@@ -1730,6 +1753,8 @@ run(
 passiveAcrossSeeds('tel_marum_2_foothold', 'tel_marum_2_foothold (passive control)', 'defeat');
 // GH-277 Task 15: the same passive player, who orders ONE medic station at 1 s and does nothing else, must be beaten too.
 passiveAcrossSeeds('tel_marum_2_foothold', 'tel_marum_2_foothold (medic only)', 'defeat', {}, SWEEP_SEEDS, 'medic');
+// GH-73 (B3): the same passive player with a twelve-tile sandbag line at 1 s, and nothing else, must be beaten too.
+passiveAcrossSeeds('tel_marum_2_foothold', 'tel_marum_2_foothold (line only)', 'defeat', {}, SWEEP_SEEDS, 'line');
 
 run(
   'tel_marum_2_foothold',
@@ -1942,6 +1967,8 @@ const ledQH1 = run(
 passiveAcrossSeeds('qarn_hadid_2_foothold', 'qarn_hadid_2_foothold (passive control)', 'defeat');
 // GH-277 Task 15: the same passive player, who orders ONE medic station at 1 s and does nothing else, must be beaten too.
 passiveAcrossSeeds('qarn_hadid_2_foothold', 'qarn_hadid_2_foothold (medic only)', 'defeat', {}, SWEEP_SEEDS, 'medic');
+// GH-73 (B3): the same passive player with a twelve-tile sandbag line at 1 s, and nothing else, must be beaten too.
+passiveAcrossSeeds('qarn_hadid_2_foothold', 'qarn_hadid_2_foothold (line only)', 'defeat', {}, SWEEP_SEEDS, 'line');
 
 const ledQH2 = run(
   'qarn_hadid_2_foothold',
@@ -2025,6 +2052,17 @@ const ledQH2 = run(
   'victory',
   'qarn_hadid_2_foothold'
 );
+
+// GH-73 (B3): each opted-in mission's winning plan again, with a six-tile sandbag line ordered at 0:00 by its engineers, who go
+// back to the plan's own work once the line has ended (by LINE_RELEASE_S at the latest). Every base run above has been made by
+// here: the last of the eight in file order is Qarn Hadid II. The gates are at the end of this file.
+for (const id of Object.keys(BARRIER_LINE_SPECS)) {
+  const base = lineBases.get(id);
+  if (base === undefined) throw new Error(`barrier line ${id}: no winning run of it was made before the line runs`);
+  const line = barrierLinePlan(base.plan, BARRIER_LINE_SPECS[id]);
+  runPlan(id as Parameters<typeof runPlan>[0], line.plan, base.ledger, 'victory', `${id} (barrier line)`, 2,
+    undefined, undefined, undefined, undefined, undefined, undefined, line.onEvents);
+}
 
 // QH2 does not declare `intel.marked_positions` in its own `produces`, so its
 // own `run()` return has already dropped it -- merge back to QH1's output,
@@ -4223,7 +4261,13 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // qarn_hadid_3 +8 (229 -> 237), wadi_halam_2 +10 (190 -> 200), wadi_halam_3 +20 (170 -> 190), wadi_halam_5 +20 (180 -> 200). Stars (113) did not move. Was 11174. `CAMPAIGN_CREDITS` (packages/economy, the server's
 // day cap on campaign credits) moves with it, 11174 -> 11171: `tools/src/campaign_credits.test.ts` ties the two.
 // Two `min_win_seconds` floors are lowered to a quarter of the fastest win, as the playtest prints them (jurf_nadi_3 55 -> 52, fastest 211 s; jurf_nadi_4 49 -> 48, fastest 195 s); no floor was raised.
-const LADDER_CREDITS = 11171;
+// GH-73 B3 (2026-12-21, the first barrier works: `barrier.resist` on the sandbag wall, HESCO and T-wall, the GH-66 table): +20, 11171 -> 11191, read off the
+// printed per-mission credits of a full playtest on the branch against a full playtest of its base (B2, fd2fffc55), seed 424242. One mission moves:
+// jurf_nadi_4 +20 (195 -> 215; its two authored HESCO now stop small arms and the HMG). Qasr Liwan IV's plan is re-scripted for the yard-tunnel cells that cut
+// the compound wall now the yard's sandbags stop rifles, and is back at 230. Stars did not move. Was 11171. `CAMPAIGN_CREDITS` (packages/economy) moves with it.
+// Two `min_win_seconds` floors are lowered to a quarter of the fastest win, as the playtest prints them (bir_tarsha_3 31 -> 23, fastest 95 s; jurf_nadi_2 80 -> 77,
+// fastest 310 s); no floor was raised.
+const LADDER_CREDITS = 11191;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4535,7 +4579,10 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // a second run of a plan that is already here and already earns a sweep, added when the Peten pin was split in two (see `technicalProbe`). The short list is unchanged, the same four plans: Whole Picture's challenge
 // plan 128, `beit_sahwan_2_foothold` 112, `jurf_nadi_2_foothold` 144, `mina_sahil_2_clearance` 144. Compared plan by plan against the dev run on the same seed (2a70ba516, 61 of 65): no existing plan crossed 150 either way
 // (the group-origin change moved some totals, e.g. `bir_tarsha_3_clearance` 224 -> 216, `beit_sahwan_4_subterranean (max tier)` 296 -> 280, all on the same side of the price).
-const INTEL_WINNERS_ONE_SWEEP = 62;
+// GH-73 (B3): 62 -> 68 of 74 (was 62 of 66). The eight added winning plans are the barrier-line runs, each a second run of a plan
+// already here: six earn a sweep as their shipped plan does, and the two short ones are the two already short, `beit_sahwan_2_foothold
+// (barrier line)` 112 and `jurf_nadi_2_foothold (barrier line)` 144, the same totals as their shipped plans on seed 424242.
+const INTEL_WINNERS_ONE_SWEEP = 68;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend
@@ -4730,6 +4777,29 @@ const FORWARD_CAMP_BY_S = 120;
     }
     if (stood.some((s) => s < 0) || !(slowest < FORWARD_CAMP_BY_S)) {
       console.error(`forward camp ${id}: FAILED — ordered at 0:00 the camp stood by ${slowest} s (a -1 is a seed where it never stood), gate 11 is ${FORWARD_CAMP_BY_S} s`);
+      process.exitCode = 1;
+    }
+  }
+}
+
+// --- GH-73 (B3): a barrier line is a choice, not a trap and not a walkover ------------------------------------------------------
+//
+// In each of the eight missions that offer barrier works the plan with a sandbag line first (`BARRIER_LINE_SPECS`) is judged by
+// `barrierLineVerdict` (plans/barrier_line.ts, which says what it requires and is tested on literals). The passive player with a
+// twelve-tile line loses (the "(line only)" controls, held by the passive sweep).
+{
+  for (const id of Object.keys(BARRIER_LINE_SPECS)) {
+    const seeds: BarrierLineSeed[] = [];
+    for (const [seed, runs] of planRunsBySeed) {
+      const b = runs.find((r) => r.label === id && r.expect === 'victory');
+      const f = runs.find((r) => r.label === `${id} (barrier line)`);
+      if (b === undefined || f === undefined) continue;
+      seeds.push({ seed, baseWon: b.result === 'victory', baseMinutes: b.minutes, lineWon: f.result === 'victory', lineMinutes: f.minutes, doneS: f.notes?.barrierLineDoneS ?? -1 });
+    }
+    const v = barrierLineVerdict(seeds, SWEEP_SEEDS.length, BARRIER_LINE_LOSS_EXEMPT[id] ?? []);
+    console.log(`barrier line ${id}: ${v.summary}`);
+    for (const why of v.failures) {
+      console.error(`barrier line ${id}: FAILED — ${why}`);
       process.exitCode = 1;
     }
   }
