@@ -11695,6 +11695,7 @@ fieldset.rl-versus__maps {
    left, and one setup panel on the right (the chosen ground, the face-off, the side, the level, Start). Semantic tokens only. */
 .rl-menu.rl-menu--skirmish { width: min(78rem, 96vw); text-align: start; }
 .rl-skirmish__lead { margin: 0 0 var(--s2); text-align: start; }
+.rl-skirmish__specials { margin: 0 0 var(--s2); text-align: start; }
 .rl-skirmish__grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--s4); align-items: start; }
 .rl-skirmish__step { margin: 0; padding: 0; border: 0; min-width: 0; }
 .rl-skirmish__legend {
