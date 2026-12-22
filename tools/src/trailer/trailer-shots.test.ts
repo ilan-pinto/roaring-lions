@@ -162,7 +162,7 @@ describe(`${SHOTS_FILE}: the trailer's shots, against the shipped content`, () =
   });
 
   it('a time that falls between ticks is an error', () => {
-    const bad = mutate('s05_carrier_burns', (s) => (s.peak_s = 71.01));
+    const bad = mutate('s05_first_contact', (s) => (s.peak_s = (s.peak_s as number) + 0.01));
     expect(shotErrors(bad, facts).join('\n')).toMatch(/must fall on a whole tick/);
   });
 

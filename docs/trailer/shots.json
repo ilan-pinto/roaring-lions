@@ -45,19 +45,14 @@
       "length_s": 5,
       "sells": "Weight and movement",
       "source": "mission",
-      "mission": "tel_marum_3_clearance",
-      "from_s": 93,
-      "peak_s": 96,
-      "to_s": 100,
+      "mission": "beit_sahwan_3_clearance",
+      "from_s": 11,
+      "peak_s": 15,
+      "to_s": 18,
       "commands": [
-        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan"], "to": "approach", "formation": "attack" },
-        { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "at_team"], "to": "approach" },
-        { "at_s": 90, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad", "at_team"], "to": "pass" }
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad", "at_team"], "to": [43, 15] }
       ],
-      "camera": [
-        { "at_s": 93, "x": 29, "y": 31, "zoom": 1.9 },
-        { "at_s": 100, "x": 28, "y": 29, "zoom": 1.9 }
-      ],
+      "camera": [{ "at_s": 11, "x": 22.25, "y": 18.75, "zoom": 2 }],
       "in_frame": ["mbt_lavi", "ifv_namer", "apc_eitan"]
     },
     {
@@ -78,20 +73,20 @@
       "in_frame": ["mbt_lavi"]
     },
     {
-      "id": "s05_carrier_burns",
+      "id": "s05_first_contact",
       "cut": 5,
       "length_s": 4,
-      "sells": "Damage you can read; the dusk light",
+      "sells": "Damage you can read",
       "source": "mission",
-      "mission": "deir_amun_2_foothold",
-      "from_s": 12,
-      "peak_s": 14,
-      "to_s": 18,
+      "mission": "wadi_halam_3_counterraid",
+      "from_s": 4,
+      "peak_s": 6.4,
+      "to_s": 10,
       "commands": [
-        { "at_s": 1, "kind": "move", "units": ["apc_eitan"], "to": "pump_gate" }
+        { "at_s": 1, "kind": "attackMove", "units": ["apc_eitan", "ifv_namer", "inf_squad", "at_team"], "to": [26, 5] }
       ],
-      "camera": [{ "at_s": 12, "x": 16.2, "y": 31, "zoom": 2.5 }],
-      "in_frame": ["apc_eitan"]
+      "camera": [{ "at_s": 4, "x": 17.6, "y": 16.8, "zoom": 2 }],
+      "in_frame": ["apc_eitan", "ifv_namer"]
     },
     {
       "id": "s06_garrison",
@@ -221,17 +216,14 @@
       "sells": "Combined arms",
       "source": "mission",
       "mission": "umm_zeitoun_4_clearance",
-      "from_s": 6,
-      "peak_s": 8.2,
-      "to_s": 12,
+      "from_s": 47,
+      "peak_s": 50,
+      "to_s": 53,
       "commands": [
-        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "inf_squad"], "to": "crest" },
-        { "at_s": 5, "kind": "support", "support": "air_strike", "to": [17.5, 9.5], "until_s": 6 }
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad", "at_team"], "to": [37, 8] },
+        { "at_s": 46, "kind": "support", "support": "air_strike", "to": [34.5, 11.5], "until_s": 47 }
       ],
-      "camera": [
-        { "at_s": 6, "x": 18, "y": 14, "zoom": 2.2 },
-        { "at_s": 12, "x": 18, "y": 13, "zoom": 2.3 }
-      ],
+      "camera": [{ "at_s": 47, "x": 33.5, "y": 15, "zoom": 2.3 }],
       "in_frame": ["sarim_rifles"]
     },
     {
