@@ -1996,7 +1996,11 @@ const ledQH2 = run(
     for (let when = 2; when <= 300; when += 2) at(when, () => pic.update());
     for (let when = 40; when <= 300; when += 5)
       at(when, () => {
-        const hunters = [...foot, ...at_].filter((i) => sim.state.alive[i] === 1);
+        // GH-2649: with the foot all down, the Namer and the Eitan hunt the road's threats in their place (the Lavi stays at the gate: sent too,
+        // the gate is never held its 180 s on Easier+relief seed 5). With a turret that traverses (GH-1889) the foot are gone by 100 s there,
+        // a Kornet holds the engineers at the start line until 200 s, and the valley cells kill them on the road up.
+        const footLeft = [...foot, ...at_].filter((i) => sim.state.alive[i] === 1);
+        const hunters = footLeft.length > 0 ? footLeft : [...namer, ...armour].filter((i) => sim.state.alive[i] === 1);
         const threats = roadThreats().sort((p, q) => (p.x - 12) ** 2 + (p.y - 30) ** 2 - ((q.x - 12) ** 2 + (q.y - 30) ** 2));
         if (threats.length && hunters.length) sim.queueCommand({ kind: 'attackMove', ids: hunters, ...M(threats[0].x, threats[0].y) });
         for (const m of mortar)
@@ -4203,7 +4207,23 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // carry `stance: { kind: "breach" }` and cut the same six walls on purpose. GH-1963: tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of
 // 1 Dec); the credit moves are Conduct bonuses that follow where the slower hulls come to rest. Stars (113) did not move. Was 11176.
 // GH-1807 (2026-12-07, the plain group order's origin is the tile that holds the members' mean): +20 (Wadi Halam I 180 -> 190 and II 180 -> 190 on seed 424242), 11148 over 48 missions, the printed ladder of a full playtest on the merged branch (`PT_PLAN_SWEEP=0`; dev printed 11128 on the same run, per mission the same but those two): the plans' group orders start from another tile, so the two Wadi Halam fights end with a Conduct bonus 10 higher; nothing else moved, stars (113) neither. Was 11128.
-const LADDER_CREDITS = 11148;
+// GH-1889 T1 (2026-12-14, the Bir Tarsha II plan re-authored for a turret that traverses: its guns go onto the missile teams at 60 s, and from 300 s the squads take a post still standing):
+// +20, 11148 -> 11168. On seed 424242 II wins in 9.5 min, not 8.7, with 8 home, not 7 (159 -> 169), and IV, which reads II's ledger, has the extra unit (295 -> 305). Every other mission's
+// credits line is dev's to the byte (a full playtest of each tree, diffed). Stars (113) did not move. Was 11148. II's fastest win over the 30 seeds falls under 444 s, so its
+// `min_win_seconds` floor (floor(fastest / 4)) falls by 1 s, 111 -> 110 (data/accounts/min_win_seconds.json). Bir Tarsha's roster total is 27, was 26 (II's extra survivor; report only).
+// GH-2206 (2026-12-14, a fleeing civilian never takes a medic team's stretcher seat): +6, 11168 -> 11174. On seed 424242 Jurf Nadi II's residents head for the refuge at once instead of detouring to the medic team
+// (ROE 79 -> 85, credits 174 -> 180, `residents_through`); every other mission's credits line is dev's to the byte (a full playtest of each tree,
+// diffed). Report only: Jurf Nadi III and IV bring one more home (roster out 12 -> 13, 19 -> 20), and Bir Tarsha I's slowest win is 1.1 min, not 1.2.
+// Bir Tarsha I's fastest win over the 30 seeds falls under 68 s, so its `min_win_seconds` floor (floor(fastest / 4)) falls by 1 s, 17 -> 16
+// (data/accounts/min_win_seconds.json).
+// No win count moved, and stars (113) did not move. Was 11168.
+// GH-1360 S5b (2026-12-15, VEHICLE_TO_INFANTRY_GAP 1 -> 2: a vehicle's dress stands two rows clear of the infantry behind it): -3, 11174 -> 11171, read off the printed per-mission credits of a full
+// playtest on the branch against origin/dev, seed 424242. Thirteen missions move and net -3: beit_sahwan_3 +5 (280 -> 285), beit_sahwan_4 -56 (230 -> 174: it now wins in 5.4 min with ROE 94, not 2.4 min with ROE 100),
+// bir_tarsha_2 -5 (169 -> 164), bir_tarsha_4 -10 (305 -> 295), deir_amun_2 +10 (237 -> 247), ein_qasab_2 +5 (250 -> 255), ein_qasab_3 +5 (150 -> 155), jurf_nadi_2 -5 (180 -> 175), jurf_nadi_4 -10 (205 -> 195),
+// qarn_hadid_3 +8 (229 -> 237), wadi_halam_2 +10 (190 -> 200), wadi_halam_3 +20 (170 -> 190), wadi_halam_5 +20 (180 -> 200). Stars (113) did not move. Was 11174. `CAMPAIGN_CREDITS` (packages/economy, the server's
+// day cap on campaign credits) moves with it, 11174 -> 11171: `tools/src/campaign_credits.test.ts` ties the two.
+// Two `min_win_seconds` floors are lowered to a quarter of the fastest win, as the playtest prints them (jurf_nadi_3 55 -> 52, fastest 211 s; jurf_nadi_4 49 -> 48, fastest 195 s); no floor was raised.
+const LADDER_CREDITS = 11171;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);

@@ -62,9 +62,9 @@
  * `CommanderOptions` switch tasks 1 to 3 off one at a time. They exist for the scenarios of the tests ("removing it changes the result"), and the
  * default is all on.
  */
-import { fx, type Command } from '@lions/sim';
+import { fx, TICKS_PER_SECOND, type Command } from '@lions/sim';
 import { units } from '@lions/data';
-import { RUSH_HOME_TILES, rush } from './policy';
+import { REALTIME_EVERY_TICKS, RUSH_HOME_TILES, rush } from './policy';
 import type { SideView } from './view';
 import { antiArmourPenetrationOf, classOf, costOf, frontArmourOf, roleOf, speedOf } from './composition';
 
@@ -106,10 +106,23 @@ export interface CommanderOptions { defend?: boolean; zones?: boolean; produce?:
    * Whole-number comparisons; no new tuned number.
    */
   target?: MarchTarget;
+  /**
+   * GH-1626 (option B), OFF unless asked for: the march leaves as a GROUP. At the first decision that has units to send, the slowest sets the pace;
+   * every faster unit is walked out in legs, never further along its line to the target than the slowest could have come by the next decision, so
+   * the force arrives together instead of the fastest unit arriving alone. A unit that first appears afterwards (built, reinforced) is not held.
+   * Nothing is read but the view.
+   */
+  group?: boolean;
+  /** With `group`: the legs run at `groupSlack` times the slowest unit's pace (default 1: in step; above 1 the fast units may lead a little). */
+  groupSlack?: number;
+  /** With `retreat`: a group walks home only when the foe is worth MORE than `retreatRatio` times it (default 1: any worse; above 1: clearly worse only, so it does not shuttle home and back under fire). */
+  retreatRatio?: number;
 }
 
 export type MarchTarget = 'contacts' | 'camp' | 'weakest';
 
+/** The seat decides this often (`REALTIME_EVERY_TICKS`, policy.ts), in seconds: how far ahead of the slowest a paced unit may be sent. */
+const DECISION_SECONDS = REALTIME_EVERY_TICKS / TICKS_PER_SECOND;
 const MAX_IDS_PER_COMMAND = 256;
 const tileCentre = (t: number): number => fx.from(t + 0.5);
 const dist = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -130,6 +143,15 @@ function standoff(own: readonly [number, number], enemy: readonly [number, numbe
   const d = dist(own, enemy);
   if (d <= RUSH_HOME_TILES) return null;
   return [Math.round(enemy[0] + ((own[0] - enemy[0]) * RUSH_HOME_TILES) / d), Math.round(enemy[1] + ((own[1] - enemy[1]) * RUSH_HOME_TILES) / d)];
+}
+
+/** Where `rush` sends the march over these contacts: their centroid, else the enemy camp (policy.ts, the same arithmetic, so the group's clock is set for the point it really walks to). */
+export function marchPointOf(view: SideView, contacts: SideView['contacts']): [number, number] {
+  if (contacts.length === 0) return [view.enemyCamp[0], view.enemyCamp[1]];
+  let sx = 0;
+  let sy = 0;
+  for (const c of contacts) { sx += c.tile[0]; sy += c.tile[1]; }
+  return [Math.floor(sx / contacts.length), Math.floor(sy / contacts.length)];
 }
 
 function march(ids: readonly number[], to: readonly [number, number], sweep: boolean): Command[] {
@@ -216,6 +238,13 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   const retreatOn = o.retreat === true;
   const massOn = o.mass === true;
   const targetMode: MarchTarget = o.target ?? 'contacts';
+  const slack = o.groupSlack ?? 1;
+  const retreatRatio = o.retreatRatio ?? 1;
+  const groupOn = o.group === true;
+  /** GH-1626: the tick the group's clock started (the first decision with units to send), the slowest speed in it (tiles/s), and the faster units still being walked out with it. */
+  let groupStart: number | null = null;
+  let pace = 0;
+  const pacers = new Map<number, { from: [number, number]; last: [number, number] | null; still: number }>();
   /** Units ordered home and not yet released (slice 3), and the foe's value that beat them (`cost x hp`). */
   const retreating = new Set<number>();
   /** Where each retreating unit stood at the last decision: one that has not moved a tile since is stuck. */
@@ -320,7 +349,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
           if (l.building !== null) joins += worth(l.building, 100);
           for (const q of l.queued) joins += worth(q, 100);
         }
-        if (foe > own && own + joins > foe) {
+        if (foe > own * retreatRatio && own + joins > foe) {
           const ids = engaged.map((u) => u.id);
           for (let i = 0; i < ids.length; i += MAX_IDS_PER_COMMAND) {
             commands.push({ kind: 'move', ids: ids.slice(i, i + MAX_IDS_PER_COMMAND), x: tileCentre(view.camp[0]), y: tileCentre(view.camp[1]) });
@@ -441,6 +470,37 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
       }
       if (massing) {
         for (const u of view.units) if (u.flags.includes('idle') && home(u) && !taken.has(u.id)) keep.add(u.id);
+      }
+    }
+    if (groupOn) {
+      // GH-1626: the force advances at its slowest unit's pace. Each faster unit is walked out in short legs, never further from where it started than the slowest could
+      // have come by the next decision, so it stays with the slow ones instead of arriving alone (or waiting at home while they walk into a fight without it).
+      const to = marchPointOf(view, aimOf(view, targetMode));
+      const goers = view.units.filter((u) => !taken.has(u.id) && !keep.has(u.id) && u.flags.includes('idle') && able(u.flags) && home(u) && speedOf(u.type) > 0);
+      if (groupStart === null && goers.length > 0) {
+        groupStart = view.tick;
+        pace = goers.reduce((a, u) => Math.min(a, speedOf(u.type)), Infinity);
+        for (const u of goers) if (speedOf(u.type) > pace) pacers.set(u.id, { from: [u.tile[0], u.tile[1]], last: null, still: 0 });
+      }
+      const elapsed = groupStart === null ? 0 : (view.tick - groupStart) / TICKS_PER_SECOND;
+      const byId = new Map(view.units.map((u) => [u.id, u]));
+      for (const [id, st] of pacers) {
+        const u = byId.get(id);
+        if (u === undefined || !able(u.flags)) { pacers.delete(id); continue; }
+        if (taken.has(id) || keep.has(id)) continue; // the scout, a retreat or the defence has it: not the group's now
+        const left = dist(st.from, to);
+        const allowed = pace * slack * (elapsed + DECISION_SECONDS);
+        // Idle on the very tile a leg was ordered from, at two decisions running: the leg cannot be walked (the desk may still hold the first order, hence two). A tile is a tile: a unit that
+        // has not moved a whole tile in ten seconds is stuck.
+        st.still = st.last !== null && u.flags.includes('idle') && st.last[0] === u.tile[0] && st.last[1] === u.tile[1] ? st.still + 1 : 0;
+        // At the target's door, or stuck: it is let go to the march and the sweep.
+        if (allowed >= left || st.still >= 2) { pacers.delete(id); continue; }
+        keep.add(id);
+        if (!u.flags.includes('idle')) continue; // under way or fighting: never re-ordered
+        const f = allowed / left;
+        const leg: [number, number] = [Math.round(st.from[0] + (to[0] - st.from[0]) * f), Math.round(st.from[1] + (to[1] - st.from[1]) * f)];
+        commands.push(...march([id], leg, false));
+        st.last = [u.tile[0], u.tile[1]];
       }
     }
     const free = view.units.filter((u) => !taken.has(u.id) && !keep.has(u.id));

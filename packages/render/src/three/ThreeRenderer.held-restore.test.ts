@@ -182,7 +182,7 @@ describe('a lost graphics context that comes back: the held teams are loaded aga
     priv.meshUnitEntities.set(1, entity);
     priv.scene.add(entity.root);
     const bodies = bodiesOf(entity.root);
-    expect(bodies.length).toBeGreaterThan(2);
+    expect(bodies.length).toBeGreaterThan(0); // a team is one merged mesh a draw state (GH-2066), not its old parts
     expect(bodies.every((m) => m.geometry.attributes.position !== undefined)).toBe(true);
 
     dom.fire('webglcontextlost');

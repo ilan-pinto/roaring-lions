@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chatFilters } from './chat-filters';
 import {
+  deviceTypes,
   doctrinePicks,
   doctrines,
   cosmetics,
@@ -335,6 +336,35 @@ describe('vfxEmitters is pinned to the directory it comes from', () => {
   });
 });
 
+// GH-7 S4: the device catalogue is one file, like data/structures.json, and the array a world registers in order
+// (`Sim.addDeviceType`: a placed device's type is an index into it). Pinned to the file the way `vfxEmitters` is to its
+// directory: the registered list is read back against the file on disk, entry for entry and in order, so a type the
+// file gains and the export drops (or a re-ordered table, which would re-index every saved device) is red.
+describe('deviceTypes is pinned to data/devices.json', () => {
+  const onDisk = JSON.parse(readFileSync(path.join(DATA_ROOT, 'devices.json'), 'utf8')) as {
+    types: Record<string, { id: string }>;
+  };
+
+  it('carries every type in the file, in the file`s order, each keyed by its own id', () => {
+    expect(Object.keys(onDisk.types).length).toBeGreaterThan(0);
+    expect(deviceTypes.map((t) => t.id)).toEqual(Object.keys(onDisk.types));
+    expect(deviceTypes).toEqual(Object.values(onDisk.types));
+  });
+
+  it('ships roadside_charge on the charge squad vest`s numbers (the design, section 3.1)', () => {
+    expect(deviceTypes.find((t) => t.id === 'roadside_charge')).toEqual({
+      id: 'roadside_charge',
+      trigger_radius_tiles: 0.75,
+      splash_tiles: 1.6,
+      damage: 420,
+      penetration: 120,
+      suppression: 90,
+      signature: 0.15,
+      munition: 'demolition',
+    });
+  });
+});
+
 // Fix wave item 3: the vfx sweep above generalised to every other hand-kept
 // import list in this file. `maps`/`missions`/`units`/`tutorials` are all
 // shaped as an object KEYED BY id, unlike `vfxEmitters`'s array of objects
@@ -521,5 +551,24 @@ describe('the ATGM emitters (GH-250, spec N9-N16)', () => {
     const spall = em.particles.find((p) => p.sprite === 'shard');
     expect(spall?.cone_deg).toBe(70);
     expect(em.particles.some((p) => p.mesh_plume === true)).toBe(false);
+  });
+});
+
+describe('paletteColor reads only own members and plain-digit ramp indices (GH-2600)', () => {
+  const MAGENTA = '#FF00FF';
+  it('a shipped ramp index and a shipped reserved name resolve as before', () => {
+    expect(paletteColor('dust.2')).toBe('#C29455');
+    expect(paletteColor('vfx.fire')).toBe('#FFB43C');
+  });
+  it.each([
+    ['constructor.0', 'an inherited band (was a TypeError)'],
+    ['team.constructor', 'an inherited colour name (was a function)'],
+    ['vfx.__proto__', 'the prototype accessor'],
+    ['dust.', 'an empty index (was dust[0])'],
+    ['dust.1e0', 'a non-digit index (was dust[1])'],
+    ['dust. 2', 'a padded index (was dust[2])'],
+    ['dust', 'no dot'],
+  ])('%s is magenta: %s', (key) => {
+    expect(paletteColor(key)).toBe(MAGENTA);
   });
 });

@@ -11,6 +11,8 @@ import {
   type ClientMsg, type EndedReason, type Faction, type Frame, type MatchConfig, type OverResult, type RecordReason, type Seat, type ServerMsg, type Stamped, type SeatState,
 } from '@lions/net';
 
+import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './public-room';
+
 export type RoomStatus = 'lobby' | 'running' | 'stalled' | 'ended';
 export interface RoomSeat {
   seat: Seat; player: string; callsign: string; connected: boolean; ready: boolean;
@@ -327,6 +329,33 @@ export function closeIfDue(st: RoomState, nowMs: number): Effect[] {
   return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'over' } }, { kind: 'shut', seat: 0 }, { kind: 'shut', seat: 1 }];
 }
 
+/** GH-687 slice 1 (casual queue design §5.3): the seats of a PUBLIC room that have not said `hello`. */
+export const missingSeats = (st: RoomState): (0 | 1)[] => ([0, 1] as const).filter((i) => st.seats[i] === null);
+
+/** A public room's no-show (§5.3): a lobby with a seat that has not said `hello` `PUBLIC_NO_SHOW_MS` after the room was
+ *  made ends `expired`, both sockets closed. A room whose seats are both in is never a no-show (its face-off runs). */
+export function publicNoShow(st: RoomState, nowMs: number): Effect[] {
+  if (st.status !== 'lobby' || missingSeats(st).length === 0 || nowMs < st.createdMs + PUBLIC_NO_SHOW_MS) return [];
+  endRoom(st, 'expired', nowMs);
+  return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'expired' } }, { kind: 'shut', seat: 0 }, { kind: 'shut', seat: 1 }];
+}
+
+/** The face-off's end (§5.3): both seats have said `hello` and `faceoffAtMs + PUBLIC_FACEOFF_MS` has come, so the match
+ *  starts as a Ready by both would start it. No seat sends anything: the lobby is read-only. */
+export function publicStart(st: RoomState, faceoffAtMs: number | undefined, nowMs: number, mintConfig: () => MatchConfig): Effect[] {
+  if (st.status !== 'lobby' || faceoffAtMs === undefined || missingSeats(st).length > 0 || nowMs < faceoffAtMs + PUBLIC_FACEOFF_MS) return [];
+  st.config = mintConfig();
+  st.status = 'running';
+  st.startedMs = nowMs;
+  for (const seatState of st.seats) if (seatState) seatState.lastSeenMs = nowMs;
+  return [{ kind: 'send', to: 'all', msg: { t: 'start', config: st.config } }];
+}
+
+/** When a public lobby next needs the alarm: the face-off's end once both seats are in, else the no-show deadline. */
+export function publicDueAt(st: RoomState, faceoffAtMs: number | undefined): number {
+  return missingSeats(st).length === 0 && faceoffAtMs !== undefined ? faceoffAtMs + PUBLIC_FACEOFF_MS : st.createdMs + PUBLIC_NO_SHOW_MS;
+}
+
 export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: number, mintConfig: () => MatchConfig): Effect[] {
   const s = st.seats[seat];
   if (!s) return [];
@@ -377,7 +406,10 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
       return [];
     }
     case 'ack': {
-      if (msg.tick > s.lastAck) s.lastAck = msg.tick;
+      // GH-2595: never past the last minted tick, as hash, over and done are bounded by `st.tick`. Clamped, not refused: after
+      // a revive an honest client may have run past the restored tick. Unclamped, an ack far ahead hid the seat from the behind stall.
+      const acked = Math.min(msg.tick, st.tick - 1);
+      if (acked > s.lastAck) s.lastAck = acked;
       // An ack can only END a stall. Starting one is the clock's decision (and
       // seatGone's), so a healthy seat's ack never races ahead of the metronome.
       return recheckStall(st, nowMs, false);
@@ -613,7 +645,9 @@ export function revive(st: RoomState, tick: number, nowMs: number): void {
   st.roundClosedAtMs = null;
   for (const s of st.seats) {
     if (!s) continue;
-    s.lastAck = Math.max(s.lastAck, st.tick - 1);
+    // GH-2595: caught up, exactly. A stored lastAck is never honestly past st.tick - 1, so `max` only ever kept a value
+    // forged before the ack clamp (the whole state is persisted, and a deploy revives every live room).
+    s.lastAck = st.tick - 1;
     s.lastSeenMs = nowMs;
     // The drop's date is persisted with `connected`; a seat persisted gone
     // before the forfeit existed starts its clock at this wake.

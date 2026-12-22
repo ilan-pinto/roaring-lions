@@ -15,13 +15,22 @@ export interface SeatConfig {
   tiers: Record<string, Record<string, number>>;
   /** GH-2045: absent or `{}`, for the reason `tiers` is. */
   picks?: Record<string, Record<string, 1 | 2>>;
-  /** GH-2045: always `[]`, for the reason `tiers` is (no Store special joins a force any more). */
+  /** `[]` in every ROOM (GH-2045: no Store special joins a room's force). GH-2362 (the lead's ruling of 15 Dec 2026, option B):
+   *  the one exception is an OFFLINE match against the computer (`OFFLINE_MATCH_CODE`), where the HUMAN seat's owned Store
+   *  specials ride here so a stored config or a replay rebuilds the same world (`offlineConfig` writes it; the app's
+   *  `offlineSpecialsBySide` reads it). `validateConfig` refuses a non-empty one anywhere else (`offlineSpecialsAllowed`). */
   unlocks: string[];
   /** GH-1389: the units this seat's placed force leaves at home, unit type id -> how many, the STATED force handicap of
    *  a computer level (data/computer/levels.json). Only on a `bot` seat in a versus config, and only an OFFLINE match
    *  against the computer seat sets it (`offlineConfig`); the room never mints it. Absent is the whole force, as every
    *  room before it. It names units to leave out and nothing else: no purse, income or vision field exists here. */
   withhold?: Record<string, number>;
+  /** GH-2202 (Multiplayer B2b): the computer level the offline skirmish was started at (`easy`, `medium` or `hard`), so a stored
+   *  config or a replay says which computer it played. Only on a `bot` seat in a versus config, and only an OFFLINE match against the
+   *  computer seat sets it (`offlineConfig`); the room never mints it. Absent is the commander with no level, as every match before
+   *  the picker. The handicap itself is `withhold`; the commander's behaviour per level is the app's (`level-behaviour.ts`), so this
+   *  names the level and nothing else. `hard` fields the whole force, so without this field it could not be told from no level. */
+  level?: ComputerLevel;
   player: string;
   callsign: string;
   kind: 'human' | 'bot';
@@ -499,6 +508,12 @@ function isEmptyRecord(v: unknown): boolean {
   return isRecord(v) && Object.keys(v).length === 0;
 }
 
+/** The computer's levels (GH-2202), easiest first: a twin of @lions/data's `COMPUTER_LEVEL_IDS` (the Worker imports net and not data),
+ *  held to it by `tools/src/computer_level_twin.test.ts`. */
+export const COMPUTER_LEVELS = ['easy', 'medium', 'hard'] as const;
+export type ComputerLevel = (typeof COMPUTER_LEVELS)[number];
+const isComputerLevel = (v: unknown): v is ComputerLevel => typeof v === 'string' && (COMPUTER_LEVELS as readonly string[]).includes(v);
+
 /** Bounds on a seat's `withhold` (GH-1389): at most `WITHHOLD_MAX_TYPES` type ids, each a positive count of at most
  *  `WITHHOLD_MAX_COUNT`. The placed force is 15 units of 10 types, so neither bound refuses a real level. */
 export const WITHHOLD_MAX_TYPES = 16;
@@ -509,17 +524,48 @@ function isWithhold(v: unknown): v is Record<string, number> {
   return Object.entries(v).every(([id, n]) => !RESERVED_KEYS.has(id) && isInt(n) && n >= 1 && n <= WITHHOLD_MAX_COUNT);
 }
 
+/**
+ * GH-2362: the `matchId` and `code` of an OFFLINE match against the computer seat (`offlineConfig` in the app). A room's code is
+ * six characters from an alphabet with neither O nor I (the Worker's `mintCode`), so no room config can ever carry this one.
+ */
+export const OFFLINE_MATCH_CODE = 'OFFLINE';
+
+/** GH-2362: at most this many ids in a seat's `unlocks` (twelve Store specials ship), so a stored config is bounded. */
+export const OFFLINE_SPECIALS_MAX = 16;
+
+/** A seat's `unlocks` as the wire may carry it: an array of at most `OFFLINE_SPECIALS_MAX` distinct non-empty strings. */
+function isUnlocks(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length <= OFFLINE_SPECIALS_MAX && v.every((id) => isStr(id) && id.length > 0 && !RESERVED_KEYS.has(id)) && new Set(v).size === v.length;
+}
+
+/**
+ * GH-2362 (the lead's ruling of 15 Dec 2026, option B): THE ROOM GUARD, net's half. A seat may carry Store specials (`unlocks`)
+ * only in an offline match against the computer: a versus config whose `matchId` and `code` are both `OFFLINE_MATCH_CODE`, a HUMAN
+ * KDF seat facing a BOT seat, in an economy match (the only kind with a camp menu: `economyRoom`). Every room config, every lobby
+ * message a client parses, every stored replay passes `validateConfig`, so a config that fails this never reaches a world. The app's
+ * world reads them again through the same rule (`offlineSpecialsBySide`), for a config that skipped this validator.
+ */
+export function offlineSpecialsAllowed(c: Pick<MatchConfig, 'matchId' | 'code' | 'mode' | 'seats' | 'winMode' | 'fieldWorks'>, seat: SeatConfig): boolean {
+  const other = c.seats.find((s) => s !== seat);
+  return c.mode === 'versus' && c.matchId === OFFLINE_MATCH_CODE && c.code === OFFLINE_MATCH_CODE &&
+    seat.kind === 'human' && seat.faction === 'kdf' && other !== undefined && other.kind === 'bot' &&
+    c.fieldWorks === undefined && economyRoom(c);
+}
+
 function isSeatConfig(v: unknown, seat: Seat): v is SeatConfig {
   if (typeof v !== 'object' || v === null) return false;
   const s = v as Record<string, unknown>;
   return s.seat === seat && (s.side === 0 || s.side === 1) && (s.faction === 'kdf' || s.faction === 'sarim') &&
-    // GH-2045: a standard kit only. A brigade config, a bought tier, a branch pick and a Store special are all refused here, so no
-    // room, replay or relayed message can carry one into a world (the fields stay on the type, always empty).
+    // GH-2045: a standard kit only. A brigade config, a bought tier and a branch pick are all refused here, so no room, replay
+    // or relayed message can carry one into a world (the fields stay on the type, always empty). A Store special (`unlocks`) is
+    // refused too, except in an offline match against the computer (GH-2362): `validateConfig` checks that against the whole config.
     s.kit === 'matched' && isEmptyRecord(s.tiers) && (s.picks === undefined || isEmptyRecord(s.picks)) &&
-    Array.isArray(s.unlocks) && s.unlocks.length === 0 &&
+    isUnlocks(s.unlocks) &&
     isStr(s.player) && isStr(s.callsign) && (s.kind === 'human' || s.kind === 'bot') &&
     // GH-1389: a force handicap is a computer level's, so only a bot seat carries one.
-    (s.withhold === undefined || (s.kind === 'bot' && isWithhold(s.withhold)));
+    (s.withhold === undefined || (s.kind === 'bot' && isWithhold(s.withhold))) &&
+    // GH-2202: so is the level's name.
+    (s.level === undefined || (s.kind === 'bot' && isComputerLevel(s.level)));
 }
 
 function isPace(v: unknown): v is Pace {
@@ -535,8 +581,11 @@ export function validateConfig(v: unknown): MatchConfig | null {
   if (!isStr(c.matchId) || !isStr(c.code) || !isInt(c.seed) || !isStr(c.map)) return null;
   if (c.mode !== 'sandbox' && c.mode !== 'versus') return null;
   if (!Array.isArray(c.seats) || c.seats.length !== 2 || !isSeatConfig(c.seats[0], 0) || !isSeatConfig(c.seats[1], 1)) return null;
+  // GH-2362: the room guard. Store specials ride only on the human seat of an offline match against the computer.
+  const seated = c.seats as [SeatConfig, SeatConfig];
+  if (seated.some((s) => s.unlocks.length > 0 && !offlineSpecialsAllowed(c as unknown as MatchConfig, s))) return null;
   // GH-1389: a placed force is a versus room's, so a sandbox config carries no handicap on one.
-  if (c.mode !== 'versus' && (c.seats as Record<string, unknown>[]).some((s) => s.withhold !== undefined)) return null;
+  if (c.mode !== 'versus' && (c.seats as Record<string, unknown>[]).some((s) => s.withhold !== undefined || s.level !== undefined)) return null;
   if (!isPace(c.pace) || !isInt(c.hashEveryTicks) || c.hashEveryTicks < 1 || !isInt(c.bufferTicks) || c.bufferTicks < 0) return null;
   if (!isStr(c.build) || !isInt(c.dataDigest)) return null;
   if (c.winMode !== undefined && (c.mode !== 'versus' || winModeField(c.winMode) === undefined)) return null;

@@ -8,7 +8,7 @@
  * computer's in the frame of the tick they were decided for. The battlefield runs it down the same path as a room (`runFrames`,
  * `applyFrame`'s ownership check, the hash-tick outcome), and local pacing, pause and speed apply as in single-player.
  */
-import { canonicalOrder, callsignOrDefault, factionsOfMatchup, flagSetupFor, sidesOfFactions, validateConfig, type Frame, type Matchup, type MatchConfig, type MatchTransport, type Seat, type Stamped, type TransportStatus, type WinMode } from '@lions/net';
+import { canonicalOrder, callsignOrDefault, factionsOfMatchup, flagSetupFor, offlineSpecialsAllowed, sidesOfFactions, validateConfig, type Frame, type Matchup, type MatchConfig, type MatchTransport, type Seat, type Stamped, type TransportStatus, type WinMode } from '@lions/net';
 import type { Command } from '@lions/sim';
 import { computerLevelOf, withholdOf, type ComputerLevelId } from '@lions/data';
 import { createCommander } from './computer/commander';
@@ -17,6 +17,7 @@ import { ComputerSeat, type ComputerSeatOptions } from './computer/computer-seat
 import { computerSeatOpen } from './computer/open-cells';
 import type { MatchWorld } from './match-world';
 import { OFFLINE_CODE, armOffline, type OfflineHandle } from './offline-slot';
+import { ownedOfflineSpecials } from './offline-specials';
 
 /** The human's seat. The computer takes the other. */
 export const HUMAN_SEAT: Seat = 0;
@@ -78,6 +79,10 @@ export interface OfflineRequest {
   /** GH-1389: the computer level (data/computer/levels.json), a stated handicap on the computer's force size. Absent: the
    *  computer fields its whole force, exactly as before levels existed. */
   level?: ComputerLevelId;
+  /** GH-2362: the unit ids the player's account has bought (`main.ts`: `accountState().boughtUnits`, the single-player view, earned
+   *  or bought with coins). The Store specials among them join the HUMAN seat's camp menu (`unlocks`), only where `offlineSpecialsAllowed`
+   *  says so: a KDF human against Sarim, to annihilation. Absent or empty, the config is the one it always was. */
+  owned?: Iterable<string>;
 }
 
 /** The match both sides run: matched kits, real time, the human at the host end. */
@@ -96,6 +101,8 @@ export function offlineConfig(r: OfflineRequest): MatchConfig {
     seat: s, side: sides[s], faction: factions[s], kit: 'matched', tiers: {}, unlocks: [],
     player: kind === 'bot' ? 'computer' : 'you', callsign: name, kind,
     ...(kind === 'bot' ? handicap : {}),
+    // GH-2202: the level's NAME rides the computer seat, so the config (a stored one, a replay) says which computer it played, `hard` included.
+    ...(kind === 'bot' && r.level !== undefined ? { level: r.level } : {}),
   });
   const c = validateConfig({
     matchId: OFFLINE_CODE, code: OFFLINE_CODE, seed: r.seed, map: r.map, mode: 'versus',
@@ -104,14 +111,24 @@ export function offlineConfig(r: OfflineRequest): MatchConfig {
     ...(r.winMode !== undefined ? { winMode: r.winMode } : {}), ...(flagSetupFor(r.map, r.winMode) !== undefined ? { flagSetup: true as const } : {}),
   });
   if (c === null) throw new Error(`offline match: the config for ${r.map} (${r.matchup}) did not validate`);
-  return c;
+  // GH-2362 (the lead's ruling of 15 Dec 2026, option B): the human's owned Store specials ride on its seat's `unlocks`, so a replay
+  // rebuilds the world from the config alone. Only where the match has a camp menu for them (a KDF human, an economy match): a mirror, a
+  // Sarim human or a win-mode match gets none and is the config it always was. No special owned is no change at all.
+  const specials = r.owned === undefined ? [] : ownedOfflineSpecials(r.owned);
+  const human = c.seats[HUMAN_SEAT];
+  if (specials.length === 0 || !offlineSpecialsAllowed(c, human)) return c;
+  const withSpecials = validateConfig({ ...c, seats: c.seats.map((s) => (s === human ? { ...s, unlocks: specials } : s)) });
+  if (withSpecials === null) throw new Error(`offline match: the config for ${r.map} (${r.matchup}) with Store specials did not validate`);
+  return withSpecials;
 }
 
 /** The transport and config for a request, not yet armed. */
 export function offlineMatch(r: OfflineRequest, seat: Partial<ComputerSeatOptions> = {}): { transport: OfflineMatchTransport; config: MatchConfig; computer: ComputerSeat } {
   const config = offlineConfig(r);
   // The commander (slice 1: defend, zones, production, guard) unless the caller names a script or another commander. Slices 2 and 3 are off absent a level; a level turns them on (GH-2059, `level-behaviour.ts`).
-  const computer = new ComputerSeat({ seat: COMPUTER_SEAT, side: config.seats[COMPUTER_SEAT].side, ...(seat.policy === undefined && seat.commander === undefined ? { commander: createCommander(commanderOptionsOf(r.level)) } : {}), ...seat });
+  // GH-2202: the level is read BACK from the config the match runs on, so the seat plays the level the config names and no other.
+  const level = config.seats[COMPUTER_SEAT].level;
+  const computer = new ComputerSeat({ seat: COMPUTER_SEAT, side: config.seats[COMPUTER_SEAT].side, ...(level !== undefined ? { level } : {}), ...(seat.policy === undefined && seat.commander === undefined ? { commander: createCommander(commanderOptionsOf(level)) } : {}), ...seat });
   return { transport: new OfflineMatchTransport(computer), config, computer };
 }
 

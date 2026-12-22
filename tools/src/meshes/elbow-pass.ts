@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { NodeIO, type Accessor, type Document, type Node } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { qconj, qmul, qrot, type Q, type V3 } from './motion/math';
+import { isMain } from '../../is-main.mjs';
 
 export const ELBOW_VERSION = 1;
 /** Every team whose walk bent the free elbow behind the upper arm, and in each the figures MEASURED doing it (GH-1846
@@ -361,7 +362,7 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((err: unknown) => {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);

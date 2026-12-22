@@ -6,6 +6,8 @@
 // validate_map_grid.mjs.
 export function removeTriggerFailures(mission: object, label: string): string[];
 export function narrativeTextFailures(mission: object, label: string): string[];
+export const OBJECTIVE_REPEAT_MIN_WORDS: number;
+export function objectiveRepeatFailures(mission: object, file: string): string[];
 export function commanderRankFailures(commander: object, world: object, label: string): string[];
 export function triggerLabelFailures(mission: object, file: string): string[];
 export function overlayFailures(file: string, overlay: object, missions: Map<string, object>): string[];
@@ -42,3 +44,10 @@ export const MAX_COMMANDER_LINE: number;
 export function buildEnglishCommander(commander: object): { ranks: Record<string, object>; villains: Record<string, object>; src: Record<string, string> };
 export function englishCommanderFailures(file: string, catalogue: unknown, commander: object): string[];
 export function commanderOverlayFailures(file: string, overlay: unknown, commander: object, opts?: { staged?: boolean; lag?: string[] }): string[];
+export function englishMissionText(mission: object): Record<string, unknown>;
+export function narrativeIdFailures(mission: object, file: string): string[];
+/** GH-1406 part 5: an entry's strings by path, their source hashes, and the generated English mission catalogue. */
+export function entryPaths(entry: object | null | undefined): Map<string, string>;
+export function sourceHashes(englishEntry: object): Record<string, string>;
+export function buildEnglishCatalogue(missions: readonly object[]): Record<string, object>;
+export function englishCatalogueFailures(file: string, catalogue: unknown, missions: readonly object[]): string[];

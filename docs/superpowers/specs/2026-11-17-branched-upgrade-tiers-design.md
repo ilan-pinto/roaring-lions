@@ -309,7 +309,7 @@ rather than a grep").
 | `networkView` (`wallet.ts:382-384`) | `ownedTiers` | `ownedPicks`, earned only, for symmetry. It has no production caller today, so it guards nothing on a room path |
 | `upgradePrepass` (`app/src/upgrade-prepass.ts:45`) | `ownedTiers` | `ownedPicks`, passed to `applyUpgrades` and `kitSummary` |
 | sandbox `&kit` (`app/src/sandbox-force.ts:171-195`, `sandboxKitTiers`, `bootTiers`) | `SANDBOX_KIT_LEVELS` | `sandboxKitPicks(roster)`: pick 1 for every branched track the ladder puts at its last tier (today `mbt_lavi`, `mortar_team` and `dozer_d9` sit at level 3), so `&kit` stays one reproducible picture. Branch 2 would be a flag value (`&kit=2`), parsed in the one flag table `sandbox-help.ts`; it is optional |
-| mid-mission resume (`app/src/mission-resume.ts`, GH-1393) | `StartInputs.tiers` | `StartInputs.picks`, written by `startInputsJson`, required by `parseStartInputs` and compared by `whatMoved` (a change reads as `'upgrades'`). A record with no `picks` is REFUSED, never resumed with `{}`: §4.5 |
+| mid-mission resume (`app/src/mission-resume.ts`, GH-1393) | `StartInputs.tiers` | `StartInputs.picks`, written by `startInputsJson`, required by `parseStartInputs` and compared by `whatMoved` (a change reads as `'upgrades'`). A record with no `picks` is REFUSED, never resumed with `{}`: §4.5 (narrowed by GH-2708 to a record whose `tiers` reach a branched fork) |
 | versus room claim (`app/src/net/connect.ts:344`) | `{ tiers, specials }` unless `kit === 'matched'` | `picks`, from the same `accountState()` view as `tiers`, INSIDE the same `kit === 'matched' ? {} : {...}` ternary |
 | room mint (`worker/src/match/match-room.ts:509`) and world (`app/src/net/match-world.ts:441`, `seatKitTiers`) | a seat's tiers for `brigade` + `kdf` only | a seat's picks under the same condition (`seatKitPicks`), and `{}` otherwise |
 | `SeatConfig` (`net/src/config.ts:17`, `isTiers` `:480`, `isSeatConfig` `:487`) | `tiers` | `picks`, bounded as `tiers` is (`TIERS_MAX_TYPES`, `TIERS_MAX_TRACKS`, leaf 1 or 2). OPTIONAL on read, defaulting to `{}`, so a config stored before this change ("read back from a replay or the room's own storage", `config.ts:463`) still parses; always written |
@@ -792,6 +792,11 @@ tiers:
   `'failed'` path, which keeps the save and notes the problem (`loadResume`,
   `mission-resume.ts:130-135`). A wording of its own ("this save is from before branched
   upgrades") is slice 2's choice.
+  **Amended by GH-2708 (17 Dec 2026):** the refusal applied to every record from before branching, so
+  opening the switch would have failed every player's suspended mission once. It now applies only
+  when one of the record's `tiers` is at or past the fork of a branched track (the shipped roster's
+  table, `parseStartInputs`); any other record with no `picks` resumes with `{}`, which rebuilds
+  exactly what it saved.
 - `&kit` never reaches a mission (`bootTiers`, `sandbox-force.ts:189-195`), so it never reaches a
   record.
 - Naming: `main.ts:3254` already calls the deploy selection `picks`. The boot code that writes

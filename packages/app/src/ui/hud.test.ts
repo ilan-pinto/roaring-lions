@@ -2388,6 +2388,21 @@ describe('the order row', () => {
     expect(r.order('unload')!.textContent).not.toContain('/');
   });
 
+  // GH-2201: the Load row mirrors the `g` key, which seats riders only in a carrier
+  // `isMountCarrier` accepts. A carrier that takes only the wounded (the medevac, the
+  // ambulance) offers no Load and adds no seats to Load's count. It still offers Unload,
+  // because it does carry, and unloads, the wounded.
+  it('offers no Load for a wounded-only carrier, counts none of its seats, and keeps its Unload (GH-2201)', () => {
+    const world = makeForce();
+    const medevac = world.sim.spawn(world.sim.addUnitType(units.air_medevac_heli as unknown as UnitTypeJson), 0, fx.from(6), fx.from(6));
+    const alone = clusterRig(() => [medevac, ...world.squads], {}, world);
+    expect(alone.order('load')!.style.display).toBe('none');
+    expect(alone.order('unload')!.style.display).toBe('');
+    const mixed = clusterRig(() => [medevac, world.namer, ...world.squads], {}, world);
+    expect(mixed.order('load')!.style.display).toBe('');
+    expect(mixed.order('load')!.textContent).toContain('0/5');
+  });
+
   // Lane A mock (Q13): a patroller says so on the card, with its beat's point count, in place of
   // "moving"; no mark in the world. Once the beat ends, the card goes back to what it was.
   it('says "on patrol -- N points" on its own unit\'s card while it walks a beat', () => {

@@ -18,16 +18,15 @@ actual obstacle instead of bare ground.
 
 SOURCES (all AI-generated, Meshy, disclosed per CONTRIBUTING.md), flat in
 
-    /Users/ilpinto/dev/roaring-lions/art/blend/terrain object/
+    art/blend/terrain object/
 
 except the pre-existing `olive tree/` subdirectory (`stone/` also pre-exists
 there but supplies nothing this script uses -- its `limestone_boulder_cluster`
 is a large vehicle-blocking boulder for a DIFFERENT source; `boulder` below
 exports the three `Meshy_AI_rock_boulder_varN` files that sit flat alongside
-the other families instead). `art/blend/` is gitignored and does not exist
-inside a worktree checkout, so SRC_DIR is an absolute path into the main
-repo's own untracked working directory, exactly as `tools/buildings/
-export_meshy_camp.py`'s own SRC_DIR is.
+the other families instead). `art/blend/` is gitignored and local-only, so
+SRC_DIR is resolved by `tools/blend_source_root.py`: under RL_BLEND_SOURCE_ROOT
+when that is set, else under this repository (GH-2449).
 
 ## THE FAMILY MAP -- not derivable from filenames, so recorded once here
 
@@ -382,12 +381,12 @@ TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, TOOLS)
 
 from dimetric import metres_per_unit  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 
 REPO = os.path.dirname(TOOLS)
 
-# `art/blend/` is gitignored and does not exist inside a worktree checkout --
-# see module docstring. Same pattern as export_meshy_camp.py's own SRC_DIR.
-SRC_DIR = "/Users/ilpinto/dev/roaring-lions/art/blend/terrain object"
+# `art/blend/` is gitignored and local-only -- see module docstring.
+SRC_DIR = blend_source("art", "blend", "terrain object")
 TREE_DIR = os.path.join(SRC_DIR, "olive tree")
 
 _argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -663,7 +662,7 @@ def _finalize_and_export(role_objs, out_path, label):
 # grass / sand / rock / slab -- single mesh_node, one role, no split needed.
 # ---------------------------------------------------------------------------
 def _export_single_role(label, src, role, target, axis, out_path):
-    bpy.ops.wm.open_mainfile(filepath=src)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(src))
     meshes = _meshes()
     if len(meshes) != 1 or meshes[0].name != "mesh_node":
         raise SystemExit(f"[{label}] expected exactly one 'mesh_node' object, "
@@ -707,7 +706,7 @@ def _hue_degrees(ob):
 
 
 def _export_bush_variant(label, src, out_path):
-    bpy.ops.wm.open_mainfile(filepath=src)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(src))
     meshes = _meshes()
     trunk_objs, foliage_objs = [], []
     for ob in meshes:
@@ -895,7 +894,7 @@ def _export_desert_tree_variant(label, src, out_path, variant):
     unselected -- `_finalize_and_export` exports with `use_selection=False`)
     and replaced by `_build_crown`'s procedural desert crown. See module
     docstring "DESERT CROWN"."""
-    bpy.ops.wm.open_mainfile(filepath=src)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(src))
     meshes = _meshes()
     trunk_objs, foliage_objs = [], []
     for ob in meshes:
@@ -1230,7 +1229,7 @@ def _export_tree_variant(label, src, out_path):
     whole tree -- so the trunk gets the SAME merge-then-decimate treatment,
     just with a much smaller target, which is what makes it "a much lighter
     pass" rather than a different mechanism."""
-    bpy.ops.wm.open_mainfile(filepath=src)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(src))
     meshes = _meshes()
     if len(meshes) != 1 or meshes[0].name != "mesh_node":
         raise SystemExit(f"[{label}] expected exactly one 'mesh_node' object, "

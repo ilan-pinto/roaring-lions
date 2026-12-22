@@ -22,6 +22,7 @@ import { isKitName } from './kit-contract';
 import { RG_EXTRAS_KEY } from './running-gear-contract';
 import { RESCALE_EXTRAS_KEY, RESCALE_FACTORS, rescaleMark } from './rescale-contract';
 import { MARK_EXTRAS_KEY, MARK_RECIPES, MARK_SCENE_KEY, MARK_VERSION, TEAM_FRACTION_BAND, type TeamMark } from './mark-contract';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const VEHICLES = path.join(REPO, 'art', 'meshes', 'vehicles');
@@ -160,8 +161,7 @@ async function main(): Promise<number> {
   return 0;
 }
 
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then(
     (code) => process.exit(code),
     (err: unknown) => {

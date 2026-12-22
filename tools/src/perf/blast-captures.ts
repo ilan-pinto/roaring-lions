@@ -89,9 +89,11 @@ import {
   type CaptureConditions,
   type PinResult,
 } from './hero-capture-conditions';
+import { WRECKS_READY_SCRIPT, wrecksReadyRefusal } from '../golden-diff/capture-protocol';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 import { claimPort } from '../ui-review/port';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------------------
 // The pure half. Imported by `blast-captures.test.ts`, which must not pull
@@ -935,6 +937,14 @@ export const BLAST_SUBJECTS: readonly BlastSubject[] = [
   // which already carried them (see `LAYER_FLOORS`).
 ];
 
+/**
+ * How far round a hero subject the field is cleared, tiles. 14 left the sandbox's own `mortar_team` standing 17 tiles
+ * off on Tel Marum, inside its range: at the pinned tick its bombs landed in the C1, C3 and C4 limestone frames, and
+ * C1's and C4's target died to them (howitzer kill at tick 440, against 489 by the subject's own gun alone).
+ * `blast-hero-subjects.test.ts` stages the real sandbox and fails if anyone but the subject's shooters fires.
+ */
+export const HERO_CLEAR_TILES = 20;
+
 // ---------------------------------------------------------------------------
 // The hero-moment "before" subjects (docs/art/hero-moments.md, "Capture requests", C1, C3 and C4; C2 is
 // `aa-tracer-capture.ts --burst`). NONE is in `BLAST_SUBJECTS`: the default run never boots one, and they are
@@ -982,7 +992,7 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
         standoffTiles: 6.5,
         baitId: 'digger_crew',
         followImpact: true,
-        clearTiles: 14,
+        clearTiles: HERO_CLEAR_TILES,
         ladderZoom: z,
         isolate: true,
         toggles: false,
@@ -1011,7 +1021,7 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
       x: 22,
       y: 30,
       standoffTiles: 3,
-      clearTiles: 14,
+      clearTiles: HERO_CLEAR_TILES,
       isolate: true,
       handTick: true,
       simClock: true,
@@ -1044,7 +1054,7 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
       y: 30,
       spotter: { typeId: 'recon_zikit', at: [0, 11] },
       standoffTiles: 6.5,
-      clearTiles: 14,
+      clearTiles: HERO_CLEAR_TILES,
       flags: ['ragdoll'],
       ladderZoom: z,
       isolate: true,
@@ -1071,7 +1081,7 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
       y: 30,
       spotter: { typeId: 'recon_zikit', at: [0, 11] },
       standoffTiles: 2,
-      clearTiles: 14,
+      clearTiles: HERO_CLEAR_TILES,
       flags: ['ragdoll'],
       ladderZoom: z,
       isolate: true,
@@ -2814,6 +2824,11 @@ export async function triggerKill(page: import('playwright').Page, p: Placed, st
  * zero is a true zero and the hit-stop is still on the clock.
  */
 export async function triggerCollapse(page: import('playwright').Page, p: Placed): Promise<Trigger> {
+  // GH-2190: a type's wreck loads at its first hit, and this kill is from untouched: wait for every wreck first, or the
+  // collapse frames show the building held standing or already swapped by when the file landed.
+  const wrecks = JSON.parse((await page.evaluate(WRECKS_READY_SCRIPT)) as string) as { ready: boolean | null };
+  const wrecksRefusal = wrecksReadyRefusal(wrecks.ready);
+  if (wrecksRefusal !== null) throw new Error(wrecksRefusal);
   const fxBaseMs = await page.evaluate((structure) => {
     const L = (window as unknown as LionsWindow).__lions;
     L.sim.debugDestroyStructure(structure);
@@ -3778,7 +3793,7 @@ function mdSafe(s: string): string {
 // and a module that boots a browser on import would make `pnpm test` start a
 // dev server.
 const invokedDirectly =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  isMain(import.meta.url, process.argv[1]);
 if (invokedDirectly) {
   main().then(
     // `process.exitCode`, not a hard 0. A run whose toggle readings fell below

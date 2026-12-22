@@ -2,6 +2,7 @@
  *  cookie and nothing else: no field of a create or join body ever becomes a member, a public id or a record. */
 import type { D1Like, Env } from '../d1';
 import { resolveSession } from './session';
+import { errorSummary } from '../match/error-summary';
 
 export interface MemberRecord { won: number; lost: number; drawn: number }
 
@@ -36,7 +37,7 @@ export async function seatMemberOf(req: Request, env: Env, now: number): Promise
   try {
     return await readSeatMember(req, env, now);
   } catch (e) {
-    console.error('seatMemberOf: accounts database failed, seating a guest', e instanceof Error ? e.message : String(e));
+    console.error('seatMemberOf: accounts database failed, seating a guest', errorSummary(e));
     return null;
   }
 }

@@ -11,7 +11,8 @@
 //   upkeep aborts a charge on the tick it lands).
 
 import { fx, ONE, HALF, FX_MAX, type Fx } from './fixed';
-import { Rng } from './rng';
+import { Rng, seedStreams, streamNextU32 } from './rng';
+import { DEVICE_HASH_MARK, DEVICE_RNG_SALT, MAX_DEVICES, deviceTypeFromJson, type DeviceType, type DeviceTypeJson } from './devices';
 import { HASH_SEED, hashArray, hashWord } from './hash';
 import { FlowField, DIR_NONE, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG } from './flowfield';
 import { assignFormation, type FormationUnit } from './formation';
@@ -74,6 +75,9 @@ import {
   GATE_CLOSING,
   type AreaEffect,
   type AreaEffectJson,
+  hostileAreaFromJson,
+  type HostileAreaEffect,
+  type HostileAreaJson,
   type StructureAid,
   type StructureAura,
   type StructureGate,
@@ -180,6 +184,10 @@ import {
   SMOKE_COOLDOWN,
   SMOKE_RANGE_SQ,
   FIRE_SUPPORT,
+  FS_PRIORITY_CALL,
+  PRIORITY_CALL_COOLDOWN_TICKS,
+  PRIORITY_FREE_CALLS,
+  STRIKE_SCATTER,
   FS_AIR_STRIKE,
   SWEEP_RADIUS_SQ,
   REGEN_DELAY_TICKS,
@@ -240,6 +248,13 @@ import {
   SPREAD_REACH_SQ,
   SETUP_BELL_DELAY_TICKS,
   SETUP_PLACEMENTS_PER_SIDE,
+  K_DEVICE,
+  DEVICE_EYE_RANGE,
+  DEVICE_EYE_RANGE_SQ,
+  DEVICE_SEARCH_RANGE_SQ,
+  DEVICE_HALT_RANGE_SQ,
+  DEFUSE_SECONDS,
+  DEFUSE_RANGE_SQ,
 } from './tuning';
 import { bestCoverTile, figuresStanding, rescuePriority, scaleDown, scarredShare } from './wounds';
 
@@ -344,6 +359,8 @@ export interface UnitTypeJson {
   };
   /** Seconds of held station to set a tunnel collapse charge. Absent = CHARGE_SECONDS. */
   tunnel_charge_time_s?: number;
+  /** GH-7 S3: seconds of held work beside an identified device to clear it. Absent = DEFUSE_SECONDS (the lead's D3). */
+  defuse_time_s?: number;
   /** Field works (#277): construction speed for a `construct` unit, a multiple of the
    *  type's build time. Absent = 1 (the D9 authors 1.5). */
   construct_rate?: number;
@@ -414,7 +431,33 @@ export interface UnitTypeJson {
   rescue?: { radius_tiles: number; treat_s: number; drag_speed_mult: number; carry_speed_mult: number; tend_radius_tiles?: number };
   /** E1 (GH-709): the field-works `aura.area` shape carried by a unit, plus the unit-only
    *  `affects: "passengers"` and `stationary`. Absent = none (every shipped unit). */
-  aura?: { area: AreaEffectJson[] };
+  aura?: {
+    area?: AreaEffectJson[];
+    /** GH-298 (officers S3), an officer's: ENEMY units in ambush near him read a larger signature to side 0. */
+    hostile_area?: HostileAreaJson[];
+    /** GH-298 (officers S6), the fires officer's fire-control eye: a side-0 indirect miss he can see lands closer. */
+    observer?: { indirect_scatter_mult: number };
+  };
+  /** GH-298 (officers S1/S3): the block that makes this type an officer. Absent on every shipped unit. */
+  officer?: { branch: string };
+  /** GH-298 (officers S5): each order's parameters, keyed by ability (`unit.schema.json`). The sim parses the three
+   *  orders it runs (`rally`, `assault_order`, `dig_in`); `call_strike` is run by the mission runtime (S6), and
+   *  `smoke_and_bound` is the app's. */
+  orders?: {
+    rally?: { charges: number; cooldown_s: number; radius: number; self_signature_mult: number; self_signature_s: number };
+    assault_order?: {
+      charges: number;
+      radius: number;
+      duration_s: number;
+      pin_at: number;
+      supp_taken_mult: number;
+      after_s: number;
+      after_recovery_mult: number;
+    };
+    dig_in?: { charges: number; radius: number; settle_s: number; cover_step: number; cover_cap: number };
+    call_strike?: { cooldown_s: number; free_calls: number; scatter_mult: number };
+    smoke_and_bound?: Record<string, number>;
+  };
 }
 
 /**
@@ -516,8 +559,13 @@ const FACING_ARCS: readonly FacingArc[] = ['front', 'side', 'rear'];
 
 /** Weapons built to kill armour: the kinetic gun plus the shaped-charge
  *  family. They spend their shots on a hurtable armed vehicle before a soft
- *  or unarmed target at similar range (ANTI_ARMOR_SOFT_RANK_SQ). */
+ *  target, or a firepower-killed armed hull, at similar range
+ *  (ANTI_ARMOR_SOFT_RANK_SQ). An unarmed hard hull is not down-ranked (GH-2750). */
 const ANTI_ARMOR_MASK = (1 << WEAPON_CLASS.apfsds) | SHAPED_MASK;
+
+/** GH-298 (officers S4): `firstEngager`'s unset value, above any entity id, so `firstEngager[t] < shooter` is false for a
+ *  target nobody flagged holds. */
+const FIRST_ENGAGER_UNSET = 0x7fffffff;
 
 /**
  * The penetration curve's argument (GDD 5.3): how many sigmas `pen` stands
@@ -805,6 +853,11 @@ export interface UnitType {
    *  not a cartographer. The only authorable identification that works on a
    *  `pre_dug` route, which never had spoil to find. */
   canMarkTunnel: boolean;
+  /** GH-7 S2 (`abilities` 'defuse'): searches for devices. With a clear line inside `DEVICE_SEARCH_RANGE_SQ` it identifies
+   *  one at once (the device ladder, stepDetection), and takes the `defuse` order (GH-7 S3). */
+  canDefuse: boolean;
+  /** GH-7 S3: ticks of held work beside an identified device to clear it. */
+  defuseTicks: number;
   /** Carries smoke: the counterplay to prepared fire. */
   canSmoke: boolean;
   /** Field works (#277): can raise a field work (`abilities` 'construct'). */
@@ -879,15 +932,92 @@ export interface UnitType {
   rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx; tendRadiusSq: Fx } | null;
   /** E1 (GH-709): the unit's own `aura.area`, parsed; null for every type without one. */
   aura: AreaEffect[] | null;
+  /** GH-298 (officers S3): the type carries an `officer` block. Spawning one sets `officerLive`. */
+  isOfficer: boolean;
+  /** GH-298: the officer's `aura.hostile_area`, parsed; null for every other type. */
+  hostileArea: HostileAreaEffect[] | null;
+  /** GH-298 (officers S5): the officer's orders the sim runs, parsed; null for every other type. */
+  orders: OfficerOrders | null;
+  /** GH-298 (officers S6): what an indirect miss's scatter is multiplied by when this unit sees the target; null = no such eye. */
+  observerScatter: Fx | null;
+  /** GH-298 (officers S6): the type makes the priority call (`MissionRuntime.requestPriorityCall`). */
+  priorityCaller: boolean;
 }
+
+/** GH-298 (officers S5): an officer order's place in `ordCharges` / `ordCooldown` (`[id * 2 + slot]`). Slots are
+ *  given in the fixed order rally, assault_order, dig_in, so a type's slots never depend on its JSON key order; S6's
+ *  call_strike takes the next one. No officer carries more than two. */
+export interface OfficerOrders {
+  rally: {
+    slot: number;
+    charges: number;
+    cooldownTicks: number;
+    radiusSq: Fx;
+    selfSigMult: Fx;
+    selfSigTicks: number;
+  } | null;
+  assault: {
+    slot: number;
+    charges: number;
+    radiusSq: Fx;
+    durationTicks: number;
+    pinAt: Fx;
+    suppTakenMult: Fx;
+    afterTicks: number;
+    afterRecoveryMult: Fx;
+  } | null;
+  digIn: { slot: number; charges: number; radiusSq: Fx; settleTicks: number; coverStep: number; coverCap: number } | null;
+}
+
+/** GH-298 (officers S6): `aura.observer.indirect_scatter_mult`, what an indirect miss's scatter is multiplied by when
+ *  this type sees the target; null for a type with no such eye. Above 0 (a miss stays a miss) and at most 1. */
+function observerScatterFromJson(json: UnitTypeJson): Fx | null {
+  const o = json.aura?.observer;
+  if (o === undefined) return null;
+  const m = o.indirect_scatter_mult;
+  const q = fx.from(m);
+  // Asked of the Q16.16 value: a fraction that rounds to 0 would put every miss on the target.
+  if (!(q > 0 && q <= ONE)) throw new Error(`unit ${json.id}: aura.observer.indirect_scatter_mult must be above 0 and at most 1, got ${m}`);
+  return q;
+}
+
+/** GH-298 (officers S6): does this type make the priority call? Its numbers are `tuning.ts`'s (`FIRE_SUPPORT`'s
+ *  `FS_PRIORITY_CALL` row, `PRIORITY_CALL_COOLDOWN_TICKS`, `PRIORITY_FREE_CALLS`), so an authored value that says
+ *  something else is refused, as `dig_in.cover_step` is: a number nothing reads must not look like one that is read. */
+function priorityCallerFromJson(json: UnitTypeJson): boolean {
+  const c = json.orders?.call_strike;
+  if (c === undefined) return false;
+  const where = `unit ${json.id}: orders.call_strike`;
+  if (!(json.abilities ?? []).includes('call_strike')) throw new Error(`${where} needs the call_strike ability`);
+  if (c.cooldown_s * TICKS_PER_SECOND !== PRIORITY_CALL_COOLDOWN_TICKS) {
+    throw new Error(`${where}.cooldown_s must be ${PRIORITY_CALL_COOLDOWN_TICKS / TICKS_PER_SECOND}, got ${c.cooldown_s}`);
+  }
+  if (c.free_calls !== PRIORITY_FREE_CALLS) throw new Error(`${where}.free_calls must be ${PRIORITY_FREE_CALLS}, got ${c.free_calls}`);
+  if (fx.mul(STRIKE_SCATTER, fx.from(c.scatter_mult)) !== FIRE_SUPPORT[FS_PRIORITY_CALL].scatter) {
+    throw new Error(`${where}.scatter_mult must be 0.5, got ${c.scatter_mult}`);
+  }
+  return true;
+}
+
+/** GH-298 (officers S5): the three order abilities the sim runs, by the name `orderRefused` reports. */
+export type OfficerOrderAbility = 'rally' | 'assault_order' | 'dig_in';
 
 /** E1 (GH-709): a unit's `aura`, parsed through the structures' own area parser. An aircraft
  *  may carry only `passengers` effects: an area scope from a carrier in the air would heal
  *  the ground beneath it, which nothing in the design asks for (the medevac heals its riders). */
 function unitAuraFromJson(json: UnitTypeJson): AreaEffect[] | null {
-  if (json.aura === undefined) return null;
+  // GH-298 (officers S3): an observer aura is an officer's (the fires officer); refused here as hostile_area is.
+  if (json.aura?.observer !== undefined && json.officer === undefined) {
+    throw new Error(`unit ${json.id}: aura observer needs an officer block`);
+  }
+  if (json.aura === undefined || json.aura.area === undefined) return null;
   const area = areaEffectsFromJson(`unit ${json.id}`, json.aura.area, TICKS_PER_SECOND, true);
   if (area.length === 0) throw new Error(`unit ${json.id}: aura.area is empty`);
+  // GH-298 (officers S3): the officer fields are an officer's. validate:data refuses them on any other type
+  // (tools/validate_officers.mjs); the loader refuses them too, so a test type or a hand-built JSON cannot slip one past.
+  if (json.officer === undefined && area.some((e) => e.officer)) {
+    throw new Error(`unit ${json.id}: aura officer fields need an officer block`);
+  }
   if (json.mobility.domain === 'air') {
     for (const e of area) {
       if (e.affects !== AFFECTS_PASSENGERS) throw new Error(`unit ${json.id}: an aircraft's aura may only affect passengers`);
@@ -896,9 +1026,113 @@ function unitAuraFromJson(json: UnitTypeJson): AreaEffect[] | null {
   return area;
 }
 
+/** GH-298 (officers S3): a job of `ticks` at work rate `rate` (Q16.16, ONE = none): ticks / rate, truncated, at least
+ *  one tick. 100 ticks at 10/7 (93622) take 70. */
+function workTicks(ticks: number, rate: Fx): number {
+  if (rate === ONE) return ticks;
+  const t = fx.toInt(fx.div(fx.fromInt(ticks), rate));
+  return t < 1 ? 1 : t;
+}
+
+/** GH-298 (officers S3): an officer's `aura.hostile_area`, parsed; null when absent. Refused on any non-officer. */
+function unitHostileAreaFromJson(json: UnitTypeJson): HostileAreaEffect[] | null {
+  const h = json.aura?.hostile_area;
+  if (h === undefined) return null;
+  if (json.officer === undefined) throw new Error(`unit ${json.id}: aura hostile_area needs an officer block`);
+  const out = hostileAreaFromJson(`unit ${json.id}`, h);
+  return out.length === 0 ? null : out;
+}
+
 /** Seconds of authored data to whole ticks, crossing into fixed point once (invariant 2). */
 function secondsToTicks(s: number): number {
   return fx.toInt(fx.mul(fx.from(s), fx.fromInt(TICKS_PER_SECOND)));
+}
+
+/** GH-298 (officers S5): the longest authored order time. 1600 s is 32,000 ticks, inside `digSettle`'s Int16. */
+const ORDER_MAX_SECONDS = 1600;
+
+/** GH-298 (officers S5): an officer's `orders`, parsed and re-checked against the schema's bounds, so a test type or a
+ *  hand-built JSON cannot slip a value past the loader. Null for a type with none of the three sim-run orders. */
+function officerOrdersFromJson(json: UnitTypeJson): OfficerOrders | null {
+  const o = json.orders;
+  if (o === undefined) return null;
+  const where = `unit ${json.id}`;
+  if (json.officer === undefined) throw new Error(`${where}: orders need an officer block`);
+  const abilities = json.abilities ?? [];
+  const has = (k: string): void => {
+    if (!abilities.includes(k)) throw new Error(`${where}: orders.${k} needs the ${k} ability`);
+  };
+  const charges = (k: string, n: number): number => {
+    if (!(Number.isInteger(n) && n >= 1 && n <= 5)) throw new Error(`${where}: orders.${k}.charges must be 1..5, got ${n}`);
+    return n;
+  };
+  const radiusSq = (k: string, r: number): Fx => {
+    if (!(r > 0 && r <= 12)) throw new Error(`${where}: orders.${k}.radius must be above 0 and at most 12, got ${r}`);
+    const f = fx.from(r);
+    return fx.mul(f, f);
+  };
+  const ticks = (k: string, s: number): number => {
+    if (!(s >= 0 && s <= ORDER_MAX_SECONDS)) throw new Error(`${where}: orders.${k} must be 0..${ORDER_MAX_SECONDS} s, got ${s}`);
+    return secondsToTicks(s);
+  };
+  const ratio = (k: string, v: number, lo: number, hi: number): Fx => {
+    if (!(v > lo && v <= hi)) throw new Error(`${where}: orders.${k} must be above ${lo} and at most ${hi}, got ${v}`);
+    return fx.from(v);
+  };
+  let slot = 0;
+  let rally: OfficerOrders['rally'] = null;
+  let assault: OfficerOrders['assault'] = null;
+  let digIn: OfficerOrders['digIn'] = null;
+  if (o.rally !== undefined) {
+    has('rally');
+    const r = o.rally;
+    if (!(r.cooldown_s > 0)) throw new Error(`${where}: orders.rally.cooldown_s must be above 0, got ${r.cooldown_s}`);
+    if (!(r.self_signature_mult >= 1 && r.self_signature_mult <= 4)) {
+      throw new Error(`${where}: orders.rally.self_signature_mult must be 1..4, got ${r.self_signature_mult}`);
+    }
+    rally = {
+      slot: slot++,
+      charges: charges('rally', r.charges),
+      cooldownTicks: ticks('rally.cooldown_s', r.cooldown_s),
+      radiusSq: radiusSq('rally', r.radius),
+      selfSigMult: fx.from(r.self_signature_mult),
+      selfSigTicks: ticks('rally.self_signature_s', r.self_signature_s),
+    };
+  }
+  if (o.assault_order !== undefined) {
+    has('assault_order');
+    const a = o.assault_order;
+    if (!(a.duration_s > 0)) throw new Error(`${where}: orders.assault_order.duration_s must be above 0, got ${a.duration_s}`);
+    assault = {
+      slot: slot++,
+      charges: charges('assault_order', a.charges),
+      radiusSq: radiusSq('assault_order', a.radius),
+      durationTicks: ticks('assault_order.duration_s', a.duration_s),
+      pinAt: ratio('assault_order.pin_at', a.pin_at, 0, 1),
+      suppTakenMult: ratio('assault_order.supp_taken_mult', a.supp_taken_mult, 0, 1),
+      afterTicks: ticks('assault_order.after_s', a.after_s),
+      afterRecoveryMult: ratio('assault_order.after_recovery_mult', a.after_recovery_mult, 0, 1),
+    };
+  }
+  if (o.dig_in !== undefined) {
+    has('dig_in');
+    const d = o.dig_in;
+    if (d.cover_step !== 1) throw new Error(`${where}: orders.dig_in.cover_step must be 1, got ${d.cover_step}`);
+    if (!(Number.isInteger(d.cover_cap) && d.cover_cap >= 1 && d.cover_cap <= 3)) {
+      throw new Error(`${where}: orders.dig_in.cover_cap must be 1..3, got ${d.cover_cap}`);
+    }
+    digIn = {
+      slot: slot++,
+      charges: charges('dig_in', d.charges),
+      radiusSq: radiusSq('dig_in', d.radius),
+      settleTicks: ticks('dig_in.settle_s', d.settle_s),
+      coverStep: d.cover_step,
+      coverCap: d.cover_cap,
+    };
+  }
+  // S6's call_strike takes a slot of its own after these; two is the column's width.
+  if (slot + (o.call_strike !== undefined ? 1 : 0) > 2) throw new Error(`${where}: an officer carries at most two charged orders`);
+  return slot === 0 ? null : { rally, assault, digIn };
 }
 
 /** GH-707: `hull.wounds`, validated: the schema's bounds, re-checked so a test type or a
@@ -1135,6 +1369,8 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     canEmbark: json.hull.can_embark ?? (FOOT_ROLES.has(json.role ?? '') && !wheeled),
     canMarkTarget: abilities.includes('mark_target'),
     canMarkTunnel: abilities.includes('mark_tunnel'),
+    canDefuse: abilities.includes('defuse'),
+    defuseTicks: fx.toInt(fx.mul(fx.from(json.defuse_time_s ?? DEFUSE_SECONDS), fx.fromInt(TICKS_PER_SECOND))),
     canSmoke: abilities.includes('smoke'),
     canConstruct: abilities.includes('construct'),
     canRepair: abilities.includes('repair'),
@@ -1185,6 +1421,11 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
             tendRadiusSq: json.rescue.tend_radius_tiles === undefined ? 0 : woundRadiusSq(json.id, 'rescue.tend_radius_tiles', json.rescue.tend_radius_tiles),
           },
     aura: unitAuraFromJson(json),
+    isOfficer: json.officer !== undefined,
+    hostileArea: unitHostileAreaFromJson(json),
+    orders: officerOrdersFromJson(json),
+    observerScatter: observerScatterFromJson(json),
+    priorityCaller: priorityCallerFromJson(json),
   };
   // GH-1946: the tend job only walks a medic to a patient and stands it there; the HEAL is its aura. A medic that tends with no aura that heals a foot
   // squad to full (heal_cap 1.0) would stand beside its patient forever (regen stops at the cap), so the loader refuses that data.
@@ -1270,6 +1511,16 @@ export type Command =
   | { kind: 'callStrike'; caller: number; x: Fx; y: Fx; profile?: number } // absent = FS_AIR_STRIKE
   /** Lay a screen: the counterplay to prepared fire. */
   | { kind: 'smoke'; ids: number[]; x: Fx; y: Fx }
+  /** GH-298 (officers S5): an officer's three orders. Each names its officer in `officer`, never in `ids`, so the
+   *  shared prelude of `applyCommands` (the containment filter, the builder, medic, tunnel, formation and focus
+   *  blocks) never runs for them: a refused order changes nothing (GH-420), and an accepted one changes only what the
+   *  order itself writes. `rally`: own soft foot near her that are pinned or routed rally now. `assaultOrder`:
+   *  `squads` (own foot near her) take a higher pin line and less suppression for a window, then pay an after-cost.
+   *  `digIn`: own foot near her dig in after standing still. Refused with `orderRefused` when she has no charge, is
+   *  cooling, is pinned, is below ground, or when the order would reach nobody. Never in a versus room (`validateCommand`). */
+  | { kind: 'rally'; officer: number }
+  | { kind: 'assaultOrder'; officer: number; squads: number[] }
+  | { kind: 'digIn'; officer: number }
   /**
    * Bring a named building down. Charges otherwise go in automatically
    * wherever a demolisher happens to halt, which is fine for a shed and not
@@ -1284,6 +1535,13 @@ export type Command =
    * blip, not a firing solution), and the collapse kills everyone below.
    */
   | { kind: 'chargeTunnel'; ids: number[]; tunnel: number }
+  /**
+   * GH-7 S3: work device `device` until it is safe. Only a `defuse` unit takes it (the rest of the selection keeps its
+   * orders); it walks beside the device, and stepDefuse holds the clock at zero until the team's side has identified it and
+   * resets it whenever the team is moved, pinned, garrisoned, below ground, carried or out of reach (the lead's D7). Refused
+   * before the bell; dropped in versus rooms (`ownership.ts`), which have no devices.
+   */
+  | { kind: 'defuse'; ids: number[]; device: number }
   /**
    * Versus tunnels (GH-681): walk to the nearer end of route `tunnel` -- the
    * mouth or the vent -- and go below there. Only foot units of the route's
@@ -1333,6 +1591,9 @@ export type Command =
   | { kind: 'clearRally'; side: number; line: number }
   /** N2: one call from F1's fire-support menu, priced as `build` is. */
   | { kind: 'support'; side: number; support: SupportKind; x: Fx; y: Fx }
+  /** GH-298 (officers S6): the fires officer's priority call on a point he can see. Priced and run by the runtime
+   *  (`requestPriorityCall`), as `support` is; it names no unit, because the runtime knows its officer. */
+  | { kind: 'priorityCall'; side: number; x: Fx; y: Fx }
   /**
    * Field works (#277): raise a `buildable` structure type with its footprint's top-left tile at
    * integer tile (x, y). The site belongs to the builders' side (the first qualifying id's; ids
@@ -1369,7 +1630,7 @@ export type Command =
  *  the bell. `support` is also dropped at the net layer; it is listed because the sim holds the invariant. The first
  *  statement of `applyCommands`' per-command loop tests it, before any side effect. */
 export const SETUP_REFUSED_KINDS: ReadonlySet<Command['kind']> = new Set<Command['kind']>([
-  'smoke', 'demolish', 'chargeTunnel', 'attack', 'enterTunnel', 'vent', 'reveal', 'callStrike', 'support', 'construct', 'cancelConstruct',
+  'smoke', 'demolish', 'chargeTunnel', 'defuse', 'attack', 'enterTunnel', 'vent', 'reveal', 'callStrike', 'support', 'priorityCall', 'construct', 'cancelConstruct',
 ]);
 
 /** The set-up phase a world is built with (`Sim.beginSetup`). */
@@ -1387,9 +1648,9 @@ export type PlacementRefusal = 'off_map' | 'blocked' | 'no_footing' | 'not_level
  *  footprint rules a field-works site obeys. */
 export type FortifyRefusal = PlacementRefusal | 'not_setup' | 'no_kit' | 'placements_spent' | 'outside_region' | 'banned' | 'occupied' | 'no_structure_slot';
 
-/** The seven commands the sim sets aside for the MissionRuntime to price and run (N2, F4, and
- *  field works' `raiseWorks`/`cancelWorks`): `queueCommand` never hands them to `applyCommands`. */
-export type RuntimeCommand = Extract<Command, { kind: 'build' | 'support' | 'cancelBuild' | 'setRally' | 'clearRally' | 'raiseWorks' | 'cancelWorks' }>;
+/** The eight commands the sim sets aside for the MissionRuntime to price and run (N2, F4, and
+ *  field works' `raiseWorks`/`cancelWorks`, and the officers' `priorityCall`): `queueCommand` never hands them to `applyCommands`. */
+export type RuntimeCommand = Extract<Command, { kind: 'build' | 'support' | 'cancelBuild' | 'setRally' | 'clearRally' | 'raiseWorks' | 'cancelWorks' | 'priorityCall' }>;
 /** `takeRuntimeCommands`' answer when nothing is set aside: shared, frozen, no allocation. */
 const NO_RUNTIME_COMMANDS: readonly RuntimeCommand[] = Object.freeze([]);
 // applyMove's march bookkeeping for a plain order: shared, empty, never pushed to (GH-859 P1b).
@@ -1542,6 +1803,25 @@ export type SimEvent =
   | { kind: 'chargeSet'; tick: number; structure: number; by: number; fuseTicks: number }
   /** E6 (GH-274, G1): the fuse ran out. The structure fell and the blast has been dealt. */
   | { kind: 'chargeDetonated'; tick: number; structure: number; by: number }
+  /** GH-7 S1: device `device` (of type `typeId`) went off at (x, y), set off by unit `trigger`. `hull` is the penetration roll in full
+   *  when the trigger was a hard hull (every roll is on an event); absent for a soft trigger, which takes the damage whole. Nobody is
+   *  credited: every death it causes has `by` -1. Never an `impact`: readers of `impact` index `shooter`, and a device has none. */
+  | {
+      kind: 'deviceDetonated';
+      tick: number;
+      device: number;
+      typeId: string;
+      x: Fx;
+      y: Fx;
+      trigger: number;
+      hull?: { effectiveArmor: Fx; penetration: Fx; pPen: Fx; roll: Fx; penetrated: boolean };
+    }
+  /** GH-7 S2: side `side`'s contact on device `device` moved to `level` (the device ladder, stepDetection). `observer` is the
+   *  `defuse` carrier whose search found it, or -1 when eyes did (or the contact was lost). The runtime marks the device's
+   *  tag on side 0's `identified` (the ledger, §4.4). */
+  | { kind: 'deviceContact'; tick: number; side: number; device: number; level: 'suspected' | 'identified' | 'lost'; observer: number }
+  /** GH-7 S3: unit `by` cleared device `device` at (x, y) with no blast (stepDefuse). */
+  | { kind: 'deviceDefused'; tick: number; device: number; x: Fx; y: Fx; by: number }
   | { kind: 'routed'; tick: number; entity: number }
   /** #706: a stuck ground hull's crew fixed it in the field (FIELD_FIX_TICKS of
    *  quiet, halved by a `repair` unit standing by). It is SLOWED now, not sound. */
@@ -1586,6 +1866,15 @@ export type SimEvent =
    *  clear. Raised from command handling AND mid-tick, from the end of a LIFTING phase with a
    *  queued unload (there the riders stay aboard, AIRBORNE, with no retry). Nothing else changed. The app words it; the sim shows no text. */
   | { kind: 'landRefused'; tick: number; carrier: number; reason: 'no_clear_ground' }
+  /** GH-298 (officers S5): an officer's order that changed nothing, and why, so the HUD can say so (GDD 5.8). An order
+   *  naming a dead unit, a non-officer or an order its type does not carry is dropped with no event. */
+  | {
+      kind: 'orderRefused';
+      tick: number;
+      entity: number;
+      ability: OfficerOrderAbility;
+      reason: 'no_charges' | 'cooling' | 'pinned' | 'buried' | 'carried' | 'garrisoned' | 'no_one';
+    }
   /** Field works (#277): a `construct` was accepted. `builder` is the lowest qualifying id the
    *  command named. `joined`: it named a live site's type and origin and joined that site rather
    *  than opening one (nothing new to pay for). */
@@ -1623,12 +1912,13 @@ export type SimEvent =
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
   'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
-  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
+  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
   'fieldFixed', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
   'setupReady', 'setupBell', 'fortified', 'fortifyRefused', 'unfortified', 'unfortifyRefused',
   'landRefused', 'constructQueued', 'constructRefused', 'constructStaked', 'structureComplete', 'constructCancelled',
+  'orderRefused', // GH-298 (officers S5)
 ] as const satisfies readonly SimEvent['kind'][];
 
 /** Compile-time proof the list above covers the whole union.
@@ -2243,6 +2533,10 @@ export class Sim {
   /** Ticks of held station beside revealed spoil. Public like tnProgress:
    *  the HUD's charge bar reads it. */
   readonly chargeTicks: Int32Array;
+  /** GH-7 S3: the device a `defuse` order names, -1 when none. Like chargeOrder, an explicit order, never a team's initiative. */
+  private readonly defuseOrder: Int32Array;
+  /** GH-7 S3: ticks of held work beside the device (stepDefuse). Public like chargeTicks, for the HUD's bar (slice S5). */
+  readonly defuseTicks: Int32Array;
   private readonly smokeCooldown: Int32Array;
   /** Queued path: points a unit walks after its current goal. */
   private readonly wpX: Int32Array;
@@ -2355,6 +2649,63 @@ export class Sim {
   /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
    *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
   private readonly airOnlySince = new Int32Array(2).fill(-1);
+  // --- GH-7 S1: mission-declared explosive devices (`devices.ts`). A table of its own, never units, every column
+  // folded into hash() only behind `devLive`, so a world that places no device keeps its digest.
+  /** Registered device types (config, like `unitTypes`). */
+  private readonly deviceTypes: DeviceType[] = [];
+  /** 1 while device `d` is armed; 0 once it has gone off (or been cleared, slice S3). */
+  private readonly dvAlive = new Uint8Array(MAX_DEVICES);
+  /** The device's tile centre, Q16.16. */
+  private readonly dvX = new Int32Array(MAX_DEVICES);
+  private readonly dvY = new Int32Array(MAX_DEVICES);
+  /** Index into `deviceTypes`. */
+  private readonly dvType = new Int16Array(MAX_DEVICES);
+  /** The side that placed it (0 or 1): its own units never set it off. */
+  private readonly dvOwner = new Uint8Array(MAX_DEVICES);
+  /** Devices placed so far (slots 0..dvCount-1 are in use; a spent one keeps its slot). */
+  private dvCount = 0;
+  /** One mulberry32 word per device: the device's own random stream, seeded from the world seed XOR `DEVICE_RNG_SALT`
+   *  in the constructor. A device draws only from here (`streamNextU32`), and nothing else does (invariant 3). */
+  private readonly dvRng = new Uint32Array(MAX_DEVICES);
+  /** True once a device has been placed (`addDevice`). Gates `stepDevices` and the hash fold. Never cleared. */
+  private devLive = false;
+  /** GH-7 S2: each side's confidence on each device, Q16.16 in [0, ONE], at `side * MAX_DEVICES + d`. */
+  private readonly dvContact = new Int32Array(2 * MAX_DEVICES);
+  /** GH-7 S2: each side's contact state on each device: 0 unseen, 1 suspected, 2 identified. Identified latches (D4); the
+   *  owner holds 2 on its own from placement. */
+  private readonly dvContactState = new Uint8Array(2 * MAX_DEVICES);
+  // --- GH-298 officers (build plan GH-2796, slice S3). EVERY sim property of the officer work, S3 to S7, is declared
+  // here once, so the snapshot schema digest (which folds every row, scratch included) and the save epoch move once
+  // (the lead's D1). Each is folded into hash() only behind `officerLive`, so a world with no officer hashes as before.
+  /** Per unit, refreshed by stepUnitAuras every AURA_CADENCE_TICKS while `officerLive`. Suppression decay per tick
+   *  (SUPP_DECAY = none; the smallest covering value wins), pinned ticks before a rout (ROUT_AFTER_TICKS = none; the
+   *  largest wins), fire distribution (S4 reads it), the work and build rates (ONE = none; the largest wins), and the
+   *  signature multiplier an ENEMY officer's `hostile_area` puts on this unit for side-0 observers (ONE = none). */
+  private readonly auraSuppDecay: Int32Array;
+  private readonly auraRoutTicks: Int16Array;
+  private readonly auraDistribute: Uint8Array;
+  private readonly auraWorkRate: Int32Array;
+  private readonly auraBuildRate: Int32Array;
+  private readonly auraSigMult: Int32Array;
+  /** S5 and S6: an officer's order charges and cooldown end ticks, two order slots per unit (`[id * 2 + slot]`). */
+  private readonly ordCharges: Uint8Array;
+  private readonly ordCooldown: Int32Array;
+  /** S5: the tick a rally's doubled signature ends, an assault order's window ends, and its after-cost ends. 0 = none. */
+  private readonly sigBoostUntil: Int32Array;
+  private readonly assaultUntil: Int32Array;
+  private readonly recoverUntil: Int32Array;
+  /** S5: dig-in's stationary countdown, and the scrape's cover cap from the order on (0 = none). A unit is dug in
+   *  when `dugIn` is set and `digSettle` has reached 0 (`dugCover`, `isDugIn`). */
+  private readonly digSettle: Int16Array;
+  private readonly dugIn: Uint8Array;
+  /** S7 and D2: a fallen man's officer, set in `fallMan` while `officerLive` when his squad is an officer's; -1 otherwise. */
+  private readonly bornOfOfficer: Int32Array;
+  /** S4: per target, the lowest flagged shooter id on it last tick. Scratch: refilled at the head of stepCombat before
+   *  any read, never hashed. */
+  private readonly firstEngager: Int32Array;
+  /** GH-298: true once a unit of an officer type has spawned. Gates every officer read and the hash fold. Never
+   *  cleared; not hashed itself (a function of the spawned types, the `unitAuraLive` reasoning). */
+  private officerLive = false;
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -2610,6 +2961,14 @@ export class Sim {
     readonly auraCompAt: Int32Array;
     readonly auraRepairTicks: Int32Array;
     readonly auraAccMult: Int32Array;
+    /** GH-298 (officers S3): the officer aura columns, read-only. */
+    readonly auraSuppDecay: Int32Array;
+    readonly auraRoutTicks: Int16Array;
+    readonly auraDistribute: Uint8Array;
+    readonly auraWorkRate: Int32Array;
+    readonly auraBuildRate: Int32Array;
+    readonly auraSigMult: Int32Array;
+    readonly bornOfOfficer: Int32Array;
   };
 
   /** Read-only structure view for the renderer and HUD. */
@@ -2701,6 +3060,7 @@ export class Sim {
     this.capacity = config.capacity;
     this.seed = config.seed | 0;
     this.rng = new Rng(config.seed, config.capacity);
+    seedStreams(this.dvRng, config.seed ^ DEVICE_RNG_SALT); // GH-7: the device streams, salted apart from the units'
     const n = config.capacity;
     const tiles = config.width * config.height;
     this.blocked = new Uint8Array(tiles);
@@ -2819,6 +3179,8 @@ export class Sim {
     this.demolishOrder = new Int32Array(n).fill(-1);
     this.chargeOrder = new Int32Array(n).fill(-1);
     this.chargeTicks = new Int32Array(n);
+    this.defuseOrder = new Int32Array(n).fill(-1);
+    this.defuseTicks = new Int32Array(n);
     this.smokeCooldown = new Int32Array(n);
     this.wpX = new Int32Array(n * MAX_WAYPOINTS);
     this.wpY = new Int32Array(n * MAX_WAYPOINTS);
@@ -2868,6 +3230,21 @@ export class Sim {
     this.auraCompAt = new Int32Array(n);
     this.auraRepairTicks = new Int32Array(n);
     this.auraAccMult = new Int32Array(n).fill(ONE);
+    this.auraSuppDecay = new Int32Array(n).fill(SUPP_DECAY);
+    this.auraRoutTicks = new Int16Array(n).fill(ROUT_AFTER_TICKS);
+    this.auraDistribute = new Uint8Array(n);
+    this.auraWorkRate = new Int32Array(n).fill(ONE);
+    this.auraBuildRate = new Int32Array(n).fill(ONE);
+    this.auraSigMult = new Int32Array(n).fill(ONE);
+    this.ordCharges = new Uint8Array(n * 2);
+    this.ordCooldown = new Int32Array(n * 2);
+    this.sigBoostUntil = new Int32Array(n);
+    this.assaultUntil = new Int32Array(n);
+    this.recoverUntil = new Int32Array(n);
+    this.digSettle = new Int16Array(n);
+    this.dugIn = new Uint8Array(n);
+    this.bornOfOfficer = new Int32Array(n).fill(-1);
+    this.firstEngager = new Int32Array(n).fill(FIRST_ENGAGER_UNSET);
     this.constructedAt = new Int32Array(n).fill(-1);
     this.sealQueue = new Int32Array(tiles);
     this.sealStamp = new Int32Array(tiles);
@@ -2974,6 +3351,13 @@ export class Sim {
       auraCompAt: this.auraCompAt,
       auraRepairTicks: this.auraRepairTicks,
       auraAccMult: this.auraAccMult,
+      auraSuppDecay: this.auraSuppDecay,
+      auraRoutTicks: this.auraRoutTicks,
+      auraDistribute: this.auraDistribute,
+      auraWorkRate: this.auraWorkRate,
+      auraBuildRate: this.auraBuildRate,
+      auraSigMult: this.auraSigMult,
+      bornOfOfficer: this.bornOfOfficer,
     };
     this.structures = {
       alive: this.stAlive,
@@ -3043,8 +3427,26 @@ export class Sim {
       }
       this.sepLive = true;
     }
+    // GH-298 (officers S5): an assaulted unit keeps only its window's end ticks (`assaultUntil`, `recoverUntil`), not who
+    // ordered it, so the window's numbers are read from THE world's one assault order (`assaultOrder`). Two types
+    // carrying one could not be told apart, so the second is refused here rather than read wrongly.
+    if ((type.orders?.assault ?? null) !== null && this.assaultOrder() !== null) {
+      throw new Error(`unit type ${type.id}: a world holds one type with an assault order`);
+    }
     this.unitTypes.push(type);
     return this.unitTypes.length - 1;
+  }
+
+  /** GH-298 (officers S5): the assault order of the one registered type that carries one (`addUnitType` refuses a
+   *  second), or null. A scan over the registered types, run only while a unit is inside an assault window or its
+   *  after-cost: no column records who gave the order, and S3 declared every officer row once (D1). */
+  private assaultOrder(): NonNullable<OfficerOrders['assault']> | null {
+    const types = this.unitTypes;
+    for (let k = 0; k < types.length; k++) {
+      const a = types[k].orders?.assault ?? null;
+      if (a !== null) return a;
+    }
+    return null;
   }
 
   /** GH-859 P1a: register a combat formation (config, like a unit type). Compiles it
@@ -3672,6 +4074,122 @@ export class Sim {
     return this.setupRegion[ty * this.width + tx] === side;
   }
 
+  /**
+   * GH-298 (officers S5): an officer's order. The officer is not in an `ids` array, so the prelude never sees him and
+   * its containment rule is applied here by hand, as `callStrike` does: a dead or wounded officer, a type without the
+   * order, or an id out of range changes nothing and says nothing; a buried, carried, garrisoned, pinned, spent or
+   * cooling one changes nothing and emits `orderRefused` (command has to stand where it can be shot: the aura's own
+   * rule, Q4, `stepUnitAuras`). So does one that reaches nobody it would change (`no_one`, the lead's ruling of
+   * 22 Dec): no charge, no cooldown, no raised signature. An accepted order spends one charge and writes only its own
+   * columns. The
+   * targets are measured from the officer's centroid; each is the officer's side, on foot, up, not wounded and not in
+   * a carrier.
+   */
+  private applyOfficerOrder(cmd: Extract<Command, { kind: 'rally' | 'assaultOrder' | 'digIn' }>): void {
+    const o = cmd.officer;
+    if (!(o >= 0 && o < this.count) || this.alive[o] === 0 || this.woundState[o] !== WOUND_NONE) return;
+    const orders = this.unitTypes[this.typeIdx[o]].orders;
+    if (orders === null) return;
+    const ability: OfficerOrderAbility = cmd.kind === 'rally' ? 'rally' : cmd.kind === 'assaultOrder' ? 'assault_order' : 'dig_in';
+    const order = cmd.kind === 'rally' ? orders.rally : cmd.kind === 'assaultOrder' ? orders.assault : orders.digIn;
+    if (order === null) return;
+    const slot = o * 2 + order.slot;
+    const reason =
+      this.tunnelIn[o] >= 0
+        ? 'buried'
+        : this.carriedBy[o] >= 0
+          ? 'carried'
+          : this.garrisonedIn[o] >= 0
+            ? 'garrisoned'
+            : this.pinned[o] === 1
+              ? 'pinned'
+              : this.ordCharges[slot] === 0
+                ? 'no_charges'
+                : this.tickCount < this.ordCooldown[slot]
+                  ? 'cooling'
+                  : null;
+    if (reason !== null) {
+      this.pendingEvents.push({ kind: 'orderRefused', tick: this.tickCount, entity: o, ability, reason });
+      return;
+    }
+    if (!this.writeOfficerOrder(cmd, orders, o)) {
+      this.pendingEvents.push({ kind: 'orderRefused', tick: this.tickCount, entity: o, ability, reason: 'no_one' });
+      return;
+    }
+    this.ordCharges[slot]--;
+    if (cmd.kind === 'rally' && orders.rally !== null) {
+      this.ordCooldown[slot] = this.tickCount + orders.rally.cooldownTicks;
+      // She stood up: her own signature is raised for a while (`sigMultFor`, `sigBoostOf`).
+      if (orders.rally.selfSigTicks > 0) this.sigBoostUntil[o] = this.tickCount + orders.rally.selfSigTicks;
+    }
+  }
+
+  /** GH-298 (officers S5): write an officer's order on the units it reaches. False when there is none, and then nothing
+   *  was written; the officer's own price (charge, cooldown, signature) is the caller's. The officer is on foot himself, so
+   *  an order may reach him: Dalia alone digs herself in. */
+  private writeOfficerOrder(
+    cmd: Extract<Command, { kind: 'rally' | 'assaultOrder' | 'digIn' }>,
+    orders: NonNullable<UnitType['orders']>,
+    o: number,
+  ): boolean {
+    const side = this.side[o];
+    const ox = this.posX[o];
+    const oy = this.posY[o];
+    let reached = false;
+    if (cmd.kind === 'assaultOrder') {
+      const a = orders.assault;
+      if (a === null) return false;
+      for (const t of cmd.squads) {
+        if (!(t >= 0 && t < this.count) || !this.orderReaches(t, side, ox, oy, a.radiusSq)) continue;
+        reached = true;
+        this.assaultUntil[t] = this.tickCount + a.durationTicks;
+        this.recoverUntil[t] = this.tickCount + a.durationTicks + a.afterTicks;
+      }
+      return reached;
+    }
+    if (cmd.kind === 'rally') {
+      const r = orders.rally;
+      if (r === null) return false;
+      for (let t = 0; t < this.count; t++) {
+        if (this.pinned[t] === 0 && this.routed[t] === 0) continue;
+        if (!this.unitTypes[this.typeIdx[t]].isSoft || !this.orderReaches(t, side, ox, oy, r.radiusSq)) continue;
+        // One under UNPIN_AT: this tick's stepUpkeep decays it under the line, firing `unpinned` and, for a routed unit,
+        // `rallied`. Fire landing this tick (stepCombat runs first) can pin it again: the rally is timing, not a shield.
+        this.suppression[t] = fx.min(this.suppression[t], UNPIN_AT - 1);
+        reached = true;
+      }
+      return reached;
+    }
+    const d = orders.digIn;
+    if (d === null) return false;
+    for (let t = 0; t < this.count; t++) {
+      // A man on the move is not reached: this tick's stepUpkeep would wipe his scrape, so the order would change nothing.
+      if (this.dugIn[t] !== 0 || this.garrisonedIn[t] >= 0 || this.moving[t] !== 0 || !this.orderReaches(t, side, ox, oy, d.radiusSq)) continue;
+      // `dugIn` holds the scrape's cover cap from the order on, and `digSettle` the ticks still to stand: the unit is
+      // dug in once the count reaches 0 (`dugCover`). Keeping the cap on the unit means no read has to find Dalia.
+      this.dugIn[t] = d.coverCap;
+      this.digSettle[t] = d.settleTicks;
+      reached = true;
+    }
+    return reached;
+  }
+
+  /** GH-298 (officers S5): whether an officer's order on `side` from (ox, oy) reaches unit `t`: alive, the same side,
+   *  on foot, up, not wounded or shed, in no carrier, and within the order's radius. */
+  private orderReaches(t: number, side: number, ox: Fx, oy: Fx, radiusSq: Fx): boolean {
+    if (this.alive[t] === 0 || this.side[t] !== side || this.tunnelIn[t] >= 0 || this.carriedBy[t] >= 0) return false;
+    if (this.woundState[t] !== WOUND_NONE) return false;
+    const type = this.unitTypes[this.typeIdx[t]];
+    if (type.moveDomain !== DOMAIN_FOOT || type.isAir || type.isWounded) return false;
+    return distSqFx(fx.sub(this.posX[t], ox), fx.sub(this.posY[t], oy)) <= radiusSq;
+  }
+
+  /** GH-298 (officers S5): tile cover `c` as unit `t` reads it: one level more once dug in, up to the scrape's cap. */
+  private dugCover(t: number, c: number): number {
+    const cap = this.dugIn[t];
+    return cap !== 0 && this.digSettle[t] === 0 && c < cap ? c + 1 : c;
+  }
+
   /** `setupReady`: set the side's bit, and with both set, ring no later than `SETUP_BELL_DELAY_TICKS` from now. */
   private applySetupReady(side: number): void {
     if (!this.setupActive || (side !== 0 && side !== 1)) return;
@@ -3854,6 +4372,45 @@ export class Sim {
   /** Field works: true once the FW state block is folded into hash() (D1). Read-only. */
   get fieldWorksLive(): boolean {
     return this.fwLive;
+  }
+
+  /** GH-298 (officers S3): true once an officer has spawned and the officer block is folded into hash(). Read-only. */
+  get officersLive(): boolean {
+    return this.officerLive;
+  }
+
+  /** GH-298 (officers S5): an officer's order as the HUD reads it: charges left and the tick it is ready again (0 for
+   *  an order with no cooldown), or null when the unit's type does not carry `ability`. Read only. */
+  officerOrderOf(id: number, ability: OfficerOrderAbility): { charges: number; readyTick: number } | null {
+    if (!(id >= 0 && id < this.count)) return null;
+    const orders = this.unitTypes[this.typeIdx[id]].orders;
+    const order = orders === null ? null : ability === 'rally' ? orders.rally : ability === 'assault_order' ? orders.assault : orders.digIn;
+    if (order === null) return null;
+    const slot = id * 2 + order.slot;
+    return { charges: this.ordCharges[slot], readyTick: this.ordCooldown[slot] };
+  }
+
+  /** GH-298 (officers S5): unit `t` is dug in (the order's settle is done and it has not moved since). Read only. */
+  isDugIn(t: number): boolean {
+    return this.dugIn[t] !== 0 && this.digSettle[t] === 0;
+  }
+
+  /** GH-298 (officers S5): ticks of dig-in settle left on unit `t` (0 when not digging). Read only. */
+  digSettleOf(t: number): number {
+    return this.digSettle[t];
+  }
+
+  /** GH-298 (officers S5): the tick unit `t`'s assault window ends, and the tick its after-cost ends (0 = never
+   *  ordered). Read only. */
+  assaultWindowOf(t: number): { until: number; recoverUntil: number } {
+    return { until: this.assaultUntil[t], recoverUntil: this.recoverUntil[t] };
+  }
+
+  /** GH-298 (officers S4's scratch, declared in S3): the lowest flagged shooter on `t` last tick, 0x7fffffff for none.
+   *  Debug and test read only. Filled by fillFirstEngager at the head of stepCombat while `officerLive`; between ticks
+   *  it holds what the last tick's selectTarget read. */
+  firstEngagerOf(t: number): number {
+    return this.firstEngager[t];
   }
 
   // ------------------------------------------------------------- field works
@@ -4100,6 +4657,8 @@ export class Sim {
     this.demolishOrder[id] = -1;
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
+    this.defuseOrder[id] = -1;
+    this.defuseTicks[id] = 0;
     const d = this.domainOf(id);
     this.siteApproachTile(site, id, this.maskFor(d));
     const ax = this.snapX;
@@ -4292,7 +4851,9 @@ export class Sim {
         if (this.buildSite[i] !== k || this.alive[i] === 0) continue;
         if (this.moving[i] === 1 || this.pinned[i] === 1 || !this.onSurface(i)) continue;
         if (this.siteDistSq(k, b.fw, b.fh, this.posX[i], this.posY[i]) > BUILD_RANGE_SQ) continue;
-        delta += fx.mul(b.buildStep, this.unitTypes[this.typeIdx[i]].constructRate);
+        const step = fx.mul(b.buildStep, this.unitTypes[this.typeIdx[i]].constructRate);
+        // GH-298 (officers S3): an engineer officer's work site raises it faster (build_rate_mult).
+        delta += this.officerLive && this.auraBuildRate[i] !== ONE ? fx.mul(step, this.auraBuildRate[i]) : step;
         this.constructedAt[i] = this.tickCount;
         builders++;
       }
@@ -4436,6 +4997,8 @@ export class Sim {
     this.demoTarget[unitId] = -1;
     this.chargeOrder[unitId] = -1;
     this.chargeTicks[unitId] = 0;
+    this.defuseOrder[unitId] = -1;
+    this.defuseTicks[unitId] = 0;
     this.tunnelGoal[unitId] = -1;
   }
 
@@ -4584,7 +5147,8 @@ export class Sim {
       if (max <= 0) return 0;
       return 1 - this.stHp[s] / max;
     }
-    return this.demoTicks[id] / type.demolitionTicks;
+    // GH-298 (officers S3): against the ticks this job takes now, an engineer officer's work rate included.
+    return this.demoTicks[id] / (this.officerLive ? workTicks(type.demolitionTicks, this.auraWorkRate[id]) : type.demolitionTicks);
   }
 
   /** Fraction of a tunnel charge set, 0..1 — ticks worked over ticks needed,
@@ -4598,7 +5162,13 @@ export class Sim {
     if (this.chargeOrder[id] < 0) return 0;
     const type = this.unitTypes[this.typeIdx[id]];
     if (!type.canTunnelCharge || type.tunnelChargeTicks <= 0) return 0;
-    return this.chargeTicks[id] / type.tunnelChargeTicks;
+    return this.chargeTicks[id] / (this.officerLive ? workTicks(type.tunnelChargeTicks, this.auraWorkRate[id]) : type.tunnelChargeTicks);
+  }
+
+  /** GH-7 S3: the device unit `id` is ordered to defuse, -1 when none. Its clock is `defuseTicks[id]`, out of its type's
+   *  `defuseTicks`. For the HUD (slice S5) and tests. */
+  defuseTarget(id: number): number {
+    return id >= 0 && id < this.count ? this.defuseOrder[id] : -1;
   }
 
   /** Dev/test hook: level a building instantly. */
@@ -4667,6 +5237,29 @@ export class Sim {
     this.auraCompAt[id] = 0;
     this.auraRepairTicks[id] = 0;
     this.auraAccMult[id] = ONE;
+    this.auraSuppDecay[id] = SUPP_DECAY;
+    this.auraRoutTicks[id] = ROUT_AFTER_TICKS;
+    this.auraDistribute[id] = 0;
+    this.auraWorkRate[id] = ONE;
+    this.auraBuildRate[id] = ONE;
+    this.auraSigMult[id] = ONE;
+    this.ordCharges[id * 2] = 0;
+    this.ordCharges[id * 2 + 1] = 0;
+    this.ordCooldown[id * 2] = 0;
+    this.ordCooldown[id * 2 + 1] = 0;
+    this.sigBoostUntil[id] = 0;
+    this.assaultUntil[id] = 0;
+    this.recoverUntil[id] = 0;
+    this.digSettle[id] = 0;
+    this.dugIn[id] = 0;
+    // GH-298 (officers S5): an officer starts with each order's full charges (the type is already service-patched).
+    const orders = type.orders;
+    if (orders !== null) {
+      if (orders.rally !== null) this.ordCharges[id * 2 + orders.rally.slot] = orders.rally.charges;
+      if (orders.assault !== null) this.ordCharges[id * 2 + orders.assault.slot] = orders.assault.charges;
+      if (orders.digIn !== null) this.ordCharges[id * 2 + orders.digIn.slot] = orders.digIn.charges;
+    }
+    this.bornOfOfficer[id] = -1;
     this.mobilityDamaged[id] = 0;
     this.fieldFixTicks[id] = 0;
     this.airState[id] = 0; // AIR_AIRBORNE
@@ -4699,10 +5292,12 @@ export class Sim {
     // E1 (GH-709): the first aura-carrying unit turns the field-works fold on, so the aura
     // columns its heal writes are hashed (spec §2 E1). At SPAWN, not at type registration:
     // only a mission that fields one pays for it, and no shipped unit carries an aura.
-    if (type.aura !== null) {
+    if (type.aura !== null || type.hostileArea !== null) {
       this.fwLive = true;
       this.unitAuraLive = true;
     }
+    // GH-298 (officers S3): the first officer turns the officer fold and every officer read on. At SPAWN, as above.
+    if (type.isOfficer) this.officerLive = true;
     this.pendingEvents.push({ kind: 'spawn', tick: this.tickCount, entity: id, typeId: type.id, side });
     return id;
   }
@@ -4780,11 +5375,11 @@ export class Sim {
   }
 
   queueCommand(cmd: Command): void {
-    // N2/F4: the seven runtime-run kinds (build, support, cancelBuild, setRally, clearRally,
-    // raiseWorks, cancelWorks) go to their own list; the sim never runs them.
+    // N2/F4: the eight runtime-run kinds (build, support, cancelBuild, setRally, clearRally,
+    // raiseWorks, cancelWorks, priorityCall) go to their own list; the sim never runs them.
     switch (cmd.kind) {
       case 'build': case 'support': case 'cancelBuild': case 'setRally': case 'clearRally':
-      case 'raiseWorks': case 'cancelWorks':
+      case 'raiseWorks': case 'cancelWorks': case 'priorityCall':
         this.runtimeQueue.push(cmd);
         return;
       default:
@@ -5106,6 +5701,8 @@ export class Sim {
     // tick, and last tick's arrivals are the ones it counts (a one-tick delay, the same for every member).
     if (this.fmLive) this.stepFormationMarch();
     this.stepMovement();
+    // GH-7 S1: devices answer where units moved to this tick. Nothing runs until one is placed.
+    if (this.devLive) this.stepDevices();
     this.stepTransport();
     // GH-707 Task 6: aid posts count their patients down, then admit what carriers brought
     // within reach this tick -- after movement, like evacuation, and before it, so a carrier
@@ -5129,6 +5726,8 @@ export class Sim {
     // pinned — one slot earlier in the order and the interruption lands a
     // tick late, which is the difference the pinned test measures.
     this.stepTunnelCharge();
+    // GH-7 S3: beside it and for its reasons (a pin latched in stepUpkeep resets the clock the same tick). Nothing without devices.
+    if (this.devLive) this.stepDefuse();
     // Last, so a site's builder reads this tick's `moving` and `pinned`, and a
     // site whose structure fell anywhere in this tick is freed before the next
     // tick's commands can name it.
@@ -5408,6 +6007,19 @@ export class Sim {
   ): [number, number] {
     this.snapOpenTile(gx, gy, mask);
     return [this.snapX, this.snapY];
+  }
+
+  /** GH-7 S3: where a defuse team walks for a device on tile (gx, gy): that tile when open under `mask`, else its first open
+   *  4-neighbour (north, west, east, south: one tile from the device's centre, inside DEFUSE_RANGE_SQ), else the nearest open
+   *  tile (out of reach: the order then holds, unworked, until the team is given another). */
+  private defuseGoalTile(gx: number, gy: number, mask: Uint8Array): [number, number] {
+    const w = this.width;
+    if (mask[gy * w + gx] === 0) return [gx, gy];
+    if (gy > 0 && mask[(gy - 1) * w + gx] === 0) return [gx, gy - 1];
+    if (gx > 0 && mask[gy * w + gx - 1] === 0) return [gx - 1, gy];
+    if (gx < w - 1 && mask[gy * w + gx + 1] === 0) return [gx + 1, gy];
+    if (gy < this.height - 1 && mask[(gy + 1) * w + gx] === 0) return [gx, gy + 1];
+    return this.nearestOpenTile(gx, gy, mask);
   }
 
   /**
@@ -6131,6 +6743,8 @@ export class Sim {
       // reach of that route's spoil.
       this.chargeOrder[id] = -1;
       this.chargeTicks[id] = 0;
+      this.defuseOrder[id] = -1;
+      this.defuseTicks[id] = 0;
       this.goalX[id] = ux;
       this.goalY[id] = uy;
       // Asked for and stamped into `fieldRef` in one statement, so no
@@ -6848,6 +7462,8 @@ export class Sim {
           count++;
         }
         this.pendingEvents.push({ kind: 'revealed', tick: this.tickCount, side: cmd.side, count });
+      } else if (cmd.kind === 'rally' || cmd.kind === 'assaultOrder' || cmd.kind === 'digIn') {
+        this.applyOfficerOrder(cmd);
       } else if (cmd.kind === 'callStrike') {
         // `caller` is not in an ids array, so the expansion filter above
         // cannot see it — the same rule is applied by hand: a unit that
@@ -6950,6 +7566,8 @@ export class Sim {
           // last building do not carry over to this one.
           this.demoTicks[id] = 0;
           this.demoTarget[id] = -1;
+          this.defuseOrder[id] = -1; // GH-7 S3: one designation at a time
+          this.defuseTicks[id] = 0;
           this.wpCount[id] = 0;
           this.boardGoal[id] = -1;
           this.garrisonGoal[id] = -1;
@@ -7017,6 +7635,8 @@ export class Sim {
           // A fresh designation restarts the clock, demolish's rule.
           this.chargeTicks[id] = 0;
           this.demolishOrder[id] = -1;
+          this.defuseOrder[id] = -1; // GH-7 S3
+          this.defuseTicks[id] = 0;
           // Walk to the nearest tile of the route itself. A route has no
           // centroid to aim at the way a building does, so each team heads
           // for the closest tile of the line. Geometry, not spoil: an
@@ -7049,6 +7669,56 @@ export class Sim {
           this.goalY[id] = fx.add(fx.fromInt(fgy), HALF);
           this.fieldRef[id] = this.fieldFor(fgx, fgy, cd);
           this.moving[id] = 1;
+          this.attackMove[id] = 0;
+          this.sweepOrder[id] = 0;
+          this.engaging[id] = 0;
+          this.stance[id] = 0;
+        }
+      } else if (cmd.kind === 'defuse') {
+        // GH-7 S3 (the design's §6.1): `chargeTunnel`'s shape. A device that is not there (never placed, spent or already
+        // cleared) refuses the whole order. Whether the side has identified it is NOT a refusal: stepDefuse holds the clock at
+        // zero until it has, as stepTunnelCharge does for a route (and a carrier's own search finds it on the way in).
+        const d = cmd.device;
+        if (d < 0 || d >= this.dvCount || this.dvAlive[d] === 0) continue;
+        const dtx = fx.toInt(this.dvX[d]);
+        const dty = fx.toInt(this.dvY[d]);
+        for (const id of cmd.ids) {
+          if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+          // Only a `defuse` team takes it, filtered as `chargeTunnel` filters on canTunnelCharge; civilians hold no contact.
+          if (!this.unitTypes[this.typeIdx[id]].canDefuse || this.side[id] > 1) continue;
+          // Nobody works a device from the air (stepDevices never triggers on an airborne unit, so it would be free).
+          if (this.unitTypes[this.typeIdx[id]].isAir) continue;
+          // Aboard a hull or below ground, a team is refused, as a move refuses it: the order is worked on the surface.
+          if (this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0) continue;
+          if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
+          this.defuseOrder[id] = d;
+          this.defuseTicks[id] = 0; // a fresh designation restarts the clock
+          this.chargeOrder[id] = -1;
+          this.chargeTicks[id] = 0;
+          this.demolishOrder[id] = -1;
+          this.wpCount[id] = 0;
+          this.boardGoal[id] = -1;
+          this.garrisonGoal[id] = -1;
+          if (distSqFx(fx.sub(this.dvX[d], this.posX[id]), fx.sub(this.dvY[d], this.posY[id])) <= DEFUSE_RANGE_SQ) {
+            // Already within reach: no step at all. stepDefuse runs after stepMovement and stepDevices, so a walked team
+            // would take one step toward the device before anything could stop it, and from inside 0.75 + one step it would
+            // set the device off under itself (the sim-guard review's B1).
+            this.goalX[id] = this.posX[id];
+            this.goalY[id] = this.posY[id];
+            this.fieldRef[id] = -1;
+            this.moving[id] = 0;
+          } else {
+            // The field routes to the device's own tile on open ground, or else the first open 4-neighbour, which is exactly
+            // one tile from the device's centre (snapOpenTile's ring scan would pick a diagonal, 1.41 tiles out, out of
+            // reach). stepDefuse stops the team on the first tick it is within reach, which from outside it is before it
+            // is within a trigger radius below it.
+            const cd = this.domainOf(id);
+            const [fgx, fgy] = this.defuseGoalTile(dtx, dty, this.maskFor(cd));
+            this.goalX[id] = fx.add(fx.fromInt(fgx), HALF);
+            this.goalY[id] = fx.add(fx.fromInt(fgy), HALF);
+            this.fieldRef[id] = this.fieldFor(fgx, fgy, cd);
+            this.moving[id] = 1;
+          }
           this.attackMove[id] = 0;
           this.sweepOrder[id] = 0;
           this.engaging[id] = 0;
@@ -7091,6 +7761,8 @@ export class Sim {
           this.demolishOrder[id] = -1;
           this.chargeOrder[id] = -1;
           this.chargeTicks[id] = 0;
+          this.defuseOrder[id] = -1;
+          this.defuseTicks[id] = 0;
           // The unit stops being an attack-mover and stops walking the leg it
           // was on, as `halt` does: nothing reads the focus yet, so leaving
           // `moving` set would keep an old leg running under an order that
@@ -7134,6 +7806,8 @@ export class Sim {
         for (const id of cmd.ids) {
           if (this.alive[id] === 0 || this.routed[id] === 1) continue;
           if (this.garrisonedIn[id] >= 0 || this.carriedBy[id] >= 0) continue; // the building or the vehicle is the hold (D2)
+          this.defuseOrder[id] = -1; // GH-7 S3: a held stance is not a defuse
+          this.defuseTicks[id] = 0;
           this.haltUnit(id);
           this.haltAir(id);
           if (cmd.stance === 'ambush') this.setAmbush(id, cmd.radius ?? AMBUSH_RADIUS_DEFAULT);
@@ -7142,6 +7816,10 @@ export class Sim {
       } else if (cmd.kind === 'halt') {
         for (const id of cmd.ids) {
           if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
+          // GH-7 S3: a halt ORDER ends a defuse. Not in haltUnit, which stop on find also calls: a find stops a team, it does
+          // not take its designation away (and the team working that device is exempt from it anyway).
+          this.defuseOrder[id] = -1;
+          this.defuseTicks[id] = 0;
           this.haltUnit(id);
           this.haltAir(id);
         }
@@ -7464,13 +8142,30 @@ export class Sim {
     return dSq < w.minRangeSq && this.firepowerKilled[target] === 0;
   }
 
+  /** GH-298 (officers S3): the signature multiplier a side-`oSide` unit observer reads on `tgt`: the target's
+   *  `auraSigMult` for side 0 while `officerLive`, ONE otherwise. The scan and the debug oracle both ask here, so the
+   *  detection grid's equivalence test still compares like with like. */
+  private sigMultFor(oSide: number, tgt: number): Fx {
+    const base = this.officerLive && oSide === 0 ? this.auraSigMult[tgt] : ONE;
+    const boost = this.sigBoostOf(tgt);
+    return boost === ONE ? base : fx.mul(base, boost);
+  }
+
+  /** GH-298 (officers S5): an officer who rallied stood up: her type's `self_signature_mult` until `sigBoostUntil`, to
+   *  every observer (structure sensors included); ONE otherwise, and always ONE in a world with no officer. */
+  private sigBoostOf(tgt: number): Fx {
+    if (!this.officerLive || this.tickCount >= this.sigBoostUntil[tgt]) return ONE;
+    const r = this.unitTypes[this.typeIdx[tgt]].orders?.rally ?? null;
+    return r === null ? ONE : r.selfSigMult;
+  }
+
   private detectionPair(obs: number, tgt: number): DetectionDebug {
     const oType = this.unitTypes[this.typeIdx[obs]];
     const oSide = this.side[obs];
     // The observer at its window (G1, B6): a garrisoned observer looks out of
     // the tile nearest the target. detectionFrom puts the target at ITS window.
     this.eyePoint(obs, this.posX[tgt], this.posY[tgt]);
-    const visible = this.detectionFrom(this.eyeX, this.eyeY, this.sightSqOf(obs), oType.optics, this.eyeLift(obs), tgt);
+    const visible = this.detectionFrom(this.eyeX, this.eyeY, this.sightSqOf(obs), oType.optics, this.eyeLift(obs), tgt, this.sigMultFor(oSide, tgt));
     const confidence = this.contact[oSide * this.capacity + tgt];
     if (!visible) {
       return { visible: false, p: 0, strength: 0, signature: 0, occlusion: ONE, distSq: this.detDistSq, confidence };
@@ -7495,7 +8190,7 @@ export class Sim {
    * spotting's does). Signature x strength x p, shared by unit detection, sensor structures
    * and the debug overlay.
    */
-  private detectionFrom(ox: Fx, oy: Fx, sightSq: Fx, optics: Fx, lift: number, tgt: number): boolean {
+  private detectionFrom(ox: Fx, oy: Fx, sightSq: Fx, optics: Fx, lift: number, tgt: number, sigMult: Fx): boolean {
     const tType = this.unitTypes[this.typeIdx[tgt]];
     // A garrisoned target is seen at the tile nearest the observer's own eye.
     this.eyePoint(tgt, ox, oy);
@@ -7521,6 +8216,9 @@ export class Sim {
         ? this.structureTypes[this.stTypeIdx[gIn]].garrisonCover
         : this.cover[(this.posY[tgt] >> 16) * this.width + (this.posX[tgt] >> 16)];
     sig = fx.mul(sig, COVER_SIG[tCover]);
+    // GH-298 (officers S3): an enemy officer's prove-the-route, ONE everywhere else (and skipped, so no world
+    // without an officer takes the multiply).
+    if (sigMult !== ONE) sig = fx.mul(sig, sigMult);
 
     const occl = fx.add(ONE, cov * OCCL_PER_COVER);
     const denom = fx.mul(fx.max(dSq, MIN_DETECT_DIST_SQ), occl);
@@ -7833,6 +8531,8 @@ export class Sim {
       this.demoTarget[id] = -1;
       this.chargeOrder[id] = -1;
       this.chargeTicks[id] = 0;
+      this.defuseOrder[id] = -1;
+      this.defuseTicks[id] = 0;
       this.goalX[id] = fx.add(fx.fromInt(gtx), HALF);
       this.goalY[id] = fx.add(fx.fromInt(gty), HALF);
       this.fieldRef[id] = this.fieldFor(gtx, gty, d);
@@ -7958,7 +8658,7 @@ export class Sim {
     // The observer at its window (G1, B6): a garrisoned observer looks out of
     // the tile nearest the target. detectionFrom puts the target at ITS window.
     this.eyePoint(obs, this.posX[tgt], this.posY[tgt]);
-    if (!this.detectionFrom(this.eyeX, this.eyeY, sightSq, optics, lift, tgt)) return;
+    if (!this.detectionFrom(this.eyeX, this.eyeY, sightSq, optics, lift, tgt, this.sigMultFor(oSide, tgt))) return;
     const p = this.detP;
     const k = oSide * cap + tgt;
     this.seenThisTick[k] = 1;
@@ -8158,11 +8858,19 @@ export class Sim {
           // and yahalom_squad carries mark_tunnel with sight 8
           // (stepDetection runs before stepTunnelCharge inside a tick, and
           // tunnels.test.ts's "live visibility" suite pins the lone-team
-          // charge). A carrier with EVERY line to its route blocked is not
-          // covered by a test and would stall — clock held below
-          // identified — rather than complete, with no player cue yet. A
-          // handover CAN also lapse mid-walk — accepted: the team re-finds
-          // the route itself as it closes to within its own sight of it.
+          // charge). A carrier with EVERY line to its route blocked holds
+          // nothing and works on the handover alone, and the hysteresis
+          // decides it: the state stays identified until the contact falls
+          // below LOST_AT (~322 ticks from the handover), not IDENTIFIED_AT
+          // (~71). Its charge completes if the walk plus the 160 charge
+          // ticks fits inside those ~322; otherwise the clock is zeroed
+          // part-way when the route is lost, with no player cue yet. An
+          // order given after the loss (scripted only: tunnelAt offers the
+          // route to the player at identified alone) never runs, its clock
+          // held at 0. The same suite pins both ends ("a carrier blind to
+          // its route", GH-2452). A handover CAN also lapse mid-walk —
+          // accepted: the team re-finds the route itself as it closes to
+          // within its own sight of it.
           this.tnContact[k] = fx.mul(this.tnContact[k], CONTACT_DECAY);
         }
         const c = this.tnContact[k];
@@ -8179,6 +8887,7 @@ export class Sim {
         }
       }
     }
+    if (this.devLive) this.stepDeviceContact(); // GH-7 S2: the device ladder, after the tunnel ladder (§4.2)
     if (this.fwLive) this.latchOwnedStructures();
   }
 
@@ -8436,7 +9145,9 @@ export class Sim {
       for (let tgt = 0; tgt < this.count; tgt++) {
         if (this.alive[tgt] === 0 || this.side[tgt] === owner) continue;
         if (this.tunnelIn[tgt] >= 0) continue;
-        if (!this.detectionFrom(ox, oy, sensor.sightSq, sensor.optics, 0, tgt)) continue;
+        // GH-298: prove-the-route is a unit observer's reading; a structure sensor takes none. A rallied officer's own
+        // raised signature (S5) it does see: she stood up, whoever is looking.
+        if (!this.detectionFrom(ox, oy, sensor.sightSq, sensor.optics, 0, tgt, this.sigBoostOf(tgt))) continue;
         const k = owner * cap + tgt;
         this.seenThisTick[k] = 1;
         const p = this.detP;
@@ -8574,6 +9285,35 @@ export class Sim {
     return true;
   }
 
+  /**
+   * GH-298 (officers S4, Ronen's fire distribution; spec §2.3, build plan GH-2796 S4): one O(n) pass at the head of
+   * stepCombat, before the shooter loop overwrites `curTarget`. For every living, armed shooter flagged by an officer's
+   * `fire_distribution` aura, its LAST tick's primary target `t`, if still alive, records the lowest such shooter id:
+   * `firstEngager[t] = min(firstEngager[t], s)`. Reading only last tick's hashed `curTarget` makes it order-free, and
+   * the lowest id keeping its target while higher ids move off is what stops two tanks swapping every tick. A
+   * firepower-killed hull is skipped: stepCombat never re-selects for it, so its `curTarget` is stale. Called only
+   * while `officerLive`; allocates nothing.
+   * - The claim is slot 0's (`curTarget`), while selectTarget reads `taken` for both slots: distribution is per
+   *   vehicle, so B's coax also leaves what A's main gun holds (hurts still outranks taken, so no slot gives up the
+   *   only target it can hurt).
+   * - A shooter that went pinned, to ground, into ambush or weapons-tight since last tick still holds its claim for
+   *   this one tick (its `curTarget` is cleared later in the loop); the higher id comes back a tick later.
+   * - A claimed target that is no longer engageable pushes nobody off anything: `engageable` filters it first.
+   * - A kamikaze writes `curTarget` in stepKamikaze and would claim its dive target, but no flagged unit can be one
+   *   today: the aura skips air, and the shipped kamikazes are air or foot (`affects: vehicle`).
+   */
+  private fillFirstEngager(): void {
+    const n = this.count;
+    const fe = this.firstEngager;
+    fe.fill(FIRST_ENGAGER_UNSET, 0, n);
+    for (let s = 0; s < n; s++) {
+      if (this.auraDistribute[s] === 0 || this.alive[s] === 0 || this.firepowerKilled[s] === 1) continue;
+      const t = this.curTarget[s];
+      if (t < 0 || this.alive[t] === 0) continue;
+      if (s < fe[t]) fe[t] = s;
+    }
+  }
+
   private selectTarget(shooter: number, w: WeaponStats): number {
     // An ORDERED target first (GH-420, ruling R-2): the focus wins this slot
     // only if the slot could have picked it anyway AND can hurt it from here.
@@ -8586,8 +9326,18 @@ export class Sim {
       return focus;
     }
     const antiArmor = (ANTI_ARMOR_MASK & (1 << w.cls)) !== 0;
+    // GH-298 (officers S4): a shooter under Ronen's fire distribution counts a target as TAKEN when a lower-id flagged
+    // shooter held it last tick (fillFirstEngager). The key is (hurts, armourPreferred, !taken, rank), after the ordered
+    // focus above, so an order always wins and a taken target is still shot when it is all there is. `armourPreferred`
+    // (the lead's ruling, 22 Dec) is an anti-armour weapon's own preference: any hard hull it can hurt, an APC or an unarmed
+    // D9 too, over a soft target or a firepower-killed armed hull (the targets GH-976 and GH-2750 rank further off).
+    // Distribution never turns a sabot off a taken tank onto a free squad. Unflagged, both are never true and the key is
+    // today's (hurts, rank) to the bit.
+    const distribute = this.officerLive && this.auraDistribute[shooter] === 1;
     let best = -1;
     let bestHurts = false;
+    let bestArmour = false;
+    let bestTaken = false;
     // Ranked squared distance (see `rank` below), not always the raw one.
     let bestDistSq = 0x7fffffff;
     // GH-976: 0 = not asked yet, 1 = a known hostile structure is in reach of
@@ -8607,30 +9357,51 @@ export class Sim {
       // no unit is. A LIVE hull the weapon cannot hurt is deliberately kept as
       // the last resort: suppressing an armed tank is not waste, and it still
       // shoots back. The structure query overwrites engageDSq/OX/OY (eyePoint),
-      // but dSq and hurts are already in locals.
-      if (this.firepowerKilled[t] === 1 && !this.unitTypes[this.typeIdx[t]].isSoft && STRUCT_DAMAGE[w.cls] !== 0) {
+      // but dSq and hurts are already in locals. GH-2783: an unarmed hard hull
+      // (the D9) never had firepower to lose, so a firepower_kill component
+      // leaves it a target for a weapon that CAN hurt it (as GH-2750 ranks it
+      // below). A weapon that cannot is still sent to the structure: an
+      // unarmed hull does not shoot back, so pinning on it is pure waste.
+      if (
+        this.firepowerKilled[t] === 1 &&
+        STRUCT_DAMAGE[w.cls] !== 0 &&
+        !this.unitTypes[this.typeIdx[t]].isSoft &&
+        (this.unitTypes[this.typeIdx[t]].weapons.length > 0 || !hurts)
+      ) {
         if (structInReach === 0) {
           structInReach = this.selectStructureTarget(shooter, w, true) >= 0 ? 1 : 2;
         }
         if (structInReach === 1) continue;
       }
-      // Nearest first — except that an anti-armour weapon counts a soft or
-      // unarmed target as further off than it is, so a Spike spends its
-      // missile on the tank and not the rifle squad beside it.
+      // Nearest first — except that an anti-armour weapon counts a soft
+      // target, or an armed hull whose firepower is killed, as further off
+      // than it is, so a Spike spends its missile on the tank and not the
+      // rifle squad beside it. GH-2750 (the lead, option A, 18 Dec): an
+      // unarmed HARD hull (the D9) is ranked at its plain distance. It never
+      // had firepower to lose, so a firepower_kill component does not re-rank
+      // it either.
       let rank = dSq;
+      let armour = false;
       if (antiArmor && hurts) {
         const tType = this.unitTypes[this.typeIdx[t]];
-        if (tType.isSoft || tType.weapons.length === 0 || this.firepowerKilled[t] === 1) {
+        if (tType.isSoft || (this.firepowerKilled[t] === 1 && tType.weapons.length > 0)) {
           rank = dSq * ANTI_ARMOR_SOFT_RANK_SQ;
+        } else {
+          armour = distribute;
         }
       }
+      const taken = distribute && this.firstEngager[t] < shooter;
       if (
         best === -1 ||
         (hurts && !bestHurts) ||
-        (hurts === bestHurts && rank < bestDistSq)
+        (hurts === bestHurts && armour && !bestArmour) ||
+        (hurts === bestHurts && armour === bestArmour && !taken && bestTaken) ||
+        (hurts === bestHurts && armour === bestArmour && taken === bestTaken && rank < bestDistSq)
       ) {
         best = t;
         bestHurts = hurts;
+        bestArmour = armour;
+        bestTaken = taken;
         bestDistSq = rank;
       }
     }
@@ -8912,6 +9683,9 @@ export class Sim {
     // hold). Rally restores no order, so the focus is not coming back.
     this.focusTarget[i] = -1;
     this.focusLost[i] = 0;
+    // GH-7 S3: nor a defuse (else a rallied team within reach would restart its clock unordered).
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
     const mySide = this.side[i];
     let nx = 0;
     let ny = 0;
@@ -9011,6 +9785,7 @@ export class Sim {
   private stepCombat(): void {
     this.aimTurned.fill(0);
     this.braceWant.fill(0);
+    if (this.officerLive) this.fillFirstEngager();
     const tight = this.setupActive;
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || this.firepowerKilled[i] === 1) continue;
@@ -9381,7 +10156,9 @@ export class Sim {
     // behind, whichever is better. Taking the max rather than stacking them
     // keeps the level inside 0-3, which is all three cover tables are indexed
     // for, and makes a wall irrelevant to a man already in heavy cover.
-    const tileCover = this.cover[(ty >> 16) * this.width + (tx >> 16)];
+    const groundCover = this.cover[(ty >> 16) * this.width + (tx >> 16)];
+    // GH-298 (officers S5): a dug-in man's scrape raises his own tile's cover, then the parapet's max as ever.
+    const tileCover = this.officerLive ? this.dugCover(target, groundCover) : groundCover;
     const parapet = this.parapetCover(tx, ty, px, py);
     let coverMod = COVER_HIT[parapet > tileCover ? parapet : tileCover];
     // A weapon that ignores part of the cover bonus (the grenadier's lobbed
@@ -9416,6 +10193,37 @@ export class Sim {
     return { p, accuracy, rangeFalloff, coverMod, motionMod, stanceMod, suppressionMod, sizeMod };
   }
 
+  /** GH-298 (officers S6): the scatter multiplier on an indirect miss at (x, y): the best (smallest) of the side-0 fire
+   *  observers who can see the point now, ONE with none. No draw, no write to hashed state. */
+  private observedScatter(x: Fx, y: Fx): Fx {
+    let best: Fx = ONE;
+    for (let i = 0; i < this.count; i++) {
+      const m = this.unitTypes[this.typeIdx[i]].observerScatter;
+      if (m === null || m >= best || this.side[i] !== 0) continue;
+      if (this.canObserve(i, x, y)) best = m;
+    }
+    return best;
+  }
+
+  /**
+   * GH-298 (officers S6): can unit `id` see the point (x, y) now, well enough to correct fire onto it? Alive, up (not
+   * wounded), above ground and not pinned, with the point inside its sight and an open line of sight to it, smoke
+   * included (`losRay`). The eye is detection's: a garrisoned unit looks out of its window, from its floor, and a rider
+   * sees from his carrier. A point off the map is seen by nobody. READ-ONLY: no random draw and no hashed state written, so the runtime may ask it freely.
+   */
+  canObserve(id: number, x: Fx, y: Fx): boolean {
+    if (!(id >= 0 && id < this.count) || this.alive[id] === 0) return false;
+    if (this.tunnelIn[id] >= 0 || this.pinned[id] === 1 || this.woundState[id] !== WOUND_NONE) return false;
+    const gx = x >> 16;
+    const gy = y >> 16;
+    if (gx < 0 || gy < 0 || gx >= this.width || gy >= this.height) return false;
+    this.eyePoint(id, x, y);
+    const ex = this.eyeX;
+    const ey = this.eyeY;
+    if (distSqFx(fx.sub(x, ex), fx.sub(y, ey)) > this.sightSqOf(id)) return false;
+    return this.losRay(ex >> 16, ey >> 16, gx, gy, this.eyeLift(id), 0) >= 0;
+  }
+
   private fireAt(shooter: number, slot: number, w: WeaponStats, target: number): void {
     const tx = this.posX[target];
     const ty = this.posY[target];
@@ -9445,7 +10253,13 @@ export class Sim {
     let aimY = ty;
     if (!willHit) {
       const ang = this.rng.nextU32(shooter) & 0xffff;
-      const rad = fx.add(SCATTER_BASE, this.rng.nextU32(shooter) >>> 16);
+      let rad = fx.add(SCATTER_BASE, this.rng.nextU32(shooter) >>> 16);
+      // GH-298 (officers S6): a KDF mortar or rocket round that misses lands closer when the fires officer can see the target.
+      // The same two draws, and the hit roll above is untouched: he tightens the miss, never makes it a hit.
+      if (this.officerLive && this.side[shooter] === 0 && (INDIRECT_MASK & (1 << w.cls)) !== 0) {
+        const mult = this.observedScatter(tx, ty);
+        if (mult !== ONE) rad = fx.mul(rad, mult);
+      }
       aimX = fx.add(tx, fx.mul(fx.cos(ang), rad));
       aimY = fx.add(ty, fx.mul(fx.sin(ang), rad));
     }
@@ -9575,7 +10389,7 @@ export class Sim {
     }
     // GH-560 (S-1): a beam penetration costs what a gun penetration costs (penetrationHpCost).
     this.applyDamage(target, penetrationHpCost(this.unitTypes[this.typeIdx[target]].hp, w.damage, overmatchShift(z)), shooter, 'direct', w.id);
-    if (this.alive[target] === 1) this.rollComponent(target, shooter, z);
+    if (this.alive[target] === 1) this.rollComponent(target, z, this.rng.nextU32(shooter));
   }
 
   /**
@@ -9907,16 +10721,19 @@ export class Sim {
     // GH-560 (lead ruling 1, 27 Oct): HP alone ends a vehicle, so a penetration of a hard hull costs
     // at least a third of its bar (penetrationHpCost). The weapon's own damage still counts when it is more.
     this.applyDamage(target, penetrationHpCost(tType.hp, this.prDamage[pr], overmatchShift(z)), shooter, 'direct', w.id);
-    if (this.alive[target] === 1) this.rollComponent(target, shooter, z);
+    if (this.alive[target] === 1) this.rollComponent(target, z, this.rng.nextU32(shooter));
   }
 
-  private rollComponent(target: number, shooter: number, z: Fx): void {
+  /** `u32` is the roll's one draw, taken by the CALLER from the stream that owns the shot: the shooter's for a gun or a
+   *  loitering munition (`this.rng.nextU32(shooter)`, drawn at the call, exactly where it was drawn inside before), the
+   *  device's own for a device (GH-7, `streamNextU32(this.dvRng, d)`), so no device ever indexes the unit streams. */
+  private rollComponent(target: number, z: Fx, u32: number): void {
     // Weights shift with overmatch: points move off crew_shaken and the rest of the table shares them
     // (GDD 5.4; GH-560 removed the catastrophic row: only HP destroys a hull). One draw, as ever.
     const shift = overmatchShift(z);
     const wCrew = COMP_CREW_SHAKEN - shift;
     const total = wCrew + COMP_MOBILITY + COMP_FIREPOWER + COMP_BOTH;
-    const draw = ((this.rng.nextU32(shooter) >>> 16) * total) >>> 16;
+    const draw = ((u32 >>> 16) * total) >>> 16;
 
     let result: ComponentResult;
     if (draw < wCrew) result = 'crew_shaken';
@@ -10084,8 +10901,10 @@ export class Sim {
   }
 
   /** Splash from something that detonated in place rather than in flight. `weaponId` is the weapon that made the blast, '' for none
-   *  (a placed charge, a tunnel coming down); it reaches only a `destroyed` event (GH-1380). */
-  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string): void {
+   *  (a placed charge, a tunnel coming down); it reaches only a `destroyed` event (GH-1380). `upTo`, when given, bounds the ids it
+   *  reaches to those below it: a device passes the count from before its direct effect, so men that effect wounded are spared
+   *  (GH-2935). Every other caller leaves it out and reaches every id that exists when the splash starts, as before. */
+  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string, upTo = -1): void {
     const splashSq = fx.mul(splash, splash);
     // The source: whoever set it off, where they stand -- or, with nobody to
     // credit, the blast point itself.
@@ -10093,7 +10912,7 @@ export class Sim {
     const srcX = by >= 0 ? this.posX[by] : x;
     const srcY = by >= 0 ? this.posY[by] : y;
     // `count` read once: a man this blast wounds (GH-707) is not hit by it again.
-    const n = this.count;
+    const n = upTo >= 0 ? upTo : this.count;
     for (let i = 0; i < n; i++) {
       if (this.alive[i] === 0 || i === exclude || i === by) continue;
       if (this.tunnelIn[i] >= 0) continue; // three metres of earth
@@ -10259,6 +11078,9 @@ export class Sim {
     // `spawn` already made him DOWN and counted him on his side (a `wounded`-role body).
     this.woundParent[id] = last ? -1 : squad;
     this.woundBy[id] = by;
+    // GH-298 (officers S3, D2): an officer's fallen man is not the officer, and the last man's woundParent is -1, so
+    // his origin is kept here for the mission outcome (S7).
+    if (this.officerLive && type.isOfficer) this.bornOfOfficer[id] = squad;
     this.bleedTicks[id] = w.bleedTicks;
     this.scars[id] = this.scars[squad];
     this.pendingEvents.push({ kind: 'woundedDown', tick: this.tickCount, entity: id, parent: last ? -1 : squad, by });
@@ -10750,6 +11572,8 @@ export class Sim {
     this.demolishOrder[id] = -1;
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
+    this.defuseOrder[id] = -1;
+    this.defuseTicks[id] = 0;
     this.moving[id] = 0;
     this.fieldRef[id] = -1;
     this.attackMove[id] = 0;
@@ -11234,15 +12058,24 @@ export class Sim {
     let a = fx.mul(amount, type.suppResFactor);
     const vet = this.veterancy[target];
     if (vet > 0) a = fx.mul(a, fx.sub(ONE, vet * VET_SUPP_BONUS));
+    // GH-298 (officers S5): an assault order's window takes less, after veterancy and before cover.
+    if (this.officerLive && this.assaultUntil[target] > this.tickCount) {
+      const order = this.assaultOrder();
+      if (order !== null) a = fx.mul(a, order.suppTakenMult);
+    }
     if (coverProtects) {
       // A man inside a building fights with the building's cover, not the
       // cover of the tile under its centroid -- which is a building tile, 0
       // (B1, GH-280: every near miss on a 2x2 house pinned its garrison).
       const gIn = this.garrisonedIn[target];
+      const tileCov = this.cover[(this.posY[target] >> 16) * this.width + (this.posX[target] >> 16)];
+      // GH-298 (officers S5): a dug-in man reads his scrape (`dugCover`); a garrison never digs.
       const cov =
         gIn >= 0
           ? this.structureTypes[this.stTypeIdx[gIn]].garrisonCover
-          : this.cover[(this.posY[target] >> 16) * this.width + (this.posX[target] >> 16)];
+          : this.officerLive
+            ? this.dugCover(target, tileCov)
+            : tileCov;
       let mod = COVER_SUPP[cov];
       // A round that ignores part of the cover bonus (GH-709 unit 9) closes
       // that fraction of the gap to the open ground -- on a TILE only: a
@@ -11657,6 +12490,15 @@ export class Sim {
       return riderType.canEmbark && carType.canCarry.includes(riderType.role);
     }
     return !woundedRider && riderType.canEmbark;
+  }
+
+  /**
+   * GH-2206: would `car` seat `id` if it had room? `seatEligible` itself, for a caller that CHOOSES a carrier
+   * (`CivilianFlight`), so the choice asks the seating rule and never sends a rider to a seat that refuses him (a medic
+   * team's stretcher, `can_carry: ["wounded"]`, for a fleeing resident). A pure read: it changes nothing.
+   */
+  wouldSeat(car: number, id: number): boolean {
+    return this.seatEligible(car, id, false);
   }
 
   /** `canSeat` without the count of free seats: may `id` ride in `car` if there were room? Also the
@@ -12347,7 +13189,7 @@ export class Sim {
         if (penetrated) {
           // GH-560 (S-1): a loitering munition's penetration costs what a gun penetration costs.
           this.applyDamage(target, penetrationHpCost(tType.hp, w.damage, overmatchShift(z)), i, 'direct', w.id);
-          if (this.alive[target] === 1) this.rollComponent(target, i, z);
+          if (this.alive[target] === 1) this.rollComponent(target, z, this.rng.nextU32(i));
         } else {
           // GH-560 (S-1): a bounce that could have come through restarts the regen delay (gun-path test).
           if (w.splash > 0 || w.penetration >= tType.armorSide) this.lastDamagedTick[target] = this.tickCount;
@@ -12369,6 +13211,281 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // GH-7 S1: mission-declared explosive devices (`devices.ts`; design: the EOD and IED spec, GH-2791). A device is a row
+  // of its own table, never a unit. Everything below is reached only once `addDevice` has run (`devLive`).
+  // ---------------------------------------------------------------------------------------------
+
+  /** Register a device type (config, like a unit type) and return its index. Registering sets no flag, so a world that
+   *  registers the catalogue and places nothing hashes and steps exactly as before. */
+  addDeviceType(json: DeviceTypeJson): number {
+    for (const t of this.deviceTypes) if (t.id === json.id) throw new Error(`addDeviceType: ${json.id} is already registered`);
+    this.deviceTypes.push(deviceTypeFromJson(json));
+    return this.deviceTypes.length - 1;
+  }
+
+  /** The index of registered device type `id`, or -1. */
+  deviceTypeIndex(id: string): number {
+    for (let k = 0; k < this.deviceTypes.length; k++) if (this.deviceTypes[k].id === id) return k;
+    return -1;
+  }
+
+  /** Devices placed so far, spent ones included (a spent device keeps its slot). */
+  get deviceCount(): number {
+    return this.dvCount;
+  }
+
+  /** True while device `d` is armed. */
+  deviceAlive(d: number): boolean {
+    return d >= 0 && d < this.dvCount && this.dvAlive[d] === 1;
+  }
+
+  /** Device `d`'s placement, for the runtime and the renderer: tile centre (Q16.16), type id and owning side. */
+  deviceInfo(d: number): { x: Fx; y: Fx; typeId: string; owner: number } {
+    if (d < 0 || d >= this.dvCount) throw new Error(`deviceInfo: no device ${d}`);
+    return { x: this.dvX[d], y: this.dvY[d], typeId: this.deviceTypes[this.dvType[d]].id, owner: this.dvOwner[d] };
+  }
+
+  /**
+   * Place an armed device of registered type `typeId` at the centre of tile (`tx`, `ty`), owned by `owner` (0 or 1).
+   * Load-time only, like a tunnel route: it refuses once the first tick has run, so nothing outside the sim can plant one
+   * mid-match (invariant 4). Refuses a blocked or off-map tile, an unknown type and a full table. Sets `devLive`.
+   * Returns the device's index.
+   */
+  addDevice(typeId: string, tx: number, ty: number, owner: number): number {
+    if (this.tickCount !== 0) throw new Error('addDevice: devices are placed before the first tick');
+    const type = this.deviceTypeIndex(typeId);
+    if (type < 0) throw new Error(`addDevice: unknown device type ${typeId}`);
+    if (owner !== 0 && owner !== 1) throw new Error('addDevice: owner must be side 0 or 1');
+    if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) {
+      throw new Error(`addDevice: tile (${tx}, ${ty}) is off the map`);
+    }
+    if (this.blocked[ty * this.width + tx] !== 0) throw new Error(`addDevice: tile (${tx}, ${ty}) is blocked`);
+    if (this.dvCount >= MAX_DEVICES) throw new Error(`addDevice: at most ${MAX_DEVICES} devices`);
+    const d = this.dvCount++;
+    this.dvAlive[d] = 1;
+    this.dvX[d] = fx.add(fx.fromInt(tx), HALF);
+    this.dvY[d] = fx.add(fx.fromInt(ty), HALF);
+    this.dvType[d] = type;
+    this.dvOwner[d] = owner;
+    // The owner knows where it put it (§4.1).
+    this.dvContact[owner * MAX_DEVICES + d] = ONE;
+    this.dvContactState[owner * MAX_DEVICES + d] = 2;
+    this.devLive = true;
+    return d;
+  }
+
+  /** GH-7 S2: side `side`'s contact state on device `d`: 0 unseen, 1 suspected, 2 identified. */
+  deviceContactLevel(side: number, d: number): 0 | 1 | 2 {
+    if (d < 0 || d >= this.dvCount || (side !== 0 && side !== 1)) return 0;
+    return this.dvContactState[side * MAX_DEVICES + d] as 0 | 1 | 2;
+  }
+
+  /** GH-7 S2: side `side`'s confidence on device `d`, Q16.16. */
+  deviceContact(side: number, d: number): Fx {
+    if (d < 0 || d >= this.dvCount || (side !== 0 && side !== 1)) return 0;
+    return this.dvContact[side * MAX_DEVICES + d];
+  }
+
+  /**
+   * GH-7 S2: start device `d` identified for `side`, the ledger's reveal (§4.4: a device whose tag last mission's recon
+   * marked). Load-time only, like `addDevice`, so nothing outside the sim can reveal one mid-match (invariant 4). No event and
+   * no halt: it is what the side knew before the bell, not a find.
+   */
+  revealDevice(d: number, side: number): void {
+    if (this.tickCount !== 0) throw new Error('revealDevice: devices are revealed before the first tick');
+    if (d < 0 || d >= this.dvCount) throw new Error(`revealDevice: no device ${d}`);
+    if (side !== 0 && side !== 1) throw new Error('revealDevice: side must be 0 or 1');
+    this.dvContact[side * MAX_DEVICES + d] = ONE;
+    this.dvContactState[side * MAX_DEVICES + d] = 2;
+  }
+
+  /**
+   * GH-7 S2: the device contact ladder (§4.2), at the end of stepDetection, after the tunnel ladder. For each armed device and
+   * each side that has not identified it (the owner has, from placement): a `defuse` carrier's search identifies it at once; otherwise the side's
+   * eyes accrue on it, or the contact decays. Identified latches (D4). Arithmetic over positions only: no random draw.
+   */
+  private stepDeviceContact(): void {
+    for (let d = 0; d < this.dvCount; d++) {
+      if (this.dvAlive[d] === 0) continue;
+      const x = this.dvX[d];
+      const y = this.dvY[d];
+      const tx = x >> 16;
+      const ty = y >> 16;
+      const signature = this.deviceTypes[this.dvType[d]].signature;
+      for (let s = 0; s < 2; s++) {
+        const k = s * MAX_DEVICES + d;
+        // Identified latches (D4), and the owner holds identified from placement, so its own side never looks.
+        if (this.dvContactState[k] === 2) continue;
+        // 1. Search: the lowest-id carrier that qualifies is the finder.
+        let finder = -1;
+        let strength = 0;
+        for (let i = 0; i < this.count; i++) {
+          if (!this.deviceEye(i, s)) continue;
+          const dSq = distSqFx(fx.sub(x, this.posX[i]), fx.sub(y, this.posY[i]));
+          const type = this.unitTypes[this.typeIdx[i]];
+          const searches = type.canDefuse && this.pinned[i] === 0 && dSq <= DEVICE_SEARCH_RANGE_SQ;
+          if (!searches && dSq > DEVICE_EYE_RANGE_SQ) continue;
+          if (this.losRay(this.posX[i] >> 16, this.posY[i] >> 16, tx, ty) < 0) continue;
+          if (searches) {
+            finder = i;
+            break;
+          }
+          // 2. Eyes: optics x signature x a linear falloff to zero at the eyes' range (the cut-off above keeps it >= 0).
+          const falloff = fx.sub(ONE, fx.div(fx.sqrt(dSq), DEVICE_EYE_RANGE));
+          strength = fx.add(strength, fx.mul(fx.mul(type.optics, signature), falloff));
+        }
+        if (finder >= 0) {
+          this.identifyDevice(s, d, finder);
+          continue;
+        }
+        if (strength > 0) {
+          const p = fx.sub(ONE, fx.expNeg(fx.mul(K_DEVICE, fx.mul(strength, DT))));
+          const c = this.dvContact[k];
+          this.dvContact[k] = fx.add(c, fx.mul(fx.sub(ONE, c), p));
+        } else {
+          this.dvContact[k] = fx.mul(this.dvContact[k], CONTACT_DECAY);
+        }
+        const c = this.dvContact[k];
+        const st = this.dvContactState[k];
+        if (c >= IDENTIFIED_AT) {
+          this.identifyDevice(s, d, -1);
+        } else if (st < 1 && c >= SUSPECTED_AT) {
+          this.dvContactState[k] = 1;
+          this.pendingEvents.push({ kind: 'deviceContact', tick: this.tickCount, side: s, device: d, level: 'suspected', observer: -1 });
+        } else if (st === 1 && c < LOST_AT) {
+          this.dvContactState[k] = 0;
+          this.pendingEvents.push({ kind: 'deviceContact', tick: this.tickCount, side: s, device: d, level: 'lost', observer: -1 });
+        }
+      }
+    }
+  }
+
+  /** GH-7 S2: may unit `i` look for a device on behalf of side `s`? A living ground unit of that side standing on the
+   *  surface and not down wounded: the trigger's own test, so whoever can set a device off can also find it. */
+  private deviceEye(i: number, s: number): boolean {
+    return (
+      this.alive[i] === 1 &&
+      this.side[i] === s &&
+      this.onSurface(i) &&
+      !this.isAirborne(i) &&
+      this.woundState[i] === WOUND_NONE
+    );
+  }
+
+  /**
+   * GH-7 S2: side `s` identifies device `d` (found by `observer`, or -1 for eyes): the state latches at identified, the event is
+   * pushed, and then stop on find (decision D14): every unit of `s` that is moving on the surface within DEVICE_HALT_RANGE_SQ of
+   * the device halts, as a `halt` order halts it, before stepMovement can carry it a step nearer. Runs once per side and device,
+   * since identified latches, so a later order is never halted again by the same device.
+   */
+  private identifyDevice(s: number, d: number, observer: number): void {
+    const k = s * MAX_DEVICES + d;
+    this.dvContact[k] = ONE;
+    this.dvContactState[k] = 2;
+    this.pendingEvents.push({ kind: 'deviceContact', tick: this.tickCount, side: s, device: d, level: 'identified', observer });
+    const x = this.dvX[d];
+    const y = this.dvY[d];
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0 || this.side[i] !== s || this.moving[i] === 0) continue;
+      if (!this.onSurface(i) || this.isAirborne(i)) continue;
+      // GH-7 S3: a team under a `defuse` order on this device is walking to it on purpose.
+      if (this.defuseOrder[i] === d) continue;
+      if (distSqFx(fx.sub(x, this.posX[i]), fx.sub(y, this.posY[i])) > DEVICE_HALT_RANGE_SQ) continue;
+      // The halt order's own steps for one unit: out of its formation, its ordered target dropped (a chase is a walk), a medic
+      // PARKED as a halt parks him (else stepMedics, before stepMovement, walks him on to his casualty this very tick), halted.
+      if (this.fmLive) this.fmForget(i);
+      this.focusTarget[i] = -1;
+      this.focusLost[i] = 0;
+      if (this.woundLive && this.unitTypes[this.typeIdx[i]].rescue !== null) {
+        this.medState[i] = MED_IDLE;
+        this.medTarget[i] = -1;
+        this.medTimer[i] = -1;
+      }
+      this.defuseOrder[i] = -1; // GH-7 S3: halted on the way to ANOTHER device, as the halt order would end it
+      this.defuseTicks[i] = 0;
+      this.haltUnit(i);
+    }
+  }
+
+  /** GH-7 S1: once a tick, directly after `stepMovement`, so a device answers where units stand this tick. Devices in
+   *  index order; for each, the lowest-id eligible unit inside its trigger radius sets it off. */
+  private stepDevices(): void {
+    const n = this.count;
+    for (let d = 0; d < this.dvCount; d++) {
+      if (this.dvAlive[d] === 0) continue;
+      const triggerSq = this.deviceTypes[this.dvType[d]].triggerSq;
+      const x = this.dvX[d];
+      const y = this.dvY[d];
+      const owner = this.dvOwner[d];
+      for (let i = 0; i < n; i++) {
+        if (this.alive[i] === 0) continue;
+        const s = this.side[i];
+        // The owner's own never set it off, nor do civilians (side 2; the lead's D5).
+        if (s === owner || s > 1) continue;
+        // Below ground, inside a building or aboard a carrier: not on the ground (the carrier itself is checked as a unit).
+        if (this.tunnelIn[i] >= 0 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0) continue;
+        if (this.isAirborne(i)) continue;
+        // A wounded man lying on the spot (GH-707) does not set anything off.
+        if (this.woundState[i] !== WOUND_NONE) continue;
+        if (distSqFx(fx.sub(this.posX[i], x), fx.sub(this.posY[i], y)) > triggerSq) continue;
+        this.detonateDevice(d, i);
+        break;
+      }
+    }
+  }
+
+  /** Device `d` goes off under unit `trigger`: the direct effect, the splash, the event. Credits nobody (`by` -1). Every
+   *  draw is on the device's own stream (`dvRng`); a soft trigger draws nothing. */
+  private detonateDevice(d: number, trigger: number): void {
+    const t = this.deviceTypes[this.dvType[d]];
+    const x = this.dvX[d];
+    const y = this.dvY[d];
+    this.dvAlive[d] = 0;
+    // GH-2935 (the lead, 22 Dec): men this blast wounds survive this same blast. The direct effect below can drop the
+    // trigger's men as wounded bodies (`fallMan`), spawned at the trigger's feet with ids from here up; the splash is
+    // bounded to the ids that existed before it, so it never reaches them. A later blast, or later fire, still can.
+    const before = this.count;
+    // GH-2935: the trigger reports the contact to its formation FIRST. The direct effect below can kill it, and a dead unit has
+    // already left its group (`fmForget` in `destroy`), so a contact raised after would reach nobody: the Column behind a lead
+    // squad killed on a device would walk on.
+    if (this.fmLive) this.fmPend(trigger, x, y);
+    const tType = this.unitTypes[this.typeIdx[trigger]];
+    if (tType.isSoft) {
+      this.pendingEvents.push({ kind: 'deviceDetonated', tick: this.tickCount, device: d, typeId: t.id, x, y, trigger });
+      this.applyDamage(trigger, t.damage, -1, 'splash', '');
+    } else {
+      // The lead's D6: the lowest of the three arcs, the stand-in for a belly the game has no arc for.
+      let armor = tType.armorFront;
+      if (tType.armorSide < armor) armor = tType.armorSide;
+      if (tType.armorRear < armor) armor = tType.armorRear;
+      const z = penZ(t.penetration, armor);
+      const pPen = fx.normCdf(z);
+      const roll = streamNextU32(this.dvRng, d) >>> 16;
+      const penetrated = roll < pPen;
+      this.pendingEvents.push({
+        kind: 'deviceDetonated',
+        tick: this.tickCount,
+        device: d,
+        typeId: t.id,
+        x,
+        y,
+        trigger,
+        hull: { effectiveArmor: armor, penetration: t.penetration, pPen, roll, penetrated },
+      });
+      if (penetrated) {
+        this.applyDamage(trigger, penetrationHpCost(tType.hp, t.damage, overmatchShift(z)), -1, 'direct', '');
+        if (this.alive[trigger] === 1) this.rollComponent(trigger, z, streamNextU32(this.dvRng, d));
+      } else {
+        // As the kamikaze's bounce: a blast that could have come through restarts the regen delay, and shakes the crew.
+        this.lastDamagedTick[trigger] = this.tickCount;
+        this.applySuppression(trigger, fx.mul(t.suppression, BOUNCE_SUPP_MULT), true, -1, x, y);
+      }
+    }
+    // No side filter: the owner's own soft units in the radius are hurt too, and every hull in it is shaken.
+    this.splashDirect(x, y, t.splash, t.damage, t.suppression, -1, trigger, '', before);
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // GH-972: group orders that spread. Everything below is reached only from a `garrison` command with
   // `spread`, a `load` command with `carriers`, or a unit whose `spreadGoal` is set. Integer distance
   // (`distSqFx`), ties by entity or structure id, scans in index order: no float, no RNG, nothing a second
@@ -12386,6 +13503,8 @@ export class Sim {
   private sendToGarrison(id: number, s: number, spread: boolean): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.boardGoal[id] = -1; // a garrison order replaces a pending `load`, as move, halt and attack do
+    this.defuseOrder[id] = -1; // GH-7 S3: and a defuse (a team inside cannot work a device outside)
+    this.defuseTicks[id] = 0;
     const gx = this.stCx[s];
     const gy = this.stCy[s];
     this.garrisonGoal[id] = s;
@@ -12565,9 +13684,9 @@ export class Sim {
     // since no carrier is a foot role.
     if (!this.unitTypes[this.typeIdx[id]].canEmbark) return false;
     // GH-2201: deliberately NOT `carryRoleOk` here. A ground carrier whose `can_carry` refuses the rider
-    // (a medic team's stretcher seat, an ambulance) still draws the walk, because CivilianFlight sends a
-    // fleeing resident to the nearest own ground unit with a seat, and refusing that load moves shipped
-    // play (ROE, credits, rosters). That fix is its own issue; only the air path is gated (`airLoadOrder`).
+    // (a medic team's stretcher seat, an ambulance) still draws the walk a player orders. A fleeing resident is no
+    // longer sent to one (GH-2206: CivilianFlight asks `wouldSeat` first), but the ground order is its own change
+    // with its own playtest read; only the air path is gated (`airLoadOrder`).
     if (this.carriedBy[id] >= 0) return false;
     // GH-707 D3: a carrying medic boards nothing (canSeat refuses him too); refused here
     // so he is not walked to a hull that will never take him.
@@ -12578,6 +13697,8 @@ export class Sim {
   /** Send one rider to walk to carrier `car` (whose position, or LZ, is `gx, gy`); the body `load` always had. */
   private sendToCarrier(id: number, car: number, gx: Fx, gy: Fx): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
+    this.defuseOrder[id] = -1; // GH-7 S3: boarding ends a defuse (nobody works a device from inside a hull)
+    this.defuseTicks[id] = 0;
     this.boardGoal[id] = car;
     this.wpCount[id] = 0;
     this.goalX[id] = gx;
@@ -12838,7 +13959,11 @@ export class Sim {
         this.demoTarget[i] = best;
         this.demoTicks[i] = 0;
       }
-      if (++this.demoTicks[i] >= type.demolitionTicks) {
+      // GH-298 (officers S3): under an engineer officer's work site the job takes fewer ticks; the blade's per-tick
+      // bite below divides by the same count, so the total is unchanged. E6's placed charge is set in this branch, so it
+      // inherits the rate with no code of its own.
+      const demoNeed = this.officerLive ? workTicks(type.demolitionTicks, this.auraWorkRate[i]) : type.demolitionTicks;
+      if (++this.demoTicks[i] >= demoNeed) {
         this.demoTicks[i] = 0;
         this.demoTarget[i] = -1;
         if (type.placed !== null) {
@@ -12863,7 +13988,7 @@ export class Sim {
         // tick count exactly rather than letting rounding drift it.
         this.damageStructure(
           best,
-          fx.div(this.stMaxHp[best], fx.fromInt(type.demolitionTicks)),
+          fx.div(this.stMaxHp[best], fx.fromInt(demoNeed)),
           i,
         );
       }
@@ -13024,10 +14149,53 @@ export class Sim {
         this.chargeTicks[i] = 0;
         continue;
       }
-      if (++this.chargeTicks[i] >= type.tunnelChargeTicks) {
+      // GH-298 (officers S3): an engineer officer's work site shortens the charge too.
+      if (++this.chargeTicks[i] >= (this.officerLive ? workTicks(type.tunnelChargeTicks, this.auraWorkRate[i]) : type.tunnelChargeTicks)) {
         this.collapseTunnel(r, i);
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
+      }
+    }
+  }
+
+  /**
+   * GH-7 S3 (the design's §6.2): a `defuse` team works the device it was ordered onto, and after `defuseTicks` of uninterrupted
+   * work the device is cleared with no blast and no roll (the lead's D8). stepTunnelCharge's shape, with its stop before its
+   * displaced gate (a team grinding along a wall beside the device still arrives), and one change of order: the stop comes
+   * before the identified gate too, so a team never walks onto a device it has not found yet, which would set it off. Any
+   * interruption resets the clock (the lead's D7): moved, pinned, or out of reach. The team is on the surface by construction:
+   * the order refuses a team aboard or below, leaves a building, and every way off the surface (`garrison`, `load`, going
+   * below) ENDS the order rather than pausing it, so stepTunnelCharge's garrison and tunnel clauses have no case here.
+   */
+  private stepDefuse(): void {
+    for (let i = 0; i < this.count; i++) {
+      const d = this.defuseOrder[i];
+      if (d < 0) continue;
+      // The order ends with the team, or with the device (set off, or cleared by another team).
+      if (this.alive[i] === 0 || this.dvAlive[d] === 0) {
+        this.defuseOrder[i] = -1;
+        this.defuseTicks[i] = 0;
+        continue;
+      }
+      const dSq = distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i]));
+      if (this.moving[i] === 1 && dSq <= DEFUSE_RANGE_SQ) {
+        this.moving[i] = 0;
+        this.fieldRef[i] = -1;
+      }
+      // Nobody works a device their side has not found.
+      if (this.dvContactState[this.side[i] * MAX_DEVICES + d] !== 2) {
+        this.defuseTicks[i] = 0;
+        continue;
+      }
+      if (this.displaced[i] === 1 || this.pinned[i] === 1 || dSq > DEFUSE_RANGE_SQ) {
+        this.defuseTicks[i] = 0;
+        continue;
+      }
+      if (++this.defuseTicks[i] >= this.unitTypes[this.typeIdx[i]].defuseTicks) {
+        this.dvAlive[d] = 0;
+        this.pendingEvents.push({ kind: 'deviceDefused', tick: this.tickCount, device: d, x: this.dvX[d], y: this.dvY[d], by: i });
+        this.defuseOrder[i] = -1;
+        this.defuseTicks[i] = 0;
       }
     }
   }
@@ -13541,12 +14709,14 @@ export class Sim {
   }
 
   /** The cover level, 0-3, that `t` has against fire from `shooter`: its own
-   *  tile or the parapet it fights behind, whichever is better -- hitFactors'
-   *  own rule, read without rolling anything. */
+   *  tile (one level better once dug in, `dugCover`) or the parapet it fights
+   *  behind, whichever is better -- hitFactors' own rule, read without rolling
+   *  anything. */
   private coverLevelOf(t: number, shooter: number): number {
     const tx = this.posX[t];
     const ty = this.posY[t];
-    const tileCover = this.cover[(ty >> 16) * this.width + (tx >> 16)];
+    const groundCover = this.cover[(ty >> 16) * this.width + (tx >> 16)];
+    const tileCover = this.officerLive ? this.dugCover(t, groundCover) : groundCover;
     const parapet = this.parapetCover(tx, ty, this.posX[shooter], this.posY[shooter]);
     return parapet > tileCover ? parapet : tileCover;
   }
@@ -14380,6 +15550,16 @@ export class Sim {
       this.auraCompAt[i] = 0;
       this.auraAccMult[i] = ONE;
     }
+    if (this.officerLive) {
+      for (let i = 0; i < n; i++) {
+        this.auraSuppDecay[i] = SUPP_DECAY;
+        this.auraRoutTicks[i] = ROUT_AFTER_TICKS;
+        this.auraDistribute[i] = 0;
+        this.auraWorkRate[i] = ONE;
+        this.auraBuildRate[i] = ONE;
+        this.auraSigMult[i] = ONE;
+      }
+    }
     for (let s = 0; s < this.structureCount_; s++) {
       if (this.stAlive[s] === 0 || this.stProgress[s] !== ONE) continue;
       const owner = this.stOwner[s];
@@ -14428,15 +15608,22 @@ export class Sim {
     const n = this.count;
     for (let c = 0; c < n; c++) {
       if (this.alive[c] === 0) continue;
-      const area = this.unitTypes[this.typeIdx[c]].aura;
-      if (area === null) continue;
+      const cType = this.unitTypes[this.typeIdx[c]];
+      const area = cType.aura;
+      const hostile = cType.hostileArea;
+      if (area === null && hostile === null) continue;
       if (this.garrisonedIn[c] >= 0 || this.carriedBy[c] >= 0 || this.tunnelIn[c] >= 0) continue;
       // A carrier that is itself down (GH-707) projects nothing.
       if (this.woundLive && this.horsDeCombat(c)) continue;
+      // GH-298 (officers S3): a PINNED officer commands nobody (spec §1.2), so his whole aura is off until he unpins.
+      // Officer sources only: a pinned medic still heals (unit-aura.test.ts pins that).
+      if (cType.isOfficer && this.pinned[c] === 1) continue;
       const side = this.side[c];
       const cx = this.posX[c];
       const cy = this.posY[c];
       const still = this.moving[c] === 0;
+      if (hostile !== null) this.stepHostileArea(hostile, side, cx, cy);
+      if (area === null) continue;
       for (let k = 0; k < area.length; k++) {
         const e = area[k];
         if (e.stationary && !still) continue;
@@ -14457,7 +15644,34 @@ export class Sim {
           if (e.healRate > this.auraHealRate[i]) this.auraHealRate[i] = e.healRate;
           if (e.healCap > this.auraHealCap[i]) this.auraHealCap[i] = e.healCap;
           if (e.accMult > this.auraAccMult[i]) this.auraAccMult[i] = e.accMult;
+          // GH-298 (officers S3): the officer fields, the same no-stacking rule: each recipient keeps the best value over
+          // every covering effect, so two officers over one unit give the better of the two, in any spawn order.
+          if (e.officer) {
+            if (e.suppDecay < this.auraSuppDecay[i]) this.auraSuppDecay[i] = e.suppDecay;
+            if (e.routTicks > this.auraRoutTicks[i]) this.auraRoutTicks[i] = e.routTicks;
+            if (e.distribute) this.auraDistribute[i] = 1;
+            if (e.workRate > this.auraWorkRate[i]) this.auraWorkRate[i] = e.workRate;
+            if (e.buildRate > this.auraBuildRate[i]) this.auraBuildRate[i] = e.buildRate;
+          }
         }
+      }
+    }
+  }
+
+  /** GH-298 (officers S3): one officer's `hostile_area` (Dalia's prove-the-route): every living ENEMY unit of the
+   *  other fighting side, on the surface, in the ambush stance and within the radius, keeps the largest signature
+   *  multiplier over covering effects. Read by detectionFrom for side-0 observers. Allocates nothing. */
+  private stepHostileArea(hostile: readonly HostileAreaEffect[], side: number, cx: Fx, cy: Fx): void {
+    const enemy = side === 0 ? 1 : side === 1 ? 0 : -1;
+    if (enemy < 0) return;
+    const n = this.count;
+    for (let k = 0; k < hostile.length; k++) {
+      const e = hostile[k];
+      for (let i = 0; i < n; i++) {
+        if (this.alive[i] === 0 || this.side[i] !== enemy || this.stance[i] !== 1) continue;
+        if (this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
+        if (distSqFx(fx.sub(this.posX[i], cx), fx.sub(this.posY[i], cy)) > e.radiusSq) continue;
+        if (e.sigMult > this.auraSigMult[i]) this.auraSigMult[i] = e.sigMult;
       }
     }
   }
@@ -14547,8 +15761,20 @@ export class Sim {
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0) continue;
       // Suppression decays exponentially (GDD 5.5).
-      this.suppression[i] = fx.mul(this.suppression[i], SUPP_DECAY);
-      if (this.pinned[i] === 0 && this.suppression[i] > PIN_AT) {
+      // GH-298 (officers S3): under an officer's presence (or a command tank's crew drill) it decays faster.
+      let decay = this.officerLive ? this.auraSuppDecay[i] : SUPP_DECAY;
+      let pinAt = PIN_AT;
+      // GH-298 (officers S5): inside an assault window the pin line is the order's; after it, recovery is slowed by the
+      // after-cost, on top of whatever presence gives (the after-cost always applies: it scales the decay's gap to ONE).
+      if (this.officerLive && this.recoverUntil[i] > this.tickCount) {
+        const a = this.assaultOrder();
+        if (a !== null) {
+          if (this.assaultUntil[i] > this.tickCount) pinAt = a.pinAt;
+          else decay = fx.sub(ONE, fx.mul(fx.sub(ONE, decay), a.afterRecoveryMult));
+        }
+      }
+      this.suppression[i] = fx.mul(this.suppression[i], decay);
+      if (this.pinned[i] === 0 && this.suppression[i] > pinAt) {
         this.pinned[i] = 1;
         this.pendingEvents.push({ kind: 'pinned', tick: this.tickCount, entity: i });
       } else if (this.pinned[i] === 1 && this.suppression[i] < UNPIN_AT) {
@@ -14566,8 +15792,12 @@ export class Sim {
       // orders and flee the kill zone instead of dying in place.
       if (this.pinned[i] === 1) {
         this.pinnedTicks[i]++;
+        // GH-298 (officers S3, the lead's D3): ONE world-wide switch. With an officer in the world the threshold is
+        // per unit and can fall mid-pin (an aura lapses), so the test is `>=`; the `routed` guard keeps it one-shot.
+        // Every world without one keeps `=== ROUT_AFTER_TICKS` to the bit (a crew-fixed soft hull pinned past 200
+        // would rout under `>=`, which is why the switch is not per unit).
         if (
-          this.pinnedTicks[i] === ROUT_AFTER_TICKS &&
+          (this.officerLive ? this.pinnedTicks[i] >= this.auraRoutTicks[i] : this.pinnedTicks[i] === ROUT_AFTER_TICKS) &&
           this.routed[i] === 0 &&
           this.unitTypes[this.typeIdx[i]].isSoft &&
           this.mobilityKilled[i] === 0
@@ -14579,6 +15809,16 @@ export class Sim {
         }
       } else {
         this.pinnedTicks[i] = 0;
+      }
+      // GH-298 (officers S5): dig-in. Moving, boarding, garrisoning or going below ends the scrape (dug or still being
+      // dug); standing unpinned counts the settle down. `dugIn` alone (the cap) with `digSettle` 0 is dug in.
+      if (this.officerLive && this.dugIn[i] !== 0) {
+        if (this.moving[i] !== 0 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) {
+          this.dugIn[i] = 0;
+          this.digSettle[i] = 0;
+        } else if (this.digSettle[i] > 0 && this.pinned[i] === 0) {
+          this.digSettle[i]--;
+        }
       }
       // Field recovery: left alone for a while, crews patch up and wounded
       // walk again — but only to a ceiling. Serious damage needs M2 repair.
@@ -15029,6 +16269,41 @@ export class Sim {
       h = hashArray(h, this.kitStructType);
       h = hashWord(h, this.kitBans.length);
       for (let i = 0; i < this.kitBans.length; i++) h = hashWord(h, this.kitBans[i]);
+    }
+    // GH-7 S1: the device block, deferred like the set-up block. `devLive` is latched by `addDevice`, so a world that
+    // places no device hashes as before (registering a type sets nothing).
+    if (this.devLive) {
+      h = hashWord(h, DEVICE_HASH_MARK);
+      h = hashWord(h, this.dvCount);
+      h = hashArray(h, this.dvAlive);
+      h = hashArray(h, this.dvX);
+      h = hashArray(h, this.dvY);
+      h = hashArray(h, this.dvType);
+      h = hashArray(h, this.dvOwner);
+      h = hashArray(h, this.dvRng);
+      h = hashArray(h, this.dvContact);
+      h = hashArray(h, this.dvContactState);
+      h = hashArray(h, this.defuseOrder);
+      h = hashArray(h, this.defuseTicks);
+    }
+    // GH-298 (officers S3): the officer block, deferred like the set-up block. `officerLive` is latched by the first
+    // officer's spawn, so a world without one hashes as before. `firstEngager` is scratch and is not folded.
+    if (this.officerLive) {
+      h = hashWord(h, 0x4f460298); // 'OF' GH-298
+      h = hashArray(h, this.auraSuppDecay);
+      h = hashArray(h, this.auraRoutTicks);
+      h = hashArray(h, this.auraDistribute);
+      h = hashArray(h, this.auraWorkRate);
+      h = hashArray(h, this.auraBuildRate);
+      h = hashArray(h, this.auraSigMult);
+      h = hashArray(h, this.ordCharges);
+      h = hashArray(h, this.ordCooldown);
+      h = hashArray(h, this.sigBoostUntil);
+      h = hashArray(h, this.assaultUntil);
+      h = hashArray(h, this.recoverUntil);
+      h = hashArray(h, this.digSettle);
+      h = hashArray(h, this.dugIn);
+      h = hashArray(h, this.bornOfOfficer);
     }
     return h >>> 0;
   }

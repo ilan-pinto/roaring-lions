@@ -38,9 +38,9 @@
  * proceeds on their rows until the rollback is designed. Reads (`GET state`, the admin card) still answer.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
-import { settleAccountPicks, shippedBranched, type BranchedTable, type CreditsView, type LegacyMap, type PicksMap } from '@lions/economy';
+import { migratePaid, settleAccountPicks, shippedBranched, type BranchedTable, type CreditsView, type LegacyMap, type PicksMap } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
-import { OpReject } from './op';
+import { OpReject, StorageUnreadable } from './op';
 
 /** The kinds `credit_journal`'s CHECK allows (`reset`: the lead's ruling on Q1). */
 export type CreditKind = 'grant' | 'spend' | 'refund' | 'migrate' | 'admin' | 'reset';
@@ -136,14 +136,24 @@ interface BrigadeSql {
   revision: number;
 }
 
-function parseObject<T>(text: string, empty: T): T {
+/** GH-2592: a `brigade_state` row whose column is not JSON, or not the container this Worker writes there (an object, or
+ *  the unlocks' array). Read as empty, as it was, a lost `paid` would let a mission pay its credits again within the day's
+ *  cap, and the next write would lay the default over the stored text. Now the GH-2482 contract: 500 `storage`, nothing
+ *  written, and every route that reads the row answers it (a `StorageUnreadable`, op.ts). */
+export class BrigadeUnreadable extends StorageUnreadable {}
+
+function column<T>(memberId: string, name: string, text: string, empty: T): T {
+  let v: unknown;
+  let why = 'shape';
   try {
-    const v = JSON.parse(text) as unknown;
-    if (v !== null && typeof v === 'object' && Array.isArray(v) === Array.isArray(empty)) return v as T;
-  } catch {
-    // fall through
+    v = JSON.parse(text) as unknown;
+  } catch (err) {
+    why = err instanceof Error ? err.name : typeof err;
   }
-  return empty;
+  if (v !== null && typeof v === 'object' && Array.isArray(v) === Array.isArray(empty)) return v as T;
+  // The error's name and the column's length only: a JSON.parse message quotes the stored text, which is the member's data.
+  console.error('brigade_state row does not read back', memberId, name, why, typeof text === 'string' ? text.length : typeof text);
+  throw new BrigadeUnreadable();
 }
 
 /** The member's row, or null when the member has never been migrated (no row yet: §4's lazy seed creates it). Settled for
@@ -194,12 +204,14 @@ function rowOf(memberId: string, r: BrigadeSql): BrigadeRow {
     memberId,
     balance: r.balance,
     earned_total: r.earned_total,
-    paid: parseObject<Record<string, number>>(r.paid, {}),
-    campaign_paid: parseObject<Record<string, number>>(r.campaign_paid, {}),
-    unlocks: parseObject<string[]>(r.unlocks, []),
-    upgrades: parseObject<Record<string, Record<string, number>>>(r.upgrades, {}),
-    picks: parseObject<PicksMap>(r.picks, {}),
-    legacy: parseObject<LegacyMap>(r.legacy, {}),
+    // GH-2580 (3): through the account's own migration, as the device's copy is: a non-integer or an inherited-member key
+    // is dropped. A row this Worker wrote holds neither, so it reads exactly as before.
+    paid: migratePaid(column<unknown>(memberId, 'paid', r.paid, {})),
+    campaign_paid: migratePaid(column<unknown>(memberId, 'campaign_paid', r.campaign_paid, {})),
+    unlocks: column<string[]>(memberId, 'unlocks', r.unlocks, []),
+    upgrades: column<Record<string, Record<string, number>>>(memberId, 'upgrades', r.upgrades, {}),
+    picks: column<PicksMap>(memberId, 'picks', r.picks, {}),
+    legacy: column<LegacyMap>(memberId, 'legacy', r.legacy, {}),
     revision: r.revision,
   });
 }
@@ -314,6 +326,13 @@ export function creditsViewOf(s: BrigadeState, revision: number): CreditsView {
 /** A batch refused because its (member, nonce) is already in the journal: a replayed grant or a second migrate. */
 export const isNonceReplay = (err: unknown): boolean =>
   /UNIQUE constraint failed: credit_journal\.member_id, credit_journal\.nonce/i.test(err instanceof Error ? err.message : String(err));
+
+/**
+ * GH-2515 F2: a claim batch refused because this device already has its `device_claim` row: another request for the same
+ * device stored its result first. The claim names it as a lost race (`OpSpec.lostRace`), so the re-read answers that result.
+ */
+export const isDeviceClaimTaken = (err: unknown): boolean =>
+  /UNIQUE constraint failed: device_claim\.member_id, device_claim\.device_id/i.test(err instanceof Error ? err.message : String(err));
 
 /** The never-swept nonce of the one `migrate` row a member ever has (GH-1680 C6, the approved design §1 and §4). */
 export const MIGRATE_NONCE = 'migrate';

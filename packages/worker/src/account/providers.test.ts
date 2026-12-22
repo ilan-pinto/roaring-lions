@@ -58,7 +58,7 @@ describe('GET open lists the providers that work (U1)', () => {
     await setFlag(h, 'steam', 'open');
     await setFlag(h, 'google', 'open');
     const res = await (await h.call('GET', '/api/account/open')).json();
-    expect(res).toEqual({ open: false, providers: ['google', 'steam'] });
+    expect(res).toEqual({ open: false, providers: ['google', 'steam'], queue: false });
   });
 });
 

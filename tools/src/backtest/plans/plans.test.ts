@@ -202,8 +202,10 @@ describe('the shared plans: Ein Qasab', () => {
       'ein_qasab_1_recon: VICTORY in 1.3 min, ROE 100, stars 3, credits 250',
       // GH-1907: an enemy that was never ordered no longer cuts the neutral walls beside it, so the fights through them cost a little more (ROE 95 -> 90 and 80 -> 70)
       // and Ein Qasab III's win comes a little sooner (7.0 -> 6.9 min); credits 255 -> 250 and 160 -> 150.
-      'ein_qasab_2_foothold: VICTORY in 6.7 min, ROE 90, stars 3, credits 250',
-      'ein_qasab_3_buildup: VICTORY in 6.9 min, ROE 70, stars 2, credits 150',
+      // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: the plan's mixed group orders dress one row deeper): Ein Qasab II 6.7 -> 6.8 min, ROE 90 -> 95, credits 250 -> 255; Ein Qasab III 6.9 -> 6.3 min,
+      // ROE 70 -> 75, credits 150 -> 155. Stars are unchanged.
+      'ein_qasab_2_foothold: VICTORY in 6.8 min, ROE 95, stars 3, credits 255',
+      'ein_qasab_3_buildup: VICTORY in 6.3 min, ROE 75, stars 2, credits 155',
     ]);
     // What Ein Qasab III reads: I leaves the reed cell (its carrying secondary) and the causeway RPG team (the drone's
     // mark); II adds the saddle truck (its carrying secondary).

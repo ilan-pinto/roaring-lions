@@ -50,12 +50,51 @@ describe('pathOf and cpuByType', () => {
   it("keys Chromium's own `GPU` in lower case, the key the summary reads (the smoke run's finding)", () => {
     expect(cpuByType([{ type: 'GPU', cpuTime: 4 }])).toEqual({ gpu: 4 });
   });
+  it('rounds the sum once, not the running total after every process (GH-2618)', () => {
+    const at = (cpuTime: number, n: number) => Array.from({ length: n }, () => ({ type: 'renderer', cpuTime }));
+    expect(cpuByType(at(0.05, 4))).toEqual({ renderer: 0.2 }); // was 0.4: 0.05 rounded up to 0.1 four times
+    expect(cpuByType(at(0.04, 3))).toEqual({ renderer: 0.1 }); // was 0: 0.04 rounded down to 0 three times
+  });
 });
 
 describe('parseRecords', () => {
   it('skips a torn last line and a foreign one, keeps the rest', () => {
     const text = '{"t":1,"kind":"shot","name":"01-menu"}\n{"nope":1}\n{"t":2,"kind":"sh';
     expect(parseRecords(text)).toEqual([{ t: 1, kind: 'shot', name: '01-menu' }]);
+  });
+  it('skips a record missing a field the summary reads, so the summary of what is left does not throw (GH-2618)', () => {
+    const malformed = ['{"t":1,"kind":"sample"}', '{"t":2,"kind":"skip","name":"05-briefing"}'];
+    for (const line of malformed) {
+      expect(parseRecords(line), line).toEqual([]);
+      expect(() => summariseDiag(parseRecords(line)), line).not.toThrow();
+    }
+    // A line of each kind with one field the summary reads gone, or of the wrong type, is skipped too.
+    const partial = [
+      '{"t":1,"kind":"sample","contexts":1,"pages":"x","cpu":{},"heapMb":[],"load1":0,"freeMb":0,"rssMb":0,"top":[]}',
+      '{"t":1,"kind":"sample","contexts":1,"pages":[],"cpu":null,"heapMb":[],"load1":0,"freeMb":0,"rssMb":0,"top":[]}',
+      '{"t":1,"kind":"sample","contexts":1,"pages":[],"cpu":{},"load1":0,"freeMb":0,"rssMb":0,"top":[]}',
+      '{"t":1,"kind":"sample","contexts":1,"pages":[],"cpu":{},"heapMb":[],"load1":0,"freeMb":0,"rssMb":0}',
+      '{"t":1,"kind":"shot"}',
+      '{"t":1,"kind":"skip","reason":"no name"}',
+      '{"t":1,"kind":"nav","path":"/x"}',
+      '{"t":1,"kind":"load","page":0}',
+      '{"t":1,"kind":"console","page":0}',
+      '{"t":1,"kind":"weather","page":0}',
+    ];
+    for (const line of partial) expect(parseRecords(line), line).toEqual([]);
+  });
+  it('still parses a well-formed record of every kind', () => {
+    const good: DiagRecord[] = [
+      sample(1, ['/']),
+      { t: 2, kind: 'shot', name: '01-menu' },
+      { t: 3, kind: 'skip', name: '05-briefing', reason: 'no briefing' },
+      { t: 4, kind: 'nav', page: 0, path: '/mission/x' },
+      { t: 5, kind: 'load', page: 0, path: '/mission/x' },
+      { t: 6, kind: 'crash', page: 0, path: '/mission/x' },
+      { t: 7, kind: 'close', page: 0, path: '/mission/x' },
+      { t: 8, kind: 'console', page: 0, text: 'boom' },
+    ];
+    expect(parseRecords(good.map((r) => JSON.stringify(r)).join('\n'))).toEqual(good);
   });
 });
 

@@ -54,6 +54,54 @@ describe('validateConfig', () => {
     expect(validateConfig(versus({ kind: 'bot', withhold: [2] }))).toBeNull();
     expect(validateConfig(versus({ kind: 'bot', withhold: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`u${i}`, 1])) }))).toBeNull();
   });
+  it('GH-2202: a computer level (`level`) rides a BOT seat of a versus config only, as one of easy, medium and hard', () => {
+    const versus = (seat1: Record<string, unknown>, mode = 'versus') => ({ ...CONFIG, mode, map: 'tel_marum', seats: [CONFIG.seats[0], { ...CONFIG.seats[1], ...seat1 }] });
+    for (const level of ['easy', 'medium', 'hard']) {
+      const bot = { kind: 'bot', level };
+      expect(validateConfig(JSON.parse(JSON.stringify(versus(bot)))), level).toEqual(versus(bot));
+    }
+    // A level names a computer, so a human seat carrying one is refused, and so is a sandbox room.
+    expect(validateConfig(versus({ kind: 'human', level: 'hard' }))).toBeNull();
+    expect(validateConfig(versus({ kind: 'bot', level: 'hard' }, 'sandbox'))).toBeNull();
+    // Only the three names: no other string, no case variant, no number.
+    for (const level of ['', 'Easy', 'expert', 'normal', 1, null, true, ['easy']]) expect(validateConfig(versus({ kind: 'bot', level })), String(level)).toBeNull();
+    // Absent is a config with no level, as every match before the picker.
+    expect(validateConfig(versus({ kind: 'bot' }))).not.toBeNull();
+  });
+  it('GH-2362 (the room guard): Store specials (`unlocks`) ride only on the HUMAN KDF seat of an OFFLINE economy match against a bot', () => {
+    // An offline KDF-v-Sarim match to annihilation, the human KDF on seat 0: the one shape that may carry them. Literals throughout.
+    const OFFLINE = {
+      ...CONFIG, matchId: 'OFFLINE', code: 'OFFLINE', mode: 'versus', map: 'tel_marum',
+      seats: [
+        { ...CONFIG.seats[0], side: 0, faction: 'kdf', unlocks: ['spg_long_range', 'mbt_lavi_camo'] },
+        { ...CONFIG.seats[1], side: 1, faction: 'sarim', kind: 'bot' },
+      ],
+    };
+    const ok = validateConfig(JSON.parse(JSON.stringify(OFFLINE)));
+    expect(ok).toEqual(OFFLINE);
+    const withSeat0 = (extra: Record<string, unknown>, top: Record<string, unknown> = {}) => ({ ...OFFLINE, ...top, seats: [{ ...OFFLINE.seats[0], ...extra }, OFFLINE.seats[1]] });
+    // A ROOM: any six-character room code (or match id), whatever else the config says, is refused.
+    expect(validateConfig({ ...OFFLINE, code: 'ABCDEF' })).toBeNull();
+    expect(validateConfig({ ...OFFLINE, matchId: 'm1' })).toBeNull();
+    expect(validateConfig({ ...OFFLINE, code: 'offline', matchId: 'offline' })).toBeNull();
+    // A friend room: two humans, even on the offline code.
+    expect(validateConfig({ ...OFFLINE, seats: [OFFLINE.seats[0], { ...OFFLINE.seats[1], kind: 'human' }] })).toBeNull();
+    // Two bots on the offline code, the specials on the KDF BOT: refused (the "seat is human" clause, review M06).
+    expect(validateConfig({ ...OFFLINE, seats: [{ ...OFFLINE.seats[0], kind: 'bot' }, OFFLINE.seats[1]] })).toBeNull();
+    // On the bot seat, on a Sarim human, in a mirror, in a win-mode match, in a sandbox: refused.
+    expect(validateConfig({ ...OFFLINE, seats: [{ ...OFFLINE.seats[0], unlocks: [] }, { ...OFFLINE.seats[1], unlocks: ['spg_long_range'] }] })).toBeNull();
+    expect(validateConfig({ ...OFFLINE, seats: [{ ...OFFLINE.seats[0], side: 1, faction: 'sarim' }, { ...OFFLINE.seats[1], side: 0, faction: 'kdf' }] })).toBeNull();
+    expect(validateConfig({ ...OFFLINE, seats: [OFFLINE.seats[0], { ...OFFLINE.seats[1], side: 0, faction: 'kdf' }] })).toBeNull();
+    expect(validateConfig(withSeat0({}, { winMode: 'points' }))).toBeNull();
+    expect(validateConfig(withSeat0({}, { mode: 'sandbox' }))).toBeNull();
+    // Bounded: strings, no duplicate, no reserved name, at most 16.
+    for (const bad of [[1], [''], ['a', 'a'], ['__proto__'], 'spg_long_range', Array.from({ length: 17 }, (_, i) => `u${i}`)]) {
+      expect(validateConfig(withSeat0({ unlocks: bad })), JSON.stringify(bad)).toBeNull();
+    }
+    expect(validateConfig(withSeat0({ unlocks: Array.from({ length: 16 }, (_, i) => `u${i}`) }))).not.toBeNull();
+    // With none, the offline config is the one it always was (and so is every room's).
+    expect(validateConfig(withSeat0({ unlocks: [] }))).not.toBeNull();
+  });
 });
 
 describe('fnv1a32', () => {
