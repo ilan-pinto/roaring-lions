@@ -143,6 +143,9 @@ describe('a device the side knows of is marked; one it does not know of is not (
     // A halo diamond and the mark over it: two triangles each.
     expect(tri).toHaveBeenCalledTimes(4);
     expect(tri.mock.calls[3][2]).toBe(HOSTILE);
+    // It lies on the road at the device, where a right-click picks it, not lifted as a unit's mark is.
+    const mark = tri.mock.calls[3][0] as readonly number[];
+    expect(mark).toEqual([...anchor]);
     r.dispose();
   });
 
@@ -162,7 +165,7 @@ describe('a device the side knows of is marked; one it does not know of is not (
 });
 
 describe('a team working a device wears the progress ring (GH-7 S5)', () => {
-  it('while it works, the diamond steps aside for its bar; the trigger ring stays', () => {
+  it('while it works, the device keeps its diamond and its trigger ring: it is live until the defuse is done', () => {
     const { sim, r, p, team, device } = world();
     sim.revealDevice(device, 0);
     vi.spyOn(sim, 'defuseTarget').mockImplementation((i: number) => (i === team ? device : -1));
@@ -171,20 +174,7 @@ describe('a team working a device wears the progress ring (GH-7 S5)', () => {
     const tri = vi.spyOn(p.overlayBatch, 'triangle');
     p.updateOverlays(1);
     expect(triggerRings(ring.mock.calls)).toHaveLength(2);
-    expect(tri).not.toHaveBeenCalled();
-    r.dispose();
-  });
-
-  it('an enemy team working it does not hide the diamond, or the mark would point at a body the seat cannot see', () => {
-    const { sim, r, p, team, device } = world();
-    sim.revealDevice(device, 0);
-    const foe = sim.spawn(sim.state.typeIdx[team], 1, fx.from(30.5), fx.from(30.5));
-    r.snapshot();
-    vi.spyOn(sim, 'defuseTarget').mockImplementation((i: number) => (i === foe ? device : -1));
-    (sim.defuseTicks as Int32Array)[foe] = 100;
-    const tri = vi.spyOn(p.overlayBatch, 'triangle');
-    p.updateOverlays(1);
-    expect(tri.mock.calls.length).toBeGreaterThan(0);
+    expect(tri).toHaveBeenCalledTimes(4);
     r.dispose();
   });
 

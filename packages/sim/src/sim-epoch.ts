@@ -138,10 +138,16 @@
 // with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
 // Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
 // `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
-// Epoch 10, fingerprint 829021768: the roadside charge's `munition` goes from `demolition` to `buried_charge` (GH-2887, a presentation class in
+// Epoch 10, fingerprint 2748736289: the pilot (GH-7 S6, GH-2829), on the officers and devices above. `beit_sahwan_4_subterranean` places three
+// `roadside_charge` devices on the east haul road (two tagged with tags Beit Sahwan I marks, so a thorough recon pre-reveals them; one untagged at
+// the pit gate), so the mission plays differently and a save made before it would resume into other play: the epoch moves for it, as the design asks
+// (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
+// before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
+// work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
+// Epoch 10, fingerprint 2224564634: the roadside charge's `munition` goes from `demolition` to `buried_charge` (GH-2887, a presentation class in
 // `data/vfx/munitions.json`). `data/devices.json` is in the content pin as a whole file, and `munition` is the one field in it that only the
 // renderer reads (`deviceMunition`); no code in packages/sim reads it. No pin, `tuning.ts` export, snapshot row or sim-read data field moved, so every world
-// plays byte for byte as before: the epoch stays 10 and only the fingerprint follows the content (1014928180 -> 829021768, on dev's officer and device pins).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 829021768 } as const;
+// plays byte for byte as before: the epoch stays 10 and only the fingerprint follows the content (2748736289 -> 2224564634, on dev's pilot, officer and device pins).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2224564634 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
