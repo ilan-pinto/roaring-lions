@@ -506,7 +506,7 @@ describe('a replayed mission', () => {
     expect(run.missionId).toBe(MISSION_ID);
     expect(run.seed).toBe(sp.file.header.mission.seed);
     expect(run.capTicks).toBe(sp.live.tick);
-    expect(run.inputs).toEqual({ ledger: {}, boughtUnits: new Set(), ownedTiers: {}, ownedPicks: {}, deploy: null, amendments: [] });
+    expect(run.inputs).toEqual({ ledger: {}, boughtUnits: new Set(), ownedTiers: {}, ownedPicks: {}, deploy: null, amendments: [], officer: null });
     expect(run.transport).toBeInstanceOf(ReplayTransport);
     expect((run.transport as ReplayTransport).total).toBe(sp.live.tick);
     // The watcher's HUD and a sink that drops every order: a command queued on the transport goes nowhere.
