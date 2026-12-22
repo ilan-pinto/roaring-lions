@@ -9257,6 +9257,8 @@ export class ThreeRenderer implements Renderer {
     for (const t of [...templates, ...(side1Templates ?? [])]) holdMeshTemplateOnGpu(t);
     this.meshUnitTemplates.set(unitTypeId, templates);
     if (side1Templates) this.meshUnitTemplates.set(side1Key, side1Templates);
+    // GH-3000: the first death's handoff would otherwise be the code's first run (about 90 ms cold, 3 to 4 warm).
+    if (templates.length > 0) this.ragdolls.rehearse(templates[0], unitTypeId);
     // GH-943 P3 (T1): the templates' final materials (after the cap and the wounded copies) are adopted on node, so every clone
     // draws the twin from its first frame.
     for (const t of [...templates, ...(side1Templates ?? [])]) this.queueNodeAdoption(t.root);

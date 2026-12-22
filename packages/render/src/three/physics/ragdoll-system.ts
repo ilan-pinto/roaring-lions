@@ -15,7 +15,7 @@
  * Presentation only. Nothing here is read by the sim, sent anywhere, or changes an outcome (invariant 4).
  */
 import type * as THREE from 'three';
-import type { MeshUnitEntity, MeshUnitTemplate } from '../units/mesh-unit';
+import { disposeMeshUnitEntity, instantiateMeshUnit, type MeshUnitEntity, type MeshUnitTemplate } from '../units/mesh-unit';
 import { MS_PER_TICK } from '../decal-maths';
 import { loadRapier, type Rapier } from './rapier';
 import {
@@ -30,7 +30,24 @@ import {
   type RagdollDriver,
   type ScreenPose,
 } from './ragdoll-rig';
-import { POSE_STRIDE, RagdollIncident, type StaticBox } from './ragdoll-world';
+import { PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, type RagdollFigureSpec, type StaticBox } from './ragdoll-world';
+
+/** GH-3000: the rehearsal runs once per PAGE (the cold code is the page's, not a mission's). */
+let rehearsedPage = false;
+let rehearsals = 0;
+
+/** How many rehearsal handoffs have COMPLETED on this page (0 or 1): the witness that one ran, and that `low` ran none. */
+export function rehearsalCount(): number {
+  return rehearsals;
+}
+/** Where the throwaway figure stands: any ground, since nothing it makes is kept. */
+const REHEARSAL_AT = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 } as const;
+
+/** Test seam: forgets that this page has rehearsed. */
+export function resetRehearsalForTests(): void {
+  rehearsedPage = false;
+  rehearsals = 0;
+}
 
 /** One death offered to the system. `handle` is the caller's own record of the death sequence (handed back at the
  *  handoff so the caller can drop it), or null for a death nothing else is animating (the showcase). */
@@ -92,6 +109,7 @@ export class RagdollSystem<H> {
     load().then(
       (R) => {
         this.R = R;
+        this.startRehearsal();
       },
       (err: unknown) => {
         // No WASM, or it would not compile: every death keeps today's path.
@@ -99,6 +117,67 @@ export class RagdollSystem<H> {
         console.warn('ragdolls: Rapier failed to load; deaths keep the animated fall', err);
       }
     );
+  }
+
+  /**
+   * GH-3000: asks for ONE rehearsal handoff, so the first real death is the second. A handoff's first run spends about 90 ms
+   * of cold code -- the WASM's first step 57%, `buildFigures` 27%, a world 7.5%, the claim 6% (`ragdoll-first-frame.test.ts`)
+   * -- against 3 to 4 ms warm, and a fight's first death paid it in one frame (the 45 ms in GH-3000). It is the code that is
+   * cold, not the figure, so any infantry template does. Called once a type's template is filed, at mission boot; never on
+   * a preset whose cap is 0 (`low`, and every preset until the switch flips), where Rapier is never even loaded.
+   */
+  rehearse(template: MeshUnitTemplate, typeId: string): void {
+    if (this.cap === 0 || this.failed || this.rehearsal !== 'none') return;
+    this.rehearsal = { template, typeId };
+    this.startRehearsal();
+  }
+
+  /** Rehearsal state: 'none' (not asked), a pending request, or 'done' (it ran, or it failed and was given up). */
+  private rehearsal: 'none' | 'done' | { template: MeshUnitTemplate; typeId: string } = 'none';
+
+  /** Runs the rehearsal once Rapier AND a template are both here, as two tasks so neither lands on a frame with a death in it. */
+  private startRehearsal(): void {
+    const R = this.R;
+    const ask = this.rehearsal;
+    if (R === null || ask === 'none' || ask === 'done') return;
+    this.rehearsal = 'done';
+    if (rehearsedPage) return;
+    rehearsedPage = true;
+    let figures: RagdollFigureSpec[] = [];
+    let entity: MeshUnitEntity | null = null;
+    const first = (): void => {
+      try {
+        // A throwaway clone, never in a scene: it shares the template's geometry and materials, so nothing here is drawn or uploaded.
+        entity = instantiateMeshUnit(ask.template, ask.typeId);
+        const built = buildFigures(entity, ask.template, REHEARSAL_AT, { entityId: 0, deathTick: 0, away: [1, 0] });
+        figures = built.figures;
+        setTimeout(second, 0);
+      } catch (err) {
+        giveUp(err);
+      }
+    };
+    const second = (): void => {
+      try {
+        const inc = new RagdollIncident(R, { t0Ms: 0, figures, ground: groundPatch(REHEARSAL_AT.x, REHEARSAL_AT.z, () => 0), boxes: [] });
+        // Four steps: the first is the WASM's cold one, the rest the solver with its joints and contacts live.
+        inc.advanceTo(4 * PHYSICS_STEP_MS);
+        inc.poseAt(4 * PHYSICS_STEP_MS, new Float64Array(inc.bodyCount * POSE_STRIDE));
+        inc.dispose();
+        rehearsals++;
+      } catch (err) {
+        giveUp(err);
+      } finally {
+        if (entity !== null) disposeMeshUnitEntity(entity);
+        entity = null;
+      }
+    };
+    const giveUp = (err: unknown): void => {
+      // An optimisation that failed costs only its saving: the real handoff still runs, cold.
+      console.warn('ragdolls: the rehearsal handoff failed; the first death pays the cold start', err);
+      if (entity !== null) disposeMeshUnitEntity(entity);
+      entity = null;
+    };
+    setTimeout(first, 0);
   }
 
   /** Rapier is loaded and the cap is above zero. */
