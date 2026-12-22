@@ -133,11 +133,35 @@ describe('versus-drift.yml', () => {
     expect(code.match(/uses: actions\/upload-artifact/g)).toHaveLength(2);
     expect(code.match(/\n {10}overwrite: true\n/g)).toHaveLength(2);
   });
+  /**
+   * Every step's shell text: the rest of a `run:` line and, for a block (`run: |`), every line under it that is blank or
+   * indented past the key. Both spellings of a step are read: `run:` under a named step and `- run:` as its first key.
+   */
+  const shellText = (yaml: string): string[] => {
+    const lines = yaml.split('\n');
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const m = /^( *)(- )?run:(?: (.*))?$/.exec(lines[i] ?? '');
+      if (!m) continue;
+      const key = (m[1] ?? '').length + (m[2] ?? '').length;
+      const body = [m[3] ?? ''];
+      for (let k = i + 1; k < lines.length; k++) {
+        const line = lines[k] ?? '';
+        if (line.trim() !== '' && line.length - line.trimStart().length <= key) break;
+        body.push(line);
+      }
+      out.push(body.join('\n'));
+    }
+    return out;
+  };
+  /** An expression that hands a shell an input or anything from the event, wherever in the expression it stands. */
+  const TAINTED = /\$\{\{(?:(?!\}\}).)*\b(inputs|github)\./s;
+
   it('no input reaches a shell as text', () => {
-    // Both spellings of a step: `run:` under a named step and `- run:` as the step's first key. The count is what says the pattern still
-    // sees them all: five steps, and the plan job's output that happens to be called `run`.
-    const runs = [...code.matchAll(/\n +(?:- )?run: (.*(?:\n {10,}.*)*)/g)];
-    expect(runs.map((r) => r[1].split('\n')[0])).toEqual([
+    // The first lines, literal: the count is what says the reader still sees every step. Five steps, and the plan job's
+    // output that happens to be called `run`.
+    const runs = shellText(code);
+    expect(runs.map((r) => r.split('\n')[0])).toEqual([
       '${{ steps.plan.outputs.run }}',
       'node tools/ci/versus-drift-plan.mjs',
       'pnpm install --frozen-lockfile',
@@ -145,6 +169,37 @@ describe('versus-drift.yml', () => {
       'pnpm install --frozen-lockfile',
       'pnpm versus:drift -- --merge=drift-parts | tee drift-read.txt',
     ]);
-    for (const run of runs) expect(run[1]).not.toMatch(/\$\{\{ *(inputs|github)\./);
+    for (const run of runs) expect(run).not.toMatch(TAINTED);
+  });
+
+  it('that check sees an input in every way a step can be written', () => {
+    // The workflow with one more step put in after the first install, in each form. Exactly one step's text is refused
+    // each time, and it is the new one; the file itself has none (above).
+    const anchor = '      - run: pnpm install --frozen-lockfile\n';
+    expect(code.split(anchor)).toHaveLength(3);
+    const withStep = (step: string): string[] => shellText(code.replace(anchor, anchor + step)).filter((r) => TAINTED.test(r));
+    const refused: Record<string, string> = {
+      'a dash step': '      - run: echo ${{ inputs.ref }}\n',
+      'a named step': '      - name: say\n        run: echo ${{ inputs.ref }}\n',
+      'a dash block': '      - run: |\n          echo ok\n          echo ${{ inputs.ref }}\n',
+      'a named block': '      - name: say\n        run: |\n          echo ok\n          echo ${{ inputs.ref }}\n',
+      'a block with an empty line before it': '      - run: |\n          echo ok\n\n          echo ${{ inputs.ref }}\n',
+      'a folded block': '      - run: >-\n          echo\n          ${{ inputs.ref }}\n',
+      'the event spelling': '      - run: echo ${{ github.event.inputs.ref }}\n',
+      'no spaces in the braces': '      - run: echo ${{inputs.ref}}\n',
+      'inside a function call': "      - run: echo ${{ format('{0}', inputs.ref) }}\n",
+    };
+    for (const [name, step] of Object.entries(refused)) {
+      const hit = withStep(step);
+      expect(hit, name).toHaveLength(1);
+      expect(hit[0], name).toMatch(/ref/);
+    }
+    // And it does not cry at what is not a shell: an input in `with:`, or in an `env:` a step reads by name.
+    const allowed: Record<string, string> = {
+      'an input under with': '      - uses: actions/checkout@v4\n        with:\n          ref: ${{ inputs.ref }}\n',
+      'an input in env, read by name': '      - env:\n          REF: ${{ inputs.ref }}\n        run: echo "$REF"\n',
+      'a step after a block is not part of it': '      - run: |\n          echo ok\n      - uses: x/y@v1\n        with:\n          ref: ${{ inputs.ref }}\n',
+    };
+    for (const [name, step] of Object.entries(allowed)) expect(withStep(step), name).toEqual([]);
   });
 });
