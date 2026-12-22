@@ -7257,9 +7257,11 @@ export class Sim {
             const want = this.airWant[id];
             if (want === AIR_WANT_LOAD || want === AIR_WANT_UNLOAD || want === AIR_WANT_UNLOAD_AT) this.airWant[id] = AIR_WANT_NONE;
           }
-          // GH-2990, site C: whether it is going somewhere, as the hull grid reads every other body. Read here,
+          // GH-2990, site C: whether it is under way. Going somewhere, as the hull grid reads every other body,
+          // AND either it really moved on the last tick or a stop of its is being refused: `moving` alone is also
+          // what a move order given earlier this tick leaves on a hull that has not taken a step. Read here,
           // before the order forgets what says so (a formation member's checkpoint wait, a halt on a target).
-          const underWay = this.sepMoves(id);
+          const underWay = this.sepMoves(id) && (this.displaced[id] === 1 || this.sepOwes(id));
           this.focusTarget[id] = cmd.target;
           this.focusLost[id] = 0;
           this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
@@ -7291,10 +7293,10 @@ export class Sim {
           // GH-2990, site C: but a hull clearing the hull it stands in goes on clearing under its new order (stepFocus
           // takes it up when it is clear), and a hull stopped here while under way is only PROPOSED to stop, as one
           // stepFocus stops is: with the prey already in reach this is the stop that would leave it where it is.
-          // Under way is `sepMoves`, not `moving` 1: a hull halted on its target, or held at a formation
-          // checkpoint, has `moving` 1 and stands, and has no stop to refuse. Nor is it "moved on the last tick": a
-          // hull whose step was refused for a tick is under way still. A standing hull's accepted stop is never
-          // re-opened; one that has since driven off it is under way like any other.
+          // Under way (above) is not `moving` 1: a hull halted on its target, or held at a formation checkpoint,
+          // has `moving` 1 and stands, and has no stop to refuse. Nor is it only "moved on the last tick": a hull
+          // whose step was refused for a tick in the middle of a refused halt is under way still. A standing
+          // hull's accepted stop is never re-opened; one that has since driven off it is under way like any other.
           if (!this.sepClearing(id)) {
             if (underWay && this.sepIsHull(id) && this.sepMayRefuse(id)) {
               this.sepThru[id] = SEP_THRU_HOLD;

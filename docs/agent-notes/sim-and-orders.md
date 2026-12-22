@@ -1354,11 +1354,13 @@ that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called 
   only PROPOSE the stop of a hull that was under way (`SEP_THRU_HOLD`, which never outlives the tick);
   `stepMovement` settles it on this tick's grid, and inside a standing hull the hull clears first. `stepFocus`
   leaves a clearing hull alone, and the order's end waits for it. Two things keep this from moving a hull that
-  stands. The order reads "under way" as `sepMoves` (the predicate the hull grid uses for every other body), taken
-  before the order forgets what says so, never as `moving`: a hull halted on its target, or held at a formation
-  checkpoint, has `moving` 1 and has no stop to refuse. Not as `displaced` either: a hull whose step was refused
-  for one tick is under way still, and read that way it was stopped deeper than the rule had found it. And the
-  proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
+  stands. The order reads "under way" as `sepMoves` (the predicate the hull grid uses for every other body) AND
+  either `displaced` (it really moved on the last tick) or `sepOwes` (a stop of its is being refused), taken before
+  the order forgets what says so. Each half was found missing by a sim-guard read: `moving` alone is also a hull
+  halted on its target, held at a formation checkpoint, or given a move earlier in the same tick; `displaced` alone
+  is not a hull whose step was refused for one tick in the middle of a refused halt, which was stopped deeper than
+  the rule had found it. What is left over on purpose: a plain mover whose step is refused on the very tick of the
+  order stops where it is, as it does without the rule. And the proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
   given after the attack order in the same tick is obeyed where the hull stands.
 
 **Every refusal ends, and a stop is refused once in a place** (`sepMayRefuse`). When a refusal is over (clear, out of
