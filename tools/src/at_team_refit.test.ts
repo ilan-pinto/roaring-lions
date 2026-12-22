@@ -29,7 +29,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildTriChunks, computeSkinMats, type Mat4, nodeWorlds, readAccessor, readClip, readGlb, windingInside } from './mesh_gait';
 
 const FILE = fileURLToPath(new URL('../../art/meshes/at_team.glb', import.meta.url));
@@ -260,6 +260,10 @@ function withTrack(file: string, clip: string, node: string, trackPath: 'transla
   writeFileSync(fOut, out);
   return fOut;
 }
+
+// A row's winding-number count over a whole clip takes 2-8 s on a loaded machine (seven builders share this Mac): three rows
+// timed out at vitest's 5 s with nothing asserted, which is not a red.
+vi.setConfig({ testTimeout: 120_000 });
 
 describe('at_team refit: the literals stand on the drawn launcher and glasses', () => {
   it('the file is there', () => { expect(existsSync(FILE), FILE).toBe(true); });

@@ -67,6 +67,8 @@ type Who = (typeof CREW)[number];
 
 /** The clip sample rate of the held clips (the hold's own `HELD_KEY_STEP_S`). */
 export const AT_FPS = 30;
+/** The kneel's and the shot's key rate. */
+const KNEEL_FPS = 60;
 /** The carried launcher's bore in the world, degrees nose-up, at every key of the carry (`SPIKE_CARRY_DEG`, lead-accepted
  *  6 Oct: the carry angle stays). The launcher rides his spine; each key turns it back to this about `CARRY_PIVOT_X`. */
 export const CARRY_PITCH_DEG = 1.41;
@@ -92,6 +94,8 @@ export const PINNED_FOLD_DEG = 15;
 /** The glasses' eyepiece ends this far ahead of the observer's eye, metres. */
 export /** The furthest the hanging glasses stand off his chest, and the longest eye relief, metres. */
 const BINO_HANG_MAX_M = 0.06;
+/** The furthest the carried launcher stands out from his head on his shoulder, metres. */
+const CARRY_STANDOFF_MAX_M = 0.05;
 const BINO_EYE_GAP_MAX_M = 0.06;
 const BINO_EYE_GAP_M = 0.015;
 /** A barrel is thicker than the carbine's channel through each fist, metres in radius (34 mm against the handguard's about
@@ -613,7 +617,44 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   // ---- the carry (idle, move, moveFire, pinned) -------------------------------------------------------------------------
   /** The launcher on the shoulder (its bone's rest, riding his spine), its legs folded; `level`: the bore turned back to
    *  CARRY_PITCH_DEG in the world about where it rests. Then his fists on the CLU's two grips; his carbine hanging in front. */
-  const carryIt = (pose: Pose, fresh: boolean, level: boolean): void => {
+  const spikeSamples = launcherSamples.get(spikeB)!;
+  /** The launcher as `seat` leaves it on his shoulder, moved `off` metres straight out from his head (level). */
+  const seat = (pose: Pose, level: boolean, off: number): void => {
+    seatAtRest(pose, level);
+    if (!off) return;
+    const cw = rig.worldOf(spikeB, pose);
+    const d = sub(cw.t, rig.worldOf(mG.head, pose).t);
+    const side = norm(cross(qrot(modelOf(pose, spikeB, Lrest).r, [1, 0, 0]), UP));
+    const dir = scale(side, Math.sign(dot(d, side)) || 1);
+    pose.set(spikeB, { ...rig.localFor(spikeB, { ...cw, t: add(cw.t, scale(dir, off)) }, pose), s: 1 });
+  };
+  const carryNotes: string[] = [];
+  /** The least stand-off (5 mm steps) that leaves no sample of the canister and CLU inside his head, neck or torso at any
+   *  body pose read: one a clip, found on the bodies before the fists are placed. */
+  const carryOff = (tag: string, bodies: Pose[], level: boolean, prep: (p: Pose) => void): number => {
+    const step = Math.max(1, Math.floor(bodies.length / 12));
+    const read = bodies.filter((_, i) => i % step === 0).map((b) => { const p = new Map(b); prep(p); return { p, soup: torsoSoup(p, mG) }; });
+    let pick = 0, left = Infinity;
+    for (let d = 0; d <= CARRY_STANDOFF_MAX_M + 1e-9; d += 0.005) {
+      let worst = 0;
+      for (const r of read) {
+        seat(r.p, level, d);
+        const to = compose(rig.worldOf(spikeB, r.p), invert(rig.restWorld.get(spikeB)!));
+        let n = 0;
+        for (const q of spikeSamples) { const x = apply(to, q); if (windingInside(x[0], x[1], x[2], r.soup)) n++; }
+        worst = Math.max(worst, n);
+      }
+      if (worst < left) { left = worst; pick = d; }
+      if (worst === 0) break;
+    }
+    carryNotes.push(`${tag} ${Math.round(pick * 1000)} mm${left ? `, ${left} samples still inside` : ''}`);
+    return pick;
+  };
+  const carryIt = (pose: Pose, fresh: boolean, level: boolean, off = 0): void => {
+    seat(pose, level, off);
+    carryHands(pose, fresh);
+  };
+  const seatAtRest = (pose: Pose, level: boolean): void => {
     atRest(pose, spikeB);
     foldLegs(pose);
     if (level) {
@@ -629,6 +670,8 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       const placed: Xf = { t: add(pivot, qrot(q, sub(cw.t, pivot))), r: qnorm(qmul(q, cw.r)), s: cw.s };
       pose.set(spikeB, { ...rig.localFor(spikeB, placed, pose), s: 1 });
     }
+  };
+  const carryHands = (pose: Pose, fresh: boolean): void => {
     const M = modelOf(pose, spikeB, Lrest);
     atRest(pose, mG.weapon);
     fistsOn(pose, ['R', 'L']);
@@ -664,10 +707,10 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       }
     }
   };
-  const sampled = (name: string): { times: number[]; at: (t: number) => Pose; t0: number } => {
+  const sampled = (name: string, fps = AT_FPS): { times: number[]; at: (t: number) => Pose; t0: number } => {
     const tr = tracksOf(anim(name));
     const [a, b] = clipRange(tr);
-    const n = Math.max(2, Math.round((b - a) * AT_FPS));
+    const n = Math.max(2, Math.round((b - a) * fps));
     return { times: Array.from({ length: n + 1 }, (_, i) => (i / n) * (b - a)), at: (t) => rig.sample(tr, a + t), t0: a };
   };
   const loop = (poses: Pose[]): Pose[] => { poses[poses.length - 1] = new Map(poses[0]); return poses; };
@@ -677,10 +720,11 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   tagNow = 'idle';
   const idleSrc = sampled('idle');
   fresh();
+  const idleOff = carryOff('idle', idleSrc.times.map((t) => idleSrc.at(t)), true, () => undefined);
   const idlePoses = idleSrc.times.map((t, fi) => {
     setHoldDt(fi === 0 ? null : 1 / AT_FPS);
     const pose = idleSrc.at(t);
-    carryIt(pose, fi === 0, true);
+    carryIt(pose, fi === 0, true, idleOff);
     spotterCarries(pose);
     return pose;
   });
@@ -698,11 +742,12 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const [m0, m1] = clipRange(moveTracks);
   const moveTimes = Array.from(new Set([...moveTracks.values()].flatMap((tr) => Array.from(tr.times)))).sort((a, b) => a - b);
   fresh();
+  const moveOff = carryOff('move', moveTimes.map((t) => rig.sample(moveTracks, t)), true, (p) => pitch(p, mG, mG.spine, LOAD_LEAN_DEG));
   const movePoses = moveTimes.map((t, fi) => {
     setHoldDt(fi === 0 ? null : (m1 - m0) / Math.max(1, moveTimes.length - 1));
     const pose = rig.sample(moveTracks, t);
     pitch(pose, mG, mG.spine, LOAD_LEAN_DEG);
-    carryIt(pose, fi === 0, true);
+    carryIt(pose, fi === 0, true, moveOff);
     spotterCarries(pose);
     return pose;
   });
@@ -718,12 +763,16 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   stats.stretch = 0;
   const pinSrc = sampled('pinned');
   fresh();
+  const pinnedBody = (pose: Pose): void => {
+    for (const n of [mG.spine, mG.neck, mG.head]) atRest(pose, n);
+    pitch(pose, mG, mG.spine, PINNED_FOLD_DEG);
+  };
+  const pinnedOff = carryOff('pinned', pinSrc.times.map((t) => pinSrc.at(t)), false, pinnedBody);
   const pinnedPoses = pinSrc.times.map((t, fi) => {
     setHoldDt(fi === 0 ? null : 1 / AT_FPS);
     const pose = pinSrc.at(t);
-    for (const n of [mG.spine, mG.neck, mG.head]) atRest(pose, n);
-    pitch(pose, mG, mG.spine, PINNED_FOLD_DEG);
-    carryIt(pose, fi === 0, false);
+    pinnedBody(pose);
+    carryIt(pose, fi === 0, false, pinnedOff);
     spotterCarries(pose);
     for (const m of men.values()) ground(pose, m);
     return pose;
@@ -738,7 +787,9 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   // ---- the deployed launcher (kneel, fire) ----------------------------------------------------------------------------
   tagNow = 'kneel';
   stats.stretch = 0;
-  const kneelSrc = sampled('kneel');
+  // keyed at KNEEL_FPS: the observer's arms follow the glasses, the glasses his eye, and at AT_FPS a fist carried by joints
+  // that each turn straight between two keys left its barrel by 0.12 mm halfway
+  const kneelSrc = sampled('kneel', KNEEL_FPS);
   /** The gunner's kneeling torso: leaning to the sight, his head level along the team's heading. */
   const gunnerSeat = (pose: Pose, lean: number): void => {
     for (const n of [mG.spine, mG.neck, mG.head]) atRest(pose, n);
@@ -811,7 +862,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   };
   fresh();
   const kneelPoses = kneelSrc.times.map((t, fi) => {
-    setHoldDt(fi === 0 ? null : 1 / AT_FPS);
+    setHoldDt(fi === 0 ? null : 1 / KNEEL_FPS);
     return kneelFrame(kneelSrc.at(t), fi, 0);
   });
   const gKneelSwing = settle('kneel', kneelPoses, mG, false);
@@ -883,6 +934,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   lines.push(`at_team kneelIn / kneelOut: ${tIn.times.length} / ${tOut.times.length} keys over ${tIn.times[tIn.times.length - 1].toFixed(3)} / ${tOut.times[tOut.times.length - 1].toFixed(3)} s`);
   lines.push(`at_team launcher: at most ${intrude.worst} of its samples inside a hand or forearm that holds it${intrude.worst ? ` (${intrude.where})` : ''}`);
   if (!draft && intrude.worst > 0) throw new Error(`${id}: ${intrude.worst} samples of the launcher inside the arm that holds it (${intrude.where})`);
+  lines.push(`at_team launcher on the shoulder, stood out from his head: ${carryNotes.join('; ')}`);
   lines.push(`at_team glasses, stood off his chest where they hang, and their eye relief: ${hangNotes.join('; ')}`);
   lines.push(`at_team carbines, each swung about its sling point clear of his legs and out of his torso (one swing a clip): ${swingNotes.join('; ')}`);
   const worst = Math.max(idleStretch, moveStretch, pinnedStretch, kneelStretch, fireStretch);
