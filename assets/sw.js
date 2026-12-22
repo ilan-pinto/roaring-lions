@@ -43,7 +43,9 @@
  *    REVALIDATE. These are NOT hashed: re-exporting a mesh changes the bytes
  *    under the same URL. The player gets the cached copy at once and the
  *    fresh one lands in the cache for next time, which is the right trade for
- *    art that changes between releases and never mid-session.
+ *    art that changes between releases and never mid-session. The refresh is
+ *    stored WHOLE, never cloned (GH-2929): only the cache reads it, and a
+ *    clone's unread branch holds a second copy of the body in memory.
  *  - **Everything else** -- passthrough, untouched.
  *
  * `strategyFor` below is a pure function of the URL and is where all of that
@@ -166,23 +168,34 @@ self.addEventListener('fetch', (event) => {
       const cached = await cache.match(event.request);
       if (cached && strategy === 'cache-first') return cached;
 
-      const network = fetch(event.request)
-        .then((fresh) => {
-          if (isCacheable(fresh)) cache.put(event.request, fresh.clone());
-          return fresh;
-        })
-        .catch((err) => {
-          if (cached) return cached;
-          throw err;
-        });
-
       // Stale-while-revalidate: hand back what we have and let the refresh
       // finish on its own. `waitUntil` keeps the worker alive for it.
+      //
+      // The refresh is read by the cache and NOBODY else, so it is stored
+      // whole, never cloned (GH-2929). A clone tees the body, and the branch
+      // no one reads buffers every byte the other branch reads until the
+      // response is collected: a second copy of every mesh and texture the
+      // walk had already loaded: about 94 MiB of the worker's renderer cost
+      // after a mission (one walk each, Metal, M5 Pro: +226 MiB over a
+      // blocked worker with the clone, +132 without). A refresh that is not
+      // worth storing has its body cancelled, so nothing holds it either.
       if (cached) {
-        event.waitUntil(network.catch(() => {}));
+        event.waitUntil(
+          fetch(event.request)
+            .then((fresh) => (isCacheable(fresh) ? cache.put(event.request, fresh) : fresh.body && fresh.body.cancel()))
+            .catch(() => {})
+        );
         return cached;
       }
-      return network;
+
+      // A miss: the page reads the response and the cache reads a clone, so
+      // once both have finished reading, neither branch of the tee holds the
+      // body. (A store refused part-way, or a page that drops the response
+      // early, leaves the other branch holding what it buffered until both
+      // are collected: unchanged by GH-2929, and named in GH-2933.)
+      const fresh = await fetch(event.request);
+      if (isCacheable(fresh)) cache.put(event.request, fresh.clone());
+      return fresh;
     })()
   );
 });

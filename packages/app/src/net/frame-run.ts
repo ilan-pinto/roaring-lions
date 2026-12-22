@@ -109,6 +109,7 @@ export function seatWorldFor(
     readonly height: number;
     readonly structureCount: number;
     readonly tunnelCount: number;
+    readonly deviceCount: number;
     readonly state: { readonly side: ArrayLike<number> };
     tunnelOwner(r: number): number;
   },
@@ -124,6 +125,7 @@ export function seatWorldFor(
     // Read the counts LIVE: this world is built before structures and tunnels are added to the sim.
     structureExists: (id: number) => Number.isInteger(id) && id >= 0 && id < sim.structureCount,
     tunnelExists: (id: number) => Number.isInteger(id) && id >= 0 && id < sim.tunnelCount,
+    deviceExists: (id: number) => Number.isInteger(id) && id >= 0 && id < sim.deviceCount, // GH-7 S3
     sideOfSeat: (seat: Seat) => config?.seats[seat].side ?? 0,
     // GH-681: single-player is the KDF seat (GH-1381: or Sarim's, in a Sarim Free play); a room reads the seat's own faction.
     factionOfSeat: (seat: Seat) => config?.seats[seat].faction ?? soloFaction,

@@ -335,8 +335,8 @@ describe('the shipped matrix: the sim epoch gate (GH-2254)', () => {
     expect(real.gates['sim-epoch']?.cmd).toBe(`npx vitest run ${EPOCH_TEST}`);
     expect(real.gates['sim-epoch'].cost).toBeLessThan(real.gates.playtest.cost);
   });
-  it('the list it reads is the real one: eleven entries, units and layouts among them', () => {
-    expect(folded()).toHaveLength(11);
+  it('the list it reads is the real one: twelve entries, units and layouts among them', () => {
+    expect(folded()).toHaveLength(12);
     expect(folded()).toEqual(expect.arrayContaining(['data/units', 'data/structures.json', 'data/layouts', 'data/versus']));
   });
   it('a one-field change in every folded path, and in tuning, the pins or the epoch record, plans the gate', () => {

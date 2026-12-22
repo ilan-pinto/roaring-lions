@@ -483,7 +483,12 @@ describe('snapshot format pin', () => {
     // dvCount and devLive scalars), encoded even when no device is placed. With those nine rows cut from snapshot-schema.ts the same
     // run reads 2028762725 again (watched), so the move is exactly the new rows. 1814286655 is read off a fresh run. The golden hash
     // did not move: nothing folds the device block until a device is placed.
-    expect(h >>> 0).toBe(1814286655);
+    // Was 1814286655. GH-7 S2 (the device contact ladder) appended two `state` rows, dvContact and dvContactState (2 x MAX_DEVICES
+    // each), encoded even when no device is placed. With those two rows cut the same run reads 1814286655 again (watched).
+    // 558364715 is read off a fresh run. The golden hash did not move.
+    // Was 558364715. GH-7 S3 (the defuse order) appended two `state` rows, defuseOrder and defuseTicks (capacity long each), encoded on
+    // every world. With those two rows cut the same run reads 558364715 again (watched). 2064342710 is read off a fresh run.
+    expect(h >>> 0).toBe(2064342710);
   });
 });
 

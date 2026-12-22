@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { envKeyFor, judge, MEMORY_BUDGETS, type MemoryBudget, type Reading } from './memory-budgets';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { envKeyFor, judge, MARGIN, MEMORY_BUDGETS, memoryBudgetFor, PREVIEW_MEMORY_BUDGETS, type MemoryBudget, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
 
@@ -27,6 +29,7 @@ function reading(
 
 const BUDGET: MemoryBudget = {
   conditions: 'test',
+  basis: 'dev',
   menu: { jsTotalMiB: 60, gpuMiB: 120, processMiB: 1200, bitmapsMiB: 16 },
   board: { jsTotalMiB: 40, gpuMiB: 80, processMiB: 800, bitmapsMiB: 16 },
   mission: { jsTotalMiB: 150, gpuMiB: 300, processMiB: 2000, bitmapsMiB: 600 },
@@ -86,6 +89,23 @@ describe('the after-leave JS ceiling (lead ruling 10 Nov, GH-746)', () => {
     // lead ruling 10 Nov (GH-1197 P1): 72. Was 70. Lead ruling 20 Nov 2026 (GH-1400, ragdolls ON, the Rapier module): 78. Was 72.
     expect(ci.menuAfterJsTotalMiB).toBe(78);
     expect(ci.menu.jsTotalMiB).toBe(65);
+  });
+});
+
+describe('the after-leave PROCESS ceiling (GH-2905)', () => {
+  const withAfter: MemoryBudget = { ...BUDGET, menuAfterProcessMiB: 1500 };
+  const procFails = (rs: Reading[], b: MemoryBudget): string[] => judge(rs, b).filter((v) => !v.ok && /all Chromium processes/.test(v.detail)).map((v) => v.detail);
+  it('holds a menu after leaving to its own process ceiling, and the first menu still to the menu one', () => {
+    expect(procFails(walk({ after: { proc: 1400 } }), withAfter)).toEqual([]);
+    expect(procFails(walk({ after: { proc: 1501 } }), withAfter)).toEqual(['menu after a: all Chromium processes 1501.0 MiB <= 1500 (menu after a mission)']);
+    expect(procFails(walk({ menu: { proc: 1201 }, after: { proc: 1400 } }), withAfter)).toEqual(['menu: all Chromium processes 1201.0 MiB <= 1200 (menu)']);
+  });
+  it('without the field, a menu after leaving is held to the menu ceiling, as before', () => {
+    expect(procFails(walk({ after: { proc: 1201 } }), BUDGET)).toEqual(['menu after a: all Chromium processes 1201.0 MiB <= 1200 (menu)']);
+  });
+  it('the process field alone leaves the after-leave JS ceiling at the menu one', () => {
+    const js = judge(walk({ after: { js: 61, proc: 1400 } }), withAfter).filter((v) => !v.ok).map((v) => v.detail);
+    expect(js.some((d) => /^menu after a: JS heap \+ ArrayBuffers 61\.0 MiB <= 60 \(menu after a mission\)/.test(d))).toBe(true);
   });
 });
 
@@ -282,5 +302,112 @@ describe('envKeyFor', () => {
 
   it('has no budget it was never measured for', () => {
     for (const k of Object.keys(MEMORY_BUDGETS)) expect(k).toMatch(/^(linux|darwin)-(x64|arm64)-(swiftshader|metal)$/);
+  });
+});
+
+// GH-2905: the gate judges the production bundle. Literal oracles: the 8 Dec production readings (GH-2070's walks) are written
+// here, not imported, and every seed ceiling is recomputed from them.
+describe('the production-bundle budgets (GH-2905)', () => {
+  const up = (x: number, m: number): number => Math.ceil(x * m);
+  it('judges a walk only by a budget measured on its own basis', () => {
+    for (const env of ['linux-x64-swiftshader', 'darwin-arm64-metal']) {
+      expect(memoryBudgetFor(env, 'preview')?.basis).toBe('preview');
+      expect(memoryBudgetFor(env, 'dev')?.basis).toBe('dev');
+      expect(memoryBudgetFor(env, 'preview')).toBe(PREVIEW_MEMORY_BUDGETS[env]);
+      expect(memoryBudgetFor(env, 'dev')).toBe(MEMORY_BUDGETS[env]);
+    }
+    expect(memoryBudgetFor('linux-x64-gpu', 'preview')).toBeUndefined();
+    expect(memoryBudgetFor('linux-x64-gpu', 'dev')).toBeUndefined();
+    for (const b of Object.values(MEMORY_BUDGETS)) expect(b.basis).toBe('dev');
+    for (const b of Object.values(PREVIEW_MEMORY_BUDGETS)) expect(b.basis).toBe('preview');
+  });
+
+  it('every JS, GPU and bitmap seed is min(the dev ceiling, the 8 Dec production reading x MARGIN, rounded up)', () => {
+    const READ = {
+      'linux-x64-swiftshader': { menu: [50.47, 239.35], menuAfter: 59.83, board: [15.91, 138.25], mission: [135.36, 960.44] },
+      'darwin-arm64-metal': { menu: [52.1, 239.35], menuAfter: 60.82, board: [16.37, 138.22], mission: [131.95, 960.44] },
+    } as const;
+    for (const [env, r] of Object.entries(READ)) {
+      const dev = MEMORY_BUDGETS[env];
+      const p = PREVIEW_MEMORY_BUDGETS[env];
+      for (const kind of ['menu', 'board', 'mission'] as const) {
+        expect(p[kind].jsTotalMiB, `${env} ${kind} js`).toBe(Math.min(dev[kind].jsTotalMiB, up(r[kind][0], MARGIN.js)));
+        expect(p[kind].gpuMiB, `${env} ${kind} gpu`).toBe(Math.min(dev[kind].gpuMiB, up(r[kind][1], MARGIN.gpu)));
+        expect(p[kind].bitmapsMiB, `${env} ${kind} bitmaps`).toBe(dev[kind].bitmapsMiB);
+      }
+      const devAfter = dev.menuAfterJsTotalMiB ?? dev.menu.jsTotalMiB;
+      expect(p.menuAfterJsTotalMiB, `${env} menu after`).toBe(Math.min(devAfter, up(r.menuAfter, MARGIN.js)));
+      expect(p.leak).toEqual(dev.leak);
+    }
+    // The literal values, so a change to MARGIN or a dev ceiling shows here as a number.
+    expect(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].board.jsTotalMiB).toBe(20);
+    expect(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].menu.jsTotalMiB).toBe(64);
+    expect(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].menuAfterJsTotalMiB).toBe(75);
+    expect(PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'].board.jsTotalMiB).toBe(21);
+    for (const env of ['linux-x64-swiftshader', 'darwin-arm64-metal']) {
+      const p = PREVIEW_MEMORY_BUDGETS[env];
+      expect([p.menu.gpuMiB, p.board.gpuMiB, p.mission.gpuMiB], `${env} gpu`).toEqual([266, 159, 1015]);
+      expect([p.menu.bitmapsMiB, p.board.bitmapsMiB], `${env} bitmaps`).toEqual([16, 16]);
+    }
+    expect(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].mission.bitmapsMiB).toBe(148);
+    expect(PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'].mission.bitmapsMiB).toBe(161);
+  });
+
+  // The lead's ruling (a) on PR 2913, 22 Dec: measure what ships, the service worker included. Literal oracle: the largest
+  // all-Chromium-processes readings of CI run 50863353431 (n=1), copied from its memory.json, x 1.25.
+  it('the linux process ceilings are the PR 2913 CI readings x 1.25, rounded up; the board keeps the dev 810', () => {
+    const p = PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'];
+    expect(p.menu.processMiB).toBe(up(1038.7559, 1.25)); // "menu (again, after the board)"
+    expect(p.menuAfterProcessMiB).toBe(up(1566.5176, 1.25)); // "menu after khan_rafid_3_clearance"
+    expect(p.mission.processMiB).toBe(up(2428.8613, 1.25)); // "mission khan_rafid_3_clearance"
+    expect(p.board.processMiB).toBe(Math.min(810, up(680.2324, 1.25)));
+    expect([p.menu.processMiB, p.menuAfterProcessMiB, p.board.processMiB, p.mission.processMiB]).toEqual([1299, 1959, 810, 3037]);
+    expect(MARGIN.process).toBe(1.25);
+  });
+
+  it('darwin keeps the dev process ceilings: not re-measured on this basis', () => {
+    const p = PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'];
+    const dev = MEMORY_BUDGETS['darwin-arm64-metal'];
+    for (const kind of ['menu', 'board', 'mission'] as const) expect(p[kind].processMiB, kind).toBe(dev[kind].processMiB);
+    expect(p.menuAfterProcessMiB).toBeUndefined();
+  });
+
+  it('no production ceiling is looser than the dev one, except the two process ceilings the lead ruled', () => {
+    for (const [env, p] of Object.entries(PREVIEW_MEMORY_BUDGETS)) {
+      const dev = MEMORY_BUDGETS[env];
+      for (const kind of ['menu', 'board', 'mission'] as const) {
+        for (const k of ['jsTotalMiB', 'gpuMiB', 'bitmapsMiB'] as const) expect(p[kind][k], `${env} ${kind} ${k}`).toBeLessThanOrEqual(dev[kind][k]);
+        if (!(env === 'linux-x64-swiftshader' && kind === 'mission')) expect(p[kind].processMiB, `${env} ${kind} process`).toBeLessThanOrEqual(dev[kind].processMiB);
+      }
+      expect(p.menuAfterJsTotalMiB ?? p.menu.jsTotalMiB).toBeLessThanOrEqual(dev.menuAfterJsTotalMiB ?? dev.menu.jsTotalMiB);
+      if (env !== 'linux-x64-swiftshader') expect(p.menuAfterProcessMiB ?? p.menu.processMiB).toBeLessThanOrEqual(dev.menuAfterProcessMiB ?? dev.menu.processMiB);
+    }
+  });
+
+  it('PR 2913\'s CI walk passes every process ceiling, and a reading just over each fails', () => {
+    const p = PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'];
+    const proc = (rs: Reading[]): string[] => judge(rs, p).filter((v) => !v.ok && /all Chromium processes/.test(v.detail)).map((v) => v.detail);
+    const ci = (o: { menu?: number; after?: number; mission?: number; board?: number } = {}): Reading[] => [
+      reading('menu', { js: 40.6, gpu: 242.4, proc: 911.4 }),
+      reading('board', { js: 16.3, gpu: 138.3, proc: o.board ?? 680.2 }),
+      reading('menu (again, after the board)', { js: 41.5, gpu: 242.4, proc: o.menu ?? 1038.8 }),
+      reading('mission a', { js: 90.5, gpu: 884.2, proc: o.mission ?? 2428.9, bmp: 128 }),
+      reading('menu after a', { js: 49.8, gpu: 242.4, proc: o.after ?? 1566.5 }),
+    ];
+    expect(proc(ci())).toEqual([]);
+    expect(proc(ci({ menu: 1299.5 }))).toEqual(['menu (again, after the board): all Chromium processes 1299.5 MiB <= 1299 (menu)']);
+    expect(proc(ci({ after: 1959.5 }))).toEqual(['menu after a: all Chromium processes 1959.5 MiB <= 1959 (menu after a mission)']);
+    expect(proc(ci({ board: 810.5 }))).toEqual(['board: all Chromium processes 810.5 MiB <= 810 (board)']);
+    expect(proc(ci({ mission: 3037.5 }))).toEqual(['mission a: all Chromium processes 3037.5 MiB <= 3037 (mission)']);
+  });
+
+  it("CI's memory job builds the bundle and walks it with --serve=preview; the census stays on the dev server", () => {
+    const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const build = ci.indexOf('name: memory -- build the production bundle');
+    const walk = ci.indexOf('run: pnpm perf:memory -- --gate --serve=preview --port=5179');
+    expect(build).toBeGreaterThan(0);
+    expect(walk).toBeGreaterThan(build);
+    expect(ci.slice(build, walk)).toContain('run: pnpm build');
+    expect(ci).toContain('run: pnpm perf:census -- --port=5183');
   });
 });

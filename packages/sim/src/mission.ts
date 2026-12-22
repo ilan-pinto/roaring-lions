@@ -354,6 +354,11 @@ export interface MissionJson {
   ledger: { requires: readonly string[]; produces: readonly string[] };
   objectives: readonly ObjectiveJson[];
   starting_force?: readonly PlacementJson[];
+  /** GH-7 S2: explosive devices the enemy (side 1) placed before the bell, by `start()`, in this order: the position in this
+   *  array IS the sim's device index. `type` names a device type the world registered (`Sim.addDeviceType`), `at` is a tile and
+   *  `tag`, optional and unique in the mission, is the ledger key a device is marked and revealed by (`intel.marked_positions`).
+   *  The JSON Schema and its validation are slice S4. */
+  devices?: readonly { type: string; at: readonly number[]; tag?: string }[];
   /** Buildings this mission raises on top of its map's own. See the schema. */
   structures?: readonly {
     type: string;
@@ -435,10 +440,11 @@ export interface MissionJson {
      *  the sim never reads it; `describeMissionEvent` (packages/app) looks it
      *  up off the same `MissionJson` by the trigger's id. */
     label?: string;
-    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired'. `zone`
-     *  names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any side, `group_in_zone`
-     *  watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7). */
-    on: { kind: string; value?: number; zone?: string; group?: string };
+    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired' |
+     *  'tag_killed'. `zone` names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any
+     *  side, `group_in_zone` watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7); `tag` the
+     *  placement tag every unit of which `tag_killed` waits to see dead (GH-298, officers S2). */
+    on: { kind: string; value?: number; zone?: string; group?: string; tag?: string };
     /** do.kind: 'commit' | 'withdraw_to' | 'spawn' | 'reinforce' | 'dismount' |
      *  'remove' — string-typed so parsed JSON assigns structurally; the schema
      *  constrains the vocabulary. spawn spawns on side 1 (enemy); reinforce on
@@ -3023,6 +3029,16 @@ export class MissionRuntime {
     // Mission-placed buildings go up BEFORE any force spawns, so a placement
     // can never land inside one.
     this.raiseMissionStructures();
+    // GH-7 S2: the enemy's devices, after the mission's buildings (a device is refused on a blocked tile) and before any force,
+    // in authored order, so a device's index is its place in `mission.devices`. A device whose tag last mission's recon marked
+    // starts identified for side 0 (the ledger's reveal, §4.4): the `marked` set a pre-marked placement reads.
+    const devices = this.mission.devices ?? [];
+    for (let i = 0; i < devices.length; i++) {
+      const dv = devices[i];
+      const d = this.sim.addDevice(dv.type, dv.at[0], dv.at[1], 1);
+      if (d !== i) throw new Error(`mission ${this.mission.id}: device ${i} landed at sim index ${d}; the sim's table must be empty at start`);
+      if (dv.tag !== undefined && this.marked.has(dv.tag)) this.sim.revealDevice(d, 0);
+    }
     // GH-976: a goals-only room has no production at all: no line to queue on, no menu to buy from. Nor has a works-only
     // room (versus field works): its only lines are the ones a completed production work appends.
     if (this.ctx.goalsOnly !== true && this.ctx.worksOnly !== true) {
@@ -3304,6 +3320,12 @@ export class MissionRuntime {
             this.markedThisMission.add(tag);
           }
         }
+      }
+      // GH-7 S2: the ledger, produced (§4.4). A device side 0 identifies marks its tag, as an identified placement does: recon
+      // marks a device by finding it, with no objective needed. `mission.devices` is the device table in order (`start()`).
+      if (e.kind === 'deviceContact' && e.level === 'identified' && e.side === 0) {
+        const tag = this.mission.devices?.[e.device]?.tag;
+        if (tag !== undefined) this.markedThisMission.add(tag);
       }
       if (e.kind === 'tunnelContact' && e.level === 'identified' && e.side === 0 && e.observer >= 0) {
         this.routeFoundBy.set(e.tunnel, e.observer);
@@ -4883,6 +4905,16 @@ export class MissionRuntime {
     return false;
   }
 
+  /** GH-298 (officers S2): every unit of `tag` dead and none removed. False for a tag holding no unit. */
+  private tagKilled(tag: string | undefined): boolean {
+    const ids = this.tags.get(tag ?? '');
+    if (ids === undefined || ids.length === 0) return false;
+    for (const id of ids) {
+      if (this.sim.state.alive[id] !== 0 || this.sim.state.removed[id] === 1) return false;
+    }
+    return true;
+  }
+
   private stepTriggers(tick: number, out: MissionEvent[], simEvents: readonly SimEvent[]): void {
     const triggers = this.mission.triggers ?? [];
     for (let i = 0; i < triggers.length; i++) {
@@ -4921,6 +4953,12 @@ export class MissionRuntime {
         // GH-1438 E7: a cue line, once, the first time anyone in the group shoots at anything (a KDF man, a wall, a
         // civilian under E6). Any `fire` event counts, whatever its target: the cue is that the group opened up.
         fire = this.groupFired(t.on.group, simEvents);
+      } else if (t.on.kind === 'tag_killed') {
+        // GH-298 (officers S2): the enemy-leader trigger. True once every unit carrying the tag is dead: `alive` 0 AND
+        // not `removed`, the rule `casualties_pct` uses, so a leader taken off the board by an abduction or a `remove`
+        // trigger is not a kill and the trigger never fires. An empty tag (undeclared, or a wave not yet spawned) is
+        // not "all dead": it waits. Reads only; the latch is `firedTriggers`, already in `digest()`.
+        fire = this.tagKilled(t.on.tag);
       }
       if (!fire) continue;
       this.firedTriggers[i] = true;
