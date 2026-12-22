@@ -19,6 +19,7 @@
 // `EXTENDED_SEEDS`, and it warns when the 95% Wilson interval of the leader's share lies wholly above `FAIR_MAX_PERCENT` (60). The interval
 // and not the point, so a fair cell's luck does not warn. By the exact binomial, the chance that ONE cell warns, by its true share:
 //   55% 0.00   58% 0.07   60% 2.5   62% 24   65% 88   68% 99.8   (percent)
+// So SILENCE IS NOT PROOF OF BALANCE: a room truly at 62% warns only about one time in four, and the output says so (`LIMIT_NOTE`).
 // Those are for a cell with no draws. A drawing cell (a flag room) has fewer decided games, so its interval is wider and it warns later:
 // 63.1% is the first share that warns on 960 decided games, 63.6% on 720.
 // The seeds are one fixed block nobody tunes on (`SEED_FROM`), so an unchanged build reads the same table every night: a warning can only
@@ -30,7 +31,7 @@
 //   pnpm versus:drift -- --shard=1/4 --out=<file>    one part of the cells, written and not judged
 //   pnpm versus:drift -- --merge=<dir>               judge the parts: every offered cell must be there, once, from one build
 //
-// Exit 0 read (warnings or not), 2 not read.
+// Runs weekly on dev: .github/workflows/versus-drift.yml. Exit 0 read (warnings or not), 2 not read.
 
 import { fork, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -279,6 +280,9 @@ export function judgeAll(cells: readonly CellRows[]): { read: CellRead[]; unread
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** Printed under every table: a quiet run must not be read as a fair one. */
+export const LIMIT_NOTE = 'No warning is not proof of balance: a room truly at 62% warns only about one time in four, at 65% about nine in ten. A room whose range reaches past 60% may be over it.';
+
 /** The table, then one `::warning::` line per drifted cell and one `::error::` line per unread one. */
 export function render(read: readonly CellRead[], unread: readonly string[], build: string): string {
   const warned = read.filter((r) => r.state === 'warn');
@@ -288,6 +292,8 @@ export function render(read: readonly CellRead[], unread: readonly string[], bui
     '| Room | Leader | Share of decided games | 95% range | Decided | Draws | |',
     '|---|---|---|---|---|---|---|',
     ...read.map((r) => `| ${r.key} | ${r.leader} | ${pct(r.share)} | ${rangeOf(r)} | ${r.decided} | ${r.draws} | ${r.state === 'warn' ? 'WARN' : ''} |`),
+    '',
+    LIMIT_NOTE,
     '',
     ...unread.map((u) => `UNREAD: ${u}`),
     ...unread.map((u) => `::error title=Versus drift could not read a cell::${u}`),

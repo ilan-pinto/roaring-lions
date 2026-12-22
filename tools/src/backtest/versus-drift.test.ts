@@ -255,6 +255,7 @@ describe('the command line', () => {
     const summary = readFileSync(join(dir, 'summary.md'), 'utf8');
     expect(summary).toContain('| tel_marum kdf economy | KDF | 70.0% | 67.0% to 72.8% | 960 | 0 | WARN |');
     expect(summary).not.toContain('::');
+    expect(summary).toContain('No warning is not proof of balance: a room truly at 62% warns only about one time in four');
   });
 
   it('one cell that drew most of its games is UNREAD and exit 2, and hides no drifted one', async () => {
