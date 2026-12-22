@@ -1,6 +1,6 @@
 // GH-298 (officers, build plan GH-2796 slice S4): Ronen's fire distribution. A vehicle inside his `fire_distribution`
 // aura (radius 6) counts a target as TAKEN when a lower-id flagged shooter held it last tick, and prefers an untaken
-// one: the key is (focus, hurts, !taken, rank). `firstEngager` is the scratch array that records the holder, refilled
+// one: the key is (focus, hurts, armourPreferred, !taken, rank). `firstEngager` is the scratch array that records the holder, refilled
 // at the head of stepCombat while `officerLive`.
 //
 // The world: Ronen's command tank (id 0) and two gun tanks A (id 1) and B (id 2) inside his radius, two enemy hulks
@@ -188,5 +188,106 @@ describe("Ronen's fire distribution (officers S4)", () => {
     run(sim, 3);
     expect(sim.state.curTarget[B]).toBe(T1);
     expect(sim.firstEngagerOf(T1)).toBe(B);
+  });
+});
+
+// The lead's ruling of 22 Dec (PR 2880), on sim-guard's probe: anti-armour rounds stay on the tank. Two flagged tanks firing
+// APFSDS, one enemy tank at 7.07 tiles from both, one rifle squad at 5.10. Under the first key, (hurts, !taken, rank), the
+// higher id left the held tank for the free squad.
+//   A (8.5, 9.5) and B (8.5, 11.5) to the MBT (15.5, 10.5): sqrt(7^2 + 1^2) = 7.07; to the squad (13.5, 10.5):
+//   sqrt(5^2 + 1^2) = 5.10. Ranked, the squad reads 2 x 5.10 = 10.2, so a plain commander's tanks pick the MBT too.
+//   The squad at (10.5, 10.5) is sqrt(2^2 + 1^2) = 2.24 off, ranked 4.47: nearer than the MBT even so.
+describe('anti-armour rounds stay on the tank (the ruling of 22 Dec)', () => {
+  const SABOT = { ...GUN, id: 'od_sabot', type: 'apfsds', penetration: 900 };
+  const SABOT_TANK: UnitTypeJson = { ...TANK, id: 'od_sabot_tank', weapons: [SABOT] };
+  /** An enemy tank that cannot hurt anyone: its gun has no reach, so it is ARMED (a firepower kill counts) and quiet. */
+  const MBT: UnitTypeJson = { ...TANK, id: 'od_mbt', hull: { hp: 30000, armor: { front: 700, side: 700, rear: 700 } }, weapons: [{ ...GUN, range_tiles: 1, effective_range_tiles: 1 }] };
+  const MBT_ID = 3;
+  const SECOND_ID = 4;
+  interface P { readonly plain?: boolean; readonly second?: 'squad' | 'mbt'; readonly secondAt?: readonly [number, number]; readonly shooters?: UnitTypeJson }
+  function probe(o: P = {}): Sim {
+    const sim = new Sim({ seed: 0x2880, width: 48, height: 32, capacity: 16 });
+    const cmd = sim.addUnitType(o.plain === true ? PLAIN_COMMANDER : RONEN);
+    const tank = sim.addUnitType(o.shooters ?? SABOT_TANK);
+    const mbt = sim.addUnitType(MBT);
+    const squad = sim.addUnitType({ ...HULK, id: 'od_squad' });
+    const [sx, sy] = o.secondAt ?? [13.5, 10.5];
+    sim.spawn(cmd, 0, at(6.5), at(10.5));
+    sim.spawn(tank, 0, at(8.5), at(9.5));
+    sim.spawn(tank, 0, at(8.5), at(11.5));
+    sim.spawn(mbt, 1, at(15.5), at(10.5));
+    sim.spawn(o.second === 'mbt' ? mbt : squad, 1, at(sx), at(sy));
+    return sim;
+  }
+  const targets = (sim: Sim): number[] => [sim.state.curTarget[A], sim.state.curTarget[B]];
+
+  it("sim-guard's probe: both keep the tank, held or not, as they do under a plain commander", () => {
+    for (const plain of [false, true]) {
+      const sim = probe({ plain });
+      run(sim, 60);
+      expect(sim.state.auraDistribute[B], `plain ${plain}`).toBe(plain ? 0 : 1);
+      expect(targets(sim), `plain ${plain}`).toEqual([MBT_ID, MBT_ID]);
+    }
+  });
+
+  it('it still splits two tanks between them', () => {
+    const sim = probe({ second: 'mbt', secondAt: [17.5, 10.5] });
+    run(sim, 60);
+    expect(targets(sim)).toEqual([MBT_ID, SECOND_ID]);
+  });
+
+  it('a tank whose gun is dead is not preferred: the two split over it and the squad', () => {
+    const sim = probe();
+    sim.debugDisableFirepower(MBT_ID);
+    run(sim, 60);
+    // Ranked alike (both x2): the squad is nearer, so A takes it, and B the hulk A does not hold.
+    expect(targets(sim)).toEqual([SECOND_ID, MBT_ID]);
+  });
+
+  it('under Ronen a sabot goes to the tank past a squad at 2.24 tiles; without him nearest still wins', () => {
+    const near = { secondAt: [10.5, 10.5] } as const;
+    const under = probe(near);
+    run(under, 60);
+    expect(targets(under)).toEqual([MBT_ID, MBT_ID]);
+    const plain = probe({ ...near, plain: true });
+    run(plain, 60);
+    expect(targets(plain)).toEqual([SECOND_ID, SECOND_ID]);
+  });
+
+  it('the squad seen first changes nothing: the tank still wins the scan', () => {
+    const sim = new Sim({ seed: 0x2880, width: 48, height: 32, capacity: 16 });
+    const [ronen, tank, squad, mbt] = [RONEN, SABOT_TANK, { ...HULK, id: 'od_squad' }, MBT].map((t) => sim.addUnitType(t));
+    sim.spawn(ronen, 0, at(6.5), at(10.5));
+    sim.spawn(tank, 0, at(8.5), at(9.5));
+    sim.spawn(tank, 0, at(8.5), at(11.5));
+    sim.spawn(squad, 1, at(10.5), at(10.5)); // id 3, 2.24 off, ranked nearer than the MBT
+    sim.spawn(mbt, 1, at(15.5), at(10.5)); // id 4
+    run(sim, 60);
+    expect(targets(sim)).toEqual([4, 4]);
+  });
+
+  it('the preference is his aura\'s, not the world\'s: a sabot tank outside his radius takes the near squad', () => {
+    // Beside (12.5, 15.5), 7.81 from Ronen: the squad at (12.5, 13.5) is 2 off, ranked 4; the MBT sqrt(3^2 + 5^2) = 5.83.
+    const sim = probe({ secondAt: [12.5, 13.5] });
+    const far = sim.spawn(sim.addUnitType({ ...SABOT_TANK, id: 'od_sabot_far' }), 0, at(12.5), at(15.5));
+    run(sim, 60);
+    expect(sim.officersLive).toBe(true);
+    expect(sim.state.auraDistribute[far]).toBe(0);
+    expect(sim.state.curTarget[far]).toBe(SECOND_ID);
+  });
+
+  it('an autocannon has no such preference: B leaves a held light vehicle it can hurt for a free squad', () => {
+    // 40 mm is hard (soft is 30 and under) and an autocannon of 90 hurts it: the same gun hurts both. The vehicle is nearer.
+    const sim = new Sim({ seed: 0x2880, width: 48, height: 32, capacity: 16 });
+    const light = { ...HULK, id: 'od_light', role: 'apc', hull: { hp: 3000, armor: { front: 40, side: 40, rear: 40 } } };
+    const [ronen, tank, truck, squad] = [RONEN, { ...TANK, weapons: [{ ...GUN, type: 'autocannon', penetration: 90 }] }, light, { ...HULK, id: 'od_squad' }].map((t) => sim.addUnitType(t));
+    expect(sim.unitTypes[truck].isSoft).toBe(false);
+    sim.spawn(ronen, 0, at(6.5), at(10.5));
+    sim.spawn(tank, 0, at(8.5), at(9.5));
+    sim.spawn(tank, 0, at(8.5), at(11.5));
+    sim.spawn(truck, 1, at(15.5), at(10.5)); // id 3
+    sim.spawn(squad, 1, at(17.5), at(10.5)); // id 4
+    run(sim, 60);
+    expect(targets(sim)).toEqual([3, 4]);
   });
 });
