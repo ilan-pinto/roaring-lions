@@ -108,7 +108,8 @@ const TAG = 'wreck-captures';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 refuseRetiredBaseUrl(TAG, process.argv.slice(2));
 const positional = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-const out = positional[0] ?? '.superpowers/wreck-captures';
+// A relative out path resolves from the repo root, never the current directory (GH-2468).
+const out = path.resolve(REPO_ROOT, positional[0] ?? '.superpowers/wreck-captures');
 const { port } = await claimPortOrAttach(TAG, 'WRECK_CAPTURE_PORT', 5178);
 /** One id only, for a one-off comparison (the lighter charred tint). */
 const only = arg('only', '');

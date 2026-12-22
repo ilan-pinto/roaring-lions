@@ -9,6 +9,7 @@ import { accountJson, readAccountBody } from './http';
 import { OpReject, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
+import { errorSummary } from '../match/error-summary';
 
 /** `player` slots, and the `claim` and `conflict` ones together (the system slots, apart from them). */
 export async function slotCounts(db: D1Like, memberId: string): Promise<{ player: number; system: number }> {
@@ -53,7 +54,15 @@ export async function getSlot(ctx: AccountCtx): Promise<Response> {
     .bind(session.memberId, ctx.params.id ?? '')
     .first<SlotMetaRow & { body: string }>();
   if (r === null) return sessionJson(404, { error: 'not_found' }, setCookie);
-  return sessionJson(200, { slot: toMeta(r), body: JSON.parse(r.body) as SaveSlot }, setCookie);
+  let body: SaveSlot;
+  try {
+    body = JSON.parse(r.body) as SaveSlot;
+  } catch (err) {
+    // GH-2483: a stored body that does not read back is reported, never answered as something else.
+    console.error('save_slot body does not read back', r.slot_id, errorSummary(err));
+    return sessionJson(500, { error: 'storage' }, setCookie); // a strike to the app, never a retry for ever (GH-2482 review)
+  }
+  return sessionJson(200, { slot: toMeta(r), body }, setCookie);
 }
 
 const utf8 = new TextEncoder();

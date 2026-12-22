@@ -32,6 +32,7 @@ import { firstLightPlan } from './plans/beit_sahwan';
 import { telMarum3Plan } from './plans/tel_marum';
 import { Picture, living } from './player-picture';
 import { SWEEP_SEEDS } from './passive-sweep';
+import { isMain } from '../../is-main.mjs';
 
 /** The least units in an order for it to be a main body: smaller orders are detachments, scouts and escorts. Three,
  *  because Tel Marum II's largest order is its three rifle squads (a formation needs two). */
@@ -321,4 +322,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

@@ -69,6 +69,9 @@ jobs:
       - name: Install Electron's system libraries and xvfb
         timeout-minutes: 8
         run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and apt exits 100 on it.
+          # This moves that one source aside; every other apt failure still fails the install.
+          bash tools/ci/apt-drop-microsoft.sh
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install-deps chromium && command -v xvfb-run && exit 0
             echo "install-deps failed (try $i of 3); retrying in 30 s"
@@ -93,8 +96,10 @@ jobs:
         env:
           RL_DESKTOP_SMOKE_PATH: /mission/beit_sahwan_breach
         run: pnpm desktop:package --smoke
+      # GH-2546 (storage): pushes and dispatches only (114 of these held 35 GB). A pull request's run keeps its verdict and log; for
+      # the tarball, dispatch this workflow on the branch.
       - name: Upload the packaged build and the smoke reading
-        if: always()
+        if: ${{ always() && github.event_name != 'pull_request' }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -106,7 +111,8 @@ jobs:
           if-no-files-found: ignore
           # The tarball is already gzip: do not spend runner time compressing it again.
           compression-level: 0
-          retention-days: 7
+          # GH-2546 (storage): one day, not seven.
+          retention-days: 1
 
   # Not itself the required check: on a pull request that touches no desktop path it is SKIPPED, and a skipped job is no verdict. `tab-memory-gate` below is
   # the one that always reports, and it is red if this job was skipped when the filter did not say exactly 'false' (GH-2155).
@@ -131,6 +137,9 @@ jobs:
       - name: Install Playwright Chromium
         timeout-minutes: 8
         run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and apt exits 100 on it.
+          # This moves that one source aside; every other apt failure still fails the install.
+          bash tools/ci/apt-drop-microsoft.sh
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"

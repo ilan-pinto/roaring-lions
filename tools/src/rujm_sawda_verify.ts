@@ -27,7 +27,6 @@
 //      at least LANE_SETBACK tiles from any track;
 //   8. the economy: eleven income zones, 360 a minute, twins paying alike; three Sarim tunnel routes
 //      an end.
-import { fileURLToPath } from 'node:url';
 import { applyTerrain, doctrines, parseMap, structures, units, versusRules, type MapJson, type VersusRulesJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import type { Faction } from '@lions/net';
@@ -39,6 +38,7 @@ import { sandboxAnchors } from '../../packages/app/src/sandbox-anchors';
 import { versusForceOf, versusSpawns } from '../../packages/app/src/net/versus-force';
 import { roomReserved } from '../../packages/app/src/net/versus-reserved';
 import { versusRulesFailures } from '../validate_versus_rules.mjs';
+import { isMain } from '../is-main.mjs';
 
 export const SIZE = 80;
 /** A multi-storey building must stand at least this many tiles (Chebyshev) from any track tile. */
@@ -341,7 +341,7 @@ export function shipped(): { json: MapJson; rules: VersusRulesJson } {
   return { json: maps.rujm_sawda as unknown as MapJson, rules: versusRules.rujm_sawda };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { json, rules } = shipped();
   const r = verifyRujmSawda(json, rules);
   for (const [k, v] of Object.entries(r.facts)) console.log(`${k.padEnd(30)} ${v}`);

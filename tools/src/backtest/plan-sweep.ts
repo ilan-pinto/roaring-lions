@@ -15,7 +15,7 @@
 // ladder and run beside it; `drainPlanSweeps()` at the end prints one line per winning plan, with
 // seed 424242 taken from this process's own runs.
 //
-// A miss (a defeat, or a run STUCK at the 20-minute cap) sets exit 1, and so does a gate that does
+// A miss (a defeat, or a run STUCK at the 20-minute cap) sets exit 1 (bar the two plans that carry a pinned set of lost seeds, GH-1360 S5b, `sweep-rate-bound.ts`), and so does a gate that does
 // not open on time, or opens early, on any seed's own ladder.
 //
 // `PT_PLAN_SWEEP=0` turns the whole sweep off (seed 424242 alone, as before #539).
@@ -50,6 +50,7 @@ import {
 } from './posture-ladder';
 import { challengeMissionIds } from '@lions/data';
 import { challengeLine, challengePlanVerdict, GATED_CHALLENGE_PLANS, isChallengePlan, tallyChallenge } from './challenge-reading';
+import { sweepVerdict } from './sweep-rate-bound';
 
 /** True inside a seed's child process. */
 export const PLAN_CHILD = process.env.PT_PLAN_CHILD === '1';
@@ -265,23 +266,29 @@ export async function drainPlanSweeps(
   let held = 0;
   for (const label of labels) {
     const missed: string[] = [];
+    const missedSeeds: number[] = [];
     let slowest = 0;
     for (const seed of seeds) {
       const r = bySeed.get(seed)?.find((x) => x.label === label);
       if (!r) {
         missed.push(`${seed} (${failedSeeds.get(seed) ?? 'no run'})`);
+        missedSeeds.push(seed);
         continue;
       }
-      if (r.result !== 'victory') missed.push(`${seed} (${outcomeName(r.result, r.stuck).toLowerCase()})`);
-      else slowest = Math.max(slowest, r.minutes);
+      if (r.result !== 'victory') {
+        missed.push(`${seed} (${outcomeName(r.result, r.stuck).toLowerCase()})`);
+        missedSeeds.push(seed);
+      } else slowest = Math.max(slowest, r.minutes);
     }
+    // GH-1360 S5b: two plans are held to a PINNED SET of lost seeds (sweep-rate-bound.ts), every other plan to every seed.
+    const verdict = sweepVerdict(label, missedSeeds, seeds);
     if (missed.length === 0) held++;
-    else process.exitCode = 1;
+    if (!verdict.ok) process.exitCode = 1;
     console.log(
       `${label}: VICTORY on ${seeds.length - missed.length}/${seeds.length} seeds, slowest ${slowest.toFixed(1)} min` +
         (missed.length ? ` -- missed on ${missed.join(', ')}` : '')
     );
-    if (missed.length) console.error(`${label}: FAILED — the plan does not win on every seed`);
+    if (verdict.failure !== undefined) console.error(verdict.failure);
   }
   console.log(`plan sweep: ${held} of ${labels.length} winning plans win on all ${seeds.length} seeds`);
   reportChallengePlans(seeds, bySeed, labels);

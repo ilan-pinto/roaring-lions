@@ -17,7 +17,10 @@
 //   - every label and blurb is non-empty English text that never says "withdrawn" (PA-01); it is data text, as a
 //     mission's name is, so the copy rides the lazily loaded challenge chunk and not the entry chunk's en.json;
 //   - an offer that is the identity on its mission is refused: `clean_hands` needs a declared `roe.fail_below`,
-//     `thin_purse` a declared purse, `no_eyes` a non-zero `intel_start`, `remove_starting` enough untagged bodies.
+//     `thin_purse` a declared purse, `no_eyes` a non-zero `intel_start`, `remove_starting` enough untagged bodies,
+//     `scale_waves` an untagged wave entry its ratio actually changes, and `shift_waves` an untriggered wave it can
+//     still bring sooner (GH-2563; both mirror packages/data/src/overlays.ts, and tools/src/validate_challenges.test.ts
+//     holds `identityOn` to `applyOps` on a grid of missions).
 //
 // What it cannot do without the TypeScript applier (applying the ops, the overlaid clock floor, building a runtime)
 // is tools/src/challenges.test.ts (checks C1 to C5).
@@ -134,8 +137,17 @@ export function challengeFailures({ library, files, missions }) {
   return out;
 }
 
-/** Why `op` would leave mission `m` exactly as it is, or null when it bites. */
-function identityOn(m, op) {
+/** a * num / den, rounded half up, in integers: overlays.ts's `roundRatio`, which `scale_waves` uses. */
+const roundRatio = (a, num, den) => Math.floor((2 * a * num + den) / (2 * den));
+
+/**
+ * Why `op` would leave mission `m` exactly as it is, or null when it bites. Each case mirrors overlays.ts's `applyOne`.
+ * It judges the mission as authored, which is the Standard posture. Easier and Harder apply their own `scale_waves` and
+ * `shift_waves` FIRST (`applyOverlays`), so on a wave op the answer can differ under them: a -30 s shift on a wave
+ * authored at 0 s is refused here, though under Easier (+30 s) it would bite. The four older cases are ops no posture
+ * touches.
+ */
+export function identityOn(m, op) {
   switch (op.op) {
     case 'raise_fail_below':
       return typeof m.roe?.fail_below === 'number' && m.roe.fail_below < 80 ? null : 'it declares no roe.fail_below below 80';
@@ -148,6 +160,35 @@ function identityOn(m, op) {
     case 'remove_starting': {
       const have = (m.starting_force ?? []).filter((p) => p.unit === op.unit && p.tag === undefined).reduce((n, p) => n + p.count, 0);
       return have >= op.count ? null : `it starts with ${have} untagged ${op.unit}, fewer than ${op.count}`;
+    }
+    // GH-2563. overlays.ts returns the mission unchanged with no waves; otherwise it walks every UNTAGGED wave unit in
+    // authored order, giving each max(1, round(running authored total * num / den) - given so far), so a wave of tagged
+    // units only, or a ratio that rounds every entry back to its own count (one body at x5/4 stays one), changes nothing.
+    case 'scale_waves': {
+      const waves = m.enemy?.waves ?? [];
+      if (waves.length === 0) return 'it has no enemy wave';
+      let authored = 0;
+      let given = 0;
+      let changed = false;
+      for (const w of waves) {
+        for (const u of w.units ?? []) {
+          if (u.tag !== undefined) continue;
+          authored += u.count;
+          const n = Math.max(1, roundRatio(authored, op.num, op.den) - given);
+          given += n;
+          if (n !== u.count) changed = true;
+        }
+      }
+      return changed ? null : 'its waves have no untagged body it would add to';
+    }
+    // overlays.ts moves only a wave with no `trigger`, to max(0, at_seconds + seconds): a mission whose every wave is
+    // keyed to a trigger, or whose untriggered waves already sit at 0 s, is left as it was.
+    case 'shift_waves': {
+      const waves = m.enemy?.waves ?? [];
+      if (waves.length === 0) return 'it has no enemy wave';
+      return waves.some((w) => w.trigger === undefined && Math.max(0, w.at_seconds + op.seconds) !== w.at_seconds)
+        ? null
+        : 'every wave is keyed to a trigger or already at 0 s';
     }
     default:
       return null;

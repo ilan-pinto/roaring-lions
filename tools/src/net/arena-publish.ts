@@ -26,8 +26,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { WIN_MODES } from '@lions/net';
 import { arenaResultsFailures, canonicalJson, denyHits, digestOf } from '../../validate_arena_results.mjs';
 import { runFieldsOf, type RunFields } from './arena-record';
@@ -35,6 +34,7 @@ import { defaultPresetsFile, loadPresets, PresetsError, type Presets } from './a
 import { decidedBy, GATE_ALPHA, headToHead, tally, type GameRecord, type HeadToHead } from './arena-score';
 import { CRITERION_IDS } from './match-score';
 import { renderPreview } from './arena-results-render';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // The thresholds (D-P5)
@@ -509,9 +509,4 @@ export function runPublish(argv: readonly string[], deps?: Partial<PublishDeps>)
   return publish(args, { root, resultsDir, privateFile, today: deps?.today ?? new Date().toISOString().slice(0, 10), ...(deps?.print === undefined ? {} : { print: deps.print }) });
 }
 
-function isEntry(): boolean {
-  const entry = process.argv[1];
-  if (entry === undefined) return false;
-  try { return import.meta.url === pathToFileURL(realpathSync(entry)).href; } catch { return false; }
-}
-if (isEntry()) process.exit(runPublish(process.argv.slice(2)).code);
+if (isMain(import.meta.url, process.argv[1])) process.exit(runPublish(process.argv.slice(2)).code);

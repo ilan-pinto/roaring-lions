@@ -11,7 +11,8 @@
 //   upkeep aborts a charge on the tick it lands).
 
 import { fx, ONE, HALF, FX_MAX, type Fx } from './fixed';
-import { Rng } from './rng';
+import { Rng, seedStreams, streamNextU32 } from './rng';
+import { DEVICE_HASH_MARK, DEVICE_RNG_SALT, MAX_DEVICES, deviceTypeFromJson, type DeviceType, type DeviceTypeJson } from './devices';
 import { HASH_SEED, hashArray, hashWord } from './hash';
 import { FlowField, DIR_NONE, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG } from './flowfield';
 import { assignFormation, type FormationUnit } from './formation';
@@ -516,7 +517,8 @@ const FACING_ARCS: readonly FacingArc[] = ['front', 'side', 'rear'];
 
 /** Weapons built to kill armour: the kinetic gun plus the shaped-charge
  *  family. They spend their shots on a hurtable armed vehicle before a soft
- *  or unarmed target at similar range (ANTI_ARMOR_SOFT_RANK_SQ). */
+ *  target, or a firepower-killed armed hull, at similar range
+ *  (ANTI_ARMOR_SOFT_RANK_SQ). An unarmed hard hull is not down-ranked (GH-2750). */
 const ANTI_ARMOR_MASK = (1 << WEAPON_CLASS.apfsds) | SHAPED_MASK;
 
 /**
@@ -1542,6 +1544,19 @@ export type SimEvent =
   | { kind: 'chargeSet'; tick: number; structure: number; by: number; fuseTicks: number }
   /** E6 (GH-274, G1): the fuse ran out. The structure fell and the blast has been dealt. */
   | { kind: 'chargeDetonated'; tick: number; structure: number; by: number }
+  /** GH-7 S1: device `device` (of type `typeId`) went off at (x, y), set off by unit `trigger`. `hull` is the penetration roll in full
+   *  when the trigger was a hard hull (every roll is on an event); absent for a soft trigger, which takes the damage whole. Nobody is
+   *  credited: every death it causes has `by` -1. Never an `impact`: readers of `impact` index `shooter`, and a device has none. */
+  | {
+      kind: 'deviceDetonated';
+      tick: number;
+      device: number;
+      typeId: string;
+      x: Fx;
+      y: Fx;
+      trigger: number;
+      hull?: { effectiveArmor: Fx; penetration: Fx; pPen: Fx; roll: Fx; penetrated: boolean };
+    }
   | { kind: 'routed'; tick: number; entity: number }
   /** #706: a stuck ground hull's crew fixed it in the field (FIELD_FIX_TICKS of
    *  quiet, halved by a `repair` unit standing by). It is SLOWED now, not sound. */
@@ -1623,7 +1638,7 @@ export type SimEvent =
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
   'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
-  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
+  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
   'fieldFixed', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
@@ -2355,6 +2370,26 @@ export class Sim {
   /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
    *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
   private readonly airOnlySince = new Int32Array(2).fill(-1);
+  // --- GH-7 S1: mission-declared explosive devices (`devices.ts`). A table of its own, never units, every column
+  // folded into hash() only behind `devLive`, so a world that places no device keeps its digest.
+  /** Registered device types (config, like `unitTypes`). */
+  private readonly deviceTypes: DeviceType[] = [];
+  /** 1 while device `d` is armed; 0 once it has gone off (or been cleared, slice S3). */
+  private readonly dvAlive = new Uint8Array(MAX_DEVICES);
+  /** The device's tile centre, Q16.16. */
+  private readonly dvX = new Int32Array(MAX_DEVICES);
+  private readonly dvY = new Int32Array(MAX_DEVICES);
+  /** Index into `deviceTypes`. */
+  private readonly dvType = new Int16Array(MAX_DEVICES);
+  /** The side that placed it (0 or 1): its own units never set it off. */
+  private readonly dvOwner = new Uint8Array(MAX_DEVICES);
+  /** Devices placed so far (slots 0..dvCount-1 are in use; a spent one keeps its slot). */
+  private dvCount = 0;
+  /** One mulberry32 word per device: the device's own random stream, seeded from the world seed XOR `DEVICE_RNG_SALT`
+   *  in the constructor. A device draws only from here (`streamNextU32`), and nothing else does (invariant 3). */
+  private readonly dvRng = new Uint32Array(MAX_DEVICES);
+  /** True once a device has been placed (`addDevice`). Gates `stepDevices` and the hash fold. Never cleared. */
+  private devLive = false;
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -2701,6 +2736,7 @@ export class Sim {
     this.capacity = config.capacity;
     this.seed = config.seed | 0;
     this.rng = new Rng(config.seed, config.capacity);
+    seedStreams(this.dvRng, config.seed ^ DEVICE_RNG_SALT); // GH-7: the device streams, salted apart from the units'
     const n = config.capacity;
     const tiles = config.width * config.height;
     this.blocked = new Uint8Array(tiles);
@@ -5106,6 +5142,8 @@ export class Sim {
     // tick, and last tick's arrivals are the ones it counts (a one-tick delay, the same for every member).
     if (this.fmLive) this.stepFormationMarch();
     this.stepMovement();
+    // GH-7 S1: devices answer where units moved to this tick. Nothing runs until one is placed.
+    if (this.devLive) this.stepDevices();
     this.stepTransport();
     // GH-707 Task 6: aid posts count their patients down, then admit what carriers brought
     // within reach this tick -- after movement, like evacuation, and before it, so a carrier
@@ -8158,11 +8196,19 @@ export class Sim {
           // and yahalom_squad carries mark_tunnel with sight 8
           // (stepDetection runs before stepTunnelCharge inside a tick, and
           // tunnels.test.ts's "live visibility" suite pins the lone-team
-          // charge). A carrier with EVERY line to its route blocked is not
-          // covered by a test and would stall — clock held below
-          // identified — rather than complete, with no player cue yet. A
-          // handover CAN also lapse mid-walk — accepted: the team re-finds
-          // the route itself as it closes to within its own sight of it.
+          // charge). A carrier with EVERY line to its route blocked holds
+          // nothing and works on the handover alone, and the hysteresis
+          // decides it: the state stays identified until the contact falls
+          // below LOST_AT (~322 ticks from the handover), not IDENTIFIED_AT
+          // (~71). Its charge completes if the walk plus the 160 charge
+          // ticks fits inside those ~322; otherwise the clock is zeroed
+          // part-way when the route is lost, with no player cue yet. An
+          // order given after the loss (scripted only: tunnelAt offers the
+          // route to the player at identified alone) never runs, its clock
+          // held at 0. The same suite pins both ends ("a carrier blind to
+          // its route", GH-2452). A handover CAN also lapse mid-walk —
+          // accepted: the team re-finds the route itself as it closes to
+          // within its own sight of it.
           this.tnContact[k] = fx.mul(this.tnContact[k], CONTACT_DECAY);
         }
         const c = this.tnContact[k];
@@ -8607,20 +8653,33 @@ export class Sim {
       // no unit is. A LIVE hull the weapon cannot hurt is deliberately kept as
       // the last resort: suppressing an armed tank is not waste, and it still
       // shoots back. The structure query overwrites engageDSq/OX/OY (eyePoint),
-      // but dSq and hurts are already in locals.
-      if (this.firepowerKilled[t] === 1 && !this.unitTypes[this.typeIdx[t]].isSoft && STRUCT_DAMAGE[w.cls] !== 0) {
+      // but dSq and hurts are already in locals. GH-2783: an unarmed hard hull
+      // (the D9) never had firepower to lose, so a firepower_kill component
+      // leaves it a target for a weapon that CAN hurt it (as GH-2750 ranks it
+      // below). A weapon that cannot is still sent to the structure: an
+      // unarmed hull does not shoot back, so pinning on it is pure waste.
+      if (
+        this.firepowerKilled[t] === 1 &&
+        STRUCT_DAMAGE[w.cls] !== 0 &&
+        !this.unitTypes[this.typeIdx[t]].isSoft &&
+        (this.unitTypes[this.typeIdx[t]].weapons.length > 0 || !hurts)
+      ) {
         if (structInReach === 0) {
           structInReach = this.selectStructureTarget(shooter, w, true) >= 0 ? 1 : 2;
         }
         if (structInReach === 1) continue;
       }
-      // Nearest first — except that an anti-armour weapon counts a soft or
-      // unarmed target as further off than it is, so a Spike spends its
-      // missile on the tank and not the rifle squad beside it.
+      // Nearest first — except that an anti-armour weapon counts a soft
+      // target, or an armed hull whose firepower is killed, as further off
+      // than it is, so a Spike spends its missile on the tank and not the
+      // rifle squad beside it. GH-2750 (the lead, option A, 18 Dec): an
+      // unarmed HARD hull (the D9) is ranked at its plain distance. It never
+      // had firepower to lose, so a firepower_kill component does not re-rank
+      // it either.
       let rank = dSq;
       if (antiArmor && hurts) {
         const tType = this.unitTypes[this.typeIdx[t]];
-        if (tType.isSoft || tType.weapons.length === 0 || this.firepowerKilled[t] === 1) {
+        if (tType.isSoft || (this.firepowerKilled[t] === 1 && tType.weapons.length > 0)) {
           rank = dSq * ANTI_ARMOR_SOFT_RANK_SQ;
         }
       }
@@ -9575,7 +9634,7 @@ export class Sim {
     }
     // GH-560 (S-1): a beam penetration costs what a gun penetration costs (penetrationHpCost).
     this.applyDamage(target, penetrationHpCost(this.unitTypes[this.typeIdx[target]].hp, w.damage, overmatchShift(z)), shooter, 'direct', w.id);
-    if (this.alive[target] === 1) this.rollComponent(target, shooter, z);
+    if (this.alive[target] === 1) this.rollComponent(target, z, this.rng.nextU32(shooter));
   }
 
   /**
@@ -9907,16 +9966,19 @@ export class Sim {
     // GH-560 (lead ruling 1, 27 Oct): HP alone ends a vehicle, so a penetration of a hard hull costs
     // at least a third of its bar (penetrationHpCost). The weapon's own damage still counts when it is more.
     this.applyDamage(target, penetrationHpCost(tType.hp, this.prDamage[pr], overmatchShift(z)), shooter, 'direct', w.id);
-    if (this.alive[target] === 1) this.rollComponent(target, shooter, z);
+    if (this.alive[target] === 1) this.rollComponent(target, z, this.rng.nextU32(shooter));
   }
 
-  private rollComponent(target: number, shooter: number, z: Fx): void {
+  /** `u32` is the roll's one draw, taken by the CALLER from the stream that owns the shot: the shooter's for a gun or a
+   *  loitering munition (`this.rng.nextU32(shooter)`, drawn at the call, exactly where it was drawn inside before), the
+   *  device's own for a device (GH-7, `streamNextU32(this.dvRng, d)`), so no device ever indexes the unit streams. */
+  private rollComponent(target: number, z: Fx, u32: number): void {
     // Weights shift with overmatch: points move off crew_shaken and the rest of the table shares them
     // (GDD 5.4; GH-560 removed the catastrophic row: only HP destroys a hull). One draw, as ever.
     const shift = overmatchShift(z);
     const wCrew = COMP_CREW_SHAKEN - shift;
     const total = wCrew + COMP_MOBILITY + COMP_FIREPOWER + COMP_BOTH;
-    const draw = ((this.rng.nextU32(shooter) >>> 16) * total) >>> 16;
+    const draw = ((u32 >>> 16) * total) >>> 16;
 
     let result: ComponentResult;
     if (draw < wCrew) result = 'crew_shaken';
@@ -12348,7 +12410,7 @@ export class Sim {
         if (penetrated) {
           // GH-560 (S-1): a loitering munition's penetration costs what a gun penetration costs.
           this.applyDamage(target, penetrationHpCost(tType.hp, w.damage, overmatchShift(z)), i, 'direct', w.id);
-          if (this.alive[target] === 1) this.rollComponent(target, i, z);
+          if (this.alive[target] === 1) this.rollComponent(target, z, this.rng.nextU32(i));
         } else {
           // GH-560 (S-1): a bounce that could have come through restarts the regen delay (gun-path test).
           if (w.splash > 0 || w.penetration >= tType.armorSide) this.lastDamagedTick[target] = this.tickCount;
@@ -12367,6 +12429,138 @@ export class Sim {
       }
       this.destroy(i, target, 'spent', w.id);
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // GH-7 S1: mission-declared explosive devices (`devices.ts`; design: the EOD and IED spec, GH-2791). A device is a row
+  // of its own table, never a unit. Everything below is reached only once `addDevice` has run (`devLive`).
+  // ---------------------------------------------------------------------------------------------
+
+  /** Register a device type (config, like a unit type) and return its index. Registering sets no flag, so a world that
+   *  registers the catalogue and places nothing hashes and steps exactly as before. */
+  addDeviceType(json: DeviceTypeJson): number {
+    for (const t of this.deviceTypes) if (t.id === json.id) throw new Error(`addDeviceType: ${json.id} is already registered`);
+    this.deviceTypes.push(deviceTypeFromJson(json));
+    return this.deviceTypes.length - 1;
+  }
+
+  /** The index of registered device type `id`, or -1. */
+  deviceTypeIndex(id: string): number {
+    for (let k = 0; k < this.deviceTypes.length; k++) if (this.deviceTypes[k].id === id) return k;
+    return -1;
+  }
+
+  /** Devices placed so far, spent ones included (a spent device keeps its slot). */
+  get deviceCount(): number {
+    return this.dvCount;
+  }
+
+  /** True while device `d` is armed. */
+  deviceAlive(d: number): boolean {
+    return d >= 0 && d < this.dvCount && this.dvAlive[d] === 1;
+  }
+
+  /** Device `d`'s placement, for the runtime and the renderer: tile centre (Q16.16), type id and owning side. */
+  deviceInfo(d: number): { x: Fx; y: Fx; typeId: string; owner: number } {
+    if (d < 0 || d >= this.dvCount) throw new Error(`deviceInfo: no device ${d}`);
+    return { x: this.dvX[d], y: this.dvY[d], typeId: this.deviceTypes[this.dvType[d]].id, owner: this.dvOwner[d] };
+  }
+
+  /**
+   * Place an armed device of registered type `typeId` at the centre of tile (`tx`, `ty`), owned by `owner` (0 or 1).
+   * Load-time only, like a tunnel route: it refuses once the first tick has run, so nothing outside the sim can plant one
+   * mid-match (invariant 4). Refuses a blocked or off-map tile, an unknown type and a full table. Sets `devLive`.
+   * Returns the device's index.
+   */
+  addDevice(typeId: string, tx: number, ty: number, owner: number): number {
+    if (this.tickCount !== 0) throw new Error('addDevice: devices are placed before the first tick');
+    const type = this.deviceTypeIndex(typeId);
+    if (type < 0) throw new Error(`addDevice: unknown device type ${typeId}`);
+    if (owner !== 0 && owner !== 1) throw new Error('addDevice: owner must be side 0 or 1');
+    if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) {
+      throw new Error(`addDevice: tile (${tx}, ${ty}) is off the map`);
+    }
+    if (this.blocked[ty * this.width + tx] !== 0) throw new Error(`addDevice: tile (${tx}, ${ty}) is blocked`);
+    if (this.dvCount >= MAX_DEVICES) throw new Error(`addDevice: at most ${MAX_DEVICES} devices`);
+    const d = this.dvCount++;
+    this.dvAlive[d] = 1;
+    this.dvX[d] = fx.add(fx.fromInt(tx), HALF);
+    this.dvY[d] = fx.add(fx.fromInt(ty), HALF);
+    this.dvType[d] = type;
+    this.dvOwner[d] = owner;
+    this.devLive = true;
+    return d;
+  }
+
+  /** GH-7 S1: once a tick, directly after `stepMovement`, so a device answers where units stand this tick. Devices in
+   *  index order; for each, the lowest-id eligible unit inside its trigger radius sets it off. */
+  private stepDevices(): void {
+    const n = this.count;
+    for (let d = 0; d < this.dvCount; d++) {
+      if (this.dvAlive[d] === 0) continue;
+      const triggerSq = this.deviceTypes[this.dvType[d]].triggerSq;
+      const x = this.dvX[d];
+      const y = this.dvY[d];
+      const owner = this.dvOwner[d];
+      for (let i = 0; i < n; i++) {
+        if (this.alive[i] === 0) continue;
+        const s = this.side[i];
+        // The owner's own never set it off, nor do civilians (side 2; the lead's D5).
+        if (s === owner || s > 1) continue;
+        // Below ground, inside a building or aboard a carrier: not on the ground (the carrier itself is checked as a unit).
+        if (this.tunnelIn[i] >= 0 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0) continue;
+        if (this.isAirborne(i)) continue;
+        // A wounded man lying on the spot (GH-707) does not set anything off.
+        if (this.woundState[i] !== WOUND_NONE) continue;
+        if (distSqFx(fx.sub(this.posX[i], x), fx.sub(this.posY[i], y)) > triggerSq) continue;
+        this.detonateDevice(d, i);
+        break;
+      }
+    }
+  }
+
+  /** Device `d` goes off under unit `trigger`: the direct effect, the splash, the event. Credits nobody (`by` -1). Every
+   *  draw is on the device's own stream (`dvRng`); a soft trigger draws nothing. */
+  private detonateDevice(d: number, trigger: number): void {
+    const t = this.deviceTypes[this.dvType[d]];
+    const x = this.dvX[d];
+    const y = this.dvY[d];
+    this.dvAlive[d] = 0;
+    const tType = this.unitTypes[this.typeIdx[trigger]];
+    if (tType.isSoft) {
+      this.pendingEvents.push({ kind: 'deviceDetonated', tick: this.tickCount, device: d, typeId: t.id, x, y, trigger });
+      this.applyDamage(trigger, t.damage, -1, 'splash', '');
+    } else {
+      // The lead's D6: the lowest of the three arcs, the stand-in for a belly the game has no arc for.
+      let armor = tType.armorFront;
+      if (tType.armorSide < armor) armor = tType.armorSide;
+      if (tType.armorRear < armor) armor = tType.armorRear;
+      const z = penZ(t.penetration, armor);
+      const pPen = fx.normCdf(z);
+      const roll = streamNextU32(this.dvRng, d) >>> 16;
+      const penetrated = roll < pPen;
+      this.pendingEvents.push({
+        kind: 'deviceDetonated',
+        tick: this.tickCount,
+        device: d,
+        typeId: t.id,
+        x,
+        y,
+        trigger,
+        hull: { effectiveArmor: armor, penetration: t.penetration, pPen, roll, penetrated },
+      });
+      if (penetrated) {
+        this.applyDamage(trigger, penetrationHpCost(tType.hp, t.damage, overmatchShift(z)), -1, 'direct', '');
+        if (this.alive[trigger] === 1) this.rollComponent(trigger, z, streamNextU32(this.dvRng, d));
+      } else {
+        // As the kamikaze's bounce: a blast that could have come through restarts the regen delay, and shakes the crew.
+        this.lastDamagedTick[trigger] = this.tickCount;
+        this.applySuppression(trigger, fx.mul(t.suppression, BOUNCE_SUPP_MULT), true, -1, x, y);
+      }
+    }
+    // No side filter: the owner's own soft units in the radius are hurt too, and every hull in it is shaken.
+    this.splashDirect(x, y, t.splash, t.damage, t.suppression, -1, trigger, '');
+    if (this.fmLive) this.fmPend(trigger, x, y);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -15026,6 +15220,18 @@ export class Sim {
       h = hashArray(h, this.kitStructType);
       h = hashWord(h, this.kitBans.length);
       for (let i = 0; i < this.kitBans.length; i++) h = hashWord(h, this.kitBans[i]);
+    }
+    // GH-7 S1: the device block, deferred like the set-up block. `devLive` is latched by `addDevice`, so a world that
+    // places no device hashes as before (registering a type sets nothing).
+    if (this.devLive) {
+      h = hashWord(h, DEVICE_HASH_MARK);
+      h = hashWord(h, this.dvCount);
+      h = hashArray(h, this.dvAlive);
+      h = hashArray(h, this.dvX);
+      h = hashArray(h, this.dvY);
+      h = hashArray(h, this.dvType);
+      h = hashArray(h, this.dvOwner);
+      h = hashArray(h, this.dvRng);
     }
     return h >>> 0;
   }

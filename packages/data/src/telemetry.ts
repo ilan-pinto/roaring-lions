@@ -175,7 +175,9 @@ export function gpuFamily(gpu: string | null | undefined): string {
   if (gpu === null || gpu === undefined || gpu.trim() === '') return 'Unknown';
   const g = gpu;
   if (/swiftshader|llvmpipe|software|softpipe|microsoft basic render/i.test(g)) return 'Software (no GPU)';
-  const apple = /Apple (M\d+|A\d+)/i.exec(g);
+  // GH-2599: one or two digits, and no third after them. Every Apple chip so far (M1 to M4, A12 to A18) is one or two; a longer run
+  // is no chip name, and taken whole it was raw browser text that could run past GPU_PATTERN's 40 and lose the event.
+  const apple = /Apple ([MA]\d{1,2})(?!\d)/i.exec(g);
   if (apple?.[1]) return `Apple ${apple[1].toUpperCase()}`;
   if (/Apple/i.test(g)) return 'Apple (other)';
   const nv = /(RTX|GTX)\s*(\d{2})\d{2}/i.exec(g);

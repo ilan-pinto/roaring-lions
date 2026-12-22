@@ -1,14 +1,14 @@
 // How much memory does the game use, and does leaving a mission give it back?
 // (GH-469.)
 //
-//   pnpm perf:memory                                   # report: menu, board, 3 missions, leaves
-//   pnpm perf:memory -- --gate                         # and judge it against memory-budgets.ts
+//   pnpm build && pnpm perf:memory                     # report: menu, board, 3 missions, leaves, on the production bundle
+//   pnpm build && pnpm perf:memory -- --gate           # and judge it against memory-budgets.ts (what CI's `memory` job runs)
 //   pnpm perf:memory -- --missions=a,b --play-s=60 --out=/tmp/mem.json
 //   pnpm perf:memory -- --sandbox=rujm_sawda,wadi_tarfan --play-s=30   # a map no mission plays on (GH-913 L7)
 //   pnpm perf:memory -- --gpu=swiftshader              # CI's rasteriser, on a Mac
 //   pnpm perf:memory -- --viewport=1440x900 --dpr=2    # a retina laptop's drawing buffer
-//   pnpm perf:memory -- --serve=preview                # the production build (pnpm build first)
-//   pnpm perf:memory -- --keep-source-maps             # serve the dev server's inline maps as they are
+//   pnpm perf:memory -- --serve=dev                    # the Vite dev server instead (its own budgets, MEMORY_BUDGETS)
+//   pnpm perf:memory -- --serve=dev --keep-source-maps # ...serving the dev server's inline maps as they are
 //   pnpm perf:memory -- --desktop --gate               # GH-2070: the desktop build's per-tab budget, on the production bundle
 //
 // ONE browser, ONE page, ONE JS realm for the whole walk -- the menu, the
@@ -43,6 +43,15 @@
 // At each mission checkpoint it also reads `__lions.renderer.debugMemoryInventory()`
 // (scene and template bytes by owner) and the sim's flow-field pool.
 //
+// WHAT IT SERVES (GH-2905). By default the production bundle in packages/app/dist,
+// through `vite preview`: `pnpm build` first (CI's `memory` job builds it in the
+// job). The dev server serves every module unbundled, and V8 keeps each module's
+// source text alive, comments included, so on it the JS readings counted prose a
+// player never downloads (sim.ts alone is ~349 KB of comments): a comment added to
+// sim code tripped the board budget on 21 Dec. `--serve=dev` still walks the dev
+// server, judged by its own budgets (`MEMORY_BUDGETS`); the production walk is judged
+// by `PREVIEW_MEMORY_BUDGETS`, and neither ever judges the other's walk.
+//
 // On the dev server, every script is fetched through a Playwright route that
 // cuts the trailing `//# sourceMappingURL=data:...` off it (`strip-inline-maps.ts`)
 // before the page sees it. Vite 8 inlines a base64 map into every module it
@@ -58,7 +67,7 @@
 // a readback that came back empty), 3 `--gate` with no budget for this capture
 // environment -- the same "compared nothing" code the visual gate uses.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
@@ -68,96 +77,18 @@ import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
-import { DESKTOP_TAB_BUDGETS, envKeyFor, judge, judgeTab, MEMORY_BUDGETS, type Reading } from './memory-budgets';
+import { envKeyFor, type Reading } from './memory-budgets';
+import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
 const TAG = 'perf:memory';
 
-/** The three heaviest missions by what they make the renderer hold, measured
- *  2026-10-08 (see docs/PERFORMANCE.md, "Memory"): every map is 48x48, so the
- *  separator is the mesh payload a mission's roster, structures and decor
- *  plan (`meshPlanFor`) -- 26.0 / 24.5 / 24.4 MiB of GLB on disk, the top
- *  three of 27 -- and among those, the most units and unit types. */
-export const DEFAULT_MISSIONS = ['qarn_hadid_3_clearance', 'umm_zeitoun_4_clearance', 'khan_rafid_3_clearance'];
-
 export const EXIT_OK = 0;
 export const EXIT_OVER_BUDGET = 1;
 export const EXIT_INSTRUMENT = 2;
 export const EXIT_NO_BUDGET = 3;
-
-class InstrumentError extends Error {}
-
-interface Args {
-  missions: string[];
-  /** `--sandbox=<map>,...`: free-play maps walked like missions (`/free-play/<map>`, labelled
-   *  `mission sandbox:<map>` so the mission ceiling judges them). Given on its own it REPLACES the
-   *  default missions: a walk of one big map has no use for three others. */
-  sandboxes: string[];
-  playS: number;
-  /** Sim seconds per `__lions.step` call; see `playMission`. */
-  sliceS: number;
-  gate: boolean;
-  out: string | null;
-  /** `dev` (default; what CI runs) or `preview` -- the production build in
-   *  `dist/`, served by `vite preview`, which is what a player downloads.
-   *  Run `pnpm build` first. */
-  serve: 'dev' | 'preview';
-  /** Cut inline source maps off every served script (dev only; a preview
-   *  build has none). Default on; `--keep-source-maps` turns it off. */
-  stripMaps: boolean;
-  /** CSS viewport and device pixel ratio. Every full-screen target scales
-   *  with width x height x dpr^2, so a number without these is half a number. */
-  width: number;
-  height: number;
-  dpr: number;
-  /** `--heap-snapshots=<dir>`: also write a V8 heap snapshot at every menu checkpoint (`menu.heapsnapshot`,
-   *  `menu-after-<id>.heapsnapshot`), after the same forced GC, for a retainer diff (GH-1874). Off by default: a
-   *  snapshot stalls the page and the readings are taken first. */
-  heapSnapshots: string | null;
-  /** `--desktop` (GH-2070): judge the walk against the desktop build's PER-TAB LOGICAL memory budget (`DESKTOP_TAB_BUDGETS`: V8 heap plus
-   *  ArrayBuffers, the GL ledger, decoded bitmaps and their sum; plain Chromium under Playwright, not Electron's processes) instead of the dev-server ceilings. It is a walk of the PRODUCTION bundle, the code
-   *  the desktop ships, so it implies `--serve=preview` and refuses a dev server. */
-  desktop: boolean;
-}
-
-function parseArgs(argv: string[]): Args {
-  const get = (k: string): string | undefined => argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
-  const sandboxes = get('sandbox')?.split(',').filter(Boolean) ?? [];
-  const missions = get('missions')?.split(',').filter(Boolean) ?? (sandboxes.length > 0 ? [] : DEFAULT_MISSIONS);
-  const playS = Number(get('play-s') ?? 120);
-  if (!Number.isFinite(playS) || playS < 0) throw new InstrumentError(`--play-s must be a number of seconds, got ${get('play-s')}`);
-  const sliceS = Number(get('slice-s') ?? 30);
-  if (!(sliceS > 0)) throw new InstrumentError(`--slice-s must be a positive number of seconds, got ${get('slice-s')}`);
-  const [w, h] = (get('viewport') ?? '1400x900').split('x').map(Number);
-  const dpr = Number(get('dpr') ?? 1);
-  if (!(w > 0 && h > 0 && dpr > 0)) throw new InstrumentError(`--viewport=<w>x<h> and --dpr=<n> must be positive, got ${get('viewport')} / ${get('dpr')}`);
-  const desktop = argv.includes('--desktop');
-  // The desktop ships the production bundle, so its budget is judged on the production bundle: `--desktop` means preview.
-  const serve = get('serve') ?? (desktop ? 'preview' : 'dev');
-  if (serve !== 'dev' && serve !== 'preview') throw new InstrumentError(`--serve must be dev or preview, got ${serve}`);
-  if (desktop && serve !== 'preview') throw new InstrumentError('--desktop judges the production bundle the desktop ships: it needs --serve=preview (the default with --desktop), not the dev server');
-  // Against the repo root, not the cwd: the npm script runs under
-  // `pnpm --filter @lions/tools`, whose cwd is tools/ (the golden gate's
-  // `--out-dir` was bitten by exactly this).
-  const out = get('out');
-  return {
-    missions,
-    sandboxes,
-    playS,
-    sliceS,
-    gate: argv.includes('--gate'),
-    out: out ? path.resolve(REPO_ROOT, out) : null,
-    serve,
-    stripMaps: serve === 'dev' && !argv.includes('--keep-source-maps'),
-    width: w,
-    height: h,
-    dpr,
-    heapSnapshots: get('heap-snapshots') ? path.resolve(REPO_ROOT, get('heap-snapshots') as string) : null,
-    desktop,
-  };
-}
 
 /** A hang guard for every wait in the walk, sized for SwiftShader on CI
  *  (a mission boot measured 60-80 s there, a leave 50-70 s), not a budget:
@@ -371,7 +302,7 @@ async function leaveMission(page: Page): Promise<string> {
 async function main(): Promise<number> {
   let args: Args;
   try {
-    args = parseArgs(process.argv.slice(2));
+    args = parseArgs(process.argv.slice(2), REPO_ROOT);
   } catch (err) {
     console.error(`[${TAG}] ${err instanceof Error ? err.message : String(err)}`);
     return EXIT_INSTRUMENT;
@@ -473,7 +404,7 @@ async function main(): Promise<number> {
     if (!args.gate) return EXIT_OK;
     // GH-2070: `--desktop` swaps the judge for the per-tab budget; the exit codes and the "no budget for this environment"
     // refusal (3, never a pass) are the same for both.
-    const budget = args.desktop ? DESKTOP_TAB_BUDGETS[env] : MEMORY_BUDGETS[env];
+    const budget = gateFor(env, args);
     if (budget && !args.desktop && args.serve === 'dev' && !args.stripMaps) {
       console.warn(
         `[${TAG}] --gate with --keep-source-maps: the JS budgets were measured with the inline maps stripped, ` +
@@ -481,10 +412,13 @@ async function main(): Promise<number> {
       );
     }
     if (!budget) {
-      console.error(`[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}" -- nothing was judged (exit 3).`);
+      console.error(
+        `[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}"` +
+          `${args.desktop ? '' : ` on --serve=${args.serve}`} -- nothing was judged (exit 3).`
+      );
       return EXIT_NO_BUDGET;
     }
-    const verdicts = args.desktop ? judgeTab(readings, DESKTOP_TAB_BUDGETS[env]) : judge(readings, MEMORY_BUDGETS[env]);
+    const verdicts = budget.judge(readings);
     for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
     const failed = verdicts.filter((v) => !v.ok).length;
     console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
@@ -543,7 +477,11 @@ async function routeStripInlineMaps(context: BrowserContext, tally: StripTally, 
 const ROUTE_FETCH_ATTEMPTS = 5;
 
 async function startPreview(port: number): Promise<ChildProcess> {
-  if (!existsSync(path.join(REPO_ROOT, 'packages', 'app', 'dist', 'index.html'))) throw new InstrumentError('--serve=preview needs a build: run `pnpm build` first');
+  const index = path.join(REPO_ROOT, 'packages', 'app', 'dist', 'index.html');
+  if (!existsSync(index)) throw new InstrumentError('--serve=preview needs a build: run `pnpm build` first');
+  // The walk measures whatever dist/ holds: a build older than the tree is the tree it was built from, not this one.
+  const built = statSync(index).mtime;
+  console.log(`[${TAG}] serving the production build in packages/app/dist, built ${built.toISOString()} (${((Date.now() - built.getTime()) / 60_000).toFixed(0)} min ago)`);
   const child = spawn('pnpm', ['--filter', '@lions/app', 'exec', 'vite', 'preview', '--port', String(port), '--strictPort'], {
     cwd: REPO_ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],

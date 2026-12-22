@@ -56,7 +56,7 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
 
   it('loads both new endpoints with the same filter as the rest of the page', () => {
     expect(STATS_HTML).toContain("getOr('accounts',[])");
-    expect(STATS_HTML).toContain("getOr('loadouts',[])");
+    expect(STATS_HTML).toContain("getOr('loadouts',{missions:[],capped:false})");
   });
 
   it('drift guard: the verb columns are generated from TELEMETRY_ORDER_VERBS, not a hand-copied list', () => {
@@ -77,7 +77,7 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
 
   it('load() guards the accounts and loadouts fetches with getOr, not a bare get(), so a missing migration or bad row cannot blank the existing tables', () => {
     expect(STATS_HTML).toMatch(/getOr\('accounts',\[\]\)/);
-    expect(STATS_HTML).toMatch(/getOr\('loadouts',\[\]\)/);
+    expect(STATS_HTML).toMatch(/getOr\('loadouts',\{missions:\[\],capped:false\}\)/);
   });
 
   it('getOr resolves to the given fallback when the underlying fetch fails, and to the real value when it succeeds', async () => {

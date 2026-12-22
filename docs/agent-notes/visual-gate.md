@@ -10,14 +10,23 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `pnpm golden-baseline` (`tools/src/ci/three-baseline-gate.ts`). Playwright
   captures three.js at a fixed scenario/tick/camera and diffs it against a PNG
   in `tools/golden-baselines/<envKey>/`. It runs in **ci.yml's `visual` job on
-  every PR and every push to main** — **39.2–40.0 s** wall clock for what were
+  every PR that can change a frame, and on every push to dev and main** —
+  **39.2–40.0 s** wall clock for what were
   then **five** scenarios including booting its own dev server and running the ten
   reference-free toggle checks (34.1–35.4 s without them; 3 runs each, same
   machine, 2026-09-03 — the 32.0–32.9 s this line used to carry predates them;
   NOT re-timed since the sixth scenario, `aftermath`, and twelve more checks landed)
   — plus a nightly that files a GitHub issue on failure. **Six scenarios since
   WP-A2 plan 1 (2026-09-25)**: `quiet`, `open-ground`, `vehicle`, `relief` and
-  `aftermath` vote; `combat` is report-only. Read
+  `aftermath` vote; `combat` is report-only. **Which PRs skip it** (GH-2546
+  round 3): one that touches only docs, agent config, other workflows, non-frame
+  `tools/`, the Worker or the release-notes drafts skips the three `visual`
+  slices, and the required `visual` check reports green for the skip; the paths
+  are the `changes` job's `visual` filter, pinned by
+  `tools/src/ci/visual-paths.test.ts`. **The report-only jobs `visual-backends`,
+  `visual-parity` and `visual-shots` run on neither a PR nor a dev push**
+  (GH-2168, GH-2546 cut 2): only on a push to main and on a dispatch, the
+  nightly's run on dev included, so a green dev push says nothing about them. Read
   `tools/src/golden-diff/baseline.ts` before touching a threshold; the things
   below are counter-intuitive and every one was measured.
   **`meanAbsChannelDelta` is the PRIMARY metric and pixelmatch's pixel count is
@@ -299,6 +308,18 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   capture landed in `tools/visual-baseline-output` and every upload logged "No
   files were found with the provided path". `--out-dir` resolves against the
   repo root now.
+  **`halam-backdrop` (GH-2656, part of GH-161) is report-only from birth**:
+  `wadi_halam_4` at `civ_refuge` (3,24), zoom 1, tick 100, the valley backdrop
+  beyond the west rim (the one Wadi Halam map with a `backdrop` block; its west
+  wall carries 22 of the 46 pieces). It is captured and self-checked, never
+  baselined. Its one layer check hides `backdrop` with an infinite PROVISIONAL
+  floor (`baseline.test.ts`'s `PENDING`), so the log prints its reading and
+  "REPORT-ONLY (would FAIL; votes on nothing)" on every run: that is not a red
+  run. Three CI readings go into `MEASURED` in a follow-up bless PR.
+  No local reading exists: the house rules bar a local golden-baseline run.
+  `baseline.test.ts` projects the map's west-wall pieces and rim into the frame,
+  and asks the app's own `rendererOptionsFor` and `meshManifestFor` that the
+  toggle has something to switch on that map.
   **A report-only scenario cannot abort the run, and that took a CI run to
   learn.** On the first Linux bless `combat` failed to CAPTURE — three
   `waitForFunction` timeouts — and threw, discarding four gated baselines
@@ -353,6 +374,17 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 - **`fogged`** (`FOGGED_SCENARIO`) is `vehicle`'s map and tick at zoom 0.5 panned east of the force, so the frame holds the shroud, the haze and the off-map fade. Its checks are `environment`, `fog` (350407 px / 29.3152: the frame really is shrouded), `haze` (285 / 0.9784) and `units` (9036 / 0.6724). Its ceilings (40 px / 0.004) are `vehicle`'s, carried over until a baseline exists. Its falsifier, `tools/src/perf/env-doublecount.ts`, doubles every `envMapIntensity`: 87 px / 0.3183, past both ceilings. **No baseline yet**: exit 1 in an existing manifest until the post-merge bless (the `aftermath` and `kitted` precedent). Do not bless it from the branch.
 - The ground is the class that must NOT change: with units, buildings, decor and props hidden, toggling the environment moves 0 px, and giving the ground an `envMap` moves it millions (`look-l1-captures.ts --only=probe`).
 
+## Report-only layer checks (GH-2170)
+
+- A `LayerCheckSpec` with `reportOnly: '<why, and what ends it>'` is asked and printed on every run, with what it WOULD read
+  against its provisional floors (`-> REPORT-ONLY (would PASS; votes on nothing)`), and votes on nothing: `evaluateLayerCheck`
+  marks the verdict `gated: false`, and the gate pushes only `votingFailures`. Use it for a floor that must come from three CI
+  readings on a scenario that is already gated, where `PENDING`'s infinite floors would turn every `visual` run red.
+- Today: `kitted`'s POSITIVE bloom check (glint on), provisional 42 px / 0.0089 from RL Old Mac's 127 px / 0.0267 (PR 2163). Its
+  `zero` twin, asked with the glint held hidden, still gates. To end it: read the `layer "bloom": hiding it moved ...` line of
+  the `kitted` block in three CI `visual` logs, set the floor to a third of the smallest, rounded down, delete `reportOnly`
+  (and its entry in `baseline.test.ts`'s `REPORT_ONLY`), and watch it red with bloom strength 0 on that frame.
+
 ## The `rubble` scenario (GH-1197 P5)
 
 - **`rubble`** (`RUBBLE_SCENARIO`) is `qarn_hadid` under the sandbox flag `&rubble` (NOT `&decals`, so `aftermath` does not
@@ -384,7 +416,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 
 `tools/src/golden-diff/frame-clock.ts` is the one helper: `frameClockAdvanceStatements(targetTick)` advances to an absolute tick in chunks of 5 ticks followed by a 250 ms frame, and the last 10 ticks one by one with a 50 ms frame each; `frameClockSettleStatements(frames, ms)` runs frames with no tick for what finishes after a one-off event (a demolition). A `Scenario` opts in with `frameClock: true` (needs `targetTick`); a scenario that does not opt in keeps its exact `step(n)` line. **Only report-only scenarios opt in** (today `combat`): `step()` ends with a frame at `lastFrameMs`, latched from the real loop and different process to process, so the result is not a pixel-stable gated frame. Measured on `combat` (SwiftShader, 1400x900): two runs of the new advance agree to meanAbsChannelDelta 0.0008 (0 differing pixels), and the old advance differs from it by 18.6 (the blown white discs against a crater and an aircraft shadow). `combat`'s committed baseline PNG is stale until a CI bless; it is report-only and votes on nothing. **The WebGPU arm does not take the advance** (`captureScript`'s `arm` argument; legacy and webgl2 do): on SwiftShader's WebGPU a frame costs seconds, so the ~125 frames took 12.5 minutes a `combat` attempt and each attempt failed the settled-frame check (run 48114205224, three attempts, then the job's 1h10 limit). That arm keeps its plain `step(n)` line, as before the helper.
 
-Audit of the other captures that step through a fight: `perf/art-captures.ts` (`step(520)`) and `perf/wreck-damage-captures.ts` (`step(1300)`) run the real rAF loop, not a frozen one, and wreck-damage pumps 360 frames after; the artifact exists only in a capture that kills the loop and steps. The hero sheet (`perf/hero-sheet-frames.ts`) writes the same two rules inline (`frameClockAdvanceStatements` and `frameClockSettleStatements` produce the same statements; moving it onto the helper is a follow-up that must keep its output byte-identical).
+Audit of the other captures that step through a fight: `perf/art-captures.ts` (`step(520)`) and `perf/wreck-damage-captures.ts` (`step(1300)`) run the real rAF loop, not a frozen one, and wreck-damage pumps 360 frames after; the artifact exists only in a capture that kills the loop and steps. The hero sheet (`perf/hero-sheet-frames.ts`) takes both from the helper (GH-2258): frame 08's advance and frame 10's two demolition settles. The statement text is not the inline copy's (the helper reads the tick into a local and throws on a step that does not advance; its settle names `window.__lions.renderer`), so `perf/hero-sheet-frames.pre-2258.test.ts` pins the rest against literals from before the move: every frame script is byte-identical to its old script once the helper's statements are put back, and the old and new statements make the same `step` and `frame` calls on a recording page from every start tick the sheet reaches them at. No capture was re-run for the move.
 
 ## The unit value gate (GH-2048, A1 of the commercial-readiness plan): `pnpm value:census`
 
@@ -430,3 +462,31 @@ its own instrument (`tools/src/perf/value-census.ts`), wired into no workflow, a
 - **Not measured here**: the team mark (A3), the selection ring, the occlusion outline, the CVD variants (`tools/src/cvd.ts`),
   smoke or dust over a unit, the exposed-rock composite on arid and highland (the table prints it as `n/a`, not isolated on a
   flat fixture), and a road narrower than the fixture's filled patch.
+
+## The shell captures on CI (GH-1409, GH-2684): one resolution, published, counted against the router
+
+- **What CI publishes.** The `visual-shots` job in `ci.yml` runs `pnpm ui:shots` at **1400x900 only**, plus the per-locale pass at the same size, and
+  uploads three artifacts, each kept one day: `ui-shots` (the PNGs, uncompressed), `ui-shots-index.html` (the contact sheet, opened in the browser
+  straight from the run page) and `ui-shots-diag`. The tool's other two resolutions are **not CI steps**; take them locally on a Mac with `--res=`
+  when needed. SwiftShader captures compare only with other CI captures.
+- **When it runs.** The nightly dispatch, a push to main and a manual dispatch. **Not on pull requests or dev pushes** (GH-2168, then GH-2546
+  cut 2), because one walk costs 20 to 25 minutes of runner time; `tools/src/ci/report-only-off-prs.test.ts` pins that. Every step is
+  `continue-on-error` (`report-only-steps.test.ts`), so the overflow output and the capture count are reports, never gates.
+- **The gate, on every PR: `tools/src/ui-review/shot-screens.test.ts`.** It reads three files as text, with no browser: the route names in
+  `main.ts`'s `new Router` and in each route module it spreads in (`...versusRoutes(...)`, `shell/versus-routes.ts`; GH-2710),
+  every capture `shoot.ts` takes, and `tools/ci/ui-shot-screens.json`, which maps each route to its captures or
+  names it under `notShot` with a reason. It fails when the router gains a screen the list does not place, when the list names a route that
+  is gone, or when `shoot.ts` stops taking, or newly takes, a capture the list does not match. A new screen therefore lands with its
+  captures in `shoot.ts` and the list, or with a written reason under `notShot`.
+- **The count, on each run that captures.** `tools/ci/ui-shots-index.mjs --screens=tools/ci/ui-shot-screens.json` prints into the run summary
+  every screen with how many of its captures the English walk wrote and which are missing. It is a report: a walk that dies part-way (the
+  battlefield pages slow down as the walk goes, PR 1815) shows here as screens short of captures.
+- **Not covered.** The reader of `shoot.ts` sees a capture only as a literal `shot(<page>, dir, '<name>')` or a `['NN-name', [...]]` row
+  of a loop, outside comments; a name built any other way must be added to the reader, or the gate reports it as listed but not taken.
+  The route reader sees a single-quoted `name: '<id>'`; the gate also requires one name per `pattern:` key, so a route written any
+  other way fails rather than vanishing. It follows a spread CALL of a function `main.ts` imports by name from a relative module, and
+  only into a module that imports `RouteDef` and writes a `pattern:`; any such module under `packages/app/src` that no spread reaches
+  fails the gate (GH-2710: GH-2250 moved `versus-room` into `shell/versus-routes.ts`, and a reader of `main.ts` alone went red on dev). A capture listed under a screen proves the capture exists, not that it shows that screen:
+  the list's mapping is read by a person. Today's
+  `notShot` routes: `briefing` (a redirect onto `mission`), `profile` and `versus-public` (accounts are off in CI), `skirmish` and `replay` (not walked yet), and
+  the four DEV-only arena tool screens.

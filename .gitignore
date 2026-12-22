@@ -294,3 +294,14 @@ art/meshy/demo-squad-body-20261112-01a1d151/texture_*
 # and in ~/dev/roaring-lions-art-backup/meshy/, never committed; task.json and the thumbnails are tracked.
 art/meshy/yahalom-squad-body-20261115-01a1e05f/model.*
 art/meshy/yahalom-squad-body-20261115-01a1e06b/model.*
+# GH-2690 sarim_rifles body (17 Dec): preview 1 failed the pose gate (rifle upright across the belly, no butt at
+# the shoulder). Its clay GLB stays on disk, never committed; task.json and the thumbnail are tracked.
+art/meshy/sarim-rifles-body-20261217-01a28587/model.*
+art/meshy/sarim-rifles-body-20261220-01a2929b/model.*
+# GH-2799 militia_cell body (21 Dec): the 293k-triangle image-to-3d (12 MB glb + 8 MB bake) and its 10,000-triangle remesh (the importer's source); kept on disk and in ~/dev/roaring-lions-art-backup/meshy/, never committed; task.json and thumbnails are tracked.
+art/meshy/militia-cell-body-20261221-01a29763/model.*
+art/meshy/militia-cell-body-20261221-01a29763/texture_*
+art/meshy/militia-cell-body-remesh-20261221-01a297ad/model.*
+art/meshy/militia-cell-body-remesh-20261221-01a297ad/texture_*
+# GH-2799: the Route A pose reference image (a nano-banana input made from existing art); the provenance register has no row class for input images, so it stays on disk and in the art backup, never tracked. Its task.json is tracked.
+art/meshy/militia-cell-pose-in-20261221-01a29759/image_*

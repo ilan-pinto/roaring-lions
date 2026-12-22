@@ -83,6 +83,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { WRECK_FRACTIONS, WRECK_RECIPES, type HullKind, type WreckRecipe } from './wreck-recipes';
 import { inLostTyre, lostTyre } from './lost-tyre';
 import { isKitName } from './kit-contract';
+import { isMain } from '../../is-main.mjs';
 
 export const DEATH_ROOT = 'death_root';
 export const WRECK_PREFIX = 'WRECK_';
@@ -909,8 +910,7 @@ async function main(): Promise<number> {
 
 // Only when this file is the process entry point -- it is imported by its own
 // tests, which must not write to `art/meshes/`.
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then(
     (code) => process.exit(code),
     (err: unknown) => {

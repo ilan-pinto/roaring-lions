@@ -14,7 +14,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { chromium, type Browser, type Page } from 'playwright';
-import { BOOT_SETTLE_SCRIPT, FREEZE_FRAME_LOOP_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal, NODE_REPAINT_SCRIPT, bootFreezeRefusal, bootFreezeScriptFor } from './capture-protocol';
+import { BOOT_SETTLE_SCRIPT, FREEZE_FRAME_LOOP_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal, WRECKS_READY_SCRIPT, wrecksReadyRefusal, NODE_REPAINT_SCRIPT, bootFreezeRefusal, bootFreezeScriptFor } from './capture-protocol';
 import { chromiumArgsFor, type GpuArm, type PageBackend } from './backend';
 import { settledFrameRefusal } from './settled-frame';
 import { captureRefusalMessage, frameContentRefusal, frameContentStats, retriedValidationRefusal, validationErrorRefusal } from './frame-content';
@@ -316,6 +316,12 @@ async function captureAttempts(
       const insigniaRefusal = insigniaReadyRefusal(insignia.ready);
       if (insigniaRefusal !== null) throw new Error(insigniaRefusal);
       lap('insignia');
+      // GH-2190: a building type's wreck loads at its first hit, so a collapse in the settle would race it. Load and decode
+      // every wreck (bounded) BEFORE the settle, and refuse by name if one never lands. The loop is frozen, so tick 0 holds.
+      const wrecks = JSON.parse((await page.evaluate(WRECKS_READY_SCRIPT)) as string) as { ready: boolean | null };
+      const wrecksRefusal = wrecksReadyRefusal(wrecks.ready);
+      if (wrecksRefusal !== null) throw new Error(wrecksRefusal);
+      lap('wrecks');
       const settled = JSON.parse((await page.evaluate(BOOT_SETTLE_SCRIPT)) as string) as { tick: number };
       // ASSERTED, not hoped for: a `main.ts` change that let the loop run
       // anyway fails the capture by name instead of drifting as "noise".

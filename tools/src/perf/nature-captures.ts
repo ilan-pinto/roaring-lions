@@ -78,14 +78,14 @@ if (refusal !== null) {
   process.exit(2);
 }
 const { port: PORT } = await claimPortOrAttach(TAG, 'NATURE_CAPTURE_PORT', NATURE_DEFAULT_PORT);
-const OUT = resolve(arg('out', 'nature-sheets-out'));
+const ROOT = resolve(import.meta.dirname, '../../..');
+const OUT = resolve(ROOT, arg('out', '.superpowers/nature-sheets'));
 const PHASES = arg('phase', 'wash-sheets,signal,cost').split(',');
 /** The layer `signal` and `cost` toggle: N3's `wash` by default, N2's `disturb` on request. */
 const LAYER = arg('layer', 'wash') as 'wash' | 'disturb';
 const ONLY = arg('only', 'arid,green').split(',');
 /** Which clips of the `sheets` phase to shoot (`--scenes=pivot` re-shoots the pivot alone). */
 const SCENES = arg('scenes', PHASES.includes('wash-sheets') ? 'hover,landing' : 'drive,parked,pivot').split(',');
-const ROOT = resolve(import.meta.dirname, '../../..');
 mkdirSync(OUT, { recursive: true });
 const lines: string[] = [];
 const say = (s: string): void => {

@@ -1,0 +1,258 @@
+{
+  "about": "The gameplay trailer's fifteen shots as data (GH-1419; design docs/superpowers/specs/2026-12-20-gameplay-trailer-shots-design.md). Times in seconds of mission time; each window is the cut length plus a one-second handle at each end. Read by tools/src/trailer/trailer-capture.ts (pnpm trailer:frames, pnpm trailer:capture) and checked by tools/src/trailer/trailer-shots.test.ts. Every window, command and camera here is a first draft: the first trailer:frames run (gate G1) confirms it, and a shot whose named units are not in frame at its peak is refused with where they are. 'In frame' means a unit's centre projects into the viewport, whatever its side and whether or not fog hides it: the G1 eye judges fog. The pre-roll before from_s is stepped with no paint, so frame-clock effects (smoke, particles) start at from_s.",
+  "shots": [
+    {
+      "id": "s01_rocket_salvo",
+      "cut": 1,
+      "length_s": 4,
+      "sells": "The hook: indirect fire you can read in the sky",
+      "source": "mission",
+      "mission": "tel_marum_3_clearance",
+      "from_s": 59,
+      "peak_s": 61,
+      "to_s": 65,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan"], "to": "approach", "formation": "attack" },
+        { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "at_team"], "to": "approach" }
+      ],
+      "camera": [{ "at_s": 59, "x": 28, "y": 32, "zoom": 1.0 }],
+      "in_frame": ["mbt_lavi"]
+    },
+    {
+      "id": "s02_the_valley",
+      "cut": 2,
+      "length_s": 6,
+      "sells": "The land: a whole valley, not a board",
+      "source": "mission",
+      "mission": "wadi_halam_4_village",
+      "from_s": 5,
+      "peak_s": 8,
+      "to_s": 13,
+      "commands": [
+        { "at_s": 1, "kind": "move", "units": ["apc_eitan", "ifv_namer", "inf_squad", "at_team"], "to": [13, 21], "formation": "attack" }
+      ],
+      "camera": [
+        { "at_s": 5, "x": 12, "y": 22, "zoom": 0.6 },
+        { "at_s": 13, "x": 20, "y": 19, "zoom": 0.6 }
+      ],
+      "in_frame": ["apc_eitan", "ifv_namer"]
+    },
+    {
+      "id": "s03_the_column",
+      "cut": 3,
+      "length_s": 5,
+      "sells": "Weight and movement",
+      "source": "mission",
+      "mission": "tel_marum_3_clearance",
+      "from_s": 3,
+      "peak_s": 6,
+      "to_s": 10,
+      "commands": [
+        { "at_s": 1, "kind": "move", "units": ["mbt_lavi", "ifv_namer", "apc_eitan"], "to": "approach", "formation": "attack" }
+      ],
+      "camera": [
+        { "at_s": 3, "x": 25, "y": 40, "zoom": 1.2 },
+        { "at_s": 10, "x": 27, "y": 37, "zoom": 1.2 }
+      ],
+      "in_frame": ["mbt_lavi", "ifv_namer", "apc_eitan"]
+    },
+    {
+      "id": "s04_trophy",
+      "cut": 4,
+      "length_s": 4,
+      "sells": "The combat model: active protection, rolled per shot",
+      "source": "mission",
+      "mission": "bir_tarsha_2_foothold",
+      "from_s": 44,
+      "peak_s": 46,
+      "to_s": 50,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi"], "to": "gate_point" },
+        { "at_s": 3, "kind": "attackMove", "units": ["inf_squad"], "to": "gate_point" }
+      ],
+      "camera": [{ "at_s": 44, "x": 25, "y": 25, "zoom": 2.0 }],
+      "in_frame": ["mbt_lavi"]
+    },
+    {
+      "id": "s05_carrier_burns",
+      "cut": 5,
+      "length_s": 4,
+      "sells": "Damage you can read; the dusk light",
+      "source": "mission",
+      "mission": "deir_amun_2_foothold",
+      "from_s": 69,
+      "peak_s": 71,
+      "to_s": 75,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["apc_eitan", "ifv_namer"], "to": "ford_centre" },
+        { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "yahalom_squad"], "to": "ford_centre" }
+      ],
+      "camera": [{ "at_s": 69, "x": 26, "y": 36, "zoom": 1.8 }],
+      "in_frame": ["apc_eitan"]
+    },
+    {
+      "id": "s06_garrison",
+      "cut": 6,
+      "length_s": 6,
+      "sells": "Urban combat and garrisons",
+      "source": "mission",
+      "mission": "qasr_liwan_2_foothold",
+      "from_s": 59,
+      "peak_s": 62,
+      "to_s": 67,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["inf_squad", "at_team", "apc_eitan"], "to": [24, 29] },
+        { "at_s": 40, "kind": "garrison", "units": ["at_team"], "structure_at": [23, 25] },
+        { "at_s": 45, "kind": "attackMove", "units": ["inf_squad"], "to": [18, 30] }
+      ],
+      "camera": [
+        { "at_s": 59, "x": 23, "y": 28, "zoom": 1.3 },
+        { "at_s": 67, "x": 22, "y": 28, "zoom": 1.5 }
+      ],
+      "in_frame": ["inf_squad", "militia_cell"]
+    },
+    {
+      "id": "s07_the_d9",
+      "cut": 7,
+      "length_s": 4,
+      "sells": "Destruction that changes the ground",
+      "source": "mission",
+      "mission": "mina_sahil_3_clearance",
+      "from_s": 139,
+      "peak_s": 141,
+      "to_s": 145,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "inf_squad"], "to": "square_point" },
+        { "at_s": 2, "kind": "demolish", "units": ["dozer_d9"], "structure_at": [9, 33] }
+      ],
+      "camera": [{ "at_s": 139, "x": 10, "y": 33, "zoom": 1.2 }],
+      "in_frame": ["dozer_d9"]
+    },
+    {
+      "id": "s08_swarm_in_rain",
+      "cut": 8,
+      "length_s": 5,
+      "sells": "Weather and a modern threat",
+      "source": "mission",
+      "mission": "ein_qasab_2_foothold",
+      "from_s": 224,
+      "peak_s": 227,
+      "to_s": 231,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["apc_eitan", "ifv_namer", "inf_squad", "at_team"], "to": "farm" }
+      ],
+      "camera": [
+        { "at_s": 224, "x": 25, "y": 25, "zoom": 1.4 },
+        { "at_s": 231, "x": 23, "y": 23, "zoom": 1.4 }
+      ],
+      "in_frame": ["drone_swarm"]
+    },
+    {
+      "id": "s09_from_the_tunnel",
+      "cut": 9,
+      "length_s": 4,
+      "sells": "The underground war",
+      "source": "mission",
+      "mission": "deir_amun_3_subterranean",
+      "from_s": 89,
+      "peak_s": 91,
+      "to_s": 95,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan"], "to": "hamlet_north" },
+        { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "yahalom_squad"], "to": "hamlet_north" }
+      ],
+      "camera": [{ "at_s": 89, "x": 25, "y": 22, "zoom": 1.6 }],
+      "in_frame": ["militia_cell", "inf_squad"]
+    },
+    {
+      "id": "s10_mortar_walk",
+      "cut": 10,
+      "length_s": 4,
+      "sells": "Indirect fire from the receiving end",
+      "source": "mission",
+      "mission": "khan_rafid_2_foothold",
+      "from_s": 69,
+      "peak_s": 71,
+      "to_s": 75,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["inf_squad", "at_team", "apc_eitan"], "to": "ward_gate" }
+      ],
+      "camera": [{ "at_s": 69, "x": 24, "y": 27, "zoom": 1.2 }],
+      "in_frame": ["inf_squad"]
+    },
+    {
+      "id": "s11_night_street",
+      "cut": 11,
+      "length_s": 3,
+      "sells": "Night (conditional on Q6)",
+      "source": "mission",
+      "mission": "khan_rafid_4_clearance",
+      "from_s": 64,
+      "peak_s": 66,
+      "to_s": 69,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["inf_squad", "breach_team"], "to": "corner_point" }
+      ],
+      "camera": [{ "at_s": 64, "x": 26, "y": 28, "zoom": 1.4 }],
+      "in_frame": ["inf_squad"]
+    },
+    {
+      "id": "s12_the_garage",
+      "cut": 12,
+      "length_s": 4,
+      "sells": "Your brigade, kept between missions",
+      "source": "garage",
+      "unit": "mbt_lavi",
+      "yaw": [
+        { "at_s": 0, "deg": 200 },
+        { "at_s": 6, "deg": 260 }
+      ]
+    },
+    {
+      "id": "s13_the_strike",
+      "cut": 13,
+      "length_s": 4,
+      "sells": "Combined arms",
+      "source": "mission",
+      "mission": "qarn_hadid_2_foothold",
+      "from_s": 299,
+      "peak_s": 302,
+      "to_s": 305,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad"], "to": "south_plain" },
+        { "at_s": 240, "kind": "support", "support": "air_strike", "to": [14, 13], "until_s": 298 }
+      ],
+      "camera": [{ "at_s": 299, "x": 15, "y": 14, "zoom": 1.0 }],
+      "in_frame": ["sarim_rifles"]
+    },
+    {
+      "id": "s14_the_push",
+      "cut": 14,
+      "length_s": 14,
+      "sells": "The scale of a full battle",
+      "source": "mission",
+      "mission": "tel_marum_3_clearance",
+      "from_s": 149,
+      "peak_s": 157,
+      "to_s": 165,
+      "commands": [
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan"], "to": "approach", "formation": "attack" },
+        { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "at_team"], "to": "approach" },
+        { "at_s": 90, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad", "at_team"], "to": "pass" },
+        { "at_s": 95, "kind": "move", "units": ["heli_yanshuf"], "to": "overwatch_west" }
+      ],
+      "camera": [
+        { "at_s": 149, "x": 30, "y": 22, "zoom": 0.6 },
+        { "at_s": 165, "x": 32, "y": 14, "zoom": 1.2 }
+      ],
+      "in_frame": ["mbt_lavi"]
+    },
+    {
+      "id": "s15_title",
+      "cut": 15,
+      "length_s": 6,
+      "sells": "The name, and what to do next",
+      "source": "plate"
+    }
+  ]
+}

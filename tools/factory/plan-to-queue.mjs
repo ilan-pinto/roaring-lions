@@ -1,7 +1,8 @@
 // The bridge from the PM's plan page to the factory queue (design §0.1.1, "The plan page, the queue and the status").
 //
 // The PM writes a JSON file from the plan page; this script files or updates ONE slice issue per item, labelled
-// factory:ready-to-build. It never deletes or closes anything, and never moves an issue past ready-to-build.
+// factory:ready-to-build. An issue still before the queue (intake, triaged or ruled) moves to ready-to-build; one in
+// any later state keeps it. It never deletes or closes anything, and never moves an issue past ready-to-build.
 //
 //   node tools/factory/plan-to-queue.mjs --plan=<file>            # dry run: print what would happen
 //   node tools/factory/plan-to-queue.mjs --plan=<file> --apply    # create and update issues (needs GITHUB_TOKEN and GITHUB_REPOSITORY)
@@ -12,6 +13,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const SKILLS = ['explosion-physics', 'infantry-movement', 'levant-terrain', 'rts-art-direction', 'vehicle-movement'];
 export const LANES = ['A', 'B', 'C', 'D'];
@@ -114,6 +116,22 @@ function sectionsOf(item) {
   };
 }
 
+/** Risk classes whose slices are art, render or content work: each should name a domain skill (the lead, 17 Dec). */
+export const SKILLED_RISKS = ['R2', 'R3', 'R6'];
+
+/**
+ * A warning for each R2, R3 or R6 item that names no domain skill: on 17 Dec, 7 of 13 render slices named none. A warning,
+ * not a refusal (a render slice can be pure plumbing); the PR-body check (pr-body.mjs) then asks for the skills its paths
+ * call for. Pure.
+ * @param {{items?: readonly {key?: string, risk?: string, skills?: readonly string[]}[]}} doc
+ * @returns {string[]}
+ */
+export function skillWarnings(doc) {
+  return (doc?.items ?? [])
+    .filter((it) => SKILLED_RISKS.includes(it?.risk) && !(Array.isArray(it.skills) && it.skills.length > 0))
+    .map((it) => `${it.key}: an ${it.risk} slice names no domain skill; add the one(s) its paths call for (\`pnpm factory:verify --plan\` names them), or say in its plan why none applies`);
+}
+
 export function bodyOf(item) {
   const body = [
     '## Problem / Goal',
@@ -148,6 +166,9 @@ export function refreshBody(existing, item) {
   for (const name of Object.keys(want)) if (!seen.has(name)) body += `\n\n## ${name}\n\n${want[name]}`;
   return `${body}\n\n${markerOf(item.key)}`;
 }
+
+/** The factory states an issue holds before it is queued; planning it moves it to ready-to-build. */
+export const PRE_QUEUE = ['factory:intake', 'factory:triaged', 'factory:ruled'];
 
 const wantedLabels = (item) => [`lane:${item.lane}`, `prio:${item.prio}`, RISKS[item.risk], ...(item.locks ?? [])];
 
@@ -190,8 +211,14 @@ export function planSync(items, existingIssues) {
     const have = issue.labels;
     const kept = have.filter((l) => !MANAGED_PREFIXES.some((p) => l.startsWith(p)));
     const labels = [...kept, ...want];
-    // Only an issue with no factory:* label gets ready-to-build; any existing state label is left exactly as it is.
-    if (!have.some((l) => l.startsWith('factory:'))) labels.push('factory:ready-to-build');
+    // An issue with no factory:* label, or only states BEFORE the queue (intake, triaged, ruled), gets ready-to-build:
+    // putting it in the plan is the step after its ruling (the lead, 15 Dec: the queue is never empty). Any other
+    // state label (designing, awaiting-ruling, building and on) is left exactly as it is.
+    const states = have.filter((l) => l.startsWith('factory:'));
+    if (states.every((l) => PRE_QUEUE.includes(l))) {
+      for (const l of states) labels.splice(labels.indexOf(l), 1);
+      labels.push('factory:ready-to-build');
+    }
     const body = refreshBody(issue.body ?? '', item);
     assertPublicSafe(body, 'the body');
     const changes = {};
@@ -276,6 +303,7 @@ async function main(argv) {
     for (const p of problems) console.error(`plan-to-queue: ${p}`);
     process.exit(1);
   }
+  for (const w of skillWarnings(doc)) console.log(`plan-to-queue: warning: ${w}`);
   const existing = token && repo ? await allIssues(repo, token) : [];
   const plan = planSync(doc.items, existing);
   for (const c of plan.create) console.log(`create ${c.key}: ${c.title} [${c.labels.join(', ')}]`);
@@ -298,7 +326,7 @@ async function main(argv) {
   console.log(`plan-to-queue: created ${plan.create.length}, updated ${plan.update.length}, closed 0.`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`plan-to-queue: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

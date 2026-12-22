@@ -24,7 +24,6 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { SNAPSHOT_MAX_COMPRESSED_BYTES, SNAPSHOT_MAX_RAW_BYTES, matchCapMinutesOf, matchCapTicksOf, maxLogCmdChars, type CapConfig } from '@lions/net';
 import type { Command } from '@lions/sim';
@@ -36,6 +35,7 @@ import { startLocalRelay, type LocalRelay, type Traffic } from './local-relay';
 import { inProcess, passive, rush, type ArenaPlayer, type Policy, type RunningPlayer } from './players';
 import { encodeSim } from '../../../packages/sim/src/snapshot';
 import { fx } from '@lions/sim';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------- pure parts
 
@@ -339,6 +339,6 @@ async function main(): Promise<number> {
   return verdict.ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then((c) => { process.exit(c); }, (e: unknown) => { process.stderr.write(`${e instanceof Error ? e.stack : String(e)}\n`); process.exit(2); });
 }

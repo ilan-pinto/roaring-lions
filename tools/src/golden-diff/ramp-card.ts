@@ -15,6 +15,7 @@
 // half imports no pngjs. This file owns the PNG read and the driver, the only part that touches playwright.
 import { PNG } from 'pngjs';
 import { RAMP_LAYOUT, RAMP_TOLERANCE, cardRefusal, compareCards, rampPatches, type Rgb8 } from './ramp-card-layout';
+import { isMain } from '../../is-main.mjs';
 
 export * from './ramp-card-layout';
 
@@ -104,7 +105,7 @@ async function main(): Promise<number> {
   return code;
 }
 
-if (process.argv[1] !== undefined && /ramp-card\.ts$/.test(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then(
     (c) => process.exit(c),
     (e) => {
