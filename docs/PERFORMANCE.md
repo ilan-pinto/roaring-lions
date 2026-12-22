@@ -3459,6 +3459,14 @@ labellings each) nearest the centre of `wadi_tarfan` stretched to 80x80, 550 cal
 with 10 anchors (the most any shipped mission registers); 0.172 / 0.201 ms with 64 (`MAX_SEAL_ANCHORS`). It runs at a request,
 once per accepted run at `applyConstruct`, and again at each stake: well under 1% of a 50 ms tick.
 
+**Own units shut in (GH-2957, 22 Dec 2026).** A throwaway probe on the same machine at load 30 to 50, so read the differences,
+not the levels: `placementReason` of a 12-tile wall on an open 96x96 map (400 calls, two runs), before and after. Median 0.53 to
+0.59 ms -> 0.84 to 0.86 ms with 10 anchors, about 0 -> 0.27 to 0.31 ms with none; the same for a line that closes nothing and one
+that closes a dead end, and the same at 40 and 300 units (the cost is one flood a mask, not the unit scan). A tick that stakes or
+advances a tile: median 1.24 to 1.29 -> 1.36 to 1.58 ms with 10 anchors, 0.72 to 1.09 -> 1.15 to 1.43 ms with none, under 3% of a
+50 ms tick, about twice in a tile's build time. A refused drag asks prefix by prefix (`planRun`), so its hover pays up to 12 of
+these.
+
 ## The foot cost's repair (GH-73 B5, 21 Dec 2026)
 
 **Conditions.** Apple M3 Pro (12 cores), Node v26.13.1, one process, no browser or GPU, load average 3.0 to 3.3 (falling from

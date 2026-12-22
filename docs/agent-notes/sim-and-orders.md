@@ -1329,6 +1329,22 @@ slice. No shipped type is a run and no mission lists one (B3), so no shipped wor
   must not list a run type there without another rule. Anchors are STATE snapshot rows, so a restore needs no replay of them
   (the design said replay; rows are simpler and the witness covers them). A restore refuses a run off the map, a free row with a
   run shape, and a run charge that does not divide by its length. Versus rooms register none (B3 keeps run types out).
+- **Own units (GH-2957, 22 Dec 2026).** The anchors know no units, so until then a line could close a dead end on the player's own
+  vehicle for good: `shutsIn` refuses it, `seals_passage` again. The ground beside the line falls into pieces once the line (and
+  every pending site) is barred (`cutPieces`, one flood each); an own living unit on the surface in a piece that is SHUT IN refuses
+  it. Shut in: where two or more anchors stood on that ground, a piece with none; with fewer (`beit_sahwan_1_recon`, a sandbox, a
+  room), a piece smaller than half of it. Each unit is asked on the mask it moves on, so men are never shut in by a wheels-only
+  line; a unit standing ON the line is put out beside it and does not count; aircraft and men aboard never count. **No other
+  side's unit is read, so a refusal tells nobody of one.** The stake asks again of the ONE tile going up, so a line is laid up to
+  the tile that would close it, then ends `sealed`: the laid tiles stand, the rest is refunded, and the feed says "would seal the
+  passage". A 2x2 under `runLive` is asked at placement too, on wheels, but not again at its stake.
+- **Where a run's builder stands (GH-2957).** For a line that shuts ground off, `siteApproachTile` takes the nearest tile
+  touching the cursor tile, corners included, on the side that stays open (`runCut`); a builder cut off from every tile beside
+  the line works from its own ground. Before that it took the nearest edge tile as the crow flies: it could wall itself in, or
+  walk for ever to a tile past the gap it had just closed, and the line never ended. A line that shuts nothing off is as before.
+- **A wall over a vehicle's body does not hold it.** `stepMovement` reads only the tile under a unit's centre. The first theory of
+  GH-2957 was the opposite; about 20,000 cases did not show it, and a test pins it. Do not add a body check to placement: a D9 is
+  1.46 tiles wide and always overlaps the tile it is building.
 - **Hash.** `runLive` turns on with the first accepted run and gates a fold (`0x52554e73`, 'RUNs') of `siteDir`, `siteLen`,
   `siteCursor` and one digest word of the anchor table. No world that accepts no run folds a word: the golden hashes, and
   `FORWARD_LINE_PIN` with them, do not move (setting `runLive` in the forward-camp world moves that pin, watched).

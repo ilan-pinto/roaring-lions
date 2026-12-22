@@ -216,6 +216,31 @@ describe('a run is settled when the sim ends it', () => {
     expect(w.sim.structureAt(12, 4)).toBe(-1);
   });
 
+  it('stopped part-way (GH-2957): an own squad walks into the ground the last tile would close; 2 tiles stand, the third comes back', () => {
+    // Column 12 is a wall with a gap at rows 4-6; both anchors are west, so the east half is the ground the line shuts off.
+    const w = build(
+      {
+        starting_force: [{ unit: 'rr_engineer', count: 1, at: [11, 5] }, { unit: 'rr_dummy', count: 1, at: [3, 9] }],
+        map: { file: 'none', player_start: [2, 2] },
+        resources: { logistics_start: 1000, intel_start: 0, supply_entry: 'west' },
+      },
+      [11, 5],
+      { markers: { west: [2, 9] } }
+    );
+    for (let y = 0; y < 12; y++) if (y < 4 || y > 6) w.sim.setBlocked(12, y, true);
+    expect(w.runtime.requestConstruct('rr_wire', 12, 4, undefined, 0, 1, 3)).toBe(true);
+    until(w, 'constructTileComplete');
+    const p = w.sim as unknown as { posX: Int32Array; side: ArrayLike<number>; count: number };
+    let men = -1;
+    for (let i = 0; i < p.count; i++) if (p.side[i] === 0 && p.posX[i] >> 16 === 3) men = i;
+    p.posX[men] = 17.5 * 65536; // it has gone through the gap
+    const ev = until(w, 'runEnded');
+    expect(ev.sim.find((e) => e.kind === 'runEnded')).toMatchObject({ reason: 'sealed', cursor: 2, unstaked: 1 });
+    expect(worksOf(ev.mission)).toEqual([expect.objectContaining({ phase: 'refused', reason: 'seals_passage', refund: 10 })]);
+    expect(w.runtime.logisticsOf(0)).toBe(980);
+    expect(left(w)).toBe(6);
+  });
+
   it('wrecked mid-run: the cursor tile is destroyed, the unstaked tiles come back silently, the done tile is spent', () => {
     const w = build();
     w.runtime.requestConstruct('rr_wire', 8, 5, undefined, 0, 0, 3);
