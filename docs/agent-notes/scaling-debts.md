@@ -292,7 +292,10 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
     - The same order already costs half the budget at 48x48, so this is today's debt made about 1.4x larger, not a
       new one.
     - **The condition:** before 300-unit 64x64 missions ship, one order's field builds want spreading over ticks,
-      or sharing between the slots of one order. That needs its own slice.
+      or sharing between the slots of one order. **Met by GH-2779 (spread):** a group order's slot fields are built
+      under `FIELD_BUILD_BUDGET_CELLS` a tick, half to each side, and the rest are queued. See "The field-build
+      budget" in `sim-and-orders.md` (the spike's 64x64 group order: 12.53 ms, against 28.06 ms with the spreading off). Many single orders in one
+      tick (the spike's `scatter` scene) are not spread.
     - **The renderer is not the obstacle.** The empty scene draws 26 more calls (131 -> 157): 12 because the ground
       and scatter chunk above 48x48, and 14 for the props the mirror added. A unit costs no more than it did. One
       frame at 300 units read 1,048 and 1,058 calls. A 64x64 map in the CI census would need its own empty-scene

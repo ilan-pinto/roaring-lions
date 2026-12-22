@@ -603,8 +603,12 @@ describe('snapshot: fuzz', () => {
       p += 4 + view0.getUint32(p, true) * (kind.t === 'typed' ? sizeOf[kind.ctor] : 0);
     }
     expect(columnWords.length).toBeGreaterThan(100);
-    expect(view0.getUint32(columnWords[columnWords.length - 1], true)).toBe(
-      // the walk lands exactly on the last state column: `airOnlySince` since GH-1896 appended it (two long, one clock a side, where
+    // GH-2779 appended seven state columns (fpNext, then fpFirst, fpLast and fpCount, 3 long, then fpTile, fpDomain and fpAnchor, 128
+    // here): the walk must land on the last of them, and eight columns back it must still pass through `airOnlySince`'s length word, 2,
+    // which no column near it shares, so a walk that drifts by one column anywhere in the tail fails one of the two.
+    expect(view0.getUint32(columnWords[columnWords.length - 1], true)).toBe((props(a.sim).fpAnchor as Int32Array).length);
+    expect(view0.getUint32(columnWords[columnWords.length - 8], true)).toBe(
+      // the walk lands exactly on `airOnlySince`, the last state column before GH-2779's four, since GH-1896 appended it (two long, one clock a side, where
       // the column before it, `barrierWheel` (GH-66 S1), is width x height long, 2304 in this 48 x 48 world: a walk that stops one column short
       // reads 2304 and fails here)
       // (was `civFire` since GH-1438 E6, read as 128 against `stGateHold`'s 256;
@@ -901,17 +905,21 @@ describe('snapshot: the flow-field pool is rebuilt from its keys', () => {
   });
 
   it('several group orders in one tick grow the pool past capacity + MAX_FLOW_FIELDS, and it still round trips', () => {
+    // GH-2779: on a 20 x 20 map, where a side's half of the field-build budget (131,072 cells) is 327 fields a tick, so the eight orders'
+    // slot fields are all built in this one tick as before (asserted below). On the 48 x 48 map this test used to run on, the half is 56
+    // fields and the orders spread over ticks, so the watermark never passes the bound there (field-budget.test.ts holds that side).
     const build = (): { sim: Sim; ids: number[] } => {
-      const sim = new Sim({ seed: 7, width: 48, height: 48, capacity: 128 });
+      const sim = new Sim({ seed: 7, width: 20, height: 20, capacity: 128 });
       const type = sim.addUnitType(RIFLES);
       const ids: number[] = [];
       for (let i = 0; i < 60; i++) ids.push(sim.spawn(type, 0, fx.fromInt(2 + (i % 10)), fx.fromInt(2 + Math.floor(i / 10))));
       return { sim, ids };
     };
     const a = build();
-    // Five orders to the same 60 units inside one frame: each abandons the fields the last issued, and none of them is reusable this tick.
-    for (const [x, y] of [[30, 30], [40, 10], [10, 40], [35, 35], [20, 44]]) a.sim.queueCommand({ kind: 'move', ids: a.ids, x: fx.fromInt(x), y: fx.fromInt(y) });
+    // Eight orders to the same 60 units inside one frame: each abandons the fields the last issued, and none of them is reusable this tick.
+    for (const [x, y] of [[15, 15], [17, 4], [4, 17], [18, 18], [9, 18], [18, 10], [12, 7], [6, 12]]) a.sim.queueCommand({ kind: 'move', ids: a.ids, x: fx.fromInt(x), y: fx.fromInt(y) });
     a.sim.tick();
+    expect(a.sim.deferredSlotFields, 'every slot field was affordable this tick').toBe(0);
     expect(a.sim.flowFieldCount, 'the watermark is past the old capacity + MAX_FLOW_FIELDS bound').toBeGreaterThan(a.sim.capacity + MAX_FLOW_FIELDS);
     const S = encodeSim(a.sim);
     const fresh = build().sim;

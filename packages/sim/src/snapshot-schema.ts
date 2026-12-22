@@ -426,6 +426,19 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
   { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
+  // GH-2779 (the field-build budget), APPENDED. The tick's spent cells, all callers' and per side, are zeroed at the top of every tick
+  // before anything reads them: scratch. The deferred slot-field lists (per side key: first, last, count; per unit: next, tile, domain,
+  // anchor) carry a group order's unbuilt slot fields across ticks: state, encoded even when empty, so the format pin moves by exactly
+  // these rows. A snapshot cut mid-queue resumes the drain where it stopped (the field-budget witness world).
+  { name: 'fbCells', cls: 'scratch', kind: SCALAR },
+  { name: 'fbSide', cls: 'scratch', kind: typed('Int32Array', { fixed: 3 }) },
+  { name: 'fpNext', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'fpFirst', cls: 'state', kind: typed('Int32Array', { fixed: 3 }) },
+  { name: 'fpLast', cls: 'state', kind: typed('Int32Array', { fixed: 3 }) },
+  { name: 'fpCount', cls: 'state', kind: typed('Int32Array', { fixed: 3 }) },
+  { name: 'fpTile', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'fpDomain', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'fpAnchor', cls: 'state', kind: typed('Int32Array', 'capacity') },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

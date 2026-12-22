@@ -54,6 +54,7 @@ import { FWD_TICKS, forwardDrive, forwardWorld } from './runtime-forward-world.t
 import { GATE_WORLD_TICKS, gateWorld, runGateWorld } from './gate-world.test-helper';
 import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fire-world.test-helper';
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
+import { FIELD_BUDGET_BACK_TICK, FIELD_BUDGET_ORDER_TICK, FIELD_BUDGET_WORLD_TICKS, fieldBudgetWorld } from './field-budget-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 
@@ -1970,6 +1971,45 @@ describe('determinism of an aircraft-only world (2,400-tick replay, GH-1896)', (
 
   it('the pinned hash', () => {
     expect(airOnlyWorldRun().hash).toBe(AIR_ONLY_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// FIELD_BUDGET_WORLD_PIN (GH-2779): a NEW pin, not a moved one. No other replay in this file asks one tick for more slot fields than a side's
+// half of FIELD_BUILD_BUDGET_CELLS (none comes near: every scripted mission, balance and playtest world peaks at 21% of the whole budget), so the
+// deferred slot-field lists stay empty in all of them and their block of hash() is skipped; this is the replay that fills them. The world
+// is `field-budget-world.test-helper.ts`'s, 500 ticks on a 64 x 64 map: at tick 10 side 0 sends 150 men and 10 trucks east and side 1 sends
+// 40 men west, side 1's order applied second (each side builds its 32, side 0 also its trucks' anchor; 127 and 8 queued); a newer order
+// (re-queued) and a halt (stale entries) for 40 of side 0's at tick 11; everyone sent back at tick 300 (both lists fill again). The run
+// asserts the lists' depth at the ticks that matter, so a change that quietly stops deferring fails here and not only on the number. The
+// mid-queue snapshot restore is `field-budget.test.ts`'s fork witness.
+
+function fieldBudgetWorldRun(): { hash: number; queued: number[] } {
+  const w = fieldBudgetWorld();
+  const queued: number[] = [];
+  for (let t = 0; t < FIELD_BUDGET_WORLD_TICKS; t++) {
+    w.drive(t);
+    w.sim.tick();
+    if (t === FIELD_BUDGET_ORDER_TICK || t === FIELD_BUDGET_BACK_TICK) queued.push(w.sim.deferredSlotFields, w.sim.hash());
+  }
+  return { hash: w.sim.hash(), queued };
+}
+
+// FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, its split, the lists, the drain or
+// their fold changes; say why in the commit that moves it. With the budget at 1e12 (spreading off) the queue never fills and the pin reads otherwise.
+const FIELD_BUDGET_WORLD_PIN = 2027923252;
+
+describe('determinism of a world that fills the field-build budget (500-tick replay, GH-2779)', () => {
+  it('two runs from the seed agree, and both rounds of big orders queue 135 slot fields (side 0 127, side 1 8)', () => {
+    const a = fieldBudgetWorldRun();
+    const b = fieldBudgetWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(b.queued).toEqual(a.queued);
+    expect([a.queued[0], a.queued[2]]).toEqual([135, 135]);
+  });
+
+  it('the pinned hash', () => {
+    expect(fieldBudgetWorldRun().hash).toBe(FIELD_BUDGET_WORLD_PIN);
   });
 });
 
