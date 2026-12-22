@@ -7,7 +7,7 @@
 // nothing to a wall; a mortar shell does a great deal.
 
 import { fx, ONE, type Fx } from './fixed';
-import { GARRISON_RANGE_BONUS, WOUND_MAX_RADIUS_TILES, WOUND_MAX_SECONDS } from './tuning';
+import { GARRISON_RANGE_BONUS, ROUT_AFTER_TICKS, SUPP_DECAY, SUPP_DECAY_LAMBDA_TICK, WOUND_MAX_RADIUS_TILES, WOUND_MAX_SECONDS } from './tuning';
 
 export interface StructureTypeJson {
   id: string;
@@ -121,6 +121,24 @@ export interface AreaEffectJson {
   accuracy_mult?: number;
   /** E1 (GH-709), units only: the effect holds only while the carrier is not moving. */
   stationary?: boolean;
+  /** GH-298 (officers S3), units only, an officer's: suppression recovers this many times faster (1..1.5). */
+  supp_recovery_mult?: number;
+  /** GH-298, an officer's: a pinned soft unit routs after this many times ROUT_AFTER_TICKS (1..2). */
+  rout_delay_mult?: number;
+  /** GH-298, an officer's: covered shooters spread their fire (read by `selectTarget`, S4). */
+  fire_distribution?: boolean;
+  /** GH-298, an officer's: demolition and tunnel-charge work, and construction, run this many times faster,
+   *  authored as an integer ratio `[num, den]` (1..1.5) so the load is an exact `fx.div` (10/7 -> 93622). */
+  work_rate_mult?: readonly number[];
+  build_rate_mult?: readonly number[];
+}
+
+/** GH-298 (officers S3): one `aura.hostile_area` effect, an officer's: ENEMY units in `stance` within `radius` read
+ *  `signature_mult` times their signature to side-0 observers. `stance` is `ambush` only. */
+export interface HostileAreaJson {
+  radius: number;
+  stance: string;
+  signature_mult: number;
 }
 
 /** The `aura` block. No `supp_cover`: #606 shipped `garrison_cover` instead (pre-flight). */
@@ -158,6 +176,25 @@ export interface AreaEffect {
   /** E1 (GH-709), units only: applies only while the carrier is not moving. Always false
    *  on a structure (the parser refuses the field there). */
   stationary: boolean;
+  /** GH-298 (officers S3), units only. Per-tick suppression decay, SUPP_DECAY when the field is absent: the
+   *  recipient keeps the SMALLEST (fastest recovery) over covering effects. */
+  suppDecay: Fx;
+  /** GH-298: pinned ticks before a soft unit routs, ROUT_AFTER_TICKS when absent; the recipient keeps the largest. */
+  routTicks: number;
+  /** GH-298: covered shooters spread their fire (S4). */
+  distribute: boolean;
+  /** GH-298: work and build rate multipliers, ONE when absent; the recipient keeps the largest. */
+  workRate: Fx;
+  buildRate: Fx;
+  /** GH-298: true when the effect authors any officer field above, so the loader can refuse one on a non-officer. */
+  officer: boolean;
+}
+
+/** GH-298 (officers S3): a parsed `hostile_area` effect, fixed at load. */
+export interface HostileAreaEffect {
+  radiusSq: Fx;
+  /** The signature multiplier, Q16.16; the target keeps the largest over covering effects. */
+  sigMult: Fx;
 }
 
 /** A parsed `aura.sensor`, Q16.16, fixed at load. */
@@ -413,6 +450,13 @@ export function areaEffectsFromJson(
       e.repair_components_s === undefined
         ? 0
         : fx.toInt(fx.mul(fx.from(e.repair_components_s), fx.fromInt(ticksPerSecond)));
+    const officer =
+      e.supp_recovery_mult !== undefined ||
+      e.rout_delay_mult !== undefined ||
+      e.fire_distribution !== undefined ||
+      e.work_rate_mult !== undefined ||
+      e.build_rate_mult !== undefined;
+    if (!forUnit && officer) throw new Error(`${owner}: aura officer fields are for units only`);
     area.push({
       radiusSq: fx.mul(r, r),
       affects,
@@ -421,9 +465,64 @@ export function areaEffectsFromJson(
       compTicks,
       accMult: e.accuracy_mult === undefined ? ONE : fx.from(e.accuracy_mult),
       stationary: e.stationary === true,
+      suppDecay: suppDecayFromMult(owner, e.supp_recovery_mult),
+      routTicks: routTicksFromMult(owner, e.rout_delay_mult),
+      distribute: e.fire_distribution === true,
+      workRate: rateFromRatio(owner, 'work_rate_mult', e.work_rate_mult),
+      buildRate: rateFromRatio(owner, 'build_rate_mult', e.build_rate_mult),
+      officer,
     });
   }
   return area;
+}
+
+/** GH-298 (officers S3): the top of the officer multiplier band, 1.5 in Q16.16 (ONE + HALF, an integer expression). */
+const ONE_AND_A_HALF = ONE + (ONE >> 1);
+
+/** GH-298 (officers S3): `supp_recovery_mult` (1..1.5) to a per-tick decay, once at load: fx.expNeg(lambda x mult).
+ *  Absent, or exactly 1, keeps SUPP_DECAY itself, so a mult of 1 is the unaura'd decay to the bit. */
+function suppDecayFromMult(owner: string, mult: number | undefined): Fx {
+  if (mult === undefined) return SUPP_DECAY;
+  const m = fx.from(mult);
+  if (m < ONE || m > ONE_AND_A_HALF) throw new Error(`${owner}: aura supp_recovery_mult must be 1..1.5, got ${mult}`);
+  if (m === ONE) return SUPP_DECAY;
+  return fx.expNeg(fx.mul(SUPP_DECAY_LAMBDA_TICK, m));
+}
+
+/** GH-298: `rout_delay_mult` (1..2) to whole pinned ticks: ROUT_AFTER_TICKS x mult, truncated (1.5 -> 300). */
+function routTicksFromMult(owner: string, mult: number | undefined): number {
+  if (mult === undefined) return ROUT_AFTER_TICKS;
+  const m = fx.from(mult);
+  if (m < ONE || m > fx.fromInt(2)) throw new Error(`${owner}: aura rout_delay_mult must be 1..2, got ${mult}`);
+  return fx.toInt(fx.mul(fx.fromInt(ROUT_AFTER_TICKS), m));
+}
+
+/** GH-298: an integer ratio `[num, den]` (1..1.5) to Q16.16 by `fx.div`, which truncates: [10, 7] -> 93622, [4, 3]
+ *  -> 87381. `fx.from(10 / 7)` would round to 93623, and 100 ticks would land on 69, not 70 (G-NUM N-12). */
+function rateFromRatio(owner: string, field: string, ratio: readonly number[] | undefined): Fx {
+  if (ratio === undefined) return ONE;
+  const [num, den] = ratio;
+  if (ratio.length !== 2 || !Number.isInteger(num) || !Number.isInteger(den) || num < 1 || den < 1) {
+    throw new Error(`${owner}: aura ${field} must be [num, den], two integers >= 1`);
+  }
+  const r = fx.div(fx.fromInt(num), fx.fromInt(den));
+  if (r < ONE || r > ONE_AND_A_HALF) throw new Error(`${owner}: aura ${field} must be 1..1.5, got ${num}/${den}`);
+  return r;
+}
+
+/** GH-298 (officers S3): an officer's `aura.hostile_area`, parsed. `stance` must be `ambush` (the only one the design
+ *  reads), `signature_mult` 1..2. */
+export function hostileAreaFromJson(owner: string, effects: readonly HostileAreaJson[]): HostileAreaEffect[] {
+  const out: HostileAreaEffect[] = [];
+  for (const e of effects) {
+    if (e.stance !== 'ambush') throw new Error(`${owner}: aura hostile_area stance "${e.stance}", expected ambush`);
+    const r = fx.from(e.radius);
+    if (r <= 0) throw new Error(`${owner}: aura hostile_area radius must be > 0`);
+    const m = fx.from(e.signature_mult);
+    if (m < ONE || m > fx.fromInt(2)) throw new Error(`${owner}: aura hostile_area signature_mult must be 1..2, got ${e.signature_mult}`);
+    out.push({ radiusSq: fx.mul(r, r), sigMult: m });
+  }
+  return out;
 }
 
 /** GH-34: a structure's own garrison range bonus, Q16.16 tiles. Unauthored = `GARRISON_RANGE_BONUS`, so only a type that names the field changes. */

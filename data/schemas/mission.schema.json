@@ -970,6 +970,35 @@
           }
         }
       }
+    },
+    "devices": {
+      "type": "array",
+      "description": "GH-7 (the EOD and IED design, GH-2791, section 3.2): explosive devices the enemy (side 1) placed before the bell, placed by MissionRuntime.start() after the mission's structures and before any force, in this order (a device's index is its place here). On the mission, not the map, for the reason `structures` is: a map's grid is shared by every mission that names it. tools/validate_devices.mjs holds the rest: the type exists, the tile is open and inside the map, no device lies within 4 tiles of the player's start or a starting_force body, a mission with any device fields a defuse carrier, the tag is unique and is no unit placement's tag, and at most 16 (the sim's MAX_DEVICES).",
+      "items": {
+        "type": "object",
+        "required": ["type", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Device type id from data/devices.json."
+          },
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "The tile."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Optional, unique in the mission and never a unit placement's tag: the intel.marked_positions key a device is marked by when side 0 identifies it, and revealed by at placement in a later mission."
+          }
+        }
+      }
     }
   },
   "$defs": {

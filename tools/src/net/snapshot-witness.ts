@@ -434,8 +434,9 @@ export function airOnlyWorld(): SnapWorld {
 }
 /**
  * The device world (GH-7 S1): side 1 owns three devices placed at load; side 0's tank sets off device 1 at tick 80 and its squad device 0
- * at tick 97, and device 2 stays armed. The only world with a device, and so the one in which `dvAlive` and `dvRng` (the device streams:
- * the tank's penetration roll and component draw) move. The world is the sim package's own (`device-world.test-helper.ts`, which
+ * at tick 97, and side 0's searcher finds device 2 at 44 (GH-7 S2) and, ordered onto it at 120, defuses it at 209 (GH-7 S3). The only
+ * world with a device, and so the one in which `dvAlive` and `dvRng` (the device streams: the tank's penetration roll and component draw),
+ * the contact columns and the defuse columns move. The world is the sim package's own (`device-world.test-helper.ts`, which
  * `DEVICE_WORLD_PIN` and `devices.test.ts` also run).
  */
 export function deviceWorld(): SnapWorld {
@@ -702,13 +703,16 @@ export function worldSpecs(): WorldSpec[] {
   });
   out.push({
     id: `devices (${DEVICE_WORLD_TICKS})`,
-    // Before the order (0, 9), the tank a tick short of device 1 (79), device 1 spent (81), the squad a tick short of device 0 (96), both
-    // spent (98) and late (250). The horizon is 120 so the last cut ends inside the run.
-    plan: { Ts: [0, 9, 79, 81, 96, 98, 250], horizon: 120, tailFrom: 100, end: DEVICE_WORLD_TICKS },
+    // Before the order (0, 9), the searcher a tick short of its find of device 2 and just after it (44, 46; GH-7 S2), the tank a tick
+    // short of device 1 (79), device 1 spent (81), the squad a tick short of device 0 (96), both spent (98), the searcher walking onto
+    // device 2 under its defuse order (140), stopped beside it (170), mid-clock (190), a tick short of clearing it (208) and cleared
+    // (210; GH-7 S3), and late (250). The horizon is 120 so the last cut ends inside the run.
+    plan: { Ts: [0, 9, 44, 46, 79, 81, 96, 98, 140, 170, 190, 208, 210, 250], horizon: 120, tailFrom: 100, end: DEVICE_WORLD_TICKS },
     build: deviceWorld,
     exercised: (a) => {
       const it = internals(a.sim) as unknown as { dvAlive: Uint8Array };
-      if (it.dvAlive[0] !== 0 || it.dvAlive[1] !== 0 || it.dvAlive[2] !== 1) return 'the device world stopped setting off devices 0 and 1 and sparing device 2';
+      if (it.dvAlive[0] !== 0 || it.dvAlive[1] !== 0 || it.dvAlive[2] !== 0) return 'the device world stopped setting off devices 0 and 1 and defusing device 2';
+      if (a.sim.deviceContactLevel(0, 2) !== 2) return 'the device world stopped finding device 2 (GH-7 S2)';
       return null;
     },
   });
@@ -1007,6 +1011,12 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'damaged vehicle with a component to repair, or an accuracy bonus, at a cut. Covered by a field-works world with a damaged vehicle in a repair area'
   ),
   ...rows('placedLive stChargeTicks stChargeBy', 'placed charges (setPlacedCharge): no witness driver sets one. Covered by a world whose driver places a charge on a structure'),
+  ...rows(
+    'auraSuppDecay auraRoutTicks auraDistribute auraWorkRate auraBuildRate auraSigMult ordCharges ordCooldown sigBoostUntil assaultUntil recoverUntil digSettle dugIn bornOfOfficer officerLive',
+    'officers (GH-298, build plan GH-2796 S3, which declares every sim row of the officer work at once): no witness world fields an officer, so `officerLive` never ' +
+      'latches and nothing writes a column. S5 to S7 write the order, dig-in and fallen-man rows. Covered by a world that spawns an officer (the officer world ' +
+      'of `officer-world.test-helper.ts`, or S7\'s runtime world with an officer slot) once one joins the witness matrix'
+  ),
   ...rows('beamTgt beamDwell beamHeat beamAt beamLock beamLive', 'beam weapons (stepBeam): no unit of any witness world carries one. Covered by a world that fields a beam unit'),
   ...rows('focusTarget focusLost', 'the attack order (right-click focus): no witness driver issues one, only attack-moves. Covered by a mirror world whose driver sends an `attack` order'),
   ...rows('boardGoal', 'embarking onto a transport: no witness driver issues board or air-carrier orders. Covered by a world that loads infantry into a carrier'),
@@ -1046,7 +1056,7 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ...rows(
     'dvX dvY dvType dvOwner dvCount devLive',
     'mission-declared explosive devices (GH-7 S1): written only by addDevice, which refuses once the first tick has run, so they hold their build values at every cut ' +
-      '(the device world places its three before tick 0; dvAlive and dvRng DO move there, at the two detonations). Their RESTORE is proved by the poisoned fork like ' +
+      '(the device world places its three before tick 0; dvAlive and dvRng DO move there, at the two detonations, and so do GH-7 S2\'s dvContact and dvContactState, at the find, and GH-7 S3\'s defuseOrder and defuseTicks, at the defuse). Their RESTORE is proved by the poisoned fork like ' +
       'every state row, and by the sim package\'s `devices.test.ts` (forks cut before, between and after the detonations; a malformed table is refused). ' +
       'Covered by no world while devices are load-time only, which is the design (invariant 4: nothing outside the sim plants one mid-match)'
   ),
