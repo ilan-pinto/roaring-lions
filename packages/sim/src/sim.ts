@@ -14760,7 +14760,7 @@ export class Sim {
     return false;
   }
 
-  /** GH-2990: whether i has gone 4 tiles (SEP_THRU_TILES_SQ), in a straight line, from where its halt was refused. */
+  /** GH-2990: whether i is 5 tiles (SEP_THRU_TILES_SQ) or more, in a straight line, from where a stop of its was last refused. */
   private sepThruFar(i: number): boolean {
     return distSqFx(fx.sub(this.posX[i], this.sepThruX[i]), fx.sub(this.posY[i], this.sepThruY[i])) >= SEP_THRU_TILES_SQ;
   }
@@ -14792,7 +14792,7 @@ export class Sim {
   }
 
   /** GH-2990, site C: whether the hold stepFocus proposed for i this tick is refused: a living hull, not pinned,
-   *  with its tracks, standing inside a standing hull, and not within 4 tiles of where a hold of this order was
+   *  with its tracks, standing inside a standing hull, and not within 5 tiles of where a hold of this order was
    *  refused before. Refused once in a place: where the only ground in reach is inside a hull, a hull that cleared
    *  out of reach chases back in, and the second hold is accepted. */
   private sepHoldRefused(i: number): boolean {

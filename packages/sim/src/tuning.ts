@@ -312,10 +312,13 @@ export const SEP_INSIDE_MIN = 6554;
 /** The longest a stop is refused (120 ticks, 6 s): after it the vehicle stops where it is, as it did before the
  *  rule. Measured on the unchanged sim: a refused halt lasts 69 ticks at the 90th percentile and 124 at the 99th. */
 export const SEP_THRU_TICKS = 120;
-/** The furthest a vehicle is taken from where its stop was refused, in a straight line (4 tiles; squared, in the
- *  units `distSqFx` returns: 4 x 4 x 65536). Whichever of the two limits comes first ends the refusal: a fast
- *  vehicle must not drive on through the enemy for the sake of a parking rule. */
-export const SEP_THRU_TILES_SQ = 1048576;
+/** The furthest a vehicle is taken from where its stop was refused, in a straight line (5 tiles; squared, in the
+ *  units `distSqFx` returns: 5 x 5 x 65536). Whichever of the two limits comes first ends the refusal. Measured
+ *  on versus seeds 1 to 3: time two standing hulls spend deep inside each other is 1.3 pair-hours without the rule,
+ *  0.5 with a 4-tile limit, 0.3 with 5 or 6 and 0.2 with the time limit alone, under which no vehicle went on more
+ *  than 7.8 tiles (the manager's number, 22 Dec). The same distance is how near "the same place" is for an attack
+ *  order's hold (site C). */
+export const SEP_THRU_TILES_SQ = 1638400;
 /** `sepThru` values. 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
  *  refused. SEP_THRU_CLEAR+1..SEP_THRU_CLEAR+SEP_THRU_TICKS: CLEARING, the count since the end of a leg was refused.
  *  SEP_THRU_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,

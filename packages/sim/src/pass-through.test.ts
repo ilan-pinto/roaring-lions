@@ -142,9 +142,9 @@ const isPassing = (p: number): boolean => p >= 1 && p <= SEP_THRU_TICKS;
 const isClearing = (p: number): boolean => p > SEP_THRU_CLEAR && p < SEP_THRU_HELD;
 
 describe('the three ranges of the column (GH-2990)', () => {
-  it('are the literals the design names: 120 ticks of passing, clearing from 129, accepted at 255; and 4 tiles', () => {
+  it('are the literals the design names: 120 ticks of passing, clearing from 129, accepted at 255; and 5 tiles', () => {
     expect([SEP_THRU_TICKS, SEP_THRU_CLEAR, SEP_THRU_HELD]).toEqual([120, 128, 255]);
-    expect(SEP_THRU_TILES_SQ).toBe(4 * 4 * 65536);
+    expect(SEP_THRU_TILES_SQ).toBe(5 * 5 * 65536);
   });
 });
 
@@ -693,7 +693,7 @@ describe('the count cannot be restarted, and a refusal gives way (GH-2990)', () 
   }
 });
 
-describe('the distance limit: 4 tiles from where the halt was refused, whichever comes first (GH-2990)', () => {
+describe('the distance limit: 5 tiles from where the halt was refused, whichever comes first (GH-2990)', () => {
   /** A lane one tile wide between boulder rows, eight hulls parked in it nose to tail from x 20.5, and a fast gunner
    *  inside the first, attack-moving east down the lane with a target in reach the whole way. It cannot steer out,
    *  so once its valve opens it drives on through the row. */
@@ -705,7 +705,8 @@ describe('the distance limit: 4 tiles from where the halt was refused, whichever
     const face = south ? ONE / 4 : EAST;
     const row = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => sim.spawn(tank, 0, ...P(20.5 + 2 * k, 20.5), face));
     const mover = sim.spawn(fast, 0, ...P(20.4, 20.5), face);
-    const tgt = sim.spawn(target, 1, ...P(22.5, 25.5), WEST);
+    // Abeam of where the limit will stop it (25.4), so it is in reach from the first tick to the last.
+    const tgt = sim.spawn(target, 1, ...P(24.5, 24.5), WEST);
     const [gx, gy] = P(38.5, 20.5);
     sim.queueCommand({ kind: 'attackMove', ids: [mover], x: gx, y: gy, exact: true });
     return { sim, mover, target: tgt, row };
@@ -713,7 +714,7 @@ describe('the distance limit: 4 tiles from where the halt was refused, whichever
   const insideAny = (sim: Sim, mover: number, row: readonly number[]): boolean => row.some((j) => overlap(sim, j, mover) > TENTH);
 
   for (const how of ['holding its target', 'its target lost on the way', 'holding its target, driving south'] as const) {
-    it(`a fast hull passing down a row of parked ones stops 4 tiles on, still inside, long before 6 s (${how})`, () => {
+    it(`a fast hull passing down a row of parked ones stops 5 tiles on, still inside, long before 6 s (${how})`, () => {
       const south = how.endsWith('south');
       const { sim, mover, target, row } = alongARow(south);
       const along = (id: number): number => (south ? yOf(sim, id) : xOf(sim, id));
@@ -735,11 +736,11 @@ describe('the distance limit: 4 tiles from where the halt was refused, whichever
       expect(from, 'a halt was refused').toBeGreaterThan(0);
       expect(passingTicks).toBeLessThan(SEP_THRU_TICKS);
       // One step of 0.15 tile is taken on the tick the limit is found passed.
-      expect(furthest).toBeGreaterThan(3.8);
-      expect(furthest).toBeLessThan(4.2);
+      expect(furthest).toBeGreaterThan(4.8);
+      expect(furthest).toBeLessThan(5.2);
       if (how !== 'its target lost on the way') {
         expect(haltedToFire(sim, mover), `mover at ${at(sim, mover)}`).toBe(true);
-        expect(along(mover) - from).toBeLessThan(4.2);
+        expect(along(mover) - from).toBeLessThan(5.2);
         expect(insideAny(sim, mover, row)).toBe(true);
       }
     });
@@ -969,8 +970,8 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     expect(overlap(sim, parked, mover)).toBeLessThanOrEqual(TENTH);
   });
 
-  it('a hold is refused once in a place: within 4 tiles of the last refusal it is accepted, and 0, 0 is nowhere', () => {
-    for (const [dx, refused] of [[0, true], [3.5, false], [-3.5, false], [4.5, true]] as const) {
+  it('a hold is refused once in a place: within 5 tiles of the last refusal it is accepted, and 0, 0 is nowhere', () => {
+    for (const [dx, refused] of [[0, true], [4.5, false], [-4.5, false], [5.5, true]] as const) {
       const { sim, parked, mover } = attackFromInside(FAST);
       const z = inner(sim);
       // Where a hold of this order was last refused: `dx` tiles along y from where this one will be proposed
