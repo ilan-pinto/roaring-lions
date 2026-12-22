@@ -83,7 +83,7 @@ describe('the privacy page', () => {
     for (const m of ['Google', 'do not ask Google for your email', "third-party access page", 'We hold no Google token', '"openid" scope only', 'SteamID', 'Sign-in through Steam is paused']) expect(html, m).toContain(m);
     const never = html.split('What is never stored')[1]?.split('</ul>')[0] ?? '';
     expect(never).toContain('Google email address, name and profile picture');
-    expect(PRIVACY_UPDATED).toBe('2026-12-21');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence
+    expect(PRIVACY_UPDATED).toBe('2026-12-22');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence; GH-2249: the report and chat bullets
   });
 
   // GH-1680 C3 (HOLD FOR LEAD: copy): victories write the credit journal and a per-day count of the credits granted.
