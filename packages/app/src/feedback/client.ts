@@ -22,9 +22,11 @@
  */
 import { markClosed } from './gate';
 import type { FeedbackMeta } from './meta';
+import type { ReportMeta } from './report';
 
 export interface FeedbackNote {
-  meta: FeedbackMeta;
+  /** A form's note, or a report of the other seat of a public match (GH-2911, `report.ts`, which names no reporter). */
+  meta: FeedbackMeta | ReportMeta;
   /** The picture, already encoded as WebP. Sent only from the pause form. */
   shot?: Blob | null;
   /** The replay log as JSON. Sent only with a Bug from the pause form. */
@@ -55,12 +57,18 @@ export interface ClientDeps {
   signal?: AbortSignal;
   /** Let the request outlive the page (the debrief's rating on leave). */
   keepalive?: boolean;
+  /** The request's cookie policy. Absent: `same-origin`, as every form note has always been sent. A report (GH-2911) sends
+   *  `omit`: the server reads no cookie for one, so none is sent. */
+  credentials?: RequestCredentials;
+  /** GH-2911: a REPORT's answers. A 403 (the origin check) is a refusal (`failed`, 403), not the kill switch, and a 410 is `closed`
+   *  for this send only: a report never calls `markClosed()`, so it cannot hide the feedback form for the session. */
+  report?: true;
 }
 
 /** May this note carry a picture / a replay? The Worker refuses either part
  *  outside these cases with a 400, so the client never builds one. */
-export const mayAttachShot = (m: Pick<FeedbackMeta, 'source'>): boolean => m.source === 'pause';
-export const mayAttachReplay = (m: Pick<FeedbackMeta, 'source' | 'category'>): boolean =>
+export const mayAttachShot = (m: Pick<FeedbackMeta | ReportMeta, 'source'>): boolean => m.source === 'pause';
+export const mayAttachReplay = (m: Pick<FeedbackMeta | ReportMeta, 'source' | 'category'>): boolean =>
   m.source === 'pause' && m.category === 'bug';
 
 /** The multipart body. Exported for its test: the parts are the contract. */
@@ -126,7 +134,7 @@ export async function sendFeedback(note: FeedbackNote, d: ClientDeps): Promise<S
         body: feedbackBody(note),
         signal: ctl.signal,
         keepalive: d.keepalive === true,
-        credentials: 'same-origin',
+        credentials: d.credentials ?? 'same-origin',
       }), late]);
     } catch (err) {
       if (d.signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return { kind: 'aborted' };
@@ -139,6 +147,8 @@ export async function sendFeedback(note: FeedbackNote, d: ClientDeps): Promise<S
       const dropped = droppedOf(body.dropped);
       return dropped === undefined ? { kind: 'sent', ref } : { kind: 'sent', ref, dropped };
     }
+    if (d.report === true && res.status === 403) return { kind: 'failed', status: 403 };
+    if (d.report === true && res.status === 410) return { kind: 'closed' };
     if (res.status === 403 || res.status === 410) {
       markClosed();
       return { kind: 'closed' };

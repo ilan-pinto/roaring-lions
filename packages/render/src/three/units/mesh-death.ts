@@ -524,6 +524,10 @@ function beginFadePhase(d: DyingMeshUnit, adopt: AdoptQueue | undefined): void {
  *  in a mission. `killer` is threaded through for the topple direction (D5)
  *  and otherwise unused here. */
 export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, killer: KillerRef | null = null): DyingMeshUnit {
+  // GH-2869: the glint ends at the KILL, not at the settle. A falling figure's weapon swings through every angle, and a pose that
+  // lines it up with the sun lit the GH-1361 lobe past 1.0 into bloom mid-fall. The settle's own strip (`pushMeshWreck`) stays,
+  // and is a no-op on a root stripped here. Only this entity's meshes change: a living figure sharing the source keeps its glint.
+  stripSunGlint(entity.root);
   const available = new Set(entity.actions.keys());
   const pick = pickDeathClips(entityId, available);
   const base = {

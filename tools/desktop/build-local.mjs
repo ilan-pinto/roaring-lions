@@ -10,13 +10,15 @@
 //      a build whose `_headers` has no Content-Security-Policy (`requireCsp`);
 //   3. stages the app code (package.json, main.mjs, policy.mjs, resolve.mjs, desktop-build.json) and, beside it, the web
 //      build copied unchanged;
-//   4. runs @electron/packager (pinned exactly) for this host's target (linux-x64, linux-arm64, or darwin-arm64) at ELECTRON_VERSION: the code in `app.asar`, the web
+//   4. runs @electron/packager (pinned exactly) for this host's target (linux-x64, linux-arm64, or darwin-arm64), or for win32-x64 with
+//      --win32-x64, at ELECTRON_VERSION: the code in `app.asar`, the web
 //      build as loose files in `resources/web/` (`extraResource`), the Electron zip cached under dist-desktop/cache/ and
 //      checked against the SHA-256 pinned in policy.mjs (never a mirror: ELECTRON_MIRROR and friends are cleared);
 //   5. flips the Electron fuses (`policy.mjs`'s FUSES, all nine) with @electron/fuses (pinned exactly) and reads the
-//      wire back, refusing a binary whose wire differs;
+//      wire back, refusing a binary whose wire differs; on Windows also reads back that the .exe carries its app.asar's
+//      integrity hash (asar-integrity.mjs), because no host here can launch it;
 //   6. writes dist-desktop/roaring-lions-<platform>-<arch>.tar.gz (the stand-in for a depot or an installer; on macOS a
-//      .zip made with `ditto`, which keeps the bundle's symlinks), prints sizes;
+//      .zip made with `ditto`, which keeps the bundle's symlinks; for Windows a plain .zip), prints sizes;
 //   7. with --smoke: launches the shipped bundle once (it must print RL_DESKTOP_READY with smoke:false, its environment
 //      asking for the smoke run notwithstanding), then packages a SEPARATE smoke bundle (manifest `smoke: true`) and runs
 //      the headless check in it (xvfb-run when a Linux host has no $DISPLAY; macOS needs neither: the smoke window is
@@ -35,9 +37,11 @@
 // touched. Hosts: Linux (x64, arm64) and, LOCAL ONLY, macOS on Apple Silicon (darwin-arm64: no osx-sign, no notarize,
 // no store; the only signature is the ad-hoc one `@electron/fuses` re-applies after the flip, which Apple Silicon needs
 // to launch a modified binary and which involves no certificate or Apple account). That build is for the developer's own
-// Mac, not for distribution. Windows and Intel macOS are refused: they need signing (spec, sections 6 and 9).
+// Mac, not for distribution. Windows (GH-2953): win32-x64 only, UNSIGNED, cross-built on any of those hosts with
+// --win32-x64; --smoke is refused with it (nothing here can launch the .exe), and Windows and Intel macOS stay refused as
+// hosts (`policy.mjs`'s packageTarget; spec, sections 6 and 9).
 //
-// Flags (flags.mjs): --skip-build, --smoke, --no-tar, --report-commercial, --crash-reports, --smoke-crash, written
+// Flags (flags.mjs): --skip-build, --smoke, --no-tar, --report-commercial, --crash-reports, --smoke-crash, --win32-x64, written
 // `pnpm desktop:package --smoke` with no `--` (a leading `--` is ignored, GH-1751). Output: dist-desktop/ at the repo root (macOS: `shipped/Roaring Lions-darwin-arm64/Roaring Lions.app`) (gitignored; eslint
 // ignores dist-*/). Spec: docs/superpowers/specs/2026-11-17-desktop-wrapper-spike.md, section 9.
 
@@ -51,13 +55,16 @@ import {
   ELECTRON_SHA256,
   ELECTRON_VERSION,
   FUSES,
-  hostSupported,
+  packageTarget,
+  pinnedElectron,
   checkBundleCut,
   parseStaticHeaders,
   readDemoConfig,
+  redirectsElectron,
   requireCsp,
 } from './policy.mjs';
 import { KNOWN_FLAGS, USAGE, parseDesktopFlags } from './flags.mjs';
+import { checkWindowsAsarIntegrity } from './asar-integrity.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -99,11 +106,18 @@ function run(cmd, argv, opts = {}) {
   return r.status ?? 1;
 }
 
-const hostOk = hostSupported(process.platform, process.arch);
-if (!hostOk) fail(`the desktop build packages linux-x64, linux-arm64 and (local, unsigned) darwin-arm64 only (this is ${process.platform}-${process.arch}); see the spec, sections 6 and 9`);
-const platform = process.platform;
-const arch = process.arch;
+// What this run packages (not always what it runs on), and that its Electron zip is pinned: both before any build.
+let target;
+try {
+  target = packageTarget(process.platform, process.arch, args);
+  pinnedElectron(target.platform, target.arch);
+} catch (err) {
+  fail(String(err?.message ?? err));
+}
+const { platform, arch } = target;
 const isMac = platform === 'darwin';
+const isWindows = platform === 'win32';
+if (isWindows && !args.has('--no-tar') && spawnSync('zip', ['-v'], { stdio: 'ignore' }).status !== 0) fail('the Windows package is archived with `zip`, which this host does not have: install it, or pass --no-tar');
 
 // 1. The content cut, checked against the missions this checkout ships (each file's own `id`).
 let demo;
@@ -171,7 +185,8 @@ async function packageBundle({ smoke }) {
   const appDir = path.join(stage, 'app');
   const webDir = path.join(stage, 'web');
   rmSync(stage, { recursive: true, force: true });
-  rmSync(path.join(OUT, kind), { recursive: true, force: true });
+  // This target's own directory (the packager's name for it), so a Windows package lands beside the host's.
+  rmSync(path.join(OUT, kind, `${PRODUCT}-${platform}-${arch}`), { recursive: true, force: true });
   mkdirSync(appDir, { recursive: true });
   writeFileSync(
     path.join(appDir, 'package.json'),
@@ -202,7 +217,7 @@ async function packageBundle({ smoke }) {
   const { packager } = await import('@electron/packager');
   mkdirSync(CACHE, { recursive: true });
   // The runtime comes from GitHub's release or from the cache, never from a mirror the environment names.
-  for (const k of ['ELECTRON_MIRROR', 'ELECTRON_CUSTOM_DIR', 'ELECTRON_CUSTOM_FILENAME', 'npm_config_electron_mirror']) delete process.env[k];
+  for (const k of Object.keys(process.env)) if (redirectsElectron(k)) delete process.env[k];
   let appPaths;
   try {
     appPaths = await packager({
@@ -234,7 +249,7 @@ async function packageBundle({ smoke }) {
 
   // macOS: the executable sits inside the .app (executableName is honoured there too).
   const appBundle = path.join(bundle, `${PRODUCT}.app`);
-  const binary = isMac ? path.join(appBundle, 'Contents', 'MacOS', EXECUTABLE) : path.join(bundle, EXECUTABLE);
+  const binary = isMac ? path.join(appBundle, 'Contents', 'MacOS', EXECUTABLE) : path.join(bundle, isWindows ? `${EXECUTABLE}.exe` : EXECUTABLE);
   const { flipFuses, getCurrentFuseWire, FuseV1Options, FuseVersion, FuseState } = await import('@electron/fuses');
   const names = Object.keys(FuseV1Options).filter((k) => Number.isNaN(Number(k)));
   for (const name of Object.keys(FUSES)) if (!names.includes(name)) fail(`policy.mjs names a fuse @electron/fuses does not know: ${name}`);
@@ -249,6 +264,15 @@ async function packageBundle({ smoke }) {
   for (const [name, on] of Object.entries(FUSES)) {
     const want = on ? FuseState.ENABLE : FuseState.DISABLE;
     if (wire[FuseV1Options[name]] !== want) fail(`fuse ${name} reads ${wire[FuseV1Options[name]]} after the flip, want ${want}`);
+  }
+  // The fuse above makes Electron check app.asar on Windows, and nothing here can launch the .exe to see it pass.
+  if (isWindows) {
+    try {
+      const hash = checkWindowsAsarIntegrity(readFileSync(binary), readFileSync(path.join(bundle, 'resources', 'app.asar')));
+      console.log(`[desktop] ${kind}: the .exe carries its app.asar's integrity hash (${hash})`);
+    } catch (err) {
+      fail(String(err?.message ?? err));
+    }
   }
   const bundleBytes = bytesUnder(bundle);
   const gameBytes = bytesUnder(isMac ? path.join(appBundle, 'Contents', 'Resources') : path.join(bundle, 'resources'));
@@ -317,14 +341,17 @@ const shipped = await packageBundle({ smoke: false });
 
 // 6. The installer stand-in: a gzip tarball, roughly what a Steam depot download or an AppImage costs.
 if (!args.has('--no-tar')) {
-  const tarball = path.join(OUT, `roaring-lions-${platform}-${arch}.${isMac ? 'zip' : 'tar.gz'}`);
+  const ext = isMac || isWindows ? 'zip' : 'tar.gz';
+  const tarball = path.join(OUT, `roaring-lions-${platform}-${arch}.${ext}`);
   rmSync(tarball, { force: true });
   // ditto keeps a .app's symlinks and extended attributes; a plain zip would break the frameworks.
   const packed = isMac
     ? run('ditto', ['-c', '-k', '--keepParent', path.join(shipped.bundle, `${PRODUCT}.app`), tarball])
-    : run('tar', ['-czf', tarball, '-C', path.dirname(shipped.bundle), path.basename(shipped.bundle)]);
-  if (packed !== 0) fail(isMac ? 'ditto failed' : 'tar failed');
-  console.log(`[desktop]   ${isMac ? 'zip' : 'tar.gz'} ${mib(statSync(tarball).size)} at ${tarball}`);
+    : isWindows
+      ? run('zip', ['-q', '-r', '-X', tarball, path.basename(shipped.bundle)], { cwd: path.dirname(shipped.bundle) })
+      : run('tar', ['-czf', tarball, '-C', path.dirname(shipped.bundle), path.basename(shipped.bundle)]);
+  if (packed !== 0) fail(isMac ? 'ditto failed' : isWindows ? 'zip failed' : 'tar failed');
+  console.log(`[desktop]   ${ext} ${mib(statSync(tarball).size)} at ${tarball}`);
 }
 
 // 7. The launch checks.

@@ -3,9 +3,8 @@
  * seat's ticket, and never each other's): a leak or a test of one says nothing about the others.
  *  - `queue-member:` keys the member hash the object's rows are named by, so its storage never holds a raw member id;
  *  - `queue-requeue:` MACs the requeue token.
- * The address key is NOT here: it is `rate-day.ts`'s `ipKey` over `ipBudgetAddress` (the /64 for IPv6), as the room budget keys it.
+ * The address key is NOT here: it is `rate-day.ts`'s `ipKey`, which keys the /64 of an IPv6 address (`ipBudgetAddress`), as every per-address count does.
  */
-import { ipBudgetAddress } from '../account/limits';
 import { DAY_MS, ipKey } from '../rate-day';
 import { CASUAL_QUEUE_NAME } from './contract';
 
@@ -32,12 +31,15 @@ export async function memberHash(secret: string, memberId: string): Promise<stri
  *  (random), so it equals no other: Cloudflare always sets `cf-connecting-ip`, so only a local run reaches that. */
 export async function netKeyOf(secret: string, ip: string | null, now: number): Promise<string> {
   if (ip === null || ip === '') return `x${b64url(crypto.getRandomValues(new Uint8Array(12)))}`;
-  return ipKey(secret, ipBudgetAddress(ip), now);
+  return ipKey(secret, ip, now);
 }
 
 /** The same key for YESTERDAY's salt (GH-2234 6b). `netKey` changes at 00:00 UTC, so two entries from one address either side of it would
  *  carry different keys; each entry carries both, and two entries share an address when any of their keys is equal. Held in the
- *  entry while it waits (at most 10 minutes), never stored: no more than the Worker could already compute. */
+ *  entry while it waits (at most 10 minutes), never stored: no more than the Worker could already compute. GH-2892 keeps it that way (the lead's ruling
+ *  of 21 Dec: no stored row carries a `netKey`; `public-limits.test.ts` reads every table of the object's storage for one). GH-2910 (the
+ *  fold-in, ruled the same day): a public mint's charge counts the key in D1's `rate_day` (`queue-ip`, key and day and a number, beside no
+ *  member), the same kind of row every per-address day count already is, deleted after two days. */
 export async function netKeysOf(secret: string, ip: string | null, now: number): Promise<{ netKey: string; netPrev: string }> {
   const netKey = await netKeyOf(secret, ip, now);
   if (ip === null || ip === '') return { netKey, netPrev: netKey };   // a request with no address matches nothing but itself

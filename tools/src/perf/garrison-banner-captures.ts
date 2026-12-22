@@ -69,7 +69,7 @@ const LABEL = arg('label', 'after');
 const ONLY = arg('only', 'types,evidence,hud,scenarios').split(',');
 const SCENE = arg('scene', '');
 const ROOT = resolve(import.meta.dirname, '../../..');
-const OUT = resolve(arg('out', 'garrison-banner-out'));
+const OUT = resolve(ROOT, arg('out', '.superpowers/garrison-banner'));
 mkdirSync(OUT, { recursive: true });
 const log: string[] = [];
 const say = (s: string): void => {

@@ -567,6 +567,9 @@ over the 60/40 bar; the shipped file reads 53.6%); with the fords the points pro
 ranges, goal share 94-96%, and both passive seats lose. Fords alone are fair but annihilation ends 63-66% of games before the target
 (goal share LOW). Target and every other rate are the shipped ones. `tools/src/redo_winmodes.test.ts` holds it.
 
+**The shipped room has since moved (GH-2773, 19 Dec 2026): `milh-points-bisect-gh2773.md`.** The shipped mode file on the shipped
+map now reads west 67-71%. The first commit out of band is 9b5702152 (PR 1893, the assembly start layout, 30 Nov).
+
 The swap is a file copy of the staged map and rules over `data/maps/milh_flats_l.json` and `data/versus/milh_flats_l.json`, the
 redo's generator and sketch in place of `tools/maps/milh_flats_l/build.mjs`, the redo spec under `milh_flats_l` in
 `large_map_verify.ts`, and the pins the new data moves. A full `pnpm test` run on the copied data (3 Nov, with the budget still to

@@ -23,7 +23,7 @@ export const DODGE_KEEP_MS = 3_600_000;
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0, dodged_at INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
-  'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, code TEXT NOT NULL, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, poll_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, outcome INTEGER NOT NULL DEFAULT 0, absent INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, code TEXT NOT NULL, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, poll_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, outcome INTEGER NOT NULL DEFAULT 0, absent INTEGER NOT NULL DEFAULT 0, day INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS nonce (n TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID',
 ];
 
@@ -34,7 +34,11 @@ export interface OfferRow { id: string; code: string; s0: string; s1: string; bu
   /** How the room ended, set once with the check: 0 unknown (never asked, or the room is gone), 1 it STARTED, 2 it ended without starting. */
   outcome: number;
   /** Seats that never said hello or left the face-off, as a bit mask (bit 0 seat 0, bit 1 seat 1): they may not take their wait back. */
-  absent: number }
+  absent: number;
+  /** GH-2892: the UTC day the room was minted (its place was charged to that day's count), 0 for a row from before the count. The room is
+   *  one public match today for each of its two members UNTIL the check finds it ended without starting (`outcome` 2, the refund): the
+   *  daily limit is counted from these rows, so it costs no row of its own. No address key is stored with it (the lead's ruling, 21 Dec). */
+  day: number }
 
 export class QueueStore {
   private ready = false;
@@ -54,6 +58,10 @@ export class QueueStore {
       // GH-2763: likewise `dodged_at`; a row from before it has never dodged (0), which is what it knew.
       try { this.storage.sql.exec('SELECT dodged_at FROM member LIMIT 0'); } catch {
         this.storage.sql.exec('ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0');
+      }
+      // GH-2892: likewise the day's public count. A row from before it has day 0 (never counted, swept as before).
+      try { this.storage.sql.exec('SELECT day FROM offer LIMIT 0'); } catch {
+        this.storage.sql.exec('ALTER TABLE offer ADD COLUMN day INTEGER NOT NULL DEFAULT 0');
       }
       this.ready = true;
     }
@@ -123,12 +131,13 @@ export class QueueStore {
     return this.sql('SELECT 1 AS x FROM offer WHERE (s0 = ? OR s1 = ?) AND busy_until > ? LIMIT 1', h, h, now).length > 0;
   }
   putOffer(o: OfferRow): void {
-    this.sql('INSERT OR REPLACE INTO offer (id, code, s0, s1, busy_until, keep_until, poll_at, tries, outcome, absent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.code, o.s0, o.s1, o.busyUntil, o.keepUntil, o.pollAt, o.tries, o.outcome, o.absent);
+    this.sql('INSERT OR REPLACE INTO offer (id, code, s0, s1, busy_until, keep_until, poll_at, tries, outcome, absent, day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.code, o.s0, o.s1, o.busyUntil, o.keepUntil, o.pollAt, o.tries, o.outcome, o.absent, o.day);
   }
   private rowOf(r: Record<string, unknown> | undefined): OfferRow | null {
     if (r === undefined || typeof r.id !== 'string' || typeof r.code !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string'
-      || typeof r.busy_until !== 'number' || typeof r.keep_until !== 'number' || typeof r.poll_at !== 'number' || typeof r.tries !== 'number' || typeof r.outcome !== 'number' || typeof r.absent !== 'number') return null;
-    return { id: r.id, code: r.code, s0: r.s0, s1: r.s1, busyUntil: r.busy_until, keepUntil: r.keep_until, pollAt: r.poll_at, tries: r.tries, outcome: r.outcome, absent: r.absent };
+      || typeof r.busy_until !== 'number' || typeof r.keep_until !== 'number' || typeof r.poll_at !== 'number' || typeof r.tries !== 'number' || typeof r.outcome !== 'number' || typeof r.absent !== 'number'
+      || typeof r.day !== 'number') return null;
+    return { id: r.id, code: r.code, s0: r.s0, s1: r.s1, busyUntil: r.busy_until, keepUntil: r.keep_until, pollAt: r.poll_at, tries: r.tries, outcome: r.outcome, absent: r.absent, day: r.day };
   }
   /** The live room this member is in (the newest), or null. */
   busyOffer(h: string, now: number): OfferRow | null {
@@ -180,12 +189,23 @@ export class QueueStore {
     return this.sql('INSERT INTO nonce (n, until) VALUES (?, ?) ON CONFLICT (n) DO NOTHING RETURNING n', n, until).length > 0;
   }
 
+  /** GH-2892 (casual queue design 6): the public matches today of one member (`h`). A room counts from its mint until the check finds it
+   *  ended WITHOUT starting (`outcome` 2: expired, a no-show, a face-off leave), which gives it back; a room whose end was never read
+   *  (outcome 0) and one that started both stay counted. Per member only: the design's per-address count is not built (the lead, 21 Dec). */
+  publicToday(h: string, day: number): number {
+    const r = this.sql('SELECT COUNT(*) AS m FROM offer WHERE day = ? AND outcome <> 2 AND (s0 = ? OR s1 = ?)', day, h, h)[0];
+    return typeof r?.m === 'number' ? r.m : 0;
+  }
+  /** Whether the object holds a room minted on `day`: the daily count's rows, which the sweep deletes the day after. */
+  hasDay(day: number): boolean { return this.sql('SELECT 1 AS x FROM offer WHERE day = ? LIMIT 1', day).length > 0; }
+
   /** Deletes what has expired; returns whether any row remains that will expire later (the caller's alarm decision). */
   sweep(now: number): boolean {
     this.sql('DELETE FROM nonce WHERE until <= ?', now);
-    this.sql('DELETE FROM offer WHERE keep_until <= ?', now);
+    // A room is kept past its rematch hold for the rest of its UTC day: it is the day's public count (`publicToday`).
+    this.sql('DELETE FROM offer WHERE keep_until <= ? AND day < ?', now, Math.floor(now / 86_400_000));
     this.sql('DELETE FROM member WHERE (started = 0 AND cd_until <= ? AND at <= ?) OR at <= ?', now, now - COOLDOWN_KEEP_MS, now - STARTED_KEEP_MS);
-    const left = this.sql('SELECT (SELECT COUNT(*) FROM nonce) + (SELECT COUNT(*) FROM offer) + (SELECT COUNT(*) FROM member) AS n')[0];
+    const left = this.sql('SELECT (SELECT COUNT(*) FROM nonce) + (SELECT COUNT(*) FROM offer WHERE keep_until > ?) + (SELECT COUNT(*) FROM member) AS n', now)[0];
     this.dirty = typeof left?.n === 'number' && left.n > 0;
     return this.dirty;
   }

@@ -167,11 +167,14 @@ export type ServerMsg =
   | { t: 'error'; code: ErrorCode; build?: string };
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-/** A frame tick on the wire: an integer in 0..0x7fffffff. */
-/** A `hello`'s `from`: a whole tick no higher than 0x7fffffff. The transport applies the same rule to its own `from` option. */
+/** A frame tick on the wire: an integer in 0..0x7fffffff. A `hello`'s and a `log`'s `from`, and an `ack`'s or `hash`'s
+ *  `tick`, are held to it (GH-2595). The shape alone does not bound an ack by the match: the room clamps it to the last
+ *  minted tick (room-core's `ack`), which is what keeps a seat that acks far ahead inside the behind stall. The transport
+ *  applies the same rule to its own `from` option. */
 export const isFromTick = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0x7fffffff;
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isSeat = (v: unknown): v is Seat => v === 0 || v === 1;
+const isPausesLeft = (v: unknown): v is number => isInt(v) && v >= 0 && v <= PAUSES_PER_SEAT;
 /** The most distinct unit ids one command may name (#559 F2). A seat fields a
  *  few dozen units in versus; this bounds what one message can make both
  *  sims chew on, and what the room stores, far above any real selection. */
@@ -384,8 +387,8 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       const cmd = isInt(m.seq) ? cleanCommand(m.cmd) : null;
       return cmd !== null && isInt(m.seq) ? { t: 'cmd', seq: m.seq, cmd } : null;
     }
-    case 'ack': return isInt(m.tick) ? { t: 'ack', tick: m.tick } : null;
-    case 'hash': return isInt(m.tick) && isInt(m.h) ? { t: 'hash', tick: m.tick, h: m.h } : null;
+    case 'ack': return isFromTick(m.tick) ? { t: 'ack', tick: m.tick } : null;
+    case 'hash': return isFromTick(m.tick) && isInt(m.h) ? { t: 'hash', tick: m.tick, h: m.h } : null;
     case 'bye': return { t: 'bye' };
     case 'pause': return { t: 'pause' };
     case 'resume': return { t: 'resume' };
@@ -507,7 +510,8 @@ export function parseServerMsg(raw: string): ServerMsg | null {
       return isInt(m.part) && isInt(m.parts) && m.part >= 0 && m.part < m.parts
         ? { t: 'log', config: c, frames: m.frames, part: m.part, parts: m.parts, ...from } : null;
     }
-    case 'paused': return isSeat(m.seat) && isInt(m.remainingMs) && Array.isArray(m.pausesLeft) && m.pausesLeft.length === 2 && m.pausesLeft.every(isInt)
+    // GH-2595: bounded as `dropped` is: the room clamps both figures (`pausedMsg`), so nothing it sends is refused.
+    case 'paused': return isSeat(m.seat) && isInt(m.remainingMs) && m.remainingMs >= 0 && Array.isArray(m.pausesLeft) && m.pausesLeft.length === 2 && m.pausesLeft.every(isPausesLeft)
       ? { t: 'paused', seat: m.seat, remainingMs: m.remainingMs, pausesLeft: [m.pausesLeft[0], m.pausesLeft[1]] } : null;
     case 'cmdRefused': return { t: 'cmdRefused' };
     case 'chat': return isSeat(m.seat) && isStr(m.text) ? { t: 'chat', seat: m.seat, text: m.text } : null;
