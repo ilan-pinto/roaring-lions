@@ -1328,7 +1328,7 @@ hull would overlap it at its goal. A goal a little way past a parked hull theref
 
 A vehicle beside a parked hull that covers its goal (the goal is outside that hull, but the vehicle there could touch
 it at some facing) is now **held off**: the valve does not open onto any parked vehicle. If the goal is past that hull
-it goes round, `sepLast` reads 2, and it stays held off every parked vehicle to the leg's end; the count, never paid off,
+it goes round, `sepLast` holds a mark of the goal's tile, and it stays held off every parked vehicle to the leg's end; the count, never paid off,
 ends the leg at `SEP_PASS_TICKS` (`sepHeld`, `sepGoalHull`, `sepGoalCover`). No new saved state.
 Design and known limits: `docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md`.
 

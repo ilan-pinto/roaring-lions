@@ -196,11 +196,25 @@ describe('a goal just past a parked hull (GH-2962)', () => {
     sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(20), y: fx.from(LANE_Y), append: true });
     sim.tick();
     sim.state.sepWait[mover] = 70;
-    sim.state.sepLast[mover] = 2;
+    sim.state.sepLast[mover] = 32; // the pass mark of goal tile (8, 16)
     const queued = sim as unknown as { wpCount: ArrayLike<number> };
     for (let t = 0; t < 200 && queued.wpCount[mover] > 0; t++) sim.tick();
     expect([queued.wpCount[mover], sim.state.moving[mover]]).toEqual([0, 1]);
     expect(sim.state.sepWait[mover]).toBe(0);
+  });
+
+  it('a goal written by anything else (a rout, a building site, a released checkpoint) drops the pass', () => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const mover = sim.spawn(sim.addUnitType(TANK), 0, fx.from(6), fx.from(LANE_Y), 0);
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(8), y: fx.from(LANE_Y) });
+    sim.tick();
+    sim.state.sepWait[mover] = 70;
+    sim.state.sepLast[mover] = 32; // the pass mark of goal tile (8, 16)
+    sim.tick();
+    expect([sim.state.sepWait[mover], sim.state.sepLast[mover]]).toEqual([70, 32]);
+    (sim as unknown as { goalX: Int32Array }).goalX[mover] = fx.from(20);
+    sim.tick();
+    expect([sim.state.sepWait[mover], sim.state.sepLast[mover]]).toEqual([0, 0]);
   });
 
   it('the count a long pass ran up does not outlive the order', () => {
@@ -210,7 +224,7 @@ describe('a goal just past a parked hull (GH-2962)', () => {
     sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(8), y: fx.from(LANE_Y) });
     sim.tick();
     sim.state.sepWait[mover] = 70;
-    sim.state.sepLast[mover] = 2;
+    sim.state.sepLast[mover] = 32; // the pass mark of goal tile (8, 16)
     for (let t = 0; t < 200 && sim.state.moving[mover] === 1; t++) sim.tick();
     expect(sim.state.sepWait[mover]).toBe(0);
   });

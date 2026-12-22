@@ -31,11 +31,12 @@ furthest reach for a long hull off its end quarter, so the test is now free of o
 - **Held** means: the mover is within reach of a parked hull that covers its goal, and the step would go deeper into
   any parked vehicle.
 - **Going round:** the goal is past that hull (and the mover is not queued behind it for the same goal tile). The
-  mover's `sepLast` becomes 2, and from then to the leg's end it is held off every parked vehicle, wherever it is. It
-  steers or stands, never ghosts into one, and the count, which `last` 2 never pays off, runs out at
+  mover's `sepLast` takes a pass mark made from its goal's tile (2 or more), and from then to the leg's end it is held off every parked vehicle, wherever it is. It
+  steers or stands, never ghosts into one, and the count, which a mark never pays off, runs out at
   `SEP_PASS_TICKS`: the leg ends where it stands.
 - **Otherwise** B+ is as before, and where the valve would have opened the leg ends instead.
-- A leg's end, a new order and a range leg's first block all start again from zero.
+- A leg's end, a new goal from any source (the mark no longer matches) and a range leg's first block all start again
+  from zero. The third sim-guard read found a building order, a released checkpoint and a rout inheriting the pass.
 
 The mark lives in a byte the sim already stores and hashes. Three sim-guard reads shaped it: the cover test turning
 with the mover, a second parked hull, and a second hull reached only by going round, out of the first one's reach.

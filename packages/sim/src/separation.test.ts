@@ -580,7 +580,7 @@ describe('a leg that ends in a range test does not end at contact (GH-421, N2)',
     sim.queueCommand({ kind: 'demolish', ids: [d], structure: sim.structureAt(24, 18) });
     sim.tick();
     sim.state.sepWait[d] = 70;
-    sim.state.sepLast[d] = 2;
+    sim.state.sepLast[d] = 62; // the pass mark of the shack's tile (24, 18)
     // The first tick the hulk is in its way it starts from zero, and does not ghost on the pass's count.
     let firstBlocked = -1;
     for (let t = 1; t <= 700; t++) {

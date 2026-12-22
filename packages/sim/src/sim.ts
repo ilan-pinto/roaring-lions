@@ -2361,8 +2361,8 @@ export class Sim {
    *  until the count falls below it again. Hashed, after the columns it was added to. */
   private readonly sepWait: Uint8Array;
   /** 1 when the hull's last separation test was blocked (a ghosted step included): the valve count
-   *  falls only on a free tick that follows a free tick. 2 while the hull is going round a parked one (GH-2962),
-   *  for the rest of the leg: the count is then never paid off. Hashed, after `sepWait`. */
+   *  falls only on a free tick that follows a free tick. 2 or more (`sepPassMark`, from the goal's tile) while the
+   *  hull is going round a parked one (GH-2962): the count is then never paid off. Hashed, after `sepWait`. */
   private readonly sepLast: Uint8Array;
   /** Bucket grid of this tick's separation participants (4-tile cells; `sepHead` per cell, `sepNext`
    *  per unit, -1 ends a chain). Rebuilt at the top of stepMovement; scratch, never hashed. */
@@ -15003,37 +15003,42 @@ export class Sim {
       if (this.sepLive && (nx !== px || ny !== py) && this.sepParticipates(i)) {
         const bj = this.sepBlockedBy(i, px, py, nx, ny);
         let wait = this.sepWait[i];
-        const last = this.sepLast[i];
+        let last = this.sepLast[i];
+        // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
+        // by the goal being taken: the hull keeps trying, and the valve frees it in the end.
+        const rangeGoal =
+          this.demolishOrder[i] >= 0 ||
+          this.focusTarget[i] >= 0 ||
+          this.garrisonGoal[i] >= 0 ||
+          this.boardGoal[i] >= 0 ||
+          this.chargeOrder[i] >= 0;
+        // GH-2962: a pass belongs to the goal it was made for (`sepPassMark`). Any new goal, whoever wrote it, and any
+        // range order drops it with its count.
+        const mark = this.sepPassMark(i);
+        if (last >= 2 && (rangeGoal || last !== mark)) {
+          wait = 0;
+          last = 0;
+          this.sepWait[i] = 0;
+          this.sepLast[i] = 0;
+        }
         if (bj < 0) {
           // The valve decays one a tick, so a hull that was jammed does not re-arm from zero -- but only
           // after a free tick that follows a free tick: a hull that steps clear, is pulled back and is
           // blocked again is going nowhere, and each free tick of that cycle must not pay off the last
           // blocked one.
           if (wait > 0 && last === 0) this.sepWait[i] = wait - 1;
-          this.sepLast[i] = last === 2 ? 2 : 0;
+          this.sepLast[i] = last >= 2 ? last : 0;
         } else {
           const jStill = this.sepHitStationary;
-          // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
-          // by the goal being taken: the hull keeps trying, and the valve frees it in the end.
-          const rangeGoal =
-            this.demolishOrder[i] >= 0 ||
-            this.focusTarget[i] >= 0 ||
-            this.garrisonGoal[i] >= 0 ||
-            this.boardGoal[i] >= 0 ||
-            this.chargeOrder[i] >= 0;
           // GH-1360 S5a-2 (§3.3 item 4): B+ runs BEFORE the valve when this is the final leg (nothing queued), so a
           // unit whose valve opened while it queued ends at contact with the goal another holds, and does not ghost
           // into it and rest inside. On a leg with more to come the valve still goes first.
           // GH-2962 (design: docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md): `held` is a parked hull
           // this step would go deeper into and which the valve may not open onto. A vehicle beside a parked hull that
-          // covers its goal is held off; if the goal is past that hull it goes round, and `sepLast` says so (2). From
-          // then to the leg's end it is held off EVERY parked vehicle, and the count, never paid off (only `last` 0
-          // pays), runs out at `SEP_PASS_TICKS`. A range order is never held, and starts again from zero.
-          if (rangeGoal && last === 2) {
-            wait = 0;
-            this.sepWait[i] = 0;
-          }
-          const passing = !rangeGoal && last === 2;
+          // covers its goal is held off; if the goal is past that hull it goes round, and `sepLast` holds the pass
+          // mark. From then to the leg's end it is held off EVERY parked vehicle, and the count, never paid off (only
+          // `last` 0 pays), runs out at `SEP_PASS_TICKS`. A range order is never held.
+          const passing = last >= 2;
           const held = rangeGoal ? -1 : passing ? this.sepParked(i, nx, ny) : this.sepHeld(i, nx, ny);
           const round = passing || (held >= 0 && this.sepGoesRound(i, held));
           const bplus =
@@ -15041,9 +15046,9 @@ export class Sim {
           const atContact = round && held >= 0 ? wait >= SEP_PASS_TICKS : bplus || (held >= 0 && wait >= SEP_VALVE_TICKS);
           if (wait >= SEP_VALVE_TICKS && !atContact && held < 0) {
             // Ghost: today's step, while the valve is open (it closes once the count decays).
-            this.sepLast[i] = round ? 2 : 1;
+            this.sepLast[i] = round ? mark : 1;
           } else {
-            this.sepLast[i] = round ? 2 : 1;
+            this.sepLast[i] = round ? mark : 1;
             if (atContact) {
               nx = px;
               ny = py;
@@ -15139,7 +15144,7 @@ export class Sim {
               if (followed) {
                 // Closing up on its leader: a free tick for the valve (it decays after a free tick, as above).
                 if (wait > 0 && last === 0) this.sepWait[i] = wait - 1;
-                this.sepLast[i] = round ? 2 : 0;
+                this.sepLast[i] = round ? mark : 0;
               } else {
                 if (!steered) {
                   nx = px;
@@ -15523,9 +15528,14 @@ export class Sim {
   }
 
   /** The unit has reached its goal: carry straight on to the next queued leg, or stop. */
+  /** GH-2962: what `sepLast` holds while i goes round a parked hull, 2..255 from the goal's tile. */
+  private sepPassMark(i: number): number {
+    return (((this.goalX[i] >> 16) * 97 + (this.goalY[i] >> 16)) % 254) + 2;
+  }
+
   private finishLeg(i: number): void {
     // GH-2962: a pass ends with its leg. First, so a member held at a checkpoint is cleared too.
-    if (this.sepLast[i] === 2) {
+    if (this.sepLast[i] >= 2) {
       this.sepLast[i] = 0;
       this.sepWait[i] = 0;
     }
