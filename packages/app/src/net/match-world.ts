@@ -7,7 +7,7 @@ import { standMapStructures } from '../map-sim';
 import type { SandboxAnchors } from '../sandbox-anchors';
 import { versusAnchors } from './versus-seats';
 import { upgradePrepass, type UpgradePrepass } from '../upgrade-prepass';
-import { doctrinePrepass, NO_PICKS, type DoctrinePicks } from '../doctrine-prepass';
+import { doctrinePrepass, picksOfConfig, type DoctrinePicks } from '../doctrine-prepass';
 import { factionsBySide, versusSpawns } from './versus-force';
 import { roomReserved } from './versus-reserved';
 import { versusRoster, withoutTend } from './versus-roster';
@@ -101,11 +101,11 @@ export const AIR_ONLY_GRACE_TICKS = 1200;
  * config, and on a map that is not shipped (the browser's quiet fall-back to
  * another map would put the two machines on different worlds).
  *
- * `picks` (GH-1383 slice 2) is each SIDE's doctrine pick, `NO_PICKS` for every room there has ever been: no config
- * carries one yet (slice 3), so nothing in the app passes it. Only a KDF-v-Sarim ECONOMY room has a menu, cap and purse
+ * `picks` (GH-1383 slice 2) is each SIDE's doctrine pick, `NO_PICKS` for every room there has ever been; GH-3050 reads it from the
+ * config (`picksOfConfig`), and no config carries one while `DOCTRINES_OPEN` is false. Only a KDF-v-Sarim ECONOMY room has a menu, cap and purse
  * for a pick to change; a pick anywhere else throws rather than being silently ignored.
  */
-export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_PICKS): MatchWorld {
+export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = picksOfConfig(config)): MatchWorld {
   if (config.mode !== 'versus') throw new Error(`buildMatchWorld: a versus config is required, got mode "${config.mode}"`);
   const mapJson = (maps as Record<string, MapJson | undefined>)[config.map];
   if (mapJson === undefined) throw new Error(`buildMatchWorld: map "${config.map}" is not shipped`);

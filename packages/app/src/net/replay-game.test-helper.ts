@@ -23,10 +23,11 @@ export const SCRIPT_BUILD = '0.0.0+scripted';
 export const SCRIPT_TICKS = 500;
 
 /** A versus room on a shipped map, the seed fixed: seat 0 plays `factions[0]`, seat 1 `factions[1]`. */
-function roomConfig(map: string, seed: number, factions: readonly [Faction, Faction], what: string): MatchConfig {
+function roomConfig(map: string, seed: number, factions: readonly [Faction, Faction], what: string, doctrines?: readonly [string | undefined, string | undefined]): MatchConfig {
   const sides = sidesOfFactions(factions);
-  const seat = (s: 0 | 1) => ({ seat: s, side: sides[s], faction: factions[s], kit: 'matched', tiers: {}, unlocks: [], player: `p${s}`, callsign: `c${s}`, kind: 'human' });
-  const c = validateConfig({ matchId: 'M', code: 'ABCDEF', seed, map, mode: 'versus', seats: [seat(0), seat(1)], pace: { kind: 'realtime' }, hashEveryTicks: 20, bufferTicks: 2, build: 'test', dataDigest: 0 });
+  const seat = (s: 0 | 1) => ({ seat: s, side: sides[s], faction: factions[s], kit: 'matched', tiers: {}, unlocks: [], player: `p${s}`, callsign: `c${s}`, kind: 'human', ...(doctrines?.[s] === undefined ? {} : { doctrine: doctrines[s] }) });
+  // GH-3050: a doctrine fixture is built with the gate OPEN (the constant ships shut); every other fixture is judged by the shipped gate.
+  const c = validateConfig({ matchId: 'M', code: 'ABCDEF', seed, map, mode: 'versus', seats: [seat(0), seat(1)], pace: { kind: 'realtime' }, hashEveryTicks: 20, bufferTicks: 2, build: 'test', dataDigest: 0 }, doctrines === undefined ? undefined : true);
   if (c === null) throw new Error(`${what}: the fixture no longer validates`);
   return c;
 }
@@ -46,8 +47,8 @@ export const ECONOMY_BUILD_TICK = 5;
 export const ECONOMY_BUILDS_PER_SEAT = 2;
 
 /** GH-2293: a KDF-host KDF v Sarim room, camps on (`economyRoom`): seat 0 KDF on side 0, seat 1 Sarim on side 1. */
-export function economyConfig(map = ECONOMY_MAP, seed = 77): MatchConfig {
-  return roomConfig(map, seed, ['kdf', 'sarim'], 'economyConfig');
+export function economyConfig(map = ECONOMY_MAP, seed = 77, doctrines?: readonly [string | undefined, string | undefined]): MatchConfig {
+  return roomConfig(map, seed, ['kdf', 'sarim'], 'economyConfig', doctrines);
 }
 
 /** One scripted purchase: what seat `seat` orders from its own side's first camp line. */
@@ -208,8 +209,8 @@ export interface EconomyMatch extends ScriptedMatch {
  * purchases (`economyBuilds`) on its own side's first camp line, through frames, as a player's dock does; the camps put them out
  * and the match runs to `ECONOMY_TICKS`. `dropFromLog` is as `playScriptedMatch`'s.
  */
-export function playEconomyMatch(o: { dropFromLog?: { tick: number; index: number } } = {}): EconomyMatch {
-  const config = economyConfig();
+export function playEconomyMatch(o: { dropFromLog?: { tick: number; index: number }; doctrines?: readonly [string | undefined, string | undefined] } = {}): EconomyMatch {
+  const config = economyConfig(ECONOMY_MAP, 77, o.doctrines);
   const builds = economyBuilds(config);
   const w = buildMatchWorld(config);
   const seq: [number, number] = [0, 0];
@@ -221,7 +222,7 @@ export function playEconomyMatch(o: { dropFromLog?: { tick: number; index: numbe
     opening.push(stamped(seat, { kind: 'attackMove', ids: w.bySide[side], x: fx.from(tx + 0.5), y: fx.from(ty + 0.5) }));
     for (const b of builds) if (b.seat === seat) opening.push(stamped(seat, { kind: 'build', side: b.side, unit: b.unit, line: 0 }));
   }
-  const p = play(config, w, framesOf(new Map([[ECONOMY_BUILD_TICK, opening]]), ECONOMY_TICKS), { ...o, minDropped: 0 });
+  const p = play(config, w, framesOf(new Map([[ECONOMY_BUILD_TICK, opening]]), ECONOMY_TICKS), { ...(o.dropFromLog === undefined ? {} : { dropFromLog: o.dropFromLog }), minDropped: 0 });
   if (p.runtimeDigest === null || p.purse === null || p.earned === null) throw new Error('playEconomyMatch: the room ran no economy runtime');
   return { file: p.file, live: p.live, config: p.config, builds, built: p.built, runtimeDigest: p.runtimeDigest, purse: p.purse, earned: p.earned };
 }

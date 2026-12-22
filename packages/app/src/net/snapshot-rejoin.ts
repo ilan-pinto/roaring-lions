@@ -20,7 +20,7 @@
  */
 import { isSnapshotTick, matchDigest, readSnapshotHeader, readSnapshotMeta, snapshotEvery, type MatchConfig } from '@lions/net';
 import { restoreSim, SnapshotRefused } from '@lions/sim';
-import { shippedContentDigest } from './content-digest';
+import { roomDataDigest } from './content-digest';
 import { buildMatchWorld, type MatchWorld } from './match-world';
 import type { FallbackReason, Prepared, PostReason, Verified } from './snapshot-link';
 
@@ -76,7 +76,7 @@ export function restoreForRejoin(config: MatchConfig, verified: Verified, deps: 
   let digest: number;
   try {
     // The same number the frame loop reports at a hash tick (`runFrames`), compared as the u32 the header holds.
-    digest = matchDigest(world.sim.hash(), world.runtime?.digest() ?? 0, shippedContentDigest()) >>> 0;
+    digest = matchDigest(world.sim.hash(), world.runtime?.digest() ?? 0, roomDataDigest(config)) >>> 0;
   } catch {
     // The bytes came from a seat's upload: a restore that passed validation can still leave a world that will not hash.
     return { ok: false, reason: 'restore_threw' };

@@ -30,6 +30,7 @@ import {
 import { VERSUS_KDF, VERSUS_SARIM } from '../../packages/app/src/net/versus-force';
 import { VERSUS_HELD_UNITS, versusRoster } from '../../packages/app/src/net/versus-roster';
 import { doctrinePicks, doctrines as dataDoctrines, resolveDoctrine } from '@lions/data';
+import { DOCTRINE_IDS } from '@lions/net';
 
 const ROOT = join(__dirname, '..', '..');
 
@@ -456,5 +457,26 @@ describe('T5: no doctrine is a superset of another (P6)', () => {
         expect(m.some((u) => others.every((o) => !o.includes(u)))).toBe(true);
       }
     }
+  });
+});
+
+// GH-3050 T3b: `@lions/net`'s twin table (`DOCTRINE_IDS`, which the Worker and `validateConfig` read, because net imports no data)
+// against the files the app resolves a pick from, BOTH ways, as `KIT_TRACKS` is pinned. A pick file with no line there is a pick no
+// room can name; a line with no file is an id `validateConfig` accepts and `resolvedDoctrineOf` throws on, mid-match.
+describe('T3b: DOCTRINE_IDS is doctrinePicks grouped by faction, both ways', () => {
+  const fromData = (f: 'kdf' | 'sarim'): string[] => Object.values(doctrinePicks).filter((p) => p.extends === f).map((p) => p.id).sort();
+  it('equal, per faction, in both directions', () => {
+    for (const f of ['kdf', 'sarim'] as const) {
+      expect([...DOCTRINE_IDS[f]].sort(), f).toEqual(fromData(f));
+      for (const id of DOCTRINE_IDS[f]) expect(doctrinePicks[id]?.extends, id).toBe(f);
+    }
+    expect(Object.keys(doctrinePicks).sort()).toEqual([...DOCTRINE_IDS.kdf, ...DOCTRINE_IDS.sarim].sort());
+  });
+  it('the files on disk are the same set (a pick file nothing registers is inert, as an unregistered emitter is)', () => {
+    const onDisk = readdirSync(join(ROOT, 'data', 'doctrines', 'picks')).filter((n) => n.endsWith('.json')).map((n) => n.replace(/\.json$/, '')).sort();
+    expect(onDisk).toEqual([...DOCTRINE_IDS.kdf, ...DOCTRINE_IDS.sarim].sort());
+  });
+  it('every listed id resolves against its own faction base (what a room would ask of it)', () => {
+    for (const f of ['kdf', 'sarim'] as const) for (const id of DOCTRINE_IDS[f]) expect(() => resolveDoctrine(dataDoctrines[f], doctrinePicks[id])).not.toThrow();
   });
 });

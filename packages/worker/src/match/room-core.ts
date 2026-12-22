@@ -8,7 +8,7 @@
  */
 import {
   canonicalOrder, cleanChat, FORFEIT_MS, isSnapshotTick, LOG_PART_CHARS, MAX_CMDS_PER_SEAT_PER_FRAME, maxLogCmdChars, PAUSE_MS, PAUSES_PER_SEAT, OVER_CLOSE_MS, snapshotEvery,
-  type ClientMsg, type EndedReason, type Faction, type Frame, type MatchConfig, type OverResult, type RecordReason, type Seat, type ServerMsg, type Stamped, type SeatState,
+  isDoctrineId, type ClientMsg, type EndedReason, type Faction, type Frame, type MatchConfig, type OverResult, type RecordReason, type Seat, type ServerMsg, type Stamped, type SeatState,
 } from '@lions/net';
 
 import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './public-room';
@@ -55,6 +55,11 @@ export interface RoomState {
    *  `/create`, shown in the lobby and minted into the config. A room from
    *  before it, and every sandbox room, is the KDF mirror. */
   factions: [Faction, Faction];
+  /** GH-3050 (GH-1383 slice 3): each seat's doctrine pick, by SEAT, null until it picks. Written only by a `/create` or join body
+   *  or a lobby `doctrine` message the room checked against `DOCTRINE_IDS`, and only while the gate is open (`DoctrineGate`):
+   *  all null in every room of a build where `DOCTRINES_OPEN` is false. A computer seat's pick is never stored: it is minted
+   *  from the room seed at the start (`botDoctrine`). `mintConfig` and the lobby read it through one helper. */
+  doctrines: [string | null, string | null];
   /** The tick each seat's sim decided the match on (`over`, L-1), -1 (JSON-safe) before it reports. First report only. */
   over: [number, number];
   /** The result each seat's FIRST `over` carried (A3), stored with `over[seat]`; null before it reports or from an old client. */
@@ -136,7 +141,7 @@ export function logCmdCharsOf(st: Pick<RoomState, 'map' | 'config'>): number {
 const MAX_OPEN_HASHES = 16;
 
 export function createRoom(code: string, matchId: string, nowMs: number, map = '', factions: [Faction, Faction] = ['kdf', 'kdf']): RoomState {
-  return { code, matchId, createdMs: nowMs, status: 'lobby', config: null, seats: [null, null], tick: 0, pending: [], hashes: {}, lastHashTick: -1, stall: null, endedReason: null, pause: null, pausesLeft: [PAUSES_PER_SEAT, PAUSES_PER_SEAT], lastChatMs: [-1, -1], surrendered: null, map, factions, over: [-1, -1], overResults: [null, null], startedMs: null, recorded: false, closeAtMs: null, cmdTokens: [CMD_BUDGET.burst, CMD_BUDGET.burst], cmdTokensAtMs: [nowMs, nowMs], cmdChars: 0, endedAtMs: null, doneRound: [-1, -1], roundClosedAtMs: null, roundWait: null };
+  return { code, matchId, createdMs: nowMs, status: 'lobby', config: null, seats: [null, null], tick: 0, pending: [], hashes: {}, lastHashTick: -1, stall: null, endedReason: null, pause: null, pausesLeft: [PAUSES_PER_SEAT, PAUSES_PER_SEAT], lastChatMs: [-1, -1], surrendered: null, map, factions, doctrines: [null, null], over: [-1, -1], overResults: [null, null], startedMs: null, recorded: false, closeAtMs: null, cmdTokens: [CMD_BUDGET.burst, CMD_BUDGET.burst], cmdTokensAtMs: [nowMs, nowMs], cmdChars: 0, endedAtMs: null, doneRound: [-1, -1], roundClosedAtMs: null, roundWait: null };
 }
 
 /** Every way a room ends goes through here, so the end is dated (#559 H-1). */
@@ -147,7 +152,7 @@ function endRoom(st: RoomState, reason: EndedReason, nowMs: number): void {
 }
 
 const seatStates = (st: RoomState): SeatState[] =>
-  st.seats.flatMap((s) => (s ? [{ seat: s.seat, callsign: s.callsign, connected: s.connected, ready: s.ready }] : []));
+  st.seats.flatMap((s) => (s ? [{ seat: s.seat, callsign: s.callsign, connected: s.connected, ready: s.ready, ...(st.doctrines[s.seat] !== null ? { doctrine: st.doctrines[s.seat] as string } : {}) }] : []));
 
 export function lobbyMsg(st: RoomState, you: Seat): ServerMsg {
   return { t: 'lobby', config: st.config, seats: seatStates(st), you, map: st.map, factions: st.factions };
@@ -356,7 +361,15 @@ export function publicDueAt(st: RoomState, faceoffAtMs: number | undefined): num
   return missingSeats(st).length === 0 && faceoffAtMs !== undefined ? faceoffAtMs + PUBLIC_FACEOFF_MS : st.createdMs + PUBLIC_NO_SHOW_MS;
 }
 
-export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: number, mintConfig: () => MatchConfig): Effect[] {
+/** What the room asks the doctrine rule (GH-3050): whether picks are offered in THIS room (the gate open, a KDF-v-Sarim room with a
+ *  camp, not a public room), and which seats a human holds (the room picks for the rest). `NO_DOCTRINES` is every room today. */
+export interface DoctrineGate {
+  readonly open: boolean;
+  readonly human: readonly [boolean, boolean];
+}
+export const NO_DOCTRINES: DoctrineGate = Object.freeze({ open: false, human: [true, true] as const });
+
+export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: number, mintConfig: () => MatchConfig, gate: DoctrineGate = NO_DOCTRINES): Effect[] {
   const s = st.seats[seat];
   if (!s) return [];
   s.lastSeenMs = nowMs;
@@ -374,8 +387,18 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
       st.doneRound[seat] = msg.round;
       return [];
     }
+    // GH-3050: a pick, changeable until this seat is Ready (the opponent's pick is on the lobby, so a seat that has committed may
+    // not look again). Refused, never cleaned: a closed gate, a seat the room picks for, another faction's id, an unknown one.
+    case 'doctrine': {
+      if (st.status !== 'lobby') return [{ kind: 'send', to: seat, msg: { t: 'error', code: 'not_running' } }];
+      if (!gate.open || !gate.human[seat] || s.ready || !isDoctrineId(st.factions[seat], msg.id)) return [{ kind: 'send', to: seat, msg: { t: 'error', code: 'bad_doctrine' } }];
+      st.doctrines[seat] = msg.id;
+      return [{ kind: 'send', to: 'all', msg: lobbyMsg(st, 0) }];
+    }
     case 'ready': {
       if (st.status !== 'lobby') return [];
+      // GH-3050 (the lead's rule 2): while picks are offered a human seat cannot be Ready without one. The refusal is to that seat alone.
+      if (gate.open && gate.human[seat] && st.doctrines[seat] === null) return [{ kind: 'send', to: seat, msg: { t: 'error', code: 'bad_doctrine' } }];
       s.ready = true;
       const both = st.seats[0]?.ready && st.seats[1]?.ready && st.seats[0]?.connected && st.seats[1]?.connected;
       if (!both) return [{ kind: 'send', to: 'all', msg: lobbyMsg(st, 0) }];
@@ -586,10 +609,13 @@ function recheckStall(st: RoomState, nowMs: number, mayStall = true): Effect[] {
  *  gone seat (socket closed) still persists, through the seat's `connected`. */
 export function persistKey(st: RoomState): string {
   const seats = st.seats.map((s) => (s ? [s.player, s.callsign, s.connected, s.ready] : null));
+  // GH-3050: a pick is lifecycle (a lobby write the room must not lose to an eviction). Added to the key only once one is made,
+  // so a room that never had one writes the key it always did.
+  const picks = st.doctrines[0] === null && st.doctrines[1] === null ? [] : [st.doctrines];
   const status = st.status === 'stalled' ? 'running' : st.status;
   // The `over` reports and the armed close (L-1): two reports and one arming, each written once,
   // so the deadline survives an eviction; the two minutes' wait itself writes nothing.
-  return JSON.stringify([status, st.endedReason, st.config !== null, seats, st.pausesLeft, st.pause?.seat ?? null, st.surrendered, st.over, st.closeAtMs !== null, st.overResults, st.startedMs, st.recorded]);
+  return JSON.stringify([status, st.endedReason, st.config !== null, seats, st.pausesLeft, st.pause?.seat ?? null, st.surrendered, st.over, st.closeAtMs !== null, st.overResults, st.startedMs, st.recorded, ...picks]);
 }
 
 /** The state as storage gave it back after an eviction, made live again.
@@ -622,6 +648,7 @@ export function revive(st: RoomState, tick: number, nowMs: number): void {
   st.surrendered = stored.surrendered ?? null;
   st.map = stored.map ?? '';
   st.factions = stored.factions ?? ['kdf', 'kdf'];
+  st.doctrines = stored.doctrines ?? [null, null];
   st.over = stored.over ?? [-1, -1];
   st.overResults = stored.overResults ?? [null, null];
   st.startedMs = stored.startedMs ?? (st.status === 'lobby' ? null : st.createdMs);

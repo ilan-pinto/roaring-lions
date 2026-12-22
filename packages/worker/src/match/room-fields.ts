@@ -1,4 +1,4 @@
-import { callsignOrDefault, type Pace, type SeatConfig } from '@lions/net';
+import { callsignOrDefault, isDoctrineId, type Faction, type Pace, type SeatConfig } from '@lions/net';
 import { isShippedMap } from './map-ids';
 
 /** What `/api/match` and the room's `/create` both read from a create body:
@@ -72,4 +72,21 @@ export function kitClaimRefusal(body: object): string | null {
   if (Array.isArray(specials) && specials.length > 0) return 'kit claim not offered';
   if (typeof specials === 'object' && specials !== null && !Array.isArray(specials) && Object.keys(specials).length > 0) return 'kit claim not offered';
   return null;
+}
+
+/**
+ * GH-3050 (GH-1383 slice 3): a doctrine pick named in a `/create` or join body, for the seat it would sit in. REFUSED, never cleaned
+ * (the lead's rule 4): a pick that is present at all while the gate is shut or the room has no camp (`open` is both: the gate, and `doctrineAllowed` of the room), one on a seat the room picks for
+ * (a computer), anything but a string, an empty or reserved one, and an id of the other faction. Absent is no claim: the seat picks
+ * from the lobby (and, while the gate is open, cannot be Ready until it has). `null` is not absent.
+ *
+ * Own data property only (`Object.getOwnPropertyDescriptor`), as `kitClaimRefusal` reads, so no inherited key is a claim.
+ */
+export function doctrineClaim(body: object, o: { open: boolean; faction: Faction; kind: SeatKind }): { pick: string | null; refused?: string } {
+  const d = Object.getOwnPropertyDescriptor(body, 'doctrine');
+  if (d === undefined || d.value === undefined) return { pick: null };
+  if (!o.open) return { pick: null, refused: 'doctrine not offered' };
+  if (o.kind === 'bot') return { pick: null, refused: 'a computer seat takes no doctrine' };
+  if (!isDoctrineId(o.faction, d.value)) return { pick: null, refused: 'bad doctrine' };
+  return { pick: d.value };
 }

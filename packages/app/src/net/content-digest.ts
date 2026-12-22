@@ -21,7 +21,9 @@
  */
 import { doctrines, formations, structures, units, versusModes, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
-import { fnv1a32 } from '@lions/net';
+import { fnv1a32, fold, type MatchConfig } from '@lions/net';
+import { picksOfConfig, resolvedDoctrineOf } from '../doctrine-prepass';
+import { factionsBySide } from './versus-force';
 import { canonicalJson } from './canonical-json';
 
 export { canonicalJson };
@@ -70,4 +72,24 @@ let shipped: number | null = null;
 export function shippedContentDigest(): number {
   shipped ??= contentDigest(shippedContent());
   return shipped;
+}
+
+/**
+ * The data digest a ROOM folds into every hash it reports (GH-3050, GH-1383 slice 3; design §2.6): this client's own content, and
+ * where either seat holds a doctrine, the RESOLVED doctrines of both sides, computed here from this client's own files. A client
+ * that ignores the config's pick, applies it wrongly, or ships a pick file that differs from its peer's in anything in play reports
+ * another hash at tick 20, before any shot and before any purchase that would show it in `sim.hash()`.
+ *
+ * With no pick on either seat the fold is SKIPPED, not folded with a constant: the number is `shippedContentDigest()` itself, so
+ * the network hash of every room without a doctrine is what it was before this existed. The pick files are deliberately not in
+ * `Content` (they would move that number for every room); a pick not in play changes nothing a match computes.
+ */
+export function roomDataDigest(config: Pick<MatchConfig, 'seats'> | null): number {
+  const base = shippedContentDigest();
+  if (config === null) return base;
+  const picks = picksOfConfig(config);
+  if (picks[0] === null && picks[1] === null) return base;
+  const factions = factionsBySide(config);
+  const resolved = [resolvedDoctrineOf(factions[0], picks[0]), resolvedDoctrineOf(factions[1], picks[1])];
+  return fold(base, fnv1a32(canonicalJson(resolved)));
 }
