@@ -1260,7 +1260,10 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   shipped it as a cheap wall, `blocks: all`, until the foot cost landed; since GH-73 B5 it is wheeled with `foot_cost` 30, see
   "The foot cost" below), `earth_berm` (`B`, wheeled, 800 hp), `rubble_barricade` (`u`,
   wheeled, 250 hp) and `jersey_barrier` (`j`, wheeled, 300 hp; it was staged in `docs/design/barriers-staged/` until its art
-  came). `tools/src/barrier_types.test.ts` pins them. Adding a structure type needs, in the same commit, its `buildings/` GLB
+  came). **The wire was reworked on 22 Dec (GH-2854, the lead's ruling)** because it was as dark as the fence and the scrub:
+  three coils of 0.80 m, 1.42 m high by 1.60 m deep, 4 turns a coil on each tile, 10 segments a turn, `wall_tone`
+  `gunmetal.0`, two 80 x 60 mm pickets of 1.50 m; a cut tile has a 1.50 m bare gap. The strand is a 90 x 45 mm ribbon, about
+  3.7 times real razor tape, on purpose (the fallback, not built, is 70 x 35 mm); 984 / 536 triangles. `tools/src/barrier_types.test.ts` pins them. Adding a structure type needs, in the same commit, its `buildings/` GLB
   and wreck with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English
   name: `mesh_roster`, `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them.
   No shipped map or mission authors any of the four, so `barrierWheel` and `barrierLive` still hold their build values in

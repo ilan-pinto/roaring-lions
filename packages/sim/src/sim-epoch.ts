@@ -122,6 +122,10 @@
 // (dev and main are at 9), no `tuning.ts` export and no golden pin moved (no pinned world stakes a costed barrier, and the column folds
 // only behind `footCostLive`), so the epoch stays 10 and the fingerprint follows (4237957118 -> 2581363831). The new rows refuse a save
 // made on an earlier epoch-10 build as `older_version`; the old-mission-saves pair is re-made with identical hashes.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2581363831 } as const;
+// Epoch 10, fingerprint 725966775: the concertina wire rework (GH-2854, the lead's ruling of 22 Dec). `data/structures.json` gives
+// `concertina_wire` the presentation key `wall_tone` (`gunmetal.0`); the fingerprint folds the whole file, so it moves. No snapshot row,
+// `tuning.ts` export or golden pin moved and the sim reads nothing new, so the epoch stays 10 and the fingerprint follows
+// (2581363831 -> 725966775).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 725966775 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

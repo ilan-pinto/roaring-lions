@@ -514,79 +514,148 @@ def build_sandbag_post(state):
 # barrier. Numbers are the lead's approved table (barriers.md section 5).
 # --------------------------------------------------------------------------
 
-def tube_path(name, pts, radius, role, sides=3, closed=False):
-    """A thin tube along a polyline: `sides` faces round, no end caps (wire
-    is seen only from outside at play zoom). The ring frame is the path's
-    own: a parallel-transport-free frame from the tangent and a fixed up,
-    good enough for a helix whose axis is never parallel to z."""
-    v, f = [], []
+# Concertina: the triple coil, two on the ground and one nested on top. The lead's
+# ruling on GH-2854 (22 Dec): 3 coils of 0.80 m, 1.42 m high by 1.60 m deep, 4 turns a
+# coil on each 3 m tile, 10 segments a turn, drawn as a 90 x 45 mm four-sided ribbon.
+# THE RIBBON IS AN EXAGGERATION, about 3.7 times real razor tape: real tape is
+# sub-pixel at play zoom. (The ruled fallback, 70 x 35 mm, is not built.) Whole turns,
+# so a coil leaves x = +1.5 at the phase it entered x = -1.5 and a run joins.
+WIRE_D = 0.80                      # a coil's outer diameter
+WIRE_H = 1.42                      # the top coil's top
+WIRE_TURNS = 4                     # per 3 m tile
+WIRE_SEG = 10                      # segments a turn
+RIBBON_W, RIBBON_T = 0.090, 0.045  # tape width (mostly along the run) x thickness (radial)
+#: (axis y, axis z) of the three coils, and each one's phase at the tile ends.
+WIRE_COILS = ((-WIRE_D / 2, WIRE_D / 2), (WIRE_D / 2, WIRE_D / 2), (0.0, WIRE_H - WIRE_D / 2))
+WIRE_PHASE = (0.0, 0.7, 1.4)
+PICKET = (0.08, 0.06, 1.50)        # 80 x 60 mm, 1.50 m
+#: One picket a row, the two rows staggered 1.5 m along the run.
+PICKET_AT = ((-0.75, -WIRE_D / 2), (0.75, WIRE_D / 2))
+
+# The cut tile: a bare gap, each cut end bunched into a knot.
+GAP = 1.50
+STUB_SEG = 8                       # a coil's last 0.8 of a turn before the knot
+KNOT_SEG = 8
+
+
+def ribbon_rings(pts, radials):
+    """The four corners of the ribbon's section at each point of a path:
+    `radials[i]` is the direction the thickness is measured along, the width
+    is across both it and the path."""
+    rings = []
     n = len(pts)
     for i, p in enumerate(pts):
-        a = Vector(pts[min(i + 1, n - 1)]) - Vector(pts[max(i - 1, 0)])
-        t = a.normalized()
-        up = Vector((0.0, 0.0, 1.0)) if abs(t.z) < 0.9 else Vector((0.0, 1.0, 0.0))
-        u = t.cross(up).normalized()
-        w = t.cross(u).normalized()
-        for s in range(sides):
-            ang = 2 * math.pi * s / sides
-            q = Vector(p) + radius * (math.cos(ang) * u + math.sin(ang) * w)
-            v.append(tuple(q))
-    segs = n if closed else n - 1
-    for i in range(segs):
-        j = (i + 1) % n
-        for s in range(sides):
-            s1 = (s + 1) % sides
-            f.append((i * sides + s, i * sides + s1, j * sides + s1, j * sides + s))
+        t = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
+        r = radials[i] - t * radials[i].dot(t)
+        r.normalize()
+        w = t.cross(r)
+        r, w = r * (RIBBON_T / 2.0), w * (RIBBON_W / 2.0)
+        rings.append([p + r - w, p + r + w, p - r + w, p - r - w])
+    return rings
+
+
+def ribbon(name, rings, role="wall"):
+    """The four faces of a ribbon along `rings`, no end caps, held inside the
+    tile: a corner past x = +-HALF is flattened onto that plane, so the next
+    tile's coil starts where this one stops."""
+    v = [(min(max(q.x, -HALF), HALF), q.y, q.z) for ring in rings for q in ring]
+    f = []
+    for i in range(len(rings) - 1):
+        for s in range(4):
+            s1 = (s + 1) % 4
+            f.append((i * 4 + s, i * 4 + s1, (i + 1) * 4 + s1, (i + 1) * 4 + s))
     return mesh_from(name, v, f, role)
 
 
-# Concertina: three coils, two on the ground and one on top (the triple
-# coil). A deployed coil is about 0.75 m across with loops some 0.3 m apart.
-# Ten whole turns a tile, so a coil leaves x = +1.5 at the phase it entered
-# x = -1.5 and a run joins without a step.
-WIRE_R = 0.37          # coil radius
-WIRE_TURNS = 10        # per 3 m tile
-WIRE_SEG = 8           # segments a turn: octagonal, a 0.75 m loop is ~11 px at zoom 1
-WIRE_TUBE = 0.022      # drawn wire radius: 10x the real 2.5 mm, or it is sub-pixel
-WIRE_COILS = ((-0.38, WIRE_R + WIRE_TUBE), (0.38, WIRE_R + WIRE_TUBE), (0.0, WIRE_R + WIRE_TUBE + 0.58))  # (y, axis z)
+def coil_rings(k):
+    """Coil `k` over the whole tile. The centreline's two radii are solved so
+    the DRAWN coil is exactly WIRE_D deep and high: a 10-gon has no vertex at
+    both a top and a side."""
+    cy, cz = WIRE_COILS[k]
+    n = WIRE_TURNS * WIRE_SEG
+    ry = rz = WIRE_D / 2.0
+    for _ in range(12):
+        pts, radials = [], []
+        for i in range(-1, n + 2):  # one point past each end: the end sections see both neighbours
+            a = WIRE_PHASE[k] + 2 * math.pi * i / WIRE_SEG
+            pts.append(Vector((-HALF + 2 * HALF * i / n, cy + ry * math.cos(a), cz + rz * math.sin(a))))
+            radials.append(Vector((0.0, math.cos(a), math.sin(a))))
+        rings = ribbon_rings(pts, radials)[1:-1]
+        ys = [q.y for ring in rings for q in ring]
+        zs = [q.z for ring in rings for q in ring]
+        ry += (WIRE_D - (max(ys) - min(ys))) / 2.0
+        rz += (WIRE_D - (max(zs) - min(zs))) / 2.0
+    # Seat the box on its axis (the two halves differ by under a millimetre).
+    off = Vector((0.0, cy - (max(ys) + min(ys)) / 2.0, cz - (max(zs) + min(zs)) / 2.0))
+    return [[q + off for q in ring] for ring in rings]
 
 
-def helix(x0, x1, cy, cz, r, turns, seg, phase=0.0, squash=1.0, spread=1.0):
-    pts = []
-    n = turns * seg
-    for i in range(n + 1):
-        t = i / n
-        a = phase + 2 * math.pi * turns * t
-        pts.append((x0 + (x1 - x0) * t, cy + r * spread * math.cos(a), cz + r * squash * math.sin(a)))
-    return pts
+def stub_rings(k, side, knot):
+    """What is left of coil `k` on the `side` (+-1) of the cut: from the tile
+    end, at the phase the whole coil has there, its turns closing up and
+    dropping into the knot."""
+    cy, cz = WIRE_COILS[k]
+    pts, radials = [], []
+    for i in range(STUB_SEG + 1):
+        u = i / STUB_SEG
+        pull = u * u * (3.0 - 2.0 * u)
+        a = WIRE_PHASE[k] - side * 2 * math.pi * i / WIRE_SEG
+        r = (WIRE_D - RIBBON_T) / 2.0 * (1.0 - 0.5 * pull)
+        x = side * (HALF - (HALF - abs(knot.x)) * (1.0 - (1.0 - u) ** 1.6))
+        y, z = cy + (knot.y - cy) * pull, cz + (knot.z - cz) * pull
+        pts.append(Vector((x, y + r * math.cos(a), max(RIBBON_T / 2.0, z + r * math.sin(a)))))
+        radials.append(Vector((0.0, math.cos(a), math.sin(a))))
+    rings = ribbon_rings(pts, radials)
+    # At the tile end the stub IS the whole coil, so a cut tile joins a live one.
+    rings[0] = coil_rings(k)[-1 if side > 0 else 0]
+    return rings
 
 
-def picket(name, x, y, h, lean=0.0):
-    """A steel U-picket: a thin angle post driven at the coil's foot."""
-    ob = kit.box(name, (0.04, 0.04, h), (x, y, h / 2.0), "metal")
+def knot_rings(side, centre):
+    """The cut end bunched up: a tight tangle about `centre`, moved so its
+    innermost corner stands exactly at the gap's edge and it rests on the
+    ground."""
+    pts, radials = [], []
+    for i in range(KNOT_SEG + 1):
+        a = 2 * math.pi * i / KNOT_SEG
+        r = 0.24 + 0.10 * kit._jit(61, i, side > 0)
+        d = Vector((0.7 * math.sin(3 * a + side), math.cos(2 * a + 0.5), math.sin(3 * a + 2.0 * side)))
+        pts.append(centre + d * r)
+        radials.append(d.normalized())
+    rings = ribbon_rings(pts, radials)
+    inner = min(side * q.x for ring in rings for q in ring)
+    low = min(q.z for ring in rings for q in ring)
+    off = Vector((side * (GAP / 2.0 - inner), 0.0, -low))
+    return [[q + off for q in ring] for ring in rings]
+
+
+def picket(name, x, y, lean=0.0):
+    """A steel picket; `lean` degrees tips it about its foot toward the camera (-Y)."""
+    ob = kit.box(name, PICKET, (x, y, PICKET[2] / 2.0), "metal")
     if lean:
         piv = Vector((x, y, 0.0))
-        transform(ob, Matrix.Translation(piv) @ Matrix.Rotation(math.radians(lean), 4, "Y") @ Matrix.Translation(-piv))
+        transform(ob, Matrix.Translation(piv) @ Matrix.Rotation(math.radians(lean), 4, "X") @ Matrix.Translation(-piv))
+        lo, _ = bounds([ob])
+        transform(ob, Matrix.Translation((0.0, 0.0, -lo.z)))
     return ob
 
 
 def build_concertina_wire(state):
-    parts = []
     if state == "idle":
-        for k, (cy, cz) in enumerate(WIRE_COILS):
-            pts = helix(-HALF + 0.025, HALF - 0.025, cy, cz, WIRE_R, WIRE_TURNS, WIRE_SEG, phase=0.7 * k)
-            parts.append(tube_path(f"wire_coil_{k}", pts, WIRE_TUBE, "wall"))
-        # Two pickets on the camera side, one on the far side, inside the coils.
-        parts.append(picket("wire_picket_0", -0.75, -0.38, 1.15))
-        parts.append(picket("wire_picket_1", 0.75, 0.38, 1.15))
+        parts = [ribbon(f"wire_coil_{k}", coil_rings(k)) for k in range(len(WIRE_COILS))]
+        parts += [picket(f"wire_picket_{i}", x, y) for i, (x, y) in enumerate(PICKET_AT)]
         return parts
-    # Cut, not blown: the coils sag flat and part at the cut; the top coil has
-    # slid down on the camera side. Two flattened halves, spread wider.
-    for k, cy in enumerate((-0.45, 0.35)):
-        for h, (x0, x1) in enumerate(((-HALF, -0.32), (0.28, HALF))):
-            pts = helix(x0, x1, cy, 0.17, WIRE_R, 4, 6, phase=0.4 * k + 1.3 * h, squash=0.38, spread=1.35)
-            parts.append(tube_path(f"wire_flat_{k}_{h}", pts, WIRE_TUBE, "wall"))
-    parts.append(picket("wire_picket_0", -0.75, -0.6, 1.15, lean=62.0))
+    # Cut, not blown: a bare gap through all three coils, each end bunched into a
+    # knot, one picket leaning and one still standing, both clear of the gap.
+    parts = []
+    for side in (-1, 1):
+        knot = Vector((side * 1.05, 0.0, 0.32))
+        parts.append(ribbon(f"wire_knot_{side}", knot_rings(side, knot)))
+        for k in range(len(WIRE_COILS)):
+            parts.append(ribbon(f"wire_stub_{k}_{side}", stub_rings(k, side, knot)))
+    edge = GAP / 2.0 + PICKET[0] / 2.0
+    parts.append(picket("wire_picket_0", -edge, PICKET_AT[0][1]))
+    parts.append(picket("wire_picket_1", edge, PICKET_AT[1][1], lean=40.0))
     return parts
 
 

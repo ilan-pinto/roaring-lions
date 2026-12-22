@@ -560,6 +560,7 @@
       "rubble_cover": 0,
       "height_px": 4,
       "color": "gunmetal.0",
+      "wall_tone": "gunmetal.0",
       "roe_penalty": 0,
       "per_tile": true,
       "low_profile": true,
