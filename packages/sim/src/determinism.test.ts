@@ -57,6 +57,7 @@ import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorl
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
+import { MAGAZINE_WORLD_TICKS, magazineWorld, runMagazineWorld } from './magazine-world.test-helper';
 import { officerWorldRun } from './officer-world.test-helper';
 import { MAYA, OR_SQUAD_ID, officerRuntimeWorld } from './officer-runtime-world.test-helper';
 
@@ -2199,5 +2200,39 @@ describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
 
   it('pins its runtime digest', () => {
     expect(run().rt.digest()).toBe(OFFICER_RUNTIME_DIGEST_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// MAGAZINE_WORLD_PIN (GH-3016): a NEW pin, not a moved one. No other replay in this file registers a weapon with a `magazine`, so
+// `storesLive` is off in all of them and none folds the stores block of hash(); this is the replay that sees it. The world is
+// `magazine-world.test-helper.ts`'s, 500 ticks: a truck's 4-round cannon and a crew's 3-round launcher run dry, one on a unit and one on
+// a house, beside two unlimited weapons that fire to the end. The test reads each shot's tick, so a change that quietly lets a dry
+// weapon fire, or silences an unlimited one, fails here and not only on the number.
+//
+// MAGAZINE_WORLD_PIN: born 2026-12-22 (GH-3016), read from the first run. It moves when the stores rule or its fold changes; say why in
+// the commit that moves it.
+const MAGAZINE_WORLD_PIN = 1934566949;
+
+describe('determinism of a magazine world (500-tick replay, GH-3016)', () => {
+  const replay = (): { hash: number; fired: Record<string, string[]> } => {
+    const w = magazineWorld();
+    const fired: Record<string, string[]> = {};
+    runMagazineWorld(w, MAGAZINE_WORLD_TICKS, (id, t, house) => (fired[id] ??= []).push(`${t}${house ? ' house' : ''}`));
+    return { hash: w.sim.hash(), fired };
+  };
+  it('two runs agree; the cannon fires 4 and the launcher 3, then neither again', () => {
+    const a = replay();
+    expect(replay()).toEqual(a);
+    // 60 a minute is a round every 20 ticks from the first at 15; 40 a minute, every 30 from 58, once the squad is inside and known.
+    expect(a.fired.mw_cannon).toEqual(['15', '35', '55', '75']);
+    expect(a.fired.mw_launcher).toEqual(['58 house', '88 house', '118 house']);
+    // Unlimited: every 10 and every 20 ticks from 15 to 495, 49 and 25 rounds.
+    expect(a.fired.mw_mg).toHaveLength(49);
+    expect(a.fired.mw_rifle).toHaveLength(25);
+  });
+
+  it('the pinned hash', () => {
+    expect(replay().hash).toBe(MAGAZINE_WORLD_PIN);
   });
 });

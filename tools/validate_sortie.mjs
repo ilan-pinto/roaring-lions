@@ -1,9 +1,10 @@
 // The sortie rules validate_data.mjs checks and the schema cannot (GH-57 S1, the lead's ruling of 28 Nov 2026: a ground-attack strike
 // aircraft that flies one pass, lands and rearms). Its own module because validate_data.mjs runs its whole sweep at import time and exits,
-// so a test cannot import it. The sim reads none of these fields yet (S2, S3); until it does, this is the only reader, and it keeps a
-// unit file from declaring a sortie the engine could not honour.
+// so a test cannot import it. The sim reads a weapon's `magazine` (S2, GH-3016) and neither `flight` nor `sortie` yet (S3); until it does,
+// this is their only reader, and it keeps a unit file from declaring a sortie the engine could not honour. The magazine rules (R8) are the
+// sim loader's own, repeated here so a bad file fails `validate:data` and not a mission's boot.
 
-/** The five rules, as `<file>: <unit> ...` lines. `unit` is one parsed unit file. */
+/** The rules, as `<file>: <unit> ...` lines. `unit` is one parsed unit file. */
 export function sortieFailures(unit, file) {
   const out = [];
   if (!unit || typeof unit !== 'object') return out;
@@ -31,6 +32,16 @@ export function sortieFailures(unit, file) {
     // R4b: a fixed-wing unit that halts to fire contradicts its own flight.
     if (unit.mobility?.halts_to_fire === true) out.push(`${file}: ${id} is fixed_wing and declares "mobility.halts_to_fire": true -- it fires on the run`);
   }
+
+  // R8: a magazine counts rounds fired, and nothing refills one in the field yet (GH-3016).
+  weapons.forEach((w, i) => {
+    if (w?.magazine === undefined) return;
+    const at = `${file}: ${id} weapons[${i}] "${w.id}" declares a "magazine"`;
+    if (i >= 2) out.push(`${at} and only a unit's first two weapons fire`);
+    if (w.type === 'directed_energy') out.push(`${at} and is a beam -- a beam fires no rounds`);
+    if ((unit.abilities ?? []).includes('kamikaze')) out.push(`${at} on a kamikaze -- it is its own warhead and fires no rounds`);
+    if (w.reload_s !== undefined) out.push(`${at} and a "reload_s" -- nothing reloads a weapon in the field yet`);
+  });
 
   if (unit.sortie !== undefined) {
     // R5: a sortie is an air unit's.
