@@ -22,7 +22,17 @@
  *  5. The tab is shown again: the page must be live within 2 frames of seat 0 at once, so nothing is left to replay.
  *
  * `--app-repo` serves another checkout's app (a dev checkout without the fix): the control, which must show the
- * long ack gaps the fix removes, or this instrument cannot tell the two apart.
+ * long ack gaps the fix removes, or this instrument cannot tell the two apart. The rooms are labelled with THAT
+ * checkout's build, or its page is refused with `build_mismatch` and never joins.
+ *
+ * Each engine's row has one outcome, and only two are measurements:
+ *   KEEPS UP (exit 0)    live, hidden by a named strategy, no ack gap over 2 s, no stalled time
+ *   FAILS (exit 1)       live, hidden by a named strategy, and real ack gaps or stalled time
+ *   NOT HIDDEN (exit 3)  live, but no strategy hid it (or it was seen visible inside the window)
+ *   NEVER LIVE (exit 4)  the page never reached the live edge of its room
+ *   ERROR (exit 5)       the run could not measure (no client, a throw, no rows)
+ * The worst row decides the exit. A control is expected to exit 1, and only a real FAILS gives 1.
+ * Headless Chromium on macOS stays visible under both strategies (RL Old Mac): run with `--headed`.
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -153,14 +163,43 @@ export interface EngineRow {
   atReturn: { seat0: number; page: number | null; status: unknown } | null;
   heapMiB: { before: number | null; after: number | null } | null;
   consoleErrors: string[];
-  skipped: string | null;
+  /** The page reached the live edge of the room after the takeover. */
+  live: boolean;
+  /** Why the page never went live (null: it did, or the run stopped before it was asked). */
+  notLive: string | null;
+  /** Why the page does not count as hidden (null: it was hidden throughout, or never asked). */
+  notHidden: string | null;
+  /** The run could not measure for a reason of its own (no client, a throw). */
+  error: string | null;
 }
 
-/** Why a measured row does not show a seat that keeps up while hidden; empty when it does. */
+/** What one engine's row shows. Only `fails` and `keeps-up` are measurements; each other outcome says the
+ *  instrument did not get as far as one, so a control that never joined its room is never read as a failing seat. */
+export type Outcome = 'keeps-up' | 'fails' | 'never-live' | 'not-hidden' | 'error';
+
+/** The exit code for each outcome: 0 only when every row keeps up. The worst row decides. */
+export const EXIT: Record<Outcome, number> = { 'keeps-up': 0, fails: 1, 'not-hidden': 3, 'never-live': 4, error: 5 };
+const RANK: Outcome[] = ['error', 'never-live', 'not-hidden', 'fails', 'keeps-up'];
+
+export function outcome(r: EngineRow): Outcome {
+  if (r.error !== null) return 'error';
+  if (!r.live) return 'never-live';
+  if (r.hiddenBy === null || r.notHidden !== null) return 'not-hidden';
+  if (r.hidden === null) return 'error';
+  return failures(r).length > 0 ? 'fails' : 'keeps-up';
+}
+
+/** The run's exit code: the worst outcome among its rows (no rows at all is an error). */
+export function exitCode(rows: readonly EngineRow[]): number {
+  const seen = new Set(rows.map(outcome));
+  for (const o of RANK) if (seen.has(o)) return EXIT[o];
+  return EXIT.error;   // no rows: nothing was measured
+}
+
+/** Why a MEASURED row (live, hidden by a named strategy) does not show a seat that keeps up while hidden; empty
+ *  when it does. Read only through `outcome`, which first rules out a row that never measured anything. */
 export function failures(r: EngineRow): string[] {
   const out: string[] = [];
-  if (r.skipped !== null) return [r.skipped];
-  if (r.hiddenBy === null) return ['the page never reported hidden with its rAF stopped'];
   if (r.hidden === null || r.hidden.acks === 0) out.push('no ack was sent while hidden');
   else if (r.hidden.overStall > 0) out.push(`${r.hidden.overStall} ack gap(s) over ${STALL_BEHIND_MS} ms while hidden (longest ${Math.round(r.hidden.longestMs)} ms)`);
   if (r.stalledHiddenMs !== null && r.stalledHiddenMs > 0) out.push(`seat 0 saw ${Math.round(r.stalledHiddenMs)} ms behind-stalled on seat 1 while hidden`);
@@ -251,8 +290,8 @@ async function openRoom(relay: LocalRelay, build: string): Promise<{ code: strin
   return { code, tickets, players: [p0, p1] };
 }
 
-function emptyRow(engine: Engine, skipped: string | null): EngineRow {
-  return { engine, hiddenBy: null, hideTries: [], visible: null, hidden: null, rafWhileHidden: null, stalledHiddenMs: null, atReturn: null, heapMiB: null, consoleErrors: [], skipped };
+function emptyRow(engine: Engine, error: string | null): EngineRow {
+  return { engine, hiddenBy: null, hideTries: [], visible: null, hidden: null, rafWhileHidden: null, stalledHiddenMs: null, atReturn: null, heapMiB: null, consoleErrors: [], live: false, notLive: null, notHidden: null, error };
 }
 
 async function measureEngine(engine: Engine, ctx: BrowserContext, relay: LocalRelay, origin: string, build: string, hiddenMs: number): Promise<EngineRow> {
@@ -281,9 +320,10 @@ async function measureEngine(engine: Engine, ctx: BrowserContext, relay: LocalRe
       const r = await readProof(page);
       const st = r?.net?.status as { kind?: string; behind?: number } | undefined;
       if (st?.kind === 'live' && (st.behind ?? Infinity) <= 2 && (r?.net?.tickCount ?? 0) >= HANDOVER_TICKS) break;
-      if (Date.now() - nav > LIVE_TIMEOUT_MS) return { ...row, skipped: `the page was not live ${LIVE_TIMEOUT_MS / 1000} s after navigation` };
+      if (Date.now() - nav > LIVE_TIMEOUT_MS) return { ...row, notLive: `the page was not live ${LIVE_TIMEOUT_MS / 1000} s after navigation (last status ${JSON.stringify(st ?? null)}; console ${JSON.stringify(row.consoleErrors)})` };
       await sleep(250);
     }
+    row.live = true;
     const visFrom = Date.now();
     await sleep(VISIBLE_MS);
     const visTo = Date.now();
@@ -302,7 +342,7 @@ async function measureEngine(engine: Engine, ctx: BrowserContext, relay: LocalRe
       if (b?.state === 'hidden' && moved === 0) { used = h; hideAt = Date.now(); rafAtHide = b.raf; row.heapMiB = { before: b.heap, after: null }; break; }
       await h.show().catch(() => {});
     }
-    if (used === null) return { ...row, skipped: `no strategy hid the page: ${JSON.stringify(row.hideTries)}` };
+    if (used === null) return { ...row, notHidden: `no strategy hid the page: ${JSON.stringify(row.hideTries)}` };
     row.hiddenBy = used.name;
     log(`${engine}: hidden by ${used.name}; holding ${hiddenMs / 60000} min`);
     await sleep(hiddenMs);
@@ -318,7 +358,7 @@ async function measureEngine(engine: Engine, ctx: BrowserContext, relay: LocalRe
     row.stalledHiddenMs = stalledMs(samples, hideAt, hideTo);
     row.atReturn = { seat0: c0.tick(), page: back?.net?.tickCount ?? null, status: back?.net?.status ?? null };
     if (row.heapMiB !== null) row.heapMiB.after = end?.heap ?? null;
-    if (end !== null && end.vis.some(([t, s]) => t > hideAt && t < hideTo && s === 'visible')) row.skipped = 'the page reported visible inside the hidden window';
+    if (end !== null && end.vis.some(([t, s]) => t > hideAt && t < hideTo && s === 'visible')) row.notHidden = 'the page reported visible inside the hidden window';
     return row;
   } finally {
     clearInterval(sampler);
@@ -333,8 +373,9 @@ export function formatRows(rows: readonly EngineRow[], conditions: string): stri
   const ms = (n: number | null | undefined): string => (n === null || n === undefined ? '?' : `${Math.round(n)} ms`);
   const lines = [conditions, ''];
   for (const r of rows) {
-    const f = failures(r);
-    lines.push(`${r.engine}: ${f.length === 0 ? 'KEEPS UP' : `FAILS -- ${f.join('; ')}`}`);
+    const o = outcome(r);
+    const why = o === 'fails' ? failures(r).join('; ') : o === 'never-live' ? r.notLive ?? 'the page never went live' : o === 'not-hidden' ? r.notHidden ?? 'no strategy hid the page' : o === 'error' ? r.error ?? 'nothing was measured' : '';
+    lines.push(`${r.engine}: ${o.toUpperCase().replace('-', ' ')}${why === '' ? '' : ` -- ${why}`}`);
     lines.push(`  hidden by ${r.hiddenBy ?? 'nothing'}; tries ${JSON.stringify(r.hideTries)}`);
     if (r.visible !== null) lines.push(`  visible 30 s: ${r.visible.acks} acks, longest gap ${ms(r.visible.longestMs)}, over 2 s ${r.visible.overStall}`);
     if (r.hidden !== null) lines.push(`  hidden: ${r.hidden.acks} acks, longest gap ${ms(r.hidden.longestMs)}, over 2 s ${r.hidden.overStall}; rAF callbacks while hidden ${String(r.rafWhileHidden)}`);
@@ -351,7 +392,9 @@ export async function run(argv: readonly string[]): Promise<number> {
   if ('error' in args) { process.stderr.write(`${args.error}\n`); return 2; }
   const port = await claimPort(TAG, 'HIDDEN_TAB_PORT', 5253);
   const origin = `http://localhost:${port}`;
-  const build = buildId();
+  // The room is labelled with the SERVED app's build (its version and commit), or a control served from another
+  // checkout is refused with build_mismatch and never joins (RL Old Mac's first run).
+  const build = buildId(process.env, args.appRepo ?? REPO);
   const rows: EngineRow[] = [];
   let browser: Browser | null = null;
   let relay: LocalRelay | null = null;
@@ -366,7 +409,7 @@ export async function run(argv: readonly string[]): Promise<number> {
   const onSignal = (): void => { void cleanup().finally(() => process.exit(130)); };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
-  let code = 0;
+  let code: number;
   try {
     relay = await startLocalRelay({ tickMs: 50, seedFor: () => SEED, extraOrigins: [origin, `http://127.0.0.1:${port}`], log: () => {} });
     process.env.LIONS_API_TARGET = relay.url;
@@ -389,12 +432,13 @@ export async function run(argv: readonly string[]): Promise<number> {
     process.stdout.write(`${formatRows(rows, conditions)}\n`);
     const outFile = resolve(args.out ?? join(tmpdir(), 'lions-hidden-tab', `hidden-tab-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
     mkdirSync(dirname(outFile), { recursive: true });
-    writeFileSync(outFile, `${JSON.stringify({ conditions, build, args, rows }, null, 2)}\n`);
+    writeFileSync(outFile, `${JSON.stringify({ conditions, build, args, rows: rows.map((r) => ({ outcome: outcome(r), ...r })) }, null, 2)}\n`);
     log(`wrote ${outFile}`);
-    if (rows.some((r) => failures(r).length > 0)) code = 1;
+    code = exitCode(rows);
   } catch (e) {
     process.stderr.write(`${TAG}: ${messageOf(e)}\n`);
-    code = 1;
+    // A run that threw measured nothing: never the FAILS code, which a control is expected to give.
+    code = EXIT.error;
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

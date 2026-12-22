@@ -1,6 +1,11 @@
 // GH-2958: the pure parts of `pnpm net:hidden-tab`. The browser run itself never runs in CI. Oracles are literals.
 import { describe, expect, it } from 'vitest';
-import { ackGaps, failures, parseArgs, stalledMs, type EngineRow } from './hidden-tab-proof';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ackGaps, exitCode, failures, outcome, parseArgs, stalledMs, type EngineRow } from './hidden-tab-proof';
+import { buildId } from './build-id';
 
 function row(over: Partial<EngineRow>): EngineRow {
   return {
@@ -9,7 +14,7 @@ function row(over: Partial<EngineRow>): EngineRow {
     hidden: { acks: 840, longestMs: 1100, overStall: 0 },
     rafWhileHidden: 0, stalledHiddenMs: 0,
     atReturn: { seat0: 9000, page: 8998, status: { kind: 'live', behind: 2 } },
-    heapMiB: null, consoleErrors: [], skipped: null,
+    heapMiB: null, consoleErrors: [], live: true, notLive: null, notHidden: null, error: null,
     ...over,
   };
 }
@@ -64,15 +69,63 @@ describe('failures', () => {
   it('a seat that kept up has none', () => {
     expect(failures(row({}))).toEqual([]);
   });
-  it('never passes a page that was not hidden, or a skipped row', () => {
-    expect(failures(row({ hiddenBy: null }))).toEqual(['the page never reported hidden with its rAF stopped']);
-    expect(failures(row({ skipped: 'boom' }))).toEqual(['boom']);
-  });
   it('names a gap over the stall threshold, no acks at all, stalled time and a page left behind at the return', () => {
     expect(failures(row({ hidden: { acks: 12, longestMs: 61_000, overStall: 7 } }))).toEqual(['7 ack gap(s) over 2000 ms while hidden (longest 61000 ms)']);
     expect(failures(row({ hidden: { acks: 0, longestMs: 420_000, overStall: 1 } }))).toEqual(['no ack was sent while hidden']);
     expect(failures(row({ stalledHiddenMs: 2050 }))).toEqual(['seat 0 saw 2050 ms behind-stalled on seat 1 while hidden']);
     expect(failures(row({ atReturn: { seat0: 9000, page: 8989, status: null } }))).toEqual(['at the return the page was at tick 8989, seat 0 at 9000']);
     expect(failures(row({ atReturn: { seat0: 9000, page: 8990, status: null } }))).toEqual([]);
+  });
+});
+
+describe('outcome and exit code (RL Old Mac: a control that never joined read as FAILS)', () => {
+  const failing = { hidden: { acks: 12, longestMs: 61_000, overStall: 7 } };
+  it('a measured row keeps up or fails; nothing else is a measurement', () => {
+    expect(outcome(row({}))).toBe('keeps-up');
+    expect(outcome(row(failing))).toBe('fails');
+  });
+  it('a page that never went live is NEVER LIVE, whatever else the row holds, and never FAILS', () => {
+    expect(outcome(row({ ...failing, live: false, notLive: 'build_mismatch' }))).toBe('never-live');
+    expect(outcome(row({ live: false, hiddenBy: null, hidden: null }))).toBe('never-live');
+  });
+  it('a live page no strategy hid, or one seen visible inside the window, is NOT HIDDEN, never FAILS', () => {
+    expect(outcome(row({ ...failing, hiddenBy: null }))).toBe('not-hidden');
+    expect(outcome(row({ ...failing, notHidden: 'the page reported visible inside the hidden window' }))).toBe('not-hidden');
+  });
+  it('a run that could not measure is ERROR', () => {
+    expect(outcome(row({ error: 'no in-process client', live: false }))).toBe('error');
+    expect(outcome(row({ hidden: null }))).toBe('error');
+  });
+  it('the exit code: 0 only when every row keeps up; each other outcome its own non-zero code; the worst row decides', () => {
+    expect(exitCode([row({})])).toBe(0);
+    expect(exitCode([row({}), row(failing)])).toBe(1);
+    expect(exitCode([row(failing), row({ hiddenBy: null })])).toBe(3);
+    expect(exitCode([row({ hiddenBy: null }), row({ live: false })])).toBe(4);
+    expect(exitCode([row({ live: false }), row({ error: 'x' })])).toBe(5);
+    expect(exitCode([])).toBe(5);
+  });
+});
+
+describe('the room is labelled with the SERVED checkout\'s build', () => {
+  it('buildId(env, root) reads that checkout\'s version and commit, not this one\'s', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lions-build-id-'));
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '9.9.9' }));
+      const git = (...a: string[]): string => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+      git('init', '-q');
+      git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
+      const sha = git('rev-parse', 'HEAD');
+      expect(buildId({}, dir)).toBe(`9.9.9+${sha}`);
+      expect(buildId({}, dir)).not.toBe(buildId({}));
+      // The env still wins over git, as vite.config.ts's appCommit() does.
+      expect(buildId({ WORKERS_CI_COMMIT_SHA: 'ABCDEF1' }, dir)).toBe('9.9.9+abcdef1');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+  it('the tool asks for the build of --app-repo when it is given', () => {
+    const src = readFileSync(new URL('./hidden-tab-proof.ts', import.meta.url), 'utf8');
+    expect(src).toContain('const build = buildId(process.env, args.appRepo ?? REPO);');
+    expect(src).toContain('dev = await ensureDevServer(port, args.appRepo ?? REPO, TAG);');
   });
 });
