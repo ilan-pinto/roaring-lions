@@ -2459,7 +2459,7 @@ export class Sim {
    *  `isConstructing` (the render's `work` clip); never read by the sim, never hashed. */
   private readonly constructedAt: Int32Array;
   /** Field works: `placementReason`'s seal flood. A BFS queue and a per-cell visit stamp
-   *  (a cell is visited when it equals `sealGen`), preallocated so the flood allocates
+   *  (`clearSeal` zeroes it as each question starts, and each flood stamps its own number), preallocated so the flood allocates
    *  nothing. Scratch, never hashed. */
   private readonly sealQueue: Int32Array;
   private readonly sealStamp: Int32Array;
@@ -2482,7 +2482,7 @@ export class Sim {
   private sealAnchorCount = 0;
   private sealAnchorSkipped = 0;
   /** GH-73 (B1): the anchor seal's scratch. `sealBar` is 1 on a tile counted blocked for the labelling in hand (the candidate,
-   *  live runs' unstaked tiles) and is cleared before the check returns; `anchorBefore`/`anchorAfter` are each anchor's
+   *  live runs' unstaked tiles), cleared as each check starts; `anchorBefore`/`anchorAfter` are each anchor's
    *  component in the two labellings. Never hashed, never read across ticks. */
   private readonly sealBar: Uint8Array;
   private readonly anchorBefore: Int32Array;
@@ -3993,14 +3993,14 @@ export class Sim {
    *    ('blocked'); no tile a boulder field or ditch ('no_footing');
    * 2. every tile on one elevation level ('not_level', Q6);
    * 3. no tile under a live structure or a PENDING site ('overlap');
-   * 4. no seal: the footprint must not split the open ground ('seals_passage', Q5).
+   * 4. no seal: the footprint must not split the open ground ('seals_passage', Q5). A run is asked the anchor seal in its
+   *    place, and whether it would shut one of `side`'s own ground units in (`shutsIn`, GH-2957).
    * Roads, groves and knolls are open ground and allowed; a tunnel is not a
-   * rule (refusing over an unidentified route would leak it). `side` is in the
-   * signature for the runtime and the app; no rule reads it, because a site
-   * blocks the ground for everyone whoever owns it.
+   * rule (refusing over an unidentified route would leak it), and neither is a
+   * unit of another side, for the same reason. `side` is read by `shutsIn`
+   * alone: a site blocks the ground for everyone whoever owns it.
    */
   placementReason(structType: number, tx: number, ty: number, side: number, dir?: number, len?: number): PlacementRefusal | null {
-    void side;
     const type = this.structureTypes[structType];
     if (type === undefined || type.buildable === null) throw new Error(`structure type ${structType} is not buildable`);
     const b = type.buildable;
@@ -4010,7 +4010,8 @@ export class Sim {
       if (why !== null) return why;
       // GH-73 (B1): once a run is live, a footprint work may not close the VEHICLE map between two anchors either (GH-66 Q8),
       // so a 2x2 dropped into the last gap of a berm line is refused. Before any run, the local rule above is the whole test.
-      if (this.runLive && this.anchorsSeal(tx, ty, b.fw, b.fh, false)) return 'seals_passage';
+      // GH-2957: nor may it close a line's last gap on an own vehicle.
+      if (this.runLive && (this.anchorsSeal(tx, ty, b.fw, b.fh, false) || this.shutsIn(side, tx, ty, b.fw, b.fh, false, true))) return 'seals_passage';
       return null;
     }
     // GH-73 (B1), a run (design §2.1): every tile, in run order, passes the footprint rules at 1x1 but the local seal, which
@@ -4027,7 +4028,10 @@ export class Sim {
     }
     const x0 = dx < 0 ? tx - (n - 1) : tx;
     const y0 = dy < 0 ? ty - (n - 1) : ty;
-    if (this.anchorsSeal(x0, y0, dx !== 0 ? n : 1, dy !== 0 ? n : 1, !type.barrierWheeled)) return 'seals_passage';
+    const rw = dx !== 0 ? n : 1;
+    const rh = dy !== 0 ? n : 1;
+    if (this.anchorsSeal(x0, y0, rw, rh, !type.barrierWheeled)) return 'seals_passage';
+    if (this.shutsIn(side, x0, y0, rw, rh, !type.barrierWheeled, true)) return 'seals_passage';
     return null;
   }
 
@@ -4107,16 +4111,13 @@ export class Sim {
    * footprint is open ground and 4-connected in itself, so before it is added
    * every open 4-neighbour of it is in ONE component, and the footprint splits
    * that component exactly when the flood cannot reach them all around it.
-   * Allocates nothing: `sealQueue` and the generation-stamped `sealStamp` are
-   * preallocated scratch, never hashed.
+   * Allocates nothing: `sealQueue` and `sealStamp` are preallocated scratch,
+   * never hashed.
    */
   private footprintSeals(tx: number, ty: number, fw: number, fh: number): boolean {
     const w = this.width;
     const h = this.height;
-    if (this.sealGen >= 0x7fffffff) {
-      this.sealStamp.fill(0);
-      this.sealGen = 0;
-    }
+    this.clearSeal();
     const gen = ++this.sealGen;
     const stamp = this.sealStamp;
     const queue = this.sealQueue;
@@ -4293,10 +4294,10 @@ export class Sim {
    *  a component no longer do. Comparing each anchor with the FIRST anchor of its old component is enough: all of them must
    *  still share one. */
   private anchorsSealOn(mask: Uint8Array, slot: 0 | 1, rx: number, ry: number, rw: number, rh: number, foot: boolean): boolean {
+    this.clearSeal();
     this.labelAnchors(mask, slot, this.anchorBefore);
-    this.markSealBar(rx, ry, rw, rh, foot, 1);
+    this.markSealBar(rx, ry, rw, rh, foot);
     this.labelAnchors(mask, slot, this.anchorAfter);
-    this.markSealBar(rx, ry, rw, rh, foot, 0);
     const n = this.sealAnchorCount;
     for (let a = 1; a < n; a++) {
       const la = this.anchorBefore[a];
@@ -4310,15 +4311,110 @@ export class Sim {
     return false;
   }
 
-  /** Write `v` into `sealBar` over the candidate rectangle (clipped to the map), every live run's unstaked tiles (when
-   *  `foot`, only a run whose type stops men) and every unstaked footprint work's tiles: a pending 2x2 will block both masks
-   *  when it stakes, and it never asks the seal again then. */
-  private markSealBar(rx: number, ry: number, rw: number, rh: number, foot: boolean, v: number): void {
+  /**
+   * GH-2957: would the rectangle (rx, ry, rw x rh) shut one of `side`'s own ground units in? `fortify` refuses any piece that
+   * splits the open ground; a run is laid across open ground on purpose, so it is asked only of the units standing there, each
+   * on the mask it moves on: men when the candidate stops them (`foot`), vehicles always. `pending` counts the live sites'
+   * unstaked tiles as blocked too (the question at placement); at a stake only the tile going up is asked, so a line is laid
+   * up to the tile that would close it. A unit ON the rectangle is not shut in: it is put out beside it (`siteApproachTile`).
+   * No unit of another side is read, so a refusal tells nobody of one. Scratch only; no allocation.
+   */
+  private shutsIn(side: number, rx: number, ry: number, rw: number, rh: number, foot: boolean, pending: boolean): boolean {
+    if (foot && this.shutsInOn(side, DOMAIN_FOOT, rx, ry, rw, rh, pending)) return true;
+    return this.shutsInOn(side, DOMAIN_VEHICLE, rx, ry, rw, rh, pending);
+  }
+
+  private shutsInOn(side: number, domain: number, rx: number, ry: number, rw: number, rh: number, pending: boolean): boolean {
+    let any = false;
+    for (let i = 0; i < this.count && !any; i++) any = this.shutInCounts(i, side, domain);
+    if (!any) return false; // no flood for a side with no such unit
+    const foot = domain === DOMAIN_FOOT;
+    this.clearSeal();
+    if (pending) this.markSealBar(rx, ry, rw, rh, foot);
+    else this.markSealRect(rx, ry, rw, rh);
+    const cut = this.cutPieces(domain, rx, ry, rw, rh);
+    let shut = false;
+    for (let i = 0; i < this.count && cut && !shut; i++) {
+      if (!this.shutInCounts(i, side, domain)) continue;
+      const h = this.garrisonedIn[i];
+      const t = h >= 0 ? this.exitTileIndex(h, true) : (this.posY[i] >> 16) * this.width + (this.posX[i] >> 16);
+      shut = t >= 0 && this.cutVerdict(t) === 1;
+    }
+    return shut;
+  }
+
+  /** `shutsIn` asks of unit `i`: alive, of this side and domain, on the ground or in a house (it comes out on the house's exit
+   *  tile). Not of men aboard a carrier, which is asked for itself, nor below ground, where the route has two ends. */
+  private shutInCounts(i: number, side: number, domain: number): boolean {
+    return this.side[i] === side && this.alive[i] === 1 && this.carriedBy[i] < 0 && this.tunnelIn[i] < 0 && this.domainOf(i) === domain;
+  }
+
+  /**
+   * GH-2957: the pieces the open ground around the rectangle falls into once it is closed (it, and whatever else counts, is
+   * barred in `sealBar` or blocked already), each flooded once and so stamped 1, 2 and on, the caller having cleared the
+   * scratch. True when one is shut in. Shut in: where two or more seal anchors stood on that ground, a
+   * piece left with none (the anchor seal has already refused a line that parts them); with fewer (a versus room has none),
+   * a piece smaller than half of it, the rectangle's own tiles counted, unless it is the only one: it was parted from nothing.
+   * `anchorBefore` and `anchorAfter` are the scratch: a piece's size, then its verdict.
+   */
+  private cutPieces(domain: number, rx: number, ry: number, rw: number, rh: number): boolean {
+    const w = this.width;
+    const mask = this.maskFor(domain);
+    const slot = domain === DOMAIN_VEHICLE ? 1 : 0;
+    const size = this.anchorBefore;
+    const held = this.anchorAfter;
+    const stamp = this.sealStamp;
+    let count = 0;
+    let total = rw * rh;
+    let anchors = 0;
+    for (let y = ry - 1; y <= ry + rh; y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = rx - 1; x <= rx + rw; x++) {
+        if (x < 0 || x >= w || !this.isFootprintNeighbour(x, y, rx, ry, rw, rh)) continue;
+        const t = y * w + x;
+        if (mask[t] !== 0 || this.sealBar[t] !== 0 || stamp[t] !== 0) continue;
+        const n = this.floodSeal(mask, t);
+        let on = 0;
+        for (let a = 0; a < this.sealAnchorCount; a++) {
+          const u = this.sealAnchorTile[2 * a + slot];
+          if (u >= 0 && stamp[u] === this.sealGen) on++;
+        }
+        size[count] = n;
+        held[count] = on;
+        total += n;
+        anchors += on;
+        count++;
+      }
+    }
+    let shut = false;
+    for (let p = 0; p < count; p++) {
+      held[p] = (anchors >= 2 ? held[p] === 0 : count > 1 && 2 * size[p] < total) ? 1 : 0;
+      if (held[p] === 1) shut = true;
+    }
+    return shut;
+  }
+
+  /** Tile `t` in the last `cutPieces`: 1 in a piece shut in, 0 in one that is not, -1 in none. */
+  private cutVerdict(t: number): number {
+    const p = this.sealStamp[t];
+    return p > 0 ? this.anchorAfter[p - 1] : -1;
+  }
+
+  /** Bar a rectangle in `sealBar`, clipped to the map. */
+  private markSealRect(rx: number, ry: number, rw: number, rh: number): void {
     const w = this.width;
     for (let y = ry; y < ry + rh; y++) {
       if (y < 0 || y >= this.height) continue;
-      for (let x = rx; x < rx + rw; x++) if (x >= 0 && x < w) this.sealBar[y * w + x] = v;
+      for (let x = rx; x < rx + rw; x++) if (x >= 0 && x < w) this.sealBar[y * w + x] = 1;
     }
+  }
+
+  /** Bar in `sealBar` the candidate rectangle (clipped to the map), every live run's unstaked tiles (when
+   *  `foot`, only a run whose type stops men) and every unstaked footprint work's tiles: a pending 2x2 will block both masks
+   *  when it stakes, and it never asks the seal again then. */
+  private markSealBar(rx: number, ry: number, rw: number, rh: number, foot: boolean): void {
+    const w = this.width;
+    this.markSealRect(rx, ry, rw, rh);
     for (let k = 0; k < MAX_SITES; k++) {
       if (this.siteAlive[k] === 0) continue;
       const type = this.structureTypes[this.siteType[k]];
@@ -4326,14 +4422,14 @@ export class Sim {
       if (!type.buildable.run) {
         if (this.siteStructure[k] >= 0) continue;
         const fb = type.buildable;
-        for (let y = this.siteY[k]; y < this.siteY[k] + fb.fh; y++) for (let x = this.siteX[k]; x < this.siteX[k] + fb.fw; x++) this.sealBar[y * w + x] = v;
+        for (let y = this.siteY[k]; y < this.siteY[k] + fb.fh; y++) for (let x = this.siteX[k]; x < this.siteX[k] + fb.fw; x++) this.sealBar[y * w + x] = 1;
         continue;
       }
       if (foot && type.barrierWheeled) continue;
       const dx = runDx(this.siteDir[k]);
       const dy = runDy(this.siteDir[k]);
       for (let i = this.siteCursor[k] + (this.siteStructure[k] >= 0 ? 1 : 0); i < this.siteLen[k]; i++) {
-        this.sealBar[(this.siteY[k] + dy * i) * w + this.siteX[k] + dx * i] = v;
+        this.sealBar[(this.siteY[k] + dy * i) * w + this.siteX[k] + dx * i] = 1;
       }
     }
   }
@@ -4350,7 +4446,8 @@ export class Sim {
       if (out[a] >= 0) continue;
       const t = anchors[2 * a + slot];
       if (t < 0 || mask[t] !== 0 || this.sealBar[t] !== 0) continue;
-      const gen = this.floodSeal(mask, t);
+      this.floodSeal(mask, t);
+      const gen = this.sealGen;
       for (let b = a; b < n; b++) {
         const u = anchors[2 * b + slot];
         if (out[b] < 0 && u >= 0 && stamp[u] === gen) out[b] = gen;
@@ -4358,12 +4455,15 @@ export class Sim {
     }
   }
 
-  /** Flood the 4-connected open ground (`mask` 0, `sealBar` 0) from tile `start`, stamping it with a fresh `sealGen`, which it returns. */
+  /** The seal's scratch cleared: each question that floods starts here, so it reads nothing an earlier one, or a restore, left. */
+  private clearSeal(): void {
+    this.sealBar.fill(0);
+    this.sealStamp.fill(0);
+    this.sealGen = 0;
+  }
+
+  /** Flood the 4-connected open ground (`mask` 0, `sealBar` 0) from tile `start`, stamping it with a fresh `sealGen`. Returns how many tiles it reached. */
   private floodSeal(mask: Uint8Array, start: number): number {
-    if (this.sealGen >= 0x7fffffff) {
-      this.sealStamp.fill(0);
-      this.sealGen = 0;
-    }
     const gen = ++this.sealGen;
     const w = this.width;
     const h = this.height;
@@ -4388,7 +4488,7 @@ export class Sim {
         queue[tail++] = nc;
       }
     }
-    return gen;
+    return tail;
   }
 
   /** Tile (x, y) shares an edge with the footprint and is not in it. */
@@ -4511,23 +4611,34 @@ export class Sim {
     this.demolishOrder[id] = -1;
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
-    this.walkToSite(id, site);
+    this.walkToSite(id, site, true);
     this.attackMove[id] = 0;
     this.sweepOrder[id] = 0;
     this.engaging[id] = 0;
     this.stance[id] = 0;
   }
 
-  /** Send `id` to the open tile beside the site's tile(s) under work (`siteApproachTile`), on its own domain's mask. */
-  private walkToSite(id: number, site: number): void {
+  /** Send `id` to the open tile beside the site's tile(s) under work (`siteApproachTile`, or `runSpot` for a run), on its own
+   *  domain's mask. False when it can work a run's tile from nowhere it can reach: it stops, but an ORDER walks all the same, as
+   *  every order to somewhere unreachable does. */
+  private walkToSite(id: number, site: number, order: boolean): boolean {
     const d = this.domainOf(id);
-    this.siteApproachTile(site, id, this.maskFor(d));
+    const mask = this.maskFor(d);
+    if (!this.isRun(site) || !this.runSpot(site, id, mask)) {
+      if (this.isRun(site) && !order) {
+        this.moving[id] = 0;
+        this.fieldRef[id] = -1;
+        return false;
+      }
+      this.siteApproachTile(site, id, mask);
+    }
     const ax = this.snapX;
     const ay = this.snapY;
     this.goalX[id] = fx.add(fx.fromInt(ax), HALF);
     this.goalY[id] = fx.add(fx.fromInt(ay), HALF);
     this.fieldRef[id] = this.fieldFor(ax, ay, d);
     this.moving[id] = 1;
+    return true;
   }
 
   /** GH-73 (B1): the tile of a site under work. A footprint work's origin; a run's cursor tile (cursor 0 and dir 0 make the
@@ -4573,6 +4684,152 @@ export class Sim {
     }
     this.snapX = best % w;
     this.snapY = (best - this.snapX) / w;
+  }
+
+  /** GH-73 (B1): `site` is a run. */
+  private isRun(site: number): boolean {
+    return this.structureTypes[this.siteType[site]].buildable?.run === true;
+  }
+
+  /**
+   * GH-2957: into `snapX`/`snapY`, where `id` works a run's cursor tile from: `runSide`'s tile when it can walk there now, else
+   * the nearest tile in build range that it can walk to, where it stands included. False when there is none.
+   */
+  private runSpot(site: number, id: number, mask: Uint8Array): boolean {
+    const w = this.width;
+    const best = this.runSide(site, id, mask);
+    this.clearSeal();
+    this.floodSeal(mask, (this.posY[id] >> 16) * w + (this.posX[id] >> 16));
+    let t = best >= 0 && this.sealStamp[best] !== 0 ? best : -1;
+    let bestD = 0;
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
+    for (let y = ty - 2; y <= ty + 2 && !(t >= 0 && t === best); y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = tx - 2; x <= tx + 2; x++) {
+        if (x < 0 || x >= w || this.sealStamp[y * w + x] === 0 || (x === tx && y === ty)) continue;
+        if (this.siteDistSq(site, 1, 1, fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)) > BUILD_RANGE_SQ) continue;
+        const d = this.tileDistSq(id, x, y);
+        if (t < 0 || d < bestD) {
+          t = y * w + x;
+          bestD = d;
+        }
+      }
+    }
+    if (t < 0) return false;
+    this.snapX = t % w;
+    this.snapY = (t - this.snapX) / w;
+    return true;
+  }
+
+  /**
+   * GH-2957: the tile beside a run's cursor tile that a unit belongs on, whether it can reach it or not; also where one standing
+   * on the cursor tile is put out. The nearest tile sharing an edge, on ground the line does not shut off, and not one it has
+   * still to lay, except its next tile when there is no other. A line that does not stop the unit asks `siteApproachTile`, as
+   * every other work. -1 for none.
+   */
+  private runSide(site: number, id: number, mask: Uint8Array): number {
+    const w = this.width;
+    const domain = this.domainOf(id);
+    if (domain !== DOMAIN_VEHICLE && (domain !== DOMAIN_FOOT || this.structureTypes[this.siteType[site]].barrierWheeled)) {
+      this.siteApproachTile(site, id, mask);
+      const t = this.snapY * w + this.snapX;
+      return mask[t] === 0 ? t : -1;
+    }
+    this.runCut(site, domain);
+    let best = -1;
+    let bestD = 0;
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
+    for (let y = ty - 1; y <= ty + 1; y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = tx - 1; x <= tx + 1; x++) {
+        if (x < 0 || x >= w || (x !== tx && y !== ty) || this.cutVerdict(y * w + x) !== 0) continue;
+        const d = this.tileDistSq(id, x, y);
+        if (best < 0 || d < bestD) {
+          best = y * w + x;
+          bestD = d;
+        }
+      }
+    }
+    if (best >= 0 || this.siteCursor[site] + 1 >= this.siteLen[site]) return best;
+    const next = (ty + runDy(this.siteDir[site])) * w + tx + runDx(this.siteDir[site]);
+    return mask[next] === 0 ? next : -1;
+  }
+
+  /** Squared distance, Q16.16 tiles, from `id` to the centre of tile (x, y). */
+  private tileDistSq(id: number, x: number, y: number): Fx {
+    return distSqFx(fx.sub(fx.add(fx.fromInt(x), HALF), this.posX[id]), fx.sub(fx.add(fx.fromInt(y), HALF), this.posY[id]));
+  }
+
+  /** `cutPieces` for the ground around a run's tiles still to go up, the cursor tile on, for a unit of `domain`. */
+  private runCut(site: number, domain: number): void {
+    const dx = runDx(this.siteDir[site]);
+    const dy = runDy(this.siteDir[site]);
+    const n = this.siteLen[site] - this.siteCursor[site];
+    const x = this.siteCurX(site) - (dx < 0 ? n - 1 : 0);
+    const y = this.siteCurY(site) - (dy < 0 ? n - 1 : 0);
+    const rw = dx !== 0 ? n : 1;
+    const rh = dy !== 0 ? n : 1;
+    this.clearSeal();
+    this.markSealRect(x, y, rw, rh);
+    this.cutPieces(domain, x, y, rw, rh);
+  }
+
+  /**
+   * GH-2957: a run's tile staked this tick, and that closes ground: it may put a builder out of range, or close his way while he
+   * walks up. Every run builder of a side in `sides` (one bit each) who is neither in place nor on a way still open is sent
+   * again. Of those sides only: an enemy's stake would otherwise end a line, and tell of a work nobody has seen. Once a tick,
+   * after the sites, and one flood serves every builder on the same ground, so the cost does not grow with the stakes.
+   */
+  private resendRunBuilders(sides: number): void {
+    const w = this.width;
+    for (let d = DOMAIN_FOOT; d <= DOMAIN_VEHICLE; d++) {
+      const mask = this.maskFor(d);
+      let flooded = false;
+      for (let i = 0; i < this.count; i++) {
+        const site = this.buildSite[i];
+        if (site < 0 || this.alive[i] === 0 || this.routed[i] === 1 || !this.onSurface(i) || this.domainOf(i) !== d) continue;
+        if (!this.isRun(site) || (sides & (1 << this.siteSide[site])) === 0) continue;
+        if (this.moving[i] === 1) {
+          const own = (this.posY[i] >> 16) * w + (this.posX[i] >> 16);
+          if (!flooded || this.sealStamp[own] === 0) {
+            this.clearSeal();
+            this.floodSeal(mask, own);
+            flooded = true;
+          }
+          if (this.sealStamp[(this.goalY[i] >> 16) * w + (this.goalX[i] >> 16)] !== 0) continue;
+        } else if (this.inBuildRange(i, site)) continue;
+        this.walkToSite(i, site, false);
+        flooded = false; // it used the scratch
+      }
+    }
+    for (let k = 0; k < MAX_SITES; k++) {
+      if (this.siteAlive[k] === 1 && this.isRun(k) && (sides & (1 << this.siteSide[k])) !== 0) this.endStuckRun(k);
+    }
+  }
+
+  /**
+   * GH-2957: end a run `sealed` when it has builders and none can go on: each has stopped out of range, with nowhere to work its
+   * cursor tile from. A broken or a carried one may yet go on. A tile already staked is taken down, as on a cancel.
+   */
+  private endStuckRun(site: number): void {
+    let stuck = false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.buildSite[i] !== site || this.alive[i] === 0) continue;
+      if (this.moving[i] === 1 || this.routed[i] === 1 || !this.onSurface(i) || this.inBuildRange(i, site)) return;
+      stuck = true;
+    }
+    if (!stuck) return;
+    const s = this.siteStructure[site];
+    const progress = s < 0 ? 0 : this.stProgress[s];
+    if (s >= 0) this.removeStructure(s);
+    this.endRun(site, 'sealed', s, progress);
+  }
+
+  /** `i` stands within build range of a run's cursor tile. */
+  private inBuildRange(i: number, site: number): boolean {
+    return this.siteDistSq(site, 1, 1, this.posX[i], this.posY[i]) <= BUILD_RANGE_SQ;
   }
 
   /** A `cancelConstruct` command. */
@@ -4687,7 +4944,10 @@ export class Sim {
     // GH-73 (B1): a run's stake asks the anchor seal again, of every live run's unstaked tiles: a second run may have
     // closed the last road after this one was accepted. Refused, the run ends here and its unstaked tiles are refunded.
     const type = this.structureTypes[this.siteType[site]];
-    if (type.buildable !== null && type.buildable.run && this.anchorsSeal(0, 0, 0, 0, !type.barrierWheeled)) {
+    // GH-2957: and an own unit may have driven into the ground this tile closes. Asked of this tile alone, so a line is laid
+    // up to the one that would shut it in, and no further.
+    if (type.buildable !== null && type.buildable.run &&
+        (this.anchorsSeal(0, 0, 0, 0, !type.barrierWheeled) || this.shutsIn(side, this.siteCurX(site), this.siteCurY(site), 1, 1, !type.barrierWheeled, false))) {
       this.endRun(site, 'sealed', -1, 0);
       return -1;
     }
@@ -4712,7 +4972,11 @@ export class Sim {
     for (let i = 0; i < this.count; i++) {
       if (!this.onPad(i, site, fw, fh)) continue;
       const mask = this.maskFor(this.domainOf(i));
-      this.siteApproachTile(site, i, mask);
+      const out = this.isRun(site) ? this.runSide(site, i, mask) : -1; // GH-2957: not into ground the line shuts off
+      if (out >= 0) {
+        this.snapX = out % w;
+        this.snapY = (out - this.snapX) / w;
+      } else this.siteApproachTile(site, i, mask);
       if (mask[this.snapY * w + this.snapX] !== 0) continue; // no open tile on the whole map
       this.posX[i] = fx.add(fx.fromInt(this.snapX), HALF);
       this.posY[i] = fx.add(fx.fromInt(this.snapY), HALF);
@@ -4733,6 +4997,7 @@ export class Sim {
    */
   private stepConstruction(): void {
     if (!this.fwLive) return;
+    let staked = 0; // GH-2957: a bit for each side whose run staked a tile this tick
     for (let k = 0; k < MAX_SITES; k++) {
       if (this.siteAlive[k] === 0) continue;
       let s = this.siteStructure[k];
@@ -4747,6 +5012,7 @@ export class Sim {
       if (s < 0) {
         s = this.tryStake(k, b.fw, b.fh);
         if (s < 0) continue;
+        if (b.run) staked |= 1 << this.siteSide[k];
       }
       let delta = 0;
       let builders = 0;
@@ -4776,8 +5042,10 @@ export class Sim {
             this.endRun(k, 'complete', -1, 0);
           } else {
             for (let i = 0; i < this.count; i++) {
-              if (this.buildSite[i] === k && this.alive[i] === 1 && this.onSurface(i)) this.walkToSite(i, k);
+              // Not a broken one: he is fleeing, and no order reaches him until he rallies.
+              if (this.buildSite[i] === k && this.alive[i] === 1 && this.routed[i] === 0 && this.onSurface(i)) this.walkToSite(i, k, false);
             }
+            this.endStuckRun(k);
           }
           continue;
         }
@@ -4785,6 +5053,7 @@ export class Sim {
         this.freeSite(k);
       }
     }
+    if (staked !== 0) this.resendRunBuilders(staked);
   }
 
   get tunnelCount(): number {
@@ -11930,30 +12199,29 @@ export class Sim {
 
   /** First open tile beside a structure — where a garrison spills out. */
   private exitTile(s: number): [Fx, Fx] {
+    const t = this.exitTileIndex(s, false);
+    if (t < 0) return [this.stCx[s], this.stCy[s]];
+    const x = t % this.width;
+    return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt((t - x) / this.width), HALF)];
+  }
+
+  /** The tile `exitTile` stands a unit on, -1 for none. `barred`: as if the tiles marked in `sealBar` were closed (GH-2957). */
+  private exitTileIndex(s: number, barred: boolean): number {
     const w = this.width;
     // GH-66 S1 gap 4 (GH-73 B1): once a wheeled barrier has stood (`barrierLive`), the first tile open to wheels as well,
     // so a vehicle put out of a camp ringed by berms is never set down on a barrier tile it cannot leave. Gated, so a world
     // that never raised one takes the first foot-open tile as before; boulders stay a separate decision (design §3).
-    if (this.barrierLive) {
+    for (let pass = this.barrierLive ? 0 : 1; pass < 2; pass++) {
       for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
         for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
-          if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
+          if (x < 0 || y < 0 || x >= w || y >= this.height) continue;
           const t = y * w + x;
-          if (this.blocked[t] === 0 && this.barrierWheel[t] === 0) {
-            return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)];
-          }
+          if (this.blocked[t] !== 0 || (pass === 0 && this.barrierWheel[t] !== 0) || (barred && this.sealBar[t] !== 0)) continue;
+          return t;
         }
       }
     }
-    for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
-      for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
-        if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
-        if (this.blocked[y * w + x] === 0) {
-          return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)];
-        }
-      }
-    }
-    return [this.stCx[s], this.stCy[s]];
+    return -1;
   }
 
   private enterStructure(id: number, s: number): void {

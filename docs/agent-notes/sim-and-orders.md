@@ -1336,6 +1336,36 @@ slice. No shipped type is a run and no mission lists one (B3), so no shipped wor
   must not list a run type there without another rule. Anchors are STATE snapshot rows, so a restore needs no replay of them
   (the design said replay; rows are simpler and the witness covers them). A restore refuses a run off the map, a free row with a
   run shape, and a run charge that does not divide by its length. Versus rooms register none (B3 keeps run types out).
+- **Own units (GH-2957, 22 Dec 2026).** The anchors know no units, so until then a line could close a dead end on the player's
+  own vehicle for good: `shutsIn` refuses it, `seals_passage` again. The ground beside the line falls into pieces once the
+  line (and every pending site) is barred (`cutPieces`, one flood each); an own living unit on the surface in a piece that is
+  SHUT IN refuses it. Shut in: where two or more anchors stood on that ground, a piece with none; with fewer
+  (`beit_sahwan_1_recon`, a sandbox, a room), a piece smaller than half of it, the line's own tiles counted, so an even split
+  shuts both halves in; ground left in one piece shuts nobody in. Each unit is asked on the mask it moves on, so men are never
+  shut in by a wheels-only line; a unit standing ON the line does not count at placement (it is put out as its tile stakes,
+  and is asked for again at every earlier stake); men in a house count by its exit tile (`exitTileIndex`, the line barred);
+  aircraft, men aboard and men below ground never count. **No other side's unit is read, so a refusal tells nobody of one.**
+  The stake asks again of the ONE tile going up, so a line is laid up to the tile that would close it, then ends `sealed`: the
+  laid tiles stand, the rest is refunded, and the feed says "would seal the passage". A 2x2 under `runLive` is asked at
+  placement too, on wheels, but not again at its stake.
+- **Where a run's builder stands (GH-2957).** `runSide`: the nearest tile sharing an edge with the cursor tile, on ground the
+  line does not shut off, and never one the line has still to lay unless there is no other. A unit standing on the cursor tile
+  is put out by the same rule, so a hull on the mouth of a lane goes out into the open and not along the line. `runSpot` sends
+  him there only if he can walk there; else to the nearest tile in build range (2 tiles, so also across a one-tile wall) that he
+  can. The run's own builders are sent as each tile is finished; and once at the end of a tick in which a side staked a run tile,
+  since that closes ground, `resendRunBuilders` asks every run builder OF THAT SIDE who is out of range or whose way is cut
+  (never the other side's: a line ending would tell of a work nobody has seen). When no builder can go on, `endStuckRun` ends
+  the run `sealed` with the rest refunded and a cursor tile already begun taken down, as on a cancel. It runs after the site
+  loop, so a tile shot down that tick has already ended its run `wrecked`. A broken or carried builder holds the run open. Before that the nearest tile was taken as the crow flies: he could wall himself
+  in, or walk for ever to a place his line had just closed off. Known: a hull that stops against another out of build range (the
+  GH-421 contact stop) is not sent on until a stake or a finished tile asks again, so a lone one waits for the player.
+  With no majority piece (three or more parts, each under half) every part is shut, so a unit on the line may still end in a small one.
+- **Every seal question starts with `clearSeal` (GH-2957).** `sealBar` and `sealStamp` are scratch rows: a snapshot does not carry
+  them, so a check may read nothing an earlier one left, and stamps count from 1 in each. The witness's `runs` and `wire` worlds
+  fill both with garbage after a restore; they went red in 28 forks when a flood trusted what it found.
+- **A wall over a vehicle's body does not hold it.** `stepMovement` reads only the tile under a unit's centre. The first theory of
+  GH-2957 was the opposite; about 20,000 cases did not show it, and a test pins it. Do not add a body check to placement: a D9 is
+  1.46 tiles wide and always overlaps the tile it is building.
 - **Hash.** `runLive` turns on with the first accepted run and gates a fold (`0x52554e73`, 'RUNs') of `siteDir`, `siteLen`,
   `siteCursor` and one digest word of the anchor table. No world that accepts no run folds a word: the golden hashes, and
   `FORWARD_LINE_PIN` with them, do not move (setting `runLive` in the forward-camp world moves that pin, watched).

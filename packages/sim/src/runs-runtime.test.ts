@@ -216,6 +216,67 @@ describe('a run is settled when the sim ends it', () => {
     expect(w.sim.structureAt(12, 4)).toBe(-1);
   });
 
+  it('given up mid-tile (GH-2957): the tile comes down for its unbuilt fraction, or is spent if it was shot down in that same tick', () => {
+    // `a` begins three tiles and is carried off into a closed yard; `b`'s own tile, staked a while later, has the line asked again.
+    const go = (shotAt: number): { end: SimEvent | undefined; works: Works[]; purse: number; left: number; tick: number; progress: number } => {
+      const w = build({ starting_force: [{ unit: 'rr_engineer', count: 1, at: [3, 9] }, { unit: 'rr_engineer', count: 1, at: [3, 3] }] }, [3, 9]);
+      const p = w.sim as unknown as {
+        posX: Int32Array; posY: Int32Array; side: ArrayLike<number>; count: number; siteStructure: Int32Array; stProgress: Int32Array;
+      };
+      const own = [...Array(p.count).keys()].filter((i) => p.side[i] === 0);
+      const a = own.find((i) => p.posY[i] >> 16 < 6) ?? -1;
+      const b = own.find((i) => p.posY[i] >> 16 >= 6) ?? -1;
+      expect(w.runtime.requestConstruct('rr_wire', 12, 9, [b], 0, 0, 1)).toBe(true); // site 0
+      expect(w.runtime.requestConstruct('rr_wire', 3, 5, [a], 0, 0, 3)).toBe(true); // site 1
+      for (let i = 0; i < 200 && (p.siteStructure[1] < 0 || p.stProgress[p.siteStructure[1]] < 0.3 * 65536); i++) w.step(1);
+      for (let x = 14; x <= 18; x++) for (let y = 2; y <= 6; y++) if (x === 14 || x === 18 || y === 2 || y === 6) w.sim.setBlocked(x, y, true);
+      p.posX[a] = 16.5 * 65536;
+      p.posY[a] = 4.5 * 65536;
+      const tile = p.siteStructure[1];
+      const progress = p.stProgress[tile] / 65536;
+      for (let i = 0; i < 600; i++) {
+        const tick = w.sim.tickCount;
+        if (tick === shotAt) w.sim.debugDestroyStructure(tile);
+        const ev = w.step(1);
+        const end = ev.sim.find((e) => e.kind === 'runEnded');
+        if (end !== undefined) return { end, works: worksOf(ev.mission), purse: w.runtime.logisticsOf(0), left: left(w), tick, progress };
+      }
+      throw new Error('the line never ended');
+    };
+    const up = go(-1);
+    expect(up.progress).toBeGreaterThan(0.2);
+    expect(up.end).toMatchObject({ reason: 'sealed', cursor: 0, unstaked: 2 });
+    expect([up.purse, up.left]).toEqual([986, 7]); // 1000 - 4 x 10, + 2 x 10 never begun, + 6 of the 10 for the 70% not built
+    const shot = go(up.tick);
+    expect(shot.end).toMatchObject({ reason: 'wrecked', structure: -1, unstaked: 2 });
+    expect([shot.purse, shot.left]).toEqual([980, 6]); // 1000, less b's tile and the one that was shot
+  });
+
+  it('stopped part-way (GH-2957): an own squad walks into the ground the last tile would close; 2 tiles stand, the third comes back', () => {
+    // Column 12 is a wall with a gap at rows 4-6; both anchors are west, so the east half is the ground the line shuts off.
+    const w = build(
+      {
+        starting_force: [{ unit: 'rr_engineer', count: 1, at: [11, 5] }, { unit: 'rr_dummy', count: 1, at: [3, 9] }],
+        map: { file: 'none', player_start: [2, 2] },
+        resources: { logistics_start: 1000, intel_start: 0, supply_entry: 'west' },
+      },
+      [11, 5],
+      { markers: { west: [2, 9] } }
+    );
+    for (let y = 0; y < 12; y++) if (y < 4 || y > 6) w.sim.setBlocked(12, y, true);
+    expect(w.runtime.requestConstruct('rr_wire', 12, 4, undefined, 0, 1, 3)).toBe(true);
+    until(w, 'constructTileComplete');
+    const p = w.sim as unknown as { posX: Int32Array; side: ArrayLike<number>; count: number };
+    let men = -1;
+    for (let i = 0; i < p.count; i++) if (p.side[i] === 0 && p.posX[i] >> 16 === 3) men = i;
+    p.posX[men] = 17.5 * 65536; // it has gone through the gap
+    const ev = until(w, 'runEnded');
+    expect(ev.sim.find((e) => e.kind === 'runEnded')).toMatchObject({ reason: 'sealed', cursor: 2, unstaked: 1 });
+    expect(worksOf(ev.mission)).toEqual([expect.objectContaining({ phase: 'refused', reason: 'seals_passage', refund: 10 })]);
+    expect(w.runtime.logisticsOf(0)).toBe(980);
+    expect(left(w)).toBe(6);
+  });
+
   it('wrecked mid-run: the cursor tile is destroyed, the unstaked tiles come back silently, the done tile is spent', () => {
     const w = build();
     w.runtime.requestConstruct('rr_wire', 8, 5, undefined, 0, 0, 3);
