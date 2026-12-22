@@ -39,8 +39,8 @@
  * a player's loop sees, and the two disagree (docs/PERFORMANCE.md, GH-829). `--burn=2` draws two
  * extra frames per rAF, the falsification: the cadence must stop reading 16.7 ms.
  *
- * GH-2954 `--breakdown --glint-pairs=<blocks>x<frames>` (with `--map=`): the sun glint alone, on the boot camera at its own
- * zoom, 1.6 and 2.5. Each arm is timed against the baseline in ABBA blocks, and the arms take turns within a block so load
+ * GH-2954 `--breakdown --glint-pairs=<blocks>x<frames>` (with `--map=`): the sun glint alone, on the force (the side-0 unit
+ * nearest its median tile) at zoom 1, 1.6 and 2.5. Each arm is timed against the baseline in ABBA blocks, and the arms take turns within a block so load
  * drift lands on all of them: `null` (baseline against baseline, the noise floor), `glint` (the debug layer hidden: the gain
  * uniform is 0 but the lobe still runs, so it cannot see the lobe's cost) and `glint-program` (the glint materials recompiled
  * without the lobe: `GLINT_PROGRAM_EDIT`). Differences are baseline minus arm, so a cost reads POSITIVE.
@@ -187,7 +187,7 @@ async function bootPage(quality: 'high' | 'medium' | 'low', mapId: string, befor
   return { page, gpu };
 }
 
-/** GH-2954: the sun glint's three paired arms on the boot camera (see the header). Prints what each arm had to act on: a
+/** GH-2954: the sun glint's three paired arms on the force (see the header). Prints what each arm had to act on: a
  *  `glint` row with 0 glint clones, or a `glint-program` row with 0 materials drawn without the lobe, is an instrument
  *  fault and reads n/a, never 0.00. */
 async function runGlintPairs(page: Page, quality: string, gpu: string, pairs: { blocks: number; frames: number }): Promise<void> {
@@ -274,11 +274,19 @@ async function runGlintPairs(page: Page, quality: string, gpu: string, pairs: { 
         return { calls, tris, max: lum ? lum.max : null, over: lum ? lum.fracOverThreshold : null, compiledOut };
       };
 
-      const boot = { x: r.camera.x, y: r.camera.y, zoom: r.camera.zoom };
-      const views = [['boot', boot.zoom], ['boot-z1.6', 1.6], ['boot-z2.5', 2.5]] as const;
+      // The sandbox boots looking at the middle of the map, so the force is at the edge of that frame or out of it and
+      // nothing that glints is drawn. Frame the side-0 unit nearest the force's median tile instead.
+      const st = L.sim.state;
+      const own: [number, number][] = [];
+      for (let i = 0; i < L.sim.entityCount; i++) if (st.side[i] === 0 && st.alive[i] === 1) own.push([st.posX[i] / 65536, st.posY[i] / 65536]);
+      if (own.length === 0) throw new Error('fx-cost: glint: no side-0 unit to frame');
+      const mid = (k: 0 | 1): number => own.map((p) => p[k]).sort((a, b) => a - b)[Math.floor(own.length / 2)] as number;
+      const [mx, my] = [mid(0), mid(1)];
+      const at = own.reduce((best, p) => (Math.hypot(p[0] - mx, p[1] - my) < Math.hypot(best[0] - mx, best[1] - my) ? p : best));
+      const views = [['force-z1', 1], ['force-z1.6', 1.6], ['force-z2.5', 2.5]] as const;
       const res = views.map(([view, zoom]) => {
-        r.camera.x = boot.x;
-        r.camera.y = boot.y;
+        r.camera.x = at[0];
+        r.camera.y = at[1];
         r.camera.zoom = zoom;
         for (let i = 0; i < 40; i++) r.frame(1, 16);
         const base = facts();
@@ -319,13 +327,13 @@ async function runGlintPairs(page: Page, quality: string, gpu: string, pairs: { 
         bases.sort((p, q) => p - q);
         return { view, zoom, base, baseMs: bases[Math.floor(bases.length / 2)], seen, diffs };
       });
-      return { res, clones, materials: materials.size, tick: L.sim.tickCount as number, pr: r.renderer.getPixelRatio(), size: [canvas.width, canvas.height] };
+      return { res, at, clones, materials: materials.size, tick: L.sim.tickCount as number, pr: r.renderer.getPixelRatio(), size: [canvas.width, canvas.height] };
     },
     [GLINT_ARMS, GLINT_PROGRAM_EDIT, pairs.blocks, pairs.frames] as const
   );
   const after = os.loadavg();
   console.log(
-    `${label} GLINT map=${MAP}${extra ? ` query=${extra}` : ''} quality=${quality} gpu=${gpu} dprRequested=${DPR} pixelRatio=${out.pr} canvas=${out.size.join('x')} tick=${out.tick} blocks=${pairs.blocks} frames=${pairs.frames} glintClones=${out.clones} glintMaterialsInScene=${out.materials}`
+    `${label} GLINT map=${MAP}${extra ? ` query=${extra}` : ''} quality=${quality} gpu=${gpu} dprRequested=${DPR} pixelRatio=${out.pr} canvas=${out.size.join('x')} tick=${out.tick} framedTile=${out.at.map((v: number) => v.toFixed(1)).join(',')} blocks=${pairs.blocks} frames=${pairs.frames} glintClones=${out.clones} glintMaterialsInScene=${out.materials}`
   );
   console.log(formatLoadLine(quality, before, after));
   const peak = (f: { max: number | null; over: number | null }): string => (f.max === null ? 'n/a' : `${f.max.toFixed(2)} over=${(100 * (f.over as number)).toFixed(3)}%`);
