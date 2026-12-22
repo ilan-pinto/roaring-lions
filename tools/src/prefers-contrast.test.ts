@@ -1,5 +1,5 @@
 // GH-1408: `prefers-contrast: more` is handled. theme.css carries one media block that re-points the three quiet tokens (the dim
-// ink, the panel frame, the panel rule) one rung up their own ramp. This reads BOTH sides from source and computes the WCAG
+// ink, the panel frame, the panel rule) one rung up their own ramp, and with them the two colours of the minimap's steel frame (GH-3033). This reads BOTH sides from source and computes the WCAG
 // ratios itself: the CSS block (which palette key each token is pointed at) and data/palette.json (the colours), so a token
 // pointed at a key that is not readable fails here, and so does a block that stops improving on the base. Thresholds are
 // literals: 7:1 for text, 3:1 for a UI boundary (WCAG 1.4.6 and 1.4.11).
@@ -81,18 +81,35 @@ describe('prefers-contrast: more', () => {
     expect(band).toBeGreaterThanOrEqual(contrast(hexOf(more['--panel-frame'] ?? '') ?? '', ground));
   });
 
-  it('the frame stays lit from the top left: the light edge above the band, the band above the shaded edge', () => {
-    const lit = luminance(hexOf(base['--frame-steel-hi'] ?? '') ?? '');
-    const band = luminance(hexOf(more['--minimap-frame-band'] ?? '') ?? '');
-    const shade = luminance(hexOf(more['--minimap-frame-shade'] ?? '') ?? '');
-    expect([lit > band, band > shade, shade > luminance(ground)]).toEqual([true, true, true]);
-    // The steps as ratios, literal: light edge over band, band over shaded edge.
-    expect((lit + 0.05) / (band + 0.05)).toBeCloseTo(1.81, 2);
-    expect((band + 0.05) / (shade + 0.05)).toBeCloseTo(2.02, 2);
+  it('the frame stays lit from the top left, as it is PAINTED: the light edge, the band, the shaded edge, the dark line', () => {
+    // The two edges are drawn as 85% of their own colour mixed into the band (`color-mix(in srgb, x 85%, band)` in the
+    // .rl-minimap rule), so the raw rungs are not what is on screen. The mix is done here with a literal 0.85, in sRGB
+    // as the stylesheet says, and the ratios are literals; a headless browser's computed colours gave the same three.
+    const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const over = (edge: string, band: string): number[] => rgb(edge).map((v, i) => 0.85 * v + 0.15 * (rgb(band)[i] ?? 0));
+    // The mixed colours are not whole bytes, so they are measured as they are, not rounded to a hex first.
+    const lum = (c: number[]): number => {
+      const [r, g, b] = c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+    };
+    const ratio = (a: number[], b: number[]): number => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const dark = rgb(ground);
+    const band = rgb(hexOf(more['--minimap-frame-band'] ?? '') ?? '');
+    const lit = over(hexOf(base['--frame-steel-hi'] ?? '') ?? '', hexOf(more['--minimap-frame-band'] ?? '') ?? '');
+    const shade = over(hexOf(more['--minimap-frame-shade'] ?? '') ?? '', hexOf(more['--minimap-frame-band'] ?? '') ?? '');
+    expect(band).toEqual([142, 148, 145]);
+    expect(lit.map((v) => Math.round(v))).toEqual([187, 191, 188]);
+    expect(ratio(lit, band)).toBeCloseTo(1.667, 2);
+    expect(ratio(band, shade)).toBeCloseTo(1.802, 2);
+    // The bottom and right edges are the shaded edge against the dark outer line: past the 3:1 a boundary needs,
+    // where the base frame's is not (its shaded edge is 85% gunmetal-3 in gunmetal-2, 1.76:1).
+    expect(ratio(shade, dark)).toBeCloseTo(3.297, 2);
+    expect(ratio(over('#363B39', '#5C625F'), dark)).toBeCloseTo(1.761, 2);
   });
 
   it('the block comes after the :root block it overrides (same specificity, later wins)', () => {
     expect(css.indexOf('@media (prefers-contrast: more)')).toBeGreaterThan(css.indexOf('--panel-frame: var(--rl-gunmetal-3);'));
+    expect(css.indexOf('--panel-frame: var(--rl-gunmetal-3);')).toBeGreaterThan(0);
     expect(css.indexOf('@media (prefers-contrast: more)')).toBeGreaterThan(css.indexOf('--minimap-frame-band: var(--frame-steel-mid);'));
     expect(css.indexOf('--minimap-frame-band: var(--frame-steel-mid);')).toBeGreaterThan(0);
   });

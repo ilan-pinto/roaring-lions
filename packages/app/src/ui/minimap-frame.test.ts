@@ -192,8 +192,10 @@ describe('the steel bezel (GH-2992)', () => {
     expect(said('--frame-steel-hi')).toEqual([':root => var(--rl-gunmetal-0)']);
     expect(said('--frame-steel-mid')).toEqual([':root => var(--rl-gunmetal-2)']);
     expect(said('--frame-steel-lo')).toEqual([':root => var(--rl-gunmetal-3)']);
-    // And nothing but the colours answers to the setting: the block holds no rule for the box, and the width token is said once (above).
-    expect(css).not.toMatch(/@media \(prefers-contrast: more\) \{[^@]*\.rl-minimap/);
+    // `RULES` flattens an at-rule, so a second entry here says only that the value is declared again somewhere:
+    // `tools/src/prefers-contrast.test.ts` is what holds it to the `prefers-contrast: more` block. Nothing but the two
+    // colours answers to the setting: a rule for the box inside that block is a second `.rl-minimap` rule (the first
+    // test here), and a second width is a second `--minimap-frame` (the bezel's first test).
   });
 
   it('has a dark gap between the map and the steel: the border is the plate colour', () => {
