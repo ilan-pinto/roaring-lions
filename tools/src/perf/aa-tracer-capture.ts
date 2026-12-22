@@ -9,7 +9,7 @@
  * event hand-off are stepped by hand in lockstep (20 Hz ticks, three 16 ms
  * frames a tick), exactly as `grenade-captures.ts` does. Both scenes are staged
  * far enough apart that neither shooter ever sees the other's target. Output
- * goes to `--out=<dir>` (default the `_coord/aa-tracers/<label>` directory).
+ * goes to `--out=<dir>` (default `.superpowers/art-captures/aa-tracers/<label>` under the repo root).
  *
  * Hero moment C2 (docs/art/hero-moments.md, "Capture requests"), every option absent-means-today:
  *   --tod=dawn|day|dusk|night        the sandbox light (`&tod=`), appended to the page URL
@@ -50,7 +50,8 @@ const FIXED = 65536;
 const TICK_MS = 50;
 const FRAMES_PER_TICK = 3;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const OUT_ROOT = '/Users/ilpinto/dev/roaring-lions-ep/_coord/aa-tracers';
+/** Under the repo root's `.superpowers` (git-ignored), as atgm-captures.ts and support-captures.ts do, never a path on one machine (GH-2448). */
+const OUT_ROOT = path.join(REPO_ROOT, '.superpowers', 'art-captures', 'aa-tracers');
 const MAP = 'beit_sahwan_outskirts';
 
 /** One staged firing pair. `side` is the SHOOTER's; the target is the other. */

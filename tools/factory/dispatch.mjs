@@ -15,9 +15,9 @@
 // Node built-ins only, plus queue.mjs and pace.mjs.
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { nextSlices } from './queue.mjs';
 import { nextResetMs, paceDecision } from './pace.mjs';
+import { isMain } from '../is-main.mjs';
 
 /** `claude/gh<number>-<slug of the title, at most 40 characters>`. */
 export function branchOf(number, title) {
@@ -52,6 +52,8 @@ export function planDispatch({ queue, building, cap, switchOn, decision }, opts 
   const held = [];
   const taken = new Map(); // lock -> issue number holding it (building issues first, then picks)
   for (const b of building) for (const l of locksOf(b)) if (!taken.has(l)) taken.set(l, b.number);
+  // `building` holds slices, not builders. A builder briefed with a bundle of related slices (the lead, 15 Dec) has
+  // several building, so this room is the cautious side of the cap: it never plans more builders than the cap.
   let room = cap - building.length;
   let macUsed = false;
   const lanes = Object.keys(queue.byLane ?? {}).sort();
@@ -159,7 +161,7 @@ async function main(argv) {
   for (const h of plan.held) console.log(`held GH-${h.number}: ${h.reason}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`dispatch: ${err instanceof Error ? err.message : 'bad input'}`);
     process.exit(1);

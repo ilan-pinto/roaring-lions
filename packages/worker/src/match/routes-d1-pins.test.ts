@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
 import { handleMatch } from './routes';
 import { signTicket } from './ticket';
-import { ROOM_BUDGET_KEY, ROOM_BUDGET_SCOPE, ROOM_IP_SCOPE } from './room-budget';
+import { ROOM_BUDGET_SCOPE, ROOM_GUEST_KEY, ROOM_IP_SCOPE, ROOM_MEMBER_KEY } from './room-budget';
 import type { D1Like, Env, RateLimiter } from '../d1';
 import { openTestD1 } from '../test-d1';
 import { metered, newMeter } from '../test-d1-meter';
@@ -55,7 +55,9 @@ async function world(w: WorldOpts = {}) {
   // A stale session (last seen two days ago) makes resolveSession write its slide.
   const seated = await seedWalletMember(accRaw, 'idA', w.stale === false ? NOW : NOW - 2 * DAY);
   const insert = (scope: string, key: string, n: number) => accRaw.raw.prepare('INSERT INTO rate_day (scope, key, day, n) VALUES (?, ?, ?, ?)').run(scope, key, dayOf(NOW), n);
-  insert(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, 1);
+  // GH-2879: the day's rooms are one row per kind; a create here is a member's or a guest's friend room, so both rows are there.
+  insert(ROOM_BUDGET_SCOPE, ROOM_MEMBER_KEY, 1);
+  insert(ROOM_BUDGET_SCOPE, ROOM_GUEST_KEY, 1);
   insert(ROOM_IP_SCOPE, await ipKey('secret', IP, NOW), 1);
   const dbMeter = newMeter();
   const accMeter = newMeter();

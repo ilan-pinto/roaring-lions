@@ -312,10 +312,12 @@ describe('the narrow corridor is infantry-only', () => {
       // Asserted as the exact tile rather than a bound: the slot is
       // deterministic, and a squad that stalled anywhere in the six corridor
       // tiles would read as some other pair.
+      //
+      // Two tiles short since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the squad ranks up two rows behind the front Lavi's slot, at (10, 13), not (10, 12). Was (10, 12).
       expect(
         [(sim.state.posX[foot] ?? 0) >> 16, (sim.state.posY[foot] ?? 0) >> 16],
         `${label}: infantry at the corridor's northern mouth`
-      ).toEqual([10, 12]);
+      ).toEqual([10, 13]);
       expect(map.width).toBe(48);
     }
   });

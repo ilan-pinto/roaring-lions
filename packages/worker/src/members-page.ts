@@ -18,7 +18,7 @@ const ERR={signed_out:'Sign in to the game in this browser first.',not_admin:'Th
   moved:'The balance changed since the card was drawn.',range:'That would leave the balance outside 0 to 1,000,000.',limit:'A daily limit was reached.',
   forbidden:'Refused.',origin:'Refused (origin).',unauthorized:'Your stats session ended. Reload the page to sign in again.',not_found:'No such member.',
   no_wallet:'This member has no wallet.',no_change:'That changes nothing.',reason:'The reason must be 8 to 200 characters.',amount:'That amount is not allowed.',
-  busy:'The balance is busy. Try again.',credits_closed:'Credit writes are closed.',no_campaign:'No campaign on the server yet: credits cannot be set.',migrated:'This member\'s credits were set up on the server before and cannot be set up again.',q:'Type a Player ID, or at least 3 letters of a name.'};
+  busy:'The balance is busy. Try again.',no_pepper:'QUEUE_LOCK_PEPPER is not set, so no lock can be made and the queue cannot be opened to all members.',no_identity:'This member has no sign-in a lock can cover.',days:'The term is 1 to 365 days.',action:'Refused.',body:'Refused.',credits_closed:'Credit writes are closed.',no_campaign:'No campaign on the server yet: credits cannot be set.',migrated:'This member\'s credits were set up on the server before and cannot be set up again.',storage:'The stored campaign cannot be read.',q:'Type a Player ID, or at least 3 letters of a name.'};
 const say=(m)=>{$('msg').textContent=m;$('err').textContent=''};
 const fail=(e)=>{$('err').textContent=ERR[e.message]||('Failed: '+e.message);$('msg').textContent=''};
 const clean=(s)=>{const f=(x)=>x.replace(/[\p{Cc}\u2028\u2029]/gu,' ').replace(/[\p{Cf}\p{Co}\p{Cs}]/gu,'');return f(f(s).normalize('NFKC')).replace(/\s+/gu,' ').trim()};
@@ -42,15 +42,102 @@ async function call(path,opt){
 }
 const get=(p)=>call(p);
 const post=(p,body)=>call(p,{method:'POST',headers:{'content-type':'application/json','x-rl-admin':'1'},body:JSON.stringify(body)});
-const S={admin:false,open:false,me:null,cur:null,mode:'grant',cy:'coins',op:null,filter:'all',next:null,busy:false,rows:[],tok:0,mark:null};
+const S={casual:{value:'closed',effective:'closed',openOk:false},admin:false,open:false,me:null,cur:null,mode:'grant',cy:'coins',op:null,filter:'all',next:null,busy:false,rows:[],tok:0,mark:null};
+
+const CASUAL_WORD={closed:'closed',testers:'testers only',open:'open to all members'};
+function paintCasual(){
+  const c=S.casual;
+  const chip=$('casual-chip');
+  chip.textContent='Casual queue: '+CASUAL_WORD[c.effective];
+  chip.className='chip'+(c.effective==='closed'?' bad':'');
+  $('casual-note').textContent=c.value!==c.effective?('The row says "'+c.value+'" but it reads as "'+c.effective+'": '+(c.value==='open'&&!c.openOk?'QUEUE_LOCK_PEPPER is not set.':'')):'';
+  for(const b of document.querySelectorAll('#casual-set button')){
+    const v=b.dataset.casual;
+    b.setAttribute('aria-pressed',String(v===c.value));
+    b.disabled=!S.admin||S.busy||(v==='open'&&!c.openOk)||(v!=='closed'&&!S.open);
+    b.title=v==='open'&&!c.openOk?'Needs QUEUE_LOCK_PEPPER, set by the lead':(v!=='closed'&&!S.open?'Admin writes are closed':'');
+  }
+}
+async function setCasual(v){
+  if(S.busy)return;
+  if(v==='open'&&!confirm('Open the casual queue to EVERY eligible member? Setting it back to testers narrows it again, with no deploy.'))return;
+  S.busy=true;paintCasual();
+  try{const r=await post('casual',{value:v});S.casual={...S.casual,value:r.casual,effective:r.casual==='open'&&!S.casual.openOk?'testers':r.casual};say('Casual queue set to '+CASUAL_WORD[r.casual]+'.')}
+  catch(e){fail(e)}
+  S.busy=false;paintCasual();
+}
+
+function lockText(q){
+  if(!q)return 'No lock has been made from this page on this account (a lock on a sign-in identity from an earlier account is not shown here).';
+  if(q.locked)return 'Locked out of the casual queue until '+stamp(q.until)+' UTC ('+q.reason+').';
+  return q.kind==='lock'?'The last lock ended '+stamp(q.until)+' UTC ('+q.reason+').':'The last lock was lifted '+stamp(q.at)+' UTC ('+q.reason+').';
+}
+function paintLock(){
+  const d=S.cur;
+  $('lock').hidden=d===null;
+  if(d===null)return;
+  $('lock-state').textContent=lockText(d.queueLock);
+  const reason=clean($('lock-why').value);
+  const days=/^\d{1,3}$/.test($('lock-days').value.trim())?Number($('lock-days').value.trim()):NaN;
+  const ok=S.admin&&S.open&&!S.busy&&days>=1&&days<=365&&[...reason].length>=REASON_MIN&&[...reason].length<=REASON_MAX;
+  $('lock-go').disabled=!ok;
+  $('lock-lift').disabled=!(S.admin&&S.open&&!S.busy&&[...reason].length>=REASON_MIN&&[...reason].length<=REASON_MAX);
+}
+async function lockWrite(action){
+  const d=S.cur;
+  if(S.busy||d===null)return;
+  const reason=clean($('lock-why').value),days=Number($('lock-days').value.trim());
+  if(!confirm((action==='lock'?'Lock '+d.displayName+' ('+d.publicId+') out of the casual queue for '+days+' days? It holds even if the account is deleted.':'Lift the casual queue lock on '+d.displayName+' ('+d.publicId+')?')))return;
+  S.busy=true;paintLock();
+  try{
+    const r=await post(d.publicId+'/lock',{action,reason,...(action==='lock'?{days}:{})});
+    d.queueLock={locked:r.locked,until:r.until,at:Date.now(),kind:action,reason};
+    $('lock-why').value='';
+    say(action==='lock'?'Locked until '+stamp(r.until)+' UTC on '+r.identities+' sign-in(s).':'Lock lifted.');
+  }catch(e){fail(e)}
+  S.busy=false;paintLock();
+}
+
+function testerText(t){
+  if(!t)return '';
+  return t.tester?'On the queue tester list since '+stamp(t.addedAt)+' UTC. While the casual switch reads "testers", this member can queue.':'Not on the queue tester list. While the casual switch reads "testers", this member is told the queue is closed.';
+}
+function paintTester(){
+  const d=S.cur;
+  $('tester').hidden=d===null;
+  if(d===null)return;
+  const t=d.queueTester;
+  $('tester-state').textContent=testerText(t);
+  const reason=clean($('tester-why').value);
+  const okReason=S.admin&&S.open&&!S.busy&&[...reason].length>=REASON_MIN&&[...reason].length<=REASON_MAX;
+  $('tester-add').disabled=!(okReason&&t&&!t.tester);
+  $('tester-remove').disabled=!(okReason&&t&&t.tester);
+}
+async function testerWrite(action){
+  const d=S.cur;
+  if(S.busy||d===null)return;
+  const reason=clean($('tester-why').value);
+  if(!confirm((action==='add'?'Add ':'Remove ')+d.displayName+' ('+d.publicId+(action==='add'?') to':') from')+' the casual queue tester list?'))return;
+  S.busy=true;paintTester();
+  try{
+    const r=await post(d.publicId+'/tester',{action,reason});
+    d.queueTester={tester:r.tester,addedAt:r.tester?r.at:null};
+    $('tester-why').value='';
+    say(action==='add'?'Added to the queue tester list.':'Removed from the queue tester list.');
+  }catch(e){fail(e)}
+  S.busy=false;paintTester();
+}
 
 function paintSwitch(){
+  paintCasual();
   const chip=$('sw-chip');
   chip.textContent='Admin writes: '+(S.open?'open':'closed');
   chip.className='chip'+(S.open?'':' bad');
   $('sw-close').hidden=!(S.admin&&S.open);
   $('sw-who').textContent=S.admin?('Signed in as admin '+S.me):'Read only: this browser is not signed in to the game as an admin.';
   $('me').disabled=S.me===null;
+  paintLock();
+  paintTester();
   $('me').title=S.me===null?'Sign in to the game in this browser first':'The member signed in to the game in this browser';
   paintForm();
 }
@@ -101,6 +188,7 @@ function paintCard(){
     ['last change',c.lastChange?stamp(c.lastChange.at)+', '+c.lastChange.kind+' '+sgn(c.lastChange.delta):'none']]));
   const k=d.credits;
   if(k===null)card.append(el('section',{class:'bal'},el('h3',{text:'Brigade credits'}),el('p',{class:'muted',text:'No campaign on the server yet: credits cannot be set.'})));
+  else if(k.unreadable)card.append(el('section',{class:'bal'},el('h3',{text:'Brigade credits'}),el('p',{class:'muted',text:'The stored campaign cannot be read: credits cannot be shown or set.'})));
   else if(k.held)card.append(block('c-cr','Brigade credits',el('div',{class:'big',text:fmt(k.balance)}),[
     ['earned total',fmt(k.earnedTotal)],['credits revision',k.revision===0?'0 (not yet on the server)':String(k.revision)],
     ['last change',k.lastChange?stamp(k.lastChange.at)+', '+k.lastChange.kind+' '+sgn(k.lastChange.delta):'none']]));
@@ -255,11 +343,13 @@ async function openMember(publicId){
   say('');
   try{
     const d=await get(publicId);
-    S.cur={publicId:d.member.publicId,displayName:d.member.displayName,kinds:d.member.kinds,created:d.member.created,lastSeen:d.member.lastSeen,coins:d.coins,credits:d.credits};
+    S.cur={publicId:d.member.publicId,displayName:d.member.displayName,kinds:d.member.kinds,created:d.member.created,lastSeen:d.member.lastSeen,coins:d.coins,credits:d.credits,queueLock:d.queueLock,queueTester:d.queueTester};
     S.filter='all';S.next=null;S.rows=[];S.mark=null;S.cy='coins';
     for(const b of document.querySelectorAll('#filters button'))b.setAttribute('aria-pressed',String(b.dataset.filter==='all'));
     for(const tr of document.querySelectorAll('#results-body tr'))tr.setAttribute('aria-selected',String(tr.dataset.id===publicId));
     paintCard();
+    paintLock();
+    paintTester();
     renderJournal();
     await loadJournal(true);
   }catch(e){fail(e)}
@@ -287,13 +377,21 @@ $('typed').addEventListener('input',()=>{$('d-go').disabled=S.busy||!typedOk()})
 $('d-go').addEventListener('click',confirmWrite);
 $('d-cancel').addEventListener('click',()=>{if(!S.busy)closeDialog()});
 $('dlg').addEventListener('cancel',(e)=>{if(S.busy)e.preventDefault()});
+$('casual-set').addEventListener('click',(e)=>{const b=e.target.closest('button[data-casual]');if(b&&!b.disabled)setCasual(b.dataset.casual)});
+$('lock-days').addEventListener('input',paintLock);
+$('lock-why').addEventListener('input',paintLock);
+$('lock-go').addEventListener('click',()=>lockWrite('lock'));
+$('lock-lift').addEventListener('click',()=>lockWrite('unlock'));
+$('tester-why').addEventListener('input',paintTester);
+$('tester-add').addEventListener('click',()=>testerWrite('add'));
+$('tester-remove').addEventListener('click',()=>testerWrite('remove'));
 $('sw-close').addEventListener('click',async()=>{
   if(!confirm('Close admin writes for everyone? Only a wrangler command can open them again.'))return;
   try{await post('switch',{open:false});S.open=false;paintSwitch();say('Admin writes are closed.')}catch(e){fail(e)}
 });
 
 (async()=>{
-  try{const w=await get('whoami');S.admin=w.admin===true;S.open=w.open===true;S.me=w.publicId}catch(e){fail(e)}
+  try{const w=await get('whoami');S.admin=w.admin===true;S.open=w.open===true;S.me=w.publicId;if(w.casual)S.casual=w.casual}catch(e){fail(e)}
   paintSwitch();
   paintForm();
 })();
@@ -364,6 +462,9 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-w
 <div class="hdr"><h1>Roaring Lions Stats</h1>
 <div><nav aria-label="Stats sections"><a href="/stats">Players</a><a href="/stats/feedback">Feedback</a><a href="/stats/members" aria-current="page">Members</a><form method="post" action="/stats/logout" class="logout"><button type="submit">Sign out</button></form></nav>
 <div class="switch"><span class="chip" id="sw-chip" role="status">Admin writes: &hellip;</span><button class="btn danger" id="sw-close" type="button" hidden>Close admin writes</button><span class="muted note" id="sw-who"></span></div></div></div>
+<div class="switch" id="casual-box"><span class="chip" id="casual-chip" role="status">Casual queue: &hellip;</span>
+<span class="seg" id="casual-set" role="group" aria-label="Casual queue"><button type="button" data-casual="closed" aria-pressed="false" disabled>Closed</button><button type="button" data-casual="testers" aria-pressed="false" disabled>Testers only</button><button type="button" data-casual="open" aria-pressed="false" disabled>Open to all members</button></span>
+<span class="muted note" id="casual-note"></span></div>
 <p class="muted">Signed-in members only. A guest's credits and coins live on their own device and cannot be seen or changed here.</p>
 <p id="msg" role="status" aria-live="polite"></p>
 <p id="err" role="alert"></p>
@@ -385,6 +486,23 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-w
 <h2>Member</h2>
 <div class="who" id="who"></div>
 <div class="cards" id="cards"></div>
+
+<section id="lock" hidden>
+<h2>Casual queue lock</h2>
+<p id="lock-state" class="muted"></p>
+<div class="controls"><label for="lock-days" class="lbl">Term in days</label><input id="lock-days" type="number" min="1" max="365" step="1" value="30" inputmode="numeric" style="width:90px">
+<label for="lock-why" class="lbl">Reason</label><input id="lock-why" type="text" maxlength="200" autocomplete="off" style="flex:1;min-width:240px">
+<button class="btn danger" id="lock-go" type="button" disabled>Lock identity</button><button class="btn" id="lock-lift" type="button" disabled>Lift lock</button></div>
+<p class="muted note">The lock covers every sign-in of this member (Google, Steam, passkeys) by a keyed hash, so deleting the account and signing in again does not undo it. 30 days for a first lock. Written to the journal with your Player ID.</p>
+</section>
+
+<section id="tester" hidden>
+<h2>Casual queue tester</h2>
+<p id="tester-state" class="muted"></p>
+<div class="controls"><label for="tester-why" class="lbl">Reason</label><input id="tester-why" type="text" maxlength="200" autocomplete="off" style="flex:1;min-width:240px">
+<button class="btn" id="tester-add" type="button" disabled>Add tester</button><button class="btn" id="tester-remove" type="button" disabled>Remove tester</button></div>
+<p class="muted note">Only the lead's testers can queue while the casual switch reads "testers". The list is kept when the switch is set to "open". Written to the journal with your Player ID.</p>
+</section>
 
 <h2>Change a balance</h2>
 <form class="change" id="change" aria-describedby="chg-note">

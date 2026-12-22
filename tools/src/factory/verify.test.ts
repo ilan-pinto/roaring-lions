@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MATRIX_PATH, addedPaths, baseProblem, emptyProblem, runGate, shellQuote, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, reviewsFor, skillsFor } from '../../factory/verify.mjs';
+import { MATRIX_PATH, addedPaths, baseProblem, emptyProblem, runGate, shellQuote, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, reviewsFor, skillsFor, skippedCodeReaders } from '../../factory/verify.mjs';
 import type { Matrix } from '../../factory/verify.mjs';
 
 const real = JSON.parse(readFileSync(MATRIX_PATH, 'utf8')) as Matrix;
@@ -38,15 +38,16 @@ describe('planGates', () => {
   it('plans determinism for a sim path, with the sim tests', () => {
     expect(ids(['packages/sim/src/combat.ts'])).toEqual(['lint', 'typecheck', 'sim-tests', 'determinism']);
   });
-  it('plans validate:data for a new data file and nothing else for json', () => {
-    expect(ids(['data/formations/new.json'])).toEqual(['validate:data']);
+  it('plans validate:data for a new data file, and the epoch check for one the sim plays (GH-2254)', () => {
+    expect(ids(['data/formations/new.json'])).toEqual(['validate:data', 'sim-epoch']);
+    expect(ids(['data/vfx/new.json'])).toEqual(['validate:data']);
   });
   it('plans nothing for a docs-only change', () => {
     expect(ids(['docs/GDD.md', 'README.md'])).toEqual([]);
   });
   it('orders by cost and de-duplicates, keeping the triggering paths', () => {
     const plan = planGates(['data/missions/a.json', 'data/units/b.json', 'data/units/c.json', 'packages/app/src/ui/x.ts'], real, () => false);
-    expect(plan.map((g) => g.id)).toEqual(['validate:ui', 'validate:data', 'lint', 'typecheck', 'playtest', 'balance']);
+    expect(plan.map((g) => g.id)).toEqual(['validate:ui', 'validate:data', 'sim-epoch', 'lint', 'typecheck', 'playtest', 'balance']);
     expect(plan.find((g) => g.id === 'balance')?.paths).toEqual(['data/units/b.json', 'data/units/c.json']);
   });
   it('finds the colocated test when it exists, and only then', () => {
@@ -67,6 +68,32 @@ describe('planGates', () => {
   it('plans workflow and agent gates', () => {
     expect(ids(['.github/workflows/ci.yml'])).toEqual(['workflow-tests']);
     expect(ids(['.claude/agents/playtest.md'])).toEqual(['agent-files']);
+  });
+});
+
+describe('planGates: the tests that read a changed file by path (GH-2747)', () => {
+  const readers = (p: string) => (p === 'README.md' ? ['tools/src/readme_claims.test.ts', 'tools/src/store_copy.test.ts'] : p === 'data/vfx/new.json' ? ['tools/src/vfx.test.ts'] : p.endsWith('.ts') ? ['tools/src/pin.test.ts'] : []);
+  it('runs the README readers for a README-only change, and nothing for a doc no test reads', () => {
+    const plan = planGates(['README.md', 'docs/GDD.md'], real, () => false, readers);
+    expect(plan.map((g) => [g.id, g.cmd, g.paths])).toEqual([['tests:readers', 'npx vitest run tools/src/readme_claims.test.ts tools/src/store_copy.test.ts', ['README.md']]]);
+    expect(plan[0]?.argv).toEqual(['npx', 'vitest', 'run', 'tools/src/readme_claims.test.ts', 'tools/src/store_copy.test.ts']);
+    expect(planGates(['docs/GDD.md'], real, () => false, readers)).toEqual([]);
+  });
+  it('runs a data file\'s readers after its validator', () => {
+    expect(planGates(['data/vfx/new.json'], real, () => false, readers).map((g) => g.id)).toEqual(['validate:data', 'tests:readers']);
+  });
+  it('skips the readers of a code path, which runs lint, typecheck and its colocated test', () => {
+    expect(planGates(['packages/app/src/b.ts'], real, () => false, readers).map((g) => g.id)).toEqual(['lint', 'typecheck']);
+  });
+  it('says which readers of a changed code path it leaves to CI', () => {
+    expect(skippedCodeReaders(['packages/app/src/b.ts', 'packages/app/src/c.ts', 'README.md', 'tools/x.mjs'], (p) => (p === 'tools/x.mjs' ? [] : p === 'README.md' ? ['tools/src/readme_claims.test.ts'] : ['tools/src/pin.test.ts']))).toEqual({
+      paths: ['packages/app/src/b.ts', 'packages/app/src/c.ts'],
+      tests: ['tools/src/pin.test.ts'],
+    });
+  });
+  it('runs a test once: a reader the colocated gate already runs is dropped, and the gate with it when none is left', () => {
+    const both = (p: string) => (p === 'README.md' ? ['tools/src/x.test.ts'] : []);
+    expect(planGates(['tools/src/x.test.ts', 'README.md'], real, () => true, both).map((g) => g.id)).toEqual(['lint', 'tests:colocated', 'typecheck']);
   });
 });
 
@@ -290,5 +317,37 @@ describe('the shipped matrix: the physics review routing', () => {
     const root = new URL('../../../', import.meta.url);
     const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
     expect(matrix.reviews.filter((row) => !tracked.some((f) => globMatch(row.glob, f))).map((row) => row.glob)).toEqual([]);
+  });
+});
+
+// GH-2254 (PR 2214's F3): a data-only PR must meet `tools/src/sim_epoch.test.ts` at the station, not first in CI. The epoch fingerprint
+// folds every path in its `SIM_CONTENT_DIRS` (plus tuning and the golden pins), so each of those routes to the `sim-epoch` gate.
+describe('the shipped matrix: the sim epoch gate (GH-2254)', () => {
+  const EPOCH_TEST = 'tools/src/sim_epoch.test.ts';
+  // Read from the epoch test's TEXT: importing a test file would run it. A new folded folder there is a new row here, or this is red.
+  const folded = (): string[] => {
+    const src = readFileSync(new URL(`../../../${EPOCH_TEST}`, import.meta.url), 'utf8');
+    const list = /export const SIM_CONTENT_DIRS = \[([^\]]*)\] as const;/.exec(src);
+    if (!list) throw new Error('SIM_CONTENT_DIRS is not where this test reads it');
+    return [...list[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  };
+  it('the gate runs the epoch test, and costs less than balance and playtest (so a data PR meets it first)', () => {
+    expect(real.gates['sim-epoch']?.cmd).toBe(`npx vitest run ${EPOCH_TEST}`);
+    expect(real.gates['sim-epoch'].cost).toBeLessThan(real.gates.playtest.cost);
+  });
+  it('the list it reads is the real one: eleven entries, units and layouts among them', () => {
+    expect(folded()).toHaveLength(11);
+    expect(folded()).toEqual(expect.arrayContaining(['data/units', 'data/structures.json', 'data/layouts', 'data/versus']));
+  });
+  it('a one-field change in every folded path, and in tuning, the pins or the epoch record, plans the gate', () => {
+    const inside = folded().map((d) => (d.endsWith('.json') ? d : `${d}/x.json`));
+    for (const p of [...inside, 'data/units/kdf/inf_medic_squad.json', 'data/maps/sub/deep.json', 'packages/sim/src/tuning.ts', 'packages/sim/src/determinism.test.ts', 'packages/sim/src/sim-epoch.ts']) {
+      expect(ids([p]), p).toContain('sim-epoch');
+    }
+  });
+  it('a docs-only, render-only or presentation-data change does not', () => {
+    for (const p of ['docs/GDD.md', 'packages/render/src/three/units/role-merge.ts', 'data/vfx/munitions.json', 'data/palette.json', 'data/locales/en/missions.json', 'data/structures.schema.json']) {
+      expect(ids([p]), p).not.toContain('sim-epoch');
+    }
   });
 });

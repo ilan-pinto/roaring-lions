@@ -11,9 +11,12 @@
 // 2D context would show for opaque fills, without needing one.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parseMap } from '@lions/data';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { paletteColor, parseMap, type MapJson } from '@lions/data';
+import { mapPreviewCanvas } from './menu';
 import { terrainTonesFor } from '../terrain-themes';
-import { paintMapTerrain, type PreviewMap, type PreviewTones } from './map-preview';
+import { paintMapTerrain, reliefShade, type PreviewMap, type PreviewTones } from './map-preview';
 
 interface Fill {
   style: string;
@@ -147,5 +150,42 @@ describe('paintMapTerrain', () => {
       expect(at(1, 1)).toBe(tones.rock); // the `b` boulder stays rock
       expect(at(2, 0)).toBe(tones.blocked);
     });
+  });
+});
+
+// GH-2749: the relief a flat painting loses. Literal grids, literal shades (slope 0.2 a level, capped at 0.45; height up to 0.16).
+describe('reliefShade', () => {
+  const shade = (w: number, h: number, e: number[]) => [...reliefShade(w, h, Uint8Array.from(e))].map((v) => Math.round(v * 1000) / 1000);
+  it('flat ground, or one level everywhere, shades nothing', () => {
+    expect(shade(2, 2, [0, 0, 0, 0])).toEqual([0, 0, 0, 0]);
+    expect(shade(2, 2, [3, 3, 3, 3])).toEqual([0, 0, 0, 0]);
+  });
+  it('a tile above its north-western neighbour faces the light, and the high ground is lighter', () => {
+    // (1,1) stands one above (0,0): slope 0.2 + the full height tint 0.16.
+    expect(shade(2, 2, [0, 0, 0, 1])).toEqual([0, 0, 0, 0.36]);
+  });
+  it('a tile below its north-western neighbour is in shade', () => {
+    // A row of two: (1,0)'s neighbour is (0,0), one level higher; (0,0) is its own neighbour, so it takes only the height tint.
+    expect(shade(2, 1, [1, 0])).toEqual([0.16, -0.2]);
+  });
+  it('a cliff is capped', () => {
+    expect(shade(2, 1, [0, 9])).toEqual([0, 0.61]);
+    expect(shade(2, 1, [9, 0])).toEqual([0.16, -0.45]);
+  });
+});
+
+// GH-2749: relief is the Skirmish cards' option; Free Play's cards paint exactly as before.
+describe('mapPreviewCanvas relief', () => {
+  const json = JSON.parse(readFileSync(resolve(__dirname, '../../../../data/maps/wadi_tarfan.json'), 'utf8')) as MapJson;
+  const SHADOW = paletteColor('shadow.0');
+  const LIT = paletteColor('limestone.0');
+  it('without the option, no relief tone is laid', () => {
+    expect(mapPreviewCanvas(json)).not.toBeNull();
+    expect(fills.some((f) => f.style === SHADOW || f.style === LIT)).toBe(false);
+  });
+  it('with it, the ground gets both the lit and the shaded tone', () => {
+    mapPreviewCanvas(json, { relief: true });
+    expect(fills.some((f) => f.style === SHADOW)).toBe(true);
+    expect(fills.some((f) => f.style === LIT)).toBe(true);
   });
 });
