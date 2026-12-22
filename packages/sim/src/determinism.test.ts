@@ -1284,7 +1284,7 @@ describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
 // number. GH-2946 (men a round wounds survive that same round) moved this pin on purpose, and its expected counts with it.
 
 // SPLASH_WOUNDED_PIN: born 2026-12-22 (GH-2973) at 653253902, read from the first run of 1,200 ticks. It moves when what a splash reaches changes, or a wound
-// rule; say why in the commit that moves it. MOVED 2026-12-23 (GH-2946, the lead's ruling of 22 Dec: men a round wounds survive that same round) to
+// rule; say why in the commit that moves it. MOVED 2026-12-22 (GH-2946, the lead's ruling of 22 Dec: men a round wounds survive that same round) to
 // 1730017319: the rocket's hit, the drone's strike and the cluster's burst no longer kill the men they drop on the tick they fall, so the
 // replay forks from the first such round (the rocket's, tick 241). The three counts below went from 1, 4 and 2 same-round kills to none.
 const SPLASH_WOUNDED_PIN = 1730017319;

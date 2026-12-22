@@ -10776,13 +10776,17 @@ export class Sim {
     // GH-2946: one salvo is ONE round (one shell, one `fire`; the bomblets are its payload landing on the same tick), so the
     // count is read once, before the first bomblet: a man bomblet k wounds is not killed by bomblet k + 1. A LATER salvo still can.
     const before = this.count;
+    // A man who goes down IN PLACE (an `in_place` type: the civilian) keeps his id, which is below `before`: the next bomblet would
+    // reach him and `applyDamage` destroys a man who is down. So each bomblet reports the ids it dropped in place, and the rest of
+    // the salvo skips them. Scratch for this one call only: nothing here is hashed or saved.
+    const spared: number[] = [];
     for (let k = 0; k < sub.count; k++) {
       const ang = this.rng.nextU32(shooter) & 0xffff;
       const rad = fx.mul(this.rng.nextU32(shooter) >>> 16, sub.scatter);
       const x = fx.add(cx, fx.mul(fx.cos(ang), rad));
       const y = fx.add(cy, fx.mul(fx.sin(ang), rad));
       this.pendingEvents.push({ kind: 'submunition', tick: this.tickCount, by: shooter, weaponId, x, y, index: k, count: sub.count });
-      this.splashDirect(x, y, sub.splash, sub.damage, sub.supp, shooter, -1, weaponId, before);
+      this.splashDirect(x, y, sub.splash, sub.damage, sub.supp, shooter, -1, weaponId, before, spared);
     }
   }
 
@@ -10825,9 +10829,11 @@ export class Sim {
 
   /** Splash from something that detonated in place rather than in flight. `weaponId` is the weapon that made the blast, '' for none
    *  (a placed charge, a tunnel coming down); it reaches only a `destroyed` event (GH-1380). `upTo`, when given, bounds the ids it
-   *  reaches to those below it: a device passes the count from before its direct effect, so men that effect wounded are spared
-   *  (GH-2935). Every other caller leaves it out and reaches every id that exists when the splash starts, as before. */
-  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string, upTo = -1): void {
+   *  reaches to those below it: a device (GH-2935), a kamikaze's strike and a bomblet salvo (GH-2946) pass the count from before their
+   *  direct effect (or first bomblet), so the men that wounded are spared. `spared`, given by a salvo, is the ids the salvo has already
+   *  put DOWN IN PLACE (same id, so `upTo` cannot see them): they take no further damage from it, and a man this call puts down in place
+   *  is added. Every other caller leaves both out and reaches every id that exists when the splash starts, as before. */
+  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string, upTo = -1, spared?: number[]): void {
     const splashSq = fx.mul(splash, splash);
     // The source: whoever set it off, where they stand -- or, with nobody to
     // credit, the blast point itself.
@@ -10844,7 +10850,12 @@ export class Sim {
       const falloff = fx.sub(ONE, fx.div(fx.sqrt(dSq), splash));
       const iType = this.unitTypes[this.typeIdx[i]];
       if (iType.swarm !== null) this.swarmSplash(i, iType.swarm, splash, dmg, by, 'splash', weaponId);
-      else if (iType.isSoft) this.applyDamage(i, fx.mul(dmg, falloff), by, 'splash', weaponId);
+      else if (iType.isSoft) {
+        if (spared !== undefined && spared.includes(i)) continue;
+        const wasDown = this.woundState[i] === WOUND_DOWN;
+        this.applyDamage(i, fx.mul(dmg, falloff), by, 'splash', weaponId);
+        if (spared !== undefined && !wasDown && this.alive[i] === 1 && this.woundState[i] === WOUND_DOWN) spared.push(i);
+      }
       this.applySuppression(i, fx.mul(supp, BOUNCE_SUPP_MULT), true, srcSide, srcX, srcY);
     }
   }
@@ -10954,7 +10965,10 @@ export class Sim {
    * A spawned wounded takes the id `count` had. Every loop that can reach `applyDamage`
    * while iterating ids is harmless to that: the splash loops (`stepStrikes`, `splashAt`,
    * `splashDirect`) bound on `count` read BEFORE the loop, so the blast that downed him does
-   * not also hit the man it just made; the per-tick system loops that still read `count` live
+   * not also hit the man it just made. A splash that follows DIRECT damage (a hit, a kamikaze,
+   * a device: GH-2935, GH-2946) is bounded to the count read before that damage, and a bomblet
+   * salvo to the count before its first bomblet, so the round that downed him spares him too.
+   * A man downed IN PLACE has no new id: a salvo skips him through its `spared` list; the per-tick system loops that still read `count` live
    * meet a fresh `wounded` (no weapon, nothing queued, default columns) and do nothing with
    * it; `destroy`'s passenger loop matches `carriedBy`, which a fresh id never has. Ids are
    * never reused, so every per-id table (`contact`, rng streams) is already at its default.

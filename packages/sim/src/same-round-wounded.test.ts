@@ -26,6 +26,15 @@ const WOUNDED: UnitTypeJson = {
   mobility: { speed_tiles_s: 0.12 },
   sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 },
 };
+/** A civilian: one man who, on a won roll, goes DOWN IN PLACE (same id, 1 hp) instead of dying. Sure roll here. */
+const CIVILIAN: UnitTypeJson = {
+  id: 'sr_civilian',
+  role: 'infantry',
+  hull: { hp: 60, armor: { front: 0, side: 0, rear: 0 }, figures: 1, wounds: { wound_chance: 1, bleed_s: 600, type: 'sr_wounded', in_place: true } },
+  mobility: { speed_tiles_s: 0.8 },
+  sensors: { optics: 0.5, sight_tiles: 4, signature: 0.7 },
+  weapons: [],
+};
 /** A man nothing here can kill (no wounds, 30,000 hp): he keeps a gun firing after the squad it came for is gone. */
 const ANCHOR: UnitTypeJson = {
   id: 'sr_anchor',
@@ -224,5 +233,32 @@ describe('a salvo of bomblets is one round: the men it wounds survive the rest o
       [1623, 5, 'splash', 'sr_dpicm'],
       [1623, 6, 'splash', 'sr_dpicm'],
     ]);
+  });
+});
+
+describe('a salvo of bomblets: a man it puts down IN PLACE keeps his id, and survives the rest of it (GH-2946)', () => {
+  function crowdWorld(): Run {
+    const sim = new Sim({ seed: 0x2946, width: 40, height: 16, capacity: 64 });
+    const civ = sim.addUnitType(CIVILIAN);
+    sim.addUnitType(WOUNDED);
+    const cl = sim.addUnitType(CLUSTER);
+    const an = sim.addUnitType(ANCHOR);
+    // Ids: the anchor 0 (the gun's target, so it keeps firing), the gun 1, the crowd 2 to 9 (eight men, a tile and a half across).
+    sim.spawn(an, 0, at(20.5), at(8.5));
+    sim.spawn(cl, 1, at(34.5), at(8.5));
+    for (let k = 0; k < 8; k++) sim.spawn(civ, 0, at(20 + (k % 4) * 0.5), at(8 + Math.floor(k / 4) * 0.5));
+    return { sim, events: [] };
+  }
+
+  it('the first salvo puts six men down at tick 367 and none of its twelve bomblets destroys one; the next salvo, at 972, does', () => {
+    const r = crowdWorld();
+    step(r, 1000);
+    expect(of(r.events, 'woundedDown').filter((e) => e.tick === 367).map((e) => e.entity)).toEqual([5, 4, 8, 9, 7, 3]);
+    // Mutation: `burstSubmunitions` passes no `spared`: a later bomblet of the same salvo reaches a man already down (his id is below
+    // `before`, so the bound cannot see him) and he is destroyed on tick 367.
+    expect(of(r.events, 'destroyed').filter((e) => e.tick === 367)).toEqual([]);
+    // A later salvo still kills them: the four of the six it reaches, and it puts two more men (2 and 6) down.
+    expect(of(r.events, 'destroyed').map((e) => [e.tick, e.entity, e.cause])).toEqual([[972, 3, 'splash'], [972, 7, 'splash'], [972, 4, 'splash'], [972, 8, 'splash']]);
+    expect(of(r.events, 'woundedDown').filter((e) => e.tick === 972).map((e) => e.entity)).toEqual([2, 6]);
   });
 });
