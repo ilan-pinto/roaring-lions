@@ -18,6 +18,7 @@ import { botModelField, ADVISOR_SCOPES, SNAPSHOT_MAX_COMPRESSED_BYTES, fieldWork
 import { seatMemberOf } from '../account/seat-member';
 import { callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField } from './room-fields';
 import { errorSummary } from './error-summary';
+import { ipBudgetAddress } from '../rate-day';
 
 /** A size bound on the request bodies of create, join and the advisor ticket (hardening). */
 // largest legitimate body measured 661 bytes (GH-2045: no kit claim travels any more, so it is the free-text fields at their widest; it was 2724 with a full brigade claim); cap ≈ 2.3× (lowered from 4096)
@@ -51,7 +52,7 @@ const playerOf = (b: CreateBody): string => textField(b.player, '');
 async function limited(req: Request, limiter: RateLimiter | undefined): Promise<boolean> {
   if (!limiter) return false;
   const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
-  const { success } = await limiter.limit({ key: ip });
+  const { success } = await limiter.limit({ key: ipBudgetAddress(ip) }); // the /64 of an IPv6 address (GH-2906)
   return !success;
 }
 

@@ -13,7 +13,7 @@ import { cookieFor, OLD, seedMember, setFlag, T0, until, within } from './test-k
 import type { ClosedReason } from './protocol';
 
 const URL_ = `${TEST_ORIGIN}${QUEUE_PATH}`;
-const io: QueueIo = { refuse: (reason, cookie) => Response.json({ refused: reason, cookie }) };
+const io: QueueIo = { refuse: (reason, cookie, until) => Response.json({ refused: reason, cookie, until }) };
 
 function world(extra: Partial<Env> = {}) {
   const db = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
@@ -122,6 +122,124 @@ describe('the switch, the allow-list and the account age', () => {
   });
   it("a new account that is not a tester is told 'switch', not 'new': the reply never says a list exists", async () => {
     expect((await go('testers', { tester: false, createdAt: T0 - 1000 })).reason).toBe('switch');
+  });
+});
+
+describe("the day's public cap, read before the object (GH-2892)", () => {
+  const DAY = 86_400_000;
+  const MIDNIGHT = Date.UTC(2026, 11, 21);   // T0 is 2026-12-20 12:00 UTC
+  const spend = (db: D1Like, n: number, day = Math.floor(T0 / DAY), key = 'public') => db.prepare('INSERT INTO rate_day (scope, key, day, n) VALUES (\'rooms\', ?3, ?1, ?2)').bind(day, n, key).run();
+  const go = async (n: number, o: { flag?: string; tester?: boolean; createdAt?: number; env?: Partial<Env>; day?: number } = {}) => {
+    const w = world(o.env);
+    const id = await seedMember(w.db, 1, { tester: o.tester ?? true, ...(o.createdAt === undefined ? {} : { createdAt: o.createdAt }) });
+    await setFlag(w.db, o.flag ?? 'testers');
+    await spend(w.db, n, o.day);
+    const res = await w.ask({ cookie: await cookieFor(w.db, id, T0) });
+    const body = res.headers.get('content-type')?.includes('json') === true ? ((await res.json()) as { refused: ClosedReason; until?: number }) : null;
+    return { w, body };
+  };
+  it('the 22nd public place spent: the next join is closed{cap} with the time the day resets, and no object is reached', async () => {
+    const { w, body } = await go(22);
+    expect(body).toMatchObject({ refused: 'cap', until: MIDNIGHT });
+    expect(w.seen).toHaveLength(0);
+  });
+  it('21 places spent: the join still reaches the object (the off-by-one)', async () => {
+    const { w, body } = await go(21);
+    expect(body).toBeNull();
+    expect(w.seen).toHaveLength(1);
+  });
+  it('yesterday\'s places do not count today', async () => {
+    const { body } = await go(22, { day: Math.floor(T0 / DAY) - 1 });
+    expect(body).toBeNull();
+  });
+  it('the cap is the one admitRoom enforces: ROOM_DAY_PUBLIC_CAP lowers it, and it never rises above the total', async () => {
+    expect((await go(5, { env: { ROOM_DAY_PUBLIC_CAP: '5' } })).body).toMatchObject({ refused: 'cap' });
+    expect((await go(4, { env: { ROOM_DAY_PUBLIC_CAP: '5' } })).body).toBeNull();
+    expect((await go(20, { env: { ROOM_DAY_CAP: '20', ROOM_DAY_PUBLIC_CAP: '99' } })).body).toMatchObject({ refused: 'cap' });
+  });
+  it("the door measures what ADMIT_SQL refuses on: the open places (public + guest) at 30, and the day's total (the legacy row too) at 37, though the public row is not full", async () => {
+    const door = async (rows: [string, number][], env: Partial<Env> = {}) => {
+      const w = world(env);
+      const id = await seedMember(w.db, 1);
+      await setFlag(w.db, 'testers');
+      for (const [k, n] of rows) await spend(w.db, n, undefined, k);
+      const res = await w.ask({ cookie: await cookieFor(w.db, id, T0) });
+      return { reason: await refused(res), seen: w.seen.length };
+    };
+    expect(await door([['public', 21], ['guest', 8]])).toEqual({ reason: null, seen: 1 });          // 29 open: one place left
+    expect(await door([['public', 21], ['guest', 9]])).toEqual({ reason: 'cap', seen: 0 });         // 30 open, public 21 under its 22
+    expect(await door([['public', 5], ['member', 32]])).toEqual({ reason: 'cap', seen: 0 });        // total 37
+    expect(await door([['public', 5], ['member', 31]])).toEqual({ reason: null, seen: 1 });         // total 36
+    expect(await door([['public', 5], ['all', 32]])).toEqual({ reason: 'cap', seen: 0 });           // the legacy row is in the total
+    expect(await door([['public', 5], ['member', 20]], { ROOM_DAY_CAP: '25' })).toEqual({ reason: 'cap', seen: 0 });   // a lowered total
+    expect(await door([['public', 5], ['guest', 5]], { ROOM_DAY_OPEN_CAP: '10' })).toEqual({ reason: 'cap', seen: 0 });
+  });
+  it("under 'testers' a non-tester with the day spent is closed{switch}, and so is one made 23 hours ago: never cap, never new", async () => {
+    expect((await go(22, { tester: false })).body).toMatchObject({ refused: 'switch' });
+    expect((await go(22, { tester: false, createdAt: T0 - 23 * 3_600_000 })).body).toMatchObject({ refused: 'switch' });
+    expect((await go(22, { tester: false, createdAt: T0 - 23 * 3_600_000 })).body?.until).toBeUndefined();
+  });
+  it('a tester made 23 hours ago is closed{new} even with the day spent', async () => {
+    expect((await go(22, { createdAt: T0 - 23 * 3_600_000 })).body).toMatchObject({ refused: 'new' });
+  });
+  it('the cap read adds no statement: a refused join and an admitted one cost the same 3 here, inside the 7', async () => {
+    const spent = await go(22);
+    const free = await go(0);
+    const cost = (w: { meter: Meter }) => w.meter.n;
+    expect(cost(spent.w)).toBe(cost(free.w));
+    expect(spent.w.meter.n).toBe(3);   // the session 1, the flag 1, eligibility 1 (no identity read: no pepper; no sliding refresh: not due)
+  });
+});
+
+describe("GH-2910: an address's public matches today, read before the object in the same statement", () => {
+  const DAY = 86_400_000;
+  const TODAY = Math.floor(T0 / DAY);
+  const MIDNIGHT = Date.UTC(2026, 11, 21);   // T0 is 2026-12-20 12:00 UTC
+  // The address's two day keys, as the object receives them (read from the head the door forwards, not recomputed here).
+  async function keysOf(ip: string): Promise<{ netKey: string; netPrev: string }> {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    await w.ask({ cookie: await cookieFor(w.db, id, T0), 'cf-connecting-ip': ip });
+    const h = decodeHead(new Map(w.seen[0]?.headers).get(HEAD_HEADER) ?? '');
+    if (h === null) throw new Error('no head');
+    return { netKey: h.netKey, netPrev: h.netPrev ?? '' };
+  }
+  const go = async (rows: [string, number, number][], ip = '198.51.100.7') => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    for (const [key, day, n] of rows) await w.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('queue-ip', ?, ?, ?)").bind(key, day, n).run();
+    const res = await w.ask({ cookie: await cookieFor(w.db, id, T0), 'cf-connecting-ip': ip });
+    const body = res.headers.get('content-type')?.includes('json') === true ? ((await res.json()) as { refused: ClosedReason; until?: number }) : null;
+    return { w, body };
+  };
+  it('6 today: closed{daily} with the time the day resets, no object reached, and the same 3 statements as an admitted join', async () => {
+    const k = await keysOf('198.51.100.7');
+    const six = await go([[k.netKey, TODAY, 6]]);
+    expect(six.body).toMatchObject({ refused: 'daily', until: MIDNIGHT });
+    expect(six.w.seen).toHaveLength(0);
+    expect(six.w.meter.n).toBe(3);
+    const five = await go([[k.netKey, TODAY, 5]]);
+    expect(five.body).toBeNull();
+    expect(five.w.seen).toHaveLength(1);
+    expect(five.w.meter.n).toBe(3);
+  });
+  it("rooms minted today under yesterday's key (entries that joined before 00:00) count too: 3 + 3 is 6", async () => {
+    const k = await keysOf('198.51.100.7');
+    expect(k.netPrev).not.toBe(k.netKey);
+    expect((await go([[k.netKey, TODAY, 3], [k.netPrev, TODAY, 3]])).body).toMatchObject({ refused: 'daily' });
+    expect((await go([[k.netKey, TODAY, 3], [k.netPrev, TODAY, 2]])).body).toBeNull();
+  });
+  it("yesterday's count and another address's do not count", async () => {
+    const k = await keysOf('198.51.100.7');
+    const other = await keysOf('203.0.113.5');
+    expect((await go([[k.netKey, TODAY - 1, 6], [other.netKey, TODAY, 6]])).body).toBeNull();
+  });
+  it('an IPv6 address counts as its /64', async () => {
+    const k = await keysOf('2001:db8:0:1:aaaa:bbbb:cccc:dddd');
+    expect((await go([[k.netKey, TODAY, 6]], '2001:db8:0:1:1111:2222:3333:4444')).body).toMatchObject({ refused: 'daily' });
+    expect((await go([[k.netKey, TODAY, 6]], '2001:db8:0:2:1111:2222:3333:4444')).body).toBeNull();
   });
 });
 

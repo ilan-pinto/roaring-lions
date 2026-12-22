@@ -101,7 +101,8 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
   });
   it('did not move: every other memory and GPU limit', () => {
     expect(ci.menu).toEqual({ jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 });
-    expect(ci.board).toEqual({ jsTotalMiB: 27, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 });
+    // board JS is the lead's ruling of 21 Dec 2026 (GH-73 fortification code, 27 -> 28); GPU, process and bitmaps did not move.
+    expect(ci.board).toEqual({ jsTotalMiB: 28, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 });
     // mission JS and bitmaps are the GH-2177 ratchet's (154 -> 149, 161 -> 148, from run 48703957421); GPU and process
     // did not move.
     expect(ci.mission).toEqual({ jsTotalMiB: 149, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 148 });

@@ -31,6 +31,8 @@ export { inboxOf } from './ui/chat-inbox';
 export { loadChatFilter, untilLoadedOrAborted } from './ui/chat-filter-gate';
 export { quickChatText } from './ui/quick-chat';
 export { showNetEnd } from './ui/net-end';
+// GH-2911: a public match's Report dialog.
+export { reportDialog } from './ui/report-dialog';
 export { NetPoints, payZoneOf } from './ui/net-points';
 export { NetFlags } from './ui/net-flags';
 export { flagMarksOf, flagViewOf } from './net/flag-view';

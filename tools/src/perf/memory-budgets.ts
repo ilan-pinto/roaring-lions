@@ -385,7 +385,13 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     // eager app code merged 15 Nov (telemetry client_error/perf/boot, PR 1427; the quality hint, PR 1430) added
     // ~44 KB of board heap, reading 26.0 on CI (runs 43719869311, 43717382552). PR 1449 lazy-loads the hint (-19 KB).
     // Was 26.
-    board: { jsTotalMiB: 27, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 },
+    // lead ruling 21 Dec 2026 (GH-73 fortification, B1+B2 on PR 2885): board JS 27 -> 28. No leak: the growth is the
+    // statically imported sim and app source the dev server serves to every route. dev's push `memory` jobs read the
+    // board at 26.92-26.94 MiB (e6f71dd4b 28,230,572 B; 17bbe3587 28,237,021; 7734dff68 28,244,662; 726551920
+    // 28,249,031); B2 (fd2fffc55, run 50754691813) read 27.015 (28,327,586 B), +88.4 KiB over its base 17bbe3587, of
+    // which +56.8 KB is backing store against +55.9 KB of added sim/app/net source. B3 adds ~17 KiB more. The
+    // instrument (it counts comments a build strips) is GH-2905. No other limit moved. Was 27.
+    board: { jsTotalMiB: 28, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 },
     // lead ruling 22 Nov 2026 (~15:00Z): mission JS 154 -> 160, trim later (GH-1739). dev read umm_zeitoun_4 at up to
     // 154.5 MiB (PR 1684's run, lobby code only); PR 1566 (ragdolls on at high) read qarn_hadid_3 156.6 and
     // umm_zeitoun_4 158.3. No other limit moved. Was 154.

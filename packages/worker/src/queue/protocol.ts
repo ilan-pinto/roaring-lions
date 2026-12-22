@@ -38,6 +38,13 @@ export const QUEUE_LIMITS = {
   /** Matches that STARTED before a member leaves the newcomer pool, and agreed wins that also end it. */
   newcomerStarted: 5,
   newcomerWins: 3,
+  /** Public matches a member may be in a day (GH-2892, design section 6): one person cannot take the day's places. A room that never
+   *  started is given back and does not count. Counted in the object's own rows, by member only (the lead's ruling of 21 Dec). */
+  publicPerDay: 6,
+  /** Public matches an address may be in a day (GH-2910, the lead's ruling of 21 Dec: the fold-in). Counted in D1's `rate_day` (`queue-ip`),
+   *  in the SAME statement as the public place (`match/room-budget.ts`, `PUBLIC_NET_ADMIT_SQL`), keyed by the day's hash of the address alone,
+   *  never beside a member. It counts matches MADE, not started: a room that never started gives back its place, not its address counts. */
+  publicPerNetDay: 6,
   /** Mints in one wake. */
   mintsPerWake: 8,
   /** `/state` polls in one wake. Each is a Durable Object call, and DO calls count against Free's 50 internal subrequests: with
