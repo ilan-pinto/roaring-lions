@@ -85,7 +85,12 @@ import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import {
   buildableOwnerFailures,
+  fieldWorksAllowanceFailures,
   fieldWorksCarrierReport,
+  bladeWorksCarrierReport,
+  footholdOnlyFailures,
+  mapStructureCeilingFailures,
+  structureBudgetFailures,
   fieldWorksKeyFailures,
   productionPlacementFailures,
   productionTypeFailures,
@@ -1107,8 +1112,16 @@ const garrisonableSymbols = new Set(
       const report = fieldWorksCarrierReport(mi, unitsById, rel(file));
       failures.push(...report.failures);
       warnings.push(...report.warnings);
+      // GH-73 (B4): rule 10, blade work (the berm) needs a blade builder (the D9).
+      const blade = bladeWorksCarrierReport(mi, structureCatalogue, unitsById, rel(file));
+      failures.push(...blade.failures);
+      warnings.push(...blade.warnings);
     }
     failures.push(...tunnelSensorFailures(mi, structureCatalogue, rel(file)));
+    // GH-73 (B3): rules 6-7, the tile allowance and the structure-id budget it spends.
+    failures.push(...fieldWorksAllowanceFailures(mi, structureCatalogue, rel(file)));
+    failures.push(...structureBudgetFailures(mi, map, structureCatalogue, rel(file)));
+    failures.push(...footholdOnlyFailures(mi, rel(file)));
     // GH-277 follow-on: a production work is raised by the player, never placed.
     failures.push(...productionPlacementFailures(mi, structureCatalogue, rel(file)));
   }
@@ -1808,6 +1821,11 @@ failures.push(
     TERRAIN_SYMBOLS
   )
 );
+// GH-73 (B3): rule 8, the lead's per-map ceiling on authored structures (GH-66 Q9).
+for (const file of jsonFilesIn(join(ROOT, 'data/maps'))) {
+  const m = loadJson(file);
+  if (m) failures.push(...mapStructureCeilingFailures(m, structureCatalogue, rel(file)));
+}
 
 // GH-1438 E1: the compound gate. One structure, 2x1 or 1x2, never on a map with a versus rules file
 // (validate_gate.mjs). Nothing ships a gate type yet, so today this checks nothing; it is the gate's own fence.

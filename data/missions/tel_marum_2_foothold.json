@@ -47,6 +47,11 @@
     { "unit": "inf_medic_squad", "count": 1, "at": [23, 43] }
   ],
   "field_works": {
+    "sandbag_wall": 24,
+    "hesco": 12,
+    "t_wall": 6,
+    "concertina_wire": 24,
+    "jersey_barrier": 12,
     "kdf_medic_station": 1,
     "kdf_outpost": 1,
     "kdf_workshop": 1,

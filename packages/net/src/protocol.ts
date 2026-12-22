@@ -325,9 +325,20 @@ export function cleanCommand(v: unknown): Command | null {
     case 'raiseWorks':
       // The player's field-works request, shaped like `build`; a versus room
       // drops it in `validateCommand` (no runtime prices it there).
-      return ids === null || !isInt(c.side) || !isStr(c.works) || !UNIT_ID.test(c.works) || !isInt(c.x) || !isInt(c.y)
-        ? null
-        : { kind, side: c.side, works: c.works, x: c.x, y: c.y, ids };
+      // GH-73 (B1): a run's `dir` and `len` travel when present and integers, and are left off when absent, so a footprint
+      // work's request is the bytes it always was. A present field that is not an integer refuses the command.
+      if (ids === null || !isInt(c.side) || !isStr(c.works) || !UNIT_ID.test(c.works) || !isInt(c.x) || !isInt(c.y)) return null;
+      if ((c.dir !== undefined && !isInt(c.dir)) || (c.len !== undefined && !isInt(c.len))) return null;
+      return {
+        kind,
+        side: c.side,
+        works: c.works,
+        x: c.x,
+        y: c.y,
+        ids,
+        ...(c.dir !== undefined ? { dir: c.dir } : {}),
+        ...(c.len !== undefined ? { len: c.len } : {}),
+      };
     case 'cancelWorks':
       return isInt(c.side) && isInt(c.site) ? { kind, side: c.side, site: c.site } : null;
     case 'setupReady':

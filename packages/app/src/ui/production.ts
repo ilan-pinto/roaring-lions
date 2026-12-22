@@ -624,6 +624,7 @@ export class ReinforcementDock {
         unaffordable: t('works.refuse.unaffordable'),
         none_left: t('works.refuse.none_left'),
         needs_engineers: t('works.refuse.needs_engineers'),
+        needs_blade: t('works.refuse.needs_blade'),
         no_line_slot: t('works.refuse.no_line_slot'),
       };
       this.opts.note(t('dock.note.locked', { name, reason: escapeHtml(reason[state.state]) }), 'warn');
@@ -801,16 +802,16 @@ export class ReinforcementDock {
       tile.state = st.state;
       tile.el.dataset.state = st.state;
       tile.left.textContent = t('dock.works.left', { left: st.left, max: st.max });
-      const word =
-        st.state === 'locked'
-          ? t('dock.lock.locked')
-          : st.state === 'needs_engineers'
-            ? t('dock.lock.engineers')
-            : st.state === 'none_left'
-              ? t('dock.lock.noneLeft')
-              : st.state === 'no_line_slot'
-                ? t('dock.lock.noLine')
-                : '';
+      const lockWord: Record<WorksTileState['state'], string> = {
+        ready: '',
+        unaffordable: '',
+        locked: t('dock.lock.locked'),
+        needs_engineers: t('dock.lock.engineers'),
+        needs_blade: t('dock.lock.blade'),
+        none_left: t('dock.lock.noneLeft'),
+        no_line_slot: t('dock.lock.noLine'),
+      };
+      const word = lockWord[st.state];
       tile.lock.textContent = word;
       tile.el.setAttribute('aria-label', word === '' ? tile.offer.name : `${tile.offer.name} — ${word}`);
     }

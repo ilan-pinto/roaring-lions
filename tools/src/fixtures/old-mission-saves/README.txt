@@ -1,10 +1,28 @@
-s5b.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1360 S5b (the
-vehicle-to-infantry gap, 1 -> 2; sim epoch 9), with the hashes of the same run carried on unbroken for
+gh73-b1.<mission>.json and gh73-b4.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-73 B1 (runs and the
+anchor seal; sim epoch 10), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved no snapshot row but changes what a recorded plain group order does, so the epoch moved to 9
+gh73-b3.beit_sahwan_2_foothold.json is the same save made at GH-73 B3 (the first barrier works, still sim epoch 10). B3 opts the seven
+Foothold missions and the Wadi Halam laager into the barrier runs, so their worlds register three more structure types, and a save
+made in one of those eight missions on an earlier build is refused as `world_mismatch` (a mission saved or paused there before B3
+restarts). The gh73-b1 Beit Sahwan II save was retired and re-made here with the build string `GH-73 B3, the first barrier works`:
+its `hashAtSave` and `after` hashes are byte for byte the retired file's (no barrier is built in its first 2,800 ticks), and it is
+43 bytes larger raw (the three registered types). gh73-b1.wadi_halam_1_fords.json is not an opted-in mission and still loads.
+
+gh73-b4.beit_sahwan_2_foothold.json replaces the B3 save, made at GH-73 B4 (the later barrier works, still sim epoch 10). B4 offers wire
+and the Jersey barrier in the same eight missions, so their worlds register two more structure types, and the B3 save is refused as
+`world_mismatch` (a mission saved or paused there before B4 restarts). It was retired and re-made here with the build string
+`GH-73 B4, the later barrier works`: its `hashAtSave` (sim 1432107847, runtime 2993030723) and `after` hashes (sim 3946593661, runtime
+868847867) are byte for byte the retired file's (no barrier is built in its first 2,800 ticks).
+
+History. GH-73 B1 (runs and the anchor seal) appended seven sim snapshot `state` rows and three scratch rows, which move the
+snapshot schema digest, so the epoch moved to 10 and every epoch-9 save is refused as `older_version` (the same ruling as at E1, E6,
+GH-66 S1 and GH-1896: a mission saved or paused before the change restarts). The s5b pair was retired and re-made here with the build
+string `GH-73 B1, runs and the anchor seal`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (no
+shipped mission lists a run type, and the run block folds only behind `runLive`), and each save is 559 bytes larger raw (the new rows).
+The pair before it: GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved no snapshot row but changes what a recorded plain group order does, so the epoch moved to 9
 and every epoch-8 save is refused as `older_version`. The gh2206 pair was retired and re-made here with the build string `GH-1360 S5b,
 vehicle-to-infantry gap`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's, because neither mission
 issues a mixed vehicle-and-infantry group order in its first 2,800 ticks (the epoch moves for the worlds that do: the golden pins in
@@ -41,7 +59,8 @@ in the E6 merge and this pair made in its place, by the script below with the bu
 missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's: E6 changes no shipped mission's play, only
 the snapshot's size (+265 bytes raw, the two rows).
 
-Made with this script, run with `npx tsx` from `tools/` of a worktree at the build named, as `<mission> 2400 <out.json> <build>`:
+Made with this script, run with `npx tsx` from `tools/` of a worktree at the build named, as `<mission> 2400 <out.json> <build>`
+(as a `.mts` file when it lives outside `tools/`: the top-level await needs ESM):
 
   import { writeFileSync } from 'node:fs';
   import { HARNESS_SEED, missionWorld } from './mission-harness';

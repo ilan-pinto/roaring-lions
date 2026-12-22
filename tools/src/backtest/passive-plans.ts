@@ -4,8 +4,9 @@
 // A mission whose clock is a survive-until must still be LOST by him: a passive plan that wins is a station that
 // turned the endure clock into a walkover (spec §9, the endure-clock band).
 import type { Plan } from './playtest-run';
+import { lineSite } from './plans/barrier_line';
 
-export type ControlPlan = 'none' | 'medic';
+export type ControlPlan = 'none' | 'medic' | 'line';
 
 /** The open 2x2 pad nearest the centroid of side 0's living units, by the sim's own `placementReason`. */
 function nearestPad(sim: Parameters<Plan>[0], type: number): [number, number] | null {
@@ -46,6 +47,19 @@ const medicOnly: Plan = (sim, rt, ids, at) => {
   });
 };
 
+// GH-73 (B3): the same passive player, who at 1 s orders a twelve-tile sandbag line (the longest run, 180 logistics) where the
+// line plans find theirs, and then does nothing. Barriers must not turn a mission a passive player loses into one he wins.
+const lineOnly: Plan = (sim, rt, ids, at) => {
+  at(1, () => {
+    const spec = { type: 'sandbag_wall', len: 12 };
+    const site = lineSite(sim, rt, spec, ids('demo_squad'));
+    if (site === null) throw new Error('the line control found no site to build on');
+    if (!rt.requestConstruct(spec.type, site.x, site.y, ids('demo_squad'), 0, site.dir, spec.len)) {
+      throw new Error(`the line control's order at (${site.x},${site.y}) was refused: it would prove nothing`);
+    }
+  });
+};
+
 export function controlPlan(kind: ControlPlan | undefined): Plan {
-  return kind === 'medic' ? medicOnly : () => {};
+  return kind === 'medic' ? medicOnly : kind === 'line' ? lineOnly : () => {};
 }

@@ -170,6 +170,8 @@ const SCRATCH = [
   'ledReserved', 'ledHeld',
   // GH-1360 S5a-1: the foot grid and its count, and the per-tick rider marks.
   'sepFootHead', 'sepFootN', 'sepOff',
+  // GH-73 (B1): the anchor seal's per-tile bar and per-anchor labels, written and cleared inside one check.
+  'sealBar', 'anchorBefore', 'anchorAfter',
 ];
 
 describe('snapshot schema: completeness', () => {

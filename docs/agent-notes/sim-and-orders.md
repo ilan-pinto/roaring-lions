@@ -1248,21 +1248,22 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   so S3 must settle how a rejoin sets the target up**. Authored barriers (S1) are raised in set-up, on both sides.
 - **Readers of "a structure tile".** Several read `blocked[t] !== 0` before `structureOfTile`. `losRay` (a sight line across a
   wheeled tile costs the same concealment step a fence does, and never occludes) and `parapetCover` (directional cover) now
-  also read `barrierWheel` behind `barrierLive`. Deliberately NOT changed: `selectBreachTarget` and `rayCrossesLowStructure`
-  (the AI breach scan: foot crosses a wheeled barrier, so nothing on foot needs to breach it, and an AI vehicle does not
-  cut one yet), `footprintSeals` (foot mask only), and the called-strike splash (no weapon class to scale).
+  also read `barrierWheel` behind `barrierLive`. `selectBreachTarget` and `rayCrossesLowStructure` (the AI breach scan and
+  its "is the target walled off" ray) read it too since GH-73 B6, for a unit whose `moveDomain` is vehicle ONLY: foot crosses
+  a wheeled barrier, so nothing on foot breaches it, and for a man on foot a target beyond one is in reach. Deliberately NOT
+  changed: `footprintSeals` (foot mask only) and the called-strike splash (no weapon class to scale).
 - **`resist`** multiplies at one place, the projectile hit on a structure (`resolveProjectile`), after `STRUCT_DAMAGE`. Null
   for a type that names none, so the line a shipped type runs is the line it ran. A class at 0 still LETS a unit pick the
   structure as a target (the two `STRUCT_DAMAGE[w.cls] === 0` filters read the table, not the type): wasted fire, not a bug,
   and left for the slice that gives a barrier something to be shot at.
-- **The Jersey barrier is STAGED, not in the catalogue.** Its type (`jersey_barrier`, symbol `j`: `blocks: wheeled`, 300 hp a
-  tile, `low_profile`, `standing_cover` 2, `resist` small_arms 0 and hmg 0.2) is `docs/design/barriers-staged/jersey_barrier.json`,
-  held by `tools/src/barrier_staged.test.ts`. A structure type needs, in the same commit, its `buildings/` GLB and wreck (the
-  lead approved a wreck of at most 200 triangles; the prop GLB, `props/jersey_barrier.glb`, 101 triangles, is the only art
-  now) with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English name:
-  `mesh_roster`, `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them (found
-  by adding it). Blender is not on every machine; it moves into `data/structures.json` with its art (the pattern of
-  `docs/campaign/special_units/`). Until then NO shipped type is wheeled, so the sim path is exercised by tests that author their
+- **Four barrier types ship (GH-66 S2, GH-73 B0, 20 Dec).** `concertina_wire` (`x`, `blocks: all`, 40 hp, standing cover 0:
+  the lead's Q1, a cheap wall until the foot cost lands), `earth_berm` (`B`, wheeled, 800 hp), `rubble_barricade` (`u`,
+  wheeled, 250 hp) and `jersey_barrier` (`j`, wheeled, 300 hp; it was staged in `docs/design/barriers-staged/` until its art
+  came). `tools/src/barrier_types.test.ts` pins them. Adding a structure type needs, in the same commit, its `buildings/` GLB
+  and wreck with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English
+  name: `mesh_roster`, `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them.
+  No shipped map or mission authors any of the four, so `barrierWheel` and `barrierLive` still hold their build values in
+  every shipped world and witness, and the sim path is exercised by tests that author their
   own type. `parseMap`'s legend (`structureLegend`) already reads a wheeled symbol as unblocked, because `applyTerrain` only ever
   sets `blocked` true and never takes it back: a blocked legend would be a foot wall that outlives the collapse. The versus-modes
   validator's `FOOT_OPEN` reads wheeled symbols from the catalogue for the same reason (`wheeledBarrierSymbols`).
@@ -1270,23 +1271,91 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   every mission save made before this build is refused as `older_version`, a mission saved or paused earlier restarts. The
   two shipped fixtures in `tools/src/fixtures/old-mission-saves/` were re-made at this build and read byte for byte the same
   `hashAtSave` and `after` hashes as the epoch-3 pair: the evidence that no shipped mission's play moved.
-- **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled):**
+- **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled).** GH-73 B1 closed 2, 3 and 4
+  (see "Runs and the anchor seal" below) and B6 closed 1. (The sited-fortification design, section 2.6, numbers these three
+  gaps differently: its gap 3 is gap 1 here.)
   1. The AI breach rule cannot see a wheeled barrier (`selectBreachTarget` and `rayCrossesLowStructure` read `blocked`), so a
      vehicle stopped by a line of `j` tiles with no gap never cuts it. The fix is per domain: count `barrierWheel` tiles only when
      the unit's domain is vehicle, or infantry would cut barriers they can walk over. Design section 2.1 expects the breach scan to
-     find the barrier, so this is owed before a map places one (S5 at the latest).
+     find the barrier, so this is owed before a map places one (S5 at the latest). **Closed in GH-73 B6**: both read
+     `barrierWheel` behind `barrierLive && moveDomain === DOMAIN_VEHICLE`. An AI vehicle with a long detour cuts the line; one
+     whose gap is inside the slack drives round; one never cuts its own side's line (the `stOwner` check). An AI vehicle that
+     has finished an attack-move and has a target beyond a wheeled line cuts the line while it fights, gap or no gap (that
+     path skips the detour test), exactly as a man on foot does at a fence. The tests are `barrier.test.ts`, "GH-73 B6".
   2. `resist` is not read where a weapon is judged able to hurt a structure (`STRUCT_DAMAGE[w.cls] === 0` in the breach fire loop
      and the two target filters): a barrier with `resist: { small_arms: 0 }` and a unit with only small arms stuck at it fires
-     zero-damage rounds for ever. Test the product of the table and the type's `resist`.
+     zero-damage rounds for ever. Test the product of the table and the type's `resist`. **Closed in B1** (`hurtsStructure`,
+     `canCut`).
   3. A first wheeled barrier staked mid-mission makes a snapshot unrestorable on a target set up fresh ("boulders differ"): the
-     restore path must perform the split itself (S3).
+     restore path must perform the split itself (S3). **Closed in B1**: the restore splits, and only when the stream's own
+     `barrierLive` says a barrier stood.
   4. `exitTile` takes the first tile with `blocked === 0`, so a camp ringed by wheeled barriers can place a vehicle on a tile
-     vehicles cannot enter. Boulders already do this.
+     vehicles cannot enter. Boulders already do this. **Closed in B1** for barriers, behind `barrierLive`; boulders unchanged.
   `restoreSim` refuses a `barrierWheel` value above 1 and a set tile with `barrierLive` false (the `civFire` precedent). The JSON
   schema cannot state `per_tile`-required, no-gate and `low_profile`-when-wheeled: only `structureTypeFromJson` refuses them, at
   registration.
 - **Not in S1:** the per-map structure count (Q9, refuse over 200), the foot cost, wire/berm/rubble, `buildable` and the
   line drag, the `demolish` relabel, `blade_s`.
+
+## Runs and the anchor seal (GH-73 B1, 20 Dec 2026)
+
+The design is `docs/superpowers/specs/2026-12-20-sited-fortification-design.md` (PR 2809), §2.1 to §2.4 and §3; B1 is its sim
+slice. No shipped type is a run and no mission lists one (B3), so no shipped world reaches any of it.
+
+- **A run** is a `buildable.run` type (`per_tile`, footprint [1, 1], refused otherwise by `structureTypeFromJson` and by
+  `validate_works.mjs` rule 1, which also lets a per-tile buildable be neutral) laid as one site: `construct` carries `dir`
+  (0 E, 1 S, 2 W, 3 N) and `len` (1..`MAX_RUN_TILES`, 12). The site row gains `siteDir`, `siteLen` and `siteCursor`. The first
+  builder to arrive stakes the CURSOR tile alone; at progress ONE the sim says `constructTileComplete` (with the cursor just
+  done), moves the cursor on and walks the builders to the next tile, and at `len` it says `runEnded` `complete`. A footprint
+  work is a run of 1 at cursor 0 in every helper (`siteCurX`/`siteCurY`), so its bytes are unchanged. Tiles ahead of the cursor
+  are open ground until staked; `pendingSiteAt` holds them for the overlap check and the seal for the run's whole life.
+- **`runEnded`** carries `reason` (`complete`, `cancelled`, `wrecked`, `sealed`), `cursor`, `len`, `unstaked` (tiles never staked),
+  and for a cancel the taken-down cursor tile and its progress. The runtime refunds `per-tile x unstaked`, plus the cursor tile's
+  unbuilt fraction on a cancel (design §4); a `sealed` end is a `works` `refused` with reason `seals_passage`, a `wrecked` one is
+  silent (the tile's `destroyed` has spoken). `WorksCharge` keeps no shape: the per-tile price is the charge over the event's
+  `len`, so the runtime snapshot table and every shipped mission's runtime schema digest are unchanged.
+- **Structure ids.** `structureSlotsFree` holds one id for every unstaked tile of a live site (`len - cursor`, less the cursor
+  tile once staked); a run that cannot have them all is refused whole (`no_structure_slot`).
+- **The anchor seal.** The runtime's `start()` registers the mission's anchors once (`setSealAnchors`, set-up only): `player_start`,
+  each wave entry's `from` marker, `supply_entry`, each objective zone's centre and each production line's exit, one per tile; a
+  forward camp's line adds its own (`addSealAnchor`). Each is snapped to the nearest open tile of the foot mask and of the vehicle
+  mask (`sealAnchorTile`, two per anchor; one closed on both masks is dropped and counted in `sealAnchorSkipped`). A run is refused
+  `seals_passage` when it, with every live run's unstaked tiles and every unstaked footprint work, would cut two anchors apart that are joined now: on the vehicle
+  mask always, and on the foot mask too for a type that stops men. Runs skip the local foot seal, which is wrong for a line. The
+  stake re-asks it of the live runs (a second run may close the last road the first left), and a failure ends the run `sealed`.
+  Once a run is accepted (`runLive`), a footprint work is asked the vehicle anchor check too (GH-66 Q8). Fewer than two anchors
+  never seal: of the 49 shipped missions the most anchors any registers is 10 and one (`beit_sahwan_1_recon`) has 1, so B3
+  must not list a run type there without another rule. Anchors are STATE snapshot rows, so a restore needs no replay of them
+  (the design said replay; rows are simpler and the witness covers them). A restore refuses a run off the map, a free row with a
+  run shape, and a run charge that does not divide by its length. Versus rooms register none (B3 keeps run types out).
+- **Hash.** `runLive` turns on with the first accepted run and gates a fold (`0x52554e73`, 'RUNs') of `siteDir`, `siteLen`,
+  `siteCursor` and one digest word of the anchor table. No world that accepts no run folds a word: the golden hashes, and
+  `FORWARD_LINE_PIN` with them, do not move (setting `runLive` in the forward-camp world moves that pin, watched).
+- **Snapshot and epoch.** Seven `state` rows and three `scratch` rows appended: the witness byte pin moved 2028762725 to
+  840261824 (read with the rows cut: back to 2028762725), the epoch moved to 10, and the old-save pair was re-made with the same
+  hashes (`tools/src/fixtures/old-mission-saves/README.txt`).
+- **Cost.** A 1x1 stake is cheaper than the 2x2 the forward camp makes, and the anchor labelling of an accepted 12-tile run at
+  80x80 is 0.17 ms with 10 or 64 anchors (`docs/PERFORMANCE.md`, "Runs and the anchor seal").
+
+## Blade work (GH-73 B4, 21 Dec 2026)
+
+The design's Q6: a type whose `buildable.blade_only` is set (`StructureBuildable.bladeOnly`; today only `earth_berm`) is built by a
+blade unit (`demolition_method: "blade"`, the D9) and by nobody else.
+
+- **Sim.** `canTakeConstruct(id, structType)` passes over every other builder, both where `applyConstruct` picks the lead builder and
+  where it assigns the rest; joining an open site goes through the same call, so an engineer cannot join a dozer's berm. An order
+  with no blade unit in it is `constructRefused` `no_builder`. `assignBuilder` is the one writer of `buildSite`, so there is no
+  other path. No state, hash word or RNG draw is added.
+- **Runtime.** `canBuildWith(id, side, structType)` applies the same rule in `chooseBuilders`, and `worksReason` says `needs_blade`
+  (the dock's "bulldozer" lock word, "needs a bulldozer" at a tile) instead of `needs_engineers` for a blade type. As with
+  engineers, the fallback takes only an IDLE builder: a D9 that is driving or on another site reads `needs_blade` until it is
+  selected (named) for the order.
+- **Validator.** `validate_works.mjs` rule 10: a mission that offers blade work fields a blade builder (`construct` and
+  `demolition_method: "blade"`) in `starting_force`; without one it fails, or warns when the mission has `resources`.
+- **Where it is offered.** Nowhere yet: the lead's Q8 puts Build-ups later, and `mina_sahil_1_buildup` (field works and a D9) is the
+  berm's first home when they open. Before that mission offers it, probe a berm placed where the D9 cannot drive (boulders, a
+  ditch): the charge is taken and the site waits for a builder that never arrives.
+- **Tests.** `packages/sim/src/blade-work.test.ts` (sim and runtime), `tools/src/validate_works.test.ts` (rule 10).
 
 ## The aircraft-only end rule (GH-1896)
 
