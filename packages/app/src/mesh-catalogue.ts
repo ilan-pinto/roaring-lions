@@ -359,9 +359,9 @@ export const BUILDING_MESHES: Readonly<
       readonly idle: string;
       readonly wreck: string;
       readonly construction?: string;
-      /** GH-974: a lower-detail twin of `idle`, drawn below `STRUCTURE_LOD1_BELOW_ZOOM` by the instanced
-       *  per-tile path. NOT a structure or a unit id: it is a file of its own type's entry. It ships zero
-       *  materials and a UV0 into `idle`'s bake, and the renderer draws it with `idle`'s own material. */
+      /** GH-974: a lower-detail twin of `idle`, drawn below `STRUCTURE_LOD1_BELOW_ZOOM`. NOT a structure or a
+       *  unit id: it is a file of its own type's entry. The per-tile wall's ships zero materials and a UV0 into
+       *  `idle`'s bake; the others (GH-2017, GH-3043) ship their own 512 px bake. */
       readonly lod1?: string;
     }
   >
@@ -372,7 +372,7 @@ export const BUILDING_MESHES: Readonly<
   apartment: { idle: 'buildings/apartment.glb', wreck: 'buildings/apartment_wreck.glb' },
   clinic: { idle: 'buildings/clinic.glb', wreck: 'buildings/clinic_wreck.glb' },
   fence: { idle: 'buildings/fence.glb', wreck: 'buildings/fence_wreck.glb' },
-  concrete: { idle: 'buildings/concrete.glb', wreck: 'buildings/concrete_wreck.glb' },
+  concrete: { idle: 'buildings/concrete.glb', wreck: 'buildings/concrete_wreck.glb', lod1: 'buildings/concrete_lod1.glb' },
   hall: { idle: 'buildings/hall.glb', wreck: 'buildings/hall_wreck.glb' },
   wall: { idle: 'buildings/wall.glb', wreck: 'buildings/wall_wreck.glb', lod1: 'buildings/wall_lod1.glb' },
   // The KDF field camp a mission places (`structures[]` in
@@ -384,7 +384,7 @@ export const BUILDING_MESHES: Readonly<
   // camp's shape again -- one mission's `structures[]`, no symbol authored
   // on any map.
   relay: { idle: 'buildings/relay.glb', wreck: 'buildings/relay_wreck.glb' },
-  pump_house: { idle: 'buildings/pump_house.glb', wreck: 'buildings/pump_house_wreck.glb' },
+  pump_house: { idle: 'buildings/pump_house.glb', wreck: 'buildings/pump_house_wreck.glb', lod1: 'buildings/pump_house_lod1.glb' },
   // GH-66 field works (2026-10-15): the HESCO bastion run, a `per_tile`
   // barrier (`H`) beside `wall` and `fence`. No map authors it yet -- placing
   // it is a mission change, and missions are the lead's.

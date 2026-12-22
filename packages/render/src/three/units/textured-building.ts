@@ -44,4 +44,7 @@ export const TEXTURED_BUILDING_TYPES: ReadonlySet<string> = new Set([
   'house_lod1',
   // GH-2017: the shed's LOD1 twin, likewise a FILE id. It ships its own 512 px copy of `shanty.glb`'s base colour.
   'shanty_lod1',
+  // GH-3043: the concrete post's and the pump house's twins, the same: FILE ids with their own 512 px bake.
+  'concrete_lod1',
+  'pump_house_lod1',
 ]);

@@ -1,4 +1,4 @@
-// GH-974: `house_lod1` (its own bake), `shanty_lod1` (GH-2017: its own 512 px copy of the shed's bake, roles joined) and
+// GH-974: `house_lod1` (its own bake), `shanty_lod1`, `concrete_lod1`, `pump_house_lod1` (GH-3043: own bake, one node) and
 // `ditch_lod1` (borrows the full ditch's) pinned against their sources, from the BYTES of both GLBs (the wall's twin: wall_lod1.test.ts).
 //
 // A twin is drawn INSTEAD of its full mesh below its swap zoom, so these must stay true of it or the swap shows.
@@ -73,7 +73,7 @@ interface Pin {
   /** The house's twin ships its own bake (a textured building); the ditch's borrows the full mesh's. */
   ownBake: boolean;
 }
-// HOUSE_LOD1_TWIN / SHANTY_LOD1_TWIN / DITCH_LOD1_TWIN are the falsification hooks: point one at a mutated scratch COPY (absolute path).
+// HOUSE_ / SHANTY_ / CONCRETE_ / PUMP_HOUSE_ / DITCH_LOD1_TWIN are the falsification hooks: point one at a mutated scratch COPY (absolute path).
 const PINS: Pin[] = [
   {
     label: 'house_lod1 / house', full: 'art/meshes/buildings/house.glb',
@@ -82,12 +82,23 @@ const PINS: Pin[] = [
     tol: 0.06, maxTris: 2600, maxShare: 0.12, minTris: 300, minFullTris: 30000, ownBake: true,
   },
   {
-    // GH-2017: a collapse decimate of shanty.glb (40% of its 7,157 triangles), not a rebuild, so the share is high by
-    // design: the saving is the one draw and the one 512 px sample, not the triangles alone.
+    // GH-3043: rebuilt from measured planes with its own bake (it was GH-2017's collapse decimate).
     label: 'shanty_lod1 / shanty', full: 'art/meshes/buildings/shanty.glb',
     twin: process.env.SHANTY_LOD1_TWIN ?? 'art/meshes/buildings/shanty_lod1.glb', env: 'SHANTY_LOD1_TWIN',
     roles: [['wall', 'wall']],
-    tol: 0.01, maxTris: 3200, maxShare: 0.45, minTris: 2000, minFullTris: 7000, ownBake: true, joined: true,
+    tol: 0.06, maxTris: 550, maxShare: 0.08, minTris: 100, minFullTris: 7000, ownBake: true, joined: true,
+  },
+  {
+    label: 'concrete_lod1 / concrete', full: 'art/meshes/buildings/concrete.glb',
+    twin: process.env.CONCRETE_LOD1_TWIN ?? 'art/meshes/buildings/concrete_lod1.glb', env: 'CONCRETE_LOD1_TWIN',
+    roles: [['wall', 'wall']],
+    tol: 0.06, maxTris: 650, maxShare: 0.08, minTris: 150, minFullTris: 7000, ownBake: true, joined: true,
+  },
+  {
+    label: 'pump_house_lod1 / pump_house', full: 'art/meshes/buildings/pump_house.glb',
+    twin: process.env.PUMP_HOUSE_LOD1_TWIN ?? 'art/meshes/buildings/pump_house_lod1.glb', env: 'PUMP_HOUSE_LOD1_TWIN',
+    roles: [['wall', 'wall']],
+    tol: 0.06, maxTris: 550, maxShare: 0.08, minTris: 100, minFullTris: 7000, ownBake: true, joined: true,
   },
   {
     label: 'ditch_lod1 / ditch_0', full: 'art/meshes/decor/ditch_0.glb',

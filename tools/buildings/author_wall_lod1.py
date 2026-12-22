@@ -7,10 +7,10 @@ Writes art/src/buildings/wall_lod1.blend and art/meshes/buildings/wall_lod1.glb.
 
 Why. `wall.glb` is a Meshy remesh of 3,087 triangles (nodes `roof` 77 + `wall`
 3,010). A per-tile run draws it once per tile, and walls were about 2.3 ms of the
-Rujm redo's centre frame. Below zoom 2.0 none of its stone relief is visible, so
-this twin keeps what IS visible at zoom 1 and 1.6 -- the outline -- and drops the
-rest. It is a deliberate simplification to a measured triangle budget (about 300,
-hard ceiling 350), not a reduction of the standing art: the full wall stays.
+Rujm redo's centre frame. GH-974 built a 310-triangle twin with recessed grooves;
+GH-3043 (the lead's number: about 100) replaces the relief with flat mortar strips.
+It is a deliberate simplification to a measured budget, not a reduction of the
+standing art: the full wall stays.
 
 How. Nothing here is a decimate. The twin is built from numbers MEASURED off
 `wall.glb` and made of planar quads:
@@ -19,13 +19,12 @@ How. Nothing here is a decimate. The twin is built from numbers MEASURED off
      has no vertex under most of its length) along its run. It is a flat 1.40 m
      top, 3.00 m long, 0.60 m thick, and the tool refuses to run if that stops
      being true (then the twin needs a profile, not a box);
-  2. a `roof` coping cap (COPING m, 0.03 m chamfer) and a `wall` body;
-  3. the one piece of relief that still reads at zoom 1.6: shallow masonry
-     COURSES (grooves) and a running-bond of vertical JOINTS, both sides.
-     Every groove is a real recess in planar quads, 20 mm deep.
+  2. a `roof` coping cap (COPING m) in TOP_STONES pieces and a `wall` body;
+  3. the masonry, flush on both sides: COURSES courses in a running bond, the
+     course lines and joints being their own quads in a darker texel.
 
-What it drops: the stone-by-stone modelling, the protruding quoins at the tile
-ends, every bevel below 20 mm.
+What it drops: every recess and chamfer, the stone-by-stone modelling, the
+protruding quoins at the tile ends.
 
 Colour (GH-974, lead ruling, option (a)). The twin has ZERO materials but ships a
 UV0 that samples the FULL wall's Meshy bake, so at runtime its geometry takes the
@@ -64,16 +63,13 @@ OUT_BLEND = os.path.join(REPO, "art", "src", "buildings", "wall_lod1.blend")
 HALF = 1.5            # half a tile along the run, m
 SLAB = 1.0 / 32.0     # top-line sampling width, m
 COPING = 0.12         # the `roof` cap, m (replaces nothing: the full wall's coping reads ~0.11-0.13)
-CHAMFER = 0.03
-COURSES = 6           # masonry courses in the body
-GROOVE_H = 0.03       # a course line, m
-GROOVE_D = 0.02       # how deep, m
-JOINT_W = 0.03
-JOINTS_EVEN = (-0.75, 0.75)   # running bond: alternate courses
-JOINTS_ODD = (0.0,)
+MORTAR = 0.05         # a course line or a joint, m: a flat strip in a darker texel
+COURSES = 3           # masonry courses in the body
+JOINTS = ((-0.5, 0.6), (-0.9, 0.1, 1.0), (-0.4, 0.7))     # per course, bottom to top: a running bond
+TOP_STONES = 4        # the coping's flat top, cut along the run so it is not one flat tone
 RAYS_Y = 7
-TRI_CEILING = 350
-CREDIT = ("Compound wall LOD1 (GH-974) -- built in Blender from code "
+TRI_CEILING = 110
+CREDIT = ("Compound wall LOD1 (GH-974, GH-3043) -- built in Blender from code "
           "(tools/buildings/author_wall_lod1.py), derived from art/meshes/buildings/wall.glb, "
           "project original")
 
@@ -130,7 +126,7 @@ class BakeSampler:
         b2 = (d00 * d21 - d01 * d20) / den
         return uvs[0] * (1.0 - b1 - b2) + uvs[1] * b1 + uvs[2] * b2
 
-    def face_uv(self, corners, normal):
+    def face_uv(self, corners, normal, dark=False):
         """(uv, colour) for one planar quad/tri, or None if nothing of it lies over the full wall."""
         import numpy as np
         a, b, c = corners[0], corners[1], corners[2]
@@ -152,6 +148,9 @@ class BakeSampler:
                 samples.append((uv, col))
         if not samples:
             return None
+        if dark:        # mortar: the lower quartile by brightness, not the middle
+            best = sorted(samples, key=lambda s: float(s[1].sum()))[len(samples) // 8]
+            return best[0], best[1]
         mean = np.mean([s[1] for s in samples], axis=0)
         best = min(samples, key=lambda s: float(((s[1] - mean) ** 2).sum()))
         return best[0], best[1]
@@ -199,78 +198,56 @@ def measure_full():
 
 
 def solid_spans(slots, lo=-HALF, hi=HALF):
-    """The x intervals of a band that are NOT slot, given slot centres."""
+    """The x intervals of a course that are NOT a joint, given joint centres."""
     out, x = [], lo
     for c in sorted(slots):
-        out.append((x, c - JOINT_W / 2.0))
-        x = c + JOINT_W / 2.0
+        out.append((x, c - MORTAR / 2.0))
+        x = c + MORTAR / 2.0
     out.append((x, hi))
     return out
 
 
 def build(top_h, t):
-    """Quads for the two roles. Normals are fixed up against the wanted
-    direction, so winding is never hand-ordered."""
-    wall, roof = [], []
+    """Quads for the two roles, and the set of those that are mortar. Normals are
+    fixed up against the wanted direction, so winding is never hand-ordered."""
+    wall, roof, mortar = [], [], set()
 
-    def quad(into, pts, want):
+    def quad(into, pts, want, is_mortar=False):
         a, b, c = (Vector(p) for p in pts[:3])
         n = (b - a).cross(c - b)
-        into.append(list(pts) if n.dot(Vector(want)) > 0 else list(pts)[::-1])
+        q = list(pts) if n.dot(Vector(want)) > 0 else list(pts)[::-1]
+        into.append(q)
+        if is_mortar:
+            mortar.add(frozenset(tuple(round(v, 4) for v in p) for p in q))
 
     hc = top_h - COPING                   # body top / coping bottom
-    pitch = hc / COURSES
-    # band edges: body [0, hc] cut by COURSES-1 grooves of height GROOVE_H
-    cuts = [k * pitch for k in range(1, COURSES)]
-    bands = []
-    lo = 0.0
-    for z in cuts:
-        bands.append((lo, z - GROOVE_H / 2.0))
-        lo = z + GROOVE_H / 2.0
-    bands.append((lo, hc))
-    slots_of = [JOINTS_EVEN if i % 2 == 0 else JOINTS_ODD for i in range(len(bands))]
-    d = GROOVE_D
-
+    course = (hc - (COURSES - 1) * MORTAR) / COURSES
     for s in (-1.0, 1.0):
         face = (0.0, s, 0.0)
-        for i, (z0, z1) in enumerate(bands):
-            top_open = i < len(bands) - 1       # a groove sits above this band
-            bot_open = i > 0                    # and one below
-            sl = slots_of[i]
-            for xa, xb in solid_spans(sl):
-                quad(wall, [(xa, s * t, z0), (xb, s * t, z0), (xb, s * t, z1), (xa, s * t, z1)], face)
-            for c in sl:
-                quad(wall, [(c - JOINT_W / 2, s * (t - d), z0), (c + JOINT_W / 2, s * (t - d), z0),
-                            (c + JOINT_W / 2, s * (t - d), z1), (c - JOINT_W / 2, s * (t - d), z1)], face)
-                for x, nx in ((c - JOINT_W / 2, 1.0), (c + JOINT_W / 2, -1.0)):
-                    quad(wall, [(x, s * (t - d), z0), (x, s * t, z0), (x, s * t, z1), (x, s * (t - d), z1)], (nx, 0, 0))
-            # the lip below a groove faces up, the one above faces down; both are the
-            # band's own surface minus its joint slots
-            if top_open:
-                for xa, xb in solid_spans(sl):
-                    quad(wall, [(xa, s * (t - d), z1), (xb, s * (t - d), z1), (xb, s * t, z1), (xa, s * t, z1)], (0, 0, 1))
-            if bot_open:
-                for xa, xb in solid_spans(sl):
-                    quad(wall, [(xa, s * (t - d), z0), (xb, s * (t - d), z0), (xb, s * t, z0), (xa, s * t, z0)], (0, 0, -1))
-            # the groove's own back wall, once, under each cut
-            if top_open:
-                za, zb = z1, bands[i + 1][0]
-                quad(wall, [(-HALF, s * (t - d), za), (HALF, s * (t - d), za), (HALF, s * (t - d), zb), (-HALF, s * (t - d), zb)], face)
-        # coping: a straight face, a 45 degree chamfer, the flat top
-        quad(roof, [(-HALF, s * t, hc), (HALF, s * t, hc), (HALF, s * t, top_h - CHAMFER), (-HALF, s * t, top_h - CHAMFER)], face)
-        quad(roof, [(-HALF, s * t, top_h - CHAMFER), (HALF, s * t, top_h - CHAMFER),
-                    (HALF, s * (t - CHAMFER), top_h), (-HALF, s * (t - CHAMFER), top_h)], (0, s, 1.0))
-    quad(roof, [(-HALF, -(t - CHAMFER), top_h), (HALF, -(t - CHAMFER), top_h), (HALF, t - CHAMFER, top_h), (-HALF, t - CHAMFER, top_h)], (0, 0, 1))
-    # the underside of the coping where it meets the grooved body is hidden; the
-    # two tile ends seal every groove and joint: one body rectangle, one cap.
+
+        def strip(xa, xb, z0, z1, into=wall, is_mortar=False):
+            quad(into, [(xa, s * t, z0), (xb, s * t, z0), (xb, s * t, z1), (xa, s * t, z1)], face, is_mortar)
+
+        for i in range(COURSES):
+            z0 = i * (course + MORTAR)
+            z1 = z0 + course
+            for xa, xb in solid_spans(JOINTS[i]):
+                strip(xa, xb, z0, z1)
+            for c in JOINTS[i]:
+                strip(c - MORTAR / 2.0, c + MORTAR / 2.0, z0, z1, is_mortar=True)
+            if i < COURSES - 1:
+                strip(-HALF, HALF, z1, z1 + MORTAR, is_mortar=True)
+        strip(-HALF, HALF, hc, top_h, into=roof)
+    for k in range(TOP_STONES):
+        xa, xb = -HALF + 2 * HALF * k / TOP_STONES, -HALF + 2 * HALF * (k + 1) / TOP_STONES
+        quad(roof, [(xa, -t, top_h), (xb, -t, top_h), (xb, t, top_h), (xa, t, top_h)], (0, 0, 1))
     for x, nx in ((-HALF, -1.0), (HALF, 1.0)):
         quad(wall, [(x, -t, 0.0), (x, t, 0.0), (x, t, hc), (x, -t, hc)], (nx, 0, 0))
-        quad(roof, [(x, -t, hc), (x, t, hc), (x, t, top_h - CHAMFER), (x, -t, top_h - CHAMFER)], (nx, 0, 0))
-        quad(roof, [(x, -t, top_h - CHAMFER), (x, t, top_h - CHAMFER), (x, t - CHAMFER, top_h), (x, -(t - CHAMFER), top_h)], (nx, 0, 0))
-    return wall, roof
+        quad(roof, [(x, -t, hc), (x, t, hc), (x, t, top_h), (x, -t, top_h)], (nx, 0, 0))
+    return wall, roof, mortar
 
 
-def project_uvs(parts, sampler):
+def project_uvs(parts, sampler, mortar):
     """UV0 on every loop of every part: one projected texel per face (see the module docstring)."""
     import numpy as np
     area_sum, col_sum, missing, faces = 0.0, np.zeros(3), 0, 0
@@ -279,7 +256,8 @@ def project_uvs(parts, sampler):
         layer = me.uv_layers.new(name="UVMap")
         for poly in me.polygons:
             corners = [me.vertices[i].co.copy() for i in poly.vertices]
-            res = sampler.face_uv(corners, poly.normal.copy())
+            key = frozenset(tuple(round(v, 4) for v in c) for c in corners)
+            res = sampler.face_uv(corners, poly.normal.copy(), dark=key in mortar)
             faces += 1
             if res is None:
                 missing += 1
@@ -321,7 +299,7 @@ def main():
     top_h = sum(top) / len(top)
     if abs(t - 0.30) > 0.02:
         raise SystemExit(f"wall_lod1: thickness {t:.3f} is not 0.30 half")
-    wall_q, roof_q = build(top_h, 0.30)
+    wall_q, roof_q, mortar = build(top_h, 0.30)
     total = tri_count(wall_q) + tri_count(roof_q)
     if total > TRI_CEILING:
         raise SystemExit(f"wall_lod1: {total} triangles over the ceiling {TRI_CEILING}")
@@ -346,7 +324,7 @@ def main():
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.mesh.remove_doubles(threshold=1e-5)
         bpy.ops.object.mode_set(mode="OBJECT")
-    project_uvs(parts, sampler)
+    project_uvs(parts, sampler, mortar)
     # ONE mesh (GH-974): both full-wall prims share one bake, so the twin's roof and wall are
     # joined into a single object. A per-tile run then costs one draw per chunk-set, not two.
     # The joined mesh is named and roled `wall` (the active object keeps its name and extras).

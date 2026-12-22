@@ -63,7 +63,7 @@ describe('wall_lod1 is a twin of wall (GH-974)', () => {
 
   it('reads two real files (vacuity guard)', () => {
     expect(triangles(full.json)).toBeGreaterThan(2000);
-    expect(triangles(twin.json)).toBeGreaterThan(100);
+    expect(triangles(twin.json)).toBeGreaterThan(80);
   });
 
   it('is ONE mesh of one primitive, roled wall, whose role the full wall also carries', () => {
@@ -84,9 +84,9 @@ describe('wall_lod1 is a twin of wall (GH-974)', () => {
     }
   });
 
-  it('is at most 350 triangles and under 12% of the wall', () => {
-    expect(triangles(twin.json)).toBeLessThanOrEqual(350);
-    expect(triangles(twin.json) / triangles(full.json)).toBeLessThan(0.12);
+  it('is at most 110 triangles and under 4% of the wall', () => {
+    expect(triangles(twin.json)).toBeLessThanOrEqual(110);
+    expect(triangles(twin.json) / triangles(full.json)).toBeLessThan(0.04);
   });
 
   it('ships no material, image or texture, and a UV0 inside the unit square on every primitive', () => {

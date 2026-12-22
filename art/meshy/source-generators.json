@@ -201,6 +201,10 @@
         }
       ]
     },
+    "art/meshes/buildings/concrete_lod1.glb": {
+      "derived_from": "art/meshes/buildings/concrete.glb",
+      "how": "GH-3043 LOD1 twin: tools/buildings/author_concrete_lod1.py builds it from planes measured off concrete.glb and bakes that mesh's base colour onto it; no Meshy task of its own"
+    },
     "art/meshes/buildings/concrete_wreck.glb": {
       "verified": false,
       "sources": [
@@ -681,6 +685,10 @@
         }
       ]
     },
+    "art/meshes/buildings/pump_house_lod1.glb": {
+      "derived_from": "art/meshes/buildings/pump_house.glb",
+      "how": "GH-3043 LOD1 twin: tools/buildings/author_pump_house_lod1.py builds it from planes measured off pump_house.glb and bakes that mesh's base colour onto it; no Meshy task of its own"
+    },
     "art/meshes/buildings/pump_house_wreck.glb": {
       "verified": false,
       "sources": [
@@ -778,7 +786,7 @@
     },
     "art/meshes/buildings/shanty_lod1.glb": {
       "derived_from": "art/meshes/buildings/shanty.glb",
-      "how": "GH-2017 LOD1 twin: tools/buildings/author_shanty_lod1.py decimates shanty.glb and box-filters its base-colour bake; no Meshy task of its own"
+      "how": "GH-3043 LOD1 twin: tools/buildings/author_shanty_lod1.py builds it from planes measured off shanty.glb and bakes that mesh's base colour onto it; no Meshy task of its own"
     },
     "art/meshes/buildings/shanty_wreck.glb": {
       "verified": false,
