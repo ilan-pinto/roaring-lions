@@ -73,6 +73,9 @@ export interface Connected {
   /** GH-2719 (GH-1417 S4): the last lobby this seat waited in before the start said chat is closed (the operator's kill switch).
    *  Set on the stored-ticket path, which waits in its own lobby; a handed-over seat's inbox already heard the lobby's. */
   chatClosed?: true;
+  /** GH-2948: the room is a PUBLIC one (the casual queue's), where the room drops typed `chat` (GH-687), so the chat offers no text
+   *  input. From the lobby's hand-over, or from the stored seat on a reload or rejoin. Absent everywhere else. */
+  publicRoom?: true;
   /** GH-2911: the other seat's member public id, present only when this seat is in a PUBLIC room (its stored seat says so, the casual
    *  queue's) and that seat is a member (`reportTargetOf`). Absent everywhere else, and then no Report is offered. Set on the
    *  handed-over path from the lobby's labels, and on a reload from the id the hand-over kept with the stored seat (GH-2919,
@@ -176,7 +179,9 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
       const started = await awaitStart(joinCode, stored.seat, stored.ticket, build, deps, link, rejoin, stored.public === true);
       // A lobby this reload waited in (a reload before the start) may have named the other seat when nothing was stored; a room's two
       // seats never change, so a stored id and a lobby's are the same player.
-      return target === null ? started : { ...started, reportTarget: target };
+      // GH-2948: a public room stays public across a reload, a guest opposite or not.
+      const room: Connected = stored.public === true ? { ...started, publicRoom: true } : started;
+      return target === null ? room : { ...room, reportTarget: target };
     }
   }
   // `?net=new` rewrites the URL to `?net=<code>&seat=0`, so `seat` on the URL

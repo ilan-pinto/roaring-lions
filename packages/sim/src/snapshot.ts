@@ -407,6 +407,9 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   reveal: { side: 'int', x: 'int', y: 'int' },
   callStrike: { caller: 'int', x: 'int', y: 'int', profile: { opt: 'int' } },
   smoke: { ids: 'ids', x: 'int', y: 'int' },
+  rally: { officer: 'int' }, // GH-298 (officers S5): the officer is named in its own field, never in `ids`
+  assaultOrder: { officer: 'int', squads: 'ids' },
+  digIn: { officer: 'int' },
   demolish: { ids: 'ids', structure: 'int' },
   chargeTunnel: { ids: 'ids', tunnel: 'int' },
   defuse: { ids: 'ids', device: 'int' },

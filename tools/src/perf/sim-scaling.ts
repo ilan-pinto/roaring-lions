@@ -47,6 +47,13 @@
 //   npx tsx tools/src/perf/sim-scaling.ts --ticks=60 --warmup=10
 //   npx tsx tools/src/perf/sim-scaling.ts --checkpoints=300,400,600 --scene=converge --runs=3 --map=qarn_hadid
 //   npx tsx tools/src/perf/sim-scaling.ts --checkpoints=300,400 --ticks=200 --warmup=20 --select-target
+//   npx tsx tools/src/perf/sim-scaling.ts --checkpoints=300,600 --ticks=200 --warmup=20 --select-target --officers
+//
+// --officers (GH-298 S4, GH-2836) registers Ronen's staged JSON (docs/campaign/heroes/staged/officer_armour.json) and
+// spawns ONE Ronen at the friendly anchor before the first checkpoint, so `officerLive` is on and the friendly vehicles
+// spawned within his 6 tiles are flagged for fire distribution. It also wraps `fillFirstEngager` (S4's O(n) pass at
+// the head of stepCombat) and prints its time and the flagged count per checkpoint. Without the flag no world fields an
+// officer, every officer read is skipped, and the fill pass costs nothing: compare a run with it against one without.
 //
 // --select-target (GH-2276) also wraps `selectTarget`, stepCombat's per-shooter, per-slot target scan (the second O(N^2) scan
 // in scaling-debts.md), and prints its time, its share of the tick and its calls per tick after the table. It is opt-in
@@ -64,7 +71,8 @@
 // count, load average, date and backend (`CPU only`), and closes with the load average at the end. Quote both with
 // any figure taken from it.
 
-import { FlowField, fx, type Sim, type TunnelRouteJson } from '@lions/sim';
+import { readFileSync } from 'node:fs';
+import { FlowField, fx, type Sim, type TunnelRouteJson, type UnitTypeJson } from '@lions/sim';
 import type { maps } from '@lions/data/content';
 import {
   buildWorld,
@@ -82,7 +90,7 @@ import { isMain } from '../../is-main.mjs';
 // CLI args
 // ============================================================================
 
-export function parseArgs(argv: readonly string[]): { checkpoints: number[]; ticks: number; warmup: number; maxRoutes: boolean; scene: 'none' | 'converge'; runs: number; map: string | undefined; selectTarget: boolean } {
+export function parseArgs(argv: readonly string[]): { checkpoints: number[]; ticks: number; warmup: number; maxRoutes: boolean; scene: 'none' | 'converge'; runs: number; map: string | undefined; selectTarget: boolean; officers: boolean } {
   const flags = new Map(
     argv
       .filter((a) => a.startsWith('--'))
@@ -102,7 +110,10 @@ export function parseArgs(argv: readonly string[]): { checkpoints: number[]; tic
   if (sceneArg !== 'none' && sceneArg !== 'converge') throw new Error(`--scene must be converge (or absent), got ${sceneArg}`);
   const runs = Number.parseInt(flags.get('runs') ?? '1', 10);
   if (!(runs >= 1)) throw new Error(`--runs must be 1 or more, got ${flags.get('runs')}`);
-  return { checkpoints, ticks, warmup, maxRoutes, scene: sceneArg, runs, map: flags.get('map'), selectTarget: flags.has('select-target') };
+  return {
+    checkpoints, ticks, warmup, maxRoutes, scene: sceneArg, runs, map: flags.get('map'),
+    selectTarget: flags.has('select-target'), officers: flags.has('officers'),
+  };
 }
 
 // ============================================================================
@@ -144,6 +155,20 @@ const DETECTION_SUBSCANS = ['trailStrengthFor', 'markerSeeingRoute'] as const;
 
 /** GH-2276: the combat scan `--select-target` times (one name, so the spec can pin that the method still exists). */
 export const TARGET_SCAN = 'selectTarget';
+
+/** GH-298 S4: Ronen's fire-distribution fill, timed under `--officers` (one name, so the spec can pin it exists). */
+export const DISTRIBUTION_FILL = 'fillFirstEngager';
+
+/** GH-298 S4: the staged Ronen `--officers` spawns, read from the repository, not copied. */
+export const OFFICER_ARMOUR_JSON = new URL('../../../docs/campaign/heroes/staged/officer_armour.json', import.meta.url);
+
+/** GH-298 S4: living units under a fire-distribution aura (the last aura pass's flags). */
+export function flaggedCount(sim: Sim): number {
+  const { alive, auraDistribute } = sim.state;
+  let n = 0;
+  for (let i = 0; i < sim.entityCount; i++) if (alive[i] === 1 && auraDistribute[i] === 1) n++;
+  return n;
+}
 
 interface Instrumentation {
   totals: Map<string, number>;
@@ -202,6 +227,8 @@ interface CheckpointReport {
   detectionPairwiseAvgMs: number;
   /** `--select-target` only: selectTarget's average ms per tick and calls per tick; absent without the flag. */
   selectTarget?: { avgMs: number; callsPerTick: number };
+  /** `--officers` only: the fill pass's average ms per tick, and how many living units are flagged at the checkpoint. */
+  distribution?: { fillAvgMs: number; flagged: number };
   trailStrengthAvgMs: number;
   markerSeeingRouteAvgMs: number;
   flowFieldComputeAvgMs: number;
@@ -267,7 +294,7 @@ export function simScalingConditions(env: ConditionsEnv = NODE_ENV): string[] {
 async function main(): Promise<void> {
   for (const line of simScalingConditions()) console.log(line);
   console.log('');
-  const { checkpoints, ticks: timedTicks, warmup, maxRoutes, scene, runs, map: mapArg, selectTarget } = parseArgs(process.argv.slice(2));
+  const { checkpoints, ticks: timedTicks, warmup, maxRoutes, scene, runs, map: mapArg, selectTarget, officers } = parseArgs(process.argv.slice(2));
   const capacity = checkpoints[checkpoints.length - 1] + 100;
 
   const world = mapArg === undefined ? buildWorld(capacity) : buildWorld(capacity, mapArg as keyof typeof maps);
@@ -311,6 +338,12 @@ async function main(): Promise<void> {
 
   const anchors = computeAnchors(map);
   const spawner = createSpawner(sim, typeOf, anchors.friendly, anchors.hostile);
+  if (officers) {
+    const ronen = JSON.parse(readFileSync(OFFICER_ARMOUR_JSON, 'utf8')) as UnitTypeJson;
+    const ronenType = sim.addUnitType(ronen);
+    const id = sim.spawn(ronenType, 0, fx.from(anchors.friendly[0] + 0.5), fx.from(anchors.friendly[1] + 0.5));
+    console.log(`--officers: Ronen (${ronen.id}) spawned as unit ${id} at the friendly anchor ${anchors.friendly.join(',')}`);
+  }
 
   // Instrument once, up front, for the whole run -- checkpoints share one
   // continuous Sim (spawnUpTo only ever adds units), so wrapping and
@@ -330,6 +363,8 @@ async function main(): Promise<void> {
       return timed.apply(this, args);
     };
   }
+  // GH-298 S4: the fill pass, only under --officers (it runs only while officerLive).
+  const fillInstr = officers ? instrument(simProto, [DISTRIBUTION_FILL]) : null;
   const flowFieldInstr = instrument(FlowField.prototype as object, ['compute']);
   const flowFieldCalls = { count: 0 };
   {
@@ -359,6 +394,7 @@ async function main(): Promise<void> {
     for (const t of subscanInstr.totals.keys()) subscanInstr.totals.set(t, 0);
     flowFieldCalls.count = 0;
     if (targetInstr !== null) targetInstr.totals.set(TARGET_SCAN, 0);
+    if (fillInstr !== null) fillInstr.totals.set(DISTRIBUTION_FILL, 0);
     targetCalls.count = 0;
 
     const samples: number[] = new Array<number>(timedTicks);
@@ -390,6 +426,7 @@ async function main(): Promise<void> {
       flowFieldComputeAvgMs: flowFieldTotal / timedTicks,
       flowFieldComputeCalls: flowFieldCalls.count,
       ...(targetInstr !== null ? { selectTarget: { avgMs: (targetInstr.totals.get(TARGET_SCAN) ?? 0) / timedTicks, callsPerTick: targetCalls.count / timedTicks } } : {}),
+      ...(fillInstr !== null ? { distribution: { fillAvgMs: (fillInstr.totals.get(DISTRIBUTION_FILL) ?? 0) / timedTicks, flagged: flaggedCount(sim) } } : {}),
     });
   }
 
@@ -452,6 +489,18 @@ async function main(): Promise<void> {
       if (st === undefined) continue;
       const combat = r.phases.find((p) => p.name === 'stepCombat')?.avgMs ?? 0;
       console.log(`| ${r.target} | ${r.living} | ${st.avgMs.toFixed(3)} | ${((100 * st.avgMs) / r.tick.avgMs).toFixed(1)}% | ${combat > 0 ? ((100 * st.avgMs) / combat).toFixed(1) : '-'}% | ${st.callsPerTick.toFixed(0)} | ${st.callsPerTick > 0 ? ((1000 * st.avgMs) / st.callsPerTick).toFixed(2) : '-'} |`);
+    }
+  }
+  if (officers) {
+    console.log('');
+    console.log('--officers: one Ronen at the friendly anchor; fillFirstEngager is the S4 pass at the head of stepCombat (the taken read inside selectTarget is in --select-target\'s figure):');
+    console.log('| target | living | flagged | fillFirstEngager ms/tick | share of tick | share of stepCombat |');
+    console.log('|---|---|---|---|---|---|');
+    for (const r of reports) {
+      const d = r.distribution;
+      if (d === undefined) continue;
+      const combat = r.phases.find((p) => p.name === 'stepCombat')?.avgMs ?? 0;
+      console.log(`| ${r.target} | ${r.living} | ${d.flagged} | ${d.fillAvgMs.toFixed(4)} | ${((100 * d.fillAvgMs) / r.tick.avgMs).toFixed(2)}% | ${combat > 0 ? ((100 * d.fillAvgMs) / combat).toFixed(2) : '-'}% |`);
     }
   }
   if (scene === 'converge') {
