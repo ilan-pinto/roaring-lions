@@ -1,5 +1,7 @@
 # The Breach Team figure and tier kit: plan and numbers for the lead (GH-2931, part of GH-826)
 
+> **Parked behind the Anti-Tank Team (`at_team`, GH-2955).** The lead ruled on 22 Dec (owner comment on GH-2931) that `at_team` comes first, because it is fielded in 37 missions against Breach's 5; that changes the 30 Oct order this plan's §0 follows. The plan is kept as written, and its numbers go to the lead when Breach's turn comes. Re-check §1's measurements and §10's credit totals against `dev` before then.
+
 **Status: PLAN ONLY.** Nothing here is built. No Meshy call, no render, no Blender batch, no GLB, code or data change
 (risk R6: the lead approves the numbers first). Written 22 Dec 2026 against `origin/dev` `c51ffc940`. It follows the
 shape of the `sarim_rifles` (17 Dec) and `militia_cell` (20 Dec) plans, and the `demo_squad` (12 Nov) and
