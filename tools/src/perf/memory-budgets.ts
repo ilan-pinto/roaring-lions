@@ -48,6 +48,9 @@ export interface MemoryBudget {
   /** The JS (heap + ArrayBuffers) ceiling for a menu reached AFTER leaving a mission, when it differs from `menu`'s;
    *  every other ceiling of that reading is `menu`'s. */
   menuAfterJsTotalMiB?: number;
+  /** The all-Chromium-processes ceiling for a menu reached AFTER leaving a mission, when it differs from `menu`'s (GH-2905: on the
+   *  production bundle the service worker's renderer and Cache Storage cost lands there, and the first menu stays tighter). */
+  menuAfterProcessMiB?: number;
   board: Ceiling;
   /** Applied to every mission checkpoint. With `missionJsBySize`, its `jsTotalMiB` is the ceiling for a mission whose
    *  map size is unknown (no `sim` reading), so an unread size is held to the strictest number, never the loosest. */
@@ -178,8 +181,9 @@ export function judge(readings: readonly Reading[], b: MemoryBudget): Verdict[] 
     return [{ ok: false, detail: `${missions.length} mission reading(s) and ${afters.length} after-leave reading(s): nothing to judge` }];
   }
   for (const r of readings) {
-    if (r.label.startsWith('menu after ') && b.menuAfterJsTotalMiB !== undefined) {
-      out.push(...ceilingChecks(r, { ...b.menu, jsTotalMiB: b.menuAfterJsTotalMiB }, 'menu after a mission'));
+    if (r.label.startsWith('menu after ') && (b.menuAfterJsTotalMiB !== undefined || b.menuAfterProcessMiB !== undefined)) {
+      const after = { ...b.menu, jsTotalMiB: b.menuAfterJsTotalMiB ?? b.menu.jsTotalMiB, processMiB: b.menuAfterProcessMiB ?? b.menu.processMiB };
+      out.push(...ceilingChecks(r, after, 'menu after a mission'));
     } else if (r.label === 'menu' || r.label.startsWith('menu ')) out.push(...ceilingChecks(r, b.menu, 'menu'));
     else if (r.label === 'board') out.push(...ceilingChecks(r, b.board, 'board'));
     else if (r.label.startsWith('mission ')) out.push(...missionChecks(r, b));
@@ -451,36 +455,48 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
  * `memory` job and walks it with `--serve=preview`; `MEMORY_BUDGETS` above stay as the dev-server basis for a local
  * `--serve=dev` walk, and neither set ever judges the other's walk (`memoryBudgetFor`).
  *
- * SEED numbers, until the lead rules on the re-measured ones (proposed in the GH-2905 PR from its CI runs). Each ceiling is
- * the LOWER of (a) today's dev-basis ceiling for the same check and (b) the production-bundle reading GH-2070 walked on
+ * JS, GPU and bitmaps: the SEED numbers, which the lead accepted on PR 2913 (22 Dec). Each is the LOWER of (a) today's dev-basis ceiling for the same check and (b) the production-bundle reading GH-2070 walked on
  * 8 Dec (`DESKTOP_TAB_BUDGETS`' comment: SwiftShader in one Linux container, and RL Old Mac's Metal, n=3 each) x `MARGIN`,
- * rounded up. So no ceiling here is looser than the dev one it replaces. The process total has no production reading yet
- * and keeps the dev number (a production page holds less, never more); the leak bounds are the dev budget's.
- *   linux  JS  menu 50.47 x1.25 = 63.1 -> 64 (dev 65); menu after 59.83 -> 74.8 -> 75 (dev 78); board 15.91 -> 19.9 -> 20 (dev 27);
+ * rounded up. So none of those is looser than the dev one it replaces. The leak bounds are the dev budget's.
+ *   linux  JS  menu 50.47 x1.25 = 63.1 -> 64 (dev 65); menu after 59.83 -> 74.8 -> 75 (dev 78); board 15.91 -> 19.9 -> 20 (dev 28);
  *              mission 135.36 -> 169.2 (dev 149: 149)
  *          GPU menu 239.35 x1.15 = 275.3 (dev 266: 266); board 138.25 -> 159.0 -> 159 (dev 159); mission 960.44 -> 1104.5 (dev 1015: 1015)
  *   darwin JS  menu 52.10 -> 65.1 -> 66 (dev 68); menu after 60.82 -> 76.0 -> 77 (dev: the menu's 68: 68); board 16.37 -> 20.5 -> 21
  *              (dev 26); mission 131.95 -> 164.9 (dev 153: 153), size classes the dev ones
  *          GPU menu 239.35 -> 266 (dev); board 138.22 -> 159 (dev); mission 960.44 -> 1015 (dev)
- *   bitmaps and process: the dev numbers, both environments. `memory-budgets.test.ts` recomputes every seed from these literals.
+ *   bitmaps: the dev numbers, both environments.
+ * PROCESS (all Chromium processes), the lead's ruling (a) on PR 2913, 22 Dec: measure what ships. A production build registers the
+ * service worker (`packages/app/src/service-worker.ts`, PROD only), and it costs process memory the dev server never showed: on
+ * Metal, one walk each, blocking it took 111-290 MiB off (renderer 90-252, browser 21-63, the browser share about the 49.7 MiB it
+ * cached, since the walk's context is off-the-record and keeps Cache Storage in memory). The gate keeps the worker on.
+ *   linux  the largest reading of CI run 50863353431 (PR 2913, n=1, ONE run: re-derive at the next re-measure) x MARGIN.process,
+ *          rounded up. menu 1038.76 -> 1299 (dev 1406, so lower); menu after a mission 1566.52 -> 1959 (dev: the menu's 1406),
+ *          its own field so the first menu stays at 1299; board 680.23 -> 851, kept at the dev 810 by the seed rule; mission
+ *          2428.86 -> 3037 (dev 2511). The menu-after and mission ceilings are the two LOOSER than dev, by the ruling.
+ *   darwin the dev numbers, not re-measured on this basis: two Metal walks (M5 Pro, n=1 each, 21 and 22 Dec) read board 754 and 732 (dev
+ *          662, which the dev-server walk on the same M5 Pro already reads 666 against); mission 2490 and menu after it 1681
+ *          (dev 2880 and 1743), one walk. Not re-derived: not gated in CI.
+ * `memory-budgets.test.ts` recomputes every one of these from literals.
  */
 export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   'linux-x64-swiftshader': {
     basis: 'preview',
     conditions:
-      'linux-x64-swiftshader: ubuntu-latest, SwiftShader, 1400x900 @1x, production bundle (vite build + vite preview), SEED: min(dev ceiling, ' +
-      'GH-2070 production reading of 8 Dec x margin), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
-    menu: { jsTotalMiB: 64, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 },
+      'linux-x64-swiftshader: ubuntu-latest, SwiftShader, 1400x900 @1x, production bundle (vite build + vite preview) with its service worker, ' +
+      'JS/GPU/bitmaps min(dev ceiling, GH-2070 production reading of 8 Dec x margin), process PR 2913 CI n=1 x margin (lead, 22 Dec), ' +
+      'margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
+    menu: { jsTotalMiB: 64, gpuMiB: 266, processMiB: 1299, bitmapsMiB: 16 },
     menuAfterJsTotalMiB: 75,
+    menuAfterProcessMiB: 1959,
     board: { jsTotalMiB: 20, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 },
-    mission: { jsTotalMiB: 149, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 148 },
+    mission: { jsTotalMiB: 149, gpuMiB: 1015, processMiB: 3037, bitmapsMiB: 148 },
     leak: MEMORY_BUDGETS['linux-x64-swiftshader'].leak,
   },
   'darwin-arm64-metal': {
     basis: 'preview',
     conditions:
-      'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite build + vite preview), SEED: min(dev ceiling, ' +
-      'GH-2070 production reading of 8 Dec x margin), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
+      'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite build + vite preview), JS/GPU/bitmaps min(dev ceiling, ' +
+      'GH-2070 production reading of 8 Dec x margin), process the dev numbers (not re-measured on this basis), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
     menu: { jsTotalMiB: 66, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
     menuAfterJsTotalMiB: 68,
     board: { jsTotalMiB: 21, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },

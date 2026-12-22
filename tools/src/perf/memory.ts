@@ -77,96 +77,18 @@ import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
-import { DESKTOP_TAB_BUDGETS, envKeyFor, judge, judgeTab, memoryBudgetFor, type MemoryBudget, type Reading } from './memory-budgets';
+import { envKeyFor, type Reading } from './memory-budgets';
+import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
 const TAG = 'perf:memory';
 
-/** The three heaviest missions by what they make the renderer hold, measured
- *  2026-10-08 (see docs/PERFORMANCE.md, "Memory"): every map is 48x48, so the
- *  separator is the mesh payload a mission's roster, structures and decor
- *  plan (`meshPlanFor`) -- 26.0 / 24.5 / 24.4 MiB of GLB on disk, the top
- *  three of 27 -- and among those, the most units and unit types. */
-export const DEFAULT_MISSIONS = ['qarn_hadid_3_clearance', 'umm_zeitoun_4_clearance', 'khan_rafid_3_clearance'];
-
 export const EXIT_OK = 0;
 export const EXIT_OVER_BUDGET = 1;
 export const EXIT_INSTRUMENT = 2;
 export const EXIT_NO_BUDGET = 3;
-
-class InstrumentError extends Error {}
-
-interface Args {
-  missions: string[];
-  /** `--sandbox=<map>,...`: free-play maps walked like missions (`/free-play/<map>`, labelled
-   *  `mission sandbox:<map>` so the mission ceiling judges them). Given on its own it REPLACES the
-   *  default missions: a walk of one big map has no use for three others. */
-  sandboxes: string[];
-  playS: number;
-  /** Sim seconds per `__lions.step` call; see `playMission`. */
-  sliceS: number;
-  gate: boolean;
-  out: string | null;
-  /** `preview` (default; what CI runs, GH-2905) -- the production build in
-   *  `dist/`, served by `vite preview`, which is what a player downloads; run
-   *  `pnpm build` first -- or `dev`, the Vite dev server. */
-  serve: 'dev' | 'preview';
-  /** Cut inline source maps off every served script (dev only; a preview
-   *  build has none). Default on; `--keep-source-maps` turns it off. */
-  stripMaps: boolean;
-  /** CSS viewport and device pixel ratio. Every full-screen target scales
-   *  with width x height x dpr^2, so a number without these is half a number. */
-  width: number;
-  height: number;
-  dpr: number;
-  /** `--heap-snapshots=<dir>`: also write a V8 heap snapshot at every menu checkpoint (`menu.heapsnapshot`,
-   *  `menu-after-<id>.heapsnapshot`), after the same forced GC, for a retainer diff (GH-1874). Off by default: a
-   *  snapshot stalls the page and the readings are taken first. */
-  heapSnapshots: string | null;
-  /** `--desktop` (GH-2070): judge the walk against the desktop build's PER-TAB LOGICAL memory budget (`DESKTOP_TAB_BUDGETS`: V8 heap plus
-   *  ArrayBuffers, the GL ledger, decoded bitmaps and their sum; plain Chromium under Playwright, not Electron's processes) instead of the dev-server ceilings. It is a walk of the PRODUCTION bundle, the code
-   *  the desktop ships, so it implies `--serve=preview` and refuses a dev server. */
-  desktop: boolean;
-}
-
-function parseArgs(argv: string[]): Args {
-  const get = (k: string): string | undefined => argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
-  const sandboxes = get('sandbox')?.split(',').filter(Boolean) ?? [];
-  const missions = get('missions')?.split(',').filter(Boolean) ?? (sandboxes.length > 0 ? [] : DEFAULT_MISSIONS);
-  const playS = Number(get('play-s') ?? 120);
-  if (!Number.isFinite(playS) || playS < 0) throw new InstrumentError(`--play-s must be a number of seconds, got ${get('play-s')}`);
-  const sliceS = Number(get('slice-s') ?? 30);
-  if (!(sliceS > 0)) throw new InstrumentError(`--slice-s must be a positive number of seconds, got ${get('slice-s')}`);
-  const [w, h] = (get('viewport') ?? '1400x900').split('x').map(Number);
-  const dpr = Number(get('dpr') ?? 1);
-  if (!(w > 0 && h > 0 && dpr > 0)) throw new InstrumentError(`--viewport=<w>x<h> and --dpr=<n> must be positive, got ${get('viewport')} / ${get('dpr')}`);
-  const desktop = argv.includes('--desktop');
-  // GH-2905: the production bundle by default, for every walk; `--desktop` refuses anything else (the desktop ships it).
-  const serve = get('serve') ?? 'preview';
-  if (serve !== 'dev' && serve !== 'preview') throw new InstrumentError(`--serve must be dev or preview, got ${serve}`);
-  if (desktop && serve !== 'preview') throw new InstrumentError('--desktop judges the production bundle the desktop ships: it needs --serve=preview (the default with --desktop), not the dev server');
-  // Against the repo root, not the cwd: the npm script runs under
-  // `pnpm --filter @lions/tools`, whose cwd is tools/ (the golden gate's
-  // `--out-dir` was bitten by exactly this).
-  const out = get('out');
-  return {
-    missions,
-    sandboxes,
-    playS,
-    sliceS,
-    gate: argv.includes('--gate'),
-    out: out ? path.resolve(REPO_ROOT, out) : null,
-    serve,
-    stripMaps: serve === 'dev' && !argv.includes('--keep-source-maps'),
-    width: w,
-    height: h,
-    dpr,
-    heapSnapshots: get('heap-snapshots') ? path.resolve(REPO_ROOT, get('heap-snapshots') as string) : null,
-    desktop,
-  };
-}
 
 /** A hang guard for every wait in the walk, sized for SwiftShader on CI
  *  (a mission boot measured 60-80 s there, a leave 50-70 s), not a budget:
@@ -380,7 +302,7 @@ async function leaveMission(page: Page): Promise<string> {
 async function main(): Promise<number> {
   let args: Args;
   try {
-    args = parseArgs(process.argv.slice(2));
+    args = parseArgs(process.argv.slice(2), REPO_ROOT);
   } catch (err) {
     console.error(`[${TAG}] ${err instanceof Error ? err.message : String(err)}`);
     return EXIT_INSTRUMENT;
@@ -482,7 +404,7 @@ async function main(): Promise<number> {
     if (!args.gate) return EXIT_OK;
     // GH-2070: `--desktop` swaps the judge for the per-tab budget; the exit codes and the "no budget for this environment"
     // refusal (3, never a pass) are the same for both.
-    const budget = args.desktop ? DESKTOP_TAB_BUDGETS[env] : memoryBudgetFor(env, args.serve);
+    const budget = gateFor(env, args);
     if (budget && !args.desktop && args.serve === 'dev' && !args.stripMaps) {
       console.warn(
         `[${TAG}] --gate with --keep-source-maps: the JS budgets were measured with the inline maps stripped, ` +
@@ -496,7 +418,7 @@ async function main(): Promise<number> {
       );
       return EXIT_NO_BUDGET;
     }
-    const verdicts = args.desktop ? judgeTab(readings, DESKTOP_TAB_BUDGETS[env]) : judge(readings, budget as MemoryBudget);
+    const verdicts = budget.judge(readings);
     for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
     const failed = verdicts.filter((v) => !v.ok).length;
     console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
