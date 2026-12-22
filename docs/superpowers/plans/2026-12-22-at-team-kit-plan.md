@@ -225,6 +225,20 @@ credits, about half a day [E]:
 If the proof fails twice, that is the **two-failure stop**. The work goes back to the lead with a sheet, and no
 Meshy spend follows without a new ruling.
 
+**Result, 22 Dec (step 1 run; 0 credits; nothing written to `art/`, `assets/` or `data/`): STOPPED, back to the lead.**
+
+- Attempt 1, f1 → f0 in `inf_squad.blend`: **FAIL**, 98.288 % within 2 mm. It counted 1,062 f1 vertices that sit on no
+  face.
+- Attempt 2, the same pair, counting drawn vertices only: 99.349 % of 9,221 (p50 0, p99 0.791, max 13.183 mm), all 18
+  joints 0.000 mm. The measure was changed AFTER attempt 1's result, so it was not accepted as the pass on its own.
+- Confirmation, pre-registered before any comparison (pair, recipe and bar fixed in writing, script hash fixed, one
+  run): `mortar_team.blend` `mtr_no3` → `mtr_crew0`, shoulder widen inverted, head-width step applied. **FAIL:** 98.887 %
+  of 9,167 drawn vertices within 2 mm (p99 2.199, max 24.670 mm). The joints pass (worst 0.050 mm), as do face and
+  boots (100 %); the uniform reads 98.683 %, the weapon 97.104 % and the hands 98.841 %.
+- So the skeleton, head and boots reproduce from a saved `.blend`; the hands, weapon and torso area do not meet the
+  bar. The script is `tools/units/from_blend_proof.py`. Pictures (f0 or the target in grey, the rebuild in green,
+  misses in red) went to the lead through the manager.
+
 ### 3.2 The routes
 
 | Route | Credits | For | Against |
