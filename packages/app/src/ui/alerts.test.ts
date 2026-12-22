@@ -766,8 +766,8 @@ describe('alertsForTick — an explosive device (GH-7 S5)', () => {
 
   it('has its lines in the catalogue, in the lead\'s words and never the acronym (D12)', () => {
     const cat = en as Record<string, string>;
-    expect(cat['alert.deviceDetonated']).toMatch(/device went off/);
-    expect(cat['alert.deviceDefused']).toMatch(/device cleared/);
+    expect(cat['alert.deviceDetonated']).toMatch(/one \{explosive device went off\}/);
+    expect(cat['alert.deviceDefused']).toMatch(/one \{explosive device defused\}/);
     for (const k of ['alert.deviceDetonated', 'alert.deviceDefused', 'intent.defuse', 'intent.defuse.refused', 'dock.tag.defuses']) {
       expect(cat[k]).toBeDefined();
       expect(cat[k]).not.toMatch(/\bIED\b/i);
