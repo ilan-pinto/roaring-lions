@@ -3519,38 +3519,26 @@ Draw calls / triangles each layer takes out of the `medium` frame when hidden, z
 
 On `high` the geometry rows count the AO pre-pass as well as the main pass, so they are about double `medium`'s.
 
-**Where the structure triangles are.** The redos place 208 to 256 structure tiles against the control's 42, most of them walls. Walls, shanties and houses
-already draw a lighter twin below zoom 2.0 (310, 2,878 and 516 triangles); pump houses (7,594) and concrete (7,155) have none. Over the whole map, tiles times
-triangles at these zooms:
+**Where the structure triangles are.** A wall is one mesh per tile; every other building is one mesh per building, whatever its footprint. Walls, shanties and
+houses already draw a lighter twin below zoom 2.0 (310, 2,878 and 516 triangles); pump houses (7,594) and concrete (7,155) have none. Over the whole map,
+meshes times triangles at these zooms:
 
-| Map | wall | shanty | pump house | concrete | house | all |
-|---|---|---|---|---|---|---|
-| Rujm Sawda redo | 64k | 69k | 122k | 0 | 4k | 259k |
-| Milh Flats (large) redo | 53k | 104k | 15k | 57k | 12k | 242k |
-| Wadi Tarfan (large) redo | 55k | 46k | 61k | 0 | 4k | 166k |
-| `milh_flats` | 4k | 17k | 0 | 57k | 8k | 86k |
-
-**Triangles or covered pixels: mostly triangles.** The same three redos on `high` again, only structures and shadow casting, 24 rounds of 20 frames, at
-device scale factor 2 and then 1 (a quarter of the pixels, same triangles). Means of the six redo and zoom cells, ms over the control:
-
-| | total | structures | shadow casting |
-|---|---|---|---|
-| scale 2 | 0.53 | 0.43 | 0.25 |
-| scale 1 | 0.49 | 0.31 | 0.15 |
-
-A cost that followed pixels would fall to about a quarter; the structure part keeps about 70% and the total gap about 90%. Fitting the structure part as
-"fixed + per pixel" gives about 0.27 ms fixed and 0.16 ms following pixels at scale 2. The fixed share is geometry and not draw calls on the CPU: CPU submit is
-not higher on the redos, and Milh Flats, with barely more structure calls than the control (24 against 20), has the largest structure part. Cell half-widths
-here are 0.05 to 0.17 ms and the null stays within 0.06. The structure part fell in five of the six cells.
+| Map | wall | shanty | pump house | concrete | house | all | in view (`medium`, measured) |
+|---|---|---|---|---|---|---|---|
+| Rujm Sawda redo | 64k (208) | 23k (8) | 30k (4) | 0 | 1k (2) | 119k | 108k |
+| Milh Flats (large) redo | 53k (172) | 46k (16) | 15k (2) | 14k (2) | 3k (6) | 132k | 111k |
+| Wadi Tarfan (large) redo | 55k (176) | 23k (8) | 15k (2) | 0 | 1k (2) | 94k | 78k |
+| `milh_flats` | 4k (12) | 12k (4) | 0 | 14k (2) | 2k (4) | 32k | 32k |
 
 **What each fix would be.** None is made here, and which redo opens is the lead's call.
 
-1. *Lighter art for the sheds at play zoom*: a new twin for the pump house (and concrete), a leaner one for the shanty. Art work per building (mesh, bake,
-   one catalogue line, `validate:meshes`); no map, rule or balance change. In the picture: simpler sheds and pump houses below zoom 2.0.
+1. *Lighter art at play zoom*: new twins for the pump house and concrete, a leaner one for the shanty, and possibly a leaner wall, which is the largest
+   share. Art work per building (mesh, one catalogue line, `validate:meshes`); no map, rule or balance change. In the picture: simpler buildings below zoom 2.0.
+   `milh_flats` draws the same art, so the gap closes less than the redos' own saving.
 2. *No shadow, or a cheaper caster, for small structures*: a small renderer change, no art. It can give back at most the shadow part (about 0.25 ms). In the
    picture: walls and sheds stop grounding, so yards look flatter, on every map that uses them.
-3. *Fewer structure tiles in the redos*: `map.json` edits. It changes cover and the fight, so the versus probes run again. In the picture: emptier yards. A
-   shanty tile costs about 9 wall tiles and a pump house about 24, so sheds pay and walls barely do.
+3. *Fewer structure meshes in the redos*: `map.json` edits. It changes cover and the fight, so the versus probes run again. In the picture: emptier yards. A
+   pump house costs about 24 wall tiles and a shanty about 9, but there are 172 to 208 wall tiles on each map.
 
 ## Wetland cheap wet (GH-871 cheap-wet follow-up, 1 Nov 2026)
 
