@@ -122,7 +122,7 @@
       "source": "mission",
       "mission": "mina_sahil_3_clearance",
       "from_s": 35,
-      "peak_s": 38.2,
+      "peak_s": 40,
       "to_s": 41,
       "commands": [
         { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "inf_squad"], "to": "square_point" },
