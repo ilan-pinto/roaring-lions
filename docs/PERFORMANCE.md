@@ -3468,8 +3468,8 @@ advances a tile: median 1.24 to 1.29 -> 1.36 to 1.58 ms with 10 anchors, 0.72 to
 these.
 
 Where each builder goes next is asked per builder, so a tile's completion grows with them: on an open 96x96 with 10 anchors at
-load 31 to 42, a 12-tile wall, four runs, median 0.35 to 0.43 -> 0.58 to 0.66 ms with one builder, 0.73 to 0.77 -> 1.44 to
-1.67 ms with six (worst single tick 2.48 ms), once per tile laid.
+load 11 to 33, a 12-tile wall, six runs, median 0.30 to 0.47 -> 0.51 to 0.60 ms with one builder, 0.60 to 0.69 -> 1.54 to
+1.67 ms with six (worst single tick 1.92 ms), once per tile laid.
 
 ## The foot cost's repair (GH-73 B5, 21 Dec 2026)
 

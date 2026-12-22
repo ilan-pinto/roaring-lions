@@ -2794,8 +2794,8 @@ export class MissionRuntime {
         const known = this.worksStructures.get(e.structure);
         if (known !== undefined) known.done = true;
       } else if (e.kind === 'runEnded') {
-        // GH-73 (B1), design §4: settle a run. Its unstaked tiles come back in full; on a cancel, the cursor tile the sim took
-        // down comes back for its unbuilt fraction, and its count with it. A wrecked tile and every finished one are spent.
+        // GH-73 (B1), design §4: settle a run. Its unstaked tiles come back in full; a staked cursor tile the sim took
+        // down (a cancel, or GH-2957 nobody left who can reach it) comes back for its unbuilt fraction, and its count with it. A wrecked tile and every finished one are spent.
         const side = this.siteOwner(e.site);
         if (side === -1) continue;
         const sites = this.sitesOf(side);
@@ -2804,7 +2804,7 @@ export class MissionRuntime {
         sites.delete(e.site);
         const perL = c.logistics / e.len;
         const perI = c.intel / e.len;
-        const removed = e.reason === 'cancelled' && e.structure >= 0;
+        const removed = e.structure >= 0;
         if (removed) this.worksStructures.delete(e.structure);
         const logistics = perL * e.unstaked + (removed ? worksRefund(perL, e.progress) : 0);
         const intel = perI * e.unstaked + (removed ? worksRefund(perI, e.progress) : 0);
