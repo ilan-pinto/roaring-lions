@@ -21,7 +21,9 @@ then `pnpm motion:meshes` (the hold, the kneel, the wedge, the stride) as for ev
 usage: Blender -b --factory-startup -P tools/units/import_meshy_skinned_team.py -- <team> [--out path.glb]
        teams: inf_squad (the pilot, GH-746), demo_squad (infantry upgrade unit 1, GH-826),
               yahalom_squad (infantry upgrade unit "Yahalom", GH-826: demo_squad's body, its own two scalings),
-              mortar_team (the Mortar + Spike uplift, 20 Nov 2026: the pilot's body, three scalings, the raised mortar)
+              mortar_team (the Mortar + Spike uplift, 20 Nov 2026: the pilot's body, three scalings, the raised mortar),
+              at_team (GH-2955, 22 Dec 2026: the pilot's body from the Rifle Squad's SAVED scene, two scalings, the
+                       code-built Spike, CLU and tripod)
 
 The three figures of the pilot are ONE Meshy body (f1, task 01a197a3): f0 and f2 are its measured scalings
 (stature 1.84 / 1.72, girth -2 % / +8 %), the design's 0-credit fallback, until their own bodies are bought.
@@ -280,6 +282,28 @@ SOURCES["mortar_team"] = dict(
     # (not `gun_skirt_vest_only`, the Combat Engineers' row: on this body the firing fist then keeps 22 exposed open edges
     # within 6 cm, against the 4 the importer allows -- the pilot's skirt closes its rim)
     mortar=dict(atlas_px=2048),
+)
+
+# The Spike Anti-Tank Team (GH-2955; the lead's rulings of 22 Dec 2026, docs/superpowers/plans/2026-12-22-at-team-kit-plan.md):
+# two men on the Rifle Squad's ONE bought body (f1, remesh 01a197a3) at 0 Meshy credits -- the gunner at_fire 1.80 m and 6 %
+# heavier, the observer and team leader at_spot 1.76 m and 2 % leaner. The Meshy `model.glb` of that body is on no machine
+# (the plan's 3.1), so this row has NO `glob`: its source is the man SAVED in the Rifle Squad's own scene,
+#   blend       `art/src/units/inf_squad.blend`, figure `f1` (the body at scale 1, already weighted, its fists shrunk, its
+#               seams cut, its roles split and its bake retinted by this importer when the Rifle Squad was built);
+# `_build_from_blend` cuts him out by his vertex groups and scales him with this importer's own `_figure_shell`,
+# `_scale_joints` and `_bone_table`. The lead accepted the measured rebuild (98.887 % of drawn vertices within 2 mm of the
+# Meshy path's surface, every joint within 0.05 mm: `from_blend_proof.py`); the 1.1 % it missed is held by three gates on
+# the shipped bytes instead (`tools/src/at_team_refit.test.ts`).
+#   head_keeps_width  a head does not widen with a man's girth (the lead, 13 Nov);
+#   gear        the team's props and its one atlas (`at_team_gear.py`): the code-built Spike, CLU and tripod on the gunner's
+#               own bones, the observer's binoculars and strap; atlas 2048 x 2048, the body 2048 x 1536 in it.
+SOURCES["at_team"] = dict(
+    blend=os.path.join("art", "src", "units", "inf_squad.blend"), figure="f1",
+    task=SOURCES["inf_squad"]["task"],
+    stature=1.78,
+    bodies={"at_fire": (1.80 / 1.78, 1.06), "at_spot": (1.76 / 1.78, 0.98)},
+    head_keeps_width=True,
+    gear=dict(atlas_px=2048),
 )
 
 #: A constant a team's row moved, as it was (the pilot's), while that team builds: `_team_constants` puts it back.
@@ -1981,6 +2005,9 @@ def _stamp_extras(path, team_id, figures, gun_tris, hand_tris):
         ex["rl_hands"]["support_inset"] = float(SOURCES[team_id]["support_inset"])
     if team_id in GEAR_FRAMES:
         ex["rl_gear"] = dict(version=1, figures=GEAR_FRAMES[team_id])
+    if team_id in AT_TEAM_POINTS:
+        # what the motion pass (motion/at-team.ts) reads of the launcher, the tripod and the glasses (at_team_gear.extras)
+        ex["rl_at_team"] = AT_TEAM_POINTS[team_id]
     if team_id in MORTAR_POINTS:
         # what the motion pass (motion/mortar-crew.ts) reads of the props: glTF metres, team frame for `set`, each
         # carried part's own frame otherwise (mortar_team_part.py's points.json), and the round's dimensions
@@ -2590,12 +2617,243 @@ def _team_extras(team_id, figures, Js, co0, src=None):
 # build
 # ---------------------------------------------------------------------------
 
+#: team -> the gear's points for the motion pass (`extras.rl_at_team`; at_team_gear.extras)
+AT_TEAM_POINTS = {}
+
+
+def _blend_path(rel):
+    """A team's saved scene. `art/src/units/*.blend` is TRACKED, so it is read from this tree, never from
+    RL_BLEND_SOURCE_ROOT (that root is for the git-ignored `art/blend/` sources; another checkout's copy of a tracked
+    scene may be another revision's)."""
+    path = os.path.join(REPO, rel)
+    if not os.path.isfile(path):
+        raise SystemExit(f"no saved scene at {path} (tracked: restore it with git)")
+    return path
+
+
+def _build_from_blend(team_id, path):
+    """A team built from a man SAVED in another team's scene (the row's `blend` and `figure`): GH-2955, at_team from the
+    Rifle Squad's f1. Nothing is re-weighted, re-cut or re-tinted: each role mesh of the saved man is cut out by his vertex
+    groups (a vertex weighted to two men, or a face that straddles two, is refused), moved back to the body's own frame,
+    scaled by `_figure_shell` (the same function and the same order as the Meshy path) and bound to a new armature whose
+    bones are `_bone_table`'s on joints read back off the saved man's own bones and scaled by `_scale_joints`. The joints'
+    read-back is checked: rebuilt at scale 1 they must give the saved bones back within 0.01 mm."""
+    cfg = SOURCES[team_id]
+    base = cfg["figure"]
+    bpy.ops.wm.open_mainfile(filepath=_blend_path(cfg["blend"]))
+    _team_constants(team_id)
+    sc = bpy.context.scene
+    if "rl_hands" not in sc.keys():
+        raise SystemExit(f"{team_id}: {cfg['blend']} carries no rl_hands on its scene")
+    hands0 = sc["rl_hands"].to_dict()
+    src_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    src_meshes = {o["rl_role"]: o for o in bpy.data.objects if o.type == "MESH"}
+    if sorted(src_meshes) != ["boot", "face", "uniform", "weapon"]:
+        raise SystemExit(f"{team_id}: the saved scene's role meshes are {sorted(src_meshes)}")
+    image = next(i for i in bpy.data.images if i.name == "base_color")
+    mat = src_meshes["uniform"].data.materials[0]
+    B = src_arm.data.bones
+    slot0 = Vector((B[f"{base}_root"].head_local.x, B[f"{base}_root"].head_local.y, 0.0))
+    o0 = np.array(slot0)
+    h = lambda n: np.array(B[f"{base}_{n}"].head_local[:]) - o0      # noqa: E731
+    t = lambda n: np.array(B[f"{base}_{n}"].tail_local[:]) - o0      # noqa: E731
+
+    # ---- the saved man's joints, in the body's own frame (as `from_blend_proof.py` reads them)
+    w0 = hands0["weapons"][base]
+    q = Quaternion((w0["q"][3], w0["q"][0], w0["q"][1], w0["q"][2]))
+    gl2bl = lambda v: np.array([v[0], -v[2], v[1]])                  # noqa: E731
+    g_axis = gl2bl(q @ Vector((1, 0, 0))); g_centre = gl2bl(w0["origin"]) - o0
+    g_len = -2.0 * float(hands0["part"]["butt_x"])
+    J0 = dict(S=float(t("head")[2]), crotch=float(h("thigh_L")[2]), belt=float(t("pelvis")[2]), knee=float(h("shin_L")[2]),
+              ankle=float(t("shin_L")[2]), chin=float(h("head")[2]), neck=float(h("neck")[2]), rim=float(h("head")[2]),
+              head_xy=h("head")[:2], leg={}, ankle_xy={}, fist={}, shoulder={}, elbow={}, wrist={},
+              gun=dict(butt=g_centre - g_axis * g_len / 2, muzzle=g_centre + g_axis * g_len / 2))
+    for side, r in RIG_SIDE.items():
+        J0["leg"][side] = h(f"thigh_{r}")[:2]
+        J0["ankle_xy"][side] = t(f"shin_{r}")[:2]
+        J0["shoulder"][side] = h(f"upperarm_{r}")
+        J0["elbow"][side] = h(f"forearm_{r}")
+        J0["wrist"][side] = h(f"hand_{r}")
+        J0["fist"][side] = t(f"hand_{r}")          # the hand bone's tail: on the wrist -> fist line, which is all that is read
+    if abs(J0["S"] - cfg["stature"]) > 1e-4:
+        raise SystemExit(f"{team_id}: the saved {base} stands {J0['S']:.4f} m, the row says {cfg['stature']}")
+    ctrl = _bone_table(base, _scale_joints(J0, 1.0, 1.0), slot0.x, slot0.y)
+    worst = max(max(float(np.linalg.norm(np.array(hd) - B[n].head_local)), float(np.linalg.norm(np.array(tl) - B[n].tail_local)))
+                for n, _p, hd, tl in ctrl)
+    log(f"{team_id}: {cfg['blend']} {base} -- joints read back; rebuilt at scale 1 its {len(ctrl)} bones stand within {worst * 1000:.4f} mm of the saved ones; "
+        f"carbine {g_len:.3f} m")
+    if worst > 1e-5:
+        raise SystemExit(f"{team_id}: the joints' read-back is {worst * 1000:.3f} mm off the saved bones")
+    # the saved hand bones' roll: +Z away from the bore, as the Meshy path aligns it; kept as the saved one's own direction
+    hand_z = {side: np.array(B[f"{base}_hand_{RIG_SIDE[side]}"].z_axis[:]) for side in ("R", "L")}
+
+    # ---- the saved man's meshes, cut out and moved to the body's own frame
+    def cut(ob):
+        names = [g_.name for g_ in ob.vertex_groups]
+        own = np.zeros(len(ob.data.vertices), bool); other = own.copy()
+        for v in ob.data.vertices:
+            for g_ in v.groups:
+                if g_.weight > 1e-4:
+                    if names[g_.group].startswith(base + "_"):
+                        own[v.index] = True
+                    else:
+                        other[v.index] = True
+        used = np.zeros(len(own), bool)
+        for p_ in ob.data.polygons:
+            used[list(p_.vertices)] = True
+        if (own & other & used).any():
+            raise SystemExit(f"{ob.name}: {int((own & other & used).sum())} drawn vertices are weighted to {base} and to another man")
+        straddle = sum(1 for p_ in ob.data.polygons if 0 < sum(own[i] for i in p_.vertices) < len(p_.vertices))
+        if straddle:
+            raise SystemExit(f"{ob.name}: {straddle} faces straddle {base} and another man")
+        new = ob.copy(); new.data = ob.data.copy(); new.name = f"{base}_{ob.name}_src"
+        bpy.context.collection.objects.link(new)
+        for m_ in list(new.modifiers):
+            new.modifiers.remove(m_)
+        new.parent = None
+        bm = bmesh.new(); bm.from_mesh(new.data)
+        bm.verts.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not (own[v.index] and used[v.index])], context="VERTS")
+        bm.to_mesh(new.data); bm.free()
+        new.data.transform(Matrix.Translation(-slot0))
+        for g_ in list(new.vertex_groups):
+            if not g_.name.startswith(base + "_"):
+                new.vertex_groups.remove(g_)
+        return new
+    srcs = {role: cut(ob) for role, ob in src_meshes.items()}
+    n_tri = {role: len(o.data.polygons) for role, o in srcs.items()}
+    log(f"{team_id}: {base} cut out -- " + ", ".join(f"{r} {n} tris / {len(srcs[r].data.vertices)} verts" for r, n in sorted(n_tri.items()))
+        + f"; {sum(n_tri.values())} triangles a man")
+    for ob in list(src_meshes.values()) + [src_arm]:
+        bpy.data.objects.remove(ob, do_unlink=True)
+    for a_ in list(bpy.data.actions):
+        bpy.data.actions.remove(a_)
+    for k_ in ("rl_hands", "rl_skinned"):
+        del sc[k_]
+
+    # ---- the team's men
+    figures = rig.TEAM_FIGURES[team_id]
+    bones, Js, shells = [], {}, {}
+    head = (tuple(J0["head_xy"]), J0["neck"] - 0.03, J0["chin"]) if cfg.get("head_keeps_width") else None
+    for spec in figures:
+        p = spec["prefix"]; sz, sxy = cfg["bodies"][p]
+        Js[p] = _scale_joints(J0, sz, sxy)
+        bones += _bone_table(p, Js[p], spec["x"], spec["y"])
+        shells[p] = {}
+        for role, src in srcs.items():
+            ob, _co = _figure_shell(src, f"{p}_{role}", sz, sxy, spec["x"], spec["y"], head)
+            ob.name = f"{p}_{role}"; ob["rl_role"] = role
+            for g_ in ob.vertex_groups:
+                g_.name = p + g_.name[len(base):]
+            shells[p][role] = ob
+        zs = [v.co.z for o in shells[p].values() for v in o.data.vertices]
+        log(f"{p}: x{sz:.4f} tall, x{sxy} across -> stands {max(zs):.4f} m (feet at {min(zs) * 1000:+.1f} mm); "
+            f"{sum(len(o.data.polygons) for o in shells[p].values())} triangles, carbine {Js[p]['gun']['length']:.3f} m")
+        if not (GUN_LEN_BAND[0] <= Js[p]["gun"]["length"] <= GUN_LEN_BAND[1]):
+            raise SystemExit(f"{p}: the carbine is {Js[p]['gun']['length']:.3f} m, outside {GUN_LEN_BAND}")
+    for src in srcs.values():
+        bpy.data.objects.remove(src, do_unlink=True)
+    import at_team_gear as atg
+    extra_parts, extra_bones, extra_forced, AT_TEAM_POINTS[team_id] = atg.extras(figures, Js, shells, mat, cfg["gear"]["atlas_px"])
+    bones += extra_bones
+    arm_obj = rig.build_armature(bones)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    for spec in figures:
+        p = spec["prefix"]
+        for side in ("R", "L"):
+            eb = arm_obj.data.edit_bones[f"{p}_hand_{RIG_SIDE[side]}"]
+            # the saved bone's +Z, less what lies along THIS man's hand bone (a scaling turns the bone a little)
+            y_ = np.array(eb.y_axis[:]); z_ = hand_z[side] - y_ * (hand_z[side] @ y_)
+            eb.align_roll(Vector(z_.tolist()).normalized())
+    bpy.ops.object.mode_set(mode="OBJECT")
+    gear_bones = {eb[0] for eb in extra_bones}
+    for b in arm_obj.data.bones:
+        if b.name in gear_bones:
+            continue
+        if b.name.rsplit("_", 1)[-1] in ("root",) or b.name.endswith(("_death_root", "_hip_L", "_hip_R")):
+            b.use_deform = False
+    parts = []
+    for spec in figures:
+        for role, ob in shells[spec["prefix"]].items():
+            mod = ob.modifiers.new(name="Armature", type="ARMATURE")
+            mod.object = arm_obj; mod.use_vertex_groups = True
+            ob.parent = arm_obj; ob.matrix_parent_inverse = arm_obj.matrix_world.inverted()
+            names = {g_.name for g_ in ob.vertex_groups}
+            missing = names - {b.name for b in arm_obj.data.bones}
+            if missing:
+                raise SystemExit(f"{ob.name}: vertex groups with no bone: {sorted(missing)}")
+            parts.append(ob)
+    rig.rig_parts(extra_parts, arm_obj, extra_forced, {s_["prefix"] for s_ in figures})
+    parts += extra_parts
+    # the texel blocks' tones, read off the body bake BEFORE the atlas is composed: the helmet's darker olive (the 0.2
+    # luminance quantile of the head's own texels above the brow, GH-1706's rule) and the carbine's dark (its median)
+    W0, H0 = image.size
+    px = np.empty(W0 * H0 * 4, np.float32); image.pixels.foreach_get(px); px = px.reshape(H0, W0, 4)
+
+    def texels(ob, keep):
+        me = ob.data; uvl = me.uv_layers.active.data
+        out = []
+        for l in me.loops:
+            if keep(me.vertices[l.vertex_index].co):
+                u, v = uvl[l.index].uv
+                out.append(px[min(H0 - 1, int(v * H0)), min(W0 - 1, int(u * W0)), :3])
+        return np.array(out, np.float64)
+    spot = figures[-1]["prefix"] if "at_spot" not in shells else "at_spot"
+    crown = texels(shells[spot]["uniform"], lambda co: co.z > Js[spot]["S"] - 0.10)
+    lum = crown @ np.array([0.2126, 0.7152, 0.0722])
+    dark_olive = np.median(crown[np.argsort(lum)[int(0.15 * len(lum)): int(0.25 * len(lum)) + 1]], 0)
+    gun = texels(shells[spot]["weapon"], lambda co: True)
+    tones = {"binos": [float(x) for x in dark_olive], "strap": [float(x) for x in np.median(gun, 0)]}
+    log(f"{team_id}: texel blocks -- binoculars sRGB {np.round(np.array(tones['binos']) * 255).astype(int).tolist()} (the helmet crown's darker olive, {len(crown)} texels), "
+        f"strap {np.round(np.array(tones['strap']) * 255).astype(int).tolist()} (the carbine's median)")
+    gun_tris = len(shells[figures[0]["prefix"]]["weapon"].data.polygons)
+    merged = rig.join_by_role(parts)
+    for role, ob in merged.items():
+        mod = next((m for m in ob.modifiers if m.type == "ARMATURE"), None)
+        if mod is None or mod.object is not arm_obj:
+            raise SystemExit(f"{role}: lost its armature modifier in the join")
+    rig.build_clips(arm_obj, team_id)
+    atg.compose_atlas(image, merged, cfg["gear"]["atlas_px"], tones)
+    gx, gy = hands0["glove"]
+    A_ = cfg["gear"]["atlas_px"]
+    GLOVE_TEXEL[team_id] = (int(round(gx * A_ / W0)), int(round(gy * A_ * atg.BODY_V / W0)))
+    log(f"{team_id}: glove texel ({gx}, {gy}) on the saved {W0} bake -> {GLOVE_TEXEL[team_id]} on the atlas")
+    rig.export_glb(arm_obj, path, materials=True, jpeg_quality=JPEG_QUALITY)
+    _stamp_extras(path, team_id, {s["prefix"]: dict(Js[s["prefix"]], gun=dict(Js[s["prefix"]]["gun"],
+                  centre=Js[s["prefix"]]["gun"]["centre"] + np.array([s["x"], s["y"], 0.0])), slot=(s["x"], s["y"], 0.0)) for s in figures},
+                  gun_tris, dict(hands0["triangles"]["living"]))
+    blend_out = os.environ.get("SKINNED_BLEND_OUT")
+    if blend_out:
+        js, _bin = _read_glb(path)
+        for k_, v_ in js["scenes"][0]["extras"].items():
+            sc[k_] = v_
+        for im in list(bpy.data.images):
+            if not im.size[0]:
+                continue
+            w_, h_ = im.size
+            px_ = np.empty(w_ * h_ * 4, np.float32); im.pixels.foreach_get(px_)
+            new = bpy.data.images.new(im.name + "_atlas", w_, h_, alpha=True)
+            new.pixels.foreach_set(px_)
+            new.pack()
+            im.user_remap(new)
+            name_ = im.name
+            bpy.data.images.remove(im)
+            new.name = name_
+        os.makedirs(os.path.dirname(blend_out), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=blend_out, copy=True)
+        log(f"{team_id}: scene saved to {blend_out}")
+    log(f"{team_id}: wrote {os.path.relpath(path, REPO)}")
+
+
 def build_team(team_id, out_path=None):
     cfg = SOURCES[team_id]
     owned = os.path.join(OUT_DIR, f"{team_id}.glb")
     path = out_path or owned
     if require_owner(rig.TEAM_MESH_OWNER, team_id, "TEAM_MESH_OWNER") != os.path.relpath(os.path.abspath(__file__), REPO):
         raise SystemExit(f"{team_id}: TEAM_MESH_OWNER names another script; this importer does not own its file")
+    if "blend" in cfg:
+        return _build_from_blend(team_id, path)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _team_constants(team_id)
     src, image, co0 = _load(team_id)

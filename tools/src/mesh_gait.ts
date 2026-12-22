@@ -1775,7 +1775,7 @@ export interface TriChunks {
  *  be summed by their far-field term instead of one by one. The split order is
  *  a strict total order (ties broken by index), so the permutation does not
  *  depend on the sort algorithm. */
-function buildTriChunks(flat: Float64Array): TriChunks {
+export function buildTriChunks(flat: Float64Array): TriChunks {
   const n = flat.length / 9;
   const cap = Math.max(1, 2 * n);
   const out: TriChunks = {
@@ -1915,7 +1915,7 @@ const WI_FAR = new Float64Array(2);
  *  kernel, same bound, same two limits, the same rule for taking a verdict:
  *  what changed is which nodes are opened, and that a sample near 0.5 is
  *  placed by a tighter bound before the whole sum is paid for. */
-function windingInside(px: number, py: number, pz: number, soup: TriChunks): boolean {
+export function windingInside(px: number, py: number, pz: number, soup: TriChunks): boolean {
   const nNodes = soup.count;
   if (nNodes === 0) return false;
   if (WI_STACK.length < nNodes) {

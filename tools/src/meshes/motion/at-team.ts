@@ -1,0 +1,939 @@
+/**
+ * The Spike Anti-Tank Team's own clips (GH-2955; the lead's rulings of 22 Dec 2026, the plan's sections 5 to 7). Two men
+ * on the Rifle Squad's skinned body: the gunner `at_fire` with the launcher, the observer and team leader `at_spot` with
+ * the glasses. Built LAST in the motion pass, over what the generic steps made for two riflemen (the replanted walk, the
+ * kneel set, the huddle), and replacing every living clip; `fall`, `down` and `wreck` keep their bodies and gain the
+ * props' keys.
+ *
+ *   idle       the gunner stands with the launcher on his right shoulder (the bind pose: the canister on the shoulder,
+ *              the CLU ahead of his chest, the tripod's legs folded forward along the canister), its bore turned back to
+ *              `CARRY_PITCH_DEG` in the world at every key; his two fists on the CLU's two side grips, the firing fist
+ *              on the right one (the saved man's fists are 0.19 m long ALONG what they hold, the forearm in line: on the
+ *              carry handle his forearm lay through the canister's flank, 85 samples of it, whichever way the fist
+ *              rolled; a folded tripod leg was 64-117 mm out of his reach); his carbine hanging on its sling in front, where the sculpt
+ *              holds it. The observer stands with his carbine across his chest as the sculpt holds it, both fists on it;
+ *              the glasses hang on his chest.
+ *   move       the walk the generic pass made, with that carry; the gunner leans `LOAD_LEAN_DEG` further under the load.
+ *   moveFire   `move`, key for key (a tripod weapon is not fired on the walk; every armed walker ships the clip).
+ *   kneel      the gunner kneels behind the launcher, which stands on its tripod: the bore level along the team's
+ *              heading, the gear's `eye` point ON his eye (the eyecup's rim 12 mm ahead of it), the three legs spread
+ *              `DEPLOY_SPREAD_DEG` and each drawn out of its upper tube until its foot is on the ground; he is still from
+ *              the hips down (his eye stays on the sight); both fists on the CLU's side grips; his torso leaning
+ *              `SIGHT_LEAN_DEG` to the sight, his head level. The observer kneels with the glasses at his eyes, a fist on
+ *              each barrel, the strap drawn up into his collar; his carbine hangs in front. Both carbines swing about
+ *              their sling points just clear of the kneeling legs.
+ *   fire       `kneel`, with the shot: the gunner's torso rocks back `RECOIL_DEG` and returns (a soft launch), his fists
+ *              on the grips at every key.
+ *   kneelIn    0.2 s (the sim's window; the generic clip's own keys): the bodies go down as the generic clip takes
+ *   kneelOut   them, while everything this step owns -- each man's spine, neck, head, arms and carbine, the launcher, its
+ *              legs, the glasses, the strap -- turns from its `idle` pose to its `kneel` pose, bone by bone: the launcher
+ *              comes off the shoulder onto the ground as the legs unfold. The hands are on stations at both ends and
+ *              free between. The last key of `kneelIn` IS `kneel`'s first; `kneelOut` runs back.
+ *   pinned     the huddle with the launcher still shouldered (it rides his spine), his fists where the carry has them,
+ *              his fold `PINNED_FOLD_DEG` (a man under a 13 kg launcher with a CLU at his chest does not fold 40 degrees
+ *              onto his knee); the observer folded over his carbine, held in both fists and swung clear of his legs.
+ *
+ * Every hold is a station table, as the mortar crew's (`mortar-crew.ts`): a hand's world transform is
+ * `object frame . F^-1 . handRest`, F the frame of the carbine's own channel through that fist at rest, so the fist
+ * sculpted closed on the carbine closes the same way on a grip, a handle, a leg or a barrel; `hold.placeHand` puts the
+ * hand bone exactly there (`locked`) and the arm reaches for it. Each man's stations are his own (GH-1573:
+ * `rl_hands.figure_stations`, written by the importer for both). The wrist's stretch is refused over
+ * `MAX_WRIST_STRETCH_M`.
+ *
+ * Props, and what each clip does with them (every clip keys every prop bone):
+ *   at_fire_spike      the canister, the CLU and the tripod's head: on the shoulder, or on the ground
+ *   at_fire_leg_{abc}  the tripod's legs: folded (their rest), or spread
+ *   at_fire_ext_{abc}  each leg's lower tube: drawn up (its rest), or slid out to the ground
+ *   at_fire_grip_{r,l} each side grip with its struts: drawn, or scaled out while a fist is closed there (the fists are
+ *                      closed solids: `at_team_gear.py`, "held members")
+ *   at_spot_binos      the glasses: on his chest (their rest), or at his eyes
+ *   at_spot_strap      their strap: at rest, or drawn up into the collar (scale 0) while they are raised
+ */
+import type { Animation, Document, Node } from '@gltf-transform/core';
+import { writeTrack } from './edit';
+import { describeHands, type HandStation } from './hands';
+import { placeHand, rotateWorld, setHoldDt } from './hold';
+import { kneelerOf, lowestY, shiftRoot, type Kneeler, type Pt, KNEEL_GROUND_CLEAR } from './kneel';
+import { add, apply, compose, cross, deg, dot, invert, len, lerp3, norm, qaxis, qbasis, qconj, qmul, qnorm, qrot, scale, smoothstep, sub, type Q, type V3, type Xf } from './math';
+import { channelFrames, frame, lerpXf, qfromToSafe, rollAbout } from './mortar-crew';
+import { carry, clipRange, restSkinnedVertices, Rig, tracksOf, type Pose } from './rig';
+import { buildTriChunks, windingInside } from '../../mesh_gait';
+
+export const AT_TEAM_VERSION = 1;
+const G = 'at_fire';
+const S = 'at_spot';
+const CREW = [G, S] as const;
+type Who = (typeof CREW)[number];
+
+/** The clip sample rate of the held clips (the hold's own `HELD_KEY_STEP_S`). */
+export const AT_FPS = 30;
+/** The carried launcher's bore in the world, degrees nose-up, at every key of the carry (`SPIKE_CARRY_DEG`, lead-accepted
+ *  6 Oct: the carry angle stays). The launcher rides his spine; each key turns it back to this about `CARRY_PIVOT_X`. */
+export const CARRY_PITCH_DEG = 1.41;
+/** Where the carried canister rests on the shoulder, metres along the bore from its rear end: the turn's pivot. */
+export const CARRY_PIVOT_X = 0.19;
+/** The gunner's further forward lean on the walk under the 26.8 kg system (the plan's section 4: +4 degrees). */
+export const LOAD_LEAN_DEG = 4;
+/** The gunner's lean to the sight, kneeling, degrees forward (a man at an eyepiece, not sighting a carbine). */
+export const SIGHT_LEAN_DEG = 14;
+/** The tripod's legs, deployed, stand this far off the vertical, degrees; each is then drawn out of its upper tube until
+ *  its foot is on the ground (the gear's `leg_ext_max` at most: a head too high for that is refused). */
+export const DEPLOY_SPREAD_DEG = 26;
+/** A deployed foot's lowest vertex stands this far over the ground, metres (as every planted boot: `ground.ts`). */
+export const FOOT_CLEAR_M = 0.001;
+/** Keys to each AT_FPS frame while the launcher rocks. */
+const FIRE_ROCK_SUBKEYS = 4;
+/** The shot: the gunner's torso rocks back this far (degrees) by `RECOIL_PEAK_S` and is back by `RECOIL_END_S`. */
+export const RECOIL_DEG = 2;
+export const RECOIL_PEAK_S = 0.06;
+export const RECOIL_END_S = 0.4;
+/** The gunner's fold in the huddle, degrees (module docstring). */
+export const PINNED_FOLD_DEG = 15;
+/** The glasses' eyepiece ends this far ahead of the observer's eye, metres. */
+export /** The furthest the hanging glasses stand off his chest, and the longest eye relief, metres. */
+const BINO_HANG_MAX_M = 0.06;
+const BINO_EYE_GAP_MAX_M = 0.06;
+const BINO_EYE_GAP_M = 0.015;
+/** A barrel is thicker than the carbine's channel through each fist, metres in radius (34 mm against the handguard's about
+ *  25 and the pistol grip's about 20): the fist sits that much further off the barrel's axis, its palm on the surface. */
+export const BARREL_THICKER_M = { support: 0.009, fire: 0.014 } as const;
+/** The skinned wrist may stretch this far (metres) between the arm's reach and the hand on its station. */
+export const MAX_WRIST_STRETCH_M = 0.03;
+/** How far (metres) a shoulder may slide toward a station out of reach (`crew-fire.ts`'s SHOULDER_REACH_M). */
+export const SHOULDER_REACH_M = 0.06;
+/** A running hold turns its roll by at most this between two keys, degrees (`mortar-crew.ts`). */
+export const MAX_ROLL_STEP_DEG = 60;
+/** The slung carbine's swing clear of the kneeling legs (`mortar-crew.ts`'s B1, the same numbers). */
+export const SWING_STEP_DEG = 5;
+export /** The furthest a carbine stands off his chest on its sling to hang clear of it, metres. */
+const SWING_STANDOFF_MAX_M = 0.06;
+const SWING_MAX_DEG = 60;
+export const SWING_CLEAR_M = 0.012;
+export const SWING_TRUNK_SLACK_M = 0.005;
+export const CARBINE_HANG_M = 0.16;
+
+interface AtExtras {
+  readonly rest: { readonly spike: { t: V3; r: Q }; readonly binos: { t: V3; r: Q } };
+  readonly bones: {
+    readonly spike: string; readonly legs: Record<string, string>; readonly exts: Record<string, string>;
+    readonly held: Record<'R' | 'L', string>; readonly binos: string; readonly strap: string;
+  };
+  readonly spike: {
+    readonly length: number;
+    readonly eye: V3;
+    readonly grips: Record<'R' | 'L', { bottom: V3; top: V3; radius: number }>;
+    readonly handle: { a: V3; b: V3; half: number };
+    readonly hub: V3;
+    readonly leg_length: number;
+    readonly leg_ext_max: number;
+    readonly legs: Record<string, { hinge: V3; folded: V3; azimuth_deg: number }>;
+  };
+  readonly binos: { readonly length: number; readonly radius: number; readonly spacing: number };
+  readonly eyes: Record<string, V3>;
+}
+
+const UP: V3 = [0, 1, 0];
+const restXf = (x: { t: V3; r: Q }): Xf => ({ t: x.t, r: x.r, s: 1 });
+
+/** A held object's station for one hand (`mortar-crew.ts`). */
+interface Station {
+  readonly point: V3;
+  readonly axis: V3;
+  readonly ref: V3;
+  readonly thicker?: number;
+  /** On the launcher: the roll is also chosen to keep the launcher out of the hand and the forearm. */
+  readonly launcher?: boolean;
+}
+interface Hand {
+  readonly st: HandStation;
+  readonly fc: Xf;
+  readonly upper: Node;
+  readonly fore: Node;
+  theta: number;
+  sign: 1 | -1;
+  searched: boolean;
+}
+interface Man {
+  readonly p: Who;
+  readonly kneeler: Kneeler;
+  readonly root: Node;
+  readonly spine: Node;
+  readonly neck: Node;
+  readonly head: Node;
+  readonly weapon: Node;
+  readonly fire: Hand;
+  readonly support: Hand;
+  readonly body: Pt[];
+  readonly eye: V3;
+  readonly owned: Node[];
+}
+const fcOf = (h: Hand, s: Station): Xf => (s.thicker ? compose(h.fc, { t: [0, -s.thicker, 0], r: [0, 0, 0, 1], s: 1 }) : h.fc);
+
+export function applyAtTeam(doc: Document, id: string): string[] {
+  const root = doc.getRoot();
+  const scene = root.listScenes()[0];
+  const ax = ((scene.getExtras() ?? {}) as { rl_at_team?: AtExtras }).rl_at_team;
+  if (!ax) throw new Error(`${id}: no rl_at_team on the scene (import_meshy_skinned_team.py writes it)`);
+  const draft = !!process.env.RL_AT_DRAFT;
+  const rig = new Rig(doc);
+  const verts = restSkinnedVertices(rig);
+  const lines: string[] = [];
+  const anim = (name: string): Animation => {
+    const a = root.listAnimations().find((x) => x.getName() === name);
+    if (!a) throw new Error(`${id}: no ${name} clip to build from`);
+    return a;
+  };
+  // ---- the men -----------------------------------------------------------------------------------------------------
+  const men = new Map<Who, Man>();
+  for (const p of CREW) {
+    const weapon = rig.node(`${p}_weapon`);
+    const shoot = rig.restWorld.get(rig.node(`${p}_upperarm_L`))!.t[2] > rig.restWorld.get(rig.node(`${p}_upperarm_R`))!.t[2] ? 'L' : 'R';
+    const hands = describeHands(rig, p, shoot);
+    if (!hands) throw new Error(`${id}: ${p} has no modelled hands (rl_hands)`);
+    const rh = (scene.getExtras() as { rl_hands?: { weapons: Record<string, { q: Q }> } }).rl_hands!;
+    const q = rh.weapons[p].q;
+    const wframe = { butt: rig.restWorld.get(weapon)!.t, axis: qrot(q, [1, 0, 0]), up: qrot(q, [0, 1, 0]) };
+    const cf = channelFrames(verts, weapon, hands, wframe);
+    const mk = (st: HandStation, fc: Xf): Hand => ({ st, fc, upper: st.upper, fore: st.fore, theta: 0, sign: 1, searched: false });
+    const kneeler = kneelerOf(rig, p, verts);
+    const body = verts.filter((v) => v.joint.getName().startsWith(`${p}_`) && !/_(weapon|spike|leg_[abc]|binos|strap)$/.test(v.joint.getName()))
+      .map((v) => ({ joint: v.joint, p: v.p, ...(v.influences ? { influences: v.influences } : {}) }));
+    const N = (s: string): Node => rig.node(`${p}_${s}`);
+    const fire = mk(hands.fire, cf.fire), support = mk(hands.support, cf.support);
+    men.set(p, {
+      p, kneeler, body, weapon, fire, support, eye: ax.eyes[p],
+      root: N('root'), spine: N('spine'), neck: N('neck'), head: N('head'),
+      owned: [N('spine'), N('neck'), N('head'), weapon, fire.upper, fire.fore, fire.st.hand, support.upper, support.fore, support.st.hand],
+    });
+    lines.push(`at_team ${p}: shoots from rig side ${shoot}; firing fist's channel off ${cf.gripPts} grip vertices at (${cf.fire.t.map((x) => x.toFixed(4)).join(', ')}), support fist's on the bore at (${cf.support.t.map((x) => x.toFixed(4)).join(', ')})`);
+  }
+  const mG = men.get(G)!, mS = men.get(S)!;
+  for (const m of men.values()) for (const [name, h] of [['firing', m.fire], ['support', m.support]] as const) {
+    const ax1 = qrot(h.fc.r, [1, 0, 0]);
+    const vs = verts.filter((v) => v.joint === h.st.hand && v.role !== 'weapon').map((v) => sub(v.p, h.fc.t));
+    const al = vs.map((q) => dot(q, ax1));
+    const rad = vs.map((q) => len(sub(q, scale(ax1, dot(q, ax1)))));
+    lines.push(`at_team ${m.p} ${name} fist: ${vs.length} vertices, ${(Math.min(...al) * 1000).toFixed(0)}..${(Math.max(...al) * 1000).toFixed(0)} mm along its channel, to ${(Math.max(...rad) * 1000).toFixed(0)} mm from it`);
+  }
+  // ---- the props ---------------------------------------------------------------------------------------------------
+  const Lrest = restXf(ax.rest.spike);
+  const Brest = restXf(ax.rest.binos);
+  const spikeB = rig.node(ax.bones.spike);
+  const legKeys = Object.keys(ax.spike.legs).sort();
+  const legB = new Map(legKeys.map((k) => [k, rig.node(ax.bones.legs[k])]));
+  const binosB = rig.node(ax.bones.binos);
+  const strapB = rig.node(ax.bones.strap);
+  const extB = new Map(legKeys.map((k) => [k, rig.node(ax.bones.exts[k])]));
+  const heldB = { R: rig.node(ax.bones.held.R), L: rig.node(ax.bones.held.L) };
+  const props = [spikeB, ...legB.values(), ...extB.values(), heldB.R, heldB.L, binosB, strapB];
+  /** The model frame (the launcher's L, the glasses' own) where `bone` now carries it. */
+  const modelOf = (pose: Pose, bone: Node, rest: Xf): Xf => compose(compose(rig.worldOf(bone, pose), invert(rig.restWorld.get(bone)!)), rest);
+  const placeModel = (pose: Pose, bone: Node, rest: Xf, m: Xf): void => {
+    const w = compose(compose(m, invert(rest)), rig.restWorld.get(bone)!);
+    pose.set(bone, { ...rig.localFor(bone, w, pose), s: 1 });
+  };
+  const atRest = (pose: Pose, b: Node, s = 1): void => { pose.set(b, { ...rig.rest.get(b)!, s }); };
+  const footPts = new Map(legKeys.map((k) => [k, verts.filter((v) => v.joint === extB.get(k)).map((v) => v.p)]));
+  /** One leg turned about its hinge so that it points along `dirL` (the launcher's frame), its lower tube out by `ext`. */
+  const setLeg = (pose: Pose, k: string, dirL: V3, ext: number): void => {
+    const lg = ax.spike.legs[k];
+    const q = qfromToSafe(lg.folded, dirL);
+    const X: Xf = { t: sub(lg.hinge, qrot(q, lg.hinge)), r: q, s: 1 };
+    const M = modelOf(pose, spikeB, Lrest);
+    const b = legB.get(k)!;
+    pose.set(b, { ...rig.localFor(b, compose(compose(compose(M, X), invert(Lrest)), rig.restWorld.get(b)!), pose), s: 1 });
+    const e = extB.get(k)!;
+    const Xe: Xf = { t: add(X.t, qrot(q, scale(norm(lg.folded), ext))), r: q, s: 1 };
+    pose.set(e, { ...rig.localFor(e, compose(compose(compose(M, Xe), invert(Lrest)), rig.restWorld.get(e)!), pose), s: 1 });
+  };
+  /** The three legs spread DEPLOY_SPREAD_DEG under the launcher where it stands, each drawn out to the ground; returns
+   *  each leg's extension, metres. */
+  const deployLegs = (pose: Pose): number[] => {
+    const M = modelOf(pose, spikeB, Lrest);
+    const bx = qrot(M.r, [1, 0, 0]);
+    const fwd = norm([bx[0], 0, bx[2]]);
+    const right = cross(fwd, UP);
+    const s = deg(DEPLOY_SPREAD_DEG);
+    return legKeys.map((k) => {
+      const az = deg(ax.spike.legs[k].azimuth_deg);
+      const dW = add(add(scale(fwd, Math.sin(s) * Math.cos(az)), scale(UP, -Math.cos(s))), scale(right, -Math.sin(s) * Math.sin(az)));
+      const dL = qrot(qconj(M.r), dW);
+      const e = extB.get(k)!;
+      const lowest = (ext: number): number => {
+        setLeg(pose, k, dL, ext);
+        const w = rig.worlds(pose);
+        return footPts.get(k)!.reduce((m, q) => Math.min(m, carry(rig, w, e, q)[1]), Infinity);
+      };
+      // the foot comes down by cos(spread) of what the tube slides out
+      const ext = (lowest(0) - FOOT_CLEAR_M) / Math.cos(s);
+      if ((ext < 0 || ext > ax.spike.leg_ext_max) && !draft) {
+        throw new Error(`${id}: the tripod's leg ${k} needs ${(ext * 1000).toFixed(0)} mm of its lower tube out to stand on the ground at ${DEPLOY_SPREAD_DEG} deg; it has 0-${ax.spike.leg_ext_max * 1000} mm`);
+      }
+      const got = lowest(Math.max(0, ext));
+      if (Math.abs(got - FOOT_CLEAR_M) > 1e-4 && !draft) throw new Error(`${id}: the tripod's foot ${k} stands ${(got * 1000).toFixed(2)} mm up, not ${FOOT_CLEAR_M * 1000}`);
+      return ext;
+    });
+  };
+  /** Which held members a fist is closed on now: those are scaled out (the fist stands in their place), the others drawn. */
+  const fistsOn = (pose: Pose, on: readonly ('R' | 'L')[]): void => {
+    for (const k of ['R', 'L'] as const) atRest(pose, heldB[k], on.includes(k) ? 0 : 1);
+  };
+  const foldLegs = (pose: Pose): void => { for (const b of [...legB.values(), ...extB.values()]) atRest(pose, b); };
+
+  // ---- per frame helpers (as `mortar-crew.ts`'s) ----------------------------------------------------------------------
+  const own = (pose: Pose, m: Man): Xf => {
+    const w = rig.worldOf(m.root, pose);
+    const f = qrot(qmul(w.r, qconj(rig.restWorld.get(m.root)!.r)), [1, 0, 0]);
+    return { t: w.t, r: qbasis(norm([f[0], 0, f[2]]), UP), s: 1 };
+  };
+  const lateral = (pose: Pose, m: Man): V3 => norm(cross(qrot(own(pose, m).r, [1, 0, 0]), UP));
+  /** World-space pitch (forward) of a node about its own origin. */
+  const pitch = (pose: Pose, m: Man, node: Node, pitchDeg: number): void => {
+    if (pitchDeg) rotateWorld(rig, pose, node, qaxis(scale(lateral(pose, m), -1), deg(pitchDeg)));
+  };
+  const wristStretch = (pose: Pose, h: Hand): number => {
+    const w = rig.worlds(pose);
+    return len(sub(carry(rig, w, h.fore, rig.restWorld.get(h.st.hand)!.t), w(h.st.hand).t));
+  };
+  const protract = (pose: Pose, h: Hand, toward: V3, k: number): void => {
+    const at = rig.worldOf(h.upper, pose).t;
+    const d = sub(toward, at);
+    const want = scale(norm(d), Math.min(SHOULDER_REACH_M * k, len(d)));
+    const pw = rig.worldOf(rig.parent.get(h.upper)!, pose);
+    const local = qrot(qconj(pw.r), scale(want, 1 / pw.s));
+    pose.set(h.upper, { ...pose.get(h.upper)!, t: add(rig.rest.get(h.upper)!.t, local) });
+  };
+  // each man's torso as the gate reads it (`mesh_gait.measureMountedPartInBody`: the triangles his spine, pelvis, neck and
+  // head dominantly own, any role but the weapon's), and his carbine's samples (its vertices, and its edges at 2 cm)
+  const torsoTris = new Map<Who, [Pt, Pt, Pt][]>();
+  const gunSamples = new Map<Who, V3[]>();
+  const tris: [number, number, number][] = [];
+  /** The vertices `own` holds, and the edges between two of them at 2 cm: a part's samples, as the gate takes them. */
+  let samplesOf: (own: (i: number) => boolean) => V3[];
+  const ptOf = (i: number): Pt => ({ joint: verts[i].joint, p: verts[i].p, ...(verts[i].influences ? { influences: verts[i].influences } : {}) });
+  {
+    let off = 0;
+    for (const node of rig.skinNode) {
+      const mesh = node.getMesh();
+      if (!mesh) continue;
+      for (const prim of mesh.listPrimitives()) {
+        const n = prim.getAttribute('POSITION')!.getCount();
+        const ix = prim.getIndices()?.getArray();
+        if (ix) for (let i = 0; i + 2 < ix.length; i += 3) tris.push([off + ix[i], off + ix[i + 1], off + ix[i + 2]]);
+        off += n;
+      }
+    }
+    if (off !== verts.length) throw new Error(`${id}: ${off} vertices in the primitives, ${verts.length} read`);
+    samplesOf = (own) => {
+      const pts: V3[] = verts.filter((_, i) => own(i)).map((v) => v.p);
+      const seen = new Set<string>();
+      for (const t of tris) {
+        if (!own(t[0]) || !own(t[1]) || !own(t[2])) continue;
+        for (const [a, b] of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) {
+          const A = verts[a].p, B = verts[b].p;
+          const key = [A, B].map((q) => q.map((x) => x.toFixed(5)).join(',')).sort().join('|');
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const n = Math.max(2, Math.floor(len(sub(B, A)) / 0.02));
+          for (let k = 1; k < n; k++) pts.push(lerp3(A, B, k / n));
+        }
+      }
+      return pts;
+    };
+    for (const m of men.values()) {
+      const isTorso = new Set([m.spine, m.neck, m.head, rig.node(`${m.p}_pelvis`)]);
+      torsoTris.set(m.p, tris.filter((t) => t.every((i) => isTorso.has(verts[i].joint) && verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
+      gunSamples.set(m.p, samplesOf((i) => verts[i].joint === m.weapon && verts[i].role === 'weapon'));
+    }
+  }
+  /** Triangles under a pose, as a soup the winding number is read against; and their bounds. */
+  const soupOf = (pose: Pose, list: readonly [Pt, Pt, Pt][]): { soup: ReturnType<typeof buildTriChunks>; lo: V3; hi: V3 } => {
+    const cache = new Map<Node, Xf>();
+    const world = (n: Node): Xf => rig.worldOf(n, pose, cache);
+    const at = (b: Pt): V3 => {
+      if (!b.influences) return carry(rig, world, b.joint, b.p);
+      let o: V3 = [0, 0, 0];
+      for (const f of b.influences) o = add(o, scale(carry(rig, world, f.joint, f.p), f.w));
+      return o;
+    };
+    const flat: number[] = [];
+    const lo: V3 = [Infinity, Infinity, Infinity], hi: V3 = [-Infinity, -Infinity, -Infinity];
+    for (const t of list) for (const b of t) {
+      const q = at(b);
+      flat.push(...q);
+      for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); }
+    }
+    return { soup: buildTriChunks(Float64Array.from(flat)), lo, hi };
+  };
+  const torsoSoup = (pose: Pose, m: Man): ReturnType<typeof buildTriChunks> => soupOf(pose, torsoTris.get(m.p)!).soup;
+  /** How many of his carbine's samples lie inside his own torso with the carbine's bone at world `W`. */
+  const carbineInside = (soup: ReturnType<typeof buildTriChunks>, m: Man, W: Xf): number => {
+    const to = compose(W, invert(rig.restWorld.get(m.weapon)!));
+    let n = 0;
+    for (const q of gunSamples.get(m.p)!) {
+      const r = apply(to, q);
+      if (windingInside(r[0], r[1], r[2], soup)) n++;
+    }
+    return n;
+  };
+  // the launcher's samples by bone, and each arm's triangles (hand and forearm, the solid the gate reads)
+  const launcherB = [spikeB, ...legB.values(), ...extB.values(), heldB.R, heldB.L];
+  const launcherSamples = new Map(launcherB.map((b) => [b, samplesOf((i) => verts[i].joint === b && verts[i].role === 'weapon')]));
+  const armTris = new Map<Hand, [Pt, Pt, Pt][]>();
+  for (const m of men.values()) for (const h of [m.fire, m.support]) {
+    armTris.set(h, tris.filter((t) => t.every((i) => (verts[i].joint === h.fore || verts[i].joint === h.st.hand) && verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
+  }
+  const binoSamples = samplesOf((i) => verts[i].joint === binosB);
+  /** How many samples of the glasses, their bone at world `W`, lie inside the observer's head, neck or torso. */
+  const binosInside = (soup: ReturnType<typeof buildTriChunks>, W: Xf): number => {
+    const to = compose(W, invert(rig.restWorld.get(binosB)!));
+    let n = 0;
+    for (const q of binoSamples) {
+      const r = apply(to, q);
+      if (windingInside(r[0], r[1], r[2], soup)) n++;
+    }
+    return n;
+  };
+  /** How many samples of the launcher, as it is drawn under `pose`, lie inside this hand and forearm. */
+  const launcherInArm = (pose: Pose, h: Hand): number => {
+    const { soup, lo, hi } = soupOf(pose, armTris.get(h)!);
+    let n = 0;
+    for (const b of launcherB) {
+      const W = rig.worldOf(b, pose);
+      if (W.s < 1e-3) continue;
+      const to = compose(W, invert(rig.restWorld.get(b)!));
+      for (const q of launcherSamples.get(b)!) {
+        const r = apply(to, q);
+        if (r[0] < lo[0] || r[0] > hi[0] || r[1] < lo[1] || r[1] > hi[1] || r[2] < lo[2] || r[2] > hi[2]) continue;
+        if (windingInside(r[0], r[1], r[2], soup)) n++;
+      }
+    }
+    return n;
+  };
+  const POLE: V3 = [-0.2, -1, 0];
+  const gripOnce = (pose: Pose, h: Hand, s: Station, fresh: boolean): { cost: number; stretch: number } => {
+    const nodes = [h.upper, h.fore, h.st.hand];
+    const tryAt = (sign: 1 | -1, theta: number): { cost: number; stretch: number; inside: number } => {
+      const saved = nodes.map((n) => pose.get(n)!);
+      const fo = frame(s.point, scale(s.axis, sign), rollAbout(s.axis, s.ref, theta));
+      const r = placeHand(rig, pose, { ...h.st }, compose(fo, invert(fcOf(h, s))), h.st.restPole ?? POLE);
+      const stretch = wristStretch(pose, h);
+      // a launcher's fist: nothing of the launcher inside the hand or the forearm (each sample counts as a whole cost)
+      const inside = s.launcher ? launcherInArm(pose, h) : 0;
+      nodes.forEach((n, i) => pose.set(n, saved[i]));
+      return { cost: r.cost + 4 * Math.max(0, stretch - 0.01) + 0.6 * stretch + inside, stretch, inside };
+    };
+    let best: { sign: 1 | -1; theta: number; cost: number; stretch: number; inside: number } | null = null;
+    const consider = (sign: 1 | -1, theta: number): void => {
+      const r = tryAt(sign, theta);
+      const cost = r.cost + (h.searched ? (0.0004 * Math.abs(theta - h.theta) * (180 / Math.PI)) / 10 + (sign !== h.sign ? 0.05 : 0) : 0);
+      if (!best || cost < best.cost) best = { sign, theta, cost, stretch: r.stretch, inside: r.inside };
+    };
+    if (fresh || !h.searched) {
+      for (const sign of [1, -1] as const) for (let k = 0; k < 24; k++) consider(sign, (k * Math.PI) / 12);
+      const b0 = best!;
+      for (const d of [-7.5, 7.5, -3.75, 3.75]) consider(b0.sign, b0.theta + deg(d));
+    } else {
+      // the roll holds from key to key (a fist that rolls 7.5 degrees between two keys leaves its station by 0.2 mm
+      // halfway, the wrist swinging on a chord): it turns only where the arm stretches or the launcher comes into it,
+      // and then by the least step that mends it
+      consider(h.sign, h.theta);
+      const mended = (): boolean => (best as unknown as { stretch: number; inside: number }).stretch <= 0.004 && (best as unknown as { inside: number }).inside === 0;
+      for (const d of [2.5, 5, 7.5, 15]) {
+        if (mended()) break;
+        consider(h.sign, h.theta - deg(d));
+        consider(h.sign, h.theta + deg(d));
+      }
+      if ((best as unknown as { stretch: number }).stretch > 0.006) {
+        for (let d = 22.5; d <= MAX_ROLL_STEP_DEG + 1e-9; d += 7.5) { consider(h.sign, h.theta - deg(d)); consider(h.sign, h.theta + deg(d)); }
+      }
+    }
+    const b = best!;
+    h.theta = b.theta; h.sign = b.sign; h.searched = true;
+    const fo = frame(s.point, scale(s.axis, b.sign), rollAbout(s.axis, s.ref, b.theta));
+    placeHand(rig, pose, h.st, compose(fo, invert(fcOf(h, s))), h.st.restPole ?? POLE);
+    return { cost: b.cost, stretch: wristStretch(pose, h) };
+  };
+  /** One fist onto a station, the shoulder sliding toward it where the arm falls short; the roll searched. */
+  const grip = (pose: Pose, h: Hand, s: Station, fresh: boolean): { cost: number; stretch: number; inside: number } => {
+    const restUpper = rig.rest.get(h.upper)!;
+    pose.set(h.upper, { ...pose.get(h.upper)!, t: restUpper.t });
+    let r = gripOnce(pose, h, s, fresh);
+    for (const k of [0.5, 1]) {
+      if (r.stretch < 0.004) break;
+      const saved = [h.upper, h.fore, h.st.hand].map((n) => pose.get(n)!);
+      const th = h.theta, sg = h.sign;
+      pose.set(h.upper, { ...pose.get(h.upper)!, t: restUpper.t });
+      protract(pose, h, s.point, k);
+      const r2 = gripOnce(pose, h, s, false);
+      if (r2.stretch < r.stretch - 0.002) r = r2;
+      else {
+        [h.upper, h.fore, h.st.hand].forEach((n, i) => pose.set(n, saved[i]));
+        h.theta = th; h.sign = sg;
+      }
+    }
+    return { ...r, inside: s.launcher ? launcherInArm(pose, h) : 0 };
+  };
+  const ground = (pose: Pose, m: Man): void => {
+    const lo = lowestY(rig, pose, m.body);
+    if (lo < KNEEL_GROUND_CLEAR - 1e-4) shiftRoot(rig, pose, m.kneeler, KNEEL_GROUND_CLEAR - lo);
+  };
+  /** The upper body as the sculpt holds it: both arms and the carbine at their rest in the spine's frame, the fists closed
+   *  on the carbine across the chest (the hands are fused to it: their rest relation IS the hold). */
+  const sculptHold = (pose: Pose, m: Man): void => {
+    for (const n of [m.weapon, m.fire.upper, m.fire.fore, m.fire.st.hand, m.support.upper, m.support.fore, m.support.st.hand]) atRest(pose, n);
+  };
+  // ---- the carbine's swing clear of the legs (`mortar-crew.ts`'s B1, held swings only) -------------------------------
+  const segDist = (q: V3, a: V3, b: V3): number => {
+    const ab = sub(b, a);
+    const u = Math.max(0, Math.min(1, dot(sub(q, a), ab) / Math.max(1e-12, dot(ab, ab))));
+    return len(sub(q, add(a, scale(ab, u))));
+  };
+  interface Seg { a: Node; b: Node; r: number }
+  interface Gun { pts: V3[]; pivot: V3; bind: Xf; legs: Seg[]; trunk: Seg[]; d0: number[][]; muzzle: V3 }
+  const guns = new Map<Who, Gun>();
+  for (const m of men.values()) {
+    const all = verts.filter((v) => v.joint === m.weapon).map((v) => v.p);
+    const pts = all.filter((_, i) => i % Math.max(1, Math.floor(all.length / 500)) === 0);
+    const pivot = all.reduce((a, q) => (q[1] > a[1] ? q : a));
+    const cap = (a: Node, b: Node): Seg => {
+      const A0 = rig.restWorld.get(a)!.t, B0 = rig.restWorld.get(b)!.t;
+      const ds = verts.filter((v) => v.joint === a).map((v) => segDist(v.p, A0, B0)).sort((x, y) => x - y);
+      return { a, b, r: ds[Math.floor(0.9 * (ds.length - 1))] };
+    };
+    const legs = [m.kneeler.front, m.kneeler.back].flatMap((leg) => [cap(leg.thigh, leg.shin), cap(leg.shin, leg.foot)]);
+    const trunk = [cap(m.spine, m.neck), cap(m.support.upper, m.support.fore), cap(m.fire.upper, m.fire.fore)];
+    const d0 = trunk.map((sg) => pts.map((q) => sg.r - segDist(q, rig.restWorld.get(sg.a)!.t, rig.restWorld.get(sg.b)!.t)));
+    const b0 = rig.restWorld.get(m.weapon)!.t;
+    const muzzle = all.reduce((a, q) => (len(sub(q, b0)) > len(sub(a, b0)) ? q : a));
+    guns.set(m.p, { pts, pivot, bind: rig.restWorld.get(m.weapon)!, legs, trunk, d0, muzzle });
+  }
+  /** Degrees about his forward axis, his lateral one and the vertical; then metres stood off his chest along his forward. */
+  type Swing = readonly [number, number, number, number];
+  const swingNotes: string[] = [];
+  /** The swings tried, least first: about his forward axis and his lateral one (SWING_STEP_DEG apart to SWING_MAX_DEG),
+   *  and about the vertical through the sling point (10 degrees apart to 30). */
+  const SWINGS: Swing[] = (() => {
+    const out: [number, number, number, number, number][] = [];
+    for (let d = 0; d <= SWING_STANDOFF_MAX_M + 1e-9; d += 0.01) {
+      for (let c = -30; c <= 30; c += 10) {
+        for (let a = -SWING_MAX_DEG; a <= SWING_MAX_DEG; a += SWING_STEP_DEG) {
+          for (let b = -SWING_MAX_DEG; b <= SWING_MAX_DEG; b += SWING_STEP_DEG) out.push([a, b, c, d, Math.abs(a) + Math.abs(b) + 2 * Math.abs(c) + 1000 * d]);
+        }
+      }
+    }
+    return out.sort((x, y) => x[4] - y[4]).map(([a, b, c, d]) => [a, b, c, Math.round(d * 100) / 100] as const);
+  })();
+  /** The carbine at its sculpted seat in the spine's frame under `pose`, and what a swing about its sling point does there:
+   *  `total` is how far the swing is from clear (1 + metres while it is not SWING_CLEAR_M outside his legs, or deeper in
+   *  his trunk's capsules than the sculpt holds it, or not hanging muzzle-down; else a thousandth for each sample of it
+   *  inside his torso by winding number, the gate's own reading); `apply` puts it there. `held`: his two fists go with it
+   *  (the observer, whose fists the sculpt closed on it). */
+  const swingAt = (pose: Pose, m: Man, held: boolean): { total: (sw: Swing) => number; apply: (sw: Swing) => void } => {
+    atRest(pose, m.weapon);
+    const g = guns.get(m.p)!;
+    const W0 = rig.worldOf(m.weapon, pose);
+    const toNow = compose(W0, invert(g.bind));
+    const pts = g.pts.map((q) => apply(toNow, q));
+    const pivot = apply(toNow, g.pivot);
+    const w = rig.worlds(pose);
+    const segs = g.legs.map((l) => ({ a: w(l.a).t, b: w(l.b).t, r: l.r }));
+    const tsegs = g.trunk.map((l) => ({ a: w(l.a).t, b: w(l.b).t, r: l.r }));
+    const sR = qmul(rig.worldOf(m.spine, pose).r, qconj(rig.restWorld.get(m.spine)!.r));
+    const fwd = qrot(sR, [1, 0, 0]), lat = qrot(sR, [0, 0, 1]), upS = qrot(sR, UP);
+    const rotAt = (sw: Swing): Q => qmul(qaxis(upS, deg(sw[2])), qmul(qaxis(fwd, deg(sw[0])), qaxis(lat, deg(sw[1]))));
+    const muz = apply(toNow, g.muzzle);
+    const miss = (q: Q, off: V3): number => {
+      let worst = Infinity, deeper = -Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const r = add(add(pivot, qrot(q, sub(pts[i], pivot))), off);
+        for (const sg of segs) worst = Math.min(worst, segDist(r, sg.a, sg.b) - sg.r);
+        // a held carbine is read against the spine alone: his own arms hold it
+        for (let k = 0; k < (held ? 1 : tsegs.length); k++) deeper = Math.max(deeper, tsegs[k].r - segDist(r, tsegs[k].a, tsegs[k].b) - Math.max(0, g.d0[k][i]));
+      }
+      const hang = held ? 0 : Math.max(0, CARBINE_HANG_M - (add(pivot, qrot(q, sub(W0.t, pivot)))[1] - add(pivot, qrot(q, sub(muz, pivot)))[1]));
+      return Math.max(0, SWING_CLEAR_M - worst) + Math.max(0, deeper - SWING_TRUNK_SLACK_M) + hang;
+    };
+    const at = (q: Q, off: V3): Xf => ({ t: add(add(pivot, qrot(q, sub(W0.t, pivot))), off), r: qnorm(qmul(q, W0.r)), s: W0.s });
+    let soup: ReturnType<typeof buildTriChunks> | null = null;
+    return {
+      total: (sw) => {
+        const q = rotAt(sw), off = scale(fwd, sw[3]);
+        const v = miss(q, off);
+        if (v > 0) return 1 + v;
+        soup ??= torsoSoup(pose, m);
+        return carbineInside(soup, m, at(q, off)) * 1e-3;
+      },
+      apply: (sw) => {
+        const Wn = at(rotAt(sw), scale(fwd, sw[3]));
+        pose.set(m.weapon, rig.localFor(m.weapon, Wn, pose));
+        if (held) {
+          const delta = compose(Wn, invert(g.bind));
+          for (const h of [m.support, m.fire]) placeHand(rig, pose, h.st, delta, h.st.restPole ?? POLE);
+        }
+      },
+    };
+  };
+  /** One swing for a whole clip: the least that is clear at every key read (a dozen across the clip), or the one that
+   *  misses least; then every key takes it. `fixed`: that swing, no search. */
+  const settle = (tag: string, poses: Pose[], m: Man, held: boolean, fixed?: Swing): Swing => {
+    let pick: Swing = fixed ?? [0, 0, 0, 0];
+    if (!fixed) {
+      const step = Math.max(1, Math.floor(poses.length / 12));
+      const evals = poses.filter((_, i) => i % step === 0).map((p) => swingAt(p, m, held));
+      let best = Infinity;
+      for (const c of SWINGS) {
+        let worst = 0;
+        for (const e of evals) {
+          worst = Math.max(worst, e.total(c));
+          if (worst >= best) break;
+        }
+        if (worst < best) { best = worst; pick = c; }
+        if (best === 0) break;
+      }
+      swingNotes.push(`${tag} ${m.p} (${pick.slice(0, 3).join(', ')}) deg${pick[3] > 0 ? ` and ${Math.round(pick[3] * 1000)} mm off` : ''}${best >= 1 ? `, ${((best - 1) * 1000).toFixed(0)} mm short of clear` : best > 0 ? `, ${Math.round(best * 1e3)} samples in his torso` : ''}`);
+    }
+    setHoldDt(null);
+    for (const p of poses) swingAt(p, m, held).apply(pick);
+    return pick;
+  };
+
+  // ---- stations ------------------------------------------------------------------------------------------------------
+  const sp = ax.spike;
+  const onL = (M: Xf, p: V3, axis: V3, ref: V3, thicker = 0): Station => ({ point: apply(M, p), axis: qrot(M.r, norm(axis)), ref: qrot(M.r, ref), thicker });
+  const gripSt = (M: Xf, side: 'R' | 'L'): Station => ({ ...onL(M, lerp3(sp.grips[side].bottom, sp.grips[side].top, 0.5), sub(sp.grips[side].top, sp.grips[side].bottom), [1, 0, 0]), launcher: true });
+  const stats = { stretch: 0, where: '' };
+  const intrude = { worst: 0, where: '' };
+  let tagNow = '';
+  const note = (who: string, r: { stretch: number; inside?: number }): void => {
+    if (r.stretch > stats.stretch) { stats.stretch = r.stretch; stats.where = `${tagNow} ${who}`; }
+    if ((r.inside ?? 0) > intrude.worst) { intrude.worst = r.inside ?? 0; intrude.where = `${tagNow} ${who}`; }
+  };
+
+  // ---- the carry (idle, move, moveFire, pinned) -------------------------------------------------------------------------
+  /** The launcher on the shoulder (its bone's rest, riding his spine), its legs folded; `level`: the bore turned back to
+   *  CARRY_PITCH_DEG in the world about where it rests. Then his fists on the CLU's two grips; his carbine hanging in front. */
+  const carryIt = (pose: Pose, fresh: boolean, level: boolean): void => {
+    atRest(pose, spikeB);
+    foldLegs(pose);
+    if (level) {
+      const M0 = modelOf(pose, spikeB, Lrest);
+      const bx = qrot(M0.r, [1, 0, 0]);
+      // (its heading stays his shoulders': held on his own heading instead, the tube came 229 samples into his head and
+      // neck as he ran, and his arms worked so hard to follow it that the fists left their grips by 0.3 mm between keys)
+      const h = norm([bx[0], 0, bx[2]]);
+      const want = add(scale(h, Math.cos(deg(CARRY_PITCH_DEG))), scale(UP, Math.sin(deg(CARRY_PITCH_DEG))));
+      const q = qfromToSafe(bx, want);
+      const pivot = apply(M0, [CARRY_PIVOT_X, 0, 0]);
+      const cw = rig.worldOf(spikeB, pose);
+      const placed: Xf = { t: add(pivot, qrot(q, sub(cw.t, pivot))), r: qnorm(qmul(q, cw.r)), s: cw.s };
+      pose.set(spikeB, { ...rig.localFor(spikeB, placed, pose), s: 1 });
+    }
+    const M = modelOf(pose, spikeB, Lrest);
+    atRest(pose, mG.weapon);
+    fistsOn(pose, ['R', 'L']);
+    note(`${G} firing fist on the right grip`, grip(pose, mG.fire, gripSt(M, 'R'), fresh));
+    note(`${G} support fist on the left grip`, grip(pose, mG.support, gripSt(M, 'L'), fresh));
+  };
+  const spotterCarries = (pose: Pose): void => {
+    sculptHold(pose, mS);
+    atRest(pose, binosB);
+    atRest(pose, strapB);
+  };
+  const hangNotes: string[] = [];
+  /** The glasses and their strap, hanging at rest on his chest, stood off it along his forward by the least (5 mm steps)
+   *  that leaves no sample of the glasses inside his head, neck or torso at any key read: one stand-off a clip. */
+  const hangClear = (tag: string, poses: Pose[]): void => {
+    const step = Math.max(1, Math.floor(poses.length / 12));
+    const read = poses.filter((_, i) => i % step === 0).map((p) => {
+      const sR = qmul(rig.worldOf(mS.spine, p).r, qconj(rig.restWorld.get(mS.spine)!.r));
+      return { soup: torsoSoup(p, mS), W: rig.worldOf(binosB, p), fwd: qrot(sR, [1, 0, 0]) };
+    });
+    let pick = BINO_HANG_MAX_M, left = Infinity;
+    for (let d = 0; d <= BINO_HANG_MAX_M + 1e-9; d += 0.005) {
+      const worst = Math.max(...read.map((r) => binosInside(r.soup, { ...r.W, t: add(r.W.t, scale(r.fwd, d)) })));
+      if (worst < left) { left = worst; pick = d; }
+      if (worst === 0) break;
+    }
+    hangNotes.push(`${tag} ${Math.round(pick * 1000)} mm${left ? `, ${left} samples still inside` : ''}`);
+    for (const p of poses) {
+      const sR = qmul(rig.worldOf(mS.spine, p).r, qconj(rig.restWorld.get(mS.spine)!.r));
+      for (const b of [binosB, strapB]) {
+        const W = rig.worldOf(b, p);
+        p.set(b, { ...rig.localFor(b, { ...W, t: add(W.t, scale(qrot(sR, [1, 0, 0]), pick)) }, p), s: 1 });
+      }
+    }
+  };
+  const sampled = (name: string): { times: number[]; at: (t: number) => Pose; t0: number } => {
+    const tr = tracksOf(anim(name));
+    const [a, b] = clipRange(tr);
+    const n = Math.max(2, Math.round((b - a) * AT_FPS));
+    return { times: Array.from({ length: n + 1 }, (_, i) => (i / n) * (b - a)), at: (t) => rig.sample(tr, a + t), t0: a };
+  };
+  const loop = (poses: Pose[]): Pose[] => { poses[poses.length - 1] = new Map(poses[0]); return poses; };
+  const fresh = (): void => { setHoldDt(null); for (const m of men.values()) for (const h of [m.fire, m.support]) h.searched = false; };
+
+  // idle
+  tagNow = 'idle';
+  const idleSrc = sampled('idle');
+  fresh();
+  const idlePoses = idleSrc.times.map((t, fi) => {
+    setHoldDt(fi === 0 ? null : 1 / AT_FPS);
+    const pose = idleSrc.at(t);
+    carryIt(pose, fi === 0, true);
+    spotterCarries(pose);
+    return pose;
+  });
+  settle('idle', idlePoses, mG, false);
+  settle('idle', idlePoses, mS, true);
+  hangClear('idle', idlePoses);
+  loop(idlePoses);
+  const idleStretch = stats.stretch;
+  lines.push(`at_team idle: ${idleSrc.times.length} keys over ${idleSrc.times[idleSrc.times.length - 1].toFixed(2)} s; worst wrist stretch ${(idleStretch * 1000).toFixed(1)} mm (${stats.where})`);
+
+  // move / moveFire
+  tagNow = 'move';
+  stats.stretch = 0;
+  const moveTracks = tracksOf(anim('move'));
+  const [m0, m1] = clipRange(moveTracks);
+  const moveTimes = Array.from(new Set([...moveTracks.values()].flatMap((tr) => Array.from(tr.times)))).sort((a, b) => a - b);
+  fresh();
+  const movePoses = moveTimes.map((t, fi) => {
+    setHoldDt(fi === 0 ? null : (m1 - m0) / Math.max(1, moveTimes.length - 1));
+    const pose = rig.sample(moveTracks, t);
+    pitch(pose, mG, mG.spine, LOAD_LEAN_DEG);
+    carryIt(pose, fi === 0, true);
+    spotterCarries(pose);
+    return pose;
+  });
+  settle('move', movePoses, mG, false);
+  settle('move', movePoses, mS, true);
+  hangClear('move', movePoses);
+  loop(movePoses);
+  const moveStretch = stats.stretch;
+  lines.push(`at_team move: ${moveTimes.length} keys over ${(m1 - m0).toFixed(3)} s, the gunner leaning ${LOAD_LEAN_DEG} deg further; worst wrist stretch ${(moveStretch * 1000).toFixed(1)} mm (${stats.where})`);
+
+  // pinned
+  tagNow = 'pinned';
+  stats.stretch = 0;
+  const pinSrc = sampled('pinned');
+  fresh();
+  const pinnedPoses = pinSrc.times.map((t, fi) => {
+    setHoldDt(fi === 0 ? null : 1 / AT_FPS);
+    const pose = pinSrc.at(t);
+    for (const n of [mG.spine, mG.neck, mG.head]) atRest(pose, n);
+    pitch(pose, mG, mG.spine, PINNED_FOLD_DEG);
+    carryIt(pose, fi === 0, false);
+    spotterCarries(pose);
+    for (const m of men.values()) ground(pose, m);
+    return pose;
+  });
+  settle('pinned', pinnedPoses, mG, false);
+  settle('pinned', pinnedPoses, mS, true);
+  hangClear('pinned', pinnedPoses);
+  loop(pinnedPoses);
+  const pinnedStretch = stats.stretch;
+  lines.push(`at_team pinned: ${pinSrc.times.length} keys, the gunner folded ${PINNED_FOLD_DEG} deg under the launcher; worst wrist stretch ${(pinnedStretch * 1000).toFixed(1)} mm (${stats.where})`);
+
+  // ---- the deployed launcher (kneel, fire) ----------------------------------------------------------------------------
+  tagNow = 'kneel';
+  stats.stretch = 0;
+  const kneelSrc = sampled('kneel');
+  /** The gunner's kneeling torso: leaning to the sight, his head level along the team's heading. */
+  const gunnerSeat = (pose: Pose, lean: number): void => {
+    for (const n of [mG.spine, mG.neck, mG.head]) atRest(pose, n);
+    pitch(pose, mG, mG.spine, lean);
+    const want = qmul(own(pose, mG).r, rig.restWorld.get(mG.head)!.r);
+    rotateWorld(rig, pose, mG.head, qmul(want, qconj(rig.worldOf(mG.head, pose).r)));
+  };
+  // where the launcher stands: its eye point on his eye at the kneel's first key, the bore level along his heading
+  let deployed: Xf | null = null;
+  let exts: number[] = [];
+  // the gunner from the hips down, as the kneel's first key has him: a man braced at a sight is still (left to the kneel's
+  // own breath, his eye wandered 18.7 mm about the eyepiece, into the cup)
+  const gLower = rig.nodes.filter((n) => n.getName().startsWith(`${G}_`) && !mG.owned.includes(n) && !props.includes(n));
+  let anchor: Pose | null = null;
+  const eyeMiss = { worst: 0 };
+  let binoGap: number | null = null;
+  const raise = (pose: Pose, fresh0: boolean): void => {
+    const w = rig.worlds(pose);
+    const eye = carry(rig, w, mS.head, mS.eye);
+    const turn = qmul(w(mS.head).r, qconj(rig.restWorld.get(mS.head)!.r));
+    const f = qrot(turn, [1, 0, 0]);
+    // the glasses' own +Y (toward the eyepieces) back at his face, their own +X up
+    const at = (gap: number): Xf => ({ t: add(eye, scale(f, 0.5 * ax.binos.length + gap)), r: qnorm(qmul(turn, qaxis([0, 0, 1], deg(90)))), s: 1 });
+    if (binoGap === null) {
+      // the eye relief: the least (5 mm steps from BINO_EYE_GAP_M) that leaves nothing of the glasses inside his head
+      const soup = torsoSoup(pose, mS);
+      let left = Infinity;
+      for (let g = BINO_EYE_GAP_M; g <= BINO_EYE_GAP_MAX_M + 1e-9; g += 0.005) {
+        placeModel(pose, binosB, Brest, at(g));
+        const n = binosInside(soup, rig.worldOf(binosB, pose));
+        if (n < left) { left = n; binoGap = g; }
+        if (n === 0) break;
+      }
+      hangNotes.push(`at his eyes ${Math.round((binoGap ?? 0) * 1000)} mm off${left ? `, ${left} samples still inside` : ''}`);
+    }
+    const B = at(binoGap ?? BINO_EYE_GAP_M);
+    placeModel(pose, binosB, Brest, B);
+    atRest(pose, strapB, 0);
+    const barrel = (z: number, thicker: number): Station => ({ point: apply(B, [0, 0, z]), axis: qrot(B.r, [0, 1, 0]), ref: qrot(B.r, [1, 0, 0]), thicker });
+    // his right fist on the right barrel (glTF +Z), his left on the left
+    const zFire = Math.sign(dot(sub(w(mS.fire.upper).t, w(mS.support.upper).t), qrot(B.r, [0, 0, 1]))) * 0.5 * ax.binos.spacing;
+    note(`${S} firing fist on its barrel`, grip(pose, mS.fire, barrel(zFire, BARREL_THICKER_M.fire), fresh0));
+    note(`${S} support fist on its barrel`, grip(pose, mS.support, barrel(-zFire, BARREL_THICKER_M.support), fresh0));
+  };
+  const kneelFrame = (pose: Pose, fi: number, recoil: number): Pose => {
+    if (anchor) for (const n of gLower) pose.set(n, anchor.get(n) ?? rig.rest.get(n)!);
+    gunnerSeat(pose, SIGHT_LEAN_DEG - recoil);
+    if (!anchor) {
+      ground(pose, mG);
+      anchor = new Map(pose);
+    }
+    ground(pose, mS);
+    if (!deployed) {
+      gunnerSeat(pose, SIGHT_LEAN_DEG);
+      const eye = carry(rig, rig.worlds(pose), mG.head, mG.eye);
+      const o = own(pose, mG);
+      deployed = { t: sub(eye, qrot(o.r, sp.eye)), r: o.r, s: 1 };
+      gunnerSeat(pose, SIGHT_LEAN_DEG - recoil);
+    }
+    placeModel(pose, spikeB, Lrest, deployed);
+    const eNow = deployLegs(pose);
+    if (fi === 0 && recoil === 0) exts = eNow;
+    const eyeNow = carry(rig, rig.worlds(pose), mG.head, mG.eye);
+    if (recoil === 0) eyeMiss.worst = Math.max(eyeMiss.worst, len(sub(eyeNow, apply(deployed, sp.eye))));
+    fistsOn(pose, ['R', 'L']);
+    note(`${G} firing fist on the right grip`, grip(pose, mG.fire, gripSt(deployed, 'R'), fi === 0));
+    note(`${G} support fist on the left grip`, grip(pose, mG.support, gripSt(deployed, 'L'), fi === 0));
+    raise(pose, fi === 0);
+    return pose;
+  };
+  fresh();
+  const kneelPoses = kneelSrc.times.map((t, fi) => {
+    setHoldDt(fi === 0 ? null : 1 / AT_FPS);
+    return kneelFrame(kneelSrc.at(t), fi, 0);
+  });
+  const gKneelSwing = settle('kneel', kneelPoses, mG, false);
+  const sKneelSwing = settle('kneel', kneelPoses, mS, false);
+  loop(kneelPoses);
+  const kneelStretch = stats.stretch;
+  const D = deployed as unknown as Xf;
+  const hubY = apply(D, sp.hub)[1];
+  lines.push(
+    `at_team kneel: ${kneelSrc.times.length} keys; the launcher stands with its bore ${apply(D, [0, 0, 0])[1].toFixed(3)} m up, level, the tripod's head ${hubY.toFixed(3)} m up, ` +
+      `legs spread ${DEPLOY_SPREAD_DEG} deg and drawn out ${exts.map((e) => (e * 1000).toFixed(0)).join(' / ')} mm (of ${sp.leg_ext_max * 1000}); the gunner's eye stays within ${(eyeMiss.worst * 1000).toFixed(1)} mm of the sight's eye point; ` +
+      `worst wrist stretch ${(kneelStretch * 1000).toFixed(1)} mm (${stats.where})`
+  );
+  {
+    // the observer is not in the 30 degree cone behind the canister's rear (the plan's 6.2)
+    const rear = apply(D, [0, 0, 0]);
+    const back = scale(qrot(D.r, [1, 0, 0]), -1);
+    const to = sub(rig.worldOf(mS.spine, kneelPoses[0]).t, rear);
+    const off = (Math.acos(dot(norm([to[0], 0, to[2]]), norm([back[0], 0, back[2]]))) * 180) / Math.PI;
+    lines.push(`at_team kneel: the observer kneels ${off.toFixed(0)} deg off the line behind the canister's rear, ${len([to[0], 0, to[2]]).toFixed(2)} m from it`);
+    if (!draft && off < 30) throw new Error(`${id}: the observer kneels ${off.toFixed(0)} deg off the canister's rear: inside the back-blast cone`);
+  }
+  // fire: the kneel, with the shot
+  tagNow = 'fire';
+  stats.stretch = 0;
+  const kick = (t: number): number => RECOIL_DEG * (t <= RECOIL_PEAK_S ? smoothstep(t / RECOIL_PEAK_S) : 1 - smoothstep((t - RECOIL_PEAK_S) / (RECOIL_END_S - RECOIL_PEAK_S)));
+  fresh();
+  // the rock is keyed four times as often as the rest (through the rock an arm's joints turn about a degree a key at
+  // AT_FPS, and a fist carried by joints that each turn straight between two keys leaves its grip by 0.07 mm halfway)
+  const fireTimes = kneelSrc.times.flatMap((t, i) => {
+    const next = kneelSrc.times[i + 1];
+    return next !== undefined && t < RECOIL_END_S ? Array.from({ length: FIRE_ROCK_SUBKEYS }, (_, k) => k).map((k) => t + ((next - t) * k) / FIRE_ROCK_SUBKEYS) : [t];
+  });
+  const firePoses = fireTimes.map((t, fi) => {
+    setHoldDt(fi === 0 ? null : t - fireTimes[fi - 1]);
+    return kneelFrame(kneelSrc.at(t), fi, kick(t));
+  });
+  settle('fire', firePoses, mG, false, gKneelSwing);
+  settle('fire', firePoses, mS, false, sKneelSwing);
+  firePoses[0] = new Map(kneelPoses[0]);
+  firePoses[firePoses.length - 1] = new Map(kneelPoses[0]);
+  const fireStretch = stats.stretch;
+  lines.push(`at_team fire: the kneel with a ${RECOIL_DEG} deg rock at ${RECOIL_PEAK_S} s, back by ${RECOIL_END_S} s; worst wrist stretch ${(fireStretch * 1000).toFixed(1)} mm (${stats.where})`);
+  setHoldDt(null);
+
+  // ---- the transitions -------------------------------------------------------------------------------------------------
+  const ownedAll = [...mG.owned, ...mS.owned, ...props];
+  const transition = (name: 'kneelIn' | 'kneelOut'): { times: number[]; poses: Pose[]; nodes: Node[] } => {
+    const a = anim(name);
+    const tr = tracksOf(a);
+    const [t0, t1] = clipRange(tr);
+    const times = Array.from(new Set([...tr.values()].flatMap((x) => Array.from(x.times)))).sort((x, y) => x - y);
+    const from = name === 'kneelIn' ? idlePoses[0] : kneelPoses[0];
+    const to = name === 'kneelIn' ? kneelPoses[0] : idlePoses[0];
+    const nodes = [...new Set([...[...tr.values()].map((x) => x.node), ...ownedAll])];
+    const poses = times.map((t) => {
+      const pose = rig.sample(tr, t);
+      const u = smoothstep((t - t0) / (t1 - t0));
+      for (const n of ownedAll) pose.set(n, lerpXf(from.get(n) ?? rig.rest.get(n)!, to.get(n) ?? rig.rest.get(n)!, u));
+      return pose;
+    });
+    // the kneeling end IS the kneel's first key, whole (its bodies are grounded there, and the tripod stands on that ground)
+    const k = name === 'kneelIn' ? poses.length - 1 : 0;
+    for (const n of nodes) poses[k].set(n, kneelPoses[0].get(n) ?? rig.rest.get(n)!);
+    return { times: times.map((t) => t - t0), poses, nodes };
+  };
+  const tIn = transition('kneelIn');
+  const tOut = transition('kneelOut');
+  lines.push(`at_team kneelIn / kneelOut: ${tIn.times.length} / ${tOut.times.length} keys over ${tIn.times[tIn.times.length - 1].toFixed(3)} / ${tOut.times[tOut.times.length - 1].toFixed(3)} s`);
+  lines.push(`at_team launcher: at most ${intrude.worst} of its samples inside a hand or forearm that holds it${intrude.worst ? ` (${intrude.where})` : ''}`);
+  if (!draft && intrude.worst > 0) throw new Error(`${id}: ${intrude.worst} samples of the launcher inside the arm that holds it (${intrude.where})`);
+  lines.push(`at_team glasses, stood off his chest where they hang, and their eye relief: ${hangNotes.join('; ')}`);
+  lines.push(`at_team carbines, each swung about its sling point clear of his legs and out of his torso (one swing a clip): ${swingNotes.join('; ')}`);
+  const worst = Math.max(idleStretch, moveStretch, pinnedStretch, kneelStretch, fireStretch);
+  if (worst > MAX_WRIST_STRETCH_M && !draft) {
+    throw new Error(`${id}: a wrist stretches ${(worst * 1000).toFixed(1)} mm to its station (idle ${(idleStretch * 1000).toFixed(1)}, move ${(moveStretch * 1000).toFixed(1)}, pinned ${(pinnedStretch * 1000).toFixed(1)}, kneel ${(kneelStretch * 1000).toFixed(1)}, fire ${(fireStretch * 1000).toFixed(1)}); the bound is ${MAX_WRIST_STRETCH_M * 1000} mm`);
+  }
+
+  // ---- write -------------------------------------------------------------------------------------------------------------
+  const keyedOf = (name: string): Node[] => [...new Set([...tracksOf(anim(name)).values()].map((tr) => tr.node))];
+  const replace = (name: string, nodes: Node[], times: number[], poses: Pose[]): void => {
+    const old = root.listAnimations().find((a) => a.getName() === name);
+    if (old) {
+      const data = old.listSamplers().flatMap((s) => [s.getInput(), s.getOutput()]).filter((x): x is NonNullable<typeof x> => x !== null);
+      for (const c of old.listChannels()) c.dispose();
+      for (const s of old.listSamplers()) s.dispose();
+      old.dispose();
+      for (const acc of new Set(data)) if (acc.listParents().every((p) => p === root)) acc.dispose();
+    }
+    const a = doc.createAnimation(name);
+    for (const n of nodes) {
+      writeTrack(doc, a, n, 'translation', times, poses.flatMap((p) => [...(p.get(n) ?? rig.rest.get(n)!).t]));
+      writeTrack(doc, a, n, 'rotation', times, poses.flatMap((p) => [...(p.get(n) ?? rig.rest.get(n)!).r]));
+      writeTrack(doc, a, n, 'scale', times, poses.flatMap((p) => {
+        const s = (p.get(n) ?? rig.rest.get(n)!).s;
+        return [s, s, s];
+      }));
+    }
+  };
+  const withOwned = (name: string): Node[] => [...new Set([...keyedOf(name), ...ownedAll])];
+  const nodesIdle = withOwned('idle'), nodesMove = withOwned('move'), nodesPinned = withOwned('pinned'), nodesKneel = withOwned('kneel');
+  replace('idle', nodesIdle, idleSrc.times, idlePoses);
+  replace('move', nodesMove, moveTimes.map((t) => t - m0), movePoses);
+  replace('moveFire', nodesMove, moveTimes.map((t) => t - m0), movePoses);
+  replace('pinned', nodesPinned, pinSrc.times, pinnedPoses);
+  replace('kneel', nodesKneel, kneelSrc.times, kneelPoses);
+  replace('fire', nodesKneel, fireTimes, firePoses);
+  replace('kneelIn', tIn.nodes, tIn.times, tIn.poses);
+  replace('kneelOut', tOut.nodes, tOut.times, tOut.poses);
+  // every other clip (the fall and the corpses) keeps its bodies; the props get their keys, each at its rest: the launcher
+  // on his shoulder with its legs folded, the glasses on the observer's chest (GH-2961 settles how a dropped weapon lies,
+  // for every team at once; nothing is invented here)
+  const built = new Set(['idle', 'move', 'moveFire', 'pinned', 'kneel', 'fire', 'kneelIn', 'kneelOut']);
+  for (const a of root.listAnimations()) {
+    if (built.has(a.getName())) continue;
+    const [d0, d1] = clipRange(tracksOf(a));
+    for (const b of props) {
+      const r = rig.rest.get(b)!;
+      writeTrack(doc, a, b, 'translation', [d0, d1], [...r.t, ...r.t]);
+      writeTrack(doc, a, b, 'rotation', [d0, d1], [...r.r, ...r.r]);
+      writeTrack(doc, a, b, 'scale', [d0, d1], [1, 1, 1, 1, 1, 1]);
+    }
+  }
+  return lines;
+}

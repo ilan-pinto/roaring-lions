@@ -1,0 +1,530 @@
+/**
+ * The Spike team's refit, gated on the shipped bytes (GH-2955; the lead's ruling of 22 Dec 2026).
+ *
+ * `at_team` is built from the Rifle Squad's SAVED man (`art/src/units/inf_squad.blend`, f1), not from the Meshy model:
+ * the from-blend proof reproduced 98.887 % of the drawn vertices within 2 mm, and what it missed was the hands, the
+ * weapon and the chest rig round them (`tools/units/from_blend_proof.py`; the plan's 3.1). The lead accepted that
+ * rebuild on the condition that the misses get their own checks in the build. These are the three, each read off
+ * `art/meshes/at_team.glb` through every clip's own skinning, each against LITERAL bounds and LITERAL stations:
+ *
+ *   (a) every fist is 0.0 mm off its object station, at every key and between keys, in every clip that holds one
+ *       (the gunner's on the CLU's two grips, carried and deployed; the observer's on his carbine, and on the glasses'
+ *       barrels when he kneels);
+ *   (b) nothing of the launcher (canister, CLU, tripod) is inside either man's hand or forearm, and nothing of either
+ *       man's carbine is inside his own torso: zero samples, by the winding number `launcher_clearance` reads;
+ *   (c) every vertex of the wrist seams (the surface the fists were refitted on) moves with its twins: no group of
+ *       vertices that coincide at rest parts by more than 0.1 mm in any clip.
+ *
+ * The stations are written here, not read from the build: each is a point in the frame of the object's bone, taken from
+ * the gear's drawn dimensions (`tools/units/at_team_gear.py`), and each is first checked against the bytes' own geometry
+ * (the canister's ends, the grips' cylinders, the barrels) so that a literal that drifts off the
+ * drawn object fails here and not silently. The fist's point is read from the bytes too: where the body's own carbine
+ * passes through that fist at rest (the bore line through the support fist; the pistol grip's vertices inside the firing
+ * fist), carried by the hand bone.
+ *
+ * Each gate carries its falsification as a test on constructed bytes (a copy of the shipped file with one thing
+ * changed); the red runs on the gates themselves are in the commit message.
+ */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { buildTriChunks, computeSkinMats, type Mat4, nodeWorlds, readAccessor, readClip, readGlb, windingInside } from './mesh_gait';
+
+const FILE = fileURLToPath(new URL('../../art/meshes/at_team.glb', import.meta.url));
+const scratch = mkdtempSync(path.join(tmpdir(), 'at-refit-'));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+type V3 = [number, number, number];
+type Q = [number, number, number, number];
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const len = (a: V3): number => Math.hypot(a[0], a[1], a[2]);
+const qrot = (q: Q, v: V3): V3 => {
+  const [x, y, z, w] = q;
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx];
+};
+const xf = (m: Mat4, p: V3): V3 => [
+  m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+  m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+  m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+];
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The literals.
+// ---------------------------------------------------------------------------------------------------------------------
+/** The bound of (a): a fist's point off its station, metres. 0.05 mm reads "0.0 mm". */
+const FIST_OFF_MAX_M = 0.00005;
+/** The bound of (c): twins of one seam vertex apart, metres. */
+const SEAM_APART_MAX_M = 0.0001;
+/** The seam is every vertex within this far of a wrist joint at rest, metres. */
+const WRIST_BAND_M = 0.06;
+/** The firing hand is rig.py's `_L` (the anatomical right), the support hand `_R`, on both men. */
+const HAND = { fire: 'L', support: 'R' } as const;
+
+/** The launcher's own frame L at the bind pose, in the team's frame (glTF, metres): origin the canister's rear end on the
+ *  bore, +X the bore, +Y up, +Z the gunner's right. On `at_fire_spike`. */
+const L_REST: { t: V3; r: Q } = { t: [0.05, 1.554, 0.51085], r: [0, 0, 0.01230423, 0.9999243] };
+/** The gunner's stations in L (the gear's drawn dimensions): the middles of the CLU's two side grips. */
+const GRIP_R: V3 = [0.52, -0.215, -0.008];
+const GRIP_L: V3 = [0.52, -0.215, -0.332];
+const GRIP_RADIUS_M = 0.017;
+const GRIP_LEN_M = 0.125;
+const CANISTER_LEN_M = 1.2;
+const CAP_RADIUS_M = 0.083;
+/** The glasses' own frame at the bind pose (origin their centre, +Y the barrels' axis toward the eyepieces, the barrels
+ *  0.055 m either side along Z). On `at_spot_binos`. */
+const B_REST: { t: V3; r: Q } = { t: [-0.16916, 1.34571, -0.3877], r: [0, 0, 0.21643956, 0.97629601] };
+const BARREL_Z_M = 0.055;
+const BARREL_RADIUS_M = 0.034;
+/** A barrel is thicker than the carbine's channel through each fist: the fist's point stands this far off its axis. */
+const BARREL_OFF_M = { fire: 0.014, support: 0.009 } as const;
+
+/** The clips in which the fists are on the carry's stations, and on the deployed launcher's. `kneelIn` runs from the first
+ *  to the second and `kneelOut` back, the hands free between: each is read at the end that holds. */
+const CARRY = ['idle', 'move', 'moveFire', 'pinned'] as const;
+const DEPLOYED = ['kneel', 'fire'] as const;
+const HELD = [...CARRY, ...DEPLOYED] as const;
+const ALL = [...HELD, 'kneelIn', 'kneelOut', 'fall', 'down', 'wreck'] as const;
+const LAUNCHER_JOINTS = ['at_fire_spike', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_ext_a', 'at_fire_ext_b', 'at_fire_ext_c', 'at_fire_grip_r', 'at_fire_grip_l'] as const;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The bytes.
+// ---------------------------------------------------------------------------------------------------------------------
+interface Vert { role: string; dom: string; p: V3; prim: number; i: number; joints: number[]; weights: number[] }
+interface Model {
+  glb: ReturnType<typeof readGlb>;
+  names: string[];
+  skin: { joints: number[]; inverseBindMatrices?: number };
+  ibm: ReturnType<typeof readAccessor>;
+  verts: Vert[];
+  tris: [number, number, number][];
+  jointOf: (name: string) => number;
+}
+const MODELS = new Map<string, Model>();
+function model(file: string): Model {
+  const hit = MODELS.get(file);
+  if (hit) return hit;
+  const glb = readGlb(file);
+  const nodes = glb.json.nodes ?? [];
+  const names = nodes.map((n) => n.name ?? '');
+  const skins = glb.json.skins ?? [];
+  if (skins.length !== 1) throw new Error(`${file}: ${skins.length} skins`);
+  const skin = skins[0] as Model['skin'];
+  const ibm = readAccessor(glb, skin.inverseBindMatrices!);
+  const verts: Vert[] = [];
+  const tris: [number, number, number][] = [];
+  let prim = 0;
+  for (const node of nodes) {
+    if (node.mesh === undefined || node.skin === undefined) continue;
+    const mesh = glb.json.meshes![node.mesh];
+    const role = node.name ?? mesh.name ?? '';
+    for (const pr of mesh.primitives) {
+      const pos = readAccessor(glb, pr.attributes.POSITION);
+      const jj = readAccessor(glb, pr.attributes.JOINTS_0);
+      const ww = readAccessor(glb, pr.attributes.WEIGHTS_0);
+      const off = verts.length;
+      for (let i = 0; i < pos.count; i++) {
+        let b = 0;
+        for (let k = 1; k < 4; k++) if (ww.data[i * 4 + k] > ww.data[i * 4 + b]) b = k;
+        verts.push({
+          role, dom: names[skin.joints[jj.data[i * 4 + b]]], prim, i,
+          p: [pos.data[i * 3], pos.data[i * 3 + 1], pos.data[i * 3 + 2]],
+          joints: [0, 1, 2, 3].map((k) => jj.data[i * 4 + k]), weights: [0, 1, 2, 3].map((k) => ww.data[i * 4 + k]),
+        });
+      }
+      const ix = readAccessor(glb, pr.indices!).data;
+      for (let k = 0; k + 2 < ix.length; k += 3) tris.push([off + ix[k], off + ix[k + 1], off + ix[k + 2]]);
+      prim++;
+    }
+  }
+  const m: Model = { glb, names, skin, ibm, verts, tris, jointOf: (name) => {
+    const j = skin.joints.indexOf(names.indexOf(name));
+    if (j < 0) throw new Error(`${file}: no joint ${name}`);
+    return j;
+  } };
+  MODELS.set(file, m);
+  return m;
+}
+/** A vertex under one instant's skin matrices (glTF's own blend). */
+function skinned(v: Vert, mats: Mat4[]): V3 {
+  let o: V3 = [0, 0, 0];
+  for (let k = 0; k < 4; k++) if (v.weights[k] !== 0) o = add(o, mul(xf(mats[v.joints[k]], v.p), v.weights[k]));
+  return o;
+}
+/** Every key time of the clip, and the instant halfway between each two. */
+function instants(m: Model, clip: string): { tracks: ReturnType<typeof readClip>['tracks']; keys: number[]; all: number[]; start: number; end: number } {
+  const { tracks, start, end } = readClip(m.glb, clip);
+  const keys = [...new Set([...tracks.values()].flatMap((t) => Array.from(t.times)))].sort((a, b) => a - b);
+  const all = keys.flatMap((t, i) => (i + 1 < keys.length ? [t, 0.5 * (t + keys[i + 1])] : [t]));
+  return { tracks, keys, all, start, end };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (a) The fists on their stations.
+// ---------------------------------------------------------------------------------------------------------------------
+/** Where the body's own carbine passes through this fist at rest, in the team's frame: the point of the bore line nearest
+ *  the support fist's centroid; the centroid of the carbine's vertices inside the firing fist, under the bore. */
+function fistPoint(m: Model, p: string, which: 'fire' | 'support'): V3 {
+  const hand = `${p}_hand_${HAND[which]}`;
+  const own = m.verts.filter((v) => v.dom === hand);
+  if (own.length < 50) throw new Error(`${hand} owns ${own.length} vertices: no fist`);
+  const c = mul(own.reduce((a, v) => add(a, v.p), [0, 0, 0] as V3), 1 / own.length);
+  const rh = (m.glb.json.scenes![0].extras as { rl_hands: { weapons: Record<string, { q: Q }> } }).rl_hands;
+  const q = rh.weapons[p].q;
+  const axis = qrot(q, [1, 0, 0]), up = qrot(q, [0, 1, 0]);
+  const butt = xf(invertRigid(ibmOf(m, `${p}_weapon`)), [0, 0, 0]);
+  if (which === 'support') return add(butt, mul(axis, dot(sub(c, butt), axis)));
+  const grip = m.verts.filter((v) => v.dom === `${p}_weapon` && v.role === 'weapon' && len(sub(v.p, c)) < 0.07 && dot(sub(v.p, butt), up) < -0.02);
+  if (grip.length < 20) throw new Error(`${p}: ${grip.length} carbine vertices inside the firing fist`);
+  return mul(grip.reduce((a, v) => add(a, v.p), [0, 0, 0] as V3), 1 / grip.length);
+}
+function ibmOf(m: Model, joint: string): Mat4 {
+  const j = m.jointOf(joint);
+  return Float64Array.from(m.ibm.data.subarray(j * 16, j * 16 + 16));
+}
+/** The inverse of a rigid 4x4 (a rest bone has no scale). */
+function invertRigid(a: Mat4): Mat4 {
+  const o = new Float64Array(16);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[c * 4 + r] = a[r * 4 + c];
+  for (let r = 0; r < 3; r++) o[12 + r] = -(o[r] * a[12] + o[4 + r] * a[13] + o[8 + r] * a[14]);
+  o[15] = 1;
+  return o;
+}
+const inL = (p: V3): V3 => add(L_REST.t, qrot(L_REST.r, p));
+const inB = (p: V3): V3 => add(B_REST.t, qrot(B_REST.r, p));
+
+interface Station {
+  readonly bone: string;
+  /** The station at the bind pose, team frame. */
+  readonly point: V3;
+  /** A barrel: the fist's point stands `off` from the line through `point` along `axis`, level with `point` along it. */
+  readonly axis?: V3;
+  readonly off?: number;
+}
+function stationOf(m: Model, p: string, which: 'fire' | 'support', held: 'carry' | 'deployed'): Station {
+  if (p === 'at_fire') {
+    // carried on the shoulder or standing on its tripod, the launcher is held by the CLU's two grips
+    return { bone: 'at_fire_spike', point: inL(which === 'support' ? GRIP_L : GRIP_R) };
+  }
+  // the observer: his own carbine as the sculpt holds it (the station IS where it passes through his fist), or a barrel
+  if (held === 'carry') return { bone: `${p}_weapon`, point: fistPoint(m, p, which) };
+  return { bone: 'at_spot_binos', point: inB([0, 0, which === 'fire' ? BARREL_Z_M : -BARREL_Z_M]), axis: qrot(B_REST.r, [0, 1, 0]), off: BARREL_OFF_M[which] };
+}
+/** The worst a fist's point is off its station over `times`, metres. */
+function fistOff(file: string, clip: string, p: string, which: 'fire' | 'support', held: 'carry' | 'deployed', times?: (i: { keys: number[]; all: number[] }) => number[]): { off: number; n: number } {
+  const m = model(file);
+  const st = stationOf(m, p, which, held);
+  const fist = fistPoint(m, p, which);
+  const jh = m.jointOf(`${p}_hand_${HAND[which]}`), jb = m.jointOf(st.bone);
+  const ins = instants(m, clip);
+  let worst = 0, n = 0;
+  for (const t of times ? times(ins) : ins.all) {
+    const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, ins.tracks, t), m.ibm);
+    const P = xf(mats[jh], fist);
+    const S = xf(mats[jb], st.point);
+    let off: number;
+    if (st.axis) {
+      const a = sub(xf(mats[jb], add(st.point, st.axis)), S);
+      const d = sub(P, S);
+      const along = dot(d, a);
+      off = Math.max(Math.abs(len(sub(d, mul(a, along))) - st.off!), Math.abs(along));
+    } else off = len(sub(P, S));
+    worst = Math.max(worst, off);
+    n++;
+  }
+  return { off: worst, n };
+}
+
+/** A copy of `file` with every key of `node`'s `path` track in `clip` changed by `f`. */
+function withTrack(file: string, clip: string, node: string, trackPath: 'translation' | 'scale', f: (v: number, component: number) => number, tag: string): string {
+  const raw = readFileSync(file);
+  const glb = readGlb(file);
+  const bin = Buffer.from(glb.bin);
+  const ni = (glb.json.nodes ?? []).findIndex((n) => n.name === node);
+  const anim = glb.json.animations!.find((a) => a.name === clip)!;
+  const ch = anim.channels.find((c) => c.target.node === ni && c.target.path === trackPath);
+  if (!ch) throw new Error(`${file}: ${node} has no ${trackPath} track in ${clip}`);
+  const acc = glb.json.accessors![anim.samplers[ch.sampler].output];
+  const bv = glb.json.bufferViews![acc.bufferView!];
+  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const stride = bv.byteStride ?? 12;
+  for (let k = 0; k < acc.count; k++) for (let c = 0; c < 3; c++) bin.writeFloatLE(f(bin.readFloatLE(base + k * stride + c * 4), c), base + k * stride + c * 4);
+  const out = Buffer.from(raw);
+  bin.copy(out, 20 + raw.readUInt32LE(12) + 8);
+  const fOut = path.join(scratch, `${tag}.glb`);
+  writeFileSync(fOut, out);
+  return fOut;
+}
+
+describe('at_team refit: the literals stand on the drawn launcher and glasses', () => {
+  it('the file is there', () => { expect(existsSync(FILE), FILE).toBe(true); });
+  const local = (rest: { t: V3; r: Q }, p: V3): V3 => qrot([-rest.r[0], -rest.r[1], -rest.r[2], rest.r[3]], sub(p, rest.t));
+  it('L: the canister runs from its origin 1.20 m along +X', () => {
+    const m = model(FILE);
+    const can = m.verts.filter((v) => v.dom === 'at_fire_spike' && v.role === 'weapon').map((v) => local(L_REST, v.p)).filter((q) => Math.hypot(q[1], q[2]) <= CAP_RADIUS_M + 0.0005);
+    expect(can.length).toBeGreaterThan(200);
+    const xs = can.map((q) => q[0]);
+    expect(Math.min(...xs)).toBeGreaterThan(-0.001);
+    expect(Math.min(...xs)).toBeLessThan(0.001);
+    expect(Math.max(...xs)).toBeGreaterThan(CANISTER_LEN_M - 0.001);
+    expect(Math.max(...xs)).toBeLessThan(CANISTER_LEN_M + 0.001);
+    // ...and the caps are round about it: their rim vertices all the cap's radius from the X axis
+    const rim = can.filter((q) => Math.abs(Math.hypot(q[1], q[2]) - CAP_RADIUS_M) < 0.0005);
+    expect(rim.length).toBeGreaterThan(40);
+  });
+  for (const [name, bone, at] of [['right grip', 'at_fire_grip_r', GRIP_R], ['left grip', 'at_fire_grip_l', GRIP_L]] as const) {
+    it(`L: the ${name} is a ${GRIP_RADIUS_M * 1000} mm cylinder about its station`, () => {
+      const m = model(FILE);
+      // the grip's bone carries the cylinder and its two struts: the cylinder's wall is what stands at its radius from the
+      // axis (the middle 88 % of its length), its two ends 3 mm inside that, at half its length either way
+      const g = m.verts.filter((v) => v.dom === bone).map((v) => sub(local(L_REST, v.p), at));
+      const wall = g.filter((q) => Math.abs(Math.hypot(q[0], q[2]) - GRIP_RADIUS_M) < 0.0002);
+      expect(wall.length).toBeGreaterThan(40);
+      expect(Math.max(...wall.map((q) => q[1]))).toBeCloseTo(0.44 * GRIP_LEN_M, 3);
+      expect(Math.min(...wall.map((q) => q[1]))).toBeCloseTo(-0.44 * GRIP_LEN_M, 3);
+      const ends = g.filter((q) => Math.abs(Math.hypot(q[0], q[2]) - (GRIP_RADIUS_M - 0.003)) < 0.0002).map((q) => q[1]);
+      expect(ends.filter((y) => Math.abs(y - GRIP_LEN_M / 2) < 0.0005).length).toBeGreaterThanOrEqual(10);
+      expect(ends.filter((y) => Math.abs(y + GRIP_LEN_M / 2) < 0.0005).length).toBeGreaterThanOrEqual(10);
+    });
+  }
+  it('B: the barrels are 34 mm cylinders about their stations', () => {
+    const m = model(FILE);
+    const b = m.verts.filter((v) => v.dom === 'at_spot_binos').map((v) => local(B_REST, v.p));
+    expect(b.length).toBeGreaterThan(100);
+    const r = b.map((q) => Math.min(Math.hypot(q[0], q[2] - BARREL_Z_M), Math.hypot(q[0], q[2] + BARREL_Z_M)));
+    const onBarrel = r.filter((x) => Math.abs(x - BARREL_RADIUS_M) < 0.0005).length;
+    expect(onBarrel).toBeGreaterThan(90);
+  });
+});
+
+describe('at_team refit (a): every fist 0.0 mm off its object station', () => {
+  for (const p of ['at_fire', 'at_spot'] as const) {
+    for (const which of ['fire', 'support'] as const) {
+      for (const [clips, held] of [[CARRY, 'carry'], [DEPLOYED, 'deployed']] as const) {
+        for (const clip of clips) {
+          it(`${p} ${which} fist, ${clip} (${held})`, () => {
+            const r = fistOff(FILE, clip, p, which, held);
+            expect(r.n).toBeGreaterThan(2);
+            expect(r.off, `${(r.off * 1000).toFixed(4)} mm`).toBeLessThanOrEqual(FIST_OFF_MAX_M);
+          });
+        }
+      }
+      it(`${p} ${which} fist, kneelIn and kneelOut at the ends that hold`, () => {
+        const first = (i: { keys: number[] }): number[] => [i.keys[0]];
+        const last = (i: { keys: number[] }): number[] => [i.keys[i.keys.length - 1]];
+        for (const [clip, held, at] of [['kneelIn', 'carry', first], ['kneelIn', 'deployed', last], ['kneelOut', 'deployed', first], ['kneelOut', 'carry', last]] as const) {
+          const r = fistOff(FILE, clip, p, which, held, at);
+          expect(r.off, `${clip} ${held}: ${(r.off * 1000).toFixed(4)} mm`).toBeLessThanOrEqual(FIST_OFF_MAX_M);
+        }
+      });
+    }
+  }
+  // the gate can fail: the gunner's firing hand 1 mm along its forearm reads 1 mm off the right grip
+  it('constructed: a hand moved 1 mm reads off its station', () => {
+    const moved = withTrack(FILE, 'kneel', 'at_fire_hand_L', 'translation', (v, c) => (c === 1 ? v + 0.001 : v), 'hand_1mm');
+    const r = fistOff(moved, 'kneel', 'at_fire', 'fire', 'deployed');
+    expect(r.off).toBeGreaterThan(0.0009);
+    expect(r.off).toBeLessThan(0.0011);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (b) Nothing inside a hand, a forearm or a torso.
+// ---------------------------------------------------------------------------------------------------------------------
+/** `launcher_clearance`'s reading (`mesh_gait.measureMountedPartInBody`), for a part on several bones: the part's samples
+ *  are every `weapon` vertex one of `partJoints` dominantly owns and every edge between two of them at 2 cm; the body is
+ *  every triangle, of any role but the weapon's, whose three vertices `bodyJoint` owns; a sample is inside by generalised
+ *  winding number. A vertex on a bone scaled out is not drawn and is not read. `SAMPLES` instants, ends included. */
+const SAMPLES = 13;
+function insideCount(file: string, clip: string, partJoints: readonly string[], bodyJoint: (name: string) => boolean, only?: 'first' | 'last'): { samples: number; instants: number; worst: number; where: string } {
+  const m = model(file);
+  const part = new Set(partJoints);
+  const isPart = (i: number): boolean => m.verts[i].role === 'weapon' && part.has(m.verts[i].dom);
+  const pv: number[] = [];
+  m.verts.forEach((_, i) => { if (isPart(i)) pv.push(i); });
+  const edges: [number, number][] = [];
+  const seen = new Set<string>();
+  const body: [number, number, number][] = [];
+  for (const t of m.tris) {
+    if (isPart(t[0]) && isPart(t[1]) && isPart(t[2])) {
+      for (const [a, b] of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) {
+        const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+        if (!seen.has(key)) { seen.add(key); edges.push([a, b]); }
+      }
+    } else if (t.every((i) => m.verts[i].role !== 'weapon' && bodyJoint(m.verts[i].dom))) body.push(t);
+  }
+  if (pv.length === 0) throw new Error(`${file}: no weapon vertex rides ${partJoints.join(', ')}`);
+  if (body.length === 0) throw new Error(`${file}: no triangle rides the body joints`);
+  const { tracks, start, end } = readClip(m.glb, clip);
+  let worst = 0, n = 0, samples = 0, where = '';
+  for (let s = 0; s < SAMPLES; s++) {
+    if ((only === 'first' && s !== 0) || (only === 'last' && s !== SAMPLES - 1)) continue;
+    const t = start + ((end - start) * s) / (SAMPLES - 1);
+    const worlds = nodeWorlds(m.glb, tracks, t);
+    const mats = computeSkinMats(m.skin, worlds, m.ibm);
+    const drawn = (i: number): boolean => {
+      const w = worlds[m.skin.joints[m.jointOf(m.verts[i].dom)]];
+      return Math.hypot(w[0], w[1], w[2]) > 1e-3;
+    };
+    const at = new Map<number, V3>();
+    const get = (i: number): V3 => {
+      let q = at.get(i);
+      if (!q) { q = skinned(m.verts[i], mats); at.set(i, q); }
+      return q;
+    };
+    const pts: V3[] = [];
+    // where each sample is on the part at rest (team frame), and whose it is: for the message of a failure
+    const src: { joint: string; rest: V3 }[] = [];
+    for (const i of pv) if (drawn(i)) { pts.push(get(i)); src.push({ joint: m.verts[i].dom, rest: m.verts[i].p }); }
+    for (const [a, b] of edges) {
+      if (!drawn(a) || !drawn(b)) continue;
+      const A = get(a), B = get(b);
+      const k = Math.max(2, Math.floor(len(sub(B, A)) / 0.02));
+      for (let j = 1; j < k; j++) {
+        pts.push(add(A, mul(sub(B, A), j / k)));
+        src.push({ joint: m.verts[a].dom, rest: add(m.verts[a].p, mul(sub(m.verts[b].p, m.verts[a].p), j / k)) });
+      }
+    }
+    if (pts.length === 0) continue;
+    const flat: number[] = [];
+    for (const tr of body) for (const i of tr) flat.push(...get(i));
+    const soup = buildTriChunks(Float64Array.from(flat));
+    n++;
+    samples = Math.max(samples, pts.length);
+    const hit: number[] = [];
+    pts.forEach((q, i) => { if (windingInside(q[0], q[1], q[2], soup)) hit.push(i); });
+    if (hit.length > worst) {
+      worst = hit.length;
+      const by = new Map<string, V3[]>();
+      for (const i of hit) by.set(src[i].joint, [...(by.get(src[i].joint) ?? []), src[i].rest]);
+      where = `at ${t.toFixed(3)} s: ` + [...by].map(([j, ps]) => `${ps.length} on ${j}, at rest x ${Math.min(...ps.map((q) => q[0])).toFixed(3)}..${Math.max(...ps.map((q) => q[0])).toFixed(3)} y ${Math.min(...ps.map((q) => q[1])).toFixed(3)}..${Math.max(...ps.map((q) => q[1])).toFixed(3)} z ${Math.min(...ps.map((q) => q[2])).toFixed(3)}..${Math.max(...ps.map((q) => q[2])).toFixed(3)}`).join('; ');
+    }
+  }
+  return { samples, instants: n, worst, where };
+}
+const armsOfBoth = (name: string): boolean => /^at_(fire|spot)_(hand|forearm)_[LR]$/.test(name);
+const torsoOf = (p: string) => (name: string): boolean => [`${p}_spine`, `${p}_pelvis`, `${p}_neck`, `${p}_head`].includes(name);
+
+describe('at_team refit (b): nothing of the launcher in a hand or a forearm, no carbine in its own torso', () => {
+  for (const clip of HELD) {
+    it(`${clip}: no sample of the canister, the CLU or the tripod inside either man's hands or forearms`, () => {
+      const r = insideCount(FILE, clip, LAUNCHER_JOINTS, armsOfBoth);
+      expect(r.instants).toBe(SAMPLES);
+      expect(r.samples).toBeGreaterThan(5000);
+      expect(r.worst, r.where).toBe(0);
+    });
+    for (const p of ['at_fire', 'at_spot'] as const) {
+      it(`${clip}: no sample of ${p}'s carbine inside his own torso`, () => {
+        const r = insideCount(FILE, clip, [`${p}_weapon`], torsoOf(p));
+        expect(r.instants).toBe(SAMPLES);
+        expect(r.samples).toBeGreaterThan(5000);
+        expect(r.worst, r.where).toBe(0);
+      });
+    }
+  }
+  // a transition is read at the two ends that hold (between them the hands change stations)
+  for (const [clip, only] of [['kneelIn', 'first'], ['kneelIn', 'last'], ['kneelOut', 'first'], ['kneelOut', 'last']] as const) {
+    it(`${clip}, ${only} key: the launcher out of both men's arms, each carbine out of its torso`, () => {
+      expect(insideCount(FILE, clip, LAUNCHER_JOINTS, armsOfBoth, only).worst).toBe(0);
+      for (const p of ['at_fire', 'at_spot'] as const) expect(insideCount(FILE, clip, [`${p}_weapon`], torsoOf(p), only).worst).toBe(0);
+    });
+  }
+  // the gate can fail: the right grip DRAWN while the firing fist is closed on it is inside that fist
+  it('constructed: a grip drawn inside the fist that holds it is counted', () => {
+    const drawn = withTrack(FILE, 'kneel', 'at_fire_grip_r', 'scale', () => 1, 'grip_drawn');
+    expect(insideCount(drawn, 'kneel', LAUNCHER_JOINTS, armsOfBoth).worst).toBeGreaterThan(50);
+  });
+  // ...and so is a carbine drawn in toward the spine it hangs from (its bone's offset from the spine, x 0.3)
+  it('constructed: a carbine pushed into the chest is counted', () => {
+    const pushed = withTrack(FILE, 'idle', 'at_spot_weapon', 'translation', (v) => v * 0.3, 'carbine_in');
+    expect(insideCount(pushed, 'idle', ['at_spot_weapon'], torsoOf('at_spot')).worst).toBeGreaterThan(50);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (c) The wrist seams.
+// ---------------------------------------------------------------------------------------------------------------------
+/** The groups of vertices that coincide at rest within `WRIST_BAND_M` of a wrist of `p` (the exporter writes a vertex once
+ *  for each triangle that uses it: a group is one vertex of the surface), and the worst any group parts, over `clips`. */
+function seamApart(file: string, p: string, side: 'L' | 'R', clips: readonly string[]): { groups: number; apart: number; where: string } {
+  const m = model(file);
+  const wrist = xf(invertRigid(ibmOf(m, `${p}_hand_${side}`)), [0, 0, 0]);
+  const by = new Map<string, number[]>();
+  m.verts.forEach((v, i) => {
+    if (v.role === 'weapon' || !v.dom.startsWith(`${p}_`) || len(sub(v.p, wrist)) > WRIST_BAND_M) return;
+    const key = v.p.map((x) => Math.round(x * 1e5)).join(',');
+    if (!by.has(key)) by.set(key, []);
+    by.get(key)!.push(i);
+  });
+  const groups = [...by.values()].filter((g) => g.length > 1);
+  let apart = 0, where = '';
+  for (const clip of clips) {
+    const { tracks, start, end } = readClip(m.glb, clip);
+    for (let s = 0; s < SAMPLES; s++) {
+      const t = start + ((end - start) * s) / (SAMPLES - 1);
+      const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, tracks, t), m.ibm);
+      for (const g of groups) {
+        const a = skinned(m.verts[g[0]], mats);
+        for (let k = 1; k < g.length; k++) {
+          const d = len(sub(skinned(m.verts[g[k]], mats), a));
+          if (d > apart) { apart = d; where = `${clip} at ${t.toFixed(3)} s`; }
+        }
+      }
+    }
+  }
+  return { groups: groups.length, apart, where };
+}
+
+/** A copy of `file` with one seam vertex's twin bound whole to the spine: the tear the gate is for. */
+function withTornSeam(file: string, p: string, side: 'L' | 'R'): string {
+  const m = model(file);
+  const wrist = xf(invertRigid(ibmOf(m, `${p}_hand_${side}`)), [0, 0, 0]);
+  const v = m.verts.find((x) => x.role !== 'weapon' && x.dom === `${p}_hand_${side}` && len(sub(x.p, wrist)) < WRIST_BAND_M)!;
+  const raw = readFileSync(file);
+  const glb = m.glb;
+  const bin = Buffer.from(glb.bin);
+  let prim = 0;
+  for (const node of glb.json.nodes ?? []) {
+    if (node.mesh === undefined || node.skin === undefined) continue;
+    for (const pr of glb.json.meshes![node.mesh].primitives) {
+      if (prim++ !== v.prim) continue;
+      const set = (accIndex: number, write: (off: number, k: number, type: number) => void): void => {
+        const acc = glb.json.accessors![accIndex];
+        const bv = glb.json.bufferViews![acc.bufferView!];
+        const size = acc.componentType === 5126 ? 4 : acc.componentType === 5123 ? 2 : 1;
+        const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0) + v.i * (bv.byteStride ?? 4 * size);
+        for (let k = 0; k < 4; k++) write(base + k * size, k, acc.componentType);
+      };
+      const spine = m.jointOf(`${p}_spine`);
+      set(pr.attributes.JOINTS_0, (off, k, type) => { if (type === 5123) bin.writeUInt16LE(k === 0 ? spine : 0, off); else bin.writeUInt8(k === 0 ? spine : 0, off); });
+      set(pr.attributes.WEIGHTS_0, (off, k) => bin.writeFloatLE(k === 0 ? 1 : 0, off));
+    }
+  }
+  const out = Buffer.from(raw);
+  bin.copy(out, 20 + raw.readUInt32LE(12) + 8);
+  const f = path.join(scratch, `torn_${p}_${side}.glb`);
+  writeFileSync(f, out);
+  return f;
+}
+
+describe('at_team refit (c): every wrist seam vertex welded within 0.1 mm', () => {
+  for (const p of ['at_fire', 'at_spot'] as const) {
+    for (const side of ['L', 'R'] as const) {
+      it(`${p} wrist ${side}: no group of rest-coincident vertices parts in any clip`, () => {
+        const r = seamApart(FILE, p, side, ALL);
+        expect(r.groups).toBeGreaterThanOrEqual(40);
+        expect(r.apart, `${(r.apart * 1000).toFixed(4)} mm in ${r.where}`).toBeLessThanOrEqual(SEAM_APART_MAX_M);
+      });
+    }
+  }
+  // the gate can fail: one twin of one seam vertex bound to the spine parts from the others
+  it('constructed: a seam vertex bound off its twins is read apart', () => {
+    const r = seamApart(withTornSeam(FILE, 'at_fire', 'L'), 'at_fire', 'L', ['kneel']);
+    expect(r.apart).toBeGreaterThan(0.01);
+  });
+});
