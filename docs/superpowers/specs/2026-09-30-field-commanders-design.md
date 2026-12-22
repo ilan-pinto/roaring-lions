@@ -261,7 +261,7 @@ technical. It adds no accuracy. **The cheap form.** One O(N) pass at the head of
 (reset to −1) with the **lowest id** among `auraDistribute[i] === 1` units whose last-tick
 `curTarget[i] === t`. In `selectTarget` (`:3187-3196`), only for a flagged shooter, a candidate is
 `taken` when `firstEngager[t] >= 0 && firstEngager[t] < shooter`, and the key becomes `(hurts,
-!taken, distance)`. **Stable by construction**: the lowest id keeps a target and higher ids move
+armourPreferred, !taken, distance)`: anti-armour rounds stay on the tank (the lead, 22 Dec 2026, PR 2880). **Stable by construction**: the lowest id keeps a target and higher ids move
 off, so two tanks never swap every tick (a symmetric "anyone else on it?" count would), and reading
 only the previous tick makes it order-free. **Cost at 300 units:** 300 reads and writes, plus one
 array read per candidate for flagged shooters only (≤ 8 vehicles × ~300 ≈ 2,400 a tick): **under
