@@ -187,6 +187,48 @@ describe('judged by what each unit can cross, and only the asking side\'s units'
     expect(w.sim.placementReason(w.wall, 10, 9, 0, 0, 1)).toBe(null);
   });
 
+  it('men in a house inside count by where they come out; one outside does not count', () => {
+    for (const [hx, hy, shut] of [[10, 6, true], [10, 10, false]] as const) {
+      const w = world();
+      alley(w, 3);
+      anchored(w);
+      const house = w.sim.addStructureType({ id: 's_house', name: 'House', hp_per_tile: 200, garrison_slots: 2, rubble_cover: 1, owner: -1 });
+      const h = w.sim.addStructure(house, [tile(hx, hy)]);
+      const men = w.sim.addUnitType(unit('s_men', 'infantry', { abilities: ['garrison'] }));
+      const sq = w.sim.spawn(men, 0, at(hx + 1.5), at(hy + 1.5));
+      w.sim.queueCommand({ kind: 'garrison', ids: [sq], structure: h });
+      steps(w.sim, 100);
+      expect((internals(w.sim) as unknown as { garrisonedIn: Int32Array }).garrisonedIn[sq]).toBe(h);
+      expect(w.sim.placementReason(w.wall, 10, 9, 0, 0, 3), `house at ${hx},${hy}`).toBe(shut ? 'seals_passage' : null);
+    }
+  });
+
+  it('men in a house inside whose first door is on the line itself come out by the next one, inside', () => {
+    const w = world();
+    // A dead end open to the west: walls along rows 7 and 11 from x = 10, shut at x = 15.
+    for (let x = 10; x <= 15; x++) for (const y of [7, 11]) w.sim.setBlocked(x, y, true);
+    for (let y = 8; y <= 10; y++) w.sim.setBlocked(15, y, true);
+    anchored(w);
+    const house = w.sim.addStructureType({ id: 's_house', name: 'House', hp_per_tile: 200, garrison_slots: 2, rubble_cover: 1, owner: -1 });
+    const h = w.sim.addStructure(house, [tile(12, 9)]);
+    const men = w.sim.addUnitType(unit('s_men', 'infantry', { abilities: ['garrison'] }));
+    const sq = w.sim.spawn(men, 0, at(13.5), at(9.5));
+    w.sim.queueCommand({ kind: 'garrison', ids: [sq], structure: h });
+    steps(w.sim, 100);
+    expect((internals(w.sim) as unknown as { garrisonedIn: Int32Array }).garrisonedIn[sq]).toBe(h);
+    expect(w.sim.placementReason(w.wall, 11, 8, 0, 1, 3)).toBe('seals_passage'); // the line is the column beside the house
+  });
+
+  it('men below ground do not count: the route has another end', () => {
+    const w = world();
+    alley(w);
+    anchored(w);
+    const m = w.sim.spawn(w.squad, 0, at(10.5), at(6.5));
+    expect(w.sim.placementReason(w.wall, 10, 9, 0, 0, 1)).toBe('seals_passage');
+    (internals(w.sim) as unknown as { tunnelIn: Int32Array }).tunnelIn[m] = 0;
+    expect(w.sim.placementReason(w.wall, 10, 9, 0, 0, 1)).toBe(null);
+  });
+
   it('a hull closed in somewhere else does not count, even when the flood stamp runs out between two pieces', () => {
     const w = world();
     alley(w);
@@ -277,6 +319,90 @@ describe('asked again as each tile stakes', () => {
       expect(ev.find((x) => x.kind === 'runEnded'), `dir ${dir}`).toMatchObject({ reason: 'complete', cursor: 3 });
       expect(xy(w.sim, e)[1], `dir ${dir}`).toBeGreaterThan(9);
     }
+  });
+
+  // The sim-guard review's cases (22 Dec): each of these hung for ever, or left a unit in the closed ground, on an earlier cut.
+  const lay = (w: World, who: number, dir: 0 | 1 | 2 | 3, x: number, y: number, len: number, type = w.wall): SimEvent[] => {
+    w.sim.queueCommand({ kind: 'construct', ids: [who], structType: type, x, y, dir, len });
+    return steps(w.sim, 900);
+  };
+  const ended = (ev: SimEvent[]): SimEvent | undefined => ev.find((x) => x.kind === 'runEnded');
+  const noBar = (w: World): boolean => (internals(w.sim) as unknown as { sealBar: Uint8Array }).sealBar.every((v) => v === 0);
+
+  it('houses along the outer side of a line\'s first tiles: it is laid to the end, by a man and by a D9', () => {
+    for (const who of ['eng', 'dozer'] as const) {
+      const w = world();
+      alley(w, 4);
+      anchored(w);
+      w.sim.setBlocked(10, 10, true);
+      w.sim.setBlocked(11, 10, true);
+      const e = w.sim.spawn(w[who], 0, at(12.5), at(14.5));
+      expect(ended(lay(w, e, 0, 10, 9, 4)), who).toMatchObject({ reason: 'complete', cursor: 4 });
+      expect(xy(w.sim, e)[1], who).toBeGreaterThan(9);
+      expect(noBar(w), who).toBe(true); // nothing left behind to bend the next flood
+    }
+  });
+
+  it('a line laid along a lane: from the inside out it is laid whole; from the outside in it ends where no one can reach', () => {
+    for (const [dir, y, end] of [[1, 7, { reason: 'complete', cursor: 3, unstaked: 0 }], [3, 9, { reason: 'sealed', unstaked: 1 }]] as const) {
+      const w = world();
+      alley(w);
+      anchored(w);
+      const e = w.sim.spawn(w.eng, 0, at(10.5), at(14.5));
+      expect(ended(lay(w, e, dir, 10, y, 3)), `dir ${dir}`).toMatchObject(end);
+      expect(xy(w.sim, e)[1], `dir ${dir}`).toBeGreaterThan(9);
+      expect(noBar(w), `dir ${dir}`).toBe(true);
+    }
+  });
+
+  it('a hull on the inner tile of a line along a lane is put out toward the open, tile by tile, and can drive away', () => {
+    const w = world();
+    alley(w);
+    anchored(w);
+    const e = w.sim.spawn(w.eng, 0, at(10.5), at(12.5));
+    const d = w.sim.spawn(w.dozer, 0, at(10.5), at(7.5));
+    expect(w.sim.placementReason(w.wall, 10, 7, 0, 1, 2)).toBe(null);
+    expect(ended(lay(w, e, 1, 10, 7, 2))).toMatchObject({ reason: 'complete' });
+    w.sim.queueCommand({ kind: 'move', ids: [d], x: at(10.5), y: at(16.5) });
+    steps(w.sim, 400);
+    expect(xy(w.sim, d)).toEqual([10, 16]);
+  });
+
+  it('a D9 with no way to the next tile does not wait on a man who has none either: the line ends', () => {
+    const w = world();
+    alley(w);
+    anchored(w);
+    for (let x = 13; x <= 17; x++) for (let y = 4; y <= 8; y++) if (x === 13 || x === 17 || y === 4 || y === 8) w.sim.setBlocked(x, y, true);
+    const d = w.sim.spawn(w.dozer, 0, at(10.5), at(14.5));
+    const e = w.sim.spawn(w.eng, 0, at(15.5), at(6.5)); // walled in by himself
+    w.sim.queueCommand({ kind: 'construct', ids: [d, e], structType: w.jersey, x: 10, y: 9, dir: 3, len: 3 });
+    expect(ended(steps(w.sim, 900))).toMatchObject({ reason: 'sealed', unstaked: 1 });
+  });
+
+  it('a walled-in D9 stops nobody: the line goes on with the builder who can reach it, and an order to it alone is walked', () => {
+    for (const both of [true, false]) {
+      const w = world();
+      anchored(w);
+      for (let x = 13; x <= 17; x++) for (let y = 4; y <= 8; y++) if (x === 13 || x === 17 || y === 4 || y === 8) w.sim.setBlocked(x, y, true);
+      const e = w.sim.spawn(w.eng, 0, at(5.5), at(11.5));
+      const d = w.sim.spawn(w.dozer, 0, at(15.5), at(6.5));
+      w.sim.queueCommand({ kind: 'construct', ids: both ? [e, d] : [d], structType: w.wall, x: 5, y: 12, dir: 0, len: 3 });
+      if (both) expect(ended(steps(w.sim, 900))).toMatchObject({ reason: 'complete' });
+      else {
+        steps(w.sim, 1);
+        expect((internals(w.sim) as unknown as { moving: Uint8Array }).moving[d]).toBe(1); // as every order to somewhere unreachable
+      }
+    }
+  });
+
+  it('a builder whose own stake closes the way to his tile is sent to one he can reach, and builds from there', () => {
+    const w = world();
+    // A nook two tiles wide, entered by its left tile only: (11, 9) is the nearer tile to him, and (10, 9) is the way to it.
+    for (let x = 0; x < W; x++) if (x !== 10 && x !== 11) w.sim.setBlocked(x, 9, true);
+    for (const [x, y] of [[11, 8], [10, 10], [11, 10]] as const) w.sim.setBlocked(x, y, true);
+    const e = w.sim.spawn(w.eng, 0, at(18.5), at(3.5));
+    expect(ended(lay(w, e, 0, 10, 9, 2))).toMatchObject({ reason: 'complete', cursor: 2 });
+    expect(xy(w.sim, e)[1]).toBeLessThan(9);
   });
 
   it('on open ground nothing changes: a builder on the line steps to a tile sharing an edge, and is put off the tile it stakes', () => {

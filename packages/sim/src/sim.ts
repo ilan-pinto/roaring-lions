@@ -4328,22 +4328,29 @@ export class Sim {
   }
 
   private shutsInOn(side: number, domain: number, rx: number, ry: number, rw: number, rh: number, pending: boolean): boolean {
-    let cut = 0;
-    const w = this.width;
-    for (let i = 0; i < this.count; i++) {
-      if (this.side[i] !== side || this.alive[i] === 0 || !this.onSurface(i) || this.domainOf(i) !== domain) continue;
-      if (cut === 0) {
-        // Flooded once, and only for a side with a unit of this domain on the ground.
-        if (pending) this.markSealBar(rx, ry, rw, rh, domain === DOMAIN_FOOT, 1);
-        else this.markSealRect(rx, ry, rw, rh, 1);
-        cut = this.cutPieces(domain, rx, ry, rw, rh);
-        if (pending) this.markSealBar(rx, ry, rw, rh, domain === DOMAIN_FOOT, 0);
-        else this.markSealRect(rx, ry, rw, rh, 0);
-        if (cut <= 0) return false;
-      }
-      if (this.cutVerdict((this.posY[i] >> 16) * w + (this.posX[i] >> 16), cut) === 1) return true;
+    let any = false;
+    for (let i = 0; i < this.count && !any; i++) any = this.shutInCounts(i, side, domain);
+    if (!any) return false; // no flood for a side with no such unit
+    const foot = domain === DOMAIN_FOOT;
+    if (pending) this.markSealBar(rx, ry, rw, rh, foot, 1);
+    else this.markSealRect(rx, ry, rw, rh, 1);
+    const cut = this.cutPieces(domain, rx, ry, rw, rh);
+    let shut = false;
+    for (let i = 0; i < this.count && cut > 0 && !shut; i++) {
+      if (!this.shutInCounts(i, side, domain)) continue;
+      const h = this.garrisonedIn[i];
+      const t = h >= 0 ? this.exitTileIndex(h, true) : (this.posY[i] >> 16) * this.width + (this.posX[i] >> 16);
+      shut = t >= 0 && this.cutVerdict(t, cut) === 1;
     }
-    return false;
+    if (pending) this.markSealBar(rx, ry, rw, rh, foot, 0);
+    else this.markSealRect(rx, ry, rw, rh, 0);
+    return shut;
+  }
+
+  /** `shutsIn` asks of unit `i`: alive, of this side and domain, on the ground or in a house (it comes out on the house's exit
+   *  tile). Not of men aboard a carrier, which is asked for itself, nor below ground, where the route has two ends. */
+  private shutInCounts(i: number, side: number, domain: number): boolean {
+    return this.side[i] === side && this.alive[i] === 1 && this.carriedBy[i] < 0 && this.tunnelIn[i] < 0 && this.domainOf(i) === domain;
   }
 
   /**
@@ -4351,7 +4358,7 @@ export class Sim {
    * barred in `sealBar` or blocked already), each flooded once and so stamped with a `sealGen` of its own, the last `count` of
    * them. Returns the count, negated when no piece is shut in. Shut in: where two or more seal anchors stood on that ground, a
    * piece left with none (the anchor seal has already refused a line that parts them); with fewer (a versus room has none),
-   * a piece smaller than half of it. `anchorBefore` and `anchorAfter` are the scratch: a piece's size, then its verdict.
+   * a piece smaller than half of it, the rectangle's own tiles counted. `anchorBefore` and `anchorAfter` are the scratch: a piece's size, then its verdict.
    */
   private cutPieces(domain: number, rx: number, ry: number, rw: number, rh: number): number {
     const w = this.width;
@@ -4398,8 +4405,14 @@ export class Sim {
 
   /** Tile `t` in the last `cutPieces`, which returned `count`: 1 in a piece shut in, 0 in one that is not, -1 in none. */
   private cutVerdict(t: number, count: number): number {
-    const p = this.sealStamp[t] - (this.sealGen - count + 1);
+    const p = this.cutPiece(t, count);
     return p >= 0 ? this.anchorAfter[p] : -1;
+  }
+
+  /** The index of tile `t`'s piece in the last `cutPieces` of `count` pieces, or -1. */
+  private cutPiece(t: number, count: number): number {
+    const p = this.sealStamp[t] - (this.sealGen - count + 1);
+    return p >= 0 ? p : -1;
   }
 
   /** Write `v` into `sealBar` over a rectangle, clipped to the map. */
@@ -4610,23 +4623,34 @@ export class Sim {
     this.demolishOrder[id] = -1;
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
-    this.walkToSite(id, site);
+    this.walkToSite(id, site, true);
     this.attackMove[id] = 0;
     this.sweepOrder[id] = 0;
     this.engaging[id] = 0;
     this.stance[id] = 0;
   }
 
-  /** Send `id` to the open tile beside the site's tile(s) under work (`siteApproachTile`), on its own domain's mask. */
-  private walkToSite(id: number, site: number): void {
+  /** Send `id` to the open tile beside the site's tile(s) under work (`siteApproachTile`, or `runSpot` for a run that stops it),
+   *  on its own domain's mask. False when a run's tile cannot be worked from any ground it can reach; an ORDER walks all the
+   *  same, as every order to somewhere unreachable does. */
+  private walkToSite(id: number, site: number, order: boolean): boolean {
     const d = this.domainOf(id);
-    this.siteApproachTile(site, id, this.maskFor(d));
+    const mask = this.maskFor(d);
+    if (!this.runStops(site, d) || !this.runSpot(site, id, mask)) {
+      if (this.runStops(site, d) && !order) {
+        this.moving[id] = 0;
+        this.fieldRef[id] = -1;
+        return false;
+      }
+      this.siteApproachTile(site, id, mask);
+    }
     const ax = this.snapX;
     const ay = this.snapY;
     this.goalX[id] = fx.add(fx.fromInt(ax), HALF);
     this.goalY[id] = fx.add(fx.fromInt(ay), HALF);
     this.fieldRef[id] = this.fieldFor(ax, ay, d);
     this.moving[id] = 1;
+    return true;
   }
 
   /** GH-73 (B1): the tile of a site under work. A footprint work's origin; a run's cursor tile (cursor 0 and dir 0 make the
@@ -4641,12 +4665,9 @@ export class Sim {
 
   /** Into `snapX`/`snapY`: the open (in `mask`) tile sharing an edge with the
    *  site's footprint nearest to `id`, ties by row-major scan order; failing
-   *  that, the nearest open tile to the footprint's origin. GH-2957: beside a run that shuts
-   *  ground off, the nearest tile touching it, corners too, on the side that stays open: its own builder neither walls itself in
-   *  nor is sent through the gap it is closing. */
+   *  that, the nearest open tile to the footprint's origin. */
   private siteApproachTile(site: number, id: number, mask: Uint8Array): void {
     const b = this.structureTypes[this.siteType[site]].buildable;
-    const cut = this.runCut(site, id, mask);
     const tx = this.siteCurX(site);
     const ty = this.siteCurY(site);
     if (b === null) {
@@ -4660,9 +4681,8 @@ export class Sim {
       if (y < 0 || y >= this.height) continue;
       for (let x = tx - 1; x <= tx + b.fw; x++) {
         if (x < 0 || x >= w) continue;
-        if (cut > 0) {
-          if (this.cutVerdict(y * w + x, cut) !== 0) continue;
-        } else if (!this.isFootprintNeighbour(x, y, tx, ty, b.fw, b.fh) || mask[y * w + x] !== 0) continue;
+        if (!this.isFootprintNeighbour(x, y, tx, ty, b.fw, b.fh)) continue;
+        if (mask[y * w + x] !== 0) continue;
         const d = distSqFx(fx.sub(fx.add(fx.fromInt(x), HALF), this.posX[id]), fx.sub(fx.add(fx.fromInt(y), HALF), this.posY[id]));
         if (best < 0 || d < bestD) {
           best = y * w + x;
@@ -4678,17 +4698,109 @@ export class Sim {
     this.snapY = (best - this.snapX) / w;
   }
 
-  /**
-   * GH-2957: the ground `id` may work a run's cursor tile from, as `cutVerdict` 0 of the count returned; 0 when any tile beside
-   * it will do. Asked of the run's tiles still to go up, for a unit the run stops: the pieces it does not shut in; and for a
-   * unit cut off from every tile beside them (the last tile of a line, past a house, touches only the ground it closed off),
-   * the ground it stands on.
-   */
-  private runCut(site: number, id: number, mask: Uint8Array): number {
+  /** GH-2957: `site` is a run whose tiles stop a unit of `domain`. */
+  private runStops(site: number, domain: number): boolean {
     const type = this.structureTypes[this.siteType[site]];
-    if (type.buildable === null || !type.buildable.run) return 0;
-    const domain = this.domainOf(id);
-    if (domain !== DOMAIN_VEHICLE && (domain !== DOMAIN_FOOT || type.barrierWheeled)) return 0;
+    if (type.buildable === null || !type.buildable.run) return false;
+    return domain === DOMAIN_VEHICLE || (domain === DOMAIN_FOOT && !type.barrierWheeled);
+  }
+
+  /**
+   * GH-2957: into `snapX`/`snapY`, where `id` works a run's cursor tile from. A line that shuts no ground off: the nearest open
+   * tile sharing an edge, as `siteApproachTile`. One that does: the nearest tile touching it, corners too, on ground that stays
+   * open; failing that, the line's next tile. Either only where `id` can walk to it now; else the nearest tile touching it that
+   * `id` can reach, or where it stands when that is in range. False when there is none.
+   */
+  private runSpot(site: number, id: number, mask: Uint8Array): boolean {
+    const w = this.width;
+    const cut = this.runCut(site, this.domainOf(id));
+    const n = cut < 0 ? -cut : cut;
+    const own = (this.posY[id] >> 16) * w + (this.posX[id] >> 16);
+    const best = this.runSide(site, id, mask, cut);
+    if (best >= 0) {
+      const p = this.cutPiece(best, n);
+      if (p >= 0 && p === this.cutPiece(own, n)) {
+        this.snapX = best % w;
+        this.snapY = (best - this.snapX) / w;
+        return true;
+      }
+    }
+    // Not joined to it past the line's own tiles: ask the ground as it stands now, those tiles still open.
+    this.floodSeal(mask, own);
+    const gen = this.sealGen;
+    let t = best >= 0 && this.sealStamp[best] === gen ? best : -1;
+    if (t < 0) t = this.nearestTouching(site, id, gen);
+    if (t < 0) {
+      const ox = own % w;
+      const oy = (own - ox) / w;
+      if (this.siteDistSq(site, 1, 1, fx.add(fx.fromInt(ox), HALF), fx.add(fx.fromInt(oy), HALF)) > BUILD_RANGE_SQ) return false;
+      t = own;
+    }
+    this.snapX = t % w;
+    this.snapY = (t - this.snapX) / w;
+    return true;
+  }
+
+  /** `id`'s ground, as it stands now, joins the tile it is walking to. */
+  private reachesGoal(id: number): boolean {
+    this.floodSeal(this.maskFor(this.domainOf(id)), (this.posY[id] >> 16) * this.width + (this.posX[id] >> 16));
+    return this.sealStamp[(this.goalY[id] >> 16) * this.width + (this.goalX[id] >> 16)] === this.sealGen;
+  }
+
+  /** `runSpot`'s first choice, whether `id` can reach it or not; `cut` is `runCut`'s. -1 for none. */
+  private runSide(site: number, id: number, mask: Uint8Array, cut: number): number {
+    if (cut <= 0) {
+      this.siteApproachTile(site, id, mask);
+      const t = this.snapY * this.width + this.snapX;
+      return mask[t] === 0 ? t : -1;
+    }
+    let best = -1;
+    let bestD = 0;
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
+    for (let y = ty - 1; y <= ty + 1; y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = tx - 1; x <= tx + 1; x++) {
+        if (x < 0 || x >= this.width || this.cutVerdict(y * this.width + x, cut) !== 0) continue;
+        const d = this.tileDistSq(id, x, y);
+        if (best < 0 || d < bestD) {
+          best = y * this.width + x;
+          bestD = d;
+        }
+      }
+    }
+    if (best >= 0 || this.siteCursor[site] + 1 >= this.siteLen[site]) return best;
+    const next = (ty + runDy(this.siteDir[site])) * this.width + tx + runDx(this.siteDir[site]);
+    return mask[next] === 0 ? next : -1;
+  }
+
+  /** The tile touching the run's cursor tile, corners too, that the flood stamped `gen` reached, nearest to `id`; -1 for none. */
+  private nearestTouching(site: number, id: number, gen: number): number {
+    let best = -1;
+    let bestD = 0;
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
+    for (let y = ty - 1; y <= ty + 1; y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = tx - 1; x <= tx + 1; x++) {
+        if (x < 0 || x >= this.width || (x === tx && y === ty) || this.sealStamp[y * this.width + x] !== gen) continue;
+        const d = this.tileDistSq(id, x, y);
+        if (best < 0 || d < bestD) {
+          best = y * this.width + x;
+          bestD = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Squared distance, Q16.16 tiles, from `id` to the centre of tile (x, y). */
+  private tileDistSq(id: number, x: number, y: number): Fx {
+    return distSqFx(fx.sub(fx.add(fx.fromInt(x), HALF), this.posX[id]), fx.sub(fx.add(fx.fromInt(y), HALF), this.posY[id]));
+  }
+
+  /** `cutPieces` for the ground around a run's tiles still to go up, the cursor tile on, for a unit of `domain`. */
+  private runCut(site: number, domain: number): number {
     const dx = runDx(this.siteDir[site]);
     const dy = runDy(this.siteDir[site]);
     const n = this.siteLen[site] - this.siteCursor[site];
@@ -4696,20 +4808,35 @@ export class Sim {
     const y = this.siteCurY(site) - (dy < 0 ? n - 1 : 0);
     const rw = dx !== 0 ? n : 1;
     const rh = dy !== 0 ? n : 1;
-    const own = (this.posY[id] >> 16) * this.width + (this.posX[id] >> 16);
     this.markSealRect(x, y, rw, rh, 1);
-    let cut = this.cutPieces(domain, x, y, rw, rh);
-    if (cut <= 0) {
-      const off = this.sealBar[own] === 0 && this.sealStamp[own] <= this.sealGen + cut;
-      cut = 0;
-      if (off) {
-        this.floodSeal(mask, own);
-        this.anchorAfter[0] = 0;
-        cut = 1;
-      }
-    }
+    const cut = this.cutPieces(domain, x, y, rw, rh);
     this.markSealRect(x, y, rw, rh, 0);
     return cut;
+  }
+
+  /**
+   * GH-2957: a run's tile has just been staked. It stakes while its builder is still walking up, so it may have closed his way
+   * to the tile he was sent to: he is sent somewhere he can reach, or stops where he is.
+   */
+  private holdRunBuilders(site: number): void {
+    const w = this.width;
+    let domain = -1;
+    let n = 0;
+    for (let i = 0; i < this.count; i++) {
+      if (this.buildSite[i] !== site || this.alive[i] === 0 || this.moving[i] === 0 || this.routed[i] === 1 || !this.onSurface(i)) continue;
+      const d = this.domainOf(i);
+      if (!this.runStops(site, d)) continue;
+      if (d !== domain) {
+        const cut = this.cutPieces(d, this.siteCurX(site), this.siteCurY(site), 1, 1);
+        domain = d;
+        n = cut < 0 ? -cut : cut;
+      }
+      if (n < 2) continue; // it parted nothing
+      const own = this.cutPiece((this.posY[i] >> 16) * w + (this.posX[i] >> 16), n);
+      if (own === this.cutPiece((this.goalY[i] >> 16) * w + (this.goalX[i] >> 16), n)) continue;
+      this.walkToSite(i, site, false);
+      domain = -1; // that flooded again: the pieces are gone
+    }
   }
 
   /** A `cancelConstruct` command. */
@@ -4851,12 +4978,18 @@ export class Sim {
     // check, and a unit there must still come out.
     for (let i = 0; i < this.count; i++) {
       if (!this.onPad(i, site, fw, fh)) continue;
-      const mask = this.maskFor(this.domainOf(i));
-      this.siteApproachTile(site, i, mask);
+      const d = this.domainOf(i);
+      const mask = this.maskFor(d);
+      const out = this.runStops(site, d) ? this.runSide(site, i, mask, this.runCut(site, d)) : -1; // GH-2957: not into ground it shuts off
+      if (out >= 0) {
+        this.snapX = out % w;
+        this.snapY = (out - this.snapX) / w;
+      } else this.siteApproachTile(site, i, mask);
       if (mask[this.snapY * w + this.snapX] !== 0) continue; // no open tile on the whole map
       this.posX[i] = fx.add(fx.fromInt(this.snapX), HALF);
       this.posY[i] = fx.add(fx.fromInt(this.snapY), HALF);
     }
+    if (type.buildable !== null && type.buildable.run) this.holdRunBuilders(site);
     this.pendingEvents.push({ kind: 'constructStaked', tick: this.tickCount, site, structure: s });
     return s;
   }
@@ -4915,10 +5048,16 @@ export class Sim {
           if (done + 1 >= this.siteLen[k]) {
             this.endRun(k, 'complete', -1, 0);
           } else {
+            let lost = false;
+            let going = false;
             for (let i = 0; i < this.count; i++) {
               // Not a broken one: he is fleeing, and no order reaches him until he rallies.
-              if (this.buildSite[i] === k && this.alive[i] === 1 && this.routed[i] === 0 && this.onSurface(i)) this.walkToSite(i, k);
+              if (this.buildSite[i] !== k || this.alive[i] === 0 || this.routed[i] === 1 || !this.onSurface(i)) continue;
+              if (!this.walkToSite(i, k, false)) lost = true;
+              else if (!going) going = this.reachesGoal(i);
             }
+            // GH-2957: the next tile lies in ground the line has just shut off, out of every builder's reach: it ends here.
+            if (lost && !going) this.endRun(k, 'sealed', -1, 0);
           }
           continue;
         }
@@ -12071,30 +12210,29 @@ export class Sim {
 
   /** First open tile beside a structure — where a garrison spills out. */
   private exitTile(s: number): [Fx, Fx] {
+    const t = this.exitTileIndex(s, false);
+    if (t < 0) return [this.stCx[s], this.stCy[s]];
+    const x = t % this.width;
+    return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt((t - x) / this.width), HALF)];
+  }
+
+  /** The tile `exitTile` stands a unit on, -1 for none. `barred`: as if the tiles marked in `sealBar` were closed (GH-2957). */
+  private exitTileIndex(s: number, barred: boolean): number {
     const w = this.width;
     // GH-66 S1 gap 4 (GH-73 B1): once a wheeled barrier has stood (`barrierLive`), the first tile open to wheels as well,
     // so a vehicle put out of a camp ringed by berms is never set down on a barrier tile it cannot leave. Gated, so a world
     // that never raised one takes the first foot-open tile as before; boulders stay a separate decision (design §3).
-    if (this.barrierLive) {
+    for (let pass = this.barrierLive ? 0 : 1; pass < 2; pass++) {
       for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
         for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
-          if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
+          if (x < 0 || y < 0 || x >= w || y >= this.height) continue;
           const t = y * w + x;
-          if (this.blocked[t] === 0 && this.barrierWheel[t] === 0) {
-            return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)];
-          }
+          if (this.blocked[t] !== 0 || (pass === 0 && this.barrierWheel[t] !== 0) || (barred && this.sealBar[t] !== 0)) continue;
+          return t;
         }
       }
     }
-    for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
-      for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
-        if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
-        if (this.blocked[y * w + x] === 0) {
-          return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)];
-        }
-      }
-    }
-    return [this.stCx[s], this.stCy[s]];
+    return -1;
   }
 
   private enterStructure(id: number, s: number): void {

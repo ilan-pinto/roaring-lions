@@ -3467,6 +3467,10 @@ advances a tile: median 1.24 to 1.29 -> 1.36 to 1.58 ms with 10 anchors, 0.72 to
 50 ms tick, about twice in a tile's build time. A refused drag asks prefix by prefix (`planRun`), so its hover pays up to 12 of
 these.
 
+Where each builder goes next is asked per builder, so a tile's completion grows with them: on an open 96x96 with 10 anchors at
+load 31 to 42, a 12-tile wall, four runs, median 0.35 to 0.43 -> 0.58 to 0.66 ms with one builder, 0.73 to 0.77 -> 1.44 to
+1.67 ms with six (worst single tick 2.48 ms), once per tile laid.
+
 ## The foot cost's repair (GH-73 B5, 21 Dec 2026)
 
 **Conditions.** Apple M3 Pro (12 cores), Node v26.13.1, one process, no browser or GPU, load average 3.0 to 3.3 (falling from

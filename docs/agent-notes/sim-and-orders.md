@@ -1333,15 +1333,21 @@ slice. No shipped type is a run and no mission lists one (B3), so no shipped wor
   vehicle for good: `shutsIn` refuses it, `seals_passage` again. The ground beside the line falls into pieces once the line (and
   every pending site) is barred (`cutPieces`, one flood each); an own living unit on the surface in a piece that is SHUT IN refuses
   it. Shut in: where two or more anchors stood on that ground, a piece with none; with fewer (`beit_sahwan_1_recon`, a sandbox, a
-  room), a piece smaller than half of it. Each unit is asked on the mask it moves on, so men are never shut in by a wheels-only
-  line; a unit standing ON the line is put out beside it and does not count; aircraft and men aboard never count. **No other
+  room), a piece smaller than half of it, the line's own tiles counted, so an even split shuts both halves
+  in. Each unit is asked on the mask it moves on, so men are never shut in by a wheels-only line; a unit standing ON the line is put out beside it and does not count; men in a house count by its exit tile
+  (`exitTileIndex`, the line barred); aircraft, men aboard and men below ground never count. **No other
   side's unit is read, so a refusal tells nobody of one.** The stake asks again of the ONE tile going up, so a line is laid up to
   the tile that would close it, then ends `sealed`: the laid tiles stand, the rest is refunded, and the feed says "would seal the
   passage". A 2x2 under `runLive` is asked at placement too, on wheels, but not again at its stake.
-- **Where a run's builder stands (GH-2957).** For a line that shuts ground off, `siteApproachTile` takes the nearest tile
-  touching the cursor tile, corners included, on the side that stays open (`runCut`); a builder cut off from every tile beside
-  the line works from its own ground. Before that it took the nearest edge tile as the crow flies: it could wall itself in, or
-  walk for ever to a tile past the gap it had just closed, and the line never ended. A line that shuts nothing off is as before.
+- **Where a run's builder stands (GH-2957).** `runSpot`, for a unit the run's tiles stop. A line that shuts no ground off: the
+  nearest open tile sharing an edge, as every other work. One that does: the nearest tile touching the cursor tile, corners
+  included, on ground that stays open, and failing that the line's own next tile (`runSide`, which also decides where a unit
+  standing on the tile is put out). He is sent there only if he can walk there; else to a touching tile he can reach, or he works
+  from where he is, in range. A stake can close his way while he walks up, so `holdRunBuilders` asks again as each tile stakes.
+  When no builder can reach the next tile (a lane walled from its mouth inward), the run ends `sealed` with the rest refunded.
+  Before that the nearest tile was taken as the crow flies: he could wall himself in, or walk for ever to a tile past the gap he
+  had just closed. The hangs that are left are a hull that stops against another out of build range (the GH-421 contact stop)
+  and is never sent on, older than this and not changed here; and a builder who could never walk to the line at all.
 - **A wall over a vehicle's body does not hold it.** `stepMovement` reads only the tile under a unit's centre. The first theory of
   GH-2957 was the opposite; about 20,000 cases did not show it, and a test pins it. Do not add a body check to placement: a D9 is
   1.46 tiles wide and always overlaps the tile it is building.
