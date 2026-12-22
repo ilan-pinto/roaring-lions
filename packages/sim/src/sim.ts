@@ -4303,7 +4303,7 @@ export class Sim {
    */
   private applyOfficerOrder(cmd: Extract<Command, { kind: 'rally' | 'assaultOrder' | 'digIn' }>): void {
     const o = cmd.officer;
-    if (!(o >= 0 && o < this.count) || this.alive[o] === 0 || this.woundState[o] !== WOUND_NONE) return;
+    if (!(o >= 0 && o < this.count) || this.alive[o] === 0 || this.woundState[o] !== WOUND_NONE || this.prisoner[o] === 1) return; // TRIAL
     const orders = this.unitTypes[this.typeIdx[o]].orders;
     if (orders === null) return;
     const ability: OfficerOrderAbility = cmd.kind === 'rally' ? 'rally' : cmd.kind === 'assaultOrder' ? 'assault_order' : 'dig_in';
@@ -5446,7 +5446,7 @@ export class Sim {
             this.endRun(k, 'complete', -1, 0);
           } else {
             for (let i = 0; i < this.count; i++) {
-              if (this.buildSite[i] === k && this.alive[i] === 1 && this.onSurface(i)) this.walkToSite(i, k);
+              if (this.buildSite[i] === k && this.alive[i] === 1 && this.routed[i] === 0 && this.onSurface(i)) this.walkToSite(i, k);
             }
           }
           continue;
@@ -14201,6 +14201,8 @@ export class Sim {
       }
       this.defuseOrder[i] = -1; // GH-7 S3: halted on the way to ANOTHER device, as the halt order would end it
       this.defuseTicks[i] = 0;
+      if (this.repairLive) this.repairTarget[i] = -1; // TRIAL: else stepRepairers walks him on to his hull
+      if (this.fwLive) this.buildSite[i] = -1; // TRIAL: else the run's next tile walks him on
       this.haltUnit(i);
     }
   }
@@ -16417,7 +16419,7 @@ export class Sim {
       if (this.woundLive && this.horsDeCombat(c)) continue;
       // GH-298 (officers S3): a PINNED officer commands nobody (spec §1.2), so his whole aura is off until he unpins.
       // Officer sources only: a pinned medic still heals (unit-aura.test.ts pins that).
-      if (cType.isOfficer && this.pinned[c] === 1) continue;
+      if (cType.isOfficer && (this.pinned[c] === 1 || this.prisoner[c] === 1)) continue; // TRIAL: a prisoner commands nobody
       const side = this.side[c];
       const cx = this.posX[c];
       const cy = this.posY[c];
@@ -16538,6 +16540,8 @@ export class Sim {
     this.demolishOrder[id] = -1;
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
+    this.defuseOrder[id] = -1; // TRIAL
+    this.defuseTicks[id] = 0;
     this.moving[id] = 0;
     this.fieldRef[id] = -1;
     this.attackMove[id] = 0;
@@ -16988,6 +16992,11 @@ export class Sim {
     this.chargeTicks[i] = 0;
     if (this.tnOrderLive) this.tunnelGoal[i] = -1;
     if (this.fwLive) this.buildSite[i] = -1;
+    this.defuseOrder[i] = -1; // TRIAL
+    this.defuseTicks[i] = 0;
+    this.repairTarget[i] = -1;
+    this.dugIn[i] = 0;
+    this.digSettle[i] = 0;
     if (this.homeTunnel[i] >= 0) this.endRaid(i); // a raider who gives up stays up: no seat takes him below again
     if (this.woundLive && this.unitTypes[this.typeIdx[i]].rescue !== null) this.medicIdle(i);
     if (this.fmLive) this.fmForget(i);
