@@ -175,6 +175,84 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 - **What moved.** No `test:determinism` pin (no pinned world has an overflowing order). The `versus-probe.test.ts` wadi_tarfan table pin moved (seedOf(17) to seedOf(1)). `pnpm balance` is byte-identical; `pnpm playtest` wins 30/30 everywhere and a few slowest-win times moved (khan_rafid_3 1.8 to 3.1 min).
 - **Reading the versus base.** Radius 12 WITHOUT escalation reads Sarim 58.3 / 62.5 on the placed wadi base (P1e's number, reproduced on this tree). The shipped fix reads 53.1 / 54.2 (set A), because the orders that need more than 12 ranks now take them instead of parking at the click. The base before the fix was 49.0 / 54.2.
 
+
+## The field-build budget (GH-2779)
+
+A plain group order (a box-select and a right-click) gives every member a slot (`assignFormation`), and every slot wants a flow
+field toward its own tile. On a 64x64 map a 240-unit order built 211 fields in its order tick: 27.7 ms at quiet load, and up to
+34 ms under load (GH-2766). The design note is `field-build-spread-design.md`. The manager chose option B, spread, over A,
+share one field per block of slots: A moves every group order's arrival geometry and every replay, and B moves none below the
+budget. The manager then split the budget per side, after the sim-guard found the seat bias below.
+
+- **The budget.** `FIELD_BUILD_BUDGET_CELLS` (262,144, `tuning.ts`) a tick, split evenly between the sides (`fbSide`). Each side's
+  group orders may build half of it a tick: 32 fields at 64x64, 56 at 48x48, 20 at 80x80, 14 at 96x96. The key is side 0, side 1,
+  or any other side, by `fpSideOf`, never the order commands apply in.
+  - Only a group order's slot fields (slot, two members or more) and their anchors are charged (`chargedField`, read as a
+    difference of `fbCells`), and only they are deferred.
+  - A single order, a formation's checkpoint field, a patrol, a garrison walk, recovery and every other caller build as before,
+    uncharged.
+  - A cached field costs nothing.
+- **Deferring.** In `applyMove`, a member whose slot field is not cached and would take its side past its half walks the order's
+  ANCHOR field instead, in its own domain, and is queued (`deferSlotField`). The anchor is the snapped click tile (foot
+  `(fgx, fgy)`, vehicle `(vgx, vgy)`), or checkpoint 1's tile on a formation march, whose goal is checkpoint 1's slot. It is
+  built (and charged) by the first member that needs it.
+  - A side's first build of a tick is always affordable, so a map whose single field is over the half still makes progress,
+    a field a tick.
+  - So a side's orders cost at most its half plus one anchor per domain per order.
+- **The lists.** One FIFO per side key, an intrusive list: `fpFirst`, `fpLast` and `fpCount` per key, `fpNext` per unit (-1 at the
+  end and for a unit not queued). Per unit, three columns: the slot tile (`fpTile`, -1 when not queued, so a unit is in a list at
+  most once), its domain (`fpDomain`), and the anchor index it walks (`fpAnchor`). A unit re-ordered while still queued keeps its
+  place and takes the new tile. Only `spawn` writes `side`, so a unit never changes list.
+  - **Why one list a side.** With one shared FIFO, an older entry of a spent side would block the other side's entries behind it.
+- **The drain.** `drainSlotFields` runs at the top of the tick, after `stepRecovery` and before `applyCommands`. Each side's list
+  drains oldest first against that side's half, so an older order is served before a newer one, and what is left is what the
+  commands may spend.
+  - **When an entry is honoured.** Only while the unit is alive, still `moving`, still follows the anchor it was queued with, and
+    still has the queued tile as its goal tile.
+  - **When it is dropped.** Anything else means something already decided where the unit goes: a death, `removeFromPlay`, an
+    arrival, a halt, a newer order, a call, or any rule that rewrote `fieldRef`.
+  - **When a side stops.** The first entry the side cannot afford stops that side's drain. A field another order built
+    meanwhile costs nothing.
+- **`splitVehicleMask`** (the first boulder or wheeled barrier) re-keys every vehicle's field, including the anchor a queued
+  truck walks. The entry's `fpAnchor` follows it, or the drain would drop the truck as re-routed.
+- **Determinism.** The lists are state (seven appended snapshot rows), and `fbCells` and `fbSide` are scratch. `hash()` folds the
+  lists only while one is non-empty (marker `0x46423237`), so a world that never fills a side's half hashes exactly as before.
+  - **No scripted world comes near a half.** The most one tick builds is 55,296 cells (playtest's plans, 24 fields at 48x48),
+    27,648 in `pnpm balance` and 20,736 in `test:determinism`. Every golden pin, `pnpm balance` and `pnpm playtest` read byte
+    for byte as before (compared; determinism three runs).
+  - **A player's big group order DOES reach it.** On a 48x48 mission map that is more than about 56 uncached slot fields in
+    one tick (a box-select of most of the force). The rest of the members walk toward the click for a tick or two, so a played
+    mission can differ from the same commands on the build before (deterministically; the fingerprint moved).
+  - **The versus rooms on the four big maps DO reach it** (`wadi_tarfan_l`, `milh_flats_l`, `long_crest` at 96x96, `rujm_sawda`
+    at 80x80): their placed armies' group orders spread over a few ticks. `pnpm versus:probe` and `pnpm s4:gate -- --arm=build`
+    read them before and after, on fresh seeds n 91000..91191, and set B n 91192..91383 where the gate asked for it.
+    The result: 12 cells, 0 TRIP. Every kdf/kdf cell, and every rujm_sawda cell, matched to the game. The largest share
+    shift was 1.0 point (2 seeds flipped).
+- **The witness.** `FIELD_BUDGET_WORLD_PIN` is the replay that fills the lists (`field-budget-world.test-helper.ts`): 64x64, side 0
+  sends 150 men and 10 trucks east and side 1 sends 40 men west in the same tick, with side 1's order applied second. A newer
+  order and a halt arrive mid-queue at tick 11, and a second round of orders at 300.
+  - The snapshot witness census registers that world: the only census world in which the list rows move.
+  - The restore checks the lists' shape (`slotQueueFault`) after the pool their anchors index.
+  - `field-budget.test.ts` swaps which order applies first and requires each side to be charged its own half either way. Which
+    fields a side finds already built can still change with the order, which is reuse, not budget: the two sides' slot
+    tiles can overlap (slot assignment does not keep them apart), and the side applied second, or drained second, gets the
+    shared fields free. It lasts a few ticks and needs both sides ordering onto the same ground in one tick.
+- **A latent limit: the breach check.** While a member is deferred, `fieldRef` is the anchor but its goal is the slot, so the
+  breach check's detour test (cost to the anchor against the distance to the slot) can read a deferred member as detouring,
+  and a member on the anchor's goal tile falls through to the wall scan. Only a side no person holds breaches, and no AI side
+  reaches its half today, so it is unreachable in shipped play; it becomes live if an AI side ever defers.
+- **What it is not.** Many single orders in one tick (the spike's `scatter` scene: a goal for every unit, a command each) are
+  not spread: none of them is a group order's slot. Share (option A) would also cut the pool's watermark. It is its own slice if
+  memory ever matters (4.3-4.9 MiB at 300 units on 64x64).
+- **Measured.** `tools/src/perf/map64-spike.ts` (GH-2766), 300 units, the median of three worlds. Run on an M5 Pro, Node
+  v26.13.1, CPU only, 20 Dec 2026, with the load average falling from about 37 to 30 (an 18-core machine).
+  - **64x64 `group` scene** (both sides' group orders in one tick): the order tick was 12.53 ms, with 66 builds (each side's
+    32, plus two anchors). The worst later tick was 11.79 ms, against the 25 ms acceptance bound.
+  - **The same with the spreading off** (budget raised to 2^30 - 1): 28.06 ms and 211 builds, the GH-2766 figure. This is the
+    red half.
+  - **48x48:** 13.27 ms (112 builds) against 20.14 ms (235).
+  - **The `scatter` scene** (a goal and a command for each unit) is unchanged at 64x64: 32.12 ms, 244 builds, as said above.
+
 ---
 
 ## Formations (GH-859 P1a)

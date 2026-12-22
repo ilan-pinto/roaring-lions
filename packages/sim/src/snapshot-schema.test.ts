@@ -176,6 +176,8 @@ const SCRATCH = [
   'firstEngager',
   // GH-73 (B1): the anchor seal's per-tile bar and per-anchor labels, written and cleared inside one check.
   'sealBar', 'anchorBefore', 'anchorAfter',
+  // GH-2779: the tick's spent field-build cells, all callers' and per side, zeroed at the top of every tick.
+  'fbCells', 'fbSide',
 ];
 
 describe('snapshot schema: completeness', () => {

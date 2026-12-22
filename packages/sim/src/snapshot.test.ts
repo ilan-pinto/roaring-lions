@@ -908,17 +908,21 @@ describe('snapshot: the flow-field pool is rebuilt from its keys', () => {
   });
 
   it('several group orders in one tick grow the pool past capacity + MAX_FLOW_FIELDS, and it still round trips', () => {
+    // GH-2779: on a 20 x 20 map, where a side's half of the field-build budget (131,072 cells) is 327 fields a tick, so the eight orders'
+    // slot fields are all built in this one tick as before (asserted below). On the 48 x 48 map this test used to run on, the half is 56
+    // fields and the orders spread over ticks, so the watermark never passes the bound there (field-budget.test.ts holds that side).
     const build = (): { sim: Sim; ids: number[] } => {
-      const sim = new Sim({ seed: 7, width: 48, height: 48, capacity: 128 });
+      const sim = new Sim({ seed: 7, width: 20, height: 20, capacity: 128 });
       const type = sim.addUnitType(RIFLES);
       const ids: number[] = [];
       for (let i = 0; i < 60; i++) ids.push(sim.spawn(type, 0, fx.fromInt(2 + (i % 10)), fx.fromInt(2 + Math.floor(i / 10))));
       return { sim, ids };
     };
     const a = build();
-    // Five orders to the same 60 units inside one frame: each abandons the fields the last issued, and none of them is reusable this tick.
-    for (const [x, y] of [[30, 30], [40, 10], [10, 40], [35, 35], [20, 44]]) a.sim.queueCommand({ kind: 'move', ids: a.ids, x: fx.fromInt(x), y: fx.fromInt(y) });
+    // Eight orders to the same 60 units inside one frame: each abandons the fields the last issued, and none of them is reusable this tick.
+    for (const [x, y] of [[15, 15], [17, 4], [4, 17], [18, 18], [9, 18], [18, 10], [12, 7], [6, 12]]) a.sim.queueCommand({ kind: 'move', ids: a.ids, x: fx.fromInt(x), y: fx.fromInt(y) });
     a.sim.tick();
+    expect(a.sim.deferredSlotFields, 'every slot field was affordable this tick').toBe(0);
     expect(a.sim.flowFieldCount, 'the watermark is past the old capacity + MAX_FLOW_FIELDS bound').toBeGreaterThan(a.sim.capacity + MAX_FLOW_FIELDS);
     const S = encodeSim(a.sim);
     const fresh = build().sim;

@@ -70,6 +70,7 @@ import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../pack
 import { REPAIR_WORLD_TICKS, repairWorld as simRepairWorld } from '../../../packages/sim/src/repair-world.test-helper';
 import { RUNS_H, RUNS_W, RUNS_WORLD_TICKS, RUNS_X, runsWorld as simRunsWorld } from '../../../packages/sim/src/runs-world.test-helper';
 import { WIRE_COST, WIRE_CUT_Y, WIRE_H, WIRE_W, WIRE_WORLD_TICKS, WIRE_X, wireWorld as simWireWorld } from '../../../packages/sim/src/wire-world.test-helper';
+import { FIELD_BUDGET_WORLD_TICKS, fieldBudgetWorld as simFieldBudgetWorld } from '../../../packages/sim/src/field-budget-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -479,6 +480,20 @@ export function wireWorld(): SnapWorld {
   const w = simWireWorld();
   return simWorld(w.sim, w.drive);
 }
+
+/**
+ * The field-budget world (GH-2779): on a 64 x 64 map, side 0 sends 160 (150 men, 10 trucks) east and side 1 sends 40 west in the same
+ * tick, so each side's group order asks for more slot fields than its half of `FIELD_BUILD_BUDGET_CELLS`: each builds 32 (side 0 also its
+ * trucks' anchor) and queues the rest (127 and 8). At tick 11 a newer order re-queues 30 of side 0's and a halt leaves 10 stale entries for
+ * the drain to drop, and the second round of orders at 300 fills both lists again. The only census world in which the deferred slot-field
+ * lists (`fpNext`, `fpFirst`, `fpLast`, `fpCount`, `fpTile`, `fpDomain`, `fpAnchor`) move: no census world plays one of the big versus maps,
+ * the only shipped worlds that reach a side's half. The world is the sim package's own (`field-budget-world.test-helper.ts`, which
+ * `FIELD_BUDGET_WORLD_PIN` and `field-budget.test.ts` also run).
+ */
+export function fieldBudgetWorld(): SnapWorld {
+  const w = simFieldBudgetWorld();
+  return simWorld(w.sim, w.drive);
+}
 /**
  * The forward-camp world (GH-277 follow-on): an engineer raises a production work beside the authored camp, it completes at
  * tick 136 and opens a second production line at the tail of side 0's lines, and both lines take builds (one refused: a tank
@@ -801,6 +816,15 @@ export function worldSpecs(): WorldSpec[] {
       }
       return null;
     },
+  });
+  out.push({
+    id: `field-build budget (${FIELD_BUDGET_WORLD_TICKS})`,
+    // Before the order (0, 10), mid-queue after it (11) and after the newer order (12), drained (13, 100), and the second big order's
+    // queue (301). The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 10, 11, 12, 13, 100, 301], horizon: 150, tailFrom: 200, end: FIELD_BUDGET_WORLD_TICKS },
+    // No `exercised` check: the queue is empty again at the end by design, and the census's own moved-rows read is what proves the
+    // six queue rows move in this world and nowhere else.
+    build: fieldBudgetWorld,
   });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });
   out.push({

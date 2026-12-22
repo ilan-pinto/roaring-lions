@@ -177,7 +177,16 @@
 // (dev and main are at 9), no `tuning.ts` export and no golden pin moved (no pinned world stakes a costed barrier, and the column folds
 // only behind `footCostLive`), so the epoch stays 10 and the fingerprint follows (4237957118 -> 2581363831). The new rows refuse a save
 // made on an earlier epoch-10 build as `older_version`; the old-mission-saves pair is re-made with identical hashes.
-// Epoch 10, fingerprint 1954422615: TRIAL fortification
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1954422615 } as const;
+// Epoch 9, fingerprint 3408525151: the field-build budget (GH-2779) ADDED `FIELD_BUDGET_WORLD_PIN` and a `tuning.ts` export
+// (`FIELD_BUILD_BUDGET_CELLS`, 262,144, split evenly between the two sides by the manager's ruling), and appended nine sim snapshot rows (the
+// per-side deferred slot-field lists, and `fbCells` and `fbSide` as scratch), so the snapshot schema digest refuses every older save. No
+// existing pin moved: no scripted world (the golden pins, balance, playtest's plans) asks one tick for more than a side's half (the most is
+// 55,296 cells, in playtest), so they play byte for byte as before (compared before and after). A player's group order of more than about
+// 56 uncached slot fields in one tick on a 48x48 mission map is spread, and so are the placed armies' orders in the versus rooms on the
+// four big maps (80x80 and 96x96), so a played game can differ; `pnpm versus:probe` and
+// `pnpm s4:gate -- --arm=build` read those maps before and after (in the PR). Epoch 9 is not promoted yet (main ships 8), so this shares it,
+// one bump per promotion (the lead, 14 Dec), and only the fingerprint follows the new pin and export (3782599610 -> 3408525151).
+// Epoch 10, fingerprint 3137244255: TRIAL fieldspread
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3137244255 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

@@ -990,6 +990,9 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
   // The flow-field pool, rebuilt from its keys against the masks and elevation written above.
   // `restoreFieldPool` validates before it writes and throws a plain Error, which `restoreSim` wraps.
   sim.restoreFieldPool(parseFieldPoolKeys(tail[POOL_TAIL_KEY]));
+  // GH-2779: the deferred slot-field queue, after the pool its anchors index.
+  const queueFault = sim.slotQueueFault();
+  if (queueFault !== null) throw new SnapshotRefused(queueFault);
 
   // The runtime, last: it reads the restored sim (tunnel count, masks for its flow fields). The whole section
   // is decoded and validated before its first write.
