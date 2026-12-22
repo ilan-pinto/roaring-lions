@@ -280,3 +280,140 @@ describe('the service worker and response bodies (GH-2929)', () => {
     expect([r.page?.tag, r.fetches, r.put.length]).toEqual(['stored', 0, 0]);
   });
 });
+
+/**
+ * GH-2933: the cache is a convenience, so a browser that refuses it (a full disk, a private window, a body that breaks off
+ * half-way) must leave the page exactly where it would be with no worker. Driven through the shipped file with REAL
+ * `Response` bodies, so a tee behaves as a tee.
+ */
+describe('the service worker when the cache refuses (GH-2933)', () => {
+  const HREF = 'http://localhost:4173/sw.js?v=1';
+  const MESH = '/meshes/lavi.glb';
+  type Fail = 'open' | 'match' | 'put' | 'put, after reading it';
+  /** A 200 the worker will store: a constructed Response is `type: 'default'`, and only `'basic'` is cacheable. */
+  const ok = (body: BodyInit, copies: Response[] = []): Response => {
+    const basic = (r: Response): Response => {
+      const clone = r.clone.bind(r);
+      const copy = (): Response => { const c = basic(clone()); copies.push(c); return c; };
+      return Object.defineProperties(r, { type: { value: 'basic' }, clone: { value: copy } });
+    };
+    return basic(new Response(body));
+  };
+
+  /** One fetch event. `put` is refused before or after it reads the body if `fails` says so; else it reads it and is held until `release()`. */
+  async function drive(path: string, opts: { network?: () => Promise<Response>; fails?: Fail[]; navigate?: boolean; stored?: string; hold?: boolean } = {}) {
+    const refused = (what: Fail): void => { if (opts.fails?.includes(what)) throw new DOMException(`${what} refused`, 'QuotaExceededError'); };
+    const kept: string[] = [];
+    const copies: Response[] = [];
+    let release = (): void => {};
+    const held = opts.hold ? new Promise<void>((r) => { release = r; }) : Promise.resolve();
+    const match = async (): Promise<Response | undefined> => { refused('match'); return opts.stored === undefined ? undefined : ok(opts.stored); };
+    const put = async (_: unknown, r: Response): Promise<void> => { refused('put'); const text = await r.text(); refused('put, after reading it'); await held; kept.push(text); };
+    const listeners: Record<string, (e: unknown) => void> = {};
+    const context = vm.createContext({
+      URL, URLSearchParams, console,
+      self: { location: { href: HREF, origin: new URL(HREF).origin }, addEventListener: (t: string, fn: (e: unknown) => void) => { listeners[t] = fn; } },
+      caches: { open: async () => { refused('open'); return { match, put }; }, match, keys: async () => [] },
+      fetch: opts.network ?? (async () => ok('fresh', copies)),
+    });
+    vm.runInContext(readFileSync(SW_PATH, 'utf8'), context);
+    const waits: Promise<unknown>[] = [];
+    let served: Promise<Response> = Promise.reject(new Error('the worker did not answer'));
+    served.catch(() => {});
+    const request = { url: new URL(path, HREF).href, method: 'GET', mode: opts.navigate ? 'navigate' : 'no-cors', headers: { get: () => null } };
+    listeners.fetch?.({ request, respondWith: (p: Promise<Response>) => { served = p; }, waitUntil: (p: Promise<unknown>) => { waits.push(p); } });
+    return { served, waits, kept, copies, release };
+  }
+
+  /** The rejections nobody handled while `body` ran and for a macrotask after it. */
+  async function unhandledDuring(body: () => Promise<void>): Promise<string[]> {
+    const seen: string[] = [];
+    const others = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    process.on('unhandledRejection', (e) => seen.push(String(e)));
+    try {
+      await body();
+      await new Promise((r) => setTimeout(r, 0));
+    } finally {
+      process.removeAllListeners('unhandledRejection');
+      for (const l of others) process.on('unhandledRejection', l);
+    }
+    return seen;
+  }
+
+  it.each([
+    ['a mesh', MESH, false], ['a hashed script', '/assets/index-abc123.js', false], ['the page itself', '/', true],
+  ])('%s still arrives from the network when the cache cannot be opened, read or written', async (_, path, navigate) => {
+    for (const fail of ['open', 'match', 'put', 'put, after reading it'] as const) {
+      let body = '';
+      const unhandled = await unhandledDuring(async () => {
+        const e = await drive(path, { fails: [fail], navigate });
+        body = await (await e.served).text();
+        await Promise.all(e.waits);
+      });
+      expect([fail, body, unhandled]).toEqual([fail, 'fresh', []]);
+    }
+  });
+
+  it.each([['a mesh', MESH, false], ['the page itself', '/', true]])('%s: the copy a refused cache never read is dropped, not buffered beside the page\'s', async (_, path, navigate) => {
+    for (const fail of ['open', 'put'] as const) {
+      const e = await drive(path, { fails: [fail], navigate });
+      await (await e.served).text();
+      await Promise.all(e.waits);
+      // `bodyUsed` is true once a body is read or cancelled; an untouched copy is still buffering the file.
+      expect([fail, e.copies.map((c) => c.bodyUsed)]).toEqual([fail, [true]]);
+    }
+  });
+
+  it('a page that never reads its file does not hold the worker alive over a refused copy', async () => {
+    const e = await drive(MESH, { fails: ['open'] });
+    await e.served;
+    const late = new Promise((done) => { setTimeout(() => done('still waiting'), 50); });
+    expect(await Promise.race([Promise.all(e.waits).then(() => 'free'), late])).toBe('free');
+  });
+
+  it('a download that breaks off half-way fails for the page as it would with no worker, and stores nothing', async () => {
+    const broken = (): Response => {
+      let sent = false;
+      return ok(new ReadableStream<Uint8Array>({
+        pull: (c) => { if (sent) c.error(new TypeError('network lost')); else { sent = true; c.enqueue(new Uint8Array(8)); } },
+      }));
+    };
+    let kept: string[] = ['never read'];
+    const unhandled = await unhandledDuring(async () => {
+      const e = await drive(MESH, { network: async () => broken() });
+      await expect((await e.served).text()).rejects.toThrow('network lost');
+      await Promise.all(e.waits);
+      kept = e.kept;
+    });
+    expect([kept, unhandled]).toEqual([[], []]);
+  });
+
+  it.each([['a mesh', MESH, false], ['the page itself', '/', true]])('%s is served before its copy is stored, and the worker is kept alive until it is', async (_, path, navigate) => {
+    const e = await drive(path, { hold: true, navigate });
+    expect(await (await e.served).text()).toBe('fresh');
+    // Still pending while the store is held: a waitUntil on anything already settled would let the worker stop under it.
+    const alive = await Promise.race([Promise.all(e.waits).then(() => 'let go'), new Promise((r) => { setTimeout(() => r('kept alive'), 20); })]);
+    expect([e.waits.length, alive, e.kept]).toEqual([1, 'kept alive', []]);
+    e.release();
+    await Promise.all(e.waits);
+    expect(e.kept).toEqual(['fresh']);
+  });
+
+  it('offline with a cache that cannot be read, the page gets the NETWORK\'s error', async () => {
+    const e = await drive('/', { navigate: true, fails: ['match'], network: async () => { throw new TypeError('offline'); } });
+    await expect(e.served).rejects.toThrow('offline');
+  });
+
+  it('online with a cached page, the NETWORK\'s page is served: a deploy always reaches a returning player (rule 1)', async () => {
+    const e = await drive('/', { navigate: true, stored: 'old page' });
+    expect(await (await e.served).text()).toBe('fresh');
+  });
+
+  it('offline with a cached page, the cached page is served, even where the cache can be read but not opened', async () => {
+    for (const fails of [[], ['open']] as Fail[][]) {
+      const e = await drive('/', { navigate: true, stored: 'old page', fails, network: async () => { throw new TypeError('offline'); } });
+      expect([fails, await (await e.served).text()]).toEqual([fails, 'old page']);
+    }
+  });
+});
