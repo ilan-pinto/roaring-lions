@@ -28,6 +28,7 @@ import { brigadeGuard, creditsViewOf, readBrigade, type BrigadeState } from './c
 import { readOrSeed, type Seed } from './credit-migrate';
 import { creditsOpen } from './member';
 import { accountJson, readAccountBody } from './http';
+import { overDayLimit } from './limits';
 import { OpReject, StorageUnreadable, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
@@ -311,6 +312,8 @@ export async function getState(ctx: AccountCtx): Promise<Response> {
   if (got instanceof Response) return got;
   const db = ctx.env.ACCOUNTS;
   if (db === undefined) return accountJson(503, { error: 'accounts are not configured' });
+  const over = await overDayLimit(db, 'acct-reads', got.session.memberId, ctx.now, got.setCookie);
+  if (over !== null) return over;
   try {
     return sessionJson(200, await stateOf(db, got.session.memberId), got.setCookie);
   } catch (err) {

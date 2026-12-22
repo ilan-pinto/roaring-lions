@@ -994,7 +994,7 @@ async function main(): Promise<void> {
 
   // GH-1075 A2 (§0.11, Task 2.12): a signed-in device waits (5 s) for its first `GET state` when it has no cache, then the sync loop
   // and the spend flow start around the account store. Only for a claimed binding: a guest never reaches this network call.
-  let accountUnreachable = false;
+  let accountUnreachable: boolean | 'limit' = false;
   if (selectedStore.signedIn && accountsOn) {
     const { bootAccountLazy } = await importWithRetry(() => import('./account/boot'));
     const booted = await bootAccountLazy({
@@ -1768,6 +1768,7 @@ async function main(): Promise<void> {
                 read: () => ledgerStore.readRoar(),
                 onAccount: acct !== null,
                 available: ledgerStore.available,
+                unread: accountUnreachable !== false,
                 coinSrc: (size) => `${BASE}ui/roar_coin/roar_coin_${size}.png`,
                 // The history rows name a mission or a unit the way the Stores do; an id this build does not know words generically.
                 names: {

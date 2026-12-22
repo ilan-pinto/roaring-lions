@@ -229,6 +229,12 @@ export async function seedFullMember(db: D1Like, now: number): Promise<{ memberI
   await run("INSERT INTO rate_day VALUES ('acct-ops', 'n1', 1, 3)");
   await run("INSERT INTO rate_day VALUES ('acct-claim', 'm1', 1, 2)");
   await run("INSERT INTO rate_day VALUES ('acct-claim', 'n1', 1, 2)");
+  for (const m of ['m1', 'n1']) {
+    await run("INSERT INTO rate_day VALUES ('acct-reads', ?1, 1, 7)", m); // the heavy reads, exports and delete attempts of that day
+    await run("INSERT INTO rate_day VALUES ('acct-export', ?1, 1, 2)", m);
+    await run("INSERT INTO rate_day VALUES ('acct-delete', ?1, 1, 1)", m);
+    await run("INSERT INTO rate_day VALUES ('rooms-member', ?1, 1, 4)", m); // the versus rooms that member made that day
+  }
   await run("INSERT INTO rate_day VALUES ('acct-credits', 'm1', 1, 40)"); // GH-1680 C3: the credits granted that day
   await run("INSERT INTO account_op VALUES ('m1','op1','profile.patch',?1,'{}')", now);
   await run("INSERT INTO auth_challenge VALUES ('chal1','steam-link','m1','pre1',?1)", now + 300_000);

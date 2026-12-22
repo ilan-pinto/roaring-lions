@@ -1,0 +1,10 @@
+{
+  "units": [],
+  "rules": [
+    "The daily limits on feedback notes now reset at midnight UTC.",
+    "When you're signed in, the Receipts list shows receipts from your last 250 coin entries.",
+    "If you reach a daily account limit, the game now tells you and says when to try again.",
+    "Signed-in players can now open up to 5 rooms a day."
+  ],
+  "fixes": []
+}

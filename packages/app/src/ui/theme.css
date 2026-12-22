@@ -5347,9 +5347,14 @@ fieldset.rl-sandbox__sides {
 /* The briefing's and the menu's one-line notes that the account could not be reached. */
 .rl-loading__offline-coins,
 .rl-menu__unreachable {
-  margin: var(--s3) 0 0;
+  margin: var(--s3) 0;
   font: var(--t-m) / 1.4 var(--font-body);
   text-align: center;
+}
+/* A campaign entry while the campaign cannot be read: it stays in the list and is not a link. */
+.rl-menu__item[aria-disabled='true'] {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
 }
 .rl-aar__rung--met .rl-aar__rung-stars { color: var(--commend); }
 .rl-aar__word {
@@ -8269,11 +8274,13 @@ fieldset.rl-sandbox__sides {
   flex-direction: column;
   gap: var(--s2);
 }
-.rl-profile__coin-status {
+.rl-profile__coin-status,
+.rl-profile__history-limit {
   margin: 0;
   color: var(--ink-dim);
 }
-.rl-profile__coin-status:empty {
+.rl-profile__coin-status:empty,
+.rl-profile__history-limit:empty {
   display: none;
 }
 .rl-profile__coin-table {

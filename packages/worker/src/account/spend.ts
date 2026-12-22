@@ -287,8 +287,10 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     const roar = asRoar(wallet, receipts);
     const after = resetFree(roar);
     // `earn` is emptied and `earn_lifetime` is not: the claim record outlives the reset (R15).
-    const entry: JournalEntry = { kind: 'reset', delta: after.coins.free - wallet.free, receipt: null, detail: { free: wallet.free }, opId: raw.op_id as string, at: ctx.now };
-    const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry])];
+    // The coin journal records coins that move: a reset of a wallet already at 0 empties the record and the free items with no row.
+    const delta = after.coins.free - wallet.free;
+    const entries: JournalEntry[] = delta === 0 ? [] : [{ kind: 'reset', delta, receipt: null, detail: { free: wallet.free }, opId: raw.op_id as string, at: ctx.now }];
+    const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, entries)];
     // GH-1680 C5: while the server holds the credits, the reset empties the row too, as one `reset` row that takes the
     // balance to 0 (so balance = SUM(delta) still holds), written even at a zero balance: the journal says it happened.
     // GH-1680 C6: a member with no row is seeded first, in this batch, so the reset row follows a `migrate` row.

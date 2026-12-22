@@ -542,6 +542,13 @@ Sources: `packages/worker/src/account/`, `packages/worker/migrations-accounts/`,
 - **After a D1 Time Travel restore** of the ACCOUNTS database, CLOSE the switch first. A restore can bring back members
   deleted since the restore point, and their tombstones in KV then say they are gone. Re-apply the deletions (the
   tombstone re-apply script, built in A4) and only then reopen. Until A4 builds it, do not restore without closing.
+- **Day limits on the member's own heavy requests (GH-3004).** `GET state`, `GET coins` and `GET matches` share
+  `ACCOUNT_READS_PER_DAY` (500), `GET export` has `ACCOUNT_EXPORTS_PER_DAY` (5) and `POST delete`
+  `ACCOUNT_DELETES_PER_DAY` (3), all in `account/config.ts`. `overDayLimit` (`limits.ts`) takes the count before the
+  route does its work; a refused request writes nothing and answers 429 `limit` with `retry-after` to midnight UTC. A new
+  counter goes in `MEMBER_DAY_LIMITS` AND in `RATE_DAY_SQL` (`tables.ts`), so it goes with the member. `me`, `open`,
+  `gone` and both sign-outs take no count: keep it so. The app tells this 429 from the per-minute one by the header
+  (`isDayLimit`, `account/client.ts`; copy `account.limit.*`), and `account/rows-budget.test.ts` holds the rows.
 
 ## Accounts G: Google sign-in and the provider flags (GH-1075)
 
