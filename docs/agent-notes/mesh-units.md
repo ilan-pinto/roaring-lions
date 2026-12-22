@@ -49,6 +49,12 @@ into `art/meshes/`, the encoder mirrors it into `assets/meshes/`, and any other
 order ships a stale stride. Same shape, and the same rule, as `pnpm wreck:meshes`
 for vehicles.
 
+**No embedded image carries a colour profile (GH-3007).** Three squads re-exported on 21-22 Dec 2026 shipped a 480-byte
+sRGB ICC profile in their JPEG: Blender 5.3.0's glTF exporter writes one, 5.2.0's does not (same test file). Chrome for Testing 159.0.8154.6, started plainly, refuses to decode it and the unit draws
+untextured, while Playwright's headless Chromium, which CI uses, decodes it, so no capture saw it. `encode:meshes` takes a
+profile out of the source and the shipped file (`tools/src/meshes/image-profile.ts`; lossless, no pixel is re-encoded), its
+`--check` fails on a source that has one, and `validate:meshes` reads both trees (`check_image_profiles`).
+
 - **The motion pass (5 Oct) owns how infantry hold, kneel, stand and step**
   (`tools/src/meshes/motion/`, contract v5). Four things a later change will get
   wrong. **It refuses a file it has already been through** (`extras.rl_motion`):
@@ -1090,7 +1096,7 @@ What read those arrays later, and where each now gets it:
 |---|---|
 | culling | each skinned body's `boundingSphere`, computed once on the template at the bind pose (three computes it lazily from `position`); a clone copies it. The geometry's own sphere and box are settled by `releaseAfterUpload`. |
 | a clone's silhouette | the shell, built at template time (`prepareMeshSilhouettes`) and cached on the body geometries, so a spawn after the upload is a cache hit; a skinned silhouette takes the union of its bodies' spheres. |
-| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test). |
+| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test), plus its own vertices' moments, for the axis of a rifle or a bare forearm (GH-2960). |
 | the infantry kit | merged into the geometry at template build, before the hold. |
 | `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
 

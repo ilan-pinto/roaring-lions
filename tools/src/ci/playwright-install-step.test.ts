@@ -104,14 +104,23 @@ describe.each(INSTALLS.filter((s) => s.id !== 'visual-engines').map((s) => [`${s
   });
 });
 
-/** How a stubbed install behaves: it works, fails at once, hangs every time or the first time only, crawls (prints a line every
- * 0.2 s and never finishes), or crawls only while apt's mirror list still names the runner's regional mirror. */
-type Stub = 'ok' | 'fail' | 'hang' | 'hang-once' | 'crawl' | 'crawl-regional';
+/** How a stubbed install behaves: it works, fails at once, hangs every time or the first time only, hangs with a child that
+ * ignores the signal that cuts it, crawls (prints a line every 0.2 s and never finishes), or crawls only while apt's mirror list
+ * still names the runner's regional mirror. */
+type Stub = 'ok' | 'fail' | 'hang' | 'hang-once' | 'hang-deaf' | 'crawl' | 'crawl-regional';
 const REGIONAL = 'http://azure.archive.ubuntu.com/ubuntu/';
 /** A stub that hangs does so for this long, far past the attempt limit the test sets, so a step with no limit still ends. */
 const HANG_S = 12;
 const children: number[] = [];
-afterAll(() => children.forEach((pid) => alive(pid) && process.kill(pid, 'SIGKILL')));
+afterAll(() => {
+  for (const pid of children) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // Gone already, which is what every case but `hang-deaf` leaves.
+    }
+  }
+});
 
 function alive(pid: number): boolean {
   try {
@@ -121,6 +130,70 @@ function alive(pid: number): boolean {
     return false;
   }
 }
+
+/** How long a cut child is given to leave the process table before it counts as left running. */
+const GONE_WITHIN_MS = 2000;
+const nap = new Int32Array(new SharedArrayBuffer(4));
+
+/**
+ * GH-3005: the ids of `pids` still running `GONE_WITHIN_MS` after the step ended. The children a hanging stub records are
+ * GRANDCHILDREN of `timeout`, which signals its whole group and then waits for its own child alone. So when the step returns,
+ * a grandchild cut a moment ago may not have acted on its signal yet, or may have exited and not been collected by the process
+ * that inherits it; signal 0 still finds it either way. Asked once, at once, that read as a survivor (a CI run, 22 Dec: one id,
+ * on a test nobody had touched). A child that is really left running outlasts the wait by seconds, so it is still reported:
+ * the `hang-deaf` case below is that child. `isAlive` is the probe, so the wait itself is tested with no process and no clock
+ * race (the describe below).
+ */
+function stillRunning(pids: readonly number[], isAlive: (pid: number) => boolean = alive): number[] {
+  const until = Date.now() + GONE_WITHIN_MS;
+  let left = pids.filter(isAlive);
+  while (left.length > 0 && Date.now() < until) {
+    Atomics.wait(nap, 0, 0, 20);
+    left = left.filter(isAlive);
+  }
+  return left;
+}
+
+describe('the survivor check waits a bounded moment, and no longer (GH-3005)', () => {
+  /** A probe that finds `pid` for its first `listedFor` askings, then not; `asked` counts them. */
+  function probe(listedFor: (pid: number) => number) {
+    const asked = new Map<number, number>();
+    const isAlive = (pid: number): boolean => {
+      const n = (asked.get(pid) ?? 0) + 1;
+      // The wait asks about 100 times in its 2 s. Far past that, it has no bound: fail here, not by hanging the run.
+      if (n > 2000) throw new Error(`asked about ${pid} ${n} times: the wait does not end`);
+      asked.set(pid, n);
+      return n <= listedFor(pid);
+    };
+    return { isAlive, asked };
+  }
+
+  it('a process already gone is not waited for', () => {
+    const p = probe(() => 0);
+    const t0 = Date.now();
+    expect(stillRunning([11, 12], p.isAlive)).toEqual([]);
+    expect([p.asked.get(11), p.asked.get(12)]).toEqual([1, 1]);
+    expect(Date.now() - t0).toBeLessThan(GONE_WITHIN_MS / 2);
+  });
+
+  it('a process still listed for a few askings, then gone, is not a survivor: what the CI run met', () => {
+    // 11 is gone at once; 12 is found three times (the first asking and two naps, about 40 ms) and then is not.
+    const p = probe((pid) => (pid === 12 ? 3 : 0));
+    expect(stillRunning([11, 12], p.isAlive)).toEqual([]);
+    expect([p.asked.get(11), p.asked.get(12)]).toEqual([1, 4]);
+  });
+
+  it('a process that stays is reported once the wait is over, and the wait is about two seconds', () => {
+    const p = probe((pid) => (pid === 12 ? Infinity : 2));
+    const t0 = Date.now();
+    expect(stillRunning([11, 12, 13], p.isAlive)).toEqual([12]);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(GONE_WITHIN_MS);
+    expect(took).toBeLessThan(GONE_WITHIN_MS + 1500);
+    // Those that went are not asked about again.
+    expect([p.asked.get(11), p.asked.get(13)]).toEqual([3, 3]);
+  });
+});
 
 /** Run the visual-engines step. `apt` is how the system packages' install behaves, `browsers` how the browsers' does. */
 function runEngines(body: string, o: { dryRun: number; apt?: Stub; browsers?: Stub; sources?: Record<string, string>; mirrorList?: boolean }) {
@@ -145,6 +218,8 @@ function runEngines(body: string, o: { dryRun: number; apt?: Stub; browsers?: St
   const act = (how: Stub, mark: string) => {
     const hang = `/bin/sleep ${HANG_S} & echo $! >> "${kids}"; wait; exit 1`;
     if (how === 'hang') return hang;
+    // The child ignores SIGTERM (an ignored signal stays ignored across exec), so cutting the stub leaves it running.
+    if (how === 'hang-deaf') return `(trap '' TERM; exec /bin/sleep ${HANG_S}) & echo $! >> "${kids}"; wait; exit 1`;
     if (how === 'hang-once') return `if [ ! -e "${d}/${mark}" ]; then touch "${d}/${mark}"; ${hang}; fi; exit 0`;
     const crawl = `echo $$ >> "${kids}"; for n in $(seq 1 ${HANG_S * 5}); do echo "Get:$n libslow"; /bin/sleep 0.2; done; exit 1`;
     if (how === 'crawl') return crawl;
@@ -181,7 +256,8 @@ function runEngines(body: string, o: { dryRun: number; apt?: Stub; browsers?: St
     code: r.status ?? -1,
     calls,
     out: read(out),
-    survivors: pids.filter(alive),
+    survivors: stillRunning(pids),
+    pids,
     hung: pids.length,
     apt: readdirSync(path.join(etc, 'sources.list.d')).sort(),
     lockWait: read(path.join(etc, 'apt.conf.d', '99ci-lock-wait')),
@@ -271,6 +347,16 @@ describe('visual-engines: a stalled install is cut and tried once more (GH-2972)
     expect(r.code).toBe(1);
     expect(r.calls.filter((c) => c === BROWSERS)).toHaveLength(2);
     expect(r.survivors).toEqual([]);
+  });
+
+  it('the survivor check still sees a child that is really left running: one that ignores the cut (GH-3005)', slow, () => {
+    // The step's `timeout` ends the stub; nothing ends a grandchild that ignores SIGTERM. The second child was started 4 s
+    // before the step ended and sleeps for 12, so it is running through the whole wait and for seconds after it.
+    const r = runEngines(body, { dryRun: 0, browsers: 'hang-deaf' });
+    expect(r.hung).toBe(2);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('::error::the Playwright install stalled twice');
+    expect(r.survivors).toContain(r.pids[1]);
   });
 
   it('an install that keeps FAILING is still tried three times, 30 s apart, then fails the step (11 Nov)', slow, () => {
