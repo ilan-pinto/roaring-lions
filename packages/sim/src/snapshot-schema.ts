@@ -342,6 +342,9 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'sepPass', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   // Its hash latch (a scalar, state): set by the first refused stop, so an untouched world hashes as before.
   { name: 'sepPassLive', cls: 'state', kind: SCALAR },
+  // Where the stop now refused was first refused: the origin of the rule's distance limit.
+  { name: 'sepPassX', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepPassY', cls: 'state', kind: typed('Int32Array', 'capacity') },
   // The bucket grid is rebuilt at the top of every stepMovement before any read.
   { name: 'sepHead', cls: 'scratch', kind: typed('Int32Array', 'any') },
   { name: 'sepNext', cls: 'scratch', kind: typed('Int32Array', 'capacity') },

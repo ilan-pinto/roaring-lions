@@ -456,14 +456,14 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
 describe('a hull whose halt the pass-through rule refused is under way (GH-2990)', () => {
   it("pins the probe's accepted-stop floor to the sim's, and the sim's ranges to the literals the probe assumes", () => {
     expect(PASS_HELD).toBe(SEP_PASS_HELD);
-    expect([SEP_PASS_TICKS, SEP_PASS_CLEAR, SEP_PASS_HELD]).toEqual([120, 128, 249]);
+    expect([SEP_PASS_TICKS, SEP_PASS_CLEAR, SEP_PASS_HELD]).toEqual([120, 128, 255]);
   });
 
   it('reads halted to fire only with nothing owed or an accepted stop, and never without a held target', () => {
     // Units 0..5 hold a target under an attack-move; 6 holds none; 7 is not attack-moving.
     const attackMove = Uint8Array.from([1, 1, 1, 1, 1, 1, 1, 0]);
     const engaging = Uint8Array.from([1, 1, 1, 1, 1, 1, 0, 1]);
-    const sepPass = Uint8Array.from([0, 1, 120, 129, 248, 249, 0, 0]);
+    const sepPass = Uint8Array.from([0, 1, 120, 129, 248, 255, 0, 0]);
     const read = (c: Parameters<typeof haltedToFire>[0]): boolean[] => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => haltedToFire(c, i));
     expect(read({ attackMove, engaging, sepPass })).toEqual([true, false, false, false, false, true, false, false]);
     // A sim without the rule has no column: every held target is a halt, as before.

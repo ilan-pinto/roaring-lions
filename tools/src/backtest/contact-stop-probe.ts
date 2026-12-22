@@ -166,6 +166,33 @@ export interface GameRecord {
   /** GH-2990: rests by cause, and every spell of two stationary vehicles overlapping. Absent in a record from before it. */
   restsBy?: Partial<Record<RestCause, number>>;
   onsets?: Onset[];
+  /** GH-2990's rule: every stop it refused. Absent on a sim without the rule, and in a record from before it. */
+  refusals?: Refusal[];
+}
+
+/** A stop the pass-through rule refused, from the first tick the column says so to the first it does not. */
+export interface Refusal {
+  unit: string;
+  /** `halt`: a halt to fire (the vehicle drove on along its route). `end`: the end of a leg (it cleared). */
+  kind: 'halt' | 'end';
+  /** Sampled ticks the refusal lasted. */
+  ticks: number;
+  /** Straight-line tiles from where the stop was refused to where the refusal ended. */
+  tiles: number;
+  /** Whether it ended more than 0.1 tile inside a stationary hull (it ran out, or had no way on). */
+  inside: boolean;
+  /** A halt refusal that ran into the end of its leg and went on as a clearing. */
+  intoEnd: boolean;
+  /** Still running when the game ended. */
+  open: boolean;
+}
+
+/** The pass-through rule's ranges, as tuning.ts has them (pinned in the spec). */
+export const PASS_TICKS = 120;
+export const PASS_CLEAR = 128;
+/** 0 nothing, 1 a refused halt, 2 a refused end of a leg. */
+export function refusalState(p: number): 0 | 1 | 2 {
+  return p >= 1 && p <= PASS_TICKS ? 1 : p > PASS_CLEAR && p < PASS_HELD ? 2 : 0;
 }
 
 /** The private columns the tracker reads. */
@@ -183,7 +210,7 @@ interface Columns {
 }
 
 /** `sepPass` values under which a hull's stop has been refused and it drives on (1..248: tuning.ts' SEP_PASS_*). */
-export const PASS_HELD = 249;
+export const PASS_HELD = 255;
 /** An attack-mover that holds a target and has halted on it: not one whose halt the pass-through rule refused. */
 export function haltedToFire(c: { attackMove: Uint8Array; engaging: Uint8Array; sepPass?: Uint8Array }, i: number): boolean {
   if (c.attackMove[i] !== 1 || c.engaging[i] !== 1) return false;
@@ -237,6 +264,12 @@ export class ContactTracker {
   private readonly seenX: Int32Array;
   private readonly seenY: Int32Array;
   private readonly ids: number[] = [];
+  /** GH-2990's rule: the refusals, and for each vehicle the one now running (state, first tick, where it began). */
+  readonly refusals: Refusal[] = [];
+  private readonly refState: Uint8Array;
+  private readonly refTicks: Int32Array;
+  private readonly refX: Int32Array;
+  private readonly refY: Int32Array;
 
   constructor(readonly sim: Sim) {
     sim.sepDiag.on = true;
@@ -250,6 +283,10 @@ export class ContactTracker {
     this.seenFacing = new Int32Array(n);
     this.seenX = new Int32Array(n);
     this.seenY = new Int32Array(n);
+    this.refState = new Uint8Array(n);
+    this.refTicks = new Int32Array(n);
+    this.refX = new Int32Array(n);
+    this.refY = new Int32Array(n);
     // Commands are read on their way in. An own property that is not enumerable: nothing that lists the sim's
     // properties sees it, and the sim's own method runs unchanged.
     const queue = sim.queueCommand.bind(sim);
@@ -318,6 +355,7 @@ export class ContactTracker {
     for (let i = 0; i < this.sim.entityCount; i++) {
       if (s.alive[i] !== 1 || !this.isHull(i)) continue;
       const moving = s.moving[i] === 1;
+      if (c.sepPass !== undefined) this.refusal(i, refusalState(c.sepPass[i]), c);
       if (moving && this.wasMoving[i] === 0) this.spells++;
       if (!moving && this.wasMoving[i] === 1) this.rested(i, c);
       if (moving && this.wasMoving[i] === 1 && s.posX[i] === this.lastX[i] && s.posY[i] === this.lastY[i]) this.still[i]++;
@@ -346,6 +384,50 @@ export class ContactTracker {
       }
     }
     this.pairs(c);
+  }
+
+  /** One sample of vehicle i's refusal state: count the one running, close it when the state changes, open the next. */
+  private refusal(i: number, now: 0 | 1 | 2, c: Columns): void {
+    const s = this.sim.state;
+    const was = this.refState[i];
+    if (was === now) {
+      if (now !== 0) this.refTicks[i]++;
+      return;
+    }
+    if (was !== 0) this.closeRefusal(i, now === 2 && was === 1, false, c);
+    this.refState[i] = now;
+    if (now !== 0) {
+      this.refTicks[i] = 1;
+      // The first sample is after the first step: where it stood the tick before is where the stop was refused.
+      this.refX[i] = this.lastX[i];
+      this.refY[i] = this.lastY[i];
+    }
+    void s;
+  }
+
+  private closeRefusal(i: number, intoEnd: boolean, open: boolean, c: Columns): void {
+    const s = this.sim.state;
+    let inside = false;
+    if (!intoEnd) {
+      for (let j = 0; j < this.sim.entityCount && !inside; j++) {
+        if (j === i || s.alive[j] !== 1 || s.carriedBy[j] >= 0 || !this.isHull(j)) continue;
+        if (!(s.moving[j] === 0 || s.mobilityKilled[j] === 1 || haltedToFire(c, j) || c.fmDuty[j] === FM_DUTY_WAIT)) continue;
+        const a = this.typeOf(i);
+        const b = this.typeOf(j);
+        hullCapsule(s.posX[i], s.posY[i], s.facing[i], a.sepHalfLen, a.sepHalfWid, a.sepCentre, this.cap, 0);
+        hullCapsule(s.posX[j], s.posY[j], s.facing[j], b.sepHalfLen, b.sepHalfWid, b.sepCentre, this.cap, 5);
+        inside = capsuleOverlap(this.cap, 0, 5, this.out) / ONE > 0.1;
+      }
+    }
+    this.refusals.push({
+      unit: this.typeOf(i).id,
+      kind: this.refState[i] === 1 ? 'halt' : 'end',
+      ticks: this.refTicks[i],
+      tiles: Math.hypot(s.posX[i] - this.refX[i], s.posY[i] - this.refY[i]) / ONE,
+      inside,
+      intoEnd,
+      open,
+    });
   }
 
   /** Why vehicle i, which had an order last tick and has none now, came to rest. */
@@ -576,7 +658,14 @@ export class ContactTracker {
   }
 
   record(name: string, group: string, offPlan = false): GameRecord {
-    return { name, group, offPlan, spells: this.spells, stops: this.stops, stalls: this.stalls, rests: this.rests, overlaps: this.overlaps, overlapPairsAtEnd: this.pairsInside(), restsBy: this.restsBy, onsets: this.onsets };
+    const c = this.sim as unknown as Columns;
+    const refusals = [...this.refusals];
+    if (c.sepPass !== undefined) {
+      const live = this.refusals.length;
+      for (let i = 0; i < this.sim.entityCount; i++) if (this.refState[i] !== 0) this.closeRefusal(i, false, true, c);
+      refusals.push(...this.refusals.splice(live));
+    }
+    return { name, group, offPlan, spells: this.spells, stops: this.stops, stalls: this.stalls, rests: this.rests, overlaps: this.overlaps, overlapPairsAtEnd: this.pairsInside(), refusals: c.sepPass === undefined ? undefined : refusals, restsBy: this.restsBy, onsets: this.onsets };
   }
 }
 
@@ -710,6 +799,41 @@ export function report(label: string, records: readonly GameRecord[]): string[] 
       `deepest ${inside.reduce((d, o) => Math.max(d, o.depth), 0).toFixed(2)}; pairs still overlapping at the end ${records.reduce((k, r) => k + r.overlapPairsAtEnd, 0)}`,
   );
   lines.push(...causeReport(records));
+  lines.push(...refusalReport(records));
+  return lines;
+}
+
+/** The value at quantile q (0..1) of xs, by nearest rank; 0 for none. */
+export function quantile(xs: readonly number[], q: number): number {
+  if (xs.length === 0) return 0;
+  const sorted = [...xs].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))];
+}
+
+/** GH-2990's rule: the stops it refused, how they ended, how long they ran and how far the vehicle went. Empty for
+ *  records from a sim without the rule. */
+export function refusalReport(records: readonly GameRecord[]): string[] {
+  const all = records.flatMap((r) => r.refusals ?? []);
+  if (!records.some((r) => r.refusals !== undefined)) return [];
+  const lines = [`stops the pass-through rule refused: ${all.length} (a halt to fire ${all.filter((r) => r.kind === 'halt').length}, the end of a leg ${all.filter((r) => r.kind === 'end').length})`];
+  const row = (name: string, xs: readonly Refusal[]): string => {
+    const done = xs.filter((r) => !r.open && !r.intoEnd);
+    const t = xs.map((r) => r.ticks / TICKS_PER_SECOND);
+    const d = xs.map((r) => r.tiles);
+    return (
+      `  ${name.padEnd(22)} ${String(xs.length).padStart(5)} ${String(done.filter((r) => !r.inside).length).padStart(6)} ${String(done.filter((r) => r.inside).length).padStart(7)} ` +
+      `${String(xs.filter((r) => r.intoEnd).length).padStart(8)} ${String(xs.filter((r) => r.open).length).padStart(5)} ` +
+      `${quantile(t, 0.5).toFixed(1).padStart(6)} ${quantile(t, 0.9).toFixed(1).padStart(6)} ${quantile(t, 1).toFixed(1).padStart(6)} ` +
+      `${quantile(d, 0.5).toFixed(1).padStart(7)} ${quantile(d, 0.9).toFixed(1).padStart(6)} ${quantile(d, 0.99).toFixed(1).padStart(6)} ${quantile(d, 1).toFixed(1).padStart(6)}`
+    );
+  };
+  lines.push(`  ${''.padEnd(22)} ${'n'.padStart(5)} ${'clear'.padStart(6)} ${'inside'.padStart(7)} ${'into end'.padStart(8)} ${'open'.padStart(5)} ${'s p50'.padStart(6)} ${'p90'.padStart(6)} ${'max'.padStart(6)} ${'tiles50'.padStart(7)} ${'p90'.padStart(6)} ${'p99'.padStart(6)} ${'max'.padStart(6)}`);
+  for (const kind of ['halt', 'end'] as const) {
+    const xs = all.filter((r) => r.kind === kind);
+    lines.push(row(kind === 'halt' ? 'a halt to fire' : 'the end of a leg', xs));
+    const units = [...new Set(xs.map((r) => r.unit))].sort((a, b) => xs.filter((r) => r.unit === b).length - xs.filter((r) => r.unit === a).length || a.localeCompare(b));
+    for (const u of units) lines.push(row(`    ${u}`, xs.filter((r) => r.unit === u)));
+  }
   return lines;
 }
 
