@@ -52,23 +52,38 @@ stop anyone forgetting: the only text a mission can show is `name`, `briefing`,
 `objectives[].text` and a trigger's `label` (≤ 48 characters, no full stop) --
 what the player reads in the feed when it fires. An unlabelled trigger shows
 nothing, `remove` triggers are silent, and `validate:data` refuses a shipped
-non-`remove` trigger without one.
+non-`remove` trigger without one. The locale catalogue keys that text by id, so
+`validate:data` also refuses a trigger with a label or a `say` line and no id, of any
+kind (the feed shows a `remove` trigger's label too, when it has one), and an
+objective or trigger id used twice in one mission (`narrativeIdFailures`, GH-2455).
 
 ---
 
-## A cosmetic (GH-1416, the first shelf; closed behind `PURCHASES_OPEN`)
+## A cosmetic (GH-1416; the shelf that sold them is gone, GH-2043)
 
 JSON in `data/cosmetics/<id>.json` against `cosmetic.schema.json`, registered in `@lions/data`'s `cosmetics` (`index.test.ts` pins the array to the
-directory), and one item in `data/store/shelf.json` against `store_item.schema.json` whose id is the cosmetic it grants (`cosmetic:<id>`), then the id in
-`data/store/shipped.lock`. Design and the guards C1 to C10: `docs/superpowers/specs/2026-11-15-cosmetics-shelf-design.md` (the lead's rulings of 27 and
-28 Nov win: shelf items take PAID coins only; 16 items; team colours are never sold; the SVGs are public).
+directory). There is no shelf item, store-item schema or lock to add; what a kind needs besides is in its own bullet below (a frame or a badge
+is also an import in `packages/data/src/avatar.ts`). The game is sold once and has no store (the lead, 4 Dec 2026,
+GH-2043), so `data/store/shelf.json`, `data/store/shipped.lock` and `data/schemas/store_item.schema.json` are gone, and
+`tools/src/no_paid_surface.test.ts` fails if any of them, or any `.json` or `.lock` file at the top of `data/store/`, comes back. The cosmetics stay, because
+the avatar resolution (`packages/data/src/avatar.ts`) and the account server's profile (`packages/worker/src/account/profile.ts`, which parses
+a member's owned ids through `cosmetics.ts`) still read them. Nothing grants one today: no code writes `wallet.cosmetics`, so no member owns a
+cosmetic and a new one is reachable by nobody until a grant is built. The design and its guards are
+`docs/superpowers/specs/2026-11-15-cosmetics-shelf-design.md`; its shelf, prices and paid-coin rulings are history.
+- `tools/validate_cosmetics.mjs` (run by `validate:data`) holds three cross-file rules, and `tools/src/validate_cosmetics.test.ts` turns each red:
+  a cosmetic's id is its file's name, and no two files share one; `label` and `blurb` are keys in en.json, and exactly `shelf.item.<id>.name`
+  and `shelf.item.<id>.blurb` for the cosmetic's own id; no two cosmetics of one KIND name the same `art` id (a banner and a badge may share one).
 - The schema is closed (`additionalProperties: false`, `kind` one of crest, frame, badge, banner) and shares no property name with `unit.schema.json`
-  beyond `id`, `label`, `blurb` and `art`; `tools/src/validate_cosmetics.test.ts` holds both, with the mutation that turns each red. A price is a BAND, never
-  a number (the coin price is the shelf UI's, a later slice). A grant is only `cosmetic:<id>`: there is no credits, stars, mission or chance branch.
-- `label` and `blurb` are en.json keys (`shelf.item.<id>.name`, `.blurb`); the names are placeholders until the narrative designer drafts them (D-C4).
-- A kind's art is checked by the slice that lands it, not by C1: a crest's SVG and preset (C3), a badge SVG (C4), a banner's diorama variant (C5).
-- `shipped.lock` is append-only and sorted. It already holds all 16 ids, because an id is internal (a name is an en.json key and can still change; an id
-  cannot once a member may own it). The validator refuses an id that is in the lock and no longer a cosmetic or a shelf item.
+  beyond `id`, `label`, `blurb` and `art`; guard C1 in `tools/src/validate_cosmetics.test.ts` holds both, with the mutation that turns each red. There
+  is no price and no grant field.
+- A kind's art is checked by the slice that landed it, not by the validator: a crest's SVG and preset (C3), a badge SVG (C4). Banner art is
+  checked by nothing and wired to nothing: C5 (a banner's diorama variant) never landed, and the two banners' art ids name no data file.
+- No check holds a shipped id as permanent as such any more: the lock that did is gone (the PR 2088 review note). Crests, frames and badges are still
+  pinned by literal ids (`packages/data/src/avatar.test.ts`, `tools/src/avatars/shelf_crests.test.ts`, `tools/src/badges/badges.test.ts`), so a
+  rename or deletion of one goes red there; the two banners are held only by the counts (16, and per kind) in `tools/src/validate_cosmetics.test.ts`.
+  A rename touches the file, its id, its en.json keys, its `@lions/data` import, and for a crest its `cosmetic:` in `data/avatars/presets.json` or
+  for a frame or badge its import in `packages/data/src/avatar.ts`. Once a grant exists, a member's `wallet.cosmetics` may hold an old id (the server
+  reads an id it does not know as owning nothing), so treat a shipped id as permanent by hand.
 - **Crests and frames (C3a).** A shelf crest is a preset of `family: "shelf"` (`cosmetic: <id>`) in `data/avatars/presets.json`, its SVG generated by
   `tools/avatars/build_shelf_crests.mjs` into `assets/ui/avatars/shelf/` (NOT the pinned twelve's directory; `tools/src/avatars/shelf_crests.test.ts`
   holds files, presets and crest cosmetics both ways, the palette, the 96-unit charge radius and the 18-unit floor). `@lions/data`'s `avatarPresets` is the

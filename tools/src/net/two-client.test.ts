@@ -28,7 +28,7 @@ import {
 const MISSION = 'beit_sahwan_1_recon';
 const TICKS = 1000;
 
-interface SimView { width: number; height: number; structureCount: number; tunnelCount: number; entityCount: number; state: { side: Uint8Array; alive: Uint8Array } }
+interface SimView { width: number; height: number; structureCount: number; tunnelCount: number; deviceCount: number; entityCount: number; state: { side: Uint8Array; alive: Uint8Array } }
 
 /** Both seats on side 0, as N0's sandbox room is. */
 function worldFor(sim: SimView): SeatWorld {
@@ -41,6 +41,7 @@ function worldFor(sim: SimView): SeatWorld {
     height: sim.height,
     structureExists: (id) => Number.isInteger(id) && id >= 0 && id < sim.structureCount,
     tunnelExists: (id) => Number.isInteger(id) && id >= 0 && id < sim.tunnelCount,
+    deviceExists: (id) => Number.isInteger(id) && id >= 0 && id < sim.deviceCount,
     factionOfSeat: () => 'kdf',
     tunnelOwner: () => -1,
     setupRoom: false,

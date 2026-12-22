@@ -20,6 +20,7 @@ import { buildBands, judgeEntry, judgeLeaveOneOut, type ClassBands, type RosterE
 import { CHECKS, checkById, appliesTo, type CheckResult } from './checks';
 import { BANDED_CLASSES, classify, exposureOf, loadExposureModel, type ArtClass } from './classify';
 import { measureGlb, measureImageFile, type Measures } from './measure-asset';
+import { isMain } from '../../is-main.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -285,6 +286,6 @@ async function main(): Promise<void> {
   console.log(`wrote ${path.join(out, 'roster-ledger.json')} and roster-audit.md`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e) => { console.error(e); process.exit(1); });
 }

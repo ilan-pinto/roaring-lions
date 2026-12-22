@@ -37,6 +37,9 @@ import {
   CONTEST_RADIUS_SQ,
   CORRIDOR_RECHECK_TICKS,
   FIRE_SUPPORT_KINDS,
+  FS_PRIORITY_CALL,
+  PRIORITY_CALL_COOLDOWN_TICKS,
+  PRIORITY_FREE_CALLS,
   type SupportKind,
   FS_MORTAR_BARRAGE,
   FS_SMOKE_SCREEN,
@@ -354,6 +357,16 @@ export interface MissionJson {
   ledger: { requires: readonly string[]; produces: readonly string[] };
   objectives: readonly ObjectiveJson[];
   starting_force?: readonly PlacementJson[];
+  /** GH-298 (officers S7): how many officers the mission may be sent in with, 0 or 1. ABSENT is 0. It is the OFFER; who
+   *  goes is `MissionContext.officer`, and `start()` refuses an officer a mission has no slot for. */
+  officer_slots?: number;
+  /** GH-298: the map marker he starts at. Absent: beside the first `starting_force` placement. */
+  officer_at?: string;
+  /** GH-7 S2: explosive devices the enemy (side 1) placed before the bell, by `start()`, in this order: the position in this
+   *  array IS the sim's device index. `type` names a device type the world registered (`Sim.addDeviceType`), `at` is a tile and
+   *  `tag`, optional and unique in the mission, is the ledger key a device is marked and revealed by (`intel.marked_positions`).
+   *  The JSON Schema and its validation are slice S4. */
+  devices?: readonly { type: string; at: readonly number[]; tag?: string }[];
   /** Buildings this mission raises on top of its map's own. See the schema. */
   structures?: readonly {
     type: string;
@@ -435,10 +448,11 @@ export interface MissionJson {
      *  the sim never reads it; `describeMissionEvent` (packages/app) looks it
      *  up off the same `MissionJson` by the trigger's id. */
     label?: string;
-    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired'. `zone`
-     *  names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any side, `group_in_zone`
-     *  watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7). */
-    on: { kind: string; value?: number; zone?: string; group?: string };
+    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired' |
+     *  'tag_killed'. `zone` names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any
+     *  side, `group_in_zone` watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7); `tag` the
+     *  placement tag every unit of which `tag_killed` waits to see dead (GH-298, officers S2). */
+    on: { kind: string; value?: number; zone?: string; group?: string; tag?: string };
     /** do.kind: 'commit' | 'withdraw_to' | 'spawn' | 'reinforce' | 'dismount' |
      *  'remove' — string-typed so parsed JSON assigns structurally; the schema
      *  constrains the vocabulary. spawn spawns on side 1 (enemy); reinforce on
@@ -458,8 +472,22 @@ export interface MissionJson {
   }[];
 }
 
+/** GH-298 (officers S7): the officer sent in, chosen at deploy. A start input: a mission save carries it, because the
+ *  world a save is restored onto is rebuilt from it. */
+export interface MissionOfficer {
+  /** His unit type id; the type must carry an `officer` block. */
+  readonly unit: string;
+  /** The unit id he takes a place from (N-2, D12: the command tank stands in for one `mbt_lavi`). The first
+   *  `starting_force` placement of that unit fields one body fewer, so the man a `from_ledger` draw would have taken
+   *  stays in the roster pool. Absent: he comes on top of the force. */
+  readonly replaces?: string;
+}
+
 export interface MissionContext {
   typeIdOf: (unitId: string) => number;
+  /** GH-298 (officers S7): the officer in the mission's slot. Absent or null: none, which is every harness and every
+   *  mission before the deploy screen offers one, byte for byte. */
+  officer?: MissionOfficer | null;
   /** GH-1360 S3b: the compiled starting layout (`compileFormation(assemblyLayout)`, `@lions/data`), which the
    *  sim cannot import. Required by a mission whose `start_layout` is `assembly`: `start()` throws without it,
    *  so no harness can play a shipped mission in a layout the game does not ship. */
@@ -500,12 +528,6 @@ export interface MissionContext {
    *  (null = uncapped on that side). Absent: side 0 reads the mission's own field,
    *  side 1 is uncapped. */
   popCaps?: readonly [number | null, number | null];
-  /** GH-1102: entity ids that take NO population, whatever their type (a versus brigade room's
-   *  Store specials: the lead's 7 Nov ruling exempts them from the cap). Keyed by entity, never by
-   *  type, so the same type built on a line still counts. Static setup data the app derives from
-   *  its config, so both peers hold the same set; ids are never reused (`spawn`). Absent or empty
-   *  = every unit counts, byte for byte as before. */
-  popExempt?: ReadonlySet<number>;
   /** Indices into the RESOLVED `starting_force` (the array this runtime is given, after
    *  `resolveUpgrades`) of the placements that are on loan: `loanedPlacements`' answer
    *  (unlock.ts, D5). The runtime never sees a gate, so the app and the harness compute it
@@ -1311,6 +1333,13 @@ export class MissionRuntime {
   /** GH-1438 E8 pacing: per trigger, an `abduct`'s escort state (`ABDUCT_PACE_WALK`, `ABDUCT_PACE_OFF`, a halt or a
    *  walk-on, each with its tick). 0 for every other trigger, and never written for one. `stepAbductPace`. */
   private readonly abductPace: number[] = [];
+  /** GH-298 (officers S7): the officer's entity id, or empty. Set once, in `start()`. He is in `playerIds` like any unit
+   *  of the player's; this list is what keeps him out of the score, the wipe and the roster. */
+  private readonly officerIds: number[] = [];
+  /** GH-298 (officers S6): priority calls made this mission. The first `PRIORITY_FREE_CALLS` cost nothing. */
+  private priorityCalls = 0;
+  /** GH-298 (officers S6): the sim tick the next priority call may be made on. */
+  private priorityReadyTick = 0;
 
   constructor(sim: Sim, mission: MissionJson, ctx: MissionContext) {
     this.sim = sim;
@@ -1730,6 +1759,8 @@ export class MissionRuntime {
    *    data;
    *  - `enemyMenu` and `enemyMinCost` are fixed at `start()`, `ctx.economy` is a
    *    construction constant, and `refusedByPopulation` is scratch.
+   *
+   *  Folded for ONE kind of runtime only: an abduct's pacing word (GH-1438) and the fielded officer's id (GH-298).
    *  N3 adds folds for whatever its versus rules read. */
   digest(): number {
     let h = hashWord(HASH_SEED, this.economyHash() | 0);
@@ -1755,6 +1786,13 @@ export class MissionRuntime {
     // GH-707: only when a rescue has paid, so a mission with no wound content folds nothing.
     if (this.roeGainTotal !== 0) h = hashWord(h, this.roeGainTotal);
     h = this.civFlight.digestInto(h);
+    // GH-298 (officers S7): only with an officer in the slot, so every mission without one keeps its digest.
+    if (this.hasOfficer()) {
+      h = hashWord(h, this.officerIds.length);
+      for (const id of this.officerIds) h = hashWord(h, id);
+      // S6: only once a call was made, so an officer who never made one folds what S7 folded.
+      if (this.priorityCalls !== 0) h = hashWord(hashWord(h, this.priorityCalls), this.priorityReadyTick);
+    }
     return h >>> 0;
   }
 
@@ -1993,16 +2031,13 @@ export class MissionRuntime {
    * civilian is side 2 and counts for nobody), plus the items on that side's living lines,
    * in progress or waiting (D2, one reservation pool per side). An item leaves its line in
    * the same `step` that spawns its unit, so it is counted once on every tick: as a
-   * reservation, then as a body. One pass over the ids; no allocation. An id in
-   * `ctx.popExempt` (GH-1102) takes nothing.
+   * reservation, then as a body. One pass over the ids; no allocation.
    */
   population(side: 0 | 1): number {
     let used = 0;
     const st = this.sim.state;
-    const exempt = this.ctx.popExempt;
     for (let i = 0; i < this.sim.entityCount; i++) {
       if (st.alive[i] !== 1 || st.side[i] !== side) continue;
-      if (exempt !== undefined && exempt.has(i)) continue;
       used += this.sim.unitTypes[st.typeIdx[i]].population;
     }
     const lines = this.lines[side];
@@ -2095,6 +2130,49 @@ export class MissionRuntime {
     return true;
   }
 
+  /** GH-298 (officers S6): the officer in the slot whose type carries the priority call, or -1. Dead or alive: whether he can
+   *  call is `Sim.canObserve`'s to say. */
+  private priorityCaller(): number {
+    const id = this.officerIds.find((o) => this.sim.unitTypes[this.sim.state.typeIdx[o]].priorityCaller);
+    return id === undefined ? -1 : id;
+  }
+
+  /** GH-298 (officers S6): what the next priority call costs, in intel: nothing for the first, an air strike's price after. */
+  get priorityCallCost(): number {
+    return this.priorityCalls < PRIORITY_FREE_CALLS ? 0 : SUPPORT_COST.air_strike;
+  }
+
+  /** GH-298 (officers S6): ticks until the next priority call may be made, 0 when it may. */
+  get priorityCallCooldown(): number {
+    const left = this.priorityReadyTick - this.sim.tickCount;
+    return left > 0 ? left : 0;
+  }
+
+  /**
+   * GH-298 (officers S6): true when `requestPriorityCall(x, y)` would accept now. No state change. Unlike `canSupport`, the
+   * point decides: he calls only onto ground he can see (`Sim.canObserve`, which a dead, buried or pinned man fails).
+   */
+  canPriorityCall(x: Fx, y: Fx): boolean {
+    // The sim would drop the strike in a set-up (`SETUP_REFUSED_KINDS`), so the call is refused before it is paid for.
+    if (this.ended || this.sim.setupActive || this.priorityCallCooldown > 0 || this.intelValue < this.priorityCallCost) return false;
+    const caller = this.priorityCaller();
+    return caller !== -1 && this.sim.canObserve(caller, x, y);
+  }
+
+  /**
+   * GH-298 (officers S6): the fires officer calls a strike on a point he can see, at half an air strike's scatter. He is the
+   * caller, so he owns its ROE bill and his stream draws its scatter. A refusal charges nothing and starts no cooldown. A
+   * call is spent once it is accepted, even if he dies before the sim applies it, as an air strike's intel is.
+   */
+  requestPriorityCall(x: Fx, y: Fx): boolean {
+    if (!this.canPriorityCall(x, y)) return false;
+    this.intelValue -= this.priorityCallCost;
+    this.priorityCalls++;
+    this.priorityReadyTick = this.sim.tickCount + PRIORITY_CALL_COOLDOWN_TICKS;
+    this.sim.queueCommand({ kind: 'callStrike', caller: this.priorityCaller(), x, y, profile: FS_PRIORITY_CALL });
+    return true;
+  }
+
   /**
    * Buy certainty: everything hostile around a point becomes identified.
    * Intel is the scarce resource, so this is the recon you did not have time
@@ -2132,14 +2210,14 @@ export class MissionRuntime {
   }
 
   /**
-   * Run the commands the sim set aside (N2, F4: build, support, cancelBuild,
+   * Run the commands the sim set aside (N2, F4: build, support, priorityCall, cancelBuild,
    * setRally, clearRally; field works: raiseWorks, cancelWorks), in queue order, through
-   * `requestBuild`, `requestSupport`, `requestConstruct`, `requestCancelWorks` and the line
+   * `requestBuild`, `requestSupport`, `requestPriorityCall`, `requestConstruct`, `requestCancelWorks` and the line
    * methods exactly as a direct call would. Call BEFORE `sim.tick()`: anything still set aside when the tick
    * starts is discarded (R-3). A command for a side no human holds is refused
    * (`Sim.isHumanHeld`: side 0 always; side 1 in a room both seats hold, N3 Task 4),
    * and so is any side outside 0 and 1. The four production kinds run on the
-   * command's own side; `support` has no side parameter (it acts for side 0), so it
+   * command's own side; `support` and `priorityCall` have no side parameter (they act for side 0), so each
    * refuses any other side outright (LD5: fire support stays off in versus).
    * `raiseWorks` and `cancelWorks` act for side 0, and for side 1 only in a
    * works-only runtime (versus field works, `ctx.worksOnly`). Returns how many
@@ -2158,8 +2236,9 @@ export class MissionRuntime {
         case 'cancelBuild': ok = this.cancelBuild(c.line, c.index, side); break;
         case 'setRally': ok = this.setRally(c.line, c.x, c.y, side); break;
         case 'clearRally': ok = this.clearRally(c.line, side); break;
-        // No side parameter on these three: each acts for side 0, so side 0 alone may send them.
+        // No side parameter on these two: each acts for side 0, so side 0 alone may send them.
         case 'support': ok = side === 0 && this.requestSupport(c.support, c.x, c.y); break;
+        case 'priorityCall': ok = side === 0 && this.requestPriorityCall(c.x, c.y); break;
         // Field works run for side 0, and for side 1 only in a works-only runtime (versus field works, `ctx.worksOnly`).
         case 'raiseWorks': ok = (side === 0 || this.worksBothSides) && this.requestConstruct(c.works, c.x, c.y, c.ids.length > 0 ? c.ids : undefined, side); break;
         case 'cancelWorks': ok = (side === 0 || this.worksBothSides) && this.requestCancelWorks(c.site, side); break;
@@ -2690,18 +2769,17 @@ export class MissionRuntime {
     if (this.resultValue !== 'defeat') return undefined;
     // Latched, not re-derived: nothing in the world records that the clock ran out.
     if (this.withdrawnValue) return 'withdrawn';
-    const wiped =
-      this.playerIds.length > 0 && this.playerIds.every((id) => this.outOfTheFight(id));
-    if (wiped) return 'force_destroyed';
+    if (this.forceWiped()) return 'force_destroyed';
     if (this.roeFailed) return 'roe_collapse';
     const failed = this.objectives.find((o) => o.def.primary && o.status === 'failed');
     return failed ? { objective: failed.def.id } : undefined;
   }
 
   /** Every player unit that ever took the field, dead or alive. Losses in a mission that
-   *  builds units cannot be read from the survivor count alone; this can. */
+   *  builds units cannot be read from the survivor count alone; this can. An officer is not
+   *  among them, as he is not in `lostByType` (GH-298, officers S7). */
   get fieldedCount(): number {
-    return this.playerIds.length;
+    return this.playerIds.length - this.officerIds.length;
   }
 
   /** How many player units the STARTING force fielded -- the `startingIds` snapshot
@@ -2734,8 +2812,12 @@ export class MissionRuntime {
    * predicate: `lostByType` (the debrief count, the challenge's `lost`, telemetry), `startingHome`
    * (credits' "brought home") and the ledger's `campaign.mission_results.lost` all read it. The
    * all-lost WIPE does not: see `outOfTheFight`.
+   *
+   * GH-298 (officers S7): an officer is never lost. He is wounded, and what that costs is a mission of his, written
+   * from `officerOutcome()`, not a unit off the score.
    */
   private isLost(id: number): boolean {
+    if (this.officerIds.includes(id)) return false;
     const st = this.sim.state;
     return st.alive[id] === 0 && st.removed[id] !== 1;
   }
@@ -2755,6 +2837,33 @@ export class MissionRuntime {
     if (st.removed[id] !== 1) return true;
     const w = st.woundState[id];
     return w !== WOUND_ADMITTED && w !== WOUND_GONE;
+  }
+
+  /**
+   * The all-lost wipe: the player fielded a force and none of it is in the fight. An officer does not count, either way
+   * (GH-298, officers S7): an officer alone has lost.
+   */
+  private forceWiped(): boolean {
+    let fielded = false;
+    for (const id of this.playerIds) {
+      if (this.officerIds.includes(id)) continue;
+      if (!this.outOfTheFight(id)) return false;
+      fielded = true;
+    }
+    return fielded;
+  }
+
+  /** GH-298 (officers S7): is there an officer in this runtime's slot? Asked of the context, never of the mission's
+   *  `officer_slots`: a slot nobody fills changes nothing. */
+  private hasOfficer(): boolean {
+    return this.ctx.officer !== undefined && this.ctx.officer !== null;
+  }
+
+  /** GH-298 (officers S7): was an officer fielded, and is he still standing? The app writes his record from it after a
+   *  win. `alive` is false with none fielded. */
+  officerOutcome(): { fielded: boolean; alive: boolean } {
+    const fielded = this.officerIds.length > 0;
+    return { fielded, alive: fielded && this.officerIds.every((id) => this.sim.state.alive[id] === 1) };
   }
 
   /**
@@ -3032,6 +3141,16 @@ export class MissionRuntime {
     // Mission-placed buildings go up BEFORE any force spawns, so a placement
     // can never land inside one.
     this.raiseMissionStructures();
+    // GH-7 S2: the enemy's devices, after the mission's buildings (a device is refused on a blocked tile) and before any force,
+    // in authored order, so a device's index is its place in `mission.devices`. A device whose tag last mission's recon marked
+    // starts identified for side 0 (the ledger's reveal, §4.4): the `marked` set a pre-marked placement reads.
+    const devices = this.mission.devices ?? [];
+    for (let i = 0; i < devices.length; i++) {
+      const dv = devices[i];
+      const d = this.sim.addDevice(dv.type, dv.at[0], dv.at[1], 1);
+      if (d !== i) throw new Error(`mission ${this.mission.id}: device ${i} landed at sim index ${d}; the sim's table must be empty at start`);
+      if (dv.tag !== undefined && this.marked.has(dv.tag)) this.sim.revealDevice(d, 0);
+    }
     // GH-976: a goals-only room has no production at all: no line to queue on, no menu to buy from. Nor has a works-only
     // room (versus field works): its only lines are the ones a completed production work appends.
     if (this.ctx.goalsOnly !== true && this.ctx.worksOnly !== true) {
@@ -3060,14 +3179,29 @@ export class MissionRuntime {
     }
     const loaned = new Set(this.ctx.loaned ?? []);
     const force = this.mission.starting_force ?? [];
+    const replaced = this.officerReplaces(force);
     // GH-1360 S3b: the bodies the starting layout may move, in spawn order. A rider goes with its carrier, a
     // buried body is under the route and a garrisoning one is walking into its building: none of them stands.
     const laid: number[] = [];
+    const stoodDown: LedgerRosterEntry[] = [];
     for (let i = 0; i < force.length; i++) {
-      const ids = this.spawnPlacement(force[i], 0);
+      // The officer stands in for one body of the replaced placement: of what it would FIELD, which a thin roster cuts
+      // below `count`, so he never comes on top of a force that lost its tanks.
+      const count = i === replaced ? this.fieldedBy(force[i]) - 1 : force[i].count;
+      const ids = count === 0 ? [] : this.spawnPlacement(i === replaced ? { ...force[i], count } : force[i], 0);
+      if (i === replaced && force[i].from_ledger === true) {
+        // The crew he displaced sits this one out, so a later placement of the same unit does not draw it.
+        const k = this.rosterPool.findIndex((r) => r.type === force[i].unit);
+        if (k >= 0) stoodDown.push(...this.rosterPool.splice(k, 1));
+      }
       if (loaned.has(i)) for (const id of ids) this.onLoan.add(id);
       if (force[i].in_tunnel === undefined && force[i].stance?.kind !== 'garrison') laid.push(...ids);
     }
+    // An officer is not in the wipe (`forceWiped`), so in the place of the last body there would be nothing left to lose.
+    if (replaced >= 0 && this.playerIds.length === 0) {
+      throw new Error(`mission ${this.mission.id}: officer ${this.ctx.officer?.unit} replaces the only body of the starting force, and an officer alone has lost`);
+    }
+    this.rosterPool.push(...stoodDown); // and goes home on the roster with everyone else who was not drawn
     // After the ledger draw (inside spawnPlacement) and after `resolveUpgrades` (the caller's): both change
     // counts and classes. Before the enemy spawns, so a later appearance sees where the force stands.
     if (this.mission.start_layout !== undefined) {
@@ -3254,9 +3388,101 @@ export class MissionRuntime {
     // spawns all land through step(), which runs after start() returns. See
     // startingIds above.
     this.startingIds = [...this.playerIds];
+    // GH-298: AFTER the snapshot, so credits never price him, and before the rises are noted, so the rise he starts on
+    // earns nothing, as for any unit that starts there.
+    this.spawnOfficer(force);
     // Where the starting force stood at tick zero: a unit on a rise from the
     // start earns nothing there until it has stood elsewhere (D4, ruled 6 Oct).
     this.noteSpawnRises();
+  }
+
+  /** The `starting_force` index the officer takes a body from (`MissionOfficer.replaces`), or -1. Refuses, before anyone
+   *  has spawned, an officer this mission cannot take: no slot, a type that is no officer, a unit it does not field.
+   *  A tagged or grouped placement is never the one replaced, as `remove_starting` never cuts one (overlays rule A3): an
+   *  escort would lose a unit it counts, or its whole tag. */
+  private officerReplaces(force: readonly PlacementJson[]): number {
+    const o = this.ctx.officer;
+    if (o === undefined || o === null) return -1;
+    if ((this.mission.officer_slots ?? 0) < 1) {
+      throw new Error(`mission ${this.mission.id}: officer ${o.unit} sent in, but the mission has no officer slot`);
+    }
+    if (!this.sim.unitTypes[this.ctx.typeIdOf(o.unit)].isOfficer) {
+      throw new Error(`mission ${this.mission.id}: ${o.unit} is in the officer slot, but its type carries no officer block`);
+    }
+    if (o.replaces === undefined) return -1;
+    const i = force.findIndex((p) => p.unit === o.replaces && p.tag === undefined && p.group === undefined);
+    if (i < 0) throw new Error(`mission ${this.mission.id}: officer ${o.unit} replaces ${o.replaces}, and the starting force fields none that is free of a tag and a group`);
+    return i;
+  }
+
+  /** How many bodies a starting placement fields: `spawnPlacement`'s ledger draw, counted without drawing. */
+  private fieldedBy(p: PlacementJson): number {
+    if (p.from_ledger !== true || this.ctx.ledger?.['roster.surviving_units'] === undefined) return p.count;
+    const pool = this.rosterPool.filter((r) => r.type === p.unit).length;
+    return pool === 0 ? 1 : pool < p.count ? pool : p.count;
+  }
+
+  /**
+   * GH-298 (officers S7): the officer goes in, at `officer_at`, else at the first `starting_force` placement, or on the
+   * nearest clear ground (`clearSpotFor`): the force is already standing there. He is in `playerIds`, so the player commands him and he is seen,
+   * and in `officerIds`, which keeps him out of the score.
+   */
+  private spawnOfficer(force: readonly PlacementJson[]): void {
+    const o = this.ctx.officer;
+    if (o === undefined || o === null) return;
+    const at = this.mission.officer_at;
+    const first = at === undefined ? force[0] : undefined;
+    const [id] = this.spawnPlacement({ unit: o.unit, count: 1, marker: at ?? first?.marker, at: first?.at, facing_deg: first?.facing_deg }, 0);
+    this.officerIds.push(id);
+    const [x, y] = this.clearSpotFor(id);
+    this.sim.placeAtStart(id, x, y, this.sim.state.facing[id]);
+  }
+
+  /**
+   * Where a body that has just spawned stands clear of every other body on the ground: its own position, else the centre of
+   * the first such tile, walking out from it over ground its type can cross (four ways, so nothing is reached through a
+   * wall). `Sim.freeSpotNear` is not enough here: to it a type with no authored footprint is no body at all, and no foot
+   * unit has one, so it would stand an officer on top of a squad. Here such a body is a disc of half a tile, and a hull
+   * the disc its length sweeps. With nothing clear he stays where he is.
+   */
+  private clearSpotFor(id: number): readonly [Fx, Fx] {
+    const sim = this.sim;
+    const st = sim.state;
+    const type = sim.unitTypes[st.typeIdx[id]];
+    const radius = (t: { sepBound: Fx }): Fx => (t.sepBound > HALF ? t.sepBound : HALF);
+    const clear = (x: Fx, y: Fx): boolean => {
+      for (let j = 0; j < sim.entityCount; j++) {
+        if (j === id || st.alive[j] === 0 || st.carriedBy[j] >= 0 || st.garrisonedIn[j] >= 0 || st.tunnelIn[j] >= 0) continue;
+        const tj = sim.unitTypes[st.typeIdx[j]];
+        if (tj.isAir) continue;
+        const need = fx.add(radius(type), radius(tj));
+        const dx = fx.abs(fx.sub(st.posX[j], x));
+        const dy = fx.abs(fx.sub(st.posY[j], y));
+        if (dx < need && dy < need && fx.add(fx.mul(dx, dx), fx.mul(dy, dy)) < fx.mul(need, need)) return false;
+      }
+      return true;
+    };
+    const at: readonly [Fx, Fx] = [st.posX[id], st.posY[id]];
+    if (type.isAir || clear(at[0], at[1])) return at;
+    const mask = type.moveDomain === DOMAIN_VEHICLE ? sim.blockedVehicle : sim.blocked;
+    const queue = [fx.toInt(at[1]) * sim.width + fx.toInt(at[0])];
+    const seen = new Uint8Array(sim.width * sim.height);
+    seen[queue[0]] = 1;
+    for (let q = 0; q < queue.length; q++) {
+      const tx = queue[q] % sim.width;
+      const ty = (queue[q] - tx) / sim.width;
+      const x = fx.add(fx.fromInt(tx), HALF);
+      const y = fx.add(fx.fromInt(ty), HALF);
+      if (clear(x, y)) return [x, y];
+      for (const [nx, ny] of [[tx, ty - 1], [tx + 1, ty], [tx, ty + 1], [tx - 1, ty]]) {
+        if (nx < 0 || ny < 0 || nx >= sim.width || ny >= sim.height) continue;
+        const n = ny * sim.width + nx;
+        if (seen[n] !== 0 || mask[n] !== 0) continue;
+        seen[n] = 1;
+        queue.push(n);
+      }
+    }
+    return at;
   }
 
   /** Advance the mission one tick. Call immediately after sim.tick(). */
@@ -3313,6 +3539,12 @@ export class MissionRuntime {
             this.markedThisMission.add(tag);
           }
         }
+      }
+      // GH-7 S2: the ledger, produced (§4.4). A device side 0 identifies marks its tag, as an identified placement does: recon
+      // marks a device by finding it, with no objective needed. `mission.devices` is the device table in order (`start()`).
+      if (e.kind === 'deviceContact' && e.level === 'identified' && e.side === 0) {
+        const tag = this.mission.devices?.[e.device]?.tag;
+        if (tag !== undefined) this.markedThisMission.add(tag);
       }
       if (e.kind === 'tunnelContact' && e.level === 'identified' && e.side === 0 && e.observer >= 0) {
         this.routeFoundBy.set(e.tunnel, e.observer);
@@ -4892,6 +5124,16 @@ export class MissionRuntime {
     return false;
   }
 
+  /** GH-298 (officers S2): every unit of `tag` dead and none removed. False for a tag holding no unit. */
+  private tagKilled(tag: string | undefined): boolean {
+    const ids = this.tags.get(tag ?? '');
+    if (ids === undefined || ids.length === 0) return false;
+    for (const id of ids) {
+      if (this.sim.state.alive[id] !== 0 || this.sim.state.removed[id] === 1) return false;
+    }
+    return true;
+  }
+
   private stepTriggers(tick: number, out: MissionEvent[], simEvents: readonly SimEvent[]): void {
     const triggers = this.mission.triggers ?? [];
     for (let i = 0; i < triggers.length; i++) {
@@ -4930,6 +5172,12 @@ export class MissionRuntime {
         // GH-1438 E7: a cue line, once, the first time anyone in the group shoots at anything (a KDF man, a wall, a
         // civilian under E6). Any `fire` event counts, whatever its target: the cue is that the group opened up.
         fire = this.groupFired(t.on.group, simEvents);
+      } else if (t.on.kind === 'tag_killed') {
+        // GH-298 (officers S2): the enemy-leader trigger. True once every unit carrying the tag is dead: `alive` 0 AND
+        // not `removed`, the rule `casualties_pct` uses, so a leader taken off the board by an abduction or a `remove`
+        // trigger is not a kill and the trigger never fires. An empty tag (undeclared, or a wave not yet spawned) is
+        // not "all dead": it waits. Reads only; the latch is `firedTriggers`, already in `digest()`.
+        fire = this.tagKilled(t.on.tag);
       }
       if (!fire) continue;
       this.firedTriggers[i] = true;
@@ -5470,8 +5718,7 @@ export class MissionRuntime {
     if (this.objectives.length === 0) return;
     const primaries = this.objectives.filter((o) => o.def.primary);
     const won = primaries.length > 0 && primaries.every((o) => o.status === 'complete');
-    const wiped =
-      this.playerIds.length > 0 && this.playerIds.every((id) => this.outOfTheFight(id));
+    const wiped = this.forceWiped();
     // An ROE collapse loses the mission even with objectives in hand — and so
     // does a failed primary. `evacuate_before` is the first objective type
     // that can become 'failed'; without this, a mission that marks one
@@ -5499,6 +5746,8 @@ export class MissionRuntime {
     const roster: LedgerRosterEntry[] = [];
     const missing: LedgerMissingEntry[] = [];
     for (const id of this.playerIds) {
+      // GH-298 (officers S7): a person, not a hull. His record is `roster.officers`, the app's (`officerOutcome`).
+      if (this.officerIds.includes(id)) continue;
       // GH-1380 (the lead's roster ruling, 20 Nov 2026): a body off the board comes home unless he is LOST (dead) or
       // TAKEN. A `remove` trigger's body and a rescued wounded man (ADMITTED or GONE) return to the brigade alive, as a
       // survivor; an abducted one is MISSING (below). Neither ever gets a memorial: `roster.lost` is fed by `unitLost`.

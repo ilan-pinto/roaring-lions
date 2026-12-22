@@ -66,7 +66,7 @@ Issues are written GH-NNN and pull requests "PR NNN".
 | Free-text chat only | Quick chat (`QUICK_CHAT_IDS`, preset ids) exists and is "the only chat a future public room would allow"; free chat is off by default in public rooms | `protocol.ts`; chat-safety design §4 |
 | 4 fair maps | 8 versus maps; 4 of them cap at 35 minutes (`rujm_sawda`, `wadi_tarfan_l`, `milh_flats_l`, `long_crest`); KDF v Sarim on `tel_marum`, `wadi_tarfan`, `wadi_tarfan_l` | `packages/net/src/config.ts` |
 | The ranked rating to be designed | Glicko-2 is written and fenced in `packages/worker/src/ranked/` (`ranked-fence.test.ts`); ranked waits on balance | GH-1399 |
-| Lead's 30 Nov ruling | Before strangers play, account holders are exempt from the daily room cap, so guests cannot crowd out friend rooms. **Not built yet** | GH-687 comment, 30 Nov |
+| Lead's 30 Nov ruling | Before strangers play, account holders are exempt from the daily room cap, so guests cannot crowd out friend rooms. **Built in the Q3 shape (GH-2879; Q3 ruled for it): 37 total, members refused by it alone; guests 8 and public 22 within 30 open places** | GH-687 comment, 30 Nov |
 
 ---
 
@@ -152,13 +152,29 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
 - **What the game Worker forwards to the object** travels in a request built from fresh headers, never `new Request(url, req)`
   over the client's request (the pattern `routes.ts` uses for the room socket copies every client header). So no value a client
   sets can arrive as the member, the band or the address hash. `netKey` is the day's keyed hash of the address, reduced to its
-  /64 for IPv6 as `ipBudgetAddress` already does. The member's `SeatMemberInfo` (public id, display name, record flag) is read
+  /64 for IPv6 as `ipBudgetAddress` already does. Because the key changes at 00:00 UTC, the entry also carries the same address's key for the day before (`netPrev`, held in the entry while it waits, never stored), and two entries are one address when either's key equals the other's: a pair from one address either side of midnight is refused too (GH-2234). The member's `SeatMemberInfo` (public id, display name, record flag) is read
   ONCE, at the upgrade, and kept in the entry, so a mint reads no member data (§3.3). No continent is forwarded: casual pairing
   does not use it.
 - **The seat ticket.** Its `player` (readable base64 JSON, and the room's seat identity) is a fresh random value per match,
   never the member id. The member reaches the room only in the internal create request, as A3's `routes.ts` does today.
 - **The requeue token** is MACed under a key derived from `TICKET_SECRET` with its own prefix (not the ticket's `ticket:`), and
   each nonce is spent once.
+  **A waiting token too (GH-2234 6c).** A player who was only WAITING when a deploy dropped the socket has no `matched`, so no token:
+  the object therefore hands every waiting entry its own token in `queued` (`requeue`), a second kind under its own MAC prefix
+  (`queue-requeue-wait:`) with the offer field fixed to 32 zeros. The two kinds cannot stand in for each other: a waiting token's MAC does
+  not verify as a matched one (its offer field is part of what a matched MAC covers, and `verifyRequeue` refuses the marker) and a matched
+  token does not verify as a waiting one. The queue's name (`mm:casual`) is in the waiting MAC's prefix, so it would not verify in a
+  future `mm:ranked`. A waiting token restores the enqueue time for the member it was issued to, within 10 minutes, and only when
+  (a) the object keeps no room for that member (a match since issue would keep its row past the token's life) and (b) the member's
+  row was not written at or after the token was issued (a decline, a lapse, a started match or a dodge at found sets it to then), so a decliner or a lapser
+  does not get the wait back. **A waiting token spends no nonce**: a replay only returns the same enqueue time, which the chain of
+  tokens already allows, and a spend would be a row a join (one socket re-sending `join` with each fresh token would write one row a
+  message). No row, alarm or D1 statement is added; it is signed at the join. A matched token's nonce is spent after the join's last
+  await, so a join refused meanwhile does not burn it. **Two limits, stated:** the token cannot tell a deploy from a voluntary `leave`,
+  so a player who leaves while only WAITING keeps the wait for up to 10 minutes if they rejoin with it (one who goes while holding an
+  open offer does not: GH-2668 writes the member's `at` then (with no cooldown for a first dodge, GH-2763), which voids the token; so a deploy that drops a socket
+  holding an offer costs that wait too, if the close reaches the object, which is unverified); and the client must not present a waiting token
+  after `closed{idle}` (the ceiling ended that search, and the token would restore its age).
 - **One object, `mm:casual`.** Ranked later gets `mm:ranked`, the same class: one migration tag (`mm-v1`,
   `new_sqlite_classes: ["Matchmaker"]`), one binding (`QUEUE`). Both are the lead's production steps.
 - **What the client sends** in `join`, rebuilt field by field: `build`, `sides` (a non-empty subset of KDF and Sarim), `maps` (a
@@ -195,29 +211,36 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 |---|---|---|
 | `GET /api/queue/ws` (game Worker) | **at most 7**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), the member's identity rows (1: `provider` and `subject`, to compute the lock key, §7 item 3), eligibility (1: band, agreed wins, account age, the queue lock, tester status and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `queue_lock`, `queue_tester`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
 | A message on the queue socket (object) | 0 | entries and cooldowns live in the object |
-| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), the Q3 sub-cap bump (1), and a give-back if the second bump refuses (1): 4 a mint, **at most 8 mints a wake** | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
-| The room's end (relay) | A3's record, unchanged (`RECORD_ROWS` 4 plus its reads), plus a refund of 2 statements when a public room ends before tick 0 | already budget-tested; the refund is new (§3.4) |
-| A no-show, or a public room's start or end (relay → object) | 0 | one internal fetch each; needs a cross-script binding to the object in the relay's wrangler file (a production step) |
+| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), and a give-back of that place when the mint fails (1): 2 a mint, 3 when it fails (slice 1 as built), **at most 8 mints a wake**, so at most 1 + 8 x 3 = 25 with every mint failing on a 400 (one create a mint) and 17 when all succeed. **One wake is also bounded (GH-2234 N3): at most 45 outside calls (D1 statements and relay requests, under Free's 50 subrequests) and 45 s.** A mint starts only if its worst case fits (8 calls, 20 s); a 503 on every attempt is five creates a mint, so a wake stops at 5 mints (1 + 5 x 3 = 16 statements) and the rest wait for the next alarm, set at once. The post-mint checks follow the same allowance (`matchmaker.test.ts`, "a wake in which EVERY create-public fails" and "GH-2234 N3"). **As built (GH-2892):** a check that finds a room over without starting spends one more statement (its refund), so a check starts only when its poll and its refund both fit (`calls + 2 <= 45`); measured in `queue/public-limits.test.ts`: 8 mints and 8 refunds in one wake is 25 statements, and every create failing is 31 statements and exactly 45 outside calls (6 checks fit, the rest wait) | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
+| The room's end (relay) | A3's record, unchanged (`RECORD_ROWS` 4 plus its reads), plus a refund of 2 statements when a public room ends before tick 0 (**as built, GH-2892: 1 statement**, the `rate_day` give-back, in the object's check; the object's own daily count is its `offer` rows, which cost no row, so it has nothing to give back) | already budget-tested; the refund is new (§3.4) |
+| A no-show, a face-off leave, or a public room's start or end (object asks the room, §3.5) | 0 | one `/state` subrequest about 45 s after each mint (one retry if unreachable), and one when a `busy` member joins; no binding in the relay |
 
-**The object's own SQLite** holds the cooldown ladder (a row per penalty), each member's and each `netKey`'s public matches today
-(4 rows a pairing), the started-match count for the newcomer pool, `busy` (a member in a live public room), the requeue nonces it
+**The object's own SQLite** holds the cooldown ladder (as built, GH-2723: one rung on the member's row, not a row per penalty), when each member last dodged an offer at `found` (GH-2763: `dodged_at`, on the same row), each member's public matches today
+(4 rows a pairing; **as built, GH-2892: none of their own, and per MEMBER only**: the count is the `offer` rows' `day` column with their member hashes, kept for the UTC day and swept after it, and a refunded room drops out of it by its `outcome`; the per-`netKey` count is dropped from this slice by the lead's ruling of 21 Dec 2026, and no stored row carries an address key), the started-match count for the newcomer pool, `busy` (a member in a live public room), the requeue nonces it
 has spent, and the daily public count. Rows are keyed by an HMAC of the member id under a key derived from `TICKET_SECRET`, never
 the raw id, and the object's daily alarm deletes what has expired: nonces after 10 minutes, cooldowns after an hour without a new
-one, daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer (until it reaches 5,
-then deleted, since it no longer matters). An account deletion therefore leaves at most a day of hashed counts. Entries never touch storage: they live in socket
+one, daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer: it stops at 5 and is
+KEPT there, swept after 180 days without a match (slice 1 as built: a deleted row would read 0, and a member who voided every
+match would be a newcomer again, against §2.2). An account deletion therefore leaves the day's hashed counts and at most one
+started-count row (an HMAC and a number, which nothing links back to a deleted member), for at most 180 days; the slice 4
+`/privacy` paragraph says so. Entries never touch storage: they live in socket
 attachments (at most 2 KiB each). PR 1894's model pins at most 2 rows and 1 alarm a pairing for the entry side, with the "lazy
 alarm" rule: a pending alarm that is no later than the wanted moment is left alone.
+
+The post-mint check adds rows: about 2.35 a pairing for a room that never began and 4.35 for one that started (400 queuers, the alarm rows included), above PR 1894's 2, which still binds the queue up to the mint. The lead ruled on 15 Dec: at most 5 rows a pairing for a room that started, asserted by `queue-budget.test.ts` at 10, 100 and 400 queuers (measured 4.80, 4.36 and 4.35).
 
 ### 3.4 Charging a public place: on start, and failing closed
 
 Two BLOCKERS from the security review (section 11) change how the cap is charged.
 
 - **A place is held at the mint and charged at the start.** The object counts a held place in its own SQLite before it mints.
-  The relay tells the object when the room reaches tick 0 (both seats said `hello`), and only then is the place final. A room that
+  The object learns from the room's `/state` (§3.5) when the room reached tick 0 (both seats said `hello`), and only then is the place final. A room that
   ends `expired`, or with a no-show or a face-off leave before tick 0, gives its place back to the object's count and to
   `rate_day` (2 statements). Without this, a member who accepts and never arrives spends a place each time. With 5 fresh accounts
   on one address (`NEW_PER_IP` is 5) and the cooldown ladder running in parallel, that would empty the day in about half an hour.
 - **Per address as well as per member.** At most 6 public matches a day per `netKey` (the /64 for IPv6), not only per member.
+  **Not built in GH-2892** (the lead's ruling, 21 Dec 2026): slice 2 counts per member only, and no stored row may pair an address key with a member hash; the per-address limit is a later slice.
+  **Built in GH-2910** (the lead's ruling of 21 Dec 2026, the fold-in): the per-address count lives in D1's `rate_day` (scope `queue-ip`, the day's keyed hash of the address, alone), bumped IN the public charge's statement, so it costs no statement, no object row and no mint a wake. It counts matches made, not started: a never-started room gives back its place but not its address counts.
 - **Public mints fail CLOSED.** `admitRoom` admits a room when the count times out, the database is missing or it throws. That is
   right for a friend room a person asks for behind `ROOM_LIMIT`. It is wrong for an object that mints for a queue of up to 500:
   the moment D1 is over its Free write quota is the moment the bumps throw. So the object's own daily count is the hard ceiling,
@@ -227,6 +250,37 @@ Two BLOCKERS from the security review (section 11) change how the cap is charged
   409 naming the same offer is success. Two rooms for one offer, and two places spent, cannot happen.
 - **`busy` expires.** It is cleared by the room's end callback, and also expires 35 minutes after the mint (the 25-minute cap plus
   margin), so a callback lost to a deploy cannot strand a member.
+
+### 3.5 Amendment (slice 1, 15 Dec): the object asks the room; the room never calls the object
+
+The first draft had the relay tell the object a public room's `started`, `noshow` and `ended` (a cross-script binding to
+`QUEUE` in the relay's wrangler file). The relay's binding fence (`relay-config.test.ts`) pins the relay's reads to
+`ACCOUNTS`, `DB` and `TICKET_SECRET`, and that fence stays as it is. So the direction is reversed (the factory manager's
+ruling, 15 Dec):
+
+- **The object polls.** About 45 s after each mint (`PUBLIC_NO_SHOW_MS` + `PUBLIC_FACEOFF_MS` + 5 s) it asks the room's
+  internal `GET /state` through `roomsOf(env)`. A public room answers `public: { offerId, started, over, missing, left }`; a
+  friend room's answer is unchanged. `started` credits both members' started count (§2.2). `over` without `started` clears
+  `busy` for both, and the seats in `missing` (a no-show) or `left` (a face-off leave) take the decline cooldown; the member
+  who stayed takes none.
+- **And lazily.** A member still `busy` who joins makes the object ask the room once: `over` (or no such room) clears `busy`
+  and admits; a live room answers `closed{busy}`.
+- **The row is written when `matched` is sent, not before the room (GH-2234 N1).** The `offer` row is `busy` AND the check's due
+  moment, so it is written in the same synchronous step that tells both seats, after the room is made and both requeue tokens are
+  signed. During the mint itself both members are `busy` in the object's memory (a second socket meets `closed{busy}`). A restart
+  mid-mint (a deploy) therefore leaves no row: an offer whose `matched` never went out cannot penalise a seat that was never told,
+  and holds nobody `busy`. The room it may have made expires by itself. This costs no row: the one write moved, and the
+  collision's `setCode` and the failure paths' delete are gone.
+  **The eviction gap, stated:** before this, the row was written before the room, and the in-memory `minting` mark (which made a
+  `busy` rejoin answer `busy`) was lost with the object. A rejoin after a restart then asked the room: a room not yet made read as
+  "gone, so over" and admitted early, and a room made but never announced read as live and held both members `busy` for the whole 35
+  minutes, though nobody had been told. Now a member of a mint the object died in is free at once (no row), and while the mint lives
+  both are `busy` in memory.
+- **It fails closed, and never strands anyone.** An unreachable room at the 45 s check gives no credit and no penalty, and
+  is retried once at the next wake. At a `busy` rejoin it refuses `closed{busy}`. `busy` still expires 35 minutes after the
+  mint (§3.4), so no member is held longer than that whatever the room answers.
+- **Cost.** At most two `/state` subrequests a mint and one a `busy` rejoin: at the 37-room day, under 120 DO requests. It
+  drops one production step (the relay's cross-script binding) and adds no D1 statement.
 
 ---
 
@@ -315,13 +369,13 @@ Two BLOCKERS from the security review (section 11) change how the cap is charged
 | Searching, ceiling | 10 minutes | `closed{idle}`; "Search again" keeps nothing. An idle tab cannot hold a place for hours |
 | Found, accept window | 15 s | a lapse while connected is a decline (§6) |
 | Face-off | 10 s, then the match | the lobby is read-only; no Ready step |
-| No-show at the face-off | 30 s without a `hello` | the room ends `expired`. It tells the object which seat never came (one internal fetch), and that member takes a decline. The member who came is shown "Your opponent did not arrive" and requeued with their wait kept, through the requeue token |
+| No-show at the face-off | 30 s without a `hello` | the room ends `expired`. The object's check of the room's `/state` (§3.5) names the seat that never came, and that member takes a decline. The member who came is shown "Your opponent did not arrive" and requeued with their wait kept, through the requeue token |
 | A cut in the match | 60 s | B5 unchanged: a reconnect, or a forfeit with a clear result |
 
 ### 5.4 Cancelling, and the fallback to the computer
 
 - **Cancel while searching** costs nothing: `leave`, the socket closes, and the entry is gone. Closing the tab is the same.
-- **Decline, a lapsed accept, or leaving at the face-off** costs a cooldown (§6). Leaving a started match is a loss, as A3
+- **Decline, a lapsed accept, leaving at the face-off, or a second leave at `found` within the hour** costs a cooldown (§6). Leaving a started match is a loss, as A3
   records it today.
 - **"Play the computer"** is offered: on Set up for a guest; at 90 s of searching; on every `closed` reason except `build` (which
   offers "Reload to update"); and when `/api/queue/ws` cannot be reached. It opens `/skirmish` with the player's ticked side and
@@ -349,12 +403,13 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | Messages per socket | object | a burst of 8, then 1 a second; 4,096 bytes a message; and the lifetime cap below |
 | Two entries from one address are never paired | object (`netKey`, the day's keyed hash; never stored) | stops a member farming W-L with a second account on the same line. LAN friends use a friend room |
 | No immediate rematch with the same member, unless nobody else has been feasible for 60 s | object | |
-| Decline, lapse, no-show, face-off leave | object | cooldown 1, 2, 4, 8, then 15 minutes; forgiven after an hour without one; `closed{cooldown, until}` |
+| Decline, lapse, no-show, face-off leave | object | cooldown 1, 2, 4, 8, then 15 minutes, and 15 thereafter; forgiven after an hour without one (GH-2723: the rung is a column of the member's row in the object's own SQLite, and an hour is counted from the last penalty; a free dodge neither climbs nor forgives, and a penalised one (GH-2763, the row below) climbs as a decline does; a corrupt rung fails closed to rung 1); `closed{cooldown, until, ms}`, where `ms` is the cooldown left when it was sent. A join reads the cooldown before its awaits AND again after them (GH-2703), so another tab's decline or lapse that lands while a join is in flight refuses it too: no row is written, no token is spent, and no other tab is touched. The client holds a search back on its own clock for `ms` from receipt, capped at `HELD_MAX_MS` (`ui/versus-public.ts`, the ladder's top rung, 15 minutes), so a clock running behind or ahead of the server's neither cuts a rung short nor holds a short one long (GH-2691, GH-2714, GH-2723); with no `ms` (a cap, a daily limit, a lock, or an older server) it holds `until` for at most `HELD_FALLBACK_MS`, 60 s, as before |
+| Leaving at `found` before the deadline: closing the socket, `leave`, a socket error, a socket over its message budget (rate or count) or sending an oversize or junk message, or a second socket's join replacing the offered entry | the FIRST is not penalised: no cooldown; a second within an hour of the member's previous one takes the decline cooldown, the ladder's next rung (GH-2763, the lead's ruling of 19 Dec): the member's `dodged_at` (a column of its row in the object's own SQLite, no D1) is set to then by every dodge, free or not, and the cooldown rides in the same one write; a door with a live socket is told it (`closed{cooldown, until, ms}`: a `leave`, a socket over its budget or sending junk, and a second socket's join, whose replaced entry is told too), a close or an error is refused it at the next join; a corrupt `dodged_at` fails closed (it reads as a dodge just then). The window is no longer than the row's keep (both an hour), so the sweep never forgives a dodge inside it. The cost the ruling accepts: two dropped connections at `found` inside an hour cost a minute (the ladder's first rung) like any second dodge, and when both seats drop together only the seat whose close the object handles first is charged (its partner then holds no offer to dodge). No dodge gets a wait back (GH-2668): the member's `at` is set to then, so no requeue token issued before (waiting or matched) restores the wait, and a second socket's join that replaces the offered entry starts at now | `found` names no opponent and no map, so a leave there dodges nothing, and one free leave an hour is kept for a real mistake (a closed tab, a dropped connection); but a free dodge each time let one member hold and drop 20 offers in a row, each costing its partner an offer and the object a row (the Opus read of PR 2700), so a repeat pays as a decline does. The decline cooldown binds a `decline`, a lapse while connected, a no-show and a face-off leave. Two exceptions (GH-2713): any of those doors AFTER the deadline is the lapse, even before a settle has run (the seat that did not accept takes the cooldown and is told it, `closed{cooldown, until}`, one that accepted keeps its wait, and a second socket's join is refused with the cooldown), except while a room is being minted for the member: both seats accepted, so a close then stays a dodge, with no wait back; and when no other entry holds the offer (the partner dropped with no close callback) there is nothing to dodge, so the wait is kept |
 | A void | not penalised | a void cannot be pinned on one seat (either can cause it), so voids are counted per member for review, never auto-punished |
 | A report from a public match | the chat-safety design's report path (`category: "report"`), keyed on the member's public id; built in slice 4 | the lead or an admin can lock an IDENTITY out of the queue (§7, slice 4) |
 | Lock or deletion during a wait | re-checked at each mint (§3.3) | a locked member's entry is closed `closed{locked}` at the next wake |
 | Messages per entry, over its whole life | object | 40 (the protocol needs about 4); then the socket is closed |
-| Public matches per address a day | object (`netKey`) | 6 |
+| Public matches per address a day | D1 `rate_day` `queue-ip` (`netKey`), in the public charge (GH-2910) | 6, matches made, not started |
 | Account age | game Worker | 24 hours (`closed{new}`) |
 
 **Not stored:** no address (only the daily keyed hash, in the entry for the wait and in the object's daily count), no continent,
@@ -476,7 +531,7 @@ Each option is costed on Free (ruling 4) and, for comparison only, on Paid at th
 | Running cost on Paid (spend ceiling 300 a day) | **$17.70 a month at the cap** | $17.70 at the cap | about $17.70 plus polling: $0 to $23 a month at 10 to 100 waiting (10 million requests included, then $0.30 a million), about $256 at 1,000 |
 | Abuse handling | cooldowns, daily limits, locks and reports all stick to an account | a guest's cooldown resets with its site data; a guest cannot be reported a second time (chat-safety design) | as A, plus a polling flood to rate-limit |
 | Anti-cheat exposure | map-hack and scripts, at the cost of a Google account | the same, at no cost to the cheater | as A |
-| Production steps for the lead | migration tag `mm-v1`, binding `QUEUE`, a cross-script binding from the relay to `QUEUE`, limiter 1009, an `ACCOUNTS` migration (`queue_tester`; `queue_lock` with slice 4), the secret `QUEUE_LOCK_PEPPER` (slice 4), `flags.casual` row | the same, plus a new secret `RATING_PEPPER` | limiter only; a D1 migration for a queue table |
+| Production steps for the lead | migration tag `mm-v1`, binding `QUEUE`, limiter 1009, an `ACCOUNTS` migration (`queue_tester`; `queue_lock` with slice 4), the secret `QUEUE_LOCK_PEPPER` (slice 4), `flags.casual` row | the same, plus a new secret `RATING_PEPPER` | limiter only; a D1 migration for a queue table |
 | Build | 4 slices (§9) | 4 slices, plus guest identity; a guest lock cannot hold | 4 slices, with a pairing that must run under concurrent polls |
 | Latency to a match | pushed at once | pushed at once | up to one poll interval (3 s) |
 | Fits ranked later | yes: same class, `mm:ranked` | partly: ranked is members-only (its Q8) | no: ranked's design is a Durable Object |
@@ -516,7 +571,7 @@ put back. Oracles take literals.
 
 | Check | Falsification |
 |---|---|
-| After the 30th public place of a day, the next `join` gets `closed{cap, until}` before the upgrade reaches the object | Off-by-one on the cap, or move the check into the object: red (the DO-request count rises) |
+| After the 22nd public place of a day (or the 30th open place, or the 37th room: GH-2879's Q3 split settles the "30th" this row was written with; **as built, GH-2892**), the next `join` gets `closed{cap, until}` before the upgrade reaches the object | Off-by-one on the cap, or move the check into the object: red (the DO-request count rises) |
 | A public room that ends `expired`, or with a no-show or a face-off leave, gives its place back; one that reaches tick 0 does not | Drop the refund on `expired`: red |
 | A public mint with D1 throwing or timing out is refused and both players requeued (fail closed) | Use `admitRoom`'s fail-open path: red |
 | Closing `flags.casual` drains the queue at the next wake with `closed{switch}`, and mints nothing more | Read the flag only at the upgrade: red |

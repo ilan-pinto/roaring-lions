@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { TURN, eachStart, entriesOf, overlaps, type Entry, type Start } from './spacing-census';
+import { isMain } from '../../is-main.mjs';
 
 export interface SheetBody {
   id: number;
@@ -144,4 +145,4 @@ function main(): void {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url, process.argv[1])) main();

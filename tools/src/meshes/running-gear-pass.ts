@@ -73,6 +73,7 @@ import {
   type RgWheel,
 } from './running-gear-contract';
 import { RUNNING_GEAR_RECIPES, SLAB_MARGIN_M, type RunningGearRecipe, type WheelSeed } from './running-gear-recipes';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const VEHICLES = path.join(REPO, 'art', 'meshes', 'vehicles');
@@ -877,8 +878,7 @@ async function main(): Promise<number> {
   return 0;
 }
 
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then(
     (code) => process.exit(code),
     (err: unknown) => {

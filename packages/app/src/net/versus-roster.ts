@@ -35,7 +35,10 @@ export type VersusRosterUnit = (typeof units)[keyof typeof units];
  * reason. So does `at_nlos_team` (Phase 7), and `demo_tzav` (GH-274, bought-only).
  *
  * GH-1102 offered those Store specials in a brigade room; GH-2045 removed that room, so a room registers exactly this roster
- * and no seat brings a special.
+ * and no seat brings a special. GH-2362 (the lead's ruling of 15 Dec 2026, option B) is the one exception, and it is not a room:
+ * in an OFFLINE skirmish against the computer the human KDF seat's owned Store specials are appended after this roster and join
+ * that seat's camp menu (`offline-specials.ts`, `buildMatchWorld`). A held one registered there may turn a hash fold on (`airLive`
+ * for the medevac, the wound fold for a `can_carry` type); the offline world is self-consistent, and no room ever registers one.
  *
  * `drone_swarm` (E6, GH-274 chunk A1): a Sarim campaign enemy (E6 Q10) that no doctrine menu
  * builds and no seat fields, and one entity standing for twelve drones, which a lockstep

@@ -34,7 +34,7 @@ const TAG = 'look-l2';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
-const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/look-l2'));
+const OUT = path.resolve(REPO_ROOT, flag('out') ?? '.superpowers/look-l2');
 const only = new Set((flag('only') ?? 'recon,stills,identity,banding,cost').split(','));
 const MAPS = (flag('maps') ?? 'beit_sahwan_outskirts').split(',');
 const PRESETS = (flag('presets') ?? 'dawn,dusk').split(',') as Preset[];

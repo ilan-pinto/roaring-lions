@@ -20,10 +20,10 @@
 // machine load with the numbers: the arms alternate their order run to run so that a drifting machine does not
 // favour one.
 
-import { fileURLToPath } from 'node:url';
 import { Sim, fx, type Command, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import { units, structures as structureCatalogue, parseMap, applyTerrain, formations } from '@lions/data';
 import { maps } from '@lions/data/content';
+import { isMain } from '../../is-main.mjs';
 
 export const GROUPS = 15;
 export const PER_GROUP = 20;
@@ -247,4 +247,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

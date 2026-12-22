@@ -59,6 +59,7 @@ import {
   rectCentre,
   type Rect,
 } from './map_visibility';
+import { isMain } from '../is-main.mjs';
 
 /** A tile tilts at least this many degrees off the horizontal to count as a slope. */
 export const SLOPE_MIN_TILT_DEG = 4;
@@ -400,7 +401,7 @@ export function report(id: string, c: Census, size?: readonly [number, number]):
 }
 
 // CLI: npx tsx tools/src/presentation_census.ts [map id ...]   (default: the versus maps)
-if (process.argv[1] && process.argv[1].endsWith('presentation_census.ts')) {
+if (isMain(import.meta.url, process.argv[1])) {
   const ids = process.argv.slice(2).filter((a) => !a.startsWith('-'));
   for (const id of ids.length > 0 ? ids : ['rujm_sawda', 'wadi_tarfan']) {
     const { json, map } = loadMap(id);

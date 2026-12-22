@@ -241,25 +241,25 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import kit as vehicle_kit  # noqa: E402 -- ROLES, the closed vehicle role vocabulary
 
 from export_mesh_vehicle import _bake_scale  # noqa: E402 -- shared bake-scale-into-verts helper
 import textured as vehicle_textured  # noqa: E402 -- 2026-09-07: ship the source's own base_color bake
 
 REPO = os.path.dirname(TOOLS)
-SRC_PARTSEG = os.path.join(
-    REPO, "art", "blend", "enemy", "truck mortor",
+SRC_PARTSEG = blend_source(
+    "art", "blend", "enemy", "truck mortor",
     "Meshy_AI_grad_rocket_truck_par_0831111722_part-segmentation.blend",
 )
 #: The geometry that actually ships, as of 2026-09-07 -- see module
 #: docstring's top update note.
-SRC_TEXTURED = os.path.join(
-    REPO, "art", "blend", "enemy", "truck mortor",
+SRC_TEXTURED = blend_source(
+    "art", "blend", "enemy", "truck mortor",
     "Meshy_AI_grad_rocket_truck_3d_0831111455_image-to-3d-texture.blend",
 )
-#: The .blend files are gitignored and live in the MAIN checkout, not in a
-#: worktree. Fall back to it so this script runs from either.
-SRC_FALLBACK_ROOTS = (REPO, "/Users/ilpinto/dev/roaring-lions")
+#: `art/blend/` is gitignored and local-only: `blend_source` reads it under
+#: RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
 OUT_DIR = os.path.join(REPO, "art", "meshes", "vehicles")
 OUT_PATH = os.path.join(OUT_DIR, "rocket_battery.glb")
 MANIFEST = os.path.join(REPO, "assets", "sprites", "ROCKETBATTERY_HULL", "manifest.json")
@@ -316,17 +316,6 @@ MAX_SANE_LOOP = 1200
 TAG = "rocket_battery"
 
 
-def _resolve(path):
-    if os.path.exists(path):
-        return path
-    tail = os.path.relpath(path, REPO)
-    for root in SRC_FALLBACK_ROOTS:
-        alt = os.path.join(root, tail)
-        if os.path.exists(alt):
-            return alt
-    raise SystemExit(f"source not found: {path} (also tried {SRC_FALLBACK_ROOTS})")
-
-
 def _obj_bbox(ob):
     """This object's own world-space bbox -- see
     `export_meshy_apache.py`'s own `_obj_bbox` for the identical reasoning
@@ -353,7 +342,7 @@ def _partseg_bboxes(path):
     """Opens the part-segmentation source and returns `{name: bbox}` for
     every object in `PARTS` -- READ ONLY, nothing from this file ships. See
     `export_meshy_apache.py`'s own function of this name."""
-    bpy.ops.wm.open_mainfile(filepath=_resolve(path))
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(path))
     present = {o.name for o in bpy.data.objects if o.type == "MESH"}
     if present != set(PARTS):
         raise SystemExit(
@@ -665,7 +654,7 @@ def export():
     # `export_meshy_apache.py`'s own section of this name.
     partseg_boxes = _partseg_bboxes(SRC_PARTSEG)
 
-    bpy.ops.wm.open_mainfile(filepath=_resolve(SRC_TEXTURED))
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SRC_TEXTURED))
     src_obj = bpy.data.objects["mesh_node"]
     if src_obj.modifiers:
         raise SystemExit(f"mesh_node carries {len(src_obj.modifiers)} modifier(s) -- apply before cutting")

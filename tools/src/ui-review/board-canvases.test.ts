@@ -38,6 +38,37 @@ describe('boardCanvasVerdict', () => {
     expect(v).not.toContain('abandoned boot');
   });
 
+  it('reports a diorama from the deploy screen against a flat ordinary board as the board drawing differently, not as a leak (GH-2619)', () => {
+    // The one extra canvas is the diorama's own: the ordinary leave fell back to the flat board, so nothing was left behind.
+    const v = boardCanvasVerdict({ canvases: 1, board: 'diorama', settled: true }, { canvases: 0, board: 'flat', settled: true });
+    expect(v).toContain('drew differently');
+    expect(v).toContain('data-board=diorama, 1 canvas(es)');
+    expect(v).toContain('data-board=flat, 0 canvas(es)');
+    expect(v).not.toContain('abandoned boot');
+  });
+
+  it('still reports a leak when the boards agree and the deploy screen left more canvases', () => {
+    const v = boardCanvasVerdict(diorama(2), diorama(1));
+    expect(v).toContain('abandoned boot');
+    expect(v).not.toContain('drew differently');
+    const flat = boardCanvasVerdict({ canvases: 1, board: 'flat', settled: true }, { canvases: 0, board: 'flat', settled: true });
+    expect(flat).toContain('abandoned boot');
+  });
+
+  it('still reports a leak across different boards: a diorama with a second canvas against a flat board (its own counted out)', () => {
+    const v = boardCanvasVerdict({ canvases: 2, board: 'diorama', settled: true }, { canvases: 0, board: 'flat', settled: true });
+    expect(v).toContain('abandoned boot');
+    expect(v).toContain("the diorama's own canvas counted out");
+    // ...and a flat board carrying a canvas against a diorama's one is a leak too.
+    expect(boardCanvasVerdict({ canvases: 1, board: 'flat', settled: true }, diorama(1))).toContain('abandoned boot');
+  });
+
+  it('reports FEWER canvases on the SAME board as drawing differently, never as a pass', () => {
+    const v = boardCanvasVerdict(diorama(1), diorama(2));
+    expect(v).toContain('drew differently');
+    expect(v).not.toContain('abandoned boot');
+  });
+
   it('is silent when the two settled boards agree -- the passing run must stay quiet', () => {
     expect(boardCanvasVerdict(diorama(1), diorama(1))).toBeNull();
     expect(

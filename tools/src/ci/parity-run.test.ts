@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BASELINES } from '../golden-diff/baseline';
-import { PARITY_ROWS, type ParityRow } from '../golden-diff/parity-bands';
+import type { ParityRow } from '../golden-diff/parity-bands';
 import { buildParityLines, floorKeyOf, formatParity, parityExit, runParity, type ArmSummaries, type SummaryJson } from './parity-run';
 
 const row = (layer: string, band: ParityRow['band'] = 'tight', floor: number | null = null): ParityRow => ({ scenario: 's', layer, band, r0: { wgl2: null, wgpu: null }, nodeFloor: { wgl2: floor, wgpu: floor }, note: '' });
@@ -112,13 +111,4 @@ describe('runParity without --key (GH-943, CodeRabbit on PR 1202)', () => {
   });
 });
 
-describe('PARITY_ROWS name real toggles', () => {
-  it('every row is a layer its scenario really declares (a typo would be refused at run time, every time)', () => {
-    for (const r of PARITY_ROWS) {
-      if (r.layer === 'repaint-control') continue;
-      const spec = BASELINES[r.scenario];
-      expect(spec, r.scenario).toBeDefined();
-      expect(spec?.layerChecks?.some((c) => c.layer === r.layer), `${r.scenario}/${r.layer}`).toBe(true);
-    }
-  });
-});
+// GH-2296: that every PARITY_ROWS row names a real scenario and one of its layer checks is tested in golden-diff/parity.test.ts.

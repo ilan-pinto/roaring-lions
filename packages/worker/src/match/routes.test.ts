@@ -3,6 +3,7 @@ import { handleMatch } from './routes';
 import { signTicket, verifyTicket } from './ticket';
 import type { D1Like, Env, RateLimiter } from '../d1';
 import { openTestD1 } from '../test-d1';
+import { metered, newMeter } from '../test-d1-meter';
 import { ACCOUNTS_MIGRATIONS, seedWalletMember } from '../account/test-kit';
 
 const NOW = 1_790_000_000_000;
@@ -475,6 +476,41 @@ describe('/api/match', () => {
       expect(snapKeys).toEqual(['198.51.100.7', '198.51.100.7']);   // SNAP_LIMIT counted both, by IP
     });
 
+    it('GH-2481: every snapshot answer says cache-control: no-store: the GET success, 401, 403, 429, 405, 413 and the POST', async () => {
+      const { env } = fakeRooms();
+      const auth = `Bearer ${await seatTicket('ABCDEF')}`;
+      const answers: [string, Response][] = [
+        ['GET 200', await handleMatch(snapReq(SNAP, 'GET', auth), env, NOW)],
+        ['POST 201', await handleMatch(snapReq(SNAP, 'POST', auth, { tick: '1200', body: BYTES }), env, NOW)],
+        ['401 no ticket', await handleMatch(snapReq(SNAP, 'GET', null), env, NOW)],
+        ['403 another code', await handleMatch(snapReq(SNAP, 'GET', `Bearer ${await seatTicket('ZZZZZZ')}`), env, NOW)],
+        ['403 an advisor ticket', await handleMatch(snapReq(SNAP, 'GET', `Bearer ${await seatTicket('ABCDEF', { role: 'advisor' })}`), env, NOW)],
+        ['429', await handleMatch(snapReq(SNAP, 'GET', auth), { ...env, SNAP_LIMIT: { limit: async () => ({ success: false }) } } as Env, NOW)],
+        ['405', await handleMatch(snapReq(SNAP, 'PUT', auth), env, NOW)],
+        ['413', await handleMatch(new Request(SNAP, { method: 'POST', headers: { origin: ORIGIN, authorization: auth, 'content-length': String(10_000_000) }, body: BYTES }), env, NOW)],
+      ];
+      expect(answers.map(([k, r]) => [k, r.status])).toEqual([
+        ['GET 200', 200], ['POST 201', 201], ['401 no ticket', 401], ['403 another code', 403], ['403 an advisor ticket', 403], ['429', 429], ['405', 405], ['413', 413],
+      ]);
+      for (const [k, r] of answers) expect([k, r.headers.get('cache-control')]).toEqual([k, 'no-store']);
+      // The room's own headers come through the copy untouched.
+      expect(answers[0]?.[1].headers.get('x-snapshot-tick')).toBe('1200');
+    });
+
+    // GH-2715 (the R5 read of PR 2503): a stub's answer may carry IMMUTABLE headers (workerd's, as any fetched response's), so
+    // `noStore` copies it before it sets the header. The fake rooms answer with mutable ones, which no test could tell apart.
+    it('a room answer whose headers are immutable still goes out no-store, through the copy, its own headers kept', async () => {
+      const { env } = fakeRooms();
+      const auth = `Bearer ${await seatTicket('ABCDEF')}`;
+      const immutable = (): Response => Response.redirect('https://room/elsewhere', 302);
+      expect(() => immutable().headers.set('cache-control', 'no-store'), 'the stub answer really is immutable').toThrow(TypeError);
+      const frozen = { ...env, ROOMS: { idFromName: (n: string) => n, get: () => ({ fetch: async () => immutable() }) } } as unknown as Env;
+      const res = await handleMatch(snapReq(SNAP, 'GET', auth), frozen, NOW);
+      expect(res.status).toBe(302);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('location')).toBe('https://room/elsewhere');
+    });
+
     it('a missing or foreign Origin is 403 and no stub is called', async () => {
       const { env, calls } = fakeRooms();
       const auth = `Bearer ${await seatTicket('ABCDEF')}`;
@@ -858,4 +894,164 @@ describe('a seat\'s member comes from the cookie (GH-1075 A3 Task 3.3)', () => {
     expect(await bad.text()).toBe('botModel');
     expect(w.calls.length).toBe(before);
   });
+});
+
+describe('GH-2458: every /api/match 405 names its Allow, and every ticket answer says no-store', () => {
+  // The router has no table (an inline regex and if-chain), so the routes are listed as literals here: a new action
+  // must be added to this list, and the first case fails if the router's action regex gains one this list misses.
+  const ROUTES: { name: string; path: string; allow: string; wrong: string[] }[] = [
+    { name: 'create', path: '/api/match', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'join', path: '/api/match/ABCDEF/join', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'ws', path: '/api/match/ABCDEF/ws', allow: 'GET', wrong: ['POST', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'advisor', path: '/api/match/ABCDEF/advisor', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'watch', path: '/api/match/ABCDEF/watch', allow: 'POST', wrong: ['GET', 'PUT', 'DELETE', 'HEAD'] },
+    { name: 'snapshot', path: '/api/match/ABCDEF/snapshot', allow: 'GET, POST', wrong: ['PUT', 'DELETE', 'HEAD'] },
+  ];
+
+  it('the list covers every action the router matches', async () => {
+    const src = (await import('node:fs')).readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+    expect(/\(join\|[a-z|]+\)/.exec(src)?.[0]).toBe('(join|ws|advisor|snapshot|watch)');
+    expect(ROUTES.map((r) => r.name).sort()).toEqual(['advisor', 'create', 'join', 'snapshot', 'watch', 'ws']);
+  });
+
+  for (const r of ROUTES) {
+    it(`${r.name}: a wrong method is 405 with Allow "${r.allow}"`, async () => {
+      for (const method of r.wrong) {
+        const { env } = fakeRooms();
+        env.ARENA_WATCH = '1';
+        const res = await handleMatch(new Request(`${ORIGIN}${r.path}`, { method, headers: { origin: ORIGIN } }), env, NOW);
+        expect(res.status, `${r.name} ${method}`).toBe(405);
+        expect(res.headers.get('allow'), `${r.name} ${method}`).toBe(r.allow);
+        expect(await res.text()).toBe('method');
+      }
+    });
+  }
+
+  it('create, join, advisor and watch success answers carry cache-control no-store, bodies unchanged', async () => {
+    const { env } = fakeRooms();
+    env.ARENA_WATCH = '1';
+    const created = await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p-a', callsign: 'A', build: 'b1', mode: 'sandbox', map: 'tel_marum', kind: 'bot' }), env, NOW);
+    expect(created.status).toBe(201);
+    expect(created.headers.get('cache-control'), 'create').toBe('no-store');
+    const { code, ticket: seat0 } = (await created.json()) as { code: string; ticket: string };
+    const joined = await handleMatch(post(`${ORIGIN}/api/match/${code}/join`, { player: 'p-b', callsign: 'B', kind: 'bot' }), env, NOW);
+    expect(joined.status).toBe(200);
+    expect(joined.headers.get('cache-control'), 'join').toBe('no-store');
+    expect(Object.keys(await joined.json() as object).sort()).toEqual(['code', 'seat', 'ticket']);
+    const advisor = await handleMatch(post(`${ORIGIN}/api/match/${code}/advisor`, { ticket: seat0, scope: 'assist' }), env, NOW);
+    expect(advisor.status).toBe(200);
+    expect(advisor.headers.get('cache-control'), 'advisor').toBe('no-store');
+    expect(Object.keys(await advisor.json() as object)).toEqual(['ticket']);
+    const watch = await handleMatch(post(`${ORIGIN}/api/match/${code}/watch`, { ticket: seat0 }), env, NOW);
+    expect(watch.status).toBe(200);
+    expect(watch.headers.get('cache-control'), 'watch').toBe('no-store');
+    expect(Object.keys(await watch.json() as object)).toEqual(['ticket']);
+  });
+});
+
+describe('GH-687 slice 1: the internal create-public path', () => {
+  it('create-public is refused from outside: every public shape of it is a 404 and no room stub is asked', async () => {
+    const { env, calls } = fakeRooms();
+    const publicBody = { code: 'ABCDEF', matchId: 'ABCDEF', inst: '0123456789abcdef0123456789abcdef', offerId: 'o1', map: 'tel_marum', matchup: 'mirror', build: 'b1', seats: [] };
+    for (const url of [`${ORIGIN}/api/match/ABCDEF/create-public`, `${ORIGIN}/api/match/abcdef/create-public`, `${ORIGIN}/api/match/create-public`, `${ORIGIN}/api/match/ABCDEF/create-public/`]) {
+      const res = await handleMatch(post(url, publicBody), env, NOW);
+      expect([url, res.status]).toEqual([url, 404]);
+      const get = await handleMatch(new Request(url, { headers: { origin: ORIGIN, 'cf-connecting-ip': '203.0.113.9' } }), env, NOW);
+      expect([url, get.status]).toEqual([url, 404]);
+    }
+    expect(calls).toEqual([]);
+  });
+  // Mutation: add `create-public` to the action alternation in handleMatch's path rule: the POST answers 405 and the GET reaches the
+  // room's /ws, so the status and the empty `calls` both go red.
+});
+
+describe('GH-2469: the 405 guard, the session cookie on create and join, and what each route costs the accounts database', () => {
+  it('every 405 in routes.ts is notAllowed\'s: the file has exactly one `status: 405`, inside notAllowed, so a bare one with no Allow cannot come back', async () => {
+    const src = (await import('node:fs')).readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+    const hits = [...src.matchAll(/status\s*:\s*405\b/g)].map((h) => h.index);
+    expect(hits).toHaveLength(1);
+    const open = src.indexOf('function notAllowed(');
+    const close = src.indexOf('\n}', open);
+    expect(open).toBeGreaterThan(-1);
+    expect(hits[0]).toBeGreaterThan(open);
+    expect(hits[0]).toBeLessThan(close);
+  });
+  // Mutation: in the join branch, `return notAllowed('POST')` -> `return new Response('method', { status: 405, headers: { allow: 'POST' } })`.
+  // Every request answers the same, so only this guard goes red (2 hits, not 1).
+
+  const MS_DAY = 86_400_000;
+  /** A member whose session was last seen YESTERDAY, so today's first read renews it and the route must hand the renewed cookie on. The
+   *  accounts database is metered from here on (the seed is not counted); the rooms are `fakeRooms`, or a relay that fails every create. */
+  async function world(opts: { relay?: 'ok' | 'fail' } = {}) {
+    const db = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+    const a = await seedWalletMember(db, 'idA', NOW - MS_DAY);
+    const meter = newMeter();
+    const rooms = fakeRooms();
+    const env = { ...rooms.env, ACCOUNTS: metered(db, meter), ARENA_WATCH: '1' } as Env;
+    if (opts.relay === 'fail') Object.assign(env, { ROOMS: { idFromName: (n: string) => n, get: () => ({ fetch: async () => new Response('', { status: 500 }) }) } });
+    return { env, a, meter, db, reset: () => Object.assign(meter, newMeter()) };
+  }
+  const send = (path: string, body: unknown, cookie?: string) =>
+    new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9', ...(cookie === undefined ? {} : { cookie }) }, body: JSON.stringify(body) });
+  const versus = { player: 'p1', callsign: 'A', build: 'b1', mode: 'versus', map: 'tel_marum', kind: 'bot' };
+  /** The renewed cookie, spelled out: the token the member holds, the attributes, and 30 days of idle life from NOW. */
+  const renewed = (cookie: string): string => `__Host-rl_session=${cookie.slice(cookie.indexOf('=') + 1)}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`;
+
+  it('create hands the renewed session cookie on, with the ticket', async () => {
+    const w = await world();
+    const res = await handleMatch(send('/api/match', versus, w.a.cookie), w.env, NOW);
+    expect(res.status).toBe(201);
+    expect(res.headers.get('set-cookie')).toBe(renewed(w.a.cookie));
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('join hands the renewed session cookie on, with the ticket', async () => {
+    const w = await world();
+    const { code } = (await (await handleMatch(send('/api/match', versus), w.env, NOW)).json()) as { code: string };
+    const res = await handleMatch(send(`/api/match/${code}/join`, { player: 'p2', kind: 'bot' }, w.a.cookie), w.env, NOW);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toBe(renewed(w.a.cookie));
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+  // Mutations: `ticketHeaders` returns `{ ...NO_STORE }` only: both cases go red; join passes `ticketHeaders(null)`: the join case goes red.
+
+  // The D1 bill, in the worst case each route has: a versus room (both counters bumped), a member's cookie, and that cookie last seen
+  // yesterday (so the session is renewed, a batch of two). `n` counts a statement of a batch each, `calls` counts a batch once (the
+  // platform's own count; test-d1-meter.ts). Counted by hand from the code, then measured:
+  //   session read 1, renewal batch 2 (one call), member read 1, record read 1   -> the cookie: n 5, calls 4
+  //   address bump 1, total bump 1                                               -> the room budget: n 2, calls 2
+  //   address give-back 1, total give-back 1                                     -> a refund: n 2, calls 2
+  it('create costs n 7 / calls 6 when the room is made, and n 9 / calls 8 when the relay fails and the place is given back', async () => {
+    const ok = await world();
+    expect((await handleMatch(send('/api/match', versus, ok.a.cookie), ok.env, NOW)).status).toBe(201);
+    expect({ n: ok.meter.n, calls: ok.meter.calls, over: ok.meter.over }).toEqual({ n: 7, calls: 6, over: 0 });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const bad = await world({ relay: 'fail' });
+    expect((await handleMatch(send('/api/match', versus, bad.a.cookie), bad.env, NOW)).status).toBe(502);
+    spy.mockRestore();
+    expect({ n: bad.meter.n, calls: bad.meter.calls, over: bad.meter.over }).toEqual({ n: 9, calls: 8, over: 0 });
+    // The refund gave back both counters: nothing is left counted.
+    expect(bad.db.raw.prepare('SELECT scope, n FROM rate_day ORDER BY scope').all()).toEqual([{ scope: 'rooms', n: 0 }, { scope: 'rooms-ip', n: 0 }]);
+  });
+
+  it('join costs n 5 / calls 4: the cookie and nothing else', async () => {
+    const w = await world();
+    const { code } = (await (await handleMatch(send('/api/match', versus), w.env, NOW)).json()) as { code: string };
+    w.reset();
+    expect((await handleMatch(send(`/api/match/${code}/join`, { player: 'p2', kind: 'bot' }, w.a.cookie), w.env, NOW)).status).toBe(200);
+    expect({ n: w.meter.n, calls: w.meter.calls, over: w.meter.over }).toEqual({ n: 5, calls: 4, over: 0 });
+  });
+
+  it('advisor and watch cost nothing: not one D1 query, with a member\'s cookie sent and the accounts database bound', async () => {
+    const w = await world();
+    const created = (await (await handleMatch(send('/api/match', versus), w.env, NOW)).json()) as { code: string; ticket: string };
+    expect((await handleMatch(send(`/api/match/${created.code}/join`, { player: 'p2', kind: 'bot' }), w.env, NOW)).status).toBe(200);
+    w.reset();
+    expect((await handleMatch(send(`/api/match/${created.code}/advisor`, { ticket: created.ticket, scope: 'assist' }, w.a.cookie), w.env, NOW)).status).toBe(200);
+    expect({ n: w.meter.n, calls: w.meter.calls }).toEqual({ n: 0, calls: 0 });
+    expect((await handleMatch(send(`/api/match/${created.code}/watch`, { ticket: created.ticket }, w.a.cookie), w.env, NOW)).status).toBe(200);
+    expect({ n: w.meter.n, calls: w.meter.calls }).toEqual({ n: 0, calls: 0 });
+  });
+  // Mutations, each watched red: a second `await seatMemberOf(req, env, now);` in create and in join, one in advisorTicket and one
+  // in watchTicket; `refundRoom` deleted from the relay-error path; either counter's give-back doubled or dropped in `refundRoom`.
 });

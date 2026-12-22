@@ -64,7 +64,7 @@ describe('accounts (GH-254)', () => {
 describe('loadouts (GH-254)', () => {
   it('means per run over the runs that carry the fields; old-client runs are counted but never as zeros', async () => {
     const { db } = await seeded();
-    const [breach] = await stats.loadouts(db, all);
+    const [breach] = (await stats.loadouts(db, all)).missions;
     expect(breach).toMatchObject({ mission: 'beit_sahwan_breach', runs: 3, loadoutRuns: 2, endedRuns: 2 });
     expect(breach.units).toEqual([
       { unit: 'inf_squad', deployed: 3, fromRoster: 1, bought: 1 },
@@ -75,7 +75,7 @@ describe('loadouts (GH-254)', () => {
 
   it('lists missions in campaign order and skips missions nobody started', async () => {
     const { db } = await seeded();
-    expect((await stats.loadouts(db, all)).map((r) => r.mission)).toEqual(['beit_sahwan_breach']);
+    expect((await stats.loadouts(db, all)).missions.map((r) => r.mission)).toEqual(['beit_sahwan_breach']);
   });
 
   it('a mission whose runs are all old-client yields units [], orders {}, and no NaN/Infinity anywhere', async () => {
@@ -91,7 +91,7 @@ describe('loadouts (GH-254)', () => {
       base(10, T0, { type: 'mission_start', mission: 'wadi_halam_1_fords', replay: false }),
       end(10, T0 + 1, { mission: 'wadi_halam_1_fords' }),
     ]);
-    const [row] = await stats.loadouts(db, all);
+    const [row] = (await stats.loadouts(db, all)).missions;
     expect(row).toMatchObject({ mission: 'wadi_halam_1_fords', runs: 2, loadoutRuns: 0, endedRuns: 0 });
     expect(row.units).toEqual([]);
     expect(row.orders).toEqual({});
@@ -125,7 +125,9 @@ describe('routes', () => {
       const cookie = (await sessionCookieHeader('correct horse battery staple', T0)).split(';')[0];
       const res = await stats.handleStats(new Request(`https://g.dev${path}`, { headers: { cookie } }), withPw, T0);
       expect(res.status).toBe(200);
-      expect(Array.isArray(await res.json())).toBe(true);
+      const body = (await res.json()) as unknown;
+      // GH-2480: loadouts answers { missions, capped }; accounts is still a list.
+      expect(Array.isArray(path.endsWith('loadouts') ? (body as { missions: unknown }).missions : body)).toBe(true);
     }
   });
 });

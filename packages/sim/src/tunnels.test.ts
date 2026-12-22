@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
-import { pointAtDistance, routeLength, SURFACE_SECONDS, TRAIL_DECAY, TRAIL_MAX } from './tunnels';
+import { CHARGE_SECONDS, pointAtDistance, routeLength, SURFACE_SECONDS, TRAIL_DECAY, TRAIL_MAX } from './tunnels';
 import { STRIKE_DELAY_TICKS } from './tuning';
 import { Sim, TICKS_PER_SECOND, type SimEvent, type UnitTypeJson } from './sim';
 
@@ -391,6 +391,70 @@ describe('live visibility', () => {
     expect(sim.state.alive[occupant]).toBe(0); // the route came down on the garrison
     // And the watch never lapsed: the ladder never emitted `lost` on the way.
     expect(events.some((e) => e.kind === 'tunnelContact' && e.level === 'lost')).toBe(false);
+  });
+
+  /** The carrier whose EVERY sight line to its route is blocked (GH-2452):
+   *  LIVE_YAHALOM 1.5 tiles south of route (4,6)-(12,6), inside CHARGE_RANGE
+   *  and well inside its sight 8, with a solid row at y=7 between them, so
+   *  its own mark_tunnel never holds the route. Identified once by handover
+   *  and never again: the contact decays from full confidence the tick after. */
+  function blockedCarrierWorld() {
+    const sim = new Sim({ seed: 11, width: 24, height: 12, capacity: 8 });
+    const idx = sim.addTunnel({ id: 'tn', points: [[4, 6], [12, 6]] as const, dig_tiles_per_s: 1 });
+    for (let x = 0; x < sim.width; x++) sim.setBlocked(x, 7, true);
+    const type = sim.addUnitType(LIVE_YAHALOM);
+    const team = sim.spawn(type, 0, fx.from(11.5), fx.from(8.0));
+    // The premise, read back: no tile of the route is in the carrier's view.
+    for (let x = 4; x <= 12; x++) expect(sim.markerSeesTile(0, x, 6)).toBe(false);
+    sim.identifyTunnelTo(0, idx);
+    return { sim, idx, team, chargeTicks: CHARGE_SECONDS * TICKS_PER_SECOND }; // the type's default: no tunnel_charge_time_s
+  }
+
+  it('a carrier blind to its route, charging at once, completes on the handover before it lapses', () => {
+    // The state holds `identified` until the contact falls below LOST_AT
+    // (~322 ticks), not IDENTIFIED_AT (~71): the hysteresis carries a 160-tick
+    // charge started at the handover all the way through.
+    const { sim, idx, team, chargeTicks } = blockedCarrierWorld();
+    sim.queueCommand({ kind: 'chargeTunnel', ids: [team], tunnel: idx });
+    const events: SimEvent[] = [];
+    let collapsedAt = -1;
+    for (let t = 1; t <= chargeTicks + 2 && collapsedAt < 0; t++) {
+      for (const e of sim.tick()) {
+        events.push(e);
+        if (e.kind === 'tunnelCollapsed' && e.tunnel === idx && e.by === team) collapsedAt = t;
+      }
+    }
+    expect(collapsedAt).toBeGreaterThan(0); // within the charge time, two ticks of slack
+    expect(sim.tnAlive[idx]).toBe(0);
+    // The one contact event is the handover's own (observer -1, flushed on the
+    // first tick): no `lost` on the way, and no second identification. That
+    // the carrier itself never held the route is not read here (a re-identify
+    // at level 2 pushes nothing); it rests on the markerSeesTile premise and
+    // on the late-charge test below, where the same world decays to lost.
+    expect(events.filter((e) => e.kind === 'tunnelContact')).toEqual([
+      expect.objectContaining({ side: 0, tunnel: idx, level: 'identified', observer: -1 }),
+    ]);
+  });
+
+  it('a carrier blind to its route, charging after the contact is lost, never starts', () => {
+    const { sim, idx, team, chargeTicks } = blockedCarrierWorld();
+    const waited: SimEvent[] = [];
+    for (let t = 0; t < 450; t++) waited.push(...sim.tick());
+    expect(sim.tunnelContactLevel(0, idx)).toBe(0); // decayed past LOST_AT to unknown
+    expect(waited.some((e) => e.kind === 'tunnelContact' && e.level === 'lost' && e.side === 0)).toBe(true);
+    // A scripted order: the player is never offered a lost route (tunnelAt).
+    // The identified gate returns before the in-range stop, so the team keeps
+    // pressing against row 7 the whole window, which is harmless here.
+    sim.queueCommand({ kind: 'chargeTunnel', ids: [team], tunnel: idx });
+    // Twice the charge time: a team that could work it would be done by then.
+    let maxProgress = 0;
+    for (let t = 0; t < 2 * chargeTicks; t++) {
+      for (const e of sim.tick()) expect(e.kind).not.toBe('tunnelCollapsed');
+      maxProgress = Math.max(maxProgress, sim.tunnelChargeProgress(team));
+    }
+    expect(sim.tnAlive[idx]).toBe(1);
+    expect(maxProgress).toBe(0); // the countdown never ran, not merely never finished
+    expect(sim.tunnelContactLevel(0, idx)).toBe(0);
   });
 
   it('a suspected route still decays to lost with nobody watching', () => {

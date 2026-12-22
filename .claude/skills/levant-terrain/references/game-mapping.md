@@ -281,19 +281,21 @@ assets.
 
 - **What exists.** Flat roofs, roof clutter, and water tanks, dishes and rebar as yard
   props.
-- **Real reference:**
-  - **several** black tanks per Palestinian roof [S74];
-  - solar water heaters on 85-90% of Israeli roofs [S73] (dark angled panel plus a white
-    cylinder): the one rooftop that says "Kedem side";
-  - rebar stubs at roof corners.
+- **Real reference** (by material and form; the region's flat-roofed towns):
+  - a flat concrete roof carrying **several** black polyethylene water tanks [S74];
+  - a solar water heater: a dark collector panel tilted toward the sun, with a white
+    storage cylinder above it. Where it is standard it sits on 85-90% of roofs [S73];
+  - rebar stubs at roof corners, left for a later storey.
 - **Fix.**
   - **(a)** Check the building GLBs by looking: flat roof and parapet, tank count, rebar.
   - **(b) [art: lead approval]**
-    - a `solar_heater` roof-clutter kind for KDF and Kedem buildings and villages;
+    - a `solar_heater` roof-clutter kind. Which building classes carry it, and how
+      many tanks a roof carries, are art-direction choices per building class;
     - roof-corner rebar on `house`/`apartment` roofs;
     - a greenhouse prop (G2) for the Marj and the Wadi Halam fields;
-    - red-tile roofs only for a fenced farm compound (Marj Perimeter) and for
-      Lebanese-style Sur villages [S53][S78].
+    - red-tile roofs only for a fenced farm compound (Marj Perimeter) and for the
+      highland theme's stone hill-village house, whose central-hall plan carries a hipped
+      red-tile roof [S53][S78].
 
 ### G11. Backdrops that name the region
 

@@ -56,7 +56,11 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   the shipped default stays SwiftShader; `--metal` is an explicit opt-in,
   confirmed and logged via `readUnmaskedRenderer` (`golden-diff/browser.ts`,
   the same `WEBGL_debug_renderer_info` read `backend-curve-gate.ts` uses)
-  into the manifest's own `camera.gpu`.
+  onto each plate's own `gpu` (GH-2876, `plate-manifest.ts`), so a one-unit
+  `--only=` run never relabels a plate it did not shoot; `camera.gpu` is only
+  a summary (the GPU every plate shares, or "mixed: see each plate").
+  `camera.zoom` and `camera.dpr` are still manifest-wide and rewritten by
+  every run; nothing reads them to judge a plate.
   **The reliable fix is one browser per unit.** With no `--only`, the entry
   point is an ORCHESTRATOR: it starts the dev server once, then spawns one
   `tsx` CHILD process per id (`--only=<id> --child --port=<port>`, run

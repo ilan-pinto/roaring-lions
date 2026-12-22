@@ -61,6 +61,9 @@ export interface AccountClient {
   open(): Promise<boolean>;
   /** The providers the server lists in `GET open` (spec U1): the buttons follow this, never a constant. Unknown names are dropped. */
   providers(): Promise<readonly Provider[]>;
+  /** GH-2250: `GET open`'s `queue`, true only when the server's casual queue is configured AND its switch is open. Anything but a
+   *  literal `true` (missing, not a boolean, a failed read, the client disabled) is false: the Find an opponent screen is not offered. */
+  queue(): Promise<boolean>;
   me(): Promise<MeResult>;
   steamStart(purpose: 'steam-login' | 'steam-link'): Promise<{ url: string } | AccountError>;
   googleStart(purpose: 'google-login' | 'google-link'): Promise<{ url: string } | AccountError>;
@@ -116,6 +119,25 @@ export function readReturnCode(query: URLSearchParams): ReturnCode | null {
 }
 
 const BASE = '/api/account/';
+
+/**
+ * GH-2516: how long `call()` waits for an answer's headers before it aborts the request. A timed-out call is the network
+ * failure every caller already handles (`{ error: 'network', status: 0 }`), and op ids keep a write that lands late
+ * idempotent. 10 s is `HEARTBEAT_MS` (sync.ts): one hung request then holds the cross-tab flush lock, and every Buy
+ * queued behind it, for about one heartbeat (a drain that makes several calls in a row can wait that long on each). It
+ * is twice boot's `FIRST_STATE_MS` (5 s, its wait for one small GET). A literal, not an import: sync.ts imports this file.
+ */
+export const ACCOUNT_CALL_DEADLINE_MS = 10_000;
+/**
+ * GH-2516: the slowest upload the deadline still allows for. Every whole 32 KiB of request body adds a second, so a claim
+ * at `CLAIM_BODY_MAX` (1 MiB, claim.ts) gets 10 + 32 s and still lands over a 0.26 Mbit/s uplink; a body under 32 KiB
+ * (every Buy, a logout, most campaign PUTs) keeps the bare 10 s.
+ */
+export const ACCOUNT_UPLOAD_FLOOR_BYTES_PER_S = 32_768;
+/** The deadline for a request whose body is `bodyBytes` long. */
+export function accountCallDeadlineMs(bodyBytes: number): number {
+  return ACCOUNT_CALL_DEADLINE_MS + Math.floor(bodyBytes / ACCOUNT_UPLOAD_FLOOR_BYTES_PER_S) * 1000;
+}
 const OFF: AccountError = { error: 'off', status: 0 };
 
 export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; newOpId: () => string }): AccountClient {
@@ -123,11 +145,31 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
     const headers: Record<string, string> = { 'x-rl-account': '1' };
     const init: RequestInit = { method, headers, credentials: 'same-origin' };
     // The worker answers 415 to a body method without this header, so an empty body is '{}', never nothing.
+    let bytes = 0;
     if (method !== 'GET') {
       headers['content-type'] = 'application/json';
-      init.body = JSON.stringify(body ?? {});
+      const text = JSON.stringify(body ?? {});
+      init.body = text;
+      bytes = new TextEncoder().encode(text).length;
     }
-    return o.fetch(BASE + path, init);
+    // The deadline covers the request (its upload included) up to its answer's headers: the abort drops it, and the race
+    // settles the call even for a fetch that ignores the signal. The timer is cleared once the headers land, so a body
+    // being read is never cut.
+    const ms = accountCallDeadlineMs(bytes);
+    const abort = new AbortController();
+    init.signal = abort.signal;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        abort.abort();
+        reject(new Error(`account call ${method} ${path}: no answer in ${ms} ms`));
+      }, ms);
+    });
+    try {
+      return await Promise.race([o.fetch(BASE + path, init), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async function failure(res: Response): Promise<AccountError> {
     let error = 'error';
@@ -178,29 +220,31 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
       return { error: 'network', status: 0 };
     }
   }
+  /** `GET open`'s body, or null when the client is disabled, the call fails, or the answer is not a JSON object. `open()`,
+   *  `providers()` and `queue()` each read their own field of it. */
+  async function readOpen(): Promise<{ open?: unknown; providers?: unknown; queue?: unknown } | null> {
+    if (!o.enabled) return null;
+    try {
+      const res = await call('GET', 'open');
+      if (!res.ok) return null;
+      const j: unknown = await res.json();
+      return typeof j === 'object' && j !== null ? (j as { open?: unknown; providers?: unknown; queue?: unknown }) : null;
+    } catch {
+      return null;
+    }
+  }
   const slotPath = (id: string): string => `slots/${encodeURIComponent(id)}`;
   return {
     enabled: o.enabled,
     async open() {
-      if (!o.enabled) return false;
-      try {
-        const res = await call('GET', 'open');
-        if (!res.ok) return false;
-        return ((await res.json()) as { open?: unknown }).open === true;
-      } catch {
-        return false;
-      }
+      return (await readOpen())?.open === true;
     },
     async providers() {
-      if (!o.enabled) return [];
-      try {
-        const res = await call('GET', 'open');
-        if (!res.ok) return [];
-        const j = (await res.json()) as { providers?: unknown };
-        return Array.isArray(j.providers) ? PROVIDERS.filter((p) => (j.providers as unknown[]).includes(p)) : [];
-      } catch {
-        return [];
-      }
+      const j = await readOpen();
+      return j !== null && Array.isArray(j.providers) ? PROVIDERS.filter((p) => (j.providers as unknown[]).includes(p)) : [];
+    },
+    async queue() {
+      return (await readOpen())?.queue === true;
     },
     async me() {
       if (!o.enabled) return { kind: 'off' };

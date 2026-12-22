@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { t } from '../i18n/t';
+import { reportOnce } from '../feedback/report-once';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bindingsFrom, passesThroughModal, resolveKey, type Bindings } from '../input/keymap';
 import { DEFAULT_SETTINGS } from '../settings';
@@ -616,6 +618,61 @@ describe('pauseMenu in a room', () => {
     expect(d.onQuit).not.toHaveBeenCalled();
     expect(d.onResume).not.toHaveBeenCalled();
     expect(document.querySelector('.rl-pause')).not.toBeNull();
+  });
+
+  // GH-2911: Report the other player is drawn only when the caller passes `onReport`, which it does in a PUBLIC match only.
+  it('with onReport (a public match) there is a Report button after Surrender, handed to the caller with the menu left up; without it, none', () => {
+    const { onRestart: _drop, ...rest } = deps();
+    void _drop;
+    pauseMenu(document.body, { ...rest, onSurrender: vi.fn() });
+    expect(acts()).toEqual(['resume', 'settings', 'surrender']);
+    document.body.innerHTML = '';
+    const onReport = vi.fn();
+    const d = { ...rest, onSurrender: vi.fn(), onReport };
+    pauseMenu(document.body, d);
+    expect(acts()).toEqual(['resume', 'settings', 'surrender', 'report']);
+    const btn = document.querySelector<HTMLButtonElement>('.rl-pause button[data-act="report"]');
+    expect(btn?.textContent).toBe('Report player');
+    btn?.click();
+    expect(onReport).toHaveBeenCalledTimes(1);
+    expect(d.onResume).not.toHaveBeenCalled();
+    expect(document.querySelector('.rl-pause')).not.toBeNull();
+  });
+
+  // GH-2249 (GH-2920 part 2): one report per match. The menu repaints live, and lets go on close.
+  it('while a report is on its way Report is disabled, once stored it says sent, live; and it opens nothing then', () => {
+    const { onRestart: _drop, ...rest } = deps();
+    void _drop;
+    const state = reportOnce();
+    const onReport = vi.fn();
+    pauseMenu(document.body, { ...rest, onSurrender: vi.fn(), onReport, reportState: state });
+    const btn = document.querySelector<HTMLButtonElement>('.rl-pause button[data-act="report"]');
+    expect([btn?.disabled, btn?.textContent]).toEqual([false, t('report.open')]);
+    state.begin();
+    expect([btn?.disabled, btn?.textContent]).toEqual([true, t('report.open')]);
+    state.settle(false);
+    expect(btn?.disabled).toBe(false);
+    state.begin();
+    state.settle(true);
+    expect([btn?.disabled, btn?.textContent]).toEqual([true, t('report.done')]);
+    btn?.dispatchEvent(new MouseEvent('click'));
+    expect(onReport).not.toHaveBeenCalled();
+  });
+
+  it('a menu opened after the report was sent draws Report sent at once, and closing it releases its listener', () => {
+    const { onRestart: _drop, ...rest } = deps();
+    void _drop;
+    const state = reportOnce();
+    state.begin();
+    state.settle(true);
+    const unwatch = vi.fn();
+    vi.spyOn(state, 'onChange').mockReturnValue(unwatch);
+    const menu = pauseMenu(document.body, { ...rest, onSurrender: vi.fn(), onReport: vi.fn(), reportState: state });
+    const btn = document.querySelector<HTMLButtonElement>('.rl-pause button[data-act="report"]');
+    expect([btn?.disabled, btn?.textContent]).toEqual([true, t('report.done')]);
+    expect(unwatch).not.toHaveBeenCalled();
+    menu.close();
+    expect(unwatch).toHaveBeenCalledTimes(1);
   });
 
   it('pauseNote is a line of text under the title, ahead of the tabs', () => {

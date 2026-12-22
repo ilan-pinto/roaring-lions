@@ -30,9 +30,9 @@ if (refusal !== null) {
   process.exit(2);
 }
 const { port: PORT } = await claimPortOrAttach(TAG, 'FORWARD_CAMP_PORT', FORWARD_CAMP_PORT);
-const OUT = resolve(arg('out', 'forward-camp-out'));
-const MAP = arg('map', 'beit_sahwan_outskirts');
 const ROOT = resolve(import.meta.dirname, '../../..');
+const OUT = resolve(ROOT, arg('out', '.superpowers/forward-camp'));
+const MAP = arg('map', 'beit_sahwan_outskirts');
 mkdirSync(OUT, { recursive: true });
 
 let failed = 0;

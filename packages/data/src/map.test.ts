@@ -241,6 +241,17 @@ describe('tunnels', () => {
     expect(m.tunnels[0].digTilesPerS).toBe(0.2);
   });
 
+  // GH-2622: the schema's exclusiveMinimum 0, held at load. 0 never digs the route and a negative rate digs it backwards.
+  it.each([0, -0.1, Number.NaN, Number.POSITIVE_INFINITY])('refuses a tunnel whose dig_tiles_per_s is %s', (rate) => {
+    const bad = { ...TINY, tunnels: [{ id: 't_rate', mouth: [0, 0], vent: [1, 0], dig_tiles_per_s: rate }] } as MapJson;
+    expect(() => parseMap(bad)).toThrow(`map tiny: tunnel "t_rate" dig_tiles_per_s must be a number above 0, got ${rate}`);
+  });
+
+  it('still reads 0.15 when dig_tiles_per_s is absent, and a positive rate as written', () => {
+    expect(parseMap({ ...TINY, tunnels: [{ id: 't_def', mouth: [0, 0], vent: [1, 0] }] }).tunnels[0].digTilesPerS).toBe(0.15);
+    expect(parseMap({ ...TINY, tunnels: [{ id: 't_low', mouth: [0, 0], vent: [1, 0], dig_tiles_per_s: 0.001 }] }).tunnels[0].digTilesPerS).toBe(0.001);
+  });
+
   it('defaults to no tunnels', () => {
     expect(parseMap(TINY).tunnels).toEqual([]);
   });

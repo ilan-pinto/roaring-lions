@@ -63,6 +63,7 @@
  * calls `stopPropagation`/`stopImmediatePropagation` before branching on
  * `ev.key === 'Escape'`, so nothing needed to change there.
  */
+import type { ReportState } from '../feedback/report-once';
 import { t } from '../i18n/t';
 import { isTextEntry } from '../input/keymap';
 import type { Disposer } from '../shell/router';
@@ -115,6 +116,11 @@ export interface PauseDeps {
    *  no Quit at all. The caller confirms before surrendering. Absent, the
    *  menu is exactly single-player's. */
   onSurrender?: () => void;
+  /** GH-2911: Report the other player. Present only in a PUBLIC match (`net/report-target.ts`); the caller opens the report dialog
+   *  (`report-dialog.ts`) over this menu, which stays open under it. Absent, no Report button is drawn. */
+  onReport?: () => void;
+  /** GH-2249 (GH-2920 part 2): one report per match. While one is on its way the Report button is disabled; once sent it says so, live. */
+  reportState?: ReportState;
   /** A line under the title, as text -- in a room, "No pauses left: the
    *  match keeps running" when this seat's pause was not taken. */
   pauseNote?: string;
@@ -293,7 +299,17 @@ export function pauseMenu(host: HTMLElement, deps: PauseDeps): { close: Disposer
   const surrenderBtn = onSurrender ? actionButton(t('pause.surrender'), 'surrender') : null;
   const onSave = deps.onSave;
   const saveBtn = onSave ? actionButton(t('pause.save'), 'save') : null;
-  actions.append(...[resumeBtn, restartBtn, settingsActBtn, saveBtn, quitBtn, surrenderBtn].filter((b) => b !== null));
+  const onReport = deps.onReport;
+  const reportBtn = onReport ? actionButton(t('report.open'), 'report') : null;
+  const reportState = deps.reportState;
+  const paintReport = (): void => {
+    if (reportBtn === null) return;
+    reportBtn.textContent = t(reportState?.sent() === true ? 'report.done' : 'report.open');
+    reportBtn.disabled = reportState?.busy() === true;
+  };
+  const unwatchReport = reportBtn !== null && reportState !== undefined ? reportState.onChange(paintReport) : null;
+  paintReport();
+  actions.append(...[resumeBtn, restartBtn, settingsActBtn, saveBtn, quitBtn, surrenderBtn, reportBtn].filter((b) => b !== null));
   p.body.appendChild(actions);
   // The save's own line: reserved, polite, and empty until a save is refused.
   const saveMsg = document.createElement('p');
@@ -312,6 +328,7 @@ export function pauseMenu(host: HTMLElement, deps: PauseDeps): { close: Disposer
     closed = true;
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('keydown', onCaptureKey, true);
+    unwatchReport?.();
     disposeTrap();
     mountedSettings?.dispose();
     mountedFeedback?.dispose();
@@ -361,6 +378,9 @@ export function pauseMenu(host: HTMLElement, deps: PauseDeps): { close: Disposer
     });
   }
   if (surrenderBtn && onSurrender) surrenderBtn.addEventListener('click', () => onSurrender());
+  if (reportBtn && onReport) reportBtn.addEventListener('click', () => {
+    if (reportState?.busy() !== true) onReport();
+  });
 
   const onKey = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;

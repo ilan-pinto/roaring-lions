@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PROP_KINDS, PROP_TRI_CAPS, isPropMeshRole } from '../../packages/render/src/three/terrain/prop-role';
-import { glbHeight, glbJson, glbTris } from './decor-heights.test';
+import { glbHeight, glbJson, glbTris } from './glb-readers';
 
 const PROPS = join(__dirname, '../../art/meshes/props');
 interface Nodes { nodes: { mesh?: number; extras?: { rl_role?: string } }[]; materials?: unknown[]; images?: unknown[]; textures?: unknown[] }

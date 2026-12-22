@@ -79,6 +79,7 @@ import {
   type ResolvedReference,
   type T2iOptions,
 } from './images';
+import { isMain } from '../../is-main.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ART_DIR = path.join(REPO_ROOT, 'art', 'meshy');
@@ -1112,8 +1113,7 @@ async function main(): Promise<number> {
 // Only when this file is the process entry point -- never on import (none of
 // this package's tests import cli.ts; they exercise the pure modules it
 // orchestrates).
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then(
     (code) => process.exit(code),
     (err: unknown) => {

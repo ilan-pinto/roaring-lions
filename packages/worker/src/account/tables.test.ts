@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MEMBER_TABLES, MATCH_ORPHAN_SWEEP_SQL, deleteStatements } from './tables';
+import { MEMBER_TABLES, MATCH_ORPHAN_SWEEP_SQL, TRIGGER_CLEARED_TABLES, deleteStatements } from './tables';
 import { accountHarness, memberTablesInMigration, seedFullMember } from './test-kit';
 import { memoryKV } from './kv';
 
@@ -14,6 +14,22 @@ describe('the accounts table map', () => {
     for (const n of ['rate_day', 'flags', 'match_record']) expect(found.has(n)).toBe(false);
     expect(found.size).toBeGreaterThanOrEqual(13);
     expect(found).toEqual(new Set(MEMBER_TABLES.map((t) => t.table)));
+  });
+
+  // The oracle for export coverage (review F6): a table the delete map hands to a TRIGGER is still the member's data, so every
+  // migration table with a member_id is in MEMBER_TABLES or TRIGGER_CLEARED_TABLES, and the second kind is exported without
+  // another member's id.
+  it('every member table is deleted OR trigger-cleared, and every trigger-cleared one is exported', async () => {
+    expect(memberTablesInMigration(true)).toEqual(new Set([...MEMBER_TABLES.map((t) => t.table), ...TRIGGER_CLEARED_TABLES.map((t) => t.table)]));
+    expect([...memberTablesInMigration(true)].filter((t) => !memberTablesInMigration().has(t))).toEqual(['queue_tester']);
+    const h = accountHarness();
+    await seedFullMember(h.db, 1_000_000);
+    await h.db.prepare("UPDATE queue_tester SET added_by = 'n1' WHERE member_id = 'm1'").run();
+    for (const t of TRIGGER_CLEARED_TABLES) {
+      const row = await h.db.prepare(t.exportSql).bind('m1').first<Record<string, unknown>>();
+      expect(row, `${t.table} exports`).not.toBeNull();
+      expect(Object.keys(row ?? {})).not.toContain('added_by');
+    }
   });
 
   // A1-8 sees a missing TABLE, not a missing COLUMN (the design review). A column added to profile that the export does not

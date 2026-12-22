@@ -81,7 +81,14 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   behind for later readers, and stepCombat changes the world between one
   shooter's scan and the next (kills, dives), so a grid built once a tick is not
   obviously exact for it; that needs its own slice and its own oracle. It is now the
-  larger of the two O(N²) scans.
+  larger of the two O(N²) scans. **GH-2276 (15 Dec 2026) answered it**:
+  `docs/superpowers/specs/2026-12-15-select-target-grid-note.md`. A grid built at the top of `stepCombat` is exact
+  under three rules: ties to the lowest id (grid order alone disagreed on 767 of 7.8 M compared calls), carried targets
+  on the overflow list with garrisoned and off-map ones, and ids spawned since the build scanned as a tail (only the
+  beam's `applyDamage` can spawn or move a unit inside `stepCombat`, and with shipped data it never does: the last two
+  rules are defensive). `selectTarget` is 49-60%
+  of the tick at 300/400 (`sim-scaling.ts --select-target`, M5 Pro, load ~16), and the prototype roughly halved it.
+  The note proposes the build slice and its oracle.
 - Rigged mesh units cap out around **420-460** of the same infantry type, measured
   against a real export on a real `WebGLRenderer` with hardware acceleration
   confirmed, across repeated runs. That ceiling is FIGURES of one type on a bare
@@ -146,7 +153,72 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   cap is a FLOOR, not a hard ceiling: `packages/sim/src/sim.test.ts`'s
   `flow-field cache` tests pin that the pool may still exceed it when every
   field is live, or when the only unreferenced fields were issued this tick.
-  No shipped mission has been measured to reach it.
+  **Measured (GH-2378, 15 Dec 2026), a measurement, not a rule: two shipped missions reach the cap, and
+  none goes past it.**
+  - **The tool.** `npx tsx src/backtest/flowfield-peak.ts --seed=<n>` (run in `tools/`) runs `playtest.ts`
+    as a plan-sweep seed child, with a per-tick tap on `sim.flowFieldCount`: the winning plans down
+    their chained ledgers at the standard posture, 69 runs a seed, covering 48 of the 49 shipped
+    missions. The tutorial has no winning plan there.
+  - **What it read, on seeds 424242, 1 and 2:**
+
+  | mission | peak (of 128) | plan | seed | first tick |
+  |---|---|---|---|---|
+  | `bir_tarsha_4_clearance` | 128 on all three seeds | the plan | 424242 | 2741 (137 s); 3001 and 2901 on seeds 1 and 2 |
+  | `wadi_halam_2_laager` | 128 on 424242; 125 and 124 | the plan | 424242 | 7201 (360 s) |
+  | `bir_tarsha_3_clearance` | 93 | the plan | 1 | 6401 (320 s) |
+  | `umm_zeitoun_4_clearance` | 89 | forward camp | 1 | 6001 (300 s) |
+  | `jurf_nadi_4_subterranean` | 84 | the plan | 1 | 4001 (200 s) |
+  | `wadi_halam_5_depot` | 83 | bought | 2 | 6201 (310 s) |
+  | `beit_sahwan_4_subterranean` | 83 | bought | 1 | 3201 (160 s) |
+
+  - **The rest.** Every other mission peaks at 78 or below; the lowest is `qasr_liwan_1_recon`, at 9.
+  - **What a 128 means.** Because `fields` never shrinks, the peak is also the last tick's count, and a
+    growth past the cap, even inside one tick, would show in that tick's sample. A run at exactly 128
+    filled the pool and never grew past it: any later miss was served by reuse (`evictableField`).
+  - **Unmeasured.** None of these were run (the postures are read below, GH-2432):
+    - the passive controls;
+    - the max-tier and bought-track replays;
+    - the relief-join runs and the challenge plans (a seed child at its defaults skips them);
+    - a human player's orders, which a scripted plan does not bound.
+  **What a full pool does (GH-2432, 16 Dec 2026), a measurement, not a rule: at the cap, no keyed goal was
+  evicted.**
+  - **The tool.** The same tool, with `--posture=easier|standard|harder` and
+    `--evictions=bir_tarsha_4_clearance,wadi_halam_2_laager` (both off by default; without them the output
+    is byte for byte 2419's). It wraps the private `evictableField` and `fieldFor` on `Sim.prototype` from
+    outside (`flowfield-pool-watch.ts`, restored after the run). A slot `evictableField` hands back either
+    still held a goal (an EVICTION) or had been unkeyed by `recomputeFields` after a terrain change (an
+    UNKEYED REUSE, nothing lost). `evictableField` never takes a field a living unit follows, so an
+    eviction drops a KEYED goal: a cached field nothing follows, recomputed if it is asked for again. A
+    later request for an evicted goal is a REBUILD.
+  - **The two missions,** on all three postures and seeds 424242, 1 and 2 (18 runs):
+
+  | mission | posture | peak | ticks at the cap (over it) | evictions | unkeyed reuses |
+  |---|---|---|---|---|---|
+  | `bir_tarsha_4_clearance` | easier | 128 on all three seeds | 712-864 (0) | 0 | 23-37 |
+  | `bir_tarsha_4_clearance` | standard | 128 on all three seeds | 660-796 (0) | 0 | 22-37 |
+  | `bir_tarsha_4_clearance` | harder | 128 on all three seeds | 712-1385 (0) | 0 | 36-57 |
+  | `wadi_halam_2_laager` | easier | 128 (424242); 122, 127 | 1356 on 424242, 0 on the others (0) | 0 | 0-8 |
+  | `wadi_halam_2_laager` | standard | 128 (424242); 125, 124 | 1466 on 424242, 0 on the others (0) | 0 | 0-1 |
+  | `wadi_halam_2_laager` | harder | 128 (424242); 125, 124 | 1466 on 424242, 0 on the others (0) | 0 | 0-1 |
+
+  - **What it shows.** A full pool sat at the cap for up to 1,466 ticks (73 s) and never went over it, on
+    any posture. Every slot it took had already lost its goal to a terrain change (`recomputeFields`: a
+    structure added, removed or collapsed; which one here was not read). `evictableField` picks the
+    least-recently-issued unfollowed slot, and an unkeyed slot keeps the issue tick it had. Nothing
+    guarantees that slot is the oldest: a field still followed at the terrain change stays keyed, and once
+    its unit takes a new order it can be older than every unkeyed slot, and is evicted first. In these runs
+    every reuse found an unkeyed slot older than any unfollowed keyed one. No keyed goal was evicted, so
+    nothing was rebuilt, and there is no rebuild delay to read. The counter was watched red on a constructed world
+    (`flowfield-pool-watch.test.ts`): one jeep ordered to a new tile a tick evicts 12 goals past 128, and
+    re-ordering the first is a rebuild 12 ticks on.
+  - **No other mission can evict.** Eviction needs a full pool. On every posture and seed read, no other
+    mission reached 120 (every row of 120 or more is one of these two).
+  - **"A floor, not a ceiling" still holds as the code's rule, untouched.** The pool may still pass 128
+    when every field is live, or when the only unreferenced fields were issued this tick
+    (`sim.test.ts`'s `flow-field cache` tests). In shipped play, on these readings, it never did: no
+    tick over the cap in any run. The cap is unchanged.
+  - **Still unmeasured:** a full pool with no unkeyed slots left (the first real eviction, and its
+    rebuild), the replays and challenge plans above, and a human player's orders.
 - **A flow field is cheaper to make and to keep right, since GH-913 (L1, L2).** Both are EXACT: no pin moved.
   - **L1, the compute.** `FlowField.compute` runs on a bucket ring (Dial's algorithm) instead of a binary heap.
     The old heap broke cost ties by tile index and `dirs` kept the first parent to reach a tile's final cost,
@@ -171,6 +243,166 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   (`trailStrengthFor`), on top of detection's existing O(N²) — and `markerSeeingRoute`
   is the same shape again for `mark_tunnel` carriers, though it stops scanning a
   route once identified. At the largest authored
-  mission (65 units) that is ~10⁵ extra array probes a tick — immaterial now, real at the
-  GDD's 300-unit target, and it wants staggering at the same time detection does.
+  mission (65 units) that is ~10⁵ extra array probes a tick.
   `drawTrail` is O(width × height × routes) at 5 Hz and belongs in the same sweep.
+  **Measured (GH-2377, 15 Dec 2026), a measurement, not a rule.** `npx tsx src/perf/tunnel-scan-cost.ts`
+  (run in `tools/`) wraps both scans on the Sim instance from outside, with no sim edit.
+  - **The world.** `three-units.ts`'s: `beit_sahwan_outskirts` with its 4 authored routes, the sandbox
+    roster (`recon_drone` carries `mark_tunnel`) and seed 20260827. Each run is 20 warmup plus 200
+    timed ticks, over 3 replicates; the wrapped and bare runs end on the same hash.
+  - **Two worlds, because the trail scan has two costs.**
+    - **none** is the map as shipped. Three routes are `pre_dug` and nothing digs the fourth, so the
+      trail grid is empty and every call takes the no-spoil skip: the window probe alone.
+    - **spoil** is a fixture and the upper bound on spoil, not on placement (the force is parked in rings; a spread force puts other route tiles in its windows). Every tile under every route (44 tiles) is written to
+      `TRAIL_MAX` before each tick, as if every route had just been dug its whole length. Each unit then
+      pays a Set lookup and a line-of-sight ray per route tile in its window.
+  - **The machine.** An Apple M5 Pro (18 cores), Node 26, CPU only, at load average 4.5-9.3 (1 min).
+    Quote the shares, not the microseconds.
+
+  | world | living at start | tick mean | trail scan mean / p95 | trail share | marker scan mean / p95 | marker share |
+  |---|---|---|---|---|---|---|
+  | none | 65 | 0.15-0.16 ms | 57-64 / 64-84 µs | 37-41% | 14-17 / 22-39 µs | 9-10% |
+  | none | 152 | 0.51-0.55 ms | 106-117 / 135-167 µs | 20-23% | 15-22 / 22-43 µs | 3-4% |
+  | none | 299 | 1.60-1.73 ms | 205-212 / 258-280 µs | 12-13% | 25-34 / 38-48 µs | 1.5-2.0% |
+  | spoil | 65 | 0.25-0.44 ms | 170-244 / 201-328 µs | 65-66% | 13-29 / 17-47 µs | 5-8% |
+  | spoil | 152 | 0.74-0.95 ms | 350-408 / 475-602 µs | 46-47% | 21-30 / 34-48 µs | 3% |
+  | spoil | 299 | 2.11-2.31 ms | 725-811 / 960-1083 µs | 34% | 33-41 / 41-59 µs | 1.6-1.7% |
+
+  - **Against the budget.** At 300 the trail scan is about 0.4% of the 50 ms budget with no spoil, and
+    about 1.5-1.6% with every route fresh. The marker scan is under 0.1%.
+  - **Against the tick.** The trail scan grows about linearly with the force, one sight-square window
+    per living unit of the side per route reaching it. Its share of the tick falls as the force grows,
+    because detection's O(N²) grows faster. With spoil it is still a third of the tick at 300.
+  - **One side only.** The split is by side, every tick: KDF's `recon_drone` sees all 4 routes, so KDF
+    never reaches the trail scan, and Sarim trail-scans all 4. That is the "4 calls a tick" in the
+    output. A mission where neither side holds a carrier near a route about doubles the trail cost.
+  - **Unmeasured:** more routes (cost is linear in routes; `sim-scaling.ts --stress-routes` pads to 16),
+    and a force spread over the map rather than parked in rings.
+
+<!-- GH-2766 (19 Dec 2026), the bigger-maps spike (GH-161) -->
+
+- **A 64x64 map at 300 units: the sim and the draw calls, measured (GH-2766, 19-20 Dec 2026), a measurement, not a
+  rule.**
+  - **Go or no-go, for the lead: GO for the sim at 64x64, on one condition.** The steady tick grows by 0-11%.
+    Building a flow field grows by 1.6-1.7x, against 1.78x the tiles. That shows in the tick after a big group
+    order. A 240-unit box-select move's order tick read 20 ms on 48x48 and 28 ms on 64x64 at quiet load, and up to
+    25 and 34 ms under load.
+    - A goal for every unit is the upper bound: 20 and 31 ms quiet, and up to 43 ms at 64x64 across six runs. That
+      is 87% of the 50 ms budget, in one tick, on an M5 Pro.
+    - The same order already costs half the budget at 48x48, so this is today's debt made about 1.4x larger, not a
+      new one.
+    - **The condition:** before 300-unit 64x64 missions ship, one order's field builds want spreading over ticks,
+      or sharing between the slots of one order. That needs its own slice.
+    - **The renderer is not the obstacle.** The empty scene draws 26 more calls (131 -> 157): 12 because the ground
+      and scatter chunk above 48x48, and 14 for the props the mirror added. A unit costs no more than it did. One
+      frame at 300 units read 1,048 and 1,058 calls. A 64x64 map in the CI census would need its own empty-scene
+      ceiling (145 today).
+  - **The map.** It is never shipped. `tools/src/perf/map64-spike-map.ts` builds it in memory from `three-units.ts`'s
+    `MAP_ID` (`beit_sahwan_outskirts`) by mirror extension.
+    - The base stands whole at (0,0), and the 16 new rows and columns are its last 16 reflected about its edge.
+    - The terrain mix holds: 96 of 2,304 tiles blocked (4.2%), against 165 of 4,096 (4.0%).
+    - It has 7 -> 14 structures; a house cut by the seam reflects into one wider house.
+    - It keeps the base's 4 tunnel routes, unmoved.
+    - Both forces spawn around the centre, at the same offsets on both maps (`computeAnchors`). On 64x64 that is
+      inside the base's own quarter.
+    - Nothing in `data/maps/` changed.
+  - **The tool.** `npx tsx src/perf/map64-spike.ts --target=300 --runs=5 --ticks=100 --warmup=5`, run in `tools/`.
+    - It uses `three-units.ts`'s roster, spawner, anchors and seed on both maps, with the map's tunnels registered as
+      `sim-scaling.ts` does.
+    - Every world is fresh: spawn 300, 5 warmup ticks, the orders, one order tick, then 100 timed ticks.
+    - It runs one discarded warm world per row, then the two maps' 5 runs interleaved ABBA. The table gives medians.
+    - It prints the capture conditions first. It then refuses, with exit 1 and no table, unless the spike world
+      parses to 64x64 and the base world to 48x48. This is the red-first acceptance, falsified in the commits by
+      shrinking `SPIKE_SIZE` to 48 and running it.
+  - **The scenes.**
+    - **parked**: no orders.
+    - **converge**: every ground unit to one point, `exact`. That is a field a domain.
+    - **group**: each side's ground units, one plain move each: KDF to 80% of the width, Sarim to 20%. Slots give
+      each unit a goal of its own, so it is about a field a unit. This is a box-select and a right-click.
+    - **scatter**: a goal a unit, spread over the open tiles. It is the order tick's upper bound.
+  - **The machine.** Apple M5 Pro (18 cores), Node 26.13.1, CPU only.
+    - The code is commit f67ac2c44; the only uncommitted change was this note.
+    - Load average was 2.9-3.1 at 1 min, from other sessions on the same machine.
+    - Two runs; where they differ, a cell gives both. "Builds" counts `FlowField.compute` calls, in the order tick
+      alone, and over the order tick plus the 100 ticks after.
+
+  | scene | map | living | order tick ms | builds in it | its build ms | tick avg / p95 / max ms | builds, all ticks | µs a build | pool (fields) | pool KiB |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | parked | 48x48 | 302 | 2.16 | 0 | 0 | 1.83-1.84 / 2.21-2.22 / 2.34 | 5 | 64-65 | 19 | 214 |
+  | parked | 64x64 | 300 | 2.15 | 2 | 0.21 | 1.96-1.97 / 2.18-2.19 / 2.68-2.71 | 2 | 105-106 | 15 | 300 |
+  | converge | 48x48 | 302 | 4.16 | 1 | 0.07 | 2.86 / 4.06-4.11 / 4.18-4.23 | 8 | 62-63 | 22 | 248 |
+  | converge | 64x64 | 300 | 4.12-4.15 | 3 | 0.33 | 2.64-2.66 / 3.07-3.15 / 3.88-3.91 | 5 | 106-107 | 18 | 360 |
+  | group | 48x48 | 302 | 19.9-20.2 | 235 | 15.2-15.4 | 3.16-3.17 / 4.37-4.39 / 4.50 | 251 | 65 | 242 | 2,723 |
+  | group | 64x64 | 300 | 27.7 | 211 | 22.8-22.9 | 3.40-3.41 / 4.44-4.47 / 8.99-9.11 | 227 | 108-109 | 219 | 4,380 |
+  | scatter | 48x48 | 302 | 20.3-20.4 | 243 | 15.7 | 2.91-2.94 / 4.31-4.38 / 4.57-4.60 | 253 | 64-65 | 251 | 2,824 |
+  | scatter | 64x64 | 300 | 31.1-31.3 | 244 | 26.9-27.1 | 3.01 / 4.19-4.20 / 14.39-14.42 | 253 | 110-111 | 250 | 5,000 |
+
+  - **The steady tick grows a little.** The force spawns in the same place on both maps, so this measures the map's
+    size and not a spread force.
+    - Parked goes 1.83 -> 1.97 ms (+7%), and after a group move 3.16 -> 3.41 ms (+8%).
+    - Converging it reads 2.86 -> 2.65 ms, lower; why was not looked into.
+    - Four earlier runs at load 8.6-10.5 read the same shape: +6-11% parked and after a group move.
+  - **A field build grows with the tiles.** It costs 62-65 µs on 48x48 and 105-111 µs on 64x64, so 1.6-1.7x for
+    1.78x the tiles (`FlowField.compute` is Dial's algorithm over every tile, GH-913 L1).
+    - A field holds 5 bytes a tile: 11.25 KiB at 48x48 and 20 KiB at 64x64.
+  - **The order tick is where it shows.** In the order tick, a 240-unit group order builds 211-235 fields and a goal
+    a unit builds 243-244, and the builds are three quarters or more of that tick.
+    - Four earlier runs on this machine, at load 8.6-10.5 (commits d71e9a586 and f8695170f, the same sim), read:
+      - scatter, all four: 24-27 ms on 48x48 and 37.5-43.3 ms on 64x64;
+      - group, the two that had the scene: 23.4-24.9 ms and 33.4-34.4 ms.
+    - The run-to-run spread is wider than load alone explains. The slowest scatter readings were not taken at the
+      highest load, so quote the range.
+    - The ratio between the maps holds at 1.4-1.6 in every run.
+  - **The pool passes the 128 cap and stays there.** A field issued this tick is never evicted, so one big order
+    pushes the pool to 219-251 fields.
+    - `fields` never shrinks, so that is the permanent watermark: about 2.7 MiB on 48x48 and 4.3-4.9 MiB on 64x64.
+    - That is memory, not time: a later order reuses those fields.
+  - **The 64x64 max ticks (9-11 ms after a group move, 14-17 ms after a scatter) are not in the builds columns.**
+    - A diagnostic run of the scatter scene (not committed) put its max at the 14th tick after the order:
+      `recomputeFields` took 17.7 ms inside `stepDemolition`. A structure changed while 250 fields were live, and
+      the followed fields were REPAIRED (`FlowField.repair`, GH-913 L2), not built. The 64x64 scatter's build count
+      equals 48x48's.
+    - The 48x48 world had no tick over 8 ms after the order tick in the same diagnostic.
+    - Whether the group scene's max has the same cause was not checked. Neither was the like-for-like size scaling
+      of a repair.
+  - **The draw-call census on both maps.** These are calls counted, not frame time.
+    - **Commands**, run in `tools/`:
+      - `npx tsx src/perf/backend-curve-gate.ts --only=census --gpu=swiftshader --repeat=2`;
+      - 48x48 adds `--gate --no-moving`: CI's gate without the moving page, exit 0, PASS;
+      - 64x64 adds `--map64`: report-only, exit 0.
+    - **Conditions:** commit 3278cb002, SwiftShader (ANGLE, Vulkan), 1280x720 CSS px at DPR 1, preset `high`, the
+      same M5 Pro.
+    - Load average (1 min) was 1.95 at the 48x48 run's start, 10.9 at the 64x64 run's start and 14.3 at its end. A
+      count does not move with load: both runs reproduced to the call across 2 pages and read no page errors.
+
+    | reading | 48x48 | 64x64 |
+    |---|---|---|
+    | empty scene: calls / shadow calls / triangles | 131 / 31 / 0.53 M | 157 / 35 / 1.09 M |
+    | 65 checkpoint: living, tick 45, calls | 65, 408 | 65, 391 |
+    | 150 checkpoint: living, tick 90, calls | 146, 659-661 | 149, 651 |
+    | 300 checkpoint: living, tick 135, calls / shadow calls / triangles | 267, 1,048-1,050 / 238 / 16.9 M | 277, 1,058 / 239 / 19.0 M |
+    | per living unit, (calls - empty) / living | 3.434 (the pin) | 3.253 |
+    | shadow per living unit | 0.775 (the pin) | 0.736 |
+    | shadow pass zoomed out (zoom 0.5): calls, per unit | 112, 0.303 (the pin) | 133, 0.354 |
+
+    - **The empty scene: +26 calls, all the map's own meshes, read off its draw list.**
+      - Above `CHUNKED_ABOVE_TILES` (48x48) the ground and the scatter draw as 4 chunks each, not 1 each. That is +6
+        meshes in the colour pass and +6 in the normal pre-pass.
+      - The structure and prop meshes go from 31 to 35-36. Most now draw 2 instances each, because the mirror
+        doubled them. That is +4 shadow, +5 colour and +5 normal calls.
+      - Triangles double (2.04x for 1.78x the tiles).
+      - 157 is over the 48x48 budget's 145 ceiling. That ceiling is the shipped map's, so a 64x64 map in the census
+        wants its own.
+    - **The 64x64 verdict lines read UNDER and OVER, and neither is a change in what a unit costs.**
+      - Per unit, 3.253 is under the band. The two worlds are not like for like by tick 135: 277 living against 267,
+        a different mix (71 vehicle shadow calls against 79), and a structure already demolished (debris in the
+        draw list from tick 45).
+      - The unit meshes' own calls (team, vehicle, charge, metal and debris, both passes) read 850 against 875, with
+        10 more living. A unit costs no more on 64x64, and that is all this says. It is not a saving to pin.
+      - Zoomed out, the shadow pass is OVER (133 against 112), but no foot figure is in it (team meshes 0 on both).
+        Vehicles read 80 against 79. Of the +21, 17 are the map's static casters (31 -> 48): at zoom 0.5 more of
+        the bigger map is in the frustum.
+      - The far figure subtracts the play-zoom empty shadow count (35), so a bigger map's props read as units. A
+        64x64 pin for it would want a zoomed-out empty-scene reading.
+  - **Unmeasured:** frame time on hardware (no Metal run was made for this spike); a real mission's layout at 64x64
+    (the scratch map is the base reflected); a force spread over the whole map; and a human player's order rate.

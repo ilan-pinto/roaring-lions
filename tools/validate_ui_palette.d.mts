@@ -7,6 +7,7 @@
 export function pxFailures(file: string, css: string): string[];
 export const RETIRED_DINGBATS: readonly string[];
 export function dingbatFailures(file: string, src: string): string[];
+export function colourLiteralFailures(file: string, src: string): string[];
 
 export const BRAND_DIR: string;
 export const BRAND_MARKS: string[];

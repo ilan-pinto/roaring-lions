@@ -44,7 +44,8 @@ const WORKSHOP: StructureTypeJson = {
 };
 
 interface Internals {
-  rollComponent(target: number, shooter: number, z: Fx): void;
+  /** GH-7 S1: the caller passes the one draw, from the shooter's stream (here the stubbed one). */
+  rollComponent(target: number, z: Fx, u32: number): void;
   applyDamage(t: number, d: Fx, by: number): void;
 }
 
@@ -77,7 +78,7 @@ function roll(sim: Sim, target: number, u32: number): SimEvent[] {
     return u32;
   };
   try {
-    (sim as unknown as Internals).rollComponent(target, target, ONE);
+    (sim as unknown as Internals).rollComponent(target, ONE, rng.nextU32(target));
   } finally {
     rng.nextU32 = real;
   }

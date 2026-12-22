@@ -212,6 +212,15 @@ describe('POST coupon', () => {
     expect(await sumOf(s)).toBe(100_000);
   });
 
+  it('what a claim credited is counted per coupon: another coupon\'s claim does not lower this one\'s top-up (GH-2289, one read for all)', async () => {
+    const s = setup();
+    const { cookie } = await seedWalletMember(s.h.db, 'm1', T0);
+    await seedClaimCoupons(s.h.db, 'm1', T0, [{ id: 'another_code', credited: 70_000, capped: false }, { id: COIN_ID, credited: 800, capped: true }]);
+    const r = await redeem(s, cookie, 1);
+    const body = (await r.json()) as { result: string; coins: number };
+    expect([body.result, body.coins]).toEqual(['ok', 99_200]);
+  });
+
   it('a claim row has no effect once the real code paid (A2-23, used half)', async () => {
     const s = setup();
     const { cookie } = await seedWalletMember(s.h.db, 'm1', T0);

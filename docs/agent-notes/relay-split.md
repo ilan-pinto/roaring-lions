@@ -70,7 +70,7 @@ A second Workers Builds project on the same repository, for `roaring-lions-relay
   `packages/worker/src/relay.ts`, `packages/worker/src/match/*`, `packages/worker/src/account/config.ts`,
   `packages/worker/src/account/crypto.ts`, `packages/worker/src/account/http.ts`,
   `packages/worker/src/account/seat-member.ts`, `packages/worker/src/account/session.ts`,
-  `packages/worker/src/auth.ts`, `packages/worker/src/origin.ts`, `packages/worker/src/rate-day.ts`,
+  `packages/worker/src/auth.ts`, `packages/worker/src/chat-switch.ts` (GH-2718), `packages/worker/src/origin.ts`, `packages/worker/src/rate-day.ts`,
   `packages/worker/src/read-capped.ts`, `packages/worker/src/retention.ts`, `packages/net/src/*`,
   `packages/sim/src/*`, `wrangler.relay.jsonc`, `pnpm-lock.yaml`
 - **Build watch paths, exclude:** `*.test.ts`

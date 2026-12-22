@@ -14,11 +14,13 @@
  *   GET  /:id/replay                        the replay JSON, as a download
  *   POST /:id   {"action": ...}             triage | dismiss | reopen | file | issue | note | delete
  *   POST /switch {"open": true|false}       the kill switch's D1 half
+ *   GET  /chat, POST /chat {"open": ...}   GH-2718: the versus chat kill switch's D1 half (`chat-switch.ts`)
  */
 import type { D1Like, Env } from './d1';
 import { feedbackRef, FEEDBACK_CATEGORIES, TEXT_MAX } from './feedback-meta';
 import { buildIssueLink, type IssueLink } from './feedback-issue';
 import { feedbackOpen } from './feedback-ingest';
+import { chatOpen, setChatOpen } from './chat-switch';
 import { RETENTION_MS } from './retention';
 
 export const FEEDBACK_STATUSES = ['new', 'triaged', 'filed', 'dismissed'] as const;
@@ -213,12 +215,27 @@ export async function sessionTimeline(db: D1Like, session: string | null) {
   ].sort((a, b) => a.t - b.t);
 }
 
+/** GH-2249: a report's chat lines, the reporter's own copy (unverified), out of its stored part, so the page lists them as lines and the
+ *  table keeps showing the id and the reason alone. Ingest validated the shape; a row that does not match it shows no lines. */
+export function splitReportLines(context: Record<string, unknown>): { context: Record<string, unknown>; lines: { by: 'reported' | 'reporter'; text: string }[] } {
+  const rep = context.report;
+  if (typeof rep !== 'object' || rep === null || Array.isArray(rep)) return { context, lines: [] };
+  const { lines, ...rest } = rep as Record<string, unknown>;
+  const ok = Array.isArray(lines)
+    ? lines.filter((l): l is { by: 'reported' | 'reporter'; text: string } =>
+        typeof l === 'object' && l !== null && ((l as { by?: unknown }).by === 'reported' || (l as { by?: unknown }).by === 'reporter') && typeof (l as { text?: unknown }).text === 'string')
+    : [];
+  return { context: { ...context, report: rest }, lines: ok.map((l) => ({ by: l.by, text: l.text })) };
+}
+
 export async function feedbackDetail(env: Env, id: number, origin: string) {
   const r = await getRow(env.DB, id);
   if (!r) return null;
-  const context = parseContext(r.context);
+  const split = r.category === 'report' ? splitReportLines(parseContext(r.context)) : { context: parseContext(r.context), lines: [] };
+  const context = split.context;
   // GH-1417 C2: a privacy request is private. No GitHub link is built for it, so no URL can carry it anywhere.
-  const issue: IssueLink | null = r.category === 'privacy' ? null : buildIssueLink(
+  // GH-2877: a report names another member's public id, so it is private too: no link, no URL carrying it anywhere.
+  const issue: IssueLink | null = r.category === 'privacy' || r.category === 'report' ? null : buildIssueLink(
     {
       id: r.id, category: r.category, rating: r.rating, text: r.text, mission: r.mission, tick: r.tick, build: r.build,
       commit: r.commit, context, hasReplay: r.replay_bytes !== null, tester: r.tester, contact: r.contact, player: r.player, session: r.session,
@@ -251,6 +268,8 @@ export async function feedbackDetail(env: Env, id: number, origin: string) {
     note: r.note,
     updatedAt: r.updated_at,
     context,
+    /** GH-2249: a report's chat lines, as the reporter's client recorded them (unverified); empty for every other note. */
+    lines: split.lines,
     shot: r.shot_bytes !== null,
     replay: await replaySummary(env.DB, r),
     issue,
@@ -268,6 +287,7 @@ export async function applyFeedbackAction(env: Env, id: number, body: Record<str
   const action = body.action;
   // GH-1417 C2: never filed on GitHub, not even by hand-entering an issue number.
   if (r.category === 'privacy' && (action === 'file' || action === 'issue')) return { ok: false, code: 409, error: 'privacy requests are never filed on GitHub' };
+  if (r.category === 'report' && (action === 'file' || action === 'issue')) return { ok: false, code: 409, error: 'reports are never filed on GitHub' };
   if (action === 'delete') {
     // Explicit, in one transaction: the ON DELETE CASCADE in 0003 needs
     // foreign keys on, which D1 has and a plain SQLite connection may not.
@@ -379,6 +399,16 @@ export async function handleFeedbackApi(req: Request, env: Env, url: URL, now: n
       await setFeedbackOpen(env.DB, body.open, now);
       return json({ open: await feedbackOpen(env) });
     }
+    // GH-2718 (GH-1417 S4, the lead's D8): the chat switch, beside feedback's and behind the same login and origin check.
+    // `open` is this Worker's view: the env half that rooms obey is the relay's `CHAT_CLOSED`, which this Worker cannot read.
+    if (rest === '/chat') {
+      if (req.method !== 'POST') return json({ open: await chatOpen(env) });
+      const body = await readActionBody(req);
+      if (body instanceof Response) return body;
+      if (typeof body.open !== 'boolean') return json({ error: 'open' }, 400);
+      await setChatOpen(env.DB, body.open, now);
+      return json({ open: await chatOpen(env) });
+    }
     const m = /^\/(\d{1,9})(\/shot|\/replay)?$/.exec(rest);
     if (!m) return NOT_FOUND();
     const id = Number(m[1]);
@@ -417,12 +447,15 @@ export async function purgeExpired(env: Env, now: number, batch = PURGE_EXPIRED_
   let purged = 0;
   const slice = `SELECT id FROM feedback WHERE received_at < ?1
        AND (shot_bytes IS NOT NULL OR replay_bytes IS NOT NULL OR contact IS NOT NULL
-            OR player IS NOT NULL OR session IS NOT NULL OR tester IS NOT NULL) ORDER BY id LIMIT ?2`;
+            OR player IS NOT NULL OR session IS NOT NULL OR tester IS NOT NULL
+            OR (category = 'report' AND (context <> '{}' OR text <> ''))) ORDER BY id LIMIT ?2`;
   for (let i = 0; i < maxBatches; i++) {
     const out = await env.DB.batch([
       env.DB.prepare(`DELETE FROM feedback_picture WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
       env.DB.prepare(`DELETE FROM feedback_replay WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
-      env.DB.prepare(`UPDATE feedback SET shot_bytes = NULL, replay_bytes = NULL, contact = NULL, player = NULL, session = NULL, tester = NULL WHERE id IN (${slice})`).bind(now - RETENTION_MS, batch),
+      // GH-2877: a `report` names a member's public id in its context and may carry a note, so at 180 days both go too (the row stays, as a count).
+      env.DB.prepare(`UPDATE feedback SET shot_bytes = NULL, replay_bytes = NULL, contact = NULL, player = NULL, session = NULL, tester = NULL,
+         context = CASE WHEN category = 'report' THEN '{}' ELSE context END, text = CASE WHEN category = 'report' THEN '' ELSE text END WHERE id IN (${slice})`).bind(now - RETENTION_MS, batch),
     ]);
     // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
     const last = out[2] as { meta?: { changes?: number }; changes?: number | bigint } | undefined;

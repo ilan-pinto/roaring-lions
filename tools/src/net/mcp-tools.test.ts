@@ -10,7 +10,6 @@ import { AgentClient } from './agent-client';
 import { createContext, toolsFor, TOOLS, type Scope, type ToolContext, type ToolResult } from './mcp-tools';
 import { ROOM_BUILD, ROOM_CODE, ROOM_MAP, ROOM_NOW, newRoom, play, type Loop } from './test-room';
 import { versusConfig } from './test-config';
-import { VERSUS_FORMATIONS_CLOSED_MAPS } from '../../../packages/app/src/net/versus-formations';
 
 beforeEach(() => { vi.useFakeTimers({ now: ROOM_NOW }); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -300,9 +299,9 @@ describe('order: the formation field (GH-859 P1a)', () => {
     (sim.cover as Uint8Array)[y * sim.width + x] = 1;
     expect((body(await call(ctx, 'terrain', { x, y, w: 1, h: 1 })) as { rows: string[] }).rows).toEqual(['#']);
   });
-  // PR 1104 (the lead, 7 Nov) opens Wadi Tarfan (large): `VERSUS_FORMATIONS_CLOSED_MAPS` becomes []. Until it lands on this branch's
-  // base the map is still closed, so the case runs once the constant no longer names it; it is never edited to pass.
-  it.skipIf(VERSUS_FORMATIONS_CLOSED_MAPS.includes('wadi_tarfan_l'))('GH-1097: on wadi_tarfan_l observe lists all three formations, and a Column move is accepted', async () => {
+  // PR 1104 (the lead, 7 Nov) opened Wadi Tarfan (large), and the case runs unconditionally (GH-2412). Closing the map again
+  // (naming it in `VERSUS_FORMATIONS_CLOSED_MAPS`) is a deliberate change that edits this case in the same commit.
+  it('GH-1097: on wadi_tarfan_l observe lists all three formations, and a Column move is accepted', async () => {
     const { a } = await twoSeats({ ...BOTS, map: 'wadi_tarfan_l' });
     const ctx = createContext(a.client, 'command');
     const seen = body(await call(ctx, 'observe')) as { formations: { id: string }[] };

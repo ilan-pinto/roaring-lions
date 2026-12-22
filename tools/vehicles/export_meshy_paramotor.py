@@ -359,6 +359,7 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import kit as vehicle_kit  # noqa: E402 -- ROLES, the closed vehicle role vocabulary
 
 from export_mesh_vehicle import _bake_scale, _extent  # noqa: E402 -- shared helpers
@@ -366,27 +367,18 @@ import textured as vehicle_textured  # noqa: E402 -- 2026-09-07: ship the source
 
 REPO = os.path.dirname(TOOLS)
 
-#: The two source halves. They live in the MAIN checkout's gitignored art tree
-#: (`art/blend/**` is not tracked), reached by absolute path from this file's
-#: own repo root -- which resolves correctly from a worktree too, because the
-#: worktree carries the same `art/blend` path when one is present. If it is
-#: not, this script says so by name rather than failing obscurely inside
-#: Blender's library loader.
-SRC_CANOPY = os.path.join(
-    REPO, "art", "blend", "enemy", "paramotor",
+#: The two source halves, in the gitignored art tree (`art/blend/**` is not
+#: tracked), read under RL_BLEND_SOURCE_ROOT when that is set, else under this
+#: repository (GH-2449). If one is not there, this script says so by name
+#: rather than failing obscurely inside Blender's library loader.
+SRC_CANOPY = blend_source(
+    "art", "blend", "enemy", "paramotor",
     "Meshy_AI_paramotor_canopy_3d_0831095518_image-to-3d-texture.blend",
 )
-SRC_TRIKE = os.path.join(
-    REPO, "art", "blend", "enemy", "paramotor",
+SRC_TRIKE = blend_source(
+    "art", "blend", "enemy", "paramotor",
     "Meshy_AI_paramotor_trike_3d_0831095609_image-to-3d-texture.blend",
 )
-#: Fallback: the sources are gitignored and live only in the main checkout, so
-#: a worktree run reaches them there. Tried in order.
-SRC_FALLBACK_ROOTS = (
-    REPO,
-    "/Users/ilpinto/dev/roaring-lions",
-)
-
 OUT_DIR = os.path.join(REPO, "art", "meshes", "vehicles")
 OUT_PATH = os.path.join(OUT_DIR, "paramotor.glb")
 
@@ -537,27 +529,13 @@ def _decimate(ob, ratio, label):
     )
 
 
-def _resolve(path):
-    """The sources are gitignored and live in the main checkout, so a worktree
-    run has to reach across. Fails by NAME rather than inside Blender's
-    loader."""
-    if os.path.exists(path):
-        return path
-    tail = os.path.relpath(path, REPO)
-    for root in SRC_FALLBACK_ROOTS:
-        alt = os.path.join(root, tail)
-        if os.path.exists(alt):
-            return alt
-    raise SystemExit(f"source not found: {path} (also tried {SRC_FALLBACK_ROOTS})")
-
-
 def _load_object(path, new_name):
     """Append `mesh_node` from `path` into the CURRENT scene, renamed so the
     two files' identically-named root objects do not collide -- identical to
     `export_meshy_truck.py`'s own helper of the same name, needed here for the
     identical reason (two independently-exported Meshy files, both containing
     exactly one object called `mesh_node`)."""
-    path = _resolve(path)
+    path = require_blend_source(path)
     with bpy.data.libraries.load(path, link=False) as (src, dst):
         dst.objects = [n for n in src.objects if n == "mesh_node"]
     if not dst.objects or dst.objects[0] is None:

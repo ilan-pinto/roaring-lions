@@ -20,7 +20,7 @@
  * `SETTLE_WORST`).
  */
 import { emptyAccount } from '@lions/economy';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CAS_TRIES } from './config';
 import { LIMIT, world0 as world0Of, type RowSeed } from './claim-budget.test-helper';
 import { TEST_COUPON_COIN_ID } from './test-kit';
@@ -67,6 +67,9 @@ const HEADROOM = 9;
  */
 const SETTLE_LANDS = { calls: 30, statements: 43 };
 const SETTLE_WORST = 32;
+/** GH-2715: a claim whose batch loses the device key to a racing claim of the same device, then answers the racer's result:
+ *  measured by this test, not by arithmetic. Under the worst case (`WORST`): one batch, not three. */
+const LOST_RACE = { calls: 25, statements: 54 };
 
 describe('one claim stays under 50 D1 queries per invocation, the worst case over CAS_TRIES', () => {
   it('CAS_TRIES is the 3 this budget was measured for, and the pin leaves the stated headroom', () => {
@@ -158,6 +161,41 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     // Exact, so a query added only to the busy path shows here too (it was 49 before the trims; 38, then 39 once GH-1680 C6
     // read `flags.credits` at the top of the request, and 38 again since C10 made that read a sub-select of the first one).
     expect(w.meter.calls).toBe(38);
+  });
+
+  // GH-2715 (the R5 read of PR 2541): another request for the SAME device lands first, so the claim's batch trips the
+  // `device_claim` key (`lostRace`): the revisions are read again (`seen`), the build re-runs, and its re-read answers the
+  // racer's stored result through `storedClaimResult`. Its own count, pinned exactly; and a racer's result that does not read
+  // back answers the GH-2482 500 `storage` there too, writing nothing.
+  const RACER = (result: string) => `INSERT INTO device_claim (member_id, device_id, at, result) VALUES ('m1', 'dddddddd-0001-4ddd-8ddd-dddddddddddd', 1, '${result}')`;
+  it('GH-2715: a claim that loses its device key to a racing claim of the same device answers the racer\'s result, pinned', async () => {
+    const w = await world0Of({ fails: 1, race: RACER('{"racer":true,"carried":[]}') });
+    const r = await w.claim(1);
+    expect(r.status, w.meter.log.join('\n')).toBe(200);
+    expect(await r.json()).toMatchObject({ racer: true });
+    // Not vacuous: the race really fired, and the claim wrote nothing of its own (the racer's row is the only one).
+    expect(w.raced()).toBe(1);
+    expect(w.count("SELECT COUNT(*) AS n FROM device_claim WHERE member_id = 'm1'")).toBe(1);
+    expect(w.count("SELECT COUNT(*) AS n FROM coin_journal WHERE member_id = 'm1'")).toBe(0);
+    expect(w.meter.over).toBe(0);
+    expect({ calls: w.meter.calls, statements: w.meter.n }).toEqual(LOST_RACE);
+  });
+
+  it('GH-2715: the racer\'s stored result that does not read back answers 500 storage on the re-run, writing nothing', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const w = await world0Of({ fails: 1, race: RACER('dana: not json') });
+      const r = await w.claim(1);
+      expect([r.status, await r.json()]).toEqual([500, { error: 'storage' }]);
+      expect(w.raced()).toBe(1);
+      expect(w.count("SELECT COUNT(*) AS n FROM coin_journal WHERE member_id = 'm1'")).toBe(0);
+      expect(w.count("SELECT COUNT(*) AS n FROM account_op WHERE member_id = 'm1'")).toBe(0);
+      const line = errors.mock.calls.find((c) => c[0] === 'device_claim result does not read back');
+      expect(line, 'the guard ran').toBeDefined();
+      expect(line?.join(' ')).not.toContain('dana');
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it('no stored campaign (the device\'s campaign becomes the active one) costs no more', async () => {

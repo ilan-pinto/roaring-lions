@@ -3,6 +3,7 @@
  * DOUBLE-COUNTED environment moves the gated frame.
  *
  *   npx tsx src/perf/env-doublecount.ts --port=<n> --attach [--runs=3] [--scenario=fogged,vehicle] [--factor=2] [--out-dir=...]
+ *   Output lands in --out-dir, read from the repo root (default .superpowers/env-doublecount there), wherever the tool is run from (GH-2448).
  *
  * Exactly the way `relief-read-signal.ts` captures (the gate's own URL, capture
  * script, freeze, repaint control, region and pixelmatch threshold), then
@@ -26,6 +27,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { captureScript, REPAINT_SCRIPT, SCENARIOS, threeUrl } from '../golden-diff/capture-protocol';
 import { computeDiff } from '../golden-diff/diff';
 import { specFor } from '../golden-diff/baseline';
@@ -42,7 +44,8 @@ const wanted = arg('scenario', 'fogged').split(',');
 const factor = Number(arg('factor', '2'));
 const mode = arg('mode', 'intensity');
 if (mode !== 'intensity' && mode !== 'haze') throw new Error(`--mode=${mode}: want intensity or haze`);
-const outDir = path.resolve(arg('out-dir', '.superpowers/env-doublecount'));
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const outDir = path.resolve(REPO_ROOT, arg('out-dir', '.superpowers/env-doublecount'));
 const PIXELMATCH_THRESHOLD = 0.1;
 
 /** In-page: scale every material the registry gave an envMap. The registry holds them weakly, so walk the scene. */

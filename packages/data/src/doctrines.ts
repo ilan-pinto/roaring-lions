@@ -98,14 +98,21 @@ export function resolveDoctrine(base: DoctrineJson, pick: DoctrinePickJson | nul
         popCap = op.value;
         break;
       case 'set_price':
-        if (!menu.includes(op.unit)) throw new Error(`doctrine pick "${pick.id}": set_price "${op.unit}" is not on the resolved menu`);
-        prices[op.unit] = op.logistics;
+        prices[op.unit] = op.logistics; // checked against the RESOLVED menu after the loop (GH-2601)
         break;
       default: {
         const never: never = op;
         throw new Error(`doctrine pick "${pick.id}": unknown op ${JSON.stringify(never)}`);
       }
     }
+  }
+  // GH-2601: a price must name a unit on the RESOLVED menu, once every op has run, as the doc promises (and as validate_doctrine's
+  // P7 reads it). A check at the op saw only the menu at that op, so a price followed by a removal of its unit passed it. That
+  // check is dropped: this one refuses a price on a unit already off the menu with the same message, and a unit removed, priced
+  // and put back is on the resolved menu, so it now resolves. It walks the OPS, not `prices`'s keys: `prices['__proto__'] = n`
+  // writes no own key, so a key walk would miss that id (the unit id schema accepts it).
+  for (const op of pick.ops) {
+    if (op.op === 'set_price' && !menu.includes(op.unit)) throw new Error(`doctrine pick "${pick.id}": set_price "${op.unit}" is not on the resolved menu`);
   }
   return { ...head, id: pick.id, menu, popCap, prices, signature: pick.signature.formation };
 }

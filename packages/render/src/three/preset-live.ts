@@ -1,13 +1,13 @@
 /**
- * GH-1400 (G2): the quality presets' two dark features, each behind one switch (ragdolls still dark). The lead's rulings (16 Nov 2026):
+ * GH-1400 (G2): two features the preset table leaves off, each behind one switch here (both ON). The lead's rulings (16 Nov 2026):
  *
  * - **Ragdolls** (GH-1223): `high` 16 figures, `medium` 8, `low` 0, after ONE Metal browser read confirms the headless bench.
  * - **Soft particles** (GH-1227): `high` only, after ONE Metal G-cost read of 2 ms or less with smoke on screen.
  *
- * Each feature is behind ONE switch, below. Ragdolls are still `false`; soft particles are `true` since their Metal read
- * (17 Nov 2026, below). With both off `liveQuality` hands back the very object it was given, and the renderer builds today's frame on every preset, `high` included
- * (`quality.ts`'s header: `high` is pinned to the pre-preset constants). Flipping a switch is the follow-up PR, after
- * its Metal read, and that PR carries the CI bless.
+ * Each feature is behind ONE switch, below. Soft particles are `true` since their Metal read (17 Nov 2026) and ragdolls
+ * since the lead's ruling of 18 Nov 2026 (both below). With both off `liveQuality` hands back the very object it was given,
+ * and the renderer builds today's frame on every preset, `high` included (`quality.ts`'s header: `high` is pinned to the
+ * pre-preset constants). Flipping a switch is the follow-up PR, after its Metal read, and that PR carries the CI bless.
  *
  * Why the caps are not in `QUALITY_PRESETS`: `quality.ts` is on the entry's STATIC closure (`main.ts` reads the table
  * before the renderer's chunk loads), and the entry is at its byte ceiling (`webgpu-bundle-census.ts`). This file is

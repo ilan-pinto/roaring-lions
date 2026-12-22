@@ -24,6 +24,7 @@ import { maps, missions } from '@lions/data/content';
 import { FlowField } from '../../../packages/sim/src/flowfield';
 import { firstLightPlan } from '../backtest/plans/beit_sahwan';
 import { START_LAYOUT } from '../mission-harness';
+import { isMain } from '../../is-main.mjs';
 
 export type Plan = 'passive' | 'optimal';
 export type Gates = 'open' | 'shut';
@@ -222,4 +223,4 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1]?.endsWith('crowd-tick-budget.ts')) main().catch((e) => { console.error(e); process.exitCode = 1; });
+if (isMain(import.meta.url, process.argv[1])) main().catch((e) => { console.error(e); process.exitCode = 1; });

@@ -23,10 +23,11 @@
 // 77.8 tiles apart, as Rujm Sawda's do. B4 (GH-920) measures the fairness; nothing here claims it.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { halfTurn, halfTurnOf, hash, runCli, serialise, sortedByKey } from '../lib/common.mjs';
 import { scatterPatches, stampChain } from '../lib/shapes.mjs';
 import { barrierChain, components, interpElevation, placeShape, rescaleRect, roadChain, straightenStairs, thinSimple, topHalfMarkers, topHalfRects } from '../lib/upscale.mjs';
+import { isMain } from '../../is-main.mjs';
 
 export { serialise };
 
@@ -332,7 +333,7 @@ export function build() {
   return { map, versus };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { map, versus } = build();
   if (process.argv.includes('--print')) {
     for (let y = 0; y < SIZE; y++) console.log(String(y).padStart(2, '0'), map.rows[y], map.elevation[y]);

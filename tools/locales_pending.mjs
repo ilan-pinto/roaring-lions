@@ -18,9 +18,10 @@
 //   units   : the same, for `name` and `blurb`.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { chromeCatalogueFailures } from './validate_chrome_catalogue.mjs';
 import { entryPaths, sourceHash } from './validate_narrative.mjs';
+import { isMain } from './is-main.mjs';
 
 const isHash = (h) => typeof h === 'string' && /^[0-9a-f]{8}$/.test(h);
 
@@ -186,4 +187,4 @@ function main(argv) {
 }
 
 // process.exitCode, not process.exit(): exit() cuts a large write to a PIPE short (a 64 KiB JSON list arrived truncated), while a file is synchronous.
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

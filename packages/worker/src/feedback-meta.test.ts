@@ -21,7 +21,22 @@ const RATING = { ...BASE, source: 'debrief', category: 'rating', rating: 4, text
 
 const PRIVACY = { ...BASE, source: 'privacy', category: 'privacy', build: '0.0.0', text: 'Request: deletion', contact: 'dana' };
 
+// GH-2877: a report of another member from a public match: source `match`, the reported member's PUBLIC id and a reason, and no other id.
+const REPORT = { ...BASE, source: 'match', category: 'report', text: '', report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating' } };
+
+// GH-2249: a report may carry the reporter's own copy of the room's last chat lines.
+const L = (by: string, text: string): { by: string; text: string } => ({ by, text });
+const withLines = (lines: unknown): Record<string, unknown> => ({ ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse', lines } });
+const TEN = Array.from({ length: 10 }, (_, i) => L(i % 2 === 0 ? 'reported' : 'reporter', `line ${i}`));
+
 const VALID: Record<string, unknown>[] = [
+  REPORT,
+  withLines([L('reported', 'gg ez')]),
+  withLines(TEN),
+  withLines([L('reported', 'x'.repeat(280)), L('reporter', 'שלום, مرحبا 👋')]),
+  { ...REPORT, text: 'They saw my units through the fog.', contact: 'dana' },
+  { ...REPORT, report: { reported_public_id: '0123456Z', reason: 'abuse' } },
+  { ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'other' } },
   PRIVACY,
   { ...PRIVACY, contact: undefined, text: 'a\nb' },
   BASE,
@@ -37,6 +52,58 @@ const VALID: Record<string, unknown>[] = [
 ];
 
 const INVALID: [string, unknown][] = [
+  ['a report from the pause form', { ...REPORT, source: 'pause' }],
+  ['a report from the menu', { ...REPORT, source: 'menu' }],
+  ['a report from the privacy form', { ...REPORT, source: 'privacy' }],
+  ['a form kind on the match source', { ...BASE, source: 'match' }],
+  ['a privacy request on the match source', { ...PRIVACY, source: 'match' }],
+  ['a report with no report part', { ...REPORT, report: undefined }],
+  ['a report part on a form kind', { ...BASE, report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating' } }],
+  ['a report with no reported id', { ...REPORT, report: { reason: 'cheating' } }],
+  ['a report with no reason', { ...REPORT, report: { reported_public_id: 'K7Q2ABCD' } }],
+  ['a report with a lower-case public id', { ...REPORT, report: { reported_public_id: 'k7q2abcd', reason: 'cheating' } }],
+  ['a report with a 7-character public id', { ...REPORT, report: { reported_public_id: 'K7Q2ABC', reason: 'cheating' } }],
+  ['a report with a letter outside the alphabet (I)', { ...REPORT, report: { reported_public_id: 'K7Q2ABCI', reason: 'cheating' } }],
+  ['a report with an internal member id', { ...REPORT, report: { reported_public_id: 'member-1', reason: 'cheating' } }],
+  ['a report with an unknown reason', { ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'smell' } }],
+  ['a report with another id inside it', { ...REPORT, report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating', reporter: 'ADMQ0001' } }],
+  ['a report with a player id', { ...REPORT, player: '0f8fad5b-d9cb-469f-a165-70867728950e' }],
+  ['a report with a session id', { ...REPORT, session: '7c9e6679-7425-40de-944b-e07fc1f90ae7' }],
+  ['a report with a tester label', { ...REPORT, tester: 'dana' }],
+  ['a report with a mission', { ...REPORT, mission: 'beit_sahwan_2_foothold' }],
+  ['a report with a map', { ...REPORT, map: 'beit_sahwan_outskirts' }],
+  ['a report with a tick', { ...REPORT, tick: 5 }],
+  ['a report with a commit', { ...REPORT, commit: '41bc520b' }],
+  ['a report with dev', { ...REPORT, dev: true }],
+  ['a report with context', { ...REPORT, context: { renderer: 'three' } }],
+  ['report lines that are not an array', withLines('gg ez')],
+  ['report lines, empty', withLines([])],
+  ['report lines, eleven', withLines([...TEN, L('reported', 'one more')])],
+  ['a report line that is a string', withLines(['reported: gg ez'])],
+  ['a report line with an unknown by', withLines([L('them', 'gg ez')])],
+  ['a report line with no by', withLines([{ text: 'gg ez' }])],
+  ['a report line with a seat in it', withLines([{ by: 'reported', text: 'gg ez', seat: 1 }])],
+  ['a report line, empty', withLines([L('reported', '')])],
+  ['a report line over 280', withLines([L('reported', 'x'.repeat(281))])],
+  ['a report line with a newline', withLines([L('reported', 'a\nb')])],
+  ['a report line with a tab', withLines([L('reported', 'a\tb')])],
+  ['a report line with DEL', withLines([L('reported', 'a\u007Fb')])],
+  ['a report line with a line separator', withLines([L('reported', 'a\u2028b')])],
+  ['a report line with a paragraph separator', withLines([L('reported', 'a\u2029b')])],
+  ['a report line with a right-to-left override', withLines([L('reported', 'a\u202Eb')])],
+  ['a report line with a left-to-right embedding', withLines([L('reported', 'a\u202Ab')])],
+  ['a report line with a first-strong isolate', withLines([L('reported', 'a\u2068b')])],
+  ['a report line with a pop isolate', withLines([L('reported', 'a\u2069b')])],
+  ['a report line with a left-to-right mark', withLines([L('reported', 'a\u200Eb')])],
+  ['a report line with a right-to-left mark', withLines([L('reported', 'a\u200Fb')])],
+  ['a report line with an Arabic letter mark', withLines([L('reported', 'a\u061Cb')])],
+  ['a report line with a zero-width space', withLines([L('reported', 'a\u200Bb')])],
+  ['a report line with a byte-order mark', withLines([L('reported', 'a\uFEFFb')])],
+  ['a report line with a private-use character', withLines([L('reported', 'a\uE000b')])],
+  ['a report line with a lone surrogate', withLines([L('reported', 'a\uD800b')])],
+  ['a report line with a C1 control', withLines([L('reported', 'a\u0085b')])],
+  ['a report with a rating', { ...REPORT, rating: 3 }],
+  ['a report with text over 2000', { ...REPORT, text: 'x'.repeat(2001) }],
   ['privacy from the pause form', { ...PRIVACY, source: 'pause' }],
   ['privacy from the menu', { ...PRIVACY, source: 'menu' }],
   ['privacy from the debrief', { ...PRIVACY, source: 'debrief' }],
@@ -98,6 +165,26 @@ describe('feedback meta: the hand-written twin agrees with data/schemas/feedback
     const big = { ...BASE, context: { feed: ['x'.repeat(8200)] } };
     expect(validate(big)).toBe(true);
     expect(feedbackMetaProblem(big)).toBe('context over 8 KB');
+  });
+
+  it('the 9 KB cap on a report part is the twin\'s alone: ten lines of 280 four-byte characters are over it', () => {
+    const big = withLines(Array.from({ length: 10 }, () => L('reported', '𝔸'.repeat(280))));
+    expect(validate(strip(big)), JSON.stringify(validate.errors)).toBe(true);
+    expect(feedbackMetaProblem(strip(big))).toBe('report over 9 KB');
+  });
+
+  it('the cap still takes the worst the room relays: ten lines of 280 three-byte characters, as the longest reason reports them', () => {
+    // 8,743 bytes serialised; an 8 KB cap refused this, so the reported player could make their own lines unreportable.
+    const relayed = { ...REPORT, report: { reported_public_id: 'ZZZZZZZZ', reason: 'cheating', lines: Array.from({ length: 10 }, () => L('reported', '\u2588'.repeat(280))) } };
+    expect(new TextEncoder().encode(JSON.stringify(relayed.report)).length).toBe(8743);
+    expect(validate(strip(relayed)), JSON.stringify(validate.errors)).toBe(true);
+    expect(feedbackMetaProblem(strip(relayed))).toBeNull();
+  });
+
+  it('a whitespace-only line is the twin\'s alone too', () => {
+    const blank = withLines([L('reported', '   ')]);
+    expect(validate(strip(blank))).toBe(true);
+    expect(feedbackMetaProblem(strip(blank))).toBe('report lines');
   });
 
   it('whitespace-only text is the twin\'s alone too', () => {

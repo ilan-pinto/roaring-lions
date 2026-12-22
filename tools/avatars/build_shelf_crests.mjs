@@ -9,8 +9,8 @@
 // family "shelf"). Fictional Kedem insignia only: no real unit, faith, people or place. Placeholder names (D-C4).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CX, CY, VIEWBOX, ROUNDEL_R, RIM_WIDTH, ROOT, paletteHex, polyD, readLion, compactD, assertLegible } from './crest_geometry.mjs';
+import { isMain } from '../is-main.mjs';
 
 const rot = (p, deg, c = [CX, CY]) => {
   const a = (deg * Math.PI) / 180;
@@ -128,7 +128,7 @@ export const SHELF_CRESTS = Object.freeze({
   'crest-front-naharin': ['grass.4', 'scrub.1'],
 });
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   const out = join(ROOT, 'assets', 'ui', 'avatars', 'shelf');
   mkdirSync(out, { recursive: true });
   for (const { id, svg } of buildShelf()) {

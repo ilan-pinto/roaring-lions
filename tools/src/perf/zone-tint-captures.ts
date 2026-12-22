@@ -100,17 +100,19 @@ function arg(name: string, fallback: string): string {
   return hit ? hit.slice(name.length + 3) : fallback;
 }
 
+const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+
 async function main(): Promise<void> {
   if (arg('port', '') === '5177') throw new Error('5177 is the lead’s server; pick another port');
   const { port } = await claimPortOrAttach('zone-tint', 'ZONE_TINT_CAPTURE_PORT', 5193);
-  const outDir = resolve(arg('out', 'zone-tint-out'));
+  const outDir = resolve(REPO_ROOT, arg('out', '.superpowers/zone-tint'));
   const only = arg('only', '');
   // The label a non-mock tree's frames are written under: `today` on main,
   // `built` once the hatched band is in (polish/zone-hatch).
   const tag = arg('tag', 'today');
   mkdirSync(outDir, { recursive: true });
 
-  const server = await ensureDevServer(port, resolve(fileURLToPath(new URL('../../../', import.meta.url))), 'zone-tint');
+  const server = await ensureDevServer(port, REPO_ROOT, 'zone-tint');
   const browser = await chromium.launch({ headless: true, args: gpuLaunchArgs('metal') });
   try {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 });

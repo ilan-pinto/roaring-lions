@@ -46,14 +46,24 @@ export function holdDraft(d: Draft): void {
   memory = { ...d };
 }
 
+/** GH-2372: called from a debounce timer and after a send, so a refusal must not throw. A quota or blocked site data
+ *  (where even reaching `setItem` throws) leaves the draft in memory alone, as a `null` storage does. */
+function writeDraft(storage: StorageLike | null, d: Draft): void {
+  try {
+    storage?.setItem(DRAFT_KEY, JSON.stringify(d));
+  } catch {
+    /* refused: the memory copy is the draft for this session */
+  }
+}
+
 export function persistDraft(storage: StorageLike | null, d: Draft): void {
   memory = { ...d };
-  storage?.setItem(DRAFT_KEY, JSON.stringify(d));
+  writeDraft(storage, d);
 }
 
 export function clearDraft(storage: StorageLike | null): void {
   memory = null;
-  storage?.setItem(DRAFT_KEY, JSON.stringify(EMPTY_DRAFT));
+  writeDraft(storage, EMPTY_DRAFT);
 }
 
 /** Tests only. */

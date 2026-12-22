@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BANDS, parityVerdict, ratioOf } from './parity';
-import { PARITY_ROWS } from './parity-bands';
+import { BASELINES, type BaselineSpec } from './baseline';
+import { PARITY_ROWS, type ParityRow } from './parity-bands';
 
 const d = (mean: number, px = 0) => ({ meanAbsChannelDelta: mean, changedPixels: px });
 
@@ -60,5 +61,57 @@ describe('PARITY_ROWS', () => {
     expect(PARITY_ROWS.length).toBeGreaterThan(0);
     const keys = PARITY_ROWS.map((r) => `${r.scenario}/${r.layer}`);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+// GH-2296: a row naming a scenario or a layer check that does not exist is otherwise found only on a CI parity run, as a REFUSED line.
+// `repaint-control` is no layer check (the zero-time repaint every scenario has), but its scenario must still be a real one.
+const REPAINT = 'repaint-control';
+/** What these two read of a `BaselineSpec`: `BASELINES` is one, and so is a constructed fixture. */
+type Specs = Readonly<Record<string, { readonly gated?: BaselineSpec['gated']; readonly layerChecks?: readonly { readonly layer: string }[] }>>;
+
+/** Every row whose scenario is not a key of `specs`, or whose layer is neither `repaint-control` nor one of its scenario's checks. */
+function staleRows(rows: readonly Pick<ParityRow, 'scenario' | 'layer'>[], specs: Specs): string[] {
+  return rows
+    .filter((r) => {
+      const spec = Object.hasOwn(specs, r.scenario) ? specs[r.scenario] : undefined;
+      if (spec === undefined) return true;
+      return r.layer !== REPAINT && !(spec.layerChecks ?? []).some((c) => c.layer === r.layer);
+    })
+    .map((r) => `${r.scenario}/${r.layer}`);
+}
+
+/** The layer checks of GATED scenarios (`gated` not false) that no row names: what the parity job does not yet compare. */
+function unrowedChecks(rows: readonly Pick<ParityRow, 'scenario' | 'layer'>[], specs: Specs): string[] {
+  const named = new Set(rows.map((r) => `${r.scenario}/${r.layer}`));
+  return Object.entries(specs)
+    .filter(([, s]) => s.gated !== false)
+    .flatMap(([scenario, s]) => [...new Set((s.layerChecks ?? []).map((c) => c.layer))].map((layer) => `${scenario}/${layer}`))
+    .filter((k) => !named.has(k));
+}
+
+describe('PARITY_ROWS name real scenarios and layer checks (GH-2296)', () => {
+  it('every row is a BASELINES scenario, and one of its layerChecks or repaint-control', () => {
+    expect(staleRows(PARITY_ROWS, BASELINES)).toEqual([]);
+  });
+
+  it('RED on constructed rows: a layer that does not exist, an unknown scenario, repaint-control on an unknown scenario, an inherited key', () => {
+    const specs: Specs = { quiet: { layerChecks: [{ layer: 'haze'}] } };
+    expect(staleRows([{ scenario: 'quiet', layer: 'haze' }, { scenario: 'quiet', layer: REPAINT }], specs)).toEqual([]);
+    expect(staleRows([{ scenario: 'quiet', layer: 'hazy' }], specs)).toEqual(['quiet/hazy']);
+    expect(staleRows([{ scenario: 'quite', layer: 'haze' }], specs)).toEqual(['quite/haze']);
+    expect(staleRows([{ scenario: 'quite', layer: REPAINT }], specs)).toEqual([`quite/${REPAINT}`]);
+    expect(staleRows([{ scenario: 'constructor', layer: REPAINT }], specs)).toEqual([`constructor/${REPAINT}`]);
+  });
+
+  it('REPORT-ONLY: the gated layer checks no row names yet (printed, never failed)', () => {
+    const missing = unrowedChecks(PARITY_ROWS, BASELINES);
+    console.log(`[parity rows] ${missing.length} gated layer check(s) have no parity row${missing.length > 0 ? `: ${missing.join(', ')}` : ''}`);
+    // The count itself, on constructed specs: a gated scenario's unnamed check counts once, an ungated one's never.
+    const specs: Specs = {
+      a: { layerChecks: [{ layer: 'x'}, { layer: 'y'}] },
+      b: { gated: false, layerChecks: [{ layer: 'x'}] },
+    };
+    expect(unrowedChecks([{ scenario: 'a', layer: 'x' }], specs)).toEqual(['a/y']);
   });
 });

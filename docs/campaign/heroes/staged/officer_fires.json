@@ -1,0 +1,70 @@
+{
+  "id": "officer_fires",
+  "name": "Sagi Sharav",
+  "faction": "kdf",
+  "role": "support",
+  "officer": {
+    "branch": "fires"
+  },
+  "cost": {
+    "logistics": 210,
+    "build_time_s": 1,
+    "population": 1
+  },
+  "hull": {
+    "hp": 100,
+    "armor": {
+      "front": 10,
+      "side": 10,
+      "rear": 10
+    },
+    "crew": 2,
+    "suppression_resistance": 0.6
+  },
+  "mobility": {
+    "speed_tiles_s": 0.9
+  },
+  "sensors": {
+    "optics": 1.6,
+    "sight_tiles": 12,
+    "signature": 0.5,
+    "firing_signature_mult": 3.0
+  },
+  "abilities": [
+    "garrison",
+    "call_strike"
+  ],
+  "weapons": [
+    {
+      "id": "carbines",
+      "type": "small_arms",
+      "range_tiles": 6,
+      "effective_range_tiles": 4.8,
+      "accuracy": 0.6,
+      "penetration": 8,
+      "damage": 12,
+      "suppression": 20,
+      "rof_per_min": 120,
+      "can_target": [
+        "ground"
+      ],
+      "collateral_risk": 0.05
+    }
+  ],
+  "aura": {
+    "observer": {
+      "indirect_scatter_mult": 0.5
+    }
+  },
+  "orders": {
+    "call_strike": {
+      "cooldown_s": 60,
+      "free_calls": 1,
+      "scatter_mult": 0.5
+    }
+  },
+  "unlock": {
+    "stars_min": 20,
+    "price": 1500
+  }
+}

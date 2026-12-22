@@ -115,7 +115,9 @@ function arg(name: string, fallback: string): string {
 }
 const label = arg('label', '');
 if (label !== 'before' && label !== 'after') throw new Error('--label=before|after is required');
-const outRoot = arg('out', path.join(process.cwd(), '.superpowers', 'art-captures', 'infantry-anim'));
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
+// A relative --out resolves from the repo root, never the current directory (GH-2468).
+const outRoot = path.resolve(REPO_ROOT, arg('out', path.join('.superpowers', 'art-captures', 'infantry-anim')));
 const out = path.join(outRoot, label);
 const only = arg('only', '');
 // T1: `--only=<id>` alone is ambiguous whenever more than one row shares an
@@ -353,7 +355,7 @@ function writeIndex(): void {
 
 async function main(): Promise<void> {
   const port = await claimPort('death-captures', 'DEATH_CAPTURE_PORT', PORT);
-  const server = await ensureDevServer(port, process.cwd(), 'death-captures');
+  const server = await ensureDevServer(port, REPO_ROOT, 'death-captures');
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { ...VIEWPORT }, deviceScaleFactor: 1 });

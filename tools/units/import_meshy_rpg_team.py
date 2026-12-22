@@ -82,7 +82,12 @@ import sys
 import bpy
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC = os.path.join(REPO, "art", "blend", "enemy", "RPG team")
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2470: where art/blend/ is read from
+
+#: `art/blend/` is gitignored and local-only: `blend_source` reads it under
+#: RL_BLEND_SOURCE_ROOT when that is set, else under this repository.
+SRC = blend_source("art", "blend", "enemy", "RPG team")
 BIPED = os.path.join(SRC, "Meshy_AI_Fighter_standing_RPG__biped")
 CROUCH_BLEND = os.path.join(SRC, "Meshy_AI_Fighter_crouching_RPG_0903175634_image-to-3d-texture.blend")
 
@@ -344,7 +349,7 @@ def main():
 
     # ---- base rigged figure -------------------------------------------
     before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(BIPED, BASE_GLB))
+    bpy.ops.import_scene.gltf(filepath=require_blend_source(os.path.join(BIPED, BASE_GLB)))
     new = drop_placeholders([o for o in bpy.data.objects if o not in before])
     base_arm = next(o for o in new if o.type == "ARMATURE")
     base_body = next(o for o in new if o.type == "MESH")
@@ -374,7 +379,7 @@ def main():
     src_actions = {}
     for name, fname in CLIP_SOURCES.items():
         before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=os.path.join(BIPED, fname))
+        bpy.ops.import_scene.gltf(filepath=require_blend_source(os.path.join(BIPED, fname)))
         added = [o for o in bpy.data.objects if o not in before]
         a2 = next(o for o in added if o.type == "ARMATURE")
         act = a2.animation_data.action
@@ -394,7 +399,7 @@ def main():
 
     # ---- crouch geometry ------------------------------------------------
     before = set(bpy.data.objects)
-    bpy.ops.wm.append(directory=os.path.join(CROUCH_BLEND, "Object"), filename="mesh_node")
+    bpy.ops.wm.append(directory=os.path.join(require_blend_source(CROUCH_BLEND), "Object"), filename="mesh_node")
     crouch_src = [o for o in bpy.data.objects if o not in before]
     crouch = next(o for o in crouch_src if o.type == "MESH")
     n0 = len(crouch.data.vertices)

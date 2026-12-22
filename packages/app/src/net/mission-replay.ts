@@ -28,6 +28,8 @@ export interface MissionReplayInputs {
   deploy: DeploySelection | null;
   /** The run's amendment ids; empty for an unamended run. */
   amendments: readonly string[];
+  /** GH-298: the officer the run was sent in with, or null. */
+  officer: NonNullable<StartInputs['officer']> | null;
 }
 
 /** The descriptor a file carries, as the values the boot overrides. */
@@ -39,6 +41,7 @@ export function inputsOf(start: StartInputs): MissionReplayInputs {
     ownedPicks: start.picks,
     deploy: start.deploy === null ? null : { chosen: new Set(start.deploy) },
     amendments: start.amendments ?? [],
+    officer: start.officer ?? null,
   };
 }
 

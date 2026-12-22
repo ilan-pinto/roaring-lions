@@ -170,6 +170,31 @@ describe('WsTransport', () => {
       expect(t.take(100).map((f) => f.tick)).toEqual([]);
       expect(t.behind()).toBe(2);
     });
+    it('a live start clears the snapshot from: a drop before frame 0 reconnects asking for the whole log (GH-2594)', () => {
+      vi.useFakeTimers();
+      const f = factory();
+      new WsTransport(f.open, 'tkt', 'b', { onStart: () => {} }, () => 0, 'seat', { from: 2400 });
+      f.socks[0]?.open();
+      f.socks[0]?.recv({ t: 'start', config: CONFIG });
+      f.socks[0]?.closeFromServer();
+      vi.advanceTimersByTime(RECONNECT_DELAY_MS);
+      f.socks[1]?.open();
+      expect(f.socks.flatMap((sk) => hellos(sk)).map((h) => h.from)).toEqual([2400, undefined]);
+    });
+    it('a log-answered start keeps its from: a drop before its first frame reconnects from it again (GH-2594)', () => {
+      vi.useFakeTimers();
+      // 0 too: there the clock is still at -1, so the reconnect's hello reads `startFrom` itself.
+      for (const from of [2400, 0]) {
+        const f = factory();
+        new WsTransport(f.open, 'tkt', 'b', { onStart: () => {} }, () => 0, 'seat', { from });
+        f.socks[0]?.open();
+        f.socks[0]?.recv({ t: 'log', config: CONFIG, frames: [], from });
+        f.socks[0]?.closeFromServer();
+        vi.advanceTimersByTime(RECONNECT_DELAY_MS);
+        f.socks[1]?.open();
+        expect(f.socks.flatMap((sk) => hellos(sk)).map((h) => h.from), String(from)).toEqual([from, from]);
+      }
+    });
     it('a log without the from echo, holding 0..2450, also runs 2400 first (the older room)', () => {
       const sock = fakeSocket();
       const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} }, () => 0, 'seat', { from: 2400 });
@@ -312,6 +337,48 @@ describe('WsTransport', () => {
     expect(t.status()).toEqual({ kind: 'live', behind: 4 });
     expect(t.take(10).map((f) => f.tick)).toEqual([0, 1]);
   });
+  it('GH-2719: hands the lobby\'s chat: false to onLobby, and nothing when the lobby names no chat', () => {
+    const sock = fakeSocket();
+    const seen: unknown[] = [];
+    new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onLobby: (...a) => { seen.push(a[7]); } });
+    sock.open();
+    const lobby = { t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'A', connected: true, ready: false }], you: 0, map: 'tel_marum' };
+    sock.recv({ ...lobby, chat: false });
+    sock.recv(lobby);
+    expect(seen).toEqual([false, undefined]);
+  });
+  it('GH-2736: chatState and every lobby reach onChatState (absent chat is open), and setHooks replays the last answer', () => {
+    const sock = fakeSocket();
+    const seen: boolean[] = [];
+    const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onChatState: (open) => { seen.push(open); } });
+    sock.open();
+    const lobby = { t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'A', connected: true, ready: false }], you: 0, map: 'tel_marum' };
+    sock.recv({ ...lobby, chat: false });
+    sock.recv(lobby);
+    sock.recv({ t: 'chatState', chat: false });
+    expect(seen).toEqual([false, true, false]);
+    const later: boolean[] = [];
+    t.setHooks({ onChatState: (open) => { later.push(open); } });
+    expect(later).toEqual([false]);
+    sock.recv({ t: 'chatState', chat: true });
+    expect(later).toEqual([false, true]);
+    // nothing heard yet: nothing replayed
+    const fresh: boolean[] = [];
+    new WsTransport(() => fakeSocket(), 'tkt', 'b', { onStart: () => {} }).setHooks({ onChatState: (open) => { fresh.push(open); } });
+    expect(fresh).toEqual([]);
+  });
+
+  it('GH-2736 (an older client): a message type this client does not know is dropped, and changes nothing', () => {
+    const sock = fakeSocket();
+    const hooks = { onStart: vi.fn(), onLobby: vi.fn(), onChat: vi.fn(), onError: vi.fn(), onChatState: vi.fn() };
+    const t = new WsTransport(() => sock, 'tkt', 'b', hooks);
+    sock.open();
+    const before = t.status();
+    sock.recv({ t: 'chatStateFromALaterRoom', chat: false });
+    expect(t.status()).toEqual(before);
+    for (const h of Object.values(hooks)) expect(h).not.toHaveBeenCalled();
+  });
+
   it('a reconnect before the start is waiting again once the lobby answers', () => {
     vi.useFakeTimers();
     const sock = fakeSocket();
@@ -385,6 +452,74 @@ describe('WsTransport', () => {
     expect(t.status()).toEqual({ kind: 'closed', reason: 'replaced' });
     vi.runAllTimers();
     expect(opens).toBe(1);
+  });
+  describe('close and detach are idempotent and keep a terminal status (GH-2594)', () => {
+    const sentKinds = (sock: Fake): string[] => sock.sent.map((x) => (JSON.parse(x) as { t: string }).t);
+    const started = (): { sock: Fake; t: WsTransport } => {
+      const sock = fakeSocket();
+      const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} });
+      sock.open();
+      sock.recv({ t: 'start', config: CONFIG });
+      return { sock, t };
+    };
+    it('close() after a desync sends no bye and the status stays the desync', () => {
+      const { sock, t } = started();
+      sock.recv({ t: 'desync', tick: 40, hashes: [1, 2] });
+      t.close();
+      expect(t.status()).toEqual({ kind: 'desync', tick: 40 });
+      expect(sentKinds(sock)).toEqual(['hello']);
+    });
+    it('close() after the room ended sends no bye and the status stays ended', () => {
+      const { sock, t } = started();
+      sock.recv({ t: 'ended', reason: 'over' });
+      t.close();
+      expect(t.status()).toEqual({ kind: 'closed', reason: 'over' });
+      expect(sentKinds(sock)).toEqual(['hello']);
+    });
+    it('detach() after a desync keeps the desync status', () => {
+      const { sock, t } = started();
+      sock.recv({ t: 'desync', tick: 40, hashes: [1, 2] });
+      t.detach();
+      expect(t.status()).toEqual({ kind: 'desync', tick: 40 });
+    });
+    it('detach() then close() sends no bye and stays detached', () => {
+      const { sock, t } = started();
+      t.detach();
+      t.close();
+      expect(t.status()).toEqual({ kind: 'closed', reason: 'detached' });
+      expect(sentKinds(sock)).toEqual(['hello']);
+    });
+    it('close() after the seat was replaced elsewhere sends no bye and stays replaced', () => {
+      const { sock, t } = started();
+      sock.closeFromServer(REPLACED_CLOSE_CODE);
+      t.close();
+      expect(t.status()).toEqual({ kind: 'closed', reason: 'replaced' });
+      expect(sentKinds(sock)).toEqual(['hello']);
+    });
+    it('close() from inside onError on a refused ticket still says bye: the hook runs before the status turns terminal', () => {
+      const sock = fakeSocket();
+      const box: { t: WsTransport | null } = { t: null };
+      const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onError: () => box.t?.close() });
+      box.t = t;
+      sock.open();
+      sock.recv({ t: 'error', code: 'bad_ticket' });
+      expect(sentKinds(sock)).toEqual(['hello', 'bye']);
+      expect(t.status()).toEqual({ kind: 'closed', reason: 'bad_ticket' });
+    });
+    it('close() then detach() keeps the left status', () => {
+      const { sock, t } = started();
+      t.close();
+      t.detach();
+      expect(t.status()).toEqual({ kind: 'closed', reason: 'left' });
+      expect(sentKinds(sock)).toEqual(['hello', 'bye']);
+    });
+    it('close() twice sends one bye and stays left', () => {
+      const { sock, t } = started();
+      t.close();
+      t.close();
+      expect(t.status()).toEqual({ kind: 'closed', reason: 'left' });
+      expect(sentKinds(sock)).toEqual(['hello', 'bye']);
+    });
   });
   it('a browser WebSocket is a SocketLike (checked by tsc, never opened)', () => {
     const make: () => SocketLike = () => new WebSocket('ws://never.invalid');

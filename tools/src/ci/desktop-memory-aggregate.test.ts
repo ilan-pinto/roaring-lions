@@ -6,8 +6,9 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { NEEDS, decide } from '../../ci/desktop-memory-aggregate.mjs';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('../../ci/desktop-memory-aggregate.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../ci/desktop-memory-aggregate.mjs', import.meta.url));
 const workflow = readFileSync(new URL('../../../.github/workflows/desktop.yml', import.meta.url), 'utf8');
 
 const needs = (desktop: string | undefined, walk: string | undefined, changes = 'success') => ({
