@@ -4,8 +4,10 @@
 // Fixtures are literals. A hull is 2 x 1 tiles (half length 1.0, half width 0.5), so its body is a segment one tile
 // long with a half-tile radius. "Overlap" is `capsuleOverlap` at the drawn facing, raw Q16.16; 6554 raw is 0.1 tile,
 // the depth under which two bodies are not "inside" each other.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { fx, ONE, type Fx } from './fixed';
+import type { FormationJson } from './formation-template';
 import { Sim, type UnitTypeJson } from './sim';
 import { capsuleOverlap, hullCapsule } from './separation';
 import { encodeSim, restoreSim } from './snapshot';
@@ -97,6 +99,7 @@ interface Inner {
   defuseOrder: Int32Array;
   buildSite: Int8Array;
   fmGroup: Int16Array;
+  fmDuty: Uint8Array;
   fmLive: boolean;
   sepThruLive: boolean;
   sepThruX: Int32Array;
@@ -975,6 +978,112 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     expect(overlap(sim, post, friend)).toBeGreaterThan(TENTH);
   });
 
+  it('an order to attack and then a halt, a hold stance or smoke in the same tick: the later order is obeyed where the hull stands', () => {
+    // Found by the second sim-guard read. The attack order proposed a hold; the later order took the focus away but
+    // not the proposal, and the leftover was settled as refused: the hull drove 1.6 tiles under no order at all.
+    const later: [string, ((sim: Sim, id: number) => void) | null][] = [
+      ['nothing', null],
+      ['a halt', (sim, id) => sim.queueCommand({ kind: 'halt', ids: [id] })],
+      ['a hold stance', (sim, id) => sim.queueCommand({ kind: 'setStance', ids: [id], stance: 'hold' })],
+      ['smoke', (sim, id) => sim.queueCommand({ kind: 'smoke', ids: [id], x: fx.from(26.5), y: fx.from(20.5) })],
+    ];
+    expect(later.length).toBe(4);
+    for (const [name, order] of later) {
+      const { sim, tank } = world();
+      const parked = sim.spawn(tank, 0, fx.from(23.5), fx.from(20.5), EAST);
+      const mover = sim.spawn(sim.addUnitType({ ...GUNNER, id: 'pt_attacker', abilities: ['smoke'] }), 0, fx.from(23.7), fx.from(20.5), EAST);
+      const prey = sim.spawn(sim.addUnitType(PREY), 1, fx.from(28.5), fx.from(20.5), WEST);
+      for (let k = 0; k < 200 && !sim.canFocus(mover, prey); k++) sim.tick();
+      expect(sim.canFocus(mover, prey), 'the prey is identified').toBe(true);
+      sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(40.5), y: fx.from(20.5), exact: true });
+      for (let t = 0; t < 5; t++) sim.tick();
+      expect(sim.state.moving[mover], name).toBe(1);
+      expect(overlap(sim, mover, parked), name).toBeGreaterThan(TENTH);
+      const from = at(sim, mover);
+      sim.queueCommand({ kind: 'attack', ids: [mover], target: prey });
+      if (order !== null) order(sim, mover);
+      let cleared = 0;
+      for (let t = 0; t < 400; t++) {
+        sim.tick();
+        if (isClearing(passOf(sim, mover))) cleared++;
+      }
+      if (order === null) {
+        // The control: the order alone is refused its hold, the hull clears the parked one and holds there.
+        expect(cleared, name).toBeGreaterThan(0);
+        expect(overlap(sim, mover, parked), name).toBeLessThanOrEqual(TENTH);
+        expect(inner(sim).focusTarget[mover], name).toBe(prey);
+      } else {
+        expect(cleared, name).toBe(0);
+        expect(at(sim, mover), name).toBe(from);
+        expect(inner(sim).focusTarget[mover], name).toBe(-1);
+      }
+      expect(sim.state.moving[mover], name).toBe(0);
+    }
+  });
+
+  it('a hull waiting at a formation checkpoint, a friend parked in it, given an order on prey in reach, stays where it is: it has no stop to refuse', () => {
+    // Found by the second sim-guard read. A member held at a checkpoint has `moving` 1 and stands. The order took it
+    // for a hull under way, proposed a hold, the hold was refused, and the hull drove 1.8 tiles out of its place.
+    const { sim, tank } = world();
+    const column = JSON.parse(readFileSync(new URL('../../../data/formations/column.json', import.meta.url), 'utf8')) as FormationJson;
+    // The shipped Column with the longest dress the schema allows, so the lead waits long enough to be given an order.
+    sim.addFormationType({ ...column, id: 'pt_column', march: { legs: true, leg_tiles: 8, pace: 'slowest_ground', dress_s: 10 } });
+    const lead = sim.spawn(sim.addUnitType({ ...FAST, id: 'pt_lead' }), 0, fx.from(8.5), fx.from(20.5), EAST);
+    const lag = sim.spawn(sim.addUnitType({ ...GUNNER, id: 'pt_lag' }), 0, fx.from(4.5), fx.from(20.5), EAST);
+    const friend = sim.spawn(tank, 0, fx.from(4.5), fx.from(4.5), EAST);
+    const prey = sim.spawn(sim.addUnitType(PREY), 1, fx.from(44.5), fx.from(36.5), WEST);
+    sim.queueCommand({ kind: 'move', ids: [lead, lag], x: fx.from(40.5), y: fx.from(20.5), formation: 'pt_column' });
+    const z = inner(sim);
+    for (let k = 0; k < 900 && z.fmDuty[lead] !== 1; k++) sim.tick();
+    expect(z.fmDuty[lead], 'the lead waits at its checkpoint').toBe(1);
+    sim.teleport(friend, sim.state.posX[lead], fx.add(sim.state.posY[lead], fx.from(0.6)));
+    sim.teleport(prey, fx.add(sim.state.posX[lead], fx.from(4)), sim.state.posY[lead]);
+    for (let t = 0; t < 60 && !sim.canFocus(lead, prey); t++) sim.tick();
+    expect(sim.canFocus(lead, prey), 'the prey is identified').toBe(true);
+    expect(z.fmDuty[lead], 'and it still waits').toBe(1);
+    expect(sim.state.moving[lead]).toBe(1);
+    expect(z.displaced[lead]).toBe(0);
+    expect(overlap(sim, lead, friend)).toBeGreaterThan(TENTH);
+    const from = at(sim, lead);
+    sim.queueCommand({ kind: 'attack', ids: [lead], target: prey });
+    for (let t = 0; t < 300; t++) {
+      sim.tick();
+      expect(at(sim, lead), `moved at tick ${t}`).toBe(from);
+      expect(isClearing(passOf(sim, lead)), `clearing at tick ${t}`).toBe(false);
+    }
+    expect(z.focusTarget[lead]).toBe(prey);
+  });
+
+  it('a hull that has driven off an accepted stop and is still inside the hull beside it is a hull under way: its hold is refused like any other', () => {
+    // The other half of "an accepted stop is never re-opened": what the order reads is whether the hull really
+    // moved on the last tick, not whether a stop was once accepted here. Read from the mark of the accepted stop
+    // (255), this hull was stopped where it was, deeper than its post.
+    const { sim, tank, gunner, target } = world();
+    const post = sim.spawn(gunner, 0, fx.from(20.5), fx.from(20.5), EAST);
+    const friend = sim.spawn(tank, 0, fx.from(4.5), fx.from(4.5), EAST);
+    const prey = sim.spawn(target, 1, fx.from(25.5), fx.from(22.5), WEST);
+    sim.queueCommand({ kind: 'attackMove', ids: [post], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    for (let t = 0; t < 200; t++) sim.tick();
+    expect(haltedToFire(sim, post), `post at ${at(sim, post)}`).toBe(true);
+    sim.teleport(friend, sim.state.posX[post], fx.add(sim.state.posY[post], fx.from(0.6)));
+    for (let t = 0; t < 40; t++) sim.tick();
+    sim.queueCommand({ kind: 'move', ids: [post], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    for (let t = 0; t < 3; t++) sim.tick();
+    expect(passOf(sim, post), 'the accepted stop is still marked').toBe(255);
+    expect(inner(sim).displaced[post]).toBe(1);
+    expect(overlap(sim, post, friend)).toBeGreaterThan(TENTH);
+    sim.queueCommand({ kind: 'attack', ids: [post], target: prey });
+    let cleared = 0;
+    for (let t = 0; t < 300; t++) {
+      sim.tick();
+      if (isClearing(passOf(sim, post))) cleared++;
+    }
+    expect(cleared).toBeGreaterThan(0);
+    expect(overlap(sim, post, friend)).toBeLessThanOrEqual(TENTH);
+    expect(sim.state.moving[post]).toBe(0);
+    expect(inner(sim).focusTarget[post]).toBe(prey);
+  });
+
   it('by the corner of the map a first hold is refused like any other: 0, 0 is no place', () => {
     // The hold is proposed at about 2.5, 1.5: under 3 tiles from the corner, where an unwritten place reads.
     const { sim, parked, mover } = attackFromInside(FAST, { corner: true });
@@ -1159,15 +1268,19 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     expect(overlap(sim, parked, mover), `mover at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
   });
 
-  it('a proposed hold is settled only for a living hull with its tracks, not gone to ground; and on a mover it is nothing', () => {
-    for (const how of ['as it is', 'dead', 'tracks gone', 'gone to ground', 'under way'] as const) {
-      const { sim, tank } = world();
+  it('a proposed hold is settled only for a living hull with its tracks and its order, not gone to ground; and on a mover it is nothing', () => {
+    for (const how of ['as it is', 'dead', 'tracks gone', 'gone to ground', 'no order', 'under way'] as const) {
+      const { sim, tank, gunner } = world();
       sim.spawn(tank, 0, fx.from(23.5), fx.from(20.5), EAST);
-      const mover = sim.spawn(tank, 0, fx.from(24.5), fx.from(20.5), EAST);
+      const mover = sim.spawn(gunner, 0, fx.from(24.5), fx.from(20.5), EAST);
+      const prey = sim.spawn(sim.addUnitType(PREY), 1, fx.from(28.5), fx.from(20.5), WEST);
       const z = inner(sim);
       sim.tick();
-      // Staged: at rest inside the parked hull, with a hold proposed this tick.
+      for (let k = 0; k < 200 && !sim.canFocus(mover, prey); k++) sim.tick();
+      expect(sim.canFocus(mover, prey), 'the prey is identified').toBe(true);
+      // Staged: at rest inside the parked hull on an order to attack prey in reach, with a hold proposed this tick.
       sim.state.sepThru[mover] = SEP_THRU_HOLD;
+      if (how !== 'no order') z.focusTarget[mover] = prey;
       if (how === 'dead') sim.debugKill(mover);
       if (how === 'tracks gone') z.mobilityKilled[mover] = 1;
       if (how === 'gone to ground') z.pinned[mover] = 1;
@@ -1201,6 +1314,53 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
       expect(restored.sim.hash(), `tick ${t} after the cut`).toBe(live.sim.hash());
     }
     expect(live.sim.state.moving[live.mover]).toBe(0);
+  });
+});
+
+describe('a building job ends a clearing (GH-2990)', () => {
+  const PAD = { id: 'pt_pad', name: 'Pad', hp_per_tile: 200, garrison_slots: 2, rubble_cover: 1, owner: 0, buildable: { cost: { logistics: 250 }, build_time_s: 20, footprint: [2, 2] } };
+  /** A hull that builds, at 1 tile/s. */
+  const DOZER: UnitTypeJson = { ...TANK, id: 'pt_dozer', role: 'engineer', abilities: ['construct'], mobility: { speed_tiles_s: 1, wheeled: true, turn_rate_deg_s: 90, footprint: FOOTPRINT } };
+
+  it('a dozer whose leg end was refused a tick ago, told to build beside itself, builds from where it stands', () => {
+    // Found by the second sim-guard read. The job's approach tile was the tile the dozer stood on, so its new goal
+    // was its own position, which is also how a clearing knows itself. It went on clearing, came to rest out of
+    // reach of the site, and the job was never done.
+    const { sim, tank } = world();
+    const pad = sim.addStructureType(PAD);
+    const dozer = sim.spawn(sim.addUnitType(DOZER), 0, fx.from(20.3), fx.from(20.5), EAST);
+    const parked = sim.spawn(tank, 0, fx.from(21.0), fx.from(21.1), EAST);
+    for (let t = 0; t < 5; t++) sim.tick();
+    sim.queueCommand({ kind: 'move', ids: [dozer], x: fx.from(20.5), y: fx.from(20.5), exact: true });
+    for (let k = 0; k < 60 && !isClearing(passOf(sim, dozer)); k++) sim.tick();
+    expect(isClearing(passOf(sim, dozer)), 'the end of its leg is refused').toBe(true);
+    expect(at(sim, dozer)).toBe('20.50,20.50');
+    sim.queueCommand({ kind: 'construct', ids: [dozer], structType: pad, x: 18, y: 20 });
+    let done = -1;
+    for (let t = 0; t < 600 && done < 0; t++) for (const e of sim.tick()) if (e.kind === 'structureComplete') done = t;
+    expect(done, `no pad after 600 ticks; the dozer is at ${at(sim, dozer)}`).toBeGreaterThan(0);
+    // At its work it is where it means to be, inside the parked hull or not.
+    expect(at(sim, dozer)).toBe('20.50,20.50');
+    expect(overlap(sim, dozer, parked)).toBeGreaterThan(TENTH);
+    expect(passOf(sim, dozer)).toBe(0);
+  });
+
+  it('only a clearing: a job given while a halt is refused, or over an accepted stop, wipes nothing', () => {
+    for (const staged of [60, 255] as const) {
+      const { sim, tank } = world();
+      const pad = sim.addStructureType(PAD);
+      sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+      const dozer = sim.spawn(sim.addUnitType(DOZER), 0, fx.from(20.9), fx.from(20.5), EAST);
+      sim.queueCommand({ kind: 'move', ids: [dozer], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+      for (let t = 0; t < 3; t++) sim.tick();
+      // Staged: under way inside the parked hull, 60 ticks into a refused halt, or with a stop accepted here.
+      sim.state.sepThru[dozer] = staged;
+      sim.queueCommand({ kind: 'construct', ids: [dozer], structType: pad, x: 30, y: 20 });
+      sim.tick();
+      // The halt is over with the order that wanted it, and what is left is the mark of a stop decided here.
+      expect(passOf(sim, dozer), `staged ${staged}`).toBe(255);
+      expect(sim.state.moving[dozer], `staged ${staged}`).toBe(1);
+    }
   });
 });
 

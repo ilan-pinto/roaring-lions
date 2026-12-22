@@ -1343,15 +1343,21 @@ that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called 
 - **The end of a leg** (`sepEndRefused`, at the tail of `stepMovement`). The hull then clears: `sepClearStep` takes,
   each tick, the first step the ground allows that goes no deeper into anything (straight on, then 45 and 90 degrees
   to each side). While it clears its goal is its own position, so a goal anywhere else is one it has since been
-  given, and the clearing gives way to it. Not refused: a queued leg, a formation member, a pinned unit, a kamikaze,
-  a sweeper, and a leg that ends at its work (demolish, focus, garrison, board, charge, defuse, a build site).
+  given, and the clearing gives way to it. A building job is the one order whose goal can be the tile the builder
+  stands on, so `assignBuilder` ends a clearing itself. Not refused: a queued leg, a formation member, a pinned
+  unit, a kamikaze, a sweeper, and a leg that ends at its work (demolish, focus, garrison, board, charge, defuse, a
+  build site).
 - **An attack-mover's halt to fire** (`sepHaltRefused`). It drives on as any mover (and has the moving stance)
   until it is clear, `SEP_THRU_TICKS` (120) have gone or it is `SEP_THRU_TILES_SQ` (5 tiles) from where the halt was
   first refused, whichever comes first; then the halt is accepted where it stands.
 - **The hold of an attack order.** `stepFocus`, and the attack order itself when the prey is already in reach,
   only PROPOSE the stop of a hull that was under way (`SEP_THRU_HOLD`, which never outlives the tick);
   `stepMovement` settles it on this tick's grid, and inside a standing hull the hull clears first. `stepFocus`
-  leaves a clearing hull alone, and the order's end waits for it.
+  leaves a clearing hull alone, and the order's end waits for it. Two things keep this from moving a hull that
+  stands. The order reads "under way" as `displaced` (it really moved on the last tick), never as `moving`: a hull
+  halted on its target, or held at a formation checkpoint, has `moving` 1 and has no stop to refuse. And the
+  proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
+  given after the attack order in the same tick is obeyed where the hull stands.
 
 **Every refusal ends, and a stop is refused once in a place** (`sepMayRefuse`). When a refusal is over (clear, out of
 time, pinned, no way out, or given somewhere else to go) no stop of that hull is refused again until it is 5 tiles
@@ -1365,6 +1371,12 @@ reset on an order.
 rows and fold into `hash()` only after the first refusal (`sepThruLive`), so a world that never refuses hashes as
 before. A body at rest owes nothing: the count is zeroed in the one skip every resting body takes, not at the forty
 places that stop a unit.
+
+**A known cost of the hold:** a hull at rest on an attack order owes nothing, so nothing remembers that hold. If
+its prey steps a tile out of reach and back, the hull chases, and the stop that ends the chase is a new one: inside a
+hull that has since parked in it, it is refused and the hull clears (1.8 tiles in the sim-guard read's world, where
+without the rule it moved 0.45). Once in a place, like every refusal. An attack-mover in the same spot stays, because
+its accepted halt is marked.
 
 **Not covered, on purpose:** the attack order's other stops (prey dead or lost with the hull at rest, guns gone),
 turning on the spot, and a sweeper that ARRIVES at a remembered place under a parked hull (the contact stop ends its

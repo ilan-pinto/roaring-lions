@@ -4202,6 +4202,10 @@ export class Sim {
     this.chargeTicks[id] = 0;
     this.defuseOrder[id] = -1;
     this.defuseTicks[id] = 0;
+    // GH-2990: a building job is a new leg, and ends a clearing. Said here because its goal can be the tile the
+    // builder stands on, which is how a clearing knows itself (`sepClearStep`): it would clear on out of reach of
+    // the site. Only a clearing: a refused halt's count is not an order's to restart.
+    if (this.sepClearing(id)) this.sepThru[id] = 0;
     const d = this.domainOf(id);
     this.siteApproachTile(site, id, this.maskFor(d));
     const ax = this.snapX;
@@ -7284,10 +7288,11 @@ export class Sim {
           // GH-2990, site C: but a hull clearing the hull it stands in goes on clearing under its new order (stepFocus
           // takes it up when it is clear), and a hull stopped here while under way is only PROPOSED to stop, as one
           // stepFocus stops is: with the prey already in reach this is the stop that would leave it where it is.
-          // Not a hull whose stop was accepted (SEP_THRU_HELD): halted on its target it still has `moving` 1, and
-          // an accepted stop is not tested again until the hull has really driven off.
+          // Under way means it really moved on the last tick (`displaced`), not that `moving` is 1: a hull halted
+          // on its target, or held at a formation checkpoint, has `moving` 1 and stands, and has no stop to refuse.
+          // An accepted stop is never re-opened; a hull that has since driven off one is under way like any other.
           if (!this.sepClearing(id)) {
-            if (this.moving[id] === 1 && this.sepThru[id] !== SEP_THRU_HELD && this.sepIsHull(id) && this.sepMayRefuse(id)) {
+            if (this.moving[id] === 1 && this.displaced[id] === 1 && this.sepIsHull(id) && this.sepMayRefuse(id)) {
               this.sepThru[id] = SEP_THRU_HOLD;
             }
             this.moving[id] = 0;
@@ -14823,6 +14828,9 @@ export class Sim {
    *  clearing out, chasing back in and clearing out again: the second hold is accepted. */
   private sepHoldRefused(i: number): boolean {
     if (this.alive[i] === 0 || this.mobilityKilled[i] === 1 || this.pinned[i] === 1) return false;
+    // The hold is its attack order's. A later order in the same tick (a halt, a stance, smoke) took the focus, and
+    // the proposal goes with it: a player's halt is always obeyed.
+    if (this.focusTarget[i] < 0) return false;
     return this.sepInside(i);
   }
 
