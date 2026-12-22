@@ -842,7 +842,8 @@ describe('a seat\'s member comes from the cookie (GH-1075 A3 Task 3.3)', () => {
       const joined = await handleMatch(withCookie(`${ORIGIN}/api/match/${w.created[0]}/join`, forged(w.b), w.a.cookie), env, NOW);
       expect(joined.status).toBe(200);
       expect((w.joinBodies[0] as Seen).member).toBeNull();
-      expect(err).toHaveBeenCalledTimes(2);
+      // the create's room switch read (open on a failure, GH-3004), its seat read and its room count (fail-open, as for a versus room: GH-3004 counts a sandbox room), and the join's seat read
+      expect(err).toHaveBeenCalledTimes(4);
     } finally {
       err.mockRestore();
     }
@@ -863,6 +864,8 @@ describe('a seat\'s member comes from the cookie (GH-1075 A3 Task 3.3)', () => {
 
   it('the_bot_model_reaches_the_room_for_a_bot_only', async () => {
     const w = await world();
+    // Five guest rooms from one address below: past the guests' default 3 a day, now that a sandbox room is counted (GH-3004).
+    Object.assign(w.env, { ROOM_DAY_GUEST_IP_CAP: '6' });
     const model = { id: 'other', name: 'MyNet v3' };
     await handleMatch(withCookie(`${ORIGIN}/api/match`, { player: 'h', build: 'b1' }), w.env, NOW);
     const room = (n: number) => w.created[n];
@@ -1015,23 +1018,24 @@ describe('GH-2469: the 405 guard, the session cookie on create and join, and wha
   });
   // Mutations: `ticketHeaders` returns `{ ...NO_STORE }` only: both cases go red; join passes `ticketHeaders(null)`: the join case goes red.
 
-  // The D1 bill, in the worst case each route has: a versus room (both counters bumped), a member's cookie, and that cookie last seen
+  // The D1 bill, in the worst case each route has: a versus room (every counter bumped), a member's cookie, and that cookie last seen
   // yesterday (so the session is renewed, a batch of two). `n` counts a statement of a batch each, `calls` counts a batch once (the
   // platform's own count; test-d1-meter.ts). Counted by hand from the code, then measured:
   //   session read 1, renewal batch 2 (one call), member read 1, record read 1   -> the cookie: n 5, calls 4
-  //   address bump 1, total bump 1                                               -> the room budget: n 2, calls 2
-  //   address give-back 1, total give-back 1                                     -> a refund: n 2, calls 2
-  it('create costs n 7 / calls 6 when the room is made, and n 9 / calls 8 when the relay fails and the place is given back', async () => {
+  //   the room switch's read 1, the day's pre-read 1 (GH-3004)                   -> n 2, calls 2
+  //   address bump 1, member bump 1, total bump 1 (GH-3004)                      -> the room budget: n 3, calls 3
+  //   address give-back 1, member give-back 1, total give-back 1                -> a refund: n 3, calls 3
+  it('create costs n 10 / calls 9 when the room is made, and n 13 / calls 12 when the relay fails and the place is given back', async () => {
     const ok = await world();
     expect((await handleMatch(send('/api/match', versus, ok.a.cookie), ok.env, NOW)).status).toBe(201);
-    expect({ n: ok.meter.n, calls: ok.meter.calls, over: ok.meter.over }).toEqual({ n: 7, calls: 6, over: 0 });
+    expect({ n: ok.meter.n, calls: ok.meter.calls, over: ok.meter.over }).toEqual({ n: 10, calls: 9, over: 0 });
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const bad = await world({ relay: 'fail' });
     expect((await handleMatch(send('/api/match', versus, bad.a.cookie), bad.env, NOW)).status).toBe(502);
     spy.mockRestore();
-    expect({ n: bad.meter.n, calls: bad.meter.calls, over: bad.meter.over }).toEqual({ n: 9, calls: 8, over: 0 });
-    // The refund gave back both counters: nothing is left counted.
-    expect(bad.db.raw.prepare('SELECT scope, n FROM rate_day ORDER BY scope').all()).toEqual([{ scope: 'rooms', n: 0 }, { scope: 'rooms-ip', n: 0 }]);
+    expect({ n: bad.meter.n, calls: bad.meter.calls, over: bad.meter.over }).toEqual({ n: 13, calls: 12, over: 0 });
+    // The refund gave back all three counters: nothing is left counted.
+    expect(bad.db.raw.prepare('SELECT scope, n FROM rate_day ORDER BY scope').all()).toEqual([{ scope: 'rooms', n: 0 }, { scope: 'rooms-ip', n: 0 }, { scope: 'rooms-member', n: 0 }]);
   });
 
   it('join costs n 5 / calls 4: the cookie and nothing else', async () => {

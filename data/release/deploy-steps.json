@@ -35,6 +35,12 @@
       "issue": "GH-2877",
       "when": "deferred",
       "text": "Set the secret `QUEUE_LOCK_PEPPER` on the GAME Worker only (never the relay), a long random value of its own, apart from `RATING_PEPPER` and `TICKET_SECRET` (`npx wrangler secret put QUEUE_LOCK_PEPPER`). With it unset, no identity lock can be made or read: the lock admin on /stats/members answers 503, and `flags.casual` = 'open' reads as 'testers' (the /stats switch refuses to write open). Rotating it drops every lock at once, which is the stated recovery. Do this before opening the queue to anyone but testers, and before locking anyone."
+    },
+    {
+      "id": "gh3004-rooms-closed-switch",
+      "issue": "GH-3004",
+      "when": "deferred",
+      "text": "Only when room creation must be closed: set `ROOMS_CLOSED` on the GAME Worker (`npx wrangler secret put ROOMS_CLOSED`). Any non-empty value other than `0` or `false` makes `POST /api/match` (versus and sandbox) answer 503 `rooms are closed`; rooms already running, their joins and sockets, continue. Clear it with `npx wrangler secret delete ROOMS_CLOSED`. The same lever without a secret is the `flags` row `rooms` in the PRODUCTION accounts D1 (`roaring-lions-accounts`): close with `INSERT INTO flags (name, value, updated_at) VALUES ('rooms', 'closed', <epoch ms>) ON CONFLICT (name) DO UPDATE SET value = 'closed', updated_at = excluded.updated_at`, reopen with `DELETE FROM flags WHERE name = 'rooms'`. Nothing is needed for this deploy: with neither set, creation is open."
     }
   ]
 }
