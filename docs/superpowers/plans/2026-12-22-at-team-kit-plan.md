@@ -216,7 +216,9 @@ recovered a rigid Spike from GLB bytes, which is not the same problem. So step 1
 credits, about half a day [E]:
 
 > Write the "from-blend" source path: cut f1 out of `inf_squad.blend` by his vertex groups, and apply f0's
-> scaling (1.84/1.78, 0.98, the head keeping its width). Then compare the result with the `.blend`'s own f0: at
+> scaling (1.84/1.78, 0.98; **no head-width step**, because `inf_squad` was built without one: it has no
+> `head_keeps_width`, so f0's head scaled with the rest. An earlier draft of this step said "the head keeping its width",
+> which was wrong about f0). Then compare the result with the `.blend`'s own f0: at
 > least 99 % of the vertices within 2 mm of f0's surface, and every joint within 2 mm [E thresholds]. Only after
 > that, build `at_team` from it.
 
