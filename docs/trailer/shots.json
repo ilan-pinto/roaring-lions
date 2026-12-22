@@ -84,13 +84,13 @@
       "sells": "Damage you can read; the dusk light",
       "source": "mission",
       "mission": "deir_amun_2_foothold",
-      "from_s": 6,
-      "peak_s": 8,
-      "to_s": 12,
+      "from_s": 12,
+      "peak_s": 14,
+      "to_s": 18,
       "commands": [
         { "at_s": 1, "kind": "move", "units": ["apc_eitan"], "to": "pump_gate" }
       ],
-      "camera": [{ "at_s": 6, "x": 17, "y": 31, "zoom": 1.9 }],
+      "camera": [{ "at_s": 12, "x": 16.2, "y": 31, "zoom": 2.5 }],
       "in_frame": ["apc_eitan"]
     },
     {
@@ -122,7 +122,7 @@
       "source": "mission",
       "mission": "mina_sahil_3_clearance",
       "from_s": 35,
-      "peak_s": 40,
+      "peak_s": 39.8,
       "to_s": 41,
       "commands": [
         { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "inf_squad"], "to": "square_point" },
