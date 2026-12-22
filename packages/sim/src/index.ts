@@ -16,6 +16,7 @@ export {
   zoneContains,
   type MissionJson,
   type MissionContext,
+  type MissionOfficer,
   type MissionEvent,
   type ObjectiveStatus,
   type PlacementJson,

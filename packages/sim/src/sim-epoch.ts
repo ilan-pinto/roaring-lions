@@ -99,6 +99,9 @@
 // existing pin: every officer read and the hash fold are behind `officerLive`, which no shipped world sets, so every golden pin and every
 // mission replay reads as on dev. The two old-mission-save fixtures were re-made at this build. S4 to S7 add no sim row and take no epoch of
 // their own; if another sim change lands on 10 first, whichever lands second recomputes the fingerprint under 10 with a line here.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 760696021 } as const;
+// Epoch 10, fingerprint 2104126534: the officer runtime world (GH-298, officers S7) ADDED `OFFICER_RUNTIME_DIGEST_PIN` and moved none, and no sim snapshot
+// row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `TURRET_WORLD_PIN` at epoch 8, the epoch stays 10
+// and only the fingerprint follows the pin list (760696021 -> 2104126534). The runtime's new row, `officerIds`, belongs to a runtime with an officer in its slot, which no saved mission has.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2104126534 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
