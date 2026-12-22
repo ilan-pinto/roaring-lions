@@ -151,4 +151,21 @@ describe('the priority call (runtime)', () => {
     expect(b.rt.requestPriorityCall(...SEEN)).toBe(true);
     expect(b.rt.intel).toBe(50);
   });
+
+  it.each([
+    ['fewer calls than none', { priorityCalls: -5 }, /priorityCalls: -5 is outside/],
+    ['a ready tick before the first', { priorityCalls: 1, priorityReadyTick: -1 }, /priorityReadyTick: -1 is outside/],
+    // The digest folds neither word before the first call, so nothing else would see this one.
+    ['a cooldown running with no call made', { priorityReadyTick: 99999 }, /priorityReadyTick: 99999 with no call made/],
+  ])('a restore refuses %s', (_what, edit, reason) => {
+    const a = world(300);
+    a.step(5);
+    const restore = (): void => {
+      const b = world(300);
+      restoreSim(b.sim, encodeSim(a.sim, {}, a.rt), b.rt);
+    };
+    expect(restore).not.toThrow();
+    Object.assign(a.rt, edit);
+    expect(restore).toThrow(reason);
+  });
 });
