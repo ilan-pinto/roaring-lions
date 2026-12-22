@@ -281,6 +281,16 @@ export function stillTicks(shot: Pick<MissionShot, 'from_s' | 'peak_s' | 'to_s'>
   ];
 }
 
+/** The garage shot's three stills, by painted frame (the bay has no sim tick), each with the file name it is written under. */
+export function garageStills(window_s: number): Map<number, string> {
+  const total = Math.round(window_s * FPS);
+  return new Map([
+    [Math.round(HANDLE_S * FPS), 'head.png'],
+    [Math.round((window_s / 2) * FPS), 'peak.png'],
+    [total - Math.round(HANDLE_S * FPS), 'tail.png'],
+  ]);
+}
+
 /** The command script as ticks, in queue order (stable for equal ticks). */
 export function commandTicks(cmds: readonly ShotCommand[]): { tick: number; index: number; cmd: ShotCommand }[] {
   return cmds.map((cmd, index) => ({ tick: toTick(cmd.at_s), index, cmd })).sort((p, q) => p.tick - q.tick || p.index - q.index);

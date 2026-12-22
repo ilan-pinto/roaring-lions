@@ -65,6 +65,7 @@ import {
   runtimeRefusal,
   selectionRefusal,
   stillTicks,
+  garageStills,
   toTick,
   VIEWPORT,
   yawAt,
@@ -516,7 +517,7 @@ async function garageShot(browser: Browser, shot: GarageShot, port: number, gpu:
     await page.waitForLoadState('networkidle');
     const window_s = shot.length_s + 2 * HANDLE_S;
     const total = Math.round(window_s * FPS);
-    const stills = new Map([[Math.round(HANDLE_S * FPS), 'head'], [Math.round((window_s / 2) * FPS), 'peak'], [total - Math.round(HANDLE_S * FPS), 'tail']]);
+    const stills = garageStills(window_s);
     for (let f = 1; f <= total; f++) {
       await page.evaluate((y) => (window as unknown as { __garageDraw(y: number): boolean }).__garageDraw(y), yawAt(shot.yaw, f / FPS));
       const name = mode === 'capture' ? `frame-${String(f - 1).padStart(5, '0')}.png` : stills.get(f);

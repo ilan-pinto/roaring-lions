@@ -27,6 +27,7 @@ import {
   selectionRefusal,
   shotErrors,
   stillTicks,
+  garageStills,
   yawAt,
   type ContentFacts,
   type MissionFacts,
@@ -337,3 +338,15 @@ describe('the encoder and the PNG reader', () => {
   });
 });
 
+
+describe('garageStills', () => {
+  // GH-3022: the garage shot wrote `head`, `peak` and `tail` with no extension, so nothing that looks for pictures found them.
+  it('names the three stills as PNG files, inside the window', () => {
+    const stills = garageStills(8);
+    expect([...stills.values()]).toEqual(['head.png', 'peak.png', 'tail.png']);
+    const frames = [...stills.keys()];
+    expect(frames).toEqual([...frames].sort((a, b) => a - b));
+    expect(frames[0]).toBeGreaterThanOrEqual(1);
+    expect(frames[2]).toBeLessThanOrEqual(8 * 60);
+  });
+});
