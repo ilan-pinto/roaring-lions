@@ -308,6 +308,26 @@ degrees** in `move`, authored in code and never hand-posed [E], and the gait pas
 | Spotter's binoculars | 68 + 24 triangles on their own bones (GH-1706) | kept at their real size, re-seated on the new chest | [S] GH-1706 |
 | Carbines | the spotter's, slung | **both men**: the pilot body's carbine (0.818 m on f1 [M]; scaled by girth, about 0.80 to 0.87 m, inside the 0.72 to 0.98 m band) is cut free and **hangs in front**, as on `mortar_team`. It must stay: removing it opens a 0.35 x 0.43 m hole in the chest shell | [M], [S] `mesh-units.md` |
 
+**As built (22 Dec, build round 2), every size below an ESTIMATE [E] unless marked:**
+
+- **CLU: 0.30 m long, 0.20 m across, 0.22 m tall**, not the row's 0.30 x 0.25 x 0.20. No published dimension exists (the
+  gaps in section 1); the numbers come from the proportions in photos 4 and 6 and from two fits on this body: it is 5 cm
+  narrower so that the kneeling gunner's helmet (0.11 m to the side of his eye) clears the canister's end cap with the
+  eyepiece 0.215 m from the bore, and 2 cm taller so that the lens and the eyepiece stand one above the other. Source:
+  `tools/units/at_team_gear.py`, `CLU_SIZE`.
+- **Side grips** hang at the CLU's lower edge, 0.12 m under the eyepiece's axis and 0.26 m ahead of the eye point (photo 4:
+  her hands low on the grips, under the sight line, elbows under her shoulders; photos 6 and 7).
+- **Tripod: three fixed 0.75 m legs** (this row), one piece each. Round 1 drew a lower tube out of each leg to reach the
+  ground under an upright kneel; that was unsourced and is removed. The gunner sits back on his rear heel instead (photos
+  1 and 2: the gunner low behind the sight) and the legs are spread until their feet are on the ground: 19.6 to 19.7
+  degrees each as built, the gunner's eye 1.01 m up (photos 2 and 4 show a wider spread, about 35 degrees).
+- **Pan head column: 0.17 m** from the CLU's lower face to the hub [E]: photo 4 shows the eyepiece about 0.3 m over the
+  tripod's head. With it the hub is 0.30 m under the eye point.
+- **Carry (section 6.2):** photo 3 shows the bare canister on the shoulder, held by its lower end, with no CLU or tripod
+  on it. This plan carries the whole system assembled, and the CLU (left of the bore and under it, where his face is when
+  he sights) then has to stay ahead of his chest: the canister cannot slide back past about 1.07 m of its 1.20 m ahead
+  of his shoulder joint. Carrying the canister alone would need the lead's ruling.
+
 The whole Spike system is at most **2,000 triangles** [E], on the `weapon` role. Its colours come from the recovered
 Spike bake (the middle third of today's atlas, mean sRGB 58.3, 50.2, 27.1) [S].
 
@@ -380,6 +400,16 @@ Readability floors at zoom 1 are printed, never grown (28 Oct).
   weapon"), in one pass for every team, after the ragdoll fix. `at_team` joins that pass with the Spike and both
   carbines. Do not assume the weapon hides under the body: on the Rifle Squad the rifle ended standing muzzle-down,
   about 400 mm proud (GH-2883) [S].
+- **As built (22 Dec, build round 2), the launcher's debt by name.** The launcher rides gear bones of its own, so its lines
+  are in `BONE_GEAR_UNDER['at_team.glb']` (`tools/src/mesh_gait.test.ts`), not in `WEAPON_UNDER` (which holds the two
+  carbines'). In `fall` and in `wreck`, millimetres under the ground, lowest vertex: `at_fire_spike` 773.9 (fall and wreck), `at_fire_leg_a` 837.4, `at_fire_leg_b` 778.8, `at_fire_leg_c` 814.0,
+  `at_fire_grip_l` 110.9, `at_fire_grip_r` 271.6 (fall) and 240.6 (wreck); each key is `at_fire_root joint:<bone>`. It is
+  not posed: the props ride the falling body where he carried them, and the canister ends muzzle-down beside him. The
+  rows that hold it are `at_team.glb fall: gear on its own bone at or above the ground, or at its recorded depth` and
+  the same for `wreck`: each line is a two-sided pin, so a row fails with "out of the ground now; delete its line" the
+  day GH-2961's rest pass lays the launcher down, and fails the other way if it sinks deeper.
+- **Open, not this leg's (GH-3007).** Blender 5.3.0 embeds an APP2 ICC profile in the JPEG it exports, and `at_team.glb`'s
+  base colour carries one (scanned on the round-2 bytes). It is left for `encode:meshes`' fix; nothing strips it by hand.
 - **Ragdolls:** `ragdoll-rig.ts` builds its shapes from rigid, one-part-per-bone figures. Whether a skinned team is
   ragdolled is not established here.
 
