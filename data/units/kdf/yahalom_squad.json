@@ -33,6 +33,7 @@
   "abilities": [
     "tunnel_charge",
     "mark_tunnel",
+    "defuse",
     "garrison",
     "smoke"
   ],

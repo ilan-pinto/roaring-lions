@@ -97,6 +97,19 @@
 // older save and the epoch moves with it. No existing pin moved (the device block of hash() folds only once a device is placed, and the component roll's new
 // draw-source parameter is byte-identical for its three callers: the golden pins are the proof), and no `tuning.ts` export or data file changed. Epoch 9 is the
 // one v0.139.0 shipped, so this takes 10.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2695671726 } as const;
+// Epoch 10, fingerprint 3246690068: the device contact ladder (GH-7 S2) added five `tuning.ts` exports (`K_DEVICE`, `DEVICE_EYE_RANGE`, `DEVICE_EYE_RANGE_SQ`,
+// `DEVICE_SEARCH_RANGE_SQ`, `DEVICE_HALT_RANGE_SQ`), appended two sim snapshot rows (`dvContact`, `dvContactState`) and moved `DEVICE_WORLD_PIN` (the contact
+// columns folded, and the world's searcher) and the snapshot witness's tick-500 read (the rows). No golden pin moved. It lands in the same promotion as S1, which
+// already took epoch 10, so the epoch stays 10 and only the fingerprint follows (one bump per promotion).
+// Epoch 10, fingerprint 3429183290: the defuse order (GH-7 S3) added two `tuning.ts` exports (`DEFUSE_SECONDS`, `DEFUSE_RANGE_SQ`), a `Command` kind, appended
+// two sim snapshot rows (`defuseOrder`, `defuseTicks`) and moved `DEVICE_WORLD_PIN` (the defuse columns folded, and the world's third device defused) and the
+// snapshot witness's tick-500 read (the rows). No golden pin moved. Same promotion as S1 and S2, so the epoch stays 10 and only the fingerprint follows.
+// Epoch 10, fingerprint 4031895790: device data (GH-7 S4) added `data/devices.json` (one type, `roadside_charge`) to the content the fingerprint folds
+// (`SIM_CONTENT_DIRS`), so a device-tuning edit cannot pass this gate silently, and gave `yahalom_squad` the `defuse` ability (the lead's D1). That
+// edit changes play only where a device is placed (`canDefuse` is read by the device search and the defuse order alone, both behind `devLive`), and
+// no shipped mission places one yet; no pin, `tuning.ts` export or snapshot row moved. The epoch still moves for it, as the design asks, but epoch 10
+// is S1's and has not shipped (main is on 9), so this lands inside that bump: one bump per promotion. If a promotion ships 10 before this merges,
+// this takes 11 instead, with a line here.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 4031895790 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
