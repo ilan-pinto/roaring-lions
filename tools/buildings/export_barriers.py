@@ -527,7 +527,9 @@ WIRE_SEG = 10                      # segments a turn
 RIBBON_W, RIBBON_T = 0.090, 0.045  # tape width (mostly along the run) x thickness (radial)
 #: (axis y, axis z) of the three coils, and each one's phase at the tile ends.
 WIRE_COILS = ((-WIRE_D / 2, WIRE_D / 2), (WIRE_D / 2, WIRE_D / 2), (0.0, WIRE_H - WIRE_D / 2))
-WIRE_PHASE = (0.0, 0.7, 1.4)
+# The far coil (+Y) crosses the tile ends at its outermost point, so a cut tile's wire reaches exactly as far as a live
+# one's: Draco quantises each file from its own bounding box, and equal boxes keep the shipped seam corners equal.
+WIRE_PHASE = (0.7, 0.0, 1.4)
 PICKET = (0.08, 0.06, 1.50)        # 80 x 60 mm, 1.50 m
 #: One picket a row, the two rows staggered 1.5 m along the run.
 PICKET_AT = ((-0.75, -WIRE_D / 2), (0.75, WIRE_D / 2))
@@ -554,11 +556,16 @@ def ribbon_rings(pts, radials):
     return rings
 
 
+def mitre(ring, tangent, x):
+    """A tile end's section: every corner slid along the strand onto the plane
+    at `x`, a mitre cut. The coil is periodic, so the next tile's first section
+    is this one, 3 m along, corner for corner."""
+    return [q + tangent * ((x - q.x) / tangent.x) for q in ring]
+
+
 def ribbon(name, rings, role="wall"):
-    """The four faces of a ribbon along `rings`, no end caps, held inside the
-    tile: a corner past x = +-HALF is flattened onto that plane, so the next
-    tile's coil starts where this one stops."""
-    v = [(min(max(q.x, -HALF), HALF), q.y, q.z) for ring in rings for q in ring]
+    """The four faces of a ribbon along `rings`, no end caps."""
+    v = [q for ring in rings for q in ring]
     f = []
     for i in range(len(rings) - 1):
         for s in range(4):
@@ -581,6 +588,8 @@ def coil_rings(k):
             pts.append(Vector((-HALF + 2 * HALF * i / n, cy + ry * math.cos(a), cz + rz * math.sin(a))))
             radials.append(Vector((0.0, math.cos(a), math.sin(a))))
         rings = ribbon_rings(pts, radials)[1:-1]
+        rings[0] = mitre(rings[0], (pts[2] - pts[0]).normalized(), -HALF)
+        rings[-1] = mitre(rings[-1], (pts[-1] - pts[-3]).normalized(), HALF)
         ys = [q.y for ring in rings for q in ring]
         zs = [q.z for ring in rings for q in ring]
         ry += (WIRE_D - (max(ys) - min(ys))) / 2.0
@@ -607,7 +616,10 @@ def stub_rings(k, side, knot):
         radials.append(Vector((0.0, math.cos(a), math.sin(a))))
     rings = ribbon_rings(pts, radials)
     # At the tile end the stub IS the whole coil, so a cut tile joins a live one.
-    rings[0] = coil_rings(k)[-1 if side > 0 else 0]
+    live = coil_rings(k)
+    # A stub runs inward. On the +x side that is against the coil's own
+    # direction, so the width axis flips and the corners swap across it.
+    rings[0] = [live[-1][j] for j in (1, 0, 3, 2)] if side > 0 else live[0]
     return rings
 
 
