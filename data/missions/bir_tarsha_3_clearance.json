@@ -26,7 +26,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "civ.hostages_recovered"
+      "civ.hostages_recovered",
+      "prisoners.taken"
     ]
   },
   "briefing": "Two apartment blocks stand ten tiles apart in the camp quarter, each holding two of the people taken at First Light among its neighbours. Both doors and guards are placed, nothing inside, and a missile team on each roof watches the yards. Take out both guards and bring three of the four out to the extraction on the north edge. Go in at both blocks together, because a shot at one warns the other, and twenty seconds later its team is across the lane. Rifles and breachers do this work: a cannon round into a lived-in block costs fourteen Conduct, and a second one ends the mission.",

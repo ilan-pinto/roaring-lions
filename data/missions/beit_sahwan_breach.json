@@ -43,7 +43,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "civ.settlements_evacuated"
+      "civ.settlements_evacuated",
+      "prisoners.taken"
     ]
   },
   "starting_force": [

@@ -36,6 +36,8 @@ const SYNTHETIC = new Set([
   'packages/sim/src/runtime-versus-works-world.test-helper.ts',
   // The abduct world (GH-1438 E8 pacing): a synthetic strip with one escort and one captive, no map and no road.
   'packages/sim/src/runtime-abduct-world.test-helper.ts',
+  // The surrender world (GH-18 B2): a synthetic strip with a captor, a gunner and one enemy cell, no map and no road.
+  'packages/sim/src/runtime-surrender-world.test-helper.ts',
 ]);
 
 describe('the road mask reaches every mission runtime (C-R4)', () => {
@@ -44,7 +46,7 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
     .map((p) => relative(ROOT, p))
     .sort();
 
-  it('the eighteen sites are the ones on the tree', () => {
+  it('the nineteen sites are the ones on the tree', () => {
     expect(sites).toEqual([
       'packages/app/src/mission-start.ts',
       // N3 Task 3: a KDF-v-Sarim room's economy runtime.
@@ -57,6 +59,8 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
       'packages/sim/src/runtime-forward-world.test-helper.ts',
       // Net snapshot S2 Task 3: the sink world, a small synthetic mission with its own hand-laid road (no map).
       'packages/sim/src/runtime-sink-world.test-helper.ts',
+      // GH-18 B2: the surrender world, a real surrender on a synthetic strip (no map, no road).
+      'packages/sim/src/runtime-surrender-world.test-helper.ts',
       // Versus field works: the works-only world (synthetic, no map, no road).
       'packages/sim/src/runtime-versus-works-world.test-helper.ts',
       'tools/src/backtest/enemy-production-probe.ts',

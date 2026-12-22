@@ -488,7 +488,7 @@ describe('snapshot format pin', () => {
     // 558364715 is read off a fresh run. The golden hash did not move.
     // Was 558364715. GH-7 S3 (the defuse order) appended two `state` rows, defuseOrder and defuseTicks (capacity long each), encoded on
     // every world. With those two rows cut the same run reads 558364715 again (watched). 2064342710 is read off a fresh run.
-    expect(h >>> 0).toBe(337603977); // TRIAL: repair rows appended
+    expect(h >>> 0).toBe(1948438431); // TRIAL: surrender rows appended
   });
 });
 

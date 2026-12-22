@@ -437,6 +437,7 @@ export function run(
   const loaned = loanedPlacements(mission, ledger, unlockOf);
   const rt = new MissionRuntime(sim, resolvedMission, {
     startLayout: START_LAYOUT, // GH-1360 S3b: shipped missions start in the assembly layout
+    surrender: true, // GH-18 B2: as the campaign mission start sets it
     loaned,
     loanedReinforce: withReliefOnLoan(mission, loanedReinforcements(mission, ledger, unlockOf)),
     typeIdOf: (u) => typeOf.get(u) as number,

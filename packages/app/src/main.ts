@@ -2850,6 +2850,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       works: wantWorks,
       layout: startLayout,
     });
+    // GH-18 B2 (the lead, 20 Dec, Q2): free play fights the computer, so the rule plays as it does in the campaign. It has
+    // no Conduct, so nothing is credited. Not the Sarim branch above: there the KDF is side 1, and the KDF never gives up
+    // (Q1). Never in a room (Q6): a room's world comes from `buildMatchWorld`, which never sets it.
+    if (!inRoom) sim.enableSurrender();
   }
 
   // GH-1438 E2: `&gate`. After the force is placed (a gate never lands under a body) and before the first tick, through the sim's
@@ -3639,6 +3643,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       runtime = startMission(sim, resolvedMission, {
         // GH-1360 S3b: a shipped mission's starting force stands in the assembly layout (`start_layout`).
         startLayout: compileFormation(assemblyLayout as unknown as FormationJson),
+        // GH-18 B2 (the lead, 20 Dec, Q2): surrender is on in every campaign mission, the tutorial included.
+        surrender: true,
         typeIdOf: (id) => {
           const t = typeOf.get(id);
           if (t === undefined) throw new Error(`mission references unknown unit ${id}`);

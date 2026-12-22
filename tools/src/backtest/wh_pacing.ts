@@ -230,6 +230,7 @@ function run(id: string, plan: Plan, ledger: LedgerData, seed: number, probe: Pr
     roadMask: roadMaskOf(map),
     tunnels: tunnelRoutes,
     ledger,
+    surrender: true, // GH-18 B2: as the campaign mission start sets it
     unitInfo: (u) => {
       const d = unitData[u];
       if (!d || d.faction !== 'kdf') return null;
