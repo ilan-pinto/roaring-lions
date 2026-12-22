@@ -117,6 +117,7 @@ try {
 const { platform, arch } = target;
 const isMac = platform === 'darwin';
 const isWindows = platform === 'win32';
+if (isWindows && !args.has('--no-tar') && spawnSync('zip', ['-v'], { stdio: 'ignore' }).status !== 0) fail('the Windows package is archived with `zip`, which this host does not have: install it, or pass --no-tar');
 
 // 1. The content cut, checked against the missions this checkout ships (each file's own `id`).
 let demo;

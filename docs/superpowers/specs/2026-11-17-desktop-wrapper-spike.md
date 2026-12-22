@@ -297,7 +297,7 @@ What the script does, in order (`tools/desktop/build-local.mjs`):
 2. Reads the demo content cut (`tools/desktop/demo.json`, 9.4) and refuses a build whose `_headers` has no
    Content-Security-Policy for `/*`.
 3. Stages the code (`main.mjs`, `policy.mjs`, `resolve.mjs`, a `package.json`, and a `desktop-build.json` manifest with
-   the version, commit, Electron version and the `smoke` flag) and packages it with `@electron/packager` 20.3.0 into
+   the version, commit, Electron version and the `smoke` flag) and packages it with `@electron/packager` 20.3.1 into
    `resources/app.asar`; the web build goes beside it as loose files in `resources/web/` (`extraResource`), so a depot
    diff or a patch moves only the files that changed.
 4. Downloads Electron 45.2.1 through `@electron/get` against SHA-256 sums pinned in `policy.mjs` (`ELECTRON_SHA256`,
@@ -446,7 +446,7 @@ CI sees it twice, a retry belongs in the workflow, not in the check.
   Never sign, notarise, upload or publish from this script; a distributable macOS build still needs the Apple credentials above.
 - **Windows (GH-2953): an unsigned win32-x64 package is built, and has never been run on Windows.** `pnpm desktop:package
   --win32-x64` cross-builds it on any supported host (Linux x64 or arm64, Apple Silicon): the packager edits the `.exe`'s
-  resources in JavaScript, so it needs neither Windows nor Wine. Output: `dist-desktop/shipped/Roaring Lions-win32-x64/roaring-lions.exe`
+  resources in JavaScript, so it needs neither Windows nor Wine (only `zip`, unless `--no-tar`). Output: `dist-desktop/shipped/Roaring Lions-win32-x64/roaring-lions.exe`
   and `dist-desktop/roaring-lions-win32-x64.zip`, beside the host's own package. Electron's zip is pinned like the other
   three, the nine fuses are flipped and read back, and the content cut and the CSP refusal are the same code. The
   `EnableEmbeddedAsarIntegrityValidation` fuse makes Electron on Windows refuse to start when the `.exe` does not carry its

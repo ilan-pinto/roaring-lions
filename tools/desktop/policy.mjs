@@ -142,7 +142,7 @@ export const WINDOWS_FLAG = '--win32-x64';
 /**
  * What a run of `build-local.mjs` packages: the host's own platform and arch, or, with `--win32-x64`, an UNSIGNED Windows
  * x64 package cross-built from any supported host (the packager edits the .exe's resources in JavaScript, so no Windows
- * and no Wine is needed). `cross` says the host cannot launch what it built. Every other host and target is refused.
+ * and no Wine is needed). Every other host and target is refused.
  */
 export function packageTarget(platform, arch, flags) {
   if (!hostSupported(platform, arch)) {
@@ -150,11 +150,11 @@ export function packageTarget(platform, arch, flags) {
       `the desktop build runs on linux-x64, linux-arm64 and (local, unsigned) darwin-arm64 only (this is ${platform}-${arch}); the Windows package is cross-built there with ${WINDOWS_FLAG}. See the spec, sections 6 and 9`,
     );
   }
-  if (!flags.has(WINDOWS_FLAG)) return { platform, arch, cross: false };
+  if (!flags.has(WINDOWS_FLAG)) return { platform, arch };
   for (const f of ['--smoke', '--smoke-crash']) {
     if (flags.has(f)) throw new Error(`${f} launches the package, and ${platform}-${arch} cannot launch a Windows one: run ${WINDOWS_FLAG} without it`);
   }
-  return { platform: 'win32', arch: 'x64', cross: true };
+  return { platform: 'win32', arch: 'x64' };
 }
 
 /** Fail closed: the pinned SHA-256 of the Electron zip a target is made from. A target with no pin is never built. */

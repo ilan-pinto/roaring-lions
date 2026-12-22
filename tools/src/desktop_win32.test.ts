@@ -17,8 +17,8 @@ const HOSTS = [
 
 describe('what a run packages', () => {
   it.each(HOSTS)('%s-%s: itself by default, and win32-x64 when asked', (platform, arch) => {
-    expect(packageTarget(platform, arch, none)).toEqual({ platform, arch, cross: false });
-    expect(packageTarget(platform, arch, win)).toEqual({ platform: 'win32', arch: 'x64', cross: true });
+    expect(packageTarget(platform, arch, none)).toEqual({ platform, arch });
+    expect(packageTarget(platform, arch, win)).toEqual({ platform: 'win32', arch: 'x64' });
   });
   it.each([
     ['win32', 'arm64'],
@@ -31,7 +31,7 @@ describe('what a run packages', () => {
   });
   it.each(['--smoke', '--smoke-crash'])('refuses %s with it: the host cannot launch a Windows .exe', (flag) => {
     expect(() => packageTarget('linux', 'x64', new Set(['--win32-x64', flag]))).toThrow('cannot launch a Windows one');
-    expect(packageTarget('linux', 'x64', new Set([flag]))).toEqual({ platform: 'linux', arch: 'x64', cross: false });
+    expect(packageTarget('linux', 'x64', new Set([flag]))).toEqual({ platform: 'linux', arch: 'x64' });
   });
   it('every target a supported host can build has a pinned Electron zip', () => {
     const targets = HOSTS.flatMap(([p, a]) => [packageTarget(p, a, none), packageTarget(p, a, win)]);
@@ -52,7 +52,14 @@ describe('what a run packages', () => {
     const src = readFileSync(new URL('../desktop/build-local.mjs', import.meta.url), 'utf8');
     expect(src).toContain('  target = packageTarget(process.platform, process.arch, args);\n  pinnedElectron(target.platform, target.arch);\n');
     expect(src).toContain('const { platform, arch } = target;');
+    expect(src).toContain('      platform,\n      arch,\n      electronVersion: ELECTRON_VERSION,\n');
     expect(src.indexOf('pinnedElectron(target.platform')).toBeLessThan(src.indexOf("run('pnpm', ['build']"));
+  });
+  it('build-local.mjs looks for `zip` before it builds, and only when it will need it', () => {
+    const src = readFileSync(new URL('../desktop/build-local.mjs', import.meta.url), 'utf8');
+    const line = "if (isWindows && !args.has('--no-tar') && spawnSync('zip', ['-v'], { stdio: 'ignore' }).status !== 0) fail(";
+    expect(src).toContain(line);
+    expect(src.indexOf(line)).toBeLessThan(src.indexOf("run('pnpm', ['build']"));
   });
   it('build-local.mjs reads the integrity record back on every Windows package, and stops when it is missing', () => {
     const src = readFileSync(new URL('../desktop/build-local.mjs', import.meta.url), 'utf8');
