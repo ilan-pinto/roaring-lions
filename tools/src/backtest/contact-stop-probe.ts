@@ -178,6 +178,17 @@ interface Columns {
   brace: Uint8Array;
   fmGroup: Int16Array;
   fmLive: boolean;
+  /** GH-2990's pass-through rule; absent on a sim that does not have it. */
+  sepPass?: Uint8Array;
+}
+
+/** `sepPass` values under which a hull's stop has been refused and it drives on (1..248: tuning.ts' SEP_PASS_*). */
+export const PASS_HELD = 249;
+/** An attack-mover that holds a target and has halted on it: not one whose halt the pass-through rule refused. */
+export function haltedToFire(c: { attackMove: Uint8Array; engaging: Uint8Array; sepPass?: Uint8Array }, i: number): boolean {
+  if (c.attackMove[i] !== 1 || c.engaging[i] !== 1) return false;
+  const p = c.sepPass === undefined ? 0 : c.sepPass[i];
+  return p === 0 || p >= PASS_HELD;
 }
 
 /** What the pair tracker remembers of a vehicle from the tick before. */
@@ -377,7 +388,7 @@ export class ContactTracker {
       if (s.alive[i] !== 1 || s.carriedBy[i] >= 0 || !this.isHull(i)) continue;
       ground.push(i);
       // The sim's own list of who goes nowhere this tick (`sepMoves`), as far as it applies to a hull.
-      if (s.moving[i] === 0 || s.mobilityKilled[i] === 1 || (c.attackMove[i] === 1 && c.engaging[i] === 1) || c.fmDuty[i] === FM_DUTY_WAIT) {
+      if (s.moving[i] === 0 || s.mobilityKilled[i] === 1 || haltedToFire(c, i) || c.fmDuty[i] === FM_DUTY_WAIT) {
         ids.push(i);
         isStill[i] = 1;
       }
@@ -464,7 +475,7 @@ export class ContactTracker {
     for (const k of [j, i]) {
       if (this.restNow[k] !== 0) return REST_CAUSES[this.restNow[k] - 1];
       if ((this.seen[k] & SEEN_GROUND) === 0 || (this.seen[k] & SEEN_STILL) !== 0) continue;
-      return s.mobilityKilled[k] === 1 ? 'immobilised' : c.attackMove[k] === 1 && c.engaging[k] === 1 ? 'engaged' : 'other';
+      return s.mobilityKilled[k] === 1 ? 'immobilised' : haltedToFire(c, k) ? 'engaged' : 'other';
     }
     // One of them was not on the ground the tick before.
     for (const k of [j, i]) {
@@ -557,7 +568,7 @@ export class ContactTracker {
   private why(i: number, c: Columns): Stall['why'] {
     const s = this.sim.state;
     if (s.mobilityKilled[i] === 1) return 'disabled';
-    if (c.attackMove[i] === 1 && c.engaging[i] === 1) return 'fighting';
+    if (haltedToFire(c, i)) return 'fighting';
     if (c.fmDuty[i] === FM_DUTY_WAIT) return 'waiting-formation';
     if (s.demoTarget[i] >= 0) return 'at-work';
     if (s.pinned[i] === 1 || c.brace[i] !== 0) return 'pinned';

@@ -2,9 +2,9 @@
 // how often the fault happens in play; the probe prints that.
 import { describe, expect, it } from 'vitest';
 import { FM_DUTY_WAIT, ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
-import { SEP_VALVE_TICKS } from '../../../packages/sim/src/tuning';
+import { SEP_PASS_CLEAR, SEP_PASS_HELD, SEP_PASS_TICKS, SEP_VALVE_TICKS } from '../../../packages/sim/src/tuning';
 import { formations } from '@lions/data';
-import { ContactTracker, DEEP_TILES, VALVE_OPEN, causeReport, isolatedCase, report, type GameRecord, type Onset, type Stop, isolatedLine } from './contact-stop-probe';
+import { ContactTracker, DEEP_TILES, PASS_HELD, VALVE_OPEN, causeReport, haltedToFire, isolatedCase, report, type GameRecord, type Onset, type Stop, isolatedLine } from './contact-stop-probe';
 
 const hull = (id: string, speed: number): UnitTypeJson => ({
   id,
@@ -15,7 +15,14 @@ const hull = (id: string, speed: number): UnitTypeJson => ({
 });
 
 /** A mover at x 6 ordered to `goalX` past (or short of) a parked friendly at x 14, watched for `ticks`. */
-function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number } = {}) {
+/** The pass-through rule (GH-2990) refuses the very rests these fixtures stage: a leg that ends inside a parked hull.
+ *  A stop the rule has accepted (255) is never refused, so writing that before a tick switches the rule off for one
+ *  hull and the probe is read on the overlap it exists to measure. */
+const acceptStop = (sim: Sim, id: number): void => {
+  sim.state.sepPass[id] = 255;
+};
+
+function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number; staged?: boolean } = {}) {
   const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
   const mover = sim.addUnitType(hull('probe_mover', opts.speed ?? 3));
   const parked = sim.addUnitType(hull('probe_parked', 3));
@@ -24,6 +31,7 @@ function watched(goalX: number, opts: { speed?: number; moverX?: number; disable
   const tracker = new ContactTracker(sim);
   sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(goalX), y: fx.from(16) });
   for (let t = 0; t < (opts.ticks ?? 400); t++) {
+    if (opts.staged === true) acceptStop(sim, a);
     sim.tick();
     if (opts.disable === true && t === 0) sim.state.mobilityKilled[a] = 1;
     tracker.sample();
@@ -105,7 +113,7 @@ describe('coming to rest overlapping another hull (GH-2962)', () => {
   it('a hull that stops inside a parked one is recorded with how deep, and the pair is still overlapping at the end', () => {
     // Spawned half a tile apart (nose to tail would be 2 tiles), it drives 0.7 further out and stops still inside.
     // (A goal on the parked hull's own tile would be moved to a free one.)
-    const t = watched(15.2, { moverX: 14.5, ticks: 60 });
+    const t = watched(15.2, { moverX: 14.5, ticks: 60, staged: true });
     expect(t.rests).toBe(1);
     expect(t.overlaps.map((o) => [o.unit, o.with])).toEqual([['probe_mover', 'probe_parked']]);
     expect(t.overlaps[0].depth).toBeGreaterThan(0.1);
@@ -129,6 +137,7 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
     if (opts.goalX !== undefined) sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(opts.goalX), y: fx.from(16) });
     for (let t = 0; t < opts.ticks; t++) {
       opts.each?.(sim, a, t);
+      acceptStop(sim, a);
       sim.tick();
       if (opts.wait !== undefined) sim.state.sepWait[a] = opts.wait(t);
       tracker.sample();
@@ -441,6 +450,24 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
   it('a command that leaves the leg as it is, queued as the hull arrives, does not make the rest an order', () => {
     const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60, each: (sim, a, k) => void (k === 3 && sim.queueCommand({ kind: 'setStance', ids: [a], stance: 'hold' } as Parameters<Sim['queueCommand']>[0])) });
     expect(t.restsBy).toEqual({ arrived: 1 });
+  });
+});
+
+describe('a hull whose halt the pass-through rule refused is under way (GH-2990)', () => {
+  it("pins the probe's accepted-stop floor to the sim's, and the sim's ranges to the literals the probe assumes", () => {
+    expect(PASS_HELD).toBe(SEP_PASS_HELD);
+    expect([SEP_PASS_TICKS, SEP_PASS_CLEAR, SEP_PASS_HELD]).toEqual([120, 128, 249]);
+  });
+
+  it('reads halted to fire only with nothing owed or an accepted stop, and never without a held target', () => {
+    // Units 0..5 hold a target under an attack-move; 6 holds none; 7 is not attack-moving.
+    const attackMove = Uint8Array.from([1, 1, 1, 1, 1, 1, 1, 0]);
+    const engaging = Uint8Array.from([1, 1, 1, 1, 1, 1, 0, 1]);
+    const sepPass = Uint8Array.from([0, 1, 120, 129, 248, 249, 0, 0]);
+    const read = (c: Parameters<typeof haltedToFire>[0]): boolean[] => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => haltedToFire(c, i));
+    expect(read({ attackMove, engaging, sepPass })).toEqual([true, false, false, false, false, true, false, false]);
+    // A sim without the rule has no column: every held target is a halt, as before.
+    expect(read({ attackMove, engaging })).toEqual([true, true, true, true, true, true, false, false]);
   });
 });
 
