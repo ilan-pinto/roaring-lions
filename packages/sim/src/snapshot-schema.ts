@@ -345,6 +345,7 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'sepCols', cls: 'config', kind: SCALAR },
   // Capsule scratch and the overlap out-buffer, written before every read.
   { name: 'sepCap', cls: 'scratch', kind: typed('Int32Array', { fixed: 15 }) },
+  { name: 'sepGoalCap', cls: 'scratch', kind: typed('Int32Array', { fixed: 10 }) },
   { name: 'sepOut', cls: 'scratch', kind: typed('Int32Array', { fixed: 4 }) },
   // True once a registered type declares a footprint. addUnitType sets it, which a match boot
   // repeats, but the rule for a doubtful property is state, and a scalar costs nothing.
