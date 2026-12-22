@@ -1,5 +1,5 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["Online matches now reject a few more malformed messages from a modified game client."]
+  "fixes": ["Online matches now reject more false data from modified copies of the game."]
 }
