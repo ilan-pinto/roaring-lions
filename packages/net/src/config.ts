@@ -1,3 +1,5 @@
+import { DOCTRINES_OPEN, isDoctrineId } from './doctrines';
+
 /** The whole input to both simulations (spec §2.1). `mode: 'sandbox'` is
  *  N0's two-humans-on-side-0 room; `'versus'` arrives with N1. */
 export type Seat = 0 | 1;
@@ -25,6 +27,11 @@ export interface SeatConfig {
    *  against the computer seat sets it (`offlineConfig`); the room never mints it. Absent is the whole force, as every
    *  room before it. It names units to leave out and nothing else: no purse, income or vision field exists here. */
   withhold?: Record<string, number>;
+  /** GH-3050 (GH-1383 slice 3): the doctrine this seat picked, a `data/doctrines/picks/<id>.json` id of its own faction. Absent
+   *  is the faction's base doctrine, unpicked: every room before this, every replay file already written. Only in an
+   *  `economyRoom` (a KDF-v-Sarim room with a camp), and only while `DOCTRINES_OPEN`; `validateConfig` refuses it anywhere else
+   *  and refuses, never cleans, an id that is not the seat's faction's. Config, never a `Command`. */
+  doctrine?: string;
   /** GH-2202 (Multiplayer B2b): the computer level the offline skirmish was started at (`easy`, `medium` or `hard`), so a stored
    *  config or a replay says which computer it played. Only on a `bot` seat in a versus config, and only an OFFLINE match against the
    *  computer seat sets it (`offlineConfig`); the room never mints it. Absent is the commander with no level, as every match before
@@ -575,7 +582,14 @@ function isPace(v: unknown): v is Pace {
   return p.kind === 'paced' && isInt(p.roundTicks) && p.roundTicks > 0 && isInt(p.roundWallMs) && p.roundWallMs > 0;
 }
 
-export function validateConfig(v: unknown): MatchConfig | null {
+/** Whether a room of these factions may carry a doctrine at all (GH-3050, the lead's rule 1): a versus room of two different
+ *  factions with no win mode, which is exactly the room that plays on the skirmish economy and has a camp (`economyRoom`).
+ *  The Worker asks it before a config exists; `validateConfig` asks `economyRoom` of the config; a test holds the two equal. */
+export function doctrineAllowed(r: { mode: 'sandbox' | 'versus'; winMode?: WinMode; factions: readonly [Faction, Faction] }): boolean {
+  return r.mode === 'versus' && r.factions[0] !== r.factions[1] && r.winMode === undefined;
+}
+
+export function validateConfig(v: unknown, doctrinesOpen: boolean = DOCTRINES_OPEN): MatchConfig | null {
   if (typeof v !== 'object' || v === null) return null;
   const c = v as Record<string, unknown>;
   if (!isStr(c.matchId) || !isStr(c.code) || !isInt(c.seed) || !isStr(c.map)) return null;
@@ -584,6 +598,9 @@ export function validateConfig(v: unknown): MatchConfig | null {
   // GH-2362: the room guard. Store specials ride only on the human seat of an offline match against the computer.
   const seated = c.seats as [SeatConfig, SeatConfig];
   if (seated.some((s) => s.unlocks.length > 0 && !offlineSpecialsAllowed(c as unknown as MatchConfig, s))) return null;
+  // GH-3050: a doctrine pick. Refused (never cleaned) while the gate is shut, outside a KDF-v-Sarim economy room, and when it is
+  // not an id of the seat's own faction.
+  if (seated.some((s) => s.doctrine !== undefined && (!doctrinesOpen || !economyRoom(c as unknown as MatchConfig) || !isDoctrineId(s.faction, s.doctrine)))) return null;
   // GH-1389: a placed force is a versus room's, so a sandbox config carries no handicap on one.
   if (c.mode !== 'versus' && (c.seats as Record<string, unknown>[]).some((s) => s.withhold !== undefined || s.level !== undefined)) return null;
   if (!isPace(c.pace) || !isInt(c.hashEveryTicks) || c.hashEveryTicks < 1 || !isInt(c.bufferTicks) || c.bufferTicks < 0) return null;

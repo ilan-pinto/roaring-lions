@@ -6,6 +6,7 @@
 import { AMBUSH_RADIUS_MAX, FIRE_SUPPORT, MAX_PATROL_WAYPOINTS, FIRE_SUPPORT_KINDS, MAX_LINE_QUEUE, MAX_PRODUCTION_LINES, type Command } from '@lions/sim';
 import { isFactionPair, validateConfig, winModeField, type Faction, type MatchConfig, type Seat, type WinMode } from './config';
 import type { Frame, Stamped } from './frames';
+import { DOCTRINE_ID_MAX_CHARS } from './doctrines';
 import { botModelField, type BotModel } from './bot-model';
 import { ADVISOR_SCOPES, cleanAdvisorMsg, type AdvisorMsg, type AdvisorScope } from './advisor';
 
@@ -67,13 +68,15 @@ void COMMAND_KINDS_COMPLETE;
  *  that member shows it. */
 export interface SeatMember { name: string; publicId: string; record?: { won: number; lost: number; drawn: number } }
 /** `member`, `kind` and `botModel` are lobby-only labels (A3); `kind` absent reads human. */
-export interface SeatState { seat: Seat; callsign: string; connected: boolean; ready: boolean; member?: SeatMember; kind?: 'human' | 'bot'; botModel?: BotModel }
+export interface SeatState { seat: Seat; callsign: string; connected: boolean; ready: boolean; member?: SeatMember; kind?: 'human' | 'bot'; botModel?: BotModel; doctrine?: string }
 
 export type ClientMsg =
   /** `from` (snapshot S3, D6): the first frame tick this client lacks; the
    *  room answers the log from it. Absent is the whole log, as before. */
   | { t: 'hello'; ticket: string; build: string; from?: number }
   | { t: 'ready' }
+  /** GH-3050: a seat's doctrine pick, changeable until that seat is Ready. A string only; whether it is an id of the seat's faction is the room's to judge. */
+  | { t: 'doctrine'; id: string }
   | { t: 'cmd'; seq: number; cmd: Command }
   | { t: 'ack'; tick: number }
   | { t: 'hash'; tick: number; h: number }
@@ -92,7 +95,7 @@ export type ClientMsg =
   /** This seat has finished `round` of a paced room (N4a): a bot seat's turn is over. */
   | { t: 'done'; round: number };
 
-export const ERROR_CODES = ['bad_message', 'bad_ticket', 'build_mismatch', 'full', 'not_running', 'origin'] as const;
+export const ERROR_CODES = ['bad_message', 'bad_ticket', 'bad_doctrine', 'build_mismatch', 'full', 'not_running', 'origin'] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** A room's kit rule, as the lobby names it (`SeatConfig['kit']`). */
@@ -396,6 +399,8 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       return isFromTick(m.from) ? { t: 'hello', ticket: m.ticket, build: m.build, from: m.from } : null;
     }
     case 'ready': return { t: 'ready' };
+    // GH-3050: a string, not empty, not a reserved key and short; the ROOM checks it against the seat's faction (`isDoctrineId`) and answers an error.
+    case 'doctrine': return isStr(m.id) && m.id !== '' && m.id.length <= DOCTRINE_ID_MAX_CHARS && m.id !== '__proto__' ? { t: 'doctrine', id: m.id } : null;
     case 'cmd': {
       const cmd = isInt(m.seq) ? cleanCommand(m.cmd) : null;
       return cmd !== null && isInt(m.seq) ? { t: 'cmd', seq: m.seq, cmd } : null;
@@ -460,11 +465,11 @@ function cleanSeatMember(v: unknown): SeatMember | null {
 /** A lobby seat as the client keeps it: the A3 labels are each dropped when malformed, so a bad label never loses the lobby. */
 function cleanLobbySeat(s: SeatState): SeatState {
   // GH-2045: a `specials` list (the retired brigade lobby line) is dropped, whatever a room sends.
-  const { member, kind, botModel, ...rest } = s as SeatState & Record<string, unknown>;
+  const { member, kind, botModel, doctrine, ...rest } = s as SeatState & Record<string, unknown>;
   delete rest.specials;
   const m = cleanSeatMember(member);
   const b = botModel === undefined ? null : botModelField(botModel);
-  return { ...rest, ...(m !== null ? { member: m } : {}), ...(kind === 'human' || kind === 'bot' ? { kind } : {}), ...(b !== null && b.ok && b.model !== null ? { botModel: b.model } : {}) } as SeatState;
+  return { ...rest, ...(m !== null ? { member: m } : {}), ...(kind === 'human' || kind === 'bot' ? { kind } : {}), ...(b !== null && b.ok && b.model !== null ? { botModel: b.model } : {}), ...(isStr(doctrine) && doctrine !== '' && doctrine.length <= DOCTRINE_ID_MAX_CHARS ? { doctrine } : {}) } as SeatState;
 }
 
 /** `log` and `lobby` are the two messages that can exceed the client cap (a

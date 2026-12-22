@@ -21,7 +21,7 @@ export { buildMatchWorld, matchTick } from './net/match-world';
 // GH-2062: the match's own command log, for the replay viewer.
 export { LiveRecording } from './net/live-recording';
 // B6-6: the room's own content digest (it hashes every map, so it loads with the kit, never on the entry chunk).
-export { shippedContentDigest } from './net/content-digest';
+export { roomDataDigest, shippedContentDigest } from './net/content-digest';
 export { SPECTATOR_SHOWN, spectatorSink } from './net/spectator';
 export { roomDockMenu, roomDockRuntime, roomEconomyView } from './net/room-economy';
 export { roomWorksDockRuntime, roomWorksPurse, roomWorksSeat } from './net/room-works';

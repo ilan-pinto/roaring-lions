@@ -1,5 +1,6 @@
 export * from './protocol';
 export * from './config';
+export * from './doctrines';
 export * from './frames';
 export * from './digest';
 export * from './lockstep';

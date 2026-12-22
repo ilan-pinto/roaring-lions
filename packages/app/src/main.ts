@@ -7719,7 +7719,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // reports. Taken here at boot in a room, so its ~50 ms cold computation
     // is not a hitch on tick 19; single-player hashes nothing and never pays it.
     // B6-6: from the room kit, which holds the digest and the eager maps it hashes (a room has the kit: `inRoom`).
-    ...(netConfig !== null ? { dataDigest: rk().shippedContentDigest() } : {}),
+    ...(netConfig !== null ? { dataDigest: rk().roomDataDigest(netConfig) } : {}),
     // A versus match is decided on a hash tick, from sim state alone (N1b
     // task 10), and no frame runs after the tick that decided it: both seats
     // stop on the same tick with the same result.

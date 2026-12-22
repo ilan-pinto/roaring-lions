@@ -19,8 +19,10 @@
 // until a unit is bought. A unit no op names is returned by REFERENCE, and `pick === null` hands back the base's own
 // arrays, so a room with no pick is byte-identical to a room built before this file existed (T2).
 //
-// UNREACHABLE for now: no config carries a pick (`SeatConfig.doctrine` is slice 3's), so `buildMatchWorld` passes
-// `NO_PICKS`. The `picks` argument is the seam the tests (and slice 3) use.
+// Reachable only through a config that carries `SeatConfig.doctrine` (GH-3050, slice 3), which `validateConfig` refuses while
+// `DOCTRINES_OPEN` is false: `picksOfConfig` is the one reader, and no config today gives it a pick, so `buildMatchWorld` passes
+// `NO_PICKS`. The `picks` argument is still the seam the tests use.
+import type { MatchConfig } from '@lions/net';
 import { applyDoctrine, doctrinePicks, doctrines, resolveDoctrine, type DoctrinableUnit, type DoctrineFaction, type ResolvedDoctrine } from '@lions/data';
 
 /** The two seats' picks, by SIDE (never by seat index): a pick id, or null for the base, unpicked. */
@@ -39,6 +41,20 @@ export interface DoctrinePrepass<T> {
   /** The roster the sim registers (before the kit): every unit through the doctrine of the side that fields it. A
    *  unit is on at most one side's menu, so the two passes never meet on a unit. The roster ITSELF when there is no pick. */
   readonly registered: readonly T[];
+}
+
+/** The two seats' picks of a match config, by SIDE (a seat's `side`, never its index): no seat with a pick is `NO_PICKS` itself, by
+ *  reference. GH-3050: the config's `doctrine` is the only place a pick reaches a world from; `validateConfig` has already judged
+ *  it (an economy room, the seat's own faction, the gate open), and `resolvedDoctrineOf` throws on one it did not. */
+export function picksOfConfig(config: Pick<MatchConfig, 'seats'>): DoctrinePicks {
+  const picks: [string | null, string | null] = [null, null];
+  let any = false;
+  for (const seat of config.seats) {
+    if (seat.doctrine === undefined) continue;
+    picks[seat.side] = seat.doctrine;
+    any = true;
+  }
+  return any ? picks : NO_PICKS;
 }
 
 /** One side's doctrine: the faction's base, with `pick` applied. Throws on an id this build does not ship, and on a

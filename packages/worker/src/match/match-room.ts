@@ -73,7 +73,7 @@
  * waiting for a reconnect re-sends nothing.
  */
 import { advisorMayRelay, factionsOfMatchup, fieldWorksAllowed, fieldWorksRequest, flagSetupFor, matchupAllowed, sidesOfFactions, matchupField, parseClientMsg, versusMapAllowed, validateConfig, winModeField, winModeRequest, REPLACED_CLOSE_CODE, LOG_PART_CHARS, SNAPSHOT_EVERY_TICKS, SNAPSHOT_EVERY_TICKS_MAX, SNAPSHOT_FORMAT, SNAPSHOT_MAX_COMPRESSED_BYTES, SNAPSHOT_MAX_RAW_BYTES, gunzipCapped, readSnapshotHeader, sha256Hex, snapshotEvery, type AdvisorScope, type ClientMsg, type Frame, type MatchConfig, type Pace, type Seat, type SeatConfig, type ServerMsg, type WinMode, type BotModel } from '@lions/net';
-import { botModelField } from '@lions/net';
+import { botDoctrine, botModelField, DOCTRINES_OPEN, doctrineAllowed } from '@lions/net';
 import { seatMemberShape, type SeatMemberInfo } from '../account/seat-member';
 import type { Env } from '../d1';
 import type { DurableStateLike, HibernatingSocket, UpgradeInit } from '../do-types';
@@ -81,11 +81,11 @@ import { readCapped } from '../read-capped';
 import { LOG_FROM_SQL, SNAP_CREATE_SQL, SNAP_GET_SQL, SNAP_PUT_SQL, SNAP_TICK_SQL } from './snapshot-sql';
 import { PendingBook, ReservationBook, admitTick, decide } from './snapshot-intake';
 import { SNAP_MISMATCH_PER_ROOM, writeSnapMismatch } from './snap-mismatch-log';
-import { createRoom, endedMsg, missingSeats, publicDueAt, publicNoShow, publicStart, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
+import { createRoom, endedMsg, type DoctrineGate, missingSeats, publicDueAt, publicNoShow, publicStart, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
 import { writeMatchRecord, type RecordSeat } from './record';
 import { isInst, ticketNamesRoom, verifyTicket } from './ticket';
 import { isCode } from './code';
-import { DEFAULT_MAP, MAX_FIELD_CHARS, callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField, type Kit, type SeatKind } from './room-fields';
+import { DEFAULT_MAP, MAX_FIELD_CHARS, callsignField, doctrineClaim, kitClaimRefusal, mapField, paceField, seatKindField, textField, type Kit, type SeatKind } from './room-fields';
 import { compactLog, writeDesync } from './desync-log';
 import { errorSummary } from './error-summary';
 import { CASUAL_MAPS, CREATE_PUBLIC_PATH, type PublicRoomState } from './public-room';
@@ -116,6 +116,9 @@ export interface MatchRoomOptions {
   /** The wait between the 4 KiB slices of an upload's inflate; default one event-loop turn (a zero-delay timer).
    *  For tests that run on fake timers, which never fire it. */
   inflateYield?: () => Promise<void>;
+  /** GH-3050: whether this room offers doctrine picks; default `DOCTRINES_OPEN` (false). A deployed room never passes options, so only
+   *  the constant switches it; the option is how a test, or the local relay, runs the open path without editing the constant. */
+  doctrinesOpen?: boolean;
 }
 /** A sandbox room's seed: the app's SIM_SEED, so the two-machine protocol stays N0's. A versus room mints its own. */
 const SIM_SEED_N0 = 20260727;
@@ -393,6 +396,8 @@ export class MatchRoom {
   private readonly seedFor: ((code: string) => number) | null;
   /** The cadence minted into every room's config (`MatchRoomOptions.snapshotEveryTicks`). */
   private readonly snapshotEveryTicks: number;
+  /** GH-3050: whether doctrine picks are offered (`MatchRoomOptions.doctrinesOpen`, else `DOCTRINES_OPEN`). */
+  private readonly doctrinesOpen: boolean;
   /** The match digest both seats agreed on at a snapshot tick, signed int32 as
    *  the hash messages carry it. MEMORY ONLY (no row): the two newest ticks. An
    *  eviction forgets them, and that tick can then never be accepted. */
@@ -420,6 +425,7 @@ export class MatchRoom {
     this.tickMs = typeof opts.tickMs === 'number' && Number.isFinite(opts.tickMs) && opts.tickMs > 0 ? opts.tickMs : TICK_MS;
     this.seedFor = opts.seed ?? null;
     this.inflateYield = opts.inflateYield;
+    this.doctrinesOpen = opts.doctrinesOpen ?? DOCTRINES_OPEN;
     const every = opts.snapshotEveryTicks;
     this.snapshotEveryTicks = typeof every === 'number' && Number.isInteger(every) && every >= 0 && every <= SNAPSHOT_EVERY_TICKS_MAX && every % 20 === 0 ? every : SNAPSHOT_EVERY_TICKS;
   }
@@ -576,6 +582,22 @@ export class MatchRoom {
 
   // --- effects --------------------------------------------------------------
 
+  /** GH-3050: the doctrine rule of THIS room, asked by the lobby, the Ready gate, the mint and the claim routes alike. Open only
+   *  while the gate is, in a KDF-v-Sarim room with a camp, and never in a public room (it has no Ready step and no lobby to pick in). */
+  private doctrineGate(st: RoomState): DoctrineGate {
+    const meta = this.meta;
+    const open = this.doctrinesOpen && meta?.public !== true &&
+      doctrineAllowed({ mode: meta?.mode ?? 'sandbox', ...(meta?.winMode === undefined ? {} : { winMode: meta.winMode }), factions: st.factions });
+    return { open, human: [(meta?.kinds[0] ?? 'human') === 'human', (meta?.kinds[1] ?? 'human') === 'human'] };
+  }
+  /** GH-3050: the pick `seat` holds, or null: a human's is what the room stored from its claim or its lobby message, a computer's is
+   *  minted here from the room seed. The lobby and `mintConfig` both read it here, so what the lobby showed is what the match is. */
+  private seatDoctrine(st: RoomState, seat: Seat): string | null {
+    const gate = this.doctrineGate(st);
+    if (!gate.open) return null;
+    return gate.human[seat] ? st.doctrines[seat] : botDoctrine(st.factions[seat], this.meta?.seed ?? SIM_SEED_N0, seat);
+  }
+
   private mintConfig(st: RoomState): MatchConfig {
     // The seat's real id (`RoomSeat.player`) stays in the room; the config carries a per-match token.
     const tokens = this.meta?.tokens ?? mintTokens();
@@ -592,7 +614,8 @@ export class MatchRoom {
     const seatConfig = (seat: Seat): SeatConfig => {
       const s = st.seats[seat];
       const faction = mode === 'versus' ? st.factions[seat] : 'kdf';
-      return { seat, side: mode === 'versus' ? sides[seat] : 0, faction, kit, tiers: {}, unlocks: [], player: tokens[seat], callsign: this.meta?.callsigns[seat] ?? s?.callsign ?? '', kind: kinds[seat] };
+      const doctrine = this.seatDoctrine(st, seat);
+      return { seat, side: mode === 'versus' ? sides[seat] : 0, faction, kit, tiers: {}, unlocks: [], player: tokens[seat], callsign: this.meta?.callsigns[seat] ?? s?.callsign ?? '', kind: kinds[seat], ...(doctrine !== null ? { doctrine } : {}) };
     };
     // `dataDigest: 0` stays in the wire format, but no client folds it (L4):
     // each folds the digest of its own content.
@@ -607,7 +630,7 @@ export class MatchRoom {
       ...(mode === 'versus' && flagSetupFor(this.meta?.map ?? DEFAULT_MAP, this.meta?.winMode) !== undefined ? { flagSetup: true } : {}),
       // Versus field works: what `/create` asked for, minted only where the room allows it (`validateConfig` refuses it elsewhere).
       ...(this.meta?.fieldWorks === true && fieldWorksAllowed({ mode, winMode: this.meta.winMode, factions: st.factions }) ? { fieldWorks: true } : {}),
-    });
+    }, this.doctrinesOpen);
     if (config === null) throw new Error('MatchRoom minted a config its own validator refuses');
     return config;
   }
@@ -631,8 +654,12 @@ export class MatchRoom {
     const seats = meta === null ? msg.seats : msg.seats.map((s) => {
       const m = meta.members[s.seat];
       const model = meta.kinds[s.seat] === 'bot' ? meta.botModels[s.seat] : null;
+      // GH-3050: a seat's pick as the room will mint it (a computer's included), or none; `...s` carried the stored one already.
+      const pick = this.st === null ? null : this.seatDoctrine(this.st, s.seat);
+      const seatNoPick: Omit<typeof s, 'doctrine'> & { doctrine?: string } = { ...s };
+      delete seatNoPick.doctrine;
       return {
-        ...s, kind: meta.kinds[s.seat],
+        ...seatNoPick, ...(pick !== null ? { doctrine: pick } : {}), kind: meta.kinds[s.seat],
         ...(m !== null ? { member: { name: m.name, publicId: m.publicId, ...(m.showRecord ? { record: { won: m.record.won, lost: m.record.lost, drawn: m.record.drawn } } : {}) } } : {}),
         ...(model !== null ? { botModel: model } : {}),
       };
@@ -1008,7 +1035,12 @@ export class MatchRoom {
       const fieldWorks = fieldWorksRequest(body.fieldWorks, { mode, matchup, ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }) });
       if (fieldWorks.refused !== undefined) return new Response(fieldWorks.refused, { status: 400 });
       const factions = factionsOfMatchup(matchup);
+      // GH-3050: the host's pick, if it named one, is judged before any room state exists (refused, never cleaned).
+      const hostKind = seatKindField(body.kind);
+      const hostPick = doctrineClaim(body, { open: this.doctrinesOpen && doctrineAllowed({ mode, ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }), factions }), faction: factions[0], kind: hostKind });
+      if (hostPick.refused !== undefined) return new Response(hostPick.refused, { status: 400 });
       this.st = createRoom(body.code, body.matchId, Date.now(), map, factions);
+      this.st.doctrines[0] = hostPick.pick;
       this.meta = { map, build, mode, seed, callsigns: [callsignField(body.callsign), ''], seat1Reserved: false, tokens: mintTokens(), kinds: [seatKindField(body.kind), 'human'], pace: paceField(body.pace),
         kit: 'matched',
         ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }),
@@ -1074,9 +1106,15 @@ export class MatchRoom {
       if (typeof body.build === 'string' && body.build !== '' && meta.build !== '' && body.build !== meta.build) {
         return Response.json({ error: 'build_mismatch', build: meta.build }, { status: 412 });
       }
+      // GH-3050: the guest's pick, judged before the seat is taken (a refused one never reserves it).
+      const guestGate = this.doctrineGate(st);
+      const guestPick = doctrineClaim(body, { open: guestGate.open, faction: st.factions[1], kind: seatKindField(body.kind) });
+      if (guestPick.refused !== undefined) return new Response(guestPick.refused, { status: 400 });
+      st.doctrines[1] = guestPick.pick;
       this.meta = { ...meta, callsigns: [meta.callsigns[0], callsignField(body.callsign)], seat1Reserved: true, kinds: [meta.kinds[0], seatKindField(body.kind)],
         members: [meta.members[0], seatMemberShape(body.member)], botModels: [meta.botModels[0], seatBotModel(seatKindField(body.kind), seatMemberShape(body.member), body.botModel)] };
       await this.ctx.storage.put('meta', this.meta);
+      if (guestPick.pick !== null) await this.save();
       return Response.json({ seat: 1, ...(this.meta.inst === undefined ? {} : { inst: this.meta.inst }) });
     }
     if (pathname === '/ws') {
@@ -1287,7 +1325,10 @@ export class MatchRoom {
     try {
       const st = await this.begin();
       if (!st) { reply(ws, { t: 'ended', reason: 'expired' }); shut(ws, 4004, 'no room'); return; }
-      const msg = parseClientMsg(typeof message === 'string' ? message : new TextDecoder().decode(message));
+      let msg = parseClientMsg(typeof message === 'string' ? message : new TextDecoder().decode(message));
+      // GH-3050: with the gate shut the message does not exist: it is the same `bad_message` (and, from an unseated socket, the same policy
+      // close) it was before this build, not a new error code a client could tell the build by.
+      if (!this.doctrinesOpen && msg !== null && msg.t === 'doctrine') msg = null;
       const now = Date.now();
       this.closeStaleSockets(now);
       if (!this.spend(ws, msg, st, now)) {
@@ -1331,7 +1372,7 @@ export class MatchRoom {
         this.meta.left = [...(this.meta.left ?? []), seat].sort();
         await this.ctx.storage.put('meta', this.meta);
       }
-      const effects = seatMessage(st, seat, msg, Date.now(), () => this.mintConfig(st));
+      const effects = seatMessage(st, seat, msg, Date.now(), () => this.mintConfig(st), this.doctrineGate(st));
       // The human's half of its pair: to its own advisor, never the other seat; nothing stored.
       if (msg.t === 'advisor') {
         for (const ws2 of this.advisorsFor(seat)) {

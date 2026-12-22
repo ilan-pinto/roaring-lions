@@ -4,12 +4,12 @@
  * The body itself is `frame-run.ts` (B6-6), which the entry chunk takes instead: it imports no content, and `main.ts`
  * passes a room's digest at boot.
  */
-import { shippedContentDigest } from './content-digest';
+import { roomDataDigest } from './content-digest';
 import { runFramesWith, type FrameStep } from './frame-run';
 
 export { formationFielded, isHashTick, runFramesWith, seatWorldFor, type FrameSim, type FrameStep } from './frame-run';
 
-/** `runFramesWith` with `shippedContentDigest()` as the own digest. */
+/** `runFramesWith` with the room's own digest (`roomDataDigest`: `shippedContentDigest()` unless a seat holds a doctrine). */
 export function runFrames(step: FrameStep, maxTicks: number): { ran: number; dropped: number } {
-  return runFramesWith(step, maxTicks, shippedContentDigest);
+  return runFramesWith(step, maxTicks, () => roomDataDigest(step.config ?? null));
 }

@@ -137,7 +137,7 @@ function parseLine(line: string, at: number): unknown {
 }
 
 /** The header alone: enough to refuse a file for its build without reading the rest. */
-function headerOf(v: unknown, build: string): ReplayHeader {
+function headerOf(v: unknown, build: string, doctrinesOpen?: boolean): ReplayHeader {
   if (!isRec(v) || v.kind !== 'header' || !isInt(v.v) || !isStr(v.build)) throw bad('the first line is not a frames header');
   const version = v.v;
   // Another format is refused BEFORE the build is compared: a v3 file is not read as if it were v2 even when the build matches.
@@ -148,7 +148,9 @@ function headerOf(v: unknown, build: string): ReplayHeader {
   if (!isRec(g) || !isInt(g.n) || !isInt(g.of) || !isInt(g.seed) || !isStr(g.map) || !isStr(g.matchup) || !isTick(g.capTicks) || !isInt(g.pace) || !isInt(g.roundWallMs)) throw bad('the header names no game');
   const labels = v.labels;
   if (!Array.isArray(labels) || labels.length !== 2 || !isStr(labels[0]) || !isStr(labels[1])) throw bad('the header names no players');
-  const config = validateConfig(v.config);
+  // GH-3050: a header's doctrine pick is re-validated here like the rest of its config: an id this build does not ship, another
+  // faction's, one in a room that has no camp, and any pick at all while the gate is shut, are a malformed file.
+  const config = validateConfig(v.config, doctrinesOpen);
   if (config === null) throw bad('the header holds no match config');
   return { kind: 'header', v: version === 1 ? 1 : 2, build: v.build, game: { n: g.n, of: g.of, seed: g.seed, map: g.map, matchup: g.matchup, capTicks: g.capTicks, pace: g.pace, roundWallMs: g.roundWallMs }, labels: [labels[0], labels[1]], config };
 }
@@ -198,9 +200,9 @@ function bodyOf(text: string, version: number): { frames: SparseFrame[]; end: Re
 /** A frames file's text as a value. Throws `ReplayRefused`: `build_mismatch` when its build is not `build`,
  *  `incomplete` when it has no `end` line (a game still being written, or one that was cut off), else `bad_file`.
  *  A match file only: a mission file (v3) is another format to this reader, and `parseAnyReplay` is the one that reads it. */
-export function parseReplay(text: string, o: { build: string }): ReplayFile {
+export function parseReplay(text: string, o: { build: string; doctrinesOpen?: boolean }): ReplayFile {
   const firstLine = firstLineOf(text);
-  const header = headerOf(parseLine(firstLine, 1), o.build);
+  const header = headerOf(parseLine(firstLine, 1), o.build, o.doctrinesOpen);
   return { header, ...bodyOf(text, header.v) };
 }
 
@@ -216,7 +218,7 @@ function missionHeaderOf(v: Record<string, unknown>, build: string): MissionRepl
 
 /** `parseReplay`, and the mission file besides: a v3 header reads as a `MissionReplayFile`, every other as `parseReplay` reads it. Same refusals,
  *  in the same order: size, then the header and its build, then the end line, then the frames. */
-export function parseAnyReplay(text: string, o: { build: string }): ReplayDoc {
+export function parseAnyReplay(text: string, o: { build: string; doctrinesOpen?: boolean }): ReplayDoc {
   const firstLine = firstLineOf(text);
   const first = parseLine(firstLine, 1);
   if (!isRec(first) || first.kind !== 'header' || first.v !== REPLAY_MISSION_VERSION) return parseReplay(text, o);
