@@ -8777,12 +8777,15 @@ export class Sim {
     }
     const antiArmor = (ANTI_ARMOR_MASK & (1 << w.cls)) !== 0;
     // GH-298 (officers S4): a shooter under Ronen's fire distribution counts a target as TAKEN when a lower-id flagged
-    // shooter held it last tick (fillFirstEngager). The key is (hurts, !taken, rank), after the ordered focus above,
-    // so an order always wins and a taken target is still shot when it is all there is. Unflagged, `taken` is never
-    // true and the key is today's (hurts, rank) to the bit.
+    // shooter held it last tick (fillFirstEngager). The key is (hurts, armourPreferred, !taken, rank), after the ordered
+    // focus above, so an order always wins and a taken target is still shot when it is all there is. `armourPreferred`
+    // (the lead's ruling, 22 Dec) is an anti-armour weapon's own preference, a tank it can hurt over a soft target or a
+    // firepower-killed armed hull: distribution never turns a sabot off a taken tank onto a free squad. Unflagged, both are
+    // never true and the key is today's (hurts, rank) to the bit.
     const distribute = this.officerLive && this.auraDistribute[shooter] === 1;
     let best = -1;
     let bestHurts = false;
+    let bestArmour = false;
     let bestTaken = false;
     // Ranked squared distance (see `rank` below), not always the raw one.
     let bestDistSq = 0x7fffffff;
@@ -8818,21 +8821,26 @@ export class Sim {
       // had firepower to lose, so a firepower_kill component does not re-rank
       // it either.
       let rank = dSq;
+      let armour = false;
       if (antiArmor && hurts) {
         const tType = this.unitTypes[this.typeIdx[t]];
         if (tType.isSoft || (this.firepowerKilled[t] === 1 && tType.weapons.length > 0)) {
           rank = dSq * ANTI_ARMOR_SOFT_RANK_SQ;
+        } else {
+          armour = distribute;
         }
       }
       const taken = distribute && this.firstEngager[t] < shooter;
       if (
         best === -1 ||
         (hurts && !bestHurts) ||
-        (hurts === bestHurts && !taken && bestTaken) ||
-        (hurts === bestHurts && taken === bestTaken && rank < bestDistSq)
+        (hurts === bestHurts && armour && !bestArmour) ||
+        (hurts === bestHurts && armour === bestArmour && !taken && bestTaken) ||
+        (hurts === bestHurts && armour === bestArmour && taken === bestTaken && rank < bestDistSq)
       ) {
         best = t;
         bestHurts = hurts;
+        bestArmour = armour;
         bestTaken = taken;
         bestDistSq = rank;
       }
