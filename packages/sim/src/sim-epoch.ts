@@ -129,6 +129,9 @@
 // new pins, every `tuning.ts` export and `data/devices.json`; neither side's number holds alone. The officer rows follow the device rows, so the
 // snapshot witness's tick-500 read moved and the two old-mission saves were re-made. No pin moved: `OFFICER_WORLD_PIN` and `DEVICE_WORLD_PIN` read
 // as on their own branches, so neither block reaches the other's world. Same promotion, so the epoch stays 10.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2873372013 } as const;
+// Epoch 10, fingerprint 3096665166: a new pin, SPLASH_WOUNDED_PIN (GH-2973), the replay where a round's splash lands on men who can be
+// wounded, which no golden reached. A pin ADDED, none moved, and no sim code, `tuning.ts` export or data file changed: every world plays
+// as before, so the epoch stays 10 and only the fingerprint follows the pin list.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3096665166 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
