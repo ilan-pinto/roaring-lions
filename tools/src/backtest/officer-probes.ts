@@ -1,6 +1,6 @@
 // GH-2849 (officers S12): what each field commander buys on the backtest's own fights. REPORT-ONLY: nothing here gates, no band
 // is set and `pnpm balance` does not run it. Run: pnpm --filter @lions/tools exec tsx src/backtest/officer-probes.ts
-//   [--seeds=60] [--only=maya,sagi,ronen,dalia] [--no-max]
+//   [--seeds=60] [--only=maya,sagi,ronen,dalia] [--no-max]     (--only=gate prints one table: what the planned gate lets by)
 //
 // The ruling it reads against (GH-298, G-NUM `docs/campaign/heroes/numbers.md`): an officer buys AT MOST ONE ratio step. 1:1 with
 // an officer, with or without smoke, must still fail (<= 25%). G-NUM measured this on 2 Oct with an emulation; this is the sim's
@@ -157,19 +157,36 @@ export function townTable(arms: readonly TownArm[], seeds: number): TownCell[][]
   );
 }
 
+// ---- what the planned gate can notice -----------------------------------------------------------------------------------------
+
+/** The plan's enforced clause is "1:1 + Maya <= 25%", with and without smoke. This is how much extra force that clause lets by:
+ *  the 1:1 fight at the gate's own seeds with `extra` more rifle squads, with and without her. Wins of `seeds`. */
+export const EXTRA_SQUADS = [0, 1, 2, 3, 4, 5, 6] as const;
+export function gateReach(who: UnitTypeJson | null, smoke: boolean, seeds: number): number[] {
+  const arm: TownArm = { name: 'reach', who, plan: 'follow' };
+  return EXTRA_SQUADS.map((extra) => {
+    let wins = 0;
+    for (let s = 0; s < seeds; s++) if (townRun(arm, DEFENDERS + extra, 61000 + s, smoke).won) wins++;
+    return wins;
+  });
+}
+
 // ---- holding a line (the defence, and Dalia's dig-in) -------------------------------------------------------------------
 
 export interface HoldArm {
   name: string;
   who: UnitTypeJson | null;
-  /** 'one': one order from behind the middle, which reaches the two middle squads. 'line': both charges, one from behind each half. */
-  digIn?: 'one' | 'line';
+  /** 'two': one order from two tiles behind the middle, which reaches the two middle squads. 'near': one order from one tile
+   *  behind, which reaches all four. 'line': both charges, one from behind each half. Where she stands is the whole difference
+   *  between the first two, so both are printed. */
+  digIn?: 'two' | 'near' | 'line';
 }
 /** How the wave comes on: 'wide' two tiles apart over the whole map edge, so it arrives strung out; 'massed' one tile apart on the
  *  line's own front, so it arrives together. What a level of cover is worth depends on it, so both are printed. */
 export const SHAPES = ['wide', 'massed'] as const;
 export type Shape = (typeof SHAPES)[number];
-/** Four rifle squads hold a line on `cover` against `wave` militia. Held: a squad alive at 240 s. He stands 2 tiles behind the
+/** Four rifle squads hold a line on `cover` against `wave` militia. Held: a squad alive at 240 s, routed or not (counting only squads still at the post lowers every breakpoint and changes no
+ *  comparison, measured in review). He stands 2 tiles behind the
  *  middle, and digs in before the wave starts: every arm waits the same 35 s. */
 export function holdRun(arm: HoldArm, cover: number, wave: number, seed: number, shape: Shape): { held: boolean; dug: number } {
   const sim = new Sim({ seed, width: 40, height: 28, capacity: 200 });
@@ -182,7 +199,7 @@ export function holdRun(arm: HoldArm, cover: number, wave: number, seed: number,
     return sim.spawn(mil, 1, fx.from(32.5 + Math.floor(k / row) * 1.5), fx.from(y), WEST);
   });
   const y = arm.digIn === 'line' ? 12.25 : 13.75;
-  const id = arm.who === null ? -1 : sim.spawn(sim.addUnitType(arm.who), 0, fx.from(8.5), fx.from(y));
+  const id = arm.who === null ? -1 : sim.spawn(sim.addUnitType(arm.who), 0, fx.from(arm.digIn === 'near' ? 9.5 : 8.5), fx.from(y));
   if (arm.digIn !== undefined) sim.queueCommand({ kind: 'digIn', officer: id });
   if (arm.digIn === 'line') sim.queueCommand({ kind: 'move', ids: [id], x: fx.from(8.5), y: fx.from(15.25) });
   for (let t = 0; t < 35 * TICKS_PER_SECOND; t++) {
@@ -253,8 +270,10 @@ export function armourRun(arm: ArmourArm, foe: (typeof ARMOUR_FOES)[number], see
     const type = sim.addUnitType(json);
     for (let k = 0; k < n; k++) foes.push(sim.spawn(type, 1, fx.from(34.5 + (foes.length % 2) * 3), fx.from(8.5 + foes.length * 2.2), WEST));
   }
-  const ours = Array.from({ length: arm.lavis }, (_, k) => sim.spawn(lavi, 0, fx.from(6.5 - Math.floor(k / 4) * 3), fx.from(9.5 + (k % 4) * 3)));
-  if (arm.who !== null) ours.push(sim.spawn(sim.addUnitType(arm.who), 0, fx.from(3.5), fx.from(14)));
+  // One line abreast, his tank the last in it: every hull starts the same distance from the enemy, so an arm with more of
+  // them is not held back by where the extra ones stand.
+  const ours = Array.from({ length: arm.lavis }, (_, k) => sim.spawn(lavi, 0, fx.from(6.5), fx.from(5.5 + k * 3)));
+  if (arm.who !== null) ours.push(sim.spawn(sim.addUnitType(arm.who), 0, fx.from(6.5), fx.from(5.5 + arm.lavis * 3)));
   sim.queueCommand({ kind: 'attackMove', ids: ours, x: fx.from(38), y: fx.from(14), sweep: true });
   let t = 0;
   for (; t < 240 * TICKS_PER_SECOND; t++) {
@@ -295,6 +314,18 @@ function main(): void {
   const none: TownArm = { name: 'no officer', who: null };
   const list = Array.from({ length: seeds }, (_, s) => s);
   console.log('REPORT ONLY: no band is set and nothing here gates.');
+  if (only.has('gate')) {
+    const table = (label: string): void => {
+      console.log(`\nWhat "1:1 + Maya <= 25%" lets by, ${label}: wins of ${seeds} at 1:1 with extra rifle squads (6 defenders; +6 is 2:1). 25% is ${Math.floor(seeds / 4)}.`);
+      console.log(`  ${'arm'.padEnd(22)}${EXTRA_SQUADS.map((e) => `+${e}`.padStart(5)).join('')}`);
+      for (const [name, who, smoke] of [['no officer', null, false], ['Maya', maya, false], ['no officer, smoke', null, true], ['Maya, smoke', maya, true]] as const) {
+        console.log(`  ${name.padEnd(22)}${gateReach(who, smoke, seeds).map((w) => String(w).padStart(5)).join('')}`);
+      }
+    };
+    table('base roster');
+    if (!process.argv.includes('--no-max')) withRoster(unitsAtMaxTier(1), () => table('max tier'));
+    return;
+  }
 
   const town: TownArm[] = [none];
   if (only.has('maya')) {
@@ -305,18 +336,21 @@ function main(): void {
     );
   }
   if (only.has('sagi')) town.push({ name: 'Sagi: a perfect free strike', who: null, plan: 'strike' });
-  if (only.has('ronen')) town.push({ name: 'Ronen, an EXTRA tank (N-2 bars it)', who: ronen, plan: 'fight' });
+  // Not Ronen as he is fielded: N-2 has his tank REPLACE a Lavi, and this town fields none. It is what the rule prevents.
+  if (only.has('ronen')) town.push({ name: 'a free extra tank (N-2 bars it)', who: ronen, plan: 'fight' });
   if (only.has('dalia')) town.push({ name: 'Dalia, fighting', who: dalia, plan: 'fight' });
   printTown('base roster', town, seeds);
   if (!process.argv.includes('--no-max')) withRoster(unitsAtMaxTier(1), () => printTown('max tier', town, seeds));
 
   const holds: HoldArm[] = [{ name: 'no officer', who: null }];
   if (only.has('maya')) holds.push({ name: 'Maya, body only', who: bodyOnly(maya) }, { name: 'Maya', who: maya });
-  if (only.has('dalia')) holds.push({ name: 'Dalia, no order', who: dalia }, { name: 'Dalia, one dig-in', who: dalia, digIn: 'one' }, { name: 'Dalia, both charges', who: dalia, digIn: 'line' });
+  if (only.has('dalia')) holds.push({ name: 'Dalia, no order', who: dalia }, { name: 'Dalia, one order, 2 back', who: dalia, digIn: 'two' },
+      { name: 'Dalia, one order, 1 back', who: dalia, digIn: 'near' },
+      { name: 'Dalia, both charges', who: dalia, digIn: 'line' });
   if (holds.length > 1) {
     for (const [cover, shape] of [[0, 'wide'], [0, 'massed'], [1, 'wide'], [1, 'massed']] as const) {
       console.log(`\nHolding: 4 rifle squads on cover ${cover}, a ${shape} militia wave, held at 240 s, of ${seeds}. Force x = breakpoint against no officer.`);
-      console.log(`  ${'arm'.padEnd(20)}${WAVES.map((w) => `W${w}`.padStart(5)).join('')}   half   force  squads dug`);
+      console.log(`  ${'arm'.padEnd(26)}${WAVES.map((w) => `W${w}`.padStart(5)).join('')}   half   force  squads dug`);
       let first = NaN;
       for (const arm of holds) {
         const dug: number[] = [];
@@ -327,7 +361,7 @@ function main(): void {
         }).length);
         const half = breakpoint(held, seeds);
         if (arm.who === null) first = half;
-        console.log(`  ${arm.name.padEnd(20)}${held.map((h) => String(h).padStart(5)).join('')}  ${half.toFixed(1).padStart(5)}  x${(half / first).toFixed(2)}  ${mean(dug).toFixed(1)}`);
+        console.log(`  ${arm.name.padEnd(26)}${held.map((h) => String(h).padStart(5)).join('')}  ${half.toFixed(1).padStart(5)}  x${(half / first).toFixed(2)}  ${mean(dug).toFixed(1)}`);
       }
     }
   }
@@ -351,6 +385,7 @@ function main(): void {
     const plain = bodyOnly(ronen);
     const arms: ArmourArm[] = [
       { name: '3 Lavis', lavis: 3, who: null },
+      { name: '4 Lavis', lavis: 4, who: null },
       { name: '2 Lavis + Ronen (N-2: he replaces one)', lavis: 2, who: ronen },
       { name: '3 Lavis + Ronen, no aura', lavis: 3, who: plain },
       { name: '3 Lavis + Ronen', lavis: 3, who: ronen },
