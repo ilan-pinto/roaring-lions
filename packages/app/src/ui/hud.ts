@@ -46,6 +46,7 @@ import { flash, leave, titleCard } from './motion';
 import { markSvg } from './mark';
 import { fireState } from './fire-state';
 import { bleedView, type BleedView } from './bleed';
+import { SayQueue, type SayLine } from './say-queue';
 import { woundRecordText } from './service-record';
 import { invoiceClock, type InvoiceLine } from './conduct-invoice';
 import type { HudElement } from './hud-elements';
@@ -661,7 +662,9 @@ export class Hud {
    *  -- see `say()`. Cleared by paging (`pageCommander`) or replaced by the
    *  next line; never by a timer, so a radio transmission does not vanish
    *  mid-read the way a beat's own timed fold would. */
-  private activeSay: { speaker: string; text: string } | null = null;
+  private activeSay: SayLine | null = null;
+  /** GH-3061: the lines waiting for the one above to be read. */
+  private readonly sayQueue = new SayQueue();
 
   /** Objective status and ROE from the previous refresh, so a change can be
    *  punctuated. Without this the HUD can only show state, never report that
@@ -1249,6 +1252,7 @@ export class Hud {
     this.feedRows.clear();
     window.clearTimeout(this.beatTimer);
     window.clearTimeout(this.landTimer);
+    this.sayQueue.clear();
     // `dismiss()` releases the card's two window listeners and its timer, then
     // fades it over 250 ms before removing the node -- so the element is still
     // on the host when this returns. Teardown has to be synchronous (the
@@ -1345,13 +1349,19 @@ export class Hud {
    * The story voice (GDD §11): a `say` line takes over the commander bar,
    * showing the speaker's own plate in place of the rank/beat line, until
    * the next line replaces it or the player pages a beat (`pageCommander`
-   * clears it -- see that method's own comment). Independent of `brief()`:
+   * clears it -- see that method's own comment). A line that arrives while
+   * another is still being read waits its turn (GH-3061, `say-queue.ts`); a
+   * briefing beat is not waited for. Independent of `brief()`:
    * a mission can carry `say` events on its triggers with no authored
    * `briefing` prose at all, so this forces the bar visible and cancels any
    * pending beat-fold timer rather than assuming `brief()` already ran.
    */
   say(speaker: string, text: string): void {
-    this.activeSay = { speaker, text };
+    if (this.sayQueue.offer({ speaker, text })) this.showSay({ speaker, text });
+  }
+
+  private showSay(line: SayLine): void {
+    this.activeSay = line;
     window.clearTimeout(this.beatTimer);
     this.cmd.style.display = '';
     this.cmd.dataset.open = '1';
@@ -1443,6 +1453,10 @@ export class Hud {
   onTick(): void {
     this.applyVisibility();
     this.updateBanner();
+    // Before the 4 Hz gate: the queue's clock is the gap between two of these calls.
+    const m = this.deps.getMission();
+    const line = m && m.result !== 'ongoing' ? this.sayQueue.finish() : this.sayQueue.tick(performance.now());
+    if (line !== null) this.showSay(line);
     // A full innerHTML rebuild at 20 Hz stalls the page exactly when combat
     // floods events. 4 Hz reads identically.
     if (this.tickN++ % 5 !== 0) {
@@ -1751,9 +1765,10 @@ export class Hud {
    *  means the buttons' enabled state and what they step are unaffected by
    *  the overlay. A manual page is also how a `say` line is dismissed by
    *  hand, short of waiting for the next one: it clears `activeSay` before
-   *  stepping, so the very next render shows the beat paging landed on. */
+   *  stepping, so the very next render shows the beat paging landed on --
+   *  or the next line, when one was waiting for this one to be read. */
   private pageCommander(dir: number): void {
-    this.activeSay = null;
+    this.activeSay = this.sayQueue.dismiss();
     this.beatIdx = stepBeat(this.beatIdx, this.beats.length, dir);
     this.renderCommander();
   }
