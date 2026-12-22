@@ -166,10 +166,10 @@ export type ServerMsg =
   | { t: 'error'; code: ErrorCode; build?: string };
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-/** A frame tick on the wire: an integer in 0..0x7fffffff. A `hello`'s `from` and an `ack`'s or `hash`'s `tick` are held to it
- *  (GH-2595). The shape alone does not bound an ack by the match: the room clamps it to the last minted tick (room-core's
- *  `ack`), which is what keeps a seat that acks far ahead inside the behind stall. The transport applies the same rule to
- *  its own `from` option. */
+/** A frame tick on the wire: an integer in 0..0x7fffffff. A `hello`'s and a `log`'s `from`, and an `ack`'s or `hash`'s
+ *  `tick`, are held to it (GH-2595). The shape alone does not bound an ack by the match: the room clamps it to the last
+ *  minted tick (room-core's `ack`), which is what keeps a seat that acks far ahead inside the behind stall. The transport
+ *  applies the same rule to its own `from` option. */
 export const isFromTick = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0x7fffffff;
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isSeat = (v: unknown): v is Seat => v === 0 || v === 1;
