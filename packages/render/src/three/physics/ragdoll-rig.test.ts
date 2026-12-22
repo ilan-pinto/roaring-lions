@@ -72,7 +72,7 @@ describe('bones to bodies, structurally', () => {
     for (const f of figures) {
       for (const b of f.bodies) {
         expect(b.capsule.radius).toBeGreaterThanOrEqual(0.025);
-        expect(b.capsule.radius).toBeLessThanOrEqual(0.15 + 1e-9);
+        expect(b.capsule.radius).toBeLessThanOrEqual(0.15 + 1e-6); // a micron: the clip's float32 rotations leave a bone's scale 1e-8 off 1
         expect(b.capsule.halfHeight).toBeLessThan(0.6);
         // Metres: within 3 tiles (9 m) of the entity, between the ground and 2 m up.
         expect(Math.hypot(b.at[0] - AT.x * 3, b.at[2] - AT.z * 3)).toBeLessThan(9);
