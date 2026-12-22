@@ -1028,8 +1028,8 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ...rows(
     'prisoner rearSent prisonerBy prisonerGuard lastHostileTick surrenderExempt surrenderLive',
     'surrender and prisoners (GH-18): nothing writes these rows until `enableSurrender()`, and no witness world calls it (a versus room never does), so they hold their build values at every cut. ' +
-      'Their RESTORE is proved by the poisoned fork like every state row, and the sim package\'s surrender world moves them (`SURRENDER_WORLD` in `snapshot-witness-runtime.test.ts`: ' +
-      'cut through a rout, a surrender, an aimed shot and a send-to-rear). Covered by a campaign mission replay in which a broken enemy gives up'
+      'Their RESTORE is proved in the sim package by "T12: a save taken mid-surrender carries every surrender row" (`surrender.test.ts`): cut with all seven off their build values, restored, ' +
+      'hashed at once and on through the send-to-rear, and red when any one of them is dropped from the restore. Covered here by a campaign mission replay in which a broken enemy gives up'
   ),
   // GH-859 P1b: the fourteen formation march/call rows. Each task that makes the formation world move them
   // deletes its own line (the census fails an exemption whose row moved: "delete this exemption").
@@ -1084,7 +1084,7 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ...rows(
     'runtime.aimedAtPrisoner',
     'the shot-at-a-prisoner set (GH-18 B2), a `when: \'surrender\'` row: only a runtime whose context has `surrender` carries it, and no witness world here does. ' +
-      'Its restore is forked in the sim package (`SURRENDER_WORLD` in `snapshot-witness-runtime.test.ts`). Covered by a campaign mission replay in which a prisoner is shot at'
+      'Its RESTORE is proved in the sim package by the self-check "aimed-at prisoners emptied" (`snapshot-witness-runtime.test.ts`): `SURRENDER_WORLD` cut with a prisoner already shot at, red when the row is dropped from the restore. Covered by a campaign mission replay in which a prisoner is shot at'
   ),
   ...rows(
     'runtime.abductPace',
