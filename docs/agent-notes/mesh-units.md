@@ -1096,7 +1096,7 @@ What read those arrays later, and where each now gets it:
 |---|---|
 | culling | each skinned body's `boundingSphere`, computed once on the template at the bind pose (three computes it lazily from `position`); a clone copies it. The geometry's own sphere and box are settled by `releaseAfterUpload`. |
 | a clone's silhouette | the shell, built at template time (`prepareMeshSilhouettes`) and cached on the body geometries, so a spawn after the upload is a cache hit; a skinned silhouette takes the union of its bodies' spheres. |
-| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test). |
+| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test), plus its own vertices' moments, for the axis of a rifle or a bare forearm (GH-2960). |
 | the infantry kit | merged into the geometry at template build, before the hold. |
 | `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
 
