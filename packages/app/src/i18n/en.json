@@ -1977,6 +1977,7 @@
   "hud.repair.byHp": "Repairing {name}",
   "hud.repair.going": "Going to repair {name}",
   "hud.repair.standBy": "Standing by: {name}",
+  "hud.repair.refused": "Can't repair {name}: no clear spot beside it",
   "hud.repair.waitMoving": "Waiting: hull moving",
   "hud.repair.waitFire": "Waiting: under fire",
   "alert.repairedGear": "<b>running gear repaired</b> — {name}{more, plural, =0 {} other { and # more}}{where, select, yes { · {place}} other {}}",

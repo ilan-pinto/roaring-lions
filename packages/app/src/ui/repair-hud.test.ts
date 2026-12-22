@@ -12,6 +12,7 @@ import { closeTip } from './tooltip';
 import { setCatalogue } from '../i18n/t';
 import { pseudo } from '../i18n/pseudo';
 import en from '../i18n/en.json';
+import type { CursorName } from '../input/cursor';
 
 const COMMANDER: HudCommanderInfo = {
   shai: { name: 'Shai Hammai', plate: 'Hammai', rank: 'Captain', stars: 2 },
@@ -38,6 +39,8 @@ interface World {
   foe: number;
   /** The card's condition text for `id` selected, after the Hud's own paint. */
   card(id: number): string;
+  /** GH-2951: the hover panel's text with `sel` selected and the pointer over `hover`, the cursor drawn being `cursor`. */
+  panel(sel: number[], hover: number, cursor: CursorName): string;
   run(n: number): void;
 }
 
@@ -58,6 +61,8 @@ function world(hpOnly = false, second = false): World {
   }
   sim.state.hp[hull] = fx.mul(fx.fromInt(sim.unitTypes[lavi].hp), fx.from(0.3));
   let sel: number[] = [];
+  let hover = -1;
+  let cursor: CursorName = 'default';
   const host = document.createElement('div');
   document.body.appendChild(host);
   const hud = new Hud(host, {
@@ -65,7 +70,8 @@ function world(hpOnly = false, second = false): World {
     getSelection: () => sel,
     getMission: () => null,
     hoverStructure: () => -1,
-    hoverEntity: () => -1,
+    hoverEntity: () => hover,
+    hoverCursor: () => cursor,
     gameVersion: '0.1',
     commander: COMMANDER,
     keyFor: (a) => a,
@@ -82,6 +88,15 @@ function world(hpOnly = false, second = false): World {
       sel = [id];
       for (let i = 0; i < 5; i++) hud.onTick();
       return host.querySelector('.rl-card__cond')?.textContent ?? '';
+    },
+    panel(s2, h, c) {
+      sel = s2;
+      hover = h;
+      cursor = c;
+      for (let i = 0; i < 5; i++) hud.onTick();
+      const text = (host.querySelector('.rl-fire') as HTMLElement | null)?.textContent ?? '';
+      hover = -1;
+      return text;
     },
     run(n) {
       for (let i = 0; i < n; i++) sim.tick();
@@ -266,5 +281,28 @@ describe('the repair on the cards (GH-10 S4)', () => {
     w.sim.state.mobilityKilled[foeHull] = 1;
     w.run(1);
     expect(w.card(foeHull)).not.toMatch(/Repairing|Running gear|Engineer: repairing/);
+  });
+});
+
+describe('GH-2951: a refused repair says why, on the hover panel', () => {
+  it('walled in on every side the engineer could work from: "Can\'t repair Lavi MBT: no clear spot beside it"', () => {
+    const w = world();
+    // Rows 11 and 13 walled from x 10 to 30, and row 12 too but for the hull's own tile (20, 12): no flank and no end is open.
+    for (let x = 10; x <= 30; x++) {
+      w.sim.setBlocked(x, 11, true);
+      w.sim.setBlocked(x, 13, true);
+      if (x !== 20) w.sim.setBlocked(x, 12, true);
+    }
+    expect(w.sim.canRepairHull(w.eng, w.hull)).toBe(false);
+    expect(w.panel([w.eng], w.hull, 'move')).toContain("Can't repair Lavi MBT: no clear spot beside it");
+  });
+
+  it('on open ground the repair cursor is drawn and no refusal is said; nor for a selection with no repairer', () => {
+    const w = world();
+    expect(w.sim.canRepairHull(w.eng, w.hull)).toBe(true);
+    expect(w.panel([w.eng], w.hull, 'repair')).not.toContain("Can't repair");
+    // Even were the cursor something else, the sim says this engineer has a spot: no refusal.
+    expect(w.panel([w.eng], w.hull, 'move')).not.toContain("Can't repair");
+    expect(w.panel([w.foe], w.hull, 'move')).not.toContain("Can't repair");
   });
 });
