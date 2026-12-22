@@ -18,6 +18,7 @@ import {
   sweepRowName,
   windowStats,
   type ArmRows,
+  depletedVictims,
 } from './fx-ragdoll-plan';
 
 const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
@@ -52,6 +53,17 @@ describe('ragdollBurstPlan', () => {
   it('the oracle caps are the ruling, as literals', () => {
     expect(EXPECTED_LIVE_CAP).toEqual({ high: 16, medium: 8, low: 0 });
     expect(RAGDOLL_GATE_MS).toEqual({ median: 1.0, p95: 2.0 });
+  });
+});
+
+describe('depletedVictims (GH-2960)', () => {
+  it('passes nine whole two-man teams', () => {
+    expect(depletedVictims([2, 2, 2, 2, 2, 2, 2, 2, 2])).toBeNull();
+  });
+  it('refuses a team down a man, a dead one and an over-strength one, and says how many and which', () => {
+    expect(depletedVictims([2, 1, 2, 2, 1, 2, 1, 2, 1])).toMatch(/^fx-ragdoll: 4 of 9 victims were not whole at the kill \(men up: 2 1 2 2 1 2 1 2 1\)/);
+    expect(depletedVictims([2, 0])).toMatch(/1 of 2/);
+    expect(depletedVictims([3])).toMatch(/1 of 1/);
   });
 });
 
