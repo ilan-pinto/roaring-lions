@@ -32,10 +32,14 @@
  *   NEVER LIVE (exit 4)  the page never reached the live edge of its room
  *   ERROR (exit 5)       the run could not measure (no client, a throw, no rows)
  * The worst row decides the exit. A control is expected to exit 1, and only a real FAILS gives 1.
- * Headless Chromium on macOS stays visible under both strategies (RL Old Mac): run with `--headed`.
+ * Chromium is started by this tool and attached over CDP with no Playwright defaults (`launchChromium`): Playwright's
+ * own launch emulates focus on every page (so it always reports visible) and passes `THROTTLE_OFF_FLAGS`. Headless
+ * works that way; `--headed` is not needed. Firefox and WebKit go through Playwright's launch, and nothing hides them
+ * yet: they read NOT HIDDEN (RL Old Mac, 22 Dec).
  */
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -244,31 +248,94 @@ async function readProof(page: Page): Promise<ProofRead | null> {
 interface Hider { name: string; hide(): Promise<void>; show(): Promise<void> }
 
 /** The ways to hide the seat's page, most faithful first. Each is confirmed by the page itself before it counts. */
-function hiders(engine: Engine, ctx: BrowserContext, page: Page): Hider[] {
-  const out: Hider[] = [];
-  if (engine === 'chromium') {
-    out.push({
-      name: 'cdp-minimize',
-      async hide() {
-        const s = await ctx.newCDPSession(page);
-        const { windowId } = (await s.send('Browser.getWindowForTarget')) as { windowId: number };
-        await s.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
-      },
-      async show() {
-        const s = await ctx.newCDPSession(page);
-        const { windowId } = (await s.send('Browser.getWindowForTarget')) as { windowId: number };
-        await s.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
-        await page.bringToFront();
-      },
-    });
-  }
+function hiders(ctx: BrowserContext, page: Page): Hider[] {
+  // A second tab brought to the front: a real tab switch, which every engine reports as hidden once nothing else keeps
+  // the page visible (Chromium: Playwright's focus emulation, which `launchChromium` keeps off). RL Old Mac's check, 5 s
+  // each: visible 301 rAF and 100 ticks of a 50 ms timer; hidden 0 and 5; visible again 300 and 100.
   let cover: Page | null = null;
-  out.push({
+  return [{
     name: 'second-tab',
     async hide() { cover = await ctx.newPage(); await cover.goto('about:blank'); await cover.bringToFront(); },
     async show() { await page.bringToFront(); await cover?.close().catch(() => {}); cover = null; },
-  });
-  return out;
+  }];
+}
+
+/** Playwright's own Chromium launch passes these, and each one keeps a hidden or occluded page running as if it were in
+ *  front: the control could then show no gap even in a hidden tab. `launchChromium` passes none of them. */
+export const THROTTLE_OFF_FLAGS: readonly string[] = [
+  '--disable-background-timer-throttling',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+];
+
+/** The command line `launchChromium` starts Chromium with: new headless (unless headed), the DevTools port, a fresh
+ *  profile, the GPU args, a 1280x720 window, and none of `THROTTLE_OFF_FLAGS`. */
+export function chromiumArgs(o: { headed: boolean; userDataDir: string; gpu: readonly string[] }): string[] {
+  const args = [
+    ...(o.headed ? [] : ['--headless=new']),
+    '--remote-debugging-port=0',
+    `--user-data-dir=${o.userDataDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--window-size=1280,720',
+    ...o.gpu,
+    'about:blank',
+  ];
+  const bad = args.filter((a) => THROTTLE_OFF_FLAGS.includes(a));
+  if (bad.length > 0) throw new Error(`chromiumArgs would keep a hidden page running: ${bad.join(' ')}`);
+  return args;
+}
+
+/** The DevTools websocket URL from Chromium's stderr, or null until it has printed one. */
+export function devtoolsUrl(stderr: string): string | null {
+  const m = /DevTools listening on (ws:\/\/\S+)/.exec(stderr);
+  return m === null ? null : m[1];
+}
+
+interface Engaged { browser: Browser; ctx: BrowserContext; stop(): Promise<void> }
+
+/** Chromium started by this tool, not by Playwright (whose launch turns focus emulation on for every page and passes
+ *  `THROTTLE_OFF_FLAGS`), attached over CDP with `noDefaults` so no override is applied to its default context. The
+ *  default context is used as it is: `newContext()` would bring Playwright's overrides back. Stopped by its own pid. */
+export async function launchChromium(headed: boolean): Promise<Engaged> {
+  const userDataDir = mkdtempSync(join(tmpdir(), 'lions-hidden-tab-chromium-'));
+  const proc: ChildProcess = spawn(chromium.executablePath(), chromiumArgs({ headed, userDataDir, gpu: gpuLaunchArgs('metal') }), { stdio: ['ignore', 'ignore', 'pipe'] });
+  const stopProc = async (): Promise<void> => {
+    if (proc.exitCode === null && proc.signalCode === null && proc.pid !== undefined) {
+      const gone = new Promise<void>((r) => { proc.once('exit', () => r()); });
+      process.kill(proc.pid, 'SIGTERM');
+      const late = setTimeout(() => { if (proc.pid !== undefined && proc.exitCode === null) process.kill(proc.pid, 'SIGKILL'); }, 5000);
+      await gone;
+      clearTimeout(late);
+    }
+    rmSync(userDataDir, { recursive: true, force: true });
+  };
+  try {
+    const url = await new Promise<string>((res, rej) => {
+      let err = '';
+      const t = setTimeout(() => rej(new Error(`Chromium printed no DevTools URL in 30 s: ${err.slice(-300)}`)), 30_000);
+      proc.stderr?.on('data', (d: Buffer) => {
+        err += d.toString();
+        const u = devtoolsUrl(err);
+        if (u !== null) { clearTimeout(t); res(u); }
+      });
+      proc.once('exit', (code) => { clearTimeout(t); rej(new Error(`Chromium exited (${String(code)}) before it listened: ${err.slice(-300)}`)); });
+    });
+    const browser = await chromium.connectOverCDP(url, { noDefaults: true });
+    const ctx = browser.contexts()[0];
+    if (ctx === undefined) throw new Error('the attached Chromium has no default context');
+    return { browser, ctx, async stop() { await browser.close().catch(() => {}); await stopProc(); } };
+  } catch (e) {
+    await stopProc();
+    throw e;
+  }
+}
+
+/** Firefox and WebKit through Playwright's own launch. Nothing hides them yet (RL Old Mac): they read NOT HIDDEN. */
+async function launchOther(engine: 'firefox' | 'webkit', headed: boolean): Promise<Engaged> {
+  const browser = await TYPES[engine].launch({ headless: !headed });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  return { browser, ctx, async stop() { await browser.close().catch(() => {}); } };
 }
 
 async function post(relay: LocalRelay, path: string, body: unknown): Promise<Response> {
@@ -331,7 +398,7 @@ async function measureEngine(engine: Engine, ctx: BrowserContext, relay: LocalRe
     let hideAt = 0;
     let rafAtHide = 0;
     let used: Hider | null = null;
-    for (const h of hiders(engine, ctx, page)) {
+    for (const h of hiders(ctx, page)) {
       try { await h.hide(); } catch (e) { row.hideTries.push({ strategy: h.name, visibility: `threw: ${messageOf(e)}`, rafMoved: -1 }); continue; }
       await sleep(1000);
       const a = await readProof(page);
@@ -396,12 +463,12 @@ export async function run(argv: readonly string[]): Promise<number> {
   // checkout is refused with build_mismatch and never joins (RL Old Mac's first run).
   const build = buildId(process.env, args.appRepo ?? REPO);
   const rows: EngineRow[] = [];
-  let browser: Browser | null = null;
+  let engaged: Engaged | null = null;
   let relay: LocalRelay | null = null;
   let dev: Awaited<ReturnType<typeof ensureDevServer>> = null;
   const cleanup = async (): Promise<void> => {
-    await browser?.close().catch(() => {});
-    browser = null;
+    await engaged?.stop().catch(() => {});
+    engaged = null;
     stopDevServer(dev, TAG);
     dev = null;
     await relay?.close().catch(() => {});
@@ -417,18 +484,17 @@ export async function run(argv: readonly string[]): Promise<number> {
     for (const engine of args.engines) {
       log(`${engine}: launching (${args.headed ? 'headed' : 'headless'}), load ${loadavg()[0].toFixed(1)}`);
       try {
-        browser = await TYPES[engine].launch({ headless: !args.headed, ...(engine === 'chromium' ? { args: gpuLaunchArgs('metal') } : {}) });
-        const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-        await ctx.addInitScript(musicOffInitScript());
-        rows.push(await measureEngine(engine, ctx, relay, origin, build, args.hiddenMs));
+        engaged = engine === 'chromium' ? await launchChromium(args.headed) : await launchOther(engine, args.headed);
+        await engaged.ctx.addInitScript(musicOffInitScript());
+        rows.push(await measureEngine(engine, engaged.ctx, relay, origin, build, args.hiddenMs));
       } catch (e) {
         rows.push(emptyRow(engine, `could not run: ${messageOf(e)}`));
       } finally {
-        await browser?.close().catch(() => {});
-        browser = null;
+        await engaged?.stop();
+        engaged = null;
       }
     }
-    const conditions = `${args.headed ? 'headed' : 'headless'} Playwright, app from ${args.appRepo ?? 'this checkout'} (${build}), 50 ms room tick, hidden ${args.hiddenMs / 60000} min, ${process.platform}/${process.arch}, load at the end ${loadavg()[0].toFixed(1)}`;
+    const conditions = `${args.headed ? 'headed' : 'headless'} (Chromium: its own process, attached over CDP with no Playwright defaults; Firefox and WebKit: Playwright's launch), app from ${args.appRepo ?? 'this checkout'} (${build}), 50 ms room tick, hidden ${args.hiddenMs / 60000} min, ${process.platform}/${process.arch}, load at the end ${loadavg()[0].toFixed(1)}`;
     process.stdout.write(`${formatRows(rows, conditions)}\n`);
     const outFile = resolve(args.out ?? join(tmpdir(), 'lions-hidden-tab', `hidden-tab-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
     mkdirSync(dirname(outFile), { recursive: true });

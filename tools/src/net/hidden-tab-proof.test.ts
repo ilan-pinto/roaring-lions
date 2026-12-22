@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ackGaps, exitCode, failures, outcome, parseArgs, stalledMs, type EngineRow } from './hidden-tab-proof';
+import { THROTTLE_OFF_FLAGS, ackGaps, chromiumArgs, devtoolsUrl, exitCode, failures, outcome, parseArgs, stalledMs, type EngineRow } from './hidden-tab-proof';
 import { buildId } from './build-id';
 
 function row(over: Partial<EngineRow>): EngineRow {
@@ -127,5 +127,35 @@ describe('the room is labelled with the SERVED checkout\'s build', () => {
     const src = readFileSync(new URL('./hidden-tab-proof.ts', import.meta.url), 'utf8');
     expect(src).toContain('const build = buildId(process.env, args.appRepo ?? REPO);');
     expect(src).toContain('dev = await ensureDevServer(port, args.appRepo ?? REPO, TAG);');
+  });
+});
+
+describe('Chromium as this tool starts it (RL Old Mac: Playwright\'s launch never lets a page hide)', () => {
+  it('names the three flags that keep a hidden page running', () => {
+    expect(THROTTLE_OFF_FLAGS).toEqual(['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']);
+  });
+  it('new headless, its own profile, the DevTools port, the GPU args, and none of those flags', () => {
+    const a = chromiumArgs({ headed: false, userDataDir: '/tmp/p', gpu: ['--use-angle=metal'] });
+    expect(a).toEqual(['--headless=new', '--remote-debugging-port=0', '--user-data-dir=/tmp/p', '--no-first-run', '--no-default-browser-check', '--window-size=1280,720', '--use-angle=metal', 'about:blank']);
+    expect(a.filter((x) => x.startsWith('--disable-'))).toEqual([]);
+    expect(chromiumArgs({ headed: true, userDataDir: '/tmp/p', gpu: [] })).not.toContain('--headless=new');
+  });
+  it('refuses a throttle-off flag that arrives through the GPU args', () => {
+    expect(() => chromiumArgs({ headed: false, userDataDir: '/tmp/p', gpu: ['--disable-renderer-backgrounding'] }))
+      .toThrow('chromiumArgs would keep a hidden page running: --disable-renderer-backgrounding');
+  });
+  it('reads the DevTools URL off stderr, and nothing before it is printed', () => {
+    expect(devtoolsUrl('[0101/0:INFO] starting\nDevTools listening on ws://127.0.0.1:53012/devtools/browser/ab-12\nmore')).toBe('ws://127.0.0.1:53012/devtools/browser/ab-12');
+    expect(devtoolsUrl('[0101/0:INFO] starting\n')).toBeNull();
+  });
+  it('attaches with no Playwright defaults, uses the default context, and stops the browser by its own pid', () => {
+    const src = readFileSync(new URL('./hidden-tab-proof.ts', import.meta.url), 'utf8');
+    const launch = src.slice(src.indexOf('async function launchChromium('), src.indexOf('async function launchOther('));
+    expect(launch).toContain('await chromium.connectOverCDP(url, { noDefaults: true });');
+    expect(launch).toContain('const ctx = browser.contexts()[0];');
+    expect(launch).not.toContain('newContext(');
+    expect(launch).toContain("process.kill(proc.pid, 'SIGTERM');");
+    expect(launch).not.toMatch(/chromium\.launch\(/);
+    expect(src).toContain("engine === 'chromium' ? await launchChromium(args.headed) : await launchOther(engine, args.headed)");
   });
 });
