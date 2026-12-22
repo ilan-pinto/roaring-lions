@@ -3530,6 +3530,19 @@ triangles at these zooms:
 | Wadi Tarfan (large) redo | 55k | 46k | 61k | 0 | 4k | 166k |
 | `milh_flats` | 4k | 17k | 0 | 57k | 8k | 86k |
 
+**Triangles or covered pixels: mostly triangles.** The same three redos on `high` again, only structures and shadow casting, 24 rounds of 20 frames, at
+device scale factor 2 and then 1 (a quarter of the pixels, same triangles). Means of the six redo and zoom cells, ms over the control:
+
+| | total | structures | shadow casting |
+|---|---|---|---|
+| scale 2 | 0.53 | 0.43 | 0.25 |
+| scale 1 | 0.49 | 0.31 | 0.15 |
+
+A cost that followed pixels would fall to about a quarter; the structure part keeps about 70% and the total gap about 90%. Fitting the structure part as
+"fixed + per pixel" gives about 0.27 ms fixed and 0.16 ms following pixels at scale 2. The fixed share is geometry and not draw calls on the CPU: CPU submit is
+not higher on the redos, and Milh Flats, with barely more structure calls than the control (24 against 20), has the largest structure part. Cell half-widths
+here are 0.05 to 0.17 ms and the null stays within 0.06. The structure part fell in five of the six cells.
+
 **What each fix would be.** None is made here, and which redo opens is the lead's call.
 
 1. *Lighter art for the sheds at play zoom*: a new twin for the pump house (and concrete), a leaner one for the shanty. Art work per building (mesh, bake,
