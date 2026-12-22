@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": ["The minimap now sits in a steel frame, so its edge stays clear against bright ground."],
+  "fixes": []
+}
