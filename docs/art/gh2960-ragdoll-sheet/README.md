@@ -1,6 +1,8 @@
 # GH-2960: ragdoll start pose, before and after
 
-Pictures for the lead to judge. Not for merging. Each strip has the top row **before** (dev at `54bba62ec`) and the bottom row **after** (`claude/gh2960-ragdoll-fall-pose` at `88c5e073e`), at 200, 250, 300, 500, 1000 and 5000 ms after the last man is hit. The ragdoll takes over at 200 ms.
+Pictures for the lead to judge. Not for merging. Each strip has the top row **before** (dev at `54bba62ec`) and the bottom row **after** (`claude/gh2960-ragdoll-fall-pose`), at 200, 250, 300, 500, 1000 and 5000 ms after the last man is hit. The ragdoll takes over at 200 ms.
+
+**Two versions of the fix are shown; each strip prints its own.** After the first look the fix was changed twice: a dying man is drawn once, and his rifle falls as a body of its own. The rows marked **new** below were retaken on that version, `fdc2393b7`. The others are still from `88c5e073e` and were not retaken.
 
 ## How they were taken
 
@@ -19,20 +21,21 @@ Pictures for the lead to judge. Not for merging. Each strip has the top row **be
 
 | Strip | Question | What the frames show |
 |---|---|---|
-| [r1 rifle, z1](r1_rifles_rifle_z1-high.png), [z2.5](r1_rifles_rifle_z2.5-high.png) | Lying long, or a curled heap? In place and visible? | Before: upright and holding the rifle until 500 ms, then on his back with the legs drawn up. After: leaning back with an arm out from 200 ms, then down low beside the wounded man, still fairly compact at 5000 ms. |
-| [r9 whole squad, z1](r9_whole_squad_z1-high.png), [z2.5](r9_whole_squad_z2.5-high.png) | The same, three men at once | Before: three upright men, then three tight sitting heaps. After: two lie stretched out, one is more compact. One rifle stands upright beside a body at 1000 and 5000 ms, and a second points up at a slant at 5000 ms. |
-| [r3 RPG, z1](r3_rifles_rpg_z1-high.png), [z2.5](r3_rifles_rpg_z2.5-high.png) | Smooth from 200 to 300 ms, believable throw? | Before: moves away from the shot, bodies lie stretched to the right. After: falls closer to where they stood, bodies overlap. Three rifles point up at 5000 ms. |
+| **new** [r1 rifle, z1](r1_rifles_rifle_z1-high.png), [z2.5](r1_rifles_rifle_z2.5-high.png) | Lying long, or a curled heap? In place and visible? | Before: upright and holding the rifle until 500 ms, then on his back with the legs drawn up. After: leaning back with an arm out from 200 ms, then down where he stood. At 5000 ms he is a compact heap, not lying long. The rifle is low. |
+| **new** [r9 whole squad, z1](r9_whole_squad_z1-high.png), [z2.5](r9_whole_squad_z2.5-high.png) | The same, three men at once | Before: three upright men, then three tight sitting heaps. After: at 5000 ms all three lie lower and more stretched out, legs partly bent. The rifles lie low; none stands upright. |
+| **new** [r3 RPG, z1](r3_rifles_rpg_z1-high.png), [z2.5](r3_rifles_rpg_z2.5-high.png) | Smooth from 200 to 300 ms, believable throw? | Before: moves away from the shot, bodies lie stretched to the right. After: they lean back from 200 ms and fall close to where they stood. The rifles lie low. |
 | [r3 155 mm, z1](r3_rifles_155_z1-high.png), [z2.5](r3_rifles_155_z2.5-high.png), [medium z1](r3_rifles_155_z1-medium.png) | The same | Both are thrown to the crater's rim. Before: upright until 500 ms, rests with one leg in the air. After: leaning back from 200 ms, rests low and flat. `medium` looks like `high`. |
 | [r4 Sarim rifles, z1](r4_sarim_rifle_z1-high.png), [z2.5](r4_sarim_rifle_z2.5-high.png) | Knees forward, trunk down? | Before: at 1000 ms he is in the air to the left, his shadow below him, and he rests far from where he stood. After: he falls where he stood and lies flat. |
-| [r4 Yahalom, z1](r4_yahalom_rifle_z1-high.png), [z2.5](r4_yahalom_rifle_z2.5-high.png) | The same | Before: rests outside the ring to the right. After: goes down on his knees at 500 ms and rests beside the wounded man. The rifle points up at a slant at 5000 ms. |
-| [r5 RPG team](r5_rpgteam_rifle_z2.5-high.png), [r5 militia](r5_militia_rifle_z2.5-high.png) | Some knees still bend backwards: fine for now? | See "One thing to look at" below. RPG team after: folded up at rest. Militia after: lying long, his rifle pointing up at a slant. |
-| [r6 medic, rifle](r6_medic_rifle_z2.5-high.png), [r6 medic, 155 mm](r6_medic_155_z2.5-high.png) | Sunk into the ground? | Rifle, after: lies beside the wounded man, the stretcher poles on his back pointing up. 155 mm, before: the thrown man is outside the crater at 1000 ms and gone from the whole picture at 5000 ms. After: he is still there at 5000 ms, in a compact heap. |
+| **new** [r4 Yahalom, z1](r4_yahalom_rifle_z1-high.png), [z2.5](r4_yahalom_rifle_z2.5-high.png) | The same | Before: rests outside the ring to the right. After: leans back at 250 ms and rests against the wounded man, legs out. No rifle points up. |
+| **new** [r5 RPG team](r5_rpgteam_rifle_z2.5-high.png), [r5 militia](r5_militia_rifle_z2.5-high.png) | Some knees still bend backwards: fine for now? | Before: a second copy of the dying man lies on the ground to the end. After: one man only. Both rest low and fairly long, weapon on the ground. |
+| **new** [r6 medic, rifle](r6_medic_rifle_z2.5-high.png), [r6 medic, 155 mm](r6_medic_155_z2.5-high.png) | Sunk into the ground? | Before: a second copy of the medic and a stretcher lie there to the end; with the 155 mm shell the thrown man is gone from the picture at 5000 ms. After: one man only, still there at 5000 ms, on the surface. The stretcher poles on his back point up at a slant in the rifle strip. |
 | [r8 slope, z1](r8_slope_155_z1-high.png), [z2.5](r8_slope_155_z2.5-high.png) | Floating or buried on a slope? | Before: two men thrown, only one visible at 5000 ms. After: both visible at 5000 ms, lying on the slope, one lower down. |
 | [fx rifle](fx_rifles_rifle_z1-high.png), [fx 155 mm](fx_rifles_155_z1-high.png) | As a player sees it, all effects on | With the 155 mm shell the dust covers the man until after 1000 ms in both rows. |
 
-## One thing to look at
+## What changed since the first sheet
 
-In `r5_rpgteam`, `r5_militia` and both `r6` strips a comrade already lies on the ground when the last man is hit. Before, he stays to the end, and so does the medics' stretcher. After, he is there at 0 ms, partly gone at 200 ms and gone at 250 ms.
+- **The second body.** In `r5` and `r6` the dying man was drawn twice, once standing and once lying. In the retaken strips there is one man from the first frame (0 ms, checked in the full pictures) to 5000 ms. The top rows still show the second body, because the game before the fix draws it.
+- **Rifles standing up.** None does in the retaken strips.
 
 ## References (links only)
 
