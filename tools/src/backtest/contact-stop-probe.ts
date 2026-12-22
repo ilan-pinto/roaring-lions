@@ -176,8 +176,10 @@ export interface Refusal {
   id: number;
   /** The tick of its first sample. */
   tick: number;
-  /** `halt`: a halt to fire (the vehicle drove on along its route). `end`: the end of a leg (it cleared). */
-  kind: 'halt' | 'end';
+  /** `halt`: a halt to fire (the vehicle drove on along its route). `end`: the end of a leg (it cleared). `hold`:
+   *  the hold of an attack order (it cleared; a clearing that began under an attack order, which a leg's end never
+   *  does). */
+  kind: 'halt' | 'end' | 'hold';
   /** Sampled ticks the refusal lasted. */
   ticks: number;
   /** Straight-line tiles from where the stop was refused to where the refusal ended. */
@@ -270,6 +272,7 @@ export class ContactTracker {
   /** GH-2990's rule: the refusals, and for each vehicle the one now running (state, first tick, where it began). */
   readonly refusals: Refusal[] = [];
   private readonly refState: Uint8Array;
+  private readonly refHold: Uint8Array;
   private readonly refTicks: Int32Array;
   private readonly refX: Int32Array;
   private readonly refY: Int32Array;
@@ -287,6 +290,7 @@ export class ContactTracker {
     this.seenX = new Int32Array(n);
     this.seenY = new Int32Array(n);
     this.refState = new Uint8Array(n);
+    this.refHold = new Uint8Array(n);
     this.refTicks = new Int32Array(n);
     this.refX = new Int32Array(n);
     this.refY = new Int32Array(n);
@@ -398,11 +402,15 @@ export class ContactTracker {
     }
     if (was !== 0) this.closeRefusal(i, now === 2 && was === 1, false, c);
     this.refState[i] = now;
+    this.refHold[i] = now === 2 && this.sim.state.focusTarget[i] >= 0 ? 1 : 0;
     if (now !== 0) {
       this.refTicks[i] = 1;
-      // The first sample is after the first step: where it stood the tick before is where the stop was refused.
-      this.refX[i] = this.lastX[i];
-      this.refY[i] = this.lastY[i];
+      // A refused halt's first sample is after its first step: where the vehicle stood the tick before is where the
+      // halt was refused. A clearing is first sampled where it began (the leg's last step, or a hold, came first),
+      // and so is a vehicle never sampled before.
+      const here = now === 2 || (this.lastX[i] === 0 && this.lastY[i] === 0);
+      this.refX[i] = here ? this.sim.state.posX[i] : this.lastX[i];
+      this.refY[i] = here ? this.sim.state.posY[i] : this.lastY[i];
     }
   }
 
@@ -424,7 +432,7 @@ export class ContactTracker {
       unit: this.typeOf(i).id,
       id: i,
       tick: this.sim.tickCount - this.refTicks[i] + (open ? 1 : 0),
-      kind: this.refState[i] === 1 ? 'halt' : 'end',
+      kind: this.refState[i] === 1 ? 'halt' : this.refHold[i] === 1 ? 'hold' : 'end',
       ticks: this.refTicks[i],
       tiles: Math.hypot(s.posX[i] - this.refX[i], s.posY[i] - this.refY[i]) / ONE,
       inside,
@@ -818,7 +826,7 @@ export function quantile(xs: readonly number[], q: number): number {
 export function refusalReport(records: readonly GameRecord[]): string[] {
   const all = records.flatMap((r) => r.refusals ?? []);
   if (!records.some((r) => r.refusals !== undefined)) return [];
-  const lines = [`stops the pass-through rule refused: ${all.length} (a halt to fire ${all.filter((r) => r.kind === 'halt').length}, the end of a leg ${all.filter((r) => r.kind === 'end').length})`];
+  const lines = [`stops the pass-through rule refused: ${all.length} (a halt to fire ${all.filter((r) => r.kind === 'halt').length}, the end of a leg ${all.filter((r) => r.kind === 'end').length}, the hold of an attack order ${all.filter((r) => r.kind === 'hold').length})`];
   const row = (name: string, xs: readonly Refusal[]): string => {
     const done = xs.filter((r) => !r.open && !r.intoEnd);
     const t = xs.map((r) => r.ticks / TICKS_PER_SECOND);
@@ -831,9 +839,10 @@ export function refusalReport(records: readonly GameRecord[]): string[] {
     );
   };
   lines.push(`  ${''.padEnd(22)} ${'n'.padStart(5)} ${'clear'.padStart(6)} ${'inside'.padStart(7)} ${'into end'.padStart(8)} ${'open'.padStart(5)} ${'s p50'.padStart(6)} ${'p90'.padStart(6)} ${'max'.padStart(6)} ${'tiles50'.padStart(7)} ${'p90'.padStart(6)} ${'p99'.padStart(6)} ${'max'.padStart(6)}`);
-  for (const kind of ['halt', 'end'] as const) {
+  for (const kind of ['halt', 'end', 'hold'] as const) {
     const xs = all.filter((r) => r.kind === kind);
-    lines.push(row(kind === 'halt' ? 'a halt to fire' : 'the end of a leg', xs));
+    if (kind === 'hold' && xs.length === 0) continue;
+    lines.push(row(kind === 'halt' ? 'a halt to fire' : kind === 'end' ? 'the end of a leg' : 'an attack order hold', xs));
     const units = [...new Set(xs.map((r) => r.unit))].sort((a, b) => xs.filter((r) => r.unit === b).length - xs.filter((r) => r.unit === a).length || a.localeCompare(b));
     for (const u of units) lines.push(row(`    ${u}`, xs.filter((r) => r.unit === u)));
   }

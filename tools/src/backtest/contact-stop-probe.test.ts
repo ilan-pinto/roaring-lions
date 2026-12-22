@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { FM_DUTY_WAIT, ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
 import { SEP_PASS_CLEAR, SEP_PASS_HELD, SEP_PASS_TICKS, SEP_VALVE_TICKS } from '../../../packages/sim/src/tuning';
 import { formations } from '@lions/data';
-import { ContactTracker, DEEP_TILES, PASS_HELD, VALVE_OPEN, causeReport, haltedToFire, isolatedCase, report, type GameRecord, type Onset, type Stop, isolatedLine } from './contact-stop-probe';
+import { ContactTracker, DEEP_TILES, PASS_HELD, VALVE_OPEN, causeReport, haltedToFire, isolatedCase, refusalReport, refusalState, report, type GameRecord, type Onset, type Refusal, type Stop, isolatedLine } from './contact-stop-probe';
 
 const hull = (id: string, speed: number): UnitTypeJson => ({
   id,
@@ -619,5 +619,91 @@ describe('the isolated case on real hulls (GH-2962)', () => {
     expect(r.ordered).toBe(false);
     expect(r.x).toBeGreaterThan(11);
     expect(r.x).toBeLessThan(12);
+  });
+});
+
+describe("the probe's record of what the pass-through rule refused (GH-2990)", () => {
+  it('reads the column in its three ranges', () => {
+    // 249..254 are never written; the sim's own test for a clearing is "above 128, below 255", and so is this.
+    expect([0, 1, 120, 121, 127, 128, 129, 248, 254, 255].map(refusalState)).toEqual([0, 1, 1, 0, 0, 0, 2, 2, 2, 0]);
+  });
+
+  const refusalsOf = (t: ContactTracker): Refusal[] => t.record('fixture', 'spec').refusals ?? [];
+
+  it('a leg that ends inside a parked hull: one refused end, which got clear, with its seconds and tiles', () => {
+    const got = refusalsOf(watched(15.2, { moverX: 14.5, ticks: 200 }));
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ unit: 'probe_mover', kind: 'end', inside: false, intoEnd: false, open: false });
+    // The hull is 1.2 tiles from the parked one's centre when its leg ends and clear at 2: under a tile, in under 2 s.
+    expect(got[0].ticks).toBeGreaterThan(2);
+    expect(got[0].ticks).toBeLessThan(40);
+    expect(got[0].tiles).toBeGreaterThan(0.4);
+    expect(got[0].tiles).toBeLessThan(1.2);
+    expect(got[0].tick).toBeGreaterThan(0);
+  });
+
+  it('the same end with the rule made to give up: one sample long, and it ended inside', () => {
+    const got = refusalsOf(watched(15.2, { moverX: 14.5, ticks: 200, staged: true }));
+    expect(got.map((r) => [r.kind, r.ticks, r.inside, r.open])).toEqual([['end', 1, true, false]]);
+    expect(got[0].tiles, 'measured from where the leg ended, not from the step before').toBe(0);
+  });
+
+  it('a refusal still running when the game ends is recorded open, once', () => {
+    const t = watched(15.2, { moverX: 14.5, ticks: 7 });
+    const first = refusalsOf(t);
+    expect(first.map((r) => [r.kind, r.open])).toEqual([['end', true]]);
+    // Reading the record again does not add it again.
+    expect(refusalsOf(t)).toHaveLength(1);
+  });
+
+  const GUN = { id: 'probe_gun', type: 'small_arms', range_tiles: 8, effective_range_tiles: 6, accuracy: 0.6, penetration: 8, damage: 1, suppression: 0, rof_per_min: 60 };
+  const gunner: UnitTypeJson = { ...hull('probe_gunner', 3), sensors: { optics: 1, sight_tiles: 12, signature: 1 }, weapons: [GUN] };
+  const prey: UnitTypeJson = { id: 'probe_prey', role: 'infantry', hull: { hp: 30000, armor: { front: 5, side: 5, rear: 5 } }, mobility: { speed_tiles_s: 0.5 }, sensors: { optics: 1, sight_tiles: 4, signature: 4 } };
+  /** A gunner 0.4 tile inside a hull parked at 14, and prey to the east: 5 tiles off for an attack-move (in reach
+   *  from the first tick), 6.6 for an attack order (it comes into reach a tile from the parked hull's centre). */
+  function armed(order: 'attackMove' | 'attack'): Refusal[] {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    sim.spawn(sim.addUnitType(hull('probe_parked', 3)), 0, fx.from(14), fx.from(16), 0);
+    const a = sim.spawn(sim.addUnitType(gunner), 0, fx.from(14.4), fx.from(16), 0);
+    const b = sim.spawn(sim.addUnitType(prey), 1, fx.from(order === 'attack' ? 21 : 19.4), fx.from(16), 0);
+    for (let k = 0; k < 200 && !sim.canFocus(a, b); k++) sim.tick();
+    const tracker = new ContactTracker(sim);
+    if (order === 'attack') sim.queueCommand({ kind: 'attack', ids: [a], target: b });
+    else sim.queueCommand({ kind: 'attackMove', ids: [a], x: fx.from(30), y: fx.from(16) });
+    for (let t = 0; t < 200; t++) {
+      sim.tick();
+      tracker.sample();
+    }
+    return refusalsOf(tracker);
+  }
+
+  it('a halt to fire refused inside a parked hull is a `halt`, and it got clear', () => {
+    const got = armed('attackMove');
+    expect(got.map((r) => [r.unit, r.kind, r.inside, r.open])).toEqual([['probe_gunner', 'halt', false, false]]);
+    // From 0.4 tile past the parked hull's centre to clear of it at 2: measured from where it stood, though this is
+    // the first tick the probe has seen it.
+    expect(got[0].tiles).toBeGreaterThan(1);
+    expect(got[0].tiles).toBeLessThan(2.5);
+  });
+
+  it('the hold of an attack order refused inside a parked hull is a `hold`, not the end of a leg', () => {
+    const got = armed('attack');
+    expect(got.map((r) => [r.unit, r.kind, r.inside, r.open])).toEqual([['probe_gunner', 'hold', false, false]]);
+  });
+
+  it('the report counts each kind, lists vehicle types under it, and leaves the hold row out when there is none', () => {
+    const r = (unit: string, kind: Refusal['kind'], ticks: number, tiles: number, inside = false): Refusal => ({ unit, id: 0, tick: 1, kind, ticks, tiles, inside, intoEnd: false, open: false });
+    const game = (refusals: Refusal[] | undefined): GameRecord => ({ ...watched(15.5, { ticks: 1 }).record('g', 'spec'), refusals });
+    expect(refusalReport([game(undefined)]), 'a sim without the rule').toEqual([]);
+    const two = refusalReport([game([r('tank', 'halt', 20, 1), r('tank', 'halt', 40, 3), r('jeep', 'halt', 120, 5, true), r('tank', 'end', 10, 0.5)])]);
+    expect(two[0]).toBe('stops the pass-through rule refused: 4 (a halt to fire 3, the end of a leg 1, the hold of an attack order 0)');
+    expect(two.some((l) => l.includes('attack order hold'))).toBe(false);
+    const cells = (line: string | undefined): string[] => (line ?? '').trim().split(/\s+/);
+    // "a halt to fire": n 3, clear 2, inside 1, into end 0, open 0, then seconds p50 p90 max and tiles p50 p90 p99 max.
+    expect(cells(two.find((l) => l.trim().startsWith('a halt to fire'))).slice(4)).toEqual(['3', '2', '1', '0', '0', '2.0', '6.0', '6.0', '3.0', '5.0', '5.0', '5.0']);
+    expect(cells(two.find((l) => l.trim().startsWith('tank')))).toEqual(['tank', '2', '2', '0', '0', '0', '1.0', '2.0', '2.0', '1.0', '3.0', '3.0', '3.0']);
+    const three = refusalReport([game([r('tank', 'hold', 12, 0.8)])]);
+    expect(three[0]).toContain('the hold of an attack order 1');
+    expect(cells(three.find((l) => l.trim().startsWith('an attack order hold'))).slice(4, 6)).toEqual(['1', '1']);
   });
 });
