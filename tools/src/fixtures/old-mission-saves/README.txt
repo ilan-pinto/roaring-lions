@@ -1,10 +1,15 @@
-gh298-gh7.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-298 S5 with
-GH-7 S4 merged in (the officer columns and the explosive devices; sim epoch 10), with the hashes of the same run carried on
+gh3057.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-3057 (refuse entry to a held
+house; sim epoch 11; the pair before it was made at GH-298 S5 with GH-7 S4 merged in, the officer columns and the explosive devices, epoch 10), with the hashes of the same run carried on
 unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code,
 requires it to restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a
 save made before the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. The merge of GH-298 S5 (officers) and GH-7 S4 (devices), both on epoch 10: each branch had re-made the s5b pair with only its own
+History. GH-3057 (refuse entry to a held house) moved no snapshot row, pin, tuning export or data file, but a man walking to an enemy-held house no
+longer walks in, so the epoch moved to 11 and every epoch-10 save is refused as `older_version`. The gh298-gh7 pair was retired and re-made here with
+the build string `GH-3057, refuse entry to a held house`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (neither
+mission sends a man to a house an enemy holds in its first 2,800 ticks). Epoch 11 is shared with PR 3042, PR 3030, GH-2978 and GH-2990, which re-make
+this pair too: whichever lands first keeps its files if the others' hashes agree, and says so here; if one's hashes differ, its pair wins and the others
+re-make theirs on the merged tree. The merge of GH-298 S5 (officers) and GH-7 S4 (devices), both on epoch 10: each branch had re-made the s5b pair with only its own
 snapshot rows, so the merged schema refuses both pairs, and one pair replaces them, built `GH-298 S5 on GH-7 S4, officers and devices`. Both
 missions' `hashAtSave` and `after` hashes are byte for byte those of BOTH retired pairs, so neither change moves the other in a shipped mission.
 The officer pair before it: GH-298 S3 (officers build plan GH-2796, the officer columns) appended sixteen sim snapshot rows, which move the snapshot schema

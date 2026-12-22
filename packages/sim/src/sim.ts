@@ -13788,6 +13788,14 @@ export class Sim {
     }
   }
 
+  /** GH-3057: whether a living man of any side but `side` is seated in structure `s`. */
+  private enemySeatedIn(s: number, side: number): boolean {
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 1 && this.garrisonedIn[i] === s && this.side[i] !== side) return true;
+    }
+    return false;
+  }
+
   private stepGarrison(): void {
     // GH-972: what the buildings owe, built the first tick a flagged unit needs it and kept for the rest of
     // the pass (a redirect updates it, so two units do not pick the same last seat).
@@ -13802,6 +13810,28 @@ export class Sim {
       }
       const type = this.structureTypes[this.stTypeIdx[s]];
       const atDoor = this.structDistSq(s, this.posX[i], this.posY[i]) <= GARRISON_ENTER_RANGE_SQ;
+      // GH-3057 (the lead's ruling, 22 Dec 2026; design GH-3032 rule A): a man is refused at the door of a house in
+      // which a living man of the other side is seated. A LIVE scan, not the cached ledger (`enterStructure` never
+      // updates it): this loop runs by ascending id and a man who gets in is seated at once, so when two enemies reach
+      // one empty door in the same tick the lower id enters and the higher is refused. Checked BEFORE the full test, so
+      // a man at a full enemy house does not queue. Nothing is written for a man who has not reached the door, so the
+      // order itself is never refused and gives nothing away.
+      if (atDoor && this.stOccupants[s] > 0 && this.enemySeatedIn(s, this.side[i])) {
+        // A spread order goes to the nearest open house in reach, as it does at a full one; with none, he stands.
+        if (this.spreadGoal[i] === 1) {
+          // Rebuilt, not reused: a man who entered a house earlier in this pass counts once in `stOccupants` and
+          // again in the cached `ledReserved`, which would make a free seat look taken and drop this man's goal.
+          this.garrisonLedger(null);
+          ledBuilt = true;
+          if (this.redirectSpread(i, s)) continue;
+        }
+        this.garrisonGoal[i] = -1;
+        this.spreadGoal[i] = 0;
+        this.moving[i] = 0;
+        this.fieldRef[i] = -1;
+        this.wpCount[i] = 0; // he stands: a shift-queued leg would otherwise sit unwalked
+        continue;
+      }
       if (this.stOccupants[s] >= type.garrisonSlots) {
         // GH-972: a unit from a group order does not wait on a building that is full, walking or at the
         // door: it goes to the nearest one with room in reach. Staggered by id (one look in eight ticks)

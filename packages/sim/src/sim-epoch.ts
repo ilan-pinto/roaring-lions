@@ -144,6 +144,12 @@
 // (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
 // before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
 // work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2748736289 } as const;
+// Epoch 11, fingerprint 2748736289 (unchanged): refuse entry to a held house (GH-3057, the lead's ruling of 22 Dec 2026, design GH-3032 rule A). A man at the
+// door of a house in which a living man of the other side is seated no longer walks in: `stepGarrison` drops his goal (or sends a spread order's man to the
+// nearest open house in reach). No golden pin, `tuning.ts` export, data file or snapshot row moved, so the fingerprint stays; but an old save with a man
+// walking to an enemy-held house would resume into different play, so the epoch moves, as at epoch 7. THE EPOCH 11 CHANGE IS ONE (one bump per
+// promotion): where this merges with PR 3042, PR 3030, GH-2978 or GH-2990, keep a single `epoch: 11`, keep the fingerprint of whichever merged tree this lands on,
+// and keep every history line above this one (epochs 1 to 10).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2748736289 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
