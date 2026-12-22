@@ -22,6 +22,7 @@
  * `isTextEntry`); keyup is left alone, so a pan key held across opening the
  * chat is still released.
  */
+import type { ReportState } from '../feedback/report-once';
 import type { Seat } from '@lions/net';
 import { QUICK_CHAT_IDS, quickChatText, type QuickChatId } from './quick-chat';
 import { t } from '../i18n/t';
@@ -48,6 +49,8 @@ export interface ChatDeps {
    *  a public match, a guest, a build that does not send): no Report button. The button shows once that seat has said something, because
    *  a report needs something to point at. */
   report?: () => void;
+  /** GH-2249 (GH-2920 part 2): one report per match. While one is on its way the Report button is disabled; once sent it says so, live. */
+  reportState?: ReportState;
 }
 
 export interface ChatOptions {
@@ -72,6 +75,7 @@ export class NetChat {
   private readonly reportBtn: HTMLButtonElement | null = null;
   private readonly quick: HTMLSelectElement | null = null;
   private readonly unsub: (() => void) | null = null;
+  private readonly unwatchReport: (() => void) | null = null;
 
   constructor(parent: HTMLElement, private readonly deps: ChatDeps, opts: ChatOptions = {}) {
     this.docked = opts.docked === true;
@@ -128,6 +132,7 @@ export class NetChat {
         rep.className = 'rl-chat__report';
         rep.addEventListener('mousedown', (ev) => ev.preventDefault());
         rep.addEventListener('click', () => {
+          if (deps.reportState?.busy() === true) return;
           // In the match the chat closes first, so the modal owns the keys; the lobby's docked input keeps what was typed.
           if (!this.docked) this.close();
           deps.report?.();
@@ -137,8 +142,9 @@ export class NetChat {
       }
       this.paintMute();
     }
-    // A mute, and (GH-2719) the room closing or reopening chat, repaint the chat.
+    // A mute, and (GH-2719) the room closing or reopening chat, repaint the chat; so does this match's report being sent (GH-2249).
     if (inbox !== undefined) this.unsub = inbox.onChange(() => { this.paintMute(); this.applyEnabled(); });
+    this.unwatchReport = deps.reportState?.onChange(() => this.paintMute()) ?? null;
     if (deps.sendQuick !== undefined) {
       // A native select: keyboard and screen-reader complete for free, and it keeps focus inside the chat row.
       const sel = document.createElement('select');
@@ -213,7 +219,8 @@ export class NetChat {
     }
     if (this.reportBtn !== null) {
       this.reportBtn.hidden = !inbox.hasHeard(peer);
-      this.reportBtn.textContent = t('net.chat.report', { name });
+      this.reportBtn.textContent = this.deps.reportState?.sent() === true ? t('report.done') : t('net.chat.report', { name });
+      this.reportBtn.disabled = this.deps.reportState?.busy() === true;
     }
   }
 
@@ -261,6 +268,7 @@ export class NetChat {
     this.quick?.removeEventListener('keydown', this.onMuteKey);
     this.quick?.removeEventListener('blur', this.onMuteBlur);
     this.unsub?.();
+    this.unwatchReport?.();
     this.root.remove();
   }
 

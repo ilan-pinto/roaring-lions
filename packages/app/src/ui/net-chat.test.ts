@@ -4,6 +4,7 @@ import type { Seat } from '@lions/net';
 import { NetChat, chatFeedLine, chatOpens, roomEnterAction, type ChatDeps } from './net-chat';
 import { ChatInbox } from './chat-inbox';
 import { createBlockList } from '../chat/block-list';
+import { reportOnce } from '../feedback/report-once';
 import { t } from '../i18n/t';
 import { compileFilter, viewOf } from './chat-filter';
 import { QUICK_CHAT_IDS, quickChatText } from './quick-chat';
@@ -412,6 +413,41 @@ describe('NetChat block and report', () => {
     const input = q<HTMLInputElement>('.rl-chat__input');
     input.dispatchEvent(new FocusEvent('blur', { relatedTarget: q('.rl-chat__block') }));
     expect(q('.rl-chat__entry').hidden).toBe(false);
+  });
+
+  // GH-2249 (GH-2920 part 2): one report per match, here as in the pause menu and the end panel.
+  it('the chat\'s Report is disabled while a report is on its way and says sent once stored; dispose releases the listener', () => {
+    const blocks = createBlockList(null);
+    const inbox = new ChatInbox(() => true);
+    inbox.useWho({ blocks, publicIdOf: () => null });
+    const state = reportOnce();
+    const unwatch = vi.fn();
+    const real = state.onChange.bind(state);
+    vi.spyOn(state, 'onChange').mockImplementation((fn) => {
+      const off = real(fn);
+      return () => {
+        unwatch();
+        off();
+      };
+    });
+    const report = vi.fn();
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const chat = new NetChat(parent, { send: vi.fn(), nameOf: (seat) => NAMES[seat], inbox, peer: 1, report, reportState: state }, { docked: true });
+    inbox.deliver(1, 'x', () => undefined);
+    const btn = parent.querySelector<HTMLButtonElement>('.rl-chat__report');
+    expect(btn?.disabled).toBe(false);
+    // Sent while this player had already muted them: no inbox change, so the chat repaints from the report state itself.
+    inbox.setMuted(1, true);
+    state.begin();
+    expect(btn?.disabled).toBe(true);
+    state.settle(true);
+    expect([btn?.disabled, btn?.textContent]).toEqual([true, t('report.done')]);
+    btn?.dispatchEvent(new MouseEvent('click'));
+    expect(report).not.toHaveBeenCalled();
+    expect(unwatch).not.toHaveBeenCalled();
+    chat.dispose();
+    expect(unwatch).toHaveBeenCalledTimes(1);
   });
 
   it('dispose removes the whole chat', () => {

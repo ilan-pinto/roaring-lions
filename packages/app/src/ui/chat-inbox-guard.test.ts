@@ -84,6 +84,12 @@ describe('the chat inbox is the only door (GH-1417 S1)', () => {
     expect(main).toContain('lines: lines.lines.map((z) => z.line)');
     // A stored report mutes the reported seat for the rest of the room, from every entry (the chat, the pause menu, the end panel).
     expect(main).toContain('onSent: () => chatInbox?.setMuted(peer, true),');
+    // One report per match (GH-2920 part 2): nothing opens while a report is on its way or once one was stored; the send itself waits
+    // (begin, then settle on ANY answer, stored or not, in a finally); and every entry reads the same state.
+    expect(main).toContain('if (reportSent.busy()) return;');
+    expect(main).toContain("if (!reportSent.begin()) return { kind: 'aborted' };");
+    expect(main).toMatch(/stored = r\.kind === 'sent';\n\s+return r;\n\s+\} finally \{\n\s+reportSent\.settle\(stored\);/);
+    expect(main.match(/reportState: reportSent/g)?.length, 'the chat, the pause menu and the end panel').toBe(3);
     // One report path and one dialog (GH-2911's): nothing else builds or opens one.
     expect(new Set(scan(/\breportDialog\(/).filter((h) => !/export function/.test(h.text)).map((h) => h.file))).toEqual(new Set(['main.ts']));
   });

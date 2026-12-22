@@ -164,7 +164,12 @@ export function reportDialog(host: HTMLElement, deps: ReportDialogDeps): { close
     window.removeEventListener('keydown', onCaptureKey, true);
     disposeTrap();
     scrim.remove();
-    opener?.focus();
+    // The opener may be a Report entry that a stored report has just disabled (GH-2249): focus then goes to the first control beside it
+    // that can take it, never to nowhere.
+    const back = opener instanceof HTMLButtonElement && opener.disabled
+      ? opener.parentElement?.querySelector<HTMLElement>('button:not(:disabled):not([hidden]), input:not(:disabled), [href]') ?? null
+      : opener;
+    back?.focus();
   };
   const release = trackOpenDialog(close);
 

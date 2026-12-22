@@ -5,6 +5,8 @@
 // credits, no save -- which the storage spy below holds.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { showNetEnd } from './net-end';
+import { reportOnce } from '../feedback/report-once';
+import { t } from '../i18n/t';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -28,6 +30,39 @@ describe('showNetEnd', () => {
     expect([...document.querySelectorAll<HTMLElement>('.rl-net-end button')].map((x) => x.dataset.act)).toEqual(['menu', 'report', 'again']);
     b?.click();
     expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  // GH-2249 (GH-2920 part 2): one report per match, from every entry; the panel repaints live and lets go on dispose.
+  it('Report is disabled while a report is on its way and says sent once stored, live; dispose releases the listener', () => {
+    const state = reportOnce();
+    const report = vi.fn();
+    const unwatch = vi.fn();
+    const real = state.onChange.bind(state);
+    vi.spyOn(state, 'onChange').mockImplementation((fn) => {
+      const off = real(fn);
+      return () => {
+        unwatch();
+        off();
+      };
+    });
+    const dispose = showNetEnd(document.body, { kind: 'won', side: 0, by: 'annihilation' }, 0, { ...deps(), report, reportState: state });
+    expect(button('report')?.disabled).toBe(false);
+    state.begin();
+    expect([button('report')?.disabled, button('report')?.textContent]).toEqual([true, t('report.open')]);
+    state.settle(true);
+    expect([button('report')?.disabled, button('report')?.textContent]).toEqual([true, t('report.done')]);
+    button('report')?.dispatchEvent(new MouseEvent('click'));
+    expect(report).not.toHaveBeenCalled();
+    dispose();
+    expect(unwatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a panel shown after the report was sent (from the pause menu) draws Report sent at once', () => {
+    const state = reportOnce();
+    state.begin();
+    state.settle(true);
+    showNetEnd(document.body, { kind: 'won', side: 0, by: 'annihilation' }, 0, { ...deps(), report: vi.fn(), reportState: state });
+    expect([button('report')?.disabled, button('report')?.textContent]).toEqual([true, t('report.done')]);
   });
 
   it('viewer 0 with side 0 winning reads Victory, with the reason', () => {
