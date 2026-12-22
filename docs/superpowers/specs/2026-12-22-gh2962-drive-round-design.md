@@ -26,29 +26,29 @@ furthest reach for a long hull off its end quarter, so the test is now free of o
 
 ## What the valve may do
 
-- **It never opens onto a hull the mover is held off.** Every non-moving vehicle the step would go deeper into is
-  asked, not only the one `sepBlockedBy` returned first.
-- **Going round:** the goal is past `j` (and the mover is not queued behind it for the same goal tile). It steers or
-  stands, never ghosts, and at `SEP_PASS_TICKS` the leg ends where it stands.
+- **It never opens onto a parked vehicle the mover is held off.** Every non-moving vehicle the step would go deeper
+  into is asked, not only the one `sepBlockedBy` returned first.
+- **Held** means: the mover is within reach of a parked hull that covers its goal, and the step would go deeper into
+  any parked vehicle.
+- **Going round:** the goal is past that hull (and the mover is not queued behind it for the same goal tile). The
+  mover's `sepLast` becomes 2, and from then to the leg's end it is held off every parked vehicle, wherever it is. It
+  steers or stands, never ghosts into one, and the count, which `last` 2 never pays off, runs out at
+  `SEP_PASS_TICKS`: the leg ends where it stands.
 - **Otherwise** B+ is as before, and where the valve would have opened the leg ends instead.
-- **Beside that hull, no parked vehicle is open** (second sim-guard read, on the code): going round carried a mover into a
-  second parked hull the straight order never reached. The hold now applies only while the mover is within reach of a
-  hull that covers its goal, and then to a step into ANY parked vehicle.
-- **The count ends with the leg.** Only going round takes it past the valve; a leg's end clears it, so the next blocked
-  tick does not ghost with no wait.
+- A leg's end, a new order and a range leg's first block all start again from zero.
 
-The three cases: the queued leg ends instead of ghosting; the verdict no longer reads the mover's facing; the scan
-finds the covering hull behind the one returned first.
+The mark lives in a byte the sim already stores and hashes. Three sim-guard reads shaped it: the cover test turning
+with the mover, a second parked hull, and a second hull reached only by going round, out of the first one's reach.
 
 ## Known limits
 
 - A vehicle that halts to fire or is braced counts as moving between halts, so the hold lapses then.
-- In tight rows, a mover beside the covering hull now stops at a second parked one where the valve would have opened.
-- A formation member held at a checkpoint past a parked hull starts its pass again each tick and shuffles until released
-  (no overlap added).
 - A goal where a parallel hull would fit beside `j` (line abreast) counts as covered. A mover that would have ghosted
   its last bit into such a slot now ends at the slot mouth.
-- A held mover that alternates free and blocked ticks pays off its count only after two free ticks in a row, as today.
+- In tight rows, a mover beside the covering hull stops at another parked one where the valve would have opened.
+- Once going round, a MOVING vehicle in the way is ghosted through without the one-second wait.
+- A formation member held at a checkpoint past a parked hull starts its pass again each tick and shuffles until
+  released (no overlap added).
 - A mover already inside `j` when `j` parks ends no deeper, but not outside.
 
 ## Something simpler than a flag?

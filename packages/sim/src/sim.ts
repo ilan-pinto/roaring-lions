@@ -2361,7 +2361,8 @@ export class Sim {
    *  until the count falls below it again. Hashed, after the columns it was added to. */
   private readonly sepWait: Uint8Array;
   /** 1 when the hull's last separation test was blocked (a ghosted step included): the valve count
-   *  falls only on a free tick that follows a free tick. Hashed, after `sepWait`. */
+   *  falls only on a free tick that follows a free tick. 2 while the hull is going round a parked one (GH-2962),
+   *  for the rest of the leg: the count is then never paid off. Hashed, after `sepWait`. */
   private readonly sepLast: Uint8Array;
   /** Bucket grid of this tick's separation participants (4-tile cells; `sepHead` per cell, `sepNext`
    *  per unit, -1 ends a chain). Rebuilt at the top of stepMovement; scratch, never hashed. */
@@ -15001,7 +15002,7 @@ export class Sim {
       let finishHere = false;
       if (this.sepLive && (nx !== px || ny !== py) && this.sepParticipates(i)) {
         const bj = this.sepBlockedBy(i, px, py, nx, ny);
-        const wait = this.sepWait[i];
+        let wait = this.sepWait[i];
         const last = this.sepLast[i];
         if (bj < 0) {
           // The valve decays one a tick, so a hull that was jammed does not re-arm from zero -- but only
@@ -15009,7 +15010,7 @@ export class Sim {
           // blocked again is going nowhere, and each free tick of that cycle must not pay off the last
           // blocked one.
           if (wait > 0 && last === 0) this.sepWait[i] = wait - 1;
-          this.sepLast[i] = 0;
+          this.sepLast[i] = last === 2 ? 2 : 0;
         } else {
           const jStill = this.sepHitStationary;
           // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
@@ -15024,22 +15025,25 @@ export class Sim {
           // unit whose valve opened while it queued ends at contact with the goal another holds, and does not ghost
           // into it and rest inside. On a leg with more to come the valve still goes first.
           // GH-2962 (design: docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md): `held` is a parked hull
-          // this step would go deeper into and which covers the goal at SOME facing. The valve never opens onto it.
-          // A goal past it is driven round until `SEP_PASS_TICKS`; otherwise the leg ends where the valve would have
-          // opened. Read from the goal, the hull and the two types only, so it needs no state and cannot flip as the
-          // mover turns.
-          // While i is beside the hull that covers its goal, no parked vehicle is open to it: going round must not
-          // carry it into one the straight order never reached.
-          const held = rangeGoal ? -1 : this.sepHeld(i, nx, ny);
-          const round = held >= 0 && this.sepGoesRound(i, held);
+          // this step would go deeper into and which the valve may not open onto. A vehicle beside a parked hull that
+          // covers its goal is held off; if the goal is past that hull it goes round, and `sepLast` says so (2). From
+          // then to the leg's end it is held off EVERY parked vehicle, and the count, never paid off (only `last` 0
+          // pays), runs out at `SEP_PASS_TICKS`. A range order is never held, and starts again from zero.
+          if (rangeGoal && last === 2) {
+            wait = 0;
+            this.sepWait[i] = 0;
+          }
+          const passing = !rangeGoal && last === 2;
+          const held = rangeGoal ? -1 : passing ? this.sepParked(i, nx, ny) : this.sepHeld(i, nx, ny);
+          const round = passing || (held >= 0 && this.sepGoesRound(i, held));
           const bplus =
             !rangeGoal && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) && this.sepAtContact(i, bj, jStill);
-          const atContact = round ? wait >= SEP_PASS_TICKS : bplus || (held >= 0 && wait >= SEP_VALVE_TICKS);
+          const atContact = round && held >= 0 ? wait >= SEP_PASS_TICKS : bplus || (held >= 0 && wait >= SEP_VALVE_TICKS);
           if (wait >= SEP_VALVE_TICKS && !atContact && held < 0) {
             // Ghost: today's step, while the valve is open (it closes once the count decays).
-            this.sepLast[i] = 1;
+            this.sepLast[i] = round ? 2 : 1;
           } else {
-            this.sepLast[i] = 1;
+            this.sepLast[i] = round ? 2 : 1;
             if (atContact) {
               nx = px;
               ny = py;
@@ -15135,7 +15139,7 @@ export class Sim {
               if (followed) {
                 // Closing up on its leader: a free tick for the valve (it decays after a free tick, as above).
                 if (wait > 0 && last === 0) this.sepWait[i] = wait - 1;
-                this.sepLast[i] = 0;
+                this.sepLast[i] = round ? 2 : 0;
               } else {
                 if (!steered) {
                   nx = px;
@@ -15386,13 +15390,17 @@ export class Sim {
   }
 
   /**
-   * GH-2962: the parked vehicle i is held off on this step (in `sepCap` at 0 and 5, as `sepBlockedBy` left it), else -1.
-   * i is beside a parked vehicle that covers its goal, and the step would go deeper into that one or into ANY other
-   * parked vehicle. Every vehicle round the step is asked, not only the blocker returned first.
+   * GH-2962: the parked vehicle that covers i's goal and that i is beside, when this step (in `sepCap` at 0 and 5, as
+   * `sepBlockedBy` left it) would go deeper into a parked vehicle, that one or any other; else -1.
    */
   private sepHeld(i: number, nx: Fx, ny: Fx): number {
     const hull = this.sepGoalHull(i);
-    if (hull < 0) return -1;
+    return hull >= 0 && this.sepParked(i, nx, ny) >= 0 ? hull : -1;
+  }
+
+  /** The first parked vehicle i's step would go deeper into, else -1: every one is asked, not only the blocker
+   *  `sepBlockedBy` returned first. */
+  private sepParked(i: number, nx: Fx, ny: Fx): number {
     const ti = this.unitTypes[this.typeIdx[i]];
     const circI = ti.sepHalfLen <= ti.sepHalfWid;
     const cx = nx >> SEP_CELL_SHIFT_RAW;
@@ -15403,7 +15411,7 @@ export class Sim {
       for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
         if (gx < 0 || gx >= this.sepCols) continue;
         for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
-          if (this.sepPairBlocks(i, ti, circI, j, nx, ny) === 2) return hull;
+          if (this.sepPairBlocks(i, ti, circI, j, nx, ny) === 2) return j;
         }
       }
     }
@@ -15516,6 +15524,11 @@ export class Sim {
 
   /** The unit has reached its goal: carry straight on to the next queued leg, or stop. */
   private finishLeg(i: number): void {
+    // GH-2962: a pass ends with its leg. First, so a member held at a checkpoint is cleared too.
+    if (this.sepLast[i] === 2) {
+      this.sepLast[i] = 0;
+      this.sepWait[i] = 0;
+    }
     if (this.fmLive && this.fmGroup[i] >= 0) {
       // GH-859 P1b (Ruling 12): a member away on a call stops where it was sent and never takes its queue.
       const duty = this.fmDuty[i];
@@ -15535,9 +15548,6 @@ export class Sim {
       // Ruling 6: a formation member at an intermediate checkpoint may be held for the dress.
       if (this.fmMarchHold(i)) return;
     }
-    // GH-2962: only going round takes the valve count past the valve, and it ends with the leg: left there, the next
-    // blocked tick would ghost with no wait at all.
-    if (this.sepWait[i] > SEP_VALVE_TICKS + 1) this.sepWait[i] = 0;
     if (this.wpCount[i] > 0) {
       this.advanceLeg(i);
     } else {

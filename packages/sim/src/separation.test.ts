@@ -569,6 +569,28 @@ describe('a leg that ends in a range test does not end at contact (GH-421, N2)',
     // charged. Ended at contact, it stood moving 0 at x 20.7 for the rest of the run and the shack stood.
     expect(sim.structureAt(24, 18), `dozer at ${tilePos(sim, d)}`).toBeLessThan(0);
   });
+
+  it('the same when its valve count is still up from going round a parked hull (GH-2962)', () => {
+    const { sim, tank, dozer } = world();
+    const shack = sim.addStructureType({ id: 'sep_shack3', hp_per_tile: 100 });
+    sim.addStructure(shack, [18 * W + 24]);
+    const hulk = sim.spawn(tank, 0, fx.from(22.7), fx.from(18.5), EAST);
+    sim.state.mobilityKilled[hulk] = 1;
+    const d = sim.spawn(dozer, 0, fx.from(12.5), fx.from(18.5), EAST);
+    sim.queueCommand({ kind: 'demolish', ids: [d], structure: sim.structureAt(24, 18) });
+    sim.tick();
+    sim.state.sepWait[d] = 70;
+    sim.state.sepLast[d] = 2;
+    // The first tick the hulk is in its way it starts from zero, and does not ghost on the pass's count.
+    let firstBlocked = -1;
+    for (let t = 1; t <= 700; t++) {
+      sim.tick();
+      if (firstBlocked < 0 && sim.state.sepLast[d] === 1) firstBlocked = sim.state.sepWait[d];
+    }
+    expect(firstBlocked).toBeGreaterThanOrEqual(0);
+    expect(firstBlocked).toBeLessThanOrEqual(2);
+    expect(sim.structureAt(24, 18), `dozer at ${tilePos(sim, d)}`).toBeLessThan(0);
+  });
 });
 
 describe('a steered candidate never leaves the open ground (GH-421)', () => {

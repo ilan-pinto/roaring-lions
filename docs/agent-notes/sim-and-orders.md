@@ -1326,12 +1326,13 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg where the hull stands when a stationary
 hull would overlap it at its goal. A goal a little way past a parked hull therefore stopped the order on the near side.
 
-A vehicle is now **held off** a parked hull when the goal point is outside that hull but close enough that the vehicle,
-there at some facing, could touch it (`sepHeld`, `sepGoalCover`; nothing is stored). The valve never opens onto a hull
-it is held off, nor, while it is beside that hull, onto any parked vehicle. A goal past that hull is driven round until `SEP_PASS_TICKS`, then the leg ends where it stands.
+A vehicle beside a parked hull that covers its goal (the goal is outside that hull, but the vehicle there could touch
+it at some facing) is now **held off**: the valve does not open onto any parked vehicle. If the goal is past that hull
+it goes round, `sepLast` reads 2, and it stays held off every parked vehicle to the leg's end; the count, never paid off,
+ends the leg at `SEP_PASS_TICKS` (`sepHeld`, `sepGoalHull`, `sepGoalCover`). No new saved state.
 Design and known limits: `docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md`.
 
 **What it does not do.** A long hull cannot swing round from contact, so a Lavi, Namer or D9 ordered 1 to 1.5 tiles past
-a parked Lavi ends off the lane, about 2.4 tiles short (the jeep draws level). A goal clear of the parked hull is as
+a parked Lavi ends off the lane, about 2.4 tiles short (the jeep reaches the spot). A goal clear of the parked hull is as
 before and heavy hulls still clip its corner. Pinned by `packages/sim/src/contact-stop.test.ts`;
 `pnpm contact-stop:probe` prints the case and counts it in play.

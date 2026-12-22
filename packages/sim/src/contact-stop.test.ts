@@ -103,11 +103,10 @@ function drive(parked: Parked, goalX: number, opts: Opts = {}) {
 }
 
 describe('a goal just past a parked hull (GH-2962)', () => {
-  it.each(['friendly', 'enemy', 'hulk'] as const)('%s hull: the mover drives round and ends beside it, never inside', (side) => {
+  it.each(['friendly', 'enemy', 'hulk'] as const)('%s hull: the mover drives round to the ordered point, never inside', (side) => {
     const r = drive(side, 15.5);
     expect(r.ordered).toBe(false);
-    expect(r.x).toBeGreaterThan(13.5);
-    expect(Math.abs(r.y - LANE_Y)).toBeGreaterThanOrEqual(0.99);
+    expect(Math.hypot(r.x - 15.5, r.y - LANE_Y)).toBeLessThan(0.25);
     expect(r.deepest).toBeLessThan(0.001);
     expect(r.parkedX).toBe(PARKED_X);
   });
@@ -161,6 +160,49 @@ describe('a goal just past a parked hull (GH-2962)', () => {
     expect(r.deepest).toBeLessThan(0.001);
   });
 
+  it('having started round, it is not let into a parked hull far from the one that covers its goal', () => {
+    // The third sim-guard read: a wall sends the way round north, well past the covering hull, into a second one in a
+    // one-tile corridor.
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const type = sim.addUnitType(TANK);
+    for (let y = 6; y <= 31; y++) sim.setBlocked(15, y, true);
+    for (let y = 6; y <= 11; y++) sim.setBlocked(13, y, true);
+    const north = 0xc000;
+    const near = sim.spawn(type, 0, fx.from(14.9), fx.from(16), north);
+    const far = sim.spawn(type, 0, fx.from(14.5), fx.from(9), north);
+    const mover = sim.spawn(type, 0, fx.from(14.1), fx.from(22), north);
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(16.2), y: fx.from(15.9) });
+    let deepest = 0;
+    for (let t = 0; t < 1200; t++) {
+      sim.tick();
+      deepest = Math.max(deepest, depth(sim, mover, near), depth(sim, mover, far));
+      if (sim.state.moving[mover] === 0) break;
+    }
+    expect(deepest).toBeLessThan(0.001);
+    expect(sim.state.moving[mover]).toBe(0);
+  });
+
+  it('a goal just short of the parked hull ends at contact at once, as before: there is nothing to go round', () => {
+    const r = drive('friendly', 12.5);
+    expect(r.ordered).toBe(false);
+    expect(r.ticks).toBeLessThan(60);
+    expect(r.deepest).toBeLessThan(0.001);
+  });
+
+  it('a queued next leg starts with the count a pass ran up cleared', () => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const mover = sim.spawn(sim.addUnitType(TANK), 0, fx.from(6), fx.from(LANE_Y), 0);
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(8), y: fx.from(LANE_Y) });
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(20), y: fx.from(LANE_Y), append: true });
+    sim.tick();
+    sim.state.sepWait[mover] = 70;
+    sim.state.sepLast[mover] = 2;
+    const queued = sim as unknown as { wpCount: ArrayLike<number> };
+    for (let t = 0; t < 200 && queued.wpCount[mover] > 0; t++) sim.tick();
+    expect([queued.wpCount[mover], sim.state.moving[mover]]).toEqual([0, 1]);
+    expect(sim.state.sepWait[mover]).toBe(0);
+  });
+
   it('the count a long pass ran up does not outlive the order', () => {
     // Only going round takes the count past the valve; left there, the next blocked tick ghosts with no wait at all.
     const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
@@ -168,6 +210,7 @@ describe('a goal just past a parked hull (GH-2962)', () => {
     sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(8), y: fx.from(LANE_Y) });
     sim.tick();
     sim.state.sepWait[mover] = 70;
+    sim.state.sepLast[mover] = 2;
     for (let t = 0; t < 200 && sim.state.moving[mover] === 1; t++) sim.tick();
     expect(sim.state.sepWait[mover]).toBe(0);
   });

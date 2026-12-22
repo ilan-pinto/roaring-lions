@@ -178,10 +178,17 @@ describe('the isolated table (GH-2962)', () => {
 });
 
 describe('the isolated case on real hulls (GH-2962)', () => {
-  // Only the jeep draws level. A long hull cannot swing round from contact (both steering turns would clip the
+  // Only the jeep gets there. A long hull cannot swing round from contact (both steering turns would clip the
   // Lavi), so it stands there until SEP_PASS_TICKS ends the order: off the lane, clear, still short.
+  it('a jeep ordered just past a parked Lavi ends within 0.3 of the point and never goes inside it', () => {
+    for (const goal of [15.0, 15.5]) {
+      const r = isolatedCase('jeep_shoded', goal);
+      expect([goal, r.ordered]).toEqual([goal, false]);
+      expect([goal, Math.hypot(r.x - goal, r.y - 16) < 0.3]).toEqual([goal, true]);
+      expect([goal, r.deepest < 0.001]).toEqual([goal, true]);
+    }
+  });
   it.each([
-    ['jeep_shoded', 13.5],
     ['mbt_lavi', 12.3],
     ['ifv_namer', 12.3],
     ['dozer_d9', 12.3],
