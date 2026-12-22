@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { THROTTLE_OFF_FLAGS, ackGaps, chromiumArgs, devtoolsUrl, exitCode, failures, outcome, parseArgs, stalledMs, type EngineRow } from './hidden-tab-proof';
+import { NO_KEYCHAIN_FLAGS, THROTTLE_OFF_FLAGS, ackGaps, chromiumArgs, devtoolsUrl, exitCode, failures, outcome, parseArgs, preflightHttp, stalledMs, type EngineRow, type PreflightCtx } from './hidden-tab-proof';
 import { buildId } from './build-id';
 
 function row(over: Partial<EngineRow>): EngineRow {
@@ -134,9 +134,12 @@ describe('Chromium as this tool starts it (RL Old Mac: Playwright\'s launch neve
   it('names the three flags that keep a hidden page running', () => {
     expect(THROTTLE_OFF_FLAGS).toEqual(['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']);
   });
-  it('new headless, its own profile, the DevTools port, the GPU args, and none of those flags', () => {
+  it('names the two flags that keep it off the macOS keychain (RL Old Mac: every http page hung without them)', () => {
+    expect(NO_KEYCHAIN_FLAGS).toEqual(['--use-mock-keychain', '--password-store=basic']);
+  });
+  it('new headless, its own profile, the DevTools port, no keychain, the GPU args, and none of the throttle-off flags', () => {
     const a = chromiumArgs({ headed: false, userDataDir: '/tmp/p', gpu: ['--use-angle=metal'] });
-    expect(a).toEqual(['--headless=new', '--remote-debugging-port=0', '--user-data-dir=/tmp/p', '--no-first-run', '--no-default-browser-check', '--window-size=1280,720', '--use-angle=metal', 'about:blank']);
+    expect(a).toEqual(['--headless=new', '--remote-debugging-port=0', '--user-data-dir=/tmp/p', '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic', '--window-size=1280,720', '--use-angle=metal', 'about:blank']);
     expect(a.filter((x) => x.startsWith('--disable-'))).toEqual([]);
     expect(chromiumArgs({ headed: true, userDataDir: '/tmp/p', gpu: [] })).not.toContain('--headless=new');
   });
@@ -157,5 +160,38 @@ describe('Chromium as this tool starts it (RL Old Mac: Playwright\'s launch neve
     expect(launch).toContain("process.kill(proc.pid, 'SIGTERM');");
     expect(launch).not.toMatch(/chromium\.launch\(/);
     expect(src).toContain("engine === 'chromium' ? await launchChromium(args.headed) : await launchOther(engine, args.headed)");
+  });
+});
+
+describe('the self-check: one real http page loads before anything is measured (RL Old Mac: about:blank loaded, http hung)', () => {
+  const ctxFor = (goto: () => Promise<{ ok(): boolean; status(): number } | null>, log: string[]): PreflightCtx => ({
+    async newPage() {
+      return {
+        async goto(url: string, o: { waitUntil: string; timeout: number }) { log.push(`goto ${url} ${o.waitUntil} ${o.timeout}`); return goto(); },
+        async close() { log.push('close'); },
+      };
+    },
+  });
+  it('passes on a page that answers 200, and closes it', async () => {
+    const log: string[] = [];
+    await preflightHttp(ctxFor(async () => ({ ok: () => true, status: () => 200 }), log), 'http://localhost:5253');
+    expect(log).toEqual(['goto http://localhost:5253/ domcontentloaded 20000', 'close']);
+  });
+  it('a page that never loads is an error naming the URL and the keychain, and the page is still closed', async () => {
+    const log: string[] = [];
+    await expect(preflightHttp(ctxFor(async () => { throw new Error('Timeout 20000ms exceeded.'); }, log), 'http://localhost:5253'))
+      .rejects.toThrow('self-check: http://localhost:5253/ did not load in 20 s (a keychain prompt? see NO_KEYCHAIN_FLAGS): Timeout 20000ms exceeded.');
+    expect(log).toEqual(['goto http://localhost:5253/ domcontentloaded 20000', 'close']);
+  });
+  it('a 404, or no response at all, is an error too', async () => {
+    await expect(preflightHttp(ctxFor(async () => ({ ok: () => false, status: () => 404 }), []), 'http://localhost:5253')).rejects.toThrow('self-check: http://localhost:5253/ answered 404');
+    await expect(preflightHttp(ctxFor(async () => null, []), 'http://localhost:5253')).rejects.toThrow('self-check: http://localhost:5253/ answered nothing');
+  });
+  it('runs for every engine, after the launch and before the measurement', () => {
+    const src = readFileSync(new URL('./hidden-tab-proof.ts', import.meta.url), 'utf8');
+    const loop = src.slice(src.indexOf('for (const engine of args.engines)'), src.indexOf('const conditions ='));
+    const at = (s: string): number => { const i = loop.indexOf(s); expect(i, s).toBeGreaterThanOrEqual(0); return i; };
+    expect(at('engaged = engine ===')).toBeLessThan(at('await preflightHttp(engaged.ctx, origin);'));
+    expect(at('await preflightHttp(engaged.ctx, origin);')).toBeLessThan(at('await measureEngine('));
   });
 });

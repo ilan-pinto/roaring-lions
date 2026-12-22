@@ -268,8 +268,13 @@ export const THROTTLE_OFF_FLAGS: readonly string[] = [
   '--disable-renderer-backgrounding',
 ];
 
+/** Playwright's own Chromium launch passes these too, and they are needed: without them a Chromium that Playwright did
+ *  not start asks macOS for the login keychain, and every http page waits on it (RL Old Mac: `page.goto` timed out after
+ *  30 s on 0fc62db07, while about:blank loaded). `launchChromium` passes both. */
+export const NO_KEYCHAIN_FLAGS: readonly string[] = ['--use-mock-keychain', '--password-store=basic'];
+
 /** The command line `launchChromium` starts Chromium with: new headless (unless headed), the DevTools port, a fresh
- *  profile, the GPU args, a 1280x720 window, and none of `THROTTLE_OFF_FLAGS`. */
+ *  profile, `NO_KEYCHAIN_FLAGS`, the GPU args, a 1280x720 window, and none of `THROTTLE_OFF_FLAGS`. */
 export function chromiumArgs(o: { headed: boolean; userDataDir: string; gpu: readonly string[] }): string[] {
   const args = [
     ...(o.headed ? [] : ['--headless=new']),
@@ -277,6 +282,7 @@ export function chromiumArgs(o: { headed: boolean; userDataDir: string; gpu: rea
     `--user-data-dir=${o.userDataDir}`,
     '--no-first-run',
     '--no-default-browser-check',
+    ...NO_KEYCHAIN_FLAGS,
     '--window-size=1280,720',
     ...o.gpu,
     'about:blank',
@@ -284,6 +290,25 @@ export function chromiumArgs(o: { headed: boolean; userDataDir: string; gpu: rea
   const bad = args.filter((a) => THROTTLE_OFF_FLAGS.includes(a));
   if (bad.length > 0) throw new Error(`chromiumArgs would keep a hidden page running: ${bad.join(' ')}`);
   return args;
+}
+
+/** The least a page needs from the context for `preflightHttp`. */
+export interface PreflightCtx { newPage(): Promise<{ goto(url: string, o: { waitUntil: 'domcontentloaded'; timeout: number }): Promise<{ ok(): boolean; status(): number } | null>; close(): Promise<void> }> }
+
+/** Before anything is measured, one real http page of the served app must load in `timeoutMs`: a blank page proves
+ *  nothing (about:blank loaded where every http page hung on the keychain). Throws, naming the URL, so the engine reads
+ *  ERROR with the cause instead of timing out inside the measurement. */
+export async function preflightHttp(ctx: PreflightCtx, origin: string, timeoutMs = 20_000): Promise<void> {
+  const url = `${origin}/`;
+  const page = await ctx.newPage();
+  try {
+    const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch((e: unknown) => {
+      throw new Error(`self-check: ${url} did not load in ${timeoutMs / 1000} s (a keychain prompt? see NO_KEYCHAIN_FLAGS): ${messageOf(e)}`);
+    });
+    if (res === null || !res.ok()) throw new Error(`self-check: ${url} answered ${res === null ? 'nothing' : String(res.status())}`);
+  } finally {
+    await page.close().catch(() => {});
+  }
 }
 
 /** The DevTools websocket URL from Chromium's stderr, or null until it has printed one. */
@@ -486,6 +511,7 @@ export async function run(argv: readonly string[]): Promise<number> {
       try {
         engaged = engine === 'chromium' ? await launchChromium(args.headed) : await launchOther(engine, args.headed);
         await engaged.ctx.addInitScript(musicOffInitScript());
+        await preflightHttp(engaged.ctx, origin);
         rows.push(await measureEngine(engine, engaged.ctx, relay, origin, build, args.hiddenMs));
       } catch (e) {
         rows.push(emptyRow(engine, `could not run: ${messageOf(e)}`));
