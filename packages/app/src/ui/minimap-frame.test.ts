@@ -1,0 +1,173 @@
+/**
+ * The minimap's steel bezel (GH-2992) is PAINT, and this file is what keeps it paint.
+ *
+ * `Minimap.pointAt` reads a pointer as `clientX - rect.left`, scaled by `clientWidth`: the canvas's border box
+ * and its content width. So anything that moves or resizes that box moves every click, drag, order and ping
+ * with it: a thicker border, padding, a margin, `box-sizing`, a transform, a wrapper. The gesture tests in
+ * `minimap.test.ts` hand the canvas its rectangle; a stylesheet is the one thing that can change the real one
+ * behind their back, and jsdom lays nothing out. So the box is pinned here against literals: the frame may only
+ * be drawn with `box-shadow` (which takes no room and no pointer) and the 1 px border the box has always had.
+ *
+ * The frame's width is one token, `--minimap-frame`, and everything that has to clear the frame reads it: the
+ * control-group bar above the map and the three centred rows beside it.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+// Comments blanked first: prose never counts as a declaration.
+const css = readFileSync(join(__dirname, 'theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ');
+
+interface Rule {
+  selectors: string[];
+  decls: [prop: string, value: string][];
+}
+
+const squash = (s: string): string => s.replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim();
+
+/** Every flat rule in the sheet. An at-rule's own prelude is never a selector here: `[^{}]` cannot cross its brace. */
+const RULES: Rule[] = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+  selectors: m[1].split(',').map(squash),
+  decls: m[2]
+    .split(';')
+    .map((d) => d.trim())
+    .filter((d) => d !== '')
+    .map((d): [string, string] => [d.slice(0, d.indexOf(':')).trim(), squash(d.slice(d.indexOf(':') + 1))]),
+}));
+
+/** Rules with a selector that names the class itself (`.rl-minimap`, never `.rl-minimap-x`). */
+const naming = (cls: string): Rule[] => RULES.filter((r) => r.selectors.some((s) => new RegExp(`\\${cls}(?![\\w-])`).test(s)));
+
+const only = (selector: string): Map<string, string> => {
+  const hits = RULES.filter((r) => r.selectors.length === 1 && r.selectors[0] === selector);
+  if (hits.length !== 1) throw new Error(`theme.css has ${hits.length} rules for exactly "${selector}", not 1`);
+  return new Map(hits[0].decls);
+};
+
+/** Split on commas (or spaces) that sit outside every parenthesis, so `color-mix(in srgb, a, b)` stays one piece. */
+function splitTop(text: string, sep: ',' | ' '): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of text) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === sep && depth === 0) {
+      if (cur.trim() !== '') out.push(cur.trim());
+      cur = '';
+    } else cur += ch;
+  }
+  if (cur.trim() !== '') out.push(cur.trim());
+  return out;
+}
+
+/** A `box-shadow` layer as written: x, y, blur, spread, colour. */
+const layers = (value: string): string[][] => splitTop(value, ',').map((l) => splitTop(l, ' '));
+
+const FRAME = 'var(--minimap-frame)';
+
+describe('the minimap box is where it has always been (GH-2992)', () => {
+  it('is styled by one rule, and no other rule reaches the canvas', () => {
+    expect(naming('.rl-minimap').map((r) => r.selectors.join(', '))).toEqual(['.rl-minimap']);
+  });
+
+  it('keeps its place, its size and its 1 px border', () => {
+    const box = only('.rl-minimap');
+    expect(box.get('position')).toBe('absolute');
+    expect(box.get('right')).toBe('var(--s2)');
+    expect(box.get('bottom')).toBe('var(--s2)');
+    expect(box.get('width')).toBe('var(--minimap)');
+    expect(box.get('height')).toBe('var(--minimap)');
+    expect(box.get('border')).toMatch(/^1px solid var\(--[a-z-]+\)$/);
+  });
+
+  it('declares nothing that could move or resize it: the frame is drawn with box-shadow alone', () => {
+    // An allow-list on purpose. Padding, a margin, box-sizing, a transform, an outline-offset, a second border
+    // property: each one is a new name here, and each one is a pointer position that moved.
+    expect([...only('.rl-minimap').keys()].sort()).toEqual(
+      ['border', 'bottom', 'box-shadow', 'cursor', 'height', 'position', 'right', 'touch-action', 'width', 'z-index'].sort()
+    );
+  });
+
+  it('has no CSS background (the SwiftShader fog note above the rule) and still takes the pointer', () => {
+    const box = only('.rl-minimap');
+    expect([...box.keys()].filter((p) => p.startsWith('background'))).toEqual([]);
+    expect(box.has('pointer-events')).toBe(false);
+  });
+});
+
+describe('the steel bezel (GH-2992)', () => {
+  const shadow = (): string[][] => layers(only('.rl-minimap').get('box-shadow') ?? '');
+
+  it('is one token wide: the band (--s1) and its 1 px outer line', () => {
+    // Declared once in the whole sheet: a second value under a media query or a setting would move the bar
+    // and the rows without moving the layers below, which spell the band out.
+    const said = RULES.flatMap((r) => r.decls.filter(([p]) => p === '--minimap-frame').map(([, v]) => `${r.selectors.join(', ')} => ${v}`));
+    expect(said).toEqual([':root => calc(var(--s1) + 1px)']);
+  });
+
+  it('is six layers outside the box: the band, its lit edge, its shaded edge, the corner fill, the outer line, the cast shadow', () => {
+    const got = shadow();
+    expect(got).toHaveLength(6);
+    for (const l of got) {
+      expect(l).toHaveLength(5);
+      expect(l).not.toContain('inset');
+    }
+    // x, y, blur, spread of each, as written. The colours are read below.
+    expect(got.map((l) => l.slice(0, 4).join(' '))).toEqual([
+      '0 0 0 calc(var(--s1) - 1px)',
+      '-1px -1px 0 calc(var(--s1) - 1px)',
+      '1px 1px 0 calc(var(--s1) - 1px)',
+      '0 0 0 var(--s1)',
+      `0 0 0 ${FRAME}`,
+      `0 0.125rem 0.5rem ${FRAME}`,
+    ]);
+  });
+
+  it('never draws a hard edge past the token the bar and the rows clear', () => {
+    // Every hard-edged layer (blur 0) reaches at most offset + spread. The widest is the outer line, at the token.
+    const hard = shadow().filter((l) => l[2] === '0');
+    expect(hard.map((l) => l[3])).toContain(FRAME);
+    for (const l of hard) {
+      const reach = l[3] === FRAME ? 'frame' : l[3] === 'var(--s1)' ? 'band' : l[3] === 'calc(var(--s1) - 1px)' ? 'inner' : 'unknown';
+      expect(reach).not.toBe('unknown');
+      // An offset layer is drawn one step in, so its 1 px offset never carries it past the band.
+      if (l[0] !== '0' || l[1] !== '0') expect(reach).toBe('inner');
+    }
+  });
+
+  it('is lit from the top-left: the light edge is offset up and left, the dark one down and right', () => {
+    const [, lit, shade] = shadow();
+    expect(lit[4]).toBe('color-mix(in srgb, var(--frame-steel-hi) 85%, var(--frame-steel-mid))');
+    expect(shade[4]).toBe('color-mix(in srgb, var(--frame-steel-lo) 85%, var(--frame-steel-mid))');
+  });
+
+  it('takes every colour from a semantic token, never a palette name or a literal', () => {
+    const box = only('.rl-minimap');
+    const text = `${box.get('border')} ${box.get('box-shadow')}`;
+    const names = [...text.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]);
+    expect([...new Set(names)].sort()).toEqual(['--frame-steel-hi', '--frame-steel-lo', '--frame-steel-mid', '--minimap-frame', '--panel-bg-solid', '--s1']);
+    expect(text).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+  });
+
+  it('has a dark gap between the map and the steel: the border is the plate colour', () => {
+    expect(only('.rl-minimap').get('border')).toBe('1px solid var(--panel-bg-solid)');
+  });
+});
+
+describe('what stands beside the minimap clears the frame (GH-2992)', () => {
+  it('the control-group bar sits one gap above the frame, on the map\'s own right edge and width', () => {
+    const bar = only('.rl-group-bar');
+    expect(bar.get('bottom')).toBe(`calc(var(--minimap) + ${FRAME} + var(--s2) * 2)`);
+    expect(bar.get('right')).toBe('var(--s2)');
+    expect(bar.get('width')).toBe('var(--minimap)');
+  });
+
+  it('the three centred rows stop one gap short of the frame, not of the map', () => {
+    const bound = `calc(100vw - 2 * var(--minimap) - 2 * ${FRAME} - 4 * var(--s2) - 2 * var(--hud-centre-offset))`;
+    expect(only('.rl-hint').get('max-width')).toBe(bound);
+    const rows = RULES.filter((r) => r.selectors.join(', ') === '.rl-orders, .rl-cluster');
+    expect(rows).toHaveLength(1);
+    expect(new Map(rows[0].decls).get('max-width')).toBe(bound);
+  });
+});
