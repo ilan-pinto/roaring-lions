@@ -16,14 +16,15 @@ import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 // @ts-expect-error -- a plain .mjs module with no type declarations
-import { officerIdsOf, officerNamedFailures, officerUnitFailures } from '../validate_officers.mjs';
+import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerUnitFailures } from '../validate_officers.mjs';
 
 type Rules = {
   officerUnitFailures: (u: unknown, file: string) => string[];
   officerNamedFailures: (doc: unknown, ids: ReadonlySet<string> | readonly string[], file: string) => string[];
   officerIdsOf: (docs: readonly unknown[]) => Set<string>;
+  assaultOrderOwnerFailures: (files: readonly { file: string; doc: unknown }[]) => string[];
 };
-const rules = { officerUnitFailures, officerNamedFailures, officerIdsOf } as Rules;
+const rules = { officerUnitFailures, officerNamedFailures, officerIdsOf, assaultOrderOwnerFailures } as Rules;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STAGED = join(ROOT, 'docs', 'campaign', 'heroes', 'staged');
@@ -88,6 +89,17 @@ describe('the staged officers (GH-298, plan S1)', () => {
       });
     });
   }
+
+  it('GH-298 S5: one type carries an assault order; a second is refused, naming both files', () => {
+    expect(rules.assaultOrderOwnerFailures(staged.map((s) => ({ file: s.file, doc: s.json })))).toEqual([]);
+    const maya = staged.find((s) => (s.json as { orders?: { assault_order?: unknown } }).orders?.assault_order !== undefined);
+    expect(maya).toBeDefined();
+    const twice = [...staged.map((s) => ({ file: s.file, doc: s.json })), { file: 'copy.json', doc: { ...(maya?.json as object), id: 'officer_copy' } }];
+    const f = rules.assaultOrderOwnerFailures(twice);
+    expect(f.length).toBe(1);
+    expect(f[0]).toContain(maya?.file ?? '?');
+    expect(f[0]).toContain('copy.json');
+  });
 
   it('the staged set is what officerIdsOf reads as officers', () => {
     expect([...rules.officerIdsOf(staged.map((s) => s.json))].sort()).toEqual([...IDS]);

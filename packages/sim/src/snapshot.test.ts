@@ -210,6 +210,9 @@ const SAMPLE: { readonly [K in Command['kind']]: Extract<Command, { kind: K }> }
   reveal: { kind: 'reveal', side: 0, x: fx.fromInt(10), y: fx.fromInt(10) },
   callStrike: { kind: 'callStrike', caller: 0, x: fx.fromInt(11), y: fx.fromInt(12), profile: 1 },
   smoke: { kind: 'smoke', ids: [3], x: fx.fromInt(13), y: fx.fromInt(14) },
+  rally: { kind: 'rally', officer: 0 },
+  assaultOrder: { kind: 'assaultOrder', officer: 0, squads: [1, 2] },
+  digIn: { kind: 'digIn', officer: 1 },
   demolish: { kind: 'demolish', ids: [3], structure: 0 },
   chargeTunnel: { kind: 'chargeTunnel', ids: [3], tunnel: 0 },
   defuse: { kind: 'defuse', ids: [3], device: 0 },
@@ -249,7 +252,7 @@ describe('snapshot: the command and runtime queues are state', () => {
 
   it('a command of every kind, queued between two ticks, round trips byte-equal into the right queue', () => {
     const { sim } = queued();
-    expect((props(sim).commandQueue as unknown[]).length, 'sim-run kinds').toBe(21 + 3 + 1 + 1); // + the `tend` order (GH-1946), + `defuse` (GH-7 S3)
+    expect((props(sim).commandQueue as unknown[]).length, 'sim-run kinds').toBe(21 + 3 + 1 + 1 + 3); // + the `tend` order (GH-1946), + `defuse` (GH-7 S3), + the three officer orders (GH-298 S5)
     expect((props(sim).runtimeQueue as unknown[]).length, 'runtime-run kinds').toBe(7 + 1);
     const S = encodeSim(sim);
     const fresh = runSetup(SEED).sim;
@@ -604,37 +607,18 @@ describe('snapshot: fuzz', () => {
       p += 4 + view0.getUint32(p, true) * (kind.t === 'typed' ? sizeOf[kind.ctor] : 0);
     }
     expect(columnWords.length).toBeGreaterThan(100);
-    // GH-7 S3: the last two state columns are `defuseOrder` and `defuseTicks`, capacity (128) long each. A capacity length word is
-    // common, so `defuseOrder`'s first payload word tells them apart: -1 (no order) on every unit, where `defuseTicks` is all zero.
-    const lastWord = columnWords[columnWords.length - 1];
-    expect(view0.getUint32(lastWord, true)).toBe((props(a.sim).defuseTicks as Int32Array).length);
-    expect((props(a.sim).defuseTicks as Int32Array).length).toBe(128);
-    const orderWord = columnWords[columnWords.length - 2];
-    expect(view0.getUint32(orderWord, true)).toBe(128);
-    expect(view0.getInt32(orderWord + 4, true)).toBe(-1);
-    // GH-7 S2: before them, `dvContact` and `dvContactState`, 2 x MAX_DEVICES (32) long each, where every column before them back to
-    // `dvAlive` is MAX_DEVICES (16) long.
-    expect(view0.getUint32(columnWords[columnWords.length - 3], true)).toBe((props(a.sim).dvContactState as Uint8Array).length);
-    expect(view0.getUint32(columnWords[columnWords.length - 4], true)).toBe((props(a.sim).dvContact as Int32Array).length);
-    expect((props(a.sim).dvContact as Int32Array).length).toBe(32);
-    const rngWord = columnWords[columnWords.length - 5];
-    expect(view0.getUint32(rngWord, true)).toBe((props(a.sim).dvRng as Uint32Array).length);
-    // GH-7 S1: `dvRng` is MAX_DEVICES long, and so are the five device columns before it, so the length word alone does not tell a
-    // walk that stops one column short. Its first payload word does: the device streams are seeded from the salted world seed even
-    // with no device placed, while the column before it, `dvOwner`, is all zero bytes here.
-    expect(view0.getUint32(rngWord + 4, true)).toBe((props(a.sim).dvRng as Uint32Array)[0]);
-    expect((props(a.sim).dvRng as Uint32Array)[0]).not.toBe(0);
-    expect(view0.getUint32(columnWords[columnWords.length - 11], true)).toBe(
-      // eleven column words from the end, the walk lands on `airOnlySince`, the last state column before GH-7 S1 appended the six device
-      // columns, S2 the two contact columns and S3 the two defuse columns
-      // (two long, one clock a side, where the column before it, `barrierWheel` (GH-66 S1), is width x height long, 2304 in this
-      // 48 x 48 world: a walk that stops one column short reads 2304 and fails here)
-      // (was `civFire` since GH-1438 E6, read as 128 against `stGateHold`'s 256;
-      // (was `stKit`, read as 256, through GH-976 WP3's kit rows and GH-1438 E1's gate rows, whose last is also 256 long;
-      // was `fmHomeY` since GH-859 P1b appended its fourteen, `fgMembers` since P1a appended the formation rows, `sepLast` since GH-421 appended its two, and
-      // `prWeaponIdx` before that: each a typed column whose length word the walk must land on)
-      (props(a.sim).airOnlySince as Int32Array).length
-    );
+    // TRIAL: every column's length word AND payload, by name, so a walk that lands one column short fails whatever is appended last.
+    // (Was: the last few columns, counted back from the end, which every stack that appends a row had to renumber.)
+    rowsOf('state').filter((r) => r.kind.t === 'typed').forEach((row, i) => {
+      const col = props(a.sim)[row.name] as ArrayLike<number>;
+      const size = row.kind.t === 'typed' ? sizeOf[row.kind.ctor] : 0;
+      expect(view0.getUint32(columnWords[i], true), `${row.name} length`).toBe(col.length);
+      for (const k of col.length === 0 ? [] : [0, col.length >> 1, col.length - 1]) {
+        const at = columnWords[i] + 4 + size * k;
+        const raw = size === 4 ? view0.getUint32(at, true) : size === 2 ? view0.getUint16(at, true) : view0.getUint8(at);
+        expect(raw, `${row.name}[${k}]`).toBe(size === 4 ? col[k] >>> 0 : col[k] & (size === 2 ? 0xffff : 0xff));
+      }
+    });
     // The tail: the last u32 that is the count of bytes after it, followed by '{'.
     let tailStart = -1;
     for (let p = base.length - 5; p >= 0; p--) {
