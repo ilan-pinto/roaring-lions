@@ -18,17 +18,21 @@
 import { units } from '@lions/data';
 import { offlineSpecialsAllowed, type MatchConfig } from '@lions/net';
 import { isBoughtOnly } from '@lions/sim';
-import { kdfUnlockGate } from '../kdf-gate';
 
 type ShippedUnit = (typeof units)[keyof typeof units];
 
+/** The unit's authored `unlock`, read by `isBoughtOnly`. Mapped here rather than through `kdfUnlockGate`: that lives in
+ *  `@lions/economy`, and this file is in the match world's import closure, which CI's held-out and sim jobs are scoped by
+ *  (`tools/src/ci/scoped-paths.test.ts`). `offline-specials.test.ts` holds the two to the same answer. */
+function boughtOnly(u: ShippedUnit): boolean {
+  if (!('unlock' in u)) return false;
+  const gate = u.unlock as { roe_rating_min?: number; stars_min?: number; after_mission?: string; price?: number };
+  return isBoughtOnly({ roeMin: gate.roe_rating_min, starsMin: gate.stars_min, afterMission: gate.after_mission, price: gate.price });
+}
+
 /** Every Store special, in `units` order: the order a world registers them and lists them on the menu. */
 export const STORE_SPECIAL_IDS: readonly string[] = (Object.values(units) as ShippedUnit[])
-  .filter((u) => {
-    if (u.faction !== 'kdf') return false;
-    const gate = kdfUnlockGate(u, new Set());
-    return gate !== undefined && isBoughtOnly(gate);
-  })
+  .filter((u) => u.faction === 'kdf' && boughtOnly(u))
   .map((u) => u.id);
 
 /** The Store specials among `bought` (the account's bought units), in `units` order. */

@@ -7,7 +7,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { matchDigest, validateConfig, type MatchConfig, type SeatConfig } from '@lions/net';
-import type { MissionEvent } from '@lions/sim';
+import { units } from '@lions/data';
+import { isBoughtOnly, type MissionEvent } from '@lions/sim';
+import { kdfUnlockGate } from '../kdf-gate';
 import { buildMatchWorld, matchTick, type MatchWorld } from './match-world';
 import { offlineConfig, offlineMatch, COMPUTER_SEAT, HUMAN_SEAT, type OfflineRequest } from './offline-match';
 import { offlineSpecialsBySide, ownedOfflineSpecials, STORE_SPECIAL_IDS } from './offline-specials';
@@ -21,8 +23,9 @@ const STORE_SPECIALS = ['recon_zikit', 'heli_peten_gunship', 'inf_medic_squad', 
 /** What a room registers (`MATCHED_TYPES` in `match-world.test.ts`). */
 const ROOM_TYPES = 39;
 const SEED = 20260727;
-/** `match-world.test.ts`'s literals for seed 20260727, 200 ticks: VERSUS_ECONOMY_PINS (tel_marum, KDF host, matchDigest) and the mirror pin. */
-const TEL_MARUM_ECONOMY_PIN = -837219501;
+/** `match-world.test.ts`'s literals for seed 20260727, 200 ticks: VERSUS_ECONOMY_PINS (tel_marum, KDF host, matchDigest) and the mirror pin.
+ *  The economy pin moved with GH-2789 (GH-2786), which re-authored Sarim's tel_marum table; `match-world.test.ts` holds the same value. */
+const TEL_MARUM_ECONOMY_PIN = 1452728152;
 const TEL_MARUM_MIRROR_PIN = 3967566699;
 
 const REQ: OfflineRequest = { map: 'tel_marum', matchup: 'kdf', callsign: 'Ari', computerName: 'Computer', build: 'test+0', seed: SEED };
@@ -46,6 +49,15 @@ describe('what a Store special is', () => {
   it('the twelve bought-only KDF units, read from the data, in units order', () => {
     expect(STORE_SPECIAL_IDS).toEqual(STORE_SPECIALS);
     expect(ownedOfflineSpecials(['mbt_lavi', 'spg_cluster', 'atgm_cell', 'recon_zikit', 'no_such_unit'])).toEqual(['recon_zikit', 'spg_cluster']);
+  });
+  it('is what the gate mapping the Stores and the campaign read (`kdfUnlockGate`) calls bought-only, unit for unit', () => {
+    const shared = Object.values(units)
+      .filter((u) => {
+        const gate = u.faction === 'kdf' ? kdfUnlockGate(u, new Set()) : undefined;
+        return gate !== undefined && isBoughtOnly(gate);
+      })
+      .map((u) => u.id);
+    expect(STORE_SPECIAL_IDS).toEqual(shared);
   });
 });
 
