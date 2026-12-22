@@ -657,11 +657,21 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
   hip, weapon) ride their parent, so the rifle stays on the spine it is bound to. Capsules from the body's own
   vertices (plus its leaves' when it ends a chain); a hinge where a body ends a two-link chain (elbow, knee).
+  A leaf as long as a limb (0.35 GLB m: a rifle, a tube, a forearm with no hand bone) has its own capsule on the body it
+  rides, along the axis its vertices lie on (`JointShape.moments`): its box is useless, a rifle lies diagonally in its bone's
+  frame. A radio's whip has none and may lie up to 0.73 m under the ground.
 - **Handoff:** claimed at the death (seen, in the camera's view, not in a catch-up, under the cap, in (tick, id)
   order); the death sequence plays as today until `deathTick x 50 + 200 ms`, when the start pose is SAMPLED from the
-  death clip (`fall`/`fallAlt`, else `idle` with the topple's spin) at the sim's position and facing -- never read off
+  death clip (`fall`/`fallAlt`, else `idle`, or `move` when that draws the men on screen, with the topple's spin) at the sim's position and facing -- never read off
   the frame-clock screen -- and the screen blends into the ragdoll over 100 ms. Freeze at 30 quiet steps or 240 steps;
   the entity is then a `MeshWreck` (fog-revealed as usual).
+- **`stopAllAction()` RESTORES the bones (GH-2960).** three.js puts every bone back to what it held before the action played,
+  so `sampleClipPose` reads the sampled pose first and puts it back after the stop. Until 22 Dec 2026 it did not: every ragdoll
+  started from the standing rest pose at zero clip speed. A body already lying (`beginMeshDeath` went straight to `settling`:
+  a prone sniper, a wounded man) starts no ragdoll.
+- **The ground patch and the walls reach 6 tiles (`PATCH_HALF_TILES`).** At 2, a man thrown by a shell ran off the edge and fell for
+  ever. `physics/ragdoll-settle.test.ts` settles every team on its shipped GLB and gates lost, buried and upright bodies;
+  `RAGDOLL_SETTLE=<file>` writes the whole table.
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never

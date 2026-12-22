@@ -1,0 +1,95 @@
+/**
+ * GH-2960: every infantry team's ragdolls come to rest LYING ON the ground: none is lost under it, none ends upright, and no rifle
+ * is buried. On the shipped GLBs and the real Rapier, at the default push and at the strongest one `munitions.json` ships.
+ *
+ *   RAGDOLL_SETTLE=<file> pnpm exec vitest run packages/render/src/three/physics/ragdoll-settle.test.ts
+ *
+ * writes the whole table (48 deaths a team, not 8). The bounds are backstops over the worst read in it (22 Dec 2026), not targets.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { parseGlbHeadless } from '../units/headless-gltf';
+import { buildMeshUnitTemplate } from '../units/mesh-unit';
+import { loadRapier, type Rapier } from './rapier';
+import { settle, type Death, type SettledFigure } from './ragdoll-settle-lib';
+
+const MESHES = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
+const OUT = process.env.RAGDOLL_SETTLE;
+
+/** Every rig of living men, and the clips a man of it can die standing in (a Sniper Team lies down in all but `move`). */
+const TEAMS: readonly (readonly [string, readonly ('idle' | 'move')[]])[] = [
+  ...['at_nlos_team', 'at_team', 'atgm_cell', 'breach_team', 'charge_squad', 'demo_squad', 'digger_crew', 'inf_grenadier', 'inf_medic_squad',
+    'inf_squad', 'manpad_team', 'militia_cell', 'mortar_crew', 'mortar_team', 'officer_engineer', 'officer_fires', 'officer_infantry',
+    'recoilless_team', 'recon_zikit', 'rpg_team', 'sarim_rifles', 'yahalom_squad'].map((t) => [t, ['idle', 'move']] as const),
+  ['sniper_team', ['move']],
+];
+
+/** Millimetres under the ground, and degrees. Worst read over 48 deaths a team: body -340, weapon -413, trunk 67. */
+const BODY_FLOOR_MM = -450;
+const WEAPON_FLOOR_MM = -550;
+const UPRIGHT_DEG = 75;
+
+interface PushJson {
+  readonly horizontal_m_s: number;
+  readonly up_m_s: number;
+}
+// Read as a file: `render` does not depend on `@lions/data`.
+const munitions = JSON.parse(readFileSync(new URL('../../../../../data/vfx/munitions.json', import.meta.url), 'utf8')) as {
+  classes: Record<string, { ragdoll_push?: PushJson }>;
+};
+const PUSHES = Object.values(munitions.classes).flatMap((c) => (c.ragdoll_push ? [c.ragdoll_push] : []));
+const STRONGEST = PUSHES.reduce((a, b) => (b.horizontal_m_s > a.horizontal_m_s ? b : a));
+const pushOf = (p: PushJson): Death['push'] => ({ horizontalMS: p.horizontal_m_s, upMS: p.up_m_s });
+
+function deaths(clips: readonly ('idle' | 'move')[]): Death[] {
+  const pushes = OUT ? [undefined, { horizontalMS: 3.5, upMS: 1.8 }, pushOf(STRONGEST)] : [undefined, pushOf(STRONGEST)];
+  const bearings = OUT ? [0, 1, 2, 3] : [0, 2];
+  const out: Death[] = [];
+  for (const clip of clips) for (const id of OUT ? [7, 14] : [7]) for (const b of bearings) for (const push of pushes) {
+    out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push });
+  }
+  return out;
+}
+
+const rows: string[] = [];
+const at = (xs: number[], p: number): string => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(p * xs.length))].toFixed(0);
+function row(team: string, men: SettledFigure[]): string {
+  const depth = (k: 'bodyMm' | 'wornMm' | 'weaponMm' | 'aerialMm'): string => {
+    const xs = men.map((m) => m[k]).filter((v): v is number => v !== null);
+    return xs.length ? `${at(xs, 0.5)} / ${at(xs, 0)}` : '-';
+  };
+  const trunk = men.map((m) => m.trunkDeg);
+  const top = men.map((m) => m.topMm);
+  return `| ${team} | ${men.length} | ${at(trunk, 0.5)} / ${at(trunk, 1)} | ${at(top, 0.5)} / ${at(top, 1)} | ${depth('bodyMm')} | ${depth('wornMm')} | ${depth('weaponMm')} | ${depth('aerialMm')} | ${Math.max(...men.map((m) => m.slidM)).toFixed(1)} |`;
+}
+
+let R: Rapier;
+beforeAll(async () => {
+  R = await loadRapier();
+}, 60_000);
+
+describe('a settled ragdoll lies on the ground (GH-2960)', () => {
+  it.each(TEAMS)('%s', async (team, clips) => {
+    const bytes = readFileSync(`${MESHES}${team}.glb`);
+    const template = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'kdf', team);
+    const raw = (await parseGlbHeadless(bytes)).scene;
+    const men: SettledFigure[] = [];
+    for (const d of deaths(clips)) {
+      const { figures } = settle(R, template, team, raw, d);
+      expect(figures.length, `${team}: a death with no figure`).toBeGreaterThan(0);
+      men.push(...figures);
+    }
+    rows.push(row(team, men));
+    for (const m of men) {
+      expect(m.bodyMm, `${m.name}: body under the ground, mm`).toBeGreaterThan(BODY_FLOOR_MM);
+      if (m.weaponMm !== null) expect(m.weaponMm, `${m.name}: weapon under the ground, mm`).toBeGreaterThan(WEAPON_FLOOR_MM);
+      expect(Math.abs(m.trunkDeg), `${m.name}: trunk above the horizontal, degrees`).toBeLessThan(UPRIGHT_DEG);
+    }
+  }, 120_000);
+
+  it.runIf(OUT !== undefined)('writes the table when asked', () => {
+    const head = '| team | men | trunk deg median / max | top mm median / max | body mm median / worst | worn | weapon | aerial | farthest slide m |\n|---|---|---|---|---|---|---|---|---|';
+    writeFileSync(OUT!, `${head}\n${rows.join('\n')}\n`);
+  });
+});

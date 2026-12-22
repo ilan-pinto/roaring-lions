@@ -60,6 +60,8 @@ export interface RagdollBodySpec {
   /** The body's origin: its bone's origin, the joint to its parent. World metres. */
   readonly at: V3;
   readonly capsule: RagdollCapsule;
+  /** Further capsules on the same body, for the long leaves that ride it (a forearm with no hand bone, a rifle). */
+  readonly extra?: readonly RagdollCapsule[];
   /** A hinge's axis (world), or null for a ball joint. Ignored on a root body. */
   readonly hinge: V3 | null;
   readonly linvel: V3;
@@ -101,6 +103,8 @@ function capsuleVolume(c: RagdollCapsule): number {
   return Math.PI * c.radius * c.radius * (2 * c.halfHeight) + (4 / 3) * Math.PI * c.radius ** 3;
 }
 
+const capsulesOf = (b: RagdollBodySpec): readonly RagdollCapsule[] => (b.extra ? [b.capsule, ...b.extra] : [b.capsule]);
+
 interface Tone {
   readonly joint: ImpulseJoint;
   readonly hinge: boolean;
@@ -138,7 +142,7 @@ export class RagdollIncident {
       );
     }
     spec.figures.forEach((fig, f) => {
-      const volume = fig.bodies.reduce((v, b) => v + capsuleVolume(b.capsule), 0);
+      const volume = fig.bodies.reduce((v, b) => v + capsulesOf(b).reduce((w, c) => w + capsuleVolume(c), 0), 0);
       const density = volume > 0 ? FIGURE_MASS_KG / volume : 1000;
       const own: RigidBody[] = [];
       for (const b of fig.bodies) {
@@ -148,17 +152,18 @@ export class RagdollIncident {
             .setLinvel(b.linvel[0], b.linvel[1], b.linvel[2])
             .setAngvel({ x: b.angvel[0], y: b.angvel[1], z: b.angvel[2] })
         );
-        const c = b.capsule;
-        world.createCollider(
-          R.ColliderDesc.capsule(c.halfHeight, c.radius)
-            .setTranslation(c.centre[0] - b.at[0], c.centre[1] - b.at[1], c.centre[2] - b.at[2])
-            .setRotation({ x: c.rot[0], y: c.rot[1], z: c.rot[2], w: c.rot[3] })
-            .setDensity(density)
-            .setCollisionGroups(figureGroups(f))
-            .setFriction(RAGDOLL_FRICTION)
-            .setRestitution(RAGDOLL_RESTITUTION),
-          rb
-        );
+        for (const c of capsulesOf(b)) {
+          world.createCollider(
+            R.ColliderDesc.capsule(c.halfHeight, c.radius)
+              .setTranslation(c.centre[0] - b.at[0], c.centre[1] - b.at[1], c.centre[2] - b.at[2])
+              .setRotation({ x: c.rot[0], y: c.rot[1], z: c.rot[2], w: c.rot[3] })
+              .setDensity(density)
+              .setCollisionGroups(figureGroups(f))
+              .setFriction(RAGDOLL_FRICTION)
+              .setRestitution(RAGDOLL_RESTITUTION),
+            rb
+          );
+        }
         own.push(rb);
         this.bodies.push(rb);
       }

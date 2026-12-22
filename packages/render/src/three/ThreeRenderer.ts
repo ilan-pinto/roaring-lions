@@ -760,6 +760,7 @@ import { TEXTURED_VEHICLE_TYPES } from './units/textured-vehicle';
 import { TEXTURED_INFANTRY_TYPES } from './units/textured-infantry';
 // GH-1223: the one door into presentation-only physics (`tools/physics_fence.mjs`).
 import { RagdollSystem, type RagdollDeath } from './physics/ragdoll-system';
+import { PATCH_HALF_TILES } from './physics/ragdoll-rig';
 import type { StaticBox } from './physics/ragdoll-world';
 import {
   beginMeshDeath,
@@ -13886,6 +13887,9 @@ export class ThreeRenderer implements Renderer {
     if (id >= this.snapshottedCount || this.deathTick[id] < 0 || this.deathQuiet[id] === 1) return null;
     const entity = dying.entity;
     if (!entity.root.visible) return null;
+    // GH-2960: a body already lying (a wounded man, a prone sniper: `beginMeshDeath` went straight to `settling`) has
+    // nothing to fall from. A ragdoll would stand him up first.
+    if (dying.phase === 'settling') return null;
     const st = this.sim.state;
     const variants = this.infantryTemplates(entity.typeId, st.side[id]);
     if (!variants) return null;
@@ -13943,14 +13947,15 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
-  /** GH-1223: standing footprints within 2 tiles of (x, z), as boxes in world metres (the ragdoll's static patch). */
+  /** GH-1223: standing footprints within `PATCH_HALF_TILES` of (x, z), as boxes in world metres (the ragdoll's static patch). */
   private ragdollBoxesNear(x: number, z: number): StaticBox[] {
     const st = this.sim.structures;
     const out: StaticBox[] = [];
     const M = METRES_PER_TILE;
+    const R = PATCH_HALF_TILES;
     for (let s = 0; s < st.alive.length; s++) {
       if (st.alive[s] !== 1) continue;
-      if (st.maxX[s] + 1 < x - 2 || st.minX[s] > x + 2 || st.maxY[s] + 1 < z - 2 || st.minY[s] > z + 2) continue;
+      if (st.maxX[s] + 1 < x - R || st.minX[s] > x + R || st.maxY[s] + 1 < z - R || st.minY[s] > z + R) continue;
       const type = this.sim.structureTypes[st.typeIdx[s]];
       const cx = (st.minX[s] + st.maxX[s] + 1) / 2;
       const cz = (st.minY[s] + st.maxY[s] + 1) / 2;

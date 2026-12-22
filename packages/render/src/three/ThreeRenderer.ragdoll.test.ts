@@ -14,6 +14,7 @@ import { QUALITY_PRESETS, type RenderQuality } from '../quality';
 import { ThreeRenderer } from './ThreeRenderer';
 import { parseGlbHeadless } from './units/headless-gltf';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
+import { applyMeshClip } from './units/mesh-clip';
 import { beginMeshDeathFade, type DyingMeshUnit, type MeshWreck } from './units/mesh-death';
 import { loadRapier } from './physics/rapier';
 
@@ -87,14 +88,14 @@ beforeAll(async () => {
 }, 60_000);
 
 /** A 20 x 20 world: two squads, one killed at tick 3 by the other (`debugKill` plus a hand-made killer). */
-async function world(quality: RenderQuality) {
+async function world(quality: RenderQuality, mesh: MeshUnitTemplate = template) {
   const sim = new Sim({ seed: 7, width: 20, height: 20, capacity: 4 });
   const t = sim.addUnitType(SQUAD);
   const victim = sim.spawn(t, 0, fx.from(10.5), fx.from(10.5));
   const other = sim.spawn(t, 1, fx.from(14.5), fx.from(9.5));
   const r = new ThreeRenderer(sim, makeOpts(quality));
   const p = r as unknown as Priv;
-  p.meshUnitTemplates.set(SQUAD.id, [template]);
+  p.meshUnitTemplates.set(SQUAD.id, [mesh]);
   p.cssWidth = 1400;
   p.cssHeight = 900;
   r.camera.x = 10.5;
@@ -290,6 +291,28 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
     tick(w.sim, w.r, 1);
     expect(w.p.ragdolls.incidents).toBe(0);
     w.r.dispose();
+  });
+
+  /** `mesh` on `world()`'s ground, killed while it plays `clip`: how many ragdoll incidents the death starts. */
+  const killedIn = async (mesh: string, clip: 'idle' | 'move' | 'idleWounded'): Promise<number> => {
+    const t = buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${mesh}.glb`)), 'kdf', `${mesh}.glb`);
+    const w = await world(ON, t);
+    tick(w.sim, w.r, 1);
+    applyMeshClip(w.p.meshUnitEntities.get(w.victim)!, clip, { cut: true });
+    w.sim.debugKill(w.victim);
+    const ev = w.sim.tick();
+    w.r.snapshot();
+    w.r.onEvents(ev);
+    w.r.frame(1, 50);
+    const n = w.p.ragdolls.incidents;
+    w.r.dispose();
+    return n;
+  };
+
+  it('a man already lying down is no ragdoll: a wounded man and a prone Sniper Team stay as they lay, a walking one falls (GH-2960)', async () => {
+    expect(await killedIn('wounded_kdf', 'idleWounded')).toBe(0);
+    expect(await killedIn('sniper_team', 'idle')).toBe(0);
+    expect(await killedIn('sniper_team', 'move')).toBe(1);
   });
 
   it('forgets the root of a corpse the wreck cap evicted (no leak of its skeleton graph)', async () => {

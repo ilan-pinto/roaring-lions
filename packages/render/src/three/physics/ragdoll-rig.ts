@@ -10,23 +10,24 @@
  * - **Shapes** come from the figure's own vertices (the rig is rigid, one part per bone, so each vertex has one
  *   dominant joint): a capsule along the longest axis of the bone-local box of the body's own vertices -- and of its
  *   leaves' too when the body ends a chain (no link children: the neck takes the head, a forearm the hand, a shin the
- *   foot; the design's "neck and head merged").
+ *   foot; the design's "neck and head merged"). A leaf as long as a limb (`LIMB_LEAF_M`: a rifle, a forearm with no hand
+ *   bone) is a capsule of its own on the body it rides, along its own axis, where the start pose holds it.
  * - **Joints** are at each body's bone origin. A body that ends a two-link chain (its parent body has no other link
  *   child: forearm, shin) is a HINGE about the figure's lateral axis; every other is a ball.
  *
- * The starting pose is DATA, not the screen (design section 2, rule 3): the death clip (`fall`/`fallAlt`, else `idle`
- * with the topple's start spin) sampled at a fixed clip time on a reset skeleton, at the sim's own position and
- * facing. The screen crossfades into it over `BLEND_MS` (display only; physics never reads it).
+ * The starting pose is DATA, not the screen (design section 2, rule 3): the death clip (`fall`/`fallAlt`, else a
+ * standing clip with the topple's start spin, `standingClip`) sampled at a fixed clip time on a reset skeleton, at the
+ * sim's own position and facing. The screen crossfades into it over `BLEND_MS` (display only; physics never reads it).
  */
 import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
-import { jointShapesOf } from '../units/joint-shapes';
+import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
 import { pickDeathClips } from '../units/mesh-anim';
 import { liveFigureRoots } from '../units/mesh-death';
 import type { MeshUnitEntity, MeshUnitTemplate } from '../units/mesh-unit';
 import { METRES_PER_TILE } from '../units/squad-motion';
 import { tileHash } from '../../tile-hash';
-import { PHYSICS_STEP_MS, POSE_STRIDE, type RagdollBodySpec, type RagdollFigureSpec, type V3 } from './ragdoll-world';
+import { PHYSICS_STEP_MS, POSE_STRIDE, type RagdollBodySpec, type RagdollCapsule, type RagdollFigureSpec, type V3 } from './ragdoll-world';
 
 /** The clip time the physics takes over at (design section 4: 0.20 s). Also the sim-time delay from the death. */
 export const HANDOFF_MS = 200;
@@ -41,10 +42,19 @@ export const TOPPLE_START_RAD_S = ((Math.PI / 2) * 2 * (0.2 / 0.5)) / 0.5;
 const CAPSULE_FILL = 0.85;
 const MIN_RADIUS_M = 0.025;
 const MAX_RADIUS_M = 0.15;
+/**
+ * A leaf at least this long (GLB metres) is a limb of its own: a forearm with no hand bone, a rifle, a launcher tube. It gets
+ * its own capsule on the body it rides, where the START POSE holds it. The merged capsule below is fitted in the bind pose,
+ * which a head, hand or foot barely leaves; a forearm bends up to 2.1 rad away from it, and a rifle had no shape at all.
+ */
+const LIMB_LEAF_M = 0.35;
+/** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 14.1 m, at 5 m/s. A body past the edge falls for ever. */
+export const PATCH_HALF_TILES = 6;
 
 interface BoneShapeSource {
   /** The box of the vertices this bone owns, in its own frame (`null`: none). */
   readonly own: THREE.Box3 | null;
+  readonly moments: Readonly<JointMoments>;
   /** The box of each child bone's vertices, in THIS bone's frame. */
   readonly kids: ReadonlyMap<THREE.Bone, THREE.Box3>;
 }
@@ -68,7 +78,7 @@ function shapeSources(root: THREE.Object3D): Map<THREE.Bone, BoneShapeSource[]> 
       }
       let l = out.get(bone);
       if (!l) out.set(bone, (l = []));
-      l.push({ own: shape.own, kids });
+      l.push({ own: shape.own, moments: shape.moments, kids });
     }
   });
   return out;
@@ -120,14 +130,58 @@ interface LocalCapsule {
   readonly radius: number;
 }
 
-/** The capsule fitted to `link`'s shape vertices, in its bone's bind-local frame (GLB metres). */
-function localCapsule(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>): LocalCapsule {
+/**
+ * The capsule along the axis `bone`'s own vertices lie on, in its frame, read off their moments as if they were spread evenly
+ * along a rod: its length is the spread along the axis times sqrt(12), its radius the mean spread across it times sqrt(3).
+ * `null` when it is shorter than `LIMB_LEAF_M` (or has no vertices).
+ */
+function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]>): LocalCapsule | null {
+  const m = new Array<number>(10).fill(0);
+  for (const s of sources.get(bone) ?? []) s.moments.forEach((v, i) => (m[i] += v));
+  const n = m[0];
+  if (n === 0) return null;
+  const c = new THREE.Vector3(m[1] / n, m[2] / n, m[3] / n);
+  const xx = m[4] / n - c.x * c.x;
+  const yy = m[5] / n - c.y * c.y;
+  const zz = m[6] / n - c.z * c.z;
+  const xy = m[7] / n - c.x * c.y;
+  const xz = m[8] / n - c.x * c.z;
+  const yz = m[9] / n - c.y * c.z;
+  const cov = new THREE.Matrix3().set(xx, xy, xz, xy, yy, yz, xz, yz, zz);
+  // Power iteration, from the box axis the spread is widest on: a rod's first axis dominates, so a few dozen rounds are exact.
+  const axis = xx >= yy && xx >= zz ? new THREE.Vector3(1, 0, 0) : yy >= zz ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+  for (let k = 0; k < 40; k++) axis.applyMatrix3(cov).normalize();
+  const along = axis.dot(axis.clone().applyMatrix3(cov));
+  const across = Math.max(0, (xx + yy + zz - along) / 2);
+  const length = Math.sqrt(12 * along);
+  if (!(length >= LIMB_LEAF_M)) return null;
+  const radius = Math.min(MAX_RADIUS_M, Math.max(MIN_RADIUS_M, Math.sqrt(3 * across) * CAPSULE_FILL));
+  return {
+    centre: c, rot: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis),
+    halfHeight: Math.max(0.005, (length / 2) * CAPSULE_FILL - radius), radius,
+  };
+}
+
+/** The leaves riding `link` that are limbs of their own (`LIMB_LEAF_M`), each with its capsule in its own frame. */
+function limbLeaves(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>): { bone: THREE.Bone; capsule: LocalCapsule }[] {
+  const out: { bone: THREE.Bone; capsule: LocalCapsule }[] = [];
+  for (const bone of boneChildren(link.bone)) {
+    if (boneChildren(bone).length > 0) continue;
+    const capsule = rodCapsule(bone, sources);
+    if (capsule !== null) out.push({ bone, capsule });
+  }
+  return out;
+}
+
+/** The capsule fitted to `link`'s shape vertices but `limbs`', in its bone's bind-local frame (GLB metres). */
+function localCapsule(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>, limbs: readonly THREE.Bone[]): LocalCapsule {
   const mine = sources.get(link.bone) ?? [];
   // A bone with no vertices of its own has no shape, its children's or not (as the point lists it replaces).
   const own = mine.find((s) => s.own !== null);
   const box = new THREE.Box3();
   if (own) {
     for (const b of link.shapeBones) {
+      if (limbs.includes(b)) continue;
       for (const s of mine) {
         const part = b === link.bone ? s.own : (s.kids.get(b) ?? null);
         if (part) box.union(part);
@@ -160,6 +214,10 @@ function bonesOf(root: THREE.Object3D): THREE.Bone[] {
 /**
  * Poses `entity` deterministically: every bone back to the template's rest, the root at the sim's own position and
  * yaw, then `clip` alone at `clipMs` (the mixer at time 0, weight 1). Stops every action: the mixer does not run again.
+ *
+ * GH-2960: `stopAllAction()` RESTORES every bone to what it held before the action played (here the rest pose), so the
+ * sampled pose is read off the bones first and put back after the stop. Stopping and not merely leaving the action
+ * running matters: a corpse's mixer is stopped again at teardown, and a still-active action would undo the pose then.
  */
 export function sampleClipPose(
   entity: MeshUnitEntity, template: MeshUnitTemplate, clip: ClipName, clipMs: number,
@@ -183,9 +241,35 @@ export function sampleClipPose(
     action.play();
     action.time = Math.min(clipMs / 1000, action.getClip().duration);
     entity.mixer.update(0);
+    const sampled = mine.map((b) => ({ p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() }));
     entity.mixer.stopAllAction();
+    mine.forEach((b, i) => {
+      b.position.copy(sampled[i].p);
+      b.quaternion.copy(sampled[i].q);
+      b.scale.copy(sampled[i].s);
+    });
   }
   entity.root.updateMatrixWorld(true);
+}
+
+/** The names of the figures the entity draws now (`liveFigureRoots`), as one string. */
+const figuresDrawn = (entity: MeshUnitEntity): string => liveFigureRoots(entity.root).map((b) => b.name).join(' ');
+
+/**
+ * The start clip of a rig with NO fall: `idle`, or `move` when that is the one drawing the figures the screen draws.
+ * A crew-served team ships two sets of men, kneeling at the weapon and walking, and each clip hides the other set by
+ * scale; a Sniper Team's `idle` hides both walking men (they lie prone, as one rigid part). The dying path freezes the
+ * pose the man died in, so the figures on screen say which set he belongs to. Only WHICH clip is read off them: the pose is
+ * the clip's. Leaves the entity posed by a sample.
+ */
+function standingClip(entity: MeshUnitEntity, template: MeshUnitTemplate, at: { x: number; y: number; z: number; yaw: number }): ClipName {
+  const drawn = figuresDrawn(entity);
+  for (const clip of ['idle', 'move'] as const) {
+    if (!entity.actions.has(clip)) continue;
+    sampleClipPose(entity, template, clip, HANDOFF_MS, at);
+    if (figuresDrawn(entity) === drawn) return clip;
+  }
+  return 'idle';
 }
 
 /** What `writePose` needs to put a stepped incident back on the bones. */
@@ -226,7 +310,7 @@ export function buildFigures(
 ): { figures: RagdollFigureSpec[]; driver: RagdollDriver } {
   const pick = pickDeathClips(seed.entityId, new Set(entity.actions.keys()));
   const falls = entity.actions.has(pick.fall);
-  const clip: ClipName = falls ? pick.fall : 'idle';
+  const clip: ClipName = falls ? pick.fall : standingClip(entity, template, at);
   const h = PHYSICS_STEP_MS;
   const sources = shapeSources(entity.root);
   // Sample 2 first (one step on) for the velocities, then sample 1, which the entity is left in.
@@ -260,10 +344,17 @@ export function buildFigures(
     const bodies: RagdollBodySpec[] = links.map((link) => {
       const w1 = worldOf(link.bone);
       const w2 = later.get(link.bone) ?? w1;
-      const cap = localCapsule(link, sources);
+      const limbs = limbLeaves(link, sources);
+      const cap = localCapsule(link, sources, limbs.map((l) => l.bone));
       const scale = w1.s.x * M;
       const atM = w1.p.clone().multiplyScalar(M);
-      const centre = cap.centre.clone().applyMatrix4(link.bone.matrixWorld).multiplyScalar(M);
+      const inWorld = (c: LocalCapsule, bone: THREE.Bone, q: THREE.Quaternion): RagdollCapsule => {
+        const r = q.clone().multiply(c.rot);
+        return {
+          centre: v3(c.centre.clone().applyMatrix4(bone.matrixWorld).multiplyScalar(M)),
+          rot: [r.x, r.y, r.z, r.w], halfHeight: c.halfHeight * scale, radius: c.radius * scale,
+        };
+      };
       const rot = w1.q.clone().multiply(cap.rot);
       let linvel = w2.p.clone().sub(w1.p).multiplyScalar(M / (h / 1000));
       const dq = w2.q.clone().multiply(w1.q.clone().invert());
@@ -288,7 +379,8 @@ export function buildFigures(
       return {
         parent: link.parent,
         at: v3(atM),
-        capsule: { centre: v3(centre), rot: [rot.x, rot.y, rot.z, rot.w], halfHeight: cap.halfHeight * scale, radius: cap.radius * scale },
+        capsule: inWorld(cap, link.bone, w1.q),
+        ...(limbs.length > 0 && { extra: limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone).q)) }),
         hinge,
         linvel: v3(linvel),
         angvel: v3(angvel),
@@ -362,7 +454,7 @@ export function blendFromScreen(screen: ScreenPose, root: THREE.Object3D, w: num
 
 /** The drawn ground under (x, z) tiles, `half` tiles each way at `step`, as a triangle mesh in world metres. */
 export function groundPatch(
-  x: number, z: number, groundAt: (x: number, z: number) => number, half = 2, step = 0.5
+  x: number, z: number, groundAt: (x: number, z: number) => number, half = PATCH_HALF_TILES, step = 0.5
 ): { vertices: Float32Array; indices: Uint32Array } {
   const n = Math.round((2 * half) / step);
   const M = METRES_PER_TILE;
