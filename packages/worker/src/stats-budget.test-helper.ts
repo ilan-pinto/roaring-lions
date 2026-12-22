@@ -180,7 +180,7 @@ const OP = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 
 /** The dashboard's reads and the two blanks: no admin session, the /stats password session only. */
 export const DASHBOARD_ROWS: readonly StatsRow[] = [
-  ...(['summary', 'per-day', 'funnel', 'missions', 'testers', 'accounts', 'loadouts', 'health', 'crashes'] as const).map((p) => ({ key: `GET ${p}`, method: 'GET', path: p })),
+  ...(['reach', 'summary', 'per-day', 'funnel', 'missions', 'testers', 'accounts', 'loadouts', 'health', 'crashes'] as const).map((p) => ({ key: `GET ${p}`, method: 'GET', path: p })),
   { key: 'GET timeline', method: 'GET', path: 'timeline?tester=dana' },
   { key: 'POST members/blank', method: 'POST', path: 'members/blank', body: () => ({ publicId: TARGET }) },
   { key: 'POST bots/blank', method: 'POST', path: 'bots/blank', body: () => ({ name: 'Rude Net' }) },
