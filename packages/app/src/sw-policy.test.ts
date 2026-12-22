@@ -204,32 +204,32 @@ describe('the service worker cache name', () => {
  */
 describe('the service worker and response bodies (GH-2929)', () => {
   const HREF = 'http://localhost:4173/sw.js?v=1';
-  interface FakeResponse { status: number; type: string; clones: number; cancelled: number; body: { cancel(): Promise<void> }; clone(): FakeResponse; tag: string }
-  const response = (tag: string, status = 200): FakeResponse => {
+  interface FakeResponse { status: number; type: string; clones: number; cancelled: number; body: { cancel(): Promise<void> }; clone(): FakeResponse; tag: string; copies: FakeResponse[] }
+  const response = (tag: string, status = 200, cancelRejects = false): FakeResponse => {
     const r: FakeResponse = {
-      tag, status, type: 'basic', clones: 0, cancelled: 0,
-      body: { cancel: async () => { r.cancelled++; } },
-      clone: () => { r.clones++; return response(`${tag}:clone`, status); },
+      tag, status, type: 'basic', clones: 0, cancelled: 0, copies: [],
+      body: { cancel: async () => { r.cancelled++; if (cancelRejects) throw new TypeError('locked'); } },
+      clone: () => { r.clones++; const c = response(`${tag}:clone`, status, cancelRejects); r.copies.push(c); return c; },
     };
     return r;
   };
 
   /** Evaluates the worker with `stored` in its cache and `network` as every fetch's answer, then runs one fetch event. */
-  async function run(path: string, stored: FakeResponse | undefined, network: FakeResponse, fail: { network?: true; put?: true } = {}) {
+  async function run(path: string, stored: FakeResponse | undefined, network: FakeResponse, fail: { network?: true; put?: true | 'hang'; open?: true } = {}, mode = 'no-cors') {
     const listeners: Record<string, (e: unknown) => void> = {};
     const put: { key: unknown; value: FakeResponse }[] = [];
     let fetches = 0;
-    const cache = { match: async () => stored, put: async (key: unknown, value: FakeResponse) => { put.push({ key, value }); if (fail.put) throw new Error('quota'); } };
+    const cache = { match: async () => stored, put: async (key: unknown, value: FakeResponse) => { put.push({ key, value }); if (fail.put === 'hang') return new Promise<void>(() => {}); if (fail.put) throw new Error('quota'); } };
     const context = vm.createContext({
       URL, URLSearchParams, console,
       self: { location: { href: HREF, origin: new URL(HREF).origin }, addEventListener: (t: string, fn: (e: unknown) => void) => { listeners[t] = fn; } },
-      caches: { open: async () => cache, match: async () => stored, keys: async () => [] },
+      caches: { open: async () => { if (fail.open) throw new Error('open refused'); return cache; }, match: async () => stored, keys: async () => [] },
       fetch: async () => { fetches++; if (fail.network) throw new Error('offline'); return network; },
     });
     vm.runInContext(readFileSync(SW_PATH, 'utf8'), context);
     let served: Promise<FakeResponse> | undefined;
     const waits: Promise<unknown>[] = [];
-    const request = { url: new URL(path, HREF).href, method: 'GET', mode: 'no-cors', headers: { get: () => null } };
+    const request = { url: new URL(path, HREF).href, method: 'GET', mode, headers: { get: () => null } };
     listeners.fetch?.({ request, respondWith: (p: Promise<FakeResponse>) => { served = p; }, waitUntil: (p: Promise<unknown>) => { waits.push(p); } });
     const page = await served;
     await Promise.all(waits);
@@ -268,6 +268,110 @@ describe('the service worker and response bodies (GH-2929)', () => {
       const r = await run('/meshes/lavi.glb', response('stored'), response('fresh'), fail);
       expect([fail, r.page?.tag]).toEqual([fail, 'stored']);
     }
+  });
+
+  // GH-3046: a store the browser refuses (quota, or a body that errors part-way). `put` is not awaited by the handler, so a
+  // refusal was an unhandled rejection, and the clone's branch kept the body. Both paths that clone: a MISS, and a navigation
+  // (network-first). Vitest fails a run on an unhandled rejection, so the rejection check below is also what it would report.
+  async function unhandledDuring(go: () => Promise<unknown>): Promise<unknown[]> {
+    const seen: unknown[] = [];
+    const on = (reason: unknown): void => { seen.push(reason); };
+    process.on('unhandledRejection', on);
+    try {
+      await go();
+      await new Promise((resolve) => setImmediate(resolve)); // let a stray rejection surface
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      process.off('unhandledRejection', on);
+    }
+    return seen;
+  }
+
+  it('a MISS whose store is refused still serves the file, leaves no unhandled rejection, and cancels the clone', async () => {
+    const fresh = response('fresh');
+    let r: Awaited<ReturnType<typeof run>> | undefined;
+    const unhandled = await unhandledDuring(async () => { r = await run('/meshes/lavi.glb', undefined, fresh, { put: true }); });
+    expect(r?.page).toBe(fresh); // the player still gets the file
+    expect(r?.put.length).toBe(1); // the store was attempted, once, as it always was
+    expect(unhandled).toEqual([]);
+    expect(fresh.copies.map((c) => c.cancelled)).toEqual([1]); // nothing holds the refused clone's body
+    expect(fresh.cancelled).toBe(0); // the page's own branch is untouched
+  });
+
+  it('a NAVIGATION whose store is refused still serves the page, leaves no unhandled rejection, and cancels the clone', async () => {
+    const fresh = response('fresh');
+    let r: Awaited<ReturnType<typeof run>> | undefined;
+    const unhandled = await unhandledDuring(async () => { r = await run('/', undefined, fresh, { put: true }, 'navigate'); });
+    expect(r?.page).toBe(fresh);
+    expect(r?.put.length).toBe(1);
+    expect(unhandled).toEqual([]);
+    expect(fresh.copies.map((c) => c.cancelled)).toEqual([1]);
+    expect(fresh.cancelled).toBe(0);
+  });
+
+  it('a store that succeeds is unchanged: one clone stored, its body not cancelled (both paths)', async () => {
+    for (const [path, mode] of [['/meshes/lavi.glb', 'no-cors'], ['/', 'navigate']] as const) {
+      const fresh = response('fresh');
+      const r = await run(path, undefined, fresh, {}, mode);
+      expect([path, r.page, r.put.map((p) => p.value.tag), fresh.copies.map((c) => c.cancelled)]).toEqual([path, fresh, ['fresh:clone'], [0]]);
+    }
+  });
+
+  it('the store is not awaited before the response is served (when a miss is stored is unchanged), on both paths', async () => {
+    for (const [path, mode] of [['/meshes/lavi.glb', 'no-cors'], ['/', 'navigate']] as const) {
+      const fresh = response('fresh');
+      const r = await run(path, undefined, fresh, { put: 'hang' }, mode); // a store that never settles must not hold the page
+      expect([path, r.page, r.put.length]).toEqual([path, fresh, 1]);
+    }
+  });
+
+  it('a cancel that rejects (a body the cache already locked) is swallowed, on both paths', async () => {
+    for (const [path, mode] of [['/meshes/lavi.glb', 'no-cors'], ['/', 'navigate']] as const) {
+      const fresh = response('fresh', 200, true);
+      let r: Awaited<ReturnType<typeof run>> | undefined;
+      const unhandled = await unhandledDuring(async () => { r = await run(path, undefined, fresh, { put: true }, mode); });
+      expect([path, r?.page, unhandled]).toEqual([path, fresh, []]);
+      expect(fresh.copies.map((c) => c.cancelled)).toEqual([1]);
+    }
+  });
+
+  it('a NAVIGATION whose cache cannot be opened still serves the page just fetched, not the old copy (GH-3046)', async () => {
+    const fresh = response('fresh');
+    const old = response('old');
+    let r: Awaited<ReturnType<typeof run>> | undefined;
+    const unhandled = await unhandledDuring(async () => { r = await run('/', old, fresh, { open: true }, 'navigate'); });
+    expect(r?.page).toBe(fresh);
+    expect(unhandled).toEqual([]);
+  });
+
+  it('a store that throws at once (not a rejection) is handled the same way', async () => {
+    const fresh = response('fresh');
+    const listeners: Record<string, (e: unknown) => void> = {};
+    const context = vm.createContext({
+      URL, URLSearchParams, console,
+      self: { location: { href: HREF, origin: new URL(HREF).origin }, addEventListener: (t: string, fn: (e: unknown) => void) => { listeners[t] = fn; } },
+      caches: { open: async () => ({ match: async () => undefined, put: () => { throw new Error('sync refusal'); } }), match: async () => undefined, keys: async () => [] },
+      fetch: async () => fresh,
+    });
+    vm.runInContext(readFileSync(SW_PATH, 'utf8'), context);
+    let served: Promise<FakeResponse> | undefined;
+    listeners.fetch?.({ request: { url: new URL('/meshes/lavi.glb', HREF).href, method: 'GET', mode: 'no-cors', headers: { get: () => null } }, respondWith: (p: Promise<FakeResponse>) => { served = p; }, waitUntil: () => {} });
+    expect(await served).toBe(fresh);
+    expect(fresh.copies.map((c) => c.cancelled)).toEqual([1]);
+    // and on the navigation path
+    const nav = response('nav');
+    const ctx2 = vm.createContext({
+      URL, URLSearchParams, console,
+      self: { location: { href: HREF, origin: new URL(HREF).origin }, addEventListener: (t: string, fn: (e: unknown) => void) => { listeners[t] = fn; } },
+      caches: { open: async () => ({ match: async () => undefined, put: () => { throw new Error('sync refusal'); } }), match: async () => undefined, keys: async () => [] },
+      fetch: async () => nav,
+    });
+    vm.runInContext(readFileSync(SW_PATH, 'utf8'), ctx2);
+    let served2: Promise<FakeResponse> | undefined;
+    listeners.fetch?.({ request: { url: new URL('/', HREF).href, method: 'GET', mode: 'navigate', headers: { get: () => null } }, respondWith: (p: Promise<FakeResponse>) => { served2 = p; }, waitUntil: () => {} });
+    expect(await served2).toBe(nav);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(nav.copies.map((c) => c.cancelled)).toEqual([1]);
   });
 
   it('a MISS with no network rejects, as it always did: there is nothing to serve', async () => {

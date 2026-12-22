@@ -107,6 +107,25 @@ function isCacheable(response) {
   return !!response && response.status === 200 && response.type === 'basic';
 }
 
+/** Stores `copy` (a clone no one else reads) and never lets a refusal escape (GH-3046). A browser refuses a store for quota, or
+ *  because the body errors part-way; the player already has the file, so the refusal is nobody's to hear, but an unawaited
+ *  `cache.put` that rejects is an unhandled rejection, and the clone's branch is left holding what it buffered. A refused store
+ *  cancels the copy's body, best effort: a body the cache already locked cannot be cancelled, and that is swallowed too.
+ *  `cache` is a Cache or a promise of one (`caches.open` failing is a refusal as well), and nothing here is awaited by the caller:
+ *  WHEN a response is stored is unchanged. */
+function keep(cache, request, copy) {
+  const drop = () => {
+    try {
+      if (copy.body) Promise.resolve(copy.body.cancel()).catch(() => {});
+    } catch {
+      // Already locked or errored: it holds nothing more.
+    }
+  };
+  Promise.resolve(cache)
+    .then((c) => c.put(request, copy))
+    .catch(drop);
+}
+
 self.addEventListener('install', (event) => {
   // Nothing is precached -- deliberately. `publicDir` is 112 MiB and a level
   // touches ~16.6 of it, so a precache manifest would download the whole
@@ -150,7 +169,7 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const fresh = await fetch(event.request);
-          if (isCacheable(fresh)) (await caches.open(CACHE)).put(event.request, fresh.clone());
+          if (isCacheable(fresh)) keep(caches.open(CACHE), event.request, fresh.clone());
           return fresh;
         } catch (err) {
           const cached = await caches.match(event.request);
@@ -190,11 +209,12 @@ self.addEventListener('fetch', (event) => {
 
       // A miss: the page reads the response and the cache reads a clone, so
       // once both have finished reading, neither branch of the tee holds the
-      // body. (A store refused part-way, or a page that drops the response
-      // early, leaves the other branch holding what it buffered until both
-      // are collected: unchanged by GH-2929, and named in GH-2933.)
+      // body. A page that drops the response early still leaves the cache's
+      // branch holding what it buffered until both are collected (named in
+      // GH-2933). A store the browser REFUSES is handled by `keep` (GH-3046):
+      // no unhandled rejection, and the clone's body is cancelled.
       const fresh = await fetch(event.request);
-      if (isCacheable(fresh)) cache.put(event.request, fresh.clone());
+      if (isCacheable(fresh)) keep(cache, event.request, fresh.clone());
       return fresh;
     })()
   );
