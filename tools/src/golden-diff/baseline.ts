@@ -2246,14 +2246,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     layerChecks: [
       {
         layer: 'backdrop',
-        // PROVISIONAL: infinite, so the check reads "would FAIL" (and votes nothing) until CI has read it. No local reading exists on purpose:
-        // the house rules bar a local golden-baseline run, and a Metal number is not CI's environment anyway.
-        minDiffPixels: Number.POSITIVE_INFINITY,
-        minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
+        // GH-2667: from CI, never a branch. Seven `visual-scenes (2)` readings on linux-x64-swiftshader since PR 2666 merged, bit-identical:
+        // 230860 px / 8.1488 (among them dev pushes 5433a1c12, ci.yml run 50131380431, job 154579389631, and a69318f8f, run 50158524347,
+        // job 154675015032, and PR run 50126730619, job 154563036730). A third, rounded down: 76953 px, 2.7162. The layer moves about
+        // 23% of the frame's pixels, so the floor sits far above noise and far below the signal.
+        minDiffPixels: 76953,
+        minMeanAbsChannelDelta: 2.7162,
         reportOnly:
-          'GH-2656: PROVISIONAL. The floor must come from three CI readings of this check (the `visual` job prints one every run), and none ' +
-          'exists yet. The follow-up bless PR records them in `baseline.test.ts`\'s MEASURED and sets the floor to a third of the smallest, ' +
-          'rounded down; this field goes when the scenario is gated (see the entry).',
+          'GH-2656/GH-2667: the floor is set from three CI readings (230860 px / 8.1488, bit-identical), and the check still votes on ' +
+          'nothing: whether `halam-backdrop` is gated is the lead\'s call (see the entry). This field goes when the scenario is gated.',
         rationale:
           'GH-2656: hiding `backdrop` puts back the flat skirt and the never-seen off-map fog (`ThreeRenderer`\'s A/B switch), so the ' +
           'toggle moves every pixel of the wall, its terraces and the floor ring in frame.',

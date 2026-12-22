@@ -33,7 +33,9 @@ const PORT = Number(arg('port', '5271'));
 const BASE_PORT = Number(arg('base-port', '5272'));
 if (PORT === 5177 || BASE_PORT === 5177) throw new Error('5177 is the lead’s dev server; use another port');
 await requireAttach('gate-impact', [BASE_PORT, PORT]);
-const OUT = resolve(arg('out', '.superpowers/readability-gate'));
+const REPO_ROOT = resolve(import.meta.dirname, '../../..');
+// A relative --out resolves from the repo root, never the current directory (GH-2468).
+const OUT = resolve(REPO_ROOT, arg('out', '.superpowers/readability-gate'));
 mkdirSync(OUT, { recursive: true });
 
 /** The box (capture px) holding every pixel whose channels differ by more

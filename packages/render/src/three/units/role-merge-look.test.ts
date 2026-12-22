@@ -200,13 +200,15 @@ describe('what a merged team draws as: one mesh a state', () => {
   });
 });
 
-describe('sarim_rifles, pinned to literals (measured from the shipped bytes, 8 Dec 2026)', () => {
+describe('sarim_rifles, pinned to literals (measured from the shipped bytes, 8 Dec 2026; the webbing row 20 Dec 2026, GH-2690)', () => {
   /** [role, vertices, sRGB colour, roughness, metalness, environment multiplier, glints] on the shipped table with a sky environment. */
   const LITERALS: Array<[string, number, number, number, number, number, boolean]> = [
     ['boot', 1078, 0x9e4f30, 0.7, 0, 1, false],
     ['face', 255, 0xc78773, 0.6, 0, 1, false],
     ['keffiyeh', 2016, 0xe6d8be, 0.92, 0, 1, false],
     ['uniform', 14144, 0xd1a668, 0.92, 0, 1, false],
+    // GH-2690: the base gear (the sling is its one mesh; the rest is paint), the rifle's sling, one mesh of 600 vertices, 200 a man, role `webbing` (its range is named for the mesh); the enemy `webbing` ramp on the table.
+    ['sling', 600, 0x4e5433, 0.8, 0, 1, false],
     // gunmetal: a metal-class part (0.6 over the dielectric 0.3 the merged material is tagged with: 2x) that takes the glint.
     ['weapon', 2616, 0x5c625f, 0.42, 0.7, 2, true],
   ];

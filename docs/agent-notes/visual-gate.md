@@ -462,3 +462,31 @@ its own instrument (`tools/src/perf/value-census.ts`), wired into no workflow, a
 - **Not measured here**: the team mark (A3), the selection ring, the occlusion outline, the CVD variants (`tools/src/cvd.ts`),
   smoke or dust over a unit, the exposed-rock composite on arid and highland (the table prints it as `n/a`, not isolated on a
   flat fixture), and a road narrower than the fixture's filled patch.
+
+## The shell captures on CI (GH-1409, GH-2684): one resolution, published, counted against the router
+
+- **What CI publishes.** The `visual-shots` job in `ci.yml` runs `pnpm ui:shots` at **1400x900 only**, plus the per-locale pass at the same size, and
+  uploads three artifacts, each kept one day: `ui-shots` (the PNGs, uncompressed), `ui-shots-index.html` (the contact sheet, opened in the browser
+  straight from the run page) and `ui-shots-diag`. The tool's other two resolutions are **not CI steps**; take them locally on a Mac with `--res=`
+  when needed. SwiftShader captures compare only with other CI captures.
+- **When it runs.** The nightly dispatch, a push to main and a manual dispatch. **Not on pull requests or dev pushes** (GH-2168, then GH-2546
+  cut 2), because one walk costs 20 to 25 minutes of runner time; `tools/src/ci/report-only-off-prs.test.ts` pins that. Every step is
+  `continue-on-error` (`report-only-steps.test.ts`), so the overflow output and the capture count are reports, never gates.
+- **The gate, on every PR: `tools/src/ui-review/shot-screens.test.ts`.** It reads three files as text, with no browser: the route names in
+  `main.ts`'s `new Router` and in each route module it spreads in (`...versusRoutes(...)`, `shell/versus-routes.ts`; GH-2710),
+  every capture `shoot.ts` takes, and `tools/ci/ui-shot-screens.json`, which maps each route to its captures or
+  names it under `notShot` with a reason. It fails when the router gains a screen the list does not place, when the list names a route that
+  is gone, or when `shoot.ts` stops taking, or newly takes, a capture the list does not match. A new screen therefore lands with its
+  captures in `shoot.ts` and the list, or with a written reason under `notShot`.
+- **The count, on each run that captures.** `tools/ci/ui-shots-index.mjs --screens=tools/ci/ui-shot-screens.json` prints into the run summary
+  every screen with how many of its captures the English walk wrote and which are missing. It is a report: a walk that dies part-way (the
+  battlefield pages slow down as the walk goes, PR 1815) shows here as screens short of captures.
+- **Not covered.** The reader of `shoot.ts` sees a capture only as a literal `shot(<page>, dir, '<name>')` or a `['NN-name', [...]]` row
+  of a loop, outside comments; a name built any other way must be added to the reader, or the gate reports it as listed but not taken.
+  The route reader sees a single-quoted `name: '<id>'`; the gate also requires one name per `pattern:` key, so a route written any
+  other way fails rather than vanishing. It follows a spread CALL of a function `main.ts` imports by name from a relative module, and
+  only into a module that imports `RouteDef` and writes a `pattern:`; any such module under `packages/app/src` that no spread reaches
+  fails the gate (GH-2710: GH-2250 moved `versus-room` into `shell/versus-routes.ts`, and a reader of `main.ts` alone went red on dev). A capture listed under a screen proves the capture exists, not that it shows that screen:
+  the list's mapping is read by a person. Today's
+  `notShot` routes: `briefing` (a redirect onto `mission`), `profile` and `versus-public` (accounts are off in CI), `skirmish` and `replay` (not walked yet), and
+  the four DEV-only arena tool screens.

@@ -2,7 +2,7 @@
   "unit": "inf_squad",
   "variant": "team",
   "source": "assets/meshes/inf_squad.glb",
-  "source_sha256": "4024e1417abe23d8a15adb8bcbc474dd0b4461a7decd99649c35448410445d4a",
+  "source_sha256": "ba9d811df628123d7b1fde88c145a0c3e14200a0dbf9436dd438de8dc1cbe20a",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

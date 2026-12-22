@@ -17,6 +17,7 @@
  *     A route whose batch guards none of them never loses: `opBatches` (the route's batches run) says which, so a race that
  *     cost nothing is visible, never vacuous.
  */
+import { existsSync, readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { emptyAccount, parseWorld, SAVE_VERSION, worldMissionIds } from '@lions/economy';
 import { creditBoundOf } from '@lions/economy/credit-earn';
@@ -33,7 +34,8 @@ export const T0 = 20_000 * DAY + 3_600_000;
 export const LIMIT = 50;
 const MIN = 120_000;
 export const [M1 = '', M2 = ''] = worldMissionIds(parseWorld(world));
-const CODE = 'WRITE-BUDGET-CODE';
+/** The code every `POST coupon` row redeems. */
+export const CODE = 'WRITE-BUDGET-CODE';
 let seq = 1;
 const op = (): string => `${String(seq++).padStart(8, '0')}-e0e0-4e0e-8e0e-e0e0e0e0e0e0`;
 /** The session refresh `readSession` batches on a session's first request of the day: not the route's own batch. */
@@ -93,12 +95,15 @@ export interface Ctx {
 
 const db0 = (h: { db: unknown }): DatabaseSync => (h.db as { raw: DatabaseSync }).raw;
 
+/** A coupon table entry, as `deps.coupons` takes it. */
+export type CouponEntry = { id: string; sha256: string; credits?: number; coins?: number };
+
 /** A fresh member in the worst-case world described above. With `branched` (the open file), every store holds the Lavi's
  *  firepower at the legacy tier 3, unsettled: the wallet's entitlement, the `brigade_state` row and the campaign mirror, so
  *  every route that settles a branched tier on its way (`settleRow`) does, and `branch/switch` and `branch/return` land. */
 /** With `full` (GH-2271, the read routes), the member is the largest the limits allow where a read's size could grow: every
  *  player and system slot, more coin-history rows and matches than a full page, every identity and a stored campaign. */
-export async function writeWorld(o: { race: readonly string[]; branched?: boolean; unmigrated?: boolean; full?: boolean; seed?: (db: DatabaseSync) => void }): Promise<WriteWorld> {
+export async function writeWorld(o: { race: readonly string[]; branched?: boolean; unmigrated?: boolean; full?: boolean; seed?: (db: DatabaseSync) => void; coupons?: readonly CouponEntry[] }): Promise<WriteWorld> {
   const meter: Meter = newMeter();
   const clock = { now: T0 };
   let metering = false;
@@ -128,7 +133,7 @@ export async function writeWorld(o: { race: readonly string[]; branched?: boolea
         // telemetry database (`env.DB`). No other account route touches it.
         metering ? { ...env, ACCOUNTS: metered(env.ACCOUNTS, meter, meterOpts), DB: metered(env.DB, meter, meterOpts) } : env,
         clock.now,
-        { fetch: async () => new Response('no', { status: 500 }), minWinSeconds: { [M1]: 60, [M2]: 60 }, coupons: testCouponTable(CODE) },
+        { fetch: async () => new Response('no', { status: 500 }), minWinSeconds: { [M1]: 60, [M2]: 60 }, coupons: o.coupons ?? testCouponTable(CODE) },
       ),
   });
   raw = db0(h);
@@ -257,14 +262,23 @@ export const ONCE = (status: number, calls: number, statements: number): Pin => 
 /** Write routes pinned in another file: the claim and its settle in `claim-budget.test.ts` (GH-1432, GH-1680 C10), and the
  *  four unbudgeted ones in `read-budget.test.ts` (GH-2271), which pins them with the reads. */
 export const READ_FILE_WRITES = ['POST delete', 'POST gone', 'POST logout', 'POST logout-all'] as const;
-const PINNED_ELSEWHERE = new Set(['POST claim', 'POST credits/settle', ...READ_FILE_WRITES]);
-/** Named exemptions, with the reason: the OAuth hand-offs (GH-2271 names them). */
-const EXEMPT: Readonly<Record<string, string>> = {
-  'POST steam/start': 'the OAuth start',
-  'POST google/start': 'the OAuth start',
-  'GET steam/return': 'the OAuth return',
-  'GET google/return': 'the OAuth return',
-};
+/** The OAuth hand-offs, GET and POST, every path pinned in `oauth-budget.test.ts` (GH-2300). They were this file's named
+ *  exemptions until then. */
+export const OAUTH_PINNED_HERE = ['POST steam/start', 'GET steam/return', 'POST google/start', 'GET google/return'] as const;
+/** Each route pinned in another file, and that file. The sweep checks the file is there and names the route's path, so
+ *  deleting or renaming a pin file turns the sweep red rather than leaving the route unmetered (GH-2300 review). It cannot
+ *  see a pin that is skipped. */
+const PINNED_ELSEWHERE: ReadonlyMap<string, string> = new Map<string, string>([
+  ['POST claim', 'claim-budget.test.ts'],
+  ['POST credits/settle', 'claim-budget.test.ts'],
+  ...READ_FILE_WRITES.map((k): [string, string] => [k, 'read-budget.test.ts']),
+  ...OAUTH_PINNED_HERE.map((k): [string, string] => [k, 'oauth-budget.test.ts']),
+]);
+/** Named exemptions, with the reason. None since GH-2300 pinned the OAuth routes; a route added here ships unmetered, so
+ *  it needs its reason, and `oauth-budget.test.ts` refuses an OAuth route here. */
+const EXEMPT: Readonly<Record<string, string>> = {};
+/** The exempt routes' keys, for a test that asserts what is not among them. */
+export const namedExemptions = (): string[] => Object.keys(EXEMPT);
 
 /** The pin a run is checked against: the exact row, the non-vacuity of the race, and the gate. The pin's length says how many
  *  losses are run (0 to `calls.length - 1`): a write that retries runs to `CAS_TRIES`, a route no race reaches runs once. */
@@ -291,11 +305,15 @@ export async function checkRow(row: WriteRow, pin: Pin, world: () => ReturnType<
  *  file) or named exempt, and no list names a route that is not there, so a new route cannot ship unmetered and a renamed one
  *  cannot hide. */
 export function unpinned(pins: Readonly<Record<string, unknown>>, kind: 'write' | 'read'): { unlisted: string[]; ghosts: string[] } {
-  const listed = new Set([...Object.keys(pins), ...PINNED_ELSEWHERE, ...Object.keys(EXEMPT)]);
+  const listed = new Set([...Object.keys(pins), ...PINNED_ELSEWHERE.keys(), ...Object.keys(EXEMPT)]);
   const real = new Set(ACCOUNT_ROUTES.map((r) => `${r.method} ${r.pattern}`));
+  const unproven = [...PINNED_ELSEWHERE].filter(([k, file]) => {
+    const url = new URL(`./${file}`, import.meta.url);
+    return !existsSync(url) || !readFileSync(url, 'utf8').includes(k.slice(k.indexOf(' ') + 1));
+  });
   return {
     unlisted: [...real].filter((k) => k.startsWith('GET ') === (kind === 'read') && !listed.has(k)),
-    ghosts: [...listed].filter((k) => !real.has(k)),
+    ghosts: [...[...listed].filter((k) => !real.has(k)), ...unproven.map(([k, file]) => `${k} (not named in ${file})`)],
   };
 }
 

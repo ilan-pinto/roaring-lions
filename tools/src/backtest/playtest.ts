@@ -686,6 +686,21 @@ passiveAcrossSeeds('beit_sahwan_4_subterranean', 'beit_sahwan_4_subterranean (no
 // ledger the same way rather than trusting the spread.
 const led4In = { ...led1, ...led2, ...led3 };
 
+// GH-7 S6: the recon carry-over the design (GH-2791 §4.4) exists for. IV's two belt devices on the east haul road carry
+// recon tags (`bs_hvt_atgm`, `bs_technical_patrol`), so I ALONE must mark them: a thorough recon pre-marks the belt. The
+// pit-gate device carries no tag and is found only by a Yahalom's search. III marks the same two tags, so the chain
+// marks them twice over; this reads led1 by itself.
+{
+  const recon = new Set(led1['intel.marked_positions'] ?? []);
+  const belt = ['bs_hvt_atgm', 'bs_technical_patrol'];
+  const missing = belt.filter((t) => !recon.has(t));
+  console.log(`beit_sahwan_1_recon: marks IV's device belt — ${belt.length - missing.length} of ${belt.length}`);
+  if (missing.length > 0) {
+    console.error(`beit_sahwan_1_recon: FAILED — recon should mark IV's belt; missing ${missing.join(', ')}`);
+    process.exitCode = 1;
+  }
+}
+
 // Diagnosis (walk_mission.ts + a scratch instrumented run) turned up something
 // the guessed plan above could not have worked around: a plain `move` parked
 // beside a route never charges it. `chargeOrder` is set in exactly one place,
@@ -759,11 +774,27 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
   const escort = [...inf, ...eitan];
 
   if (process.env.BSDBG) {
+    // GH-7 S6: who stood on a charge when it went off (the plan never wants one to).
+    const was = [true, true, true];
+    for (let k = 1; k <= 12000; k++)
+      at(k / 20, () => {
+        for (let d = 0; d < 3; d++) {
+          if (!was[d] || sim.deviceAlive(d)) continue;
+          was[d] = false;
+          const dv = sim.deviceInfo(d);
+          const near: string[] = [];
+          for (let i = 0; i < sim.entityCount; i++) {
+            const r = Math.hypot(Number(sim.state.posX[i] - dv.x) / 65536, Number(sim.state.posY[i] - dv.y) / 65536);
+            if (r < 1.7 && sim.state.side[i] === 0) near.push(`${i}:${sim.unitTypes[sim.state.typeIdx[i]].id}@${r.toFixed(2)}`);
+          }
+          console.log(`t=${(k / 20).toFixed(2)} device ${d} gone (level ${sim.deviceContactLevel(0, d)}): ${near.join(' ')}`);
+        }
+      });
     console.log(`BS4 roster inf ${inf.length} eitan ${eitan.length} namer ${rescueVehicle.length} yahalom ${teams.length} drone ${drone.length}`);
     for (let s = 0; s <= 300; s += Number(process.env.BSSTEP ?? 10))
       at(s, () => {
         const p = (i: number) => `${(Number(sim.state.posX[i]) / 65536).toFixed(0)},${(Number(sim.state.posY[i]) / 65536).toFixed(0)}${sim.state.alive[i] ? '(' + (Number(sim.state.hp[i]) / 65536).toFixed(0) + ')' : 'X'}`;
-        console.log(`t=${s} W ${west.map(p)} E ${east.map(p)} inf ${inf.map(p).join(' ')} eitan ${eitan.map(p)} namer ${rescueVehicle.map(p)} tn ${[0, 1, 2, 3].map((r) => sim.tnAlive[r]).join('')}`);
+        console.log(`t=${s} W ${west.map(p)} E ${east.map(p)} inf ${inf.map(p).join(' ')} eitan ${eitan.map(p)} namer ${rescueVehicle.map(p)} tn ${[0, 1, 2, 3].map((r) => sim.tnAlive[r]).join('')} dv ${[0, 1, 2].map((d) => (sim.deviceAlive(d) ? sim.deviceContactLevel(0, d) : 'x')).join('')}`);
         if (process.env.BSDBG === '2') { const en: string[] = []; for (let i = 0; i < sim.entityCount; i++) if (sim.state.side[i] === 1 && sim.state.alive[i] === 1) en.push(`${i}@${p(i)}`); console.log('   enemy ' + en.join(' ')); }
       });
   }
@@ -780,7 +811,6 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
   //     pit floor, so a charge there has to be made INSIDE the quarry, behind the escort. Foot
   //     crosses the scree slope on the south side (about a tile a second, two levels of climb); the
   //     Eitan is wheeled, scree stops it, and it goes round by the haul ramp on the east side.
-  const holdForce = escort;
   const infOnly = inf;
 
   // Escort out of the yard along the lane, then clear the crossroads: the kamikaze
@@ -870,7 +900,117 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
   // team and nobody goes down into the pit until it is down. Once the three southern and western
   // routes are down (or at 70 s) the escort and both teams gather at the crossroads, the infantry go to
   // the vent first and the teams follow ten seconds behind.
+  // GH-7 S6 (GH-2829): the east haul road carries a belt of three explosive devices (the mission's `devices`, by index):
+  // 0 at (38,21) and 1 at (38,18) on the ramp, both pre-marked by recon (led1 marks their tags), and 2 at the pit gate
+  // (34,10), which nothing marks. The haul road is the only way up for a hull (scree is a wall to one), and its level
+  // west lane (x 38) carries the belt. What a player does, and what this plan does (the design's "route round"):
+  //   - the Eitan covers the west mouth's rocket team from (31, 22.5), 6.5 tiles off it (outside the rpg's 5, inside the
+  //     .50's 9; standing at 3.5 tiles cost it 770 hp on seed 22), and no hull goes up the road while a charge on it is
+  //     unknown;
+  //   - once the north route is down and no fighting enemy is near the road, the east team walks the road's EAST lane
+  //     (x 39, a tile off the belt) to (37.5, 9.5), where its 4-tile search finds the pit gate charge;
+  //   - with every charge known, the Eitan takes the same lane and turns west along row 8, two tiles off the gate charge,
+  //     and the Namer follows it for the final push;
+  //   - the east team then defuses the belt behind them, 1 then 0. The gate charge, under the house garrison over the
+  //     pit, is left marked: a team sent to work it there was shot off it on seed 424242.
+  // The shaft head waits for the Eitan (or for its gun being out, or PIT_CAP_S). Measured before this: standing the Eitan
+  // by the belt and holding the pit for a full clearance lost the shaft head on four seeds of six, and sending the Namer
+  // up with the final push set the whole belt off.
+  const beltOpen = (): boolean => [0, 1, 2].every((d) => !sim.deviceAlive(d));
+  const hostileNear = (x: number, y: number, r: number): boolean => {
+    for (let i = 0; i < sim.entityCount; i++) {
+      if (sim.state.side[i] !== 1 || sim.state.alive[i] !== 1) continue;
+      if (sim.unitTypes[sim.state.typeIdx[i]].id.startsWith('wounded_')) continue; // a man down is not a threat
+      if (Math.hypot(fx.toNumber(sim.state.posX[i]) - x, fx.toNumber(sim.state.posY[i]) - y) < r) return true;
+    }
+    return false;
+  };
+  /** Walks `ids` through `pts` in turn: the next point is ordered once the lead is within 0.35 of the last. True when done.
+   *  (At 0.8 the turn north began a tile short, and the flow field took the team up x 38 and across the corner of (39,
+   *  22), 0.74 from charge 0: it went off under the team on seed 7.) */
+  const leg = (ids: number[]) => {
+    let k = -1;
+    let waited = 0;
+    return (pts: readonly (readonly [number, number])[]): boolean => {
+      const lead = ids.find((i) => sim.state.alive[i] === 1);
+      if (lead === undefined) return false;
+      if (k >= 0 && k < pts.length && Math.hypot(fx.toNumber(sim.state.posX[lead]) - pts[k][0], fx.toNumber(sim.state.posY[lead]) - pts[k][1]) > 0.35) {
+        // Ordered again every 5 s until it arrives, as a player clicks again: in the bought run on seed 424242 the first
+        // order was dropped (the team stood at (29, 19) for the rest of the mission).
+        if (++waited % 5 === 0) sim.queueCommand({ kind: 'move', ids, ...M(pts[k][0], pts[k][1]) });
+        return false;
+      }
+      k++;
+      waited = 0;
+      if (k >= pts.length) return true;
+      sim.queueCommand({ kind: 'move', ids, ...M(pts[k][0], pts[k][1]) });
+      return false;
+    };
+  };
+  // Both lanes join the road along row 23, two tiles south of charge 0 (a team sent straight from the vent to (39.5,
+  // 23.5) cut across (38, 21)), then go past the belt ONE TILE AT A TIME up x 39: rows 19-21 of x 39 lie two levels
+  // below the road and a climb is charged, so a single order north from row 23 took the level x 38 lane, over charge 0
+  // (it went off under the team at 138.9 s on all six seeds).
+  const PAST_BELT = [23.5, 22.5, 21.5, 20.5, 19.5, 18.5, 17.5, 16.5].map((y) => [39.5, y] as const);
+  const EAST_LANE = [[35.5, 23.5], ...PAST_BELT, [39.5, 9.5], [37.5, 9.5]] as const;
+  const EITAN_LANE = [[35.5, 23.5], ...PAST_BELT, [39.5, 8.5], [33.5, 8.5]] as const;
+  const eastLeg = leg(east);
+  const eitanLeg = leg(eitan);
+  const namerLeg = leg(rescueVehicle);
+  let namerThrough = false;
+  let beltDuty = false;
+  let eastAtGate = false;
+  let eitanThrough = false;
+  const onBelt = (): number[] => (beltDuty ? [] : east);
+  const roadSafe = (): number[] => (eitanThrough || beltOpen() ? eitan : []);
+  const beltKnown = (): boolean => [0, 1, 2].every((d) => !sim.deviceAlive(d) || sim.deviceContactLevel(0, d) === 2);
+  /** When the pit is taken without the Eitan if it is still not through (its search team lost, say). */
+  const PIT_CAP_S = 360;
+  /** The Eitan can still fight: alive and its gun not knocked out (the HUD's "gun out", `firepowerKilled`). On seed 22
+   *  the crossroads ambush knocks its gun out before 30 s, and a pit that waited for it was never taken. */
+  const eitanFights = (): boolean => eitan.some((i) => sim.state.alive[i] === 1 && sim.state.firepowerKilled[i] === 0);
+  const pitReady = (when: number): boolean => eitanThrough || beltOpen() || !eitanFights() || when >= PIT_CAP_S;
+  /** The final push on the shaft head is on: the town is down, the people out, and the pit ready. */
+  const pushOn = (when: number): boolean =>
+    rt.objectiveStatus('take_the_shaft_head') === 'active' &&
+    rt.objectiveStatus('bring_it_down') === 'complete' &&
+    rt.objectiveStatus('get_them_out') !== 'active' &&
+    pitReady(when);
   let phaseB = -1;
+  for (let sec = 40; sec <= 1190; sec++)
+    at(sec, () => {
+      if (phaseB < 0 || sim.tnAlive[1] === 1) return;
+      // Not onto the road while a fighting enemy is on it or near it (the rocket team at the west mouth, or a counter-wave
+      // up the haul road: in the bought run on seed 424242 one met the team alone at (40, 20) and killed it), until the cap.
+      if (!beltDuty && hostileNear(38.5, 19.5, 7) && sec < PIT_CAP_S) return;
+      beltDuty = true;
+      if (!eastAtGate) {
+        eastAtGate = eastLeg(EAST_LANE) || sim.deviceContactLevel(0, 2) === 2;
+        if (!eastAtGate) return;
+      }
+      if (!eitanThrough && beltKnown()) {
+        if (eitanLeg(EITAN_LANE)) {
+          eitanThrough = true;
+          sim.queueCommand({ kind: 'attackMove', ids: eitan, ...M(31, 11) });
+        }
+      }
+      // Behind the Eitan, the team works the belt, far charge first.
+      if (!eitanThrough) return;
+      const d = [1, 0].find((k) => sim.deviceAlive(k));
+      if (d === undefined) return;
+      const working = east.some((i) => sim.state.alive[i] === 1 && sim.defuseTarget(i) === d);
+      if (!working) sim.queueCommand({ kind: 'defuse', ids: east, device: d });
+    });
+  // The Namer joins the final push (below) by the same lane as the Eitan once every charge left is known: held at the
+  // vent until the whole belt was down, it sat out the counter-wave that killed the collar's infantry on seed 22.
+  for (let sec = 40; sec <= 1190; sec++)
+    at(sec, () => {
+      if (namerThrough || beltOpen() || !pushOn(sec) || !beltKnown()) return;
+      if (namerLeg(EITAN_LANE)) {
+        namerThrough = true;
+        sim.queueCommand({ kind: 'attackMove', ids: rescueVehicle, ...M(31, 11) });
+      }
+    });
   for (let sec = 40; sec <= 290; sec++) {
     at(sec, () => {
       if (phaseB < 0) {
@@ -879,7 +1019,7 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
           // by the lane and the crossroads, not across the east: bs4_ambush_mouth_west sits at (37,22)
           sim.queueCommand({ kind: 'move', ids: [...west, ...east], ...M(28, 22) });
           sim.queueCommand({ kind: 'attackMove', ids: infOnly, ...M(33, 20) });
-          sim.queueCommand({ kind: 'move', ids: eitan, ...M(37, 12) });
+          sim.queueCommand({ kind: 'move', ids: eitan, ...M(31, 22.5) });
           for (const d of [14, 22, 34, 50]) at(sec + d, () => { if (sim.tnAlive[1] === 1) sim.queueCommand({ kind: 'chargeTunnel', ids: [...east, ...west], tunnel: 1 }); });
           // With the route down the escort takes the pit: the infantry down the scree, the Eitan round by
           // the ramp, then both hold the shaft head (`capture` resets its clock on ANY living enemy inside
@@ -889,11 +1029,20 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
               // the crest of the scree (28,16), not the floor: the rim is two levels over it, so the pit's
               // ambushers cannot see a rifleman there and he can shoot the guard, the track party and
               // Sahim's post from it (3.5, 4.7 and 6.3 tiles)
-              sim.queueCommand({ kind: 'attackMove', ids: [...infOnly, ...west, ...east], ...M(28, 16) });
-              sim.queueCommand({ kind: 'attackMove', ids: eitan, ...M(31, 11) });
+              sim.queueCommand({ kind: 'attackMove', ids: [...infOnly, ...west, ...onBelt()], ...M(28, 16) });
+              if (beltOpen()) sim.queueCommand({ kind: 'attackMove', ids: eitan, ...M(31, 11) });
             }
           });
-          for (const d of [75, 95, 115, 135, 155]) at(sec + d, () => { if (sim.tnAlive[1] === 0) sim.queueCommand({ kind: 'move', ids: [...holdForce, ...west, ...east], ...M(26, 9) }); });
+          // The shaft head waits for the Eitan (GH-7 S6): the crest is safe ground, and the infantry that went on without it
+          // died in the collar on seed 424242. From phaseB + 75 s, once the Eitan is through (or at PIT_CAP_S, without it),
+          // five holds 20 s apart, as before.
+          let holds = 0;
+          for (let s2 = sec + 75; s2 <= 1190; s2 += 20)
+            at(s2, () => {
+              if (holds >= 5 || sim.tnAlive[1] !== 0 || !pitReady(s2)) return;
+              holds++;
+              sim.queueCommand({ kind: 'move', ids: [...infOnly, ...roadSafe(), ...west, ...onBelt()], ...M(26, 9) });
+            });
         }
       }
     });
@@ -906,14 +1055,51 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
   for (let when = 2; when <= 1190; when += 2) at(when, () => pic.update());
   for (let when = 120; when <= 1190; when += 10)
     at(when, () => {
-      if (rt.objectiveStatus('take_the_shaft_head') !== 'active' || rt.objectiveStatus('bring_it_down') !== 'complete') return;
-      if (rt.objectiveStatus('get_them_out') === 'active') return;
-      const force = living(sim, new Set(drone));
+      if (!pushOn(when)) return;
+      // Not the Eitan before it is through, not the Namer while any charge lives (the haul road is its only way up too, and
+      // a Namer sent up it set the whole belt off on seed 22), nor the team while it works the belt.
+      const held = [
+        ...(eitanThrough || beltOpen() ? [] : eitan),
+        ...(namerThrough || beltOpen() ? [] : rescueVehicle),
+        ...(beltDuty && (sim.deviceAlive(0) || sim.deviceAlive(1)) ? east : []),
+      ];
+      const force = living(sim, new Set([...drone, ...held]));
       const c = pic.nearest(26, 9, SHAFT);
       sim.queueCommand({ kind: 'attackMove', ids: force, ...(c ? M(c.x, c.y) : M(26, 9)) });
     });
 };
-run('beit_sahwan_4_subterranean', bs4Plan, led4In);
+// GH-7 S6: the plan sets nothing off. Every device it meets it goes round or defuses; a `deviceDetonated` here is a hull or a
+// team that walked onto a charge (seed 7 lost its east team that way before the lane went tile by tile).
+const bs4Devices = (label: string) => {
+  const n = { set: 0, defused: 0 };
+  const onEvents = (evs: readonly { kind: string }[]): void => {
+    for (const e of evs) {
+      if (e.kind === 'deviceDetonated') n.set++;
+      else if (e.kind === 'deviceDefused') n.defused++;
+    }
+  };
+  const report = (): void => {
+    console.log(`${label}: devices set off ${n.set}, defused ${n.defused}`);
+    if (n.set > 0) {
+      console.error(`${label}: FAILED — the plan set off ${n.set} device(s); it goes round the belt or defuses it`);
+      process.exitCode = 1;
+    }
+  };
+  return { onEvents, report };
+};
+const bs4Dv = bs4Devices('beit_sahwan_4_subterranean');
+run('beit_sahwan_4_subterranean', bs4Plan, led4In, 'victory', 'beit_sahwan_4_subterranean', 2, undefined, new Set(), undefined, undefined, undefined, [], bs4Dv.onEvents);
+bs4Dv.report();
+// GH-7 S6: a player who skipped the recon. Without IV's two belt tags in the ledger both belt charges start unknown, and the
+// same plan finds them with the east team's search on the lane (and the hulls wait for that), so it still wins and sets
+// nothing off.
+{
+  const belt = new Set(['bs_hvt_atgm', 'bs_technical_patrol']);
+  const unmarked = { ...led4In, 'intel.marked_positions': (led4In['intel.marked_positions'] ?? []).filter((t) => !belt.has(t)) };
+  const nr = bs4Devices('beit_sahwan_4_subterranean (no belt marks)');
+  run('beit_sahwan_4_subterranean', bs4Plan, unmarked, 'victory', 'beit_sahwan_4_subterranean (no belt marks)', 2, undefined, new Set(), undefined, undefined, undefined, [], nr.onEvents);
+  nr.report();
+}
 
 // --- Marj: Khan Rafid -----------------------------------------------------------
 //
@@ -4217,7 +4403,18 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Bir Tarsha I's fastest win over the 30 seeds falls under 68 s, so its `min_win_seconds` floor (floor(fastest / 4)) falls by 1 s, 17 -> 16
 // (data/accounts/min_win_seconds.json).
 // No win count moved, and stars (113) did not move. Was 11168.
-const LADDER_CREDITS = 11174;
+// GH-1360 S5b (2026-12-15, VEHICLE_TO_INFANTRY_GAP 1 -> 2: a vehicle's dress stands two rows clear of the infantry behind it): -3, 11174 -> 11171, read off the printed per-mission credits of a full
+// playtest on the branch against origin/dev, seed 424242. Thirteen missions move and net -3: beit_sahwan_3 +5 (280 -> 285), beit_sahwan_4 -56 (230 -> 174: it now wins in 5.4 min with ROE 94, not 2.4 min with ROE 100),
+// bir_tarsha_2 -5 (169 -> 164), bir_tarsha_4 -10 (305 -> 295), deir_amun_2 +10 (237 -> 247), ein_qasab_2 +5 (250 -> 255), ein_qasab_3 +5 (150 -> 155), jurf_nadi_2 -5 (180 -> 175), jurf_nadi_4 -10 (205 -> 195),
+// qarn_hadid_3 +8 (229 -> 237), wadi_halam_2 +10 (190 -> 200), wadi_halam_3 +20 (170 -> 190), wadi_halam_5 +20 (180 -> 200). Stars (113) did not move. Was 11174. `CAMPAIGN_CREDITS` (packages/economy, the server's
+// day cap on campaign credits) moves with it, 11174 -> 11171: `tools/src/campaign_credits.test.ts` ties the two.
+// Two `min_win_seconds` floors are lowered to a quarter of the fastest win, as the playtest prints them (jurf_nadi_3 55 -> 52, fastest 211 s; jurf_nadi_4 49 -> 48, fastest 195 s); no floor was raised.
+// GH-2829 (2026-12-21, GH-7 S6: Beit Sahwan IV places three explosive devices on its east haul road): +56, 11171 -> 11227, read off the printed
+// per-mission credits of a full playtest on the branch (seed 424242). One mission moves: beit_sahwan_4 +56 (174 -> 230): its plan
+// now waits for the Eitan (or its gun being out) before the shaft head and goes round the belt, and it wins in 2.8 min with ROE
+// 100, not 5.4 min with ROE 94 (230 is what it paid before GH-1360 S5b). Stars (113) did not move. Was 11171. `CAMPAIGN_CREDITS`
+// moves with it, 11171 -> 11227. No `min_win_seconds` floor moved.
+const LADDER_CREDITS = 11227;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4529,7 +4726,9 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // a second run of a plan that is already here and already earns a sweep, added when the Peten pin was split in two (see `technicalProbe`). The short list is unchanged, the same four plans: Whole Picture's challenge
 // plan 128, `beit_sahwan_2_foothold` 112, `jurf_nadi_2_foothold` 144, `mina_sahil_2_clearance` 144. Compared plan by plan against the dev run on the same seed (2a70ba516, 61 of 65): no existing plan crossed 150 either way
 // (the group-origin change moved some totals, e.g. `bir_tarsha_3_clearance` 224 -> 216, `beit_sahwan_4_subterranean (max tier)` 296 -> 280, all on the same side of the price).
-const INTEL_WINNERS_ONE_SWEEP = 62;
+// GH-2829 (GH-7 S6): 62 -> 63 of 67 (was 62 of 66). The one added winning plan is `beit_sahwan_4_subterranean (no belt marks)`, the pilot's plan with
+// IV's two belt tags taken out of the ledger (296 intel on seed 424242, the same as the plain run); the short list is unchanged, the same four plans.
+const INTEL_WINNERS_ONE_SWEEP = 63;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend

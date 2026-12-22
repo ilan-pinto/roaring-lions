@@ -27,7 +27,7 @@ Usted manda un batallón de las Kedem Defence Forces en la tierra ficticia de Ke
 
 **Su brigada.** Gane créditos en la campaña, mejore sus unidades y examínelas en el garaje. Los créditos de brigada se ganan y nunca se venden.
 
-**Más allá de la campaña.** Recorra cualquiera de los 56 mapas en partida libre con una fuerza completa. Juegue contra un amigo con un código de sala, KDF contra Sarim, o juegue contra el ordenador.
+**Más allá de la campaña.** Juegue contra un amigo con un código de sala, KDF contra Sarim, o, en Skirmish, juegue contra el ordenador en los mismos mapas.
 
 **A su medida.** Teclas reasignables, modos de visión del color, tamaño de texto e interfaz ajustables, animaciones reducidas, tres niveles de calidad y una partida guardada que se puede reanudar en mitad de la misión.
 
@@ -40,7 +40,7 @@ Usted manda un batallón de las Kedem Defence Forces en la tierra ficticia de Ke
 - Apoyo de fuego con humo, mortero, drones y ataques de precisión, edificios guarnecidos, túneles, heridos y civiles
 - Más de 40 tipos de unidad, desde escuadras de fusileros hasta carros de combate y helicópteros
 - Una brigada persistente con créditos, mejoras y garaje
-- Partida libre en 56 mapas, partidas con amigos mediante código de sala y una partida contra el ordenador
+- Partidas con amigos mediante código de sala, KDF contra Sarim, y Skirmish contra el ordenador con tres niveles de dificultad
 - Accesibilidad: teclas reasignables, modos de visión del color, tamaño de texto, animaciones reducidas
 - Compra única, sin compras dentro del juego; las monedas Roar que se ganan jugando compran unidades nuevas y niveles de mejora
 

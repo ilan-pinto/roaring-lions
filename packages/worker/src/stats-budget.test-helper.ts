@@ -92,7 +92,7 @@ export async function statsWorld(o: { race: readonly string[]; calm?: readonly s
     foreignKeys: true,
     now: NOW,
     handler: (req, env, now) =>
-      handleStats(req, { ...env, STATS_PASSWORD: PASSWORD, ...(metering ? { DB: metered(env.DB, meter, opts), ACCOUNTS: metered(env.ACCOUNTS, meter, opts) } : {}) }, now),
+      handleStats(req, { ...env, STATS_PASSWORD: PASSWORD, QUEUE_LOCK_PEPPER: 'budget-pepper', ...(metering ? { DB: metered(env.DB, meter, opts), ACCOUNTS: metered(env.ACCOUNTS, meter, opts) } : {}) }, now),
   });
   const tel = rawOf(h.env.DB);
   const acc = rawOf(h.db);
@@ -191,6 +191,8 @@ export const FEEDBACK_ROWS: readonly StatsRow[] = [
   { key: 'GET feedback/count', method: 'GET', path: 'feedback/count' },
   { key: 'GET feedback/switch', method: 'GET', path: 'feedback/switch' },
   { key: 'POST feedback/switch', method: 'POST', path: 'feedback/switch', body: () => ({ open: false }) },
+  { key: 'GET feedback/chat', method: 'GET', path: 'feedback/chat' },
+  { key: 'POST feedback/chat', method: 'POST', path: 'feedback/chat', body: () => ({ open: false }) },
   { key: 'GET feedback/:id', method: 'GET', path: 'feedback/1' },
   { key: 'POST feedback/:id', method: 'POST', path: 'feedback/1', body: () => ({ action: 'file', issue: 512 }) },
   { key: 'POST feedback/:id delete', method: 'POST', path: 'feedback/1', body: () => ({ action: 'delete' }) },
@@ -206,5 +208,10 @@ export const ADMIN_ROWS: readonly StatsRow[] = [
   { key: 'POST members/:id/coins', method: 'POST', path: `members/${TARGET}/coins`, admin: true, cas: true, body: ({ n }) => ({ op_id: OP(n), mode: 'grant', amount: 100, reason: 'a lost match', revision: 4 }) },
   { key: 'POST members/:id/credits', method: 'POST', path: `members/${TARGET}/credits`, admin: true, cas: true, body: ({ n }) => ({ op_id: OP(n), mode: 'grant', amount: 100, reason: 'a lost campaign', revision: 4 }) },
   { key: 'POST members/switch', method: 'POST', path: 'members/switch', admin: true, body: () => ({ open: false }) },
+  // GH-2877: the identity lock (two identities, the pepper bound) and the casual switch (a write that needs flags.admin open).
+  { key: 'POST members/:id/lock', method: 'POST', path: `members/${TARGET}/lock`, admin: true, body: () => ({ action: 'lock', days: 30, reason: 'a map hack in a public match' }) },
+  // GH-2892: the queue tester add (the member is not a tester yet, so the write changes something).
+  { key: 'POST members/:id/tester', method: 'POST', path: `members/${TARGET}/tester`, admin: true, body: () => ({ action: 'add', reason: 'a friend of the lead' }) },
+  { key: 'POST members/casual', method: 'POST', path: 'members/casual', admin: true, body: () => ({ value: 'testers' }) },
 ];
 export { JOURNAL_PAGE };

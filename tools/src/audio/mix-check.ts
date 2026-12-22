@@ -33,14 +33,12 @@
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, WEAPON_CLASS } from '@lions/sim';
 import { chromium } from 'playwright';
 import { DEFAULT_SETTINGS } from '../../../packages/app/src/settings';
-import { rewriteAudioImports } from './mix-modules';
+import { serveAudioFile, servedAudioModules, wav } from './mixer-page';
 import { buildScenes, passes, UNIT_TYPES, UNITS, type Gate, type ManifestLike, type Scene } from './mix-scenes';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -80,36 +78,6 @@ interface RenderResult {
   marks: Record<string, Mark>;
   /** Fake-element volume trace, for the report: [t, theme, calm, battle]. */
   music: [number, number, number, number][];
-}
-
-function wav(channels: Float32Array[], sampleRate: number, bits: 16 | 32): Buffer {
-  const n = channels[0]?.length ?? 0;
-  const ch = channels.length;
-  const bps = bits / 8;
-  const b = Buffer.alloc(44 + n * ch * bps);
-  b.write('RIFF', 0);
-  b.writeUInt32LE(36 + n * ch * bps, 4);
-  b.write('WAVE', 8);
-  b.write('fmt ', 12);
-  b.writeUInt32LE(16, 16);
-  b.writeUInt16LE(bits === 32 ? 3 : 1, 20);
-  b.writeUInt16LE(ch, 22);
-  b.writeUInt32LE(sampleRate, 24);
-  b.writeUInt32LE(sampleRate * ch * bps, 28);
-  b.writeUInt16LE(ch * bps, 32);
-  b.writeUInt16LE(bits, 34);
-  b.write('data', 36);
-  b.writeUInt32LE(n * ch * bps, 40);
-  let o = 44;
-  for (let i = 0; i < n; i++) {
-    for (let c = 0; c < ch; c++) {
-      const v = channels[c]?.[i] ?? 0;
-      if (bits === 32) b.writeFloatLE(v, o);
-      else b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), o);
-      o += bps;
-    }
-  }
-  return b;
 }
 
 /** ffmpeg's EBU R128 reading of a stereo stem over [from, to) s: the
@@ -469,18 +437,6 @@ function split(r: RenderResult): Stems {
   return { stems, marks: r.marks, music: r.music };
 }
 
-function serveFile(urlPath: string): Buffer | null {
-  const rel = normalize(decodeURIComponent(urlPath)).replace(/^[/\\]+/, '');
-  const base = join(ROOT, 'assets', 'audio');
-  const full = join(base, rel);
-  if (!full.startsWith(base + sep)) return null;
-  try {
-    return readFileSync(full);
-  } catch {
-    return null;
-  }
-}
-
 async function main(): Promise<void> {
   const outArg = arg('out');
   const out = outArg === null ? null : resolve(ROOT, outArg);
@@ -491,26 +447,8 @@ async function main(): Promise<void> {
   // and the relation beside it and at a module carrying the sim's own
   // WEAPON_CLASS. `rewriteAudioImports` throws on any import it has no served
   // path for (mix-modules.ts), so a new one fails here, not in the browser.
-  const audioJs = rewriteAudioImports(
-    stripTypeScriptTypes(readFileSync(join(ROOT, 'packages/render/src/audio.ts'), 'utf8')),
-  );
-  const radioJs = stripTypeScriptTypes(readFileSync(join(ROOT, 'packages/render/src/radio.ts'), 'utf8'));
-  const relationJs = stripTypeScriptTypes(readFileSync(join(ROOT, 'packages/render/src/relation.ts'), 'utf8'));
-  const enginesJs = rewriteAudioImports(
-    stripTypeScriptTypes(readFileSync(join(ROOT, 'packages/render/src/engines.ts'), 'utf8')),
-  );
-  // GH-782: the support modules read the sim's fire-support table and profile indices.
-  const served = (file: string): string =>
-    rewriteAudioImports(stripTypeScriptTypes(readFileSync(join(ROOT, 'packages/render/src', file), 'utf8')));
-  const supportVoicesJs = served('support-voices.ts');
-  const supportAirJs = served('three/support-air.ts');
-  const projectJs = served('project.ts');
-  const frameStateJs = served('three/units/frame-state.ts');
-  const simJs =
-    `export const WEAPON_CLASS = ${JSON.stringify(WEAPON_CLASS)};\n` +
-    `export const FS_AIR_STRIKE = ${FS_AIR_STRIKE};\n` +
-    `export const FS_MORTAR_BARRAGE = ${FS_MORTAR_BARRAGE};\n` +
-    `export const FIRE_SUPPORT = ${JSON.stringify(FIRE_SUPPORT)};\n`;
+  const modules = servedAudioModules(ROOT);
+  const audioJs = modules['/audio.js'] ?? '';
   // OUTCOME_LINE_DELAY_S is read from the mixer itself, as the app does.
   const delay = /export const OUTCOME_LINE_DELAY_S = ([\d.]+);/.exec(audioJs);
   if (!delay?.[1]) throw new Error('audio.ts: OUTCOME_LINE_DELAY_S not found');
@@ -532,17 +470,10 @@ async function main(): Promise<void> {
       const page = await context.newPage();
       await page.route('http://mix.test/**', (route) => {
         const path = new URL(route.request().url()).pathname;
-        if (path === '/audio.js') return route.fulfill({ contentType: 'text/javascript', body: audioJs });
-        if (path === '/radio.js') return route.fulfill({ contentType: 'text/javascript', body: radioJs });
-        if (path === '/relation.js') return route.fulfill({ contentType: 'text/javascript', body: relationJs });
-        if (path === '/engines.js') return route.fulfill({ contentType: 'text/javascript', body: enginesJs });
-        if (path === '/sim.js') return route.fulfill({ contentType: 'text/javascript', body: simJs });
-        if (path === '/support-voices.js') return route.fulfill({ contentType: 'text/javascript', body: supportVoicesJs });
-        if (path === '/support-air.js') return route.fulfill({ contentType: 'text/javascript', body: supportAirJs });
-        if (path === '/project.js') return route.fulfill({ contentType: 'text/javascript', body: projectJs });
-        if (path === '/frame-state.js') return route.fulfill({ contentType: 'text/javascript', body: frameStateJs });
+        const js = modules[path];
+        if (js !== undefined) return route.fulfill({ contentType: 'text/javascript', body: js });
         if (path.startsWith('/audio/')) {
-          const body = serveFile(path.slice('/audio/'.length));
+          const body = serveAudioFile(ROOT, path.slice('/audio/'.length));
           return body ? route.fulfill({ body }) : route.fulfill({ status: 404, body: '' });
         }
         return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>mix</title><body></body>' });

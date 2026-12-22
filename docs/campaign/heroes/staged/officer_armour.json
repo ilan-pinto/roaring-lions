@@ -1,0 +1,122 @@
+{
+  "id": "officer_armour",
+  "name": "Ronen Heled",
+  "faction": "kdf",
+  "role": "mbt",
+  "officer": {
+    "branch": "armour"
+  },
+  "cost": {
+    "logistics": 906,
+    "build_time_s": 1,
+    "population": 3
+  },
+  "hull": {
+    "hp": 3000,
+    "armor": {
+      "front": 700,
+      "side": 300,
+      "rear": 150,
+      "top": 80
+    },
+    "crew": 4,
+    "suppression_resistance": 0.8,
+    "aps": {
+      "base_pk": 0.75,
+      "magazine": 3,
+      "reload_s": 8,
+      "reserve": 9,
+      "rearm_s": 30,
+      "ineffective_vs": [
+        "apfsds",
+        "kinetic",
+        "small_arms"
+      ]
+    }
+  },
+  "mobility": {
+    "footprint": {
+      "half_length_tiles": 1.03,
+      "half_width_tiles": 0.57,
+      "centre_along_tiles": -0.22
+    },
+    "speed_tiles_s": 1.1,
+    "turn_rate_deg_s": 40,
+    "can_crush": true
+  },
+  "sensors": {
+    "optics": 1.2,
+    "sight_tiles": 12,
+    "thermal": true,
+    "signature": 1.0,
+    "firing_signature_mult": 4.0
+  },
+  "abilities": [
+    "smoke",
+    "smoke_and_bound"
+  ],
+  "weapons": [
+    {
+      "id": "gun_120",
+      "type": "apfsds",
+      "range_tiles": 12,
+      "effective_range_tiles": 9.6,
+      "accuracy": 0.85,
+      "penetration": 1300,
+      "damage": 520,
+      "suppression": 40,
+      "rof_per_min": 9,
+      "can_target": [
+        "ground",
+        "structure"
+      ],
+      "collateral_risk": 0.55
+    },
+    {
+      "id": "coax_mg",
+      "type": "hmg",
+      "range_tiles": 8,
+      "effective_range_tiles": 6.4,
+      "accuracy": 0.55,
+      "penetration": 20,
+      "damage": 35,
+      "suppression": 60,
+      "rof_per_min": 420,
+      "can_target": [
+        "ground",
+        "air"
+      ],
+      "collateral_risk": 0.2
+    }
+  ],
+  "aura": {
+    "area": [
+      {
+        "radius": 6,
+        "affects": "vehicle",
+        "fire_distribution": true,
+        "supp_recovery_mult": 1.5
+      }
+    ]
+  },
+  "orders": {
+    "smoke_and_bound": {
+      "radius": 6,
+      "spacing_tiles": 6,
+      "max_screens": 4
+    }
+  },
+  "service": [
+    {
+      "missions": 3,
+      "patch": {
+        "aura.area[0].radius": 1
+      }
+    }
+  ],
+  "unlock": {
+    "roe_rating_min": 85,
+    "after_mission": "tel_marum_1_recon",
+    "price": 2400
+  }
+}

@@ -47,6 +47,20 @@ describe('the start inputs', () => {
     expect(parseStartInputs(j)?.deploy).toBeNull();
   });
 
+  it('an officer sent in rides along; without one no field is written, so such a save is byte for byte what it was (GH-298 S7)', () => {
+    const base = { ledger: LEDGER, tiers: TIERS, picks: PICKS, unlocks: ['a'], deploy: null };
+    const plain = JSON.stringify(startInputsJson(base));
+    expect(JSON.stringify(startInputsJson({ ...base, officer: null }))).toBe(plain);
+    expect(plain).not.toContain('officer');
+    expect(parseStartInputs(JSON.parse(plain))).not.toHaveProperty('officer');
+    for (const officer of [{ unit: 'officer_infantry' }, { unit: 'officer_armour', replaces: 'mbt_lavi' }]) {
+      expect(parseStartInputs(JSON.parse(JSON.stringify(startInputsJson({ ...base, officer }))))?.officer).toEqual(officer);
+    }
+    for (const bad of [null, 'officer_infantry', {}, { unit: 3 }, { unit: 'Officer One' }, { unit: 'officer_armour', replaces: 1 }, { unit: 'officer_infantry', extra: 1 }]) {
+      expect(parseStartInputs({ ...JSON.parse(plain), officer: bad }), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
   it('anything that is not exactly the shape is refused', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the test pokes arbitrary nested fields of a plain JSON value
     type Loose = Record<string, any>;
@@ -76,6 +90,33 @@ describe('the start inputs', () => {
     expect(parseStartInputs(before)).toEqual({ ...before, picks: {} });
     // and closed, what is written is dev's record: no `picks` key
     expect(Object.keys(startInputsJson({ ledger: {}, tiers: {}, picks: { mbt_lavi: { firepower: 2 } }, unlocks: [], deploy: null }) as object)).toEqual(['ledger', 'tiers', 'unlocks', 'deploy']);
+  });
+
+  // GH-2708: the refusal above is narrowed to where the branch choice changes what the save fields. A record with no `picks` resumes
+  // with `{}` unless one of its tiers reaches the fork of a branched track; below the fork, or on a track that does not branch, `{}`
+  // rebuilds exactly what was saved. Literal records; the table is a literal too (the Lavi's firepower forks at tier 3), and the
+  // shipped roster's own table is checked by passing none.
+  it('GH-2708: a record with no picks resumes once open unless it owns a branched tier at its fork', () => {
+    const TABLE = { mbt_lavi: { firepower: { tier: 3, price: 1 } } };
+    const old = (tiers: Record<string, Record<string, number>>) => ({ ledger: { 'campaign.mission_results': {} }, tiers, unlocks: [], deploy: null });
+    // no branched tier owned: resumes, picks none
+    expect(parseStartInputs(old({}), true, TABLE)).toEqual({ ...old({}), picks: {} });
+    expect(parseStartInputs(old({ mbt_lavi: { armour: 3 } }), true, TABLE)).toEqual({ ...old({ mbt_lavi: { armour: 3 } }), picks: {} });
+    expect(parseStartInputs(old({ mbt_lavi: { firepower: 2 } }), true, TABLE)).toEqual({ ...old({ mbt_lavi: { firepower: 2 } }), picks: {} });
+    // a tier at the fork: refused, as GH-1384 case 10 refuses it
+    expect(parseStartInputs(old({ mbt_lavi: { firepower: 3 } }), true, TABLE)).toBeNull();
+    expect(parseStartInputs(old({ mbt_lavi: { armour: 1, firepower: 3 } }), true, TABLE)).toBeNull();
+    expect(parseStartInputs(old({ mbt_lavi: { firepower: 4 } }), true, TABLE)).toBeNull();
+    // the same record under a table with no fork on that track resumes
+    expect(parseStartInputs(old({ mbt_lavi: { firepower: 3 } }), true, {})).toEqual({ ...old({ mbt_lavi: { firepower: 3 } }), picks: {} });
+    // the default table is the shipped roster's, whatever the switch reads: the Lavi's firepower forks at 3, its armour does not
+    expect(parseStartInputs(old({ mbt_lavi: { firepower: 3 } }), true)).toBeNull();
+    expect(parseStartInputs(old({ mbt_lavi: { firepower: 2, armour: 3 } }), true)).toEqual({ ...old({ mbt_lavi: { firepower: 2, armour: 3 } }), picks: {} });
+    // a malformed tier is still refused by the shape check, not waved through as "owns no fork"
+    expect(parseStartInputs(old({ mbt_lavi: { firepower: -1 } }), true, TABLE)).toBeNull();
+    // a record that carries picks is read as before
+    expect(parseStartInputs({ ...old({ mbt_lavi: { firepower: 3 } }), picks: { mbt_lavi: { firepower: 2 } } }, true, TABLE)?.picks).toEqual({ mbt_lavi: { firepower: 2 } });
+    expect(parseStartInputs({ ...old({}), picks: { mbt_lavi: { firepower: 1 } } }, true, TABLE)?.picks).toEqual({ mbt_lavi: { firepower: 1 } });
   });
 });
 
