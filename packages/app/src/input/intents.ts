@@ -36,7 +36,9 @@ export type PlayerIntent =
   | { kind: 'garrison'; ids: number[]; structure: number }
   | { kind: 'demolish'; ids: number[]; structure: number }
   | { kind: 'chargeTunnel'; ids: number[]; tunnel: number }
-  /** GH-7 S3: these `defuse` units work THIS device until it is safe. Nothing makes one yet: the button and cursor are slice S5. */
+  /** GH-7 S3: these `defuse` units work THIS device until it is safe. Made by the right-click on a device the viewer's side has
+   *  identified (GH-7 S5, `resolvePointer`'s device rung), and never on one it has not: the sim walks a team to any device it is
+   *  ordered onto, so an order on an unfound one would show where it is (S3's note 3). */
   | { kind: 'defuse'; ids: number[]; device: number }
   /** GH-681: these foot units walk to the nearer end of the seat's own route
    *  and go below. Only a right-click on an own mouth or vent makes one. */
@@ -298,6 +300,15 @@ export interface IntentWorld {
   canRescue(id: number, target: number): boolean;
   /** GH-1946: may medic `id` be sent to tend the damaged friendly squad `target`? The sim's own gate (`Sim.canTend`), asked, never re-derived. */
   canTend(id: number, target: number): boolean;
+  /**
+   * GH-7 S5: the armed explosive device on the tile under the point that the viewer's side KNOWS of, or null: `identified` true
+   * once found (contact level 2), false while only suspected (level 1). A device the side has not even suspected is null, the
+   * same as no device, so nothing the pointer does can tell the two apart (S3's note 3). Optional: a world with no devices
+   * (every fixture, every versus room) leaves it out and the rung never fires.
+   */
+  knownDeviceAt?(x: number, y: number): { device: number; identified: boolean } | null;
+  /** GH-7 S5: may this unit be ordered to defuse (the `defuse` ability, `UnitType.canDefuse`). Optional with `knownDeviceAt`. */
+  canDefuse?(id: number): boolean;
   /** True for a unit inside a building. A click on an enemy never sends one
    *  out (R-20): the sim's order branches all call `leaveStructure`, so an
    *  attack-move would empty the building. The test `haltTargets` takes. */
@@ -573,6 +584,22 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
     };
   }
 
+  // GH-7 S5: an explosive device the side knows of. A FOUND one and a `defuse` team in the selection is the defuse order: the
+  // team gets it and nobody else is sent (an attack-move to the device's tile would walk the rest onto it). A SUSPECTED one
+  // offers no defuse ("find it first", the order's refusal line) and keeps today's click: the team's own search finds the
+  // device as it closes, and the find halts it (S2). Not on a Shift-click, which appends a leg (a defuse cannot be queued).
+  const known = append ? null : (world.knownDeviceAt?.(x, y) ?? null);
+  const defusers = known === null ? [] : ids.filter((i) => world.canDefuse?.(i) === true);
+  if (known !== null && known.identified && defusers.length > 0) {
+    return {
+      intents: [{ kind: 'defuse', ids: defusers, device: known.device }],
+      roe,
+      marker: true,
+      note: { text: t('intent.defuse'), tone: 'info' },
+    };
+  }
+  const unfoundDevice = known !== null && !known.identified && defusers.length > 0;
+
   const route = world.tunnelAt(x, y);
   if (route >= 0) {
     const chargers = ids.filter((i) => world.canTunnelCharge(i));
@@ -602,7 +629,11 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
     intents: movers.length > 0 ? [{ kind: 'order', verb: 'attackMove', ids: movers, x, y, append }] : [],
     roe,
     marker: movers.length > 0,
-    ...(held ? { note: { text: t('intent.garrisonHolds'), tone: 'mute' as const } } : {}),
+    ...(held
+      ? { note: { text: t('intent.garrisonHolds'), tone: 'mute' as const } }
+      : unfoundDevice
+        ? { note: { text: t('intent.defuse.refused'), tone: 'mute' as const } }
+        : {}),
   };
 }
 

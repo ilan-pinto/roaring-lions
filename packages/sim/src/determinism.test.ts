@@ -58,6 +58,7 @@ import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
 import { officerWorldRun } from './officer-world.test-helper';
+import { MAYA, OR_SQUAD_ID, officerRuntimeWorld } from './officer-runtime-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -2135,7 +2136,12 @@ describe('determinism of a device world (400-tick replay, GH-7 S1)', () => {
 // 0.85 line). No spawn moved, and every S3 and S4 assertion above holds unchanged. Was 1539966452. With the same types
 // and no order given, the replay reads 3634034963 (squad 1 pins at 172, nobody digs in), so the move is the orders
 // and not only the charges.
-const OFFICER_WORLD_PIN = 1406790861;
+// S6 (GH-2840, 2026-12-22): Sagi's observed fire and one priority call. The world gains Sagi, a mortar crew beside him and
+// an unarmed hulk it shells, in the north-east corner, appended after every S4 spawn (no id moved, every S3 to S5 assertion
+// above holds unchanged), and the run gives one call with his profile. Was 1406790861. With the observed branch switched
+// off (the same S6 world) the replay reads 2134831805 and the same 11 misses land 35012 to 96664 off, each twice as far,
+// so the move is the observed fire and not only the new units.
+const OFFICER_WORLD_PIN = 1920941908;
 
 describe('determinism of an officer world (600-tick replay, GH-298 S3)', () => {
   it('two runs agree, and every officer read is on the path', () => {
@@ -2155,9 +2161,43 @@ describe('determinism of an officer world (600-tick replay, GH-298 S3)', () => {
     expect(a.rallyUnpinned).toBe(1);
     expect(a.squadPinnedAt).toEqual([40, 212]);
     expect(a.daliaDugAt).toBe(399);
+    // S6: every miss Sagi watched landed inside half of 0.5 to 1.5 tiles (16384 to 49152), and one inside the closest an
+    // unwatched miss can land (32768). The call's round fell 60 ticks after tick 200, within 0.15 tiles (9830).
+    expect(a.mortarMisses).toBe(11);
+    expect(a.missNear).toBeGreaterThanOrEqual(16383);
+    expect(a.missNear).toBeLessThan(32768);
+    expect(a.missFar).toBeLessThanOrEqual(49153);
+    expect(a.priorityLandedAt).toBe(260);
+    expect(a.priorityOff).toBeLessThanOrEqual(9831);
   });
 
   it('the pinned hash', () => {
     expect(officerWorldRun().hash).toBe(OFFICER_WORLD_PIN);
+  });
+});
+
+// OFFICER_RUNTIME_DIGEST_PIN (GH-298, officers S7): a NEW pin, not a moved one. `MissionRuntime.digest()` folds the officer's id
+// only with an officer in the slot, so every other runtime pin of this file stands where it stood; this is the replay that sees
+// the fold. The world is `officer-runtime-world.test-helper.ts`'s: Maya beside a rifle squad that is in a firefight from the
+// start, 300 ticks. Move it deliberately, in the commit that moves runtime state, and say why.
+const OFFICER_RUNTIME_DIGEST_PIN = 2680887149;
+
+describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
+  const run = (): { rt: ReturnType<typeof officerRuntimeWorld>['rt']; hash: number; squadHp: number } => {
+    const w = officerRuntimeWorld(MAYA);
+    w.step(300);
+    return { rt: w.rt, hash: w.sim.hash(), squadHp: w.sim.state.hp[OR_SQUAD_ID] };
+  };
+
+  it('two runs agree, he is in the field and there was a fight', () => {
+    const [a, b] = [run(), run()];
+    expect(b.rt.digest()).toBe(a.rt.digest());
+    expect(b.hash).toBe(a.hash);
+    expect(a.rt.officerOutcome().fielded).toBe(true);
+    expect(a.squadHp).toBeLessThan(400 * 65536);
+  });
+
+  it('pins its runtime digest', () => {
+    expect(run().rt.digest()).toBe(OFFICER_RUNTIME_DIGEST_PIN);
   });
 });

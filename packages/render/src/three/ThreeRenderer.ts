@@ -919,6 +919,7 @@ import { capTextureSize } from './units/texture-cap';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
+import { deviceMarkOf, deviceMunition, identifiedDeviceTriangles } from './units/device-marks';
 
 
 
@@ -7222,6 +7223,13 @@ export class ThreeRenderer implements Renderer {
         this.onStrike(e);
       } else if (e.kind === 'tunnelCollapsed') {
         this.onTunnelCollapsed(e.tunnel, e.tick);
+      } else if (e.kind === 'deviceDetonated') {
+        // Versus: a blast an enemy set off is thrown only where the seat can see it (the smoke pop's rule above), so a
+        // device can never point at a hidden body. Single-player throws every blast.
+        const dx = fx.toNumber(e.x);
+        const dy = fx.toNumber(e.y);
+        const own = e.trigger >= 0 && isOwnSide(this.sim.state.side[e.trigger], this.fogViewer);
+        if (hostileEffectVisible(this.versus, own, this.isVisible(dx, dy))) this.onDeviceDetonated(dx, dy, e.typeId);
       } else if (e.kind === 'tunnelContact' && isOwnSide(e.side, this.viewer) && e.level === 'identified') {
         // GH-471: the discovery beat. `observer` is the carrier that read
         // the route (-1 when spoil alone got it there); the beam starts at
@@ -11492,7 +11500,8 @@ export class ThreeRenderer implements Renderer {
         firing: this.firingTimer[i] > 0,
         // A tunnel charge OR a field-works build (#277 Task 13): the builder
         // plays `work` (`demo_squad` carries the clip) while it stakes a site.
-        working: this.sim.tunnelChargeProgress(i) > 0 || this.sim.isConstructing(i),
+        // GH-7 S5: and a team working a device plays the same `work` clip (the Yahalom GLB carries it).
+        working: this.sim.tunnelChargeProgress(i) > 0 || this.sim.isConstructing(i) || this.defuseProgress(i) > 0,
       };
       // SIM time, not frame time (GH-391): a frozen gate frame then holds the
       // pose sim time says, whatever frames were drawn on the way.
@@ -11500,13 +11509,18 @@ export class ThreeRenderer implements Renderer {
       const nowS = presentationSimMs(this.sim.tickCount, alpha) / 1000;
       // The kneel (`units/stance.ts`): the sim's brace when it has one (#402),
       // otherwise "stationary and fired in the last few seconds".
+      // GH-7 S5 (§10, posture): a team working a device whose GLB has no `work` clip kneels to it instead (`BRACE_KNEELING`'s
+      // pose, presentation only: the sim's brace is not touched). No shipped carrier needs it -- the Yahalom GLB has `work`.
+      const kneelsToWork = this.defuseProgress(i) > 0 && !entity.actions.has('work');
       const reading = this.debugHoldStanding
         ? { stance: 'none' as const, progress: 0, fromSim: true }
-        : stanceOf(this.sim, i, alpha, {
-            speed: anim.speed,
-            sinceShotS: nowS - this.lastShotSimS[i],
-            prevDepth: this.unitDepth[i],
-          });
+        : kneelsToWork
+          ? { stance: 'kneeling' as const, progress: 1, fromSim: true }
+          : stanceOf(this.sim, i, alpha, {
+              speed: anim.speed,
+              sinceShotS: nowS - this.lastShotSimS[i],
+              prevDepth: this.unitDepth[i],
+            });
       const depthTarget = reading.fromSim
         ? stanceDepth(reading.stance, reading.progress)
         : reading.stance === 'dropping' || reading.stance === 'kneeling'
@@ -12233,7 +12247,7 @@ export class ThreeRenderer implements Renderer {
           pinned: st.pinned[i],
           speed: this.entitySpeed[i],
           firing: this.firingTimer[i] > 0,
-          working: this.sim.demolitionProgress(i) > 0 || this.sim.tunnelChargeProgress(i) > 0,
+          working: this.sim.demolitionProgress(i) > 0 || this.sim.tunnelChargeProgress(i) > 0 || this.defuseProgress(i) > 0,
         };
         applyMeshClip(entity, resolveClip(anim));
         // Frame time, never sim time (invariant 1) -- `dtSeconds` is
@@ -15273,6 +15287,43 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
+  /**
+   * GH-7 S5: an explosive device going off (`deviceDetonated`), at its tile centre. Nothing new is authored: the type's munition
+   * class (`demolition` for the roadside charge) draws its two-part ring at the type's own `splash_tiles` -- the radius the sim
+   * dealt the splash over, so the picture cannot lie about who was hurt (explosion-physics rule 1) -- and the class's emitter,
+   * `demolition_blast`, is the blast, as for the charge squad's `eod_breach`. Its dust is the emitter's own and is NOT yet thinner
+   * than a smoke screen (rule 6): its puff peaks at 0.8 and still reads 0.5 at 0.6 s, over the 0.45 cap -- true of `eod_breach`
+   * today too, and a retune of the shared emitter is an art change of its own. The class row's light, shake and crater are
+   * thrown as `spawnClassBlast` throws them (the demolition row's shake has no falloff, so it is none, as there), and the scorch goes through the one ground-decal entry (`stampGroundDecal`,
+   * persistent band). A device is never fired, so it has no shooter, no bolt and no `impact`; a ground charge has no line of
+   * flight, so its crater is round (bearing null, straight down).
+   */
+  private onDeviceDetonated(x: number, y: number, typeId: string): void {
+    const m = deviceMunition(typeId);
+    this.spawnReachFx(m, x, y);
+    // No munition class here: `demolition_blast` draws no flipbook today, and a class passed now would quietly switch on the
+    // class's column if one were ever added to the emitter.
+    this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, x, y, DEMOLITION_BLAST_POWER, tileHash(Math.floor(x * 4), Math.floor(y * 4)));
+    if (m === null) return;
+    const row = munitionRow(m.cls);
+    const light = munitionLightSpec(row, m.splash);
+    if (light) {
+      const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);
+      this.flashLights.spawn(x, y, worldY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
+    }
+    this.shakeState = pushShake(this.shakeState, munitionShake(row), x, y);
+    this.stampCrater({ cls: m.cls, x, y, bearingRad: null, elevationDeg: 90, salt: Math.floor(x) * 4096 + Math.floor(y) });
+    this.stampGroundDecal(this.persistentStamp('scorch', x, y, munitionScorchTiles(row, m.splash)));
+  }
+
+  /** GH-7 S5: how far unit `i` is through working a device, 0 to 1; 0 when it is not working one (walking to it included: the
+   *  sim's clock runs only at the device). Read from the sim's public order and clock, never written (invariant 4). */
+  private defuseProgress(i: number): number {
+    if (this.sim.defuseTarget(i) < 0) return 0;
+    const total = this.sim.unitTypes[this.sim.state.typeIdx[i]].defuseTicks;
+    return total > 0 ? this.sim.defuseTicks[i] / total : 0;
+  }
+
   /** GH-85 (`eod_breach`): a demolition charge going off at a point, through
    *  the same path a shell landing uses (`spawnCollapseFx`: the pooled burst
    *  for the `mesh_burst` layer, particles for the rest). False when nothing
@@ -16869,12 +16920,57 @@ export class ThreeRenderer implements Renderer {
         if (st.alive[i] === 0) continue;
         if (this.hiddenFromViewer(i)) continue;
         const demo = this.sim.demolitionProgress(i);
-        const prog = demo > 0 ? demo : this.sim.tunnelChargeProgress(i);
+        const tunnel = demo > 0 ? 0 : this.sim.tunnelChargeProgress(i);
+        // GH-7 S5: the defuse clock on the same ring -- a team works one device at a time, and never charges or razes while it does.
+        const prog = demo > 0 ? demo : tunnel > 0 ? tunnel : this.defuseProgress(i);
         if (prog <= 0) continue;
         const groundYc = groundWorldY(elevation, width, height, this.curX[i], this.curY[i]);
         const chargeAnchor: [number, number, number] = [this.curX[i], groundYc, this.curY[i]];
         this.overlayBatch.ellipseRing(chargeAnchor, 20, 10, 2, ringTrack, 0.5);
         this.overlayBatch.ellipseRing(chargeAnchor, 20 * prog, 10 * prog, 3, ringFill, 0.9);
+      }
+    }
+
+    // GH-7 S5: the explosive devices this side knows of (`units/device-marks.ts`). Nothing for one it has not suspected; the
+    // suspicion diamond for a suspected one; for a found one a filled diamond and the trigger ring, at the sim's own trigger
+    // radius, in the owner's team colour (CVD-aware, as a contact mark). Ground-anchored, in the existing overlay batch: no new
+    // draw call and no new `renderOrder`.
+    if (this.sim.deviceCount > 0) {
+      const markScale = contactScale(this.camera.zoom);
+      const halo = this.overlayColor(WORLD_HALO_COLOR_KEY);
+      const beingWorked = new Set<number>();
+      // Our own teams only: an enemy team working a device must not hide its mark, or the mark would point at a hidden body.
+      for (let i = 0; i < n; i++) {
+        if (st.alive[i] === 1 && isOwnSide(st.side[i], this.viewer) && this.defuseProgress(i) > 0) beingWorked.add(this.sim.defuseTarget(i));
+      }
+      for (let d = 0; d < this.sim.deviceCount; d++) {
+        if (!this.sim.deviceAlive(d)) continue;
+        const info = this.sim.deviceInfo(d);
+        const mark = deviceMarkOf(info.typeId, this.sim.deviceContactLevel(this.viewer, d));
+        if (mark === null) continue;
+        const dx = fx.toNumber(info.x);
+        const dy = fx.toNumber(info.y);
+        const anchor: [number, number, number] = [dx, groundWorldY(elevation, width, height, dx, dy), dy];
+        const team = this.opts.teamColors[colorSlot(info.owner, this.viewer)] ?? this.overlayColor('team.hostile');
+        const h = CONTACT_MARK.halfPx * markScale;
+        const at = billboardPoint(anchor, 0, CONTACT_MARK.liftPx * markScale);
+        if (mark.shape === 'suspected') {
+          for (const tri of contactHaloTriangles('unknown', h, CONTACT_MARK.haloPx * markScale)) this.overlayBatch.triangle(at, tri, halo, CONTACT_MARK.haloAlpha);
+          for (const tri of contactTriangles('unknown', h)) this.overlayBatch.triangle(at, tri, team, 1);
+          continue;
+        }
+        // The ring in the envelope's convention (a thin, half-strength stroke over a dark underlay), not a unit's solid team ring:
+        // ground that is dangerous, not an enemy standing there.
+        if (mark.ringTiles > 0) {
+          const { rightR, upR } = tileRadiusToEllipsePx(mark.ringTiles, TILE_W, TILE_H);
+          this.overlayBatch.ellipseRing(anchor, rightR, upR, 3, halo, CONTACT_MARK.haloAlpha);
+          this.overlayBatch.ellipseRing(anchor, rightR, upR, 1.5, team, 0.55);
+        }
+        // While a team of ours works it, the team's own progress ring and HP bar stand on this spot: the diamond, which would
+        // sit over the bar, steps aside; the ring stays.
+        if (beingWorked.has(d)) continue;
+        for (const tri of identifiedDeviceTriangles(h + CONTACT_MARK.haloPx * markScale)) this.overlayBatch.triangle(at, tri, halo, CONTACT_MARK.haloAlpha);
+        for (const tri of identifiedDeviceTriangles(h)) this.overlayBatch.triangle(at, tri, team, 1);
       }
     }
 

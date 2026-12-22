@@ -80,7 +80,7 @@ import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
-import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerUnitFailures } from './validate_officers.mjs';
+import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerSlotFailures, officerUnitFailures } from './validate_officers.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import { deviceFailures, deviceTypeFailures } from './validate_devices.mjs';
@@ -508,6 +508,7 @@ const garrisonableSymbols = new Set(
     }
     const markerNames = new Set(Object.keys(map.markers ?? {}));
     const zoneNames = new Set(Object.keys(map.zones ?? {}));
+    failures.push(...officerSlotFailures(mi, map, new Set(structureSymbols.keys()), rel(file))); // GH-298, rules 4 and 5
     const tunnelsById = new Map((map.tunnels ?? []).map((t) => [t.id, t]));
     const hasAbility = (unitId, ability) =>
       (unitsById.get(unitId)?.abilities ?? []).includes(ability);
