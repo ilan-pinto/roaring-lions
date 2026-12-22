@@ -2,7 +2,7 @@
   "unit": "officer_fires",
   "variant": "lead",
   "source": "assets/meshes/officer_fires.glb",
-  "source_sha256": "f37de26643ba74f2d159218e97a04fa72681cbb39392f9138ec2651113a961fb",
+  "source_sha256": "2c2d62e6ec3ca4c8104f760b8f9441dcfac0e02f6ae4a0a7b0136a93131bc7f5",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,8 +11,8 @@
     0.88
   ],
   "ndc_box": [
-    0.3241,
-    0.6759,
+    0.331,
+    0.669,
     0.06,
     0.94
   ],

@@ -127,6 +127,12 @@ WHIP_PITCH_DEG = 96.0      # from +X: vertical leaning 6 degrees back
 WHIP_RADIUS = 0.012
 PROBE_LEN, PROBE_PITCH_DEG, PROBE_YAW_DEG, PROBE_R = 1.30, -35.0, -35.0, 0.022
 SCRUB_CHROMA, SCRUB_LUM = 0.10, 0.30
+# The A-pose sources (maya, dalia, the demo_squad man) carry cloth at the shoulder further off the arm's axis than
+# `kdf.R_ARM_F` reaches, and what stays on the torso stands out beside the hung arm as a shard. A wider cut takes it and
+# leaves a hole in the shoulder, so the stray vertices are pulled in to the torso's own width instead: every face stays.
+TORSO_HALF_MAX = 0.24               # m from the figure's centre line; the at_team man's torso reaches 0.239
+CHIP_TRIS, CHIP_GAP = 8, 0.05       # an island this small and this far off is a chip
+KNEEL_CLEAR = 0.003                 # a kneeler's knee and both boots, m above the ground
 
 
 def _spec(prefix, src, x, y, posture="standing", animates=True, weapon=None, arms="hung", **extra):
@@ -141,7 +147,7 @@ def _spec(prefix, src, x, y, posture="standing", animates=True, weapon=None, arm
 TEAMS = {
     "officer_infantry": [
         _spec("maya", "officer_infantry", 0.16, -0.36, scrub=True),
-        _spec("sig", "at_team", -0.24, 0.36, weapon="rifle", whip=0.85),
+        _spec("sig", "at_team", -0.24, 0.36, weapon="rifle", whip=0.85, scrub=True, measured_elbow=True),
     ],
     "officer_fires": [
         # The kneeler on the CAMERA side (smaller x + y; the game camera looks
@@ -149,12 +155,12 @@ TEAMS = {
         # the first layout had Sagi at (0.26, 0.30) behind the RTO and the
         # 64 px silhouette read as one man and a tripod.
         _spec("sagi", "officer_fires", -0.10, -0.40, posture="kneeling", animates=False,
-              arms="rigid", scrub=True, tripod=True, move_posture="standing"),
-        _spec("rto", "at_team", -0.20, 0.45, weapon="rifle", whip=0.85),
+              arms="rigid", scrub=True, tripod=True, move_posture="standing", planted=True),
+        _spec("rto", "at_team", -0.20, 0.45, weapon="rifle", whip=0.85, scrub=True, measured_elbow=True),
     ],
     "officer_engineer": [
         _spec("dalia", "officer_engineer", 0.28, -0.14, scrub=True, probe=True),
-        _spec("sap", "demo_squad", -0.50, 0.24, weapon="rifle", whip=0.85, satchel=True),
+        _spec("sap", "demo_squad", -0.50, 0.24, weapon="rifle", whip=0.85, satchel=True, scrub=True),
     ],
 }
 
@@ -368,6 +374,110 @@ def _scrub(pix, mask, label):
 # figures and kit
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# loose chips, and the kneel seated on the ground
+# ---------------------------------------------------------------------------
+
+def _drop_chips(parts, label):
+    """Delete every island of at most CHIP_TRIS triangles that stands more
+    than CHIP_GAP from the rest of the figure (welded by position across all
+    of its parts): the cut leaves a few faces behind where an arm was."""
+    faces = []   # (part name, polygon index, triangle count, welded keys)
+    for name, ob in parts.items():
+        v = ob.data.vertices
+        for p in ob.data.polygons:
+            keys = [tuple(round(c, 5) for c in v[i].co) for i in p.vertices]
+            faces.append((name, p.index, len(keys) - 2, keys))
+    root = {}
+
+    def find(k):
+        while root.setdefault(k, k) != k:
+            root[k] = root[root[k]]
+            k = root[k]
+        return k
+    for _, _, _, keys in faces:
+        r = find(keys[0])
+        for k in keys[1:]:
+            root[find(k)] = r
+    islands = {}
+    for f in faces:
+        islands.setdefault(find(f[3][0]), []).append(f)
+    every = np.array([k for f in faces for k in f[3]])
+    owner = [find(k) for f in faces for k in f[3]]
+    drop = {}
+    n_islands = n_tris = 0
+    for key, fs in islands.items():
+        tris = sum(f[2] for f in fs)
+        if tris > CHIP_TRIS:
+            continue
+        others = every[np.array([o != key for o in owner])]
+        gap = min(float(np.sqrt(((others - np.array(k)) ** 2).sum(axis=1).min())) for f in fs for k in f[3])
+        if gap > CHIP_GAP:
+            n_islands += 1
+            n_tris += tris
+            for f in fs:
+                drop.setdefault(f[0], set()).add(f[1])
+    for name, gone in drop.items():
+        ob = parts[name]
+        kdf._keep_only(ob, {p.index for p in ob.data.polygons} - gone)
+    log(f"{label}: dropped {n_islands} loose chip(s), {n_tris} tris")
+
+
+def _pull_in_torso(torso, label):
+    """Before `_place`, so the centre line is y = 0."""
+    moved = 0
+    for v in torso.data.vertices:
+        if abs(v.co.y) > TORSO_HALF_MAX:
+            v.co.y = math.copysign(TORSO_HALF_MAX, v.co.y)
+            moved += 1
+    log(f"{label}: pulled {moved} stray torso vert(s) in to {TORSO_HALF_MAX} m")
+
+
+def _min_z(parts, names):
+    return min(float(kdf._coords(parts[n])[:, 2].min()) for n in names)
+
+
+def _seat_kneel(cut, prefix):
+    """`kdf._kneel` for a figure whose legs are thicker than the B0b men's.
+    Two heights are solved together: the down knee's joint (raised, the hip
+    with it; the front shin stays vertical, so its sole does not move) until
+    the rear leg's lowest vertex is on the ground, and the rear shin's tilt
+    about that knee until the toe is. `cut()` gives a fresh standing cut."""
+    r_knee = kdf.KNEEL_R_KNEE
+    leg = ("thigh_r", "shin_r", "kneek_r", "hipk_r")
+    for _ in range(12):
+        parts, joints, scrub = cut()
+        bones, eye_z, drop = kdf._kneel(parts, joints, prefix, r_knee)
+        knee = Vector(next(b for b in bones if b[0] == "shin_r")[2])
+        boot = kdf._coords(parts["boot_r"])
+
+        def low(deg):
+            m = kdf._rot_about(knee, "Y", deg)
+            return min((m @ Vector(c)).z for c in boot)
+        lo, hi = -60.0, 45.0   # positive lifts the shin behind the knee
+        if not low(lo) < KNEEL_CLEAR < low(hi):
+            raise SystemExit(f"{prefix}: no rear-shin tilt puts the toe on the ground ({low(lo):.3f}..{low(hi):.3f})")
+        for _ in range(40):
+            mid = (lo + hi) / 2.0
+            lo, hi = (mid, hi) if low(mid) < KNEEL_CLEAR else (lo, mid)
+        m = kdf._rot_about(knee, "Y", hi)
+        for n in ("shin_r", "boot_r"):
+            kdf._transform(parts[n], m)
+        miss = KNEEL_CLEAR - _min_z(parts, leg)
+        if abs(miss) < 0.001:
+            break
+        r_knee += miss
+        for ob in parts.values():
+            bpy.data.objects.remove(ob, do_unlink=True)
+    else:
+        raise SystemExit(f"{prefix}: the kneel did not settle ({miss * 1000:.1f} mm)")
+    bones = [(b[0], b[1], b[2], tuple(m @ Vector(b[3]))) if b[0] == "shin_r" else b for b in bones]
+    log(f"{prefix}: kneel seated -- knee joint {r_knee * 1000:.0f} mm, rear shin tilted {hi:.1f} deg, eye z {eye_z:.3f}; "
+        f"lowest: front boot {_min_z(parts, ('boot_f',)) * 1000:.0f} mm, rear boot {_min_z(parts, ('boot_r',)) * 1000:.0f} mm, "
+        f"rear leg {_min_z(parts, leg) * 1000:.0f} mm")
+    return parts, joints, scrub, bones, eye_z, drop
+
+
 def _build_figure(src, height, mat, spec):
     """`kdf._figure` with the rigid-arm switch. Returns (parts_list, bones,
     forced, info); info carries joints, drop, eye_z, and the cut parts by
@@ -375,18 +485,25 @@ def _build_figure(src, height, mat, spec):
     prefix, x, y = spec["prefix"], spec["x"], spec["y"]
     forced = {}
     scrub_faces = None
-    if spec["arms"] == "rigid":
+    if spec["arms"] == "rigid" and spec["posture"] == "kneeling":
+        parts, joints, scrub_faces, kbones, eye_z, drop = _seat_kneel(
+            lambda: cut_figure_rigid_arms(src, height, prefix, mat), prefix)
+    elif spec["arms"] == "rigid":
         parts, joints, scrub_faces = cut_figure_rigid_arms(src, height, prefix, mat)
     else:
-        parts, joints = kdf.cut_figure(src, height, prefix, mat)
+        parts, joints = kdf.cut_figure(src, height, prefix, mat, spec.get("measured_elbow", False))
         # Upper arms only: the forearm parts carry the hands, and skin is
         # exactly the outlier a sleeve scrub must not touch (the first run
         # replaced 29% of the arm texels, which was the hands).
         scrub_faces = [(parts[n], None) for n in ("upperarm0", "upperarm1")]
     info = {"joints": joints, "drop": 0.0, "eye_z": kdf.FACE_LO_F * height + 0.03,
             "scrub": scrub_faces if isinstance(scrub_faces, list) else [scrub_faces]}
+    _drop_chips(parts, prefix)
+    if spec["arms"] != "rigid":
+        _pull_in_torso(parts["torso"], prefix)
     if spec["posture"] == "kneeling":
-        kbones, eye_z, drop = kdf._kneel(parts, joints, prefix)
+        if spec["arms"] != "rigid":
+            raise SystemExit(f"{prefix}: only the rigid-arm kneeler is seated here")
         bones = rig._translate(kbones, x, y, prefix)
         info["eye_z"], info["drop"] = eye_z, drop
     else:
@@ -408,6 +525,7 @@ def _build_figure(src, height, mat, spec):
             raise SystemExit(f"{prefix}: only the rigid-arm kneeler is built as a walker here")
         wp = rig._walker_prefix(spec)
         walker, wjoints, _ = cut_figure_rigid_arms(src, height, wp, mat)
+        _drop_chips(walker, wp)
         bones += kdf.standing_bones(wp, wjoints, x, y)
         kdf._place(walker, x, y)
         out += list(walker.values())
@@ -476,7 +594,12 @@ def _probe(spec, info):
     tube = kit.tube(f"{prefix}_probe", PROBE_LEN, PROBE_R, tuple(centre), yaw=yw, pitch=p, sides=6, role="metal")
     tip = centre + d * (PROBE_LEN / 2.0)
     log(f"{prefix}: probe tip at ({tip.x:.2f}, {tip.y:.2f}, {tip.z:.2f})")
-    return [tube], {tube: f"{prefix}_forearm_R"}
+    # Its own bone, a child of the hand's forearm, so `pinned` can hide it
+    # (the motion pass's `pinnedHides`): swung by the huddle it hit the ground
+    # and kept her from kneeling.
+    name = f"{prefix}_probe"
+    bone = (name, f"{prefix}_forearm_R", tuple(hold), tuple(hold + d * 0.2))
+    return [tube], {tube: name}, bone
 
 
 def _satchel(spec, info):
@@ -635,9 +758,10 @@ def build_team(team_id):
             bones.append(bone)
             has_prop = True
         if spec.get("probe"):
-            p, f = _probe(spec, info)
+            p, f, bone = _probe(spec, info)
             parts += p
             forced.update(f)
+            bones.append(bone)
         if spec.get("satchel"):
             p, f = _satchel(spec, info)
             parts += p

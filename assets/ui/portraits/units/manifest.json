@@ -334,13 +334,13 @@
     "officer_fires": {
       "file": "officer_fires.png",
       "extent": [
-        126,
+        128,
         174
       ],
       "lead": {
         "file": "lead/officer_fires.png",
         "extent": [
-          72,
+          70,
           174
         ]
       }
@@ -348,13 +348,13 @@
     "officer_infantry": {
       "file": "officer_infantry.png",
       "extent": [
-        133,
+        117,
         174
       ],
       "lead": {
         "file": "lead/officer_infantry.png",
         "extent": [
-          96,
+          60,
           174
         ]
       }

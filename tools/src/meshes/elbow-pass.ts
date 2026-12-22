@@ -6,7 +6,7 @@
  * `tools/units/rig.py` keyed the walk's free left forearm `elbow_l = +gait["elbow"] * max(0, sin(phase))` about the
  * WORLD lateral axis, where a positive angle swings a hanging limb BACKWARD: while the upper arm swung forward the
  * forearm bent behind it, 13-25 deg on the shipped crews (GH-1846 step 1). The sign is fixed in `rig.py`; this pass
- * corrects the shipped GLBs (most of their Meshy sources are gone, so `import_meshy_crew_team.py` / `import_meshy_officers.py`
+ * corrects the shipped GLBs (most of their Meshy sources are gone, so `import_meshy_crew_team.py`
  * cannot re-run), by turning each such key into the corrected `gait_pose`'s own value, `-gait["elbow"] * max(0, sin(phase))`.
  *
  * HOW. A pose key is the rest rotation times a pose delta, `q = r * d` (Blender's pose bone rotation, exported as the
@@ -51,9 +51,6 @@ export const ELBOW_FIGURES: Readonly<Record<string, readonly string[]>> = {
   digger_crew: ['digw'],
   sniper_team: ['snp_a', 'snp_b'],
   at_nlos_team: ['nl_gunw', 'nl_loadw'],
-  officer_engineer: ['dalia', 'sap'],
-  officer_fires: ['rto'],
-  officer_infantry: ['maya', 'sig'],
   recon_zikit: ['zk_radio', 'zk_spot'],
 };
 export const ELBOW_TEAMS = Object.keys(ELBOW_FIGURES);

@@ -115,6 +115,15 @@ export function applyPinned(doc: Document, id: string): string[] {
         const fore = rig.node(`${p}_forearm_${s}`);
         return { upper, pts: verts.filter((v) => v.joint === upper || v.joint === fore).map((v) => ({ joint: v.joint, p: v.p })) };
       });
+  // What the team puts away to huddle (`MotionTeam.pinnedHides`): scaled out, so neither the sink test nor the
+  // fold's floor reads it.
+  const hidden = (MOTION_TEAMS[id]?.pinnedHides ?? []).map((n) => {
+    if (!rig.has(n) || !keyed.has(rig.node(n))) throw new Error(`${id}: pinnedHides ${n} is not a keyed bone`);
+    return rig.node(n);
+  });
+  const putAway = (p: Pose): void => {
+    for (const n of hidden) p.set(n, { ...p.get(n)!, s: 0 });
+  };
   // Who is standing in the base pose, decided once from its first frame so
   // the loop never flips a man between kneeling and not.
   const standing = new Set(
@@ -129,6 +138,7 @@ export function applyPinned(doc: Document, id: string): string[] {
   const keptUp: string[] = [];
   for (const f of [...standing]) {
     const p = rig.sample(tracks, t0);
+    putAway(p);
     kneelBody(rig, p, kneelers.get(f)!);
     if (lowestY(rig, p, bodies.get(f)!) < KNEEL_GROUND_CLEAR - PINNED_KNEEL_SINK_MAX) {
       standing.delete(f);
@@ -142,6 +152,7 @@ export function applyPinned(doc: Document, id: string): string[] {
   const times = Array.from({ length: n + 1 }, (_, i) => (i / n) * (t1 - t0));
   /** One figure into the huddle, folded by `amount` of the full fold. */
   const huddle = (p: Pose, f: string, amount: number): void => {
+    putAway(p);
     const k = kneelers.get(f);
     if (k && standing.has(f)) kneelBody(rig, p, k);
     // The figure's own lateral axis: its root's +Z (the motion pass's team

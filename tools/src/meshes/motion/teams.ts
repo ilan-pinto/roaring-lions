@@ -90,6 +90,9 @@ export interface MotionTeam {
    *  Rifle Squad's neck takes none (GH-826 step 2): with the 10 degrees the NVG tubes of the kit's tier 3 land in the support
    *  hand (17.8 mm) and the mono tubes and the mount in the support forearm (5-6 mm); with none, no pair is over 4 mm. */
   readonly pinnedFold?: Partial<Record<'spine' | 'neck' | 'head', number>>;
+  /** Bones scaled to 0 in `pinned` alone (a ground prop, or a long item in the hand): not drawn there, and out of the
+   *  kneel's sink test (GH-2841). */
+  readonly pinnedHides?: readonly string[];
 }
 
 const rifles = (prefixes: string[], slots?: [number, number][]): FigureSpec[] =>
@@ -247,13 +250,11 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // no kneel clips, no wedge); Sagi kneels at his tripod by rig.py's own pose
   // and walks on his D6 standing walker.
   officer_infantry: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9 },
-  // Sagi kneels behind the designator: at the default fold his head and neck go
-  // 61 mm into it in `pinned` (20 degrees of spine still 65 mm); 10 and no neck clear it.
-  officer_fires: {
-    figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9,
-    pinnedFold: { spine: 10, neck: 0 },
-  },
-  officer_engineer: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9 },
+  // Both huddle at the full fold, so what would stop them is put away: Sagi's
+  // folded head goes 61 mm into the designator, and Dalia's probe, swung down by
+  // the fold, kept her on her feet.
+  officer_fires: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9, pinnedHides: ['prop'] },
+  officer_engineer: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9, pinnedHides: ['dalia_probe'] },
   // GH-709 unit 10 (22 Oct): the Chadaf recon robot, four legs on planted foot
   // paths (rig.py's dog topology). Ground only, like the bike: no figure, no
   // hold, no kneel, and no stride re-solve -- its trot is IK-planted already.

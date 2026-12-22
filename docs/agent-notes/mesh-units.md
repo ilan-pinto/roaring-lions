@@ -1357,15 +1357,25 @@ Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (s
       -> pnpm encode:meshes
       -> tools/render_unit_portraits.py -- --only=officer_infantry,officer_fires,officer_engineer
 
-- **No hands pass, no elbow pass.** The export uses `rig.py`'s corrected elbow sign, so
-  `elbow:meshes` has nothing to do (their `ELBOW_FIGURES` rows record the earlier graft).
+- **No hands pass, no elbow pass.** The export uses `rig.py`'s corrected elbow sign, so the
+  officers have no `ELBOW_FIGURES` rows (the pass would refuse the files).
 - **The motion pass gives them stride, ground and `pinned` only** (`motion/teams.ts`): no hold,
   no kneel clips, no wedge. Rifles stay where the importer put them; Maya carries none.
 - **Sagi is a D6 walker.** He kneels behind the designator in `idle`, `fire` and `pinned`, and
   `sagiw` stands in `move` and `moveFire` with the tripod packed away. His arms and rifle are one
   rigid torso part, so `moveFire` cannot raise the weapon.
-- **His team's `pinned` folds 10 degrees, not 40** (`pinnedFold`): at the default his head goes
-  61 mm into the designator.
+- **His kneel is solved, not posed** (`_seat_kneel`): his legs are thicker than the B0b men's, so
+  the down knee's joint height and the rear shin's tilt are solved until the front sole, the knee
+  and the rear toe are all on the ground. He breathes from the spine alone (`planted`): a pelvis
+  sway with no ankle to give rocks the sole through the ground.
+- **Things that stand on the ground are put away in `pinned`** (`MotionTeam.pinnedHides`):
+  Sagi's tripod and Dalia's probe. With them hidden every figure takes the full default fold.
+- **The cut.** `sig` and `rto` use `at_team`'s measured two-segment arm (`measured_elbow`); it
+  cannot read an A-pose source, so `maya`, `dalia` and `sap` keep the plain cut and have their
+  stray torso vertices pulled in to 0.24 m (`_pull_in_torso`; a wider cut leaves a hole in the
+  shoulder). Islands of 8 triangles or fewer more than 50 mm out are dropped (`_drop_chips`).
+  `tools/src/mesh_officers.test.ts` gates chips, torso reach, Sagi's two boots and the head
+  heights in `pinned`.
 - **Gates.** They are outside `RIGS`; `mesh_gait.test.ts` reads them by name (`HELD_OFFICERS`):
   upright in motion, ground contact, `moveFire`, gait freshness and foot skate. When their types
   land they move into `RIGGED_UNIT_MESHES` and leave `HELD_OFFICERS` and `HELD_GAIT_MESHES`.

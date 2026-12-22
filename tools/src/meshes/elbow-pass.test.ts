@@ -112,13 +112,14 @@ describe('the graft (GH-1846): the free forearm bends forward of the upper arm, 
     expect(graftProof(before, after, allowed)).toEqual([]);
   });
 
-  it('ELBOW_FIGURES names the measured figures of exactly thirteen teams, at_team (GH-1847) not among them', () => {
+  it('ELBOW_FIGURES names the measured figures of exactly ten teams, neither at_team (GH-1847) nor the officers (GH-2841) among them', () => {
     expect(ELBOW_TEAMS).toEqual([
       'charge_squad', 'breach_team', 'recoilless_team', 'manpad_team', 'atgm_cell', 'mortar_crew', 'digger_crew', 'sniper_team',
-      'at_nlos_team', 'officer_engineer', 'officer_fires', 'officer_infantry', 'recon_zikit',
+      'at_nlos_team', 'recon_zikit',
     ]);
     expect(ELBOW_FIGURES.manpad_team).toEqual(['mpd_spotw']); // not mpd_fire, the launcher gunner
-    expect(ELBOW_FIGURES.officer_fires).toEqual(['rto']); // not sagi, who kneels and never walks
+    // GH-2841 re-exported the officers with the corrected rig.py: the pass would refuse them.
+    expect(ELBOW_TEAMS.filter((t) => t.startsWith('officer_'))).toEqual([]);
     expect(ELBOW_TEAMS).not.toContain('at_team');
   });
 });

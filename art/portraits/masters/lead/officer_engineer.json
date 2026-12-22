@@ -2,7 +2,7 @@
   "unit": "officer_engineer",
   "variant": "lead",
   "source": "assets/meshes/officer_engineer.glb",
-  "source_sha256": "c718a7f150966cca0c75a86f7f3d94f72f9739e7af77cf2fd6def19bded74d0c",
+  "source_sha256": "81515cf4d35bc0d0d5692db3f5bf2b41ab52d8e329e5c50ab2e4b03c86c79872",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

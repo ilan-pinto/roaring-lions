@@ -225,6 +225,7 @@ HINGE_MIN_BEND_DEG = 5.0       # under this source bend the hinge front is +X (t
 MEASURED_ELBOW_TEAMS = frozenset({"at_team"})
 ARM_HANG_DEG = 10.0            # from vertical, outward, once hung
 REAR_THIGH_DEG = 25.0          # kneel: rear thigh back from vertical
+KNEEL_R_KNEE = 0.06            # kneel: the down knee's joint height, m (a figure with thicker legs passes its own)
 REAR_BOOT_FLEX_DEG = 80.0      # kneel: rear boot plantar-flexed behind the shin
 DEATH_DECIMATE = 0.5
 
@@ -739,7 +740,7 @@ def standing_bones(prefix, joints, dx, dy, table=None):
     return out
 
 
-def _kneel(parts, joints, prefix):
+def _kneel(parts, joints, prefix, r_knee=KNEEL_R_KNEE):
     """Re-arrange standing parts (at the origin) into a kneel, rigidly, and
     return the kneel bone table (untranslated) and the kneeling eye height.
     Side 0 (-y) is the rear leg with its knee on the ground; side 1 (+y) the
@@ -748,7 +749,6 @@ def _kneel(parts, joints, prefix):
     H, zc, zk, za = (joints[k] for k in ("H", "crotch", "knee", "ankle"))
     L_thigh = zc - zk
     rear = math.radians(REAR_THIGH_DEG)
-    r_knee = 0.06
     z_hip = r_knee + L_thigh * math.cos(rear)
     drop = zc - z_hip
     s = (zk - z_hip) / L_thigh
