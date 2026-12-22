@@ -216,7 +216,7 @@ hand-authors the JSON from these grids; `level-scripter` re-measures.
   the lead's call and not this town's). Buildings are flat-roofed concrete block: `h`, `s`, `w`,
   `#`, the skill's mistake 7 ("one stone for all buildings") avoided by mixing warehouse, house,
   shed and concrete. **No groves**: the 7 Sep no-olives ruling on Marj maps stands.
-- **Flat.** The decisions here are restraint, ROE and routes between buildings, not relief
+- **Flat** (Mina Sahil I carries one low ridge since GH-3021, 22 Dec 2026: the kurkar ridge at x 34-36, y 15-28, which changes what the line can see and no tile, cover or route; `docs/superpowers/specs/2026-12-17-flat-map-relief-design.md` section 5.1, `tools/src/mina_sahil_ridge.test.ts`; II to IV stay flat). The decisions here are restraint, ROE and routes between buildings, not relief
   (`map-variants-design.md` §2.2, as Bir Tarsha argues). The buildings supply the dead ground.
 - **Low buildings near every objective.** A building hides ground up-screen of it (north-west), about
   1.2 tiles per world unit (README). The district has **no apartment block** (`a`, 3 floors): the two

@@ -9,11 +9,12 @@
 //
 //   mission                    pinned 30 seeds      seeds missed (defeat)
 //   jurf_nadi_3_clearance      28/30 (was 30/30)    {5, 8}
-//   mina_sahil_1_buildup       29/30 (was 30/30)    {9}
 //
 // RE-READ ON 15 DEC 2026, on origin/dev with the dev changes since 30 Nov in (GH-1807, GH-1907, GH-1963, GH-2206 and the rest). The first reading, on the 30 Nov base, pinned four plans
 // (bir_tarsha_2 {16}, bir_tarsha_4 {23}, jurf_nadi_3 {5, 8}, mina_sahil_3 {20}) and the `apc_kipod` gate late on {16}. On today's dev bir_tarsha_2, bir_tarsha_4 and mina_sahil_3 win all 30 seeds,
 // jurf_nadi_3 still loses {5, 8}, `mina_sahil_1_buildup` loses seed 9, and `apc_kipod` opens on time on every seed, so the gate allowance is gone (every gate is held to every seed again, as on dev).
+// GH-3021 (22 Dec 2026): `mina_sahil_1_buildup` is off this table. Its scripted plan's vehicle stations moved onto the new ridge's crest, and the same plan wins 30/30 on the flat map too (seed 9 included),
+// so the pin for seed 9 was stale and the ratchet said so.
 // The out-of-sample counts the first reading carried (seeds 30 to 89) are not re-measured here.
 //
 // It is a RATCHET both ways, so it cannot rot: a lost seed outside the pinned set is red (naming it), and a pinned seed that is now WON is a stale pin, also red, naming the
@@ -29,7 +30,6 @@ export const SWEEP_STALE_FROM_SEEDS = 30;
 /** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
   jurf_nadi_3_clearance: [5, 8],
-  mina_sahil_1_buildup: [9],
 };
 
 export interface SweepVerdict {

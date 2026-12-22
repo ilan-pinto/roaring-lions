@@ -30,6 +30,9 @@ export const ms1Plan: Plan = (sim, rt, ids, at) => {
   const works: number[] = [];
   const dbg = process.env.MS_DBG !== undefined;
 
+  // GH-3021: the kurkar ridge on x 34-36 (y 15-28) hides the firing line from everything east of it, so the vehicles' stations are ON its crest, x 35.5: from
+  // the old stations (38.5, 19.5) and (37, 25.5) neither the Lavi nor the Namer sees the line's guns, and the scripted plan loses on every seed. The sniper
+  // stays east until the first gun is called in, because on the crest it was shot dead on seed 20 before the engineers had a house to hide behind.
   at(0, () => {
     for (let s = 0; s < sim.structureCount; s++) {
       const x = S.minX[s];
@@ -40,8 +43,8 @@ export const ms1Plan: Plan = (sim, rt, ids, at) => {
     sim.queueCommand({ kind: 'attackMove', ids: at_, ...M(41, 11) });
     sim.queueCommand({ kind: 'attackMove', ids: south, ...M(40, 35) });
     sim.queueCommand({ kind: 'attackMove', ids: mortar, ...M(46.5, 34.5) });
-    sim.queueCommand({ kind: 'move', ids: lavi, ...M(38.5, 19.5) });
-    sim.queueCommand({ kind: 'move', ids: namer, ...M(37, 25.5) });
+    sim.queueCommand({ kind: 'move', ids: lavi, ...M(35.5, 19.5) });
+    sim.queueCommand({ kind: 'move', ids: namer, ...M(35.5, 25.5) });
     sim.queueCommand({ kind: 'move', ids: snip, ...M(41, 21.5) });
     sim.queueCommand({ kind: 'move', ids: [...blade, ...demo, ...medic], ...M(42, 19.5) });
   });
@@ -85,9 +88,9 @@ export const ms1Plan: Plan = (sim, rt, ids, at) => {
       if (!gunsDown && s >= 30) {
         // the vehicles and the sniper close on the line from the east edge and take the first team the sim lets them focus
         if (!focus([...lavi, ...namer, ...snip], g) && s % 4 === 0) {
-          sim.queueCommand({ kind: 'attackMove', ids: live(lavi), ...M(38, 19.5) });
-          sim.queueCommand({ kind: 'attackMove', ids: live(namer), ...M(37, 25.5) });
-          sim.queueCommand({ kind: 'move', ids: live(snip), ...M(37, 21.5) });
+          sim.queueCommand({ kind: 'attackMove', ids: live(lavi), ...M(35.5, 19.5) });
+          sim.queueCommand({ kind: 'attackMove', ids: live(namer), ...M(35.5, 25.5) });
+          sim.queueCommand({ kind: 'move', ids: live(snip), ...M(35.5, 21.5) });
           last = new Map();
         }
         if (s >= 40 && g.length === 0) {
@@ -96,7 +99,7 @@ export const ms1Plan: Plan = (sim, rt, ids, at) => {
           // line, which puts a flagged city-edge house inside its reach, and on seed 17 its gun shells it every 13 s (-3 Conduct each, past the 12 the mission
           // allows). From the station the same works are still in its reach and the house is not. (A retreat further east starves the razing on seeds 2, 20, 21: the
           // Lavi's rounds are part of the line coming down.)
-          sim.queueCommand({ kind: 'move', ids: live(lavi), ...M(38.5, 19.5) });
+          sim.queueCommand({ kind: 'move', ids: live(lavi), ...M(35.5, 19.5) });
           if (dbg) console.log(`guns down at ${s}`);
         }
       }
