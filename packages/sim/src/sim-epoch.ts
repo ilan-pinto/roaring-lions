@@ -138,13 +138,19 @@
 // with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
 // Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
 // `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
-// Epoch 10, fingerprint 3672756628: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Epoch 10, fingerprint 2748736289: the pilot (GH-7 S6, GH-2829), on the officers and devices above. `beit_sahwan_4_subterranean` places three
+// `roadside_charge` devices on the east haul road (two tagged with tags Beit Sahwan I marks, so a thorough recon pre-reveals them; one untagged at
+// the pit gate), so the mission plays differently and a save made before it would resume into other play: the epoch moves for it, as the design asks
+// (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
+// before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
+// work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
+// Epoch 10, fingerprint 2541274741: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
 // Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
 // both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
 // waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line.
 // The releases that shipped epochs 8 and 9 went out without it, so a Tel Marum III save from them would resume into other rules: it
 // shares epoch 10 with GH-7 S1 (one bump per promotion, the lead, 14 Dec). No golden pin, `tuning.ts` export or snapshot row moved; the
-// fingerprint follows the content pin alone (1014928180 -> 3672756628 merged over this tree).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3672756628 } as const;
+// fingerprint follows the content pin alone (2748736289 -> 2541274741 merged over this tree).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2541274741 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

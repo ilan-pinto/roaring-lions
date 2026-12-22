@@ -47,6 +47,19 @@ export const EXPECTED_LIVE_CAP: Readonly<Record<Preset, number>> = { high: 16, m
 /** Two-figure KDF teams, in order of preference; the harness takes the first the sandbox has a mesh for. */
 export const TWO_FIGURE_TEAMS = ['at_team', 'sniper_team', 'breach_team', 'demo_squad', 'inf_medic_squad', 'yahalom_squad'] as const;
 export const TEAM_FIGURES = 2;
+/**
+ * GH-2960: every victim must be WHOLE at the kill, or the read is refused. A team that has lost a man draws one figure and takes
+ * one place under the cap (`RagdollSystem.claim` counts the men drawn, since GH-2960: before it counted the hidden man too and
+ * built him a body off a collapsed matrix), so a burst of depleted teams never fills it. The sandbox's opposition stands five
+ * tiles from the view and shot the victims through the warm-up: the 22 Dec read peaked at 12 figures of 16 (the harness now takes
+ * the opposition out of play first). Returns the refusal, or null.
+ */
+export function depletedVictims(menUp: readonly number[]): string | null {
+  const short = menUp.filter((m) => m !== TEAM_FIGURES).length;
+  if (short === 0) return null;
+  return `fx-ragdoll: ${short} of ${menUp.length} victims were not whole at the kill (men up: ${menUp.join(' ')}); the burst cannot fill the cap`;
+}
+
 /** The burst's length in sim ticks: the headless bench's mortar burst (GH-1400, 15 Nov). */
 export const BURST_TICKS = 4;
 /** A cap a preset with no ragdolls is burst at: the same deaths as `high`, so `low`'s delta is a like-for-like 0. */

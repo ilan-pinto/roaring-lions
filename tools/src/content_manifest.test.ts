@@ -54,7 +54,11 @@ describe('the manifest against the eager registry (literal field names, not the 
   it('carries every tagged placement as { unit, tag }, found wherever it sits (garrison, waves, trigger spawns, passengers)', () => {
     // An independent oracle: a JSON text scan for `"tag":` beside `"unit":`, not the generator's walk.
     for (const [id, raw] of Object.entries(missions)) {
-      const text = JSON.stringify(raw);
+      // A device's `tag` (GH-7 S6, `devices[]`) is not a placement: no `unit` stands beside it, and the after-action's
+      // "Carries into" (`carryReaderOf`) reads unit placements alone, so the scan leaves the `devices` block out.
+      const placements: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+      delete placements.devices;
+      const text = JSON.stringify(placements);
       const tags = new Set([...text.matchAll(/"tag":"([^"]+)"/g)].map((x) => x[1]));
       const s = (missionManifest as Record<string, { tagged: readonly { unit: string; tag: string }[] }>)[id];
       expect(new Set(s.tagged.map((p) => p.tag)), id).toEqual(tags);
@@ -62,6 +66,9 @@ describe('the manifest against the eager registry (literal field names, not the 
     // The walk is not vacuous: the Beit Sahwan recon tags are read by later missions (carryReaderOf, GH-912 G-T).
     const tagged = Object.values(missionManifest).filter((s) => s.tagged.length > 0).length;
     expect(tagged).toBeGreaterThanOrEqual(5);
+    // ... and a device's tag never enters it: Beit Sahwan IV's belt carries two recon tags that no unit of IV carries.
+    const bs4 = (missionManifest as Record<string, { tagged: readonly { tag: string }[] }>).beit_sahwan_4_subterranean;
+    expect(bs4.tagged.map((p) => p.tag)).not.toContain('bs_technical_patrol');
     expect(missionSummary({ a: [{ b: { unit: 'x', tag: 't' } }, { unit: 'y' }, { unit: 'x', tag: 't' }] }).tagged).toEqual([{ unit: 'x', tag: 't' }]);
   });
 });

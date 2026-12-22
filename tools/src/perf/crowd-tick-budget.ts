@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { Sim, TICKS_PER_SECOND, MissionRuntime, type MissionJson, type TunnelRouteJson } from '@lions/sim';
-import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf } from '@lions/data';
+import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf, deviceTypes } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { FlowField } from '../../../packages/sim/src/flowfield';
 import { firstLightPlan } from '../backtest/plans/beit_sahwan';
@@ -78,6 +78,8 @@ export function buildWorld(plan: Plan, gates: Gates, seed: number, extra = 0): W
   for (const r of tunnelRoutes) sim.addTunnel(r);
   const typeOf = new Map<string, number>();
   for (const u of Object.values(units)) typeOf.set(u.id, sim.addUnitType(u));
+  // GH-7 S6: the device types, in `deviceTypes`' order, as main.ts registers them, before `start()` places a mission's devices.
+  for (const d of deviceTypes) sim.addDeviceType(d);
   const rt = new MissionRuntime(sim, mission, {
     startLayout: START_LAYOUT,
     typeIdOf: (u) => typeOf.get(u) as number,
