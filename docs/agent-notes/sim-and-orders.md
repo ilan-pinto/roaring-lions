@@ -1346,25 +1346,40 @@ The ruling: it drives to the nearest spot it can reach, holds there, and fires i
   it never closes a way). The labels are rebuilt lazily after any mask change (`recomputeFields` marks them stale; so
   does `restoreFieldPool`, because a restore writes the terrain under the sim).
 - **The stand-in.** When the chaser's label and the goal's differ, the goal becomes the tile of the chaser's own label
-  nearest the target in a straight line (`nearestOwnGround`). Among equally near tiles: the goal it already holds, then
-  the one nearest the chaser, then the first found. It is worked out again every tick from state that is already hashed,
-  so the chase keeps no memory of its own, and T-D6 holds (a field per goal TILE: the stand-in moves only when the target
-  changes tile or the ground changes).
-- **Holding.** On the stand-in tile the existing "already on the goal tile" stop holds it. `focusInReach` and combat are
-  untouched, so it engages a target that comes inside its reach from there.
+  nearest the TARGET's tile in a straight line (`nearestOwnGround`). The search starts at the target's own tile, not
+  the snapped one: for a target standing on a tile the chaser's mask blocks, `snapOpenTile` answers the first open tile
+  in its scan order, which can be the wrong side of the wall. Among equally near tiles: the goal it already holds, then
+  the one nearest the chaser, then the first found. It is worked out again every tick from state that is already
+  hashed, so the chase keeps no memory of its own, and T-D6 holds (a field per goal TILE: the stand-in moves only when
+  the target changes tile or the ground changes).
+- **Holding.** It holds at the stand-in tile's CENTRE (an ordinary chase stops on entering the goal tile; here that
+  gave away up to a tile of reach). `focusInReach` and combat are untouched, so it stops short if the target is already
+  in reach on the way, and engages a target that comes inside its reach while it holds.
 - **Several hulls, one stand-in.** A focus leg is a range leg to the separation code (`rangeGoal`): the goal being taken
   does not end it, and the valve lets the hull through in the end. A stand-in leg is a leg to a tile, so
   `focusStandIn[i]` (rewritten by `stepFocus` for every unit each tick, read by `stepMovement` alone) takes it out of
-  `rangeGoal`, and B+ ends it at contact with the hull holding the tile. `stepFocus` starts the leg again next tick and it
-  ends again; the hull rests clear and moves up if the one ahead leaves. Without that, three hulls sent after one
-  unreachable target ghosted into one another at the tile.
-- **Not covered.** A unit standing on a tile its own mask blocks has label 0 and takes no stand-in: it did not move
-  before and does not now (pinned). Aircraft are never snapped and never stand in. The hull does not turn to face the
-  target while it holds.
+  `rangeGoal`, and B+ ends it at contact with the hull holding the tile. The values: 0 no stand-in, 1 a stand-in leg,
+  2 a hull at rest short of the stand-in it already had. `stepFocus` does NOT start a 2's leg again: `moving` 1 from
+  there made it a mover to every hull `stepMovement` reaches before it that tick, B+ ends a leg only against a stopped
+  hull, and a column behind it drove on through (the first version; found by the sim-guard read). `stepMovement` starts
+  it on the hull's own turn (`retry`), where the same tick either moves it or ends it again, and a try that ends where
+  it began is not logged as another stop. So a queue rests nose to tail in any id order, and moves up when the hull
+  ahead leaves. A pinned unit, which `stepFocus` skips but which still crawls its leg, keeps the flag.
+- **As a plain move does.** Hulls sent ABREAST at one stand-in converge on it exactly as hulls sent to one tile by an
+  exact `move` do, overlaps included (six abreast: 0.98 tile either way). That is GH-2983's, not this rule's.
+- **Not covered.**
+  - A unit standing on a tile its own mask blocks has label 0 and takes no stand-in: it did not move before and
+    does not now (pinned).
+  - Aircraft are never snapped and never stand in. The hull does not turn to face the target while it holds.
+  - A side no person holds: `selectBreachTarget` wants `moving` 1 or an attack-move, so a chaser that used to grind
+    on a breachable wall and cut it now rests at the stand-in and does not. No shipped code issues `attack` for such
+    a side.
+  - A foot type with a footprint that halts to fire (none ships): queued at contact it kneels and stays down, and
+    does not move up until its stand-in changes tile.
 - **State.** Nothing new is hashed or encoded. The five new properties are `scratch` rows, which still move the snapshot
   schema digest (it folds every row's name), so the tick-500 format pin moved and the old-save pair was re-made; the epoch
   moved to 11 because a shipped mission plays differently.
 
 Tests: `focus.test.ts` ("a chase whose target stands where the chaser cannot go") and `separation.test.ts` ("hulls
-chasing a target none of them can reach"). Thirteen one-line mutations of the change were run against them and all
-thirteen went red.
+chasing a target none of them can reach"). Thirty one-line mutations of the change were run against them: twenty-nine
+red, and one that changes nothing (flagging a pinned unit that is at rest, where the flag is not read).

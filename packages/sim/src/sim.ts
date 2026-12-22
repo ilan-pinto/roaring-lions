@@ -13823,6 +13823,19 @@ export class Sim {
         this.mobilityKilled[i] === 1 ||
         this.unitTypes[this.typeIdx[i]].stepPerTick === 0
       ) {
+        // GH-2978: a pinned unit is left alone here but still walks the leg it has (stepMovement, at a crawl). If
+        // that leg is one to a stand-in it stays one: without this its flag read 0, the leg was a range leg again
+        // and the valve let it drive into the hull ahead. (A routed unit is never here: a rout drops the order.)
+        if (
+          this.pinned[i] === 1 &&
+          this.moving[i] === 1 &&
+          this.lastSeenValid[k] === 1 &&
+          !this.unitTypes[this.typeIdx[i]].isAir
+        ) {
+          const dom = this.domainOf(i);
+          this.snapOpenTile(this.lastSeenX[k] >> 16, this.lastSeenY[k] >> 16, this.maskFor(dom));
+          if (this.focusNoRoute(i, dom, this.snapX, this.snapY)) this.focusStandIn[i] = 1;
+        }
         continue;
       }
       if (this.firepowerKilled[i] === 1) {
@@ -13883,10 +13896,12 @@ export class Sim {
         // goal becomes the tile of this unit's OWN ground nearest the target. Recomputed every tick from state
         // that is already hashed (its tile, its goal, the masks): no memory of its own, nothing new in a snapshot.
         // A unit standing on a blocked tile (label 0) is left to the fallback, as before.
-        const labels = this.reachLabelsFor(domain);
-        const mine = labels[(this.posY[i] >> 16) * this.width + (this.posX[i] >> 16)];
-        if (mine !== 0 && labels[gty * this.width + gtx] !== mine) {
-          const r = this.nearestOwnGround(labels, mine, gtx, gty, i);
+        // Nearest the TARGET's tile, not the snapped one: for a target standing on a tile this unit's mask blocks,
+        // `snapOpenTile` answers the first open tile in its scan order, which can be on the far side of the wall.
+        if (this.focusNoRoute(i, domain, gtx, gty)) {
+          const labels = this.reachLabelsFor(domain);
+          const mine = labels[(this.posY[i] >> 16) * this.width + (this.posX[i] >> 16)];
+          const r = this.nearestOwnGround(labels, mine, rtx, rty, i);
           gtx = r % this.width;
           gty = (r - gtx) / this.width;
           gx = fx.add(fx.fromInt(gtx), HALF);
@@ -13898,7 +13913,15 @@ export class Sim {
       // or for the side to see the target again). Walking "to" the tile it
       // is on would re-issue the leg every tick and stepMovement would end it
       // every tick -- a halt-to-fire man dropping and rising on the spot.
-      if (this.posX[i] >> 16 === gtx && this.posY[i] >> 16 === gty) {
+      // GH-2978: a stand-in is held at the tile's CENTRE, not at the edge it was entered by. The tile was chosen
+      // as the nearest to the target, and stopping on its far edge gave away up to a tile of that: enough to leave
+      // a short gun out of range of a target the centre has in range. An arrival puts the unit on the goal point
+      // exactly, so this stop is as final as the other.
+      if (
+        this.posX[i] >> 16 === gtx &&
+        this.posY[i] >> 16 === gty &&
+        (this.focusStandIn[i] === 0 || (this.posX[i] === gx && this.posY[i] === gy))
+      ) {
         this.moving[i] = 0;
         this.fieldRef[i] = -1;
         continue;
@@ -13906,10 +13929,28 @@ export class Sim {
       const newTile = this.goalX[i] >> 16 !== gtx || this.goalY[i] >> 16 !== gty;
       this.goalX[i] = gx;
       this.goalY[i] = gy;
+      // GH-2978: a hull at rest short of the stand-in it already had was stopped at contact with the one holding
+      // the tile (B+). Its leg is not started again HERE: `moving` 1 from this point would make it a mover to every
+      // hull stepMovement reaches before it this tick, and B+ ends a leg only against a stopped hull, so a column
+      // behind it drove on through. It is marked (2) and stepMovement starts the leg on the hull's own turn, where
+      // the same tick either moves it or ends the leg again. Bodies that take part in separation only: nothing ends
+      // anyone else's leg short of its tile.
+      if (this.focusStandIn[i] === 1 && !newTile && this.moving[i] === 0 && this.sepLive && this.sepParticipates(i)) {
+        this.focusStandIn[i] = 2;
+        continue;
+      }
       // T-D6: a field per goal TILE, not per tick.
       if (newTile || this.fieldRef[i] < 0) this.fieldRef[i] = this.fieldFor(gtx, gty, domain);
       this.moving[i] = 1;
     }
+  }
+
+  /** GH-2978: whether the tile (tx, ty), open to `domain`, is on ground with no route from where unit i stands.
+   *  False for a unit standing on a tile its own mask blocks (label 0): "its own ground" means nothing there. */
+  private focusNoRoute(i: number, domain: number, tx: number, ty: number): boolean {
+    const labels = this.reachLabelsFor(domain);
+    const mine = labels[(this.posY[i] >> 16) * this.width + (this.posX[i] >> 16)];
+    return mine !== 0 && labels[ty * this.width + tx] !== mine;
   }
 
   /**
@@ -14358,7 +14399,11 @@ export class Sim {
     const tight = this.setupActive;
     const region = this.setupRegion;
     for (let i = 0; i < this.count; i++) {
-      if (this.alive[i] === 0 || this.moving[i] === 0 || this.mobilityKilled[i] === 1) continue;
+      if (this.alive[i] === 0 || this.mobilityKilled[i] === 1) continue;
+      // GH-2978: a hull stopped at contact on the way to a stand-in (stepFocus marked it 2 this tick) tries again
+      // here, on its own turn. Until then it is a stopped hull to everyone else.
+      const retry = this.moving[i] === 0 && this.focusStandIn[i] === 2;
+      if (this.moving[i] === 0 && !retry) continue;
       // The belt, not a duplicate. Every autonomous setter of `moving` is
       // individually guarded (stepSweep, stepTransport, stepKamikaze,
       // startRout via suppression refusal) and applyCommands refuses buried
@@ -14386,6 +14431,11 @@ export class Sim {
       const tileY = py >> 16;
       const goalTileX = this.goalX[i] >> 16;
       const goalTileY = this.goalY[i] >> 16;
+      if (retry) {
+        // Past every skip above, so a hull that cannot step this tick is not left with a live leg.
+        this.fieldRef[i] = this.fieldFor(goalTileX, goalTileY, this.domainOf(i));
+        this.moving[i] = 1;
+      }
 
       let step = this.baseStep(i);
       // GH-859 P1b (Ruling 8): a marching group walks at its slowest ground member's pace. Aircraft and a unit on
@@ -14492,8 +14542,8 @@ export class Sim {
           // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
           // by the goal being taken: the hull keeps trying, and the valve frees it in the end.
           // GH-2978: a chase to a STAND-IN is a leg to a tile, not to a range, so the goal being taken ends it
-          // (B+ below). stepFocus starts that leg again next tick and it ends again at contact: the hull rests
-          // clear of the one holding the tile, and moves up if that one leaves.
+          // (B+ below). The hull rests clear of the one holding the tile; it tries its step again each tick (`retry`,
+          // above) and moves up if that one leaves.
           const rangeGoal =
             this.demolishOrder[i] >= 0 ||
             (this.focusTarget[i] >= 0 && this.focusStandIn[i] === 0) ||
@@ -14515,7 +14565,8 @@ export class Sim {
               ny = py;
               finishHere = true;
               this.sepWait[i] = 0;
-              if (this.sepDiag.on) this.sepNote(i, 2, bj);
+              // A queued hull's try that ends where it began is the stop it already made, not another.
+              if (this.sepDiag.on && !retry) this.sepNote(i, 2, bj);
             } else {
               const mx = fx.sub(nx, px);
               const my = fx.sub(ny, py);
