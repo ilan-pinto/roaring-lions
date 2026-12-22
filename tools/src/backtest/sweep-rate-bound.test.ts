@@ -10,15 +10,14 @@ const SEEDS: readonly number[] = [424242, ...Array.from({ length: 29 }, (_, i) =
 /** The pinned 30-seed sweep on the S5b head: label -> seeds not won. */
 const MEASURED: Readonly<Record<string, readonly number[]>> = {
   jurf_nadi_3_clearance: [5, 8],
-  mina_sahil_1_buildup: [9],
 };
 
-describe('the plan sweep pins the lost seeds of two plans, and holds every other plan to every seed', () => {
-  it('the table is exactly the two missions, with the measured seeds as literals', () => {
+describe('the plan sweep pins the lost seeds of one plan, and holds every other plan to every seed', () => {
+  it('the table is exactly the one mission (GH-3021 took mina_sahil_1_buildup off it), with the measured seeds as literals', () => {
     expect(Object.fromEntries(Object.entries(SWEEP_PINNED_MISSES).map(([k, v]) => [k, [...v]]))).toEqual({
       jurf_nadi_3_clearance: [5, 8],
-      mina_sahil_1_buildup: [9],
     });
+    expect(SWEEP_PINNED_MISSES).not.toHaveProperty('mina_sahil_1_buildup');
   });
 
   it.each(Object.entries(MEASURED))('%s: the measured lost seeds %j pass', (label, seeds) => {

@@ -138,6 +138,10 @@
 // with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
 // Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
 // `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1014928180 } as const;
+// Epoch 10, fingerprint 3448250292: Mina Sahil I's ridge (GH-3021) added an `elevation` block to `data/maps/mina_sahil.json`, the one data file that moved. It changes
+// what units on that map can see (the line's guns lose the staging area behind it; `tools/src/mina_sahil_ridge.test.ts`) and no blocked tile, cover tile or route, so a mid-mission
+// save of Mina Sahil I from before it would resume into other sight. The epoch still moves for it, but epoch 10 is the officers' and the devices' and has not shipped (main is on 9),
+// so this lands inside that bump: one bump per promotion. If a promotion ships 10 before this merges, this takes 11 instead, with a line here.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3448250292 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
