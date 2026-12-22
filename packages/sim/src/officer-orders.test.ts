@@ -486,6 +486,19 @@ describe('officer orders: dig in', () => {
     expect(sim.officerOrderOf(w.dalia, 'dig_in')).toEqual({ charges: 1, readyTick: 0 });
   });
 
+  it('a man halting to fire reads the scrape too: a dug-in target in the open is not an exposed one', () => {
+    // `coverLevelOf` decides BRACE_WANT_EXPOSED and whether a sweep stands and shoots or walks on. S on cover 0 dug in is 1, not 0;
+    // C on cover 1 is at the scrape's cap already; F, outside the order, is still in the open.
+    const level = (sim: Sim, t: number, from: number): number => (sim as unknown as { coverLevelOf(t: number, s: number): number }).coverLevelOf(t, from);
+    const w = digWorld();
+    const { sim } = w;
+    sim.queueCommand({ kind: 'digIn', officer: w.dalia });
+    run(sim, 399);
+    expect([w.s, w.c, w.f].map((u) => level(sim, u, w.tank))).toEqual([0, 1, 0]); // one tick short of settled
+    sim.tick();
+    expect([w.s, w.c, w.f].map((u) => level(sim, u, w.tank))).toEqual([1, 1, 0]);
+  });
+
   it('no cover before the settle ends: 200 ticks in, the scrape still reads as open ground', () => {
     const w = digWorld();
     const { sim } = w;
@@ -671,6 +684,23 @@ describe('officer orders: an order that reaches nobody is refused and costs noth
     expect(refusals(w.ev)).toEqual([]);
     expect(w.a.officerOrderOf(1, 'dig_in')).toEqual({ charges: 1, readyTick: 0 });
     expect([0, 1].map((u) => w.a.digSettleOf(u))).toEqual([399, 0]);
+  });
+
+  it('a man in a building is not reached: with only him left to dig, the order is refused and the charge stays', () => {
+    const { sim, t } = world([{ ...SQUAD, abilities: ['garrison'] }, DALIA]);
+    const s = sim.spawn(t[0], 0, at(11.5), at(10.5));
+    const dalia = sim.spawn(t[1], 0, at(10.5), at(10.5));
+    sim.addStructure(sim.addStructureType({ id: 'oo_house', hp_per_tile: 260, garrison_slots: 2 }), [10 * sim.width + 12, 11 * sim.width + 12]);
+    sim.queueCommand({ kind: 'garrison', ids: [s], structure: 0 });
+    run(sim, 10);
+    expect(sim.state.garrisonedIn[s]).toBe(0);
+    expect([sim.state.posX[s], sim.state.posY[s]]).toEqual([at(12.5), at(11)]); // 2.1 tiles from her: only the house keeps him out
+    sim.queueCommand({ kind: 'digIn', officer: dalia }); // she digs herself in; he, inside and within 3 tiles, does not
+    expect(refusals(sim.tick())).toEqual([]);
+    expect(sim.digSettleOf(s)).toBe(0);
+    sim.queueCommand({ kind: 'digIn', officer: dalia });
+    expect(refusals(sim.tick()).map((e) => e.kind === 'orderRefused' && e.reason)).toEqual(['no_one']);
+    expect(sim.officerOrderOf(dalia, 'dig_in')).toEqual({ charges: 1, readyTick: 0 });
   });
 
   it('she is on foot herself, so Dalia alone reaches someone: she digs in, and it costs the charge', () => {

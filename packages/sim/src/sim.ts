@@ -14683,12 +14683,14 @@ export class Sim {
   }
 
   /** The cover level, 0-3, that `t` has against fire from `shooter`: its own
-   *  tile or the parapet it fights behind, whichever is better -- hitFactors'
-   *  own rule, read without rolling anything. */
+   *  tile (one level better once dug in, `dugCover`) or the parapet it fights
+   *  behind, whichever is better -- hitFactors' own rule, read without rolling
+   *  anything. */
   private coverLevelOf(t: number, shooter: number): number {
     const tx = this.posX[t];
     const ty = this.posY[t];
-    const tileCover = this.cover[(ty >> 16) * this.width + (tx >> 16)];
+    const groundCover = this.cover[(ty >> 16) * this.width + (tx >> 16)];
+    const tileCover = this.officerLive ? this.dugCover(t, groundCover) : groundCover;
     const parapet = this.parapetCover(tx, ty, this.posX[shooter], this.posY[shooter]);
     return parapet > tileCover ? parapet : tileCover;
   }
