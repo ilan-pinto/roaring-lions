@@ -14,8 +14,13 @@ import { FLIP_SMOKE, FLIPBOOK_SMOKE_ALPHA, type FlipbookSpawn } from './flipbook
 /** The two emitters of a buried charge: from the centre in the open, from the two flanks under a hull (`data/vfx/`). */
 export const BURIED_CHARGE_BLAST_EMITTER_ID = 'buried_charge_blast';
 export const BURIED_CHARGE_FLANK_EMITTER_ID = 'buried_charge_flank';
-/** How far outside the hull's side a flank point sits, tiles: the cloud's centre clears the deck. */
-export const FLANK_CLEARANCE_TILES = 0.15;
+/**
+ * How far outside the hull's side a flank point sits, tiles: the cloud's centre clears the deck. GH-2887 (the roof): 0.40, from 0.15, so the late
+ * dust, which drifts in and widens as it ages, stays off the roof panel at 2 s and 4 s (`buried-charge-emitters.test.ts`, "the roof").
+ */
+export const FLANK_CLEARANCE_TILES = 0.4;
+/** The skirt's own clearance outside the hull's ellipse: what the flank's was before the roof change, so the ring does not move. */
+export const SKIRT_OWN_CLEARANCE_TILES = 0.15;
 /** A tripping unit absent from the footprint table is read as this wide (half-width, tiles). */
 export const DEFAULT_HULL_HALF_WIDTH_TILES = 0.9;
 /** ...and this long (half-length, tiles). */
@@ -53,7 +58,7 @@ export const SKIRT_BILLOWS = 14;
 /** The skirt's drawn density, absolute, held under the thinner of the two dust clouds' (rule 6: dust is not cover, and the roof stays readable). */
 export const SKIRT_DENSITY = 0.28;
 /** How far outside the hull's ellipse the skirt's centres sit, tiles (the same clearance as the flanks'). */
-export const SKIRT_CLEARANCE_TILES = FLANK_CLEARANCE_TILES;
+export const SKIRT_CLEARANCE_TILES = SKIRT_OWN_CLEARANCE_TILES;
 const SKIRT_LIFE_MS: readonly [number, number] = [3600, 5000];
 const SKIRT_SCALE_TILES = 0.55;
 /** Drift outward after the burst, tiles/s; a smoke billow stops at `v / 1.2`, so this puts the skirt about a quarter tile further out. */

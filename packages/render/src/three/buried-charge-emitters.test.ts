@@ -12,6 +12,7 @@ import blast from '../../../../data/vfx/buried_charge_blast.json';
 import flank from '../../../../data/vfx/buried_charge_flank.json';
 import demolition from '../../../../data/vfx/demolition_blast.json';
 import { munitionRow } from './munitions';
+import { DEFAULT_HULL_HALF_WIDTH_TILES, FLANK_CLEARANCE_TILES } from './units/device-blast';
 import { sampleLerp } from '../vfx/particles';
 
 interface Layer {
@@ -122,6 +123,51 @@ describe('GH-2887 third pass: no dip at 1 s', () => {
         expect(f.scale.base).toBeGreaterThanOrEqual(0.7);
       }
       expect(Math.max(...flipOf(e).filter((x) => x.type === 'dirt').map((x) => x.duration_ms[1]))).toBeGreaterThanOrEqual(soilMs);
+    }
+  });
+});
+
+describe('GH-2887 roof: the late dust under a hull stays off the roof panel', () => {
+  // The lead's approval ("yes, with a clear roof"): the blue roof panel read 115 with no blast, 114 to 115 at 1 s, then 87 at 2 s and 59 at
+  // 4 s, faded by the flank dust drifting over the hull. A hull has no centre emitter (a charge under it throws from its two flanks), so
+  // the dust over the roof is the flank emitter's own, and what puts it there is geometry: where its billows start (`FLANK_CLEARANCE_TILES`
+  // outside the hull's side), how far they drift in (the smoke model stops at v / 1.2) and how wide they grow (`scale * (0.55 + 1.3 sqrt(t))`,
+  // the flipbook shader's own, `flipbook-fx.ts`). The check is that worst-case INNER REACH, at 2 s and 4 s, stays outside the roof's lateral
+  // half-width. A billow's rim is soft, so its effective radius is 0.7 of the drawn one. Literals, not the emitter's own numbers.
+  const ROOF_HALF_WIDTH_TILES = 0.45;
+  const RIM = 0.7;
+  const centre = DEFAULT_HULL_HALF_WIDTH_TILES + FLANK_CLEARANCE_TILES;
+  const TILE_PX = 45;
+
+  it('every flank dust billow, worst case (the shortest life, the widest scale, the fastest inward drift), is clear of the roof at 2 s and 4 s', () => {
+    for (const f of flipOf(flank).filter((x) => x.type === 'smoke') as (Flip & { velocity: { radial: [number, number] } })[]) {
+      for (const ms of [2000, 4000]) {
+        const t = Math.min(1, ms / f.duration_ms[0]);
+        const drift = (f.velocity.radial[1] / 1.2) * (1 - Math.exp(-1.2 * (ms / 1000)));
+        const radius = RIM * 0.5 * (f.scale.base + (f.scale.rand ?? 0)) * (0.55 + 1.3 * Math.sqrt(t));
+        expect(centre - drift - radius, `billow at ${ms} ms`).toBeGreaterThanOrEqual(ROOF_HALF_WIDTH_TILES);
+      }
+    }
+  });
+
+  it('...and so is the fallback particle puff (a straight-line bound: the fastest puff, drag 0.8, the widest it grows)', () => {
+    for (const l of layers(flank) as (Layer & { speed_tiles_s: [number, number]; size_px: [number, number]; size_over_life: number[]; drag: number })[]) {
+      for (const ms of [2000, 4000]) {
+        if (ms >= l.lifetime_ms[0]) continue;
+        const drift = (l.speed_tiles_s[1] / l.drag) * (1 - Math.exp(-l.drag * (ms / 1000)));
+        const radius = RIM * 0.5 * (l.size_px[1] * Math.max(...l.size_over_life)) / TILE_PX;
+        expect(centre - drift - radius, `puff at ${ms} ms`).toBeGreaterThanOrEqual(ROOF_HALF_WIDTH_TILES);
+      }
+    }
+  });
+
+  it('the dust beside the hull is as visible as it was: the same count, the same density at 4 s, at least the same billow width', () => {
+    const smoke = flipOf(flank).filter((x) => x.type === 'smoke');
+    expect(smoke.reduce((a, f) => a + f.count, 0)).toBeGreaterThanOrEqual(4);
+    for (const f of smoke) {
+      expect(f.alpha).toBeGreaterThanOrEqual(0.34);
+      expect(f.scale.base).toBeGreaterThanOrEqual(0.7);
+      expect(smokeDensityAt(f, 4000, f.duration_ms[0])).toBeGreaterThanOrEqual(0.08);
     }
   });
 });

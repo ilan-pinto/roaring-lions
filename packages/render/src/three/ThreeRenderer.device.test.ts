@@ -281,17 +281,17 @@ describe('a buried charge going off under a vehicle (GH-2887)', () => {
     return { ...w, tank };
   }
 
-  it('the blast is two flank emitters, a half-width and 0.15 tile either side of the hull, and none at its centre', () => {
+  it('the blast is two flank emitters, a half-width and 0.40 tile (the roof change) either side of the hull, and none at its centre', () => {
     const { r, p, tank } = withTank();
     const emitter = vi.spyOn(p, 'spawnCollapseFx');
     r.onEvents([detonated(20.5, 12.5, tank)]);
     const calls = emitter.mock.calls.map((c) => [c[0], c[1] as number, c[2] as number]);
-    // The tank faces east (0 turns), so its sides are north and south: 0.9 (the default half-width) + 0.15.
+    // The tank faces east (0 turns), so its sides are north and south: 0.9 (the default half-width) + 0.40.
     expect(calls).toHaveLength(2);
     expect(calls.map((c) => c[0])).toEqual(['buried_charge_flank', 'buried_charge_flank']);
     const ys = calls.map((c) => c[2] as number).sort((a, b) => a - b);
-    expect(ys[0]).toBeCloseTo(12.5 - 1.05, 6);
-    expect(ys[1]).toBeCloseTo(12.5 + 1.05, 6);
+    expect(ys[0]).toBeCloseTo(12.5 - 1.3, 6);
+    expect(ys[1]).toBeCloseTo(12.5 + 1.3, 6);
     for (const c of calls) expect(c[1]).toBeCloseTo(20.5, 6);
     r.dispose();
   });
