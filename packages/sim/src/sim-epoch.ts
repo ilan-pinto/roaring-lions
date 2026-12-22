@@ -132,6 +132,9 @@
 // Epoch 10, fingerprint 2737678948: the officer runtime world (GH-298, officers S7) ADDED `OFFICER_RUNTIME_DIGEST_PIN` and moved none, and no sim snapshot
 // row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `TURRET_WORLD_PIN` at epoch 8, the epoch stays 10
 // and only the fingerprint follows the pin list (2873372013 -> 2737678948; 2104126534 on its own branch, before S4, S5 and the devices). The runtime's new row, `officerIds`, belongs to a runtime with an officer in its slot, which no saved mission has.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2737678948 } as const;
+// Epoch 10, fingerprint 2551519645: a new pin, SPLASH_WOUNDED_PIN (GH-2973), the replay where a round's splash lands on men who can be
+// wounded, which no golden reached. A pin ADDED, none moved, and no sim code, `tuning.ts` export or data file changed: every world plays
+// as before, so the epoch stays 10 and only the fingerprint follows the pin list (2737678948 -> 2551519645).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2551519645 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
