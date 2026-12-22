@@ -2076,7 +2076,9 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 
 // REPAIR_WORLD_PIN: born 2026-12-20 (GH-10 S2), read from the first run. It moves when an ordered-repair rule (the gate, the walk, the reach,
 // a clock, a reset, the hp rate) or the fold of its four columns changes; say why in the commit that moves it.
-const REPAIR_WORLD_PIN = 534926874;
+// Moved 2026-12-22 (GH-2951), 534926874 -> 3211165037: a repairer in place now has its goal where it stands (`stepRepairers`), and the
+// world's repairers come into place, so their `goalX`/`goalY` fold differently. Nothing else in the world moved; S2 is unshipped (epoch 10).
+const REPAIR_WORLD_PIN = 3211165037;
 
 describe('determinism of a repair world (3,400-tick replay, GH-10 S2)', () => {
   it('two runs agree, and the run holds a repairer hit, a reset, a hull move, a hand-over and the three steps in order', () => {

@@ -14604,6 +14604,15 @@ export class Sim {
     return this.repairGate(id, target);
   }
 
+  /** GH-2951: the reason the app shows for a refused repair: a repairer that could take this hull (fit, an own damaged ground vehicle,
+   *  able to walk) but has no spot beside it to work from -- not adjacent with a clear line, and no flank or end point open to it with
+   *  one. False for any other refusal (those have no reason line) and for an accepted order. Read-only but for the capsule scratch. */
+  repairNoClearSpot(id: number, target: number): boolean {
+    if (id < 0 || id >= this.count || !this.repairerFit(id) || !this.repairHull(id, target) || !this.repairDamaged(id, target)) return false;
+    if (this.mobilityKilled[id] !== 0) return false;
+    return !this.repairAdjacent(id, target) && !this.repairPoint(id, target, false);
+  }
+
   /** GH-10 S2: the hull repairer `r` is ordered onto, -1 for none (or an id out of range). Read-only, for the repairer's card. */
   repairTargetOf(r: number): number {
     return r >= 0 && r < this.count ? this.repairTarget[r] : -1;
@@ -14615,6 +14624,11 @@ export class Sim {
   private beginRepair(id: number, p: number): void {
     this.repairLive = true;
     this.repairTarget[id] = p;
+    // GH-2951 (sim-guard): the goal is where it stands. The walk's stall stop reads "stopped, at contact with the hull, with this exact
+    // point as its goal" as a walk that ended short; a goal left by the last order (the same repair given again while it walks round a
+    // wall in gap reach of the hull, or after a halt) would read the same, and cancel the order the tick it was given.
+    this.goalX[id] = this.posX[id];
+    this.goalY[id] = this.posY[id];
     this.focusTarget[id] = -1;
     this.focusLost[id] = 0;
     this.wpCount[id] = 0;
@@ -14653,11 +14667,72 @@ export class Sim {
    * are never adjacent (the widest footprint pair is under 4 tiles), which also keeps the squares inside Q16.16.
    */
   private repairAdjacent(r: number, p: number): boolean {
+    // GH-2951 (the lead's ruling of 22 Dec): the gap, and a clear line, no wall or building between them.
+    return this.repairGapReach(r, p) && this.repairLineClear(this.posX[r], this.posY[r], p);
+  }
+
+  /** GH-10 S2 (D6), the gap half of `repairAdjacent`: `r`'s body within REPAIR_GAP of `p`'s footprint, whatever stands between. */
+  private repairGapReach(r: number, p: number): boolean {
     const dx = this.posX[r] - this.posX[p];
     const dy = this.posY[r] - this.posY[p];
     if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) return false;
     const reach = REPAIR_GAP + this.repairBody(p, 0) + this.repairBody(r, 10);
     return bodyGapSq(this.sepCap, 10, 0, this.sepOut) <= fx.mul(reach, reach);
+  }
+
+  /**
+   * GH-2951 (the lead's ruling of 22 Dec: a repair needs a clear line): is the tile line from (x, y) (a repairer's centre, or a point it
+   * would walk to) to the nearest point of hull `p`'s footprint axis free of anything that stands between them? Blocking is `blocked` (a
+   * building or any structure that walls a tile, and the `^` rock ridge) and `barrierWheel` (a barrier that stops wheels: a man cannot
+   * work a hull through it either). Boulders, ditches and marsh are not: they are ground a man works across, and a D9 that cannot drive
+   * them never stands in them. The start tile is the repairer's own and is not read (it stands there). A step that moves diagonally
+   * passes only if one of the two tiles it cuts between is clear: a wall's corner pair is a wall. Integer Bresenham over tiles, at most a
+   * few steps (the reach is under 4 tiles); a pure read but for the capsule scratch (slots 0 and 10, `sepOut`).
+   */
+  private repairLineClear(x: Fx, y: Fx, p: number): boolean {
+    this.repairBody(p, 0);
+    pointBody(x, y, 0, this.sepCap, 10);
+    closestSegmentPoints(this.sepCap, 10, 0, this.sepOut);
+    let x1 = this.sepOut[2] >> 16;
+    let y1 = this.sepOut[3] >> 16;
+    // A hull whose capsule overhangs a wall tile has its nearest axis point IN that wall; nothing stands between the bodies there, so the
+    // line ends on the hull's own centre tile instead (sim-guard, GH-2951: else every line from that side read "a wall", and the D9 parked).
+    if (this.repairWall(x1, y1)) {
+      x1 = this.posX[p] >> 16;
+      y1 = this.posY[p] >> 16;
+    }
+    let tx = x >> 16;
+    let ty = y >> 16;
+    let dx = x1 - tx;
+    let dy = y1 - ty;
+    const sx = dx < 0 ? -1 : 1;
+    const sy = dy < 0 ? -1 : 1;
+    dx = dx < 0 ? -dx : dx;
+    dy = dy < 0 ? -dy : dy;
+    let err = dx - dy;
+    while (tx !== x1 || ty !== y1) {
+      const e2 = 2 * err;
+      const stepX = e2 > -dy;
+      const stepY = e2 < dx;
+      if (stepX && stepY && this.repairWall(tx + sx, ty) && this.repairWall(tx, ty + sy)) return false;
+      if (stepX) {
+        err -= dy;
+        tx += sx;
+      }
+      if (stepY) {
+        err += dx;
+        ty += sy;
+      }
+      if (this.repairWall(tx, ty)) return false;
+    }
+    return true;
+  }
+
+  /** GH-2951: does tile (tx, ty) stand between a repairer and its hull: off the map, `blocked`, or a wheeled barrier. */
+  private repairWall(tx: number, ty: number): boolean {
+    if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) return true;
+    const t = ty * this.width + tx;
+    return this.blocked[t] !== 0 || this.barrierWheel[t] !== 0;
   }
 
   /** GH-10 S2: is repairer `r` in place on hull `p` this tick -- ordered onto it, fit, still, and adjacent. The one rule behind
@@ -14726,6 +14801,11 @@ export class Sim {
         this.moving[r] = 0;
         this.fieldRef[r] = -1;
         this.wpCount[r] = 0;
+        // GH-2951 (sim-guard): in place, its goal is where it stands. A goal left on the point it was walking to would read, to a second
+        // repairer bound for the same point, as a body holding that goal, ending its leg at contact (`sepAtContact`) -- and, were that
+        // second one in gap reach behind a wall, as a walk that ended short.
+        this.goalX[r] = this.posX[r];
+        this.goalY[r] = this.posY[r];
         continue;
       }
       // A repairer stuck out of reach can never arrive (stepMovement moves no stuck unit): the job ends, as an unfit repairer's does.
@@ -14788,8 +14868,9 @@ export class Sim {
   private repairPick(r: number, p: number, ax: Fx, ay: Fx, bx: Fx, by: Fx, own: Fx, go: boolean): boolean {
     const tr = this.unitTypes[this.typeIdx[r]];
     const mask = this.maskFor(tr.moveDomain);
-    const aOpen = this.repairTileOpen(ax, ay, mask);
-    const bOpen = this.repairTileOpen(bx, by, mask);
+    // GH-2951: a point counts only where the repairer could work from: its tile open to it AND a clear line from it to the hull.
+    const aOpen = this.repairTileOpen(ax, ay, mask) && this.repairLineClear(ax, ay, p);
+    const bOpen = this.repairTileOpen(bx, by, mask) && this.repairLineClear(bx, by, p);
     if (!aOpen && !bOpen) return false;
     if (!go) return true;
     const dA = distSqFx(fx.sub(ax, this.posX[r]), fx.sub(ay, this.posY[r]));
@@ -14798,8 +14879,20 @@ export class Sim {
     const rankA = aOpen ? (veh && this.repairFlankTaken(r, p, ax, ay, own) ? 1 : 2) : 0;
     const rankB = bOpen ? (veh && this.repairFlankTaken(r, p, bx, by, own) ? 1 : 2) : 0;
     const takeB = rankA === rankB ? dB < dA : rankB > rankA;
-    if (takeB) this.medicGoTo(r, bx, by);
-    else this.medicGoTo(r, ax, ay);
+    const gx = takeB ? bx : ax;
+    const gy = takeB ? by : ay;
+    // GH-2951 (sim-guard): a point whose tile is open can still be out of the repairer's reach on the ground -- a D9 whose body cannot
+    // pass the gaps to it, whose leg movement ends short of it every tick, against the hull itself (`sepAtContact`). Already walked
+    // there (the goal IS this point: an order and coming into place both reset the goal to where it stands, so no other goal reads so)
+    // and stopped, with no other ground vehicle at its body: the walk has ended short at the hull, and walking again would end short
+    // again, for good. The job ends, as it does with no point at all; never a repairer parked with its order held. One stopped against
+    // another vehicle as well (a stand-by held off by the worker's body: sim-guard's walled two-D9 case) walks again: it waits, as a
+    // stand-by does, until the job ends or the way clears.
+    if (this.moving[r] === 0 && this.goalX[r] === gx && this.goalY[r] === gy && !this.repairHeldByOther(r, p)) {
+      this.repairStop(r);
+      return true;
+    }
+    this.medicGoTo(r, gx, gy);
     return true;
   }
 
@@ -14817,6 +14910,26 @@ export class Sim {
       this.sepPlace(this.posX[j], this.posY[j], this.facing[j], t, 0);
       const reach = rad + this.sepCap[4];
       if (bodyGapSq(this.sepCap, 10, 0, this.sepOut) < fx.mul(reach, reach)) return true;
+    }
+    return false;
+  }
+
+  /** GH-2951 (sim-guard): is repairer `r`'s body within REPAIR_FLANK_CLEAR of a living ground vehicle on the surface other than `r` and
+   *  hull `p` -- held off by another body, not by the hull alone. Read only by the walk's stall stop. */
+  private repairHeldByOther(r: number, p: number): boolean {
+    const own = this.repairBody(r, 10);
+    const x = this.posX[r];
+    const y = this.posY[r];
+    for (let j = 0; j < this.count; j++) {
+      if (j === r || j === p || this.alive[j] === 0 || this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
+      const t = this.unitTypes[this.typeIdx[j]];
+      if (t.moveDomain !== DOMAIN_VEHICLE) continue;
+      const dx = this.posX[j] - x;
+      const dy = this.posY[j] - y;
+      if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) continue;
+      this.sepPlace(this.posX[j], this.posY[j], this.facing[j], t, 0);
+      const reach = own + this.sepCap[4] + REPAIR_FLANK_CLEAR;
+      if (bodyGapSq(this.sepCap, 10, 0, this.sepOut) <= fx.mul(reach, reach)) return true;
     }
     return false;
   }
@@ -14958,12 +15071,14 @@ export class Sim {
    * REPAIR_FIELD_FIX_RATE (3) while a repairer ordered onto it is in place
    * (GH-10 S2: still and adjacent, `repairInPlace`), else 2 while a living
    * same-side `repair` unit stands still on the surface within
-   * FIELD_FIX_ASSIST_RADIUS, else 1. It does NOT read this tick's hit
+   * FIELD_FIX_ASSIST_RADIUS with a clear line to it (GH-2951), else 1. It does NOT read this tick's hit
    * (that reset is `stepFieldFix`'s). The one source of the rule: the sim's
    * own field fix and the HUD's repair countdown both call it. No allocation;
    * a read but for the capsule scratch (`sepCap`, `sepOut`) that
-   * `repairInPlace` writes once the repair latch is on, which separation
-   * rewrites before every read of its own.
+   * `repairInPlace` writes once the repair latch is on, and that the assist's
+   * clear-line test (GH-2951, `repairLineClear`) writes for an engineer in
+   * the radius in any world; every reader of that scratch writes its slots
+   * before it reads them.
    */
   fieldFixRate(i: number): number {
     if (
@@ -14997,7 +15112,8 @@ export class Sim {
       ) {
         continue;
       }
-      if (distSqFx(fx.sub(this.posX[j], px), fx.sub(this.posY[j], py)) <= FIELD_FIX_ASSIST_RADIUS_SQ) {
+      // GH-2951 (the lead, 22 Dec): the clear-line rule covers the assist too -- no wall or building between the engineer and the hull.
+      if (distSqFx(fx.sub(this.posX[j], px), fx.sub(this.posY[j], py)) <= FIELD_FIX_ASSIST_RADIUS_SQ && this.repairLineClear(this.posX[j], this.posY[j], i)) {
         if (!this.repairLive) return 2;
         rate = 2; // an ordered repairer later in the scan would still beat it
       }

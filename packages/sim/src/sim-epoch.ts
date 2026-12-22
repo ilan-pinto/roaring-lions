@@ -100,6 +100,12 @@
 // (`repairTarget`, `repairBy`, `repairStep`, `repairTicks`, `repairLive`), so, as at epochs 2 to 5, the snapshot schema digest refuses every older
 // save and the epoch moves with it. No existing pin moved: the fold is behind `repairLive`, set only by an accepted `repair` order, which no shipped
 // mission, plan or versus room sends (the wire refuses the kind until a versus probe). It takes the epoch after the one the last promotion shipped (9).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2257251285 } as const;
+// Epoch 10, fingerprint 809223678: GH-2951 (the lead's ruling, 22 Dec) gives the repair reach a clear tile line and puts the GH-706 crew
+// assist under the same line, so an engineer no longer speeds a stuck hull's field fix through a wall. A repairer in place, and one given
+// a repair order, now has its goal where it stands, which moved `REPAIR_WORLD_PIN` (534926874 -> 3211165037); no other pin, tuning export,
+// content value or snapshot row moved, so the fingerprint follows that one pin (2257251285 -> 809223678). The assist change is shipped
+// play, but main ships epoch 9 and S2's bump to 10 is unshipped: every save from before this change is already refused, so the epoch stays
+// 10 (one bump per promotion, the lead, 14 Dec).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 809223678 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

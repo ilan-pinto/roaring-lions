@@ -2270,6 +2270,17 @@ export class Hud {
       const man = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
       return `<div class="rl-label">${t('hud.rescue.heading', { target: escapeHtml(man) })}</div><div class="rl-fire__click">${t('hud.rescue.click')}</div>`;
     }
+    // GH-2951: over an own damaged vehicle that no selected engineer or D9 can reach with a clear line (the lead's ruling: no wall or
+    // building between), the right-click does nothing, and the panel says why. The sim decides (`repairNoClearSpot`); a selection one of
+    // which can repair it draws the repair cursor instead, and says nothing here.
+    if (
+      this.deps.hoverCursor?.() !== 'repair' &&
+      isOwnSide(sim.state.side[hoverId], this.viewer) &&
+      sel.some((i) => sim.repairNoClearSpot(i, hoverId))
+    ) {
+      const hull = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
+      return `<div class="rl-fire__click rl-bad">${t('hud.repair.refused', { name: escapeHtml(hull) })}</div>`;
+    }
 
     const MAX_ROWS = 6;
     const rows: string[] = [];

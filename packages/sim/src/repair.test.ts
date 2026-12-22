@@ -47,6 +47,7 @@ const RIFLES: UnitTypeJson = { ...ENGINEER, id: 'r_rifles', role: 'infantry', ab
 interface Internals {
   applyDamage(t: number, d: Fx, by: number): void;
   repairAdjacent(r: number, p: number): boolean;
+  repairLineClear(x: Fx, y: Fx, p: number): boolean;
   repairTarget: Int32Array;
   repairBy: Int32Array;
   repairStep: Uint8Array;
@@ -792,5 +793,409 @@ describe('GH-2939: the reads the card needs, and the walk that never hangs', () 
     expect(sim.repairTargetOf(eng)).toBe(hull);
     expect(sim.state.moving[eng]).toBe(0);
     expect(sim.repairJobOf(hull)).toMatchObject({ step: REPAIR_STEP_STUCK, by: eng, rate: REPAIR_FIELD_FIX_RATE });
+  });
+});
+
+describe('GH-2951: a repair needs a clear line (the lead\'s ruling of 22 Dec)', () => {
+  const goalOf = (sim: Sim) => sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+  /** Until `cond` holds, at most `max` ticks; the tick count, or -1 when it never did. */
+  function until(sim: Sim, cond: () => boolean, max: number): number {
+    for (let t = 0; t < max; t++) {
+      if (cond()) return t;
+      run(sim, 1);
+    }
+    return cond() ? max : -1;
+  }
+
+  it('open ground: an engineer works the hull from every side, flanks, ends and the four corners', () => {
+    // The Lavi's axis runs from 19.82 to 20.74 at y 15.5 (the footprint's centre 20.28, half a segment 0.46), radius 0.57. Each spot
+    // below is 0.25 off that capsule: a gap of 0.25, in reach, on open ground.
+    const spots: readonly (readonly [number, number])[] = [
+      [20.28, 16.32], [20.28, 14.68], [21.56, 15.5], [19.0, 15.5],
+      [20.74 + 0.58, 15.5 + 0.58], [20.74 + 0.58, 15.5 - 0.58], [19.82 - 0.58, 15.5 + 0.58], [19.82 - 0.58, 15.5 - 0.58],
+    ];
+    for (const [x, y] of spots) {
+      const { sim, u } = world();
+      const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+      sim.state.mobilityKilled[hull] = 1;
+      const eng = sim.spawn(u.engineer, 0, fx.from(x), fx.from(y));
+      expect(I(sim).repairAdjacent(eng, hull)).toBe(true);
+      sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+      run(sim, 2);
+      expect(sim.repairJobOf(hull)).toMatchObject({ step: REPAIR_STEP_STUCK, by: eng, rate: REPAIR_FIELD_FIX_RATE });
+    }
+  });
+
+  it('a foot engineer behind a thin wall is in gap reach but not adjacent: it walks round to the open flank and works from there', () => {
+    const { sim, u } = world();
+    // A wall along row 16 from x 15 to 25. The Lavi stands at y 15.98, so its capsule's edge (16.55) overhangs the wall's tile row; the
+    // engineer on row 17 at y 17.02 is 0.47 from it: in gap reach, with the wall between.
+    for (let x = 15; x <= 25; x++) sim.setBlocked(x, 16, true);
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.98), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.28), fx.from(17.02));
+    expect(I(sim).repairAdjacent(eng, hull)).toBe(false);
+    expect(sim.canRepairHull(eng, hull)).toBe(true); // the south flank is open and clear
+    expect(sim.repairNoClearSpot(eng, hull)).toBe(false);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 1);
+    expect(sim.repairJobOf(hull)).toBeNull(); // not from behind the wall
+    expect(sim.state.moving[eng]).toBe(1);
+    expect(goalOf(sim).goalY[eng]).toBeLessThan(fx.from(16)); // the south flank
+    expect(until(sim, () => sim.repairJobOf(hull) !== null, 1200)).toBeGreaterThan(0);
+    expect(sim.repairJobOf(hull)?.by).toBe(eng);
+    expect(sim.state.posY[eng]).toBeLessThan(fx.from(16));
+  });
+
+  it('a wall corner is a wall: the line may not cut diagonally between two closed tiles, though either alone lets it by', () => {
+    // The engineer at the north-east corner spot (21.32, 16.08), tile (21, 16); the nearest axis point (20.74, 15.5) is on tile (20, 15):
+    // one diagonal step, between (20, 16) and (21, 15).
+    const place = (walls: readonly (readonly [number, number])[]) => {
+      const { sim, u } = world();
+      for (const [x, y] of walls) sim.setBlocked(x, y, true);
+      const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+      const eng = sim.spawn(u.engineer, 0, fx.from(21.32), fx.from(16.08));
+      return I(sim).repairAdjacent(eng, hull);
+    };
+    expect(place([])).toBe(true);
+    expect(place([[20, 16]])).toBe(true);
+    expect(place([[21, 15]])).toBe(true);
+    expect(place([[20, 16], [21, 15]])).toBe(false);
+  });
+
+  it('a barrier that stops wheels (a jersey) stands between them as a wall does; a man on the barrier itself has nothing between', () => {
+    const { sim, u } = world();
+    const jersey = sim.addStructureType({
+      id: 'r_jersey', hp_per_tile: 300, rubble_cover: 1, per_tile: true, low_profile: true, standing_cover: 2,
+      barrier: { blocks: 'wheeled', resist: { small_arms: 0 } },
+    });
+    // As the thin wall above: the hull's capsule overhangs row 16, and the engineer on row 17 is 0.47 from it.
+    for (let x = 15; x <= 25; x++) sim.addStructure(jersey, [16 * 48 + x]);
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.98), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.28), fx.from(17.02));
+    expect(sim.blocked[16 * 48 + 20]).toBe(0); // open on foot: the barrier is only `barrierWheel`
+    expect(I(sim).repairAdjacent(eng, hull)).toBe(false);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 1);
+    expect(sim.repairJobOf(hull)).toBeNull(); // not across the barrier
+    // A man may stand ON a jersey (it is open on foot), and from there nothing is between him and the hull: the north flank point,
+    // (20.28, 15.98 + 0.82), on the barrier's own row, is where he goes and works.
+    expect(goalOf(sim).goalY[eng]).toBe(fx.add(fx.from(15.98), fx.add(fx.from(0.57), REPAIR_FLANK_CLEAR)));
+    expect(until(sim, () => sim.repairJobOf(hull) !== null, 200)).toBeGreaterThan(0);
+    expect(sim.state.posY[eng] >> 16).toBe(16);
+  });
+
+  /** A jersey line along row 16 from x 15 to 25 (open on foot, a wall to wheels), and a stuck Lavi at (20.5, `hullY`). */
+  function jerseyWorld(hullY: number) {
+    const { sim, u } = world();
+    const jersey = sim.addStructureType({
+      id: 'r_jersey', hp_per_tile: 300, rubble_cover: 1, per_tile: true, low_profile: true, standing_cover: 2,
+      barrier: { blocks: 'wheeled', resist: { small_arms: 0 } },
+    });
+    for (let x = 15; x <= 25; x++) sim.addStructure(jersey, [16 * 48 + x]);
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(hullY), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    return { sim, u, hull };
+  }
+
+  it('the jersey from the other side: the hull north of it, the engineer south, the same rule (across it no, on it yes)', () => {
+    // Mirror of the test above: the hull at y 17.02 overhangs row 16 to 16.45; the engineer at y 15.98 is 0.47 from it, across the row.
+    const { sim, u, hull } = jerseyWorld(17.02);
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.28), fx.from(15.98));
+    expect(I(sim).repairAdjacent(eng, hull)).toBe(false);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 1);
+    expect(sim.repairJobOf(hull)).toBeNull();
+    // The south flank point, (20.28, 17.02 - 0.82): on the barrier's own row, where nothing is between.
+    expect(goalOf(sim).goalY[eng]).toBe(fx.sub(fx.from(17.02), fx.add(fx.from(0.57), REPAIR_FLANK_CLEAR)));
+    expect(until(sim, () => sim.repairJobOf(hull) !== null, 200)).toBeGreaterThan(0);
+    expect(sim.state.posY[eng] >> 16).toBe(16);
+  });
+
+  it('a D9 gets no allowance on a jersey: it cannot stand on one, never works across one, and goes round to the far side', () => {
+    const { sim, u, hull } = jerseyWorld(15.98);
+    // From the north. Its north point (20.28, 15.98 + 1.55) is on row 17, with the jersey row between; it cannot stand on row 16.
+    const d9 = sim.spawn(u.dozer, 0, fx.from(20.28), fx.from(19.5));
+    sim.queueCommand({ kind: 'repair', ids: [d9], target: hull });
+    run(sim, 1);
+    expect(goalOf(sim).goalY[d9]).toBe(fx.sub(fx.from(15.98), fx.from(1.55))); // the south point
+    let across = 0;
+    for (let t = 0; t < 1500 && sim.repairJobOf(hull) === null; t++) {
+      run(sim, 1);
+      if (sim.repairJobOf(hull) !== null && sim.state.posY[d9] >= fx.from(16)) across++;
+    }
+    expect(across).toBe(0);
+    expect(sim.repairJobOf(hull)?.by).toBe(d9);
+    expect(sim.state.posY[d9]).toBeLessThan(fx.from(16));
+  });
+
+  it('a D9 never takes a spot ON a jersey, where a man would stand and work: its north point there is closed to it', () => {
+    // The hull at y 15.2: its north point (20.28, 16.75) is on the jersey row with nothing between it and the hull -- open to a man --
+    // but a wall to wheels. The south point (20.28, 13.65) is the D9's.
+    {
+      const { sim, u, hull } = jerseyWorld(15.2);
+      const eng = sim.spawn(u.engineer, 0, fx.from(20.28), fx.from(19.5));
+      sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+      run(sim, 1);
+      expect(goalOf(sim).goalY[eng] >> 16).toBe(16); // the man's goal is on the barrier
+    }
+    // The D9 alone in its own world, so nothing else holds the north point.
+    const { sim, u, hull } = jerseyWorld(15.2);
+    const d9 = sim.spawn(u.dozer, 0, fx.from(20.28), fx.from(19.5));
+    sim.queueCommand({ kind: 'repair', ids: [d9], target: hull });
+    run(sim, 1);
+    expect(goalOf(sim).goalY[d9]).toBe(fx.sub(fx.from(15.2), fx.from(1.55)));
+  });
+
+  it('a hull overhanging a wall tile: the line ends on its own tile, so nothing between is not read as a wall (sim-guard)', () => {
+    const { sim, u } = world();
+    sim.setBlocked(15, 16, true);
+    // Facing west: the capsule's axis runs x 15.79 to 16.71 at y 16.66, its west end over the wall tile (15, 16).
+    const hull = sim.spawn(u.lavi, 0, fx.from(16.03), fx.from(16.66), 32768);
+    sim.state.mobilityKilled[hull] = 1;
+    // On (15, 17), open, 0.22 from the body; its nearest axis point (15.79, 16.66) is IN the wall tile, with nothing between.
+    const eng = sim.spawn(u.engineer, 0, fx.from(15.5), fx.from(17.4));
+    expect(I(sim).repairAdjacent(eng, hull)).toBe(true);
+    // The same wall still stands between a man on its far side and the hull's tile: (14, 16) to (16, 16) crosses it.
+    const far = sim.spawn(u.engineer, 0, fx.from(14.9), fx.from(16.66));
+    expect(I(sim).repairLineClear(sim.state.posX[far], sim.state.posY[far], hull)).toBe(false);
+  });
+
+  it('a worker put off its spot walks back and works on: only a walk that ended short at the hull ends the job', () => {
+    const { sim, u } = world();
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.5), fx.from(19.5));
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    expect(until(sim, () => sim.repairJobOf(hull)?.by === eng, 300)).toBeGreaterThan(0);
+    run(sim, 2);
+    // Its goal is the point it walked to and it is still: put a tile off, out of reach. A position write, not a shove (nothing in the
+    // sim moves a still worker today, sim-guard): a worker that ends up off the hull must walk back, not lose its order.
+    sim.state.posY[eng] = fx.add(sim.state.posY[eng], fx.from(1));
+    run(sim, 1);
+    expect(sim.repairTargetOf(eng)).toBe(hull);
+    expect(until(sim, () => sim.repairJobOf(hull)?.by === eng, 100)).toBeGreaterThan(0);
+  });
+
+  // sim-guard (re-review): an order zeroes `moving` and keeps the old goal, so the stall stop must not read a walk given again as one
+  // that ended short. Both repairer kinds, and a halt between.
+  for (const kind of ['engineer', 'dozer'] as const) {
+    it(`the same repair order given twice mid-walk keeps walking and works (${kind})`, () => {
+      const { sim, u } = world();
+      const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+      sim.state.mobilityKilled[hull] = 1;
+      const r = sim.spawn(u[kind], 0, fx.from(20.5), fx.from(24.5));
+      sim.queueCommand({ kind: 'repair', ids: [r], target: hull });
+      run(sim, 30);
+      sim.queueCommand({ kind: 'repair', ids: [r], target: hull });
+      run(sim, 1);
+      expect(sim.repairTargetOf(r)).toBe(hull);
+      expect(sim.state.moving[r]).toBe(1);
+      expect(until(sim, () => sim.repairJobOf(hull)?.by === r, 600)).toBeGreaterThan(0);
+    });
+  }
+
+  it('ordered again while it walks round a wall in gap reach of the hull: the order holds, every time (sim-guard)', () => {
+    // The thin-wall world: the engineer starts behind row 16, in gap reach of the hull but not in place, and walks round to the south
+    // flank. An order given again there keeps its walked-to goal unless the order resets it, and then reads as a walk that ended short.
+    const { sim, u } = world();
+    for (let x = 15; x <= 25; x++) sim.setBlocked(x, 16, true);
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.98), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.28), fx.from(17.02));
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 4);
+    for (let k = 0; k < 5; k++) {
+      sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+      run(sim, 2);
+      expect(sim.repairTargetOf(eng)).toBe(hull);
+    }
+    expect(until(sim, () => sim.repairJobOf(hull)?.by === eng, 600)).toBeGreaterThan(0);
+  });
+
+  it('halted mid-walk, then ordered onto the same hull again: it walks back and works', () => {
+    const { sim, u } = world();
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.5), fx.from(24.5));
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 40);
+    sim.queueCommand({ kind: 'halt', ids: [eng] });
+    run(sim, 1);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 1);
+    expect(sim.repairTargetOf(eng)).toBe(hull);
+    expect(until(sim, () => sim.repairJobOf(hull)?.by === eng, 600)).toBeGreaterThan(0);
+  });
+
+  // sim-guard (third pass): two D9s ordered onto one hull. The first stops in place short of the point both were walking to, with its
+  // goal still on it, and the second's leg ends at contact with it there (`sepAtContact`). That is not a walk that ended short at the
+  // hull, and the second must keep its order and stand by. Three worlds from that fuzz (300 runs, 35 cancels before), exact.
+  const TWO_D9 = [
+    { seed: 13, face: 57101, a: [1349562, 681086], b: [1329150, 462192] },
+    { seed: 17, face: 53669, a: [866183, 1646882], b: [770388, 1777099] },
+    { seed: 18, face: 38616, a: [1465257, 1332226], b: [1605395, 1479533] },
+  ] as const;
+  for (const w of TWO_D9) {
+    it(`a second D9 held off the point by the first keeps its order (seed ${w.seed})`, () => {
+      const sim = new Sim({ seed: w.seed, width: 32, height: 32, capacity: 16 });
+      const lavi = sim.addUnitType(LAVI);
+      const dozer = sim.addUnitType(DOZER);
+      const hull = sim.spawn(lavi, 0, fx.from(16.5), fx.from(16.5), w.face);
+      sim.state.mobilityKilled[hull] = 1;
+      const d1 = sim.spawn(dozer, 0, w.a[0], w.a[1]);
+      const d2 = sim.spawn(dozer, 0, w.b[0], w.b[1]);
+      sim.queueCommand({ kind: 'repair', ids: [d1, d2], target: hull });
+      for (let t = 0; t < 400; t++) {
+        sim.tick();
+        expect(sim.repairTargetOf(d2)).toBe(hull);
+      }
+      expect(sim.repairJobOf(hull)).not.toBeNull();
+    });
+  }
+
+  // sim-guard (walled two-D9 fuzz, 1,200 worlds): a stand-by D9 held off at contact by the worker's body while in gap reach of the hull
+  // behind a wall is not a walk that ended short at the hull: it waits, and its order ends only with the job (both orders together).
+  it('a stand-by D9 held off by the worker behind a wall waits; it is not cancelled while the worker works', () => {
+    const sim = new Sim({ seed: 197, width: 32, height: 32, capacity: 16 });
+    const lavi = sim.addUnitType(LAVI);
+    const dozer = sim.addUnitType(DOZER);
+    for (const [x, y] of [[12,13],[14,13],[17,13],[18,13],[19,14],[14,15],[20,16],[15,17],[16,17],[12,18],[18,18],[14,19],[15,19],[12,20],[13,20]]) {
+      sim.setBlocked(x, y, true);
+    }
+    const hull = sim.spawn(lavi, 0, fx.from(16.141139445370595), fx.from(16.384774022877576), 32768);
+    sim.state.mobilityKilled[hull] = 1;
+    const d1 = sim.spawn(dozer, 0, fx.from(7.5), fx.from(4.5));
+    const d2 = sim.spawn(dozer, 0, fx.from(7.5), fx.from(25.5));
+    sim.queueCommand({ kind: 'repair', ids: [d1, d2], target: hull });
+    run(sim, 1);
+    let worked = false;
+    for (let t = 0; t < 1500; t++) {
+      sim.tick();
+      if (sim.repairJobOf(hull)?.by === d1) worked = true;
+      if (sim.repairTargetOf(d2) < 0) {
+        expect(sim.repairTargetOf(d1)).toBe(-1); // only with the job
+        break;
+      }
+    }
+    expect(worked).toBe(true);
+  });
+
+  // Two worlds from sim-guard's fuzz (400 random walled worlds), where a D9's chosen point has an open tile and a clear line but its leg
+  // ends short of it every tick: before, the D9 parked there with its order held, for good. Walls, hull and start are the fuzz's own.
+  const STALLS = [
+    { hull: [16.37891054171087, 16.014447994238907], face: 8192, start: [7, 14],
+      walls: [[13,10],[20,10],[21,10],[10,11],[16,11],[15,12],[17,12],[14,13],[17,13],[18,13],[14,15],[15,15],[18,15],[10,16],[14,16],[17,16],[18,16],[15,17],[19,17],[13,18],[17,18],[18,18],[18,19],[10,21],[12,21],[15,21],[20,21]] },
+    { hull: [16.763172841427462, 16.013010811811785], face: 0, start: [13, 24],
+      walls: [[13,10],[14,10],[15,10],[19,10],[12,11],[18,11],[19,11],[20,11],[21,12],[11,13],[13,13],[14,13],[21,13],[12,14],[20,14],[21,15],[13,16],[17,16],[11,17],[14,17],[15,17],[16,17],[19,17],[20,17],[14,18],[16,18],[11,19],[20,19],[16,20],[17,20],[12,21],[13,21],[17,21],[18,21]] },
+  ] as const;
+  for (const [n, w] of STALLS.entries()) {
+    it(`a D9 whose walk ends short of its point ends its job: it never parks with the order held (stall ${n + 1})`, () => {
+      const { sim, u } = world();
+      for (const [x, y] of w.walls) sim.setBlocked(x, y, true);
+      const hull = sim.spawn(u.lavi, 0, fx.from(w.hull[0]), fx.from(w.hull[1]), w.face);
+      sim.state.mobilityKilled[hull] = 1;
+      const d9 = sim.spawn(u.dozer, 0, fx.from(w.start[0] + 0.5), fx.from(w.start[1] + 0.5));
+      expect(sim.canRepairHull(d9, hull)).toBe(true);
+      sim.queueCommand({ kind: 'repair', ids: [d9], target: hull });
+      run(sim, 1);
+      expect(sim.repairTargetOf(d9)).toBe(hull);
+      expect(until(sim, () => sim.repairJobOf(hull) !== null || sim.repairTargetOf(d9) < 0, 1500)).toBeGreaterThan(0);
+      if (sim.repairJobOf(hull) === null) expect(sim.state.moving[d9]).toBe(0); // ended where it stood
+    });
+  }
+
+  it('walled on every side it can reach: refused, and the reason is "no clear spot"; a sound hull or a non-repairer is not', () => {
+    const { sim, u } = world();
+    for (let x = 15; x <= 25; x++) {
+      sim.setBlocked(x, 16, true);
+      sim.setBlocked(x, 14, true);
+    }
+    sim.setBlocked(21, 15, true);
+    sim.setBlocked(19, 15, true);
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.28), fx.from(17.02));
+    const rifles = sim.spawn(u.rifles, 0, fx.from(22.5), fx.from(17.5));
+    expect(sim.canRepairHull(eng, hull)).toBe(false);
+    expect(sim.repairNoClearSpot(eng, hull)).toBe(true);
+    expect(sim.repairNoClearSpot(rifles, hull)).toBe(false); // not a repairer: no repair reason at all
+    sim.state.mobilityKilled[hull] = 0;
+    expect(sim.repairNoClearSpot(eng, hull)).toBe(false); // nothing to repair: a different refusal
+  });
+
+  it('a D9 in the alley never works through the wall: it drives in and works from the end', () => {
+    const { sim, u } = world();
+    for (const y of [14, 16]) for (let x = 4; x <= 40; x++) sim.setBlocked(x, y, true);
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    // Before GH-2951 it parked at (20.42, 13.34), south of the row-14 wall, and worked at rate 3 from tick 98 (sim-guard's probe).
+    const d9 = sim.spawn(u.dozer, 0, fx.from(20.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'repair', ids: [d9], target: hull });
+    let outside = 0;
+    for (let t = 0; t < 2500 && sim.repairJobOf(hull) === null; t++) {
+      run(sim, 1);
+      if (sim.repairJobOf(hull) !== null && sim.state.posY[d9] >> 16 !== 15) outside++;
+    }
+    expect(outside).toBe(0);
+    expect(sim.repairJobOf(hull)?.by).toBe(d9);
+    expect(sim.state.posY[d9] >> 16).toBe(15); // in the alley
+  });
+
+  it('a wall raised between a working D9 and its hull stops the work that tick: no clock runs through it', () => {
+    const { sim, u } = world();
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    // The D9's north flank point: 0.57 + 0.73 + 0.25 = 1.55 out, (20.28, 17.05), on row 17; the hull's axis is on row 15, so row 16
+    // lies between them. (Pressed against the stuck hull, this D9 then cannot drive round it to the south flank: a plain move order to
+    // that point stops at contact the same way, wall or no wall, which is movement's matter. Its repair ends; it never holds the order.)
+    const d9 = sim.spawn(u.dozer, 0, fx.from(20.28), fx.from(17.05));
+    sim.queueCommand({ kind: 'repair', ids: [d9], target: hull });
+    run(sim, 5);
+    expect(sim.repairJobOf(hull)?.by).toBe(d9);
+    for (let x = 17; x <= 23; x++) sim.setBlocked(x, 16, true);
+    const fix = sim.state.fieldFixTicks[hull];
+    run(sim, 1);
+    expect(sim.repairJobOf(hull)).toBeNull(); // the wall is between them: not in place
+    expect(sim.repairTargetOf(d9)).toBe(hull);
+    run(sim, 100);
+    expect(sim.repairJobOf(hull)).toBeNull();
+    // Not the job's 3, and not the crew assist's 2 either (GH-706: the lead ruled the clear line covers it too): the crew's own 1.
+    expect(sim.fieldFixRate(hull)).toBe(1);
+    expect(sim.state.fieldFixTicks[hull] - fix).toBe(101);
+  });
+
+  it('a wall raised across the spot a D9 is driving to sends it to the other flank, and it works from there', () => {
+    const { sim, u } = world();
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    const d9 = sim.spawn(u.dozer, 0, fx.from(20.28), fx.from(21.5));
+    sim.queueCommand({ kind: 'repair', ids: [d9], target: hull });
+    run(sim, 1);
+    expect(goalOf(sim).goalY[d9]).toBe(fx.add(fx.from(15.5), fx.from(1.55))); // the north point, nearer
+    for (let x = 17; x <= 23; x++) sim.setBlocked(x, 16, true);
+    run(sim, 1);
+    expect(goalOf(sim).goalY[d9]).toBe(fx.sub(fx.from(15.5), fx.from(1.55))); // the south point: the wall now stands before the north
+    expect(until(sim, () => sim.repairJobOf(hull) !== null, 1500)).toBeGreaterThan(0);
+    expect(sim.repairJobOf(hull)?.by).toBe(d9);
+    expect(sim.state.posY[d9]).toBeLessThan(fx.from(16));
+  });
+
+  it('a wall that comes down opens the spot behind it: the next walk takes it', () => {
+    const { sim, u } = world();
+    for (let x = 15; x <= 25; x++) sim.setBlocked(x, 16, true);
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    // A D9 north of the wall: its north point (20.28, 17.05) has the wall between, so it is sent round to the south flank.
+    const d9 = sim.spawn(u.dozer, 0, fx.from(20.28), fx.from(19.5));
+    sim.queueCommand({ kind: 'repair', ids: [d9], target: hull });
+    run(sim, 1);
+    expect(goalOf(sim).goalY[d9]).toBeLessThan(fx.from(15.5));
+    for (let x = 15; x <= 25; x++) sim.setBlocked(x, 16, false);
+    run(sim, 1);
+    expect(goalOf(sim).goalY[d9]).toBe(fx.add(fx.from(15.5), fx.from(1.55))); // the north point, now clear
+    expect(until(sim, () => sim.repairJobOf(hull) !== null, 400)).toBeGreaterThan(0);
+    expect(sim.state.posY[d9]).toBeGreaterThan(fx.from(16));
   });
 });

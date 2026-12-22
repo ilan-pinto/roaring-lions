@@ -227,6 +227,18 @@ describe('mobility kills (#706): the crew field fix', () => {
     }
   });
 
+  // GH-2951 (the lead, 22 Dec: the clear-line rule covers the crew assist too): an engineer in the radius with a wall between it and the
+  // hull does not assist; the same wall anywhere else changes nothing.
+  it('an engineer in the radius with a wall between it and the hull does not assist; a wall off the line does not stop it', () => {
+    for (const [wallX, expected] of [[11, 21], [14, 41]] as const) {
+      const { sim, u, id } = stuck(); // the hull on tile (10, 10)
+      for (let y = 8; y <= 13; y++) sim.setBlocked(wallX, y, true); // a wall down column 11 (between) or 14 (behind the engineer)
+      sim.spawn(u.engineer, 0, fx.from(12), fx.from(10.5)); // 1.5 tiles east, tile (12, 10)
+      run(sim, 20);
+      expect(sim.state.fieldFixTicks[id]).toBe(expected); // 1 + 20 alone; 1 + 2 x 20 assisted
+    }
+  });
+
   // The stuck hull counts only on the surface, uncarried and ungarrisoned; the
   // assister likewise. Written straight into the state columns (as auras.test.ts
   // writes mobilityKilled): only the field fix's own exclusions are under test.
