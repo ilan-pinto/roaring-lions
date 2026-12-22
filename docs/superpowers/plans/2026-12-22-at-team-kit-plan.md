@@ -1,7 +1,30 @@
 # The Spike AT Team figure and tier kit: plan and numbers for the lead (GH-2955, part of GH-826)
 
-**Status: PLAN ONLY.** Nothing here is built. No Meshy call, no render, no browser, no GLB, `.blend`, code or data
-change (risk R6: the lead approves the numbers first). Written 22 Dec 2026 against `origin/dev` `f7444efd1`. It
+**Status: APPROVED, the lead, 22 Dec 2026 (owner comment on GH-2955).** The rulings, which win over anything below
+that differs:
+
+1. **Firing:** the Spike fires from its tripod, the gunner kneeling behind the sight (the CLU). The legs fold for the
+   march and spread as he kneels. Looks only: range, damage and timing do not change.
+2. **Numbers:** two men, 1.80 m and 1.76 m, on the Rifle Squad's body (route P, §3.2); about 11,000 triangles a man;
+   the Spike, its sight and stand at most 2,000; upgrade gear at most 7,200 a man; **the gunner carries the spare
+   missiles** (the 30 Oct ruling stands); a forward fall. **0 Meshy credits, cap 0.** About 5 to 7 days.
+3. **First step:** the half-day from-blend proof (§3.1). Two failures stop the work, and it comes back to the lead
+   before any spending.
+4. The lead sees pictures before it merges.
+
+The manager's defaults, not rulings: the atlas is 2048 x 2048 (21.33 MiB, under the 32 MiB cap), and sensors tier 3
+draws branch 1 (the thermal sight) until branched upgrades open.
+
+**Firing on the move (`moveFire`).** A tripod cannot be used walking, and no source shows the Spike fired from the
+shoulder. So `moveFire` is the march carry, not a firing pose: the canister stays on the gunner's right shoulder with
+the tripod legs folded along it, no aim and no recoil key, and the walk is `move`'s. It exists only because every armed
+walker ships one (`mesh_gait.test.ts`), and the renderer plays it when a unit is moving AND has fired in the last
+latch window (`resolveMeshMotionClip`, `mesh-anim.ts`). The team kneels to fire (`fireKneels`), so a shot normally
+shows the tripod pose; if the sim ever fires while the unit still moves, that frame shows the carry, never a
+shouldered launch.
+
+**Originally written as a plan only.** Nothing here is built yet: no Meshy call, no render, no browser, no GLB,
+`.blend`, code or data change. Written 22 Dec 2026 against `origin/dev` `f7444efd1`. It
 follows the shape of the Breach plan (GH-2931, parked behind this one), the `militia_cell` (20 Dec) and `sarim_rifles`
 (17 Dec) plans, and the `demo_squad` (12 Nov) and `yahalom_squad` (15 Nov) approvals on GH-826.
 
@@ -337,7 +360,8 @@ varied bodies. "RPG on the shoulder with backblast" is the RPG's rule, not the S
 |---|---|---|---|---|
 | Carry | the canister on the shoulder, front raised (photo 3); the whole system weighs 26.8 kg [S] | Spike level on the right shoulder (`SPIKE_CARRY_DEG` 1.41), upright walk | the same shouldered carry with the tripod legs folded along the canister; **+4 degrees of load lean**; the carbine hangs in front | more real; the carry angle stays (lead-accepted 6 Oct) |
 | Kneel (0.2 s, the sim's `KNEEL_DROP_TICKS`) | readying takes up to 30 s [S] | he kneels with the tube still on his shoulder | in 0.2 s he kneels and the tripod's legs spread to the ground ahead of him; the tripod head stays at his kneeling eye height | compressed to the sim's window, as every kneel is; the clip must finish inside it (pitfall in `infantry-movement`) |
-| Fire | from the tripod, the gunner kneeling or sitting behind the CLU, eye at the eyepiece, both hands on the side grips (photos 1, 2, 4, 6) | fired from the shoulder, kneeling | **from the tripod**: fists on the CLU grips (object stations), eye within 30 mm of the eyepiece [E], a small recoil key | **more real; the lead's question 1** |
+| Fire | from the tripod, the gunner kneeling or sitting behind the CLU, eye at the eyepiece, both hands on the side grips (photos 1, 2, 4, 6) | fired from the shoulder, kneeling | **from the tripod**: fists on the CLU grips (object stations), eye within 30 mm of the eyepiece [E], a small recoil key | **more real; ruled 22 Dec** |
+| Fire on the move (`moveFire`) | not done: a tripod cannot be used walking, and no source shows the Spike fired from the shoulder | `moveFire` 0.667 s | the march carry: canister on the right shoulder, tripod folded, no aim, no recoil (see the status block) | real; the clip exists only because every armed walker ships one |
 | Observer | standing or kneeling to the side with binoculars (photo 1) | the spotter kneels beside him, glasses raised | the same; his kneel slot **outside a 30-degree cone behind the tube's rear** [E] | more real (in photo 1, nobody stands behind the tube) |
 | Loader / reload | a third man and a spare canister on the ground (photo 1); "reload 15 s" [S] | none | none: a reload clip needs a sim event, and crew 3 is drawn as 2 figures | GAP, kept |
 | Back-blast | a soft launch [S], but photo 1 still shows a rear flash and dust a few metres across; no danger-area number found | `rpg_backblast` at 0.4, a quarter tile behind the unit's centre | magnitude unchanged. **Follow-up (R2, render):** move its origin to the tube's rear through `extras.rl_fire.backblast`, as `atgm_cell`'s Kornet does, so it leaves the canister and not the middle of the team | the size is unsourced; the origin is a real fix |
