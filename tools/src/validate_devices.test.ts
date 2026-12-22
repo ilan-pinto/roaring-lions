@@ -69,7 +69,7 @@ describe('the shipped catalogue and missions pass', () => {
       if (devices.length === 0) continue;
       read[id] = devices.length;
       // The same mission with its first device put on the player's start is refused, so the rules do run on it.
-      const start = (m as { map: { player_start: [number, number] } }).map.player_start;
+      const start = (m as unknown as { map: { player_start: [number, number] } }).map.player_start;
       const bad = { ...(m as object), devices: [{ ...devices[0], at: start }, ...devices.slice(1)] };
       expect(deviceFailures(bad, map, STRUCTURES, CATALOGUE.types, unitsById, id).join('\n'), id).toContain('tiles from the player start');
     }
