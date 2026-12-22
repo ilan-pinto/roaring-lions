@@ -1,8 +1,8 @@
 // GH-298 (officers build plan GH-2796, slice S2): the `on.kind: tag_killed` DATA CONTRACT. A whole mission goes through
 // the JSON schema (the gate `validate:data` runs): `tag_killed` needs `tag` and takes no `group`, `zone` or `value`; no
 // other kind takes a `tag`; and the kinds before it keep their own contracts. The runtime half is
-// `packages/sim/src/mission.test.ts`, "tag_killed". Validator rule 6 (a tag no placement declares) lives inside
-// validate_data.mjs's import-time sweep, so it is falsified through `validate:data` itself (the commit message).
+// `packages/sim/src/mission.test.ts`, "tag_killed". Validator rule 6 (a tag no unit carries) is
+// tools/validate_tags.mjs, tested in validate_tags.test.ts.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
