@@ -9110,9 +9110,10 @@ export class Sim {
     // GH-298 (officers S4): a shooter under Ronen's fire distribution counts a target as TAKEN when a lower-id flagged
     // shooter held it last tick (fillFirstEngager). The key is (hurts, armourPreferred, !taken, rank), after the ordered
     // focus above, so an order always wins and a taken target is still shot when it is all there is. `armourPreferred`
-    // (the lead's ruling, 22 Dec) is an anti-armour weapon's own preference, a tank it can hurt over a soft target or a
-    // firepower-killed armed hull: distribution never turns a sabot off a taken tank onto a free squad. Unflagged, both are
-    // never true and the key is today's (hurts, rank) to the bit.
+    // (the lead's ruling, 22 Dec) is an anti-armour weapon's own preference: any hard hull it can hurt, an APC or an unarmed
+    // D9 too, over a soft target or a firepower-killed armed hull (the targets GH-976 and GH-2750 rank further off).
+    // Distribution never turns a sabot off a taken tank onto a free squad. Unflagged, both are never true and the key is
+    // today's (hurts, rank) to the bit.
     const distribute = this.officerLive && this.auraDistribute[shooter] === 1;
     let best = -1;
     let bestHurts = false;
