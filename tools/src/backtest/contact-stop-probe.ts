@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { FM_DUTY_WAIT, ONE, Sim, TICKS_PER_SECOND, fx, type UnitTypeJson } from '@lions/sim';
 import { units, type MapId } from '@lions/data';
 import { isMain } from '../../is-main.mjs';
+import { capsuleOverlap, hullCapsule } from '../../../packages/sim/src/separation';
 
 export const STALL_TICKS = 10 * TICKS_PER_SECOND;
 /** "Beside": centres within the two hulls' reach plus this, in tiles. */
@@ -58,6 +59,14 @@ export interface Stall {
   gy: number;
 }
 
+/** A vehicle that came to rest (its order ended) with its body inside another stationary vehicle's. `depth` in tiles. */
+export interface RestOverlap {
+  unit: string;
+  id: number;
+  with: string;
+  depth: number;
+}
+
 /** What one game yielded. */
 export interface GameRecord {
   name: string;
@@ -69,6 +78,11 @@ export interface GameRecord {
   spells: number;
   stops: Stop[];
   stalls: Stall[];
+  /** Times a vehicle's order ended and it stood. */
+  rests: number;
+  overlaps: RestOverlap[];
+  /** Pairs of stationary vehicles whose bodies overlap at the last sampled tick, however they got there. */
+  overlapPairsAtEnd: number;
 }
 
 /** The private columns the tracker reads. */
@@ -86,7 +100,11 @@ export class ContactTracker {
   readonly stops: Stop[] = [];
   readonly stalls: Stall[] = [];
   spells = 0;
+  rests = 0;
+  readonly overlaps: RestOverlap[] = [];
   private read = 0;
+  private readonly cap = new Int32Array(10);
+  private readonly out = new Int32Array(4);
   private readonly wasMoving: Uint8Array;
   private readonly lastX: Int32Array;
   private readonly lastY: Int32Array;
@@ -149,6 +167,7 @@ export class ContactTracker {
       if (s.alive[i] !== 1 || !this.isHull(i)) continue;
       const moving = s.moving[i] === 1;
       if (moving && this.wasMoving[i] === 0) this.spells++;
+      if (!moving && this.wasMoving[i] === 1) this.rested(i);
       if (moving && this.wasMoving[i] === 1 && s.posX[i] === this.lastX[i] && s.posY[i] === this.lastY[i]) this.still[i]++;
       else {
         this.still[i] = 0;
@@ -174,6 +193,47 @@ export class ContactTracker {
         });
       }
     }
+  }
+
+  /** How far i's body is inside j's, in tiles (0 or less: apart or touching). */
+  private depth(i: number, j: number): number {
+    const s = this.sim.state;
+    const a = this.typeOf(i);
+    const b = this.typeOf(j);
+    hullCapsule(s.posX[i], s.posY[i], s.facing[i], a.sepHalfLen, a.sepHalfWid, a.sepCentre, this.cap, 0);
+    hullCapsule(s.posX[j], s.posY[j], s.facing[j], b.sepHalfLen, b.sepHalfWid, b.sepCentre, this.cap, 5);
+    return capsuleOverlap(this.cap, 0, 5, this.out) / ONE;
+  }
+
+  /** A stationary vehicle on the ground: what another can be resting inside. */
+  private stands(j: number): boolean {
+    const s = this.sim.state;
+    return s.alive[j] === 1 && s.moving[j] === 0 && s.carriedBy[j] < 0 && this.isHull(j);
+  }
+
+  private rested(i: number): void {
+    if (this.sim.state.carriedBy[i] >= 0) return;
+    this.rests++;
+    let deepest = 0;
+    let other = -1;
+    for (let j = 0; j < this.sim.entityCount; j++) {
+      if (j === i || !this.stands(j)) continue;
+      const d = this.depth(i, j);
+      if (d > deepest) {
+        deepest = d;
+        other = j;
+      }
+    }
+    if (other >= 0) this.overlaps.push({ unit: this.typeOf(i).id, id: i, with: this.typeOf(other).id, depth: deepest });
+  }
+
+  private pairsInside(): number {
+    let n = 0;
+    for (let i = 0; i < this.sim.entityCount; i++) {
+      if (!this.stands(i)) continue;
+      for (let j = i + 1; j < this.sim.entityCount; j++) if (this.stands(j) && this.depth(i, j) > 0) n++;
+    }
+    return n;
   }
 
   /** Whether the point (x, y), in tiles, is strictly inside j's body: its axis segment swept by its half width. */
@@ -212,11 +272,16 @@ export class ContactTracker {
   }
 
   record(name: string, group: string, offPlan = false): GameRecord {
-    return { name, group, offPlan, spells: this.spells, stops: this.stops, stalls: this.stalls };
+    return { name, group, offPlan, spells: this.spells, stops: this.stops, stalls: this.stalls, rests: this.rests, overlaps: this.overlaps, overlapPairsAtEnd: this.pairsInside() };
   }
 }
 
 /** A real hull ordered east to `goalX` past a Lavi parked at x 14 on open ground; the mover starts at x 6. */
+/** One line of the isolated table: the goal is at (goalX, 16), and `short` is the straight line to it. */
+export function isolatedLine(mover: string, goalX: number, r: { x: number; y: number }): string {
+  return `  ${mover.padEnd(12)} goal ${goalX.toFixed(2)}  ends at ${r.x.toFixed(2)},${r.y.toFixed(2)}  ${Math.hypot(goalX - r.x, 16 - r.y).toFixed(2)} short`;
+}
+
 export function isolatedCase(mover: string, goalX: number) {
   const types = units as unknown as Record<string, UnitTypeJson>;
   const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
@@ -335,6 +400,11 @@ export function report(label: string, records: readonly GameRecord[]): string[] 
     const k = stalls.filter((s) => s.why === why).length;
     if (k > 0) lines.push(`  ${why}: ${k}`);
   }
+  const inside = records.flatMap((r) => r.overlaps);
+  lines.push(
+    `came to rest: ${records.reduce((k, r) => k + r.rests, 0)} times; overlapping another hull ${inside.length} (over 0.1 tile ${inside.filter((o) => o.depth > 0.1).length}), ` +
+      `deepest ${inside.reduce((d, o) => Math.max(d, o.depth), 0).toFixed(2)}; pairs still overlapping at the end ${records.reduce((k, r) => k + r.overlapPairsAtEnd, 0)}`,
+  );
   return lines;
 }
 
@@ -360,7 +430,7 @@ async function main(argv: readonly string[]): Promise<void> {
     for (const mover of ['dozer_d9', 'mbt_lavi', 'ifv_namer', 'jeep_shoded']) {
       for (let goal = 15; goal <= 17; goal += 0.5) {
         const r = isolatedCase(mover, goal);
-        console.log(`  ${mover.padEnd(12)} goal ${goal.toFixed(2)}  ends at ${r.x.toFixed(2)},${r.y.toFixed(2)}  ${(goal - r.x).toFixed(2)} short`);
+        console.log(isolatedLine(mover, goal, r));
       }
     }
     return;

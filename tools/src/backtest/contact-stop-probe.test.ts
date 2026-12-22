@@ -2,7 +2,7 @@
 // how often the fault happens in play; the probe prints that.
 import { describe, expect, it } from 'vitest';
 import { ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
-import { ContactTracker, isolatedCase, report, type GameRecord, type Stop } from './contact-stop-probe';
+import { ContactTracker, isolatedCase, report, type GameRecord, type Stop, isolatedLine } from './contact-stop-probe';
 
 const hull = (id: string, speed: number): UnitTypeJson => ({
   id,
@@ -99,6 +99,23 @@ describe('ContactTracker (GH-2962)', () => {
   });
 });
 
+describe('coming to rest overlapping another hull (GH-2962)', () => {
+  it('a hull that stops inside a parked one is recorded with how deep, and the pair is still overlapping at the end', () => {
+    // Spawned half a tile apart (nose to tail would be 2 tiles), it drives 0.7 further out and stops still inside.
+    // (A goal on the parked hull's own tile would be moved to a free one.)
+    const t = watched(15.2, { moverX: 14.5, ticks: 60 });
+    expect(t.rests).toBe(1);
+    expect(t.overlaps.map((o) => [o.unit, o.with])).toEqual([['probe_mover', 'probe_parked']]);
+    expect(t.overlaps[0].depth).toBeGreaterThan(0.1);
+    expect(t.record('r', 'g').overlapPairsAtEnd).toBe(1);
+  });
+
+  it('a hull that stops in the open is a rest with no overlap', () => {
+    const t = watched(9, { ticks: 100 });
+    expect([t.rests, t.overlaps.length, t.record('r', 'g').overlapPairsAtEnd]).toEqual([1, 0, 0]);
+  });
+});
+
 describe('the report (GH-2962)', () => {
   const stop = (over: Partial<Stop>): Stop => ({ unit: 'a', id: 1, side: 0, short: 4, past: true, cls: 'beyond', blocker: 'hull', friendly: true, attackMove: false, ordered: false, ...over });
   const stall = (why: 'fighting' | 'other') => ({ unit: 'a', why, id: 1, tick: 0, sepWait: 0, x: 0, y: 0, gx: 0, gy: 0 });
@@ -108,6 +125,12 @@ describe('the report (GH-2962)', () => {
       group: 'alpha',
       offPlan: false,
       spells: 10,
+      rests: 9,
+      overlaps: [
+        { unit: 'a', id: 1, with: 'b', depth: 0.35 },
+        { unit: 'a', id: 2, with: 'b', depth: 0.05 },
+      ],
+      overlapPairsAtEnd: 1,
       stops: [
         stop({}),
         stop({ short: 2, ordered: true }),
@@ -120,8 +143,8 @@ describe('the report (GH-2962)', () => {
       ],
       stalls: [stall('fighting'), stall('other')],
     },
-    { name: 'run 2', group: 'alpha', offPlan: true, spells: 5, stops: [], stalls: [] },
-    { name: 'run 3', group: 'beta', offPlan: false, spells: 5, stops: [], stalls: [] },
+    { name: 'run 2', group: 'alpha', offPlan: true, spells: 5, stops: [], stalls: [], rests: 1, overlaps: [], overlapPairsAtEnd: 0 },
+    { name: 'run 3', group: 'beta', offPlan: false, spells: 5, stops: [], stalls: [], rests: 2, overlaps: [{ unit: 'a', id: 3, with: 'b', depth: 0.6 }], overlapPairsAtEnd: 2 },
   ];
 
   it("counts only the issue's case as such; games, runs and vehicles are counted once each", () => {
@@ -141,7 +164,14 @@ describe('the report (GH-2962)', () => {
       'stalls (ordered, still 10 s beside a stationary hull): 2',
       'other: 1',
       'fighting: 1',
+      'came to rest: 12 times; overlapping another hull 3 (over 0.1 tile 2), deepest 0.60; pairs still overlapping at the end 3',
     ]);
+  });
+});
+
+describe('the isolated table (GH-2962)', () => {
+  it('reads the shortfall as a straight line, so an end off to one side is not short-changed', () => {
+    expect(isolatedLine('jeep', 15.5, { x: 14.5, y: 17, ordered: false })).toContain('1.41 short');
   });
 });
 
