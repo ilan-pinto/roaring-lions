@@ -1871,6 +1871,18 @@ describe('GH-2250: Find an opponent on /versus, and the public face-off', () => 
     expect(stage.querySelector('.rl-versus__seat[data-who="friend"] .rl-versus__fcard-who')?.textContent).toBe('Your opponent');
     expect(stage.querySelector('.rl-versus__status')?.textContent).toBe('The match starts a few seconds after both players are in.');
   });
+  // GH-2948: the battlefield's chat offers no text input in a public room, so the hand-over says which kind of room it was.
+  it('the hand-over to the battlefield says the room is public, and a friend room\'s says nothing', async () => {
+    const config = { code: 'ABCDEF', map: 'wadi_tarfan', mode: 'versus', seats: [{ callsign: 'Ari' }, { callsign: 'Bo' }] } as unknown as MatchConfig;
+    const { fake } = await publicRoom();
+    fake.hooks.onStart?.(config);
+    expect(takeHanded('ABCDEF')?.publicRoom).toBe(true);
+    const friend = await hostedRoom();
+    friend.fake.hooks.onStart?.(config);
+    const handed = takeHanded('ABCDEF');
+    expect(handed?.config).toBe(config);
+    expect(handed?.publicRoom).toBeUndefined();
+  });
   it('a face-off that ends expired says the opponent did not arrive, and offers the search again', async () => {
     const { fake, stage } = await publicRoom();
     fake.hooks.onEnded?.('expired');

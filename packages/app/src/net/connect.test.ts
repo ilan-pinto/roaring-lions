@@ -1215,3 +1215,40 @@ describe('inviteAdvisor: the lobby asks with the ticket this tab stored for the 
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+// GH-2948: the battlefield's chat offers no text input in a public room, so the fact that the room is public has to reach it on every
+// path into a match: the lobby's hand-over, and a reload or rejoin from the stored seat.
+describe('connectMatch: a public room stays public (GH-2948)', () => {
+  afterEach(() => dropHanded('ABCDEF'));
+
+  const reload = async (stored: Parameters<typeof saveSeat>[2]) => {
+    const session = memory();
+    saveSeat(session, 'ABCDEF', stored);
+    const sock = fakeSocket();
+    const p = connectMatch(new URLSearchParams('net=ABCDEF&seat=0'), 'tel_marum', 'b', { fetch: recordingFetch(0).f, origin: 'http://x', openSocket: () => sock, replaceUrl: () => {}, note: () => {}, store: null, session });
+    await vi.waitFor(() => expect(sock.onopen).not.toBeNull());
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ t: 'start', config: CONFIG(4) }) });
+    return p;
+  };
+
+  it('a handed-over public room is public with no stored seat (blocked storage)', async () => {
+    const transport = new WsTransport(() => fakeSocket(), 'tk-lobby', 'b', { onStart: () => {} });
+    handOver('ABCDEF', { transport, seat: 1, config: CONFIG(9) as unknown as MatchConfig, publicRoom: true });
+    const r = await connectMatch(new URLSearchParams('net=ABCDEF'), 'tel_marum', 'b', { fetch: recordingFetch(0).f, origin: 'http://x', openSocket: noSocket, replaceUrl: () => {}, note: () => {}, store: null, session: null });
+    expect(r.publicRoom).toBe(true);
+  });
+
+  it('a reload of a public seat is public, with a guest opposite (no report target) and with a member', async () => {
+    const guest = await reload({ ticket: 'tk', seat: 0, public: true });
+    expect(guest.publicRoom).toBe(true);
+    expect(guest.reportTarget).toBeUndefined();
+    const member = await reload({ ticket: 'tk', seat: 0, public: true, peer: 'K7Q2M4XA' });
+    expect(member.publicRoom).toBe(true);
+    expect(member.reportTarget).toBe('K7Q2M4XA');
+  });
+
+  it('a reload of a friend seat is not public', async () => {
+    expect((await reload({ ticket: 'tk', seat: 0 })).publicRoom).toBeUndefined();
+  });
+});

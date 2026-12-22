@@ -653,3 +653,141 @@ describe('NetChat when the room closes chat', () => {
     expect(parent.querySelector('.rl-chat__off')!.textContent).toBe('Chat is off. Turn it on in Settings.');
   });
 });
+
+// GH-2948 (GH-687): a public room drops typed `chat` (`match-room.ts`), so its chat offers no text input. Quick chat, Mute, Block and
+// Report stay, by keyboard too. jsdom walks no Tab order and opens no `<select>`: the keyboard is asserted as where focus lands, the DOM
+// order after it, what a blur keeps open, and each control's Escape.
+describe('NetChat in a public match (quickOnly, GH-2948)', () => {
+  const MEMBER = 'K7Q2M4XA';
+  function mountPublic(extra: Partial<ChatDeps> = {}) {
+    const inbox = new ChatInbox(() => true);
+    inbox.useWho({ blocks: createBlockList(null), publicIdOf: (seat) => (seat === 1 ? MEMBER : null) });
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const send = vi.fn<(text: string) => void>();
+    const sendQuick = vi.fn();
+    const report = vi.fn();
+    const chat = new NetChat(parent, { send, sendQuick, report, nameOf: (seat) => NAMES[seat], inbox, peer: 1, quickOnly: true, ...extra });
+    const q = <T extends HTMLElement>(sel: string): T => parent.querySelector<T>(sel)!;
+    const entry = q('.rl-chat__entry');
+    const sel = q<HTMLSelectElement>('.rl-chat__quick');
+    const pick = (value: string): void => {
+      sel.value = value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    return { parent, inbox, chat, send, sendQuick, report, q, entry, sel, pick };
+  }
+
+  it('has no text input of any kind, open or closed', () => {
+    const { parent, chat } = mountPublic();
+    const typing = 'input, textarea, [contenteditable]';
+    expect(parent.querySelector(typing)).toBeNull();
+    chat.open();
+    expect(parent.querySelector(typing)).toBeNull();
+  });
+
+  it('open() focuses the quick menu, and a chosen phrase is sent by id and closes the chat; no text is ever sent', () => {
+    const { chat, sel, entry, pick, send, sendQuick } = mountPublic();
+    expect(entry.hidden).toBe(true);
+    chat.open();
+    expect(entry.hidden).toBe(false);
+    expect(document.activeElement).toBe(sel);
+    expect(chat.isOpen).toBe(true);
+    pick('gg');
+    expect(sendQuick).toHaveBeenCalledWith('gg');
+    expect(send).not.toHaveBeenCalled();
+    expect(entry.hidden).toBe(true);
+    expect(chat.isOpen).toBe(false);
+  });
+
+  it('Mute, Block and Report follow the menu in the row, keep the chat open when focus reaches them, and work', () => {
+    const { chat, inbox, sel, entry, q, report } = mountPublic();
+    inbox.deliver(1, 'glhf', () => undefined);
+    chat.open();
+    expect([...entry.children].map((c) => c.className)).toEqual(['rl-chat__quick', 'rl-chat__mute', 'rl-chat__block', 'rl-chat__report']);
+    const mute = q<HTMLButtonElement>('.rl-chat__mute');
+    const block = q<HTMLButtonElement>('.rl-chat__block');
+    const rep = q<HTMLButtonElement>('.rl-chat__report');
+    sel.dispatchEvent(new FocusEvent('blur', { relatedTarget: mute }));
+    expect(entry.hidden).toBe(false);
+    mute.click();
+    expect(inbox.isMuted(1)).toBe(true);
+    expect(block.hidden).toBe(false);
+    block.click();
+    expect(inbox.isBlocked(1)).toBe(true);
+    expect(rep.hidden).toBe(false);
+    rep.click();
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(entry.hidden).toBe(true);
+  });
+
+  it('Escape on the menu or on any button closes the chat, and no key on them reaches the game', () => {
+    const { chat, inbox, entry, q } = mountPublic();
+    inbox.deliver(1, 'glhf', () => undefined);
+    const game = vi.fn();
+    window.addEventListener('keydown', game);
+    for (const cls of ['.rl-chat__quick', '.rl-chat__mute', '.rl-chat__block', '.rl-chat__report']) {
+      chat.open();
+      q(cls).focus();
+      key(q(cls), 'w');
+      expect(key(q(cls), 'Escape').defaultPrevented, cls).toBe(true);
+      expect(entry.hidden, cls).toBe(true);
+      expect(entry.contains(document.activeElement), cls).toBe(false);
+    }
+    expect(game).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', game);
+  });
+
+  it('Enter as the first thing done on the menu closes the chat, as Enter on an empty input does; a held key neither closes nor counts', () => {
+    const { chat, sel, entry, sendQuick } = mountPublic();
+    chat.open();
+    sel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }));
+    expect(entry.hidden).toBe(false);
+    expect(key(sel, 'Enter').defaultPrevented).toBe(true);
+    expect(entry.hidden).toBe(true);
+    expect(sendQuick).not.toHaveBeenCalled();
+  });
+
+  // The list may be open after any of these, and some browsers could hand its Enter to the menu: closing then would lose the pick.
+  it('after an arrow, Space or a click on the menu, Enter is left to the browser; the next open() starts over', () => {
+    const { chat, sel, entry } = mountPublic();
+    const uses: [string, () => void][] = [
+      ['ArrowDown', () => key(sel, 'ArrowDown')],
+      ['Space', () => key(sel, ' ')],
+      ['click', () => sel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))],
+    ];
+    for (const [name, use] of uses) {
+      chat.open();
+      use();
+      expect(key(sel, 'Enter').defaultPrevented, name).toBe(false);
+      expect(entry.hidden, name).toBe(false);
+      chat.close();
+    }
+    chat.open();
+    expect(key(sel, 'Enter').defaultPrevented).toBe(true);
+    expect(entry.hidden).toBe(true);
+  });
+
+  it('the room closing chat takes the row away, open() then does nothing, and dispose still works', () => {
+    const { chat, inbox, entry, parent } = mountPublic();
+    chat.open();
+    inbox.setRoomClosed(true);
+    expect(entry.hidden).toBe(true);
+    chat.open();
+    expect(entry.hidden).toBe(true);
+    chat.close();
+    chat.dispose();
+    expect(parent.childElementCount).toBe(0);
+  });
+
+  it('a friend room keeps the input first in the row and still sends typed text', () => {
+    const { chat, entry, q, send } = mountPublic({ quickOnly: false });
+    const input = q<HTMLInputElement>('.rl-chat__input');
+    expect(entry.firstElementChild).toBe(input);
+    chat.open();
+    expect(document.activeElement).toBe(input);
+    input.value = 'hello';
+    key(input, 'Enter');
+    expect(send).toHaveBeenCalledWith('hello');
+  });
+});
