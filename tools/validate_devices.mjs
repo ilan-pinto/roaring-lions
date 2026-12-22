@@ -35,7 +35,9 @@
 //      layout, the reading validate_force_to_gate.mjs's rule (b) takes). Distance from the device's tile centre. The
 //      start layout (an `assembly`, on 46 of 49 shipped missions) moves bodies several tiles, so this reading alone does
 //      not keep a device off the force: tools/src/validate_devices.test.ts's laid-out twin (`laidOutDeviceFailures`,
-//      after `start()`) is the other half, and a mission must pass both.
+//      after `start()`) is the other half, and a mission must pass both. An officer slot's `officer_at` marker counts as a
+//      body too (GH-298 S7: he spawns there, away from the force, so nothing else here would see him). With no `officer_at`
+//      he starts at the first placement, which is read already, or on the nearest clear ground: officer_save.test.ts's.
 //   4. A mission with any device fields a carrier of the `defuse` ability: a `starting_force` placement (on loan when its
 //      unlock gate is shut) or a `reinforce` trigger's, passengers included. Otherwise its devices can only be walked
 //      round or set off.
@@ -192,6 +194,8 @@ export function deviceFailures(mission, map, structureTypes, deviceTypes, unitsB
   const playerStart = mission?.map?.player_start;
   const bodies = authoredBodies(mission?.starting_force, map?.markers ?? {}, playerStart);
   if (Array.isArray(playerStart)) bodies.push({ label: 'the player start', x: playerStart[0], y: playerStart[1] });
+  const officerAt = (mission?.officer_slots ?? 0) > 0 ? map?.markers?.[mission.officer_at] : undefined;
+  if (officerAt !== undefined) bodies.push({ label: `the officer's start "${mission.officer_at}"`, x: Math.floor(officerAt[0]) + 0.5, y: Math.floor(officerAt[1]) + 0.5 });
   const seenTags = new Set();
   devices.forEach((dv, k) => {
     const name = `device ${k} ("${dv.type}" at [${dv.at}])`;

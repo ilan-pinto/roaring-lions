@@ -1,0 +1,73 @@
+# GH-2962: drive round a parked hull, without ever driving into it
+
+**Promise (the lead, 22 Dec):** driving round a parked hull never adds an overlap with it. Out of scope: heavies that
+cannot swing round, passes to a goal clear of the hull (they may clip, as before), and overlaps from halt, firing
+stops, unloading or turning on the spot.
+
+## Why the first version (`bc04b6571`) fails
+
+Going round was a verdict asked afresh each tick, while the valve count `sepWait` climbed past `SEP_VALVE_TICKS`. Any
+later tick with another answer found the valve open: (1) a queued order, on drawing level (the valve goes first when
+`wpCount > 0`); (2) the cover test used the mover's **current** facing, so it flipped as the hull turned; (3) another
+parked hull returned first by `sepBlockedBy`, one that does not cover the goal.
+
+## The state: derived, no new column (as built, after the sim-guard attack)
+
+A vehicle is **held off** a hull `j` when all of these hold. Every input is state the sim already stores and hashes.
+
+- `j` is a vehicle that is not moving (parked, or a hulk).
+- The mover's leg is not a range leg (demolish, focus, garrison, board, charge).
+- **The goal point is outside `j`'s body**, and nearer to `j`'s axis than `j`'s half width plus the mover's bounding
+  radius (`sepBound`): some facing of the mover there could touch `j`. A goal inside `j` is a taken spot, handled as
+  before (GH-1360 lets a queued waypoint there be ghosted through, and still does).
+
+The first draft judged cover with the mover pointed radially away from `j`. The sim-guard read showed that is not the
+furthest reach for a long hull off its end quarter, so the test is now free of orientation altogether.
+
+## What the valve may do
+
+- **It never opens onto a hull the mover is held off.** Every non-moving vehicle the step would go deeper into is
+  asked, not only the one `sepBlockedBy` returned first.
+- **Going round:** the goal is past `j` (and the mover is not queued behind it for the same goal tile). It steers or
+  stands, never ghosts, and at `SEP_PASS_TICKS` the leg ends where it stands.
+- **Otherwise** B+ is as before, and where the valve would have opened the leg ends instead.
+- **Beside that hull, no parked vehicle is open** (second sim-guard read, on the code): going round carried a mover into a
+  second parked hull the straight order never reached. The hold now applies only while the mover is within reach of a
+  hull that covers its goal, and then to a step into ANY parked vehicle.
+- **The count ends with the leg.** Only going round takes it past the valve; a leg's end clears it, so the next blocked
+  tick does not ghost with no wait.
+
+The three cases: the queued leg ends instead of ghosting; the verdict no longer reads the mover's facing; the scan
+finds the covering hull behind the one returned first.
+
+## Known limits
+
+- A vehicle that halts to fire or is braced counts as moving between halts, so the hold lapses then.
+- In tight rows, a mover beside the covering hull now stops at a second parked one where the valve would have opened.
+- A formation member held at a checkpoint past a parked hull starts its pass again each tick and shuffles until released
+  (no overlap added).
+- A goal where a parallel hull would fit beside `j` (line abreast) counts as covered. A mover that would have ghosted
+  its last bit into such a slot now ends at the slot mouth.
+- A held mover that alternates free and blocked ticks pays off its count only after two free ticks in a row, as today.
+- A mover already inside `j` when `j` parks ends no deeper, but not outside.
+
+## Something simpler than a flag?
+
+This is it. A hashed `passing` flag was the other design. It needs a column, clearing at every order, halt, death and
+spawn, a snapshot and save-epoch change and new pins, and it still needs the facing-free cover test.
+
+- Hash, snapshot, save epoch: no new field. The golden hash is expected not to move (checked, not assumed). Outcomes
+  change, so an old command log can replay differently; that was already true of the first version.
+- Cost: nothing for a free vehicle. A vehicle blocked by a parked one scans its neighbours once more and runs one
+  point-to-capsule test per hull it would go deeper into. No `atan2`, no RNG.
+
+## GH-2978 (a chase that waits at the nearest reachable spot)
+
+A chase is a range leg (`focusTarget >= 0`), so it is never held off and never goes round by this rule: it steers,
+waits and ghosts as today. Once it waits (`moving` 0) it is a parked hull to others, and this rule applies to them.
+The two touch no common state.
+
+## Tests
+
+`contact-stop.test.ts`: the three cases (red on `dev`, 0.89 to 1.0 tiles deep), the queue for a shared goal, walled
+lane, valve open on arrival, goal inside, destroyed hull, goal clear. Real hulls in `contact-stop-probe.test.ts`.

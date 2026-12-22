@@ -167,11 +167,13 @@ const SCRATCH = [
   'seenThisTick', 'bestObserver', 'bestObserverP', 'bestObserverStructure', 'detP', 'detStrength', 'detSig', 'detOccl',
   'detDistSq', 'aimTurned', 'aimDesired', 'aimFrom', 'braceWant', 'sealQueue', 'sealStamp', 'fieldLive',
   'approachField', 'snapX', 'snapY', 'presentedArc', 'engageDSq', 'engageOX', 'engageOY', 'eyeX', 'eyeY',
-  'spreadTiles', 'sepHead', 'sepNext', 'sepCap', 'sepOut', 'sepHitStationary',
+  'spreadTiles', 'sepHead', 'sepNext', 'sepCap', 'sepGoalCap', 'sepOut', 'sepHitStationary',
   // GH-972: the group-order ledger, rebuilt by garrisonLedger before every read.
   'ledReserved', 'ledHeld',
   // GH-1360 S5a-1: the foot grid and its count, and the per-tick rider marks.
   'sepFootHead', 'sepFootN', 'sepOff',
+  // GH-298 (officers S3): S4's per-target lowest engager, refilled at the head of stepCombat before any read.
+  'firstEngager',
 ];
 
 describe('snapshot schema: completeness', () => {

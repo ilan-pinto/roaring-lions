@@ -162,6 +162,10 @@ export const PEN_HP_REF_DAMAGE = 5570560; // 85.0
 // --- suppression (5.5) -----------------------------------------------------
 /** Per-tick decay: e^(-lambda * dt), lambda = 0.15/s. */
 export const SUPP_DECAY = 65046; // 0.99253
+/** GH-298 (officers S3): lambda * dt per tick, Q16.16: 0.15/s x 0.05 s = 0.0075, 0.0075 x 65536 = 491.52, rounded
+ *  to 492. A `supp_recovery_mult` aura decays at fx.expNeg(this x mult), computed once at load (1.5 -> 64802);
+ *  fx.expNeg(492) is SUPP_DECAY within one ulp, and a mult of exactly 1 keeps SUPP_DECAY itself. */
+export const SUPP_DECAY_LAMBDA_TICK = 492;
 export const PIN_AT = 45875; // 0.70 — go to ground
 export const UNPIN_AT = 29491; // 0.45 (hysteresis)
 export const SUPP_CAP = 131072; // 2.0
@@ -306,6 +310,9 @@ export const ROUT_DISTANCE = 393216; // 6 tiles
  *  from this count (40: twenty ticks of standing, 1 s) the hull takes its step anyway ("ghosts") until
  *  the count has fallen below it again, so a jam never becomes a deadlock. */
 export const SEP_VALVE_TICKS = 40;
+/** GH-2962: how long a hull goes on trying to drive round a parked one that covers its goal, in the valve's count
+ *  (2 a tick standing, 1 a tick steering), before it ends the leg where it stands. It never ghosts while trying. */
+export const SEP_PASS_TICKS = 80;
 /** The pass-through rule (GH-2990): a hull is "inside" a standing hull when their bodies overlap by more than
  *  this (0.1 tile x 65536 = 6553.6, rounded). Under it two bodies graze, and no stop is refused for a graze. */
 export const SEP_INSIDE_MIN = 6554;
@@ -415,6 +422,9 @@ export interface FireSupportProfile {
 export const FS_AIR_STRIKE = 0;
 export const FS_MORTAR_BARRAGE = 1;
 export const FS_SMOKE_SCREEN = 2;
+/** GH-298 (officers S6): the fires officer's priority call. Not on the player's fire-support menu
+ *  (`FIRE_SUPPORT_KINDS`): `MissionRuntime.requestPriorityCall` is the one thing that names it. */
+export const FS_PRIORITY_CALL = 3;
 /** Indexed by `callStrike.profile` (absent = FS_AIR_STRIKE). Rows 1 and 2 are
  *  `docs/campaign/economy/fire-support-numbers.md` §Profiles, PROVISIONAL until
  *  the lead confirms the G-NUM table. */
@@ -459,7 +469,27 @@ export const FIRE_SUPPORT: readonly FireSupportProfile[] = [
     wideScatter: true,
     coverProtects: true, // moot: a smoke round suppresses nothing
   },
+  {
+    // priority_call (GH-298, officers S6; D9): the air strike, called by a man who can see the point. Only the scatter
+    // differs: half of STRIKE_SCATTER, 0.15 tiles. Appended, so no earlier index moves.
+    rounds: 1,
+    spacingTicks: 0,
+    delayTicks: STRIKE_DELAY_TICKS,
+    scatter: 9830, // 0.15 tiles (19661 / 2, truncated)
+    damage: STRIKE_DAMAGE,
+    splash: STRIKE_SPLASH,
+    suppression: STRIKE_SUPPRESSION,
+    payload: 'he',
+    wideScatter: false,
+    coverProtects: false,
+  },
 ];
+
+/** GH-298 (officers S6): ticks between two priority calls, 60 s. Its own export because a `FireSupportProfile` has no
+ *  cooldown: nothing else on the table has one. The runtime keeps the ready tick. */
+export const PRIORITY_CALL_COOLDOWN_TICKS = 1200;
+/** GH-298 (officers S6): the priority calls a mission gives before one costs what an air strike costs. */
+export const PRIORITY_FREE_CALLS = 1;
 
 /** The fire-support menu (F1, GH-183): four calls, one entry point. Here rather
  *  than in `mission.ts` (N2, R-4) so `sim.ts` can name the kinds on its

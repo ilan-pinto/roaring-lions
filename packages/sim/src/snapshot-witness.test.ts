@@ -488,12 +488,21 @@ describe('snapshot format pin', () => {
     // 558364715 is read off a fresh run. The golden hash did not move.
     // Was 558364715. GH-7 S3 (the defuse order) appended two `state` rows, defuseOrder and defuseTicks (capacity long each), encoded on
     // every world. With those two rows cut the same run reads 558364715 again (watched). 2064342710 is read off a fresh run.
-    // Was 2064342710. GH-2990 (the pass-through rule) appended four `state` rows: sepThru (capacity long), its hash latch
-    // sepThruLive, and sepThruX and sepThruY (the origin of its distance limit), encoded on every world. With those four rows cut
-    // the same run reads 2064342710 again (watched). 2471153714 is read off a fresh run. The golden hash did not move: nothing
-    // folds the columns until the rule has refused a stop. (2471153714 under the rows' first names, sepPass and so on: the
-    // encoded bytes carry each row's name, so the rename to sepThru alone moved it to 643047471.)
-    expect(h >>> 0).toBe(643047471);
+    // Was 2064342710. GH-298 (officers, build plan GH-2796 S3), after the device rows, appended sixteen rows at once: fourteen per-unit `state` columns
+    // (auraSuppDecay, auraRoutTicks, auraDistribute, auraWorkRate, auraBuildRate, auraSigMult, ordCharges and ordCooldown at
+    // capacity x 2, sigBoostUntil, assaultUntil, recoverUntil, digSettle, dugIn, bornOfOfficer), the `officerLive` scalar (state)
+    // and `firstEngager` (scratch: in the schema digest only). The state rows are encoded even when no officer exists, and this
+    // world fields none. With those sixteen rows cut from snapshot-schema.ts the same run reads 2064342710 again (watched), so
+    // the move is exactly the new rows. 3495666988 is read off a fresh run. No golden hash moved: nothing folds the block, and
+    // nothing reads a column, until an officer spawns.
+    // Was 3495666988. GH-2962 appended one `scratch` row (sepGoalCap, in the schema digest only). With that row cut from
+    // snapshot-schema.ts the same run reads 3495666988 again (watched), so the move is exactly the row. 1301171655 is read off a
+    // fresh run. No golden hash moved.
+    // Was 1301171655. GH-2990 (the pass-through rule) appended four `state` rows: sepThru (capacity long), its hash latch
+    // sepThruLive, and sepThruX and sepThruY (where a stop was last refused), encoded on every world. With those four rows cut
+    // from snapshot-schema.ts the same run reads 1301171655 again (watched), so the move is exactly the rows. 3533060981 is read
+    // off a fresh run. No golden hash moved: nothing folds the columns until the rule has refused a stop.
+    expect(h >>> 0).toBe(3533060981);
   });
 });
 

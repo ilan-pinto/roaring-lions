@@ -1011,6 +1011,12 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'damaged vehicle with a component to repair, or an accuracy bonus, at a cut. Covered by a field-works world with a damaged vehicle in a repair area'
   ),
   ...rows('placedLive stChargeTicks stChargeBy', 'placed charges (setPlacedCharge): no witness driver sets one. Covered by a world whose driver places a charge on a structure'),
+  ...rows(
+    'auraSuppDecay auraRoutTicks auraDistribute auraWorkRate auraBuildRate auraSigMult ordCharges ordCooldown sigBoostUntil assaultUntil recoverUntil digSettle dugIn bornOfOfficer officerLive',
+    'officers (GH-298, build plan GH-2796 S3, which declares every sim row of the officer work at once): no witness world fields an officer, so `officerLive` never ' +
+      'latches and nothing writes a column. S5 to S7 write the order, dig-in and fallen-man rows. Covered by a world that spawns an officer (the officer world ' +
+      'of `officer-world.test-helper.ts`, or S7\'s runtime world with an officer slot) once one joins the witness matrix'
+  ),
   ...rows('beamTgt beamDwell beamHeat beamAt beamLock beamLive', 'beam weapons (stepBeam): no unit of any witness world carries one. Covered by a world that fields a beam unit'),
   ...rows('focusTarget focusLost', 'the attack order (right-click focus): no witness driver issues one, only attack-moves. Covered by a mirror world whose driver sends an `attack` order'),
   ...rows('boardGoal', 'embarking onto a transport: no witness driver issues board or air-carrier orders. Covered by a world that loads infantry into a carrier'),
@@ -1114,6 +1120,12 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'an abduct\'s escort pacing (GH-1438 E8), a `when: \'abduct\'` row: only a runtime whose mission has an abduct carries it, no witness world here has a trigger, ' +
       'let alone an abduct, and no shipped mission authors one. Its restore is forked in the sim package (`ABDUCT_WORLD` in `snapshot-witness-runtime.test.ts`: poisoned, cut ' +
       'mid-halt and at OFF, and a self-check) and cut mid-halt in `abduct-pace.test.ts`. Covered by a mission replay whose script abducts'
+  ),
+  ...rows(
+    'runtime.priorityCalls runtime.priorityReadyTick',
+    'the fires officer\'s priority call (GH-298, officers S6), `when: \'officer\'` rows: only a runtime with an officer in its slot carries them, no witness world here ' +
+      'fields one, and no shipped mission has a slot. Their restore is forked in the sim package (`PRIORITY_WORLD` in `snapshot-witness-runtime.test.ts`: poisoned, cut ' +
+      'before, between and after two calls, and a self-check). Covered by a mission replay whose fires officer calls'
   ),
 ];
 

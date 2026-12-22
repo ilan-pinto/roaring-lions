@@ -128,6 +128,12 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.sideOfEntity(cmd.target) === side;
     case 'callStrike':
       return !world.versus && own(cmd.caller) && onMap(cmd.x, cmd.y);
+    case 'rally': case 'digIn':
+      // GH-298 (officers S5): officers stay out of versus (the build plan, section 5), so every room drops their orders
+      // on both machines; outside a room the officer must be the seat's own.
+      return !world.versus && own(cmd.officer);
+    case 'assaultOrder':
+      return !world.versus && own(cmd.officer) && cmd.squads.length > 0 && cmd.squads.every(own);
     case 'reveal':
       return !world.versus && cmd.side === side && onMap(cmd.x, cmd.y);
     case 'build': case 'cancelBuild': case 'clearRally':
@@ -137,7 +143,7 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       return (!world.versus || world.economy) && cmd.side === side;
     case 'setRally':
       return (!world.versus || world.economy) && cmd.side === side && onMap(cmd.x, cmd.y);
-    case 'support':
+    case 'support': case 'priorityCall': // GH-298 (officers S6): officers stay out of versus, as fire support does
       return !world.versus && cmd.side === side && onMap(cmd.x, cmd.y);
     case 'construct': case 'cancelConstruct':
       // The sim's own field-works orders never come from a client (`cleanCommand`

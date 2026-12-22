@@ -1,10 +1,25 @@
-gh7-s3.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-7 S3 (the defuse
-order; sim epoch 10), with the hashes of the same run carried on unbroken for
-`after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
-restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
-the next change still loads and still plays the same. A save the current code refuses turns it red.
+gh2990.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-298 S5 with
+GH-7 S4 merged in (the officer columns and the explosive devices; sim epoch 10), with the hashes of the same run carried on
+unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code,
+requires it to restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a
+save made before the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-7 S3 (the defuse order) appended two sim snapshot rows (`defuseOrder`, `defuseTicks`), which move the snapshot schema
+History. GH-2990 (the pass-through rule, merged onto GH-2962 at the same epoch 11) appended four sim snapshot rows (`sepThru`, `sepThruLive`,
+`sepThruX`, `sepThruY`), which move the snapshot schema digest, so every save GH-2962's build wrote is refused as `older_version` although the
+epoch stays 11 (both land in one promotion). The gh2962 pair was retired and re-made here with the build string `GH-2990 on GH-2962, the
+pass-through rule`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (in neither mission is a stop refused
+in its first 2,800 ticks), and each snapshot is 2,324 bytes larger raw (the four rows). The pair before it: GH-2962 (a vehicle drives round a parked hull that covers its goal) adds `SEP_PASS_TICKS` to `tuning.ts` and changes what a recorded
+move order near a parked hull does, so the epoch moved to 11 and every epoch-10 save is refused as `older_version`. The gh298-gh7 pair was
+retired and re-made here with the build string `GH-2962, drive round a parked hull`; both missions' `hashAtSave` and `after` sim hashes are
+the retired pair's (neither mission parks a hull on a goal in this stretch). Before that: The merge of GH-298 S5 (officers) and GH-7 S4 (devices), both on epoch 10: each branch had re-made the s5b pair with only its own
+snapshot rows, so the merged schema refuses both pairs, and one pair replaces them, built `GH-298 S5 on GH-7 S4, officers and devices`. Both
+missions' `hashAtSave` and `after` hashes are byte for byte those of BOTH retired pairs, so neither change moves the other in a shipped mission.
+The officer pair before it: GH-298 S3 (officers build plan GH-2796, the officer columns) appended sixteen sim snapshot rows, which move the snapshot schema
+digest, so the epoch moved to 10 and every epoch-9 save is refused as `older_version` (the lead's D1: one bump for every sim row of the
+officer work). The s5b pair was retired and re-made here with the build string `GH-298 S3, officer columns`; both missions' `hashAtSave`
+and `after` hashes are byte for byte the retired pair's (no shipped mission fields an officer, and every officer read is behind
+`officerLive`).
+The device pair before it: GH-7 S3 (the defuse order) appended two sim snapshot rows (`defuseOrder`, `defuseTicks`), which move the snapshot schema
 digest, so every save S2's build wrote is refused as `older_version` although the epoch stays 10 (S1 to S3 land in one promotion). The
 gh7-s2 pair was retired and re-made here with the build string `GH-7 S3, the defuse order`; both missions' `hashAtSave` and `after`
 hashes are byte for byte the retired pair's (no shipped mission places a device), and each snapshot is 2,051 bytes larger raw (the two

@@ -47,6 +47,20 @@ describe('the start inputs', () => {
     expect(parseStartInputs(j)?.deploy).toBeNull();
   });
 
+  it('an officer sent in rides along; without one no field is written, so such a save is byte for byte what it was (GH-298 S7)', () => {
+    const base = { ledger: LEDGER, tiers: TIERS, picks: PICKS, unlocks: ['a'], deploy: null };
+    const plain = JSON.stringify(startInputsJson(base));
+    expect(JSON.stringify(startInputsJson({ ...base, officer: null }))).toBe(plain);
+    expect(plain).not.toContain('officer');
+    expect(parseStartInputs(JSON.parse(plain))).not.toHaveProperty('officer');
+    for (const officer of [{ unit: 'officer_infantry' }, { unit: 'officer_armour', replaces: 'mbt_lavi' }]) {
+      expect(parseStartInputs(JSON.parse(JSON.stringify(startInputsJson({ ...base, officer }))))?.officer).toEqual(officer);
+    }
+    for (const bad of [null, 'officer_infantry', {}, { unit: 3 }, { unit: 'Officer One' }, { unit: 'officer_armour', replaces: 1 }, { unit: 'officer_infantry', extra: 1 }]) {
+      expect(parseStartInputs({ ...JSON.parse(plain), officer: bad }), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
   it('anything that is not exactly the shape is refused', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the test pokes arbitrary nested fields of a plain JSON value
     type Loose = Record<string, any>;
