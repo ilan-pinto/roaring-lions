@@ -15297,8 +15297,8 @@ export class ThreeRenderer implements Renderer {
   /**
    * GH-7 S5: an explosive device going off (`deviceDetonated`), at its tile centre. The type's munition class draws its two-part ring at the
    * type's own `splash_tiles` -- the radius the sim dealt the splash over, so the picture cannot lie about who was hurt (explosion-physics
-   * rule 1). GH-2887: the roadside charge's class (`buried_charge`) has its OWN emitter, `buried_charge_blast` (dark soil first, a few small ember
-   * dots, a brown column that hangs for seconds and stays under the 0.45 dust cap, rule 6), where every other class keeps `demolition_blast`, the
+   * rule 1). GH-2887: the roadside charge's class (`buried_charge`) has its OWN emitter, `buried_charge_blast` (dark soil first, no flame at all, no source shows one
+   * there; a brown column that hangs for seconds and stays under the 0.45 dust cap, rule 6), where every other class keeps `demolition_blast`, the
    * masonry charge's (`eod_breach` is unchanged by a pixel). Under a VEHICLE (the tripping unit's type is wheeled or tracked) the blast is thrown from
    * the hull's two flanks (`buried_charge_flank`, `units/device-blast.ts`): no flame, a quarter of the light, dust-toned, and only the jets that leave
    * away from the hull, so nothing bright lands on the deck. The class row's light, shake and crater are thrown as `spawnClassBlast` throws them (the
@@ -15309,7 +15309,7 @@ export class ThreeRenderer implements Renderer {
   private onDeviceDetonated(x: number, y: number, typeId: string, trigger = -1): void {
     const m = deviceMunition(typeId);
     this.spawnReachFx(m, x, y);
-    // GH-2887: a buried charge has its own blast (soil first, a small ember flame, a brown column that hangs), not the masonry charge's
+    // GH-2887: a buried charge has its own blast (soil first, no flame, a brown column that hangs), not the masonry charge's
     // white fireball. Every other class (and a type the catalogue lacks) keeps `demolition_blast`, as before.
     const buried = m !== null && m.cls === 'buried_charge';
     const hull = buried ? this.hullUnder(trigger) : null;

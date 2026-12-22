@@ -1,7 +1,7 @@
 /**
  * GH-2887: the roadside charge's own emitters (`data/vfx/buried_charge_blast.json`, and `buried_charge_flank.json` for a charge under a hull).
  * The lead's read of the first sheet: the first quarter second was still a white fireball, and the dust went in a second. So what is pinned here is
- * what makes the look: a DARK SOIL burst first, very little flame (a few small ember-orange dots, never `white_hot`, never the pooled fireball mesh),
+ * what makes the look: a DARK SOIL burst first, NO flame (no additive layer, no fire or ember colour, never `white_hot`, never the pooled fireball mesh; the three ember dots were removed on the lead's ruling, no source shows a flame there),
  * and a BROWN dust column that hangs for seconds yet stays thinner than the smoke screen (explosion-physics rule 6: under 0.45 after 0.6 s).
  * Oracles are literals; the alpha is read with the particle system's own `sampleLerp`.
  */
@@ -25,7 +25,7 @@ const dustOf = (e: { particles: unknown[] }): Layer => layers(e).filter((l) => l
 /** The densest a puff of this layer is at 0.6 s: the longest-lived one has aged least, so it is the densest. */
 const alphaAt600ms = (l: Layer): number => sampleLerp(l.alpha_over_life, 600 / l.lifetime_ms[1], 0);
 
-describe('buried_charge_blast: soil first, almost no flame, never the masonry charge\'s fireball', () => {
+describe('buried_charge_blast: soil first, no flame, never the masonry charge\'s fireball', () => {
   it('draws no white-hot colour and no pooled fireball mesh, which are what made the first quarter second a white ball', () => {
     for (const l of layers(blast)) {
       expect(l.color_over_life, JSON.stringify(l.color_over_life)).not.toContain('vfx.white_hot');
@@ -35,15 +35,11 @@ describe('buried_charge_blast: soil first, almost no flame, never the masonry ch
     expect(layers(demolition).some((l) => l.color_over_life.includes('vfx.white_hot') && l.mesh_burst === true)).toBe(true);
   });
 
-  it('keeps the flame to 2 or 3 small ember-orange dots that live 130 ms at most, and the rest soil tones', () => {
-    const hot = layers(blast).filter((l) => l.additive === true);
-    expect(hot).toHaveLength(1);
-    expect(hot[0].count[1]).toBeLessThanOrEqual(3);
-    expect(hot[0].lifetime_ms[1]).toBeLessThanOrEqual(130);
-    expect(hot[0].color_over_life.every((c) => c === 'vfx.fire' || c === 'vfx.ember')).toBe(true);
-    const soil = layers(blast).filter((l) => l.additive !== true && l.sprite !== 'smoke_puff');
+  it('has no flame at all: no additive (hot) layer, no fire or ember colour, only soil and dust tones (the lead\'s ruling: no source shows flame there)', () => {
+    expect(layers(blast).filter((l) => l.additive === true)).toHaveLength(0);
+    const soil = layers(blast).filter((l) => l.sprite !== 'smoke_puff');
     expect(soil.length).toBeGreaterThanOrEqual(2);
-    for (const l of soil) expect(l.color_over_life.every((c) => c.startsWith('mud.') || c.startsWith('dust.'))).toBe(true);
+    for (const l of layers(blast)) expect(l.color_over_life.every((c) => c.startsWith('mud.') || c.startsWith('dust.'))).toBe(true);
   });
 
   it('the dust is brown (not the limestone grey of masonry), hangs for 3 to 5.5 seconds, and is under the 0.45 cap at 0.6 s and at its peak', () => {

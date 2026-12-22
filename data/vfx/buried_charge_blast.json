@@ -31,19 +31,6 @@
       "alpha_over_life": [1.0, 0.0]
     },
     {
-      "sprite": "soft_dot",
-      "count": [2, 3],
-      "lifetime_ms": [90, 130],
-      "speed_tiles_s": [0.3, 0.9],
-      "cone_deg": 360,
-      "gravity_tiles_s2": -0.4,
-      "size_px": [6, 9],
-      "size_over_life": [0.6, 1.0, 0.7],
-      "color_over_life": ["vfx.fire", "vfx.ember", "vfx.ember"],
-      "alpha_over_life": [1.0, 0.8, 0.0],
-      "additive": true
-    },
-    {
       "sprite": "smoke_puff",
       "count": [8, 10],
       "lifetime_ms": [3500, 5500],
