@@ -64,6 +64,18 @@ describe('the priority call (runtime)', () => {
     expect(b.rt.requestPriorityCall(...SEEN)).toBe(false);
   });
 
+  it('not in a set-up: refused before it is paid for, and free again at the bell', () => {
+    const w = world(300);
+    w.sim.beginSetup({ untilTick: 20, region: new Int8Array(40 * 12) });
+    w.step(5);
+    w.sim.queueCommand({ kind: 'priorityCall', side: 0, x: SEEN[0], y: SEEN[1] });
+    expect(w.rt.applyQueued()).toBe(0);
+    expect([w.rt.priorityCallCost, w.rt.priorityCallCooldown]).toEqual([0, 0]);
+    w.step(15);
+    expect(w.sim.setupActive).toBe(false);
+    expect(w.rt.requestPriorityCall(...SEEN)).toBe(true);
+  });
+
   it('nobody else makes it: no officer, another officer, or the other side', () => {
     for (const officer of [null, 'pc_maya']) {
       const w = world(1000, officer);

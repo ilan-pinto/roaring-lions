@@ -960,8 +960,10 @@ function observerScatterFromJson(json: UnitTypeJson): Fx | null {
   const o = json.aura?.observer;
   if (o === undefined) return null;
   const m = o.indirect_scatter_mult;
-  if (!(m > 0 && m <= 1)) throw new Error(`unit ${json.id}: aura.observer.indirect_scatter_mult must be above 0 and at most 1, got ${m}`);
-  return fx.from(m);
+  const q = fx.from(m);
+  // Asked of the Q16.16 value: a fraction that rounds to 0 would put every miss on the target.
+  if (!(q > 0 && q <= ONE)) throw new Error(`unit ${json.id}: aura.observer.indirect_scatter_mult must be above 0 and at most 1, got ${m}`);
+  return q;
 }
 
 /** GH-298 (officers S6): does this type make the priority call? Its numbers are `tuning.ts`'s (`FIRE_SUPPORT`'s
@@ -10018,8 +10020,8 @@ export class Sim {
   /**
    * GH-298 (officers S6): can unit `id` see the point (x, y) now, well enough to correct fire onto it? Alive, up (not
    * wounded), above ground and not pinned, with the point inside its sight and an open line of sight to it, smoke
-   * included (`losRay`). The eye is detection's: a garrisoned unit looks out of its window, from its floor. A point off
-   * the map is seen by nobody. READ-ONLY: no random draw and no hashed state written, so the runtime may ask it freely.
+   * included (`losRay`). The eye is detection's: a garrisoned unit looks out of its window, from its floor, and a rider
+   * sees from his carrier. A point off the map is seen by nobody. READ-ONLY: no random draw and no hashed state written, so the runtime may ask it freely.
    */
   canObserve(id: number, x: Fx, y: Fx): boolean {
     if (!(id >= 0 && id < this.count) || this.alive[id] === 0) return false;
@@ -10028,8 +10030,10 @@ export class Sim {
     const gy = y >> 16;
     if (gx < 0 || gy < 0 || gx >= this.width || gy >= this.height) return false;
     this.eyePoint(id, x, y);
-    if (distSqFx(fx.sub(x, this.eyeX), fx.sub(y, this.eyeY)) > this.sightSqOf(id)) return false;
-    return this.losRay(this.eyeX >> 16, this.eyeY >> 16, gx, gy, this.eyeLift(id), 0) >= 0;
+    const ex = this.eyeX;
+    const ey = this.eyeY;
+    if (distSqFx(fx.sub(x, ex), fx.sub(y, ey)) > this.sightSqOf(id)) return false;
+    return this.losRay(ex >> 16, ey >> 16, gx, gy, this.eyeLift(id), 0) >= 0;
   }
 
   private fireAt(shooter: number, slot: number, w: WeaponStats, target: number): void {
@@ -10062,7 +10066,7 @@ export class Sim {
     if (!willHit) {
       const ang = this.rng.nextU32(shooter) & 0xffff;
       let rad = fx.add(SCATTER_BASE, this.rng.nextU32(shooter) >>> 16);
-      // GH-298 (officers S6): a KDF indirect round that misses lands closer when the fires officer can see the target.
+      // GH-298 (officers S6): a KDF mortar or rocket round that misses lands closer when the fires officer can see the target.
       // The same two draws, and the hit roll above is untouched: he tightens the miss, never makes it a hit.
       if (this.officerLive && this.side[shooter] === 0 && (INDIRECT_MASK & (1 << w.cls)) !== 0) {
         const mult = this.observedScatter(tx, ty);

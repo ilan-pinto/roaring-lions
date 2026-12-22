@@ -721,7 +721,7 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "E1 (GH-709): the field-works aura carried by a unit. Same effect shape as a structure's aura.area, read by the same stepAuras pass into the same columns; every covering effect, structure or unit, gives the MAX (never a sum). The carrier never covers itself. Absent means none. GH-298: an officer may carry `hostile_area` or `observer` without `area`; the officer-only fields (marked GH-298 below) are refused on any other unit by validate_officers.mjs, and nothing in the sim reads them until the officer build (GH-2796, S3).",
+      "description": "E1 (GH-709): the field-works aura carried by a unit. Same effect shape as a structure's aura.area, read by the same stepAuras pass into the same columns; every covering effect, structure or unit, gives the MAX (never a sum). The carrier never covers itself. Absent means none. GH-298: an officer may carry `hostile_area` or `observer` without `area`; the officer-only fields (marked GH-298 below) are refused on any other unit by validate_officers.mjs.",
       "properties": {
         "area": {
           "type": "array",

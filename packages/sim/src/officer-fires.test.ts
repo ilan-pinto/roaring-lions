@@ -227,6 +227,30 @@ describe('canObserve', () => {
     expect(run(1)).toBe(false);
   });
 
+  it('a field work\'s sight_bonus is his too: 13.5 tiles from the window with 2 more, not without', () => {
+    const run = (bonus: number): boolean => {
+      const { sim } = world();
+      const type = sim.addStructureType({ id: 'of_post', hp_per_tile: 300, garrison_slots: 2, aura: { garrison: { range_bonus: 0, sight_bonus: bonus } } });
+      const post = sim.addStructure(type, [5 * 48 + 13], { owner: 0 });
+      const man = sim.spawn(0, 0, at(13.5), at(6.5));
+      sim.queueCommand({ kind: 'garrison', ids: [man], structure: post });
+      for (let k = 0; k < 200 && sim.state.garrisonedIn[man] < 0; k++) sim.tick();
+      expect(sim.state.garrisonedIn[man]).toBe(post);
+      return sim.canObserve(man, at(27), at(5.5));
+    };
+    expect([run(2), run(0)]).toEqual([true, false]);
+  });
+
+  it('from inside a carrier he still sees, as detection lets a rider (an officer aboard may act: the ruling of 22 Dec)', () => {
+    const { sim } = world();
+    const apc = sim.spawn(sim.addUnitType({ ...SQUAD, id: 'of_apc', role: 'apc', hull: { hp: 900, armor: { front: 100, side: 100, rear: 100 }, transport_slots: 4 } }), 0, at(12.5), at(8.5));
+    const man = sim.spawn(0, 0, at(12.5), at(8.5));
+    expect(sim.embarkAtSpawn(apc, man)).toBe(true);
+    sim.tick();
+    expect(sim.state.carriedBy[man]).toBe(apc);
+    expect(sim.canObserve(man, at(12.5), at(10.5))).toBe(true);
+  });
+
   it('a man who is down sees nothing', () => {
     const { sim, sagi } = world();
     expect(sim.canObserve(sagi, at(12.5), at(10.5))).toBe(true);
@@ -290,7 +314,7 @@ describe('the fires officer\'s type', () => {
   });
 
   it('refuses an eye outside (0, 1], and call numbers the tables do not hold', () => {
-    for (const m of [0, -0.5, 1.1]) expect(() => unitTypeFromJson({ ...SAGI, aura: { observer: { indirect_scatter_mult: m } } })).toThrow(/indirect_scatter_mult/);
+    for (const m of [0, -0.5, 1.1, 1e-6 /* 0 in Q16.16: every miss would land dead on */]) expect(() => unitTypeFromJson({ ...SAGI, aura: { observer: { indirect_scatter_mult: m } } })).toThrow(/indirect_scatter_mult/);
     expect(() => unitTypeFromJson({ ...SAGI, orders: { call_strike: { ...CALL, cooldown_s: 45 } } })).toThrow(/cooldown_s must be 60, got 45/);
     expect(() => unitTypeFromJson({ ...SAGI, orders: { call_strike: { ...CALL, free_calls: 2 } } })).toThrow(/free_calls must be 1, got 2/);
     expect(() => unitTypeFromJson({ ...SAGI, orders: { call_strike: { ...CALL, scatter_mult: 0.4 } } })).toThrow(/scatter_mult must be 0.5, got 0.4/);

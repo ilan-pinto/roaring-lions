@@ -2147,7 +2147,8 @@ export class MissionRuntime {
    * point decides: he calls only onto ground he can see (`Sim.canObserve`, which a dead, buried or pinned man fails).
    */
   canPriorityCall(x: Fx, y: Fx): boolean {
-    if (this.ended || this.priorityCallCooldown > 0 || this.intelValue < this.priorityCallCost) return false;
+    // The sim would drop the strike in a set-up (`SETUP_REFUSED_KINDS`), so the call is refused before it is paid for.
+    if (this.ended || this.sim.setupActive || this.priorityCallCooldown > 0 || this.intelValue < this.priorityCallCost) return false;
     const caller = this.priorityCaller();
     return caller !== -1 && this.sim.canObserve(caller, x, y);
   }
