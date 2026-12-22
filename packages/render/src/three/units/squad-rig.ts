@@ -237,8 +237,8 @@ export function stopSquadPlayers(rig: SquadRig): void {
  * The death handoff's stop (GH-2960): `stopSquadPlayers`, keeping which of each figure's bone trees is drawn. A stopped player
  * puts every bone it drove back to REST, where a figure's living tree and its lying twin (`{prefix}_death_root`), and a medic's
  * litter, are all at scale 1. A death clip rewrites those scales on its first frame; a topple plays no clip and a ragdoll waits
- * 200 ms, so the dying man was drawn twice until then. The scales the living clip left are put back: what is drawn at the kill is
- * what was drawn the frame before.
+ * 200 ms, so the dying man was drawn twice until then. The TREES' scales the living clip left are put back, so one man is
+ * drawn. A part hidden inside a tree still returns to rest, as it always did (an `at_team` spotter's strap).
  */
 export function stopSquadPlayersForDeath(rig: SquadRig): void {
   const drawn: [THREE.Object3D, THREE.Vector3][] = [];
