@@ -283,21 +283,32 @@ describe('E8 pacing: the state word is runtime state', () => {
   });
 
   it('a snapshot cut while the escort waits restores the halt, and the restored world runs on byte for byte', () => {
-    const a = paceWorld({ route: 60 });
+    // GH-2986: a 20-tile route, not 60, run until each world's villager is taken and a second past, not a fixed 120 s. It is the
+    // same story at a sixth of the ticks: the first halt lands on the same tick (264), the escort walks on (290), halts once
+    // more, and he is taken (530); the 60-tile run spent its last 1,134 ticks with nobody left to take.
+    const a = paceWorld({ route: 20 });
     for (let i = 0; i < 60 * TICKS_PER_SECOND && a.pace()[0] <= 0; i++) a.tick();
     const halted = a.pace()[0];
     expect(halted).toBeGreaterThan(0);
-    const b = paceWorld({ route: 60 });
+    const b = paceWorld({ route: 20 });
     restoreSim(b.sim, encodeSim(a.sim, {}, a.rt), b.rt);
     expect(b.pace()).toEqual([halted]);
     let takenA = 0;
     let takenB = 0;
-    for (let i = 0; i < 120 * TICKS_PER_SECOND; i++) {
+    let walkedOn = false;
+    let after = -1; // ticks left to run once both are taken
+    for (let i = 0; i < 120 * TICKS_PER_SECOND && after !== 0; i++) {
       takenA += a.tick().filter((e) => e.kind === 'removed').length;
       takenB += b.tick().filter((e) => e.kind === 'removed').length;
       expect(b.sim.hash(), `tick ${a.sim.tickCount}`).toBe(a.sim.hash());
       expect(b.rt.digest(), `tick ${a.sim.tickCount}`).toBe(a.rt.digest());
+      if (b.pace()[0] <= 0) walkedOn = true;
+      if (after > 0) after--;
+      else if (after < 0 && takenA > 0 && takenB > 0) after = TICKS_PER_SECOND;
     }
+    // The restored world ran past the escort's restart, and on a second past both takings.
+    expect(walkedOn).toBe(true);
+    expect(after).toBe(0);
     expect([takenA, takenB]).toEqual([1, 1]);
   });
 });
