@@ -1265,8 +1265,8 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   three coils of 0.80 m, 1.42 m high by 1.60 m deep, 4 turns a coil on each tile, 10 segments a turn, `wall_tone`
   `gunmetal.0`, two 80 x 60 mm pickets of 1.50 m; a cut tile has a 1.50 m bare gap. The strand is a 90 x 45 mm ribbon,
   about 3.7 times real razor tape, on purpose (the fallback, not built, is 70 x 35 mm); 984 / 536 triangles.
-  `tools/src/concertina_seam.test.ts` pins one art fact, that the strands meet across a tile seam; the other numbers are
-  the exporter's.
+  `tools/src/concertina_seam.test.ts` pins two art facts, that the strands meet across a tile seam and that no wide face
+  folds past 20 degrees; the other numbers are the exporter's.
   Adding a structure type needs, in the same commit, its `buildings/` GLB and wreck with their `.blend` source, a
   `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English name: `mesh_roster`,
   `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them.

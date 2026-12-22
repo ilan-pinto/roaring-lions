@@ -527,9 +527,10 @@ WIRE_SEG = 10                      # segments a turn
 RIBBON_W, RIBBON_T = 0.090, 0.045  # tape width (mostly along the run) x thickness (radial)
 #: (axis y, axis z) of the three coils, and each one's phase at the tile ends.
 WIRE_COILS = ((-WIRE_D / 2, WIRE_D / 2), (WIRE_D / 2, WIRE_D / 2), (0.0, WIRE_H - WIRE_D / 2))
-# The far coil (+Y) crosses the tile ends at its outermost point, so a cut tile's wire reaches exactly as far as a live
-# one's: Draco quantises each file from its own bounding box, and equal boxes keep the shipped seam corners equal.
-WIRE_PHASE = (0.7, 0.0, 1.4)
+# The far coil (+Y) is at its outermost on its third ring from the -x end, which a cut tile's stub keeps, so a cut tile's
+# wire reaches exactly as far as a live one's: Draco quantises each file from its own bounding box, and equal boxes keep
+# the shipped seam corners equal.
+WIRE_PHASE = (0.7, -2 * 2 * math.pi / WIRE_SEG, 1.4)
 PICKET = (0.08, 0.06, 1.50)        # 80 x 60 mm, 1.50 m
 #: One picket a row, the two rows staggered 1.5 m along the run.
 PICKET_AT = ((-0.75, -WIRE_D / 2), (0.75, WIRE_D / 2))
@@ -538,6 +539,9 @@ PICKET_AT = ((-0.75, -WIRE_D / 2), (0.75, WIRE_D / 2))
 GAP = 1.50
 STUB_SEG = 8                       # a coil's last 0.8 of a turn before the knot
 KNOT_SEG = 8
+STUB_WHOLE = 3                     # rings a stub shares with the whole coil, from the tile end
+STUB_SHRINK = 0.15                 # how much of the coil's radius a stub loses on its way into the knot
+STUB_BUNCH = 1.3                   # how hard its turns close up on the way (1 = evenly spaced)
 
 
 def ribbon_rings(pts, radials):
@@ -556,21 +560,55 @@ def ribbon_rings(pts, radials):
     return rings
 
 
-def mitre(ring, tangent, x):
-    """A tile end's section: every corner slid along the strand onto the plane
-    at `x`, a mitre cut. The coil is periodic, so the next tile's first section
-    is this one, 3 m along, corner for corner."""
-    return [q + tangent * ((x - q.x) / tangent.x) for q in ring]
+#: How far the ring next to a tile end moves AGAINST that end's cut, as a share of the cut's own slide. It takes the
+#: bend out of the end faces: at 0 a wide face folds 26 degrees across its diagonal, at -0.5 it folds 18.
+END_EASE = -0.5
 
 
-def ribbon(name, rings, role="wall"):
-    """The four faces of a ribbon along `rings`, no end caps."""
+def cut_ends(past):
+    """A whole coil's rings from `past` (the periodic coil with one ring past
+    each end), cut off by the planes x = -HALF and x = +HALF. Every corner of
+    an end ring is where that long edge of the ribbon, as drawn, crosses the
+    plane, so the next tile's first section is this one, 3 m along, corner for
+    corner; the ring inside it eases the other way (END_EASE)."""
+    n = len(past) - 3
+
+    def on(j, s):  # corner j at ring parameter s; ring 0 stands on the first plane
+        i = min(max(int(math.floor(s)), -1), n)
+        return past[i + 1][j].lerp(past[i + 2][j], s - i)
+
+    rings = [list(r) for r in past[1:-1]]
+    for end, x in ((0, -HALF), (n, HALF)):
+        inward = 1 if end == 0 else -1
+        for j in range(4):
+            i = end - 1 if past[end + 1][j].x > x else end
+            a, b = past[i + 1][j], past[i + 2][j]
+            slide = i + (x - a.x) / (b.x - a.x) - end
+            rings[end][j] = on(j, end + slide)
+            rings[end + inward][j] = on(j, end + inward + END_EASE * slide)
+    return rings
+
+
+def fold(a, b, c, d):
+    """The angle between the triangles (a, b, c) and (a, c, d)."""
+    return (b - a).cross(c - a).angle((c - a).cross(d - a), 0.0)
+
+
+def ribbon(name, rings, role="wall", split=True):
+    """The four faces of a ribbon along `rings`, no end caps. `split` cuts each
+    face into its two triangles along whichever diagonal bends it less."""
     v = [q for ring in rings for q in ring]
     f = []
     for i in range(len(rings) - 1):
         for s in range(4):
             s1 = (s + 1) % 4
-            f.append((i * 4 + s, i * 4 + s1, (i + 1) * 4 + s1, (i + 1) * 4 + s))
+            q = (i * 4 + s, i * 4 + s1, (i + 1) * 4 + s1, (i + 1) * 4 + s)
+            if not split:
+                f.append(q)
+                continue
+            if fold(*(v[x] for x in q)) > fold(*(v[x] for x in q[1:] + q[:1])):
+                q = q[1:] + q[:1]
+            f += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
     return mesh_from(name, v, f, role)
 
 
@@ -583,13 +621,11 @@ def coil_rings(k):
     ry = rz = WIRE_D / 2.0
     for _ in range(12):
         pts, radials = [], []
-        for i in range(-1, n + 2):  # one point past each end: the end sections see both neighbours
+        for i in range(-2, n + 3):  # two points past each end: the rings next to the ends see both neighbours
             a = WIRE_PHASE[k] + 2 * math.pi * i / WIRE_SEG
             pts.append(Vector((-HALF + 2 * HALF * i / n, cy + ry * math.cos(a), cz + rz * math.sin(a))))
             radials.append(Vector((0.0, math.cos(a), math.sin(a))))
-        rings = ribbon_rings(pts, radials)[1:-1]
-        rings[0] = mitre(rings[0], (pts[2] - pts[0]).normalized(), -HALF)
-        rings[-1] = mitre(rings[-1], (pts[-1] - pts[-3]).normalized(), HALF)
+        rings = cut_ends(ribbon_rings(pts, radials)[1:-1])  # one ring past each end
         ys = [q.y for ring in rings for q in ring]
         zs = [q.z for ring in rings for q in ring]
         ry += (WIRE_D - (max(ys) - min(ys))) / 2.0
@@ -606,20 +642,28 @@ def stub_rings(k, side, knot):
     cy, cz = WIRE_COILS[k]
     pts, radials = [], []
     for i in range(STUB_SEG + 1):
-        u = i / STUB_SEG
+        u = max(0.0, (i - (STUB_WHOLE - 1)) / (STUB_SEG - STUB_WHOLE + 1))  # 0 while the coil is still whole
         pull = u * u * (3.0 - 2.0 * u)
         a = WIRE_PHASE[k] - side * 2 * math.pi * i / WIRE_SEG
-        r = (WIRE_D - RIBBON_T) / 2.0 * (1.0 - 0.5 * pull)
-        x = side * (HALF - (HALF - abs(knot.x)) * (1.0 - (1.0 - u) ** 1.6))
+        r = (WIRE_D - RIBBON_T) / 2.0 * (1.0 - STUB_SHRINK * pull)
+        start = HALF - 2 * HALF * min(i, STUB_WHOLE - 1) / (WIRE_TURNS * WIRE_SEG)
+        x = side * (start - (start - abs(knot.x)) * (1.0 - (1.0 - u) ** STUB_BUNCH))
         y, z = cy + (knot.y - cy) * pull, cz + (knot.z - cz) * pull
         pts.append(Vector((x, y + r * math.cos(a), max(RIBBON_T / 2.0, z + r * math.sin(a)))))
         radials.append(Vector((0.0, math.cos(a), math.sin(a))))
     rings = ribbon_rings(pts, radials)
     # At the tile end the stub IS the whole coil, so a cut tile joins a live one.
     live = coil_rings(k)
-    # A stub runs inward. On the +x side that is against the coil's own
-    # direction, so the width axis flips and the corners swap across it.
-    rings[0] = [live[-1][j] for j in (1, 0, 3, 2)] if side > 0 else live[0]
+    # Its first STUB_WHOLE rings ARE the whole coil's. A stub runs inward, and on
+    # the +x side that is against the coil's own direction, so the width axis
+    # flips and the corners swap across it.
+    for i in range(STUB_WHOLE):
+        rings[i] = [live[-1 - i][j] for j in (1, 0, 3, 2)] if side > 0 else live[i]
+    # No corner under the ground: the export would lift the whole wreck to clear
+    # it, and every tile end with it, off the live coil's.
+    for ring in rings[STUB_WHOLE:]:
+        for q in ring:
+            q.z = max(q.z, 0.0)
     return rings
 
 
@@ -662,7 +706,7 @@ def build_concertina_wire(state):
     parts = []
     for side in (-1, 1):
         knot = Vector((side * 1.05, 0.0, 0.32))
-        parts.append(ribbon(f"wire_knot_{side}", knot_rings(side, knot)))
+        parts.append(ribbon(f"wire_knot_{side}", knot_rings(side, knot), split=False))
         for k in range(len(WIRE_COILS)):
             parts.append(ribbon(f"wire_stub_{k}_{side}", stub_rings(k, side, knot)))
     edge = GAP / 2.0 + PICKET[0] / 2.0
