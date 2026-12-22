@@ -636,17 +636,22 @@ export const RELIEF_SCENARIO: Scenario = {
 };
 
 /**
- * GH-3054: the lookout of the four `qarn_hadid` scenes (`aftermath`, `rubble`, `ragdoll`, `soft-smoke`). The fog follows the ground
- * now, and from its spawn at (28, 39) the recon drone (id 11 in `SANDBOX_KDF`) no longer sees past the rise: half of each frame went
- * dark. Four tiles south-east it lights nearly what it lit before (227 to 246 tiles of each frame, against 233 to 256), from outside
- * every frame, so nothing animated enters the picture. It arrives by tick 67, and the sandbox's few shots are the same with it or
- * without. `qarn-lookout.test.ts` flies it in a real sim and holds all of that.
+ * GH-3054: the four `qarn_hadid` scenes (`aftermath`, `rubble`, `ragdoll`, `soft-smoke`) are drawn with no fog of war. The fog follows
+ * the ground now, and from where the sandbox force stands half of each frame went dark, the rocks the `environment` check reads
+ * among it. These scenes are about marks, debris, bodies and smoke, never about sight, so they take the spectator's view
+ * (`ThreeRenderer.setViewer`) and the whole frame is lit. The fog keeps its own scenes (`fogged`, `fog-floor`, `relief`). A drone
+ * flown to a lookout was tried first and left a dark strip behind a rise.
+ *
+ * That view also draws the enemy, and one truck (id 22) stands at (34, 23), inside three of the frames, where the fog hid it. So it
+ * drives off, to (30, 14): parked by tick 243, and no other unit's place, health, facing or target differs for it.
  */
-export const QARN_LOOKOUT = {
+export const QARN_CLEAR = {
   atTick: 20,
-  tile: [32.5, 42.5],
-  command: "window.__lions.sim.queueCommand({ kind: 'move', ids: [11], x: Math.round(32.5 * 65536), y: Math.round(42.5 * 65536) });",
-} as const;
+  commands: [
+    "window.__lions.renderer.setViewer('all');",
+    "window.__lions.sim.queueCommand({ kind: 'move', ids: [22], x: Math.round(30.5 * 65536), y: Math.round(14.5 * 65536) });",
+  ],
+};
 
 /** The decal showcase (D4, ground plan Task 15/16/17): `qarn_hadid` under
  *  `&decals`, framed on the showcase's own three sites -- road, relief and
@@ -700,9 +705,9 @@ export const QARN_LOOKOUT = {
  *  2.2 no unit of either side is in frame and three fresh-process captures
  *  were bit-identical, raw. 2.2 is inside the wheel clamp `[0.35, 2.5]` and
  *  still frames all three sites and the diagonal road the `road` site sits
- *  on. The recon drone is not flown OVER the marks: that would put an
- *  animating unit back in the frame this move exists to empty. It lifts the
- *  fog from outside the frame (`QARN_LOOKOUT`).
+ *  on. The recon drone is NOT flown here any more: flying it over the marks
+ *  would put an animating unit back in the frame this move exists to empty.
+ *  The orders lift the fog instead (`QARN_CLEAR`).
  *
  *  `targetTick: 300` -- 15 sim-seconds. Every stamp in the showcase is dated
  *  `simMs: 0` (R-14, D4), so its fade depends only on the tick a capture
@@ -719,7 +724,7 @@ export const AFTERMATH_SCENARIO: Scenario = {
   ticks: 20, // unused when targetTick is set; kept as documentation of the original relative advance
   targetTick: 300,
   zoom: 2.2,
-  orders: { atTick: QARN_LOOKOUT.atTick, commands: [QARN_LOOKOUT.command] },
+  orders: QARN_CLEAR,
 };
 
 /** GH-1197 P5: the settled-rubble showcase -- the `aftermath` pattern for collapse debris. `qarn_hadid` under
@@ -746,7 +751,7 @@ export const RUBBLE_SCENARIO: Scenario = {
   ticks: 20, // unused when targetTick is set
   targetTick: 300,
   zoom: 2.2,
-  orders: { atTick: QARN_LOOKOUT.atTick, commands: [QARN_LOOKOUT.command] },
+  orders: QARN_CLEAR,
 };
 
 /** GH-1223 slice 1: the ragdoll showcase -- the `aftermath` pattern for presentation-only physics. `qarn_hadid` under
@@ -772,7 +777,7 @@ export const RAGDOLL_SCENARIO: Scenario = {
   ticks: 20, // unused when targetTick is set
   targetTick: 300,
   zoom: 2.2,
-  orders: { atTick: QARN_LOOKOUT.atTick, commands: [QARN_LOOKOUT.command] },
+  orders: QARN_CLEAR,
 };
 
 /** GH-1400: the soft-particle G-visual witness, the frame where a billow meets the ground (the soft-particles design, gate
@@ -804,10 +809,10 @@ export const SOFT_SMOKE_SCENARIO: Scenario = {
   targetTick: 300,
   zoom: 2.2,
   orders: {
-    atTick: QARN_LOOKOUT.atTick,
+    atTick: QARN_CLEAR.atTick,
     commands: [
-      QARN_LOOKOUT.command,
-      // The landings belong to the capture tick, after the drone's flight.
+      ...QARN_CLEAR.commands,
+      // The landings belong to the capture tick.
       'window.__lions.step(300 - window.__lions.sim.tickCount);',
       '{ const r = window.__lions.renderer; ' +
         // GH-1873: six landings, not PR 1566's twelve. Twelve smoke fields cost CI's SwiftShader about 150 s of GPU time a capture.

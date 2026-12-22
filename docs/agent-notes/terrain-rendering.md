@@ -222,8 +222,8 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   same comparison as `Sim.losRay`, on the sim's integer grid, for the player and for the versus computer (`fog-tracker.ts`).
   `fogReliefOf` is the one place that hands over the ground and the sim's two heights; never copy the numbers.
   `tools/src/fog_height.test.ts` asks `Sim.canObserve`, tile by tile, on every shipped map. Not covered: smoke, and a man at a
-  window (GH-3064). **A gated scene on a hilly map needs a unit that can see its subject**: the four `qarn_hadid` scenes fly the
-  drone to `QARN_LOOKOUT` (`qarn-lookout.test.ts`), outside the frame.
+  window (GH-3064). **A gated scene on a hilly map needs a unit that can see its subject, or no fog**: the four `qarn_hadid` scenes
+  take the spectator's view (`QARN_CLEAR`, `qarn-scenes-lit.test.ts`), which draws the enemy too, so check who stands in the frame.
 - **Dust haze lives inside the fog-of-war pass, spliced BEFORE the shroud mix, and only where
   depth < 1** (R-13, R-14; `three/haze.ts`, `three/fog-pass.ts`, `three/time-of-day.ts`). It
   mixes toward a SCENE-REFERRED tint — the fog pass runs on the composer's HalfFloat, pre-tone-map

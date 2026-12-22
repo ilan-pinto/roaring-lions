@@ -9,7 +9,7 @@ import { buildTerrainSurface } from '../../../packages/render/src/three/terrain/
 import { SHOWCASE_CLEAR_TILES, ragdollShowcaseSite, showcaseAnchor, showcaseSites } from '../../../packages/render/src/three/decal-showcase';
 import { sandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
-import { QARN_LOOKOUT, AFTERMATH_SCENARIO, RAGDOLL_SCENARIO, SCENARIOS, threeUrl } from './capture-protocol';
+import { QARN_CLEAR, AFTERMATH_SCENARIO, RAGDOLL_SCENARIO, SCENARIOS, threeUrl } from './capture-protocol';
 import { BASELINES, isGated } from './baseline';
 
 describe('the ragdoll scenario frames the showcase it exists for', () => {
@@ -27,9 +27,9 @@ describe('the ragdoll scenario frames the showcase it exists for', () => {
     expect(Math.hypot(site!.x - ax, site!.y - ay)).toBeGreaterThanOrEqual(SHOWCASE_CLEAR_TILES);
   });
 
-  it('points its camera at the site (the two teams stand a tile either side of its centre), and orders only the lookout', () => {
+  it('points its camera at the site (the two teams stand a tile either side of its centre), and only lifts the fog', () => {
     expect(RAGDOLL_SCENARIO.cameraTile).toEqual([site!.x + 0.5, site!.y + 0.5]);
-    expect(RAGDOLL_SCENARIO.orders).toEqual({ atTick: QARN_LOOKOUT.atTick, commands: [QARN_LOOKOUT.command] });
+    expect(RAGDOLL_SCENARIO.orders).toBe(QARN_CLEAR);
     expect(RAGDOLL_SCENARIO.zoom).toBe(2.2);
   });
 

@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
-import { QARN_LOOKOUT, AFTERMATH_SCENARIO, SCENARIOS, SOFT_SMOKE_SCENARIO, threeUrl } from './capture-protocol';
+import { QARN_CLEAR, AFTERMATH_SCENARIO, SCENARIOS, SOFT_SMOKE_SCENARIO, threeUrl } from './capture-protocol';
 import { BASELINES, isGated } from './baseline';
 import { munitionRow, withClassColumn } from '../../../packages/render/src/three/munitions';
 import type { FlipbookLayerSpec } from '../../../packages/render/src/vfx/emitters';
@@ -31,12 +31,12 @@ describe('the soft-smoke scenario', () => {
 
   it('lands six grenades at the capture tick, ages them on a fixed frame, waits for the GPU, and refuses a frame with nothing to fade', () => {
     const o = SOFT_SMOKE_SCENARIO.orders;
-    // GH-3054: the lookout flies first, then the scene steps to the capture tick, then the grenades land.
-    expect(o?.atTick).toBe(QARN_LOOKOUT.atTick);
-    expect(o?.commands[0]).toBe(QARN_LOOKOUT.command);
-    expect(o?.commands[1]).toBe(`window.__lions.step(${SOFT_SMOKE_SCENARIO.targetTick} - window.__lions.sim.tickCount);`);
-    expect(o?.commands).toHaveLength(3);
-    const js = o?.commands[2] ?? '';
+    // GH-3054: the fog is lifted first, then the scene steps to the capture tick, then the grenades land.
+    expect(o?.atTick).toBe(QARN_CLEAR.atTick);
+    expect(o?.commands.slice(0, 2)).toEqual(QARN_CLEAR.commands);
+    expect(o?.commands[2]).toBe(`window.__lions.step(${SOFT_SMOKE_SCENARIO.targetTick} - window.__lions.sim.tickCount);`);
+    expect(o?.commands).toHaveLength(4);
+    const js = o?.commands[3] ?? '';
     expect(js).toContain("spawnShellLandingAt('grenade'");
     // GH-1873: six, not twelve (twelve cost CI's SwiftShader about 150 s a capture).
     expect(js).toContain('i < 6');
