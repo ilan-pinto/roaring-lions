@@ -169,7 +169,7 @@ describe('the after-action rung: the challenge, beside the stars and never one o
   });
   const inputs = (o: Partial<AfterActionInputs>): AfterActionInputs => ({
     result: 'victory', stars: 2, roe: 95, roeFloor: 70, ticks: 8000, objectives: [], log: newMissionLog(), invoice: [], promotions: [],
-    replacements: [], unlocks: [], typeName: (x) => x, ...o,
+    replacements: [], unlocks: [], prisoners: 0, typeName: (x) => x, ...o,
   });
   it('the ladder keeps exactly its three star rungs; the challenge is its own field, on a win only', () => {
     const rung = { met: true, text: 'Quiet Souk: beaten' };

@@ -155,7 +155,7 @@ import { withGroundPhoto } from './ui/ground-photo';
 import { answered as promptAnswered, asked as promptAsked, ignored as promptIgnored, readPromptState, shouldAsk, writePromptState } from './feedback/prompt-policy';
 import { ReplayRecorder, replayStartPicks } from './feedback/replay';
 import { afterAction, promotionsBetween } from './ui/after-action';
-import { livingHostiles } from './ui/withdrew';
+import { livingHostiles, prisonersTaken } from './ui/withdrew';
 import { outcomeMoment, outcomeMomentOptions } from './ui/outcome-moment';
 import { beatCamera, beatFocus, beatPose, beatThenReport, hideForBeat, type BeatCamera } from './ui/outcome-beat';
 import type { SettingsDeps } from './ui/settings-panel';
@@ -7103,6 +7103,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               invoice: invoiceLines(deductions, placeNames),
               failure: missionFailure,
               withdrew,
+              prisoners: prisonersTaken(sim.state, sim.entityCount, me),
               // GH-1680 C5: no static credit row when the live line below carries the credits.
               credits: creditLineFeed === undefined ? creditsInfo : undefined,
               // A signed-in win's coins are the server's: its rows ride the live line below, not this table (no rows to correct).

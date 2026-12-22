@@ -78,6 +78,8 @@ export interface AfterActionInputs {
   failure?: string | null;
   /** Hostile units still alive at the end (victory only). */
   withdrew?: number;
+  /** GH-18: enemies who gave up this mission (`prisonersTaken`), on a win or a defeat. Required, so a caller cannot forget it. */
+  prisoners: number;
   credits?: { paid: number; balance: number };
   /** GH-317: what this win paid in Roar coins (`roar-earn.ts`), one row each, and the
    *  balance after. Absent when it paid none (a replay, the tutorial, a refused write). */
@@ -225,6 +227,8 @@ export function afterAction(i: AfterActionInputs): AfterAction {
   // GH-707 P2: wounded men our side got out alive. Shown only when there were any.
   const evacuated = i.log.evacuated ?? 0;
   if (evacuated > 0) well.push({ mark: String(evacuated), tone: 'good', text: t('aar.well.evacuated', { n: evacuated }) });
+  // GH-18 B3a: enemies who gave up, win or lose. Shown only when there were any.
+  if (i.prisoners > 0) well.push({ mark: String(i.prisoners), tone: 'good', text: t('debrief.prisonersTaken', { count: i.prisoners }) });
   if (won && i.marked !== undefined && i.marked > 0) {
     well.push({ mark: String(i.marked), tone: 'good', text: t('aar.well.marked', { n: i.marked }) });
   }
