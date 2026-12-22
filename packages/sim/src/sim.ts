@@ -1873,7 +1873,7 @@ export type SimEvent =
       tick: number;
       entity: number;
       ability: OfficerOrderAbility;
-      reason: 'no_charges' | 'cooling' | 'pinned' | 'buried' | 'no_one';
+      reason: 'no_charges' | 'cooling' | 'pinned' | 'buried' | 'carried' | 'garrisoned' | 'no_one';
     }
   /** Field works (#277): a `construct` was accepted. `builder` is the lowest qualifying id the
    *  command named. `joined`: it named a live site's type and origin and joined that site rather
@@ -4077,8 +4077,9 @@ export class Sim {
   /**
    * GH-298 (officers S5): an officer's order. The officer is not in an `ids` array, so the prelude never sees him and
    * its containment rule is applied here by hand, as `callStrike` does: a dead or wounded officer, a type without the
-   * order, or an id out of range changes nothing and says nothing; a buried, pinned, spent or cooling one changes
-   * nothing and emits `orderRefused`. So does one that reaches nobody it would change (`no_one`, the lead's ruling of
+   * order, or an id out of range changes nothing and says nothing; a buried, carried, garrisoned, pinned, spent or
+   * cooling one changes nothing and emits `orderRefused` (command has to stand where it can be shot: the aura's own
+   * rule, Q4, `stepUnitAuras`). So does one that reaches nobody it would change (`no_one`, the lead's ruling of
    * 22 Dec): no charge, no cooldown, no raised signature. An accepted order spends one charge and writes only its own
    * columns. The
    * targets are measured from the officer's centroid; each is the officer's side, on foot, up, not wounded and not in
@@ -4096,13 +4097,17 @@ export class Sim {
     const reason =
       this.tunnelIn[o] >= 0
         ? 'buried'
-        : this.pinned[o] === 1
-          ? 'pinned'
-          : this.ordCharges[slot] === 0
-            ? 'no_charges'
-            : this.tickCount < this.ordCooldown[slot]
-              ? 'cooling'
-              : null;
+        : this.carriedBy[o] >= 0
+          ? 'carried'
+          : this.garrisonedIn[o] >= 0
+            ? 'garrisoned'
+            : this.pinned[o] === 1
+              ? 'pinned'
+              : this.ordCharges[slot] === 0
+                ? 'no_charges'
+                : this.tickCount < this.ordCooldown[slot]
+                  ? 'cooling'
+                  : null;
     if (reason !== null) {
       this.pendingEvents.push({ kind: 'orderRefused', tick: this.tickCount, entity: o, ability, reason });
       return;

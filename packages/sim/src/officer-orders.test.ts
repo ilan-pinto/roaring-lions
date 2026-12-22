@@ -21,7 +21,7 @@
 //   rally signature x2: self_signature_mult 2 = 131072, so the signature doubles exactly; 10 s = 200 ticks.
 import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
-import { Sim, unitTypeFromJson, type SimEvent, type UnitTypeJson } from './sim';
+import { Sim, unitTypeFromJson, type Command, type SimEvent, type UnitTypeJson } from './sim';
 
 /** suppression_resistance 0: the intake factor is exactly ONE (the default 0.5 halves to 0.75), so the literals below
  *  are the order's and veterancy's alone. */
@@ -306,6 +306,45 @@ describe('officer orders: refusals change nothing', () => {
     );
     expect(refusals(r.ev).map((e) => e.kind === 'orderRefused' && e.reason)).toEqual(['buried']);
     expect(r.hashA).toBe(r.hashB);
+  });
+
+  // The lead's Q4 for the aura, "command has to stand where it can be shot", holds for the orders too. Before this, a rally from inside
+  // an APC reached the pinned squad beside it.
+  it.each([
+    ['rally', MAYA, 'rally'],
+    ['assaultOrder', MAYA, 'assault_order'],
+    ['digIn', DALIA, 'dig_in'],
+  ] as const)('%s from inside a carrier or a building is refused, and changes nothing', (kind, officer, ability) => {
+    const APC: UnitTypeJson = { ...TANK, id: 'oo_apc', role: 'apc', hull: { ...TANK.hull, transport_slots: 4 } };
+    const make = (where: 'carried' | 'garrisoned' | 'outside') => {
+      const { sim, t } = world([SQUAD, { ...officer, abilities: [...(officer.abilities ?? []), 'garrison'] }, APC]);
+      const s = sim.spawn(t[0], 0, at(11.5), at(9.5));
+      const o = sim.spawn(t[1], 0, at(10.5), at(10.5));
+      const apc = sim.spawn(t[2], 0, at(10.5), at(12.5));
+      sim.addStructure(sim.addStructureType({ id: 'oo_hall', hp_per_tile: 260, garrison_slots: 2 }), [10 * sim.width + 11, 11 * sim.width + 11]);
+      if (where === 'carried') expect(sim.embarkAtSpawn(apc, o)).toBe(true);
+      if (where === 'garrisoned') sim.queueCommand({ kind: 'garrison', ids: [o], structure: 0 });
+      run(sim, 10);
+      expect([sim.state.carriedBy[o] >= 0, sim.state.garrisonedIn[o] >= 0]).toEqual([where === 'carried', where === 'garrisoned']);
+      pin(sim, s);
+      sim.tick();
+      const cmd: Command = kind === 'assaultOrder' ? { kind, officer: o, squads: [s] } : { kind, officer: o };
+      return { sim, s, o, cmd };
+    };
+    const out = make('outside'); // the control: the same order, the same squad in reach, given from the open
+    out.sim.queueCommand(out.cmd);
+    expect(refusals(out.sim.tick())).toEqual([]);
+    for (const where of ['carried', 'garrisoned'] as const) {
+      const a = make(where);
+      const b = make(where);
+      const charges = a.sim.officerOrderOf(a.o, ability);
+      a.sim.queueCommand(a.cmd);
+      const tick = a.sim.tickCount;
+      expect(refusals(a.sim.tick()), where).toEqual([{ kind: 'orderRefused', tick, entity: a.o, ability, reason: where }]);
+      b.sim.tick();
+      expect(a.sim.officerOrderOf(a.o, ability), where).toEqual(charges);
+      expect(a.sim.hash(), where).toBe(b.sim.hash());
+    }
   });
 
   it('a non-officer, an order the type does not carry, a dead officer: no event and no change', () => {
