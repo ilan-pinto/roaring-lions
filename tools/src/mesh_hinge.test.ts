@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { HINGE_TOLERANCE_DEG, readHinges, rlElbowHinge, type HingeReading } from './meshes/hinge-gate';
 
 const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../art/meshes');
+const RIGID_AT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/at_team_rigid_970bc8826.glb');
 const files = fs
   .readdirSync(MESHES)
   .filter((f) => f.endsWith('.glb'))
@@ -23,6 +24,14 @@ describe('a measured elbow bends in its own hinge plane (GH-1847)', async () => 
     if (!rlElbowHinge(doc)) continue;
     docs.set(f.replace(/\.glb$/, ''), doc);
     readings.set(f.replace(/\.glb$/, ''), readHinges(doc));
+  }
+  // The rigid Spike team (GH-1847), the gate's own subject: frozen when GH-2955 rebuilt the team on the Rifle Squad's
+  // skinned body, which carries no `rl_elbow_hinge` (fixtures/README.txt). Read under its old name, so the rows below keep
+  // their input; a shipped `at_team` that carries the table again is read by the sweep above and wins.
+  if (!docs.has('at_team')) {
+    const doc = await io.read(RIGID_AT);
+    docs.set('at_team', doc);
+    readings.set('at_team', readHinges(doc));
   }
 
   it('reads at_team, all four arms, and the gunner bent in his held clips (a vacuous sweep would pass everything)', () => {
