@@ -18,7 +18,7 @@ import {
 const QUIET = 1_000_000; // ticksSinceDamaged of a unit never hit lately
 const job = (step: number, ticks: number, need: number, rate: number): RepairJob => ({ step, ticks, need, rate, by: 4 });
 // `self` 4 is the job's worker (`job` builds `by: 4`).
-const base: RepairerCardInput = { self: 4, selfMoving: false, target: 7, hullName: 'Lavi', job: null, hullMoving: false, sinceHitSelf: QUIET, sinceHitHull: QUIET };
+const base: RepairerCardInput = { self: 4, selfMoving: false, target: 7, hullName: 'Lavi', job: null, hullMoving: false, sinceHitCrew: QUIET, sinceHitHull: QUIET };
 
 describe('the copied step values', () => {
   it('are the sim\'s own, read from tuning.ts', () => {
@@ -42,15 +42,17 @@ describe('repairerCardLine', () => {
     expect(repairerCardLine({ ...base, job: job(REPAIR_STEP_STUCK, 300, 1800, 3) })).toEqual({ key: 'hud.repair.by', params: { name: 'Lavi', left: 500 }, tone: 'info' });
   });
   it('has no clock on the hp step (the sim gives none)', () => {
-    expect(repairerCardLine({ ...base, job: job(REPAIR_STEP_HP, 0, 0, 0) })).toEqual({ key: 'hud.repair.byHp', params: { name: 'Lavi' }, tone: 'info' });
+    expect(repairerCardLine({ ...base, job: job(REPAIR_STEP_HP, 0, 0, 1) })).toEqual({ key: 'hud.repair.byHp', params: { name: 'Lavi' }, tone: 'info' });
+    // GH-2939: the sim holds the hp step (rate 0) for the regen delay after a hit, long past the cue's window: still under fire.
+    expect(repairerCardLine({ ...base, job: job(REPAIR_STEP_HP, 0, 0, 0) })).toEqual({ key: 'hud.repair.waitFire', params: {}, tone: 'warn' });
   });
   it('waits while the hull moves, or its clock is held at rate 0', () => {
     expect(repairerCardLine({ ...base, hullMoving: true, job: job(REPAIR_STEP_GEAR, 0, 600, 1) })?.key).toBe('hud.repair.waitMoving');
     expect(repairerCardLine({ ...base, job: job(REPAIR_STEP_GUN, 0, 600, 0) })?.key).toBe('hud.repair.waitMoving');
   });
   it('the worker waits under fire on a hit to either, within the cue window', () => {
-    expect(repairerCardLine({ ...base, sinceHitSelf: 1, job: job(REPAIR_STEP_GEAR, 0, 600, 1) })?.key).toBe('hud.repair.waitFire');
-    expect(repairerCardLine({ ...base, sinceHitHull: 40, job: job(REPAIR_STEP_HP, 0, 0, 0) })?.key).toBe('hud.repair.waitFire');
+    expect(repairerCardLine({ ...base, sinceHitCrew: 1, job: job(REPAIR_STEP_GEAR, 0, 600, 1) })?.key).toBe('hud.repair.waitFire');
+    expect(repairerCardLine({ ...base, sinceHitHull: 40, job: job(REPAIR_STEP_HP, 0, 0, 1) })?.key).toBe('hud.repair.waitFire');
     expect(repairerCardLine({ ...base, sinceHitHull: 41, job: job(REPAIR_STEP_GEAR, 0, 600, 1) })?.key).toBe('hud.repair.by');
     // A moving hull is the wait everyone shares, and it is named first.
     expect(repairerCardLine({ ...base, sinceHitHull: 1, hullMoving: true, job: job(REPAIR_STEP_GEAR, 0, 600, 1) })?.key).toBe('hud.repair.waitMoving');
@@ -60,7 +62,7 @@ describe('repairerCardLine', () => {
     expect(repairerCardLine({ ...base, self: 5, selfMoving: true, job: other })).toEqual({ key: 'hud.repair.going', params: { name: 'Lavi' }, tone: 'dim' });
     expect(repairerCardLine({ ...base, self: 5, job: other })).toEqual({ key: 'hud.repair.standBy', params: { name: 'Lavi' }, tone: 'dim' });
     // Its own hit is not shown: off the hull the sim ignores it.
-    expect(repairerCardLine({ ...base, self: 5, selfMoving: true, sinceHitSelf: 1, job: other })?.key).toBe('hud.repair.going');
+    expect(repairerCardLine({ ...base, self: 5, selfMoving: true, sinceHitCrew: 1, job: other })?.key).toBe('hud.repair.going');
   });
 });
 

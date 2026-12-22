@@ -384,7 +384,8 @@ describe('GH-10 S2: the steps, in order, 30 s each, with hp alongside (D2, D3, D
     const h0 = sim.state.hp[hull];
     run(sim, 10);
     expect(sim.state.hp[hull] - h0).toBe(10 * 99000); // fx.mul(3000 << 16, 33) = 3000 x 33 = 99000
-    expect(sim.repairJobOf(hull)).toEqual({ step: REPAIR_STEP_HP, ticks: 0, need: 0, rate: 0, by: eng });
+    // GH-2939: the hp step has no clock; its rate says the job's hp rate runs (1), as it just did for ten ticks.
+    expect(sim.repairJobOf(hull)).toEqual({ step: REPAIR_STEP_HP, ticks: 0, need: 0, rate: 1, by: eng });
     run(sim, 1200);
     expect(sim.state.hp[hull]).toBe(fx.mul(fx.fromInt(3000), 55706));
   });
@@ -651,5 +652,145 @@ describe('GH-10 S2: the hash latch (D13)', () => {
     expect(b.sim.hash()).toBe(a.sim.hash());
     expect(evB.filter((e) => e.kind === 'repaired')).toEqual(evA.filter((e) => e.kind === 'repaired'));
     expect(evA.filter((e) => e.kind === 'repaired').map((e) => (e.kind === 'repaired' ? e.step : ''))).toEqual(['gear', 'gun', 'done']);
+  });
+});
+
+describe('GH-2939: the reads the card needs, and the walk that never hangs', () => {
+  it('the hp step reads held (rate 0) for exactly the regen delay after a hit on the repairer, then running, matching the hp it gains', () => {
+    const { sim, hull, eng } = bay({ hpFrac: 0.3 });
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 10);
+    expect(sim.repairJobOf(hull)?.rate).toBe(1);
+    hit(sim, eng);
+    run(sim, 1);
+    expect(sim.repairJobOf(hull)).toEqual({ step: REPAIR_STEP_HP, ticks: 0, need: 0, rate: 0, by: eng });
+    // Held while the hp gains field regen only (48000 a tick), and running from the tick it gains the job's 99000.
+    let h = sim.state.hp[hull];
+    let heldTicks = 0;
+    for (let t = 0; t < 300; t++) {
+      const held = sim.repairJobOf(hull)?.rate === 0;
+      run(sim, 1);
+      const gain = sim.state.hp[hull] - h;
+      h = sim.state.hp[hull];
+      expect(gain).toBe(held ? 48000 : 99000);
+      if (held) heldTicks++;
+    }
+    expect(heldTicks).toBe(199); // the 200-tick delay, the first of which ran before this loop
+  });
+
+  it('a hit on the HULL holds the hp step as well (its own regen delay), and no hp moves meanwhile', () => {
+    const { sim, hull, eng } = bay({ hpFrac: 0.3 });
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 10);
+    hit(sim, hull);
+    run(sim, 1);
+    const h0 = sim.state.hp[hull];
+    expect(sim.repairJobOf(hull)?.rate).toBe(0);
+    run(sim, 198);
+    expect(sim.repairJobOf(hull)?.rate).toBe(0);
+    expect(sim.state.hp[hull]).toBe(h0);
+    run(sim, 1);
+    expect(sim.repairJobOf(hull)?.rate).toBe(1);
+    run(sim, 1);
+    expect(sim.state.hp[hull] - h0).toBe(99000);
+  });
+
+  it('the crew read: the worker\'s hit and a stand-by\'s in reach count; one walking up out of reach does not; none reads huge', () => {
+    const { sim, u, hull, eng } = bay({ slowed: true });
+    expect(sim.repairCrewTicksSinceHit(hull)).toBe(0x7fffffff); // no order yet: the latch is off
+    // A stand-by already on the south flank (20.28, 14.68), and a third engineer 12 tiles west.
+    const eng2 = sim.spawn(u.engineer, 0, fx.from(20.28), fx.from(14.68));
+    const far = sim.spawn(u.engineer, 0, fx.from(8.5), fx.from(15.5));
+    sim.queueCommand({ kind: 'repair', ids: [eng, eng2, far], target: hull });
+    run(sim, 5);
+    expect(sim.repairJobOf(hull)?.by).toBe(eng);
+    // Never hit: `lastDamagedTick` is born -100000, so 5 + 100000, as `ticksSinceDamaged` reads one unit.
+    expect(sim.repairCrewTicksSinceHit(hull)).toBe(100005);
+    hit(sim, far);
+    run(sim, 1);
+    expect(sim.repairCrewTicksSinceHit(hull)).toBe(100006); // out of reach: not crew yet
+    hit(sim, eng2);
+    run(sim, 1);
+    expect(sim.repairCrewTicksSinceHit(hull)).toBe(1); // hit last tick
+    expect(sim.repairJobOf(hull)).toMatchObject({ by: eng, ticks: 0 }); // and it zeroed the worker's clock, as §2.5 says
+    run(sim, 9);
+    expect(sim.repairCrewTicksSinceHit(hull)).toBe(10);
+    hit(sim, eng);
+    run(sim, 1);
+    expect(sim.repairCrewTicksSinceHit(hull)).toBe(1);
+    expect(sim.repairCrewTicksSinceHit(-1)).toBe(0x7fffffff);
+    expect(sim.repairCrewTicksSinceHit(99)).toBe(0x7fffffff);
+  });
+
+  /** A Lavi at (20.5, 15.5) facing east in a one-tile east-west alley: rows 14 and 16 blocked from x 4 to 40. Its flank points
+   *  (20.28, 16.32) and (20.28, 14.68) are on the walls; its ends, 1.03 + 0.25 past the footprint's centre on the axis, are (21.56, 15.5)
+   *  and (19.0, 15.5), both open. */
+  function alley() {
+    const { sim, u } = world();
+    for (const y of [14, 16]) for (let x = 4; x <= 40; x++) sim.setBlocked(x, y, true);
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    sim.state.mobilityKilled[hull] = 1;
+    return { sim, u, hull };
+  }
+  const goal = (sim: Sim) => sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+
+  it('both flanks closed: the walk takes an end of the footprint, never a snapped tile behind the wall, and the job starts', () => {
+    const { sim, u, hull } = alley();
+    // From the south, outside the wall. Before GH-2939 the nearer (south) flank's tile was snapped to (19, 13), outside the wall, 1.43
+    // from the footprint: the engineer stood there for good with its order set and no job.
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.5), fx.from(8.5));
+    expect(sim.canRepairHull(eng, hull)).toBe(true);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 1);
+    // The ends: the front (21.56, 15.5) is nearer to (20.5, 8.5) than the rear (19.0, 15.5)? 1.06^2 + 7^2 vs 1.5^2 + 7^2: the front.
+    const c = fx.add(fx.from(20.5), fx.from(-0.22));
+    expect(goal(sim).goalX[eng]).toBe(fx.add(c, fx.add(fx.from(1.03), REPAIR_FLANK_CLEAR)));
+    expect(goal(sim).goalY[eng]).toBe(fx.from(15.5));
+    // Round the wall's end at x 41 and back: about 21 + 2 x 20 tiles. The first tick a job exists, it is this engineer's, at the end point.
+    let t = 0;
+    while (sim.repairJobOf(hull) === null && t < 1500) {
+      run(sim, 1);
+      t++;
+    }
+    expect(t).toBeLessThan(1500);
+    expect(sim.repairJobOf(hull)).toMatchObject({ step: REPAIR_STEP_STUCK, by: eng, rate: REPAIR_FIELD_FIX_RATE });
+    expect(sim.state.posY[eng] >> 16).toBe(15); // inside the alley
+  });
+
+  it('all four points closed: the gate refuses; and a job whose points all close under it ends at once, never standing for good', () => {
+    const { sim, u, hull } = alley();
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.5), fx.from(8.5));
+    sim.setBlocked(21, 15, true);
+    sim.setBlocked(19, 15, true);
+    expect(sim.canRepairHull(eng, hull)).toBe(false);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 1);
+    expect(sim.repairTargetOf(eng)).toBe(-1);
+    // Open them, take the order, then close them again while it walks: the next tick ends the job, and it holds where it stands.
+    sim.setBlocked(21, 15, false);
+    sim.setBlocked(19, 15, false);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 20);
+    expect(sim.repairTargetOf(eng)).toBe(hull);
+    expect(sim.state.moving[eng]).toBe(1);
+    sim.setBlocked(21, 15, true);
+    sim.setBlocked(19, 15, true);
+    run(sim, 1);
+    expect(sim.repairTargetOf(eng)).toBe(-1);
+    expect(sim.state.moving[eng]).toBe(0);
+  });
+
+  it('all four points closed, but the repairer is already adjacent: accepted, and it works without a walk', () => {
+    const { sim, u, hull } = alley();
+    sim.setBlocked(21, 15, true);
+    sim.setBlocked(19, 15, true);
+    // On the hull's own tile (20, 15), the one open tile left beside it: at 20.95, inside the footprint's tip at 21.31, so in reach.
+    const eng = sim.spawn(u.engineer, 0, fx.from(20.95), fx.from(15.5));
+    expect(sim.canRepairHull(eng, hull)).toBe(true);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 2);
+    expect(sim.repairTargetOf(eng)).toBe(hull);
+    expect(sim.state.moving[eng]).toBe(0);
+    expect(sim.repairJobOf(hull)).toMatchObject({ step: REPAIR_STEP_STUCK, by: eng, rate: REPAIR_FIELD_FIX_RATE });
   });
 });

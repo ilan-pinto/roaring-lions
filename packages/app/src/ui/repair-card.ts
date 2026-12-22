@@ -34,8 +34,9 @@ export interface RepairerCardInput {
   /** The hull is moving (`state.moving` non-zero) and not stuck: a stuck hull with a move order counts as still. This mirrors the read
    *  `repairJobOf`'s rate and the sim's hp gate make; the sim has no public read of it while no repairer is in place. */
   readonly hullMoving: boolean;
-  /** `Sim.ticksSinceDamaged` of this repairer and of the hull. */
-  readonly sinceHitSelf: number;
+  /** `Sim.repairCrewTicksSinceHit` of the hull (the latest hit on any repairer in reach of it: this worker, or a stand-by beside it), and
+   *  `Sim.ticksSinceDamaged` of the hull. */
+  readonly sinceHitCrew: number;
   readonly sinceHitHull: number;
 }
 
@@ -58,8 +59,13 @@ export function repairerCardLine(c: RepairerCardInput): RepairerCardLine | null 
     return { key: 'hud.repair.standBy', params: { name: c.hullName }, tone: 'dim' };
   }
   // The worker: a hit on either holds the clock (it is zeroed while fire lands); say so first, whatever the step.
-  if (repairResetByFire(c.sinceHitSelf) || repairResetByFire(c.sinceHitHull)) return { key: 'hud.repair.waitFire', params: {}, tone: 'warn' };
-  if (c.job.step === REPAIR_STEP_HP) return { key: 'hud.repair.byHp', params: { name: c.hullName }, tone: 'info' };
+  if (repairResetByFire(c.sinceHitCrew) || repairResetByFire(c.sinceHitHull)) return { key: 'hud.repair.waitFire', params: {}, tone: 'warn' };
+  // The hp step has no clock; its rate is 0 while the sim holds it after a hit (GH-2939: the regen delay, past the cue's window), and the
+  // hull's move was named above, so a held hp step is under fire.
+  if (c.job.step === REPAIR_STEP_HP) {
+    if (c.job.rate === 0) return { key: 'hud.repair.waitFire', params: {}, tone: 'warn' };
+    return { key: 'hud.repair.byHp', params: { name: c.hullName }, tone: 'info' };
+  }
   const left = repairTicksLeft(c.job.ticks, c.job.rate, c.job.need);
   if (left === null) return { key: 'hud.repair.waitMoving', params: {}, tone: 'warn' };
   return { key: 'hud.repair.by', params: { name: c.hullName, left }, tone: 'info' };
@@ -87,9 +93,10 @@ export function engineerChip(job: RepairJob | null): boolean {
   return job !== null;
 }
 
-/** The repair-reset cue's read for the hull: a hit on the hull, or on the repairer working it, within the cue window. `sinceHitWorker` is
- *  the working repairer's `ticksSinceDamaged`, or null with no repairer in place (then it is the hull's own, as before GH-10). */
-export function repairResetCue(sinceHitHull: number, sinceHitWorker: number | null): boolean {
-  return repairResetByFire(sinceHitHull) || (sinceHitWorker !== null && repairResetByFire(sinceHitWorker));
+/** The repair-reset cue's read for the hull: a hit on the hull, or on its repair crew, within the cue window. `sinceHitCrew` is
+ *  `Sim.repairCrewTicksSinceHit` (the worker or a stand-by in reach: the set whose hit zeroes the clock, GH-2939), or null with no repairer
+ *  in place (then it is the hull's own, as before GH-10). */
+export function repairResetCue(sinceHitHull: number, sinceHitCrew: number | null): boolean {
+  return repairResetByFire(sinceHitHull) || (sinceHitCrew !== null && repairResetByFire(sinceHitCrew));
 }
 

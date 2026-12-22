@@ -14591,10 +14591,12 @@ export class Sim {
   }
 
   /** GH-10 S2: the `repair` order's gate for one id. A stuck repairer (a D9 with its running gear out) cannot walk, so it takes only a
-   *  hull it is already adjacent to. */
+   *  hull it is already adjacent to. GH-2939: one that can walk needs a point to walk to (`repairPoint`): a hull with both flanks and both
+   *  ends closed to it is refused, as the walk would end the job at once. */
   private repairGate(id: number, p: number): boolean {
     if (!this.repairerFit(id) || !this.repairHull(id, p) || !this.repairDamaged(id, p)) return false;
-    return this.mobilityKilled[id] === 0 || this.repairAdjacent(id, p);
+    if (this.repairAdjacent(id, p)) return true;
+    return this.mobilityKilled[id] === 0 && this.repairPoint(id, p, false);
   }
 
   /** GH-10 S2: the app's read of the `repair` gate, so the click and the sim's refusal cannot drift (as `canTend`). Read-only. */
@@ -14671,11 +14673,30 @@ export class Sim {
    *  `within` ticks (1: this tick). The repairer half of "a hit on either": the patient's own hit is read beside it. Adjacent, not in
    *  place: a stand-by that came into reach during this tick's movement is still `moving`, and a hit on it counts all the same. */
   private repairCrewHit(p: number, within: number): boolean {
+    return this.repairCrewSince(p) < within;
+  }
+
+  /** GH-2939: ticks since the latest hit on any repairer ordered onto hull `p` and adjacent to it now (fit; moving or not): the set
+   *  `repairCrewHit` reads, as a number. 0x7fffffff with none. */
+  private repairCrewSince(p: number): number {
+    let since = 0x7fffffff;
     for (let r = 0; r < this.count; r++) {
-      if (this.repairTarget[r] !== p || this.tickCount - this.lastDamagedTick[r] >= within) continue;
-      if (this.repairerFit(r) && this.repairAdjacent(r, p)) return true;
+      if (this.repairTarget[r] !== p) continue;
+      const t = this.tickCount - this.lastDamagedTick[r];
+      if (t < since && this.repairerFit(r) && this.repairAdjacent(r, p)) since = t;
     }
-    return false;
+    return since;
+  }
+
+  /**
+   * GH-2939: the HUD's read of a hit on hull `p`'s repair crew -- ticks since any repairer ordered onto it and adjacent to it (the worker or
+   * a stand-by) was last hit, as `ticksSinceDamaged` reads one unit; a huge number with no crew or for an id out of range. The set whose
+   * hit zeroes the job's clock (§2.5), so the card's reset cue answers a hit on a stand-by too without re-deriving adjacency. A read but
+   * for the capsule scratch.
+   */
+  repairCrewTicksSinceHit(p: number): number {
+    if (!this.repairLive || p < 0 || p >= this.count) return 0x7fffffff;
+    return this.repairCrewSince(p);
   }
 
   /**
@@ -14725,13 +14746,27 @@ export class Sim {
   }
 
   /**
-   * GH-10 S2 (D6): walk repairer `r` to hull `p`'s nearer flank point: the footprint's centre (the hull's position moved `sepCentre` along
-   * its facing) offset along the side normal by the hull's half-width, plus `r`'s own (0 on foot), plus REPAIR_FLANK_CLEAR. A flank whose
-   * tile `r` cannot stand on yields to the other; with both closed it takes the nearer, which `medicGoTo` snaps to open ground. A VEHICLE
-   * repairer (a D9) is a separation body, so a flank another ground vehicle stands on would hold it short of reach for good: an open flank
-   * with no other vehicle on it beats an open one with one (`repairFlankTaken`). A foot repairer is a point and is never held off.
+   * GH-10 S2 (D6): walk repairer `r` to hull `p`'s nearer flank point (`repairPoint`). GH-2939: with no point open to it the job ends
+   * (`repairStop`) rather than walking to a tile that cannot reach the hull and standing there for good.
    */
   private repairWalk(r: number, p: number): void {
+    if (!this.repairPoint(r, p, true)) this.repairStop(r);
+  }
+
+  /**
+   * GH-10 S2 (D6): repairer `r`'s point on hull `p`, walked to (`medicGoTo`) when `go`. The flanks first: the footprint's centre (the
+   * hull's position moved `sepCentre` along its facing) offset along the side normal by the hull's half-width, plus `r`'s own (0 on foot),
+   * plus REPAIR_FLANK_CLEAR. A flank whose tile `r` cannot stand on yields to the other. A VEHICLE repairer (a D9) is a separation body,
+   * so a flank another ground vehicle stands on would hold it short of reach for good: an open flank with no other vehicle on it beats an
+   * open one with one (`repairFlankTaken`). A foot repairer is a point and is never held off.
+   *
+   * GH-2939: with both flanks closed (a hull in a one-tile alley) the two ends of the footprint on its axis, at the same clearance past
+   * `sepHalfLen` (the capsule's tip), ranked the same way. Before, the nearer closed flank went to `medicGoTo`, whose snap to open ground
+   * can land on the far side of a wall (the scan takes the lowest row first): the repairer stood there out of reach with its order set,
+   * for good. Every point is within REPAIR_GAP of the footprint by construction, so a repairer that stands on one is in reach: no point
+   * is ever snapped. False, and no walk, when all four are closed. A pure read when `go` is false, but for the capsule scratch.
+   */
+  private repairPoint(r: number, p: number, go: boolean): boolean {
     const tp = this.unitTypes[this.typeIdx[p]];
     const tr = this.unitTypes[this.typeIdx[r]];
     const c = fx.cos(this.facing[p]);
@@ -14740,22 +14775,32 @@ export class Sim {
     const cy = fx.add(this.posY[p], fx.mul(s, tp.sepCentre));
     const own = tr.moveDomain === DOMAIN_VEHICLE ? tr.sepHalfWid : 0;
     const off = tp.sepHalfWid + own + REPAIR_FLANK_CLEAR;
-    const ax = fx.sub(cx, fx.mul(s, off));
-    const ay = fx.add(cy, fx.mul(c, off));
-    const bx = fx.add(cx, fx.mul(s, off));
-    const by = fx.sub(cy, fx.mul(c, off));
+    if (this.repairPick(r, p, fx.sub(cx, fx.mul(s, off)), fx.add(cy, fx.mul(c, off)), fx.add(cx, fx.mul(s, off)), fx.sub(cy, fx.mul(c, off)), own, go)) {
+      return true;
+    }
+    const end = tp.sepHalfLen + own + REPAIR_FLANK_CLEAR;
+    return this.repairPick(r, p, fx.add(cx, fx.mul(c, end)), fx.add(cy, fx.mul(s, end)), fx.sub(cx, fx.mul(c, end)), fx.sub(cy, fx.mul(s, end)), own, go);
+  }
+
+  /** GH-10 S2 (D6): of two points A and B on hull `p`, the one repairer `r` takes, walked to when `go`; false when neither tile is open to
+   *  it. Rank each: 2 open and free, 1 open (a vehicle on it, read only for a vehicle repairer), 0 closed. The higher rank wins; a tie goes
+   *  to the nearer, and an exact tie to A. */
+  private repairPick(r: number, p: number, ax: Fx, ay: Fx, bx: Fx, by: Fx, own: Fx, go: boolean): boolean {
+    const tr = this.unitTypes[this.typeIdx[r]];
     const mask = this.maskFor(tr.moveDomain);
     const aOpen = this.repairTileOpen(ax, ay, mask);
     const bOpen = this.repairTileOpen(bx, by, mask);
+    if (!aOpen && !bOpen) return false;
+    if (!go) return true;
     const dA = distSqFx(fx.sub(ax, this.posX[r]), fx.sub(ay, this.posY[r]));
     const dB = distSqFx(fx.sub(bx, this.posX[r]), fx.sub(by, this.posY[r]));
-    // Rank each flank: 2 open and free, 1 open, 0 closed. The higher rank wins; a tie goes to the nearer, and an exact tie to A.
     const veh = tr.moveDomain === DOMAIN_VEHICLE;
     const rankA = aOpen ? (veh && this.repairFlankTaken(r, p, ax, ay, own) ? 1 : 2) : 0;
     const rankB = bOpen ? (veh && this.repairFlankTaken(r, p, bx, by, own) ? 1 : 2) : 0;
     const takeB = rankA === rankB ? dB < dA : rankB > rankA;
     if (takeB) this.medicGoTo(r, bx, by);
     else this.medicGoTo(r, ax, ay);
+    return true;
   }
 
   /** GH-10 S2: would a body of radius `rad` at (x, y) overlap a living ground vehicle on the surface other than repairer `r` and hull `p`.
@@ -14845,7 +14890,8 @@ export class Sim {
    * GH-10 S2: the HUD's read of an ordered repair on hull `i` (design §3: one pure read, as `fieldFixRate` serves the countdown), or null
    * while no repairer is in place on it. `step` is REPAIR_STEP_*; `ticks` the step's clock and `need` where it completes (STUCK: the
    * crew's `fieldFixTicks` against FIELD_FIX_TICKS; GEAR and GUN: `repairTicks` against the worker's `componentTicks`; HP: both 0);
-   * `rate` how much the clock counts a tick (`fieldFixRate` for STUCK, 1 for GEAR and GUN, 0 for HP); `by` the repairer. As of the last
+   * `rate` how much the clock counts a tick (`fieldFixRate` for STUCK, 1 for GEAR and GUN, 0 while the hull moves; for HP, which has no
+   * clock, 1 while the job's hp rate runs and 0 while it is held, GH-2939); `by` the repairer. As of the last
    * tick: `repairBy` is written in `stepUpkeep`. The app turns it into time left; it never re-derives the rule.
    */
   repairJobOf(i: number): { step: number; ticks: number; need: number; rate: number; by: number } | null {
@@ -14859,7 +14905,11 @@ export class Sim {
       // 0 while the hull moves: the clock is held at 0 (`stepRepairJob`), so the card can say why it waits without re-deriving the rule.
       return { step, ticks: this.repairTicks[i], need: job === null ? 0 : job.componentTicks, rate: this.moving[i] !== 0 ? 0 : 1, by };
     }
-    return { step, ticks: 0, need: 0, rate: 0, by };
+    // GH-2939: HP has no clock, so `rate` says only whether the job's hp rate runs on the next tick (1) or is held (0): the hull's own
+    // regen delay (`stepUpkeep`'s gate) and `repairHpRuns` (still, and no crew hit within REGEN_DELAY_TICKS), the two halves of the rule
+    // `stepUpkeep` applies. `tickCount` is already the next tick's here, as it is in `stepUpkeep` then.
+    const runs = this.tickCount - this.lastDamagedTick[i] >= REGEN_DELAY_TICKS && this.repairHpRuns(i);
+    return { step, ticks: 0, need: 0, rate: runs ? 1 : 0, by };
   }
 
   /**
