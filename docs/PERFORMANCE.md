@@ -3450,6 +3450,41 @@ Whole frame, `ein_qasab` against `wadi_halam_basin` (baseline medians, ms, ein v
 `_coord/wet-theme/p4/cost/run4-final.txt` (with `uptime-run4-before.txt`, `uptime-run4-after.txt`). The earlier tables
 above are kept; their loaded readings of `medium` (inside budget) did not reproduce on the quiet machine.
 
+## What the staged redos spend their extra centre-view time on (GH-2956, part of GH-974, 22 Dec 2026)
+
+M10 (GH-2247) read all three staged redos 0.5 to 0.7 ms over `milh_flats` at the centre. This splits that delta by layer. Report only: the three staged
+`map.json` files were copied over `data/maps/` in a worktree for the run and copied back after; no map, rules, renderer or tuning change is committed.
+
+**Conditions.** ANGLE Metal on an Apple M3 Pro, 1440x900 at DPR 2, one browser, own dev server, music off, sim frozen at the sandbox boot (tick 25 to 30,
+30 entities), 12 rounds of 20 synced frames, each cell one span (the timer steps 0.1 ms), 1-minute load 2.9 to 4.5. Camera on each map's `centre` marker.
+Calls and triangles match M10's redo rows (Rujm 150 calls and 1,468k against its 1,474k, Milh 117 and 1,521k against 1,517k, Tarfan 129 and 1,510k against
+1,513k; control 115 calls), so the staged maps were what drew.
+
+**Method.** Per round and map: the baseline, each layer, the baseline again (the null). The shadow part is the baseline with the shadow map frozen; every
+other geometry layer is hidden with the map frozen, so casting is counted once. A part is (redo's saving) minus (control's saving) in the same round.
+Hiding `backdrop`, which none of these maps draws, reads as an instrument fault, as it should.
+
+ms, mean and 95% half-width; "other layers" is the range of the means of ground, scatter, decor, props, overlays, decals, AO and post:
+
+| Redo | preset | zoom | total over control | structures | shadow casting | other layers | unattributed |
+|---|---|---|---|---|---|---|---|
+| Rujm Sawda | high | 1 | 0.59 ±0.16 | 0.30 ±0.18 | 0.33 ±0.24 | -0.20 to 0.04 | 1.08 ±0.76 |
+| Rujm Sawda | high | 1.6 | 0.57 ±0.10 | 0.48 ±0.20 | 0.18 ±0.17 | -0.27 to 0.25 | 0.03 ±0.99 |
+| Milh Flats (large) | high | 1 | 0.57 ±0.15 | 0.91 ±0.39 | 0.11 ±0.29 | -0.17 to 0.14 | -0.58 ±1.53 |
+| Milh Flats (large) | high | 1.6 | 0.49 ±0.12 | 0.47 ±0.50 | 0.23 ±0.49 | -0.52 to 0.07 | 1.00 ±2.53 |
+| Wadi Tarfan (large) | high | 1 | 0.58 ±0.18 | 0.32 ±0.34 | 0.43 ±0.30 | -0.12 to 0.09 | 0.12 ±1.54 |
+| Wadi Tarfan (large) | high | 1.6 | 0.45 ±0.16 | 0.22 ±0.29 | 0.26 ±0.23 | -0.33 to 0.02 | 0.72 ±0.93 |
+| Rujm Sawda | medium | 1 | 0.48 ±0.10 | 0.44 ±0.09 | 0.09 ±0.15 | 0.01 to 0.20 | -0.38 ±0.52 |
+| Rujm Sawda | medium | 1.6 | 0.53 ±0.15 | 0.36 ±0.20 | 0.31 ±0.13 | -0.17 to 0.07 | 0.22 ±0.91 |
+| Milh Flats (large) | medium | 1 | 0.49 ±0.12 | 0.49 ±0.16 | 0.24 ±0.12 | -0.18 to 0.09 | 0.18 ±0.79 |
+| Milh Flats (large) | medium | 1.6 | 0.42 ±0.14 | 0.60 ±0.23 | 0.14 ±0.27 | -0.32 to 0.10 | 0.21 ±0.69 |
+| Wadi Tarfan (large) | medium | 1 | 0.60 ±0.11 | 0.14 ±0.23 | 0.33 ±0.15 | -0.06 to 0.08 | 0.14 ±0.77 |
+| Wadi Tarfan (large) | medium | 1.6 | 0.59 ±0.19 | 0.43 ±0.32 | 0.22 ±0.32 | -0.20 to 0.26 | -0.30 ±1.86 |
+
+**Read.** Structures are the larger of the two costs in 8 of 12 cells and shadow casting in the other 4; both are positive in all twelve. Nothing else is consistently above 0.
+`units` reads about -0.3 at zoom 1 because only the control draws units there. CPU submit is not higher on the redos, so this is not scene traversal. Each
+part is only good to about 0.2 to 0.6 ms, and the parts do not add up exactly (the unattributed column), so trust the ranking more than a cell.
+
 ## Wetland cheap wet (GH-871 cheap-wet follow-up, 1 Nov 2026)
 
 P4 merged with `medium` over its wet budget (NET total wet 0.9 / 1.0 ms at zoom 1.6 / 2.5 against 0.7) and `low` at or over its 0.4. This follow-up gives
