@@ -215,16 +215,16 @@ describe('the service worker and response bodies (GH-2929)', () => {
   };
 
   /** Evaluates the worker with `stored` in its cache and `network` as every fetch's answer, then runs one fetch event. */
-  async function run(path: string, stored: FakeResponse | undefined, network: FakeResponse) {
+  async function run(path: string, stored: FakeResponse | undefined, network: FakeResponse, fail: { network?: true; put?: true } = {}) {
     const listeners: Record<string, (e: unknown) => void> = {};
     const put: { key: unknown; value: FakeResponse }[] = [];
     let fetches = 0;
-    const cache = { match: async () => stored, put: async (key: unknown, value: FakeResponse) => { put.push({ key, value }); } };
+    const cache = { match: async () => stored, put: async (key: unknown, value: FakeResponse) => { put.push({ key, value }); if (fail.put) throw new Error('quota'); } };
     const context = vm.createContext({
       URL, URLSearchParams, console,
       self: { location: { href: HREF, origin: new URL(HREF).origin }, addEventListener: (t: string, fn: (e: unknown) => void) => { listeners[t] = fn; } },
       caches: { open: async () => cache, match: async () => stored, keys: async () => [] },
-      fetch: async () => { fetches++; return network; },
+      fetch: async () => { fetches++; if (fail.network) throw new Error('offline'); return network; },
     });
     vm.runInContext(readFileSync(SW_PATH, 'utf8'), context);
     let served: Promise<FakeResponse> | undefined;
@@ -261,6 +261,17 @@ describe('the service worker and response bodies (GH-2929)', () => {
     expect(r.page).toBe(fresh);
     expect(r.put.map((p) => p.value.tag)).toEqual(['fresh:clone']);
     expect(fresh.clones).toBe(1);
+  });
+
+  it('a HIT whose refresh fails, or whose store is refused, still serves the cached copy and throws nothing', async () => {
+    for (const fail of [{ network: true }, { put: true }] as const) {
+      const r = await run('/meshes/lavi.glb', response('stored'), response('fresh'), fail);
+      expect([fail, r.page?.tag]).toEqual([fail, 'stored']);
+    }
+  });
+
+  it('a MISS with no network rejects, as it always did: there is nothing to serve', async () => {
+    await expect(run('/meshes/lavi.glb', undefined, response('fresh'), { network: true })).rejects.toThrow('offline');
   });
 
   it('a cache-first HIT (Vite\'s hashed output) is served with no fetch at all', async () => {

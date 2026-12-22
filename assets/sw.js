@@ -189,7 +189,10 @@ self.addEventListener('fetch', (event) => {
       }
 
       // A miss: the page reads the response and the cache reads a clone, so
-      // both branches of the tee are drained and neither holds the body.
+      // once both have finished reading, neither branch of the tee holds the
+      // body. (A store refused part-way, or a page that drops the response
+      // early, leaves the other branch holding what it buffered until both
+      // are collected: unchanged by GH-2929, and named in GH-2933.)
       const fresh = await fetch(event.request);
       if (isCacheable(fresh)) cache.put(event.request, fresh.clone());
       return fresh;
