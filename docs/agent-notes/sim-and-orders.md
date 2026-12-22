@@ -1394,7 +1394,7 @@ switched on (the issue named wire and the berm only).
   `BREACH_DETOUR_SLACK` (100), and foot cost now counts in `costAt`: an AI foot unit whose route crosses four wire tiles (or two
   and a short walk round) trips the breach scan, which skips wire for foot units and may start cutting a blocks-all structure
   within 2.5 tiles instead. A line drag lays one row, so it needs a belt three or more rows deep; no playtest plan builds one.
-  Accept, subtract the cost from the test, or let foot units cut deep wire: open for a ruling. A wounded man's crawl
+  Accepted by the lead, 22 Dec 2026 (PR 2927): the detour test stays as it is. A wounded man's crawl
   (`crawlWounded`) does not take the slowdown.
 - **Versus.** Unchanged: `versusFieldWorks()` leaves out every `per_tile` type, so no room can build wire or a berm
   (`field-works-room.test.ts`), and no versus map authors one.

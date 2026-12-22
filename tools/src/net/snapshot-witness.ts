@@ -67,6 +67,7 @@ import { GATE_WORLD_TICKS, gateWorld as simGateWorld } from '../../../packages/s
 import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../packages/sim/src/civ-fire-world.test-helper';
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { RUNS_H, RUNS_W, RUNS_WORLD_TICKS, RUNS_X, runsWorld as simRunsWorld } from '../../../packages/sim/src/runs-world.test-helper';
+import { WIRE_COST, WIRE_CUT_Y, WIRE_H, WIRE_W, WIRE_WORLD_TICKS, WIRE_X, wireWorld as simWireWorld } from '../../../packages/sim/src/wire-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -444,6 +445,16 @@ export function runsWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The wire world (GH-73 B5): an engineer stakes a run of costed wire across the whole map, a squad wades it, a sapper blows one
+ * tile of it and the squad walks back through the gap. The only world in which a costed barrier stands, and so the one in which
+ * `footCost` and `footCostLive` move (no shipped map authors one, and no versus menu offers a run). The world is the sim
+ * package's own (`wire-world.test-helper.ts`).
+ */
+export function wireWorld(): SnapWorld {
+  const w = simWireWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The forward-camp world (GH-277 follow-on): an engineer raises a production work beside the authored camp, it completes at
  * tick 136 and opens a second production line at the tail of side 0's lines, and both lines take builds (one refused: a tank
  * is off the forward line's menu), a rally and a cancel. The only world in which a field work is staked, completed and
@@ -715,6 +726,24 @@ export function worldSpecs(): WorldSpec[] {
         if (it.blockedVehicleMask[y * RUNS_W + RUNS_X] === 0) return `the runs world stopped finishing its run: (${RUNS_X}, ${y}) is open to wheels at its end`;
       }
       if (it.sealAnchorSkipped !== 1) return `the runs world stopped skipping its anchor: sealAnchorSkipped is ${it.sealAnchorSkipped} at its end`;
+      return null;
+    },
+  });
+  out.push({
+    id: `wire (${WIRE_WORLD_TICKS})`,
+    // Before any wire (0, 2), the first tile's cost just on (20), half the run (200), the tick after the last tile rises under the
+    // squad's field (425), the squad inside the wire (500, 540), the sapper at work (700), the tick after its tile falls (800) and
+    // the squad in the gap (910). The horizon is 100 so the last cut ends inside the run.
+    plan: { Ts: [0, 2, 20, 200, 425, 500, 540, 700, 800, 910], horizon: 100, tailFrom: 100, end: WIRE_WORLD_TICKS },
+    build: wireWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { footCostLive: boolean; footCost: Uint8Array };
+      if (!it.footCostLive) return 'the wire world stopped staking wire: footCostLive is false at its end';
+      for (let y = 0; y < WIRE_H; y++) {
+        const want = y === WIRE_CUT_Y ? 0 : WIRE_COST;
+        const got = it.footCost[y * WIRE_W + WIRE_X];
+        if (got !== want) return `the wire world's column is wrong at its end: (${WIRE_X}, ${y}) costs ${got}, not ${want}`;
+      }
       return null;
     },
   });
