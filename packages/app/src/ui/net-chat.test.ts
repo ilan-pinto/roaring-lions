@@ -659,7 +659,7 @@ describe('NetChat when the room closes chat', () => {
 // order after it, what a blur keeps open, and each control's Escape.
 describe('NetChat in a public match (quickOnly, GH-2948)', () => {
   const MEMBER = 'K7Q2M4XA';
-  function mountPublic(extra: Partial<ChatDeps> = {}) {
+  function mountPublic(extra: Partial<ChatDeps> = {}, opts: { docked?: boolean } = {}) {
     const inbox = new ChatInbox(() => true);
     inbox.useWho({ blocks: createBlockList(null), publicIdOf: (seat) => (seat === 1 ? MEMBER : null) });
     const parent = document.createElement('div');
@@ -667,7 +667,7 @@ describe('NetChat in a public match (quickOnly, GH-2948)', () => {
     const send = vi.fn<(text: string) => void>();
     const sendQuick = vi.fn();
     const report = vi.fn();
-    const chat = new NetChat(parent, { send, sendQuick, report, nameOf: (seat) => NAMES[seat], inbox, peer: 1, quickOnly: true, ...extra });
+    const chat = new NetChat(parent, { send, sendQuick, report, nameOf: (seat) => NAMES[seat], inbox, peer: 1, quickOnly: true, ...extra }, opts);
     const q = <T extends HTMLElement>(sel: string): T => parent.querySelector<T>(sel)!;
     const entry = q('.rl-chat__entry');
     const sel = q<HTMLSelectElement>('.rl-chat__quick');
@@ -855,6 +855,38 @@ describe('NetChat in a public match (quickOnly, GH-2948)', () => {
     key(sel, 'Enter');
     expect(entry.hidden).toBe(false);
     expect(input.value).toBe('half a sent');
+  });
+
+  // GH-2968: the lobby's docked chat takes the same rule, and its row never closes.
+  it('in the lobby too a keyed change waits for Enter, and the row and the typed text stay', () => {
+    const { sel, entry, q, pick, sendQuick } = mountPublic({ quickOnly: false }, { docked: true });
+    const input = q<HTMLInputElement>('.rl-chat__input');
+    input.value = 'half a sent';
+    key(sel, 'ArrowDown');
+    pick('gg');
+    expect(sendQuick).not.toHaveBeenCalled();
+    key(sel, 'Enter');
+    expect(sendQuick.mock.calls).toEqual([['gg']]);
+    expect(entry.hidden).toBe(false);
+    expect(input.value).toBe('half a sent');
+  });
+
+  it('leaving the lobby\'s chat row drops a held phrase, from any control; moving inside the row keeps it', () => {
+    const { sel, q, pick, sendQuick } = mountPublic({ quickOnly: false }, { docked: true });
+    const out = (from: HTMLElement, to: HTMLElement | null): void => {
+      from.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: to }));
+    };
+    const [input, mute] = [q<HTMLInputElement>('.rl-chat__input'), q('.rl-chat__mute')];
+    for (const last of [sel, mute, input]) {
+      key(sel, 'ArrowDown');
+      pick('gg');
+      out(sel, mute);
+      expect(sel.value).toBe('gg');
+      out(last, null);
+      expect(sel.value).toBe('');
+      key(sel, 'Enter');
+    }
+    expect(sendQuick).not.toHaveBeenCalled();
   });
 
   it('the room closing chat takes the row away, open() then does nothing, and dispose still works', () => {

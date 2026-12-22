@@ -98,6 +98,7 @@ export class NetChat {
     this.log.setAttribute('aria-live', 'polite');
     this.entry = document.createElement('div');
     this.entry.className = 'rl-chat__entry';
+    if (this.docked) this.entry.addEventListener('focusout', this.onRowLeft);
     if (deps.quickOnly !== true) {
       const input = document.createElement('input');
       input.type = 'text';
@@ -279,6 +280,7 @@ export class NetChat {
   }
 
   dispose(): void {
+    this.entry.removeEventListener('focusout', this.onRowLeft);
     this.input?.removeEventListener('keydown', this.onKey);
     this.input?.removeEventListener('blur', this.onBlur);
     for (const b of this.actions) {
@@ -372,6 +374,13 @@ export class NetChat {
     if (id === undefined) return;
     this.deps.sendQuick?.(id);
     if (!this.docked) this.close();
+  };
+
+  /** GH-2968: the docked row never closes, so leaving it is what drops a held phrase there, as closing does in the match. */
+  private readonly onRowLeft = (ev: FocusEvent): void => {
+    const to = ev.relatedTarget;
+    if (to instanceof Node && this.entry.contains(to)) return;
+    if (this.quick !== null) this.quick.value = '';
   };
 
   /** Focus leaving the mute button or the quick menu for anywhere else in the chat row keeps the chat open; anywhere else closes it. */
