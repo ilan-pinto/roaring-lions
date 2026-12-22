@@ -859,8 +859,8 @@ export function alertsForTick(
     });
   }
   // GH-18 B3a: enemies who gave up, one line a tick, grouped like the broken line and worded by the type (an enemy has no
-  // name). As quiet as a kill of a man on foot, and for its reasons: the Conduct gain beside it already chimes, and Space
-  // goes to trouble, never to a man out of the fight.
+  // name). As quiet as a kill of a man on foot, and Space goes to trouble, never to a man out of the fight. The Conduct gain
+  // beside it is the one with a chime; at full Conduct, or past the rescue cap, there is none, and the line stands alone.
   if (gaveUp.length > 0) {
     const points = gaveUp.map((e) => world.posOf(e)).filter((p): p is { x: number; y: number } => p !== null);
     alerts.push({

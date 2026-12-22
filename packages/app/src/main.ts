@@ -62,7 +62,6 @@ import {
   BattleAudio,
   RAGDOLL_SHOWCASE_CAP,
   TERRAIN_DECOR,
-  isHostileSide,
   isOwnSide,
   ownsRoute,
   type AudioManifest,
@@ -112,7 +111,7 @@ import { siteOfSelection, siteSelection, worksCardModel, worksEventNotice, works
 import { sandboxWorksBuilders, sandboxWorksMission, worksTypeIdsFor } from './sandbox-works';
 import { Hud, type HudCommanderInfo, type MissionView, type OrderHandlers, type Tone } from './ui/hud';
 import { hintFor, loadSeen, markSeen } from './ui/hint-model';
-import { createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
+import { anyEnemyPinned, createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
 import { portraitIds, unitIcon, unitPlate } from './ui/portrait';
 import { mountBelowGround, type BelowGroundStrip } from './ui/below-ground';
 import { trackCloseup } from './ui/garage-closeup';
@@ -4233,12 +4232,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           const type = sim.unitTypes[sim.state.typeIdx[i]];
           return isMountCarrier(type) && sim.passengerCount(i) < type.transportSlots;
         }),
-      enemyPinned: () => {
-        for (let i = 0; i < sim.entityCount; i++) {
-          if (isHostileSide(sim.state.side[i], me) && sim.state.alive[i] === 1 && sim.state.pinned[i] === 1) return true;
-        }
-        return false;
-      },
+      enemyPinned: () => anyEnemyPinned(sim.state, sim.entityCount, me),
     };
     const r = owedRule(firstUseHints, hintsSeen, ctx);
     return r ? { key: r.key, id: r.id, ...(r.keys ? { keys: r.keys } : {}) } : null;
