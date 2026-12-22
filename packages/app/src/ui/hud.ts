@@ -2972,10 +2972,10 @@ export class Hud {
     // assists). `fieldFixRate` is 0 for an aircraft, so it never shows there.
     // GH-10 S4: with an ordered repairer in place that rate is the job's (`fieldFixRate` 3), so this same line counts at it.
     const repairLeft = own && st.mobilityKilled[id] === 1 ? repairTicksLeft(st.fieldFixTicks[id], sim.fieldFixRate(id), FIELD_FIX_TICKS) : null;
-    // GH-10 S4: the ordered repair on this hull (`repairJobOf`, null with no repairer in place), and its worker's last hit, which zeroes
-    // the clock as the hull's own does (the design's §2.5): the reset cue answers both.
+    // GH-10 S4: the ordered repair on this hull (`repairJobOf`, null with no repairer in place), and its crew's last hit (GH-2939,
+    // `repairCrewTicksSinceHit`: the worker or a stand-by in reach), which zeroes the clock as the hull's own does (§2.5): the cue answers both.
     const job = own ? sim.repairJobOf(id) : null;
-    const resetCue = repairResetCue(sim.ticksSinceDamaged(id), job === null ? null : sim.ticksSinceDamaged(job.by));
+    const resetCue = repairResetCue(sim.ticksSinceDamaged(id), job === null ? null : sim.repairCrewTicksSinceHit(id));
     if (repairLeft !== null) {
       flags.push(`<span class="rl-info">${t('hud.state.repairing', { left: clockText(repairLeft) })}</span>`);
       // GH-560 N-4: a hit, or a bounce that could have come through, zeroes the clock (the sim's
@@ -3037,7 +3037,7 @@ export class Hud {
         hullName: escapeHtml(sim.unitTypes[st.typeIdx[repairTarget]].name),
         job: sim.repairJobOf(repairTarget),
         hullMoving: st.moving[repairTarget] !== 0 && st.mobilityKilled[repairTarget] === 0,
-        sinceHitSelf: sim.ticksSinceDamaged(id),
+        sinceHitCrew: sim.repairCrewTicksSinceHit(repairTarget),
         sinceHitHull: sim.ticksSinceDamaged(repairTarget),
       });
       if (line !== null) {

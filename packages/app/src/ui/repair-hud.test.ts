@@ -186,6 +186,39 @@ describe('the repair on the cards (GH-10 S4)', () => {
     expect(w.card(w.hull)).toContain('repair reset — under fire');
   });
 
+  // GH-2939: the two reads the card was missing. A hit, written as the sim's own `applyDamage` (a test-only cast, as the sim's tests do).
+  const hitUnit = (w: World, id: number): void =>
+    (w.sim as unknown as { applyDamage(t: number, d: number, by: number): void }).applyDamage(id, fx.fromInt(1), -1);
+
+  it('the hp step after a hit on the engineer: "under fire" for the whole regen hold (10 s), long past the 2 s cue, then repairing again', () => {
+    const w = world(true);
+    w.sim.queueCommand({ kind: 'repair', ids: [w.eng], target: w.hull });
+    until(w, () => w.sim.repairJobOf(w.hull) !== null, 400);
+    hitUnit(w, w.eng);
+    w.run(100); // 5 s: past the cue's 40 ticks, inside the 200-tick hold
+    expect(w.sim.repairJobOf(w.hull)?.rate).toBe(0);
+    expect(w.card(w.eng)).toContain('Waiting: under fire');
+    expect(w.card(w.eng)).not.toContain('Repairing Lavi MBT');
+    w.run(100); // the hold ends this tick
+    expect(w.sim.repairJobOf(w.hull)?.rate).toBe(1);
+    expect(w.card(w.eng)).toContain('Repairing Lavi MBT');
+  });
+
+  it('a hit on the engineer STANDING BY beside the hull cues the reset on the hull and says "under fire" on the worker\'s card', () => {
+    const w = world(false, true);
+    w.sim.queueCommand({ kind: 'repair', ids: [w.eng, w.eng2], target: w.hull });
+    w.run(300); // the stand-by has arrived (the two-engineer test above)
+    expect(w.sim.repairJobOf(w.hull)?.by).toBe(w.eng);
+    expect(w.card(w.eng2)).toContain('Standing by: Lavi MBT');
+    expect(w.card(w.hull)).not.toContain('repair reset — under fire');
+    hitUnit(w, w.eng2);
+    w.run(1);
+    expect(w.sim.ticksSinceDamaged(w.eng)).toBeGreaterThan(40); // only the stand-by was hit
+    expect(w.sim.ticksSinceDamaged(w.hull)).toBeGreaterThan(40);
+    expect(w.card(w.hull)).toContain('repair reset — under fire');
+    expect(w.card(w.eng)).toContain('Waiting: under fire');
+  });
+
   it('a hull that moves is waited for, on the worker\'s card and the stand-by\'s, until the work resumes at its new place', () => {
     const w = world(false, true);
     w.sim.queueCommand({ kind: 'repair', ids: [w.eng, w.eng2], target: w.hull });
