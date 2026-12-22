@@ -384,8 +384,17 @@ describe('the column is saved and hashed (GH-2990)', () => {
     const before = sim.hash();
     sim.state.sepPass[a] = 255;
     expect(sim.hash()).toBe(before);
-    (sim as unknown as { sepPassLive: boolean }).sepPassLive = true;
-    expect(sim.hash()).not.toBe(before);
+    const z = sim as unknown as { sepPassLive: boolean; sepPassX: Int32Array; sepPassY: Int32Array };
+    z.sepPassLive = true;
+    const folded = sim.hash();
+    expect(folded).not.toBe(before);
+    // And each of the three columns is in it.
+    for (const col of [sim.state.sepPass, z.sepPassX, z.sepPassY]) {
+      col[a] ^= 1;
+      expect(sim.hash()).not.toBe(folded);
+      col[a] ^= 1;
+      expect(sim.hash()).toBe(folded);
+    }
   });
 });
 
@@ -434,7 +443,7 @@ describe('who the rule reads, and what it leaves alone (GH-2990)', () => {
     expect(held, 'ticks he held a target').toBeGreaterThan(0);
   });
 
-  it('the end of a leg is refused only for a final leg of a hull that is not at its work, in no formation, not pinned and not already accepted', () => {
+  it('the end of a leg is refused only for a final leg of a hull that is not at its work, in no formation and not pinned', () => {
     const { sim, tank } = world();
     const bomb = sim.addUnitType(BOMB);
     sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
@@ -455,11 +464,15 @@ describe('who the rule reads, and what it leaves alone (GH-2990)', () => {
       expect(z.sepEndRefused(mover), `${name}, put back`).toBe(true);
     };
     off('a queued leg', () => (z.wpCount[mover] = 1), () => (z.wpCount[mover] = 0));
-    off('an accepted stop', () => (sim.state.sepPass[mover] = 255), () => (sim.state.sepPass[mover] = 0));
+    // An accepted halt does not excuse the end of a leg: that halt is over.
+    sim.state.sepPass[mover] = 255;
+    expect(z.sepEndRefused(mover), 'with an accepted halt').toBe(true);
+    sim.state.sepPass[mover] = 0;
     off('pinned', () => (sim.state.pinned[mover] = 1), () => (sim.state.pinned[mover] = 0));
     off('a formation member', () => ((z.fmLive = true), (z.fmGroup[mover] = 0)), () => ((z.fmLive = false), (z.fmGroup[mover] = -1)));
     for (const col of ['focusTarget', 'demolishOrder', 'garrisonGoal', 'boardGoal', 'chargeOrder', 'defuseOrder', 'buildSite'] as const) {
-      off(col, () => (z[col][mover] = 0), () => (z[col][mover] = -1));
+      // (Not the parked hull's id: a unit boarding the hull it stands in is exempt from separation anyway.)
+      off(col, () => (z[col][mover] = col === 'buildSite' ? 0 : man), () => (z[col][mover] = -1));
     }
     // Clear of it by a hair under a tenth of a tile: not inside.
     sim.teleport(mover, fx.from(20.5), fx.from(21.45));
@@ -530,7 +543,7 @@ describe('an accepted stop (GH-2990)', () => {
     expect(overlap(sim, post, friend)).toBeGreaterThan(TENTH);
   });
 
-  it("is the old order's: a fresh move that ends inside the same hull is refused like any other", () => {
+  it('does not excuse the end of a leg: a move that ends inside the same hull is refused like any other', () => {
     const { sim, tank } = world();
     const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
     const mover = sim.spawn(tank, 0, fx.from(20.5), fx.from(21.1), EAST);
@@ -672,25 +685,31 @@ describe('the distance limit: 4 tiles from where the halt was refused, whichever
   /** A lane one tile wide between boulder rows, eight hulls parked in it nose to tail from x 20.5, and a fast gunner
    *  inside the first, attack-moving east down the lane with a target in reach the whole way. It cannot steer out,
    *  so once its valve opens it drives on through the row. */
-  function alongARow(): { sim: Sim; mover: number; target: number; row: number[] } {
+  function alongARow(south: boolean): { sim: Sim; mover: number; target: number; row: number[] } {
     const { sim, tank, fast, target } = world();
-    for (let x = 0; x < 48; x++) for (const y of [19, 21]) sim.setBoulder(x, y, true);
-    const row = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => sim.spawn(tank, 0, fx.from(20.5 + 2 * k), fx.from(20.5), EAST));
-    const mover = sim.spawn(fast, 0, fx.from(20.4), fx.from(20.5), EAST);
-    const tgt = sim.spawn(target, 1, fx.from(22.5), fx.from(25.5), WEST);
-    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    // `south` turns the whole fixture a quarter: the lane runs down x 14 and the row is parked from y 12.5.
+    const P = (along: number, across: number): [Fx, Fx] => (south ? [fx.from(across - 6), fx.from(along - 8)] : [fx.from(along), fx.from(across)]);
+    for (let a = 0; a < 40; a++) for (const c of [19, 21]) sim.setBoulder(south ? c - 6 : a, south ? a : c, true);
+    const face = south ? ONE / 4 : EAST;
+    const row = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => sim.spawn(tank, 0, ...P(20.5 + 2 * k, 20.5), face));
+    const mover = sim.spawn(fast, 0, ...P(20.4, 20.5), face);
+    const tgt = sim.spawn(target, 1, ...P(22.5, 25.5), WEST);
+    const [gx, gy] = P(38.5, 20.5);
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: gx, y: gy, exact: true });
     return { sim, mover, target: tgt, row };
   }
   const insideAny = (sim: Sim, mover: number, row: readonly number[]): boolean => row.some((j) => overlap(sim, j, mover) > TENTH);
 
-  for (const how of ['holding its target', 'its target lost on the way'] as const) {
+  for (const how of ['holding its target', 'its target lost on the way', 'holding its target, driving south'] as const) {
     it(`a fast hull passing down a row of parked ones stops 4 tiles on, still inside, long before 6 s (${how})`, () => {
-      const { sim, mover, target, row } = alongARow();
+      const south = how.endsWith('south');
+      const { sim, mover, target, row } = alongARow(south);
+      const along = (id: number): number => (south ? yOf(sim, id) : xOf(sim, id));
       let from = -1;
       let passingTicks = 0;
       let furthest = 0;
       for (let t = 0; t < 300; t++) {
-        const xBefore = xOf(sim, mover);
+        const xBefore = along(mover);
         sim.tick();
         if (isPassing(passOf(sim, mover))) {
           if (from < 0) {
@@ -698,7 +717,7 @@ describe('the distance limit: 4 tiles from where the halt was refused, whichever
             if (how === 'its target lost on the way') sim.teleport(target, fx.from(2.5), fx.from(38.5));
           }
           passingTicks++;
-          furthest = Math.max(furthest, xOf(sim, mover) - from);
+          furthest = Math.max(furthest, along(mover) - from);
         }
       }
       expect(from, 'a halt was refused').toBeGreaterThan(0);
@@ -706,9 +725,9 @@ describe('the distance limit: 4 tiles from where the halt was refused, whichever
       // One step of 0.15 tile is taken on the tick the limit is found passed.
       expect(furthest).toBeGreaterThan(3.8);
       expect(furthest).toBeLessThan(4.2);
-      if (how === 'holding its target') {
+      if (how !== 'its target lost on the way') {
         expect(haltedToFire(sim, mover), `mover at ${at(sim, mover)}`).toBe(true);
-        expect(xOf(sim, mover) - from).toBeLessThan(4.2);
+        expect(along(mover) - from).toBeLessThan(4.2);
         expect(insideAny(sim, mover, row)).toBe(true);
       }
     });

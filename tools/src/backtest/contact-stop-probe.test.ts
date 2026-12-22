@@ -15,11 +15,13 @@ const hull = (id: string, speed: number): UnitTypeJson => ({
 });
 
 /** A mover at x 6 ordered to `goalX` past (or short of) a parked friendly at x 14, watched for `ticks`. */
-/** The pass-through rule (GH-2990) refuses the very rests these fixtures stage: a leg that ends inside a parked hull.
- *  A stop the rule has accepted (255) is never refused, so writing that before a tick switches the rule off for one
- *  hull and the probe is read on the overlap it exists to measure. */
+/** The pass-through rule (GH-2990) refuses the very rests these fixtures stage: a leg that ends inside a parked hull
+ *  is followed by up to 6 s of clearing. Writing the last clearing value (248) over a clearing count before a tick
+ *  makes the rule give up on that tick, so the hull rests where its leg ended, one tick late, and the probe is read
+ *  on the overlap it exists to measure. */
 const acceptStop = (sim: Sim, id: number): void => {
-  sim.state.sepPass[id] = 255;
+  const p = sim.state.sepPass[id];
+  if (p > 128 && p < 255) sim.state.sepPass[id] = 248;
 };
 
 function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number; staged?: boolean } = {}) {
@@ -147,11 +149,12 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
   const spells = (t: ContactTracker): (string | number | boolean)[][] => t.onsets.map((o) => [o.cause, o.ticks, o.open]);
 
   it('a hull that reaches its goal inside a parked one: the rest is an arrival, and so is the spell it starts', () => {
-    // It rests on its fifth tick (0.7 tiles at 3 tiles a second), so the spell has run 56 of the 60 at the end.
+    // Its leg ends on its fifth tick (0.7 tiles at 3 tiles a second) and the staged rule gives up on the sixth, so
+    // the spell has run 55 of the 60 at the end.
     const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60 });
     expect(t.restsBy).toEqual({ arrived: 1 });
     expect(t.overlaps.map((o) => o.cause)).toEqual(['arrived']);
-    expect(spells(t)).toEqual([['arrived', 56, true]]);
+    expect(spells(t)).toEqual([['arrived', 55, true]]);
     // The parked hull had stopped long before; and the two overlapped from the start, the mover under way.
     expect(t.onsets[0]).toMatchObject({ a: 'probe_mover', b: 'probe_parked', friendly: true, first: true, into: true, before: true });
     expect(t.onsets[0].depth).toBeGreaterThan(0.7);
@@ -161,7 +164,7 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
     // The fixture writes the valve count: a hull driving OUT of another is never held, so nothing here opens it.
     const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60, wait: () => 60 });
     expect(t.restsBy).toEqual({ valve: 1 });
-    expect(spells(t)).toEqual([['valve', 56, true]]);
+    expect(spells(t)).toEqual([['valve', 55, true]]);
     expect(t.onsets[0].made).toBe('valve one');
   });
 
@@ -412,7 +415,7 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
       ['arrived', true, false],
       ['shoved', false, true],
     ]);
-    expect(t.onsets[0].ticks).toBe(36);
+    expect(t.onsets[0].ticks).toBe(35); // one tick later to rest: the staged rule gives up a tick after the leg ends
   });
 
   it('the tracker leaves the sim with the same commands and no property a listing would see', () => {

@@ -173,6 +173,9 @@ export interface GameRecord {
 /** A stop the pass-through rule refused, from the first tick the column says so to the first it does not. */
 export interface Refusal {
   unit: string;
+  id: number;
+  /** The tick of its first sample. */
+  tick: number;
   /** `halt`: a halt to fire (the vehicle drove on along its route). `end`: the end of a leg (it cleared). */
   kind: 'halt' | 'end';
   /** Sampled ticks the refusal lasted. */
@@ -388,7 +391,6 @@ export class ContactTracker {
 
   /** One sample of vehicle i's refusal state: count the one running, close it when the state changes, open the next. */
   private refusal(i: number, now: 0 | 1 | 2, c: Columns): void {
-    const s = this.sim.state;
     const was = this.refState[i];
     if (was === now) {
       if (now !== 0) this.refTicks[i]++;
@@ -402,7 +404,6 @@ export class ContactTracker {
       this.refX[i] = this.lastX[i];
       this.refY[i] = this.lastY[i];
     }
-    void s;
   }
 
   private closeRefusal(i: number, intoEnd: boolean, open: boolean, c: Columns): void {
@@ -421,6 +422,8 @@ export class ContactTracker {
     }
     this.refusals.push({
       unit: this.typeOf(i).id,
+      id: i,
+      tick: this.sim.tickCount - this.refTicks[i] + (open ? 1 : 0),
       kind: this.refState[i] === 1 ? 'halt' : 'end',
       ticks: this.refTicks[i],
       tiles: Math.hypot(s.posX[i] - this.refX[i], s.posY[i] - this.refY[i]) / ONE,

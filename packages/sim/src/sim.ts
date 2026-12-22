@@ -6245,7 +6245,6 @@ export class Sim {
       this.wpCount[id] = 0; // a fresh order replaces the whole path
       this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
       this.sepLast[id] = 0;
-      this.sepPass[id] = 0; // GH-2990: and neither owes nor holds anything (an accepted stop is the old order's)
       if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
       this.boardGoal[id] = -1;
       this.garrisonGoal[id] = -1;
@@ -14762,11 +14761,12 @@ export class Sim {
 
   /**
    * GH-2990, site A: whether the end of i's leg, decided this tick at the pose just written, is refused: a final leg
-   * of a hull that is not at its work, not in a formation, not pinned, whose stop has not been accepted, and that
-   * stands inside a standing hull. It then clears that hull before the leg ends (`sepClearStep`).
+   * of a hull that is not at its work, not in a formation, not pinned, and that stands inside a standing hull. It
+   * then clears that hull before the leg ends (`sepClearStep`). An accepted HALT does not excuse it: that halt is
+   * over, this is another stop, and a hull only still carries the mark because it has not been clear since.
    */
   private sepEndRefused(i: number): boolean {
-    if (this.wpCount[i] > 0 || !this.sepIsHull(i) || this.sepPass[i] >= SEP_PASS_HELD || this.pinned[i] === 1) return false;
+    if (this.wpCount[i] > 0 || !this.sepIsHull(i) || this.pinned[i] === 1) return false;
     if (this.fmLive && this.fmGroup[i] >= 0) return false;
     // A leg that ends at another body, a building or a work site is where it means to be; so is a kamikaze's.
     if (
