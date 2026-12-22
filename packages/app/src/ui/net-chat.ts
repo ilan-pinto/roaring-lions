@@ -22,6 +22,7 @@
  * `isTextEntry`); keyup is left alone, so a pan key held across opening the
  * chat is still released.
  */
+import type { ReportState } from '../feedback/report-once';
 import type { Seat } from '@lions/net';
 import { QUICK_CHAT_IDS, quickChatText, type QuickChatId } from './quick-chat';
 import { t } from '../i18n/t';
@@ -38,11 +39,18 @@ export interface ChatDeps {
   nameOf(seat: Seat): string;
   /** GH-1417 S1: the room's inbox and the OTHER seat. With both, the chat shows a button that mutes that seat for the rest of the room,
    *  and when the inbox says chat is off the chat shows a line saying so and offers no input. The lines themselves reach `receive`
-   *  only through the inbox (`chat-inbox.ts`); this class never decides what is shown. */
+   *  only through the inbox (`chat-inbox.ts`); this class never decides what is shown. GH-2719: when the room says chat is closed
+   *  (the operator's kill switch), the same: one line saying so, and no input, no quick chat and no mute. */
   inbox?: ChatInbox;
   peer?: Seat;
   /** GH-1417 S1b: with it, the chat shows a "Quick chat" menu of preset phrases. It sends an id, never text. */
   sendQuick?(id: QuickChatId): void;
+  /** GH-2249 (GH-1417 S3): opens the report dialog for the OTHER seat with the room's last lines. Absent (no report is offered here: not
+   *  a public match, a guest, a build that does not send): no Report button. The button shows once that seat has said something, because
+   *  a report needs something to point at. */
+  report?: () => void;
+  /** GH-2249 (GH-2920 part 2): one report per match. While one is on its way the Report button is disabled; once sent it says so, live. */
+  reportState?: ReportState;
 }
 
 export interface ChatOptions {
@@ -62,8 +70,12 @@ export class NetChat {
   /** GH-1417 S2: why the last line was not sent (the filter would hide it on the other screen). Cleared by the next key. */
   private readonly refused: HTMLElement;
   private readonly muteBtn: HTMLButtonElement | null = null;
+  /** GH-2249: the persistent block (a member only, by public id) and the chat's Report (once the other seat has spoken). */
+  private readonly blockBtn: HTMLButtonElement | null = null;
+  private readonly reportBtn: HTMLButtonElement | null = null;
   private readonly quick: HTMLSelectElement | null = null;
   private readonly unsub: (() => void) | null = null;
+  private readonly unwatchReport: (() => void) | null = null;
 
   constructor(parent: HTMLElement, private readonly deps: ChatDeps, opts: ChatOptions = {}) {
     this.docked = opts.docked === true;
@@ -103,13 +115,36 @@ export class NetChat {
       btn.addEventListener('click', () => {
         inbox.toggleMuted(peer);
       });
-      btn.addEventListener('keydown', this.onMuteKey);
-      if (!this.docked) btn.addEventListener('blur', this.onMuteBlur);
-      this.muteBtn = btn;
+      this.muteBtn = this.wireAction(btn);
       this.entry.appendChild(btn);
-      this.unsub = inbox.onChange(() => this.paintMute());
+      const block = document.createElement('button');
+      block.type = 'button';
+      block.className = 'rl-chat__block';
+      block.addEventListener('mousedown', (ev) => ev.preventDefault());
+      block.addEventListener('click', () => {
+        inbox.toggleBlocked(peer);
+      });
+      this.blockBtn = this.wireAction(block);
+      this.entry.appendChild(block);
+      if (deps.report !== undefined) {
+        const rep = document.createElement('button');
+        rep.type = 'button';
+        rep.className = 'rl-chat__report';
+        rep.addEventListener('mousedown', (ev) => ev.preventDefault());
+        rep.addEventListener('click', () => {
+          if (deps.reportState?.busy() === true) return;
+          // In the match the chat closes first, so the modal owns the keys; the lobby's docked input keeps what was typed.
+          if (!this.docked) this.close();
+          deps.report?.();
+        });
+        this.reportBtn = this.wireAction(rep);
+        this.entry.appendChild(rep);
+      }
       this.paintMute();
     }
+    // A mute, and (GH-2719) the room closing or reopening chat, repaint the chat; so does this match's report being sent (GH-2249).
+    if (inbox !== undefined) this.unsub = inbox.onChange(() => { this.paintMute(); this.applyEnabled(); });
+    this.unwatchReport = deps.reportState?.onChange(() => this.paintMute()) ?? null;
     if (deps.sendQuick !== undefined) {
       // A native select: keyboard and screen-reader complete for free, and it keeps focus inside the chat row.
       const sel = document.createElement('select');
@@ -139,26 +174,54 @@ export class NetChat {
     parent.appendChild(this.root);
   }
 
-  /** Whether the inbox lets chat show; true when this chat has no inbox. */
+  /** Whether the inbox lets chat show: the room has not closed it (GH-2719) and the setting is on; true when this chat has no inbox. */
   private get on(): boolean {
-    return this.deps.inbox?.isEnabled() ?? true;
+    const inbox = this.deps.inbox;
+    return inbox === undefined || (!inbox.roomClosed() && inbox.isEnabled());
   }
 
-  /** Shows or hides the input, the log and the "chat is off" line to match the setting, read now. */
+  /** Shows or hides the input, the log and the one "chat is off" line to match the room and the setting, read now. The room's close
+   *  (GH-2719) wins: its line says the switch is off for everyone, where the setting's says how to turn it on. */
   private applyEnabled(): void {
     const on = this.on;
+    this.off.textContent = t(this.deps.inbox?.roomClosed() === true ? 'net.chat.closed' : 'net.chat.off');
     this.off.hidden = on;
     this.log.hidden = !on;
     if (!on) this.entry.hidden = true;
     else if (this.docked) this.entry.hidden = false;
   }
 
+  /** A control beside the input keeps the game's keys out (it may hold focus while the match runs), lets Escape close the chat, and in
+   *  the match closes the chat when focus leaves the row. Its click must not take focus from the input first (the caller stops mousedown). */
+  private wireAction(btn: HTMLButtonElement): HTMLButtonElement {
+    btn.addEventListener('keydown', this.onMuteKey);
+    if (!this.docked) btn.addEventListener('blur', this.onMuteBlur);
+    return btn;
+  }
+
+  private get actions(): HTMLButtonElement[] {
+    return [this.muteBtn, this.blockBtn, this.reportBtn].filter((b): b is HTMLButtonElement => b !== null);
+  }
+
   private paintMute(): void {
     const { inbox, peer } = this.deps;
     if (this.muteBtn === null || inbox === undefined || peer === undefined) return;
+    const name = this.deps.nameOf(peer);
     const muted = inbox.isMuted(peer);
-    this.muteBtn.textContent = t(muted ? 'net.chat.unmute' : 'net.chat.mute', { name: this.deps.nameOf(peer) });
+    this.muteBtn.textContent = t(muted ? 'net.chat.unmute' : 'net.chat.mute', { name });
     this.muteBtn.setAttribute('aria-pressed', String(muted));
+    if (this.blockBtn !== null) {
+      // Only a member can be blocked (D5): a guest has no id to recognise next match, so a guest is muted, not blocked.
+      const blocked = inbox.isBlocked(peer);
+      this.blockBtn.hidden = !inbox.canBlock(peer);
+      this.blockBtn.textContent = t(blocked ? 'net.chat.unblock' : 'net.chat.block', { name });
+      this.blockBtn.setAttribute('aria-pressed', String(blocked));
+    }
+    if (this.reportBtn !== null) {
+      this.reportBtn.hidden = !inbox.hasHeard(peer);
+      this.reportBtn.textContent = this.deps.reportState?.sent() === true ? t('report.done') : t('net.chat.report', { name });
+      this.reportBtn.disabled = this.deps.reportState?.busy() === true;
+    }
   }
 
   /** True while the input is shown and has focus. */
@@ -197,12 +260,15 @@ export class NetChat {
   dispose(): void {
     this.input.removeEventListener('keydown', this.onKey);
     this.input.removeEventListener('blur', this.onBlur);
-    this.muteBtn?.removeEventListener('keydown', this.onMuteKey);
-    this.muteBtn?.removeEventListener('blur', this.onMuteBlur);
+    for (const b of this.actions) {
+      b.removeEventListener('keydown', this.onMuteKey);
+      b.removeEventListener('blur', this.onMuteBlur);
+    }
     this.quick?.removeEventListener('change', this.onQuickChange);
     this.quick?.removeEventListener('keydown', this.onMuteKey);
     this.quick?.removeEventListener('blur', this.onMuteBlur);
     this.unsub?.();
+    this.unwatchReport?.();
     this.root.remove();
   }
 
@@ -257,7 +323,7 @@ export class NetChat {
   };
 
   private readonly onBlur = (ev: FocusEvent): void => {
-    // Focus moving to the mute button, in the same row, is still the chat.
+    // Focus moving to one of the row's controls (mute, block, report, the quick menu) is still the chat.
     const to = ev.relatedTarget;
     if (to instanceof Node && this.entry.contains(to) && to !== this.input) return;
     if (!this.entry.hidden) this.close();

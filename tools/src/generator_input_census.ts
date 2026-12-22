@@ -118,6 +118,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isMain } from '../is-main.mjs';
 
 export type InputKind = 'art/blend' | 'art/meshy' | 'art/src' | 'art/parts' | 'absolute' | 'home';
 export type Shape = 'file' | 'dir' | 'template';
@@ -902,7 +903,7 @@ function git(root: string, args: string[], input?: string): string {
   return r.stdout;
 }
 
-if (process.argv[1]?.endsWith('generator_input_census.ts')) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     const root = execFileSync('git', ['-C', import.meta.dirname, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
     const tracked = git(root, ['ls-files', '-z']).split('\0').filter(Boolean);

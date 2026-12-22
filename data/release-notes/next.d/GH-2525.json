@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["A long session signed in to your account no longer uses a little more memory with every save it sends."]
-}

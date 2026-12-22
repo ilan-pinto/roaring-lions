@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["A key you move in Controls onto a key you first freed from another action now stays there after a reload."]
-}

@@ -47,6 +47,17 @@ describe('keymap', () => {
     expect(rebind(b, 'pause', 'p').ok).toBe(false);
     expect(rebind(b, 'halt', '3').ok).toBe(false);
   });
+  // GH-2570 (PR 2582's review): with `!a.rebindable ||` gone from bindingsFrom every test stayed green. A stored override for a fixed
+  // action, onto a key no action holds, must be dropped on load. The key must be FREE: Pause onto P (Patrol's key) is put back by the
+  // collision pass, so it passes with the check gone too and proves nothing about it.
+  it('bindingsFrom drops an override for a non-rebindable action, as rebind refuses one', () => {
+    const b = bindingsFrom({ pause: 'e', cycleChips: 'j' });
+    expect(Object.values(bindingsFrom({}))).not.toContain('e');
+    expect(Object.values(bindingsFrom({}))).not.toContain('j');
+    expect(b.pause).toBe('escape');
+    expect(b.cycleChips).toBe('tab');
+    expect(b).toEqual(bindingsFrom({}));
+  });
   it('rebind refuses an arrow key -- it already has a fixed meaning outside the table', () => {
     const b = bindingsFrom({});
     expect(rebind(b, 'halt', 'ArrowUp').ok).toBe(false);

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { isCasFailure } from './coin';
-import { creditWrite, isNonceReplay, readBrigade, type BrigadeState, type CreditEntry, type CreditKind } from './credit';
+import { creditWrite, isDeviceClaimTaken, isNonceReplay, readBrigade, type BrigadeState, type CreditEntry, type CreditKind } from './credit';
 import { accountHarness } from './test-kit';
 
 const T0 = 20_000 * 86_400_000;
@@ -110,6 +110,23 @@ describe('creditWrite (GH-1680 C1)', () => {
     // An unmoved balance with no entries is a plain update (a pick-only change would be one).
     expect(() => creditWrite(h.db, row, { ...row, picks: { x: { y: 2 } } }, [], T0)).not.toThrow();
     expect([await balanceOf(h), await sumOf(h)]).toEqual([100, 100]);
+  });
+
+  // GH-2515 M17: the claim's lost-race predicate, against the database's own texts (each raised by a real duplicate insert,
+  // never typed here): true for the device_claim key only; the op log's key and the journal's nonce are not it.
+  it('isDeviceClaimTaken is true for a second device_claim row and false for the account_op and credit_journal keys', async () => {
+    const h = await seed(['m1']);
+    const raised = async (sql: string): Promise<unknown> => {
+      await h.db.prepare(sql).run();
+      return caught(h.db.prepare(sql).run());
+    };
+    const device = await raised("INSERT INTO device_claim (member_id, device_id, at, result) VALUES ('m1', 'd1', 1, '{}')");
+    const opRow = await raised("INSERT INTO account_op (member_id, op_id, kind, at, response) VALUES ('m1', 'o1', 'test', 1, '{}')");
+    const nonce = await raised("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'migrate', 0, '{}', 'x', 'migrate')");
+    for (const e of [device, opRow, nonce]) expect(e, String(e)).toBeInstanceOf(Error);
+    expect([isDeviceClaimTaken(device), isDeviceClaimTaken(opRow), isDeviceClaimTaken(nonce)]).toEqual([true, false, false]);
+    expect(isNonceReplay(nonce)).toBe(true); // the texts are the real ones: the journal's own predicate reads its own
+    expect(isDeviceClaimTaken(String((device as Error).message))).toBe(true); // a thrown string reads the same
   });
 
   it('a double grant is refused by the UNIQUE nonce, and the batch fails whole', async () => {

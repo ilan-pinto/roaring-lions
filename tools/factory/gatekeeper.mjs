@@ -24,7 +24,7 @@
 
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const APPROVED = 'factory:approved';
 export const BLOCKING_LABELS = ['factory:awaiting-ruling', 'factory:blocked', 'parked', 'plan:gate'];
@@ -96,9 +96,48 @@ const OWN_APP = 'github-actions';
 const appOf = (r) => (typeof r.app === 'string' ? r.app : (r.app && typeof r.app.slug === 'string' ? r.app.slug : null));
 /** Is this run the gatekeeper's own? Exact name and exactly the Actions app, never one alone. */
 const isOwnRun = (r) => r.name === OWN_CHECK && appOf(r) === OWN_APP;
-/** A check run as the API returns it, in the one shape `checksVerdict` reads (the app's slug kept, null if the API gave none). */
-export const checkRunOf = (r) => ({ name: r.name, status: r.status, conclusion: r.conclusion, app: r.app?.slug ?? null });
-const PROTECTED_PATHS = ['data/arena/results.json'];
+/** The Actions run id in a check run's `details_url` (`.../actions/runs/<run>/job/<job>`), or null for any other url. */
+export const runIdOf = (url) => {
+  const m = /\/actions\/runs\/(\d+)\/job\/\d+$/.exec(typeof url === 'string' ? url : '');
+  return m ? Number(m[1]) : null;
+};
+/** A check run as the API returns it, in the one shape `checksVerdict` reads: the app's slug (null if the API gave none), the
+ *  run's id and its Actions run id (null when it is not an Actions job). `checkRunsFrom` adds the run's workflow file. */
+export const checkRunOf = (r) => ({ name: r.name, status: r.status, conclusion: r.conclusion, app: r.app?.slug ?? null, id: r.id, run: runIdOf(r.details_url) });
+
+/**
+ * The newest run of each check name, per app AND workflow file, by id: what GitHub's own required checks read (GH-2548, item 5).
+ * A head commit can carry two runs of one name from two workflow runs, and the check-runs API returns both, because its
+ * `filter=latest` is latest per CHECK SUITE and every workflow run is a suite of its own (seen on 054501a67b, which has a push
+ * run and a pull_request run of ci.yml: two `gates`, two `visual`, two `memory`). The case this is for: a pull request opened as
+ * a draft reports a RED `gates` and `visual` on purpose (ci.yml, GH-2546 round 2), and marking it ready runs ci.yml again on the
+ * SAME sha; read whole, the list kept that draft red and refused the PR for good.
+ * The workflow is part of the key because a job of another workflow can share a required name (visual-baseline.yml's job is
+ * `visual`): a run of it, newer and green, must not stand in for ci.yml's. Newer means a higher id: ids are assigned as check runs
+ * are created, and on 054501a67b each later suite's run of a name carries the higher id. A run with no numeric id or no known
+ * workflow (a commit status, another app's check, a dry-run fixture, a run whose workflow could not be read) is never dropped
+ * and never drops another: reading it fails closed, as before.
+ * The EVENT is not in the key, on purpose (GH-2570 item 2): GitHub's required checks read the newest run of a name whatever event
+ * made it, and the gatekeeper reads what they read. So a newer green `push` run of ci.yml on the head sha supersedes an older red
+ * `pull_request` one, and so does a newer green `workflow_dispatch` run of ci.yml on the PR's head branch. That is what the
+ * merge box reads too, so the gatekeeper never disagrees with it. A push run on a PR head is rare: ci.yml's push trigger is main
+ * and dev only, and the gatekeeper refuses a head of main and a base other than dev, so it needs a branch that shares a sha
+ * with dev or main. A dispatch is a person's act, so it is possible and not guarded. `gatekeeper.test.ts` pins the choice.
+ */
+export function latestRuns(runs) {
+  const ordered = (r) => Number.isSafeInteger(r.id) && typeof r.workflow === 'string' && r.workflow !== '';
+  const keyOf = (r) => JSON.stringify([r.name, appOf(r), r.workflow]);
+  const newest = new Map();
+  for (const r of runs) {
+    if (!ordered(r)) continue;
+    const seen = newest.get(keyOf(r));
+    if (!seen || r.id > seen.id) newest.set(keyOf(r), r);
+  }
+  return runs.filter((r) => !ordered(r) || newest.get(keyOf(r)) === r);
+}
+// tools/is-main.mjs (GH-2591): every factory tool and the required aggregates take their entry test from it, so an edit there
+// can make a gate a silent no-op: protected as tools/factory/ is.
+const PROTECTED_PATHS = ['data/arena/results.json', 'tools/is-main.mjs', 'tools/is-main.d.mts'];
 // Risk class R7: every workflow, label list and issue form, and every factory tool.
 const PROTECTED_PREFIXES = ['.github/', 'tools/factory/'];
 
@@ -133,13 +172,17 @@ function exclusionsOf(pr, files) {
 
 /**
  * Is the PR's CI finished and fully green? Each element is `{ name, status, conclusion }` (a check run, or a commit
- * status mapped to that shape). An empty list is NOT ok: it must not pass vacuously.
- * @param {{ name: string, status: string, conclusion: string|null }[]} runs
+ * status mapped to that shape), with the run's `id`, Actions `run` and `workflow` file when it has them (`latestRuns` orders
+ * only a run that has an id and a workflow). An empty list is NOT ok: it must not pass vacuously.
+ * @param {{ name: string, status: string, conclusion: string|null, id?: number, run?: number|null, workflow?: string }[]} all
  * @param {boolean} [strictSim] true when the PR changes packages/sim/: the macos and windows determinism legs must then be `success`
  * @returns {{ ok: boolean, reasons: string[] }}
  */
-export function checksVerdict(runs, strictSim = false) {
+export function checksVerdict(all, strictSim = false) {
   const reasons = [];
+  // Only the newest run of each name counts (`latestRuns`): an older red one under a newer green one of the same name is a
+  // run GitHub has superseded, a draft's red placeholder above all.
+  const runs = latestRuns(all);
   if (runs.length === 0) reasons.push('There are no check runs on the head commit yet.');
   // The gatekeeper's own job is not CI: its check runs sit on the PR head, so its own in-progress run and its earlier
   // refused or failed runs must not block it. Only a run with the exact name AND the Actions app is skipped (`isOwnRun`);
@@ -328,20 +371,34 @@ async function comment(repo, number, token, mark, text) {
   await api('POST', `/repos/${repo}/issues/${number}/comments`, token, { body: `${mark}\n${text}` });
 }
 
-/** The head commit's check runs (every page) plus its commit statuses, in the one `{ name, status, conclusion }` shape. */
-async function checkRunsOf(repo, sha, token) {
+/**
+ * The head commit's check runs (every page) plus its commit statuses, in the one `{ name, status, conclusion }` shape that
+ * `checksVerdict` reads. `getJson(path)` is a GET against the API (GH-2570 item 1: injected, so the run-path step below is
+ * unit-tested; without it no run has a workflow, `latestRuns` drops nothing, and a draft PR marked ready stays refused).
+ */
+export async function checkRunsFrom(getJson, repo, sha) {
   const out = [];
   for (let page = 1; page <= 30; page++) {
-    const res = await api('GET', `/repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`, token);
+    const res = await getJson(`/repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`);
     for (const r of res.check_runs) out.push(checkRunOf(r));
     if (res.check_runs.length < 100) break;
   }
-  const st = await api('GET', `/repos/${repo}/commits/${sha}/status`, token);
+  // Each Actions run's workflow file, which `latestRuns` keys on (GH-2548), read once per run. A run that cannot be read keeps
+  // no workflow, so none of its checks is superseded or supersedes another (fail closed).
+  for (const run of new Set(out.map((r) => r.run).filter((x) => Number.isSafeInteger(x)))) {
+    try {
+      const path = (await getJson(`/repos/${repo}/actions/runs/${run}`))?.path;
+      if (typeof path === 'string' && path !== '') for (const r of out) if (r.run === run) r.workflow = path;
+    } catch { /* unknown workflow: never superseded */ }
+  }
+  const st = await getJson(`/repos/${repo}/commits/${sha}/status`);
   for (const s of st.statuses ?? []) {
     out.push({ name: s.context, status: s.state === 'pending' ? 'in_progress' : 'completed', conclusion: s.state === 'success' ? 'success' : s.state === 'pending' ? null : 'failure' });
   }
   return out;
 }
+
+const checkRunsOf = (repo, sha, token) => checkRunsFrom((path) => api('GET', path, token), repo, sha);
 
 async function unlabel(repo, number, token) {
   try { await api('DELETE', `/repos/${repo}/issues/${number}/labels/${encodeURIComponent(APPROVED)}`, token); } catch { /* already gone */ }
@@ -423,7 +480,7 @@ async function main() {
   await comment(repo, number, token, MARK_ENABLED, 'CI is finished and green, so the gatekeeper squash-merged this PR.');
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e) => {
     console.error(`gatekeeper: ${e.message}`);
     process.exitCode = 1;

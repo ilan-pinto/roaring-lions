@@ -9,11 +9,11 @@
  * Exit code: 0 the recording re-sims to its recorded hash at every checkpoint and at the end; 1 it does not (a desync); 2 it was refused,
  * could not be read, or the command line was wrong. Nothing is written, no network is opened and no git is run beyond `buildId()`'s.
  */
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { buildId } from './build-id';
 import { verifyRecording, type RecordingVerdict } from './replay-verify';
+import { isMain } from '../../is-main.mjs';
 
 export interface VerifyCliDeps {
   read: (path: string) => string;
@@ -99,13 +99,7 @@ export function runVerifyCli(argv: readonly string[], deps: VerifyCliDeps): Veri
   return { code, out: describeVerdict(v, path, on) };
 }
 
-function isEntry(): boolean {
-  const entry = process.argv[1];
-  if (entry === undefined) return false;
-  try { return import.meta.url === pathToFileURL(realpathSync(entry)).href; } catch { return false; }
-}
-
-if (isEntry()) {
+if (isMain(import.meta.url, process.argv[1])) {
   // pnpm runs the script in tools/: a relative path means the one the person typed where they typed it.
   const base = process.env.INIT_CWD ?? process.cwd();
   const r = runVerifyCli(process.argv.slice(2), { read: (p) => readFileSync(resolve(base, p), 'utf8'), build: () => buildId() });

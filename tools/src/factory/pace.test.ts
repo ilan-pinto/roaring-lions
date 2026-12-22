@@ -3,10 +3,11 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { nextResetMs, paceDecision } from '../../factory/pace.mjs';
+import { fileURLToPath } from 'node:url';
 
 const RESET = Date.parse('2026-12-02T11:00:00Z');
 const HALF = Date.parse('2026-11-28T23:00:00Z'); // expected 50
-const CLI = new URL('../../factory/pace.mjs', import.meta.url).pathname;
+const CLI = fileURLToPath(new URL('../../factory/pace.mjs', import.meta.url));
 const run = (...args: string[]) => spawnSync('node', [CLI, ...args], { encoding: 'utf8' });
 
 describe('paceDecision', () => {

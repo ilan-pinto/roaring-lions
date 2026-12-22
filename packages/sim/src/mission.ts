@@ -435,10 +435,11 @@ export interface MissionJson {
      *  the sim never reads it; `describeMissionEvent` (packages/app) looks it
      *  up off the same `MissionJson` by the trigger's id. */
     label?: string;
-    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired'. `zone`
-     *  names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any side, `group_in_zone`
-     *  watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7). */
-    on: { kind: string; value?: number; zone?: string; group?: string };
+    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired' |
+     *  'tag_killed'. `zone` names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any
+     *  side, `group_in_zone` watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7); `tag` the
+     *  placement tag every unit of which `tag_killed` waits to see dead (GH-298, officers S2). */
+    on: { kind: string; value?: number; zone?: string; group?: string; tag?: string };
     /** do.kind: 'commit' | 'withdraw_to' | 'spawn' | 'reinforce' | 'dismount' |
      *  'remove' — string-typed so parsed JSON assigns structurally; the schema
      *  constrains the vocabulary. spawn spawns on side 1 (enemy); reinforce on
@@ -500,12 +501,6 @@ export interface MissionContext {
    *  (null = uncapped on that side). Absent: side 0 reads the mission's own field,
    *  side 1 is uncapped. */
   popCaps?: readonly [number | null, number | null];
-  /** GH-1102: entity ids that take NO population, whatever their type (a versus brigade room's
-   *  Store specials: the lead's 7 Nov ruling exempts them from the cap). Keyed by entity, never by
-   *  type, so the same type built on a line still counts. Static setup data the app derives from
-   *  its config, so both peers hold the same set; ids are never reused (`spawn`). Absent or empty
-   *  = every unit counts, byte for byte as before. */
-  popExempt?: ReadonlySet<number>;
   /** Indices into the RESOLVED `starting_force` (the array this runtime is given, after
    *  `resolveUpgrades`) of the placements that are on loan: `loanedPlacements`' answer
    *  (unlock.ts, D5). The runtime never sees a gate, so the app and the harness compute it
@@ -1993,16 +1988,13 @@ export class MissionRuntime {
    * civilian is side 2 and counts for nobody), plus the items on that side's living lines,
    * in progress or waiting (D2, one reservation pool per side). An item leaves its line in
    * the same `step` that spawns its unit, so it is counted once on every tick: as a
-   * reservation, then as a body. One pass over the ids; no allocation. An id in
-   * `ctx.popExempt` (GH-1102) takes nothing.
+   * reservation, then as a body. One pass over the ids; no allocation.
    */
   population(side: 0 | 1): number {
     let used = 0;
     const st = this.sim.state;
-    const exempt = this.ctx.popExempt;
     for (let i = 0; i < this.sim.entityCount; i++) {
       if (st.alive[i] !== 1 || st.side[i] !== side) continue;
-      if (exempt !== undefined && exempt.has(i)) continue;
       used += this.sim.unitTypes[st.typeIdx[i]].population;
     }
     const lines = this.lines[side];
@@ -4892,6 +4884,16 @@ export class MissionRuntime {
     return false;
   }
 
+  /** GH-298 (officers S2): every unit of `tag` dead and none removed. False for a tag holding no unit. */
+  private tagKilled(tag: string | undefined): boolean {
+    const ids = this.tags.get(tag ?? '');
+    if (ids === undefined || ids.length === 0) return false;
+    for (const id of ids) {
+      if (this.sim.state.alive[id] !== 0 || this.sim.state.removed[id] === 1) return false;
+    }
+    return true;
+  }
+
   private stepTriggers(tick: number, out: MissionEvent[], simEvents: readonly SimEvent[]): void {
     const triggers = this.mission.triggers ?? [];
     for (let i = 0; i < triggers.length; i++) {
@@ -4930,6 +4932,12 @@ export class MissionRuntime {
         // GH-1438 E7: a cue line, once, the first time anyone in the group shoots at anything (a KDF man, a wall, a
         // civilian under E6). Any `fire` event counts, whatever its target: the cue is that the group opened up.
         fire = this.groupFired(t.on.group, simEvents);
+      } else if (t.on.kind === 'tag_killed') {
+        // GH-298 (officers S2): the enemy-leader trigger. True once every unit carrying the tag is dead: `alive` 0 AND
+        // not `removed`, the rule `casualties_pct` uses, so a leader taken off the board by an abduction or a `remove`
+        // trigger is not a kill and the trigger never fires. An empty tag (undeclared, or a wave not yet spawned) is
+        // not "all dead": it waits. Reads only; the latch is `firedTriggers`, already in `digest()`.
+        fire = this.tagKilled(t.on.tag);
       }
       if (!fire) continue;
       this.firedTriggers[i] = true;

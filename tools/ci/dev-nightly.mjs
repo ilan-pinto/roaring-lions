@@ -16,7 +16,7 @@
 //
 // Needs GITHUB_TOKEN and GITHUB_REPOSITORY. Node built-ins only, so neither workflow needs `pnpm install`.
 
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const VERDICT_ISSUE = 1378;
 export const CI_WORKFLOW = 'ci.yml';
@@ -155,7 +155,7 @@ async function verdict(runId) {
   await post(line);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const [cmd, ...rest] = process.argv.slice(2);
   const run = rest.find((a) => a.startsWith('--run='))?.slice('--run='.length);
   (cmd === 'dispatch' ? dispatch() : cmd === 'verdict' ? verdict(run) : Promise.reject(new Error('usage: dev-nightly.mjs dispatch | verdict --run=<id>'))).catch(

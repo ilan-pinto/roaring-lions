@@ -1,0 +1,58 @@
+# Label hygiene for finished issues (the lead, 17 Dec 2026): tools/factory/label-hygiene.mjs takes the labels that say
+# "work is in hand" (factory:building, in-review, approved, verifying, on-train, ready-to-build, and status:in-progress)
+# off an issue that is finished: closed, or merged (status:in-dev or status:done). It only removes those labels.
+#   - issues: closed      -> that one issue, as soon as anyone closes it (a hand close fired nothing before);
+#   - schedule, daily     -> a sweep of every finished issue still carrying one (whatever a missed run left);
+#   - workflow_dispatch   -> a sweep, a dry run unless ticked.
+# Its writes use the run token, so they start no factory-project-sync run per label; the board's own half-hourly sync
+# picks them up. Event and schedule triggers run the DEFAULT branch's copy, so it starts after the promotion that carries
+# it to main. Tested by tools/src/factory/label-hygiene.test.ts. Node built-ins only, so no `pnpm install`.
+name: factory-label-hygiene
+
+on:
+  issues:
+    types: [closed]
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Change the labels (unticked: a dry run that only reports)'
+        type: boolean
+        default: false
+
+# Issue labels only. Nothing else.
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  tidy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # A group per run: a burst of closes never drops one behind a pending run.
+    concurrency:
+      group: factory-label-hygiene-${{ github.run_id }}
+      cancel-in-progress: false
+    steps:
+      # The default branch, written out: the code that runs with write access is always main's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Take the work labels off finished issues
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ISSUE: ${{ github.event.issue.number }}
+          APPLY: ${{ github.event_name != 'workflow_dispatch' && 'true' || inputs.apply }}
+        run: |
+          if [ "$EVENT" = "issues" ]; then SCOPE="--issue=$ISSUE"; else SCOPE="--sweep"; fi
+          if [ "$APPLY" = "true" ]; then
+            node tools/factory/label-hygiene.mjs "$SCOPE" --apply
+          else
+            node tools/factory/label-hygiene.mjs "$SCOPE"
+          fi

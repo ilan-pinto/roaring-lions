@@ -24,8 +24,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { TWINS } from '../../webgpu_ratchet.mjs';
+import { isMain } from '../../is-main.mjs';
 
 export interface TwinRow {
   readonly legacy: string;
@@ -252,6 +253,6 @@ export function runTwinCheck(argv: readonly string[], io: TwinIo = realIo, table
   return v.violations.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exitCode = runTwinCheck(process.argv.slice(2));
 }

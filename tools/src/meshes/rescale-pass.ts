@@ -27,6 +27,7 @@ import { NodeIO, type Accessor, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { RG_EXTRAS_KEY, RG_NOT_TRACK, RG_TRACK_ATTR } from './running-gear-contract';
 import { RESCALE_EXTRAS_KEY, RESCALE_FACTORS } from './rescale-contract';
+import { isMain } from '../../is-main.mjs';
 export { rescaleMark } from './rescale-contract';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
@@ -177,8 +178,7 @@ async function main(): Promise<number> {
   return 0;
 }
 
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then(
     (code) => process.exit(code),
     (err: unknown) => {

@@ -9,8 +9,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { SLICES, decide, parseSummary, readGroups, recordFileName, type ShardRecord } from '../../ci/visual-aggregate.mjs';
 import { SCENARIOS } from '../golden-diff/capture-protocol';
 import { isGated, specFor } from '../golden-diff/baseline';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('../../ci/visual-aggregate.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../ci/visual-aggregate.mjs', import.meta.url));
 const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const bless = readFileSync(new URL('../../../.github/workflows/visual-baseline-bless.yml', import.meta.url), 'utf8');
 

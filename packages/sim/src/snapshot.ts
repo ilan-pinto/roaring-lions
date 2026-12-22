@@ -832,6 +832,26 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     if (airSince[side] >= 0 && (self.airOnlyGrace as number) === 0) throw new SnapshotRefused(`side ${side}: aircraft-only clock set with the rule off`);
   }
 
+  // GH-7 S1: the device table. The count is within the table, every placed device names a type the world it lands in registered (the
+  // target's own `deviceTypes`, rebuilt by its setup) and a side, an armed flag is 0 or 1 and only on a placed slot, and a placed device
+  // needs the fold on (`addDevice` writes both together): a device stepped while hash() ignored it would let two peers part unseen.
+  const dvCount = self.dvCount as number;
+  const dvAlive = self.dvAlive as Uint8Array;
+  const dvType = self.dvType as Int16Array;
+  const dvOwner = self.dvOwner as Uint8Array;
+  const deviceTypes = (self.deviceTypes as unknown[]).length;
+  if (dvCount < 0 || dvCount > dvAlive.length) throw new SnapshotRefused(`device count ${dvCount} is outside 0..${dvAlive.length}`);
+  if (dvCount > 0 && self.devLive !== true) throw new SnapshotRefused(`${dvCount} devices placed with devLive false`);
+  for (let d = 0; d < dvAlive.length; d++) {
+    if (dvAlive[d] > 1) throw new SnapshotRefused(`device ${d}: armed flag ${dvAlive[d]} is not 0 or 1`);
+    if (d >= dvCount) {
+      if (dvAlive[d] !== 0) throw new SnapshotRefused(`device ${d}: armed past the device count ${dvCount}`);
+      continue;
+    }
+    if (dvType[d] < 0 || dvType[d] >= deviceTypes) throw new SnapshotRefused(`device ${d}: type ${dvType[d]} is not registered`);
+    if (dvOwner[d] > 1) throw new SnapshotRefused(`device ${d}: owner ${dvOwner[d]} is not side 0 or 1`);
+  }
+
   // ---- the tail: bounded by a fixed cap and by what is left of the input.
   const tailLen = r.u32();
   if (tailLen > MAX_TAIL_BYTES) throw new SnapshotRefused(`tail ${tailLen} bytes, the limit is ${MAX_TAIL_BYTES}`);
