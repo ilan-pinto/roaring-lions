@@ -13,7 +13,7 @@ export const PRIVACY_CONTACT: string | null = 'private request form';
 /** The lead's minimum age (an integer 13 to 18). `null` until the lead decides it. */
 export const PRIVACY_MIN_AGE: number | null = 16;
 /** The date this text last changed. Set at merge. */
-export const PRIVACY_UPDATED = '2026-12-21';
+export const PRIVACY_UPDATED = '2026-12-22';
 
 /** PAGE_CSP with its inline-script allowance removed: this page has no script, so it may run none. */
 export const PRIVACY_PAGE_CSP = PAGE_CSP.replace("script-src 'unsafe-inline'", "script-src 'none'");
@@ -104,7 +104,8 @@ h2 { font-size: 1.15rem; margin-top: 2rem; }
 <h2>Public matches, reports and queue locks</h2>
 <ul>
 <li>Looking for a public match keeps almost nothing: your place in the line is held in memory while you wait and is never written down. To keep one member from filling the day's places and to stop an immediate rematch, the queue keeps a record of each public room made for you (a keyed hash of your account, your opponent's, and the room's code) until shortly after the end of that day (UTC), and for one hour a cooldown after a declined or abandoned offer. Your connecting address is not written down with them. A started-count row is kept for the same purpose: a keyed hash and a number, kept for up to 180 days, which cannot be linked back to you once your account is deleted.</li>
-<li>You can report another member from a public match. A report holds the reported member's Player ID, a reason and an optional note, and nothing that names you: no account, no Player ID of yours, no random ID from the usage reports, no address. Only the person who runs Roaring Lions reads it, it is never posted to GitHub, nothing is done to a member automatically, and after 180 days the reported Player ID and your note are removed.</li>
+<li>You can report another member from a public match. A report holds the reported member's Player ID, a reason and an optional note. A report made from the chat also holds the room's last messages as your game received them: at most ten, yours included, and any you had muted or blocked, unchecked. A report holds nothing that names you: no account, no Player ID of yours, no random ID from the usage reports, no address. Only the person who runs Roaring Lions reads it, it is never posted to GitHub, nothing is done to a member automatically, and after 180 days the reported Player ID, the messages and your note are removed.</li>
+<li>Chat messages are not stored anywhere else: a room relays them and keeps none. Muting a player lasts for that room. Your block list stays in this browser and is never sent.</li>
 <li>If a member is found cheating or abusing others, the team can lock their sign-in identity out of the public queue for a set time: ${LOCK_DAYS_DEFAULT} days for a first lock, and no longer than 365. The lock is kept as a keyed hash of the sign-in identity (the provider and Google's account number, the SteamID or the passkey's identifier, hashed with a secret only the server holds), so it names no one without that secret. It is kept for the whole term, <b>even if the account is deleted</b>, so that deleting an account and signing in again does not undo it. Nothing else about the member is kept with it. It is removed within two days after its term ends, or at once if the team lifts it.</li>
 </ul>
 

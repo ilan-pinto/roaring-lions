@@ -293,9 +293,10 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
     expect(daily).toBe(24);
     expect(trim).toBe(2);
     expect(main).toBe(49);
-    expect(daily + trim + 1).toBe(27); // + PR 1502's report delete, one statement a run, once it lands
-    expect(daily + trim + 1 + 1).toBe(28); // + GH-2877's expired identity locks, one statement, retention pass only (the main pass has no room)
-    expect(daily + trim + 1 + 1).toBeLessThan(LIMIT);
+    // GH-2249: no report delete. PR 1502's whole-row `purgeReports` did not survive the reconcile: a report's lines, id and note are
+    // cleared by the daily set's 180-day scrub (`purgeExpired`), so the statement this test once reserved for it is gone.
+    expect(daily + trim + 1).toBe(27); // + GH-2877's expired identity locks, one statement, retention pass only (the main pass has no room)
+    expect(daily + trim + 1).toBeLessThan(LIMIT);
     expect(main).toBeLessThan(LIMIT);
   });
 

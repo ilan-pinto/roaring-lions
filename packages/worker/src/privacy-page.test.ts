@@ -83,7 +83,7 @@ describe('the privacy page', () => {
     for (const m of ['Google', 'do not ask Google for your email', "third-party access page", 'We hold no Google token', '"openid" scope only', 'SteamID', 'Sign-in through Steam is paused']) expect(html, m).toContain(m);
     const never = html.split('What is never stored')[1]?.split('</ul>')[0] ?? '';
     expect(never).toContain('Google email address, name and profile picture');
-    expect(PRIVACY_UPDATED).toBe('2026-12-21');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence
+    expect(PRIVACY_UPDATED).toBe('2026-12-22');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence; GH-2249: the report and chat bullets
   });
 
   // GH-1680 C3 (HOLD FOR LEAD: copy): victories write the credit journal and a per-day count of the credits granted.
@@ -104,7 +104,10 @@ describe('the privacy page', () => {
     const queue = html.split('Public matches, reports and queue locks')[1]?.split('<h2>')[0] ?? '';
     for (const m of [
       'a record of each public room made for you (a keyed hash of your account', 'until shortly after the end of that day (UTC)', 'Your connecting address is not written down with them', 'for one hour a cooldown',
-      'You can report another member', 'nothing that names you', 'never posted to GitHub', 'after 180 days the reported Player ID and your note are removed',
+      'You can report another member', 'nothing that names you', 'never posted to GitHub', 'after 180 days the reported Player ID, the messages and your note are removed',
+      // GH-2249: the chat's lines, and that chat is kept nowhere else.
+      'the room\'s last messages as your game received them', 'at most ten, yours included', 'unchecked',
+      'a room relays them and keeps none', 'Your block list stays in this browser and is never sent',
       'lock their sign-in identity out of the public queue', '30 days for a first lock', 'no longer than 365',
       'a keyed hash of the sign-in identity', 'a secret only the server holds', 'even if the account is deleted', 'within two days after its term ends',
       'A started-count row is kept', 'a keyed hash and a number, kept for up to 180 days', 'the passkey\'s identifier',

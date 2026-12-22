@@ -30,9 +30,30 @@ export const REPORT_REASONS = ['cheating', 'abuse', 'other'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 /** A member's public id: 8 characters of Crockford's base32, upper case (`account/member.ts`). */
 export const PUBLIC_ID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{8}$/;
+/** GH-2249 (the chat-safety design's §3.4, D6 v1): a report may carry the reporter's OWN copy of the room's last chat lines, each marked
+ *  as the reported seat's or the reporter's. Client-supplied and unverified: /stats says so. They are scrubbed with the note at 180 days
+ *  (`purgeExpired` clears a report's stored part), and the row stays as a count. */
+export const REPORT_LINE_BY = ['reported', 'reporter'] as const;
+export type ReportLineBy = (typeof REPORT_LINE_BY)[number];
+export interface ReportLine {
+  by: ReportLineBy;
+  text: string;
+}
+/** At most this many lines, each at most `REPORT_LINE_MAX` code points, and the whole `report` part at most `REPORT_MAX_BYTES` serialised.
+ *  9 KB because the room itself relays ten lines of 280 three-byte characters (`cleanChat` caps a line at 280 UTF-16 units), which an
+ *  honest report serialises to 8,743 bytes: an 8 KB cap would let the reported player make their own lines unreportable. */
+export const REPORT_LINES_MAX = 10;
+export const REPORT_LINE_MAX = 280;
+export const REPORT_MAX_BYTES = 9 * 1024;
+/** A line is one line of plain text, the relay's own rule (`cleanChat`, `packages/net/src/callsign.ts`): no control, format (bidi
+ *  controls, LRM, RLM, zero-width), private-use or surrogate code point, and no line or paragraph separator. They could make the triage
+ *  page show one player's words as the other's (GH-2263). An honest line never has one, since the room removed them. The schema's
+ *  `lines` pattern says the same. */
+export const REPORT_LINE_BAD = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u2028\u2029]/u;
 export interface ReportPart {
   reported_public_id: string;
   reason: ReportReason;
+  lines?: ReportLine[];
 }
 export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
 
@@ -95,6 +116,23 @@ const optional = (e: Rec, k: string, ok: (v: unknown) => boolean): boolean => e[
 
 export const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
+/** 1 to `REPORT_LINES_MAX` lines, each exactly `{ by, text }` with a known `by` and a text of 1 to `REPORT_LINE_MAX` code points that
+ *  `REPORT_LINE_BAD` does not match. */
+function reportLinesOk(x: unknown): boolean {
+  if (!Array.isArray(x) || x.length < 1 || x.length > REPORT_LINES_MAX) return false;
+  for (const l of x as unknown[]) {
+    if (typeof l !== 'object' || l === null || Array.isArray(l)) return false;
+    const r = l as Rec;
+    for (const k of Object.keys(r)) if (k !== 'by' && k !== 'text') return false;
+    if (!(REPORT_LINE_BY as readonly unknown[]).includes(r.by)) return false;
+    // Not blank: the room trims every line, so a whitespace-only one is not a line (the Worker's rule alone, like a note's).
+    if (typeof r.text !== 'string' || REPORT_LINE_BAD.test(r.text) || r.text.trim() === '') return false;
+    const n = codePoints(r.text);
+    if (n < 1 || n > REPORT_LINE_MAX) return false;
+  }
+  return true;
+}
+
 /** Null when valid, otherwise a short reason (it goes back in the 400 body). */
 export function feedbackMetaProblem(x: unknown): string | null {
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return 'meta is not an object';
@@ -118,9 +156,11 @@ export function feedbackMetaProblem(x: unknown): string | null {
     const r = e.report;
     if (typeof r !== 'object' || r === null || Array.isArray(r)) return 'report';
     const rr = r as Rec;
-    for (const k of Object.keys(rr)) if (k !== 'reported_public_id' && k !== 'reason') return 'report';
+    for (const k of Object.keys(rr)) if (k !== 'reported_public_id' && k !== 'reason' && k !== 'lines') return 'report';
     if (!matches(rr.reported_public_id, PUBLIC_ID_PATTERN)) return 'report';
     if (!(REPORT_REASONS as readonly unknown[]).includes(rr.reason)) return 'report';
+    if (rr.lines !== undefined && !reportLinesOk(rr.lines)) return 'report lines';
+    if (utf8Bytes(JSON.stringify(rr)) > REPORT_MAX_BYTES) return 'report over 9 KB';
   } else if (e.report !== undefined) return 'report';
   if (typeof e.text !== 'string' || TEXT_BAD.test(e.text)) return 'text';
   const n = codePoints(e.text);
