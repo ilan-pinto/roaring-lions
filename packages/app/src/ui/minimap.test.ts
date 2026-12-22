@@ -793,6 +793,9 @@ describe('mount', () => {
     const el = document.querySelector('canvas.rl-minimap') as HTMLCanvasElement;
     expect(el.parentElement).toBe(document.body);
     expect(document.body.children.length).toBe(before + 1);
+    // One class and no inline style: the stylesheet's one rule is all that sizes or places the box.
+    expect(el.className).toBe('rl-minimap');
+    expect(el.getAttribute('style')).toBeNull();
   });
 
   it('desaturates the terrain and nothing else', () => {

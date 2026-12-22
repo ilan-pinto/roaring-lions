@@ -71,6 +71,24 @@ describe('the minimap box is where it has always been (GH-2992)', () => {
     expect(naming('.rl-minimap').map((r) => r.selectors.join(', '))).toEqual(['.rl-minimap']);
   });
 
+  it('is reached by no rule that does not name it: no tag or partial-class selector, and no bare `*` that moves a box', () => {
+    // The rule above only sees selectors that spell the class. These are the other ways a declaration could land on
+    // the element: by its tag, by an attribute selector that matches part of a class name, or by `*`.
+    const byTag = (s: string): boolean => /(^|[\s>+~(])canvas(?![\w-])/.test(s) || /\[class[~|^$*]?=/.test(s);
+    expect(RULES.flatMap((r) => r.selectors.filter(byTag))).toEqual([]);
+    // A `*` under a named `.rl-` container cannot reach the canvas, which hangs off <body> itself. The bare ones can,
+    // and each is listed with what it sets: motion only, nothing that takes room.
+    const bare = (s: string): boolean => /(^|[\s>+~(])\*/.test(s) && !/\.rl-/.test(s);
+    expect(RULES.flatMap((r) => r.selectors.filter(bare).map((sel) => `${sel} => ${r.decls.map(([p]) => p).sort().join(' ')}`))).toEqual([
+      '* => animation-duration animation-iteration-count transition-duration',
+      '*::before => animation-duration animation-iteration-count transition-duration',
+      '*::after => animation-duration animation-iteration-count transition-duration',
+      ":root[data-motion='reduce'] * => animation-duration animation-iteration-count transition-duration",
+      ":root[data-motion='reduce'] *::before => animation-duration animation-iteration-count transition-duration",
+      ":root[data-motion='reduce'] *::after => animation-duration animation-iteration-count transition-duration",
+    ]);
+  });
+
   it('keeps its place, its size and its 1 px border', () => {
     const box = only('.rl-minimap');
     expect(box.get('position')).toBe('absolute');
@@ -87,6 +105,9 @@ describe('the minimap box is where it has always been (GH-2992)', () => {
     expect([...only('.rl-minimap').keys()].sort()).toEqual(
       ['border', 'bottom', 'box-shadow', 'cursor', 'height', 'position', 'right', 'touch-action', 'width', 'z-index'].sort()
     );
+    // The three the list lets through with a value that still matters to a gesture or to what is drawn over what.
+    const box = only('.rl-minimap');
+    expect([box.get('z-index'), box.get('touch-action'), box.get('cursor')]).toEqual(['5', 'none', 'crosshair']);
   });
 
   it('has no CSS background (the SwiftShader fog note above the rule) and still takes the pointer', () => {
@@ -148,6 +169,16 @@ describe('the steel bezel (GH-2992)', () => {
     const names = [...text.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]);
     expect([...new Set(names)].sort()).toEqual(['--frame-steel-hi', '--frame-steel-lo', '--frame-steel-mid', '--minimap-frame', '--panel-bg-solid', '--s1']);
     expect(text).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+    // Every layer's colour as written, so a named colour, another colour function or a fallback inside a `var()` is a
+    // difference here even though it is none of the literals the line above knows.
+    expect(shadow().map((l) => l[4])).toEqual([
+      'var(--frame-steel-mid)',
+      'color-mix(in srgb, var(--frame-steel-hi) 85%, var(--frame-steel-mid))',
+      'color-mix(in srgb, var(--frame-steel-lo) 85%, var(--frame-steel-mid))',
+      'var(--frame-steel-mid)',
+      'var(--panel-bg-solid)',
+      'color-mix(in srgb, var(--panel-bg-solid) 55%, transparent)',
+    ]);
   });
 
   it('has a dark gap between the map and the steel: the border is the plate colour', () => {
