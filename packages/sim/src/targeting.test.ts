@@ -6,7 +6,9 @@ import { Sim, type UnitTypeJson } from './sim';
 // an armoured target only when its real P(penetration) against the face that
 // target shows the shooter -- the curve resolveHit rolls -- is meaningfully
 // above zero (PEN_HURTS_MIN), and anti-armour weapons spend their shots on a
-// hurtable armed vehicle before a soft or unarmed target at similar range.
+// hurtable armed vehicle before a soft target at similar range. GH-2750 (the
+// lead, option A, 18 Dec): an unarmed HARD hull -- the D9 -- is no longer
+// down-ranked; it is taken at its plain distance, like any armed hull.
 // selectTarget and projectHit read the same function, so both are asserted.
 //
 // The stats are the shipped roster's own numbers, inlined: the sim imports
@@ -76,6 +78,24 @@ const D9: UnitTypeJson = {
   weapons: [],
 };
 
+/** enemy atgm_cell's kornet: pen 900, range 14, min range 1. */
+const KORNET: UnitTypeJson = {
+  id: 't_kornet',
+  hull: { hp: 360, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 0.7 },
+  sensors: { optics: 1.1, sight_tiles: 10, signature: 0.5 },
+  weapons: [{ id: 'kornet', type: 'atgm', range_tiles: 14, effective_range_tiles: 8, accuracy: 0.75, penetration: 900, damage: 400, suppression: 10, rof_per_min: 3, min_range_tiles: 1 }],
+};
+
+/** digger_crew's shape: soft (front 10) and unarmed. */
+const SOFT_UNARMED: UnitTypeJson = {
+  id: 't_soft_unarmed',
+  hull: { hp: 300, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 0.8 },
+  sensors: { optics: 1.0, sight_tiles: 6, signature: 0.6 },
+  weapons: [],
+};
+
 /** Facings, in turns: the face a target at +x of the shooter shows it. */
 const FACE = { front: 32768, side: 16384, rear: 0 } as const;
 const SX = 3.5;
@@ -130,12 +150,12 @@ describe('anti-armour target choice', () => {
     }
   });
 
-  it('a Spike team picks a Lavi over a nearer unarmed D9', () => {
+  it('GH-2750: a Spike team takes a nearer unarmed D9 before a Lavi (was: the Lavi)', () => {
     const { picked, ids } = choose(AT_TEAM, [
       { type: D9, dx: 3 },
       { type: LAVI, dx: 0, dy: 5 },
     ]);
-    expect(picked).toBe(ids[1]);
+    expect(picked).toBe(ids[0]);
   });
 
   it('the preference is for similar range only: a squad at 2 tiles beats a Lavi at 7', () => {
@@ -144,6 +164,82 @@ describe('anti-armour target choice', () => {
       { type: INF, dx: 0, dy: 2 },
     ]);
     expect(picked).toBe(ids[1]);
+  });
+});
+
+// GH-2750 (the lead, option A, 18 Dec). The diagnosis: a Kornet sent 0 of 40 shots at an unarmed D9 standing
+// nearer than an armed Lavi, and 40 of 40 once the D9 carried a gun. An unarmed HARD hull is now ranked at its
+// plain distance by anti-armour weapons; a soft target, armed or not, keeps the 2x down-rank, and so does an ARMED
+// hull whose firepower is killed. An unarmed hull has no firepower to lose, so a component roll never re-ranks it.
+describe('GH-2750: an unarmed hard hull is ranked at its plain distance', () => {
+  it('a Kornet team engages an unarmed D9 nearer than an armed Lavi, from every face', () => {
+    for (const facing of [FACE.front, FACE.side, FACE.rear]) {
+      const { picked, ids } = choose(KORNET, [
+        { type: D9, dx: 3, facing },
+        { type: LAVI, dx: 0, dy: 5 },
+      ]);
+      expect(picked, `D9 facing ${facing}`).toBe(ids[0]);
+    }
+  });
+
+  it('nearest first between the two: a Lavi nearer than the D9 is still taken first', () => {
+    const { picked, ids } = choose(KORNET, [
+      { type: D9, dx: 5 },
+      { type: LAVI, dx: 0, dy: 4 },
+    ]);
+    expect(picked).toBe(ids[1]);
+  });
+
+  it('a D9 whose firepower is "killed" by a component roll is still taken at its plain distance', () => {
+    const sim = new Sim({ seed: 4242, width: 30, height: 20, capacity: 16 });
+    const d9 = sim.addUnitType(D9);
+    const lavi = sim.addUnitType(LAVI);
+    const k = sim.addUnitType(KORNET);
+    const a = sim.spawn(d9, 1, fx.from(SX + 3), fx.from(SY), FACE.side);
+    const b = sim.spawn(lavi, 1, fx.from(SX), fx.from(SY + 5), FACE.side);
+    const shooter = sim.spawn(k, 0, fx.from(SX), fx.from(SY), 0);
+    sim.identifyTo(0, a);
+    sim.identifyTo(0, b);
+    sim.debugDisableFirepower(a);
+    sim.tick();
+    expect(sim.state.curTarget[shooter]).toBe(a);
+  });
+
+  it('an unarmed SOFT target is still down-ranked: the Lavi at 5 beats it at 3', () => {
+    const { picked, ids } = choose(KORNET, [
+      { type: SOFT_UNARMED, dx: 3 },
+      { type: LAVI, dx: 0, dy: 5 },
+    ]);
+    expect(picked).toBe(ids[1]);
+  });
+
+  it('an armed SOFT target is still down-ranked: the Lavi at 5 beats a jeep at 3', () => {
+    const { picked, ids } = choose(KORNET, [
+      { type: JEEP, dx: 3 },
+      { type: LAVI, dx: 0, dy: 5 },
+    ]);
+    expect(picked).toBe(ids[1]);
+  });
+
+  it('an ARMED hard hull with its firepower killed is still down-ranked: the Lavi at 5 beats an Eitan at 3', () => {
+    const sim = new Sim({ seed: 4242, width: 30, height: 20, capacity: 16 });
+    const eitan = sim.addUnitType(EITAN);
+    const lavi = sim.addUnitType(LAVI);
+    const k = sim.addUnitType(KORNET);
+    const a = sim.spawn(eitan, 1, fx.from(SX + 3), fx.from(SY), FACE.side);
+    const b = sim.spawn(lavi, 1, fx.from(SX), fx.from(SY + 5), FACE.side);
+    const shooter = sim.spawn(k, 0, fx.from(SX), fx.from(SY), 0);
+    sim.identifyTo(0, a);
+    sim.identifyTo(0, b);
+    sim.debugDisableFirepower(a);
+    sim.tick();
+    expect(sim.state.curTarget[shooter]).toBe(b);
+    // ... and with its firepower intact, the nearer Eitan is the target: the down-rank above is the kill's doing.
+    const live = choose(KORNET, [
+      { type: EITAN, dx: 3 },
+      { type: LAVI, dx: 0, dy: 5 },
+    ]);
+    expect(live.picked).toBe(live.ids[0]);
   });
 });
 

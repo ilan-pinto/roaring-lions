@@ -231,6 +231,77 @@ describe('the list', () => {
   });
 });
 
+describe('GH-2522: the disposer removes only its own root, and Refresh never paints an older answer', () => {
+  /** The Refresh button, by its words, not by its place among the buttons. */
+  const refreshOf = (host: HTMLElement): HTMLButtonElement => {
+    const b = [...host.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent === en['arena.results.refresh']);
+    if (b === undefined) throw new Error('no Refresh button');
+    return b;
+  };
+
+  it('a node a newer screen put in the host survives the disposer', async () => {
+    const r = rig();
+    const dispose = showArenaResults(r.host, r.deps);
+    await settle();
+    const newer = document.createElement('div');
+    r.host.appendChild(newer);
+    dispose();
+    expect([...r.host.children]).toEqual([newer]);
+  });
+
+  it('two Refresh clicks whose first answer lands last paint the second; the first request is aborted', async () => {
+    const bodyOf = (id: string): unknown => ({ ...BODY, runs: [{ ...BODY.runs[0], id }] });
+    const pending: ((b: unknown) => void)[] = [];
+    const signals: (AbortSignal | undefined)[] = [];
+    let calls = 0;
+    const r = rig();
+    // A fetch that ignores its signal, the worst case: only the page can drop the older answer.
+    r.deps.fetch = ((_url: string, init?: RequestInit) => {
+      signals.push(init?.signal ?? undefined);
+      if (calls++ === 0) return Promise.resolve(Response.json(bodyOf('initial')));
+      return new Promise<Response>((res) => { pending.push((b) => res(Response.json(b))); });
+    }) as unknown as typeof fetch;
+    showArenaResults(r.host, r.deps);
+    await settle();
+    const refresh = refreshOf(r.host);
+    refresh.click();
+    refresh.click();
+    expect(pending).toHaveLength(2);
+    expect(signals[1]?.aborted).toBe(true);
+    expect(signals[2]?.aborted).toBe(false);
+    pending[1](bodyOf('second'));
+    await settle();
+    pending[0](bodyOf('first'));
+    await settle();
+    const titles = [...r.host.querySelectorAll('.rl-arena-results__runtitle')].map((e) => e.textContent);
+    expect(titles).toEqual(['second']);
+  });
+
+  it('an older request that FAILS after the newer one painted says nothing over the newest list', async () => {
+    const bodyOf = (id: string): unknown => ({ ...BODY, runs: [{ ...BODY.runs[0], id }] });
+    const pending: { ok(b: unknown): void; fail(): void }[] = [];
+    let calls = 0;
+    const r = rig();
+    r.deps.fetch = (() => {
+      if (calls++ === 0) return Promise.resolve(Response.json(bodyOf('initial')));
+      return new Promise<Response>((res, rej) => { pending.push({ ok: (b) => res(Response.json(b)), fail: () => rej(new TypeError('down')) }); });
+    }) as unknown as typeof fetch;
+    showArenaResults(r.host, r.deps);
+    await settle();
+    const refresh = refreshOf(r.host);
+    refresh.click();
+    refresh.click();
+    pending[1].ok(bodyOf('second'));
+    await settle();
+    pending[0].fail();
+    await settle();
+    const message = r.host.querySelector('.rl-arena-setup__message') as HTMLElement;
+    expect(message.textContent).toBe('');
+    expect(message.classList.contains('rl-bad')).toBe(false);
+    expect([...r.host.querySelectorAll('.rl-arena-results__runtitle')].map((e) => e.textContent)).toEqual(['second']);
+  });
+});
+
 describe('every string goes through t()', () => {
   it('under ?pseudo=1 every string on the screen, in every state, is bracketed except the names and numbers it was given', async () => {
     setCatalogue('pseudo', en, pseudo);

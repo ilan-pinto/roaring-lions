@@ -26,6 +26,8 @@
  * 0.4 before bloom and a glint of about 4 would still bloom through the shroud. `stripSunGlint` (called by `pushMeshWreck`, the one
  * entry every settled corpse and ragdoll passes) swaps each glint material for a memoised twin that runs the SAME hook chain (so a
  * rain rim, a mark, a wounded floor all stay) with its glint gain bound to a constant 0. Living units are drawn only where visible.
+ * GH-2869: a killed figure is stripped at the KILL (`beginMeshDeath`), not first at the settle: a falling weapon swings through every
+ * angle, and one lined up with the sun bloomed mid-fall. A death-fade clone cut from a stripped twin stays dead (`carrySunGlint`).
  *
  * **The sun.** The unit programs light with the sun as their only `DirectionalLight` (`lighting.ts`; the muzzle-flash lights are point
  * lights), so the term is restricted to the directional loop and, in the shader, to the light whose direction IS
@@ -57,6 +59,7 @@
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as THREE from 'three';
+import { isTwin, type HasUserData } from '../twin-identity';
 import { HDR_GAINS } from './hdr-gains';
 import type { SurfaceClass } from './unit-surface';
 
@@ -248,6 +251,10 @@ export function carrySunGlint(clone: THREE.Material, source: THREE.Material): vo
   const std = clone as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial) return;
   install(std, !std.customProgramCacheKey().includes(SUN_GLINT_PROGRAM_KEY));
+  // GH-2869: a clone cut from a corpse's twin (a death fade of a figure stripped at the kill) stays a corpse: its gain is the
+  // constant 0, not the live pair the install just bound. Note `carryTeamMark` finds its source by identity, so a fade cut from
+  // a twin would lose a team mark; harmless today, since only vehicles carry a mark and no vehicle reaches `beginMeshDeath`.
+  if (deadTwins.has(source)) bindDead(std);
 }
 
 /** The constant-zero gain a corpse's twin is bound to. */
@@ -255,20 +262,35 @@ const deadGain: { value: number } = { value: 0 };
 const twinOf = new WeakMap<THREE.Material, THREE.Material>();
 const deadTwins = new WeakSet<THREE.Material>();
 
+/** Chains `mat`'s compile hook so its glint gain is the constant 0, and marks it a corpse material. */
+function bindDead(mat: THREE.Material): void {
+  const prior = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prior.call(mat, shader, renderer);
+    shader.uniforms.uGlintGain = deadGain;
+  };
+  deadTwins.add(mat);
+}
+
+/** True for a material that draws with the glint gain held at 0: a corpse's twin, or a clone `carrySunGlint` cut from one. */
+export function isDeadSunGlintMaterial(mat: THREE.Material): boolean {
+  return deadTwins.has(mat);
+}
+
 /** The material a corpse draws with: `mat`'s twin, whose glint gain is a constant 0 (everything else `mat` does it still does). */
 export function deadSunGlintMaterial(mat: THREE.Material): THREE.Material {
+  // GH-2869: a node twin copies its legacy `userData` (so it reads as a glint material) but has no glint term to strip
+  // (`UNIT_SEGMENTS_WITHOUT_NODE_TERM`), and a clone of it would drop the hidden legacy record a later death fade reads.
+  if (isTwin(mat as HasUserData)) return mat;
   if (!isSunGlintMaterial(mat) || deadTwins.has(mat)) return mat;
   const hit = twinOf.get(mat);
   if (hit) return hit;
   const src = mat as THREE.MeshStandardMaterial;
   const twin = src.clone();
   twin.customProgramCacheKey = src.customProgramCacheKey.bind(src);
-  twin.onBeforeCompile = (shader, renderer) => {
-    src.onBeforeCompile(shader, renderer);
-    shader.uniforms.uGlintGain = deadGain;
-  };
+  twin.onBeforeCompile = (shader, renderer) => src.onBeforeCompile(shader, renderer);
+  bindDead(twin);
   hooked.add(twin);
-  deadTwins.add(twin);
   twinOf.set(mat, twin);
   mat.addEventListener('dispose', () => {
     twinOf.delete(mat);

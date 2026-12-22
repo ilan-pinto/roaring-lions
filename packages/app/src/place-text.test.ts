@@ -134,7 +134,7 @@ describe('loadPlaceOverlay', () => {
     const f = vi.fn(async () => new Response(JSON.stringify(FR)));
     vi.stubGlobal('fetch', f);
     expect(await loadPlaceOverlay('fr', '/game/')).toEqual(FR);
-    expect(f).toHaveBeenCalledWith('/game/locales/fr/places.json');
+    expect(f).toHaveBeenCalledWith('/game/locales/fr/places.json', { signal: expect.any(AbortSignal) }); // GH-2526: the deadline's abort signal
   });
   it('degrades to a null overlay on a 404 and on a network failure, never a boot failure', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ world: 'NOT FOUND PAGE' }), { status: 404 }));

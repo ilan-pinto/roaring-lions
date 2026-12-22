@@ -1,0 +1,104 @@
+{
+  "id": "officer_engineer",
+  "name": "Dalia Charsit",
+  "faction": "kdf",
+  "role": "engineer",
+  "officer": {
+    "branch": "engineer"
+  },
+  "cost": {
+    "logistics": 205,
+    "build_time_s": 1,
+    "population": 1
+  },
+  "hull": {
+    "hp": 150,
+    "armor": {
+      "front": 10,
+      "side": 10,
+      "rear": 10
+    },
+    "crew": 3,
+    "suppression_resistance": 0.6
+  },
+  "mobility": {
+    "speed_tiles_s": 0.9
+  },
+  "sensors": {
+    "optics": 1.2,
+    "sight_tiles": 8,
+    "signature": 0.6,
+    "firing_signature_mult": 3.0
+  },
+  "abilities": [
+    "garrison",
+    "dig_in"
+  ],
+  "weapons": [
+    {
+      "id": "carbines",
+      "type": "small_arms",
+      "range_tiles": 6,
+      "effective_range_tiles": 4.8,
+      "accuracy": 0.6,
+      "penetration": 8,
+      "damage": 12,
+      "suppression": 20,
+      "rof_per_min": 120,
+      "can_target": [
+        "ground"
+      ],
+      "collateral_risk": 0.05
+    }
+  ],
+  "aura": {
+    "area": [
+      {
+        "radius": 4,
+        "affects": "foot",
+        "work_rate_mult": [
+          10,
+          7
+        ],
+        "build_rate_mult": [
+          4,
+          3
+        ]
+      }
+    ],
+    "hostile_area": [
+      {
+        "radius": 3,
+        "stance": "ambush",
+        "signature_mult": 2.0
+      }
+    ]
+  },
+  "orders": {
+    "dig_in": {
+      "charges": 2,
+      "radius": 3,
+      "settle_s": 20,
+      "cover_step": 1,
+      "cover_cap": 1
+    }
+  },
+  "service": [
+    {
+      "missions": 3,
+      "patch": {
+        "aura.area[0].radius": 1
+      }
+    },
+    {
+      "missions": 6,
+      "patch": {
+        "orders.dig_in.charges": 1
+      }
+    }
+  ],
+  "unlock": {
+    "stars_min": 30,
+    "price": 1800
+  }
+}

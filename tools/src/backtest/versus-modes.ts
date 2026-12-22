@@ -65,7 +65,6 @@
 //                 FLAG_SETUP_MAPS (milh_flats since 12 Nov), so a delisted map can be read on the exact room the lobby would play if it were
 //                 listed; without it such a map plays the v1 room, silently, as before, and the run now prints a line saying so
 
-import { fileURLToPath } from 'node:url';
 import { flagBlockOf, versusModes, type MapId, type WinModeId } from '@lions/data';
 import { FLAG_SETUP_MAPS, WIN_MODES, flagSetupFor, matchCapTicksOf, validateConfig, type MatchConfig } from '@lions/net';
 import { armedStanding, effectiveCapTicks, goalsOf, outcomeOf, unitCost, type MatchResult } from '../../../packages/app/src/net/outcome';
@@ -74,6 +73,7 @@ import { FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, DECIDE_EVERY_TICKS, SEEDS_DEFAULT,
 import { fx, type Sim } from '@lions/sim';
 import { units, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
+import { isMain } from '../../is-main.mjs';
 
 /** The lead's bar for the goal: at least this share of a cell's games are decided by it, not by a wipe or the cap. */
 export const GOAL_SHARE_MIN_PERCENT = 70;
@@ -241,7 +241,20 @@ export function flagOrder(w: MatchWorld, mapId: string, parties: ReadonlyMap<num
   }
 }
 
-const centreOf = (r: readonly number[]): [number, number] => [fx.from(r[0] + r[2] / 2), fx.from(r[1] + r[3] / 2)];
+/** The middle tile of a zone's span on one axis: its one centre tile when the span is odd, and the one of its two middle tiles
+ *  NEARER the seat when it is even (GH-2778). An even span's centre is a tile EDGE: sent there, the sim takes the tile above it
+ *  (`fx.toInt`), so a seat aiming at a tell's centre 22.0 went to tile 22 and its half-turn twin aiming at 74.0 went to tile 74,
+ *  where the image of 22 is 73. That tile of difference, every zone and every order, put west of Milh Flats (large) at 67-75%. */
+export function middleTile(lo: number, len: number, seat: number): number {
+  const hi = lo + (len >> 1);
+  if ((len & 1) === 1) return hi;
+  return Math.abs(hi - 1 - seat) < Math.abs(hi - seat) ? hi - 1 : hi;
+}
+/** The Q16.16 point a points group is sent to in zone `r`, ordered from the seat tile (`ax`, `ay`): the CENTRE of the zone's middle
+ *  tile, chosen per axis by `middleTile`, so a half turn carries one seat's aim onto the other's to the tile (GH-2778). */
+export function zoneAim(r: readonly number[], ax: number, ay: number): [number, number] {
+  return [fx.from(middleTile(r[0], r[2], ax)) + HALF_TILE, fx.from(middleTile(r[1], r[3], ay)) + HALF_TILE];
+}
 const inRect = (sim: Sim, id: number, r: readonly number[]): boolean => {
   const tx = sim.state.posX[id] >> 16;
   const ty = sim.state.posY[id] >> 16;
@@ -339,7 +352,7 @@ export function pointsOrder(w: MatchWorld, zoneNames: readonly string[], passive
     const groups: number[][] = targets.map(() => []);
     free.forEach((id, k) => groups[k % targets.length].push(id));
     targets.forEach((z, k) => {
-      const [x, y] = centreOf(z.r);
+      const [x, y] = zoneAim(z.r, ax, ay);
       if (groups[k].length > 0) w.sim.queueCommand({ kind: 'attackMove', ids: groups[k], x, y });
     });
   }
@@ -839,4 +852,4 @@ export function modeMain(args: readonly string[] = process.argv.slice(2), playFn
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = modeMain();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = modeMain();

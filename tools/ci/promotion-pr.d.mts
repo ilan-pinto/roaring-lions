@@ -16,6 +16,7 @@ export function notesLine(raw: string | null, shipped?: readonly { version: stri
 export const NOTES_FRAGMENT_DIR: string;
 export const DEPLOY_STEPS_PATH: string;
 export const DEPLOY_STEPS_HEADING: string;
+export const DEFERRED_STEPS_HEADING: string;
 export function deployStepsSection(raw: string | null): string | null;
 export function mergeConflicts(stdout: string, status: number | null): string[] | null;
 export function neutralise(text: string): string;

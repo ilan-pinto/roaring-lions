@@ -29,7 +29,7 @@
  * has merged and the lead has opened `flags.credits` (C8).
  */
 import { campaignViewOf, campaignWrite, mirrorBrigade, mirrorWrite, readCampaign, storedBrigade } from './campaign';
-import { emptyAccount, projectCredits, returnLegacy, shippedBranched, switchLegacy, type CampaignBody } from '@lions/economy';
+import { branchForkOf, emptyAccount, projectCredits, returnLegacy, shippedBranched, switchLegacy, type CampaignBody } from '@lions/economy';
 import { budgetedOp } from './budget';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { brigadeGuard, creditWrite, creditsViewOf, type BrigadeState, type CreditEntry } from './credit';
@@ -74,7 +74,7 @@ async function move(ctx: AccountCtx, which: 'switch' | 'return'): Promise<Respon
     const seed = held?.seed ?? null;
     const base = seed?.base ?? storedBrigade(camp);
     const body: CampaignBody = row === null ? stored : { ...stored, brigade: projectCredits(base, row) };
-    const fork = shippedBranched()[unitId]?.[track];
+    const fork = branchForkOf(shippedBranched(), unitId, track);
     const r = which === 'switch' ? switchLegacy(body.brigade, roar, unitId, track) : returnLegacy(body.brigade, roar, unitId, track, ctx.now);
     // A refund that would put paid coins in the wallet cannot be written (`walletWrite` keeps paid at 0): refused, not a 500.
     if (!r.ok || fork === undefined || r.roar.coins.paid !== roar.coins.paid) {

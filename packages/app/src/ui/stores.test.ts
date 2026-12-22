@@ -114,8 +114,9 @@ describe('the Stores preview: no Buy is ever enabled', () => {
     // The room rule is said once, in the shelf's intro, and names the one network mode that exists.
     expect(host.querySelectorAll('.rl-stores__lede')).toHaveLength(1);
     expect((host.textContent ?? '').match(/room with a friend/g)).toHaveLength(1);
-    // No mode the build does not have (it has no co-op and no skirmish against an AI).
-    expect(host.textContent ?? '').not.toMatch(/co-op|skirmish/i);
+    // No mode the build does not have: it has no co-op. Skirmish against the computer has shipped since GH-2058 (and GH-2362 names it
+    // on a Store special's "What it adds" panel); which units may say so is pinned on the panel itself, in the GH-1076 describe below.
+    expect(host.textContent ?? '').not.toMatch(/co-op/i);
     dispose();
   });
 
@@ -389,6 +390,25 @@ describe('GH-1076: the "What it adds" panel', () => {
   const control = (host: HTMLElement, id: string): HTMLButtonElement | null => host.querySelector<HTMLButtonElement>(`button[data-focus="adds:${id}"]`);
   const regions = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('[role="region"].rl-stores__adds')];
 
+  it('GH-2362: only a Store special\'s panel names skirmish; a unit any player can earn, and the medic team on the camp menu, do not', () => {
+    const { host, dispose } = mountStores();
+    const open = (id: string): HTMLElement => {
+      control(host, id)?.click();
+      const panel = regions(host)[0];
+      expect(panel?.dataset.adds, id).toBe(id);
+      return panel;
+    };
+    const special = open('spg_long_range');
+    expect(special.querySelector('[data-where="skirmish"]')).not.toBeNull();
+    expect(special.textContent).toMatch(/skirmish/i);
+    for (const id of ['apc_kipod', 'inf_medic_squad']) {
+      const panel = open(id);
+      expect(panel.querySelector('[data-where="skirmish"]'), id).toBeNull();
+      expect(panel.textContent, id).not.toMatch(/skirmish/i);
+    }
+    dispose();
+  });
+
   it('opening B closes A: exactly one region, aria-expanded follows, focus goes to the heading and back', () => {
     const { host, dispose } = mountStores();
     const a = control(host, 'apc_kipod');
@@ -555,7 +575,7 @@ describe('GH-1076: the "What it adds" panel', () => {
     dispose();
   });
 
-  it('GH-2045: no Store special names a brigade room; every one of the twelve is campaign only or on the camp menu', () => {
+  it('GH-2045: no Store special names a brigade room; every one of the twelve is on the camp menu or (GH-2362) for skirmish against the computer', () => {
     const specials = Object.values(units)
       .filter((u) => {
         if (u.faction !== 'kdf' || !('unlock' in u)) return false;
@@ -571,7 +591,8 @@ describe('GH-1076: the "What it adds" panel', () => {
       expect(panel.dataset.adds).toBe(id);
       expect(panel.querySelector('[data-where="brigadeRoom"]'), id).toBeNull();
       expect(panel.textContent, id).not.toMatch(/brigade room/i);
-      expect(panel.querySelector('[data-where="campaignOnly"], [data-where="versus"]'), id).not.toBeNull();
+      expect(panel.querySelector('[data-where="skirmish"], [data-where="versus"]'), id).not.toBeNull();
+      expect(panel.querySelector('[data-where="campaignOnly"]'), id).toBeNull();
     }
     dispose();
   });

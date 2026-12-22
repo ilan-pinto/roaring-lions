@@ -47,6 +47,8 @@
 // `validate:i18n` run is not proof that nothing was missed.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 const SINKS = /(?:\.textContent|\.innerText|\.innerHTML|\.title|\.placeholder|\.ariaLabel)\s*=\s*(['"`])((?:(?!\1)[\s\S])*)\1/g;
 const ATTR = /setAttribute\(\s*['"](?:aria-label|title|placeholder)['"]\s*,\s*(['"`])((?:(?!\1)[\s\S])*)\1/g;
@@ -102,8 +104,13 @@ export function walkChromeFiles(root) {
   return out.sort();
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const root = new URL('..', import.meta.url).pathname;
+// The entry test is tools/is-main.mjs's (GH-2576): real paths, so a space, a hash or a symlinked folder still runs
+// the gate. Re-exported for this file's tests.
+export { isMain };
+
+if (isMain(import.meta.url, process.argv[1])) {
+  // A path, not `.pathname`, which is percent-encoded too and names no directory under a space (GH-2564).
+  const root = fileURLToPath(new URL('..', import.meta.url));
   const files = walkChromeFiles(root);
   const failures = files.flatMap((f) => bareStringFailures(f, readFileSync(join(root, f), 'utf8')));
   if (failures.length > 0) {

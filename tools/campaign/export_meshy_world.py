@@ -19,10 +19,10 @@ the same generation, and NEITHER IS USABLE ALONE:
         ZERO images, ZERO materials, ZERO UV layers.  It knows where the
         regions ARE and nothing about how they look.
 
-`art/blend/` is gitignored and does not exist inside a worktree checkout, so
-SRC is an absolute path into the main repo's untracked working directory --
-the same pattern `export_meshy_decor.py`, `export_meshy_camp.py` and
-`export_meshy_ditch.py` use.
+`art/blend/` is gitignored and local-only, so SRC is resolved by
+`tools/blend_source_root.py`: under RL_BLEND_SOURCE_ROOT when that is set, else
+under this repository (GH-2449) -- as `export_meshy_decor.py`,
+`export_meshy_camp.py` and `export_meshy_ditch.py` do.
 
 ## THE TWO EXPORTS SIT IN DIFFERENT COORDINATE FRAMES
 
@@ -220,41 +220,19 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-if REPO.endswith(os.path.join(".claude", "worktrees", "three-renderer")):
-    MAIN_REPO = REPO[: -len(os.path.join(".claude", "worktrees", "three-renderer")) - 1]
-else:
-    MAIN_REPO = REPO
 sys.path.insert(0, os.path.join(REPO, "tools"))
 sys.path.insert(0, os.path.join(REPO, "tools", "buildings"))
 import textured  # noqa: E402  (tools/buildings/textured.py)
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 
-SRC_DIR = os.path.join(MAIN_REPO, "art", "blend", "map")
+#: `art/blend/` is gitignored and local-only: read under RL_BLEND_SOURCE_ROOT
+#: when that is set, else under this repository. This replaced (GH-2449) a
+#: special case for one worktree name and a fallback to one home checkout.
+SRC_DIR = blend_source("art", "blend", "map")
 TEX_BLEND = os.path.join(
     SRC_DIR, "Meshy_AI_multi_biome_hex_diora_0902115508_image-to-3d-texture.blend")
 SEG_BLEND = os.path.join(
     SRC_DIR, "Meshy_AI_multi_biome_hex_diora_0902123927_part-segmentation.blend")
-
-#: 2026-09-07: `art/blend/` is gitignored and lives only in the main
-#: checkout, not in an arbitrary worktree -- the three-renderer special case
-#: above covers exactly one worktree name, and every other one (this script
-#: run from `/Users/ilpinto/dev/roaring-lions-story`) left `SRC_DIR` pointing
-#: at a path that has never existed there. Same fallback convention
-#: `tools/vehicles/export_meshy_apache.py`'s `SRC_FALLBACK_ROOTS` already
-#: uses: try the path as built, then re-root its tail (relative to
-#: `MAIN_REPO`, the base it was joined from) under each fallback in turn.
-SRC_FALLBACK_ROOTS = (MAIN_REPO, "/Users/ilpinto/dev/roaring-lions")
-
-
-def _resolve(path):
-    if os.path.exists(path):
-        return path
-    tail = os.path.relpath(path, MAIN_REPO)
-    for root in SRC_FALLBACK_ROOTS:
-        alt = os.path.join(root, tail)
-        if os.path.exists(alt):
-            return alt
-    raise SystemExit(f"source not found: {path} (also tried {SRC_FALLBACK_ROOTS})")
-
 
 OUT_DEFAULT = os.path.join(REPO, "art", "meshes", "campaign", "sahar_basin.glb")
 
@@ -365,7 +343,7 @@ def _bbox(pts):
 def harvest_segmentation():
     """The sixteen supplied parts as one triangle soup plus a per-triangle
     owner, in the SEGMENTATION file's own frame."""
-    bpy.ops.wm.open_mainfile(filepath=_resolve(SEG_BLEND))
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SEG_BLEND))
     objs = sorted((o for o in bpy.data.objects if o.type == "MESH"),
                   key=lambda o: int(o.name.replace("model_part", "")))
     verts, tris, owner = [], [], []
@@ -749,7 +727,7 @@ def export(ratio, texture_px, out_path, dry_run, smooth_passes=SMOOTH_PASSES):
     t0 = time.time()
     sverts, tris, owner = harvest_segmentation()
 
-    bpy.ops.wm.open_mainfile(filepath=_resolve(TEX_BLEND))
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(TEX_BLEND))
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     if len(meshes) != 1:
         raise SystemExit(f"expected one mesh in the textured source, found {len(meshes)}")

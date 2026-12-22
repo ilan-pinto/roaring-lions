@@ -1,0 +1,49 @@
+{
+  "consumed_credits": 20,
+  "request": {
+    "mode": "preview",
+    "prompt": "A single game-ready infantry rifleman of a fictional militia: dark olive surplus trousers, plain dark brown long-sleeved cloth tunic, worn dark brown boots, plain single-colour sand headwrap. Lean build, 1.72 m tall. He holds an AK-pattern rifle (wooden stock and handguard, curved magazine, 0.88 m) at low ready in BOTH hands: stock tucked into the front of his right shoulder, right hand on the pistol grip, left hand under the handguard, barrel pointing STRAIGHT AHEAD away from his body and tilted only slightly down, about 30 degrees below level. The rifle is NOT vertical and NOT held against his belly. Standing still and upright, feet flat, side by side. Even lighting, no base, one figure. No chest rig, belt, pouches or backpack. No insignia or text.",
+    "negative_prompt": "checked pattern, keffiyeh pattern, camouflage pattern, insignia, flag, text, logo, chest rig, backpack, belt pouches, helmet, vertical rifle, rifle held upright, rifle across belly, rifle pointing up, slung rifle",
+    "ai_model": "meshy-6",
+    "topology": "triangle",
+    "target_polycount": 30000
+  },
+  "response": {
+    "id": "01a2929b-15f9-70d1-a943-cebfe76266c1",
+    "task_id": "01a2929b-15f9-70d1-a943-cebfe76266c1",
+    "resource": "text-to-3d",
+    "endpoint": "/openapi/v2/text-to-3d",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": null,
+    "created_at": 1797755969012,
+    "started_at": 1797755969031,
+    "finished_at": 1797755998159,
+    "expires_at": null,
+    "face_count": null,
+    "consumed_credits": 20,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2929b-15f9-70d1-a943-cebfe76266c1/output/model.glb?Expires=4951324800&Signature=pZLP2sMJpYOF5jCRyKood3etRuYfRUzrmoEk4SQFsfuLNEOV8TUxM~KzdUVAO5XsoU9GHK1RLLwdOXIfdqZfi7rNQKQihwQC2jrFxxjqcC0WF0VrYPtPUJgjEPMeRaCRpdWZrC1KAumy7ykNmMPzx~vutefS53yOai8VAzxsBtIdHRb71~nhlwtVW2fp986jEh~NmTYSaiA2R9F~gpm3g3CkudVB-XtXneC9aoCbp3O9UsOBR9oZetLOyc-I1ug2WScMyULre7b98fXW5al6vuHd5n5Nvj-ME1sfW3WdgAC6zYDqCx-sMGv3fgBXpZy0ymEIgRReDdOknuZ~wuUGEw__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "fbx": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2929b-15f9-70d1-a943-cebfe76266c1/output/model.fbx?Expires=4951324800&Signature=UVqiBULkiWzXv2RHlOAL-oySVkyylp9ZTvsVQ6tUE6NKkynvJwN9NkbMXTiUmOTwSnWxzozlou1xzS~9S-VENmS58a5jPi7w8KBDxYloLdpDbGaXlaDn52N7hVlK~LZuS9ycw4vW6HNltAMYzXwsXkQc8e9MjqIMVQnolJOADL7KnGwuNtUiB~3kWSQSYgmB7yMTUdVLsb33feV-nOdpdZ3qIr3bF6ucH4al67RJVdSxCUJ9FAg310AI4q9XYTktxQgCQLjVwYs68qbfAXvFlCoU24U6LqnWZ43yvnPmKCrzLGAXu8TNBH56z150iRvBMMjboT1P~jY1e7hghrqTNQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "usdz": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2929b-15f9-70d1-a943-cebfe76266c1/output/model.usdz?Expires=4951324800&Signature=alcxTe0ZhL2CySHsL8ExcM-NWaSN5mCcdmvmnweGGgqMLWm6ELQ4p3~oSK6xnBf2izwYGLHv4OaBuc~hONp8QVGnz3Ck5ZpQdf2L1Cpd~pWaliX~aP99UXpzloCqEbvmAfIub9zIY6IjHUEdHkip02eDKmMtHAdihcH40LSHqQF4Wmf4AKAdKFjTZC1-AElr0RtaxazSj9L8LsH8Rcn9tfuVH1y~FuA-hya5zoAKxQ2lhRMU0mWilS2D0Y--xYLMAvUPlz3VPWinUBh0mUOSK2C8p5dGi5nER6oXv1Ad0biJymXb6wW99stId6oM-WsS-KEd2uoCRqT8R-ga2uMrOA__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "obj": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2929b-15f9-70d1-a943-cebfe76266c1/output/model.obj?Expires=4951324800&Signature=lt8Aa4Z0R~PVYzR9U34cycqktIUOUGDSJ6h4IkFapBqRTXITWHEdlF6kpEeGuqUGfecA2AMl9QdfMi4dMqMt2S0NDjrW1uv9CWOqQi~tDfAwmY2YR-3fGkI~t5fqY7sMR1MWTJBqzlCNcVYcGA0NQ113vS2tF6JFDfz-0d~FccFIz1c2qXNG341C2AFQl7vMJE1x6NYH1HyTe8KR59OTkI~LPXsvDLsNVBx10tSlETLjTGasgpeTZ0lFuOxauTzk4HWpniTtyr4FyYNC6qGdtAsTRqbldLGpwfLvsl-~Fe-F~O50K9itxEFso2-vxVT~4sTWsCZ3iWrQRKUP-ouE1A__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "stl": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2929b-15f9-70d1-a943-cebfe76266c1/output/model.stl?Expires=4951324800&Signature=V3YqmZAEMbcTR3B-q7QSBLoG304ga~MxqnftkSBpZKEgmdcVwjyINTHweFosG8eQuFYC4XavDjLduSTYMw22Y-UH0Bx46io5TiEK-i-xofBY9NIh4-wTghN~BlhCwdeuh4~cO-1ulDLq~VApYMu34rPts7muoAOx5IypcqmQ90o6i9A2EZf3-8U7hIAfw7VFR3mWPc~ezE01qXS6J1rMr2mJJkwGLxMW9dLT4ewzRQuUHF922Trcj0aOOmxEpfvbT5TrYXnmxSjjeSk9QUvcGcQNrKj82F1s0Uux~89WlIYSiHHxd-bwI5HIl4l0YigBMW97R7GzYEQr0os2AK0~Rw__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "image_urls": [],
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2929b-15f9-70d1-a943-cebfe76266c1/output/preview.png?Expires=4951324800&Signature=JmN2vt7qTcaNTHNstDm4GhEOB0vZ58bT4rtjqNZRlq27jBXGznOdjkx0iu7VlBi7rm0uYDiTo9ftXoyEU3h~mzjkfZPSNmzKnpBVb5PweNz-8U82sDcO-by7ePBrfnQfa6A~2b4cbdM~boNK4pJ3~NSSbDJUBhFU~QqKYElHrjvgMeoFhZr3gUUo76f-ul4tEj40eHLgEFZpcW4jP-dpa8THbls8byl~V9lOa4y6dHwlmoWfDZ5jZGP8Q8gOAOmEzryiFKvVPxoQCWSVa3IZ7XTCo71qUsGxvI2YRbuqHnMIHT-5kYYtYCrJgwC8fD9fy5FKrnlYmX~J2KL13Jf0rA__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "thumbnail_urls": null,
+    "alpha_thumbnail_url": null,
+    "depth_map_url": null,
+    "result": null,
+    "printability": null,
+    "task_error": null
+  },
+  "timestamps": {
+    "created_at": 1797755969012,
+    "finished_at": 1797755998159
+  },
+  "usd_estimated": 0.4
+}
