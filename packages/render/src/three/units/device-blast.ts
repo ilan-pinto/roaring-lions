@@ -49,13 +49,13 @@ export function jetsLeavingFlank(jets: readonly EjectaJet[], flank: FlankPoint):
 }
 
 /** GH-2887: how many billows ring the hull. Few and wide: a low skirt, not a wall (it joins the two flank bursts round the ends). */
-export const SKIRT_BILLOWS = 10;
+export const SKIRT_BILLOWS = 14;
 /** The skirt's drawn density, absolute, held under the thinner of the two dust clouds' (rule 6: dust is not cover, and the roof stays readable). */
-export const SKIRT_DENSITY = 0.22;
+export const SKIRT_DENSITY = 0.28;
 /** How far outside the hull's ellipse the skirt's centres sit, tiles (the same clearance as the flanks'). */
 export const SKIRT_CLEARANCE_TILES = FLANK_CLEARANCE_TILES;
 const SKIRT_LIFE_MS: readonly [number, number] = [3600, 5000];
-const SKIRT_SCALE_TILES = 0.42;
+const SKIRT_SCALE_TILES = 0.55;
 /** Drift outward after the burst, tiles/s; a smoke billow stops at `v / 1.2`, so this puts the skirt about a quarter tile further out. */
 const SKIRT_DRIFT = 0.3;
 const SKIRT_TINT = 0.45;
@@ -101,7 +101,7 @@ export function hullSkirtSpawns(hull: HullFootprint, groundY: number, seed: numb
     out.push({
       x: px, y: groundY, z: py,
       vx: (nx / nl) * SKIRT_DRIFT, vy: 0.04, vz: (ny / nl) * SKIRT_DRIFT,
-      delayMs: 90 + 120 * hash01(seed ^ 0x51, k),
+      delayMs: 30 + 90 * hash01(seed ^ 0x51, k),
       durationMs: SKIRT_LIFE_MS[0] + (SKIRT_LIFE_MS[1] - SKIRT_LIFE_MS[0]) * hash01(seed ^ 0x77, k),
       scale: SKIRT_SCALE_TILES,
       type: FLIP_SMOKE,

@@ -58,13 +58,16 @@ describe('buried_charge_blast: soil first, no flame, never the masonry charge\'s
   it('has no flame at all: no additive (hot) layer, no fire or spark billow, no fire or ember colour (the lead\'s ruling: no source shows flame there)', () => {
     expect(layers(blast).filter((l) => l.additive === true)).toHaveLength(0);
     expect(flipOf(blast).filter((f) => f.type === 'fire' || f.type === 'spark')).toHaveLength(0);
-    const soil = layers(blast).filter((l) => l.sprite !== 'smoke_puff');
-    expect(soil.length).toBeGreaterThanOrEqual(1);
+    // The soil is the flipbook's lit dirt billows; the particle layers that are left are dust, and there is at least one.
+    expect(layers(blast).length).toBeGreaterThanOrEqual(1);
+    expect(flipOf(blast).filter((f) => f.type === 'dirt').length).toBeGreaterThanOrEqual(2);
     for (const l of layers(blast)) expect(l.color_over_life.every((c) => /^(mud|dust|karst)\./.test(c))).toBe(true);
   });
 
-  it('the soil is lit RAGGED billows, not hard round discs: no soft_dot or hard_dot sprite, at least two dirt billow layers of different sizes', () => {
-    for (const l of layers(blast)) expect(['soft_dot', 'hard_dot']).not.toContain(l.sprite);
+  it('the soil is lit RAGGED billows, not flat discs: the ONLY particle sprite is smoke_puff (no soft_dot, hard_dot or shard, each of which draws a flat see-through disc), at least two dirt billow layers of different sizes', () => {
+    // GH-2887 third pass: the `shard` layer drew about six flat brown discs round the crater at 250 ms and one on the turret. It is a
+    // 3 to 5 px sprite, so a check that only named soft_dot let it through; this one names the one sprite that is allowed.
+    for (const l of layers(blast)) expect(l.sprite).toBe('smoke_puff');
     const dirt = flipOf(blast).filter((f) => f.type === 'dirt');
     expect(dirt.length).toBeGreaterThanOrEqual(2);
     expect(new Set(dirt.map((f) => f.scale.base)).size).toBeGreaterThanOrEqual(2);
@@ -109,12 +112,26 @@ describe('buried_charge_blast: soil first, no flame, never the masonry charge\'s
   });
 });
 
+describe('GH-2887 third pass: no dip at 1 s', () => {
+  // The retake read: at 1 s the soil is gone and the dust, which began at 80 ms as small billows, was a small dark puff that then grew. The
+  // dust now begins with the burst and at a size that already shows; the soil lives past 1 s, so one hands over to the other.
+  it('the dust starts within 50 ms of the burst, at 0.7 tiles or more, and the soil billows live to at least 1.5 s (the burst) and 1.2 s (the flank) at the longest', () => {
+    for (const [e, soilMs] of [[blast, 1500], [flank, 1200]] as const) {
+      for (const f of flipOf(e).filter((x) => x.type === 'smoke')) {
+        expect((f as Flip & { delay_ms: [number, number] }).delay_ms[0] + (f as Flip & { delay_ms: [number, number] }).delay_ms[1]).toBeLessThanOrEqual(50);
+        expect(f.scale.base).toBeGreaterThanOrEqual(0.7);
+      }
+      expect(Math.max(...flipOf(e).filter((x) => x.type === 'dirt').map((x) => x.duration_ms[1]))).toBeGreaterThanOrEqual(soilMs);
+    }
+  });
+});
+
 describe('buried_charge_flank: under a hull, soil and dust and nothing hot', () => {
   it('has no additive (hot) layer, no flame billow, no round disc and no mesh burst: nothing bright can land on the deck', () => {
     for (const l of layers(flank)) {
       expect(l.additive ?? false).toBe(false);
       expect(l.mesh_burst ?? false).toBe(false);
-      expect(['soft_dot', 'hard_dot']).not.toContain(l.sprite);
+      expect(l.sprite).toBe('smoke_puff');   // never soft_dot, hard_dot or shard: each is a flat disc
       expect(l.color_over_life.some((c) => c.startsWith('vfx.'))).toBe(false);
     }
     expect(flipOf(flank).filter((f) => f.type === 'fire' || f.type === 'spark')).toHaveLength(0);

@@ -280,7 +280,22 @@ describe('GH-2887: uneven jets (a class row with `ragged`)', () => {
     expect(withClump).toBeGreaterThan(0);
     expect(withClump).toBeLessThan(jets.length);
     const biggest = Math.max(...all.map((o) => o.scale));
-    expect(biggest).toBeGreaterThanOrEqual(j.puff_tiles * j.ragged.clump_scale * 0.99 * SECOND_WAVE_SCALE_FLOOR);
+    // each lump draws 0.55 to 1 of the row's scale (`CLUMP_SIZE_FROM`): the biggest of many is well up the range, and none is over it
+    expect(biggest).toBeGreaterThanOrEqual(j.puff_tiles * j.ragged.clump_scale * 0.8 * SECOND_WAVE_SCALE_FLOOR);
+    expect(biggest).toBeLessThanOrEqual(j.puff_tiles * j.ragged.clump_scale * 1.001 * SECOND_WAVE_SCALE_FLOOR);
+  });
+
+  it('the fat lumps differ from one another in size and in streak (they read as petals when they match)', () => {
+    const j = row.jets;
+    if (j === undefined || j.ragged === undefined) throw new Error('no ragged row');
+    const lumps: { scale: number; stretch: number }[] = [];
+    for (const jet of ejectaJets(impact, row)) {
+      const one = ejectaJetSpawns([jet], row, 0, 0, 0).filter((o) => o.type === FLIP_DIRT);
+      if (one.length > j.puffs) lumps.push({ scale: one[one.length - 1].scale / (jet.wave === 0 ? 1 : SECOND_WAVE_SCALE_FLOOR), stretch: one[one.length - 1].stretch ?? 0 });
+    }
+    expect(lumps.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...lumps.map((l) => l.scale)) / Math.min(...lumps.map((l) => l.scale))).toBeGreaterThan(1.25);
+    expect(Math.max(...lumps.map((l) => l.stretch)) / Math.min(...lumps.map((l) => l.stretch))).toBeGreaterThan(1.5);
   });
 
   it('a class with no `ragged` is byte for byte the even string it was: one scale per puff index, one streak, no extra billow', () => {

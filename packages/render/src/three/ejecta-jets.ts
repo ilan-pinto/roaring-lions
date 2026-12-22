@@ -68,6 +68,8 @@ export const BODY_TRAIL = -0.6;
 export const FIREBALL_LIFE = 0.6;
 /** Seconds of travel a jet billow is streaked along its flight (`flipbookStreakOps`): long, thin, tapering. */
 export const JET_STRETCH_S = 0.2;
+/** GH-2887: a jet's fat lump is this fraction of the row's `clump_scale` at the least, up to the whole of it (each lump draws its own). */
+export const CLUMP_SIZE_FROM = 0.55;
 /** A fire lobe trails this share of the way back to the blast (`stretch_s` < 0): the lobes and the soot they turn to are spikes
  *  that hold their shape as they slow, not round blobs. */
 export const LOBE_TRAIL = -0.5;
@@ -288,12 +290,13 @@ export function ejectaJetSpawns(jets: readonly EjectaJet[], row: Pick<MunitionCl
         vx: cx * h * f, vy: v * f, vz: cz * h * f,
         delayMs: jet.delayMs,
         durationMs: Math.max(250, JET_LIFE_OF_FLIGHT * flightMs),
-        scale: j.puff_tiles * size * rg.clump_scale,
+        // Each lump its own size and its own streak, so none reads as a petal of the same flower: 0.55 to 1 of the row's scale.
+        scale: j.puff_tiles * size * rg.clump_scale * (CLUMP_SIZE_FROM + (1 - CLUMP_SIZE_FROM) * (rr?.() ?? 1)),
         alpha: 1,
         type: FLIP_DIRT,
         tint: j.tint ?? JET_DIRT_TINT,
         white: j.grey,
-        stretch: JET_STRETCH_S * 0.4,
+        stretch: JET_STRETCH_S * (0.25 + 0.5 * (rr?.() ?? 0.5)),
       });
     }
     const s = j.sheath;

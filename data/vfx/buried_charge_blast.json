@@ -5,19 +5,6 @@
   "budget_priority": 7,
   "particles": [
     {
-      "sprite": "shard",
-      "count": [8, 10],
-      "lifetime_ms": [400, 800],
-      "speed_tiles_s": [1.2, 3.2],
-      "cone_deg": 360,
-      "gravity_tiles_s2": 2.8,
-      "drag": 0.25,
-      "size_px": [3, 5],
-      "size_over_life": [1.0, 0.6],
-      "color_over_life": ["mud.3", "karst.4"],
-      "alpha_over_life": [1.0, 0.0]
-    },
-    {
       "sprite": "smoke_puff",
       "count": [8, 10],
       "lifetime_ms": [5500, 7000],
@@ -32,8 +19,8 @@
     }
   ],
   "flipbook": [
-    { "type": "dirt", "count": 14, "delay_ms": [0, 12], "duration_ms": [650, 1000], "scale": { "base": 0.28, "rand": 0.22 }, "velocity": { "radial": [0.6, 2.6], "up": [1.6, 3.4] }, "white": 0.55 },
-    { "type": "dirt", "count": 5, "delay_ms": [20, 15], "duration_ms": [800, 1200], "scale": { "base": 0.4, "rand": 0.2 }, "velocity": { "radial": [0.4, 1.6], "up": [2.0, 3.6] }, "white": 0.6 },
-    { "type": "smoke", "count": 8, "delay_ms": [80, 60], "duration_ms": [5500, 7000], "scale": { "base": 0.55, "rand": 0.3 }, "velocity": { "radial": [0.3, 0.7], "up": [0.1, 0.35] }, "tint": 0.45, "alpha": 0.5 }
+    { "type": "dirt", "count": 14, "delay_ms": [0, 12], "duration_ms": [800, 1200], "scale": { "base": 0.28, "rand": 0.22 }, "velocity": { "radial": [0.6, 2.6], "up": [1.6, 3.4] }, "white": 0.55 },
+    { "type": "dirt", "count": 5, "delay_ms": [20, 15], "duration_ms": [1000, 1500], "scale": { "base": 0.4, "rand": 0.2 }, "velocity": { "radial": [0.4, 1.6], "up": [2.0, 3.6] }, "white": 0.6 },
+    { "type": "smoke", "count": 10, "delay_ms": [0, 40], "duration_ms": [5500, 7000], "scale": { "base": 0.8, "rand": 0.3 }, "velocity": { "radial": [0.4, 0.9], "up": [0.1, 0.35] }, "tint": 0.45, "alpha": 0.5 }
   ]
 }
