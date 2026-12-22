@@ -2,7 +2,7 @@
   "unit": "officer_engineer",
   "variant": "team",
   "source": "assets/meshes/officer_engineer.glb",
-  "source_sha256": "c5de26577f39865506fa7c0c0e81aa9bc0c104ed1f4fd1d552d00ba139d3dc9f",
+  "source_sha256": "d78ca25aa34d3a9ade50a8e2f212cbd61aaf66cd6fdab21991f01a6d04609647",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,8 +11,8 @@
     0.88
   ],
   "ndc_box": [
-    0.1893,
-    0.8107,
+    0.1835,
+    0.8165,
     0.06,
     0.94
   ],

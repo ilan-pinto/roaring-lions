@@ -133,7 +133,10 @@ JPEG_QUALITY = kdf.JPEG_QUALITY
 
 WHIP_PITCH_DEG = 96.0      # from +X: vertical leaning 6 degrees back
 WHIP_RADIUS = 0.012
-PROBE_LEN, PROBE_PITCH_DEG, PROBE_YAW_DEG, PROBE_R = 1.30, -35.0, -35.0, 0.022
+PROBE_LEN, PROBE_PITCH_DEG, PROBE_YAW_DEG, PROBE_R = 1.30, -35.0, 10.0, 0.022
+# Yaw: she holds it in her LEFT hand (`_R` is the +Y arm), so it points a little to her left. At -35 it ran across her
+# and through her own thigh and shin at every step and in the kneel. Grip: of its length, from the tail.
+PROBE_GRIP = 0.10
 SCRUB_CHROMA, SCRUB_LUM = 0.10, 0.30
 # The A-pose sources (maya, dalia, the demo_squad man) carry cloth at the shoulder further off the arm's axis than
 # `kdf.R_ARM_F` reaches, and what stays on the torso stands out beside the hung arm as a shard. A wider cut takes it and
@@ -155,8 +158,8 @@ def _spec(prefix, src, x, y, posture="standing", animates=True, weapon=None, arm
 #: Anchors from the numbers table (`docs/art/meshy-prompts-officers.md`).
 TEAMS = {
     "officer_infantry": [
-        _spec("maya", "officer_infantry", 0.16, -0.36, scrub=True),
-        _spec("sig", "at_team", -0.24, 0.36, weapon="rifle", whip=0.85, scrub=True, measured_elbow=True),
+        _spec("maya", "officer_infantry", 0.16, -0.42, scrub=True),
+        _spec("sig", "at_team", -0.24, 0.49, weapon="rifle", whip=0.85, scrub=True, measured_elbow=True),
     ],
     "officer_fires": [
         # The kneeler on the CAMERA side (smaller x + y; the game camera looks
@@ -168,9 +171,9 @@ TEAMS = {
         _spec("rto", "at_team", -0.20, 0.45, weapon="rifle", whip=0.85, scrub=True, measured_elbow=True),
     ],
     "officer_engineer": [
-        _spec("dalia", "officer_engineer", 0.28, -0.14, scrub=True, probe=True),
+        _spec("dalia", "officer_engineer", 0.28, -0.34, scrub=True, probe=True),
         # (-0.50, 0.24) until his rifle came into both hands: it crossed her probe in idle, move and the kneel.
-        _spec("sap", "demo_squad", -0.60, 0.39, weapon="rifle", whip=0.85, satchel=True, scrub=True),
+        _spec("sap", "demo_squad", -0.60, 0.55, weapon="rifle", whip=0.85, satchel=True, scrub=True),
     ],
 }
 
@@ -597,16 +600,14 @@ def _tripod(spec, info):
 
 
 def _probe(spec, info):
-    """A mine probe held a third of the way down, swept ahead and down."""
+    """A mine probe held near its tail, swept ahead and down."""
     prefix, x, y = spec["prefix"], spec["x"], spec["y"]
     wrist = Vector(info["joints"]["arm"][1]["wrist"]) + Vector((x, y, 0.0))
     p, yw = math.radians(PROBE_PITCH_DEG), math.radians(PROBE_YAW_DEG)
-    # Yawed toward -Y (screen right under the game camera) as well as pitched
-    # down, so the rod crosses the figure's outline as a diagonal rather than
-    # hiding along the view axis; 0.015 radius read as nothing at 5x.
+    # Pitched down ahead of her, clear of her own leg; 0.015 radius read as nothing at 5x.
     d = Vector((math.cos(p) * math.cos(yw), math.cos(p) * math.sin(yw), math.sin(p)))
     hold = wrist + Vector((0.04, 0.0, -0.02))
-    centre = hold + d * (PROBE_LEN * 0.15)
+    centre = hold + d * (PROBE_LEN * (0.5 - PROBE_GRIP))
     tube = kit.tube(f"{prefix}_probe", PROBE_LEN, PROBE_R, tuple(centre), yaw=yw, pitch=p, sides=6, role="metal")
     tip = centre + d * (PROBE_LEN / 2.0)
     log(f"{prefix}: probe tip at ({tip.x:.2f}, {tip.y:.2f}, {tip.z:.2f})")

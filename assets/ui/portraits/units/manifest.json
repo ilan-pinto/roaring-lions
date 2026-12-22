@@ -320,13 +320,13 @@
     "officer_engineer": {
       "file": "officer_engineer.png",
       "extent": [
-        124,
+        126,
         174
       ],
       "lead": {
         "file": "lead/officer_engineer.png",
         "extent": [
-          108,
+          50,
           174
         ]
       }
@@ -348,7 +348,7 @@
     "officer_infantry": {
       "file": "officer_infantry.png",
       "extent": [
-        102,
+        112,
         174
       ],
       "lead": {

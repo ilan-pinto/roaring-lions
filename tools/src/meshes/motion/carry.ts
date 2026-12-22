@@ -35,7 +35,7 @@ import type { Document } from '@gltf-transform/core';
 import { addBone, rebind, writeTrack } from './edit';
 import { rotateWorld } from './hold';
 import { lowestY } from './kneel';
-import { add, cross, deg, dot, len, norm, qconj, qfromTo, qmul, qrot, scale, sub, type V3 } from './math';
+import { add, cross, deg, dot, len, norm, qaxis, qconj, qfromTo, qmul, qrot, qslerp, scale, sub, type V3 } from './math';
 import { denseTimes, keyTimes, restVertices, Rig, tracksOf } from './rig';
 import type { MotionTeam } from './teams';
 
@@ -65,6 +65,7 @@ export function applyCarry(doc: Document, id: string, spec: MotionTeam): string[
   const lines: string[] = [];
   for (const f of spec.figures) {
     if (f.lift) lines.push(...liftCarry(doc, id, f.prefix, f.lift));
+    if (f.jog) lines.push(...jogArms(doc, id, f.prefix, f.jog));
     if (!f.carry) continue;
     const rig = new Rig(doc);
     const p = f.prefix;
@@ -72,9 +73,10 @@ export function applyCarry(doc: Document, id: string, spec: MotionTeam): string[
     const upper = rig.node(`${p}_upperarm_${side}`);
     const fore = rig.node(`${p}_forearm_${side}`);
     const root = rig.node(`${p}_root`);
-    // The item: the forearm's own kit -- what is not sleeve.
-    const item = restVertices(rig).filter((v) => v.joint === fore && (v.role === 'metal' || v.role === 'weapon'));
-    if (item.length < 8) throw new Error(`${id}: ${p} carries nothing on ${fore.getName()} (${item.length} vertices)`);
+    // The item: the forearm's own kit -- what is not sleeve -- or what rides the bone it names under that forearm.
+    const on = f.carry.bone ? rig.node(`${p}_${f.carry.bone}`) : fore;
+    const item = restVertices(rig).filter((v) => v.joint === on && (v.role === 'metal' || v.role === 'weapon'));
+    if (item.length < 8) throw new Error(`${id}: ${p} carries nothing on ${on.getName()} (${item.length} vertices)`);
     const { centre, axis: a0 } = principalAxis(item.map((v) => v.p));
     // Point it AWAY from the arm: its centre sits on the side it reaches
     // out to, measured from the elbow (the forearm bone's origin).
@@ -122,6 +124,46 @@ export function applyCarry(doc: Document, id: string, spec: MotionTeam): string[
           `at ${((lo * 180) / Math.PI).toFixed(1)}..${((hi * 180) / Math.PI).toFixed(1)} deg, ${times.length} keys`
       );
     }
+  }
+  return lines;
+}
+
+/**
+ * GH-2841 (`FigureSpec.jog`): empty hands at a run. rig.py's walk swings a hanging arm that was cut to carry something, so
+ * a figure with nothing in it runs with straight arms and open hands thrown fore and aft. The arms listed keep `swing` of
+ * that swing, bend `flexDeg` at the elbow and turn the forearm `inDeg` across the body.
+ */
+function jogArms(doc: Document, id: string, p: string, jog: NonNullable<MotionTeam['figures'][number]['jog']>): string[] {
+  const lines: string[] = [];
+  const rig = new Rig(doc);
+  const root = rig.node(`${p}_root`);
+  const rootRest = qconj(rig.restWorld.get(root)!.r);
+  for (const anim of doc.getRoot().listAnimations()) {
+    if (!CARRY_CLIPS.includes(anim.getName())) continue;
+    const tracks = tracksOf(anim);
+    const times = denseTimes(tracks, CARRY_FPS);
+    for (const side of jog.arms) {
+      const upper = rig.node(`${p}_upperarm_${side}`);
+      const fore = rig.node(`${p}_forearm_${side}`);
+      // Which side it is on is read off the rig: `_R` sits on the anatomical left of these figures. Right is +Z.
+      const right = rig.restWorld.get(upper)!.t[2] > rig.restWorld.get(rig.node(`${p}_spine`))!.t[2];
+      const rotU: number[] = [];
+      const rotF: number[] = [];
+      for (const t of times) {
+        const pose = rig.sample(tracks, t);
+        pose.set(upper, { ...pose.get(upper)!, r: qslerp(rig.rest.get(upper)!.r, pose.get(upper)!.r, jog.swing) });
+        pose.set(fore, { ...pose.get(fore)!, r: rig.rest.get(fore)!.r });
+        // Forward is +X and up +Y: a turn about +Z lifts a hanging forearm forward.
+        const turn = qmul(rig.worldOf(root, pose).r, rootRest);
+        rotateWorld(rig, pose, fore, qaxis(qrot(turn, [0, 0, 1]), deg(jog.flexDeg)));
+        rotateWorld(rig, pose, fore, qaxis([0, 1, 0], deg(right ? jog.inDeg : -jog.inDeg)));
+        rotU.push(...pose.get(upper)!.r);
+        rotF.push(...pose.get(fore)!.r);
+      }
+      writeTrack(doc, anim, upper, 'rotation', times, rotU);
+      writeTrack(doc, anim, fore, 'rotation', times, rotF);
+    }
+    lines.push(`jog ${p} ${anim.getName()}: ${jog.arms.join(' and ')} at ${jog.swing} of the swing, elbow ${jog.flexDeg} deg, ${times.length} keys (${id})`);
   }
   return lines;
 }

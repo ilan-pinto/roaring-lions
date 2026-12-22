@@ -30,7 +30,15 @@ export interface FigureSpec {
   /** A long item this figure holds in one hand and CARRIES while walking
    *  (`motion/carry.ts`): in `move` and `moveFire` that arm stops swinging
    *  and the forearm holds the item `pitchDeg` above level. */
-  readonly carry?: { readonly forearm: 'L' | 'R'; readonly pitchDeg: number };
+  readonly carry?: {
+    readonly forearm: 'L' | 'R';
+    readonly pitchDeg: number;
+    /** GH-2841: the item is on a bone of its own under that forearm, `${prefix}_${bone}` (Dalia's probe). */
+    readonly bone?: string;
+  };
+  /** GH-2841: an empty-handed runner's arms (`motion/carry.ts`, `jogArms`): in `move` and `moveFire` the arms listed
+   *  keep `swing` of their swing, with the elbow bent `flexDeg` and the forearm turned `inDeg` across the body. */
+  readonly jog?: { readonly arms: readonly ('L' | 'R')[]; readonly swing: number; readonly flexDeg: number; readonly inDeg: number };
   /** An item worn on the torso that hangs near the ground (breach_team's
    *  shield, `role` on the spine): moved onto a bone `${prefix}_${bone}` of
    *  its own and, in `move` and `moveFire`, lifted up the torso until it is
@@ -128,6 +136,9 @@ const HUMERAL_POCKET_SHIFT = { ready: [0.05, -0.1, 0], aim: [0.05, -0.1, 0] } as
  * the ready carry took his worse hand from 0.038 to 0.093 m off the rifle in idle, so the two are set apart.
  */
 const SAP_POCKET_SHIFT = { ready: [0, 0, -0.03], aim: [-0.02, 0.08, 0] } as const;
+
+/** Maya and Dalia (GH-2841): straight arms swinging 0.35 m fore and aft with open hands read as balancing at a run. */
+const JOG = { swing: 0.6, flexDeg: 70, inDeg: 20 } as const;
 
 const rifles = (prefixes: string[], slots?: [number, number][]): FigureSpec[] =>
   prefixes.map((prefix, i) => ({ prefix, weapon: 'rifle', kneels: true, ...(slots ? { slot: slots[i] } : {}) }));
@@ -288,7 +299,7 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // Sagi's folded head goes 61 mm into the standing designator, so in `pinned` it is knocked over past him; Dalia's
   // probe, swung down by the fold, kept her on her feet, so it lies beside her right side (`pinnedLays`).
   officer_infantry: {
-    figures: [{ prefix: 'maya', kneels: true }, { prefix: 'sig', weapon: 'rifle', kneels: true, pocketShift: HUMERAL_POCKET_SHIFT }],
+    figures: [{ prefix: 'maya', kneels: true, jog: { arms: ['L', 'R'], ...JOG } }, { prefix: 'sig', weapon: 'rifle', kneels: true, pocketShift: HUMERAL_POCKET_SHIFT }],
     hold: true, kneel: true, formation: false, squad: false, stride: true, ground: true, speedTiles: 0.9, fireKneels: true,
   },
   officer_fires: {
@@ -297,9 +308,9 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     pinnedLays: [{ bone: 'prop', x: 0.68, z: 0.5 }],
   },
   officer_engineer: {
-    figures: [{ prefix: 'dalia', kneels: true, kneelRests: 'probe' }, { prefix: 'sap', weapon: 'rifle', kneels: true, pocketShift: SAP_POCKET_SHIFT }],
+    figures: [{ prefix: 'dalia', kneels: true, kneelRests: 'probe', carry: { forearm: 'R', pitchDeg: -25, bone: 'probe' }, jog: { arms: ['L'], ...JOG } }, { prefix: 'sap', weapon: 'rifle', kneels: true, pocketShift: SAP_POCKET_SHIFT }],
     hold: true, kneel: true, formation: false, squad: false, stride: true, ground: true, speedTiles: 0.9, fireKneels: true,
-    pinnedLays: [{ bone: 'dalia_probe', x: 0, z: 0.66 }],
+    pinnedLays: [{ bone: 'dalia_probe', x: 0, z: 0.86 }],
   },
   // GH-709 unit 10 (22 Oct): the Chadaf recon robot, four legs on planted foot
   // paths (rig.py's dog topology). Ground only, like the bike: no figure, no

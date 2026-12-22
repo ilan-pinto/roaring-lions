@@ -1375,9 +1375,18 @@ Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (s
   3 cm further out, so the rifle is no deeper in his chest rig than a shipped rifleman's, and
   aims 8 cm higher, or his head bows 76 degrees and hides his face. `FigureSpec.kneelRests` names a held item on its own bone (Dalia's probe) that the
   kneel turns about its grip until its tip rests on the ground, instead of driving it under.
-- **A rifle in both hands needs more room.** `sap` moved from (-0.50, 0.24) to (-0.60, 0.39): his
-  rifle crossed Dalia's probe in `idle`, `move` and the kneel. `mesh_officers.test.ts` refuses
-  any triangle of one figure through his team mate, in every living clip.
+- **A rifle in both hands needs more room.** Both pairs stand further apart than the first table
+  (`maya` y -0.42, `sig` 0.49; `dalia` -0.34, `sap` (-0.60, 0.55)): his bore passes no part of his
+  officer within 0.4 m sideways, in any living clip. `mesh_officers.test.ts` holds that, and
+  refuses any triangle of one figure through his team mate.
+- **An empty hand at a run** (`FigureSpec.jog`, `carry.ts`): rig.py's walk throws a hanging arm
+  0.35 m fore and aft, which with open hands read as balancing. The elbow is bent 70 degrees, the
+  forearm turned in, and 0.6 of the swing kept. `_R` is the anatomical LEFT arm on these figures;
+  the turn reads the side off the rig.
+- **Dalia's probe** is in that left hand, so it points 10 degrees to her left; yawed the other way
+  it ran through her own thigh and shin. She holds it near its tail and `carry` keeps it steady
+  (`bone` names an item on a bone of its own). `pinnedLays` is in team coordinates: move her and it
+  moves too.
 - **Maya and Dalia kneel beside the firers** (`kneels: true`, no weapon): Maya carries nothing,
   Dalia keeps the probe. An officer standing upright beside a kneeling rifleman read badly.
 - **Sagi is a D6 walker, and no figure of the motion pass.** He kneels behind the designator in

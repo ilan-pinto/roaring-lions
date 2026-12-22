@@ -493,3 +493,70 @@ describe.each(Object.entries(FIGURES))('%s: nobody, and nothing he holds, passes
     }
   }, 60_000);
 });
+
+/** The manager's rule on the S8 sheets (22 Dec): a soldier never aims past his officer's head from close by. */
+const MUZZLE_LINE_MIN_M = 0.4;
+/** Whose officer is beside whom. `sagiw` is drawn in move and moveFire, `sagi` in the rest; the other is scaled to a point. */
+const OFFICER_OF: Readonly<Record<string, (clip: string) => string>> = {
+  officer_infantry: () => 'maya',
+  officer_fires: (clip) => (clip === 'move' || clip === 'moveFire' ? 'sagiw' : 'sagi'),
+  officer_engineer: () => 'dalia',
+};
+
+describe.each(Object.entries(RIFLEMEN))('%s: the muzzle line keeps clear of the officer', (id, p) => {
+  const file = load(id);
+  it.each(LIVING)('%s: no part of the officer ahead of the butt is near the bore, measured sideways', (clip) => {
+    const who = OFFICER_OF[id](clip);
+    let gap = Infinity;
+    let seen = 0;
+    for (let s = 0; s <= 40; s += 2.5) {
+      const rifle = file.posedAt(clip, s, (v) => v.role === 'weapon' && v.figure === p);
+      const xs = rifle.map((q) => q.p[0]);
+      const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+      const butt = mean(rifle.filter((q) => q.p[0] < x0 + 0.04).map((q) => q.p));
+      const muzzle = mean(rifle.filter((q) => q.p[0] > x1 - 0.04).map((q) => q.p));
+      const slope = (muzzle[2] - butt[2]) / (muzzle[0] - butt[0]);
+      for (const { p: q } of file.posedAt(clip, s, (v) => v.figure === who && !v.joint.endsWith('_probe') && !v.joint.includes('_death'))) {
+        if (q[0] < butt[0]) continue;
+        seen++;
+        gap = Math.min(gap, Math.abs(q[2] - butt[2] - slope * (q[0] - butt[0])));
+      }
+    }
+    expect(seen, `${id} ${clip}: ${who}'s vertices ahead of the butt`).toBeGreaterThan(1000);
+    expect(gap, `${id} ${clip}: ${p}'s bore to ${who}, m sideways`).toBeGreaterThan(MUZZLE_LINE_MIN_M);
+  });
+});
+
+describe("officer_engineer: Dalia's probe", () => {
+  const file = load('officer_engineer');
+  it.each(LIVING)('%s: touches nothing of hers but the arm that holds it', (clip) => {
+    for (let s = 0; s <= 40; s += 2.5) {
+      const at = new Map(file.posedAt(clip, s, (v) => v.figure === 'dalia').map((q) => [q.v, q.p as unknown as Pt]));
+      const faces = (keep: (joint: string) => boolean): Face[] =>
+        file.tris.filter((t) => t.v[0].figure === 'dalia' && keep(t.v[0].joint)).map((t) => t.v.map((v) => at.get(v)!) as unknown as Face);
+      const probe = faces((j) => j === 'dalia_probe');
+      const body = faces((j) => j !== 'dalia_probe' && j !== 'dalia_forearm_R');
+      expect([probe.length >= 20, body.length > 1000], 'the probe and the body').toEqual([true, true]);
+      expect(crossings(probe, body), `${clip} at ${s}/40: triangles of her probe through her`).toBe(0);
+    }
+  }, 60_000);
+});
+
+describe.each([
+  ['officer_infantry', 'maya', ['L', 'R']],
+  ['officer_engineer', 'dalia', ['L']],
+] as const)('%s: %s runs with her arms in', (id, p, arms) => {
+  const file = load(id);
+  it.each(['move', 'moveFire'])('%s: an empty hand swings by her side, not at arm\'s length', (clip) => {
+    for (const side of arms) {
+      const fore = file.tris.flatMap((t) => t.v).filter((v) => v.joint === `${p}_forearm_${side}`);
+      const wrist = [...fore.map((v) => v.rest[1])].sort((a, b) => a - b)[Math.floor(fore.length / 10)];
+      const back = Array.from({ length: 41 }, (_, s) => {
+        const chest = mean(file.posedAt(clip, s, (v) => v.joint === `${p}_spine`).map((q) => q.p));
+        const h = mean(file.posedAt(clip, s, (v) => v.joint === `${p}_forearm_${side}` && v.rest[1] < wrist).map((q) => q.p));
+        return chest[0] - h[0];
+      });
+      expect(Math.max(...back), `${p} ${clip} ${side}: the hand behind her chest, m`).toBeLessThan(0.1);
+    }
+  });
+});

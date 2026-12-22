@@ -64,7 +64,7 @@ material, as the mesh contract and `import_meshy_kdf_team.py`'s own join check r
 
 | item | number |
 |---|---|
-| figures | `maya` standing at (0.16, −0.36), 1.68 m, no rifle (map case in her hands is the bake's); `sig` (at_team remesh) standing at (−0.24, 0.36), 1.78 m, kit rifle at the hung right hand, whip antenna 0.85 m rising from the rucksack top |
+| figures | `maya` standing at (0.16, −0.42), 1.68 m, no rifle (map case in her hands is the bake's); `sig` (at_team remesh) standing at (−0.24, 0.49), 1.78 m, kit rifle in both hands, whip antenna 0.85 m rising from the rucksack top |
 | headgear | soft olive patrol cap (the one deviation from the KDF faction line's helmet clause, for the headgear tell the brief asks for) |
 | nearest neighbours | `yahalom_engineer` (two standing, horizontal mast), `meshy_soldier` (three standing), `officer_engineer` (below). Levers: side-by-side pair, the whip's height doubling the frame, the map case |
 | IoU | measured by `pnpm validate:meshes`; anchors are free to move if it reads ≥ 0.88 |
@@ -104,7 +104,7 @@ text or markings of any kind.
 
 | item | number |
 |---|---|
-| figures | `dalia` standing at (0.28, −0.14), 1.70 m, a mine probe (kit tube 1.30 m, r 0.022) held a third of the way down in the right hand, pitched 35° down and yawed 35° toward the camera, swept ahead of her; `sap` (demo_squad remesh) standing at (−0.60, 0.39) (S8, GH-2841: was (−0.50, 0.24), where the rifle in both hands crossed her probe), 1.78 m, kit rifle, a satchel charge (`kit.box` 0.34 × 0.14 × 0.24, role `charge`) slung on the left hip, whip antenna 0.85 m |
+| figures | `dalia` standing at (0.28, −0.34), 1.70 m, a mine probe (kit tube 1.30 m, r 0.022) held near its tail (0.10 of its length) in the left hand, pitched 35° down and yawed 10° to her left, clear of her own leg; `sap` (demo_squad remesh) standing at (−0.60, 0.55) (S8, GH-2841: both pairs stand apart so that no rifleman aims within 0.4 m of his officer), 1.78 m, kit rifle, a satchel charge (`kit.box` 0.34 × 0.14 × 0.24, role `charge`) slung on the left hip, whip antenna 0.85 m |
 | headgear | helmet with a bulky headset over it (the helmet clause kept; the headset widens the head profile) |
 | nearest neighbours | `officer_infantry` (two standing + whip), `yahalom_engineer`, `demo_squad`. Levers: the pair is IN FILE along `+X` rather than side by side, the diagonal probe, the satchel |
 | IoU | measured by the gate |
