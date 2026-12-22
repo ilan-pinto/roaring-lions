@@ -1,5 +1,5 @@
 import { MAX_DEVICES } from './devices';
-import { FORMATION_ROWS, MAX_EVAC_POINTS, MAX_PATROL_WAYPOINTS, MAX_SITES } from './tuning';
+import { FORMATION_ROWS, MAX_EVAC_POINTS, MAX_PATROL_WAYPOINTS, MAX_SEAL_ANCHORS, MAX_SITES } from './tuning';
 
 // The snapshot schema (net sim snapshot, stage 1, Task 2): the ONE table that
 // gives every own property of `Sim` exactly one class and a shape. The encoder
@@ -483,6 +483,25 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'repairStep', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'repairTicks', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'repairLive', cls: 'state', kind: SCALAR },
+  // GH-73 (B1, sited fortification), APPENDED. The run columns of the site table and the flag that folds them, and the seal
+  // anchors with their counts: all state, read by the next construct or stake (and the anchors are registered once at load,
+  // but a forward camp appends one mid-mission). The anchor seal's per-tile bar and per-anchor labels are scratch: written
+  // and cleared inside one check.
+  { name: 'siteDir', cls: 'state', kind: typed('Int8Array', { fixed: MAX_SITES }) },
+  { name: 'siteLen', cls: 'state', kind: typed('Uint8Array', { fixed: MAX_SITES }) },
+  { name: 'siteCursor', cls: 'state', kind: typed('Uint8Array', { fixed: MAX_SITES }) },
+  { name: 'runLive', cls: 'state', kind: SCALAR },
+  { name: 'sealAnchorTile', cls: 'state', kind: typed('Int32Array', { fixed: 2 * MAX_SEAL_ANCHORS }) },
+  { name: 'sealAnchorCount', cls: 'state', kind: SCALAR },
+  { name: 'sealAnchorSkipped', cls: 'state', kind: SCALAR },
+  { name: 'sealBar', cls: 'scratch', kind: typed('Uint8Array', 'cells') },
+  { name: 'anchorBefore', cls: 'scratch', kind: typed('Int32Array', { fixed: MAX_SEAL_ANCHORS }) },
+  { name: 'anchorAfter', cls: 'scratch', kind: typed('Int32Array', { fixed: MAX_SEAL_ANCHORS }) },
+  // GH-73 (B5, the foot cost; GH-66 S4), APPENDED. The per-tile foot cost (set while a live costed barrier stands, cleared on
+  // its collapse or removal) and the flag that folds it into hash() and turns it on in the foot fields and `stepMovement`:
+  // both state. The fields themselves are rebuilt from it on restore, so it must be written before they are.
+  { name: 'footCost', cls: 'state', kind: typed('Uint8Array', 'cells') },
+  { name: 'footCostLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

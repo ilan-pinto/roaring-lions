@@ -671,3 +671,19 @@ describe('chatState (GH-2736)', () => {
   });
 });
 
+
+describe('cleanCommand: raiseWorks carries a run\'s dir and len (GH-73 B1)', () => {
+  const base = { kind: 'raiseWorks', side: 0, works: 'kdf_wire', x: 4, y: 5, ids: [1] };
+  it('a footprint request is the bytes it always was: no dir, no len', () => {
+    expect(cleanCommand(base)).toEqual({ kind: 'raiseWorks', side: 0, works: 'kdf_wire', x: 4, y: 5, ids: [1] });
+    expect(Object.keys(cleanCommand(base) ?? {})).not.toContain('dir');
+  });
+  it('a run keeps both, as integers', () => {
+    expect(cleanCommand({ ...base, dir: 1, len: 6 })).toEqual({ ...base, dir: 1, len: 6 });
+  });
+  it('a dir or len that is not an integer refuses the command (the sim checks the range)', () => {
+    for (const bad of [{ dir: 1.5, len: 2 }, { dir: '1', len: 2 }, { dir: 1, len: null }, { dir: 0, len: 2.5 }]) {
+      expect(cleanCommand({ ...base, ...bad }), JSON.stringify(bad)).toBeNull();
+    }
+  });
+});

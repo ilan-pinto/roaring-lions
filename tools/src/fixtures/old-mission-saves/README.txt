@@ -52,7 +52,8 @@ in the E6 merge and this pair made in its place, by the script below with the bu
 missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's: E6 changes no shipped mission's play, only
 the snapshot's size (+265 bytes raw, the two rows).
 
-Made with this script, run with `npx tsx` from `tools/` of a worktree at the build named, as `<mission> 2400 <out.json> <build>`:
+Made with this script, run with `npx tsx` from `tools/` of a worktree at the build named, as `<mission> 2400 <out.json> <build>`
+(as a `.mts` file when it lives outside `tools/`: the top-level await needs ESM):
 
   import { writeFileSync } from 'node:fs';
   import { HARNESS_SEED, missionWorld } from './mission-harness';

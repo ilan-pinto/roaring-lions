@@ -51,6 +51,10 @@ export interface StructureTypeJson {
     build_time_s: number;
     footprint?: readonly number[];
     unlock?: unknown;
+    /** GH-73 (B1): a run type, laid as a line of 1x1 tiles (see `StructureBuildable.run`). */
+    run?: boolean;
+    /** GH-73 (B4): only a blade unit (`demolition_method: "blade"`, the D9) may build it (see `StructureBuildable.bladeOnly`). */
+    blade_only?: boolean;
   };
   /** Field works (#277, spec §3): what a COMPLETE structure owned by side 0 or 1 does to its
    *  own side's units. Absent = nothing (every shipped type today). */
@@ -105,7 +109,7 @@ export interface StructureTypeJson {
    *  default) is `blocked`, as every structure does; `"wheeled"` is the vehicle-only `barrierWheel` column, so
    *  foot units cross and wheels and tracks do not (a `wheeled` barrier must be `low_profile`: it never
    *  occludes). `resist` is a per-weapon-class multiplier ON TOP OF `STRUCT_DAMAGE`, classes left out keep 1. */
-  barrier?: { blocks?: string; resist?: Record<string, number> };
+  barrier?: { blocks?: string; resist?: Record<string, number>; foot_cost?: number };
 }
 
 /** One `aura.area` effect (spec §3): who it touches and what it gives them. `affects` is
@@ -222,9 +226,19 @@ export interface StructureProduction {
 }
 
 export interface StructureType {
+  /** GH-73 (B2): the type carries a `barrier` block. Read by the app alone (a demolish order on one reads "Breach");
+   *  the sim decides nothing on it. False for every shipped type. */
+  barrier: boolean;
   /** GH-66 (S1): the tiles of this type stop wheels and tracks only (`barrier.blocks: "wheeled"`), written to
    *  the hashed `barrierWheel` column and not to `blocked`. False for every shipped type. */
   barrierWheeled: boolean;
+  /** GH-73 B5 (GH-66 S4): `barrier.foot_cost`, the extra flow-field cost a foot unit pays to ENTER one of this type's tiles,
+   *  in the field's units (`COST_ORTH` 10 is one open tile). 0 for every type without one; only a `wheeled` barrier has one. */
+  footCost: number;
+  /** GH-73 B5: the matched slowdown, `COST_ORTH / (COST_ORTH + footCost)` as Q16.16, made once here. A foot unit standing on
+   *  one of this type's tiles walks at this fraction of its speed, so the time a crossing takes is the cost the field charged
+   *  for it. ONE when `footCost` is 0. */
+  footSlow: Fx;
   /** GH-66 (S1): `barrier.resist` as one Q16.16 multiplier per weapon class (`WEAPON_CLASS_NAMES` order), ONE for
    *  a class the type does not name. Null when the type has none, so a type with no resist takes no multiply at
    *  all and the damage path is the one it was. */
@@ -379,6 +393,12 @@ export interface StructureBuildable {
   unlock: unknown;
   fw: number;
   fh: number;
+  /** GH-73 (B1): a run type. `construct` may name a direction and a length of 1..MAX_RUN_TILES, and the site stakes
+   *  and builds one tile at a time. Only a `per_tile` type with a [1, 1] footprint may be one. */
+  run: boolean;
+  /** GH-73 (B4): blade work. Only a unit whose `demolition_method` is `"blade"` (the D9) takes a `construct` order for it,
+   *  opens its site or joins it; any other builder in the order is passed over, as a non-builder is. The berm. */
+  bladeOnly: boolean;
 }
 
 /** Parse a `buildable` block. `ticksPerSecond` is passed in by the Sim (its
@@ -394,6 +414,9 @@ function buildableFromJson(json: StructureTypeJson, ticksPerSecond: number): Str
   const fw = fp[0] ?? 2;
   const fh = fp[1] ?? 2;
   if (fp.length !== 2 || fw < 1 || fh < 1) throw new Error(`structure type ${json.id}: footprint must be [w, h], each >= 1`);
+  const run = b.run === true;
+  if (run && json.per_tile !== true) throw new Error(`structure type ${json.id}: a run type must be per_tile`);
+  if (run && (fw !== 1 || fh !== 1)) throw new Error(`structure type ${json.id}: a run type's footprint must be [1, 1]`);
   return {
     costLogistics: b.cost.logistics,
     costIntel: b.cost.intel ?? 0,
@@ -403,6 +426,8 @@ function buildableFromJson(json: StructureTypeJson, ticksPerSecond: number): Str
     buildStep: (ONE - (ONE % ticks)) / ticks,
     fw,
     fh,
+    run,
+    bladeOnly: b.blade_only === true,
   };
 }
 
@@ -575,9 +600,9 @@ const MAX_RESIST = 2;
  * would draw it as an occluder: it would be a wall the sight line walks through only by accident), a `resist` naming a
  * class that is not a weapon class, and a multiplier outside 0..2.
  */
-function barrierFromJson(json: StructureTypeJson): { wheeled: boolean; resist: Int32Array | null } {
+function barrierFromJson(json: StructureTypeJson): { wheeled: boolean; resist: Int32Array | null; footCost: number } {
   const b = json.barrier;
-  if (b === undefined) return { wheeled: false, resist: null };
+  if (b === undefined) return { wheeled: false, resist: null, footCost: 0 };
   const id = `structure type ${json.id}`;
   if (json.per_tile !== true) throw new Error(`${id}: a barrier must be per_tile, so a breach opens one tile`);
   if (json.gate !== undefined) throw new Error(`${id}: a gate is not a barrier`);
@@ -600,7 +625,25 @@ function barrierFromJson(json: StructureTypeJson): { wheeled: boolean; resist: I
       }
     }
   }
-  return { wheeled: blocks === 'wheeled', resist };
+  // GH-73 B5 (GH-66 S4): an integer 0..MAX_BARRIER_FOOT_COST, on a wheeled barrier only. A wall (`blocks: "all"`) is in the
+  // foot mask: no foot unit ever enters its tile, so a cost there would be a number nothing pays.
+  const footCost = b.foot_cost ?? 0;
+  if (!Number.isInteger(footCost) || footCost < 0 || footCost > MAX_BARRIER_FOOT_COST) {
+    throw new Error(`${id}: barrier.foot_cost ${String(footCost)}, expected an integer 0..${MAX_BARRIER_FOOT_COST}`);
+  }
+  if (footCost > 0 && blocks !== 'wheeled') throw new Error(`${id}: barrier.foot_cost needs blocks "wheeled" (a wall's tile is never entered on foot)`);
+  return { wheeled: blocks === 'wheeled', resist, footCost };
+}
+
+/** GH-73 B5: the largest `barrier.foot_cost`, six open tiles' worth: wire at 30 is a quarter of walking speed, and a cost of
+ *  60 a seventh. The flow field's column takes up to 255 (`MAX_FOOT_COST`); the data is held well inside it. */
+export const MAX_BARRIER_FOOT_COST = 60;
+
+/** GH-73 B5: `COST_ORTH / (COST_ORTH + cost)` as Q16.16, the speed a foot unit keeps on a tile of foot cost `cost`. Integer
+ *  throughout (`fx.div` of two integers), so it is made the same on every machine. `COST_ORTH` is 10 (`flowfield.ts`),
+ *  written here as a literal so `structures.ts` imports no pathing; `foot-cost.test.ts` pins the two together. */
+export function footSlowFor(cost: number): Fx {
+  return cost === 0 ? ONE : fx.div(fx.fromInt(10), fx.fromInt(10 + cost));
 }
 
 export function structureTypeFromJson(json: StructureTypeJson, ticksPerSecond: number): StructureType {
@@ -609,7 +652,10 @@ export function structureTypeFromJson(json: StructureTypeJson, ticksPerSecond: n
   }
   const barrier = barrierFromJson(json);
   return {
+    barrier: json.barrier !== undefined,
     barrierWheeled: barrier.wheeled,
+    footCost: barrier.footCost,
+    footSlow: footSlowFor(barrier.footCost),
     resist: barrier.resist,
     id: json.id,
     name: json.name ?? json.id,

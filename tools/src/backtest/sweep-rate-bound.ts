@@ -23,13 +23,18 @@
 // Not covered here, and said so: the Harder-posture rows. `wadi_halam_1_fords [harder]` (7/8, missed seed 7) is recorded in its existing report-only entry in
 // `posture-ladder.ts`. `jurf_nadi_2_foothold [harder]` has no entry: the playtest prints it 8/8 on every run since (an earlier 5/8 read on GH-1360 did not reproduce; filed as GH-1917).
 
+import { BARRIER_LINE_LOSS_EXEMPT } from './plans/barrier_line';
+
 /** Seeds the sweep must have played before a pinned miss that was won is judged stale (the pinned set is 30 deep). */
 export const SWEEP_STALE_FROM_SEEDS = 30;
 
-/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. */
+/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. GH-73 (B3): plus each barrier-line
+ *  plan's named losses, from their one source (`BARRIER_LINE_LOSS_EXEMPT`, plans/barrier_line.ts: Jurf Nadi II's four-tile line loses seed 19,
+ *  the manager's ruling of 21 Dec 2026), under the label the playtest gives the plan. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
   jurf_nadi_3_clearance: [5, 8],
   mina_sahil_1_buildup: [9],
+  ...Object.fromEntries(Object.entries(BARRIER_LINE_LOSS_EXEMPT).map(([id, seeds]) => [`${id} (barrier line)`, seeds])),
 };
 
 export interface SweepVerdict {

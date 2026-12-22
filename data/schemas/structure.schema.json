@@ -75,6 +75,13 @@
                 "enum": ["all", "wheeled"],
                 "default": "all"
               },
+              "foot_cost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60,
+                "default": 0,
+                "description": "GH-73 B5 (GH-66 S4): the extra flow-field cost a foot unit pays to ENTER one tile of this barrier, in the field's units (10 is one open tile), and the matched slowdown while it stands in the tile: 10 / (10 + foot_cost) of its speed. Only on blocks \"wheeled\" (a wall's tile is never entered on foot). Vehicles and aircraft ignore it."
+              },
               "resist": {
                 "type": "object",
                 "description": "Weapon class -> multiplier 0..2 on the damage a round of that class does to this structure.",
@@ -166,7 +173,7 @@
               "cost",
               "build_time_s"
             ],
-            "description": "Field works (#277): the player may raise this in a mission whose field_works lists it. Requires owner 0 (validate_works.mjs).",
+            "description": "Field works (#277): the player may raise this in a mission whose field_works lists it. Requires owner 0, or for a per_tile type owner 0 or absent (GH-73 B1; validate_works.mjs).",
             "properties": {
               "cost": {
                 "type": "object",
@@ -206,6 +213,16 @@
               },
               "unlock": {
                 "$ref": "common.schema.json#/$defs/unlock"
+              },
+              "run": {
+                "type": "boolean",
+                "default": false,
+                "description": "GH-73 (B1): a RUN type. The player lays it as a straight orthogonal line of 1 to MAX_RUN_TILES tiles, one site row per line, staked and built tile by tile. Requires per_tile and a footprint of [1, 1]. Absent = a single work, every shipped type."
+              },
+              "blade_only": {
+                "type": "boolean",
+                "default": false,
+                "description": "GH-73 (B4): blade work. Only a unit whose demolition_method is \"blade\" (the D9) builds it; any other builder in the order is passed over. A mission that offers such a type must field a blade builder: validate_works.mjs fails it when none is in the starting force, and warns when the mission has production (one might be built). The earth berm."
               }
             }
           },

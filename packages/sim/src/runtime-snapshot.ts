@@ -762,6 +762,19 @@ export function planRuntime(rt: MissionRuntime, sim: Sim, section: unknown): Run
   }
   // The cross-row checks, once everything is decoded.
   for (const c of d.checks) c();
+  // GH-73 (B1): a run's charge is its per-tile price times its length (`requestConstruct`), and the settlement divides by
+  // that length; a charge that is not a whole multiple of the restored site's `len` would put a fraction in the purse.
+  for (const rowName of ['worksSites', 'worksSites1'] as const) {
+    const sites = d.rows[rowName] as Map<number, Props> | undefined;
+    if (sites === undefined) continue;
+    for (const [site, c] of sites) {
+      const len = sim.works.len[site] ?? 0;
+      if (len < 1) continue;
+      if ((c.logistics as number) % len !== 0 || (c.intel as number) % len !== 0) {
+        refuse('WorksCharge.logistics', `site ${site}: ${String(c.logistics)} logistics and ${String(c.intel)} intel do not divide by its run of ${len}`);
+      }
+    }
+  }
   for (const [rowName, builtOffers] of [['worksOfferList', built.offers], ['worksOfferList1', built.offers1]] as const) {
     const offers = d.rows[rowName] as Props[] | undefined;
     if (offers === undefined) continue;

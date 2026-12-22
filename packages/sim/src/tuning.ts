@@ -566,6 +566,14 @@ export const MAX_LINE_QUEUE = 16;
 
 /** Field works (#277): construction sites one sim holds at once (Task 4 writes the table). */
 export const MAX_SITES = 8;
+
+/** GH-73 (B1): the longest run a single `construct` may lay, in tiles (the lead's Q2, 20 Dec: straight, orthogonal, up to
+ *  12). One site row holds the whole run however long it is (GH-66 Q7). */
+export const MAX_RUN_TILES = 12;
+
+/** GH-73 (B1): the most seal anchors (`Sim.setSealAnchors` plus `addSealAnchor`) a world holds. A mission's start, wave
+ *  entries, supply entry, objective zones and line exits come to well under this; a registration past it throws. */
+export const MAX_SEAL_ANCHORS = 64;
 /** Field works (#277, N13): auras refresh every this many ticks, `tickCount % AURA_CADENCE_TICKS`
  *  -- twice a second at 20 Hz. Read by Task 6's `stepAuras`. */
 export const AURA_CADENCE_TICKS = 10; // 0.5 s

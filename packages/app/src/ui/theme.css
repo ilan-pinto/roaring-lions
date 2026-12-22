@@ -4302,7 +4302,8 @@ fieldset.rl-report-dialog__reasons {
 }
 .rl-tile--works[data-state='locked'],
 .rl-tile--works[data-state='none_left'],
-.rl-tile--works[data-state='needs_engineers'] {
+.rl-tile--works[data-state='needs_engineers'],
+.rl-tile--works[data-state='needs_blade'] {
   color: var(--ink-dim);
   border-color: var(--panel-frame);
   opacity: var(--disabled-opacity);
@@ -4311,6 +4312,7 @@ fieldset.rl-report-dialog__reasons {
 .rl-tile--works[data-state='locked'] .rl-tile__cost,
 .rl-tile--works[data-state='none_left'] .rl-tile__cost,
 .rl-tile--works[data-state='needs_engineers'] .rl-tile__cost,
+.rl-tile--works[data-state='needs_blade'] .rl-tile__cost,
 .rl-tile--works[data-state='ready'] .rl-tile__lock,
 .rl-tile--works[data-state='unaffordable'] .rl-tile__lock {
   display: none;
