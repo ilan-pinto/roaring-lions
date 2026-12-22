@@ -5613,12 +5613,12 @@ export class Sim {
   }
 
   /** GH-3058, a MEASUREMENT switch, never set by the game, a mission or a save (only `tools/src/backtest/clear-house.ts`,
-   *  its tests and the playtest harness's `RL_ROUT_EXIT`). `mode` 0 is OFF, every world as it is today, bit for bit),
+   *  its tests and the `RL_ROUT_EXIT` harnesses, `playtest-run.ts` and `versus-probe.ts`; nothing under `packages/app` may call it). `mode` 0 is OFF, every world as it is today, bit for bit,
    *  1 (a man who breaks while garrisoned leaves the house by today's exit, `exitTile`: the first open tile from the
    *  north-west corner, which may face the shooter) or 2 (he leaves by the open tile touching the house that lies farthest
    *  along his flight direction, the side away from the nearest enemy he knows, or from the fire that pinned him). In both,
    *  a man who breaks also drops his wish to enter a house, so he does not walk back in still broken. It is deliberately
-   *  not in `hash()` or a snapshot: a switch that stays off everywhere but the probe has nothing to save. */
+   *  not in `hash()` or a snapshot, so a world with it on hashes like one with it off: it is a measurement, and a shipped rule would have to be unconditional or hashed (with its pin and epoch). `tap` must only count: it runs mid-tick and a throw aborts the tick. */
   probeRoutExit(mode: 0 | 1 | 2, tap?: (kind: 'left' | 'dropped') => void): void {
     if (mode === 0) ROUT_EXIT.delete(this);
     else ROUT_EXIT.set(this, { mode, tap: tap ?? null });
