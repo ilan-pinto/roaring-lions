@@ -387,12 +387,13 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
       st.doneRound[seat] = msg.round;
       return [];
     }
-    // GH-3050: a pick, ONCE (the lead's rule 4 names a doubled pick: a second message is refused, the first stands, and with the
-    // opponent's pick on the lobby nobody can flip after looking). Refused, never cleaned: a closed gate, a seat the room picks for,
-    // a seat that has picked or is Ready, another faction's id, an unknown one.
+    // GH-3050: a pick, changeable until this seat is Ready (design 2026-11-17-doctrines-design.md: the message sets a seat's pick until that
+    // seat is Ready; "doubled" in the rules means two picks for ONE seat in one body or message, which the parsers refuse). There is no
+    // un-Ready message, so a Ready seat's pick is final. Refused, never cleaned: a closed gate, a seat the room picks for, a seat that is
+    // Ready, another faction's id, an unknown one.
     case 'doctrine': {
       if (st.status !== 'lobby') return [{ kind: 'send', to: seat, msg: { t: 'error', code: 'not_running' } }];
-      if (!gate.open || !gate.human[seat] || s.ready || st.doctrines[seat] !== null || !isDoctrineId(st.factions[seat], msg.id)) return [{ kind: 'send', to: seat, msg: { t: 'error', code: 'bad_doctrine' } }];
+      if (!gate.open || !gate.human[seat] || s.ready || !isDoctrineId(st.factions[seat], msg.id)) return [{ kind: 'send', to: seat, msg: { t: 'error', code: 'bad_doctrine' } }];
       st.doctrines[seat] = msg.id;
       return [{ kind: 'send', to: 'all', msg: lobbyMsg(st, 0) }];
     }
