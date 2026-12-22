@@ -12,6 +12,7 @@
 // It changes nothing and gates nothing: the colocated test (`hostage-count-probe.test.ts`) pins the reader.
 import { missions } from '@lions/data/content';
 import type { MissionEvent, MissionRuntime } from '@lions/sim';
+import { isMain } from '../../is-main.mjs';
 import { runLog, tapMissionEvents } from './playtest-run';
 
 interface Placed {
@@ -64,7 +65,7 @@ const hostageIds = new Set(
 );
 
 const ends: End[] = [];
-if (process.argv[1]?.endsWith('hostage-count-probe.ts')) {
+if (isMain(import.meta.url, process.argv[1])) {
   tapMissionEvents((evs: readonly MissionEvent[], rt: MissionRuntime) => {
     for (const e of evs) {
       if (e.kind !== 'missionEnd') continue;
