@@ -36,6 +36,8 @@ export type PlayerIntent =
   | { kind: 'garrison'; ids: number[]; structure: number }
   | { kind: 'demolish'; ids: number[]; structure: number }
   | { kind: 'chargeTunnel'; ids: number[]; tunnel: number }
+  /** GH-7 S3: these `defuse` units work THIS device until it is safe. Nothing makes one yet: the button and cursor are slice S5. */
+  | { kind: 'defuse'; ids: number[]; device: number }
   /** GH-681: these foot units walk to the nearer end of the seat's own route
    *  and go below. Only a right-click on an own mouth or vent makes one. */
   | { kind: 'enterTunnel'; ids: number[]; tunnel: number }
@@ -62,7 +64,7 @@ export type PlayerIntent =
  *  it — a `type` alone cannot be iterated at runtime. */
 export const INTENT_KINDS = [
   'select', 'order', 'attack', 'rescue', 'tend', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent', 'mount',
-  'dismount', 'smoke', 'halt', 'patrol', 'group', 'overlay', 'support',
+  'dismount', 'smoke', 'halt', 'patrol', 'group', 'overlay', 'support', 'defuse',
 ] as const satisfies readonly PlayerIntent['kind'][];
 
 /** The map's size in tiles: what `clampToMap` fits an order's point into. */
@@ -132,6 +134,9 @@ export function applyIntent(sink: CommandSink, intent: PlayerIntent, map: MapSiz
       return;
     case 'chargeTunnel':
       sink.queueCommand({ kind: 'chargeTunnel', ids: intent.ids, tunnel: intent.tunnel });
+      return;
+    case 'defuse':
+      sink.queueCommand({ kind: 'defuse', ids: intent.ids, device: intent.device });
       return;
     case 'enterTunnel':
       sink.queueCommand({ kind: 'enterTunnel', ids: intent.ids, tunnel: intent.tunnel });

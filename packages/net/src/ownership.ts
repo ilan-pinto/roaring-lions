@@ -13,6 +13,8 @@ export interface SeatWorld {
   /** Structure and tunnel ids are `0..count-1` in the sim; anything else names nothing. */
   structureExists(id: number): boolean;
   tunnelExists(id: number): boolean;
+  /** GH-7 S3: device `id` is in the sim's device table (placed at load, so both machines agree; spent or not is the sim's). */
+  deviceExists(id: number): boolean;
   /** GH-681: the faction a seat plays, from the shared match config (single-
    *  player: KDF). Only the Sarim seat sends tunnel orders (T-R4). */
   factionOfSeat(seat: Seat): Faction;
@@ -86,6 +88,10 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.structureExists(cmd.structure);
     case 'chargeTunnel':
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.tunnelExists(cmd.tunnel);
+    case 'defuse':
+      // GH-7 S3: devices are mission data and a versus room has no mission (the design's §2.6), so the order drops there on
+      // both machines, as intel does. Elsewhere: own units, and a device that was placed.
+      return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.deviceExists(cmd.device);
     case 'load':
       // GH-972: every carrier a group load names is the seat's own, or the sim would send riders to a rival's hull.
       return cmd.ids.length > 0 && cmd.ids.every(own) && own(cmd.carrier) && (cmd.carriers === undefined || cmd.carriers.every(own));

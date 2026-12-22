@@ -112,7 +112,7 @@ const git = (...a: string[]): string => {
   }
 };
 const RUN = new Date().toISOString().replace(/[:.]/g, '-');
-const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/trailer', RUN));
+const OUT = path.resolve(REPO_ROOT, flag('out') ?? path.join('.superpowers/trailer', RUN));
 
 /** The game's own seed, read from `main.ts`'s source; the page's `sim.seed` must equal it (the tool records it, never picks it). */
 function simSeedFromSource(): number {

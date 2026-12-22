@@ -27,7 +27,7 @@
  * (`rate-day.ts`): the address itself is never stored, and neither is anything else of the request.
  */
 import type { Env } from './d1';
-import { DAY_MS, bump, countToday, ipKey, ipSecret } from './rate-day';
+import { DAY_MS, bump, countToday, ipBudgetAddress, ipKey, ipSecret } from './rate-day';
 import { originAllowed } from './origin';
 import { readCapped } from './read-capped';
 import { CRASH_BODY_MAX_BYTES, crashReportProblem, type CrashReport } from './crash-meta';
@@ -79,7 +79,7 @@ export async function handleCrash(req: Request, env: Env, now: number): Promise<
 
   const ip = req.headers.get('cf-connecting-ip');
   if (env.CRASH_LIMIT && ip) {
-    const { success } = await env.CRASH_LIMIT.limit({ key: ip }); // in memory in the binding, never stored
+    const { success } = await env.CRASH_LIMIT.limit({ key: ipBudgetAddress(ip) }); // the /64 of an IPv6 address (GH-2906); in memory in the binding, never stored
     if (!success) return reply(429, { retryAfter: CRASH_IP_LIMIT_RETRY_SECONDS });
   }
 

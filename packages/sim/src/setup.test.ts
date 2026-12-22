@@ -54,6 +54,8 @@ const KAMI: UnitTypeJson = {
 };
 const SMOKER: UnitTypeJson = { ...RIFLES, id: 'su_smoker', abilities: ['garrison', 'smoke'] };
 const CHARGER: UnitTypeJson = { ...RIFLES, id: 'su_charger', abilities: ['garrison', 'tunnel_charge'], weapons: [] };
+/** GH-7 S3: a `defuse` team, for the defuse row. */
+const DEFUSER: UnitTypeJson = { ...RIFLES, id: 'su_defuser', abilities: ['defuse'], weapons: [] };
 /** A 2 x 1 hull on tracks for the separation test. */
 const SEP_TANK: UnitTypeJson = {
   id: 'su_sep_tank',
@@ -333,10 +335,11 @@ describe('the refused command kinds (R0.5)', () => {
   interface Rig {
     readonly sim: Sim;
     readonly events: SimEvent[];
-    readonly ids: { sq: number; smk: number; sap: number; chg: number; far: number; tu: number; buried: number; foe: number; hidden: number; bld: number };
+    readonly ids: { sq: number; smk: number; sap: number; chg: number; far: number; tu: number; buried: number; foe: number; hidden: number; bld: number; dfu: number };
     readonly wall: number;
     readonly route: number;
     readonly works: number;
+    readonly device: number;
   }
   /** Own units at x <= 11, the foe at 16.5 in view, one hidden enemy far away, a neutral wall, a route owned by side 0. */
   function rig(setup: boolean): Rig {
@@ -345,6 +348,10 @@ describe('the refused command kinds (R0.5)', () => {
     const works = sim.addStructureType(BUILDABLE);
     const wall = sim.addStructure(wallType, [24 * W + 8]);
     const route = sim.addTunnel({ id: 'su_route', points: [[2, 5], [8, 5]], dig_tiles_per_s: 1, pre_dug: true, side: 0 });
+    // GH-7 S3: side 1's device, far from everyone, and side 0's defuse team (spawned last, so no earlier id moves).
+    sim.addDeviceType({ id: 'su_charge', trigger_radius_tiles: 0.75, splash_tiles: 1.6, damage: 420, penetration: 120, suppression: 90, signature: 0.15 });
+    const device = sim.addDevice('su_charge', 20, 12, 1);
+    const defuserType = sim.addUnitType(DEFUSER);
     const ids = {
       sq: sim.spawn(t.rifles, 0, pos(10.5), pos(20.5)),
       smk: sim.spawn(t.smoker, 0, pos(10.5), pos(21.5)),
@@ -356,12 +363,13 @@ describe('the refused command kinds (R0.5)', () => {
       foe: sim.spawn(t.rifles, 1, pos(16.5), pos(20.5)),
       hidden: sim.spawn(t.rifles, 1, pos(28.5), pos(4.5)),
       bld: sim.spawn(t.rifles, 0, pos(4.5), pos(26.5)),
+      dfu: sim.spawn(defuserType, 0, pos(14.5), pos(12.5)),
     };
     // The buried unit sits at the vent, eta 0: a `vent` order would bring it up.
     (internals(sim).putInTunnel as (i: number, r: number) => void).call(sim, ids.buried, route);
     sim.state.tunnelEta[ids.buried] = 0;
     sim.identifyTo(0, ids.foe);
-    return { sim, events: [], ids, wall, route, works };
+    return { sim, events: [], ids, wall, route, works, device };
   }
 
   interface Row {
@@ -385,6 +393,11 @@ describe('the refused command kinds (R0.5)', () => {
       effect: (r) => (internals(r.sim).chargeOrder as Int32Array)[r.ids.chg] === r.route,
     },
     attack: { cmd: (r) => ({ kind: 'attack', ids: [r.ids.sq], target: r.ids.foe }), effect: (r) => r.sim.state.focusTarget[r.ids.sq] === r.ids.foe },
+    // GH-7 S3 (the design's test 11): the defuse order, refused before the bell.
+    defuse: {
+      cmd: (r) => ({ kind: 'defuse', ids: [r.ids.dfu], device: r.device }),
+      effect: (r) => r.sim.defuseTarget(r.ids.dfu) === r.device,
+    },
     enterTunnel: {
       cmd: (r) => ({ kind: 'enterTunnel', ids: [r.ids.tu], tunnel: r.route }),
       effect: (r) => (internals(r.sim).tunnelGoal as Int32Array)[r.ids.tu] !== -1 || r.sim.state.tunnelIn[r.ids.tu] >= 0,
@@ -417,7 +430,7 @@ describe('the refused command kinds (R0.5)', () => {
 
   it('has one row per exported entry, and no row for a kind the sim does not refuse', () => {
     expect(Object.keys(ROWS).sort()).toEqual([...SETUP_REFUSED_KINDS].sort());
-    expect(SETUP_REFUSED_KINDS.size).toBe(12);
+    expect(SETUP_REFUSED_KINDS.size).toBe(13); // GH-7 S3: + `defuse`; GH-298 S6: + `priorityCall`
   });
 
   for (const kind of Object.keys(ROWS)) {

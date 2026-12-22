@@ -147,6 +147,16 @@ describe('parseClientMsg', () => {
       expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
     }
   });
+  // GH-7 S3. Mutations: the `defuse` case dropped from cleanCommand (the order is refused); its isInt check dropped (a string device
+  // reaches the sim); the rebuild replaced by a pass-through (the pad survives).
+  it('GH-7 S3: a defuse round-trips exactly, and is refused without ids or an integer device', () => {
+    const ok = { kind: 'defuse', ids: [3, 1], device: 2 };
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: { ...ok, pad: 1 } }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
+    for (const bad of [{ kind: 'defuse', ids: [1] }, { kind: 'defuse', ids: [1], device: 0.5 }, { kind: 'defuse', ids: [1], device: '2' }, { kind: 'defuse', device: 2 }]) {
+      expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
+    }
+  });
   it('GH-707: a rescue round-trips exactly, and is refused without ids or an integer target', () => {
     const ok = { kind: 'rescue', ids: [3, 1], target: 9 };
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newAccountBudget, opBudget, perMinute } from './limits';
-import { ipBudgetAddress } from './limits';
+import { ipBudgetAddress } from '../rate-day';
 import { handleAccount } from './routes';
 import { accountHarness } from './test-kit';
 

@@ -710,6 +710,12 @@
       "default": 8.0,
       "description": "Seconds a `tunnel_charge` unit must hold station to set a tunnel collapse charge. Absent means 8.0. Longer than a building demolition: the team digs down to the void first."
     },
+    "defuse_time_s": {
+      "type": "number",
+      "minimum": 0.5,
+      "default": 15.0,
+      "description": "GH-7 S3: seconds a `defuse` unit must work beside an identified device, still and unpinned, to clear it. Absent means 15.0 (the lead's D3). An interruption starts the clock again."
+    },
     "construct_rate": {
       "type": "number",
       "minimum": 0.5,

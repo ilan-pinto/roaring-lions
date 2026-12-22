@@ -159,6 +159,8 @@ const CONFIG = [
   'sepFootCols',
   // GH-1896: the aircraft-only end rule's grace (a room's buildMatchWorld sets it through setAirOnlyRule before the first tick; hashed behind it).
   'airOnlyGrace',
+  // GH-7 S1: the registered device types (registered by the setup, like unitTypes).
+  'deviceTypes',
 ];
 const DERIVED = ['fields'];
 const SCRATCH = [

@@ -1943,6 +1943,51 @@ body[data-outcome-beat] .rl-aar {
   color: var(--ink-mute);
   font: var(--t-s) / 1.5 var(--font-body);
 }
+/* GH-2911: the Report dialog's body is a column spaced as the feedback form's (`.rl-feedback__form`), so the note's
+   label (`.rl-feedback__label`, whose negative bottom margin assumes that gap) sits above its box, not under it, and the
+   reasons stand clear of the lead line. Scoped to the dialog: the feedback form is untouched. */
+.rl-report-dialog__panel > .rl-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.rl-report-dialog__panel > .rl-panel__body > p:not(.rl-feedback__label) {
+  margin: 0;
+}
+/* GH-2911: the Report dialog's reasons (`ui/report-dialog.ts`): a fieldset with no browser frame, as the other
+   fieldsets here, its legend the feedback form's label and its three radios a column. */
+fieldset.rl-report-dialog__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rl-report-dialog__reasons > legend {
+  padding: 0;
+  margin-bottom: var(--s2);
+}
+.rl-report-dialog__reasons input[type='radio'] {
+  accent-color: var(--good);
+}
+/* GH-2249: what a report from the chat sends, folded under its summary; the lines scroll in a short box. */
+.rl-report-dialog__sends {
+  color: var(--ink-mute);
+  font: var(--t-s) / 1.5 var(--font-body);
+}
+.rl-report-dialog__sends summary {
+  cursor: pointer;
+  color: var(--ink-dim);
+}
+.rl-report-dialog__lines {
+  margin: var(--s1) 0 0;
+  padding-inline-start: var(--s4);
+  max-height: 8rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
 .rl-feedback__who b {
   color: var(--ink);
   font-weight: 600;
@@ -9566,8 +9611,11 @@ fieldset.rl-versus__maps {
   font-size: var(--t-s);
   color: var(--ink-mute);
 }
-/* The mute toggle beside the input; aria-pressed carries the state, the label names the action. */
-.rl-chat__mute {
+/* The mute toggle beside the input; aria-pressed carries the state, the label names the action. GH-2249: Block (a member
+   only) and Report (once the other seat has spoken, where a report is offered) sit beside it, alike. */
+.rl-chat__mute,
+.rl-chat__block,
+.rl-chat__report {
   flex: none;
   background: var(--panel-bg-solid);
   color: var(--ink);
@@ -9587,7 +9635,12 @@ fieldset.rl-versus__maps {
   font-size: var(--t-s);
   padding: var(--s1) var(--s2);
 }
-.rl-chat__mute[aria-pressed='true'] {
+.rl-chat__block[hidden],
+.rl-chat__report[hidden] {
+  display: none;
+}
+.rl-chat__mute[aria-pressed='true'],
+.rl-chat__block[aria-pressed='true'] {
   color: var(--ink);
   background: var(--selected-fill);
   border-color: var(--selected);

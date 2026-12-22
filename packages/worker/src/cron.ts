@@ -4,7 +4,7 @@
  *
  * WHY. One `scheduled()` invocation may make 50 D1 queries on the Free plan, and `cron-budget.test.ts` meters it per statement and holds
  * it strictly under 50. The sweeps already spend 49 on their worst day, so the 180-day retention work for private privacy requests
- * (and PR 1502's report delete after it) has no room beside them. It does not get room by raising a limit and it does not get a second
+ * has no room beside them. It does not get room by raising a limit and it does not get a second
  * Cron Trigger (a `wrangler.jsonc` change): it gets its own DAY.
  *
  *   - an ODD UTC day runs the RETENTION pass: the privacy trim (`purgePrivacyRequests`) plus the DAILY set below;
@@ -17,7 +17,7 @@
  *   feedback purge (`purgeExpired`), raw events and the ID clean-up (`purgeEvents`, `purgePlayers`), the day counters (`purgeRateDays`
  *   and the accounts side's expiry batch, `accountExpiry`, which also holds the session, challenge and request-log deletes), and the
  *   admin view log (`sweepAdminViews`). Each is an idempotent DELETE or slice of what is already past its time: 24 statements at the
- *   worst (6 + 4 + 7 + 1 + 5 + 1), so the retention pass totals 26 with the trim's 2, and 27 with PR 1502's report delete. The main pass
+ *   worst (6 + 4 + 7 + 1 + 5 + 1), so the retention pass totals 26 with the trim's 2 and 27 with GH-2877's expired identity locks (retention pass only; a chat report's lines need no statement of their own, GH-2249). The main pass
  *   is the same 49 it always was: its account cron already starts with the same expiry batch, so it is not run twice.
  *
  * Each pass is metered on its own by `cron-budget.test.ts` and stays strictly under 50. The split is by `dayOf(now) % 2`, a pure
@@ -47,6 +47,7 @@ import { purgeRateDays, dayOf } from './rate-day';
 import { purgeExpired, purgePrivacyRequests } from './feedback-triage';
 import { accountCron, accountExpiry } from './account/sweep';
 import { sweepAdminViews } from './admin/view-sweep';
+import { sweepQueueLocks } from './queue/lock-sweep';
 import { purgeDesyncs } from './match/desync-log';
 import { purgeSnapMismatches } from './match/snap-mismatch-log';
 import { errorSummary } from './match/error-summary';
@@ -95,8 +96,9 @@ export async function runCronPass(env: Env, now: number, pass: CronPass): Promis
   ];
   if (pass === 'retention') {
     // ...and the accounts side (its expiry batch carries the day counter, "credits earned today", and the sessions; the admin view log),
-    // then the trim. PR 1502's report delete (one statement a run) joins the trim here, not in the main pass.
-    if (accountDb !== undefined) daily.push(['accountExpiry', accountExpiry(accountDb, now)], ['sweepAdminViews', sweepAdminViews(accountDb, now)]);
+    // then the trim.
+    // GH-2877: the identity locks past their term (one statement; the main pass has no room for it, so it runs here, every other day).
+    if (accountDb !== undefined) daily.push(['accountExpiry', accountExpiry(accountDb, now)], ['sweepAdminViews', sweepAdminViews(accountDb, now)], ['sweepQueueLocks', sweepQueueLocks(accountDb, now)]);
     await settleSweeps([...daily, ['purgePrivacyRequests', purgePrivacyRequests(env, now)]]);
   } else {
     // GH-1432: the sweep and the reconciler share ONE member delete batch (a delete is 19 statements), and the reconciler's scan runs

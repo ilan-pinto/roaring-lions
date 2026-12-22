@@ -457,3 +457,27 @@ describe('sarim_rifles: the rifle sling is not the hand (GH-2690, `MotionTeam.sl
     expect(dist(handPoint(rig, onForearm, fore, false), handPoint(rig, verts, fore, false))).toBeGreaterThan(0.005);
   });
 });
+
+const militia = await io.readBinary(new Uint8Array(readFileSync(`${REPO}art/meshes/militia_cell.glb`)));
+
+describe('militia_cell: the rifle sling is not the hand (GH-2799, `MotionTeam.sling`)', () => {
+  // The same reading as sarim_rifles' above, on the militia's own binding: left on the forearm the sling moves the right hand.
+  const rig = new Rig(militia);
+  const verts = restVertices(rig);
+  const fore = rig.node('mil0_forearm_R');
+  const weapon = rig.node('mil0_weapon');
+  const slung = verts.filter((v) => v.role === 'webbing' && v.joint === weapon);
+  const onForearm = verts.map((v) => (v.role === 'webbing' && v.joint === weapon ? { ...v, joint: fore } : v));
+  const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  it('finds the sling on the weapon bone', () => {
+    expect(slung.length, 'sling vertices on mil0_weapon').toBeGreaterThan(100);
+    expect(MOTION_TEAMS.militia_cell.sling, 'the team says it carries a sling').toBe(true);
+  });
+  it('the hand is where it is without the sling, whichever bone the sling is on', () => {
+    expect(dist(handPoint(rig, onForearm, fore, true), handPoint(rig, verts, fore, true))).toBeLessThan(1e-9);
+  });
+  it('control: without the exclusion the sling on the forearm moves the hand', () => {
+    expect(dist(handPoint(rig, onForearm, fore, false), handPoint(rig, verts, fore, false))).toBeGreaterThan(0.005);
+  });
+});
