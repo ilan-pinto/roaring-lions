@@ -169,7 +169,9 @@
       "roe_penalty": 0,
       "per_tile": true,
       "low_profile": true,
-      "standing_cover": 3
+      "standing_cover": 3,
+      "barrier": { "resist": { "small_arms": 0, "hmg": 0, "he": 0.5 } },
+      "buildable": { "cost": { "logistics": 30 }, "build_time_s": 10, "footprint": [1, 1], "run": true }
     },
     "t_wall": {
       "id": "t_wall",
@@ -183,7 +185,9 @@
       "wall_tone": "gunmetal.0",
       "wall_self_lit": 0.08,
       "roe_penalty": 0,
-      "per_tile": true
+      "per_tile": true,
+      "barrier": { "resist": { "small_arms": 0, "hmg": 0 } },
+      "buildable": { "cost": { "logistics": 60 }, "build_time_s": 15, "footprint": [1, 1], "run": true }
     },
     "sandbag_wall": {
       "id": "sandbag_wall",
@@ -197,7 +201,9 @@
       "roe_penalty": 0,
       "per_tile": true,
       "low_profile": true,
-      "standing_cover": 2
+      "standing_cover": 2,
+      "barrier": { "resist": { "small_arms": 0 } },
+      "buildable": { "cost": { "logistics": 15 }, "build_time_s": 6, "footprint": [1, 1], "run": true }
     },
     "sandbag_post": {
       "id": "sandbag_post",
@@ -213,7 +219,8 @@
       "roe_penalty": 0,
       "per_tile": true,
       "low_profile": true,
-      "standing_cover": 2
+      "standing_cover": 2,
+      "buildable": { "cost": { "logistics": 60 }, "build_time_s": 15, "footprint": [1, 1] }
     },
     "kdf_medic_station": {
       "id": "kdf_medic_station",

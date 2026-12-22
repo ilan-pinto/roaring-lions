@@ -86,8 +86,9 @@ function formationName(id: string | undefined): string | null {
   return f === undefined ? null : t(f.label);
 }
 
-/** One order in plain words, for the strip. Every word is a catalogue line. */
-export function describeCommand(cmd: Command): string {
+/** One order in plain words, for the strip. Every word is a catalogue line. `isBarrier` says whether a structure is a
+ *  barrier (GH-73 B2): a demolish order on one reads as a breach. Absent, every demolish reads as today. */
+export function describeCommand(cmd: Command, isBarrier?: (structure: number) => boolean): string {
   const n = 'ids' in cmd ? cmd.ids.length : 0;
   switch (cmd.kind) {
     case 'move': {
@@ -110,7 +111,7 @@ export function describeCommand(cmd: Command): string {
     case 'unload': return t('net.advisor.cmd.unload', { n });
     case 'garrison': return t('net.advisor.cmd.garrison', { n });
     case 'load': return t('net.advisor.cmd.load', { n });
-    case 'demolish': return t('net.advisor.cmd.demolish', { n });
+    case 'demolish': return t(isBarrier?.(cmd.structure) === true ? 'net.advisor.cmd.breach' : 'net.advisor.cmd.demolish', { n });
     case 'chargeTunnel': return t('net.advisor.cmd.chargeTunnel', { n });
     case 'enterTunnel': return t('net.advisor.cmd.enterTunnel', { n });
     case 'vent': return t(cmd.mode === 'raid' ? 'net.advisor.cmd.vent.raid' : 'net.advisor.cmd.vent.exit', { n });

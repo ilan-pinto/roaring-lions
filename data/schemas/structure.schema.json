@@ -166,7 +166,7 @@
               "cost",
               "build_time_s"
             ],
-            "description": "Field works (#277): the player may raise this in a mission whose field_works lists it. Requires owner 0 (validate_works.mjs).",
+            "description": "Field works (#277): the player may raise this in a mission whose field_works lists it. Requires owner 0, or for a per_tile type owner 0 or absent (GH-73 B1; validate_works.mjs).",
             "properties": {
               "cost": {
                 "type": "object",
@@ -206,6 +206,11 @@
               },
               "unlock": {
                 "$ref": "common.schema.json#/$defs/unlock"
+              },
+              "run": {
+                "type": "boolean",
+                "default": false,
+                "description": "GH-73 (B1): a RUN type. The player lays it as a straight orthogonal line of 1 to MAX_RUN_TILES tiles, one site row per line, staked and built tile by tile. Requires per_tile and a footprint of [1, 1]. Absent = a single work, every shipped type."
               }
             }
           },
