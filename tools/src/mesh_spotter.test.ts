@@ -31,13 +31,12 @@ const AT_EYES_MAX_M = 0.15;
 const ON_CHEST_MIN_M = 0.16;
 /** Raised, his right wrist stands at least this far to the right of his left: the forearms do not cross. */
 const WRISTS_APART_MIN_M = 0.05;
-/** His arm vertices inside his own head, neck or torso (`measureArmInBody`), per clip: what the bytes read (43 / 29 / 29 /
- *  52 with the carbine across his chest, 171 / 171 with the glasses up, 161 / 161 through the transitions), rounded up to
- *  the next 10. A ratchet on a NEW figure: these come down, never up. The raised arms are an OPEN DEFECT, not a pass: the
- *  rigid figure this replaced read 21-23 there (ceiling 30), and its carried arms 76-108. Reported to the lead with the
- *  build (GH-2955); the rows hold the line where it is until the raise is reworked. */
+/** His arm vertices inside his own head, neck or torso (`measureArmInBody`), per clip: the RIGID figure's own ceilings
+ *  (GH-1847, 30 Nov: 21 / 23 / 23 raised, 79 / 108 / 76 with the fist on the grip, rounded up to the next 10), carried over
+ *  to the new figure unchanged. A limit is not raised to let a figure through (the manager, 22 Dec): a row over its
+ *  ceiling stays RED and goes to the lead as a named exception, old count against new, raw and per triangle. */
 const SPOT_ARMS: Readonly<Record<(typeof LIVING)[number], number>> = {
-  idle: 50, move: 30, moveFire: 30, pinned: 60, kneel: 180, fire: 180, kneelIn: 170, kneelOut: 170,
+  idle: 80, move: 110, fire: 30, moveFire: 30, kneel: 30, kneelIn: 80, kneelOut: 90, pinned: 80,
 };
 
 /** Per instant: the glasses' centroid to the face's centroid, and the strap's widest extent. */
