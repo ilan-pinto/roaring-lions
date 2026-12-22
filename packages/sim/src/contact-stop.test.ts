@@ -203,6 +203,20 @@ describe('a goal just past a parked hull (GH-2962)', () => {
     expect(sim.state.sepWait[mover]).toBe(0);
   });
 
+  // Two goals can share a mark (13 tiles east and 9 south, among others), so these three writers of a new goal drop
+  // the pass themselves. Called directly: each is one private method.
+  it.each(['advanceLeg', 'startRout'] as const)('%s drops a pass and its count at once, whatever the mark', (writer) => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const mover = sim.spawn(sim.addUnitType(TANK), 0, fx.from(6), fx.from(LANE_Y), 0);
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(8), y: fx.from(LANE_Y) });
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(20), y: fx.from(LANE_Y), append: true });
+    sim.tick();
+    sim.state.sepWait[mover] = 70;
+    sim.state.sepLast[mover] = 200;
+    (sim as unknown as Record<typeof writer, (i: number) => void>)[writer](mover);
+    expect([sim.state.sepWait[mover], sim.state.sepLast[mover]]).toEqual([0, 0]);
+  });
+
   it('a goal written by anything else (a rout, a building site, a released checkpoint) drops the pass', () => {
     const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
     const mover = sim.spawn(sim.addUnitType(TANK), 0, fx.from(6), fx.from(LANE_Y), 0);
