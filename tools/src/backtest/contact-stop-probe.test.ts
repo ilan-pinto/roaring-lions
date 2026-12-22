@@ -1,9 +1,10 @@
 // The GH-2962 probe's INSTRUMENT, on literal fixtures: what it counts and what it does not. It asserts nothing about
 // how often the fault happens in play; the probe prints that.
 import { describe, expect, it } from 'vitest';
-import { ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
+import { FM_DUTY_WAIT, ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
+import { SEP_VALVE_TICKS } from '../../../packages/sim/src/tuning';
 import { formations } from '@lions/data';
-import { ContactTracker, causeReport, isolatedCase, report, type GameRecord, type Onset, type Stop, isolatedLine } from './contact-stop-probe';
+import { ContactTracker, DEEP_TILES, VALVE_OPEN, causeReport, isolatedCase, report, type GameRecord, type Onset, type Stop, isolatedLine } from './contact-stop-probe';
 
 const hull = (id: string, speed: number): UnitTypeJson => ({
   id,
@@ -270,22 +271,84 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
     expect(t.onsets.map((o) => [o.cause, o.made])).toEqual([['arrived', 'valve one']]);
   });
 
-  it('two hulls under way together, one inside the other, halted on the same tick: both were under way', () => {
+  it('two hulls under way whose bodies come to overlap, halted on the same tick: both were under way', () => {
     const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
     const type = sim.addUnitType(hull('probe_mover', 3));
-    const ids = [14, 14.5].map((x) => sim.spawn(type, 0, fx.from(x), fx.from(16), 0));
+    const ids = [8, 14].map((x) => sim.spawn(type, 0, fx.from(x), fx.from(16), 0));
     const tracker = new ContactTracker(sim);
-    // They stand overlapping for two ticks first (that spell is not made in motion, and nothing of it is remembered).
+    sim.queueCommand({ kind: 'move', ids, x: fx.from(40), y: fx.from(16) });
     for (let t = 0; t < 30; t++) {
-      if (t === 2) sim.queueCommand({ kind: 'move', ids, x: fx.from(40), y: fx.from(16) });
+      // The fixture puts the rear one inside the lead while both drive (the sim would not).
+      if (t === 3) sim.state.posX[ids[0]] = sim.state.posX[ids[1]] - ONE / 2;
       if (t === 6) sim.queueCommand({ kind: 'halt', ids });
       sim.tick();
       tracker.sample();
     }
-    expect(tracker.onsets.map((o) => [o.cause, o.made])).toEqual([
-      ['spawn', undefined],
-      ['halt', 'free both'],
+    expect(tracker.onsets.map((o) => [o.cause, o.made])).toEqual([['halt', 'free both']]);
+  });
+
+  it('a hull that goes under way for two ticks and is halted, still inside the other: one spell, with its first cause', () => {
+    // It arrives inside the parked hull on its fifth tick. Ordered off at tick 30 and halted two ticks later, it has
+    // moved a fifth of a tile and never left the other's body: the same spell, and only the stationary ticks count.
+    const t = pair({
+      moverX: 14.5,
+      goalX: 15.2,
+      ticks: 60,
+      each: (sim, a, k) => {
+        if (k === 30) sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(14.2), y: fx.from(16) });
+        if (k === 32) sim.queueCommand({ kind: 'halt', ids: [a] });
+      },
+    });
+    expect(t.onsets.map((o) => [o.cause, o.made, o.open])).toEqual([['arrived', 'free one', true]]);
+    expect(t.onsets[0].ticks).toBeLessThan(56);
+    expect(t.onsets[0].ticks).toBeGreaterThan(50);
+  });
+
+  it('a spell ends when the bodies part, and the same pair overlapping again is a second spell', () => {
+    const t = pair({
+      moverX: 14.5,
+      goalX: 15.2,
+      ticks: 60,
+      each: (sim, a, k) => {
+        if (k === 20) sim.state.posX[a] = fx.from(30);
+        if (k === 40) sim.state.posX[a] = fx.from(14.5);
+      },
+    });
+    // The second time it is put there standing: that overlap was not made in motion, and keeps nothing of the first.
+    expect(t.onsets.map((o) => [o.first, o.open, o.made])).toEqual([
+      [true, false, 'free one'],
+      [false, true, undefined],
     ]);
+  });
+
+  it('counts as deep only the ticks the bodies are over 0.3 tile inside each other', () => {
+    // Side by side, 0.9 apart (two half-widths of 0.5): 0.1 inside for 20 ticks, then 0.5 apart: 0.5 inside for 10.
+    const t = pair({ moverX: 14, moverY: 16.9, ticks: 30, each: (sim, a, k) => void (k === 20 && (sim.state.posY[a] = fx.from(16.5))) });
+    expect(DEEP_TILES).toBe(0.3);
+    expect(t.onsets.map((o) => [o.ticks, o.deep, +o.depth.toFixed(1)])).toEqual([[30, 10, 0.5]]);
+  });
+
+  it('a formation member held at a checkpoint is stationary, as the sim has it', () => {
+    // A waiting member keeps `moving` 1 and goes nowhere. No formation is formed here: the fixture writes the duty
+    // after each tick, on a crawler that covers a hundredth of a tile in the whole watch.
+    const duty = (sim: Sim): Uint8Array => (sim as unknown as { fmDuty: Uint8Array }).fmDuty;
+    const crawl = (waiting: boolean): ContactTracker => {
+      const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+      const a = sim.spawn(sim.addUnitType(hull('probe_mover', 0.005)), 0, fx.from(14.5), fx.from(16), 0);
+      sim.spawn(sim.addUnitType(hull('probe_parked', 3)), 0, fx.from(14), fx.from(16), 0);
+      const tracker = new ContactTracker(sim);
+      sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(30), y: fx.from(16) });
+      for (let k = 0; k < 40; k++) {
+        sim.tick();
+        expect(sim.state.moving[a]).toBe(1);
+        if (waiting) duty(sim)[a] = FM_DUTY_WAIT;
+        tracker.sample();
+      }
+      return tracker;
+    };
+    expect(crawl(true).onsets.map((o) => o.ticks)).toEqual([40]);
+    // The same crawler with no duty is under way, and the two are never both stationary.
+    expect(crawl(false).onsets).toEqual([]);
   });
 
   it('a hull that turns into its neighbour did not stop inside it, and the overlap was not made in motion', () => {
@@ -353,10 +416,36 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
     sim.tick();
     expect(sim.state.moving[a]).toBe(1);
   });
+
+  it('a run with the tracker ends on the same state hash as the run without it', () => {
+    const run = (tracked: boolean): number | string => {
+      const sim = new Sim({ seed: 7, width: 48, height: 32, capacity: 8 });
+      const a = sim.spawn(sim.addUnitType(hull('probe_mover', 3)), 0, fx.from(6), fx.from(16), 0);
+      sim.spawn(sim.addUnitType(hull('probe_parked', 3)), 0, fx.from(14), fx.from(16), ONE / 8);
+      const tracker = tracked ? new ContactTracker(sim) : undefined;
+      sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(24), y: fx.from(16) });
+      for (let t = 0; t < 300; t++) {
+        if (t === 150) sim.queueCommand({ kind: 'halt', ids: [a] });
+        sim.tick();
+        tracker?.sample();
+      }
+      return sim.hash();
+    };
+    expect(run(true)).toBe(run(false));
+  });
+
+  it('the valve threshold is the sim\'s own', () => {
+    expect(VALVE_OPEN).toBe(SEP_VALVE_TICKS);
+  });
+
+  it('a command that leaves the leg as it is, queued as the hull arrives, does not make the rest an order', () => {
+    const t = pair({ moverX: 14.5, goalX: 15.2, ticks: 60, each: (sim, a, k) => void (k === 3 && sim.queueCommand({ kind: 'setStance', ids: [a], stance: 'hold' } as Parameters<Sim['queueCommand']>[0])) });
+    expect(t.restsBy).toEqual({ arrived: 1 });
+  });
 });
 
 describe('the causes in the report (GH-2990)', () => {
-  const onset = (cause: Onset['cause'], depth: number, ticks: number, open: boolean, first = true, into = false, before = false): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first, into, before, depth, ticks, open });
+  const onset = (cause: Onset['cause'], depth: number, ticks: number, open: boolean, first = true, into = false, before = false): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first, into, before, depth, ticks, deep: depth > 0.3 ? ticks : 0, open });
   const game = (over: Partial<GameRecord>): GameRecord => ({ name: 'g', group: 'm1', offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, ...over });
 
   it('prints nothing for records written before the causes were', () => {
@@ -397,7 +486,7 @@ describe('the causes in the report (GH-2990)', () => {
 });
 
 describe('the summary lines (GH-2990)', () => {
-  const o = (cause: Onset['cause'], into: boolean): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first: true, into, before: false, depth: 0.5, ticks: 10, open: false });
+  const o = (cause: Onset['cause'], into: boolean): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first: true, into, before: false, depth: 0.5, ticks: 10, deep: 10, open: false });
   const lines = causeReport([{ name: 'g', group: 'm', offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, restsBy: {}, onsets: [o('engaged', true), o('engaged', false), o('work', true), o('work', false), o('halt', true)] }]).join('\n');
 
   it('a work leg is a leg the sim ended; a halt is not', () => {
@@ -411,18 +500,24 @@ describe('the summary lines (GH-2990)', () => {
 });
 
 describe('how the overlaps made in motion began, in the report (GH-2990)', () => {
-  it('shares the time spent deep inside another hull out by how the overlap was made', () => {
-    const o = (made: Onset['made'], ticks: number, depth = 0.5): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause: 'contact', friendly: true, first: true, into: true, before: made !== undefined, made, depth, ticks, open: false });
-    const lines = causeReport([{ name: 'g', group: 'm', offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, restsBy: {}, onsets: [o('valve one', 600), o('valve one', 100, 0.2), o('free both', 300), o(undefined, 100)] }]);
+  it('shares the time spent deep inside another hull out by how the overlap was made, and by how the spell began', () => {
+    // `deep` is the spell's own count of ticks over 0.3 tile, not its whole length: the 1,000-tick spell was deep for 100.
+    const o = (made: Onset['made'], ticks: number, deep: number, cause: Onset['cause'] = 'contact', into = true): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first: true, into, before: made !== undefined, made, depth: deep > 0 ? 0.5 : 0.2, ticks, deep, open: false });
+    const lines = causeReport([{ name: 'g', group: 'm', offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, restsBy: {}, onsets: [o('valve one', 600, 600), o('valve one', 100, 0), o('free both', 1000, 100, 'engaged', false), o(undefined, 300, 300, 'turn', false)] }]);
     expect(lines).toContain('    valve one        2 spells   60.0% of the time');
-    expect(lines).toContain('    free both        1 spells   30.0% of the time');
+    expect(lines).toContain('    free both        1 spells   10.0% of the time');
     expect(lines.join('\n')).not.toContain('not seen');
+    expect(lines).toContain('  time two stationary hulls spent over 0.3 tile inside each other: 0.0 pair-hours, by how the spell began:');
+    expect(lines).toContain('    contact      60.0% of the time; inside a hull that had already stopped  60.0%');
+    expect(lines).toContain('    engaged      10.0% of the time; inside a hull that had already stopped   0.0%');
+    expect(lines).toContain('    turn         30.0% of the time; inside a hull that had already stopped   0.0%');
+    expect(lines.find((l) => l.includes('could remove'))).toMatch(/; 60\.0% of the time over 0\.3 tile$/);
   });
 });
 
 describe('the pairs that never parted (GH-2990)', () => {
   it('names a mission only for a deep, long spell still open at the end', () => {
-    const o = (depth: number, ticks: number, open: boolean): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause: 'arrived', friendly: true, first: true, into: true, before: false, depth, ticks, open });
+    const o = (depth: number, ticks: number, open: boolean): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause: 'arrived', friendly: true, first: true, into: true, before: false, depth, ticks, deep: depth > 0.3 ? ticks : 0, open });
     const g = (group: string, onset: Onset): GameRecord => ({ name: 'g', group, offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, restsBy: {}, onsets: [onset] });
     const last = causeReport([g('open', o(0.5, 2000, true)), g('parted', o(0.5, 2000, false)), g('shallow', o(0.2, 2000, true)), g('brief', o(0.5, 600, true))]).at(-1);
     expect(last).toBe('  never parted (over 0.3 tile, over 60 s, open at the end), by mission or map: open 1');
