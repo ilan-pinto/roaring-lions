@@ -135,6 +135,10 @@
 // Epoch 10, fingerprint 2551519645: a new pin, SPLASH_WOUNDED_PIN (GH-2973), the replay where a round's splash lands on men who can be
 // wounded, which no golden reached. A pin ADDED, none moved, and no sim code, `tuning.ts` export or data file changed: every world plays
 // as before, so the epoch stays 10 and only the fingerprint follows the pin list (2737678948 -> 2551519645).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2551519645 } as const;
+// Epoch 11, fingerprint 2233641070: men a round wounds survive that same round (GH-2946, the lead's ruling of 22 Dec: the device rule of GH-2935 applies to
+// every round). A direct hit's splash, a kamikaze's and a whole salvo of bomblets (one salvo is one round) read `count` before the direct damage
+// or the first bomblet, so the bodies they drop are no longer inside their own blast. That changes what a mission plays out to, so a save made at
+// epoch 10 is refused. It MOVED `SPLASH_WOUNDED_PIN` (653253902 -> 1730017319) and no other pin; the snapshot rows are unchanged.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2233641070 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
