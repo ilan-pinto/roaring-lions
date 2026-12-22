@@ -220,7 +220,8 @@ export interface LedgerData {
   'campaign.mission_results'?: Record<string, MissionResult>;
   /** People the enemy took who a mission brought back, keyed by mission id, best-of (max)
    *  so a replay never double-counts. The app sums it and subtracts from world.json's
-   *  `taken` for the board's account of the taken (spec §4.4). */
+   *  `taken` for the board's account of the taken (spec §4.4). Everyone who came in, not
+   *  the target the objective asked for (GH-3023). */
   'civ.hostages_recovered'?: Record<string, number>;
   /** How many civilian units got out — reached the refuge zone, latched, so
    *  dying afterwards does not un-count them. Written by missions whose
@@ -237,8 +238,9 @@ export interface ObjectiveJson {
   /** A secondary whose result a later mission reads; the third star needs every one
    *  of these complete. Schema-enforced never on a primary. */
   carries?: boolean;
-  /** This evacuation brings back people the enemy TOOK (spec §4.4). On completion its
-   *  `count` is written to `civ.hostages_recovered` for this mission. */
+  /** This evacuation brings back people the enemy TOOK (spec §4.4). Once complete, the people of its scope who came in
+   *  are written to `civ.hostages_recovered` for this mission (`hostagesRecoveredHere`, GH-3023): `count` is what winning
+   *  needs, not what is written. */
   hostages?: boolean;
   /** `evacuate_before` only (E3, GH-1438, the civilian drama design §10.2 and §11.3): the civilian groups this evacuation
    *  counts, one name or several. Each is a `group` on a `civilians.groups` placement (`start()` refuses any other). The
@@ -5524,6 +5526,37 @@ export class MissionRuntime {
     return n;
   }
 
+  /** `civ.hostages_recovered` for this mission (GH-3023, the lead, 22 Dec 2026: "Count everyone"): the people the enemy took
+   *  who CAME IN, over the completed `hostages` evacuations, and not their `count`, which is only what winning needs.
+   *  Someone came in when he was counted out (latched, so dying afterwards does not un-count him) or when he stands alive in
+   *  the evacuation's zone at the end: a scoped evacuation stops collecting once it is complete (N32), so the last of a
+   *  group that walks in after "six of the eight" has been met stands there uncollected, and is still a person who came in.
+   *  Nobody is counted twice, however many evacuations name him. A mission with no completed one writes 0. Read once, at
+   *  the end; it reads the sim and writes nothing. */
+  private hostagesRecoveredHere(): number {
+    const done = this.objectives.filter((o) => o.def.hostages === true && o.status === 'complete');
+    if (done.length === 0) return 0;
+    const st = this.sim.state;
+    const came = new Set<number>();
+    for (const o of done) {
+      const z = this.zone(o.def.target);
+      const g = o.def.group;
+      const people: readonly number[][] = g === undefined ? [this.civIds] : typeof g === 'string' ? [this.groups.get(g) ?? []] : g.map((name) => this.groups.get(name) ?? []);
+      for (const ids of people) {
+        for (const id of ids) {
+          if (came.has(id)) continue;
+          if (this.civFlight.hasEvacuated(id)) came.add(id);
+          else if (z !== undefined && st.alive[id] === 1) {
+            const tx = st.posX[id] >> 16;
+            const ty = st.posY[id] >> 16;
+            if (tx >= z[0] && tx < z[0] + z[2] && ty >= z[1] && ty < z[1] + z[3]) came.add(id);
+          }
+        }
+      }
+    }
+    return came.size;
+  }
+
   private stepObjectivePass(tick: number, out: MissionEvent[], pass: 0 | 1 | 2): void {
     for (const o of this.objectives) {
       if (o.status !== 'active') continue;
@@ -5836,11 +5869,9 @@ export class MissionRuntime {
 
     // Best-of per mission, sorted keys -- the same shape as `ratings` and `results`
     // above. Counted from completed `hostages` evacuations only, so a mission with
-    // none writes 0 rather than leaving the key absent.
-    let recoveredHere = 0;
-    for (const o of this.objectives) {
-      if (o.def.hostages === true && o.status === 'complete') recoveredHere += o.def.count ?? 1;
-    }
+    // none writes 0 rather than leaving the key absent. The people who came in, not
+    // the objective's `count` (GH-3023).
+    const recoveredHere = this.hostagesRecoveredHere();
     const prevRecovered = this.ctx.ledger?.['civ.hostages_recovered'];
     const mergedRecovered: Record<string, number> = {};
     if (prevRecovered !== null && typeof prevRecovered === 'object') {
