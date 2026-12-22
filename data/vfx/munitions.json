@@ -155,8 +155,8 @@
     },
     "buried_charge": {
       "blast_from": "emitter",
-      "crater_c": 0.28,
-      "crater_spread": 0.2,
+      "crater_c": 0.32,
+      "crater_spread": 0.1,
       "scorch_s": 0.4,
       "reference_splash_tiles": 1.6,
       "ring": { "inner_ms": 200, "outer_k": 1.4, "outer_end_ms": 400, "inner_color": "dust.1", "outer_color": "dust.2", "inner_additive": false, "edge": false },

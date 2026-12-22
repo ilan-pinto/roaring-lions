@@ -617,13 +617,13 @@ describe('buried_charge: the roadside device\'s class (GH-2887), by cube-root sc
     expect(r.inner_additive).toBe(false);
   });
 
-  it('digs a BURIED crater: 2.7 m across, within 20% of the 0.45 kg buried-charge test (about 2 m) scaled by cube root, and 2.5 to 3 times the surface formula', () => {
+  it('digs a BURIED crater: 2.6 to 3.1 m across (the 0.45 kg buried-charge tests, S51: 1.7 m from 0.15-0.45 kg and about 2 m from 0.45 kg, scaled by cube root), 2.7 to 3.3 times the surface formula', () => {
     const diameterM = 2 * munitionCraterTiles(row()) * 3;
-    const scaledTest = 2 * Math.cbrt(W / 0.45); // physics.md 4.6 / S51: 0.45 kg, crater about 2 m
     const surface = 0.8 * w; // Kinney & Graham, physics.md 5.1
-    expect(Math.abs(diameterM - scaledTest) / scaledTest).toBeLessThan(0.2);
-    expect(diameterM / surface).toBeGreaterThan(2.5);
-    expect(diameterM / surface).toBeLessThan(3);
+    expect(diameterM).toBeGreaterThanOrEqual(2.6); // the low S51 figure scaled to 1.7 kg (physics-reviewer's reading)
+    expect(diameterM).toBeLessThanOrEqual(3.1 * 1.01); // 2 m from 0.45 kg, scaled by (1.7 / 0.45)^(1/3)
+    expect(diameterM / surface).toBeGreaterThan(2.7);
+    expect(diameterM / surface).toBeLessThan(3.3);
   });
 
   it('scorches about the fireball\'s footprint: 3.2 to 3.4 w across, so a radius of 0.63 to 0.68 tiles, within 10%', () => {
@@ -659,12 +659,12 @@ describe('buried_charge: the roadside device\'s class (GH-2887), by cube-root sc
     expect(j.secondary).toBeUndefined();
   });
 
-  it('keeps the base surge FAINT (rule 8): inside the drawn reach, reaching 1.1 w tiles, at an alpha under every other class\'s 0.3 and the 0.45 cap', () => {
+  // A shallow burial leaves only local currents from each ray, not a full ring (S51, S60); the reach is GH-1918's stylised 1.1 w, kept inside the drawn splash.
+  it('keeps the base surge FAINT (rule 8): inside the drawn reach, reaching 1.1 w tiles, at an alpha under every other class\'s 0.3', () => {
     const s = row().jets!.surge!;
     expect(Math.abs(s.reach_tiles - 1.1 * w) / (1.1 * w)).toBeLessThan(0.03);
     expect(s.reach_tiles).toBeLessThan(DEVICE_SPLASH);
     expect(s.alpha).toBeLessThan(0.3);
-    expect(s.alpha).toBeLessThanOrEqual(0.45);
     expect(row().jets!.sheath.alpha).toBeLessThanOrEqual(0.3);
   });
 });
