@@ -64,6 +64,13 @@ describe('the chat inbox is the only door (GH-1417 S1)', () => {
     expect(main).toMatch(/inboxOf\(room,/);
   });
 
+  // GH-2948: the battlefield builds its chat without a text input in a public room, on the room's own fact, not on a report target
+  // (which is null against a guest). `main.ts` cannot be mounted here, so the source is read.
+  it('the battlefield chat is quick-only in a public room', () => {
+    const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
+    expect(main).toContain('...(match.publicRoom === true ? { quickOnly: true } : {}),');
+  });
+
   it('nothing but the settings module reads or writes `lions.settings`, and the chat setting is read through the settings object', () => {
     const hits = scan(/lions\.settings/).map((h) => h.file);
     expect(new Set(hits)).toEqual(new Set(['settings.ts']));

@@ -164,6 +164,21 @@ describe('room-core', () => {
     expect(sends(back).some((s) => s.msg.t === 'resume')).toBe(true);
   });
 
+  it('an ack past every minted tick still lets the behind stall fire for that seat (GH-2595)', () => {
+    const st = running();
+    clockTick(st, 50);
+    seatMessage(st, 1, { t: 'ack', tick: 2147483647 }, 50, mint);
+    for (let t = 1; t <= STALL_BEHIND_TICKS; t++) {
+      clockTick(st, 50 * (t + 1));
+      seatMessage(st, 0, { t: 'ack', tick: t }, 50 * (t + 1), mint);
+      // Still talking: 41 ticks of 50 ms would otherwise cross STALL_SILENT_MS and stall it `gone`, which hides the evasion.
+      seatMessage(st, 1, { t: 'ack', tick: 0 }, 50 * (t + 1), mint);
+    }
+    const fx = clockTick(st, 50 * (STALL_BEHIND_TICKS + 2));
+    expect(sends(fx).find((s) => s.msg.t === 'stall')?.msg).toEqual({ t: 'stall', reason: 'behind', seat: 1 });
+    expect(st.seats[1]?.lastAck).toBe(0);
+  });
+
   it('a seat acking on the client cadence (ACK_EVERY, bufferTicks behind) never stalls behind', () => {
     const st = running();
     let ran = -1;   // the newest tick each seat has run
@@ -389,6 +404,14 @@ describe('room-core', () => {
     revive(fresh, 7, 0);
     expect(fresh.tick).toBe(7);
     expect(fresh.pending).toHaveLength(1);
+  });
+
+  it('revive drops a stored lastAck past the minted ticks: the seat is taken as caught up, exactly (GH-2595)', () => {
+    const st = running();
+    st.tick = 5;
+    st.seats[1]!.lastAck = 2147483647; // persisted before the ack clamp
+    revive(st, 20, 9000);
+    expect(st.seats.map((s) => s?.lastAck)).toEqual([19, 19]);
   });
 });
 

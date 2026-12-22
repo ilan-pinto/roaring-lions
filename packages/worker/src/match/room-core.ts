@@ -406,7 +406,10 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
       return [];
     }
     case 'ack': {
-      if (msg.tick > s.lastAck) s.lastAck = msg.tick;
+      // GH-2595: never past the last minted tick, as hash, over and done are bounded by `st.tick`. Clamped, not refused: after
+      // a revive an honest client may have run past the restored tick. Unclamped, an ack far ahead hid the seat from the behind stall.
+      const acked = Math.min(msg.tick, st.tick - 1);
+      if (acked > s.lastAck) s.lastAck = acked;
       // An ack can only END a stall. Starting one is the clock's decision (and
       // seatGone's), so a healthy seat's ack never races ahead of the metronome.
       return recheckStall(st, nowMs, false);
@@ -642,7 +645,9 @@ export function revive(st: RoomState, tick: number, nowMs: number): void {
   st.roundClosedAtMs = null;
   for (const s of st.seats) {
     if (!s) continue;
-    s.lastAck = Math.max(s.lastAck, st.tick - 1);
+    // GH-2595: caught up, exactly. A stored lastAck is never honestly past st.tick - 1, so `max` only ever kept a value
+    // forged before the ack clamp (the whole state is persisted, and a deploy revives every live room).
+    s.lastAck = st.tick - 1;
     s.lastSeenMs = nowMs;
     // The drop's date is persisted with `connected`; a seat persisted gone
     // before the forfeit existed starts its clock at this wake.

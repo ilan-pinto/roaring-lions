@@ -8,6 +8,7 @@
  * the build (`SIM_SEED`) and rides in the record's own `seed`.
  */
 import { BRANCHES_OPEN, DIFFICULTY_LEDGER_KEY, branchedTable, postureOf, units, type BranchedTable, type PostureId } from '@lions/data';
+import type { MissionOfficer } from '@lions/sim';
 import type { CampaignLedger } from './ledger-store';
 import { digestOf, loadContentDigest, prepareResume, type JsonValue, type PreparedResume, type SuspendedMission } from './mission-save';
 import { readSuspended, type KeyStore } from './mission-save-store';
@@ -36,7 +37,18 @@ export interface StartInputs {
    * restriction, and an unamended save reloads the plain mission.
    */
   amendments?: string[];
+  /**
+   * GH-298 (officers S7): the officer sent in, when there was one. A start input, because the runtime a save is restored onto
+   * is rebuilt with him (`MissionContext.officer`): without him it has another schema digest and the save is refused. ABSENT
+   * for a run without one, so such a save's start inputs are byte for byte what they were before officers existed.
+   */
+  officer?: MissionOfficer;
 }
+
+/** The officer as a save may carry him: unit ids, plain and short, and nothing else. */
+const isUnitId = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(v);
+const isOfficer = (v: unknown): v is MissionOfficer =>
+  isRec(v) && isUnitId(v.unit) && (v.replaces === undefined || isUnitId(v.replaces)) && Object.keys(v).every((k) => k === 'unit' || k === 'replaces');
 
 /** An amendment id as a save may carry it (`mission-save.ts`'s own rule): plain, lower-case, short; at most 16. */
 const isAmendmentIds = (v: unknown): v is string[] =>
@@ -51,6 +63,8 @@ export function startInputsJson(i: {
   deploy: ReadonlySet<number> | null;
   /** The run's amendment ids (`amendmentsForRun`); none or empty writes no field. */
   amendments?: readonly string[];
+  /** The officer the runtime was built with; none writes no field. */
+  officer?: MissionOfficer | null;
 }): JsonValue {
   const out: Omit<StartInputs, 'picks'> & { picks?: StartInputs['picks'] } = {
     ledger: i.ledger,
@@ -59,6 +73,7 @@ export function startInputsJson(i: {
     unlocks: [...i.unlocks].sort(),
     deploy: i.deploy === null ? null : [...i.deploy].sort((a, b) => a - b),
     ...(i.amendments !== undefined && i.amendments.length > 0 ? { amendments: [...i.amendments] } : {}),
+    ...(i.officer !== undefined && i.officer !== null ? { officer: i.officer } : {}),
   };
   return JSON.parse(JSON.stringify(out)) as JsonValue;
 }
@@ -105,6 +120,7 @@ export function parseStartInputs(raw: unknown, open: boolean = BRANCHES_OPEN, br
   }
   if (v.deploy !== null && !(Array.isArray(v.deploy) && v.deploy.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0))) return null;
   if (v.amendments !== undefined && !isAmendmentIds(v.amendments)) return null;
+  if (v.officer !== undefined && !isOfficer(v.officer)) return null;
   return {
     ledger: v.ledger as CampaignLedger,
     tiers: v.tiers as Record<string, Record<string, number>>,
@@ -112,6 +128,7 @@ export function parseStartInputs(raw: unknown, open: boolean = BRANCHES_OPEN, br
     unlocks: [...(v.unlocks as string[])],
     deploy: v.deploy === null ? null : [...(v.deploy as number[])],
     ...(v.amendments === undefined ? {} : { amendments: [...v.amendments] }),
+    ...(v.officer === undefined ? {} : { officer: { ...v.officer } }),
   };
 }
 
