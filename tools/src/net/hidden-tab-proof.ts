@@ -349,6 +349,7 @@ export async function launchChromium(headed: boolean): Promise<Engaged> {
     const browser = await chromium.connectOverCDP(url, { noDefaults: true });
     const ctx = browser.contexts()[0];
     if (ctx === undefined) throw new Error('the attached Chromium has no default context');
+    await ctx.addInitScript(musicOffInitScript());
     return { browser, ctx, async stop() { await browser.close().catch(() => {}); await stopProc(); } };
   } catch (e) {
     await stopProc();
@@ -360,6 +361,7 @@ export async function launchChromium(headed: boolean): Promise<Engaged> {
 async function launchOther(engine: 'firefox' | 'webkit', headed: boolean): Promise<Engaged> {
   const browser = await TYPES[engine].launch({ headless: !headed });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await ctx.addInitScript(musicOffInitScript());
   return { browser, ctx, async stop() { await browser.close().catch(() => {}); } };
 }
 
@@ -510,7 +512,6 @@ export async function run(argv: readonly string[]): Promise<number> {
       log(`${engine}: launching (${args.headed ? 'headed' : 'headless'}), load ${loadavg()[0].toFixed(1)}`);
       try {
         engaged = engine === 'chromium' ? await launchChromium(args.headed) : await launchOther(engine, args.headed);
-        await engaged.ctx.addInitScript(musicOffInitScript());
         await preflightHttp(engaged.ctx, origin);
         rows.push(await measureEngine(engine, engaged.ctx, relay, origin, build, args.hiddenMs));
       } catch (e) {
