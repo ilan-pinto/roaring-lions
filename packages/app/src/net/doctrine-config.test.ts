@@ -27,6 +27,7 @@ const withPicks = (c: MatchConfig, picks: readonly [string | undefined, string |
 
 /** A transport of empty frames that remembers what the client reported. */
 class Feed implements MatchTransport {
+  readonly local = false;
   readonly digests = new Map<number, number>();
   private frames: Frame[];
   constructor(ticks: number) { this.frames = Array.from({ length: ticks }, (_, tick) => ({ tick, cmds: [] })); }
@@ -45,9 +46,10 @@ function client(config: MatchConfig, ticks = 40): { digests: Map<number, number>
   const step = {
     transport: feed, sim: w.sim, seatWorld: seatWorldFor(config, w.sim), config,
     runTick: () => { matchTick(w); },
-    runtimeDigest: () => w.runtime?.digest() ?? 0,
+    // No `runtimeDigest`, on purpose: the economy runtime's own digest (purses, lines) ALSO moves with a pick, and would let a fold that
+    // was never written pass these checks. With it left out the hash is the sim's plus the DATA digest, and only the fold tells two picks apart.
     // What the network hash was BEFORE the pick existed: the sim, the runtime and this build's shipped content, read after the frame.
-    afterFrame: (tick: number) => { if ((tick + 1) % 20 === 0) oracle.set(tick, matchDigest(w.sim.hash(), w.runtime?.digest() ?? 0, shippedContentDigest())); },
+    afterFrame: (tick: number) => { if ((tick + 1) % 20 === 0) oracle.set(tick, matchDigest(w.sim.hash(), 0, shippedContentDigest())); },
   };
   expect(runFrames(step, ticks).ran).toBe(ticks);
   return { digests: feed.digests, oracle, simHash: w.sim.hash() };
@@ -93,6 +95,12 @@ describe('GH-3050 T3d: the pick folds into the network hash', () => {
       const b = client(other);
       expect(b.digests.get(19), label).not.toBe(a.digests.get(19));
     }
+  });
+
+  it('a pick on ONE side alone still moves the digest off the no-pick number, whichever side it is', () => {
+    const none = client(base).digests.get(19);
+    expect(client(economyConfig('wadi_tarfan', 77, [PICKS[0], undefined])).digests.get(19)).not.toBe(none);
+    expect(client(economyConfig('wadi_tarfan', 77, [undefined, PICKS[1]])).digests.get(19)).not.toBe(none);
   });
 
   it('a client that ignores the room\'s pick (runs it as if there were none) is told apart from one that applies it', () => {

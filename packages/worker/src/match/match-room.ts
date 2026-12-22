@@ -656,7 +656,8 @@ export class MatchRoom {
       const model = meta.kinds[s.seat] === 'bot' ? meta.botModels[s.seat] : null;
       // GH-3050: a seat's pick as the room will mint it (a computer's included), or none; `...s` carried the stored one already.
       const pick = this.st === null ? null : this.seatDoctrine(this.st, s.seat);
-      const { doctrine: _stored, ...seatNoPick } = s;
+      const seatNoPick: Omit<typeof s, 'doctrine'> & { doctrine?: string } = { ...s };
+      delete seatNoPick.doctrine;
       return {
         ...seatNoPick, ...(pick !== null ? { doctrine: pick } : {}), kind: meta.kinds[s.seat],
         ...(m !== null ? { member: { name: m.name, publicId: m.publicId, ...(m.showRecord ? { record: { won: m.record.won, lost: m.record.lost, drawn: m.record.drawn } } : {}) } } : {}),
@@ -1324,7 +1325,10 @@ export class MatchRoom {
     try {
       const st = await this.begin();
       if (!st) { reply(ws, { t: 'ended', reason: 'expired' }); shut(ws, 4004, 'no room'); return; }
-      const msg = parseClientMsg(typeof message === 'string' ? message : new TextDecoder().decode(message));
+      let msg = parseClientMsg(typeof message === 'string' ? message : new TextDecoder().decode(message));
+      // GH-3050: with the gate shut the message does not exist: it is the same `bad_message` (and, from an unseated socket, the same policy
+      // close) it was before this build, not a new error code a client could tell the build by.
+      if (!this.doctrinesOpen && msg !== null && msg.t === 'doctrine') msg = null;
       const now = Date.now();
       this.closeStaleSockets(now);
       if (!this.spend(ws, msg, st, now)) {

@@ -79,7 +79,8 @@ describe('GH-3050: switched off (the build as it ships)', () => {
   it('a lobby `doctrine` message is an error and changes nothing; Ready needs no pick; the minted config has no `doctrine` key at all', async () => {
     const { room, ws0, ws1 } = await seated();
     await say(room, ws0, { t: 'doctrine', id: 'kdf_armour' });
-    expect(errors(ws0)).toEqual(['bad_doctrine']);
+    // exactly what a build without this feature answered: the message is not one the room knows
+    expect(errors(ws0)).toEqual(['bad_message']);
     expect(seatsOf(ws0).every((s) => s.doctrine === undefined)).toBe(true);
     await say(room, ws0, { t: 'ready' });
     await say(room, ws1, { t: 'ready' });
@@ -144,14 +145,16 @@ describe('GH-3050 T3c: the lobby message, Ready, and the mint (rules 2 and 4)', 
     expect(seatsOf(ws0).map((s) => s.doctrine)).toEqual(['kdf_urban', undefined]);
   });
 
-  it('a pick may be changed before Ready; the last valid one is the match\'s', async () => {
+  it('a pick is made ONCE: a second one (the same id or another) is refused and the first is the match\'s (the lead\'s "doubled")', async () => {
     const { room, ws0, ws1 } = await seated({ open: true });
     await say(room, ws0, { t: 'doctrine', id: 'kdf_urban' });
     await say(room, ws0, { t: 'doctrine', id: 'kdf_airmobile' });
+    await say(room, ws0, { t: 'doctrine', id: 'kdf_urban' });
+    expect(errors(ws0)).toEqual(['bad_doctrine', 'bad_doctrine']);
     await say(room, ws1, { t: 'doctrine', id: 'sarim_militia' });
     await say(room, ws0, { t: 'ready' });
     await say(room, ws1, { t: 'ready' });
-    expect(startOf(ws1)?.seats.map((s) => s.doctrine)).toEqual(['kdf_airmobile', 'sarim_militia']);
+    expect(startOf(ws1)?.seats.map((s) => s.doctrine)).toEqual(['kdf_urban', 'sarim_militia']);
   });
 
   it('Ready without a pick is refused to that seat while the gate is open, and a pick then lets it through (rule 2)', async () => {
@@ -174,12 +177,12 @@ describe('GH-3050 T3c: the lobby message, Ready, and the mint (rules 2 and 4)', 
     await say(room, ws0, { t: 'doctrine', id: 'kdf_urban' });
     expect(errors(ws0)).toEqual(['bad_doctrine']);
     expect(seatsOf(ws0)[0].doctrine).toBe('kdf_armour');
-    // the guest, not yet Ready, may still change theirs
+    // the guest, not yet Ready, has picked once already (at the join): a second is refused too
     await say(room, ws1, { t: 'doctrine', id: 'sarim_standoff' });
-    expect(errors(ws1)).toEqual([]);
+    expect(errors(ws1)).toEqual(['bad_doctrine']);
     await say(room, ws1, { t: 'ready' });
     const config = startOf(ws1);
-    expect(config?.seats.map((s) => s.doctrine)).toEqual(['kdf_armour', 'sarim_standoff']);
+    expect(config?.seats.map((s) => s.doctrine)).toEqual(['kdf_armour', 'sarim_raid']);
     await say(room, ws0, { t: 'doctrine', id: 'kdf_urban' });
     await say(room, ws1, { t: 'doctrine', id: 'sarim_militia' });
     expect(errors(ws0).at(-1)).toBe('not_running');

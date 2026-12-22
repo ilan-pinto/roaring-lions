@@ -136,7 +136,9 @@ describe("the battlefield and the shell load content by id, the house way (main.
   });
 
   it("a room's digest comes from the kit, and the console's is loaded on demand", () => {
-    expect(main).toMatch(/\.\.\.\(netConfig !== null \? \{ dataDigest: rk\(\)\.shippedContentDigest\(\) \} : \{\}\)/);
+    // GH-3050: the room's own digest (`roomDataDigest`: the shipped one unless a seat holds a doctrine), never the bare shipped one.
+    expect(main).toMatch(/\.\.\.\(netConfig !== null \? \{ dataDigest: rk\(\)\.roomDataDigest\(netConfig\) \} : \{\}\)/);
+    expect(main).not.toMatch(/dataDigest: rk\(\)\.shippedContentDigest\(\)/);
     expect(main).toMatch(/contentDigest: \(\): Promise<number> => importWithRetry\(\(\) => import\('\.\/net\/content-digest'\)\)/);
     expect(main).not.toMatch(/^import [^;]*from '\.\/net\/(content-digest|frame-step)';/m);
   });
