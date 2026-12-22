@@ -1097,6 +1097,44 @@ describe('focus fix: the stored goal is the snapped one', () => {
   });
 });
 
+// GH-2978: the chase goal is snapped to a tile the chaser's mask leaves OPEN, not one it can REACH. In
+// `bir_tarsha_4_clearance` (seed 1, tick 1886) a Lavi and a Namer with an `attack` on the ATGM team behind the
+// east T-wall were sent to its own tile, (39.5, 23.5): open ground, but in the quadrant the wall seals from every
+// vehicle. Their field there is all DIR_NONE, so stepMovement's final-leg fallback drove them straight into the
+// wall, and they stood pressed against it, order live, for about 47 s until the plan re-ordered them
+// (`pnpm contact-stop:probe -- --missions=1`). `demolish`, `garrison` and the tunnel charge each guard this trap;
+// the chase does not. A failing test for the cause, before any fix (the fix is the lead's: it moves the golden).
+describe('focus: a chase whose target stands where the chaser cannot go (GH-2978)', () => {
+  it('a vehicle chasing a man inside a closed boulder ring is not left pressing on it with its leg live', () => {
+    const sim = new Sim({ seed: 0x433, width: 64, height: 32, capacity: 16 });
+    // A closed ring, x 19..27 and y 12..20: the man's tile is open ground, and no wheel or track reaches it.
+    for (let x = 19; x <= 27; x++) for (const y of [12, 20]) sim.setBoulder(x, y, true);
+    for (let y = 13; y <= 19; y++) for (const x of [19, 27]) sim.setBoulder(x, y, true);
+    const buggy = sim.spawn(sim.addUnitType(BUGGY), 0, fx.from(10.5), fx.from(16.5));
+    const man = sim.spawn(sim.addUnitType(POST), 1, fx.from(23.5), fx.from(16.5));
+    sim.identifyTo(0, man);
+    sim.queueCommand({ kind: 'attack', ids: [buggy], target: man });
+    // Boulders hide nothing, and the side keeps seeing him: the order stands for the whole run.
+    let stillFor = 0;
+    let lastX = sim.state.posX[buggy];
+    let lastY = sim.state.posY[buggy];
+    for (let t = 0; t < 30 * TICKS_PER_SECOND; t++) {
+      sim.identifyTo(0, man);
+      sim.tick();
+      const x = sim.state.posX[buggy];
+      const y = sim.state.posY[buggy];
+      stillFor = x === lastX && y === lastY ? stillFor + 1 : 0;
+      lastX = x;
+      lastY = y;
+    }
+    expect(sim.state.focusTarget[buggy]).toBe(man);
+    // The man is out of the buggy's 2-tile reach from anywhere outside the ring.
+    expect(Math.abs(fx.toNumber(fx.sub(sim.state.posX[buggy], sim.state.posX[man])))).toBeGreaterThan(3);
+    // Stopped, or still getting somewhere: never a live leg that has not moved for 10 s.
+    expect({ moving: sim.state.moving[buggy], stillSeconds: stillFor / TICKS_PER_SECOND >= 10 }).not.toEqual({ moving: 1, stillSeconds: true });
+  });
+});
+
 // Task 2b (R-22): a hysteresis band at the effective-range edge. The rifleman
 // has an effective range of 6 tiles (GUN) and a maximum of 8; the slack is
 // half a tile. A target that steps from 6.0 to 6.4 tiles used to stand a
