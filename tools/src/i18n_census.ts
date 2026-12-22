@@ -37,6 +37,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { isMain } from '../is-main.mjs';
 
 export interface SourceFile {
   readonly file: string;
@@ -352,7 +353,7 @@ export function report(c: Census, root: string, files?: { app: number; tests: nu
   return out;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const tree = readTree(root);
   console.log(report(census(tree), root, tree.files).join('\n'));
