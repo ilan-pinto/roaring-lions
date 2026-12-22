@@ -36,6 +36,7 @@ const SAMPLE: { [K in Command['kind']]: Extract<Command, { kind: K }> } = {
   digIn: { kind: 'digIn', officer: 1 },
   demolish: { kind: 'demolish', ids: [1], structure: 3 },
   chargeTunnel: { kind: 'chargeTunnel', ids: [1], tunnel: 0 },
+  defuse: { kind: 'defuse', ids: [1], device: 0 },
   attack: { kind: 'attack', ids: [1], target: 11 },
   rescue: { kind: 'rescue', ids: [1], target: 2 },
   tend: { kind: 'tend', ids: [1], target: 2 },
@@ -67,7 +68,7 @@ function room(map: string, factions: [Faction, Faction]): SeatWorld {
   side.fill(config.seats[0].side, 1, 10);
   side.fill(config.seats[1].side, 10, 20);
   return seatWorldFor(config, {
-    entityCount: 20, width: 48, height: 48, structureCount: 4, tunnelCount: 1,
+    entityCount: 20, width: 48, height: 48, structureCount: 4, tunnelCount: 1, deviceCount: 0,
     state: { side },
     tunnelOwner: () => config.seats[0].side,
   });
@@ -92,7 +93,7 @@ describe('every command kind a versus room accepts is an order verb or withheld 
     for (const kind of ['move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'build', 'cancelBuild', 'setRally', 'clearRally', 'enterTunnel', 'vent']) {
       expect(legal.has(kind), `${kind} is legal in a versus room`).toBe(true);
     }
-    for (const kind of ['reveal', 'callStrike', 'support', 'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks']) {
+    for (const kind of ['reveal', 'callStrike', 'support', 'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks', 'defuse']) {
       expect(legal.has(kind), `${kind} is not legal in a versus room`).toBe(false);
     }
     // The four production kinds are the economy room's alone.

@@ -672,3 +672,27 @@ export const SETUP_BELL_DELAY_TICKS = 100;
  *  the kit (12 + 4 + 2 = 18). `unfortify` refunds the allowance but not the placement, because structure ids are never
  *  reused (`MAX_STRUCTURES` 256) and unlimited churn would exhaust the table (R0.10). A plain count, not Q16.16. */
 export const SETUP_PLACEMENTS_PER_SIDE = 36;
+
+// --- GH-7 S2: the device contact ladder (the EOD and IED design, §4) ------------------------------
+/** Rate constant of the eyes' accrual on a device: c += (1 - c)(1 - exp(-K_DEVICE * strength * dt)), where strength sums
+ *  optics x signature x falloff over the side's eyes in range. Fixed by the timings `devices-spotting.test.ts` pins as
+ *  literals (an optics-1 squad at 2 tiles from a signature-0.15 device: suspected in 40-80 ticks, identified in 160-260),
+ *  never read back from a formula. */
+export const K_DEVICE = 147456; // 2.25
+/** How far eyes reach for a device, in tiles (Q16.16): the falloff is ONE - dist / DEVICE_EYE_RANGE, zero at the edge. */
+export const DEVICE_EYE_RANGE = 196608; // 3.0
+/** DEVICE_EYE_RANGE squared, in tile² (Q16.16): the eyes' cut-off. */
+export const DEVICE_EYE_RANGE_SQ = 589824; // 9.0
+/** A `defuse` carrier with a clear line identifies a device at once inside this, in tile² (Q16.16): 4 tiles. */
+export const DEVICE_SEARCH_RANGE_SQ = 1048576; // 16.0
+/** Stop on find (decision D14): the tick a side identifies a device, its moving surface units inside this halt, in tile²
+ *  (Q16.16): 5 tiles, wider than the search on purpose, so the finder itself is inside it. */
+export const DEVICE_HALT_RANGE_SQ = 1638400; // 25.0
+
+// --- GH-7 S3: the defuse order (the EOD and IED design, §6) -------------------------------------------------------------------
+/** Seconds of held work to clear a device when a `defuse` unit's type authors no `defuse_time_s` (the lead's D3: 15, against a
+ *  demolition's 5 and a tunnel charge's 8). A plain number of seconds, as CHARGE_SECONDS: converted to ticks at load. */
+export const DEFUSE_SECONDS = 15;
+/** A `defuse` team works a device from within this, in tile² (Q16.16): 1 tile. Wider than the 0.75-tile trigger radius of the
+ *  first device type, so a team stopped on the first tick it is within reach is never on top of it. */
+export const DEFUSE_RANGE_SQ = 65536; // 1.0

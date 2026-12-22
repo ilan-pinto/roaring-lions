@@ -46,6 +46,7 @@ export const FORFEIT_MS = 60_000;
 /** `Command['kind']` as a value, so a wire command can be checked at runtime. */
 export const COMMAND_KINDS = [
   'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend',
+  'defuse', // GH-7 S3: appended, so no existing kind moves
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
   'enterTunnel', 'vent',
@@ -256,6 +257,9 @@ export function cleanCommand(v: unknown): Command | null {
     case 'chargeTunnel':
     case 'enterTunnel':
       return ids === null || !isInt(c.tunnel) ? null : { kind, ids, tunnel: c.tunnel };
+    case 'defuse':
+      // GH-7 S3: the device is an index into the sim's table; whether it exists is `ownership.ts`'s.
+      return ids === null || !isInt(c.device) ? null : { kind, ids, device: c.device };
     case 'vent':
       // GH-681: the mode is one of the two words, never a default -- an order
       // that does not say whether its units come back down is refused.

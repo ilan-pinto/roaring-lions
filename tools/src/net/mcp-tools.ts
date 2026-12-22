@@ -95,6 +95,8 @@ export const ORDER_WITHHELD = {
   setupReady: { legal: false, why: 'set-up commands open in WP4' },
   fortify: { legal: false, why: 'set-up commands open in WP4' },
   unfortify: { legal: false, why: 'set-up commands open in WP4' },
+  // GH-7 S3: devices are mission data and a versus room runs no mission, so `ownership.ts` drops the order there.
+  defuse: { legal: false, why: 'devices are mission data and a versus room has none; the room drops the order (GH-7 S3)' },
 } as const satisfies Partial<Record<Command['kind'], { legal: boolean; why: string }>>;
 
 type Verb = Exclude<(typeof COMMAND_KINDS)[number], keyof typeof ORDER_WITHHELD>;

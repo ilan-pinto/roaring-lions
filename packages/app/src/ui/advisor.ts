@@ -112,6 +112,7 @@ export function describeCommand(cmd: Command): string {
     case 'load': return t('net.advisor.cmd.load', { n });
     case 'demolish': return t('net.advisor.cmd.demolish', { n });
     case 'chargeTunnel': return t('net.advisor.cmd.chargeTunnel', { n });
+    case 'defuse': return t('net.advisor.cmd.defuse', { n });
     case 'enterTunnel': return t('net.advisor.cmd.enterTunnel', { n });
     case 'vent': return t(cmd.mode === 'raid' ? 'net.advisor.cmd.vent.raid' : 'net.advisor.cmd.vent.exit', { n });
     case 'attack': return t('net.advisor.cmd.attack', { n });
