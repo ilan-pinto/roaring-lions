@@ -1318,13 +1318,21 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - Presentation: a tending medic does not play the `treat` kneel (the renderer's rescue pose keys on TREATING/CARRYING/DELIVERING only): a follow-up if the lead wants it. The card line is `hud.card.medic.*` (`ui/medic-card.ts`).
 - Known and left: a second medic still walks to a squad a first medic is merely standing beside (it is only excluded when it is that medic's tend JOB); heals take the max over medics and never stack, so the walk is wasted, not harmful.
 
-## A goal just past a parked hull ends the order short (GH-2962, as it behaves today)
+## A goal just past a parked hull: drive round (GH-2962)
 
 The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg where the hull stands when a stationary
-hull would overlap it **at its goal**. It asks nothing about where the mover stands. So a goal a little way past a
-parked, friendly, enemy or mobility-killed hull ends the order at first contact, on the near side: on open ground a D9,
-Lavi or Namer ordered 1 to 2 tiles past a parked Lavi stops 3 to 4.5 tiles short. `moving` goes to 0, so the order is
-gone and no "stuck with an order" count sees it. A goal clear of the hull is reached: the mover steers round, or ghosts
-through after the valve. A destroyed hull has no body and blocks nothing. A friendly order onto the parked hull's own
-tile is a different path: `reservedTilesFor` moves the slot to a free tile. Pinned by
-`packages/sim/src/contact-stop.test.ts`; `pnpm contact-stop:probe` prints the case and counts it in play.
+hull would overlap it **at its goal**. Until GH-2962 it did so wherever the mover stood, so a goal a little way past a
+parked hull ended the order on the near side, 3 to 4.5 tiles short.
+
+The lead's ruling of 22 Dec (the narrow rule): when the goal is **beyond** the parked hull and the goal point is not
+inside it, the mover drives round (`SEP_GO_ROUND`). While it does, it never ghosts through that hull, even with the
+valve open. The leg ends once it draws level (the goal is no longer beyond), or after `SEP_PASS_TICKS` without getting
+round, where it stands and clear of the hull.
+
+**What it does not do.** A long hull cannot swing round from contact: both steering turns would clip the parked one, so
+a Lavi, Namer or D9 ordered 1 to 1.5 tiles past a parked Lavi ends off the lane, about 2.4 tiles short (the jeep draws
+level). A longer `SEP_PASS_TICKS` changes nothing there (80, 120, 160 and 240 gave the same endings). A goal **clear**
+of the parked hull is as before: the mover steers, or ghosts through after the valve, and heavy hulls clip 0.2 to 0.4
+tiles into the parked one on the way. Overlaps from halt, firing stops, unloading and turning are not this rule's
+(GH-2990). Pinned by `packages/sim/src/contact-stop.test.ts`; `pnpm contact-stop:probe` prints the case and counts it
+in play.

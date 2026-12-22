@@ -13,12 +13,14 @@ const hull = (id: string, speed: number): UnitTypeJson => ({
 });
 
 /** A mover at x 6 ordered to `goalX` past (or short of) a parked friendly at x 14, watched for `ticks`. */
-function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number } = {}) {
+function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; walled?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number } = {}) {
   const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
   const mover = sim.addUnitType(hull('probe_mover', opts.speed ?? 3));
   const parked = sim.addUnitType(hull('probe_parked', 3));
   const a = sim.spawn(mover, 0, fx.from(opts.moverX ?? 6), fx.from(16), 0);
   sim.spawn(parked, opts.parkedSide ?? 0, fx.from(14), fx.from(16), opts.parkedFacing ?? 0);
+  // Rock along both sides of the lane beside the parked hull: no way round, so the stop is on the near side.
+  if (opts.walled === true) for (let x = 11; x <= 17; x++) for (const y of [15, 17]) sim.setBlocked(x, y, true);
   const tracker = new ContactTracker(sim);
   sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(goalX), y: fx.from(16) });
   for (let t = 0; t < (opts.ticks ?? 400); t++) {
@@ -30,8 +32,8 @@ function watched(goalX: number, opts: { speed?: number; moverX?: number; disable
 }
 
 describe('ContactTracker (GH-2962)', () => {
-  it('a goal just past the parked hull: one stop, short of the goal, with the goal on the far side', () => {
-    const t = watched(15.5);
+  it('a goal just past a hull there is no way round: one stop, short of the goal, with the goal on the far side', () => {
+    const t = watched(15.5, { walled: true });
     expect(t.stops).toHaveLength(1);
     const s = t.stops[0];
     expect(s).toMatchObject({ unit: 'probe_mover', blocker: 'hull', friendly: true, past: true, cls: 'beyond', ordered: false, attackMove: false });
@@ -176,10 +178,20 @@ describe('the isolated table (GH-2962)', () => {
 });
 
 describe('the isolated case on real hulls (GH-2962)', () => {
-  it('a D9 ordered 1.5 tiles past a parked Lavi ends on the near side', () => {
-    const r = isolatedCase('dozer_d9', 15.5);
-    expect(r.ordered).toBe(false);
-    expect(r.x).toBeGreaterThan(11);
-    expect(r.x).toBeLessThan(12);
+  // Only the jeep draws level. A long hull cannot swing round from contact (both steering turns would clip the
+  // Lavi), so it stands there until SEP_PASS_TICKS ends the order: off the lane, clear, still short.
+  it.each([
+    ['jeep_shoded', 13.5],
+    ['mbt_lavi', 12.3],
+    ['ifv_namer', 12.3],
+    ['dozer_d9', 12.3],
+  ] as const)('%s ordered just past a parked Lavi gets past x %s and never goes inside it', (mover, reaches) => {
+    for (const goal of [15.0, 15.5]) {
+      const r = isolatedCase(mover, goal);
+      expect([goal, r.ordered]).toEqual([goal, false]);
+      expect([goal, r.x > reaches]).toEqual([goal, true]);
+      expect([goal, Math.abs(r.y - 16) > 0.9]).toEqual([goal, true]);
+      expect([goal, r.deepest < 0.001]).toEqual([goal, true]);
+    }
   });
 });

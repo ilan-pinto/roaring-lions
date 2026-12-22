@@ -306,6 +306,9 @@ export const ROUT_DISTANCE = 393216; // 6 tiles
  *  from this count (40: twenty ticks of standing, 1 s) the hull takes its step anyway ("ghosts") until
  *  the count has fallen below it again, so a jam never becomes a deadlock. */
 export const SEP_VALVE_TICKS = 40;
+/** GH-2962: how long a hull goes on trying to drive round a parked one that covers its goal, in the valve's count
+ *  (2 a tick standing, 1 a tick steering), before it ends the leg where it stands. It never ghosts while trying. */
+export const SEP_PASS_TICKS = 80;
 /** cos 45 = sin 45 in Q16.16 (0.70711 x 65536 = 46340.95, rounded): the steering turn. */
 export const SEP_COS_45 = 46341;
 /** Halvings of a follow step: a hull behind a same-way mover closes up to within 1/32 of its step of contact. */

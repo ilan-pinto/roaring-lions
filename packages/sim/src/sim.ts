@@ -164,6 +164,7 @@ import {
   ROUT_AFTER_TICKS,
   ROUT_SPEED_SHIFT,
   SEP_VALVE_TICKS,
+  SEP_PASS_TICKS,
   SEP_COS_45,
   SEP_FOLLOW_HALVINGS,
   ROUT_DISTANCE,
@@ -473,6 +474,11 @@ export const FM_DUTY_RETURN = 3;
 export const FM_PEND_DRILL = 1;
 export const FM_PEND_CALL = 2;
 const DOMAIN_COUNT = 3;
+
+/** `sepAtContact`'s answers (GH-421, GH-2962): carry on, end the leg at contact, or drive round a parked hull. */
+const SEP_DRIVE_ON = 0;
+const SEP_END_LEG = 1;
+const SEP_GO_ROUND = 2;
 
 /**
  * Brace states for a unit that halts to fire (`UnitType.haltsToFire`), as
@@ -14372,9 +14378,15 @@ export class Sim {
           // GH-1360 S5a-2 (§3.3 item 4): B+ runs BEFORE the valve when this is the final leg (nothing queued), so a
           // unit whose valve opened while it queued ends at contact with the goal another holds, and does not ghost
           // into it and rest inside. On a leg with more to come the valve still goes first.
+          // GH-2962: a goal PAST the parked hull that covers it is driven round (`SEP_GO_ROUND`): no ghosting through
+          // that hull, and after `SEP_PASS_TICKS` without getting round the leg ends where it stands, clear of it.
+          const contact = rangeGoal ? SEP_DRIVE_ON : this.sepAtContact(i, bj, jStill);
+          const passing = contact === SEP_GO_ROUND && wait < SEP_PASS_TICKS;
           const atContact =
-            !rangeGoal && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) && this.sepAtContact(i, bj, jStill);
-          if (wait >= SEP_VALVE_TICKS && !atContact) {
+            contact === SEP_GO_ROUND
+              ? !passing
+              : contact === SEP_END_LEG && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0);
+          if (wait >= SEP_VALVE_TICKS && !atContact && !passing) {
             // Ghost: today's step, while the valve is open (it closes once the count decays).
             this.sepLast[i] = 1;
           } else {
@@ -14735,25 +14747,38 @@ export class Sim {
    * B+: a blocked leg ends where it stands when the goal is already taken -- a stationary j whose
    * hull would cover i's hull placed at i's goal, or a mover bound for the same goal tile and
    * nearer to it.
+   *
+   * GH-2962: a goal BEYOND the stationary j, and not inside it, answers `SEP_GO_ROUND` instead. Once i draws level
+   * with j the goal is no longer beyond it, and the leg ends there, beside j.
    */
-  private sepAtContact(i: number, j: number, jStill: boolean): boolean {
+  private sepAtContact(i: number, j: number, jStill: boolean): number {
     const sameGoal = this.goalX[j] >> 16 === this.goalX[i] >> 16 && this.goalY[j] >> 16 === this.goalY[i] >> 16;
     const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
     const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
     if (jStill && this.moving[j] === 0) {
       // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it.
-      if (sameGoal && dJ < dI) return true;
+      if (sameGoal && dJ < dI) return SEP_END_LEG;
       const ti = this.unitTypes[this.typeIdx[i]];
       const tj = this.unitTypes[this.typeIdx[j]];
       this.sepPlace(this.goalX[i], this.goalY[i], this.facing[i], ti, 0);
       this.sepPlace(this.posX[j], this.posY[j], this.facing[j], tj, 10);
-      return this.sepCapOverlaps(ti.sepHalfLen <= ti.sepHalfWid || tj.sepHalfLen <= tj.sepHalfWid);
+      if (!this.sepCapOverlaps(ti.sepHalfLen <= ti.sepHalfWid || tj.sepHalfLen <= tj.sepHalfWid)) return SEP_DRIVE_ON;
+      const beyond =
+        fx.add(
+          fx.mul(fx.sub(this.goalX[i], this.posX[j]), fx.sub(this.posX[j], this.posX[i])),
+          fx.mul(fx.sub(this.goalY[i], this.posY[j]), fx.sub(this.posY[j], this.posY[i]))
+        ) > 0;
+      if (!beyond) return SEP_END_LEG;
+      // The goal point against j's body: the same capsule, with a point of no width at 0.
+      pointBody(this.goalX[i], this.goalY[i], 0, this.sepCap, 0);
+      const r = this.sepCap[14];
+      return bodyGapSq(this.sepCap, 0, 10, this.sepOut) >= fx.mul(r, r) ? SEP_GO_ROUND : SEP_END_LEG;
     }
-    if (this.moving[j] === 0 || !sameGoal) return false;
+    if (this.moving[j] === 0 || !sameGoal) return SEP_DRIVE_ON;
     // A mover bound for the same goal tile and nearer to it -- but only AT the goal: a hull blocked
     // in passing, tiles short of it, drives on once j has moved.
     const reach = fx.add(fx.add(this.unitTypes[this.typeIdx[i]].sepBound, this.unitTypes[this.typeIdx[j]].sepBound), HALF);
-    return dI <= distSqFx(reach, 0) && dJ < dI;
+    return dI <= distSqFx(reach, 0) && dJ < dI ? SEP_END_LEG : SEP_DRIVE_ON;
   }
 
   private sepNote(i: number, kind: number, j: number): void {

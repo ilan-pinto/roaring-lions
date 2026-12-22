@@ -67,6 +67,16 @@ export interface RestOverlap {
   depth: number;
 }
 
+/** How far i's hull is inside j's, in tiles (0 or less: apart or touching). */
+function hullDepth(sim: Sim, i: number, j: number): number {
+  const cap = new Int32Array(10);
+  [i, j].forEach((k, n) => {
+    const t = sim.unitTypes[sim.state.typeIdx[k]];
+    hullCapsule(sim.state.posX[k], sim.state.posY[k], sim.state.facing[k], t.sepHalfLen, t.sepHalfWid, t.sepCentre, cap, n * 5);
+  });
+  return capsuleOverlap(cap, 0, 5, new Int32Array(4)) / ONE;
+}
+
 /** What one game yielded. */
 export interface GameRecord {
   name: string;
@@ -103,8 +113,6 @@ export class ContactTracker {
   rests = 0;
   readonly overlaps: RestOverlap[] = [];
   private read = 0;
-  private readonly cap = new Int32Array(10);
-  private readonly out = new Int32Array(4);
   private readonly wasMoving: Uint8Array;
   private readonly lastX: Int32Array;
   private readonly lastY: Int32Array;
@@ -195,16 +203,6 @@ export class ContactTracker {
     }
   }
 
-  /** How far i's body is inside j's, in tiles (0 or less: apart or touching). */
-  private depth(i: number, j: number): number {
-    const s = this.sim.state;
-    const a = this.typeOf(i);
-    const b = this.typeOf(j);
-    hullCapsule(s.posX[i], s.posY[i], s.facing[i], a.sepHalfLen, a.sepHalfWid, a.sepCentre, this.cap, 0);
-    hullCapsule(s.posX[j], s.posY[j], s.facing[j], b.sepHalfLen, b.sepHalfWid, b.sepCentre, this.cap, 5);
-    return capsuleOverlap(this.cap, 0, 5, this.out) / ONE;
-  }
-
   /** A stationary vehicle on the ground: what another can be resting inside. */
   private stands(j: number): boolean {
     const s = this.sim.state;
@@ -218,7 +216,7 @@ export class ContactTracker {
     let other = -1;
     for (let j = 0; j < this.sim.entityCount; j++) {
       if (j === i || !this.stands(j)) continue;
-      const d = this.depth(i, j);
+      const d = hullDepth(this.sim, i, j);
       if (d > deepest) {
         deepest = d;
         other = j;
@@ -231,7 +229,7 @@ export class ContactTracker {
     let n = 0;
     for (let i = 0; i < this.sim.entityCount; i++) {
       if (!this.stands(i)) continue;
-      for (let j = i + 1; j < this.sim.entityCount; j++) if (this.stands(j) && this.depth(i, j) > 0) n++;
+      for (let j = i + 1; j < this.sim.entityCount; j++) if (this.stands(j) && hullDepth(this.sim, i, j) > 0) n++;
     }
     return n;
   }
@@ -286,13 +284,15 @@ export function isolatedCase(mover: string, goalX: number) {
   const types = units as unknown as Record<string, UnitTypeJson>;
   const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
   const a = sim.spawn(sim.addUnitType(types[mover]), 0, fx.from(6), fx.from(16), 0);
-  sim.spawn(sim.addUnitType(types.mbt_lavi), 0, fx.from(14), fx.from(16), 0);
+  const b = sim.spawn(sim.addUnitType(types.mbt_lavi), 0, fx.from(14), fx.from(16), 0);
   sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(goalX), y: fx.from(16) });
+  let deepest = 0;
   for (let t = 0; t < 120 * TICKS_PER_SECOND; t++) {
     sim.tick();
+    deepest = Math.max(deepest, hullDepth(sim, a, b));
     if (sim.state.moving[a] === 0) break;
   }
-  return { x: sim.state.posX[a] / ONE, y: sim.state.posY[a] / ONE, ordered: sim.state.moving[a] === 1 };
+  return { x: sim.state.posX[a] / ONE, y: sim.state.posY[a] / ONE, ordered: sim.state.moving[a] === 1, deepest };
 }
 
 // ---------------------------------------------------------------------------------------------
