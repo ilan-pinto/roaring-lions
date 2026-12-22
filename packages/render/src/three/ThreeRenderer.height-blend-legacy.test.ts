@@ -143,7 +143,13 @@ describe('L3: a legacy boot on qarn_hadid\'s elevation draws and computes no hei
     const { r } = await boot(tonesThatThrowOnHeightBlend(seen.reads), extra);
     const ground = (r as unknown as { groundMat: GroundMaterial }).groundMat;
     // The BOOTED material compiles to the same literals the bare class does (L2): a define, a uniform or an anchor added at boot is red.
-    expect(programOf(ground)).toEqual((LEGACY_GROUND[pinName] as (typeof LEGACY_GROUND)[string]).pin);
+    // qarn_hadid has relief, so since GH-3055 its ground carries the hill read (look 3) and nothing else: the reference is the bare class
+    // after `setHillField`, which differs from the literal pin by exactly that. The literal pin stays what a map with no relief boots.
+    const reference = (LEGACY_GROUND[pinName] as (typeof LEGACY_GROUND)[string]).make();
+    reference.setHillField(new THREE.DataTexture(new Uint8Array(2), 1, 1, THREE.RGFormat), new THREE.Color(1, 1, 1), [1, 0]);
+    expect(ground.hill, 'the relief map boots with the hill read').toBe(true);
+    expect(programOf(ground)).toEqual(programOf(reference));
+    expect(programOf(ground)).not.toEqual((LEGACY_GROUND[pinName] as (typeof LEGACY_GROUND)[string]).pin);
     // Every own key and symbol, enumerable or not, on the material AND on the records it holds: the design keeps the blend's record under a
     // NON-enumerable key, which `Object.keys` cannot see.
     expect(ownNames(ground.defines ?? {}).filter((n) => HEIGHT_BLEND_NAME.test(n))).toEqual([]);

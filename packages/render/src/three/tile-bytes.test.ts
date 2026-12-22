@@ -51,6 +51,8 @@ const OWNERS: readonly [string, RegExp][] = [
   ['scatter, whole-map build kept for splices', /^renderer\.(terrainState\.scatter|scatterLayer\.source)/],
   ['scatter, chunk geometry in the scene', /^renderer\.(scatterMesh|scatterLayer\.(meshes|container))/],
   ['control map (two RGBA8 layers)', /^renderer\.controlMap/],
+  // GH-3055: the hill read's field (RG8, 6 x 6 texels a tile, the CPU copy three keeps; the mips are GPU-made). Only a map with relief holds one.
+  ['hill field (RG8, relief maps only)', /^renderer\.hillTex/],
   ['terrain state, the rest (surface, masks, decor placements)', /^renderer\.terrainState/],
 ];
 
@@ -175,6 +177,7 @@ const CEILING_BYTES_PER_TILE: Readonly<Record<string, number>> = {
   'scatter, whole-map build kept for splices': 0,
   'scatter, chunk geometry in the scene': 0,
   'control map (two RGBA8 layers)': 525,
+  'hill field (RG8, relief maps only)': 73.5, // GH-3055: 72 read (36 texels x 2 B); the CPU copy three keeps after upload
   'terrain state, the rest (surface, masks, decor placements)': 28.6, // GH-2007: +4 B a tile, the light field (one Float32 a tile); 28.0 read, was 26 with 25.5 read
 };
 

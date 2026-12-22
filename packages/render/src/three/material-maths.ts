@@ -22,6 +22,7 @@ import {
   reliefTiltOps,
   reliefTintRampOps,
 } from './terrain/relief-read';
+import { HILL_SHADE, HILL_STREAK_MIX, HILL_TOP_MIX, hillWeightsOps } from './terrain/hill-read';
 import { groundSoil, heightBlendStage, heightBlendTone } from './terrain/height-blend';
 import { HEIGHT_BLEND_BUILT_KEY, HEIGHT_BLEND_KEY } from './terrain/height-blend-record';
 import { antiTileLattice, antiTileOffset, antiTileWeights } from './terrain/anti-tile';
@@ -83,6 +84,8 @@ export const MATERIAL_MATHS: MaterialMaths = {
     heightBlend: { stage: heightBlendStage, recordKey: HEIGHT_BLEND_KEY, builtKey: HEIGHT_BLEND_BUILT_KEY },
     // SPIKE (`&antitile`): the hex-tiled slot taps' lattice, offsets and weights (`terrain/anti-tile.ts`).
     antiTile: { lattice: antiTileLattice, offset: antiTileOffset, weights: antiTileWeights },
+    // GH-3055 (look 3): the hill read's weights and mix constants (`terrain/hill-read.ts`).
+    hill: { weights: hillWeightsOps, topMix: HILL_TOP_MIX, shade: HILL_SHADE, streakMix: HILL_STREAK_MIX },
     // T4: the relief read.
     relief: {
       tilt: reliefTiltOps,

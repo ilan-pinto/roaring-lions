@@ -42,6 +42,7 @@ import {
   ANTI_TILE_SLOT_SALT,
 } from './anti-tile';
 import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_KEY_SUFFIX, T2_NO_HEIGHT, T2_SOIL_LO, T2_SOIL_HI, T2_SOIL_TONE } from './terrain2';
+import { HILL_ALBEDO_GLSL, HILL_FRAGMENT_GLSL, HILL_KEY_SUFFIX, type HillField } from './hill-read';
 import {
   RELIEF_ALBEDO_GLSL,
   RELIEF_FRAGMENT_GLSL,
@@ -607,6 +608,14 @@ export function macroTexture(macro: MacroField): THREE.DataTexture {
   return asGroundData(
     new THREE.DataTexture(uploadable(macro.data), macro.size, macro.size, THREE.RedFormat, THREE.UnsignedByteType)
   );
+}
+
+/**
+ * GH-3055: the hill field (`hill-read.ts`) as an RG8 texture, R prominence and G streak, with the ground data sampler state (mipmapped, so a far
+ * zoom averages the streaks to nothing instead of shimmering).
+ */
+export function hillTexture(field: HillField): THREE.DataTexture {
+  return asGroundData(new THREE.DataTexture(uploadable(field.data), field.width, field.height, THREE.RGFormat, THREE.UnsignedByteType));
 }
 
 /** Control A and control B as textures, without the macro field -- what
@@ -1567,10 +1576,11 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
       const prog = this.wetProgram;
       const anti = this.antiTileOn;
       const t2 = this.terrain2;
+      const hill = this.hillOn;
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti || t2 ? ANTI_TILE_HEADER_GLSL : ''}${t2 ? TERRAIN2_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
+          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti || t2 ? ANTI_TILE_HEADER_GLSL : ''}${t2 ? TERRAIN2_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${hill ? HILL_FRAGMENT_GLSL : ''}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -1578,7 +1588,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
         )
         .replace(
           '#include <color_fragment>',
-          `#include <color_fragment>\n${t2 ? terrain2BlendGlsl() : anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
+          `#include <color_fragment>\n${t2 ? terrain2BlendGlsl() : anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${hill ? HILL_ALBEDO_GLSL : ''}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
         );
       if (wet) {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -1799,9 +1809,62 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
 
   override customProgramCacheKey(): string {
     // SPIKE (`&antitile`): its own suffix, so a hex-tiled program never shares a cache entry with today's; off, the key is unchanged.
-    const anti = this.terrain2 ? T2_KEY_SUFFIX : this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '';
+    const anti = (this.terrain2 ? T2_KEY_SUFFIX : this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '') + (this.hillOn ? HILL_KEY_SUFFIX : '');
     if (!this.wet) return `rl-ground${anti}`;
     return (sameWetProgram(this.wetProgram, FULL_WET_PROGRAM) ? 'rl-ground-wet' : `rl-ground-wet-${wetProgramId(this.wetProgram)}`) + anti;
+  }
+
+  /**
+   * GH-3055 (look 3): the hill read is compiled into this program, and its four uniforms exist. False until `setHillField` is handed a
+   * field, so a flat map (and a map of gentle swell, which `bakeHillField` answers null for) compiles today's program byte for byte.
+   */
+  private hillOn = false;
+  /** True while the `hill-read` debug layer is hidden, so a rebuild's new field does not unhide it. */
+  private hillHidden = false;
+
+  /** Whether the hill read is in this program (`hill-read.ts`). */
+  get hill(): boolean {
+    return this.hillOn;
+  }
+
+  /**
+   * GH-3055: hand the ground its hill field (`hillTexture(bakeHillField(surface))`), or null for none. The FIRST non-null field adds the
+   * uniforms and recompiles with the hill terms; a later one only swaps the texture (the caller disposes the old). `null` after a field
+   * zeroes the amplitude and keeps the program (a map's relief never goes away within one renderer; the program is not rebuilt for it).
+   * `tone` is a LINEAR rgb the pale mixes toward; `sunXZ` is the horizontal unit direction toward the sun.
+   */
+  setHillField(texture: THREE.Texture | null, tone?: THREE.Color, sunXZ?: readonly [number, number]): void {
+    if (texture === null) {
+      if (this.hillOn) this.uniforms.uHillAmp.value = 0;
+      return;
+    }
+    if (!this.hillOn) {
+      this.uniforms.uHillField = { value: texture };
+      this.uniforms.uHillTone = { value: (tone ?? new THREE.Color(1, 1, 1)).clone() };
+      this.uniforms.uHillSunXZ = { value: new THREE.Vector2(sunXZ?.[0] ?? 0, sunXZ?.[1] ?? 0) };
+      this.uniforms.uHillAmp = { value: this.hillHidden ? 0 : 1 };
+      this.hillOn = true;
+      this.needsUpdate = true;
+      return;
+    }
+    this.uniforms.uHillField.value = texture;
+    if (tone !== undefined) (this.uniforms.uHillTone.value as THREE.Color).copy(tone);
+    if (sunXZ !== undefined) (this.uniforms.uHillSunXZ.value as THREE.Vector2).set(sunXZ[0], sunXZ[1]);
+    this.uniforms.uHillAmp.value = this.hillHidden ? 0 : 1;
+  }
+
+  /**
+   * Backs `setDebugLayerVisible('hill-read', ...)`: the amplitude to 0 and back. Returns 1 when it changed something, 0 when the program has
+   * no hill terms (a flat map) or the amplitude already read that way.
+   */
+  setHillVisible(visible: boolean): number {
+    this.hillHidden = !visible;
+    if (!this.hillOn) return 0;
+    const u = this.uniforms.uHillAmp;
+    const next = visible ? 1 : 0;
+    if (u.value === next) return 0;
+    u.value = next;
+    return 1;
   }
 
   /** SPIKE (`&antitile`): whether the slot taps are hex-tiled. */

@@ -507,6 +507,9 @@ export const DEBUG_LAYERS = [
   // GH-1226 S4: the node ground's height and slope blend (`terrain/height-blend-record.ts`): `amp` to 0 and back. A no-op on legacy,
   // which has no record, so a legacy layer check can name it. A uniform write nothing per frame re-asserts, the `macro` standard.
   'height-blend',
+  // GH-3055 (look 3): the ground's hill read (`terrain/hill-read.ts`), the pale worn top, the shaded side and the streaks: `uHillAmp` to 0 and
+  // back. A no-op (0) on a map with no hill field, whose ground program has no hill terms. A uniform write nothing per frame re-asserts.
+  'hill-read',
   'crown',
   'crater-rims',
   // GH-748: the aircraft over a fire-support call, and the support impacts'

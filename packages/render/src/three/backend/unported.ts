@@ -45,6 +45,8 @@ export const PORTED_MATERIAL_KEYS: ReadonlySet<string> = new Set<string>([
   'rl-ground',
   // SPIKE (`&antitile`): the hex-tiled dry ground; the twin draws it (`mesh.node.ts` reads `owner.antiTile`).
   'rl-ground-antitile',
+  // GH-3055 (look 3): the dry ground with the hill read compiled in (`terrain/hill-read.ts`); the twin draws it (`mesh.node.ts` reads `owner.hill`).
+  'rl-ground-hill',
   // T6: the foliage and trunk sway, dry and wet (`terrain/decor-mesh.node.ts`).
   'rl-foliage-sway', 'rl-foliage-sway-wet', 'rl-trunk-sway', 'rl-trunk-sway-wet',
   // GH-943 P2 (T5): the selection, team and wound rings (all three styles share the one material name).

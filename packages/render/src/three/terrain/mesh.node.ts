@@ -42,6 +42,7 @@ import type { GroundStage, groundBlend, heightBiased, macroDecode, macroFactor, 
 import type { heightBlendStage } from './height-blend';
 import type { antiTileLattice, antiTileOffset, antiTileWeights } from './anti-tile';
 import type { HeightBlendRecord } from './height-blend-record';
+import type { HILL_SHADE, HILL_STREAK_MIX, HILL_TOP_MIX, hillWeightsOps } from './hill-read';
 import type {
   RELIEF_CONTOUR_STRENGTH,
   RELIEF_CONTOUR_WIDTH_PX,
@@ -96,6 +97,16 @@ export interface GroundMaths {
     readonly stage: typeof heightBlendStage;
     readonly recordKey: string;
     readonly builtKey: string;
+  };
+  /**
+   * GH-3055 (look 3): the hill read's weights, as VALUES (`hill-read.ts` is also imported by the legacy chunk), and the three mix
+   * constants the GLSL is generated from. Read only when the owner has a hill field (`owner.hill`).
+   */
+  readonly hill: {
+    readonly weights: typeof hillWeightsOps;
+    readonly topMix: typeof HILL_TOP_MIX;
+    readonly shade: typeof HILL_SHADE;
+    readonly streakMix: typeof HILL_STREAK_MIX;
   };
   /** SPIKE (`&antitile`): the hex-tiled slot taps (`anti-tile.ts`), as VALUES. Read only when the owner is `antiTile`. */
   readonly antiTile: {
@@ -359,7 +370,22 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
     const end = TSL.select(ramp.t.lessThan(0), low, high);
     const tint = TSL.mix(ones, end, ramp.k);
     const reliefTerm = TSL.mix(ones, tint.mul(line), blend.top);
-    return TSL.vec4(blend.colour.mul(reliefTerm), 1);
+    const reliefColour = blend.colour.mul(reliefTerm);
+    if (!owner.hill) return TSL.vec4(reliefColour, 1);
+
+    // 8. GH-3055 (look 3), only on an owner with a hill field (a flat map's graph is today's, node for node): the pale worn top, the darker
+    //    side turned from the sun and the faint pale streaks, on tops only. One tap of the field, the weights written once in `hill-read.ts`.
+    const hill = maths.hill;
+    const hf = tap('uHillField', 'uMapSize', ctlUv);
+    const hillTone = uni('uHillTone');
+    const hillSun = uni('uHillSunXZ');
+    const hillAmp = uni('uHillAmp');
+    const hn = TSL.normalWorldGeometry;
+    const hw = hill.weights(o, hf.r, hf.g, hn.x, hn.y, hn.z, hillSun.x, hillSun.y);
+    const pale = TSL.mix(reliefColour, hillTone, hw.top.mul(hill.topMix).mul(hillAmp));
+    const shaded = TSL.mix(pale, pale.mul(TSL.vec3(...hill.shade)), hw.shade.mul(hillAmp));
+    const streaked = TSL.mix(shaded, hillTone, hw.streak.mul(hill.streakMix).mul(hillAmp));
+    return TSL.vec4(TSL.mix(reliefColour, streaked, blend.top), 1);
   })();
 
   // The slope light: the LIGHTING normal only (view space), the geometry and the shadows keep the real surface. The vertex normal in

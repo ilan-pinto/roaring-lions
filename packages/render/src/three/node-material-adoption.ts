@@ -23,6 +23,7 @@
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as THREE from 'three';
+import { HILL_KEY_SUFFIX } from './terrain/hill-read';
 import type { MaterialKit } from './backend/backend';
 import { FOLIAGE_SWAY_KEY, FOLIAGE_SWAY_WET_KEY, TRUNK_SWAY_KEY, TRUNK_SWAY_WET_KEY } from './terrain/decor-mesh';
 import { SELECTION_RING_MATERIAL_NAME } from './units/selection-ring';
@@ -77,7 +78,10 @@ export function legacyTwinSlot(m: THREE.Material): TwinSlot | null {
   }
   // `rl-ground`, and the wet programs `rl-ground-wet` / `rl-ground-wet-<id>` (`GroundMaterial.customProgramCacheKey`).
   // SPIKE (`&antitile`): `rl-ground-antitile` (and the wet keys with the suffix, which the prefix above already takes).
-  if (key === 'rl-ground' || key === 'rl-ground-antitile' || key === 'rl-ground-t2' || key.startsWith('rl-ground-wet')) return 'ground';
+  // GH-3055: the same programs with the hill read compiled in carry the suffix `-hill` (`GroundMaterial.customProgramCacheKey`); the twin draws it
+  // (`mesh.node.ts` reads `owner.hill`), so the key is classified by what is left once it is off.
+  const ground = key.endsWith(HILL_KEY_SUFFIX) ? key.slice(0, -HILL_KEY_SUFFIX.length) : key;
+  if (ground === 'rl-ground' || ground === 'rl-ground-antitile' || ground === 'rl-ground-t2' || ground.startsWith('rl-ground-wet')) return 'ground';
   if (FOLIAGE_KEYS.has(key)) return 'foliage';
   const segments = hookSegments(m);
   if (segments.length === 0) return null;

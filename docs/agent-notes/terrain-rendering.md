@@ -696,3 +696,28 @@ At dawn and dusk, rows of round dark blobs lay across `milh_flats` and `wadi_tar
 - **Do not smooth `field`, and do not point a physical-slope consumer at `smoothLightNormal`.** Wet masks, the height blend, decals and the scatter drape read the surface's real tilt (`smoothNormal`); only the shade is softened.
 - **A chunk's bytes are still the whole build's bytes**: the light normal is a function of position alone, so two chunks sharing an edge vertex agree on it (`terrain-chunks.test.ts`).
 - Both backends (legacy and node) read the same vertex `normal` attribute (`toGeometry`; the node slope light reads `normalWorldGeometry`), so one change in the data serves both.
+
+## The hill read: a low ridge as colour (GH-3055, look 3, 22 Dec 2026)
+
+Code: `terrain/hill-read.ts` (maths, bake, GLSL), `GroundMaterial.setHillField` (`terrain/mesh.ts`), the node twin in `terrain/mesh.node.ts`,
+`ThreeRenderer.syncHillRead`. Debug layer `hill-read` (the amplitude to 0). The lead's pick from `docs/art/sheets/gh3055-hill-looks.jpg`: a pale worn
+top, a darker side turned from the sun and faint pale streaks down the slope. **Colour only**: no rock, bush or mesh, nothing the sim reads, so no
+rock line can be mistaken for cover and nothing blocks a path or a view.
+
+- **Height is measured against the ground nearby, not the map's median** (the relief read's tint, which is blind to a ridge on a map whose median
+  is the ridge's level). `bakeHillField` takes the surface's level minus its mean over a 13-tile square; a plateau's interior reads 0, its lip and a
+  ridge's crest read high. R channel, 2 levels = full.
+- **The streaks are baked, not a shader noise.** White noise convolved along the fall line of the smoothed level field (line-integral convolution, three
+  tiles each way), so a streak follows a curving slope; a world-fixed noise swirls where the slope direction turns. G channel, 6 texels a tile, RG8,
+  mipmapped (a far zoom averages them away). 70 to 110 ms on a 48 x 48 map once, 250 to 360 ms on 96 x 96; rebaked only when `field` or `lightField`
+  changes (`hillFieldKey`).
+- **A map is drawn with it only if some tile stands 0.75 level above its surroundings** (`hillWorthDrawing`). A flat map and gentle swell never get the
+  texture, the uniforms or the program: `new GroundMaterial()` is still today's program byte for byte (`mesh.anti-tile.test.ts` digests unchanged), the key
+  gains `-hill` only after `setHillField`. Both `legacyTwinSlot` and `PORTED_MATERIAL_KEYS` strip/know the suffix, or the node census names the ground un-adopted.
+- **Theme-driven**: the pale is the theme's own `rockLit` tone; no map id anywhere. The shade side reads the ground normal and the sun's horizontal direction.
+- **Both backends.** Legacy splices `HILL_FRAGMENT_GLSL` / `HILL_ALBEDO_GLSL` after the relief read; the node twin adds the same weights (one body,
+  `hillWeightsOps`) only when `owner.hill` at build, which is true by then (the field is bound in the first `rebuildTerrain`, before the first adoption). A map
+  that gains relief after its twin was built would not draw it on node; elevation is set before the first build, so none does.
+- **Cost**: +0 draw calls, +0 triangles; one texture tap and about 30 ALU per ground fragment, on relief maps only; texture 220 KB (48 x 48) to 885 KB (96 x 96)
+  with mips. Frame time not yet measured on Metal (the Mac does it).
+- **The golden `relief` and other relief-map scenarios move**: the references need a CI bless, from CI numbers.

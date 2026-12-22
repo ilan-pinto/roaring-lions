@@ -355,6 +355,7 @@ import {
   controlTexturePair,
   controlTextureC,
   macroTexture,
+  hillTexture,
   GROUND_ALBEDOS,
   GROUND_SLOTS,
   srgbToLinearByte,
@@ -379,6 +380,7 @@ import {
 } from './terrain/control-map';
 import { ROAD_GRAIN_GAIN, buildRoadGraph } from './terrain/road-graph';
 import { hexToLinear } from './terrain/shared';
+import { bakeHillField, hillFieldKey, sunHorizontal } from './terrain/hill-read';
 import { DEFAULT_WIND, windGust, windHeading } from './terrain/wind';
 import { makeWindUniforms, type WindUniformSet } from './terrain/wind-uniforms';
 import {
@@ -1818,6 +1820,13 @@ export class ThreeRenderer implements Renderer {
    *  open ground, and the previous set is disposed there. Null until the
    *  first rebuild, when the material's own 1x1 "nothing here" defaults are
    *  bound instead (`GroundMaterial`). `c` is null on a dry map. */
+  /**
+   * GH-3055 (look 3): the hill field texture the ground is bound to, and the signature of the surface it was baked from (a rebuild that
+   * changed nothing the field reads, a late asset load above all, neither bakes nor uploads). Both null on a flat map and on one of gentle
+   * swell, which keep today's ground program (`hill-read.ts`, `GroundMaterial.setHillField`).
+   */
+  private hillTex: THREE.DataTexture | null = null;
+  private hillSignature: string | null = null;
   private controlTex: { a: THREE.DataTexture; b: THREE.DataTexture; c: THREE.DataTexture | null } | null = null;
   /** What `controlTex` (and `decalGround.graph`) were last built from, so
    *  `rebuildTerrain` can skip an unchanged rebuild (fix wave I-1). */
@@ -4713,6 +4722,8 @@ export class ThreeRenderer implements Renderer {
     this.controlTex?.b.dispose();
     this.controlTex?.c?.dispose();
     this.controlTex = null;
+    this.hillTex?.dispose();
+    this.hillTex = null;
     this.controlInputs = null;
     this.controlMap = null;
     this.terrainState = null;
@@ -5558,6 +5569,9 @@ export class ThreeRenderer implements Renderer {
         // The same shape: the contour and tint amplitudes to 0 and back
         // (`GroundMaterial.setHeightContoursVisible`).
         return this.groundMat.setHeightContoursVisible(visible);
+      case 'hill-read':
+        // GH-3055: the hill read's amplitude to 0 and back (`GroundMaterial.setHillVisible`); 0 where the ground has no hill terms.
+        return this.groundMat.setHillVisible(visible);
       case 'height-blend':
         // GH-1226 S4: the record's `amp` to 0 and back; 0 (and no record created) on a legacy boot.
         return setHeightBlendVisible(this.groundMat, visible);
@@ -17699,6 +17713,33 @@ export class ThreeRenderer implements Renderer {
     this.retiredAfterRender.push(() => old.dispose());
   }
 
+  /**
+   * GH-3055 (look 3): after a terrain build, bakes the hill field from the surface just built and binds it to the ground, or leaves the
+   * ground untouched when the surface is flat or has no rise worth the program. Elevation never changes after load, so this bakes once;
+   * a collapse that reopens a pad changes `field` under it and bakes again (the signature compares the bytes).
+   */
+  private syncHillRead(surface: TerrainSurface): void {
+    if (surface.flat) return;
+    const signature = hillFieldKey(surface);
+    if (signature === this.hillSignature) return;
+    this.hillSignature = signature;
+    const field = bakeHillField(surface);
+    if (field === null) {
+      this.groundMat.setHillField(null);
+      return;
+    }
+    const texture = hillTexture(field);
+    const old = this.hillTex;
+    this.hillTex = texture;
+    const d = this.resolvedLights.direction;
+    this.groundMat.setHillField(
+      texture,
+      new THREE.Color().fromArray(hexToLinear(this.opts.terrainTones.rockLit)),
+      sunHorizontal([d.x, d.y, d.z])
+    );
+    if (old !== null) this.retiredAfterRender.push(() => old.dispose());
+  }
+
   private rebuildTerrain(): void {
     // The terrace rule reads `sim.blocked`, which changes under this class
     // (a destroyed structure). See `refreshSurface`.
@@ -17804,6 +17845,7 @@ export class ThreeRenderer implements Renderer {
     // map's calls compute what they always did; on a wet map, dropping it from
     // any one leaves C unbuilt, stale or wrongly reused.
     const surface = build.state.surface;
+    this.syncHillRead(surface);
     const controlReused =
       this.controlTex !== null &&
       this.decalGround !== null &&
