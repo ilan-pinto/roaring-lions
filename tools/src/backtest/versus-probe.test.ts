@@ -1109,3 +1109,31 @@ describe('the aircraft-only end rule in the placed-force world (GH-2298)', () =>
     expect(parsePerSeed(unknown, 'x').faults).toHaveLength(1);
   });
 });
+
+describe('onTick in a camp game (GH-2996)', () => {
+  it('a camp game calls onTick once per finished tick, as a placed-force game does', () => {
+    const ticks = 3 * ORDER_EVERY_TICKS; // 3 re-orders, no decision before the 4th: the game runs to its cap
+    for (const economy of [false, true]) {
+      let calls = 0;
+      let last = -1;
+      let monotone = true;
+      play('tel_marum', ['kdf', 'sarim'], seedOf(0), {
+        economy,
+        capTicks: ticks,
+        onTick: (sim) => {
+          calls++;
+          if (sim.tickCount !== last + 1 && last !== -1) monotone = false;
+          last = sim.tickCount;
+        },
+      });
+      expect(calls, `economy ${economy}`).toBe(ticks);
+      expect(monotone, `economy ${economy}: every tick once, in order`).toBe(true);
+    }
+  }, 120_000);
+
+  it('the tunnel arm calls it too (it is an economy game)', () => {
+    let calls = 0;
+    play('tel_marum', ['kdf', 'sarim'], seedOf(0), { tunnels: 'off' as never, capTicks: ORDER_EVERY_TICKS, onTick: () => { calls++; } });
+    expect(calls).toBe(ORDER_EVERY_TICKS);
+  }, 120_000);
+});
