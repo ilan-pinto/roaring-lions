@@ -8,7 +8,7 @@
  * (the settle rides in the batch they already run) and NO call to any route: every `calls` row is the closed file's. On an
  * UNMIGRATED member (a stored campaign, no `brigade_state` row yet: the lazy seed, GH-1680 C6) the seed of a branched tier reads
  * the wallet where its route had not, one call more on `PUT campaign`, `credits/new-campaign` and the branch routes. The worst
- * is the closed file's, `POST coupon`'s busy path unmigrated, 44 of 50.
+ * is the closed file's, `POST victory`'s busy path unmigrated, 43 of 50.
  *
  * D1 only: the meter counts D1 queries, which are what the 50 limits. KV is not metered.
  */
@@ -34,7 +34,7 @@ const PINS: Readonly<Record<string, Pin>> = {
   'POST mission/start': FLAT(10, 11),
   'POST victory': RACED([16, 27, 38, 40], 66),
   'POST spend': RACED([14, 22, 30, 32], 48),
-  'POST coupon': RACED([17, 28, 39, 41], 60),
+  'POST coupon': RACED([16, 26, 36, 38], 57),
   'PUT campaign': { status: [200, 409, 409, 409], calls: [12, 18, 18, 18], statements: 24 },
   'PUT slots/:id': FLAT(11, 14),
   'DELETE slots/:id': FLAT(10, 12),
@@ -51,7 +51,7 @@ const UNMIGRATED_PINS: Readonly<Record<string, Pin>> = {
   'POST mission/start': FLAT(10, 11),
   'POST victory': RACED([17, 29, 41, 43], 72),
   'POST spend': RACED([14, 22, 30, 32], 45),
-  'POST coupon': RACED([18, 30, 42, 44], 66),
+  'POST coupon': RACED([17, 28, 39, 41], 63),
   'PUT campaign': { status: [200, 409, 409, 409], calls: [14, 20, 20, 20], statements: 26 },
   'PUT slots/:id': FLAT(11, 14),
   'DELETE slots/:id': FLAT(10, 12),
@@ -61,15 +61,16 @@ const UNMIGRATED_PINS: Readonly<Record<string, Pin>> = {
   'POST branch/switch': RACED([15, 24, 33, 35], 51),
   'POST branch/return': RACED([15, 24, 33, 35], 57),
 };
-/** The most expensive route open, as closed: `POST coupon`'s busy path on an unmigrated member, 44 of 50. */
-const WORST = 44;
+/** The most expensive route open, as closed: `POST victory`'s busy path on an unmigrated member, 43 of 50 (GH-2289 took the
+ *  coupon from 44 to 41). */
+const WORST = 43;
 
 describe('every budgeted write route with the branch switch open stays under 50 D1 queries, pinned exactly (GH-2270)', () => {
-  it('the flip reached the Worker, CAS_TRIES is the 3 measured for, and the worst pin leaves 6 spare', () => {
+  it('the flip reached the Worker, CAS_TRIES is the 3 measured for, and the worst pin leaves 7 spare', () => {
     expect(BRANCHES_OPEN).toBe(true);
     expect(CAS_TRIES).toBe(3);
     expect(Math.max(...[...Object.values(PINS), ...Object.values(UNMIGRATED_PINS)].flatMap((p) => p.calls))).toBe(WORST);
-    expect(LIMIT - WORST).toBe(6);
+    expect(LIMIT - WORST).toBe(7);
   });
 
   it('the rows are exactly the pinned routes, in both worlds', () => {

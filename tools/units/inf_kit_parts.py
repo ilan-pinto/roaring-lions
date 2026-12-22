@@ -156,6 +156,8 @@ class Team:
     stage_hide: tuple = ()             # base primitives left out of the garage / close-up / turntable stills (a world-fixed prop on the ground)
     torso_vest_lum: float = None       # fit the torso wraps to the baked vest: spine triangles whose atlas texel is darker than this (0-1)
     torso_ellipse: tuple = (0.20, 0.185)   # the section ellipse a bridged (unsampled) torso vertex stays inside
+    reel_figure: str = ""              # the figure whose back carries the firing-cable reel: his plate bag has no drag handle (the reel hangs over it; GH-2694)
+    break_up: bool = False             # the apron and the plate bag carry modelled detail (GH-2694, `inf_kit_demo_detail.py`; the Combat Engineers)
     carrier_back_plate: bool = False   # the carrier's back is a flat upright plate (a plane fitted to the back wall), thin, upper back only
     helmet_front_trim: float = 0.0     # degrees either side of the front where the cover's lowest band is left off (the open face of a baked helmet)
     yoke_rmax: float = None            # cap on the yoke's radius from the spine axis (the collar, not a cape over the shoulders)
@@ -215,6 +217,10 @@ _YAHALOM_PARTS = (
 #: ...and the team's per-NODE rows: the v7 table plus its own four (pinned to `kit-contract.ts` by `kit-contract.test.ts`).
 YAHALOM_PART_TRIS = dict(V7_PART_TRIS, **{p.name: p.spec_tris for p in _YAHALOM_PARTS})
 
+#: The Combat Engineers' per-NODE rows: the v7 table with the apron's own (GH-2694: its shield cut, binding, flap, slots and tie loops;
+#: 220 + 184-186 = 404-406 built, the sheet's row 440). The plate bag's break-up (+288 built with the binding an open U, the sheet's +322) fits under the carrier's existing 2,299.
+DEMO_PART_TRIS = dict(V7_PART_TRIS, groin=440)
+
 TEAMS = {
     # Meshy pilot f1 (1 Nov 2026): the skinned figure's own 2048 x 2048 bake (retinted olive / dark brown / tan), its
     # texels found by `_coord/inf-meshy-pilot/tools/find_texels.py` (solid 5 x 5 blocks nearest each key; dE 0.4-4.5)
@@ -261,12 +267,12 @@ TEAMS = {
         },
         # dropped as on the Rifle Squad (the plan, section 2): the NVG mount (baked), deltoids, sleeves and the EUD
         drop=("nvg_mount", "deltoid", "sleeve", "eud"), baked_mount=True, helmet_front_trim=60.0, torso_ring_cap=True,
-        prims=("uniform", "boot", "face", "weapon", "metal", "charge"),
-        bank_prims=("uniform", "weapon", "metal", "charge"),
+        prims=("uniform", "boot", "face", "weapon", "webbing", "charge"),
+        bank_prims=("uniform", "weapon", "webbing", "charge"),
         clips=("idle", "move", "fire", "moveFire", "kneel", "kneelIn", "kneelOut", "pinned", "work"),
         bank_clips=("idle", "move", "fire", "moveFire", "kneel", "kneelIn", "kneelOut", "pinned", "work"),
         stage_hide=("charge",), clear_pouches=True, dense_keys=True, flip_deg=120.0,
-        v7=True, part_tris=V7_PART_TRIS, groin_wrap=True,
+        v7=True, part_tris=DEMO_PART_TRIS, groin_wrap=True, break_up=True, reel_figure="demo_a",
         # The belt line. The kit's belt heights are the Rifle Squad's metres (the belt ring at 0.9125, the pouches at 0.905 and
         # 0.855), about each figure's ROOT. This body's hip joints stand higher (0.52 of the stature against 0.49: demo_a's at
         # 0.956) and its hips stand 10 cm behind its ankles, so at 0.9125 about the root the ring read the tops of the thighs

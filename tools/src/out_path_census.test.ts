@@ -34,6 +34,39 @@ const ROOT_CONSTANT = /^(?:[A-Z_]*ROOT|REPO)$/;
  */
 const EXEMPT: readonly { readonly file: string; readonly text: string }[] = [];
 
+/**
+ * GH-2681: tools that still resolve a relative `--out` from the current directory, named and left for a follow-up. They are not
+ * the issue's ten capture tools: the webgpu probes default to an EMPTY `--out-dir` (the current directory itself, so anchoring the
+ * flag alone would write into the repo root: each needs a `.superpowers` default first), and four take `--out=` with no default.
+ * An entry whose text is no longer in its file fails below, so a fixed tool leaves this list in the same change.
+ */
+const RELATIVE_OUT_FOLLOW_UP: readonly { readonly file: string; readonly text: string }[] = [
+  ...[
+    'perf/gear-rows-probe.ts',
+    'perf/webgpu-banding-probe.ts',
+    'perf/webgpu-banding-sheet.ts',
+    'perf/webgpu-grass-probe.ts',
+    'perf/webgpu-grass-sheet.ts',
+    'perf/webgpu-height-blend-probe.ts',
+    'perf/webgpu-p1-sheet.ts',
+    'perf/webgpu-p2-sheet.ts',
+    'perf/webgpu-submit-probe.ts',
+    'perf/webgpu-units-probe.ts',
+  ].map((file) => ({ file, text: "path.resolve(arg('out-dir', ''))" })),
+  { file: 'perf/antitile-spike.ts', text: "path.resolve(arg('out', path.join(root, 'dist-antitile')))" },
+  { file: 'perf/gun-out-mock.ts', text: "path.resolve(a.slice('--out='.length))" },
+  { file: 'ui-review/coin-wallet-check.ts', text: "path.resolve(outArg.slice('--out='.length))" },
+  { file: 'ui-review/end-panel-check.ts', text: "path.resolve(outArg.slice('--out='.length))" },
+];
+
+/**
+ * GH-2681: a resolve the census reads as relative that is in fact anchored, by a root whose NAME it does not know (the limit
+ * above). noise-check resolves `--out-dir` against `TOOLS/..`, the repo root. Pinned by its exact text, like the follow-ups.
+ */
+const RELATIVE_OUT_ANCHORED_ELSEWHERE: readonly { readonly file: string; readonly text: string }[] = [
+  { file: 'ci/noise-check.ts', text: "path.resolve(TOOLS, '..', arg('out-dir') ?? 'noise-check-output', arm)" },
+];
+
 /** The source with comment lines blanked (line numbers kept). A line comment after code is kept: it can only add a finding. */
 function codeOnly(src: string): string {
   return src
@@ -90,19 +123,22 @@ function enclosingOpens(code: string, at: number): number[] {
   return opens;
 }
 
-/** The first argument of the call whose `(` is at `open`, trimmed: up to its first comma or close outside nested pairs. */
-function firstArg(code: string, open: number): string {
+/** Where the first argument of the call whose `(` is at `open` ends: its first comma or close outside nested pairs. */
+function firstArgEnd(code: string, open: number): number {
   let depth = 0;
   for (let i = open + 1; i < code.length; i++) {
     const c = code[i];
     if (c === '(' || c === '[' || c === '{') depth++;
     else if (c === ')' || c === ']' || c === '}') {
-      if (depth === 0) return code.slice(open + 1, i).trim();
+      if (depth === 0) return i;
       depth--;
-    } else if (c === ',' && depth === 0) return code.slice(open + 1, i).trim();
+    } else if (c === ',' && depth === 0) return i;
   }
-  return code.slice(open + 1).trim();
+  return code.length;
 }
+
+/** The first argument of the call whose `(` is at `open`, trimmed. */
+const firstArg = (code: string, open: number): string => code.slice(open + 1, firstArgEnd(code, open)).trim();
 
 /** Is the call whose `(` is at `open` a `resolve(` or `join(` (any receiver) whose first argument is a root constant? */
 const anchors = (code: string, open: number): boolean =>
@@ -132,6 +168,44 @@ function findings(source: string): string[] {
     if (opens.some((o) => anchors(code, o))) continue;
     const line = lineOf(src, at);
     out.push(`${line}: a .superpowers default not anchored on a root constant (${shapeOf(code, at, opens)}): ${source.split('\n')[line - 1]?.trim()}`);
+  }
+  return out;
+}
+
+/** GH-2681: a read of the `--out` (or `--out-dir`) flag: `arg('out', ...)`, `arg(argv, 'out', ...)`, `flag('out')`, or a `'--out='` slice. */
+const OUT_READ = /\b(?:arg|flag)\(\s*(?:argv\s*,\s*)?['"]out(?:-dir)?['"]|(['"`])--out(?:-dir)?=\1/;
+
+/** Where the call whose `(` is at `open` closes, outside nested pairs (comments and strings already blanked in `code`). */
+function callEnd(code: string, open: number): number {
+  let depth = 0;
+  for (let i = open + 1; i < code.length; i++) {
+    const c = code[i];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') {
+      if (depth === 0) return i;
+      depth--;
+    }
+  }
+  return code.length;
+}
+
+/**
+ * GH-2681: every `resolve(` call (any receiver) that reads the out flag in ANY argument but whose FIRST argument is not a root
+ * constant. Such a call resolves what the user typed against the current directory, whatever its default is anchored on:
+ * `path.resolve(flag('out') ?? path.join(REPO_ROOT, ...))` anchors the default and not the flag, and so does
+ * `resolve(process.cwd(), flag('out'))`. The fix puts a root constant first: `path.resolve(REPO_ROOT, flag('out') ?? '...')`.
+ * Known limits: an out flag read into a variable first and resolved later is not seen, nor is one that never reaches a
+ * `resolve(` (a `path.join(flag('out'), ...)` alone); and a root constant is recognised by its name, as above.
+ */
+function relativeOut(source: string): string[] {
+  const src = codeOnly(mask(source, false));
+  const code = mask(src, true);
+  const out: string[] = [];
+  for (const m of code.matchAll(/\bresolve\s*\(/g)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    if (!OUT_READ.test(src.slice(open + 1, callEnd(code, open))) || ROOT_CONSTANT.test(firstArg(code, open))) continue;
+    const line = lineOf(src, open);
+    out.push(`${line}: a relative --out resolved from the current directory: ${source.split('\n')[line - 1]?.trim()}`);
   }
   return out;
 }
@@ -257,5 +331,55 @@ describe('the census over tools/src (GH-2448)', () => {
 
   it('every named exemption still holds its text (a stale one is deleted)', () => {
     for (const e of EXEMPT) expect(read(e.file)).toContain(e.text);
+  });
+});
+
+describe('a relative --out resolves from the repo root (GH-2681)', () => {
+  it('flags every resolve whose first argument reads the out flag, whatever anchors the default', () => {
+    // look-l1, look-l2, look-l3, key-art, defilade-25, hero-sheet, role-merge-ab, smoke-outline: the default anchored, the flag not.
+    expect(relativeOut(`const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/look-l1'));`)).toEqual([
+      "1: a relative --out resolved from the current directory: const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/look-l1'));",
+    ]);
+    // inf-kit-capture: a `--out=` slice.
+    expect(relativeOut(`  else if (a.startsWith('--out=')) out = path.resolve(a.slice('--out='.length));`)).toHaveLength(1);
+    // The seven scratch defaults: a bare `resolve` and a plain default; `arg(argv, ...)`; `--out-dir`; a call over two lines.
+    expect(relativeOut(`const OUT = resolve(arg('out', 'tunnel-xray-out'));`)).toHaveLength(1);
+    expect(relativeOut(`const o = resolve(arg(argv, "out", 'x'));`)).toHaveLength(1);
+    expect(relativeOut(`const OUT = path.resolve(arg('out-dir', ''));`)).toHaveLength(1);
+    expect(relativeOut(`const OUT = path.resolve(\n  flag('out') ?? 'x',\n);`)).toEqual([
+      '1: a relative --out resolved from the current directory: const OUT = path.resolve(',
+    ]);
+  });
+
+  it('passes the out flag once a root constant comes first, and ignores other flags, other roots, comments and strings', () => {
+    expect(relativeOut(`const OUT = path.resolve(REPO_ROOT, flag('out') ?? '.superpowers/look-l1');`)).toEqual([]);
+    expect(relativeOut(`const OUT = resolve(ROOT, arg('out', '.superpowers/tunnel-xray'));`)).toEqual([]);
+    expect(relativeOut(`out = path.resolve(REPO_ROOT, a.slice('--out='.length));`)).toEqual([]);
+    expect(relativeOut(`const p = path.resolve(arg('port', '5264')); const r = resolve(HERE, '../..');`)).toEqual([]);
+    expect(relativeOut(`const r = path.resolve(arg('outline', 'x')); const q = resolve(flag('output'));`)).toEqual([]);
+    expect(relativeOut(`// const OUT = path.resolve(flag('out'));\nconst a = 1;`)).toEqual([]);
+    expect(relativeOut(`const s = "path.resolve(flag('out'))";`)).toEqual([]);
+    // A root that is not the FIRST argument anchors nothing: resolve(a, b) resolves b against a. Nor does a non-root first.
+    expect(relativeOut(`const OUT = path.resolve(flag('out') ?? 'x', REPO_ROOT);`)).toHaveLength(1);
+    expect(relativeOut(`const OUT = resolve(process.cwd(), flag('out') ?? 'x');`)).toHaveLength(1);
+    expect(relativeOut(`const OUT = path.resolve(HERE, '..', arg('out', 'x'));`)).toHaveLength(1);
+    // The flag in a later argument, behind a root constant: anchored.
+    expect(relativeOut(`const OUT = path.resolve(REPO_ROOT, 'tools', arg('out', 'x'));`)).toEqual([]);
+  });
+
+  it('the census: no tool under tools/src resolves a relative --out from the current directory, bar the named follow-ups', () => {
+    const all = FILES.flatMap((f) => relativeOut(read(f)).map((line) => ({ f, line })));
+    const named = [...RELATIVE_OUT_FOLLOW_UP, ...RELATIVE_OUT_ANCHORED_ELSEWHERE];
+    const followed = (x: { f: string; line: string }): boolean => named.some((e) => e.file === x.f && x.line.includes(e.text));
+    expect(all.filter((x) => !followed(x)).map((x) => `${x.f}:${x.line}`)).toEqual([]);
+    // Not vacuous: the tree's findings are exactly the named entries, one each.
+    expect(all.length).toBe(named.length);
+  });
+
+  it('every named follow-up still holds its text, and each is still a finding (a fixed one leaves the list)', () => {
+    for (const e of [...RELATIVE_OUT_FOLLOW_UP, ...RELATIVE_OUT_ANCHORED_ELSEWHERE]) {
+      expect(read(e.file)).toContain(e.text);
+      expect(relativeOut(read(e.file)).some((l) => l.includes(e.text)), e.file).toBe(true);
+    }
   });
 });

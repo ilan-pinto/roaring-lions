@@ -80,6 +80,7 @@ import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { officerIdsOf, officerNamedFailures, officerUnitFailures } from './validate_officers.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import { deviceFailures, deviceTypeFailures } from './validate_devices.mjs';
@@ -1043,6 +1044,23 @@ const garrisonableSymbols = new Set(
           `${rel(file)}: ${t.on.kind} trigger "${name}" watches group "${t.on.group}", which no placement declares`
         );
       }
+      // GH-298 (officers S2, design rule 6): a `tag_killed` watching a tag no placement declares waits on an empty tag
+      // for ever, so the enemy leader's fall never plays.
+      if (t.on?.kind === 'tag_killed' && !declaredTags.has(t.on.tag)) {
+        failures.push(`${rel(file)}: tag_killed trigger "${name}" watches tag "${t.on.tag}", which no placement declares`);
+      }
+      // The trigger reads the tag as it stands when evaluated, so a tag carried by a placement there at the start AND by
+      // one that arrives later (a wave, a `spawn`, a `reinforce`) fires once the first batch is dead, before the later
+      // one exists; and a tag spanning sides mixes a leader with someone else's men. Both are authoring mistakes: refuse.
+      if (t.on?.kind === 'tag_killed' && declaredTags.has(t.on.tag)) {
+        const use = tagKilledUse(mi, t.on.tag);
+        if (use.times.size > 1) {
+          failures.push(`${rel(file)}: tag_killed trigger "${name}" watches tag "${t.on.tag}", carried both by placements present at the start and by ones that arrive later -- it would fire before the later ones exist`);
+        }
+        if (use.sides.size > 1) {
+          failures.push(`${rel(file)}: tag_killed trigger "${name}" watches tag "${t.on.tag}", carried on more than one side (${[...use.sides].sort().join(', ')})`);
+        }
+      }
       // A commit or withdraw_to with no destination is a silent no-op: the
       // runtime only queues the order when `to` is present, so the trigger
       // fires, latches, and moves nobody. Verified in play — the breach's
@@ -1724,6 +1742,46 @@ const garrisonableSymbols = new Set(
   const en = loadJson(join(ROOT, 'packages/app/src/i18n/en.json')) ?? {};
   const unitFiles = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   failures.push(...validateBranches(unitFiles, { en }));
+}
+
+/** GH-298 (officers S2): when (`start` or `later`) and on which side (0 player, 1 enemy, 2 civilian) the placements
+ *  carrying `tag` spawn, by the section each sits in. A carrier's `passengers` inherit their carrier's section. */
+function tagKilledUse(mi, tag) {
+  const times = new Set();
+  const sides = new Set();
+  const walk = (node, time, side) => {
+    if (Array.isArray(node)) {
+      for (const v of node) walk(v, time, side);
+    } else if (node && typeof node === 'object') {
+      if (typeof node.unit === 'string' && node.tag === tag) {
+        times.add(time);
+        sides.add(side);
+      }
+      for (const v of Object.values(node)) walk(v, time, side);
+    }
+  };
+  walk(mi.starting_force, 'start', 0);
+  walk(mi.enemy?.garrison, 'start', 1);
+  walk(mi.civilians?.groups, 'start', 2);
+  walk(mi.enemy?.waves, 'later', 1);
+  for (const t of mi.triggers ?? []) {
+    if (t.do?.kind === 'spawn') walk(t.do.units, 'later', 1);
+    if (t.do?.kind === 'reinforce') walk(t.do.units, 'later', 0);
+  }
+  return { times, sides };
+}
+
+// --- field commanders (GH-298, build plan GH-2796 S1): the rules the unit schema cannot hold -------
+// Until the officer types land in data/units (plan S9) no shipped unit is an officer, so rules 1-3 find nothing
+// here; tools/src/officers_staged.test.ts runs the same functions over the staged officers. The non-officer
+// rules (no orders, service or officer aura fields without an `officer` block) apply to every shipped unit now.
+{
+  const unitDocs = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
+  for (const { file, doc } of unitDocs) failures.push(...officerUnitFailures(doc, file));
+  const officerIds = officerIdsOf(unitDocs.map((u) => u.doc));
+  for (const dir of ['data/missions', 'data/doctrines', 'data/versus']) {
+    for (const file of jsonFilesIn(join(ROOT, dir))) failures.push(...officerNamedFailures(loadJson(file), officerIds, rel(file)));
+  }
 }
 
 // --- chat word lists (GH-1417 S2): provenance, licence record and tiers -------
