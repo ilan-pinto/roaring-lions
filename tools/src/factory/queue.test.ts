@@ -1,6 +1,6 @@
 // The factory queue (design S0): which slice a worker pulls next. Literal fixtures; expected results written out.
-import { describe, expect, it } from 'vitest';
-import { NOT_STARTED, QUEUE_FLOOR, contradictionsOf, locksHeld, nextSlices, planOf, queueHealth, skillsOf } from '../../factory/queue.mjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NOT_STARTED, QUEUE_FLOOR, closedPrsSince, contradictionsOf, locksHeld, main, nextSlices, planOf, prAuditOf, queueHealth, skillsOf, type AuditPr } from '../../factory/queue.mjs';
 
 const issue = (number: number, labels: string[], extra: { title?: string; body?: string; state?: string } = {}) => ({
   number,
@@ -206,5 +206,119 @@ describe('queueHealth: the queue is never empty (the lead, 15 Dec)', () => {
   it('refuses a floor that is not a positive integer', () => {
     expect(() => queueHealth([], { floor: 0 })).toThrow(/positive integer/);
     expect(() => queueHealth([], { floor: Number('x') })).toThrow(/positive integer/);
+  });
+});
+
+// GH-2959: the label audit reads the pull requests too. Report only.
+describe('prAuditOf: what the labels say against what the pull requests say', () => {
+  const merged = (number: number, body: string, base = 'dev'): AuditPr => ({ number, body, base, state: 'closed', mergedAt: '2026-12-22T08:00:00Z', draft: false });
+  const opened = (number: number, body: string, draft = false): AuditPr => ({ number, body, base: 'dev', state: 'open', mergedAt: null, draft });
+
+  it('lists every open issue whose closing PR is merged, to dev or main, but that still reads as in work', () => {
+    const audit = prAuditOf(
+      [
+        issue(1, ['factory:building']),
+        issue(2, ['status:in-progress', 'status:in-dev']),
+        issue(3, ['status:in-dev']),
+        issue(4, ['factory:in-review']),
+        issue(5, ['factory:triaged']),
+        issue(6, ['factory:building'], { state: 'closed' }),
+      ],
+      [merged(10, 'Closes GH-1. Closes GH-3. Closes GH-5. Closes GH-6'), merged(11, 'Closes GH-2', 'main'), merged(12, 'Closes GH-1'), merged(13, 'Closes GH-4', 'claude/a-stack-parent')]
+    );
+    expect(audit.mergedInWork).toEqual([
+      { issue: 1, prs: [10, 12], labels: ['factory:building'] },
+      { issue: 2, prs: [11], labels: ['status:in-progress'] },
+    ]);
+  });
+
+  it('a closed PR that was not merged says nothing', () => {
+    const audit = prAuditOf([issue(1, ['factory:building'])], [{ ...merged(20, 'Closes GH-1'), mergedAt: null }]);
+    expect(audit).toEqual({ mergedInWork: [], buildingWithOpenPr: [] });
+  });
+
+  it('lists every factory:building issue with an open PR, marking a draft, and no other label', () => {
+    const audit = prAuditOf(
+      [issue(1, ['factory:building']), issue(2, ['factory:in-review']), issue(3, ['factory:building', 'status:in-progress']), issue(4, ['factory:building'])],
+      [opened(30, 'Closes GH-1. Closes GH-2'), opened(31, 'Closes GH-3', true), merged(32, 'Part of GH-4')]
+    );
+    expect(audit.buildingWithOpenPr).toEqual([
+      { issue: 1, prs: [{ number: 30, draft: false }] },
+      { issue: 3, prs: [{ number: 31, draft: true }] },
+    ]);
+    expect(audit.mergedInWork).toEqual([]);
+  });
+});
+
+describe('closedPrsSince: reads closed PRs back far enough to see every merge', () => {
+  const pr = (number: number, updatedAt: string) => ({ number, updatedAt });
+  const pages = [
+    [pr(3, '2026-12-20T00:00:00Z'), pr(2, '2026-12-10T00:00:00Z')],
+    [pr(1, '2026-12-01T00:00:00Z'), pr(0, '2026-11-20T00:00:00Z')],
+    [],
+  ];
+  const reader = () => {
+    const asked: number[] = [];
+    return { asked, read: async (page: number) => (asked.push(page), pages[page - 1] ?? []) };
+  };
+  const full = 2;
+
+  it('stops at the first page that reaches back past `since`', async () => {
+    const r = reader();
+    const got = await closedPrsSince(r.read, '2026-12-15T00:00:00Z', { pageSize: full, maxPages: 9 });
+    expect(r.asked).toEqual([1]);
+    expect(got.truncated).toBe(false);
+    expect(got.prs.map((p) => p.number)).toEqual([3, 2]);
+  });
+
+  it('keeps reading while a full page is still newer, and stops at a short one', async () => {
+    const r = reader();
+    const got = await closedPrsSince(r.read, '2026-01-01T00:00:00Z', { pageSize: full, maxPages: 9 });
+    expect(r.asked).toEqual([1, 2, 3]);
+    expect(got.truncated).toBe(false);
+    expect(got.prs.map((p) => p.number)).toEqual([3, 2, 1, 0]);
+  });
+
+  it('says so when the page cap stops it short', async () => {
+    const got = await closedPrsSince(reader().read, '2026-01-01T00:00:00Z', { pageSize: full, maxPages: 1 });
+    expect(got.truncated).toBe(true);
+  });
+});
+
+describe('the queue report with its pull requests (GH-2959)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  /** One building slice, one open and one merged PR, served the way the REST API spells them. `pulls` 422 is a refusal. */
+  const run = async (pullsStatus = 200) => {
+    const slice = (number: number) => ({ number, title: `slice ${number}`, state: 'open', labels: [{ name: 'factory:building' }], body: '', created_at: '2026-12-01T00:00:00Z' });
+    const pull = (number: number, state: string, body: string, mergedAt: string | null) => ({ number, state, body, merged_at: mergedAt, updated_at: '2026-12-20T00:00:00Z', base: { ref: 'dev' }, draft: false });
+    vi.stubEnv('GITHUB_TOKEN', 'stub');
+    vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('/issues?')) return Response.json(url.includes('factory%3Abuilding') ? [slice(1), slice(2)] : []);
+      if (pullsStatus !== 200) return new Response('refused', { status: pullsStatus });
+      if (url.includes('state=open')) return Response.json([pull(8, 'open', 'Closes GH-2', null)]);
+      return Response.json([pull(7, 'closed', 'Closes GH-1', '2026-12-19T00:00:00Z')]);
+    });
+    const lines: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((line: string) => void lines.push(line));
+    await main([]);
+    return lines;
+  };
+
+  it('prints both audit findings', async () => {
+    const lines = await run();
+    expect(lines).toContain('  GH-1: merged (PR 7) but still factory:building');
+    expect(lines).toContain('  GH-2: factory:building but PR 8 is open: label it factory:in-review');
+  });
+
+  it('still prints the queue when the pull requests cannot be read, and says they were not', async () => {
+    const lines = await run(422);
+    expect(lines.some((l) => l.startsWith('queue health:'))).toBe(true);
+    expect(lines.some((l) => l.includes('the pull requests could not be read') && l.includes('422'))).toBe(true);
   });
 });
