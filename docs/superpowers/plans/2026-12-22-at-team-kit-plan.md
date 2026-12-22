@@ -439,6 +439,16 @@ Readability: the tripod is a new tell against `rpg_team` and `inf_squad`, and th
 death; the kit fit; the kit in the game. Every approval render has the garage close-up at four turntable angles
 (15 Nov). `tech-artist` reviews realism, readability and cost; the builder does not judge its own work.
 
+**The stretch gate** (`at_team_refit.test.ts` (d), build round 2) counts skin triangles with an edge over 0.10 m and
+over 3 times its rest length whose centre is outside the man's own head, neck and torso, for both men in all 11
+clips. Its bound on the arms and trunk is 0. Two things about it must not be assumed:
+
+- **Its blind spot.** The 0.10 m floor means a vertex bound to the wrong bone near its joint (a shoulder vertex left on
+  the spine) never moves far enough to be read. The gate finds sheets and wedges; it does not check the binding.
+- **The hip-crease ratchet of 12** (triangles a thigh, shin or foot carries 10 % or more of) is only half inherited. f1
+  reads 6 in `kneel` on the Rifle Squad's own file; the gunner reads 12 because round 2 sat him back on his rear heel,
+  which folds the hip further. The number stays for the lead to rule on together with the seat.
+
 **Metal checks** (own port, never 5177, music off, one browser; a second run is asked of the manager first; long
 headless runs go to RL Old Mac):
 

@@ -546,8 +546,14 @@ const STRETCH_RATIO = 3;
  *  his arms and trunk (the armpit, the sleeve, the collar). */
 const STRETCH_MAX = 0;
 /** ...and, counted apart, those with a vertex a thigh, a shin or a foot carries `LEG_SHARE` or more of: the hip crease
- *  and the ankle of the saved body's own skinning, in the walk and the deep kneel, which this build does not own. A
- *  ceiling, read on the bytes; it comes down, never up. */
+ *  and the ankle. Only HALF of this is the saved body's own skinning: f1 reads 6 in `kneel` on the Rifle Squad's own
+ *  file (the round-2 review's reading). The other 6 are this build's: round 2 sat the gunner back on his rear heel
+ *  (`kneelSeat`), which folds his hip further, and his kneel reads 12. A ratchet read on the bytes, for the lead to
+ *  rule on with the seat; it comes down, never up.
+ *
+ *  WHAT THIS GATE CANNOT SEE: an edge must be longer than `STRETCH_EDGE_M` to count, so a vertex bound to the wrong
+ *  bone NEAR its joint -- a shoulder vertex left on the spine, say -- moves less than 0.10 m however the arm turns and
+ *  is never read. The gate finds sheets and wedges; it is not a check of the binding. */
 const STRETCH_LEGS_MAX = 12;
 const LEG_SHARE = 0.1;
 const LEG_JOINT = /_(thigh|shin|foot)_[LR]$/;
