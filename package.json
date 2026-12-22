@@ -37,6 +37,7 @@
     "commander:probe": "pnpm --filter @lions/tools commander:probe",
     "commander:census": "pnpm --filter @lions/tools commander:census",
     "s4:gate": "pnpm --filter @lions/tools s4:gate",
+    "versus:drift": "pnpm --filter @lions/tools versus:drift",
     "versus:factor": "pnpm --filter @lions/tools versus:factor",
     "versus:twin": "pnpm --filter @lions/tools versus:twin",
     "formations:probe": "pnpm --filter @lions/tools formations:probe",
