@@ -23,6 +23,8 @@
  *  - The shot's named unit types are in frame at the peak, or the shot is refused with where they are.
  *  - One browser, one page at a time, its own dev server on its own port (never 5177; a busy port is refused), stopped on exit.
  * The resolved renderer options, the GPU string, the seed and the frames are written beside every shot (`conditions.json`).
+ * A motion capture also writes `sound-log.json` (T2, GH-2952): per tick, the events, board, fog and camera the game's mixer
+ * reads, from `PRE_ROLL_TICKS` before the window; `pnpm trailer:audio` turns it into the shot's stem.
  *
  * Writes under --out (default `.superpowers/trailer/<run>/`, out of git as the store shots are): `<shot>/head.png`,
  * `peak.png`, `tail.png` (frames), or `<shot>/frame-NNNNN.png` and the encodes (capture), and `<shot>/conditions.json`.
@@ -71,6 +73,7 @@ import {
   type MissionShot,
   type Shot,
 } from './trailer-shots';
+import { logRefusal, PRE_ROLL_TICKS, type SoundLog, type SoundTick, type SoundType } from './trailer-sound';
 
 const TAG = 'trailer';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -182,7 +185,34 @@ const PAGE_KIT = `
       }
     }
   };
+  // T2 (GH-2952): what the game's mixer reads each tick, logged as the renderer is handed the tick's events: the events, the
+  // board (in fixed point, as the sim holds it), the fog over each unit and the camera the mixer listens from. Main.ts calls
+  // renderer.onEvents(events), then audio.setListener(renderer.camera), audio.onEvents and audio.updateEngines(isVisible), so
+  // what is read here, after the renderer's own call returns, is what the mixer reads. Read only: nothing here writes sim state.
+  let sound = null;
+  const onEvents0 = r.onEvents;
+  r.onEvents = function (ev) {
+    const out = onEvents0.apply(this, arguments);
+    const t = sim.tickCount;
+    if (sound !== null && t >= sound.first && t <= sound.last) {
+      const s = sim.state, n = sim.entityCount, cam = r.camera;
+      const col = (a) => Array.from(a.slice(0, n));
+      const vis = [];
+      for (let i = 0; i < n; i++) vis.push(r.isVisible(s.posX[i] / FX, s.posY[i] / FX) ? 1 : 0);
+      sound.ticks.push({ tick: t, listener: { x: cam.x, y: cam.y, zoom: cam.zoom }, events: JSON.parse(JSON.stringify(ev)),
+        board: { posX: col(s.posX), posY: col(s.posY), alive: col(s.alive), removed: col(s.removed), typeIdx: col(s.typeIdx), side: col(s.side),
+          carriedBy: col(s.carriedBy), tunnelIn: col(s.tunnelIn), vis } });
+    }
+    return out;
+  };
   window.__tr = {
+    /** T2: log ticks first..last (inclusive) as they run. */
+    logSound: (first, last) => { sound = { first, last, ticks: [] }; },
+    /** The ticks logged since the last drain. */
+    drainSound: () => { if (sound === null) return []; const out = sound.ticks; sound.ticks = []; return out; },
+    /** The unit-type facts the mixer reads, by type index. */
+    soundTypes: () => sim.unitTypes.map((u) => ({ id: u.id, isAir: u.isAir, wheeled: u.wheeled, stepPerTick: u.stepPerTick,
+      weapons: u.weapons.map((w) => ({ id: w.id, cls: w.cls })) })),
     setCommands: (list) => { cmds = list.map((c) => Object.assign({}, c, { done: false })); },
     commands: () => cmds.map((c) => ({ index: c.index, kind: c.kind, tick: c.tick, queuedAt: c.queuedAt ?? null, ids: c.ids ?? null, refused: c.refused ?? null })),
     seed: () => sim.seed,
@@ -191,6 +221,8 @@ const PAGE_KIT = `
     advance: (to) => { while (sim.tickCount < to) { due(); L.step(1, { paint: false }); } due(); return sim.tickCount; },
     /** One tick, no paint (the three paints follow from the tool). */
     tickOnce: () => { due(); L.step(1, { paint: false }); return sim.tickCount; },
+    /** T2: the camera the mixer listens from before the first paint sets it (the window's opening camera). */
+    setCamera: (x, y, zoom) => { const c = r.camera; c.x = x; c.y = y; c.zoom = zoom; },
     paint: (alpha, ms, x, y, zoom) => { const c = r.camera; c.x = x; c.y = y; c.zoom = zoom; return L.paint(alpha, ms); },
     pointerState: () => ({ selection: Array.from(r.selection), hoverEntity: r.hoverEntity }),
     /** Every element a viewer would see besides the canvas and its ancestors: its tag and class, at most five. */
@@ -254,6 +286,8 @@ interface Recorded {
   commands?: unknown;
   frames: string[];
   framedAtPeak?: unknown;
+  /** T2: the sound log beside the frames (capture only). */
+  soundLog?: { file: string; ticks: number; events: number };
 }
 
 async function bootMission(context: BrowserContext, shot: MissionShot, port: number): Promise<{ page: Page; errors: string[]; url: string }> {
@@ -337,11 +371,24 @@ async function missionShot(browser: Browser, shot: MissionShot, port: number, gp
     await page.evaluate((c) => (window as unknown as { __tr: { setCommands(c: unknown): void } }).__tr.setCommands(c), cmds);
 
     const from = toTick(shot.from_s);
+    // T2 (GH-2952): a motion capture logs what the mixer reads, for `trailer:audio`, from PRE_ROLL_TICKS before the window.
+    const soundTicks: SoundTick[] = [];
+    const drain = async (): Promise<void> => {
+      if (mode === 'capture') soundTicks.push(...((await page.evaluate('window.__tr.drainSound()')) as SoundTick[]));
+    };
+    if (mode === 'capture') {
+      // The mixer listens from the camera; until the first paint sets it, the pre-roll and the window's first tick would be
+      // heard from the boot camera. Place it at the window's opening (presentation state only).
+      const cam0 = cameraAt(shot.camera, shot.from_s);
+      await page.evaluate(`window.__tr.setCamera(${cam0.x}, ${cam0.y}, ${cam0.zoom})`);
+      await page.evaluate(`window.__tr.logSound(${Math.max(1, from - PRE_ROLL_TICKS + 1)}, ${toTick(shot.to_s)})`);
+    }
     // The pre-roll: ticks with no paint, 200 at a time so no one evaluate runs for minutes.
     for (let t = 0; t < from; ) {
       t = Math.min(t + 200, from);
       await page.evaluate(`window.__tr.advance(${t})`);
       checkCommands((await page.evaluate('window.__tr.commands()')) as CommandState[], shot);
+      await drain();
     }
 
     const stills = new Map(stillTicks(shot).map((s) => [s.tick, s.name]));
@@ -351,7 +398,10 @@ async function missionShot(browser: Browser, shot: MissionShot, port: number, gp
       if (p.tick !== lastTick) {
         await page.evaluate('window.__tr.tickOnce()');
         lastTick = p.tick;
-        if (p.tick % 20 === 0) checkCommands((await page.evaluate('window.__tr.commands()')) as CommandState[], shot);
+        if (p.tick % 20 === 0) {
+          checkCommands((await page.evaluate('window.__tr.commands()')) as CommandState[], shot);
+          await drain();
+        }
       }
       const cam = cameraAt(shot.camera, p.t);
       await page.evaluate(`window.__tr.paint(${p.alpha}, ${PAINT_MS}, ${cam.x}, ${cam.y}, ${cam.zoom})`);
@@ -372,6 +422,15 @@ async function missionShot(browser: Browser, shot: MissionShot, port: number, gp
     checkCommands(rec.commands as CommandState[], shot);
     const le = loadErrorRefusal(errors);
     if (le !== null) throw new Error(`REFUSED: ${le}`);
+    // T2: the sound log is written only for a capture no refusal stopped.
+    if (mode === 'capture') {
+      await drain();
+      const log: SoundLog = { version: 1, shot: shot.id, mission: shot.mission, fromTick: from, toTick: toTick(shot.to_s), types: (await page.evaluate('window.__tr.soundTypes()')) as SoundType[], ticks: soundTicks };
+      const lr = logRefusal(log);
+      if (lr !== null) throw new Error(`REFUSED: the sound log: ${lr}`);
+      fs.writeFileSync(path.join(dir, 'sound-log.json'), JSON.stringify(log) + '\n');
+      rec.soundLog = { file: 'sound-log.json', ticks: log.ticks.length, events: log.ticks.reduce((n, t) => n + t.events.length, 0) };
+    }
     if (errors.length > 0) console.warn(`[${TAG}] ${shot.id}: ${errors.length} console error(s): ${errors.slice(0, 3).join(' | ')}`);
     return rec;
   } finally {

@@ -50,7 +50,7 @@ export function rewriteAudioImports(js: string, map: Readonly<Record<string, str
     const names = [...new Set(unmapped)].map((s) => `'${s}'`).join(', ');
     throw new Error(
       `audio.ts imports ${names}, which the mix check does not serve: add it to AUDIO_IMPORT_MAP in tools/src/audio/mix-modules.ts ` +
-        'and route its path in mix-check.ts, or the page fails with "Failed to fetch dynamically imported module".',
+        'and serve its path in mixer-page.ts (servedAudioModules), or the page fails with "Failed to fetch dynamically imported module".',
     );
   }
   return out;
