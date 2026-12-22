@@ -235,6 +235,16 @@ describe('the placement rules (1-6)', () => {
     ]);
   });
 
+  it('3: within 4 tiles of where an officer slot starts its officer (GH-298 S7), and only when there is a slot', () => {
+    // He starts on marker rv's centre (2.5, 20.5), with the whole force at (2, 2).
+    const under = { officer_at: 'rv', devices: [{ type: 'roadside_charge', at: [2, 20] }] };
+    expect(check(mission({ ...under, officer_slots: 1 }))).toEqual([
+      'm.json: device 0 ("roadside_charge" at [2,20]) is 0.00 tiles from the officer\'s start "rv" -- a device stays more than 4 tiles from the start',
+    ]);
+    expect(check(mission({ ...under, officer_slots: 1, devices: [{ type: 'roadside_charge', at: [7, 20] }] }))).toEqual([]);
+    expect(check(mission({ ...under, officer_slots: 0 }))).toEqual([]);
+  });
+
   it('4: a defuse carrier is fielded, in the starting force, as a passenger, or by a reinforce trigger', () => {
     const rifles = [{ unit: 'inf_squad', count: 1 }];
     expect(check(mission({ starting_force: rifles }))).toEqual([

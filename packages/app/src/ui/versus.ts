@@ -254,7 +254,7 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
       room.phase = 'started';
       // The battlefield's `connectMatch` takes this for the URL's code: no
       // second socket, and the room's `start` is not missed.
-      handOver(room.code, { transport: room.transport, seat: room.seat, config, labels: room.labels });
+      handOver(room.code, { transport: room.transport, seat: room.seat, config, labels: room.labels, ...(room.public ? { publicRoom: true as const } : {}) });
       deps.navigate(`${routes.sandbox(config.map)}?net=${room.code}`, { replace: true });
     },
     onEnded: (reason) => {
