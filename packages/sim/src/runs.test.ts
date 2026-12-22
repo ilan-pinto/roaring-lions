@@ -176,6 +176,36 @@ describe('a staked run still holds its unstaked tiles', () => {
   });
 });
 
+describe('a broken builder', () => {
+  it('is not marched back to the line when its partner finishes a tile; once rallied, the next tile takes him on again', () => {
+    const w = world(40, 10);
+    const a = w.sim.spawn(w.eng, 0, at(3.5), at(5.5));
+    const b = w.sim.spawn(w.eng, 0, at(30.5), at(5.5));
+    const p = internals(w.sim) as unknown as { posX: Int32Array; routed: Uint8Array; moving: Uint8Array; goalX: Int32Array };
+    // Pinned until it breaks, with no enemy known: a broken unit then holds where it is.
+    for (let i = 0; i < 400 && p.routed[b] === 0; i++) {
+      w.sim.debugSuppress(b, at(1));
+      w.sim.tick();
+    }
+    expect(p.routed[b]).toBe(1);
+    const x = p.posX[b];
+    w.sim.queueCommand({ kind: 'construct', ids: [a], structType: w.wire, x: 5, y: 5, dir: 0, len: 12 });
+    w.sim.tick();
+    (internals(w.sim) as unknown as { buildSite: Int32Array }).buildSite[b] = 0; // broken after he was put on the line
+    for (let i = 0, done = 0; i < 600 && done < 2; i++) {
+      w.sim.debugSuppress(b, at(1));
+      if (w.sim.tick().some((e) => e.kind === 'constructTileComplete')) done++;
+      expect(p.moving[b], `tick ${i}`).toBe(0);
+    }
+    expect(p.routed[b]).toBe(1);
+    expect(p.posX[b]).toBe(x);
+    until(w.sim, 'rallied');
+    expect(until(w.sim, 'constructTileComplete').some((e) => e.kind === 'runEnded')).toBe(false);
+    expect(p.moving[b]).toBe(1);
+    expect(p.goalX[b] >> 16).toBeLessThan(18);
+  });
+});
+
 describe('the anchor seal (design §2.3)', () => {
   it('refuses a wire run that closes the last gap between two anchors, and allows one that leaves a tile', () => {
     const w = world();

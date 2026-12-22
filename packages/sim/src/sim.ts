@@ -4916,7 +4916,8 @@ export class Sim {
             this.endRun(k, 'complete', -1, 0);
           } else {
             for (let i = 0; i < this.count; i++) {
-              if (this.buildSite[i] === k && this.alive[i] === 1 && this.onSurface(i)) this.walkToSite(i, k);
+              // Not a broken one: he is fleeing, and no order reaches him until he rallies.
+              if (this.buildSite[i] === k && this.alive[i] === 1 && this.routed[i] === 0 && this.onSurface(i)) this.walkToSite(i, k);
             }
           }
           continue;
