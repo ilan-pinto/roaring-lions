@@ -10,9 +10,11 @@
  *    returns null while `progress !== ONE`, so an unfinished site gives none.
  *
  * These reveal along the same sight line as a unit (`computeFog`'s
- * `revealFrom`: walls and rising ground), as the sim's sensor detection does
- * (`Sim.detectionFrom` asks `losRay`). Presentation only; nothing here
- * reaches the sim.
+ * `revealFrom`: walls and rising ground). The sim's sensor detection asks for
+ * a line of sight too (`Sim.detectionFrom`), but looks out through the
+ * structure's own walls, which still shade the fog here: around a 2x2 sensor
+ * the fog can show less than the sensor detects. Presentation only; nothing
+ * here reaches the sim.
  */
 export interface WorksAura {
   /** Sensor sight in tiles, or null when the aura has no sensor. */

@@ -137,7 +137,7 @@ describe('GH-3054: the renderer hands the fog the sim\'s ground', () => {
   it('a ridge hides the ground, and the enemy, behind it', () => {
     const see = (ridge: number): { far: boolean; near: boolean; pick: boolean } => {
       const { sim } = world();
-      for (let y = 0; y < W; y++) sim.elevation[y * W + 12] = ridge;
+      for (let y = 0; y < W; y++) sim.setElevation(12, y, ridge);
       const enemy = sim.spawn(0, 1, fx.from(14.5), fx.from(6.5));
       const r = new ThreeRenderer(sim, makeOpts({ viewerSide: 0, versus: true }));
       r.snapshot();

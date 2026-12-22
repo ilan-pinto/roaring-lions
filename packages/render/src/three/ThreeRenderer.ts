@@ -6985,7 +6985,7 @@ export class ThreeRenderer implements Renderer {
    * Field works (#277): the fixed eyes that are not entities -- the rules
    * live in `works-observers.ts` (complete sensors; garrison sight bonus only
    * from a COMPLETE structure, as the sim's `garrisonAura`). They reveal along
-   * the same sight line as a unit, as the sim's sensor detection does.
+   * the same sight line as a unit, their own walls included.
    * Read-only; undefined (today's input exactly) when there are none.
    */
   private worksObservers(): { x: number; y: number; sight: number }[] | undefined {
