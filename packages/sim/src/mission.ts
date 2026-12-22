@@ -440,10 +440,11 @@ export interface MissionJson {
      *  the sim never reads it; `describeMissionEvent` (packages/app) looks it
      *  up off the same `MissionJson` by the trigger's id. */
     label?: string;
-    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired'. `zone`
-     *  names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any side, `group_in_zone`
-     *  watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7). */
-    on: { kind: string; value?: number; zone?: string; group?: string };
+    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired' |
+     *  'tag_killed'. `zone` names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any
+     *  side, `group_in_zone` watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7); `tag` the
+     *  placement tag every unit of which `tag_killed` waits to see dead (GH-298, officers S2). */
+    on: { kind: string; value?: number; zone?: string; group?: string; tag?: string };
     /** do.kind: 'commit' | 'withdraw_to' | 'spawn' | 'reinforce' | 'dismount' |
      *  'remove' — string-typed so parsed JSON assigns structurally; the schema
      *  constrains the vocabulary. spawn spawns on side 1 (enemy); reinforce on
@@ -4904,6 +4905,16 @@ export class MissionRuntime {
     return false;
   }
 
+  /** GH-298 (officers S2): every unit of `tag` dead and none removed. False for a tag holding no unit. */
+  private tagKilled(tag: string | undefined): boolean {
+    const ids = this.tags.get(tag ?? '');
+    if (ids === undefined || ids.length === 0) return false;
+    for (const id of ids) {
+      if (this.sim.state.alive[id] !== 0 || this.sim.state.removed[id] === 1) return false;
+    }
+    return true;
+  }
+
   private stepTriggers(tick: number, out: MissionEvent[], simEvents: readonly SimEvent[]): void {
     const triggers = this.mission.triggers ?? [];
     for (let i = 0; i < triggers.length; i++) {
@@ -4942,6 +4953,12 @@ export class MissionRuntime {
         // GH-1438 E7: a cue line, once, the first time anyone in the group shoots at anything (a KDF man, a wall, a
         // civilian under E6). Any `fire` event counts, whatever its target: the cue is that the group opened up.
         fire = this.groupFired(t.on.group, simEvents);
+      } else if (t.on.kind === 'tag_killed') {
+        // GH-298 (officers S2): the enemy-leader trigger. True once every unit carrying the tag is dead: `alive` 0 AND
+        // not `removed`, the rule `casualties_pct` uses, so a leader taken off the board by an abduction or a `remove`
+        // trigger is not a kill and the trigger never fires. An empty tag (undeclared, or a wave not yet spawned) is
+        // not "all dead": it waits. Reads only; the latch is `firedTriggers`, already in `digest()`.
+        fire = this.tagKilled(t.on.tag);
       }
       if (!fire) continue;
       this.firedTriggers[i] = true;

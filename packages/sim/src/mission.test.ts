@@ -1503,6 +1503,97 @@ describe('group_fired', () => {
   });
 });
 
+// GH-298 (officers build plan GH-2796, slice S2): `tag_killed`, the enemy-leader trigger. True once every unit carrying
+// the tag is dead (`alive` 0 and not `removed`); an empty tag waits. Three enemy units far from the player's squad, so
+// nothing fights: two carry the tag `leader`, one does not. Deaths are dealt by hand (`debugKill`), and a removal by
+// `removeFromPlay`, so each case is exactly the death it names.
+describe('tag_killed', () => {
+  const fired = (mission: MissionEvent[], id: string): number =>
+    mission.filter((e) => e.kind === 'trigger' && e.id === id).length;
+  const LEADER_A = 1;
+  const LEADER_B = 2;
+  const GUARD = 3;
+  function world(watch: string): World {
+    return makeWorld(
+      baseMission({
+        objectives: [{ id: 'noop', type: 'survive_until', primary: true, seconds: 60 }],
+        starting_force: [{ unit: 'm_squad', count: 1, at: [2, 5] }],
+        enemy: {
+          garrison: [
+            { unit: 'm_squad', count: 1, at: [26, 3], tag: 'leader', group: 'hq' },
+            { unit: 'm_squad', count: 1, at: [26, 5], tag: 'leader', group: 'hq' },
+            { unit: 'm_squad', count: 1, at: [26, 11], group: 'hq' },
+          ],
+        },
+        triggers: [{ id: 'cue', label: 'Their leaders are down', on: { kind: 'tag_killed', tag: watch }, do: { kind: 'dismount', group: 'hq' } }],
+      })
+    );
+  }
+  /** Steps `ticks` single steps and returns how many times the trigger fired. */
+  const runFor = (w: World, ticks: number): number => {
+    let n = 0;
+    for (let t = 0; t < ticks; t++) n += fired(w.step(1).mission, 'cue');
+    return n;
+  };
+
+  it('the fixture is quiet: nobody is in reach, all three stand for 10 s, and the trigger waits', () => {
+    const w = world('leader');
+    expect(runFor(w, 10 * TICKS_PER_SECOND)).toBe(0);
+    for (const id of [LEADER_A, LEADER_B, GUARD]) expect(w.sim.state.alive[id]).toBe(1);
+  });
+
+  it('fires once, on the step after the LAST tagged unit dies, and not after the first', () => {
+    const w = world('leader');
+    w.sim.debugKill(LEADER_A);
+    expect(runFor(w, 2 * TICKS_PER_SECOND)).toBe(0); // one of two dead: not every
+    w.sim.debugKill(LEADER_B);
+    expect(runFor(w, 1)).toBe(1);
+    expect(runFor(w, 2 * TICKS_PER_SECOND)).toBe(0); // latched: once
+  });
+
+  it("an untagged unit's death does not fire it", () => {
+    const w = world('leader');
+    w.sim.debugKill(GUARD);
+    expect(runFor(w, 2 * TICKS_PER_SECOND)).toBe(0);
+  });
+
+  it('a removed leader is not a kill: with one removed and the other dead, it never fires', () => {
+    const w = world('leader');
+    w.sim.removeFromPlay(LEADER_A);
+    w.sim.debugKill(LEADER_B);
+    expect(w.sim.state.alive[LEADER_A]).toBe(0); // removal reads as not alive, exactly as a death does
+    expect(runFor(w, 5 * TICKS_PER_SECOND)).toBe(0);
+  });
+
+  it("a wave's tag waits for the wave: nothing fires before it spawns, and its death after does", () => {
+    const w = makeWorld(
+      baseMission({
+        objectives: [{ id: 'noop', type: 'survive_until', primary: true, seconds: 60 }],
+        starting_force: [{ unit: 'm_squad', count: 1, at: [2, 5] }],
+        enemy: {
+          garrison: [{ unit: 'm_squad', count: 1, at: [26, 11], group: 'hq' }],
+          waves: [{ at_seconds: 3, units: [{ unit: 'm_squad', count: 1, from: 'gate', tag: 'leader', group: 'hq' }] }],
+        },
+        triggers: [{ id: 'cue', label: 'Their leaders are down', on: { kind: 'tag_killed', tag: 'leader' }, do: { kind: 'dismount', group: 'hq' } }],
+      }),
+      { markers: { gate: [26, 3] } }
+    );
+    w.sim.debugKill(1); // the untagged garrison man: before the wave, nothing carries the tag
+    expect(runFor(w, 2 * TICKS_PER_SECOND)).toBe(0);
+    expect(runFor(w, 2 * TICKS_PER_SECOND)).toBe(0); // past 3 s: the wave has spawned and stands
+    const leader = 2;
+    expect(w.sim.state.alive[leader]).toBe(1);
+    w.sim.debugKill(leader);
+    expect(runFor(w, 1)).toBe(1);
+  });
+
+  it('an empty tag is not "all dead": a tag nothing carries never fires, though every unit dies', () => {
+    const w = world('nobody');
+    for (const id of [LEADER_A, LEADER_B, GUARD]) w.sim.debugKill(id);
+    expect(runFor(w, 5 * TICKS_PER_SECOND)).toBe(0);
+  });
+});
+
 describe('reinforce', () => {
   it('spawns on the player side when a zone is entered', () => {
     const w = makeWorld(
