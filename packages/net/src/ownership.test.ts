@@ -9,6 +9,7 @@ const world: SeatWorld = {
   height: 48,
   structureExists: (id) => id === 3,
   tunnelExists: (id) => id === 0 || id === 1,
+  deviceExists: (id) => id === 0 || id === 2,
   // Seat 1 plays Sarim; route 0 is side 1's, route 1 has no owner (a map-file route).
   factionOfSeat: (seat) => (seat === 1 ? 'sarim' : 'kdf'),
   tunnelOwner: (id) => (id === 0 ? 1 : -1),
@@ -134,6 +135,17 @@ describe('validateCommand: the map and the target', () => {
     expect(validateCommand({ kind: 'demolish', ids: [1], structure: -1 }, 0, world)).toBe(false);
     expect(validateCommand({ kind: 'chargeTunnel', ids: [1], tunnel: 0 }, 0, world)).toBe(true);
     expect(validateCommand({ kind: 'chargeTunnel', ids: [1], tunnel: 7 }, 0, world)).toBe(false);
+  });
+  // GH-7 S3. Mutations: the deviceExists read dropped (device 1, never placed, passes); the versus drop dropped (it passes in a
+  // room); the ownership read dropped (side 1's id passes for seat 0).
+  it('GH-7 S3: a defuse names own units and a placed device, and drops in every versus room', () => {
+    expect(validateCommand({ kind: 'defuse', ids: [1], device: 0 }, 0, world)).toBe(true);
+    expect(validateCommand({ kind: 'defuse', ids: [1], device: 2 }, 0, world)).toBe(true);
+    expect(validateCommand({ kind: 'defuse', ids: [1], device: 1 }, 0, world)).toBe(false);
+    expect(validateCommand({ kind: 'defuse', ids: [1, 11], device: 0 }, 0, world)).toBe(false);
+    expect(validateCommand({ kind: 'defuse', ids: [], device: 0 }, 0, world)).toBe(false);
+    expect(validateCommand({ kind: 'defuse', ids: [1], device: 0 }, 0, { ...world, versus: true })).toBe(false);
+    expect(validateCommand({ kind: 'defuse', ids: [1], device: 0 }, 0, { ...world, versus: true, economy: true })).toBe(false);
   });
 });
 

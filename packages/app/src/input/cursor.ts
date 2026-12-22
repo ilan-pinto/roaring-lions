@@ -458,6 +458,7 @@ export function idsOf(intent: PlayerIntent): number[] {
     case 'garrison':
     case 'demolish':
     case 'chargeTunnel':
+    case 'defuse':
     case 'enterTunnel':
     case 'vent':
     case 'smoke':

@@ -123,6 +123,13 @@
       "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts); a change here needs SIM_EPOCH_RECORD and a history line"
     },
     {
+      "glob": "data/devices.json",
+      "gates": [
+        "sim-epoch"
+      ],
+      "why": "GH-2254: the sim epoch fingerprint folds this (sim_epoch.test.ts, GH-7 S4: the explosive device types); a change here needs SIM_EPOCH_RECORD and a history line"
+    },
+    {
       "glob": "data/maps/**",
       "gates": [
         "sim-epoch"

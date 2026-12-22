@@ -238,7 +238,7 @@ re-packaged on a schedule to stay inside security support.
 
 ## 6. What a Windows or macOS build would add (not run)
 
-- Windows: the same staging, `platform: 'win32'` in the packager call, plus a Squirrel or NSIS/MSI maker if an
+- Windows: an UNSIGNED win32-x64 package is built since GH-2953 (section 9.5). Still to add for distribution: a Squirrel or NSIS/MSI maker if an
   installer is wanted outside Steam (for Steam, the packaged folder is the depot content), and `@electron/windows-sign`
   with a certificate (open question 5).
 - macOS: a build for DISTRIBUTION needs `platform: 'darwin'`, `@electron/osx-sign` + `@electron/notarize` with Apple credentials, run on a Mac. A LOCAL, UNSIGNED darwin-arm64 build for the developer's own Apple Silicon Mac is supported since 23 Nov 2026 (section 9.5); it never signs, notarises, uploads or publishes.
@@ -281,13 +281,15 @@ secret. No app code changed: the bundle carries `packages/app/dist` exactly as `
 ```bash
 pnpm desktop:package                                # pnpm build, then package, fuse and tar the Linux bundle
 pnpm desktop:package --skip-build --smoke           # reuse packages/app/dist; then the two launch checks (9.3)
+pnpm desktop:package --win32-x64                    # the unsigned Windows x64 package, cross-built on the same host (9.5)
 pnpm desktop:package --skip-build --report-commercial --no-tar   # also count the files the commercial gate fails
 ```
 
 Output, all in `dist-desktop/` (gitignored; eslint ignores `dist-*/`): `shipped/Roaring Lions-linux-<arch>/` (run
 `roaring-lions` in it), `roaring-lions-linux-<arch>.tar.gz`, and with `--smoke` `smoke.json` and `smoke.png`. The
 Electron zip is cached in `dist-desktop/cache/`. Nothing in `dist-desktop/` is ever committed; delete it when done (it
-is about 1 GB after a `--smoke` run). The script is Linux only and refuses another host.
+is about 1 GB after a `--smoke` run). The script runs on Linux (x64, arm64) and
+Apple Silicon macOS and refuses another host; the macOS and Windows outputs are in 9.5.
 
 What the script does, in order (`tools/desktop/build-local.mjs`):
 
@@ -295,7 +297,7 @@ What the script does, in order (`tools/desktop/build-local.mjs`):
 2. Reads the demo content cut (`tools/desktop/demo.json`, 9.4) and refuses a build whose `_headers` has no
    Content-Security-Policy for `/*`.
 3. Stages the code (`main.mjs`, `policy.mjs`, `resolve.mjs`, a `package.json`, and a `desktop-build.json` manifest with
-   the version, commit, Electron version and the `smoke` flag) and packages it with `@electron/packager` 20.3.0 into
+   the version, commit, Electron version and the `smoke` flag) and packages it with `@electron/packager` 20.3.1 into
    `resources/app.asar`; the web build goes beside it as loose files in `resources/web/` (`extraResource`), so a depot
    diff or a patch moves only the files that changed.
 4. Downloads Electron 45.2.1 through `@electron/get` against SHA-256 sums pinned in `policy.mjs` (`ELECTRON_SHA256`,
@@ -401,8 +403,8 @@ through ONE module, `packages/app/src/shell/demo-cut.ts`:
 - a saved mission outside the cut is refused as one this build does not ship (the Resume row offers Discard).
 
 Not done: the asset set is not filtered (every mission's JSON and every map still ship in the bundle). Not approved by
-the lead (20 Nov, ruling 3), and not done: hiding versus on desktop, the commercial strip (9.3's 26 files, GH-1415) and
-a Windows build.
+the lead (20 Nov, ruling 3), and not done: hiding versus on desktop and the commercial strip (9.3's 26 files, GH-1415).
+A Windows build, on the same list then, was opened later by GH-2953 (9.5).
 
 Telemetry, accounts and feedback are untouched by this change and keep their own gates (`telemetry/enabled.ts`,
 `account/enabled.ts`, `feedback/gate.ts`; their local-host patterns differ, so they are not one function). Only the
@@ -414,7 +416,9 @@ four helper call sites read `playerHost` (`ui/no-gpu.ts`, `ui/quality-hint.ts` a
 `.github/workflows/desktop.yml` runs `pnpm desktop:package --smoke` on a push to dev or main, on a pull request that touches the wrapper
 (`tools/desktop/**`, the workflow, the lockfile, the app's vite config) and on dispatch. It is its own workflow, not a job of `ci.yml`, so the
 `gates` aggregate neither waits for it nor pays for it. It uploads `roaring-lions-linux-x64.tar.gz` (about 290 MiB, unsigned), `smoke.json` and
-`smoke.png` as the artifact `desktop-linux-x64` (7 days). Nothing is signed, notarised, uploaded to a store or published, and the workflow reads no secret.
+`smoke.png` as the artifact `desktop-linux-x64` (pushes and dispatches, 1 day). On a pull request and a dispatch the same job then cross-builds the
+Windows package (GH-2953, 9.5) without launching it; a dispatch keeps it as `desktop-win32-x64` (1 day).
+Nothing is signed, notarised, uploaded to a store or published, and the workflow reads no secret.
 
 The smoke opens First Light, not the menu: the job sets `RL_DESKTOP_SMOKE_PATH=/mission/beit_sahwan_breach`, and `main.mjs`'s smoke run then presses the
 deploy button, waits for `window.__lions` (defined by the battlefield alone), steps the sim 40 ticks and needs the tick to move and units on the map.
@@ -440,10 +444,18 @@ CI sees it twice, a retry belongs in the workflow, not in the check.
   (`resetAdHocDarwinSignature`, `codesign --sign -`: no certificate, no Apple account). No osx-sign, no notarisation, no
   store: the bundle is for the developer's own Mac and is not for distribution. The `--smoke` run needs no xvfb there.
   Never sign, notarise, upload or publish from this script; a distributable macOS build still needs the Apple credentials above.
-- **Windows: not built, not run; macOS distribution: not built.** The packager call differs by `platform` (`win32` cross-builds from Linux
-  through `resedit`; `darwin` needs a Mac for signing), and `ELECTRON_SHA256` would gain those zips' sums. The
-  `EnableEmbeddedAsarIntegrityValidation` fuse is only enforced on Windows and macOS, where the packager embeds the
-  hash; it is exercised on macOS only by the local build above. GH-1418's done-line is a Windows executable: that is the next build.
+- **Windows (GH-2953): an unsigned win32-x64 package is built, and has never been run on Windows.** `pnpm desktop:package
+  --win32-x64` cross-builds it on any supported host (Linux x64 or arm64, Apple Silicon): the packager edits the `.exe`'s
+  resources in JavaScript, so it needs neither Windows nor Wine (only `zip`, unless `--no-tar`). Output: `dist-desktop/shipped/Roaring Lions-win32-x64/roaring-lions.exe`
+  and `dist-desktop/roaring-lions-win32-x64.zip`, beside the host's own package. Electron's zip is pinned like the other
+  three, the nine fuses are flipped and read back, and the content cut and the CSP refusal are the same code. The
+  `EnableEmbeddedAsarIntegrityValidation` fuse makes Electron on Windows refuse to start when the `.exe` does not carry its
+  `app.asar`'s hash; no host here can launch it to see, so the build reads the record back out of the `.exe`
+  (`asar-integrity.mjs`) and refuses a package without it. `--smoke` is refused with `--win32-x64`. win32-arm64 and Intel
+  macOS stay refused, as hosts and as targets. Nothing is signed: Windows SmartScreen will warn on it, and signing is still
+  question 5. No installer, no icon of its own. `desktop.yml` cross-builds it on pull requests that touch the wrapper and on a
+  dispatch; only a dispatch keeps the zip (one day). First thing to do on a real Windows machine: unzip, start it, boot a mission.
+- **macOS distribution: not built** (it needs a Mac and Apple credentials for signing).
 - **Linux asar integrity**: Electron validates it on Windows and macOS only, so the Linux bundle's `app.asar` is not
   integrity-checked.
 - **Versus** (question 3): the menu still offers Play with a friend; the lobby reaches the scheme's `/api/` 404 and

@@ -1224,7 +1224,8 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
   say `webbing` (not `metal`), so the kit's fit and census see it as body.
 - **Forward fall (G1).** `mocap.CAPTURED["demo_squad"]["death_from"] = {"fall": "fallAlt"}`: `fall` and `wreck` are the Yahalom engineer capture's forward fall
   (`mocap.build_deaths`). The back gear then lies ABOVE the ground (reel +189 / +403 mm in `fall` / `wreck`, radio pack +242 / +507; the Opus review reads the reel +197 / +403); what is left under is the plate bag's
-  front edge in `fall` alone (-7.9 / -8.7) and the CARBINE (the corpse lies on it): `WEAPON_UNDER` rows re-pinned, the sheet's D7.
+  front edge in `fall` alone (-7.9 / -8.7) and the CARBINE: `WEAPON_UNDER` rows re-pinned, the sheet's D7. The corpse does NOT lie on it: in `wreck` the carbine stands muzzle-down beside the head,
+  32.9° / 34.5° from horizontal (demo_a / demo_b), its top 360 / 368 mm above the ground, 0.53 m (horizontally) from the spine joint and 0.68-0.69 m from the pelvis (measured 22 Dec 2026, GH-2883).
 - **Apron and bag.** `tools/units/inf_kit_demo_detail.py` adds real geometry to the fitted v7 shells of the ONE team whose row sets `break_up`; the shared
   v7 parts are untouched. Rays onto the shell give every surface point. Apron: shield cut (0.24 to 0.13 wide) by moving each vertex ALONG the shell to its
   narrower lateral coordinate (a plain lateral scale slid the wings into the thigh: demo_a kneelIn `groin_thigh` 92 against the ceiling 84), 15 mm binding
@@ -1236,9 +1237,13 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
 - **Not fixed, measured.** The reel is rigid on `demo_a_spine`, as is the carrier it hangs over, so its gap to the back does NOT change with the lean:
   the carrier is 42 mm off the front face at the centre (11 mm at the nearest point) in every clip, and the body-only gap is a near-constant 151-159 mm
   in the Opus review's reading (124-156 in mine, a cell median). (The first build, on demo_b's pelvis, did hang plumb and open from 72 mm to 343.)
-- **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises to 0.29 m and rests
-  there: he is propped on his toes and on the carbine, which is why `WEAPON_UNDER` reads foregrip -75 / -67, suppressor -158 / -147, weapon -67 / -78 mm.
-  Yahalom's `wreckAlt` does the same, so it is the capture, not this team's graft.
+- **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises and rests there: in `wreck` the
+  pelvis joint is 286 / 311 mm above the ground (demo_a / demo_b) and the torso's underside (body vertices on the pelvis, spine and hips) 148 / 156 mm. NOTHING holds
+  him up: the kit under the torso (carrier, groin, battle belt, pouches) sits between it and the ground, and everything but the carbine and the boots stays at least
+  72 / 80 mm up (the lowest is the left hand). The only things at or under the ground are the left boot's toe (0 mm) and the carbine, which stands beside the head,
+  0.53 m from the spine joint, not under him (measured 22 Dec 2026, GH-2883; the earlier text here said he was "propped on his toes and on the carbine"). The hover
+  is the capture's pose. The carbine's depths (`WEAPON_UNDER`: foregrip -75 / -67, suppressor -158 / -147, weapon -67 / -78 mm) are its own muzzle-down stance.
+  The Yahalom corpse does the same, so it is the capture, not this team's graft.
 - **Re-pinned on the lead's ruling of 20 Dec (GH-1573, not the new parts):** `mesh_hand_holds` demo_b firing floor 0.14 to 0.12 (reads 0.1250; the
   instrument counts weapon surface within 8 mm of the palm and at his own sculpted grip there is little: the old 0.15 was a fist 21 mm off his grip);
   pierce demo_b kneelIn upperarm 74 to 76 and kneelOut forearm 33 to 34.
@@ -1261,7 +1266,7 @@ the CURRENT motion pass on yahalom would also bring yah_b to his own sculpted gr
 13 pierce rows over their ceilings (`test_inf_kit_pierce.py`: yah_b upper/forearm/hand, up to +20 edges), his support fist 0.1022 against floors of 0.12 / 0.12 / 0.11 and 2 gear samples in `move`
 (`launcher_clearance.test.ts`, ruled 0). Those are the lead's to rule with the GH-1573 rebuild of yahalom; GH-2800 does not take them. Pre-kit encode 1,529,300 B, with the kit 1,606,140 B (the same +76,840 B as before).
 Back gear: only the carrier's FRONT plate is under the ground, mid-fall (-8.1 / -7.3 mm); the rifle and
-suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck` (the forward fall puts the carbine under the body). Against the old backward fall the weapon sits 10-39 mm DEEPER, on the corpse too (suppressor -152.6/-154.7 -> -163.1/-186.1, weapon_light -13/-19 -> -40/-58), hidden under the body. The GH-2694 pelvis hover now comes with every Yahalom death, not half: the corpse rests about 0.29 m up, propped on the carbine. Both teams that die forward (yahalom_squad, demo_squad) share one capture, so every corpse of either matches; a second forward capture is the way to restore variety. inf_squad's radio-kit burials (GH-2658) are the next follow-up.
+suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck`. The carbine is NOT under the body: on the corpse it stands muzzle-down about 0.4 m to the side of the head, 33-35° from horizontal, its top 366 / 348 mm above the ground (yah_a / yah_b) (measured 22 Dec 2026 for GH-2883, the same way as the Rifle Squad's below). Against the old backward fall the weapon sits 10-39 mm DEEPER, on the corpse too (suppressor -152.6/-154.7 -> -163.1/-186.1, weapon_light -13/-19 -> -40/-58); only the buried part is hidden, by the ground. The GH-2694 pelvis hover now comes with every Yahalom death, not half: in `wreck` the pelvis joint rests 306 / 287 mm up (yah_a / yah_b), the torso's underside 155 / 148 mm, and nothing holds it there: the kit under the torso stays at least 78 / 71 mm up, and the only things at or under the ground are the left boot's toe and the carbine beside the head, 0.53 m from the spine joint (measured 22 Dec 2026). The hover is the capture's pose, not a prop on the carbine. Both teams that die forward (yahalom_squad, demo_squad) share one capture, so every corpse of either matches; a second forward capture is the way to restore variety. inf_squad's radio-kit burials (GH-2658) are the next follow-up.
 
 ## Militia Cell base gear (GH-2799, 21 Dec 2026, Route B, 0 Meshy credits)
 
@@ -1284,3 +1289,59 @@ Same method as the Sarim Rifles gear above, on `militia_cell`'s own binding:
 - The gear script's guards (GH-2799 review): it LOGS the texels its clamp undid (7,945, the grown edge of a painted triangle) and fails above `SPILL_CEILING` 8,200, because the clamp
   itself hides a paint that spills onto a fist; and its post-condition compares the finished atlas with the bake after the last write (pin blocks, which deliberately take a pinned
   texel's own colour, are skipped).
+
+## The Rifle Squad dies forward only (GH-2883, 21 Dec 2026, 0 credits; part of GH-1572, risk R6)
+
+`inf_squad`'s `fall` is the Sarim capture's forward `fallAlt` and `wreck` its last frame (the lead's ruling A of the three options: the sarim capture, three separate
+performances f0/f1/f2, against the engineer capture, whose two figures would have given f2 a copy of f0). The three are separate in the FALL only: all three
+figures end in the same corpse pose (the pelvis, spine, head and thigh quaternions are equal at the last frame), so the three `wreck` bodies lie alike, as
+`sarim_rifles`' `fallAlt` and the old backward fall did. `mocap.CAPTURED["inf_squad"]`: `clips["fallAlt"]=("sarim_rifles", (f0, f1, f2))`,
+`death_from={"fall": "fallAlt"}`, `drop_alt=True`: no `fallAlt`/`wreckAlt` in the file, so `pickDeathClips` names `fall`/`wreck` for every entity and no other team's bytes or pick move
+(`inf_grenadier` and `mortar_team` have their own rows and are untouched; a sha256 sweep of the other 352 GLBs under `art/meshes` and `assets/meshes` is identical to dev). The chain, on the saved
+scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and the stamped `rl_hands`/`rl_skinned`):
+
+    RL_BLEND_SOURCE_ROOT=$PWD blender -b art/src/units/inf_squad.blend --python tools/units/inf_squad_forward_fall.py -- <scratch.glb> --shipped <the old art GLB> --save
+    pnpm motion:meshes -- --id=inf_squad --in=<scratch.glb> --out=art/meshes/inf_squad.glb --base="working tree"      # the Nov-18 tooling, see below
+    pnpm gait:meshes -- --id=inf_squad
+    pnpm kit:meshes -- --teams --id=inf_squad ; pnpm encode:meshes
+    blender -b -P tools/render_unit_portraits.py -- --only=inf_squad
+
+- **No hands pass, no elbow pass, no kit re-export.** The file already carries `rl_hands` (base `skinned-import`: the hands pass would refuse it) and `inf_squad` is not in `ELBOW_FIGURES`
+  (`elbow-pass.ts`). The shipped kit source `art/parts/inf_kit/inf_squad.glb` grafts without a stale refusal (its `rl_kit_base` hash still matches, the live accessors being byte-identical).
+- **The motion and gait passes were run on the Nov-18 tooling** (`git show 1a1852fa8:` of `motion-pass.ts`, `gait-pass.ts` and `motion/*`, swapped in and put back; cmp identical to dev afterwards), as GH-2800
+  did. The CURRENT motion pass on this scene moves f1 and f2's arms, hands and weapon in every living clip (the GH-1573 `PENDING_REBUILD` rows, f1 5.76 mm and f2 24.56 mm): left to the lead's GH-1573 rebuild. With the Nov-18
+  tooling a control build (no death change) reproduced all 11 clips of the shipped file accessor by accessor, 0 differing; the real build's ACCESSORS differ in `fall` and `wreck` only (`down`, `fire`, `idle`, `kneel`, `kneelIn`, `kneelOut`, `move`, `moveFire`, `pinned`: 0).
+  The file is not otherwise byte-identical: the base-colour JPEG was re-encoded on the way through Blender (559,296 -> 559,877 B, an sRGB ICC profile and 72 dpi added), with identical
+  decoded pixels (2048 x 2048, max channel delta 0).
+- **Back gear: every line clears.** In `fall` and `wreck` the radio pack (+344 / +435 mm), panel (+349 / +450), whips (+266 / +269), pouches (+475 / +569), carriers (+34 to +65) and throat and yoke all read above the ground.
+  The 15 `BACK_GEAR_UNDER` lines (fall: whip_long -408.0 ... wreck: f2 pouch -48.4) are deleted, none left, the table is 10 lines.
+- **The weapon gets deeper (named, not fixed; GH-1572). It is NOT hidden under the body:** in `wreck`, and at the end of `fall`, each man's rifle stands muzzle-down in the ground beside his head, about 0.41-0.43 m to the side of the line from his pelvis to his head and level with, or just past, the head, 61-69° from horizontal (f0 69.4°, f1 65.0°, f2 61.3°; the long axis of the `weapon` mesh's vertices). Its top is 403 / 388 / 427 mm above the ground (f0 / f1 / f2) and its bottom -402 / -402 / -362 mm (the suppressor's tip -542 / -545 / -493). Only the buried part is hidden, by the ground; above it a standing rifle shows beside each corpse (seen from straight above, 20-28% of its above-ground vertices have any of the man's own geometry over them within 5 cm). Measured 22 Dec 2026 on these bytes with `mesh_gait.ts`'s own `readGlb`/`nodeWorlds`/`skinPoint` (a scratch script, not committed; its `weapon` minima reproduce the `WEAPON_UNDER` lines to 0.1 mm). The depths: Rifle -259..-287 -> -362..-402 mm, suppressor -365..-403 -> -493..-545, foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335. The red_dot
+  is NEW debt only in `wreck`, the body at rest (f0 -35, f1 -39 mm; it was clear on the corpse, +31..+65). In `fall` it IMPROVED, from -146..-162 to -35 / -39, and f2 is now clear
+  (+9 mm). 40 `WEAPON_UNDER` lines, up from 39 (92 in the table). The Yahalom and the Engineers made the same kind of trade, but this one is 3-4 times larger: there the weapon went
+  10-39 mm deeper, here the rifle goes 100-115 mm deeper and the suppressor 127-142 mm.
+- **Variety.** Both teams that die forward on the engineer capture (yahalom_squad, demo_squad) share it; the Rifle Squad now shares the Sarim capture's `fallAlt` with `sarim_rifles`' alternate death. No third forward capture exists in `art/mocap`.
+- **The skinned f1 pilot** shows no new tearing: max 14.9 / p99.9 4.0 (the backward fall: 22.0 / 6.8), where each number is a unitless RATIO, an edge's length at the clip's
+  last frame over its length at the clip's FIRST frame (not the bind pose), over the three men's `uniform` mesh. It was a scratch measurement (a Blender script, not committed, its output not kept), so treat it as indicative; the footprint table does not move (idle is byte-identical;
+  `inf_squad` 0.64) and the garage plate is not re-shot here (the manager's go).
+- **The `ragdoll` golden scenario will move.** It stands two `inf_squad` teams (`tools/src/golden-diff/baseline.ts`, the `ragdoll` entry at line 2102), and each ragdoll starts
+  from the `fall` clip sampled at 0.20 s (`HANDOFF_MS`, `packages/render/src/three/physics/ragdoll-rig.ts` line 32; the clip is picked at line 229). At 0.20 s the pelvis
+  (the pelvis joint to the spine joint) is 41.0 / 39.4 / 36.8° from vertical (f0 / f1 / f2; the clip's first frame is already 33.8°, standing in `idle` 9.0-9.8°), and the
+  trunk (pelvis joint to neck joint) 27.3 / 26.3 / 23.1°. It needs a CI bless, with the lead looking at the picture. **That bless approves the ragdoll, not the corpse.**
+  The scenario draws only ragdolls (one at physics rest, one 0.2 s into its fall), never the animated `wreck` pose. Ragdolls are live on `medium` (8 at once) and `high`
+  (16) since GH-1400 (`RAGDOLL_PRESETS_LIVE = true` in `packages/render/src/three/preset-live.ts`, the lead's ruling of 18 Nov, PR 1566, applied in `ThreeRenderer`'s
+  constructor; `quality.ts`'s table still reads 0 on every preset and its comment says so, but the renderer overrides it). On `low`, and for every death past the cap, a
+  player sees the animated `fall` and the `wreck` corpse, rifle standing beside the head, and no gated picture shows that.
+- **Depths no gate checks (ungated, named for GH-1572).** The below-ground census (`measureLowestVertex`) reads living clips only, and in the death clips only the back
+  gear (`BACK_GEAR`, spine-bound parts) and the weapon (`WEAPON_UNDER`) are gated. Read the readers' way (every key and midpoint, kit parts by name, the hand as the
+  `uniform` vertices whose dominant joint is `hand_L`), mm, worst over `fall` (time) and on the corpse (`wreck`):
+  - `groin` (pelvis): -150.0 (f0, 1.63 s), -93.8 (f1, 1.71 s), -55.3 (f2, 1.79 s); corpse -53.7 (f0), -24.6 (f1), f2 clear (+32).
+  - `battle_belt` (pelvis): -88.1 (f0), -62.6 (f1), -20.6 (f2), mid-fall; corpse -7.9 (f0), f1 and f2 clear.
+  - NVG (head): `nvg_bino` -36.0 / -39.3 / -18.3 and `nvg_mono` -25.0 / -28.3 / -7.3, worst AT REST (2.2-2.4 s, held into `wreck`), not mid-fall.
+  - left hand (`uniform`, `hand_L`): corpse -29.6 (f0), -38.9 (f1), -7.0 (f2).
+  - smaller: the body (`uniform`) -14.6 / -15.0 / -5.6 mid-fall, f1's `helmet_cover` -4.5 at rest, the boots -3.3 to -3.4 mid-fall.
+- **Reference photos, all PARTIAL (none shows a worn ruck on a man face-down; about 20 pages checked):**
+  [prone and crawling under a full combat load](https://www.dvidshub.net/image/8893342/soldiers-conquer-25-meter-high-crawl-combat-gear-during-epfa-al-tanf-garrison) (10th Mountain, 25 m high crawl in body armour, SSG Fred Brown, 12 Feb 2025);
+  [low crawl to cover in full combat gear](https://www.dvidshub.net/image/9638850/stay-low-move-fast-reacting-contact) (Best Squad lane, Steven Roussel, 18 Apr 2026);
+  [prone on the elbows, high crawl](https://www.dvidshub.net/image/9630640/combat-field-test-trial-run) (Combat Field Test, SGT Aaron Troutman, 31 Mar 2026);
+  [high crawl during a ruck march](https://www.dvidshub.net/image/8331679/meddac-b-leader-validation-exercise) (whether the crawler wears the ruck is not stated; Sgt. Emma Roberts, 8 Apr 2024);
+  [the pack's form, a radio rucksack with its antenna, worn standing](https://www.dvidshub.net/image/4288395) (Wolfhound direction-finding training, SSG Armando Limon, 2018).
