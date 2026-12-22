@@ -41,7 +41,7 @@ const TAG = 'role-merge-ab';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
-const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/role-merge-ab'));
+const OUT = path.resolve(REPO_ROOT, flag('out') ?? '.superpowers/role-merge-ab');
 const MAPS = (flag('maps') ?? 'beit_sahwan_outskirts').split(',');
 const TODS = (flag('tods') ?? 'day,dusk').split(',');
 const ZOOMS = (flag('zooms') ?? '1,2.5,0.5').split(',').map(Number);

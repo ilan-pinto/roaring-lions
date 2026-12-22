@@ -475,7 +475,15 @@ describe('snapshot format pin', () => {
     // (airOnlySince, Int32Array x 2), encoded even when the rule is off. With those two rows cut from snapshot-schema.ts the same run
     // reads 3851689548 again (watched), so the move is exactly the new rows. 636250187 is read off a fresh run. The golden hash did not
     // move: nothing folds the clocks until a room switches the rule on.
-    expect(h >>> 0).toBe(636250187);
+    // Was 636250187. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the 1000-tick world's plain mixed group orders seat their infantry one row further back, so positions at tick 500
+    // differ (the golden flat hash moves with them). With the constant put back to 1 the same run reads 636250187 again (watched), so the move is exactly the gap and no schema row.
+    // 2028762725 is read off a fresh run.
+    // Was 2028762725. GH-7 S1 (mission-declared explosive devices) appended one `config` row (deviceTypes, never encoded: it moves
+    // only the schema digest) and eight `state` rows (dvAlive, dvX, dvY, dvType, dvOwner and dvRng, MAX_DEVICES long each, and the
+    // dvCount and devLive scalars), encoded even when no device is placed. With those nine rows cut from snapshot-schema.ts the same
+    // run reads 2028762725 again (watched), so the move is exactly the new rows. 1814286655 is read off a fresh run. The golden hash
+    // did not move: nothing folds the device block until a device is placed.
+    expect(h >>> 0).toBe(1814286655);
   });
 });
 

@@ -5,7 +5,10 @@
 // Run by `.github/workflows/factory-dev-status.yml` when a PR into dev is merged:
 //   1. the issues the PR's BODY closes (`Closes GH-NNN`, the PR template's line; the same reader as promote-status);
 //   2. each such open issue the factory marked status:in-progress gets status:in-dev and loses status:in-progress (an
-//      issue left with both by a partly failed run has the swap finished on a re-run).
+//      issue left with both by a partly failed run has the swap finished on a re-run);
+//   3. and loses every factory work label (WORK_LABELS: building, verifying, in-review, approved, on-train,
+//      ready-to-build; the lead, 17 Dec): merged work is no longer held by a builder, and a stale `building` held its
+//      `lock:` and inflated the builder count.
 // An issue not in progress, already in dev, done, closed, missing or a PR is SKIPPED and listed, never guessed at.
 //
 //   node tools/factory/dev-status.mjs --pr=<n>            # dry run: print the plan, change nothing
@@ -14,8 +17,8 @@
 // Node built-ins only (fetch is global in Node 22), so the workflow needs no `pnpm install`.
 
 import { appendFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { DONE, IN_DEV, IN_PROGRESS, closingRefsOf } from './promote-status.mjs';
+import { DONE, IN_DEV, IN_PROGRESS, closingRefsOf, github, removeLabel, workLabelsOf } from './promote-status.mjs';
+import { isMain } from '../is-main.mjs';
 
 /**
  * What a dev merge flips. `pr` is the merged PR; `issues` maps each issue number the body closes to its state now. Pure.
@@ -33,31 +36,16 @@ export function planDevFlip(pr, issues) {
     else if (issue.labels.includes(DONE)) skipped.push({ issue: n, why: `already ${DONE}` });
     // A re-run after a partial write (in-dev added, in-progress not yet removed) finishes the swap rather than skipping it.
     else if (issue.labels.includes(IN_DEV)) {
-      if (issue.labels.includes(IN_PROGRESS)) flip.push({ issue: n, addInDev: false });
+      const removeWork = workLabelsOf(issue.labels);
+      if (issue.labels.includes(IN_PROGRESS) || removeWork.length) flip.push({ issue: n, addInDev: false, removeWork });
       else skipped.push({ issue: n, why: `already ${IN_DEV}` });
     }
     // The same safety rule as promote-status (steward review of PR 1865): a PR body edited after the merge can name only
     // an issue that was already in work.
     else if (!issue.labels.includes(IN_PROGRESS)) skipped.push({ issue: n, why: `not ${IN_PROGRESS} (label it by hand if it is done)` });
-    else flip.push({ issue: n, addInDev: true });
+    else flip.push({ issue: n, addInDev: true, removeWork: workLabelsOf(issue.labels) });
   }
   return { flip, skipped };
-}
-
-async function github(method, path, token, body) {
-  const res = await fetch(`https://api.github.com${path}`, {
-    method,
-    headers: {
-      accept: 'application/vnd.github+json',
-      authorization: `Bearer ${token}`,
-      'x-github-api-version': '2022-11-28',
-      ...(body ? { 'content-type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`${method} ${path}: HTTP ${res.status} ${await res.text()}`);
-  return res.status === 204 ? null : res.json();
 }
 
 function summary(lines) {
@@ -101,7 +89,7 @@ async function main(argv) {
     '',
     apply ? 'Applied.' : 'Dry run: nothing changed.',
     '',
-    ...plan.flip.map((f) => `- GH-${f.issue} -> ${IN_DEV} (ready for the next release)${f.addInDev ? '' : `: finishing an earlier run, removing ${IN_PROGRESS}`}`),
+    ...plan.flip.map((f) => `- GH-${f.issue} -> ${IN_DEV} (ready for the next release)${f.addInDev ? '' : ': finishing an earlier run'}${f.removeWork.length ? `, removing ${f.removeWork.join(', ')}` : ''}`),
     ...plan.skipped.map((s) => `- GH-${s.issue} skipped: ${s.why}`),
     ...(plan.flip.length + plan.skipped.length === 0 ? ['The PR body closes no issue, so nothing was flipped.'] : []),
   ]);
@@ -110,7 +98,8 @@ async function main(argv) {
   for (const f of plan.flip) {
     try {
       if (f.addInDev) await github('POST', `/repos/${repo}/issues/${f.issue}/labels`, token, { labels: [IN_DEV] });
-      await github('DELETE', `/repos/${repo}/issues/${f.issue}/labels/${encodeURIComponent(IN_PROGRESS)}`, token);
+      await removeLabel(repo, f.issue, IN_PROGRESS, token);
+      for (const l of f.removeWork) await removeLabel(repo, f.issue, l, token);
     } catch (err) {
       failed.push(`GH-${f.issue}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
     }
@@ -121,7 +110,7 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`dev-status: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

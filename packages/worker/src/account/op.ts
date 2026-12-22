@@ -1,5 +1,6 @@
 /** The idempotency log (GH-1075 A1): a write carries an `op_id`, and a retry gets the first answer back. */
 import type { D1Like, D1Stmt } from '../d1';
+import { errorSummary } from '../match/error-summary';
 
 const OP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -14,6 +15,22 @@ export class OpIdError extends Error {}
 export class OpReject extends Error {
   constructor(readonly status: number, readonly body: unknown) {
     super(`rejected ${status}`);
+  }
+}
+
+/** GH-2482: the answer to a stored row that does not read back: a JSON 500 with a generic body. Not a 503: the app's sync
+ *  loop backs off from a 503 and retries for ever, each retry charging the member's day op budget; a 500 is a strike, so the
+ *  op is filed as `refused` after five and the queue moves on (the lead's contract, via the manager, GH-2482 review). */
+export const STORAGE_STATUS = 500;
+export const STORAGE_BODY = { error: 'storage' } as const;
+
+/** GH-2482, GH-2592: a stored account row that does not read back (`campaign_state`, `brigade_state`). It is REPORTED, never
+ *  replaced with a default: a route that read it as empty would write that default over the stored text. Inside a build it
+ *  answers `STORAGE_STATUS` `storage` and writes nothing (an `OpReject`, never stored as the op's answer, so a retry after the
+ *  row is repaired runs); the two reads outside one (`getState`, the claim's answer) answer the same with the session cookie. */
+export class StorageUnreadable extends OpReject {
+  constructor() {
+    super(STORAGE_STATUS, STORAGE_BODY);
   }
 }
 
@@ -35,7 +52,7 @@ function answerOf(text: string, memberId: string, opId: string): OpAnswer {
   try {
     v = JSON.parse(text) as unknown;
   } catch (err) {
-    console.error('account_op answer does not read back', memberId, opId, err);
+    console.error('account_op answer does not read back', memberId, opId, errorSummary(err));
     return { status: 500, body: { error: 'storage' } };
   }
   if (typeof v === 'object' && v !== null && !Array.isArray(v)) {

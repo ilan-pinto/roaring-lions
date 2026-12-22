@@ -2,7 +2,7 @@
   "unit": "demo_squad",
   "variant": "lead",
   "source": "assets/meshes/demo_squad.glb",
-  "source_sha256": "12a4e626dff0d6a338988535e43f3ca21137b2fd3a18acd678fd5b09a5f744e5",
+  "source_sha256": "007f17cb880e481500ed7d6b709f2e8e323f948616b8a1c05a3f926579e93c9d",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,8 +17,8 @@
     0.94
   ],
   "materials": {
-    "baked": 4,
-    "flat": 2
+    "baked": 5,
+    "flat": 1
   },
   "lead_figure": "demo_a"
 }

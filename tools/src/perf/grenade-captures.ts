@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { flipHtml, lockstepPlan } from './atgm-captures';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------------------
 // The pure half, imported by the spec. Nothing here may pull in playwright.
@@ -416,7 +417,7 @@ async function main(): Promise<void> {
   console.log(`sheet at ${path.join(out, 'sheet.md')}`);
 }
 
-const invokedDirectly = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const invokedDirectly = isMain(import.meta.url, process.argv[1]);
 if (invokedDirectly) {
   main().then(
     () => process.exit(process.exitCode ?? 0),

@@ -6,7 +6,7 @@ import { OP_TTL_MS, PENDING_TTL_MS, SESSION_COOKIE, STEAM_OP, TOMB_TTL_S, preCoo
 import { DUE_MEMBERS_MAX, deleteMember, dropCancelled } from './delete';
 import { memoryKV, type KVLike } from './kv';
 import {
-  ACCOUNT_CRON_STATEMENTS, BATCH_FAIL_KEY, BATCH_FAIL_THRESHOLD, CARRY_KEY, RECONCILE_PAGES, FAILING_HOLD_DAYS, FAILING_KEY, FALLBACK_BOUND_RUNS, MEMBER_IDLE_DAYS, RECONCILE_CURSOR_KEY, RETRIED_KEY, SUSPECTS_KEY, SWEEP_MEMBERS_PER_RUN, accountCron, reconcileTombstones, sweepAccounts,
+  ACCOUNT_CRON_STATEMENTS, BATCH_FAIL_KEY, LIST_PAGE, SCAN_LIVE_MAX, BATCH_FAIL_THRESHOLD, CARRY_KEY, RECONCILE_PAGES, FAILING_HOLD_DAYS, FAILING_KEY, FALLBACK_BOUND_RUNS, MEMBER_IDLE_DAYS, RECONCILE_CURSOR_KEY, RETRIED_KEY, SUSPECTS_KEY, SWEEP_MEMBERS_PER_RUN, accountCron, reconcileTombstones, sweepAccounts,
 } from './sweep';
 import { accountHarness, steamStub } from './test-kit';
 
@@ -530,12 +530,12 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
   /** Also a METER, reset by `meter.reset()` before an invocation: every get, put, delete and list it serves (`ops`), the puts to each
    *  key (`putsByKey`), the deletes (`deletes`), and each `tomb:` put whose TTL is not `TOMB_TTL_S` (`shortTombs`). The test's own setup
    *  puts go through it too, so a world is metered only around `accountCron`. */
-  function expiringKV(clock: { now: number }): ReturnType<typeof memoryKV> & { expiresAt(key: string): number | undefined; meter: { ops: number; deletes: number; putsByKey: Map<string, number>; shortTombs: string[]; reset(): void } } {
-    const inner = memoryKV();
+  function expiringKV(clock: { now: number }, pageSize?: number): ReturnType<typeof memoryKV> & { expiresAt(key: string): number | undefined; meter: { ops: number; deletes: number; lists: number; putsByKey: Map<string, number>; shortTombs: string[]; reset(): void } } {
+    const inner = memoryKV(pageSize === undefined ? {} : { pageSize });
     const until = new Map<string, number>();
     const meter = {
-      ops: 0, deletes: 0, putsByKey: new Map<string, number>(), shortTombs: [] as string[],
-      reset(): void { meter.ops = 0; meter.deletes = 0; meter.putsByKey.clear(); meter.shortTombs = []; },
+      ops: 0, deletes: 0, lists: 0, putsByKey: new Map<string, number>(), shortTombs: [] as string[],
+      reset(): void { meter.ops = 0; meter.deletes = 0; meter.lists = 0; meter.putsByKey.clear(); meter.shortTombs = []; },
     };
     const purge = async (): Promise<void> => {
       for (const [k, t] of [...until]) if (clock.now >= t) { until.delete(k); await inner.delete(k); }
@@ -551,7 +551,7 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
         else until.delete(k);
       },
       delete: async (k) => { meter.ops++; meter.deletes++; until.delete(k); await inner.delete(k); },
-      list: async (a) => { meter.ops++; await purge(); return inner.list(a); },
+      list: async (a) => { meter.ops++; meter.lists++; await purge(); return inner.list(a); },
       ttl: (k) => inner.ttl(k),
       expiresAt: (k) => until.get(k),
       meter,
@@ -560,11 +560,11 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
 
   /** One metered run: the KV operations it made, its puts and deletes, every key it wrote more than once (KV allows one write a second
    *  to a key), and every tombstone it wrote with a TTL other than `TOMB_TTL_S`. */
-  async function metered(h: H, now: number, kv: ReturnType<typeof expiringKV>, db: D1Like = h.db): Promise<{ ops: number; puts: number; deletes: number; twice: string[]; short: string[] }> {
+  async function metered(h: H, now: number, kv: ReturnType<typeof expiringKV>, db: D1Like = h.db): Promise<{ ops: number; puts: number; deletes: number; lists: number; twice: string[]; short: string[] }> {
     kv.meter.reset();
     await once(h, now, db, kv);
     const puts = [...kv.meter.putsByKey.values()].reduce((a, b) => a + b, 0);
-    return { ops: kv.meter.ops, puts, deletes: kv.meter.deletes, twice: [...kv.meter.putsByKey].filter(([, n]) => n > 1).map(([k]) => k), short: kv.meter.shortTombs };
+    return { ops: kv.meter.ops, puts, deletes: kv.meter.deletes, lists: kv.meter.lists, twice: [...kv.meter.putsByKey].filter(([, n]) => n > 1).map(([k]) => k), short: kv.meter.shortTombs };
   }
 
   /** A world of 40 tombstone-path members (`DUE_MEMBERS_MAX`, all signed in today, so queued by their tombstones alone, written on day
@@ -733,7 +733,9 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
   // The PR 2302 re-review, B1a: the scan's no-room refresh counted toward the run's cap of 40, so with more than 40 owed members on one
   // page behind a full queue the same first 40 were refreshed every run and the scan stopped there: every member past them expired on
   // day 90 (on abf940d36: e040 and on, and zX, behind 8 stuck among the first 40). Now a refresh is not counted, and nothing is lost.
-  for (const [extra, zXDay] of [[32, 128], [45, 128]] as const) {
+  // GH-2310: with 85 owed members ahead of it on ONE listing page (1,000 keys), zX is queued only once those ahead leave room, two runs
+  // later than when a page of 90 put it on a later run's page of its own: queued in listing order, late, never dropped.
+  for (const [extra, zXDay] of [[32, 128], [45, 132]] as const) {
     it(`B1a: 8 stuck among 40 on page 1 and ${extra} more owed members behind them on the same page: none is lost, zX is deleted on day ${zXDay}`, async () => {
       const { lost, twice, short, zXGoneOn } = await longListing(40 + extra, [0, 5, 10, 15, 20, 25, 30, 35], 300, 100);
       expect(lost).toEqual([]);
@@ -904,15 +906,15 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
   });
 
   /** The invariant every review round of PR 2302 has tested one world at a time: NO OWED TOMBSTONE EXPIRES WHILE ITS MEMBER ROW REMAINS.
-   *  A world of three listing pages (`b000`..`b269`): a healthy owed member every fourth place, `k` stuck owed members at the other places
+   *  A listing of 270 keys (`b000`..`b269`), one page since GH-2310 and three when `pageSize` is 90 (KV may return fewer keys than asked): a healthy owed member every fourth place, `k` stuck owed members at the other places
    *  (`place`: the first ones, spread evenly, or the last ones), dead tombstones (no member, rewritten every 40 days) at the rest, and, if
    *  `idle`, 8 stuck and 12 healthy idle members; two healthy owed members (`aX` first in key order, `zX` last) arrive on run `arrive`.
    *  Nobody signs in, so a member is owed from the first time its tombstone is seen, and must have a live one, by the KV's own expiry
    *  clock, at every run's time (before the cron, when the expiries have happened) and after the cron, for as long as its row exists. */
-  async function invariantWorld(k: number, place: 'first' | 'spread' | 'last', arrive: number, idle: boolean, runs: number): Promise<{ broken: string[]; twice: string[]; short: string[]; ops: number; puts: number; deletes: number }> {
+  async function invariantWorld(k: number, place: 'first' | 'spread' | 'last', arrive: number, idle: boolean, runs: number, pageSize?: number): Promise<{ broken: string[]; twice: string[]; short: string[]; ops: number; puts: number; deletes: number }> {
     const h = accountHarness({ now: NOW });
     const clock = { now: NOW };
-    const kv = expiringKV(clock);
+    const kv = expiringKV(clock, pageSize);
     const name = (i: number): string => 'b' + String(i).padStart(3, '0');
     const others = Array.from({ length: 270 }, (_, i) => i).filter((i) => i % 4 !== 0);
     const stuckAt = new Set(place === 'first' ? others.slice(0, k) : place === 'last' ? others.slice(others.length - k) : Array.from({ length: k }, (_, j) => others[Math.floor((j * others.length) / k)] ?? -1));
@@ -969,11 +971,16 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
 
   // The property: over stuck count (none, one, a few, a full queue, more than a queue), where on the listing they sit, when a healthy
   // member arrives (day 0, 80, 150) and whether stuck idle members compete, no owed tombstone expires while its member row remains, no
-  // key is written twice in a run, and every tombstone is written with the full `TOMB_TTL_S`. 126 worlds of 150 runs (300 days).
-  // THE WRAP LIMIT: every world here lists 270 keys, which the scan wraps in 3 runs, so the grid cannot see the limit the premise rests
-  // on, a listing the scan wraps inside 90 days (about 8,100 tombstones, two pages of 90 a run, every other day). The wrap-limit test
-  // below pins it from both sides.
-  it('the invariant, over a grid of worlds: no owed tombstone ever expires while its member row remains', async () => {
+  // key is written twice in a run, and every tombstone is written with the full `TOMB_TTL_S`. 252 worlds of 150 runs (300 days).
+  // GH-2310: each world runs twice, the listing in one page of 1,000 keys and in three of 90 (a KV that returns 90 keys a list, as PR
+  // 2302 ran it), so the mark and the cursor across pages are both in the grid. One test a page size: the two together took 628 s on
+  // CI, over the 600 s timeout; each alone is the size the grid was before this PR. THE WRAP LIMIT: every world here lists 270 keys,
+  // which the scan wraps in a few runs, so the grid cannot see the limit the premise rests on, a listing the scan wraps inside 90 days (90,000
+  // tombstones, two pages of 1,000 a run, every other day). The wrap-limit test below pins it from both sides.
+  it.each([
+    ['listed in one page of 1,000 keys', undefined],
+    ['listed in three pages of 90 keys', 90],
+  ] as const)('the invariant, over a grid of worlds %s: no owed tombstone ever expires while its member row remains', async (_, pageSize) => {
     const broken: string[] = [];
     const twice: string[] = [];
     const short: string[] = [];
@@ -984,8 +991,8 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
       for (const place of ['first', 'spread', 'last'] as const) {
         for (const arrive of [0, 40, 75]) {
           for (const idle of [false, true]) {
-            const w = await invariantWorld(k, place, arrive, idle, 150);
-            const tag = `k=${k} ${place} arrive=${arrive} idle=${idle}: `;
+            const w = await invariantWorld(k, place, arrive, idle, 150, pageSize);
+            const tag = `k=${k} ${place} arrive=${arrive} idle=${idle} page=${String(pageSize ?? LIST_PAGE)}: `;
             broken.push(...w.broken.map((b) => tag + b));
             twice.push(...w.twice.map((b) => tag + b));
             short.push(...w.short.map((b) => tag + b));
@@ -1002,19 +1009,19 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
     console.log(`invariant grid: worst run ${ops} KV operations, ${puts} puts, ${deletes} deletes`);
   }, 600_000);
 
-  // The wrap limit (the fifth review of PR 2302). A tombstone the scan has not reached yet, and that no record, carry or idle find
-  // refreshes, lives only if the listing wraps inside its 90 days. The scan reads at most `RECONCILE_PAGES` x 90 keys a run, every other
-  // day: 45 runs before day 90 reach 8,100. One healthy owed member, last on the listing behind dead tombstones (no member row, rewritten
-  // every 40 days so they stay listed): at 8,100 keys it is deleted on day 88, and at 8,101 its tombstone expires on day 90 while its row
-  // is still there. This is the limit the premise is stated with, not a defect of this PR: it was the premise before GH-2275 (PR 1540).
-  for (const [len, gone, lost] of [[8100, 88, undefined], [8101, undefined, 90]] as const) {
+  // The wrap limit (the fifth review of PR 2302; GH-2310). A tombstone the scan has not reached yet, and that no record, carry or idle
+  // find refreshes, lives only if the listing wraps inside its 90 days. The scan reads at most `RECONCILE_PAGES` x `LIST_PAGE` keys a
+  // run, every other day: 45 runs before day 90 reach 90,000. One healthy owed member, last on the listing behind dead tombstones (no
+  // member row, rewritten every 40 days so they stay listed): at 90,000 keys it is deleted on day 88, and at 90,001 its tombstone expires
+  // on day 90 while its row is still there. At 90 keys a page (PR 2302's head) the same member was lost on day 90 from 8,101 keys on.
+  for (const [len, gone, lost] of [[90_000, 88, undefined], [90_001, undefined, 90]] as const) {
     it(`the wrap limit: a healthy owed member last on a listing of ${len} tombstones is ${gone === undefined ? `lost on day ${String(lost)}` : `deleted on day ${gone}`}`, async () => {
-      expect(RECONCILE_PAGES * 90 * 45).toBe(8100);
+      expect(RECONCILE_PAGES * LIST_PAGE * 45).toBe(90_000);
       const h = accountHarness({ now: NOW });
       const clock = { now: NOW };
       const kv = expiringKV(clock);
       const writeDead = async (): Promise<void> => {
-        for (let i = 0; i < len - 1; i++) await kv.put('tomb:hashd' + String(i).padStart(5, '0'), tomb, { expirationTtl: TOMB_TTL_S });
+        for (let i = 0; i < len - 1; i++) await kv.put('tomb:hashd' + String(i).padStart(6, '0'), tomb, { expirationTtl: TOMB_TTL_S });
       };
       await writeDead();
       await member(h, 'zX', today);
@@ -1033,6 +1040,119 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
       expect(lostOn).toBe(lost);
     }, 300_000);
   }
+
+  // GH-2310, the mark. A page is 1,000 keys, and a run acts on at most `SCAN_LIVE_MAX` live tombstones (and `RECONCILE_PER_RUN` queued
+  // or pruned). A page the scan stops on is marked where it stopped, so the cursor passes what was acted on. Without the mark the cursor
+  // stayed on the page's start: every run acted on the same first members, and a live tombstone past them was never refreshed.
+  it('GH-2310: a page with more live owed tombstones than a run acts on is marked, so none on it is lost behind a queue held full for 120 days', async () => {
+    expect(SCAN_LIVE_MAX).toBe(180);
+    // 40 stuck members fill the queue (`(a)` above: for 512 days), and 400 healthy owed members share their page: the scan can only
+    // refresh them, 180 a run, so it must move along the page to keep every one alive past day 90.
+    const { lost, twice, short, maxOps } = await longListing(400, Array.from({ length: 40 }, (_, i) => i), 300, 60);
+    expect(lost).toEqual([]);
+    expect(twice).toEqual([]);
+    expect(short).toEqual([]);
+    expect(maxOps).toBeLessThan(1000);
+  }, 300_000);
+
+  it('GH-2310: a page the scan stops on is marked at the last key it judged, and the next run starts just after it', async () => {
+    const h = accountHarness({ now: NOW });
+    // 50 healthy owed members, alone on the listing: a run queues 40 (`RECONCILE_PER_RUN`, the queue's room) and stops on the 41st.
+    const x = (i: number): string => 'm' + String(i).padStart(2, '0');
+    for (let i = 0; i < 50; i++) {
+      await member(h, x(i), today);
+      await h.kv.put('tomb:hash' + x(i), tomb);
+    }
+    expect(await once(h)).toBe(40);
+    expect(await h.kv.get(RECONCILE_CURSOR_KEY)).toBe(JSON.stringify({ from: null, after: 'tomb:hashm39' })); // page 1, judged to m39
+    expect(await once(h)).toBe(10); // the next run starts at m40
+    expect(await ids(h)).toEqual([]);
+  });
+
+  it('GH-2310: the mark is a place on the LISTING: a select that hands the rows back reversed still passes no key it did not judge', async () => {
+    const h = accountHarness({ now: NOW });
+    const x = (i: number): string => 'm' + String(i).padStart(2, '0');
+    for (let i = 0; i < 50; i++) {
+      await member(h, x(i), today);
+      await h.kv.put('tomb:hashm' + String(i).padStart(2, '0'), tomb);
+    }
+    // SQL promises no order beyond the ORDER BY it is given, and a different engine's could differ: hand the page's rows back reversed.
+    const reversed: D1Like = { ...h.db, prepare: (sql: string) => {
+      const st = h.db.prepare(sql);
+      if (!sql.includes('json_each')) return st;
+      const wrap = (s: D1Stmt): D1Stmt => ({ ...s, bind: (...v: unknown[]) => wrap(s.bind(...v)), all: async <T>() => { const r = await s.all<T>(); return { ...r, results: [...r.results].reverse() }; } });
+      return wrap(st);
+    } };
+    expect(await once(h, NOW, reversed)).toBe(40);
+    expect(await once(h, NOW + 2 * DAY, reversed)).toBe(10);
+    expect(await ids(h)).toEqual([]); // judged in the select's order and marked by it, m00 to m08 would be passed unjudged
+  });
+
+  // The security review of this PR, probe 1: the page was first cut by listing it again for the keys before the stop, and that listing
+  // had to return exactly the page's first keys. A key the scan had just pruned (a restored member who signed in) made it come back
+  // short, so the page was never passed: behind a full queue every run refreshed the same first 180 and 217 owed tombstones past them
+  // expired from day 90. The mark has no second listing.
+  it('GH-2310: a cancelled deletion pruned before the stop every run does not pin the page: none of 400 owed members behind a full queue is lost', async () => {
+    const h = accountHarness({ now: NOW });
+    const clock = { now: NOW };
+    const kv = expiringKV(clock);
+    const owed: string[] = [];
+    const request = async (x: string): Promise<void> => {
+      await member(h, x, dayOf(clock.now));
+      await kv.put('tomb:hash' + x, JSON.stringify({ deletedAt: clock.now, lastSeenDay: dayOf(clock.now) }), { expirationTtl: TOMB_TTL_S });
+      owed.push(x);
+    };
+    for (let i = 0; i < 40; i++) await request('a' + String(i).padStart(2, '0'));
+    for (let i = 0; i < 40; i++) stick(h, 'a' + String(i).padStart(2, '0'));
+    for (let i = 0; i < 400; i++) await request('b' + String(i).padStart(3, '0'));
+    const lost: string[] = [];
+    for (let r = 0; r < 60; r++) {
+      clock.now = NOW + 2 * r * DAY;
+      const c = '0c' + String(r).padStart(3, '0'); // signed in after its tombstone; first on the listing, so a scan from the top prunes it first
+      await member(h, c, dayOf(clock.now));
+      await kv.put('tomb:hash' + c, JSON.stringify({ deletedAt: clock.now, lastSeenDay: dayOf(clock.now) - 1 }), { expirationTtl: TOMB_TTL_S });
+      await metered(h, clock.now, kv);
+      const alive = new Set(await ids(h));
+      for (const x of owed) if (alive.has(x) && (await kv.get('tomb:hash' + x)) === null && !lost.some((l) => l.startsWith(x + ' '))) lost.push(`${x} on day ${2 * r}`);
+    }
+    expect(lost).toEqual([]);
+  }, 300_000);
+
+  // The security review's should-fix: the scan passes over a recorded member confirmed owed, so one the record's cap of 40 pushes off
+  // when a 41st member is recorded alone was refreshed and carried by nothing (before this PR the scan had queued it, and the carry took
+  // it from the queue). It is now refreshed with the owed record and carried. The one the cap drops is the record's own retry unless two
+  // tie as recorded longest ago, so the world ties them.
+  it('GH-2310: a recorded member confirmed owed that the cap pushes off the record is refreshed and carried', async () => {
+    const h = accountHarness({ now: NOW });
+    const clock = { now: NOW - 10 * DAY };
+    const kv = expiringKV(clock);
+    const rec: Record<string, number> = {};
+    for (let k = 0; k < DUE_MEMBERS_MAX; k++) {
+      const x = 'r' + String(k).padStart(2, '0');
+      await member(h, x, today - 20);
+      await kv.put('tomb:hash' + x, tomb, { expirationTtl: TOMB_TTL_S }); // written ten days before the run
+      stick(h, x);
+      // Past its hold. r38 and r39 tie as recorded longest ago: the retry is the first of a tie (r38, queued, so refreshed and carried
+      // from the queue), and the cap drops the last (r39), which nothing else then holds.
+      rec['hash' + x] = today - FAILING_HOLD_DAYS - 1 - Math.min(k, 38);
+    }
+    await kv.put(FAILING_KEY, JSON.stringify(rec));
+    // y: a suspect alone in a bisection, stuck, so this run records it and the record holds 41 before the cap.
+    await member(h, 'y', today);
+    await kv.put('tomb:hashy', tomb, { expirationTtl: TOMB_TTL_S });
+    stick(h, 'y');
+    await kv.put(CARRY_KEY, JSON.stringify(['hashy']));
+    await kv.put(SUSPECTS_KEY, JSON.stringify(['hashy']));
+    await kv.put(BATCH_FAIL_KEY, String(BATCH_FAIL_THRESHOLD));
+    clock.now = NOW;
+    expect(await once(h, NOW, h.db, kv)).toBe('threw');
+    const after = JSON.parse((await kv.get(FAILING_KEY)) ?? '{}') as Record<string, number>;
+    expect(after.hashy).toBe(today);
+    expect(after.hashr39).toBeUndefined(); // pushed off by the cap
+    expect(Object.keys(after)).toHaveLength(DUE_MEMBERS_MAX);
+    expect(kv.expiresAt('tomb:hashr39')).toBe(NOW + TOMB_TTL_S * 1000); // refreshed this run
+    expect(JSON.parse((await kv.get(CARRY_KEY)) ?? '[]')).toContain('hashr39');
+  });
 
   // The fifth review's nit: a scan refresh whose put fails must not pass its page. The carry fills the queue (40 healthy carried members),
   // so the scan has no room for b0, first on page 1 of three, and its refresh put throws. The page keeps the cursor, so the next run
@@ -1085,7 +1205,7 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
   // Both are bounded by construction (below, term by term from `accountCron`), and the world measures the worst this code can meet: 40
   // recorded members (a retry due), the queue full when the scan starts (40 stuck carried, a shared batch under way) and two listing pages
   // of owed members ahead of it for the scan to refresh, 40 healthy owed members behind, and 20 stuck idle members arriving every run.
-  it('(b): the worst run makes 632 KV operations and 284 puts, within bounds by construction of 837 and 328: under 1,000 with the D1 statements, and a third of the Free plan\'s 1,000 writes a day', async () => {
+  it('(b): the worst run makes 632 KV operations and 284 puts, within bounds by construction of 838 and 328: under 1,000 with the D1 statements, and a third of the Free plan\'s 1,000 writes a day', async () => {
     const h = accountHarness({ now: NOW });
     const clock = { now: NOW };
     const kv = expiringKV(clock);
@@ -1111,12 +1231,16 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
       await member(h, x, today);
       await kv.put('tomb:hash' + x, tomb, { expirationTtl: TOMB_TTL_S });
     }
+    // GH-2310: a whole listing page of dead tombstones (no member) ahead of everything, sorting first, so the scan reads both its pages
+    // and stops on the second at `SCAN_LIVE_MAX`: every list the bound counts. Written once; the world's 60 days are inside their 90.
+    for (let k = 0; k < LIST_PAGE; k++) await kv.put('tomb:0dead' + String(k).padStart(4, '0'), tomb, { expirationTtl: TOMB_TTL_S });
     await kv.put(CARRY_KEY, JSON.stringify(Array.from({ length: 40 }, (_, k) => 'hasha' + String(k).padStart(2, '0'))));
     await kv.put(BATCH_FAIL_KEY, '1');
     let worst = 0;
     let puts = 0;
     let deletes = 0;
     const twice: string[] = [];
+    let lists = 0;
     let binds = 0; // the most any one statement binds: D1 refuses a statement over 100
     let exists = 0; // the most the idle select's existence check binds
     const db: D1Like = { ...h.db, prepare: (sql: string) => {
@@ -1140,27 +1264,29 @@ describe('accountCron: no stuck member starves the others, nor is starved (GH-22
       worst = Math.max(worst, m.ops);
       puts = Math.max(puts, m.puts);
       deletes = Math.max(deletes, m.deletes);
+      lists = Math.max(lists, m.lists);
       twice.push(...m.twice);
     }
     expect(twice).toEqual([]); // so every tombstone put below is a different key
     // The existence check binds the idle select's 2, the record (capped at 40 on read) and the carry (refused past 40 on read): at most
     // 82, and this world reaches it.
     expect(exists).toBe(2 + 2 * DUE_MEMBERS_MAX);
-    expect(binds).toBeLessThanOrEqual(100); // 90: a listing page's select
-    const page = 90; // `IN_CHUNK`: a listing page's keys, the binds of its select
+    expect(binds).toBe(2 + 2 * DUE_MEMBERS_MAX); // the existence check: a listing page's select binds ONE value at any width (GH-2310)
+    expect(lists).toBe(RECONCILE_PAGES); // both pages, the second marked where the scan stopped (GH-2310): no second listing
     const records = DUE_MEMBERS_MAX; // the record and the carry are each at most 40 on read; the queue is at most 40
     const opsBound =
       5 + // the fallback state's reads: counter, record, suspects, carry, retried
       SWEEP_MEMBERS_PER_RUN + // the idle path's tombstone puts
       records + // `settleRecords`: one get a recorded member
       2 * records + // the carry: one get a carried member, and a delete for a cancelled one
-      1 + RECONCILE_PAGES + 2 * RECONCILE_PAGES * page + // the scan: the cursor, its lists, one get and one write a key read
+      1 + RECONCILE_PAGES + 2 * SCAN_LIVE_MAX + // the scan: the cursor, its lists, one get and one write a live key (GH-2310)
+      1 + // the scan's one list a refused saved cursor costs (GH-2592: the run lists again from the start)
       2 * DUE_MEMBERS_MAX + // the survivor step: one get and one delete a member the guard spared
       2 + // the member recorded alone: its tombstone's get and put
       2 * 3 * records + // the refresh after the batch: the queue, the overflow and the owed record, one get and one put each
       7; // the state writes: suspects, counter, record (twice at most), carry, retried, cursor
-    const putsBound = SWEEP_MEMBERS_PER_RUN + RECONCILE_PAGES * page + 1 + 3 * records + 7; // one put a key a run (`twice` above)
-    expect([opsBound, putsBound]).toEqual([837, 328]);
+    const putsBound = SWEEP_MEMBERS_PER_RUN + SCAN_LIVE_MAX + 1 + 3 * records + 7; // one put a key a run (`twice` above)
+    expect([opsBound, putsBound]).toEqual([838, 328]);
     expect(worst).toBe(632);
     expect(puts).toBe(284);
     expect(deletes).toBe(2);
@@ -1650,5 +1776,78 @@ describe('the cron wiring', () => {
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(2);
     await runCronPass(h.env, Date.now(), 'main');
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(0);
+  });
+});
+
+// GH-2592, the account-sweep follow-ups (from GH-2310 / PR 2579). Six members owed (signed in today, found through the tombstone alone),
+// two a page, so a run reads two pages of three.
+describe('accountCron: a failed tombstone read holds its page, and a refused saved cursor falls back to the start (GH-2592)', () => {
+  const today = dayOf(NOW);
+  const tomb = JSON.stringify({ deletedAt: NOW, lastSeenDay: today });
+  async function world(): Promise<{ h: H; kv: ReturnType<typeof memoryKV> }> {
+    const h = accountHarness({ now: NOW });
+    const kv = memoryKV({ pageSize: 2 });
+    for (let i = 0; i < 6; i++) {
+      await member(h, 'x' + i, today);
+      await kv.put('tomb:hashx' + i, tomb);
+    }
+    return { h, kv };
+  }
+  const left = async (h: H): Promise<string[]> =>
+    (await h.db.prepare('SELECT id FROM member ORDER BY id').all<{ id: string }>()).results.map((r) => r.id);
+  const settle = (p: Promise<unknown>): Promise<string> => p.then(() => 'ok', () => 'threw');
+
+  it('a tombstone get that throws keeps its page: the cursor stays, and the next run reads that member again', async () => {
+    const { h, kv } = await world();
+    const flaky: KVLike = { ...kv, get: async (k) => { if (k === 'tomb:hashx1') throw new Error('kv get failed'); return kv.get(k); } };
+    expect(await settle(accountCron(h.db, NOW, flaky))).toBe('threw');
+    expect(await left(h)).toEqual(['x1', 'x4', 'x5']); // x0, x2 and x3 deleted; x1 not judged
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // page 1 held, so nothing is passed (it was 'tomb:hashx3')
+    expect(await accountCron(h.db, NOW, kv)).toBe(1); // from the top: x1 (passed, this run read x4 and x5, and x1 waited for the wrap)
+    expect(await left(h)).toEqual(['x4', 'x5']);
+  });
+
+  it('a saved cursor KV refuses is dropped: the run lists from the start, saves its pages, and stays red', async () => {
+    const { h, kv } = await world();
+    await kv.put(RECONCILE_CURSOR_KEY, 'stale-cursor');
+    const refusing: KVLike = { ...kv, list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); } };
+    await expect(accountCron(h.db, NOW, refusing)).rejects.toThrow('KV refused the saved tombstone cursor (Error); listed from the start');
+    expect(await left(h)).toEqual(['x4', 'x5']); // two pages from the top, x0 to x3 (before, it threw on every run and deleted none)
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashx3'); // the refused cursor is overwritten
+    expect(await accountCron(h.db, NOW, refusing)).toBe(2); // the next run resumes from it, green: x4 and x5
+    expect(await left(h)).toEqual([]);
+  });
+
+  it('a refused MARK restarts clean: its skip-up-to key belongs to the refused page, not to the listing\'s start', async () => {
+    const { h, kv } = await world();
+    await kv.put(RECONCILE_CURSOR_KEY, JSON.stringify({ from: 'stale-cursor', after: 'tomb:hashx1' }));
+    const refusing: KVLike = { ...kv, list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); } };
+    expect(await settle(accountCron(h.db, NOW, refusing))).toBe('threw');
+    expect(await left(h)).toEqual(['x4', 'x5']); // x0 and x1 were not skipped
+  });
+
+  it('a refused cursor is deleted even when no page is passed, so the next run is not refused again', async () => {
+    const { h, kv } = await world();
+    await kv.put(RECONCILE_CURSOR_KEY, 'stale-cursor');
+    const both: KVLike = {
+      ...kv,
+      list: async (o) => { if (o.cursor === 'stale-cursor') throw new Error('Invalid cursor'); return kv.list(o); },
+      get: async (k) => { if (k === 'tomb:hashx0') throw new Error('kv get failed'); return kv.get(k); },
+    };
+    expect(await settle(accountCron(h.db, NOW, both))).toBe('threw'); // x0's read failed, so page 1 is held
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // not 'stale-cursor': the next run lists from the start
+  });
+
+  it('only the SAVED cursor falls back: a failed list at the start, or past the first page, still fails the run, with no second list', async () => {
+    const { h, kv } = await world();
+    let lists = 0;
+    const down: KVLike = { ...kv, list: async () => { lists++; throw new Error('kv list failed'); } };
+    expect(await settle(accountCron(h.db, NOW, down))).toBe('threw');
+    expect(lists).toBe(1); // the listing's start is not retried
+    lists = 0;
+    const second: KVLike = { ...kv, list: async (o) => { lists++; if (o.cursor === 'tomb:hashx1') throw new Error('kv list failed'); return kv.list(o); } };
+    expect(await settle(accountCron(h.db, NOW, second))).toBe('threw');
+    expect(lists).toBe(2); // page 1, then page 2 failed: no fall back to the start
+    expect(await left(h)).toEqual(['x0', 'x1', 'x2', 'x3', 'x4', 'x5']); // the scan failed whole, as before
   });
 });

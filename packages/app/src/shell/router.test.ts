@@ -699,3 +699,169 @@ describe('a screen whose mount throws (GH-2490)', () => {
     expect(router.current()?.name).toBe('menu');
   });
 });
+
+// GH-2520: mountLocation awaits the leave transition and then, before this fix, made a controller, took `inflight` and
+// called the route's mount with no look at `seq`. A link click overtaken inside those 200 ms by Back still mounted the
+// first route afterwards, beside the winner, and took the winner's `inflight`, so a third navigation could not abort it.
+describe('a navigation overtaken during its leave transition (GH-2520)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('never calls its mount, and the overtaking screen is the one mounted', async () => {
+    vi.useFakeTimers();
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    window.history.replaceState(null, '', '/');
+    const mounts: string[] = [];
+    const signals: Record<string, AbortSignal> = {};
+    let releaseB: () => void = () => {};
+    const gateB = new Promise<void>((r) => (releaseB = r));
+    const screen = (name: string) => (host: HTMLElement, req: RouteRequest): Disposer => {
+      mounts.push(name);
+      signals[name] = req.signal;
+      const el = document.createElement('section');
+      el.dataset.screen = name;
+      host.appendChild(el);
+      return () => el.remove();
+    };
+    const router = new Router({
+      base: '/',
+      stage,
+      transitionMs: 200,
+      routes: [
+        { name: 'menu', pattern: '/', mount: screen('menu') },
+        { name: 'a', pattern: '/a', mount: screen('a') },
+        {
+          name: 'b',
+          pattern: '/b',
+          mount: async (host, req) => {
+            const d = screen('b')(host, req);
+            await gateB;
+            return d;
+          },
+        },
+      ],
+      notFound: screen('404'),
+    });
+    try {
+      await router.start();
+      const toA = router.navigate('/a'); // animated: waits 200 ms after taking the menu down
+      await vi.advanceTimersByTimeAsync(50);
+      window.history.pushState(null, '', '/b');
+      window.dispatchEvent(new PopStateEvent('popstate')); // not animated: B mounts at once and is still in flight
+      await vi.advanceTimersByTimeAsync(200); // A's leave wait ends
+      expect(mounts).toEqual(['menu', 'b']);
+      releaseB();
+      await vi.advanceTimersByTimeAsync(0);
+      await toA;
+      expect(stage.querySelectorAll('[data-screen]')).toHaveLength(1);
+      expect(stage.querySelector('[data-screen="b"]')).not.toBeNull();
+      expect(router.current()?.name).toBe('b');
+      expect(signals['b']?.aborted).toBe(false);
+    } finally {
+      router.dispose();
+      stage.remove();
+    }
+  });
+
+  it('a third navigation while the overtaking mount is still in flight aborts it', async () => {
+    vi.useFakeTimers();
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    window.history.replaceState(null, '', '/');
+    const signals: Record<string, AbortSignal> = {};
+    const mounts: string[] = [];
+    const never = new Promise<void>(() => {});
+    const screen = (name: string) => (host: HTMLElement, req: RouteRequest): Disposer => {
+      mounts.push(name);
+      signals[name] = req.signal;
+      const el = document.createElement('section');
+      el.dataset.screen = name;
+      host.appendChild(el);
+      return () => el.remove();
+    };
+    const router = new Router({
+      base: '/',
+      stage,
+      transitionMs: 200,
+      routes: [
+        { name: 'menu', pattern: '/', mount: screen('menu') },
+        { name: 'a', pattern: '/a', mount: screen('a') },
+        {
+          name: 'b',
+          pattern: '/b',
+          mount: async (host, req) => {
+            const d = screen('b')(host, req);
+            await never;
+            return d;
+          },
+        },
+        { name: 'c', pattern: '/c', mount: screen('c') },
+      ],
+      notFound: screen('404'),
+    });
+    try {
+      await router.start();
+      void router.navigate('/a');
+      await vi.advanceTimersByTimeAsync(50);
+      window.history.pushState(null, '', '/b');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await vi.advanceTimersByTimeAsync(200); // A's leave wait ends while B is still mounting
+      expect(signals['b']?.aborted).toBe(false);
+      window.history.pushState(null, '', '/c');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(signals['b']?.aborted).toBe(true);
+      expect(mounts).not.toContain('a');
+    } finally {
+      router.dispose();
+      stage.remove();
+    }
+  });
+
+  it('the overtaken call leaves the leave class alone: a later animated navigation keeps its fade', async () => {
+    vi.useFakeTimers();
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    window.history.replaceState(null, '', '/');
+    const mounts: string[] = [];
+    const screen = (name: string) => (host: HTMLElement): Disposer => {
+      mounts.push(name);
+      const el = document.createElement('section');
+      el.dataset.screen = name;
+      host.appendChild(el);
+      return () => el.remove();
+    };
+    const router = new Router({
+      base: '/',
+      stage,
+      transitionMs: 200,
+      routes: [
+        { name: 'menu', pattern: '/', mount: screen('menu') },
+        { name: 'a', pattern: '/a', mount: screen('a') },
+        { name: 'b', pattern: '/b', mount: screen('b') },
+        { name: 'c', pattern: '/c', mount: screen('c') },
+      ],
+      notFound: screen('404'),
+    });
+    try {
+      await router.start();
+      void router.navigate('/a'); // t=0: animated, waits until t=200
+      await vi.advanceTimersByTimeAsync(50);
+      window.history.pushState(null, '', '/b');
+      window.dispatchEvent(new PopStateEvent('popstate')); // t=50: B mounts at once
+      await vi.advanceTimersByTimeAsync(10);
+      const toC = router.navigate('/c'); // t=60: animated, fading out until t=260
+      await vi.advanceTimersByTimeAsync(150); // t=210: A's wait has ended
+      expect(stage.classList.contains('rl-stage--leave')).toBe(true);
+      await vi.advanceTimersByTimeAsync(100); // t=310: C's wait has ended
+      await toC;
+      expect(stage.classList.contains('rl-stage--leave')).toBe(false);
+      expect(mounts).toEqual(['menu', 'b', 'c']);
+    } finally {
+      router.dispose();
+      stage.remove();
+    }
+  });
+});

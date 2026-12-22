@@ -93,7 +93,7 @@ describe('every GET route, and delete, gone, logout and logout-all, stays under 
     });
   }
 
-  it('every GET route is pinned or named exempt (the OAuth returns), and no list names a route that does not exist', () => {
+  it('every GET route is pinned (the OAuth returns in oauth-budget.test.ts) or named exempt, and no list names a route that does not exist', () => {
     expect(unpinned(PINS, 'read')).toEqual({ unlisted: [], ghosts: [] });
     // The write sweep counts these four as pinned here: they are.
     expect(READ_FILE_WRITES.filter((k) => PINS[k] === undefined)).toEqual([]);

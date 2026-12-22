@@ -13,6 +13,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export const SKILLS = ['explosion-physics', 'infantry-movement', 'levant-terrain', 'rts-art-direction', 'vehicle-movement'];
 export const LANES = ['A', 'B', 'C', 'D'];
@@ -113,6 +114,22 @@ function sectionsOf(item) {
     Plan: planLine(item.plan),
     'Domain skills': skillLines(item.skills),
   };
+}
+
+/** Risk classes whose slices are art, render or content work: each should name a domain skill (the lead, 17 Dec). */
+export const SKILLED_RISKS = ['R2', 'R3', 'R6'];
+
+/**
+ * A warning for each R2, R3 or R6 item that names no domain skill: on 17 Dec, 7 of 13 render slices named none. A warning,
+ * not a refusal (a render slice can be pure plumbing); the PR-body check (pr-body.mjs) then asks for the skills its paths
+ * call for. Pure.
+ * @param {{items?: readonly {key?: string, risk?: string, skills?: readonly string[]}[]}} doc
+ * @returns {string[]}
+ */
+export function skillWarnings(doc) {
+  return (doc?.items ?? [])
+    .filter((it) => SKILLED_RISKS.includes(it?.risk) && !(Array.isArray(it.skills) && it.skills.length > 0))
+    .map((it) => `${it.key}: an ${it.risk} slice names no domain skill; add the one(s) its paths call for (\`pnpm factory:verify --plan\` names them), or say in its plan why none applies`);
 }
 
 export function bodyOf(item) {
@@ -286,6 +303,7 @@ async function main(argv) {
     for (const p of problems) console.error(`plan-to-queue: ${p}`);
     process.exit(1);
   }
+  for (const w of skillWarnings(doc)) console.log(`plan-to-queue: warning: ${w}`);
   const existing = token && repo ? await allIssues(repo, token) : [];
   const plan = planSync(doc.items, existing);
   for (const c of plan.create) console.log(`create ${c.key}: ${c.title} [${c.labels.join(', ')}]`);
@@ -308,7 +326,7 @@ async function main(argv) {
   console.log(`plan-to-queue: created ${plan.create.length}, updated ${plan.update.length}, closed 0.`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`plan-to-queue: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

@@ -48,7 +48,7 @@ const WORST: Seeds = {
   legacyEvents: 3100,
   players: PURGE_PLAYER_SLICES * PURGE_PLAYER_SLICE + 7,
   idleMembers: 60,
-  deadTombstones: 1500,
+  deadTombstones: 2500, // past one run's reach of two listing pages, 2,000 keys since GH-2310 (1,500 when a page was 90 keys)
   liveTombstones: 30,
 };
 
@@ -157,8 +157,9 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
   });
 
   it('with a sign-in racing the member delete (the dearest path: the batch, then the survivor select), still under 50', async () => {
-    // 200 dead tombstones first, so the scan reads both its pages before it finds the live ones: every share at its worst.
-    const w = await world({ ...WORST, deadTombstones: 200 }, true);
+    // 1,000 dead tombstones first (a whole listing page since GH-2310; 200 at 90 keys a page), so the scan reads both its pages before
+    // it finds the live ones: every share at its worst.
+    const w = await world({ ...WORST, deadTombstones: 1000 }, true);
     const first = await run(w);
     expect(first, w.meter.log.join('\n')).toBeLessThan(LIMIT);
     // Every guard held: one delete batch, one survivor select, nobody deleted, and the cancelled tombstones pruned.
@@ -173,16 +174,17 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     const w = await world({ feedback: 300, eventBatches: 5000, legacyEvents: 0, players: 2000, idleMembers: 2, deadTombstones: 200, liveTombstones: 1 });
     const n = await run(w);
     expect(n, w.meter.log.join('\n')).toBeLessThan(LIMIT);
-    // GH-1680 C1 (RECONCILE_PAGES 3 -> 2, the lead's ruling of 22 Nov): two pages of 90 reach 180 of the 203 tombstones, so the live
-    // member, whose tombstone sorts last, waits one run. Everything else clears on the first.
-    expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 1 });
-    // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 27
-    // (expiry 5, idle select 1, two pages over 180 of the 203 tombstones, one delete batch of 19 for the two idle members).
-    expect(n).toBe(42);
+    // GH-2310: one listing page (1,000 keys) holds all 203 tombstones, so the live member, whose tombstone sorts last, is deleted on the
+    // first run with the two idle ones. (At 90 keys a page, GH-1680 C1, two pages reached 180 of the 203 and it waited one run: 42, then
+    // 40.)
+    expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 0 });
+    // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 26
+    // (expiry 5, idle select 1, ONE page over all 203 tombstones, one delete batch of 19 for the two idle members and the live one).
+    expect(n).toBe(41);
     const next = await run(w);
     expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 0 });
-    // A quiet day (20), the third page of the listing (1, the cursor resumes there), and one delete batch of 19 for the live member.
-    expect(next, w.meter.log.join('\n')).toBe(40);
+    // A quiet day (20) and the listing read again from the top (1: the cursor was cleared when the listing finished), with no one to delete.
+    expect(next, w.meter.log.join('\n')).toBe(21);
   });
 
   it('GH-1530: one member whose delete always fails, among 39 good ones: two runs delete nobody, the bisection (GH-2275) isolates it and records it alone, the next run deletes the 39; every run under 50', async () => {
@@ -291,9 +293,34 @@ describe('GH-1417: each pass is metered on its own and stays strictly under 50; 
     expect(daily).toBe(24);
     expect(trim).toBe(2);
     expect(main).toBe(49);
-    expect(daily + trim + 1).toBe(27); // + PR 1502's report delete, one statement a run, once it lands
+    // GH-2249: no report delete. PR 1502's whole-row `purgeReports` did not survive the reconcile: a report's lines, id and note are
+    // cleared by the daily set's 180-day scrub (`purgeExpired`), so the statement this test once reserved for it is gone.
+    expect(daily + trim + 1).toBe(27); // + GH-2877's expired identity locks, one statement, retention pass only (the main pass has no room)
     expect(daily + trim + 1).toBeLessThan(LIMIT);
     expect(main).toBeLessThan(LIMIT);
+  });
+
+  it('GH-2877: the retention pass drops an identity lock past its term in ONE statement and keeps a live one; the main pass leaves the table alone and stays at 49', async () => {
+    const seedLocks = (w: Awaited<ReturnType<typeof world>>) => {
+      const ins = w.acc.prepare('INSERT INTO queue_lock (lock_key, until, made_at) VALUES (?1, ?2, 1)');
+      ins.run('e'.repeat(22), ODD - 1);
+      ins.run('f'.repeat(22), ODD + 1);
+    };
+    const keys = (w: Awaited<ReturnType<typeof world>>) => (w.acc.prepare('SELECT lock_key FROM queue_lock ORDER BY lock_key').all() as { lock_key: string }[]).map((r) => r.lock_key[0]);
+    const ret = await world(NONE);
+    seedLocks(ret);
+    reset(ret);
+    await runCronPass(ret.env, ODD, 'retention');
+    expect(keys(ret)).toEqual(['f']);
+    expect(ret.meter.log.filter((l) => /DELETE FROM queue_lock WHERE until <= \?1/.test(l))).toHaveLength(1);
+    expect(ret.meter.n).toBeLessThan(LIMIT);
+    const main = await world(WORST);
+    seedLocks(main);
+    reset(main);
+    await runCronPass(main.env, EVEN, 'main');
+    expect(keys(main)).toEqual(['e', 'f']);
+    expect(main.meter.log.filter((l) => l.includes('queue_lock'))).toHaveLength(0);
+    expect(main.meter.n).toBeLessThan(LIMIT);
   });
 
   it('which pass a day runs: odd UTC days the retention pass, even days the main pass, the whole day long', () => {
@@ -429,29 +456,30 @@ describe('GH-2486: every failed sweep of a pass is logged by name; two or more f
       expect(err).toBeInstanceOf(AggregateError);
       const reasons = (err as AggregateError).errors.map((e: unknown) => (e as Error).message);
       expect(reasons).toHaveLength(2);
-      expect(reasons[0]).toMatch(/no such table: match_desync/);
-      expect(reasons[1]).toMatch(/no such table: match_snap_mismatch/);
+      expect(reasons[0]).toMatch(/^purgeDesyncs: Error: no such table: match_desync\b[^'"`]*$/);
+      expect(reasons[1]).toMatch(/^purgeSnapMismatches: Error: no such table: match_snap_mismatch\b[^'"`]*$/);
       expect((err as Error).message).toMatch(/^cron: 2 sweeps failed -- purgeDesyncs: .*match_desync.*; purgeSnapMismatches: .*match_snap_mismatch/);
       expect(logged).toHaveBeenCalledTimes(2);
       expect(logged.mock.calls.map((c) => c[0])).toEqual(['cron: purgeDesyncs failed', 'cron: purgeSnapMismatches failed']);
-      expect(logged.mock.calls[0]?.[1]).toBe((err as AggregateError).errors[0]);
+      // GH-2738: each line carries the summary (name, then the message to its first quote), never the error itself.
+      expect(logged.mock.calls.map((c) => c[1])).toEqual([expect.stringMatching(/^Error: no such table: match_desync\b[^'"`]*$/), expect.stringMatching(/^Error: no such table: match_snap_mismatch\b[^'"`]*$/)]);
       expect(w.left().feedback, 'the feedback purge ran beside the failures').toBe(0);
     } finally {
       logged.mockRestore();
     }
   });
 
-  it('one sweep rejects: the run rejects with that reason itself, not an AggregateError, logged once', async () => {
+  it('one sweep rejects: the run rejects with one error made from that reason\'s summary, not an AggregateError, logged once', async () => {
     const w = await world(NONE);
     w.tel.exec('DROP TABLE match_desync');
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const err = await caught(runCronPass(w.env, NOW, 'main'));
       expect(err).not.toBeInstanceOf(AggregateError);
-      expect((err as Error).message).toMatch(/no such table: match_desync/);
+      expect((err as Error).message).toMatch(/^cron: purgeDesyncs: Error: no such table: match_desync\b[^'"`]*$/);
       expect(logged).toHaveBeenCalledTimes(1);
       expect(logged.mock.calls[0]?.[0]).toBe('cron: purgeDesyncs failed');
-      expect(logged.mock.calls[0]?.[1]).toBe(err);
+      expect(logged.mock.calls[0]?.[1]).toEqual(expect.stringMatching(/^Error: no such table: match_desync\b/));
     } finally {
       logged.mockRestore();
     }

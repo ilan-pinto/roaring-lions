@@ -82,7 +82,11 @@ const notesJson = (units: string[], rules: string[], fixes: string[]): string =>
   `${JSON.stringify({ version: 'next', units, rules, fixes }, null, 2)}\n`;
 const EMPTY = notesJson([], [], []);
 
-describe('decide: the notes being released choose the bump', () => {
+// GH-2570: these build real git repositories; alone about 0.7-1 s a test, under load (8 runs at once) up to 9.2 s, past
+// vitest's 5 s default. 60 s is that worst case with margin; nothing below asserts on time.
+const GIT_REPO_TIMEOUT_MS = 60_000;
+
+describe('decide: the notes being released choose the bump', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('the 599d38012 notes (16 rules, 2 fixes) cut 0.135.0, where the commits alone cut 0.134.1', () => {
     const fixture = JSON.parse(NOTES_599D) as { units: unknown[]; rules: unknown[]; fixes: unknown[] };
     expect([fixture.units.length, fixture.rules.length, fixture.fixes.length]).toEqual([0, 16, 2]);
@@ -115,7 +119,7 @@ describe('decide: the notes being released choose the bump', () => {
   });
 });
 
-describe('decide: notes that say nothing hand the decision to the commit rule, unchanged', () => {
+describe('decide: notes that say nothing hand the decision to the commit rule, unchanged', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('empty notes over our patch-type titles: 0.134.1, what the commit rule prints', () => {
     const out = decide(promotion(EMPTY));
     expect(out.next).toBe('0.134.1');
@@ -145,7 +149,7 @@ describe('decide: notes that say nothing hand the decision to the commit rule, u
   });
 });
 
-describe('decide: a symlink among the notes is an error', () => {
+describe('decide: a symlink among the notes is an error', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('refuses a symlinked fragment, naming it, and is quiet about a regular one', () => {
     const dir = promotion(EMPTY);
     mkdirSync(path.join(dir, 'data/release-notes/next.d'), { recursive: true });
@@ -160,7 +164,7 @@ describe('decide: a symlink among the notes is an error', () => {
   });
 });
 
-describe('decide: the stronger signal wins', () => {
+describe('decide: the stronger signal wins', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('a feat commit still cuts a minor over fixes-only notes', () => {
     expect(decide(promotion(notesJson([], [], ['A fix.']), ['feat(app): a thing', 'app: b'])).next).toBe('0.135.0');
   });
@@ -170,7 +174,7 @@ describe('decide: the stronger signal wins', () => {
   });
 });
 
-describe('decide reads the notes AT HEAD, the promotion merge', () => {
+describe('decide reads the notes AT HEAD, the promotion merge', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('a working tree that has already renamed or emptied next.json does not change the answer', () => {
     const dir = promotion(NOTES_599D);
     // What "Write, commit and tag" does next, left uncommitted: the drafted file moved away, a fresh empty one.

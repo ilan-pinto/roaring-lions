@@ -50,16 +50,22 @@ const PINS: Record<string, Pin> = {
   'GET feedback/count': ONE(200, 1, 1),
   'GET feedback/switch': ONE(200, 1, 1),
   'POST feedback/switch': ONE(200, 2, 2),
+  // GH-2718: the chat switch, feedback's twin: one read, and a write then a read.
+  'GET feedback/chat': ONE(200, 1, 1),
+  'POST feedback/chat': ONE(200, 2, 2),
   'GET feedback/:id': ONE(200, 4, 4),
   'POST feedback/:id': ONE(200, 2, 2),
   'POST feedback/:id delete': ONE(200, 2, 4),
   'GET feedback/:id/shot': ONE(200, 1, 1),
   'GET feedback/:id/replay': ONE(200, 1, 1),
-  'GET members/whoami': ONE(200, 5, 6),
+  'GET members/whoami': ONE(200, 6, 7), // GH-2877: +1, the casual flag
   'GET members/find': ONE(200, 3, 3),
-  'GET members/:id': ONE(200, 13, 14),
+  'GET members/:id': ONE(200, 14, 15), // GH-2877: +1, the last lock's journal row
   'GET members/:id/journal': ONE(200, 7, 8),
   'POST members/switch': ONE(200, 4, 6),
+  'POST members/:id/lock': ONE(200, 8, 11), // GH-2877: gate reads, the member and identity reads, one batch (3 statements for two identities)
+  'POST members/:id/tester': ONE(200, 7, 9), // GH-2892: gate reads (session, admin, flags.admin, the day count), the member and tester read, one batch of 2
+  'POST members/casual': ONE(200, 6, 8), // GH-2877: the gate, then the flag and the journal row in one batch
   'POST members/:id/coins': { status: [200, 200, 200, 409], calls: [10, 16, 22, 23], st: 42 },
   'POST members/:id/credits': { status: [200, 200, 200, 409], calls: [11, 17, 23, 24], st: 43 },
 };
@@ -159,6 +165,7 @@ const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
   'feedback/': { GET: 'GET feedback' },
   'feedback/count': ANY('GET feedback/count'),
   'feedback/switch': POSTS('GET feedback/switch', 'POST feedback/switch'),
+  'feedback/chat': POSTS('GET feedback/chat', 'POST feedback/chat'),
   'feedback/:id': POSTS('GET feedback/:id', 'POST feedback/:id'),
   'feedback/:id/shot': ANY('GET feedback/:id/shot'),
   'feedback/:id/replay': ANY('GET feedback/:id/replay'),
@@ -169,6 +176,9 @@ const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
   'members/switch': { POST: 'POST members/switch' },
   'members/:id/coins': { POST: 'POST members/:id/coins' },
   'members/:id/credits': { POST: 'POST members/:id/credits' },
+  'members/:id/lock': { POST: 'POST members/:id/lock' },
+  'members/:id/tester': { POST: 'POST members/:id/tester' },
+  'members/casual': { POST: 'POST members/casual' },
 };
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newAccountBudget, opBudget, perMinute } from './limits';
-import { ipBudgetAddress } from './limits';
+import { ipBudgetAddress } from '../rate-day';
 import { handleAccount } from './routes';
 import { accountHarness } from './test-kit';
 
@@ -164,5 +164,26 @@ describe('opBudget reads the overall count first', () => {
     await h.db.prepare("INSERT INTO rate_day VALUES ('acct-all', '', ?1, 20000)").bind(Math.floor(NOW / 86_400_000)).run();
     expect(await opBudget(h.db, 'm1', NOW)).toBe(false);
     expect(await h.db.prepare("SELECT n FROM rate_day WHERE scope = 'acct-ops'").first()).toBeNull();
+  });
+});
+
+describe('newAccountBudget reads the day-wide count first (GH-2559)', () => {
+  // Mirrors `startBudget`'s read-first test: at the day-wide cap a refused first sign-in writes nothing, so it does not
+  // spend one of its address's 5 new accounts for the day. 500 is NEW_ALL, a literal here.
+  it('at 500 new accounts today, a fresh address is refused and rate_day holds exactly the seeded row', async () => {
+    const h = accountHarness();
+    const env = { ...h.env, TICKET_SECRET: 's' };
+    await h.db.prepare("INSERT INTO rate_day VALUES ('acct-new-all', '', ?1, 500)").bind(Math.floor(NOW / 86_400_000)).run();
+    expect(await newAccountBudget(h.db, env, req('198.51.100.61'), NOW)).toBe(false);
+    expect(h.db.raw.prepare('SELECT scope, key, n FROM rate_day').all()).toEqual([{ scope: 'acct-new-all', key: '', n: 500 }]);
+  });
+
+  it('one below the cap, the address and the total are both counted and the account may be made', async () => {
+    const h = accountHarness();
+    const env = { ...h.env, TICKET_SECRET: 's' };
+    await h.db.prepare("INSERT INTO rate_day VALUES ('acct-new-all', '', ?1, 499)").bind(Math.floor(NOW / 86_400_000)).run();
+    expect(await newAccountBudget(h.db, env, req('198.51.100.62'), NOW)).toBe(true);
+    const rows = h.db.raw.prepare('SELECT scope, n FROM rate_day ORDER BY scope').all();
+    expect(rows).toEqual([{ scope: 'acct-new-all', n: 500 }, { scope: 'acct-new-ip', n: 1 }]);
   });
 });

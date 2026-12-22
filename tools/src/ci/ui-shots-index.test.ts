@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { afterAll, describe, expect, it } from 'vitest';
-import { buildIndex, collectShots, esc, renderIndex, summaryMarkdown, thumbnail } from '../../ci/ui-shots-index.mjs';
+import { buildIndex, collectShots, coverageMarkdown, esc, renderIndex, screenCoverage, summaryMarkdown, thumbnail } from '../../ci/ui-shots-index.mjs';
 
 const root = mkdtempSync(path.join(tmpdir(), 'ui-shots-index-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -132,6 +132,49 @@ describe('summaryMarkdown', () => {
   });
 });
 
+// GH-2684: the run's English walk counted against the screen list. The tree above has 01-menu and 02-campaign at 1400x900, a
+// 1920x1080 01-menu and two locales' 01-menu, which must all be left out of the count.
+const LIST = { resolution: '1400x900', screens: { menu: ['01-menu', '01b-menu-plate'], campaign: ['02-campaign'], saves: ['14-saves'] } };
+// The two missing captures DO exist in this tree, but only in a locale and at another resolution: the count must not take them.
+const covTree = path.join(root, 'cov');
+for (const rel of ['1400x900/01-menu.png', '1400x900/02-campaign.png', 'locales/de/1400x900/01b-menu-plate.png', '1920x1080/14-saves.png'])
+  put(covTree, rel, png(40, 20));
+
+describe('screenCoverage and coverageMarkdown (GH-2684)', () => {
+  it('counts only the English walk at the list resolution (a locale or another size does not count), per screen, with what is missing', () => {
+    expect(screenCoverage(collectShots(covTree), LIST)).toEqual({
+      resolution: '1400x900',
+      rows: [
+        { screen: 'menu', found: 1, want: 2, missing: ['01b-menu-plate'] },
+        { screen: 'campaign', found: 1, want: 1, missing: [] },
+        { screen: 'saves', found: 0, want: 1, missing: ['14-saves'] },
+      ],
+      unlisted: [],
+    });
+  });
+  it('names a capture the list does not', () => {
+    expect(screenCoverage(collectShots(tree), { resolution: '1400x900', screens: { menu: ['01-menu'] } }).unlisted).toEqual(['02-campaign']);
+  });
+  it('writes the table, and says when every screen is whole', () => {
+    expect(coverageMarkdown(screenCoverage(collectShots(covTree), LIST))).toBe(
+      [
+        '### Shell screens at 1400x900',
+        '',
+        '**2 of 3 shell screens are short of captures at 1400x900** (1 with none). A report: the job is report-only.',
+        '',
+        '| screen | captures | missing |',
+        '|---|---|---|',
+        '| menu | 1 of 2 | 01b-menu-plate |',
+        '| campaign | 1 of 1 |  |',
+        '| saves | 0 of 1 | 14-saves |',
+        '',
+      ].join('\n'),
+    );
+    const whole = coverageMarkdown(screenCoverage(collectShots(tree), { resolution: '1400x900', screens: { menu: ['01-menu'], campaign: ['02-campaign'] } }));
+    expect(whole).toContain('Every one of the 2 shell screens has all its captures at 1400x900.');
+  });
+});
+
 describe('the command line', () => {
   const cli = path.resolve(import.meta.dirname, '../../ci/ui-shots-index.mjs');
   it('writes <dir>/index.html by default, prints the summary on stdout, exits 0', () => {
@@ -140,6 +183,21 @@ describe('the command line', () => {
     const stdout = execFileSync('node', [cli, dir, '--summary', '--thumb=20'], { encoding: 'utf8' });
     expect(stdout).toContain('| en | 1 |');
     expect(readFileSync(path.join(dir, 'index.html'), 'utf8')).toContain('01-menu');
+  });
+  it('--screens appends the count, and an unreadable list is reported, still exit 0', () => {
+    const dir = path.join(root, 'cli-screens');
+    put(dir, '1400x900/01-menu.png', png(40, 20));
+    const listFile = path.join(root, 'screens.json');
+    writeFileSync(listFile, JSON.stringify(LIST));
+    const stdout = execFileSync('node', [cli, dir, '--summary', '--thumb=20', `--screens=${listFile}`], { encoding: 'utf8' });
+    expect(stdout).toContain('| saves | 0 of 1 | 14-saves |');
+    const bad = execFileSync('node', [cli, dir, '--summary', '--thumb=20', `--screens=${path.join(root, 'nope.json')}`], { encoding: 'utf8' });
+    expect(bad).toContain('could not be read');
+  });
+  it('the shipped list parses into the shape the count reads', () => {
+    const shipped = JSON.parse(readFileSync(new URL('../../ci/ui-shot-screens.json', import.meta.url), 'utf8')) as typeof LIST;
+    expect(shipped.resolution).toBe('1400x900');
+    expect(Object.values(shipped.screens).every((v) => Array.isArray(v) && v.length > 0)).toBe(true);
   });
   it('exits 2 with no directory and with a bad --thumb', () => {
     const run = (args: string[]): number => {
@@ -163,7 +221,9 @@ describe('ci.yml wires the index in', () => {
   };
   it('the index step runs the tool over ui-shots-output, report-only, and writes the summary', () => {
     const s = step('Index the shell captures (report-only)');
-    expect(s).toContain('node tools/ci/ui-shots-index.mjs ui-shots-output --out=ui-shots-output/index.html --summary >> "$GITHUB_STEP_SUMMARY"');
+    expect(s).toContain(
+      'node tools/ci/ui-shots-index.mjs ui-shots-output --out=ui-shots-output/index.html --summary --screens=tools/ci/ui-shot-screens.json >> "$GITHUB_STEP_SUMMARY"',
+    );
     expect(s).toContain('continue-on-error: true');
     expect(s).toContain('if: always()');
   });

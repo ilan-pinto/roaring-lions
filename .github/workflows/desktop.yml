@@ -69,6 +69,9 @@ jobs:
       - name: Install Electron's system libraries and xvfb
         timeout-minutes: 8
         run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and apt exits 100 on it.
+          # This moves that one source aside; every other apt failure still fails the install.
+          bash tools/ci/apt-drop-microsoft.sh
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install-deps chromium && command -v xvfb-run && exit 0
             echo "install-deps failed (try $i of 3); retrying in 30 s"
@@ -134,6 +137,9 @@ jobs:
       - name: Install Playwright Chromium
         timeout-minutes: 8
         run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and apt exits 100 on it.
+          # This moves that one source aside; every other apt failure still fails the install.
+          bash tools/ci/apt-drop-microsoft.sh
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"

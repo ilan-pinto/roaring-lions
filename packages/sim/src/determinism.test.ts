@@ -56,6 +56,7 @@ import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fi
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
+import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -301,7 +302,11 @@ describe('determinism (1000-tick replay)', () => {
     // 2026-10-25: Vehicle avoidance (GH-421 Stage 2): two per-unit columns, sepWait and sepLast, join
     // the hash. No behaviour moved (no unit in this replay declares a footprint): with their hashArray
     // lines removed, the replay reads the old value exactly. Was 3719067886.
-    expect(a.hash()).toBe(1258746094);
+    //
+    // 2026-11-29: GH-1360 S5b (design D10): VEHICLE_TO_INFANTRY_GAP 1 -> 2, so a plain group order that mixes vehicles and infantry seats its first infantry rank two rows behind the
+    // last vehicle rank (it was one). The design table expected the flat and relief replays to be blind to it; they are not, because they issue plain mixed move orders and every infantry
+    // slot behind a vehicle rank moves one row back. Nothing else changed: with the constant put back to 1 this replay reads 1258746094 again (watched), so the move is exactly the gap. Was 1258746094.
+    expect(a.hash()).toBe(1814294766);
   });
 
   it('the replay actually exercises halt to fire', () => {
@@ -624,13 +629,18 @@ describe('determinism over relief (900-tick replay round a hill)', () => {
     // totals 92 - shift), and a bounce that could have come through restarts the regen delay. This replay puts
     // guns on armour, which the flat replay never does (as GH-570 found), so only it moves; flat 1258746094 and
     // orders 2559269335 are unchanged. Was 1070599391.
-    expect(relief(RELIEF_SEED, RELIEF_TICKS, true).sim.hash()).toBe(1483138559);
+    //
+    // 2026-11-29: GH-1360 S5b (design D10): VEHICLE_TO_INFANTRY_GAP 1 -> 2, so a plain group order that mixes vehicles and infantry seats its first infantry rank two rows behind the
+    // last vehicle rank (it was one). The design table expected the flat and relief replays to be blind to it; they are not, because they issue plain mixed move orders and every infantry
+    // slot behind a vehicle rank moves one row back. Nothing else changed: with the constant put back to 1 this replay reads 1483138559 again (watched), so the move is exactly the gap. Was 1483138559.
+    expect(relief(RELIEF_SEED, RELIEF_TICKS, true).sim.hash()).toBe(1991697919);
   });
 
   it("N2: the explicit single-player table is today's rule on all three golden replays", () => {
     // LITERALS, as the pins above: an oracle that imports its expectation cannot fail.
-    expect(run(RUN_SEED, 1000, false, undefined, undefined, [true, false]).hash()).toBe(1258746094);
-    expect(relief(RELIEF_SEED, RELIEF_TICKS, true, [true, false]).sim.hash()).toBe(1483138559);
+    // (flat and relief re-pinned for GH-1360 S5b: the infantry gap; the orders replay is unmoved)
+    expect(run(RUN_SEED, 1000, false, undefined, undefined, [true, false]).hash()).toBe(1814294766);
+    expect(relief(RELIEF_SEED, RELIEF_TICKS, true, [true, false]).sim.hash()).toBe(1991697919);
     expect(orders(ORDERS_SEED, [true, false]).sim.hash()).toBe(2559269335);
   });
 
@@ -1865,7 +1875,9 @@ function setupWorld(seed: number): { hash: number; ready: string[]; bells: numbe
 // structures (blocked tiles, repaired flow fields, owned structures that fold the FW block), a garrison, the kit columns (kitLeft,
 // kitPlaced, stKit) and the second marker 0x53550977 to the folded block, and the post-bell fight now runs over a changed map.
 // 3355883270 is read off the first run with the kit in. Every other pin is unmoved.
-const SETUP_WORLD_PIN = 3355883270;
+// Was 3355883270. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the world's plain mixed group orders seat their infantry one row further back; with the constant put back to 1
+// the world reads 3355883270 again (watched), so the move is exactly the gap. 1879947014 is read off a fresh run.
+const SETUP_WORLD_PIN = 1879947014;
 
 describe('determinism of a set-up world (600-tick replay, GH-976)', () => {
   it('two runs from the seed agree, and the run rings the early bell at 140 and fights only after it', () => {
@@ -2038,5 +2050,42 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 
   it('the pinned hash', () => {
     expect(turretWorldRun().hash).toBe(TURRET_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// DEVICE_WORLD_PIN (GH-7 S1): a NEW pin, not a moved one. No other replay in this file places an explosive device, so the deferred device
+// block of hash() (the table, the count and the device streams) is outside all of them; this is the replay that sees it. The world is
+// `device-world.test-helper.ts`'s, 400 ticks: side 0's tank sets off device 1 at tick 80 (a penetration: two draws on device 1's own stream)
+// and its squad device 0 at tick 97 (soft: no draw), and device 2 stays armed. The test asserts WHO and WHEN from the events, so a change that
+// quietly moves a detonation fails here and not only on the number. Slice S3 (the defuse) extends this world with the third device's defuse.
+
+function deviceWorldRun(): { hash: number; fired: [number, number, number][] } {
+  const w = deviceWorld();
+  const fired: [number, number, number][] = [];
+  for (let t = 0; t < DEVICE_WORLD_TICKS; t++) {
+    w.drive(t);
+    for (const e of w.sim.tick()) if (e.kind === 'deviceDetonated') fired.push([e.tick, e.device, e.trigger]);
+  }
+  return { hash: w.sim.hash(), fired };
+}
+
+// DEVICE_WORLD_PIN: born 2026-12-20 (GH-7 S1), read from the first run. It moves when a device's trigger, blast, roll or fold changes; say
+// why in the commit that moves it. With the lowest arc read as the side (the falsification) it reads otherwise.
+const DEVICE_WORLD_PIN = 2802384682;
+
+describe('determinism of a device world (400-tick replay, GH-7 S1)', () => {
+  it('two runs agree, and the devices go off as the world says: the tank sets off device 1 at 80, the squad device 0 at 97', () => {
+    const a = deviceWorldRun();
+    const b = deviceWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(a.fired).toEqual([[80, 1, 1], [97, 0, 0]]);
+    const w = deviceWorld();
+    runDeviceWorld(w, DEVICE_WORLD_TICKS);
+    expect(w.sim.deviceAlive(2)).toBe(true);
+  });
+
+  it('the pinned hash', () => {
+    expect(deviceWorldRun().hash).toBe(DEVICE_WORLD_PIN);
   });
 });

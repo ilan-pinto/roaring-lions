@@ -26,10 +26,10 @@
 //
 // Node built-ins only, plus fleet.mjs, gatekeeper.mjs and ci-watch.mjs.
 
-import { fileURLToPath } from 'node:url';
 import { fetchAllCommentBodies } from './ci-watch.mjs';
 import { greenSince, holdReasons } from './fleet.mjs';
 import { APPROVED, APP_LOGIN, BLOCKING_LABELS, CI_WAIT_TAIL, MARK_APPROVED_RE, MARK_DISABLED, MARK_ENABLED, UNLABELED_REASON } from './gatekeeper.mjs';
+import { isMain } from '../is-main.mjs';
 
 export const DEFAULT_GREEN_MIN = 60;
 const MIN_MS = 60_000;
@@ -223,7 +223,7 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`heartbeat: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
