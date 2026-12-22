@@ -508,11 +508,6 @@ export const FM_PEND_DRILL = 1;
 export const FM_PEND_CALL = 2;
 const DOMAIN_COUNT = 3;
 
-/** `sepAtContact`'s answers (GH-421, GH-2962): carry on, end the leg at contact, or drive round a parked hull. */
-const SEP_DRIVE_ON = 0;
-const SEP_END_LEG = 1;
-const SEP_GO_ROUND = 2;
-
 /**
  * Brace states for a unit that halts to fire (`UnitType.haltsToFire`), as
  * stored in `Sim.state.brace` -- the renderer's contract, spec
@@ -2385,6 +2380,8 @@ export class Sim {
    *  `disembark`, read by `stepMovement`: scratch, never hashed, never encoded. */
   private readonly sepOff: Uint8Array;
   private readonly sepCap = new Int32Array(15);
+  /** GH-2962: the goal point and a parked hull, apart from `sepCap`, whose 0 and 5 hold the mover's own step. */
+  private readonly sepGoalCap = new Int32Array(10);
   private readonly sepOut = new Int32Array(4);
   /** True once any separating type is registered; with none, stepMovement pays nothing. */
   private sepLive = false;
@@ -15026,15 +15023,17 @@ export class Sim {
           // GH-1360 S5a-2 (§3.3 item 4): B+ runs BEFORE the valve when this is the final leg (nothing queued), so a
           // unit whose valve opened while it queued ends at contact with the goal another holds, and does not ghost
           // into it and rest inside. On a leg with more to come the valve still goes first.
-          // GH-2962: a goal PAST the parked hull that covers it is driven round (`SEP_GO_ROUND`): no ghosting through
-          // that hull, and after `SEP_PASS_TICKS` without getting round the leg ends where it stands, clear of it.
-          const contact = rangeGoal ? SEP_DRIVE_ON : this.sepAtContact(i, bj, jStill);
-          const passing = contact === SEP_GO_ROUND && wait < SEP_PASS_TICKS;
-          const atContact =
-            contact === SEP_GO_ROUND
-              ? !passing
-              : contact === SEP_END_LEG && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0);
-          if (wait >= SEP_VALVE_TICKS && !atContact && !passing) {
+          // GH-2962 (design: docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md): `held` is a parked hull
+          // this step would go deeper into and which covers the goal at SOME facing. The valve never opens onto it.
+          // A goal past it is driven round until `SEP_PASS_TICKS`; otherwise the leg ends where the valve would have
+          // opened. Read from the goal, the hull and the two types only, so it needs no state and cannot flip as the
+          // mover turns.
+          const held = !rangeGoal && jStill ? this.sepHeld(i, px, py, nx, ny) : -1;
+          const round = held >= 0 && this.sepGoesRound(i, held);
+          const bplus =
+            !rangeGoal && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) && this.sepAtContact(i, bj, jStill);
+          const atContact = round ? wait >= SEP_PASS_TICKS : bplus || (held >= 0 && wait >= SEP_VALVE_TICKS);
+          if (wait >= SEP_VALVE_TICKS && !atContact && held < 0) {
             // Ghost: today's step, while the valve is open (it closes once the count decays).
             this.sepLast[i] = 1;
           } else {
@@ -15128,7 +15127,7 @@ export class Sim {
                   steered = true;
                   // Going round is progress, not waiting: a tick spent standing costs two, a tick spent
                   // steering one (a pass of a parked hull takes thirty-odd blocked ticks at full speed).
-                  this.sepWait[i] = wait + 1;
+                  this.sepWait[i] = wait >= 255 ? 255 : wait + 1;
                 }
               }
               if (followed) {
@@ -15223,8 +15222,12 @@ export class Sim {
   /** A participant's body into the capsule scratch at o: a centred circle as a point (`pointBody`, no sine or
    *  cosine), anything else as `hullCapsule` writes it. The two are the same numbers for a centred circle. */
   private sepPlace(x: Fx, y: Fx, facing: Fx, t: UnitType, o: number): void {
-    if (t.sepHalfLen <= t.sepHalfWid && t.sepCentre === 0) pointBody(x, y, t.sepHalfWid, this.sepCap, o);
-    else hullCapsule(x, y, facing, t.sepHalfLen, t.sepHalfWid, t.sepCentre, this.sepCap, o);
+    this.sepPlaceIn(this.sepCap, x, y, facing, t, o);
+  }
+
+  private sepPlaceIn(cap: Int32Array, x: Fx, y: Fx, facing: Fx, t: UnitType, o: number): void {
+    if (t.sepHalfLen <= t.sepHalfWid && t.sepCentre === 0) pointBody(x, y, t.sepHalfWid, cap, o);
+    else hullCapsule(x, y, facing, t.sepHalfLen, t.sepHalfWid, t.sepCentre, cap, o);
   }
 
   /**
@@ -15380,6 +15383,57 @@ export class Sim {
     return mover ? 1 : 2;
   }
 
+  /**
+   * GH-2962: the first non-moving vehicle that i's step (in `sepCap` at 0 and 5, as `sepBlockedBy` left it) would go
+   * deeper into and that covers i's goal, else -1. All of them are asked, not only the blocker returned first.
+   */
+  private sepHeld(i: number, px: Fx, py: Fx, nx: Fx, ny: Fx): number {
+    const ti = this.unitTypes[this.typeIdx[i]];
+    const circI = ti.sepHalfLen <= ti.sepHalfWid;
+    const cx = nx >> SEP_CELL_SHIFT_RAW;
+    const cy = ny >> SEP_CELL_SHIFT_RAW;
+    const rows = this.sepHead.length / this.sepCols;
+    for (let gy = cy - SEP_VISIT; gy <= cy + SEP_VISIT; gy++) {
+      if (gy < 0 || gy >= rows) continue;
+      for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
+        if (gx < 0 || gx >= this.sepCols) continue;
+        for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
+          if (this.sepPairBlocks(i, ti, circI, j, nx, ny) === 2 && this.sepCoversGoal(i, j)) return j;
+        }
+      }
+    }
+    return -1;
+  }
+
+  /** Whether i is held off j by its goal: the goal point is OUTSIDE j's body, and near enough to it that i's hull,
+   *  there at some facing, could touch it (nearer to j's axis than j's half width plus i's bounding radius). A goal
+   *  inside j is a taken spot, which B+ and the valve go on handling as before (GH-1360). */
+  private sepCoversGoal(i: number, j: number): boolean {
+    const cap = this.sepGoalCap;
+    pointBody(this.goalX[i], this.goalY[i], this.unitTypes[this.typeIdx[i]].sepBound, cap, 0);
+    this.sepPlaceIn(cap, this.posX[j], this.posY[j], this.facing[j], this.unitTypes[this.typeIdx[j]], 5);
+    const gap = bodyGapSq(cap, 0, 5, this.sepOut);
+    const r = fx.add(cap[4], cap[9]);
+    return gap >= fx.mul(cap[9], cap[9]) && gap < fx.mul(r, r);
+  }
+
+  /** Whether i drives round the parked j it is held off: the goal lies past j, and i is not merely queued behind it
+   *  for the same goal tile. */
+  private sepGoesRound(i: number, j: number): boolean {
+    const beyond =
+      fx.add(
+        fx.mul(fx.sub(this.goalX[i], this.posX[j]), fx.sub(this.posX[j], this.posX[i])),
+        fx.mul(fx.sub(this.goalY[i], this.posY[j]), fx.sub(this.posY[j], this.posY[i]))
+      ) > 0;
+    if (!beyond) return false;
+    if (this.goalX[j] >> 16 === this.goalX[i] >> 16 && this.goalY[j] >> 16 === this.goalY[i] >> 16) {
+      const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
+      const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
+      if (dJ < dI) return false;
+    }
+    return true;
+  }
+
   /** Whether the bodies in the capsule scratch at 0 and 10 overlap (> 0 inside contact): GH-421's capsule overlap
    *  for two hulls, the squared compare when either is a circle (GH-1360 §3.3 item 1). */
   private sepCapOverlaps(circle: boolean): boolean {
@@ -15395,38 +15449,25 @@ export class Sim {
    * B+: a blocked leg ends where it stands when the goal is already taken -- a stationary j whose
    * hull would cover i's hull placed at i's goal, or a mover bound for the same goal tile and
    * nearer to it.
-   *
-   * GH-2962: a goal BEYOND the stationary j, and not inside it, answers `SEP_GO_ROUND` instead. Once i draws level
-   * with j the goal is no longer beyond it, and the leg ends there, beside j.
    */
-  private sepAtContact(i: number, j: number, jStill: boolean): number {
+  private sepAtContact(i: number, j: number, jStill: boolean): boolean {
     const sameGoal = this.goalX[j] >> 16 === this.goalX[i] >> 16 && this.goalY[j] >> 16 === this.goalY[i] >> 16;
     const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
     const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
     if (jStill && this.moving[j] === 0) {
       // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it.
-      if (sameGoal && dJ < dI) return SEP_END_LEG;
+      if (sameGoal && dJ < dI) return true;
       const ti = this.unitTypes[this.typeIdx[i]];
       const tj = this.unitTypes[this.typeIdx[j]];
       this.sepPlace(this.goalX[i], this.goalY[i], this.facing[i], ti, 0);
       this.sepPlace(this.posX[j], this.posY[j], this.facing[j], tj, 10);
-      if (!this.sepCapOverlaps(ti.sepHalfLen <= ti.sepHalfWid || tj.sepHalfLen <= tj.sepHalfWid)) return SEP_DRIVE_ON;
-      const beyond =
-        fx.add(
-          fx.mul(fx.sub(this.goalX[i], this.posX[j]), fx.sub(this.posX[j], this.posX[i])),
-          fx.mul(fx.sub(this.goalY[i], this.posY[j]), fx.sub(this.posY[j], this.posY[i]))
-        ) > 0;
-      if (!beyond) return SEP_END_LEG;
-      // The goal point against j's body: the same capsule, with a point of no width at 0.
-      pointBody(this.goalX[i], this.goalY[i], 0, this.sepCap, 0);
-      const r = this.sepCap[14];
-      return bodyGapSq(this.sepCap, 0, 10, this.sepOut) >= fx.mul(r, r) ? SEP_GO_ROUND : SEP_END_LEG;
+      return this.sepCapOverlaps(ti.sepHalfLen <= ti.sepHalfWid || tj.sepHalfLen <= tj.sepHalfWid);
     }
-    if (this.moving[j] === 0 || !sameGoal) return SEP_DRIVE_ON;
+    if (this.moving[j] === 0 || !sameGoal) return false;
     // A mover bound for the same goal tile and nearer to it -- but only AT the goal: a hull blocked
     // in passing, tiles short of it, drives on once j has moved.
     const reach = fx.add(fx.add(this.unitTypes[this.typeIdx[i]].sepBound, this.unitTypes[this.typeIdx[j]].sepBound), HALF);
-    return dI <= distSqFx(reach, 0) && dJ < dI ? SEP_END_LEG : SEP_DRIVE_ON;
+    return dI <= distSqFx(reach, 0) && dJ < dI;
   }
 
   private sepNote(i: number, kind: number, j: number): void {

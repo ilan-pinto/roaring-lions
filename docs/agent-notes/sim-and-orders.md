@@ -1324,18 +1324,14 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 ## A goal just past a parked hull: drive round (GH-2962)
 
 The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg where the hull stands when a stationary
-hull would overlap it **at its goal**. Until GH-2962 it did so wherever the mover stood, so a goal a little way past a
-parked hull ended the order on the near side, 3 to 4.5 tiles short.
+hull would overlap it at its goal. A goal a little way past a parked hull therefore stopped the order on the near side.
 
-The lead's ruling of 22 Dec (the narrow rule): when the goal is **beyond** the parked hull and the goal point is not
-inside it, the mover drives round (`SEP_GO_ROUND`). While it does, it never ghosts through that hull, even with the
-valve open. The leg ends once it draws level (the goal is no longer beyond), or after `SEP_PASS_TICKS` without getting
-round, where it stands and clear of the hull.
+A vehicle is now **held off** a parked hull when the goal point is outside that hull but close enough that the vehicle,
+there at some facing, could touch it (`sepHeld`, `sepCoversGoal`; nothing is stored). The valve never opens onto a hull
+it is held off. A goal past that hull is driven round until `SEP_PASS_TICKS`, then the leg ends where it stands.
+Design and known limits: `docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md`.
 
-**What it does not do.** A long hull cannot swing round from contact: both steering turns would clip the parked one, so
-a Lavi, Namer or D9 ordered 1 to 1.5 tiles past a parked Lavi ends off the lane, about 2.4 tiles short (the jeep draws
-level). A longer `SEP_PASS_TICKS` changes nothing there (80, 120, 160 and 240 gave the same endings). A goal **clear**
-of the parked hull is as before: the mover steers, or ghosts through after the valve, and heavy hulls clip 0.2 to 0.4
-tiles into the parked one on the way. Overlaps from halt, firing stops, unloading and turning are not this rule's
-(GH-2990). Pinned by `packages/sim/src/contact-stop.test.ts`; `pnpm contact-stop:probe` prints the case and counts it
-in play.
+**What it does not do.** A long hull cannot swing round from contact, so a Lavi, Namer or D9 ordered 1 to 1.5 tiles past
+a parked Lavi ends off the lane, about 2.4 tiles short (the jeep draws level). A goal clear of the parked hull is as
+before and heavy hulls still clip its corner. Pinned by `packages/sim/src/contact-stop.test.ts`;
+`pnpm contact-stop:probe` prints the case and counts it in play.
