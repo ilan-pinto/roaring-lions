@@ -132,13 +132,19 @@
 // Epoch 10, fingerprint 2737678948: the officer runtime world (GH-298, officers S7) ADDED `OFFICER_RUNTIME_DIGEST_PIN` and moved none, and no sim snapshot
 // row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `TURRET_WORLD_PIN` at epoch 8, the epoch stays 10
 // and only the fingerprint follows the pin list (2873372013 -> 2737678948; 2104126534 on its own branch, before S4, S5 and the devices). The runtime's new row, `officerIds`, belongs to a runtime with an officer in its slot, which no saved mission has.
-// Epoch 10, fingerprint 2551519645: a new pin, SPLASH_WOUNDED_PIN (GH-2973), the replay where a round's splash lands on men who can be
+// Epoch 10, fingerprint 1608482226: observed indirect fire and the priority call (GH-298 S6, GH-2840). `OFFICER_WORLD_PIN` moved (1406790861 ->
+// 1920941908): its world gains the fires officer, a mortar and its target, and one call lands. `tuning.ts` gains `FS_PRIORITY_CALL`, its row in
+// `FIRE_SUPPORT` and the call's cooldown and free count; no existing value moved. No sim snapshot row: the two runtime rows belong to a runtime
+// with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
+// Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
+// `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
+// Epoch 10, fingerprint 2438964707: a new pin, SPLASH_WOUNDED_PIN (GH-2973), the replay where a round's splash lands on men who can be
 // wounded, which no golden reached. A pin ADDED, none moved, and no sim code, `tuning.ts` export or data file changed: every world plays
-// as before, so the epoch stays 10 and only the fingerprint follows the pin list (2737678948 -> 2551519645).
-// Epoch 11, fingerprint 2233641070: men a round wounds survive that same round (GH-2946, the lead's ruling of 22 Dec: the device rule of GH-2935 applies to
+// as before, so the epoch stays 10 and only the fingerprint follows the pin list (1014928180 -> 2438964707).
+// Epoch 11, fingerprint 3763386818: men a round wounds survive that same round (GH-2946, the lead's ruling of 22 Dec: the device rule of GH-2935 applies to
 // every round). A direct hit's splash, a kamikaze's and a whole salvo of bomblets (one salvo is one round) read `count` before the direct damage
 // or the first bomblet, so the bodies they drop are no longer inside their own blast. That changes what a mission plays out to, so a save made at
 // epoch 10 is refused. It MOVED `SPLASH_WOUNDED_PIN` (653253902 -> 1730017319) and no other pin; the snapshot rows are unchanged.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2233641070 } as const;
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3763386818 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

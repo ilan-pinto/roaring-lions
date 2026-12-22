@@ -1121,6 +1121,12 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'let alone an abduct, and no shipped mission authors one. Its restore is forked in the sim package (`ABDUCT_WORLD` in `snapshot-witness-runtime.test.ts`: poisoned, cut ' +
       'mid-halt and at OFF, and a self-check) and cut mid-halt in `abduct-pace.test.ts`. Covered by a mission replay whose script abducts'
   ),
+  ...rows(
+    'runtime.priorityCalls runtime.priorityReadyTick',
+    'the fires officer\'s priority call (GH-298, officers S6), `when: \'officer\'` rows: only a runtime with an officer in its slot carries them, no witness world here ' +
+      'fields one, and no shipped mission has a slot. Their restore is forked in the sim package (`PRIORITY_WORLD` in `snapshot-witness-runtime.test.ts`: poisoned, cut ' +
+      'before, between and after two calls, and a self-check). Covered by a mission replay whose fires officer calls'
+  ),
 ];
 
 export interface CensusVerdict {

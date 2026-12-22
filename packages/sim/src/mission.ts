@@ -37,6 +37,9 @@ import {
   CONTEST_RADIUS_SQ,
   CORRIDOR_RECHECK_TICKS,
   FIRE_SUPPORT_KINDS,
+  FS_PRIORITY_CALL,
+  PRIORITY_CALL_COOLDOWN_TICKS,
+  PRIORITY_FREE_CALLS,
   type SupportKind,
   FS_MORTAR_BARRAGE,
   FS_SMOKE_SCREEN,
@@ -1333,6 +1336,10 @@ export class MissionRuntime {
   /** GH-298 (officers S7): the officer's entity id, or empty. Set once, in `start()`. He is in `playerIds` like any unit
    *  of the player's; this list is what keeps him out of the score, the wipe and the roster. */
   private readonly officerIds: number[] = [];
+  /** GH-298 (officers S6): priority calls made this mission. The first `PRIORITY_FREE_CALLS` cost nothing. */
+  private priorityCalls = 0;
+  /** GH-298 (officers S6): the sim tick the next priority call may be made on. */
+  private priorityReadyTick = 0;
 
   constructor(sim: Sim, mission: MissionJson, ctx: MissionContext) {
     this.sim = sim;
@@ -1783,6 +1790,8 @@ export class MissionRuntime {
     if (this.hasOfficer()) {
       h = hashWord(h, this.officerIds.length);
       for (const id of this.officerIds) h = hashWord(h, id);
+      // S6: only once a call was made, so an officer who never made one folds what S7 folded.
+      if (this.priorityCalls !== 0) h = hashWord(hashWord(h, this.priorityCalls), this.priorityReadyTick);
     }
     return h >>> 0;
   }
@@ -2121,6 +2130,49 @@ export class MissionRuntime {
     return true;
   }
 
+  /** GH-298 (officers S6): the officer in the slot whose type carries the priority call, or -1. Dead or alive: whether he can
+   *  call is `Sim.canObserve`'s to say. */
+  private priorityCaller(): number {
+    const id = this.officerIds.find((o) => this.sim.unitTypes[this.sim.state.typeIdx[o]].priorityCaller);
+    return id === undefined ? -1 : id;
+  }
+
+  /** GH-298 (officers S6): what the next priority call costs, in intel: nothing for the first, an air strike's price after. */
+  get priorityCallCost(): number {
+    return this.priorityCalls < PRIORITY_FREE_CALLS ? 0 : SUPPORT_COST.air_strike;
+  }
+
+  /** GH-298 (officers S6): ticks until the next priority call may be made, 0 when it may. */
+  get priorityCallCooldown(): number {
+    const left = this.priorityReadyTick - this.sim.tickCount;
+    return left > 0 ? left : 0;
+  }
+
+  /**
+   * GH-298 (officers S6): true when `requestPriorityCall(x, y)` would accept now. No state change. Unlike `canSupport`, the
+   * point decides: he calls only onto ground he can see (`Sim.canObserve`, which a dead, buried or pinned man fails).
+   */
+  canPriorityCall(x: Fx, y: Fx): boolean {
+    // The sim would drop the strike in a set-up (`SETUP_REFUSED_KINDS`), so the call is refused before it is paid for.
+    if (this.ended || this.sim.setupActive || this.priorityCallCooldown > 0 || this.intelValue < this.priorityCallCost) return false;
+    const caller = this.priorityCaller();
+    return caller !== -1 && this.sim.canObserve(caller, x, y);
+  }
+
+  /**
+   * GH-298 (officers S6): the fires officer calls a strike on a point he can see, at half an air strike's scatter. He is the
+   * caller, so he owns its ROE bill and his stream draws its scatter. A refusal charges nothing and starts no cooldown. A
+   * call is spent once it is accepted, even if he dies before the sim applies it, as an air strike's intel is.
+   */
+  requestPriorityCall(x: Fx, y: Fx): boolean {
+    if (!this.canPriorityCall(x, y)) return false;
+    this.intelValue -= this.priorityCallCost;
+    this.priorityCalls++;
+    this.priorityReadyTick = this.sim.tickCount + PRIORITY_CALL_COOLDOWN_TICKS;
+    this.sim.queueCommand({ kind: 'callStrike', caller: this.priorityCaller(), x, y, profile: FS_PRIORITY_CALL });
+    return true;
+  }
+
   /**
    * Buy certainty: everything hostile around a point becomes identified.
    * Intel is the scarce resource, so this is the recon you did not have time
@@ -2158,14 +2210,14 @@ export class MissionRuntime {
   }
 
   /**
-   * Run the commands the sim set aside (N2, F4: build, support, cancelBuild,
+   * Run the commands the sim set aside (N2, F4: build, support, priorityCall, cancelBuild,
    * setRally, clearRally; field works: raiseWorks, cancelWorks), in queue order, through
-   * `requestBuild`, `requestSupport`, `requestConstruct`, `requestCancelWorks` and the line
+   * `requestBuild`, `requestSupport`, `requestPriorityCall`, `requestConstruct`, `requestCancelWorks` and the line
    * methods exactly as a direct call would. Call BEFORE `sim.tick()`: anything still set aside when the tick
    * starts is discarded (R-3). A command for a side no human holds is refused
    * (`Sim.isHumanHeld`: side 0 always; side 1 in a room both seats hold, N3 Task 4),
    * and so is any side outside 0 and 1. The four production kinds run on the
-   * command's own side; `support` has no side parameter (it acts for side 0), so it
+   * command's own side; `support` and `priorityCall` have no side parameter (they act for side 0), so each
    * refuses any other side outright (LD5: fire support stays off in versus).
    * `raiseWorks` and `cancelWorks` act for side 0, and for side 1 only in a
    * works-only runtime (versus field works, `ctx.worksOnly`). Returns how many
@@ -2184,8 +2236,9 @@ export class MissionRuntime {
         case 'cancelBuild': ok = this.cancelBuild(c.line, c.index, side); break;
         case 'setRally': ok = this.setRally(c.line, c.x, c.y, side); break;
         case 'clearRally': ok = this.clearRally(c.line, side); break;
-        // No side parameter on these three: each acts for side 0, so side 0 alone may send them.
+        // No side parameter on these two: each acts for side 0, so side 0 alone may send them.
         case 'support': ok = side === 0 && this.requestSupport(c.support, c.x, c.y); break;
+        case 'priorityCall': ok = side === 0 && this.requestPriorityCall(c.x, c.y); break;
         // Field works run for side 0, and for side 1 only in a works-only runtime (versus field works, `ctx.worksOnly`).
         case 'raiseWorks': ok = (side === 0 || this.worksBothSides) && this.requestConstruct(c.works, c.x, c.y, c.ids.length > 0 ? c.ids : undefined, side); break;
         case 'cancelWorks': ok = (side === 0 || this.worksBothSides) && this.requestCancelWorks(c.site, side); break;
@@ -3143,6 +3196,10 @@ export class MissionRuntime {
       }
       if (loaned.has(i)) for (const id of ids) this.onLoan.add(id);
       if (force[i].in_tunnel === undefined && force[i].stance?.kind !== 'garrison') laid.push(...ids);
+    }
+    // An officer is not in the wipe (`forceWiped`), so in the place of the last body there would be nothing left to lose.
+    if (replaced >= 0 && this.playerIds.length === 0) {
+      throw new Error(`mission ${this.mission.id}: officer ${this.ctx.officer?.unit} replaces the only body of the starting force, and an officer alone has lost`);
     }
     this.rosterPool.push(...stoodDown); // and goes home on the roster with everyone else who was not drawn
     // After the ledger draw (inside spawnPlacement) and after `resolveUpgrades` (the caller's): both change

@@ -418,6 +418,8 @@ const NONNEG_PATHS: ReadonlySet<string> = new Set([
   'MissionRuntime.roeGainTotal',
   'MissionRuntime.terrainVersion',
   'MissionRuntime.ventsKnown',
+  'MissionRuntime.priorityCalls',
+  'MissionRuntime.priorityReadyTick',
   'ObjectiveState.holdTicks',
   'LineItem.logistics',
   'LineItem.intel',
@@ -775,6 +777,10 @@ export function planRuntime(rt: MissionRuntime, sim: Sim, section: unknown): Run
       const max = builtOffers[i].max as number;
       if (left < 0 || left > max) refuse('WorksOffer.left', `${left} is outside 0..${max}`);
     }
+  }
+  // `digest()` folds the priority call's two words only once a call was made, so it cannot see this one.
+  if (d.rows.priorityCalls === 0 && d.rows.priorityReadyTick !== 0) {
+    refuse('MissionRuntime.priorityReadyTick', `${String(d.rows.priorityReadyTick)} with no call made`);
   }
   const objectiveIds = new Set((props(f.rt.mission).objectives as { id: string }[]).map((o) => o.id));
   for (const id of d.rows.externallyCompleted as string[]) {

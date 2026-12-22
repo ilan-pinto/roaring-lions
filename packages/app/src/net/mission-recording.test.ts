@@ -11,7 +11,7 @@ import { dropHeldReplay, heldReplay } from './replay-store';
 import { MissionRecording } from './mission-recording';
 import { MISSION_START_MAX_CHARS, REPLAY_MISSION_VERSION, parseAnyReplay, parseReplay, ReplayRefused, serializeReplay, type MissionReplayFile } from './replay-file';
 import { MISSION_BUILD, MISSION_ID, MISSION_SEED, buildMissionWorld, playScriptedMission, plainInputs, replayMissionToEnd } from './mission-game.test-helper';
-import type { MissionReplayInputs } from './mission-replay';
+import { inputsOf, type MissionReplayInputs } from './mission-replay';
 import { parseStartInputs, startInputsJson } from '../mission-resume';
 
 afterEach(() => { dropHeldReplay(); vi.restoreAllMocks(); });
@@ -55,6 +55,18 @@ describe('a finished mission replays to where the live run ended', () => {
     expect(h).toMatchObject({ kind: 'header', v: REPLAY_MISSION_VERSION, build: MISSION_BUILD, mission: { id: MISSION_ID, seed: MISSION_SEED } });
     expect('config' in h).toBe(false);
     expect(parseStartInputs(h.mission.start)).not.toBeNull();
+  });
+
+  it('the officer a run was sent in with comes back out of its file: without him the replay is another mission (GH-298)', () => {
+    const officerOf = (officer: { unit: string; replaces?: string } | null): unknown => {
+      const start = startInputsJson({ ledger: {}, tiers: {}, picks: {}, unlocks: [], deploy: null, officer }) as Record<string, unknown>;
+      const { header } = mission.file;
+      const read = parseStartInputs(clone({ ...mission.file, header: { ...header, mission: { ...header.mission, start } } }).header.mission.start);
+      if (read === null) throw new Error('the file carries no readable start');
+      return inputsOf(read).officer;
+    };
+    expect(officerOf({ unit: 'officer_armour', replaces: 'mbt_lavi' })).toEqual({ unit: 'officer_armour', replaces: 'mbt_lavi' });
+    expect(officerOf(null)).toBeNull();
   });
 });
 
