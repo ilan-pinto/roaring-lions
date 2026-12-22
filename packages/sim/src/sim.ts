@@ -10272,8 +10272,10 @@ export class Sim {
   }
 
   /** Splash from something that detonated in place rather than in flight. `weaponId` is the weapon that made the blast, '' for none
-   *  (a placed charge, a tunnel coming down); it reaches only a `destroyed` event (GH-1380). */
-  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string): void {
+   *  (a placed charge, a tunnel coming down); it reaches only a `destroyed` event (GH-1380). `upTo`, when given, bounds the ids it
+   *  reaches to those below it: a device passes the count from before its direct effect, so men that effect wounded are spared
+   *  (GH-2935). Every other caller leaves it out and reaches every id that exists when the splash starts, as before. */
+  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string, upTo = -1): void {
     const splashSq = fx.mul(splash, splash);
     // The source: whoever set it off, where they stand -- or, with nobody to
     // credit, the blast point itself.
@@ -10281,7 +10283,7 @@ export class Sim {
     const srcX = by >= 0 ? this.posX[by] : x;
     const srcY = by >= 0 ? this.posY[by] : y;
     // `count` read once: a man this blast wounds (GH-707) is not hit by it again.
-    const n = this.count;
+    const n = upTo >= 0 ? upTo : this.count;
     for (let i = 0; i < n; i++) {
       if (this.alive[i] === 0 || i === exclude || i === by) continue;
       if (this.tunnelIn[i] >= 0) continue; // three metres of earth
@@ -12790,6 +12792,14 @@ export class Sim {
     const x = this.dvX[d];
     const y = this.dvY[d];
     this.dvAlive[d] = 0;
+    // GH-2935 (the lead, 22 Dec): men this blast wounds survive this same blast. The direct effect below can drop the
+    // trigger's men as wounded bodies (`fallMan`), spawned at the trigger's feet with ids from here up; the splash is
+    // bounded to the ids that existed before it, so it never reaches them. A later blast, or later fire, still can.
+    const before = this.count;
+    // GH-2935: the trigger reports the contact to its formation FIRST. The direct effect below can kill it, and a dead unit has
+    // already left its group (`fmForget` in `destroy`), so a contact raised after would reach nobody: the Column behind a lead
+    // squad killed on a device would walk on.
+    if (this.fmLive) this.fmPend(trigger, x, y);
     const tType = this.unitTypes[this.typeIdx[trigger]];
     if (tType.isSoft) {
       this.pendingEvents.push({ kind: 'deviceDetonated', tick: this.tickCount, device: d, typeId: t.id, x, y, trigger });
@@ -12823,8 +12833,7 @@ export class Sim {
       }
     }
     // No side filter: the owner's own soft units in the radius are hurt too, and every hull in it is shaken.
-    this.splashDirect(x, y, t.splash, t.damage, t.suppression, -1, trigger, '');
-    if (this.fmLive) this.fmPend(trigger, x, y);
+    this.splashDirect(x, y, t.splash, t.damage, t.suppression, -1, trigger, '', before);
   }
 
   // ---------------------------------------------------------------------------------------------
