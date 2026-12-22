@@ -113,6 +113,7 @@ interface Inner {
   lastSeenY: Int32Array;
   isEffectivelyMoving(i: number): boolean;
   sepEndRefused(i: number): boolean;
+  sepHoldRefused(i: number): boolean;
   sepAtContact(i: number, j: number, jStill: boolean): boolean;
 }
 const inner = (sim: Sim): Inner => sim as unknown as Inner;
@@ -1075,6 +1076,36 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     }
   });
 
+  it('a move and then an order to attack in the same tick, given to a hull that stands: it has not taken a step, and stays', () => {
+    // Found by the fourth sim-guard read. The move put `moving` 1 on a hull that stood, the order read it as under
+    // way, and the hull drove 1.6 tiles out of its place. Under way is also having really moved, or a refusal.
+    for (const first of ['move', 'attackMove'] as const) {
+      for (const how of ['at rest', 'halted on its target'] as const) {
+        const { sim, tank, gunner, target } = world();
+        const post = sim.spawn(gunner, 0, fx.from(20.5), fx.from(20.5), EAST);
+        const friend = sim.spawn(tank, 0, fx.from(4.5), fx.from(4.5), EAST);
+        const prey = sim.spawn(target, 1, fx.from(25.5), fx.from(21.5), WEST);
+        if (how === 'halted on its target') sim.queueCommand({ kind: 'attackMove', ids: [post], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+        for (let t = 0; t < 200; t++) sim.tick();
+        if (how === 'halted on its target') expect(haltedToFire(sim, post), `post at ${at(sim, post)}`).toBe(true);
+        else expect(sim.state.moving[post]).toBe(0);
+        expect(sim.canFocus(post, prey), 'the target is identified').toBe(true);
+        sim.teleport(friend, sim.state.posX[post], fx.add(sim.state.posY[post], fx.from(0.6)));
+        for (let t = 0; t < 40; t++) sim.tick();
+        expect(overlap(sim, post, friend)).toBeGreaterThan(TENTH);
+        const from = at(sim, post);
+        sim.queueCommand({ kind: first, ids: [post], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+        sim.queueCommand({ kind: 'attack', ids: [post], target: prey });
+        for (let t = 0; t < 300; t++) {
+          sim.tick();
+          expect(at(sim, post), `${first}, ${how}: moved at tick ${t}`).toBe(from);
+          expect(isClearing(passOf(sim, post)), `${first}, ${how}: clearing at tick ${t}`).toBe(false);
+        }
+        expect(inner(sim).focusTarget[post], `${first}, ${how}`).toBe(prey);
+      }
+    }
+  });
+
   it('a hull under way whose step was refused for a tick is under way still: an order given then is refused its hold, and it clears', () => {
     // Found by the third sim-guard read, in its world (raw Q16.16). "Really moved on the last tick" was the wrong
     // reading of under way: this hull, 8 ticks into a refused halt, stood for a tick with its step refused, and an
@@ -1328,6 +1359,8 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
       if (how !== 'no order') z.focusTarget[mover] = prey;
       if (how === 'tracks gone') z.mobilityKilled[mover] = 1;
       if (how === 'gone to ground') z.pinned[mover] = 1;
+      // Asked directly as well: a hull that dies between the proposal and the settle still has its focus.
+      if (how !== 'under way') expect(z.sepHoldRefused(mover), how).toBe(how === 'as it is');
       if (how === 'under way') sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(40.5), y: fx.from(20.5), exact: true });
       sim.tick();
       const p = passOf(sim, mover);
