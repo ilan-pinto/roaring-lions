@@ -4471,6 +4471,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? new (rk().NetChat)(document.body, {
         send: (text) => room.chat(text),
         sendQuick: (id) => room.quick(id),
+        // GH-2948: a public room drops typed lines (GH-687), so its chat builds no text input.
+        ...(match.publicRoom === true ? { quickOnly: true } : {}),
         nameOf: (seat) => seatName(seat),
         inbox: chatInbox,
         peer: netSeat === 0 ? 1 : 0,
