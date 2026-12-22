@@ -23,7 +23,8 @@
       "roster.surviving_units",
       "roe.mission_ratings",
       "campaign.completed_missions",
-      "campaign.mission_results"
+      "campaign.mission_results",
+      "prisoners.taken"
     ]
   },
   "briefing": "Between the Fence and the hamlet runs a belt of works thirty tiles long: firing positions, posts, workshops, berms and three shafts. If the east works crew was found, which posts are theirs is known; if not, any of them can be. Level every work and drop the shafts, then take the blades through the wall at the east end to the far gate. A blade passing a berm does not take it, so each work is its own order. The hamlet eight tiles north is lived in, and fire will come out of its lee to draw your answer into a house. A house is six Conduct, and a third is the mission.",

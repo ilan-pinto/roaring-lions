@@ -25,7 +25,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "intel.marked_positions"
+      "intel.marked_positions",
+      "prisoners.taken"
     ]
   },
   "briefing": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and none can be mapped from outside. The complex yard holds their commander, a mortar and three firing positions, beside a lived-in hamlet. Bring the five routes down with the engineers and level the yard with the bulldozer; its low hesco makes each tile an order. Charges first: once four in ten of his are down, the commander makes for the fence track's north end. Fire comes out of the hamlet's lee once anything of ours is in the yard: answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller.",

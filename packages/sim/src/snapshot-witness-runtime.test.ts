@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { economySetup, ECONOMY_SEED, RELIEF_ECO_SEED, reliefEconomySetup } from './golden-worlds.test-helper';
+import { fx } from './fixed';
 import type { MissionRuntime } from './mission';
 import { RUNTIME_ROW_SETS, RUNTIME_SNAPSHOT_SCHEMA, runtimeRowsOf, type RowSetName } from './runtime-snapshot-schema';
 import { props } from './runtime-snapshot-schema.test-helper';
+import { SW_CELL_ID, SW_GUNNER_ID } from './runtime-surrender-world.test-helper';
 import {
   ABDUCT_WORLD,
+  SURRENDER_WORLD,
   ECONOMY_WORLD,
   FORWARD_WORLD,
   VERSUS_WORKS_WORLD,
@@ -144,6 +147,7 @@ const POISON_CUTS: readonly { spec: RuntimeWorldSpec; Ts: readonly number[] }[] 
   { spec: FORWARD_WORLD, Ts: [20, 100, 136, 300] },
   { spec: VERSUS_WORKS_WORLD, Ts: [3, 100, 150, 200, 330] },
   { spec: ABDUCT_WORLD, Ts: [3, 60, 80, 610] },
+  { spec: SURRENDER_WORLD, Ts: [150, 210, 300, 400, 600] },
 ];
 
 /** The value of a scratch unit (`MissionRuntime.<row>` or `RowSet.<row>` inside a state record) in a runtime. */
@@ -248,6 +252,7 @@ describe('poison: the runtime\'s state rows, before the restore', () => {
       [FORWARD_WORLD, 300],
       [VERSUS_WORKS_WORLD, 200],
       [ABDUCT_WORLD, 60],
+      [SURRENDER_WORLD, 400],
     ] as const) {
       const w = spec.hooks.build();
       for (let t = 0; t < T; t++) {
@@ -277,8 +282,10 @@ describe('poison: the runtime\'s state rows, before the restore', () => {
     );
     // 95 + ObjectiveState.completeTick (GH-976 P2) + MissionRuntime.appendedAnchors (GH-277 forward camp) + the four side-1 works
     // rows of a works-only runtime (versus field works: worksOfferList1, worksPending1, worksSites1, appendedAnchors1) + E8's
-    // MissionRuntime.abductPace (GH-1438, the escort's pacing word per trigger), a `when: 'abduct'` row the abduct world alone carries.
-    expect(seen.size, 'state rows poisoned').toBe(102);
+    // MissionRuntime.abductPace (GH-1438, the escort's pacing word per trigger), a `when: 'abduct'` row the abduct world alone carries,
+    // + MissionRuntime.aimedAtPrisoner (GH-18 B2, the prisoners a player round was aimed at), a `when: 'surrender'` row the surrender
+    // world alone carries.
+    expect(seen.size, 'state rows poisoned').toBe(103);
   }, 60_000);
 
   it('a mid-run runtime changes at every top-level state row that has a value, in some cut of some world', () => {
@@ -523,6 +530,31 @@ describe('runtime self-checks that must stay red', () => {
         return before !== '';
       });
     }
+  }, 60_000);
+
+  // GH-18 B2: a campaign save carries this row, and the tools census exempts it by this check's label. The surrender world cut
+  // at 400 (he was first shot at on 368), and then a splash of the player's kills him before another round is aimed: only the
+  // saved row says he was a target, so losing it loses the Conduct charge. Left to the gunner, his next round would fill the row
+  // again and the fork would end equal.
+  it('the prisoners a player round was aimed at emptied is red', () => {
+    const splashed: RuntimeWorldSpec = {
+      ...SURRENDER_WORLD,
+      hooks: {
+        ...SURRENDER_WORLD.hooks,
+        drive: (w, t) => {
+          if (t < 400) SURRENDER_WORLD.hooks.drive(w, t);
+          const st = w.sim.state;
+          if (t === 400) w.sim.debugSplash(st.posX[SW_CELL_ID], st.posY[SW_CELL_ID], fx.from(1), fx.from(30000), 0, SW_GUNNER_ID, -1);
+        },
+      },
+    };
+    const v = selfCheck('aimed-at prisoners emptied', splashed, 400, (b) => {
+      const aimed = props(b.runtime).aimedAtPrisoner as Set<number>;
+      const had = aimed.size;
+      aimed.clear();
+      return had > 0;
+    });
+    expect(v.hashDivergedAt, 'the charge is in the score, and the score is hashed').not.toBeNull();
   }, 60_000);
 
   it('a neutered mutation is caught as "not evidence", not counted as red', () => {

@@ -10,7 +10,7 @@
   "map": { "file": "deir_amun_2", "time_of_day": "dusk", "player_start": [24, 44] },
   "ledger": {
     "requires": ["roster.surviving_units", "intel.marked_positions"],
-    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results"]
+    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "prisoners.taken"]
   },
   "briefing": "The pump yard is a walled compound on a spur in an S-bend of the wadi, with one south gate and a stocked route's mouth inside its wall. Fighters come up the bed from both ends, and whoever is in the route comes up behind the gate. Hold the yard and bring the route down on the same clock. The charge is eight seconds of an engineer standing still, and it starts again the moment he moves, so keep the fight off the mouth. The camp sits on the east bank four tiles from the centre ford, and not everything that comes south is coming for the yard. Keep something between that ford and the camp.",
   "briefing_sections": [

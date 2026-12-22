@@ -81,7 +81,8 @@ const trig = (id: string, t: string): Trig => {
 };
 const R = 'roster.surviving_units';
 const I = 'intel.marked_positions';
-const MCX = ['roe.mission_ratings', 'campaign.completed_missions', 'campaign.mission_results'];
+// GH-18 B2: every campaign mission also produces `prisoners.taken`.
+const MCX = ['roe.mission_ratings', 'campaign.completed_missions', 'campaign.mission_results', 'prisoners.taken'];
 
 describe('the ledger contract of each mission, and what it carries', () => {
   const CONTRACT: readonly (readonly [string, string[], string[]])[] = [

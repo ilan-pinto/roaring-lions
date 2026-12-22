@@ -98,6 +98,14 @@
 // digest already refuses every older save and the epoch moves with it. No golden pin moved and none was added: the fold is behind `surrenderLive`, which
 // only `Sim.enableSurrender()` sets and nothing calls yet, so every world plays byte for byte as before. It takes the epoch after the one the last
 // promotion shipped (9); B2, which switches surrender on in the campaign, shares it if it lands before the next promotion.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 22373566 } as const;
+// Epoch 10, fingerprint 543853538: surrender and prisoners B2 (GH-2814, part of GH-18) switches surrender on in the campaign. Every campaign
+// mission starts with `MissionContext.surrender` (its runtime calls `enableSurrender()`); versus, free play's works runtime and the perf
+// tools never set it. It ADDED two `tuning.ts` exports (CONDUCT_GAIN_PRISONER, CONDUCT_KILL_PRISONER), appended `prisoners.taken` to every
+// campaign mission's `ledger.produces` but the tutorial's (empty, so it pays nothing), and gave the runtime one `when: 'surrender'` row
+// (`aimedAtPrisoner`), carried only by a surrender runtime. No golden pin moved (no pin world sets the flag). Shipped missions play
+// differently (a broken enemy now gives himself up), so a save made before it must be refused: it is, by B1's epoch 10, which this slice
+// shares because the two promote together (the manager, 21 Dec); B1's never-shipped old-save pair is re-made at B2. The fingerprint
+// follows the new exports and the content (22373566 -> 543853538).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 543853538 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

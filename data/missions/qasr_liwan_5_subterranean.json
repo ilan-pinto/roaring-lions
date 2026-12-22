@@ -24,7 +24,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "intel.marked_positions"
+      "intel.marked_positions",
+      "prisoners.taken"
     ]
   },
   "briefing": "Three deep routes run under the shore quarter, one still being dug toward the Cut and one coming up inside the relief depot's walled yard. A route counts only while something of ours is watching it: look away and it goes cold. Hold the pump yard on the west edge to flood the shallow tier, and expect crews up at both ends of the yard. Then charge the deep routes by hand, the depot's from outside its wall: the depot is flagged, and only rifles answer beside it. Map first and charge second: an engineer beside a route nobody is watching is a man standing in the open for nothing.",

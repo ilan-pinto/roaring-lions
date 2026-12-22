@@ -484,6 +484,51 @@ describe('surrender (GH-18 B1)', () => {
   });
 });
 
+describe('surrender B2: the ground-truth readers a prisoner fooled (GH-18 B2, the leftovers B1 named)', () => {
+  it('a KDF ambush does not spring on a prisoner lying inside its radius', () => {
+    const w = surrendered();
+    w.sim.removeFromPlay(w.captor); // no guard: he stays on the board
+    const ambusher = w.sim.spawn(w.types[GUNNER.id], 0, fx.from(16.5), fx.from(6.5)); // 2 tiles off, in sight
+    w.sim.setAmbush(ambusher, fx.from(3));
+    const ev: SimEvent[] = [];
+    for (let t = 0; t < 3 * S; t++) ev.push(...step(w.sim, [w.enemy]));
+    expect(w.sim.isPrisoner(w.enemy)).toBe(true);
+    expect(w.sim.ambushRadiusSqOf(ambusher)).toBeGreaterThan(0); // still lying in wait
+    expect(ev.some((e) => e.kind === 'ambushSprung')).toBe(false);
+  });
+
+  it('a routed KDF man whose side knows of nobody but a prisoner holds; he does not run from him', () => {
+    const w = surrendered();
+    w.sim.removeFromPlay(w.captor);
+    // 3 tiles off: outside the guard reach (2), so he never sends the prisoner back, and his side knows where he is (step).
+    const own = w.sim.spawn(w.types[CAPTOR.id], 0, fx.from(16.5), fx.from(5.5));
+    const x = w.sim.state.posX[own];
+    const y = w.sim.state.posY[own];
+    let routed = false;
+    for (let t = 0; t < 60 * S && !routed; t++) {
+      w.sim.debugSuppress(own, fx.from(2)); // a shock with no source: nothing to run from but a known enemy
+      for (const e of step(w.sim, [w.enemy])) if (e.kind === 'routed' && e.entity === own) routed = true;
+    }
+    expect(routed).toBe(true);
+    expect(w.sim.isPrisoner(w.enemy) && w.sim.state.alive[w.enemy] === 1).toBe(true);
+    for (let t = 0; t < S; t++) step(w.sim, [w.enemy]);
+    expect(w.sim.state.moving[own]).toBe(0);
+    expect([w.sim.state.posX[own], w.sim.state.posY[own]]).toEqual([x, y]);
+  });
+
+  it("a KDF sweeper's hunt does not walk onto a prisoner it cannot shoot", () => {
+    const w = surrendered();
+    w.sim.removeFromPlay(w.captor);
+    // 12 tiles off: out of its 8-tile reach, so only the hunt could move it. Swept to where it stands: it has arrived.
+    const sweeper = w.sim.spawn(w.types[GUNNER.id], 0, fx.from(28.5), Y);
+    w.sim.queueCommand({ kind: 'attackMove', ids: [sweeper], x: fx.from(28.5), y: Y, sweep: true });
+    const x = w.sim.state.posX[sweeper];
+    for (let t = 0; t < 5 * S; t++) step(w.sim, [w.enemy]);
+    expect(w.sim.isPrisoner(w.enemy) && w.sim.state.alive[w.enemy] === 1).toBe(true);
+    expect(w.sim.state.posX[sweeper]).toBe(x);
+  });
+});
+
 // A campaign save carries these seven rows, and the tools census (`tools/src/net/snapshot-witness.ts`) exempts them by the
 // name of this test, because no witness world there turns surrender on. So this one is cut MID-surrender, with every row off
 // the value a freshly built world holds, and each row has its own failure: put back the fresh value, as a restore that

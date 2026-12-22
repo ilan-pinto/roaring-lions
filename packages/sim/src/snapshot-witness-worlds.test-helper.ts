@@ -11,6 +11,7 @@ import {
 } from './golden-worlds.test-helper';
 import type { MissionRuntime } from './mission';
 import { ABD_TICKS, abductAdvance, abductWorld } from './runtime-abduct-world.test-helper';
+import { SW_TICKS, surrenderDrive, surrenderWorld } from './runtime-surrender-world.test-helper';
 import { FWD_TICKS, forwardAdvance, forwardDrive, forwardWorld } from './runtime-forward-world.test-helper';
 import { sinkAdvance, sinkDrive, sinkWorld } from './runtime-sink-world.test-helper';
 import { VW_TICKS, versusWorksAdvance, versusWorksDrive, versusWorksWorld } from './runtime-versus-works-world.test-helper';
@@ -173,6 +174,31 @@ export const ABDUCT_WORLD: RuntimeWorldSpec = {
     drive: () => {},
     advance: (w) => {
       abductAdvance({ sim: w.sim, rt: w.runtime });
+    },
+    hashEvery: 20,
+  },
+};
+
+/**
+ * The surrender world (GH-18 B2): the only runtime here whose context turns surrender on, so the only one that carries the
+ * `when: 'surrender'` row `aimedAtPrisoner`. The blind cell routs at 200 and gives himself up to the captor at 223; the
+ * gunner, ordered onto the prisoner, first fires on him at 368 (the row fills); the captor sends him to the rear at 422. A cut
+ * at 150 (before the rout), 210 (routed, the captor walking), 300 (a prisoner, the gunner walking), 400 (aimed at) and 600
+ * (sent back) restores each state.
+ */
+export const SURRENDER_WORLD: RuntimeWorldSpec = {
+  name: `the surrender world (${SW_TICKS} ticks)`,
+  ticks: SW_TICKS,
+  hooks: {
+    build: (): RuntimeWorld => {
+      const { sim, rt } = surrenderWorld();
+      return { sim, runtime: rt };
+    },
+    drive: (w) => {
+      surrenderDrive(w.sim);
+    },
+    advance: (w) => {
+      w.runtime.step(w.sim.tick());
     },
     hashEvery: 20,
   },

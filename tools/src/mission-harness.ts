@@ -154,8 +154,18 @@ export function missionStage(
     ledger,
     unitInfo: () => null,
     startLayout: START_LAYOUT,
+    // GH-18 B2: as the campaign mission start sets it. The two measuring tools that build on this factory (the perf tool
+    // income-cost and the spacing census) take it back out with `withoutSurrender`: GH-2814 keeps surrender off in perf tools.
+    surrender: true,
   });
   return { mission, map, sim, context };
+}
+
+/** `ctx` without the surrender flag (GH-18 B2): for a measuring tool that builds on `missionStage`'s campaign context. */
+export function withoutSurrender(ctx: MissionContext): MissionContext {
+  const rest: MissionContext = { ...ctx };
+  delete rest.surrender;
+  return rest;
 }
 
 /**

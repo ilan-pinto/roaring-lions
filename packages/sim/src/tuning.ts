@@ -611,6 +611,12 @@ export const CONDUCT_GAIN_CIVILIAN = 3;
 export const CONDUCT_GAIN_CAP = 10;
 /** Conduct deducted when the player kills an enemy wounded. */
 export const CONDUCT_KILL_WOUNDED_ENEMY = 3;
+/** GH-18 (the lead, 20 Dec, Q3): Conduct for an enemy who gives himself up to the player's men, inside the same
+ *  CONDUCT_GAIN_CAP a mission as the rescues (one restraint budget, so Conduct stays a threshold). */
+export const CONDUCT_GAIN_PRISONER = 2;
+/** GH-18 (the lead, 20 Dec, Q3): Conduct deducted when aimed player fire kills a prisoner. Above the wounded (3): he
+ *  was taken by the player's own men and stood unarmed in front of them; below a civilian casualty (8). */
+export const CONDUCT_KILL_PRISONER = 5;
 /** Longest authored wound/rescue/aid duration, seconds: secondsToTicks' fx.mul wraps at
  *  1638.4 s (32768 ticks x 65536 = 2^31), so the schema and the loader stop at 1600. */
 export const WOUND_MAX_SECONDS = 1600;

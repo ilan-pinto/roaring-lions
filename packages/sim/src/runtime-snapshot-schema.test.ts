@@ -41,6 +41,7 @@ import {
 } from './runtime-snapshot-schema.test-helper';
 import { walkForward } from './runtime-forward-world.test-helper';
 import { walkVersusWorks } from './runtime-versus-works-world.test-helper';
+import { walkSurrender } from './runtime-surrender-world.test-helper';
 import { sinkWorld, walkSink, type Checkpoint } from './runtime-sink-world.test-helper';
 import type { Sim } from './sim';
 
@@ -227,14 +228,25 @@ describe('runtime snapshot schema: completeness over the versus works world', ()
   }, 60_000);
 });
 
+describe('runtime snapshot schema: completeness over the surrender world', () => {
+  it('every property has a row and every row a property, with a real surrender and aimed fire on the prisoner', () => {
+    const seen = new Set<string>();
+    walkSurrender((c) => {
+      expect(checkRuntime(c.label, c.rt, c.sim, seen), c.label).toEqual([]);
+    });
+    // The `when: 'surrender'` row is populated in this world and in no other: it is checked against a real value.
+    expect(seen.has('MissionRuntime.aimedAtPrisoner')).toBe(true);
+  }, 60_000);
+});
+
 describe('runtime snapshot schema: the table itself', () => {
-  it('the 105 rows are in creation order, each name once', () => {
+  it('the 106 rows are in creation order, each name once', () => {
     // 100, then the four side-1 works rows of a works-only runtime (versus field works), which every runtime HAS, then
-    // E8's `abductPace` (GH-1438, the escort's pacing word per trigger).
+    // E8's `abductPace` (GH-1438, the escort's pacing word per trigger), then GH-18 B2's `aimedAtPrisoner`.
     const { rt } = economySetup(ECONOMY_SEED);
     expect(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).toEqual(Object.keys(rt));
-    expect(RUNTIME_SNAPSHOT_SCHEMA).toHaveLength(105);
-    expect(new Set(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).size).toBe(105);
+    expect(RUNTIME_SNAPSHOT_SCHEMA).toHaveLength(106);
+    expect(new Set(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).size).toBe(106);
   });
 
   it('the classes are exactly the ones the design names; everything else is state', () => {
@@ -430,6 +442,7 @@ describe('runtime snapshot schema: the census', () => {
     walkSink((c) => void checkRuntime(c.label, c.rt, c.sim, seen));
     walkForward((c) => void checkRuntime(c.label, c.rt, c.sim, seen));
     walkVersusWorks((c) => void checkRuntime(c.label, c.rt, c.sim, seen));
+    walkSurrender((c) => void checkRuntime(c.label, c.rt, c.sim, seen));
     const unexercised = ALL_KEYS.filter((k) => !seen.has(k)).sort();
     // A row that appears here has only ever been checked against an empty container or a null: its
     // kind is the schema's claim from reading `mission.ts`, not something a live value confirmed.
@@ -460,6 +473,7 @@ function censusOfSimWorlds(): ReturnType<typeof newCensus> {
   walkSink(at);
   walkForward(at);
   walkVersusWorks(at);
+  walkSurrender(at);
   return acc;
 }
 
@@ -601,6 +615,7 @@ describe('runtime snapshot schema: the aliasing census can fail', () => {
     walkSink(at);
     walkForward(at);
     walkVersusWorks(at);
+    walkSurrender(at);
     return out;
   })();
 
@@ -819,11 +834,12 @@ describe('runtime snapshot schema: the kind checks added in Task 2 can fail', ()
 // Task 4's witness needs real FIGHTS for every row it claims to cover. These rows are populated by the
 // synthetic SINK world alone (no economy or relief replay fills them): a row on this list has been
 // checked against a real value, but no real match has ever produced one. Pinned, so a replay that starts
-// filling one turns the spec red and the list shrinks, rather than going stale.
-const ROWS_ONLY_THE_SINK_WORLD_FILLS: readonly string[] = [
+// filling one turns the spec red and the list shrinks, rather than going stale. (Two rows are another world's: `abductPace`
+// the abduct world's and `aimedAtPrisoner` the surrender world's, GH-18 B2; the replays fill neither.)
+const ROWS_ONLY_ONE_WORLD_FILLS: readonly string[] = [
   'CivilianFlight.evacuatedSet', 'CivilianFlight.fledSet', 'MissionRuntime.aimedAtWounded', 'MissionRuntime.appendedAnchors', 'MissionRuntime.civIds',
   'MissionRuntime.collapseTargets', 'MissionRuntime.enemyLast', 'MissionRuntime.enemyMenu', 'MissionRuntime.entityRoster',
-  'MissionRuntime.abductPace', 'MissionRuntime.externallyCompleted', 'MissionRuntime.firedTriggers', 'MissionRuntime.marked', 'MissionRuntime.markedThisMission',
+  'MissionRuntime.abductPace', 'MissionRuntime.aimedAtPrisoner', 'MissionRuntime.externallyCompleted', 'MissionRuntime.firedTriggers', 'MissionRuntime.marked', 'MissionRuntime.markedThisMission',
   'MissionRuntime.onLoan', 'MissionRuntime.patrols', 'MissionRuntime.pendingIntelEvents', 'MissionRuntime.razeExempt',
   'MissionRuntime.razeTargets', 'MissionRuntime.rescuedBack', 'MissionRuntime.roeGainJudged', 'MissionRuntime.rosterPool',
   'MissionRuntime.routeFoundBy', 'MissionRuntime.spawnedWaves', 'MissionRuntime.tags', 'MissionRuntime.ventXY',
@@ -842,6 +858,6 @@ describe('runtime snapshot schema: which rows only the sink world fills', () => 
     const seen = new Set<string>();
     walkEconomy(ECONOMY_TICKS_CHECKED, (c) => void checkRuntime(c.label, c.rt, c.sim, seen));
     walkRelief(RELIEF_TICKS_CHECKED, (c) => void checkRuntime(c.label, c.rt, c.sim, seen));
-    expect(ALL_KEYS.filter((k) => !seen.has(k)).sort()).toEqual([...ROWS_ONLY_THE_SINK_WORLD_FILLS].sort());
+    expect(ALL_KEYS.filter((k) => !seen.has(k)).sort()).toEqual([...ROWS_ONLY_ONE_WORLD_FILLS].sort());
   }, 60_000);
 });
