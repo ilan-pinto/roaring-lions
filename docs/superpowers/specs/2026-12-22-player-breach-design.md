@@ -60,7 +60,8 @@ levelling it. No sustained fire costs Conduct less." It has no ability that does
 ### 1.3 What a held house does to infantry (measured)
 
 A throwaway probe, not committed: shipped unit and structure JSON, one 2x2 `house` on open ground, cells confirmed inside
-before the attack, 20 seeds an arm, 90 s cap. The tables in §2.2 and §4 come from the same set-up. S1 commits the arms that matter as tests.
+before the attack, 20 seeds an arm, 90 s cap. The tables in §2.2 and §4 come from the same set-up, with a 60 s cap. S1 commits the
+arms that matter as tests.
 
 | Arm | Cell's hp lost | Result in 20 |
 |---|---|---|
@@ -92,7 +93,7 @@ know the verb.
 
 1. It walks to the building and stops within 2 tiles (`DEMO_RANGE_SQ`).
 2. It sets the charge for `breach_time_s`, a new unit field with a default of 5 s; 3 s for the Tzinah team. The clock resets if
-   the team is pinned or moved, as today. An engineer officer shortens it, as he does a demolition.
+   the team is pinned or moved, as today. An engineer officer shortens it, as with a demolition.
 3. The charge fires. On a `per_tile` structure the tile falls, as `demolish` does today. On a building with seats, §3 and §4
    happen.
 4. **The order ends.** Every other breach order of that side on that building ends too, so two teams make one breach and pay once.
@@ -361,7 +362,11 @@ Nothing sends the mode until S4, so no player meets a breach without its picture
 | two worlds that differ only in `demoMode` hash differently | leave it out of the fold |
 | a world with no breach order keeps the golden hash | set `breachLive` at start |
 
-**The pilot: `deir_amun_2_foothold`.** It fields both teams, places enemies in buildings, has no Conduct ceiling and a multiplier of 1.
+**The pilot: `deir_amun_2_foothold`.** It fields both teams, holds three buildings with one `militia_cell` each, and has a multiplier
+of 1. It has no `no_collateral_above` limit; the mission fails only below 40 Conduct. One thing to settle there: all three cells are in
+scripted groups (`hamlet` commits, `yard` withdraws), so trap 6 applies. A cell that is routed when its script fires never gets the order.
+S4 either accepts that as the reward for breaching or changes the script.
+
 `jurf_nadi_3_clearance` also fields both, but it fails the player who loses more than 10 Conduct: four houses cost 8, and one second
 breach leaves nothing spare. Bir Tarsha III (15) and Khan Rafid IV (12) have such ceilings too.
 
@@ -422,4 +427,4 @@ Each has a recommendation. It holds if the lead says nothing.
 - **Recommendation:** closed in both at first. Only the KDF has teams for it.
 
 **Q11. Which mission shows it first?**
-- **Recommendation:** Deir Amun II. It fields both teams and has no Conduct ceiling to trip over.
+- **Recommendation:** Deir Amun II. It fields both teams, its houses are held by militia, and it has no collateral limit to trip over.
