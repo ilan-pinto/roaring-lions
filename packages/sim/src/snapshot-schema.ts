@@ -1,3 +1,4 @@
+import { MAX_DEVICES } from './devices';
 import { FORMATION_ROWS, MAX_EVAC_POINTS, MAX_PATROL_WAYPOINTS, MAX_SITES } from './tuning';
 
 // The snapshot schema (net sim snapshot, stage 1, Task 2): the ONE table that
@@ -426,6 +427,19 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
   { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
+  // GH-7 S1 (mission-declared explosive devices), APPENDED. The registered device types are config (rebuilt by the setup that
+  // registers them, like `unitTypes`); the table, its count, the per-device random stream and the `devLive` hash latch are
+  // state. The stream is a plain typed column (not an `Rng`), so it is an ordinary typed row. Encoded even when empty, so the
+  // format pin moves by exactly these rows.
+  { name: 'deviceTypes', cls: 'config', kind: obj('array') },
+  { name: 'dvAlive', cls: 'state', kind: typed('Uint8Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvX', cls: 'state', kind: typed('Int32Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvY', cls: 'state', kind: typed('Int32Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvType', cls: 'state', kind: typed('Int16Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvOwner', cls: 'state', kind: typed('Uint8Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvCount', cls: 'state', kind: SCALAR },
+  { name: 'dvRng', cls: 'state', kind: typed('Uint32Array', { fixed: MAX_DEVICES }) },
+  { name: 'devLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

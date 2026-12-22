@@ -92,6 +92,11 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 10, fingerprint 2695671726: mission-declared explosive devices (GH-7 S1) ADDED `DEVICE_WORLD_PIN` and appended nine sim snapshot rows (`deviceTypes`, config;
+// `dvAlive`, `dvX`, `dvY`, `dvType`, `dvOwner`, `dvCount`, `dvRng` and `devLive`, state), so, as at epochs 2 to 5, the snapshot schema digest already refuses every
+// older save and the epoch moves with it. No existing pin moved (the device block of hash() folds only once a device is placed, and the component roll's new
+// draw-source parameter is byte-identical for its three callers: the golden pins are the proof), and no `tuning.ts` export or data file changed. Epoch 9 is the
+// one v0.139.0 shipped, so this takes 10.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2695671726 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

@@ -603,10 +603,17 @@ describe('snapshot: fuzz', () => {
       p += 4 + view0.getUint32(p, true) * (kind.t === 'typed' ? sizeOf[kind.ctor] : 0);
     }
     expect(columnWords.length).toBeGreaterThan(100);
-    expect(view0.getUint32(columnWords[columnWords.length - 1], true)).toBe(
-      // the walk lands exactly on the last state column: `airOnlySince` since GH-1896 appended it (two long, one clock a side, where
-      // the column before it, `barrierWheel` (GH-66 S1), is width x height long, 2304 in this 48 x 48 world: a walk that stops one column short
-      // reads 2304 and fails here)
+    const lastWord = columnWords[columnWords.length - 1];
+    expect(view0.getUint32(lastWord, true)).toBe((props(a.sim).dvRng as Uint32Array).length);
+    // GH-7 S1: the last state column is `dvRng`, MAX_DEVICES long, and so are the five device columns before it, so the length word
+    // alone no longer tells a walk that stops one column short. Its first payload word does: the device streams are seeded from the
+    // salted world seed even with no device placed, while the column before it, `dvOwner`, is all zero bytes here.
+    expect(view0.getUint32(lastWord + 4, true)).toBe((props(a.sim).dvRng as Uint32Array)[0]);
+    expect((props(a.sim).dvRng as Uint32Array)[0]).not.toBe(0);
+    expect(view0.getUint32(columnWords[columnWords.length - 7], true)).toBe(
+      // seven column words from the end, the walk lands on `airOnlySince`, the last state column before GH-7 S1 appended the six device columns
+      // (two long, one clock a side, where the column before it, `barrierWheel` (GH-66 S1), is width x height long, 2304 in this
+      // 48 x 48 world: a walk that stops one column short reads 2304 and fails here)
       // (was `civFire` since GH-1438 E6, read as 128 against `stGateHold`'s 256;
       // (was `stKit`, read as 256, through GH-976 WP3's kit rows and GH-1438 E1's gate rows, whose last is also 256 long;
       // was `fmHomeY` since GH-859 P1b appended its fourteen, `fgMembers` since P1a appended the formation rows, `sepLast` since GH-421 appended its two, and

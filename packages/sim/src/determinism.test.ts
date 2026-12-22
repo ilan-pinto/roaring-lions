@@ -56,6 +56,7 @@ import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fi
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
+import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -2049,5 +2050,42 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 
   it('the pinned hash', () => {
     expect(turretWorldRun().hash).toBe(TURRET_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// DEVICE_WORLD_PIN (GH-7 S1): a NEW pin, not a moved one. No other replay in this file places an explosive device, so the deferred device
+// block of hash() (the table, the count and the device streams) is outside all of them; this is the replay that sees it. The world is
+// `device-world.test-helper.ts`'s, 400 ticks: side 0's tank sets off device 1 at tick 80 (a penetration: two draws on device 1's own stream)
+// and its squad device 0 at tick 97 (soft: no draw), and device 2 stays armed. The test asserts WHO and WHEN from the events, so a change that
+// quietly moves a detonation fails here and not only on the number. Slice S3 (the defuse) extends this world with the third device's defuse.
+
+function deviceWorldRun(): { hash: number; fired: [number, number, number][] } {
+  const w = deviceWorld();
+  const fired: [number, number, number][] = [];
+  for (let t = 0; t < DEVICE_WORLD_TICKS; t++) {
+    w.drive(t);
+    for (const e of w.sim.tick()) if (e.kind === 'deviceDetonated') fired.push([e.tick, e.device, e.trigger]);
+  }
+  return { hash: w.sim.hash(), fired };
+}
+
+// DEVICE_WORLD_PIN: born 2026-12-20 (GH-7 S1), read from the first run. It moves when a device's trigger, blast, roll or fold changes; say
+// why in the commit that moves it. With the lowest arc read as the side (the falsification) it reads otherwise.
+const DEVICE_WORLD_PIN = 2802384682;
+
+describe('determinism of a device world (400-tick replay, GH-7 S1)', () => {
+  it('two runs agree, and the devices go off as the world says: the tank sets off device 1 at 80, the squad device 0 at 97', () => {
+    const a = deviceWorldRun();
+    const b = deviceWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(a.fired).toEqual([[80, 1, 1], [97, 0, 0]]);
+    const w = deviceWorld();
+    runDeviceWorld(w, DEVICE_WORLD_TICKS);
+    expect(w.sim.deviceAlive(2)).toBe(true);
+  });
+
+  it('the pinned hash', () => {
+    expect(deviceWorldRun().hash).toBe(DEVICE_WORLD_PIN);
   });
 });
