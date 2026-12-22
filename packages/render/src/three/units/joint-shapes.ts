@@ -12,9 +12,16 @@
 // `boneInverses` (`SkeletonUtils.clone` copies them), which is what keys the frame.
 import * as THREE from 'three';
 
+/**
+ * How a joint's own vertices are spread, in its frame: their count, their sum, and the sums of xx, yy, zz, xy, xz, yz. GH-2960:
+ * a rifle lies DIAGONALLY in its bone's frame, so its box says nothing of its axis; its moments do. Sums add across meshes.
+ */
+export type JointMoments = [n: number, x: number, y: number, z: number, xx: number, yy: number, zz: number, xy: number, xz: number, yz: number];
+
 /** One joint's share of a geometry: `own` its vertices in its own frame, `kids` each child joint's vertices in this one. */
 export interface JointShape {
   own: THREE.Box3 | null;
+  readonly moments: JointMoments;
   readonly kids: Map<number, THREE.Box3>;
 }
 
@@ -41,7 +48,7 @@ export function recordJointShapes(mesh: THREE.SkinnedMesh): Map<number, JointSha
   const parentOf = bones.map((b) => (b.parent && (b.parent as THREE.Bone).isBone ? bones.indexOf(b.parent as THREE.Bone) : -1));
   const shapeOf = (j: number): JointShape => {
     let s = out.get(j);
-    if (!s) out.set(j, (s = { own: null, kids: new Map() }));
+    if (!s) out.set(j, (s = { own: null, moments: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], kids: new Map() }));
     return s;
   };
   if (pos && idx && wt) {
@@ -57,6 +64,17 @@ export function recordJointShapes(mesh: THREE.SkinnedMesh): Map<number, JointSha
       if (inverses[j]) {
         const s = shapeOf(j);
         (s.own ??= new THREE.Box3()).expandByPoint(p.copy(v).applyMatrix4(inverses[j]));
+        const m = s.moments;
+        m[0] += 1;
+        m[1] += p.x;
+        m[2] += p.y;
+        m[3] += p.z;
+        m[4] += p.x * p.x;
+        m[5] += p.y * p.y;
+        m[6] += p.z * p.z;
+        m[7] += p.x * p.y;
+        m[8] += p.x * p.z;
+        m[9] += p.y * p.z;
       }
       const parent = parentOf[j] ?? -1;
       if (parent >= 0 && inverses[parent]) {
