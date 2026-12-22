@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { firstUseHints, type FirstUseHintRule } from '@lions/data';
 import en from '../i18n/en.json';
-import { createShownTimer, HINTS_SEEN_KEY, loadHintsSeen, markHintSeen, incomeHeld, owedRule, ruleHolds, type HintContext } from './hint-rules';
+import { anyEnemyPinned, createShownTimer, HINTS_SEEN_KEY, loadHintsSeen, markHintSeen, incomeHeld, owedRule, ruleHolds, type HintContext } from './hint-rules';
 
 const ctx = (over: Partial<HintContext> = {}): HintContext => ({
   missionId: 'beit_sahwan_2_foothold',
@@ -185,5 +185,15 @@ describe('createShownTimer', () => {
     t.tick('a', 0);
     t.tick('b', 5000);
     expect(t.tick('b', 6000)).toBeNull();
+  });
+});
+
+describe('anyEnemyPinned', () => {
+  // Ours, pinned; an enemy steady; an enemy pinned and dead; a prisoner still pinned; a civilian pinned; an enemy pinned.
+  const state = { side: [0, 1, 1, 1, 2, 1], alive: [1, 1, 0, 1, 1, 1], pinned: [1, 0, 1, 1, 1, 1], prisoner: [0, 0, 0, 1, 0, 0] };
+  it('is a living enemy pinned and still fighting: never a prisoner, whom the hint would tell the player to keep firing on', () => {
+    expect(anyEnemyPinned(state, 6, 0)).toBe(true);
+    expect(anyEnemyPinned(state, 5, 0)).toBe(false);
+    expect(anyEnemyPinned(state, 1, 1)).toBe(true);
   });
 });

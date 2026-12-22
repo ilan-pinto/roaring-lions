@@ -1795,6 +1795,26 @@ describe('suspected and identified contacts (VR-36)', () => {
     expect(recorder.dots().filter((d) => d.style === 'red').map((d) => d.shape)).toEqual(['triangle']);
     expect(recorder.strokes().filter((k) => k.style === 'red')).toEqual([]);
   });
+
+  // GH-18 B3a: out of the fight, so not an enemy dot -- the civilian's circle in the civilian's colour.
+  it('draws a prisoner in the neutral style, identified or not, and never as an enemy', () => {
+    const sim = new Sim({ seed: 1, width: W, height: W, capacity: 16 });
+    const t = sim.addUnitType(units.inf_squad as unknown as UnitTypeJson);
+    const foe = sim.spawn(t, 1, fx.from(10), fx.from(10));
+    const free = unitDots(sim, () => true);
+    expect(Object.keys(free[0])).not.toContain('prisoner');
+    (sim.state.prisoner as Uint8Array)[foe] = 1;
+    for (const identified of [false, true]) {
+      if (identified) sim.identifyTo(0, foe);
+      recorder.ops.length = 0;
+      mount(() => true, { sim });
+      expect(recorder.dots().filter((d) => d.style === 'red')).toEqual([]);
+      expect(recorder.strokes().filter((k) => k.style === 'red')).toEqual([]);
+      expect(dotsOf(TEAM[2])).toHaveLength(1);
+      expect(recorder.dots().filter((d) => d.style === TEAM[2]).map((d) => d.shape)).toEqual(['circle']);
+    }
+    expect(unitDots(sim, () => false)).toEqual([]); // the fog rule is unchanged
+  });
 });
 
 
