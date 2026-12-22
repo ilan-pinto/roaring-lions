@@ -163,6 +163,10 @@ import {
   PIN_SPEED_SHIFT,
   ROUT_AFTER_TICKS,
   ROUT_SPEED_SHIFT,
+  SEP_INSIDE_MIN,
+  SEP_PASS_CLEAR,
+  SEP_PASS_HELD,
+  SEP_PASS_TICKS,
   SEP_VALVE_TICKS,
   SEP_COS_45,
   SEP_FOLLOW_HALVINGS,
@@ -2116,6 +2120,14 @@ export class Sim {
   /** 1 when the hull's last separation test was blocked (a ghosted step included): the valve count
    *  falls only on a free tick that follows a free tick. Hashed, after `sepWait`. */
   private readonly sepLast: Uint8Array;
+  /** GH-2990, the pass-through rule: what a hull owes before it may stop (`SEP_PASS_*` in tuning.ts). A stop of the
+   *  sim's own making is refused while the hull is inside a standing hull, and is never revoked once accepted.
+   *  Hashed, after `sepLast`, once `sepPassLive`. */
+  private readonly sepPass: Uint8Array;
+  /** GH-2990: the hash latch for `sepPass`, set by the first stop the rule refuses and never cleared. A world in
+   *  which no stop was ever refused hashes as it did before the rule (accepted stops, 255, are written there too,
+   *  and join the hash with the first refusal). */
+  private sepPassLive = false;
   /** Bucket grid of this tick's separation participants (4-tile cells; `sepHead` per cell, `sepNext`
    *  per unit, -1 ends a chain). Rebuilt at the top of stepMovement; scratch, never hashed. */
   private readonly sepHead: Int32Array;
@@ -2617,6 +2629,7 @@ export class Sim {
     readonly mobilityKilled: Uint8Array;
     readonly sepWait: Uint8Array;
     readonly sepLast: Uint8Array;
+    readonly sepPass: Uint8Array;
     /** #706: slowed (half step). */
     readonly mobilityDamaged: Uint8Array;
     /** #706: a stuck ground hull's field-fix clock, 0..FIELD_FIX_TICKS. */
@@ -2850,6 +2863,7 @@ export class Sim {
     this.displaced = new Uint8Array(n);
     this.sepWait = new Uint8Array(n);
     this.sepLast = new Uint8Array(n);
+    this.sepPass = new Uint8Array(n);
     this.fmGroup = new Int16Array(n).fill(-1);
     this.restFacing = new Uint16Array(n).fill(FM_FACING_NONE);
     this.fmArrive = new Uint8Array(n);
@@ -3009,6 +3023,7 @@ export class Sim {
       mobilityKilled: this.mobilityKilled,
       sepWait: this.sepWait,
       sepLast: this.sepLast,
+      sepPass: this.sepPass,
       mobilityDamaged: this.mobilityDamaged,
       fieldFixTicks: this.fieldFixTicks,
       firepowerKilled: this.firepowerKilled,
@@ -4737,6 +4752,7 @@ export class Sim {
     this.moving[id] = 0;
     this.sepWait[id] = 0;
     this.sepLast[id] = 0;
+    this.sepPass[id] = 0;
     this.fmGroup[id] = -1;
     this.restFacing[id] = FM_FACING_NONE;
     this.fmArrive[id] = 0;
@@ -6222,6 +6238,7 @@ export class Sim {
       this.wpCount[id] = 0; // a fresh order replaces the whole path
       this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
       this.sepLast[id] = 0;
+      this.sepPass[id] = 0; // GH-2990: and owes nothing
       if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
       this.boardGoal[id] = -1;
       this.garrisonGoal[id] = -1;
@@ -7232,6 +7249,7 @@ export class Sim {
           this.focusLost[id] = 0;
           this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
           this.sepLast[id] = 0;
+          this.sepPass[id] = 0; // GH-2990: and owes nothing
           if (this.fmLive) this.fmForget(id); // GH-859 P1a: an accepted order leaves its formation
           // GH-707: an accepted fire order takes a medic off his automatic job (the generic
           // reset above skips `attack`, so a refused id keeps his).
@@ -7342,7 +7360,9 @@ export class Sim {
     // would then cost the attacker his moving-target protection and buy him
     // nothing, so halt to fire changes WHEN a man shoots and moves, never
     // how hard he is to hit.
-    return this.moving[i] === 1 && !(this.attackMove[i] === 1 && this.engaging[i] === 1);
+    // GH-2990: a hull whose stop was refused is on the move, whatever `engaging` says: it fires, is fired on and is
+    // seen as a mover until its stop is accepted.
+    return this.moving[i] === 1 && (this.sepPassing(i) || !(this.attackMove[i] === 1 && this.engaging[i] === 1));
   }
 
   /** Smoke density crossed by a sight line (endpoints included).
@@ -9099,6 +9119,7 @@ export class Sim {
    * ran west into the shooter's sight.
    */
   private startRout(i: number): void {
+    this.sepPass[i] = 0; // GH-2990: a rout is a new leg
     // Broken troops drop their fire order, on either exit below (flee or
     // hold). Rally restores no order, so the focus is not coming back.
     this.focusTarget[i] = -1;
@@ -14230,7 +14251,12 @@ export class Sim {
     const tight = this.setupActive;
     const region = this.setupRegion;
     for (let i = 0; i < this.count; i++) {
-      if (this.alive[i] === 0 || this.moving[i] === 0 || this.mobilityKilled[i] === 1) continue;
+      if (this.alive[i] === 0 || this.moving[i] === 0 || this.mobilityKilled[i] === 1) {
+        // GH-2990: a body that is not under way owes nothing. Written here, once, and not at each of the forty
+        // places that stop a unit: a count that outlived its leg would steer the next one.
+        if (this.sepPass[i] !== 0) this.sepPass[i] = 0;
+        continue;
+      }
       // The belt, not a duplicate. Every autonomous setter of `moving` is
       // individually guarded (stepSweep, stepTransport, stepKamikaze,
       // startRout via suppression refusal) and applyCommands refuses buried
@@ -14245,9 +14271,24 @@ export class Sim {
       // autonomous setter could -- a rout from long pinning is one -- and he crawls only by
       // stepWounded's own step.
       if (this.woundLive && this.woundState[i] !== WOUND_NONE) continue;
+      // GH-2990: a hull whose leg would have ended inside a standing hull clears it first. Ahead of the halt to
+      // fire below, so a clearing attack-mover that holds a target is not frozen where it stands.
+      const pass = this.sepPass[i];
+      if (pass > SEP_PASS_CLEAR && pass < SEP_PASS_HELD) {
+        this.sepClearStep(i, tight, region);
+        continue;
+      }
       // Attack-movers halt to fight while they hold a target (stationary
-      // stance emerges from this — no scripted bonus needed).
-      if (this.attackMove[i] === 1 && this.engaging[i] === 1) continue;
+      // stance emerges from this — no scripted bonus needed). GH-2990: unless the halt would begin inside a
+      // standing hull, when it drives on as any mover does until it is clear.
+      if (this.attackMove[i] === 1 && this.engaging[i] === 1) {
+        if (!this.sepHaltRefused(i)) continue;
+      } else if (pass !== 0 && pass <= SEP_PASS_TICKS) {
+        // A refused halt whose target has gone for now: the count runs on until the hull is clear, so a target
+        // that flickers at the edge of range cannot start it again and again.
+        if (!this.sepInside(i)) this.sepPass[i] = 0;
+        else this.sepPass[i] = pass >= SEP_PASS_TICKS ? 255 : pass + 1;
+      }
       // Getting down, down, or getting up: a man on one knee does not walk.
       // Only a unit that halts to fire ever leaves BRACE_NONE.
       if (this.brace[i] !== BRACE_NONE) continue;
@@ -14496,32 +14537,44 @@ export class Sim {
       const mvx = fx.sub(nx, px);
       const mvy = fx.sub(ny, py);
       if (mvx !== 0 || mvy !== 0) {
-        this.displaced[i] = 1;
-        const heading = fx.atan2(mvy, mvx);
-        if (this.aimTurned[i] === 1) {
-          // stepCombat put this hull on its target, provisionally. Redo that
-          // turn from where it started, bounded to AIM_OFF_HEADING_MAX either
-          // side of the direction actually travelled: the unit advances facing
-          // its march and covers the threat, instead of walking sideways with
-          // its feet sliding — there is one movement clip and it is a forward
-          // walk. Merely skipping this branch (leaving the combat turn alone)
-          // is what moonwalked; turning toward the heading again is what
-          // cancels the aim to the bit, since both turns share `turnPerTick`.
-          const off = fx.clamp(
-            fx.angleDiff(this.aimDesired[i], heading),
-            -AIM_OFF_HEADING_MAX,
-            AIM_OFF_HEADING_MAX
-          );
-          this.facing[i] = this.aimFrom[i];
-          this.turnToward(i, (heading + off) & 0xffff);
-        } else {
-          // The hull follows the line of march.
-          this.turnToward(i, heading);
-        }
+        this.faceStep(i, mvx, mvy);
+        // GH-2990: an accepted stop wears off only as the hull really drives away (a pinned crawl is not that).
+        const held = this.sepPass[i];
+        if (held >= SEP_PASS_HELD && this.pinned[i] === 0) this.sepPass[i] = held > SEP_PASS_HELD ? held - 1 : 0;
       }
       this.posX[i] = nx;
       this.posY[i] = ny;
-      if (finishHere || (arrived && nx === this.goalX[i] && ny === this.goalY[i])) this.finishLeg(i);
+      if (finishHere || (arrived && nx === this.goalX[i] && ny === this.goalY[i])) {
+        // GH-2990: the leg does not end inside a standing hull. Tested at the pose just written.
+        if (this.sepEndRefused(i)) {
+          this.sepPass[i] = SEP_PASS_CLEAR + 1;
+          this.sepPassLive = true;
+        } else {
+          this.finishLeg(i);
+        }
+      }
+    }
+  }
+
+  /** A unit that steps (mvx, mvy) this tick: it is displaced, and its hull turns to the step. */
+  private faceStep(i: number, mvx: Fx, mvy: Fx): void {
+    this.displaced[i] = 1;
+    const heading = fx.atan2(mvy, mvx);
+    if (this.aimTurned[i] === 1) {
+      // stepCombat put this hull on its target, provisionally. Redo that
+      // turn from where it started, bounded to AIM_OFF_HEADING_MAX either
+      // side of the direction actually travelled: the unit advances facing
+      // its march and covers the threat, instead of walking sideways with
+      // its feet sliding — there is one movement clip and it is a forward
+      // walk. Merely skipping this branch (leaving the combat turn alone)
+      // is what moonwalked; turning toward the heading again is what
+      // cancels the aim to the bit, since both turns share `turnPerTick`.
+      const off = fx.clamp(fx.angleDiff(this.aimDesired[i], heading), -AIM_OFF_HEADING_MAX, AIM_OFF_HEADING_MAX);
+      this.facing[i] = this.aimFrom[i];
+      this.turnToward(i, (heading + off) & 0xffff);
+    } else {
+      // The hull follows the line of march.
+      this.turnToward(i, heading);
     }
   }
 
@@ -14599,10 +14652,165 @@ export class Sim {
       this.fmDuty[j] !== FM_DUTY_WAIT &&
       this.mobilityKilled[j] === 0 &&
       this.brace[j] === BRACE_NONE &&
-      !(this.attackMove[j] === 1 && this.engaging[j] === 1) &&
+      // GH-2990: a hull whose stop was refused goes on, so nobody counts it as standing.
+      (this.sepPassing(j) || !(this.attackMove[j] === 1 && this.engaging[j] === 1)) &&
       this.pinned[j] === 0 &&
       this.routed[j] === 0
     );
+  }
+
+  /** GH-2990: whether i's stop has been refused and not yet accepted (passing or clearing). */
+  private sepPassing(i: number): boolean {
+    const p = this.sepPass[i];
+    return p !== 0 && p < SEP_PASS_HELD;
+  }
+
+  /** GH-2990: a hull (not a circle) that takes part in separation: the only bodies the pass-through rule reads. */
+  private sepIsHull(i: number): boolean {
+    const t = this.unitTypes[this.typeIdx[i]];
+    return this.sepLive && t.sepHalfLen > t.sepHalfWid && this.sepParticipates(i);
+  }
+
+  /**
+   * GH-2990: whether hull i's body, where it now stands, is more than SEP_INSIDE_MIN inside the body of a hull that
+   * goes nowhere this tick: that hull's id, or -1. Its own walk of the hull grid (`sepBlockedBy` asks
+   * about a step and returns early). Called only from stepMovement, after `buildSepGrid`, and only when no caller
+   * holds bodies in the capsule scratch. Reads only; allocates nothing.
+   */
+  private sepInsideHull(i: number): number {
+    const ti = this.unitTypes[this.typeIdx[i]];
+    const cap = this.sepCap;
+    const px = this.posX[i];
+    const py = this.posY[i];
+    hullCapsule(px, py, this.facing[i], ti.sepHalfLen, ti.sepHalfWid, ti.sepCentre, cap, 0);
+    const cx = px >> SEP_CELL_SHIFT_RAW;
+    const cy = py >> SEP_CELL_SHIFT_RAW;
+    const rows = this.sepHead.length / this.sepCols;
+    for (let gy = cy - SEP_VISIT; gy <= cy + SEP_VISIT; gy++) {
+      if (gy < 0 || gy >= rows) continue;
+      for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
+        if (gx < 0 || gx >= this.sepCols) continue;
+        for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
+          if (j === i || this.alive[j] === 0 || this.sepMoves(j)) continue;
+          if (this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
+          const tj = this.unitTypes[this.typeIdx[j]];
+          const reach = fx.add(ti.sepBound, tj.sepBound);
+          const dx = this.posX[j] - px;
+          const dy = this.posY[j] - py;
+          if (dx > reach || dx < -reach || dy > reach || dy < -reach) continue;
+          if (this.sepExempt(i, j)) continue;
+          hullCapsule(this.posX[j], this.posY[j], this.facing[j], tj.sepHalfLen, tj.sepHalfWid, tj.sepCentre, cap, 10);
+          if (capsuleOverlap(cap, 0, 10, this.sepOut) > SEP_INSIDE_MIN) return j;
+        }
+      }
+    }
+    return -1;
+  }
+
+  private sepInside(i: number): boolean {
+    return this.sepInsideHull(i) >= 0;
+  }
+
+  /**
+   * GH-2990, site B: whether the halt to fire that attack-mover i would begin or keep this tick is refused. A halt
+   * already accepted is kept (never revoked). A halt that would begin inside a standing hull is refused, and counted,
+   * until the hull is clear or SEP_PASS_TICKS have gone; then it is accepted where the hull stands.
+   */
+  private sepHaltRefused(i: number): boolean {
+    if (!this.sepIsHull(i)) return false;
+    const p = this.sepPass[i];
+    if (p >= SEP_PASS_TICKS || this.pinned[i] === 1 || !this.sepInside(i)) {
+      this.sepPass[i] = 255;
+      return false;
+    }
+    this.sepPass[i] = p + 1;
+    this.sepPassLive = true;
+    return true;
+  }
+
+  /**
+   * GH-2990, site A: whether the end of i's leg, decided this tick at the pose just written, is refused: a final leg
+   * of a hull that is not at its work, not in a formation, not pinned, whose stop has not been accepted, and that
+   * stands inside a standing hull. It then clears that hull before the leg ends (`sepClearStep`).
+   */
+  private sepEndRefused(i: number): boolean {
+    if (this.wpCount[i] > 0 || !this.sepIsHull(i) || this.sepPass[i] >= SEP_PASS_HELD || this.pinned[i] === 1) return false;
+    if (this.fmLive && this.fmGroup[i] >= 0) return false;
+    // A leg that ends at another body or a building is where it means to be.
+    if (
+      this.demolishOrder[i] >= 0 ||
+      this.focusTarget[i] >= 0 ||
+      this.garrisonGoal[i] >= 0 ||
+      this.boardGoal[i] >= 0 ||
+      this.chargeOrder[i] >= 0 ||
+      this.defuseOrder[i] >= 0
+    ) {
+      return false;
+    }
+    return this.sepInside(i);
+  }
+
+  /**
+   * GH-2990, site A: one tick of a hull clearing the standing hull its leg would have ended in. It takes the first
+   * step that the ground allows and that `sepBlockedBy` does not refuse (so it goes no deeper into anything): straight
+   * on along the heading it travelled, then 45 and 90 degrees to the side away from that hull, then 45 and 90 to the
+   * other side. Clear, out of steps or out of time, the leg ends where the hull stands.
+   */
+  private sepClearStep(i: number, tight: boolean, region: Int8Array): void {
+    const p = this.sepPass[i];
+    const j = p >= SEP_PASS_CLEAR + SEP_PASS_TICKS || this.pinned[i] === 1 ? -1 : this.sepInsideHull(i);
+    if (j < 0) {
+      this.sepPass[i] = 0;
+      this.finishLeg(i);
+      return;
+    }
+    const type = this.unitTypes[this.typeIdx[i]];
+    const w = this.width;
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const tileX = px >> 16;
+    const tileY = py >> 16;
+    const step = this.baseStep(i);
+    // stepCombat may have put a body-aimed hull on its target this tick: the way it was travelling is `aimFrom`.
+    const heading = this.aimTurned[i] === 1 ? this.aimFrom[i] : this.facing[i];
+    const mx = fx.mul(fx.cos(heading), step);
+    const my = fx.mul(fx.sin(heading), step);
+    // The side away from the hull it is in: the sign the steer takes, from the same two bodies.
+    const tj = this.unitTypes[this.typeIdx[j]];
+    const cap = this.sepCap;
+    hullCapsule(px, py, this.facing[i], type.sepHalfLen, type.sepHalfWid, type.sepCentre, cap, 0);
+    hullCapsule(this.posX[j], this.posY[j], this.facing[j], tj.sepHalfLen, tj.sepHalfWid, tj.sepCentre, cap, 10);
+    capsuleOverlap(cap, 0, 10, this.sepOut);
+    let cross = fx.sub(fx.mul(mx, this.sepOut[1]), fx.mul(my, this.sepOut[0]));
+    if (cross === 0) cross = fx.sub(fx.mul(my, fx.sub(this.posX[j], px)), fx.mul(mx, fx.sub(this.posY[j], py)));
+    const away = cross > 0 ? 1 : -1;
+    const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
+    const sd = this.side[i];
+    for (let k = 0; k < 5; k++) {
+      const c = k === 0 ? ONE : k === 1 || k === 3 ? SEP_COS_45 : 0;
+      const sn = k === 0 ? 0 : (k === 1 || k === 3 ? SEP_COS_45 : ONE) * (k < 3 ? away : -away);
+      const cx = this.clampX(fx.add(px, fx.sub(fx.mul(mx, c), fx.mul(my, sn))));
+      const cy = this.clampY(fx.add(py, fx.add(fx.mul(mx, sn), fx.mul(my, c))));
+      if (cx === px && cy === py) continue;
+      const ctx = cx >> 16;
+      const cty = cy >> 16;
+      if (clip[cty * w + ctx] !== 0 || clip[tileY * w + ctx] !== 0 || clip[cty * w + tileX] !== 0) continue;
+      if (tight && sd <= 1 && region[cty * w + ctx] !== sd) continue;
+      if (this.sepBlockedBy(i, px, py, cx, cy) >= 0) continue;
+      this.faceStep(i, fx.sub(cx, px), fx.sub(cy, py));
+      this.posX[i] = cx;
+      this.posY[i] = cy;
+      if (this.sepInside(i)) {
+        this.sepPass[i] = p + 1;
+      } else {
+        this.sepPass[i] = 0;
+        this.finishLeg(i);
+      }
+      return;
+    }
+    // No way out that goes no deeper: the leg ends where it stands, as it did before the rule.
+    this.sepPass[i] = 0;
+    this.finishLeg(i);
   }
 
   /** The facing i will have after stepping (mx, my): `turnToward` on the heading, as stepMovement does it
@@ -14737,7 +14945,9 @@ export class Sim {
    * nearer to it.
    */
   private sepAtContact(i: number, j: number, jStill: boolean): boolean {
-    const sameGoal = this.goalX[j] >> 16 === this.goalX[i] >> 16 && this.goalY[j] >> 16 === this.goalY[i] >> 16;
+    // GH-2990: a hull clearing out of another is leaving its goal, not making for it.
+    const sameGoal =
+      this.sepPass[j] <= SEP_PASS_CLEAR && this.goalX[j] >> 16 === this.goalX[i] >> 16 && this.goalY[j] >> 16 === this.goalY[i] >> 16;
     const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
     const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
     if (jStill && this.moving[j] === 0) {
@@ -14801,6 +15011,7 @@ export class Sim {
 
   /** Next leg: shift the queue down and carry straight on. The caller has checked `wpCount[i] > 0`. */
   private advanceLeg(i: number): void {
+    this.sepPass[i] = 0; // GH-2990: a new leg owes nothing
     const queued = this.wpCount[i];
     const base = i * MAX_WAYPOINTS;
     this.goalX[i] = this.wpX[base];
@@ -15493,6 +15704,8 @@ export class Sim {
     // GH-421: last, so the separation column is the only thing a pre-separation pin lacks.
     h = hashArray(h, this.sepWait);
     h = hashArray(h, this.sepLast);
+    // GH-2990: nothing (no marker, no length word) until the rule has refused a stop.
+    if (this.sepPassLive) h = hashArray(h, this.sepPass);
     // GH-859 P1a: the formation block, deferred like the air and wound blocks. `fmLive` is set by
     // the first formation ORDER, never by registering one, so a world that only registers the
     // shipped files hashes as before. Nothing (no marker, no length word) until then.

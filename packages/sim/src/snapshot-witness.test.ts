@@ -488,7 +488,10 @@ describe('snapshot format pin', () => {
     // 558364715 is read off a fresh run. The golden hash did not move.
     // Was 558364715. GH-7 S3 (the defuse order) appended two `state` rows, defuseOrder and defuseTicks (capacity long each), encoded on
     // every world. With those two rows cut the same run reads 558364715 again (watched). 2064342710 is read off a fresh run.
-    expect(h >>> 0).toBe(2064342710);
+    // Was 2064342710. GH-2990 (the pass-through rule) appended two `state` rows, sepPass (capacity long) and its hash latch
+    // sepPassLive, encoded on every world. With those two rows cut the same run reads 2064342710 again (watched). 2059018454 is
+    // read off a fresh run. The golden hash did not move: nothing folds the column until the rule has refused a stop.
+    expect(h >>> 0).toBe(2059018454);
   });
 });
 

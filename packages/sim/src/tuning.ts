@@ -306,6 +306,18 @@ export const ROUT_DISTANCE = 393216; // 6 tiles
  *  from this count (40: twenty ticks of standing, 1 s) the hull takes its step anyway ("ghosts") until
  *  the count has fallen below it again, so a jam never becomes a deadlock. */
 export const SEP_VALVE_TICKS = 40;
+/** The pass-through rule (GH-2990): a hull is "inside" a standing hull when their bodies overlap by more than
+ *  this (0.1 tile x 65536 = 6553.6, rounded). Under it two bodies graze, and no stop is refused for a graze. */
+export const SEP_INSIDE_MIN = 6554;
+/** The longest a stop is refused (120 ticks, 6 s): after it the vehicle stops where it is, as it did before the
+ *  rule. Measured on the unchanged sim: a refused halt lasts 69 ticks at the 90th percentile and 124 at the 99th. */
+export const SEP_PASS_TICKS = 120;
+/** `sepPass` values. 0: nothing owed. 1..SEP_PASS_TICKS: PASSING, the count of ticks since a halt to fire was
+ *  refused. SEP_PASS_CLEAR+1..SEP_PASS_CLEAR+SEP_PASS_TICKS: CLEARING, the count since the end of a leg was refused.
+ *  SEP_PASS_HELD..255: the stop was accepted, and is not tested again until the vehicle has really driven off (each
+ *  real step takes one off; below SEP_PASS_HELD it is 0). */
+export const SEP_PASS_CLEAR = 128;
+export const SEP_PASS_HELD = 249;
 /** cos 45 = sin 45 in Q16.16 (0.70711 x 65536 = 46340.95, rounded): the steering turn. */
 export const SEP_COS_45 = 46341;
 /** Halvings of a follow step: a hull behind a same-way mover closes up to within 1/32 of its step of contact. */

@@ -338,6 +338,10 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // sepWait/sepLast carry a hull's blocked count across ticks and are hashed: state.
   { name: 'sepWait', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'sepLast', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  // GH-2990: what a hull owes before it may stop (a refused stop's count, or an accepted one). Hashed: state.
+  { name: 'sepPass', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  // Its hash latch (a scalar, state): set by the first refused stop, so an untouched world hashes as before.
+  { name: 'sepPassLive', cls: 'state', kind: SCALAR },
   // The bucket grid is rebuilt at the top of every stepMovement before any read.
   { name: 'sepHead', cls: 'scratch', kind: typed('Int32Array', 'any') },
   { name: 'sepNext', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
