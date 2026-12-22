@@ -13,7 +13,8 @@ planes, with its own bake like the house's twin (`lod_twin_bake.py`).
 Geometry, measured off `shanty.glb` (depth maps of each side), Blender's frame:
   walls      x -2.82..2.80, y -1.42..2.17, to the underside of the roof; gables on the x ends
   openings   one in each gable end, y -0.72..1.46, z 0.91..1.82, open through, as on the full shed
-  roof       ridge along x at y 0.35, z 3.17; eaves y -1.65 and 2.35 at z 2.43; x -2.90..2.90; ridge cap to 3.20
+  roof       ridge along x at y 0.35, z 3.17; eaves y -1.65 and 2.35 at z 2.43; x -2.90..2.90; ridge cap to 3.20;
+             RIBS half-waves of corrugation
   chimneys   r 0.33 at (-1.93, 0.25) to 4.00 and r 0.18 at (2.04, 0.42) to 3.70
   crate      x 1.30..2.52, y -2.35..-1.42, 0.56 high
 The doors and the window are flat: the bake carries them.
@@ -34,6 +35,8 @@ OUT_BLEND = os.path.join(REPO, "art", "src", "buildings", "shanty_lod1.blend")
 OUT_TEX = os.path.join(REPO, "art", "src", "buildings", "shanty_lod1_base_color.jpg")
 
 TRI_CEILING = 550
+RIBS = 32        # half-waves of corrugation along the roof
+RIB_H = 0.07     # m, trough to crest
 CREDIT = ("Breeze-block shed LOD1 (GH-2017, GH-3043) -- AI-generated: built in Blender from code "
           "(tools/buildings/author_shanty_lod1.py) with its base colour baked from art/meshes/buildings/shanty.glb, "
           "itself Meshy output, disclosed per CONTRIBUTING.md; no new generation")
@@ -57,8 +60,13 @@ def shape():
                 (plane, y0, under(y0))], (sign, 0, 0))
         s.reveal("x", plane, sign, hole, 0.20)
     xa, xb = -2.90, 2.90
+    xs = [xa + (xb - xa) * k / RIBS for k in range(RIBS + 1)]
     for eave, sign in ((yr - half, -1), (yr + half, 1)):
-        s.poly([(xa, eave, ze), (xa, yr, zr), (xb, yr, zr), (xb, eave, ze)], (0, sign * 0.4, 1))
+        # the corrugated sheets, as real ribs running down the slope: a flat slab reads pale and smooth in the game
+        for k in range(RIBS):
+            h0, h1 = (RIB_H / 2 if j % 2 else -RIB_H / 2 for j in (k, k + 1))
+            s.poly([(xs[k], eave, ze + h0), (xs[k], yr, zr + h0), (xs[k + 1], yr, zr + h1), (xs[k + 1], eave, ze + h1)],
+                   (0, sign * 0.4, 1))
         s.poly([(xa, eave, ze - th), (xa, eave, ze), (xb, eave, ze), (xb, eave, ze - th)], (0, sign, 0))
         for x, d in ((xa, -1), (xb, 1)):
             s.poly([(x, eave, ze - th), (x, yr, zr - th), (x, yr, zr), (x, eave, ze)], (d, 0, 0))
