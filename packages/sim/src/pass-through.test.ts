@@ -1040,34 +1040,61 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
   it('a hull waiting at a formation checkpoint, a friend parked in it, given an order on prey in reach, stays where it is: it has no stop to refuse', () => {
     // Found by the second sim-guard read. A member held at a checkpoint has `moving` 1 and stands. The order took it
     // for a hull under way, proposed a hold, the hold was refused, and the hull drove 1.8 tiles out of its place.
-    const { sim, tank } = world();
+    // And by the third: so it did on the tick the member arrived, when its last step was a tick old.
     const column = JSON.parse(readFileSync(new URL('../../../data/formations/column.json', import.meta.url), 'utf8')) as FormationJson;
-    // The shipped Column with the longest dress the schema allows, so the lead waits long enough to be given an order.
-    sim.addFormationType({ ...column, id: 'pt_column', march: { legs: true, leg_tiles: 8, pace: 'slowest_ground', dress_s: 10 } });
-    const lead = sim.spawn(sim.addUnitType({ ...FAST, id: 'pt_lead' }), 0, fx.from(8.5), fx.from(20.5), EAST);
-    const lag = sim.spawn(sim.addUnitType({ ...GUNNER, id: 'pt_lag' }), 0, fx.from(4.5), fx.from(20.5), EAST);
-    const friend = sim.spawn(tank, 0, fx.from(4.5), fx.from(4.5), EAST);
-    const prey = sim.spawn(sim.addUnitType(PREY), 1, fx.from(44.5), fx.from(36.5), WEST);
-    sim.queueCommand({ kind: 'move', ids: [lead, lag], x: fx.from(40.5), y: fx.from(20.5), formation: 'pt_column' });
-    const z = inner(sim);
-    for (let k = 0; k < 900 && z.fmDuty[lead] !== 1; k++) sim.tick();
-    expect(z.fmDuty[lead], 'the lead waits at its checkpoint').toBe(1);
-    sim.teleport(friend, sim.state.posX[lead], fx.add(sim.state.posY[lead], fx.from(0.6)));
-    sim.teleport(prey, fx.add(sim.state.posX[lead], fx.from(4)), sim.state.posY[lead]);
-    for (let t = 0; t < 60 && !sim.canFocus(lead, prey); t++) sim.tick();
-    expect(sim.canFocus(lead, prey), 'the prey is identified').toBe(true);
-    expect(z.fmDuty[lead], 'and it still waits').toBe(1);
-    expect(sim.state.moving[lead]).toBe(1);
-    expect(z.displaced[lead]).toBe(0);
-    expect(overlap(sim, lead, friend)).toBeGreaterThan(TENTH);
-    const from = at(sim, lead);
-    sim.queueCommand({ kind: 'attack', ids: [lead], target: prey });
-    for (let t = 0; t < 300; t++) {
-      sim.tick();
-      expect(at(sim, lead), `moved at tick ${t}`).toBe(from);
-      expect(isClearing(passOf(sim, lead)), `clearing at tick ${t}`).toBe(false);
+    for (const when of ['waiting', 'the tick it arrived'] as const) {
+      const { sim, tank } = world();
+      // The shipped Column with the longest dress the schema allows, so the lead waits long enough to be given an order.
+      sim.addFormationType({ ...column, id: 'pt_column', march: { legs: true, leg_tiles: 8, pace: 'slowest_ground', dress_s: 10 } });
+      const lead = sim.spawn(sim.addUnitType({ ...FAST, id: 'pt_lead' }), 0, fx.from(8.5), fx.from(20.5), EAST);
+      const lag = sim.spawn(sim.addUnitType({ ...GUNNER, id: 'pt_lag' }), 0, fx.from(4.5), fx.from(20.5), EAST);
+      const friend = sim.spawn(tank, 0, fx.from(4.5), fx.from(4.5), EAST);
+      const prey = sim.spawn(sim.addUnitType(PREY), 1, fx.from(44.5), fx.from(36.5), WEST);
+      sim.queueCommand({ kind: 'move', ids: [lead, lag], x: fx.from(40.5), y: fx.from(20.5), formation: 'pt_column' });
+      const z = inner(sim);
+      for (let k = 0; k < 900 && z.fmDuty[lead] !== 1; k++) sim.tick();
+      expect(z.fmDuty[lead], 'the lead waits at its checkpoint').toBe(1);
+      sim.teleport(friend, sim.state.posX[lead], fx.add(sim.state.posY[lead], fx.from(0.6)));
+      sim.teleport(prey, fx.add(sim.state.posX[lead], fx.from(4)), sim.state.posY[lead]);
+      for (let t = 0; t < 60 && !sim.canFocus(lead, prey); t++) sim.tick();
+      expect(sim.canFocus(lead, prey), 'the prey is identified').toBe(true);
+      expect(z.fmDuty[lead], 'and it still waits').toBe(1);
+      expect(sim.state.moving[lead]).toBe(1);
+      expect(z.displaced[lead]).toBe(0);
+      // Staged for the second case: its last step was on the tick before the order.
+      if (when === 'the tick it arrived') z.displaced[lead] = 1;
+      expect(overlap(sim, lead, friend)).toBeGreaterThan(TENTH);
+      const from = at(sim, lead);
+      sim.queueCommand({ kind: 'attack', ids: [lead], target: prey });
+      for (let t = 0; t < 300; t++) {
+        sim.tick();
+        expect(at(sim, lead), `${when}: moved at tick ${t}`).toBe(from);
+        expect(isClearing(passOf(sim, lead)), `${when}: clearing at tick ${t}`).toBe(false);
+      }
+      expect(z.focusTarget[lead], when).toBe(prey);
     }
-    expect(z.focusTarget[lead]).toBe(prey);
+  });
+
+  it('a hull under way whose step was refused for a tick is under way still: an order given then is refused its hold, and it clears', () => {
+    // Found by the third sim-guard read, in its world (raw Q16.16). "Really moved on the last tick" was the wrong
+    // reading of under way: this hull, 8 ticks into a refused halt, stood for a tick with its step refused, and an
+    // order given then stopped it 0.84 tile inside the hull the rule had just driven it into.
+    const { sim, tank, fast } = world();
+    const parked = [sim.spawn(tank, 0, 1329945, 1368774, 64724), sim.spawn(tank, 0, 1146182, 1324624, 45212)]; // at 20.29,20.89 and 17.49,20.21
+    const mover = sim.spawn(fast, 0, fx.from(13), fx.from(20.5), EAST);
+    const prey = sim.spawn(sim.addUnitType(PREY), 1, 1481276, 1535655, WEST); // at 22.60,23.43
+    const deepest = (): Fx => Math.max(...parked.map((q) => overlap(sim, q, mover)));
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(40.5), y: fx.from(20.5), exact: true });
+    for (let t = 0; t < 76; t++) sim.tick();
+    expect(isPassing(passOf(sim, mover)), `its halt is refused (${passOf(sim, mover)})`).toBe(true);
+    expect(sim.state.moving[mover]).toBe(1);
+    expect(inner(sim).displaced[mover], 'and on this tick its step was refused: it stood').toBe(0);
+    expect(deepest()).toBeGreaterThan(TENTH);
+    sim.queueCommand({ kind: 'attack', ids: [mover], target: prey });
+    for (let t = 0; t < 250; t++) sim.tick();
+    expect(deepest(), `at rest at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+    expect(sim.state.moving[mover]).toBe(0);
+    expect(inner(sim).focusTarget[mover]).toBe(prey);
   });
 
   it('a hull that has driven off an accepted stop and is still inside the hull beside it is a hull under way: its hold is refused like any other', () => {
@@ -1296,8 +1323,9 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
       expect(sim.canFocus(mover, prey), 'the prey is identified').toBe(true);
       // Staged: at rest inside the parked hull on an order to attack prey in reach, with a hold proposed this tick.
       sim.state.sepThru[mover] = SEP_THRU_HOLD;
-      if (how !== 'no order') z.focusTarget[mover] = prey;
       if (how === 'dead') sim.debugKill(mover);
+      // (After the kill, which takes the focus with it: each case but 'no order' has one.)
+      if (how !== 'no order') z.focusTarget[mover] = prey;
       if (how === 'tracks gone') z.mobilityKilled[mover] = 1;
       if (how === 'gone to ground') z.pinned[mover] = 1;
       if (how === 'under way') sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(40.5), y: fx.from(20.5), exact: true });

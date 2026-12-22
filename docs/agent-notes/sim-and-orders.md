@@ -1354,8 +1354,10 @@ that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called 
   only PROPOSE the stop of a hull that was under way (`SEP_THRU_HOLD`, which never outlives the tick);
   `stepMovement` settles it on this tick's grid, and inside a standing hull the hull clears first. `stepFocus`
   leaves a clearing hull alone, and the order's end waits for it. Two things keep this from moving a hull that
-  stands. The order reads "under way" as `displaced` (it really moved on the last tick), never as `moving`: a hull
-  halted on its target, or held at a formation checkpoint, has `moving` 1 and has no stop to refuse. And the
+  stands. The order reads "under way" as `sepMoves` (the predicate the hull grid uses for every other body), taken
+  before the order forgets what says so, never as `moving`: a hull halted on its target, or held at a formation
+  checkpoint, has `moving` 1 and has no stop to refuse. Not as `displaced` either: a hull whose step was refused
+  for one tick is under way still, and read that way it was stopped deeper than the rule had found it. And the
   proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
   given after the attack order in the same tick is obeyed where the hull stands.
 
@@ -1376,7 +1378,8 @@ places that stop a unit.
 its prey steps a tile out of reach and back, the hull chases, and the stop that ends the chase is a new one: inside a
 hull that has since parked in it, it is refused and the hull clears (1.8 tiles in the sim-guard read's world, where
 without the rule it moved 0.45). Once in a place, like every refusal. An attack-mover in the same spot stays, because
-its accepted halt is marked.
+its accepted halt is marked. "An accepted stop is never re-opened" is said of a hull that stands: one whose target
+was lost for a tick has stepped off, and an attack order given on that step finds a hull under way.
 
 **Not covered, on purpose:** the attack order's other stops (prey dead or lost with the hull at rest, guns gone),
 turning on the spot, and a sweeper that ARRIVES at a remembered place under a parked hull (the contact stop ends its
