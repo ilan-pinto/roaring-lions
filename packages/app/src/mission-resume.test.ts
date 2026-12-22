@@ -82,15 +82,16 @@ describe('the start inputs', () => {
   });
 
   // GH-1384 §4.5, case 10: a record from before branched tiers has `tiers` and no `picks`. Once branching is open (`true`), resuming
-  // it with `{}` would rebuild a branched tier 3 at tier 2, so it is REFUSED (and kept: `loadResume`'s `failed` path). While the switch
-  // is closed it is dev's record and resumes as dev resumes it. A literal record.
-  it('a record with no picks (from before branched tiers) is refused once open, and read as dev reads it while closed', () => {
+  // one that OWNS a branched tier (this one: the Lavi's firepower 3) with `{}` would rebuild that tier at tier 2, so it is REFUSED
+  // (and kept: `loadResume`'s `failed` path); one that owns none resumes (GH-2708, below). While the switch is closed it is read as
+  // it always was. A literal record.
+  it('a record with no picks that owns a branched tier is refused once open, and read as before while closed', () => {
     const before = { ledger: { 'campaign.mission_results': {} }, tiers: { mbt_lavi: { firepower: 3 } }, unlocks: [], deploy: null };
     expect(parseStartInputs(before, true)).toBeNull();
     expect(parseStartInputs({ ...before, picks: { mbt_lavi: { firepower: 1 } } }, true)?.picks).toEqual({ mbt_lavi: { firepower: 1 } });
     expect(parseStartInputs(before, false)).toEqual({ ...before, picks: {} });
-    // GH-2682: shipped open, the default refuses a record from before branched tiers (that mission restarts rather than
-    // resuming on stats it never had), and what is written carries the picks.
+    // GH-2682: shipped open, the default refuses it too (that mission restarts rather than resuming on stats it never had),
+    // and what is written carries the picks.
     expect(parseStartInputs(before)).toBeNull();
     expect(Object.keys(startInputsJson({ ledger: {}, tiers: {}, picks: { mbt_lavi: { firepower: 2 } }, unlocks: [], deploy: null }) as object)).toEqual(['ledger', 'tiers', 'picks', 'unlocks', 'deploy']);
   });

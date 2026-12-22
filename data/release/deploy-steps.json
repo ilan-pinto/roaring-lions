@@ -1,6 +1,11 @@
 {
   "steps": [
     {
+      "id": "gh2682-credits-open-before-branches",
+      "issue": "GH-2682",
+      "text": "Before this promotion merges, the lead confirms that the D1 `flags` row `credits` reads `open` in the PRODUCTION accounts D1. The branched upgrade tiers open with this deploy (`BRANCHES_OPEN`, one-way), and `packages/worker/src/account/branch.ts` states that they may open only once `flags.credits` is open. If it is not open, do not merge this promotion. Reading the row changes nothing."
+    },
+    {
       "id": "gh2901-pseudo-ipv4",
       "issue": "GH-2901",
       "text": "Before this promotion merges, in the Cloudflare dashboard (the zone that serves the game, Network), confirm Pseudo IPv4 is `Off` or `Add header`, never `Overwrite headers`. Every per-address limit and day count now keys an IPv6 address on its /64 (GH-2901, GH-2906), read from `cf-connecting-ip`; with `Overwrite headers` that header becomes a 240.x address hashed from the whole IPv6 address, and the /64 keying silently undoes itself. Nothing else: reading the setting changes nothing."
