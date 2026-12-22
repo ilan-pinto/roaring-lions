@@ -1028,7 +1028,8 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ...rows(
     'prisoner rearSent prisonerBy prisonerGuard lastHostileTick surrenderExempt surrenderLive',
     'surrender and prisoners (GH-18): nothing writes these rows until `enableSurrender()`, and no witness world calls it (a versus room never does), so they hold their build values at every cut. ' +
-      'Their RESTORE is proved by the poisoned fork like every state row. Covered by a campaign mission replay in which a broken enemy gives up'
+      'Their RESTORE is proved in the sim package by "T12: a save taken mid-surrender carries every surrender row" (`surrender.test.ts`): cut with all seven off their build values, restored, ' +
+      'hashed at once and on through the send-to-rear, and red when any one of them is dropped from the restore. Covered here by a campaign mission replay in which a broken enemy gives up'
   ),
   // GH-859 P1b: the fourteen formation march/call rows. Each task that makes the formation world move them
   // deletes its own line (the census fails an exemption whose row moved: "delete this exemption").
