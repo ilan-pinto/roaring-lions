@@ -134,6 +134,17 @@ describe('versus-drift.yml', () => {
     expect(code.match(/\n {10}overwrite: true\n/g)).toHaveLength(2);
   });
   it('no input reaches a shell as text', () => {
-    for (const run of code.matchAll(/\n +run: (.*(?:\n {10,}.*)*)/g)) expect(run[1]).not.toMatch(/\$\{\{ *(inputs|github)\./);
+    // Both spellings of a step: `run:` under a named step and `- run:` as the step's first key. The count is what says the pattern still
+    // sees them all: five steps, and the plan job's output that happens to be called `run`.
+    const runs = [...code.matchAll(/\n +(?:- )?run: (.*(?:\n {10,}.*)*)/g)];
+    expect(runs.map((r) => r[1].split('\n')[0])).toEqual([
+      '${{ steps.plan.outputs.run }}',
+      'node tools/ci/versus-drift-plan.mjs',
+      'pnpm install --frozen-lockfile',
+      'pnpm versus:drift -- --shard=${{ matrix.part }}/4 --out=drift-part/part-${{ matrix.part }}.json --jobs=4',
+      'pnpm install --frozen-lockfile',
+      'pnpm versus:drift -- --merge=drift-parts | tee drift-read.txt',
+    ]);
+    for (const run of runs) expect(run[1]).not.toMatch(/\$\{\{ *(inputs|github)\./);
   });
 });
