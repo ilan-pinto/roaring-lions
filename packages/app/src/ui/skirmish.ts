@@ -127,7 +127,7 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
   const lead = document.createElement('p');
   lead.className = 'rl-dim rl-skirmish__lead';
   lead.textContent = t('skirmish.lead');
-  // GH-2362 (the lead's ruling of 15 Dec 2026): owned Store specials join the KDF camp menu here, and in no room. HOLD FOR LEAD: copy.
+  // GH-2362 (the lead's ruling of 15 Dec 2026): owned Store specials join the KDF camp menu here, and in no room. Copy: the lead, 22 Dec.
   const specials = document.createElement('p');
   specials.className = 'rl-dim rl-skirmish__specials';
   specials.textContent = t('skirmish.specials');
