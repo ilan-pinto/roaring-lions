@@ -55,7 +55,8 @@ import { markConfirm } from './confirm-cue';
 import { footBack, screenFoot } from './foot';
 import { stagger } from './motion';
 import { NetChat } from './net-chat';
-import { inboxOf } from './chat-inbox';
+import { inboxOf, type InboxWho } from './chat-inbox';
+import { browserBlockList, type BlockList } from '../chat/block-list';
 import { chatFilterNow, loadChatFilter } from './chat-filter-gate';
 import { quickChatText } from './quick-chat';
 import { symbolLabel } from './symbol';
@@ -119,6 +120,15 @@ export interface VersusDeps {
   /** Whether the word filter masks swear words (Settings, Chat; GH-1417 S2), read at every line. Absent is on. The hide tier has no
    *  switch. */
   chatMask?: () => boolean;
+  /** GH-2249 (GH-1417 S3): the local block list (members, by public id); absent is the browser's own. */
+  blocks?: BlockList;
+  /** GH-2250: whether the casual queue is offered (the account server's `GET open` answer, its `queue` (`AccountClient.queue()`); accounts on only). Absent, false or a
+   *  rejection: the "Find an opponent" choice is not drawn. */
+  queueOpen?: () => Promise<boolean>;
+  /** GH-2250: whether this tab holds a seat in room `code` that it got from the casual queue (the ticket store's `public`). Such a
+   *  lobby reached with nothing parked (a reload in the face-off) rejoins that seat at once and draws the public face-off: there is
+   *  no callsign to ask for and no Join to confirm. Absent: never. */
+  publicSeat?: (code: string) => boolean;
 }
 
 /** Where the lobby tells a player to save the copied advisor ticket: a private
@@ -157,6 +167,9 @@ interface Room {
   advisors: [AdvisorScope | null, AdvisorScope | null];
   /** Each seat's label as the lobby last said it (GH-1075 A3), handed to the battlefield at the start. */
   labels: [SeatLabel | null, SeatLabel | null];
+  /** GH-2250: a PUBLIC room the casual queue made. Its lobby is the read-only face-off: no code to share, no Ready (the room
+   *  starts the match itself), no advisor and no free-text chat (the room refuses all three). */
+  public: boolean;
 }
 
 /** Opened on `/versus`, waiting for its lobby to mount: the lobby takes it
@@ -202,14 +215,25 @@ function startedElsewhere(err: unknown, deps: VersusDeps): boolean {
   return true;
 }
 
+/** GH-2249: who sits in a seat, for the inbox's block: a member's public id from the lobby's labels, read when asked (they change as
+ *  seats fill), else null. */
+const whoOf = (labels: () => readonly (SeatLabel | null)[], deps: VersusDeps): InboxWho => ({
+  blocks: deps.blocks ?? browserBlockList(),
+  publicIdOf: (seat) => labels()[seat]?.publicId ?? null,
+});
+
 /** Takes an opened room into the screens: its hooks from here are the lobby's. */
 function adopt(o: OpenedRoom, deps: VersusDeps): Room {
   const room: Room = {
     code: o.code, seat: o.seat, transport: o.transport,
     seats: o.lobby.seats, map: o.lobby.map, factions: o.lobby.factions, winMode: o.lobby.winMode ?? null,
     fieldWorks: o.lobby.fieldWorks === true,
-    phase: 'lobby', error: null, repaint: null, chat: null, advisors: [null, null], labels: labelsOf(o.lobby.seats),
+    // GH-2250: the room says nothing of being public; the seat's own record does (`openRoom`, the ticket store).
+    phase: 'lobby', error: null, repaint: null, chat: null, advisors: [null, null], labels: labelsOf(o.lobby.seats), public: o.public === true,
   };
+  // GH-2719 (GH-1417 S4): the operator's chat kill switch, as the room's first lobby said it. It lives on the room's inbox, so the
+  // lobby's chat and the match's both read it, and a line that still arrives is hidden there.
+  inboxOf(o.transport, deps.chatEnabled ?? (() => true), deps.chatMask, o.seat, whoOf(() => room.labels, deps)).setRoomClosed(o.lobby.chat === false);
   o.transport.setHooks({
     onLobby: (seats, _you, map, factions, _kit, winMode, fieldWorks) => {
       room.seats = seats;
@@ -222,6 +246,9 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
       room.fieldWorks = fieldWorks === true;
       room.repaint?.();
     },
+    // GH-2719, GH-2736: chat open or closed, from every lobby (silence is open) and every `chatState` the room sends, so a switch
+    // flipped while the room waits is heard here.
+    onChatState: (open) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat, whoOf(() => room.labels, deps)).setRoomClosed(!open),
     onStart: (config) => {
       if (room.phase !== 'lobby') return;
       room.phase = 'started';
@@ -230,9 +257,11 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
       handOver(room.code, { transport: room.transport, seat: room.seat, config, labels: room.labels });
       deps.navigate(`${routes.sandbox(config.map)}?net=${room.code}`, { replace: true });
     },
-    onEnded: () => {
+    onEnded: (reason) => {
       if (room.phase !== 'lobby') return;
       room.phase = 'ended';
+      // GH-2250 (casual queue design §5.3): a public face-off that ends `expired` is a seat that never came, and this one came.
+      if (room.public && reason === 'expired') room.error = 'versus.public.lobby.noShow';
       room.repaint?.();
     },
     // A refused ticket or a different build is final: the transport stops
@@ -245,9 +274,9 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
     },
     // The room echoes every line to both seats, this one's own included. A line reaches the log only through the room's inbox
     // (`chat-inbox.ts`): what is off or muted is never drawn, here or in the match's feed.
-    onChat: (seat, text) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat).deliver(seat, text, (shown) => room.chat?.receive(seat, shown)),
+    onChat: (seat, text) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat, whoOf(() => room.labels, deps)).deliver(seat, text, (shown) => room.chat?.receive(seat, shown)),
     // A preset phrase arrives as an id and is drawn in THIS client's language, through the same inbox.
-    onQuick: (seat, id) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat).deliver(seat, quickChatText(id), (shown) => room.chat?.receive(seat, shown)),
+    onQuick: (seat, id) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat, whoOf(() => room.labels, deps)).deliver(seat, quickChatText(id), (shown) => room.chat?.receive(seat, shown)),
     // The badges: the transport clears them on a reconnect, before the room's next say.
     onAdvisors: (present) => {
       room.advisors = present;
@@ -270,13 +299,26 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
   return room;
 }
 
+/**
+ * GH-2250 (casual queue design §5.1, the PM design §4): the queue said `matched`. The public room is opened with the queue's seat and
+ * ticket (`deps.open`, kind `ticket`: no request, just the socket's `hello`), parked for its lobby exactly as a hosted room is, and the
+ * lobby is opened. `signal` is the queue screen's: a screen left while the room opened closes the room it got (the disposer contract).
+ */
+export async function openPublicRoom(m: { code: string; seat: Seat; ticket: string }, deps: VersusDeps, signal: AbortSignal): Promise<void> {
+  const o = await deps.open({ kind: 'ticket', code: m.code, seat: m.seat, ticket: m.ticket }, signal);
+  if (signal.aborted) { o.transport.close(); return; }
+  const room = adopt(o, deps);
+  park(room);
+  deps.navigate(routes.versusRoom(o.code));
+}
+
 /** How long after the lobby is in the document its live region is filled. A
  *  region that ENTERS the document already holding its text is not announced
  *  by most screen readers (they speak changes), so it mounts empty and is
  *  filled once the insertion has been rendered (fix round 1, Important 1). */
 export const ANNOUNCE_AFTER_MOUNT_MS = 100;
 
-function messageLine(className: string): HTMLParagraphElement {
+export function messageLine(className: string): HTMLParagraphElement {
   const p = document.createElement('p');
   p.className = className;
   p.setAttribute('role', 'status');
@@ -284,7 +326,7 @@ function messageLine(className: string): HTMLParagraphElement {
   return p;
 }
 
-function button(label: string, className: string): HTMLButtonElement {
+export function button(label: string, className: string): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = `rl-btn ${className}`;
@@ -446,7 +488,7 @@ function srOnly(text: string, id?: string): HTMLSpanElement {
 }
 
 /** The one commit on a screen, in a menu tile's face (VR-20's stamp). */
-function stamp(label: string, className: string): HTMLButtonElement {
+export function stamp(label: string, className: string): HTMLButtonElement {
   const b = button(label, `rl-versus__stamp ${className}`);
   markConfirm(b);
   return b;
@@ -458,12 +500,14 @@ function stamp(label: string, className: string): HTMLButtonElement {
  * behind it, the hero title, a body, the one footer row, and a polite live
  * region for what changes without the player's hand (the room opening).
  */
-function frame(deps: VersusDeps, title: string): {
+export function frame(deps: Pick<VersusDeps, 'plateUrl' | 'saveData'>, title: string): {
   wrap: HTMLElement;
   headEnd: HTMLElement;
   body: HTMLElement;
   footStart: HTMLElement;
   live: HTMLElement;
+  /** The hero title, retitled by a screen that learns what it is showing (GH-2250: the public face-off). */
+  title: HTMLElement;
 } {
   const wrap = document.createElement('div');
   wrap.className = 'rl-versus';
@@ -500,7 +544,7 @@ function frame(deps: VersusDeps, title: string): {
   const live = messageLine('rl-versus__live');
   main.append(head, body, foot.el, live);
   wrap.appendChild(main);
-  return { wrap, headEnd, body, footStart: foot.start, live };
+  return { wrap, headEnd, body, footStart: foot.start, live, title: h };
 }
 
 /** The face-off's VS, decoration between the two cards. */
@@ -886,6 +930,37 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
   joinBar.append(joinLead, row, msg);
   body.appendChild(joinBar);
 
+  // --- GH-2250: Find an opponent, the third choice (casual queue design §5.1) --------------------------------------------------
+  // Drawn only once the server says its queue is open (`queueOpen`, the account server's `GET open` answer, its `queue` (`AccountClient.queue()`)); with accounts off there is no
+  // `queueOpen` at all, and a false or failed read draws nothing. A plain link: nothing opens until the queue screen's own Search.
+  const queueOpen = deps.queueOpen;
+  if (queueOpen !== undefined) {
+    void Promise.resolve()
+      .then(queueOpen)
+      .then(
+        (open) => {
+          if (open !== true || disposed) return;
+          const sec = document.createElement('section');
+          sec.className = 'rl-versus__cpu rl-versus__public';
+          const lead = document.createElement('h3');
+          lead.className = 'rl-versus__join-lead';
+          lead.id = nextId('public');
+          lead.textContent = t('versus.public.entry.lead');
+          sec.setAttribute('aria-labelledby', lead.id);
+          const note = document.createElement('p');
+          note.className = 'rl-versus__cpu-note';
+          note.textContent = t('versus.public.entry.note');
+          const go = document.createElement('a');
+          go.className = 'rl-btn rl-versus__public-entry';
+          go.href = routes.versusPublic();
+          go.textContent = t('versus.public.entry');
+          sec.append(lead, note, go);
+          joinBar.after(sec);
+        },
+        () => undefined,
+      );
+  }
+
   let busy = false;
   const sync = (): void => {
     openBtn.disabled = busy || deps.maps.length === 0;
@@ -1009,7 +1084,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
   let room: Room | null = takePending(code);
   let leaveDialog: ConfirmHandle | null = null;
 
-  const { wrap, headEnd, body, footStart, live } = frame(deps, t('versus.title'));
+  const { wrap, headEnd, body, footStart, live, title } = frame(deps, t('versus.title'));
   /** What takes the focus once the screen is in the document (Copy link, when
    *  the room opens with the code in the friend's card). */
   const focusOnMount: { el: HTMLElement | null } = { el: null };
@@ -1040,7 +1115,8 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     if (room.phase !== 'lobby') return;
     leaveDialog = confirmDialog(stage, {
       title: t('versus.room.leave.confirm.title'),
-      body: t('versus.room.leave.confirm.body'),
+      // GH-2250: leaving a public face-off is a decline (casual queue design §5.4), and the dialog says so.
+      body: t(room.public ? 'versus.public.lobby.leave.body' : 'versus.room.leave.confirm.body'),
       confirm: t('versus.room.leave.confirm.action'),
       danger: true,
     });
@@ -1054,6 +1130,8 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
 
   const lobby = (r: Room): void => {
     body.replaceChildren();
+    // GH-2250: a public face-off is not "Play with a friend".
+    title.textContent = t(r.public ? 'versus.public.lobby.title' : 'versus.title');
     // The code, built once and MOVED between repaints: into the friend's empty
     // card while the room waits for them (where the friend will stand), and
     // up beside the title once they are in.
@@ -1117,7 +1195,14 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
       r.transport.ready();
       paint();
     });
-    side.append(winLine, worksLine, ready, status);
+    // GH-2250: a public face-off has no Ready (the room starts the match itself) and, once it ends, a way back to the queue.
+    ready.hidden = r.public;
+    const again = document.createElement('a');
+    again.className = 'rl-btn rl-versus__public-again';
+    again.href = routes.versusPublic();
+    again.textContent = t('versus.public.lobby.again');
+    again.hidden = true;
+    side.append(winLine, worksLine, ready, status, again);
     lower.append(mapSlot, side);
     // The lobby chat (N1b task 9, R-B10): docked, so its input is always there.
     const chat = document.createElement('div');
@@ -1125,11 +1210,13 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     chat.setAttribute('role', 'region');
     chat.setAttribute('aria-label', t('versus.room.chat'));
     r.chat?.dispose();
-    r.chat = new NetChat(chat, {
+    r.chat = null;
+    // GH-2250: a public room takes no free text (quick chat only, and the face-off lasts seconds): no chat in its lobby.
+    if (!r.public) r.chat = new NetChat(chat, {
       send: (text) => r.transport.chat(text),
       nameOf: (seat) => nameFrom(r.labels, seat, r.seats.find((x) => x.seat === seat)?.callsign ?? ''),
       sendQuick: (id) => r.transport.quick(id),
-      inbox: inboxOf(r.transport, deps.chatEnabled ?? (() => true), deps.chatMask, r.seat),
+      inbox: inboxOf(r.transport, deps.chatEnabled ?? (() => true), deps.chatMask, r.seat, whoOf(() => r.labels, deps)),
       peer: r.seat === 0 ? 1 : 0,
     }, { docked: true });
 
@@ -1154,9 +1241,9 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
       state.className = 'rl-versus__state';
       if (s === undefined) {
         el.dataset.empty = '1';
-        who.textContent = t('versus.lobby.friend');
-        state.textContent = t('versus.room.waiting');
-        if (r.phase === 'lobby') {
+        who.textContent = t(r.public ? 'versus.public.lobby.opponent' : 'versus.lobby.friend');
+        state.textContent = t(r.public ? 'versus.public.lobby.waiting' : 'versus.room.waiting');
+        if (r.phase === 'lobby' && !r.public) {
           el.dataset.room = '1';
           el.append(who, codeBlock, force, state);
         } else {
@@ -1201,7 +1288,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
       }
       el.append(who, factionArt(r.factions[n], 'rl-versus__art--big'), force);
       if (s.ready) el.dataset.ready = '1';
-      state.textContent = t(s.ready ? 'versus.room.ready' : 'versus.room.notReady');
+      state.textContent = r.public ? t('versus.public.lobby.here') : t(s.ready ? 'versus.room.ready' : 'versus.room.notReady');
       el.appendChild(state);
       // Whoever the room says advises this seat, for both players to see (D1).
       const advisor = r.advisors[n];
@@ -1213,7 +1300,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
         el.appendChild(badge);
       }
       // Only the viewer's own seat invites an advisor, and only while the lobby is open.
-      if (n === r.seat && r.phase === 'lobby') el.appendChild(invite);
+      if (n === r.seat && r.phase === 'lobby' && !r.public) el.appendChild(invite);
       return el;
     };
 
@@ -1226,8 +1313,9 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
       const held = document.activeElement;
       const keep = held instanceof HTMLElement && codeBlock.contains(held) ? held : null;
       seats.replaceChildren(card(mine), versusMark(), card(theirs));
-      // The code is beside the title unless it is in the friend's card.
-      if (!seats.contains(codeBlock)) {
+      // The code is beside the title unless it is in the friend's card. A public room's code is nobody's to share: none is shown.
+      if (r.public) headEnd.replaceChildren();
+      else if (!seats.contains(codeBlock)) {
         codeBlock.dataset.place = 'head';
         headEnd.replaceChildren(codeBlock);
       } else {
@@ -1248,10 +1336,11 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
       const pressed = readySent || me?.ready === true;
       ready.setAttribute('aria-pressed', pressed ? 'true' : 'false');
       ready.disabled = pressed || r.phase !== 'lobby';
-      status.textContent = r.error !== null ? t(r.error) : r.phase === 'ended' ? t('versus.room.ended') : '';
+      status.textContent = r.error !== null ? t(r.error) : r.phase === 'ended' ? t('versus.room.ended') : r.public ? t('versus.public.lobby.faceoff') : '';
+      again.hidden = !(r.public && r.phase === 'ended');
     };
     r.repaint = paint;
-    body.append(seats, lower, chat);
+    body.append(seats, lower, ...(r.public ? [] : [chat]));
     paint();
     // The room is open and the friend's seat holds its code: say so once, and
     // put the player on the control that sends it.
@@ -1315,7 +1404,37 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     footStart.appendChild(footBack(t('versus.title'), routes.versus()));
   };
 
+  /** GH-2250: a reload of a public face-off. The stored public seat rejoins at once (`openRoom`'s stored-ticket path); a room that
+   *  will not take it back says why, with the way back to the queue. */
+  const rejoinPublic = (): void => {
+    headEnd.replaceChildren();
+    title.textContent = t('versus.public.lobby.title');
+    const msg = messageLine('rl-versus__msg');
+    msg.textContent = t('versus.public.lobby.rejoining');
+    const again = document.createElement('a');
+    again.className = 'rl-btn rl-versus__public-again';
+    again.href = routes.versusPublic();
+    again.textContent = t('versus.public.lobby.again');
+    again.hidden = true;
+    body.replaceChildren(msg, again);
+    footStart.replaceChildren(footBack(t('versus.title'), routes.versus()));
+    deps.open({ kind: 'join', code, callsign: '' }, leaving.signal).then(
+      (o) => {
+        if (disposed) { o.transport.close(); return; }
+        room = adopt(o, deps);
+        lobby(room);
+      },
+      (err: unknown) => {
+        if (disposed || startedElsewhere(err, deps)) return;
+        msg.dataset.tone = 'bad';
+        msg.textContent = errorLine(err);
+        again.hidden = false;
+      },
+    );
+  };
+
   if (room !== null) lobby(room);
+  else if (deps.publicSeat?.(code) === true) rejoinPublic();
   else prompt();
 
   // Escape is the lobby's back control, so it asks first, like Leave

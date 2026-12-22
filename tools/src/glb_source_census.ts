@@ -50,8 +50,7 @@
  * are ignored), so a clone cannot re-run them. The census does not open a GLB or a script.
  */
 import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export type SourceKind = 'blend' | 'generator' | 'exempt';
 export type Verdict = SourceKind | 'orphan';
@@ -296,13 +295,7 @@ function gitLsFiles(root: string, paths: readonly string[]): string[] {
   return raw.split('\0').filter((p) => p.length > 0);
 }
 
-function isMain(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try { return import.meta.url === pathToFileURL(realpathSync(entry)).href; } catch { return false; }
-}
-
-if (isMain()) {
+if (isMain(import.meta.url, process.argv[1])) {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
   const glbs = gitLsFiles(root, ['art/meshes']).filter((p) => /\.glb$/i.test(p));
   const sources = gitLsFiles(root, ['art/src', 'art/parts', 'tools']);

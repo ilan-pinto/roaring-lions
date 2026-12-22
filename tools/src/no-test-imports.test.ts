@@ -24,6 +24,10 @@ const tracked = (): string[] =>
 
 const one = (text: string, path = 'tools/src/a.test.ts') => findTestImports([{ path, text }]);
 
+// GH-2570: the whole-tree walk reads every tracked source; 2.4 s alone, 5.5 s with 8 runs at once and 8.1 s on CI, past
+// vitest's 5 s default. 60 s is that worst case with margin; nothing below asserts on time.
+const TREE_WALK_TIMEOUT_MS = 60_000;
+
 describe('the matcher, on literal fixtures', () => {
   it('refuses a static import, a side-effect import and an import type', () => {
     expect(one("import { a } from './x.test';")).toEqual([
@@ -83,7 +87,7 @@ describe('the matcher, on literal fixtures', () => {
   });
 });
 
-describe('the tree, tracked and not yet added (GH-2411)', () => {
+describe('the tree, tracked and not yet added (GH-2411)', { timeout: TREE_WALK_TIMEOUT_MS }, () => {
   it('walks every tracked .ts, .mts and .mjs file under packages/ and tools/', () => {
     const files = tracked();
     expect(files.length).toBeGreaterThan(1000);

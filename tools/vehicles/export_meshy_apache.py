@@ -498,6 +498,7 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import kit as vehicle_kit  # noqa: E402 -- ROLES, the closed vehicle role vocabulary
 
 from export_mesh_vehicle import _bake_scale, _extent  # noqa: E402 -- shared helpers
@@ -511,34 +512,21 @@ REPO = os.path.dirname(TOOLS)
 #: NO LONGER what this export cuts geometry from -- see the module
 #: docstring's 2026-09-07 update. Kept and still opened, first, for its own
 #: part positions and, since the second pass, its vertex labels (`_partseg_census`).
-SRC_PARTSEG = os.path.join(
-    REPO, "art", "blend", "KDF", "AH-64 attack helicopter",
+SRC_PARTSEG = blend_source(
+    "art", "blend", "KDF", "AH-64 attack helicopter",
     "Meshy_AI_attack_helicopter_spl_0830150207_part-segmentation.blend",
 )
 #: The geometry that actually ships, as of 2026-09-07 -- one welded
 #: `mesh_node`, one material, a 4096^2 `base_color` bake. See module
 #: docstring's top update note.
-SRC_TEXTURED = os.path.join(
-    REPO, "art", "blend", "KDF", "AH-64 attack helicopter",
+SRC_TEXTURED = blend_source(
+    "art", "blend", "KDF", "AH-64 attack helicopter",
     "Meshy_AI_attack_helicopter_3d_0830150132_image-to-3d-texture.blend",
 )
-#: The .blend files are gitignored and live only in the MAIN checkout, not
-#: in a worktree -- same fallback convention this pipeline already uses
-#: elsewhere.
-SRC_FALLBACK_ROOTS = (REPO, "/Users/ilpinto/dev/roaring-lions")
+#: `art/blend/` is gitignored and local-only: `blend_source` reads it under
+#: RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
 OUT_DIR = os.path.join(REPO, "art", "meshes", "vehicles")
 OUT_PATH = os.path.join(OUT_DIR, "heli_peten.glb")
-
-
-def _resolve(path):
-    if os.path.exists(path):
-        return path
-    tail = os.path.relpath(path, REPO)
-    for root in SRC_FALLBACK_ROOTS:
-        alt = os.path.join(root, tail)
-        if os.path.exists(alt):
-            return alt
-    raise SystemExit(f"source not found: {path} (also tried {SRC_FALLBACK_ROOTS})")
 
 #: heli_peten's own declared real-world size -- read from the sprite sheet it
 #: currently ships with (APACHE_HULL), never hand-typed. See module
@@ -702,7 +690,7 @@ def _union_bbox(boxes):
 def _partseg_census(path):
     """See `segmentation.partseg_census` -- READ ONLY, nothing from the
     part-segmentation file ships; called BEFORE `SRC_TEXTURED` is opened."""
-    return segmentation.partseg_census(_resolve(path), _PARTSEG_NAMES, _PARTSEG_LABEL, tag="heli_peten")
+    return segmentation.partseg_census(require_blend_source(path), _PARTSEG_NAMES, _PARTSEG_LABEL, tag="heli_peten")
 
 
 def _label_textured_vertices(ob, partseg_verts, partseg_labels, scale, offset):
@@ -1138,7 +1126,7 @@ def export():
     # vertices part by part.
     partseg_boxes, partseg_verts, partseg_labels = _partseg_census(SRC_PARTSEG)
 
-    bpy.ops.wm.open_mainfile(filepath=_resolve(SRC_TEXTURED))
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SRC_TEXTURED))
     src_obj = bpy.data.objects["mesh_node"]
     if src_obj.modifiers:
         raise SystemExit(f"mesh_node carries {len(src_obj.modifiers)} modifier(s) -- apply before cutting")

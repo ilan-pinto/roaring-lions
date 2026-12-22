@@ -1,6 +1,6 @@
 {
   "name": "roaring-lions",
-  "version": "0.138.0",
+  "version": "0.139.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
@@ -117,20 +117,22 @@
     "motion:meshes": "pnpm --filter @lions/tools motion:meshes",
     "meshy": "pnpm --filter @lions/tools meshy --",
     "video": "pnpm --filter @lions/tools video --",
-    "stills:cinematics": "pnpm --filter @lions/tools stills:cinematics --"
+    "stills:cinematics": "pnpm --filter @lions/tools stills:cinematics --",
+    "trailer:frames": "pnpm --filter @lions/tools trailer:frames --",
+    "trailer:capture": "pnpm --filter @lions/tools trailer:capture --"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/jsdom": "^30.0.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "ajv": "^8.20.0",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "jsdom": "~30.0.1",
-    "miniflare": "5.20261006.1-alpha",
+    "miniflare": "5.20261216.0",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.74.0",
-    "vite": "^8.4.1",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
     "wrangler": "^4.149.0"
   }

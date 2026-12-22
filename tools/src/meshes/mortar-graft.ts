@@ -42,6 +42,7 @@ import { fileURLToPath } from 'node:url';
 import { NodeIO, type Document, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { measureMountedPartInBody } from '../mesh_gait';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
 export const BASE_REV = '13f667ff';
@@ -200,7 +201,7 @@ export async function main(): Promise<void> {
   console.log(`  anchor x ${anchor.toFixed(2)} (first clear +${clear.toFixed(2)}, sway margin ${SWAY_MARGIN}); wrote ${rel} (pre-motion: run motion, gait, encode next)`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e) => {
     console.error(e);
     process.exit(1);

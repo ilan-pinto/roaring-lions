@@ -195,8 +195,19 @@ describe('assignFormation reservation, air and overflow', () => {
     expect(slots.filter((s) => key(s) === '12,12')).toHaveLength(4);
   });
 
-  it('never places a slot farther than SEARCH_RADIUS + MAX_LATERAL walking steps from the origin', () => {
-    const slots = assignFormation(input({ units: units(6, 40) }));
+  it('never places a slot farther than SEARCH_RADIUS + MAX_LATERAL walking steps from the origin, for an order the first pass seats', () => {
+    // 6 vehicles (ranks 0 and 3) and 28 infantry: infantry from rank 5 (3 + VEHICLE_TO_INFANTRY_GAP 2), four ranks of 7, the last on rank 8 = SEARCH_RADIUS, 3 across.
+    const slots = assignFormation(input({ units: units(6, 28) }));
     for (const s of slots) expect(Math.abs(s.x - 12) + Math.abs(s.y - 12)).toBeLessThanOrEqual(SEARCH_RADIUS + MAX_LATERAL);
+    expect(Math.max(...slots.map((s) => Math.abs(s.x - 12) + Math.abs(s.y - 12)))).toBe(SEARCH_RADIUS + MAX_LATERAL);
+  });
+  it('a bigger order grows the radius (GH-929) and the bound grows with it: 6 vehicles and 40 infantry reach 12 steps, within 2 * SEARCH_RADIUS + MAX_LATERAL', () => {
+    // The 40 infantry no longer fit in the 28 slots out to rank SEARCH_RADIUS (they did in 35 before GH-1360 S5b, whose 2-row gap costs a rank), so the radius doubles and
+    // the sixth infantry rank, rank 10 = 3 + 2 + 5, takes the last five teams, the farthest at lateral 2: 10 + 2 = 12 walking steps. Before S5b the same order stayed
+    // inside SEARCH_RADIUS + MAX_LATERAL (11) because the gap was one row.
+    const slots = assignFormation(input({ units: units(6, 40) }));
+    const farthest = Math.max(...slots.map((s) => Math.abs(s.x - 12) + Math.abs(s.y - 12)));
+    expect(farthest).toBe(12);
+    expect(farthest).toBeLessThanOrEqual(2 * SEARCH_RADIUS + MAX_LATERAL);
   });
 });

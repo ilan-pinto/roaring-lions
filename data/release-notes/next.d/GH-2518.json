@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["Feedback no longer gets stuck when the server does not answer: Send stops waiting and keeps your note, and the Feedback link still appears."]
-}

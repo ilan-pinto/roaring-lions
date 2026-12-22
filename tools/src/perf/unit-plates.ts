@@ -69,7 +69,10 @@
  * fragile, in a single long-lived session) path; `readUnmaskedRenderer`
  * (`golden-diff/browser.ts`, the same `WEBGL_debug_renderer_info` read
  * `backend-curve-gate.ts` uses) confirms and logs whichever backend actually
- * launched, and the string lands in the manifest's own `camera.gpu`.
+ * launched, and the string lands on each plate it photographed
+ * (`plates[id].gpu`, GH-2876; `plate-manifest.ts`). `camera.gpu` is only a
+ * summary now -- the GPU every plate shares, or "mixed" -- so a one-unit
+ * `--only=` run never relabels a plate it did not shoot.
  *
  * ## One process per unit, not one browser for all seventeen (fix round 1, item 2)
  *
@@ -206,6 +209,13 @@
  * the pre-warm below waits long enough for it.
  */
 import { glbSha256 } from './glb-hash';
+import {
+  mergePlateManifest,
+  parsePlateManifest,
+  serialisePlateManifest,
+  type PlateManifest,
+  type PlateManifestEntry,
+} from './plate-manifest';
 import { chromium, type Browser, type Page } from 'playwright';
 import { spawn as spawnProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -347,21 +357,6 @@ function kitAccount(): BrigadeAccount {
 }
 const LAUNCH_ARGS = useMetal ? METAL_ARGS : SWIFTSHADER_ARGS;
 
-interface PlateManifestEntry {
-  file: string;
-  width: number;
-  height: number;
-  extent: [number, number];
-  /** sha256 of the GLB this plate was photographed from (`glb-hash.ts`). */
-  glb_sha256?: string;
-}
-
-interface PlateManifest {
-  version: 1;
-  camera: { zoom: number; dpr: number; gpu: string };
-  plates: Record<string, PlateManifestEntry>;
-}
-
 /** What a child writes for the orchestrator to collect -- see this file's
  *  own top comment ("One process per unit") for why a fragment file, not a
  *  direct write into the shared `manifest.json`. */
@@ -478,17 +473,14 @@ function spawnChild(id: string): Promise<number> {
 /** Reads whatever `manifest.json` already has, tolerating an absent or
  *  unparseable file (a first run has neither). Used by both the direct path
  *  (merging its own capture straight in) and the orchestrator (merging every
- *  child's fragment in at the end) -- one function, so the merge rule cannot
- *  drift between the two callers. */
-function readExistingPlates(manifestPath: string): Record<string, PlateManifestEntry> {
-  if (!fs.existsSync(manifestPath)) return {};
-  try {
-    const prior = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as PlateManifest;
-    return prior.plates ?? {};
-  } catch {
-    console.warn(`[${TAG}] ${manifestPath} exists but did not parse as a manifest -- starting fresh`);
-    return {};
-  }
+ *  child's fragment in at the end); both then merge through
+ *  `mergePlateManifest`, one rule, so it cannot drift between the two callers
+ *  (and GH-2876: neither can relabel a plate it did not photograph). */
+function readPriorManifest(manifestPath: string): PlateManifest | null {
+  if (!fs.existsSync(manifestPath)) return null;
+  const prior = parsePlateManifest(fs.readFileSync(manifestPath, 'utf8'));
+  if (prior === null) console.warn(`[${TAG}] ${manifestPath} exists but did not parse as a manifest -- starting fresh`);
+  return prior;
 }
 
 /**
@@ -523,17 +515,18 @@ async function runOrchestrator(): Promise<void> {
   }
 
   const manifestPath = path.join(outDir, 'manifest.json');
-  const plates = readExistingPlates(manifestPath);
-  let gpu = 'unknown';
-  let zoom = ZOOM;
+  const prior = readPriorManifest(manifestPath);
+  const fresh: Record<string, PlateManifestEntry> = {};
+  let zoom = prior?.camera.zoom ?? ZOOM;
   for (const id of succeeded) {
     const frag = JSON.parse(fs.readFileSync(path.join(fragmentsDir, `${id}.json`), 'utf8')) as PlateFragment;
-    plates[id] = frag.entry;
-    gpu = frag.gpu;
+    fresh[id] = frag.entry;
     zoom = frag.zoom;
   }
-  const manifest: PlateManifest = { version: 1, camera: { zoom, dpr: DPR, gpu }, plates };
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const manifest = mergePlateManifest(prior, fresh, { zoom, dpr: DPR });
+  const plates = manifest.plates;
+  // No capture and a manifest already on disk: nothing to write.
+  if (succeeded.length > 0 || prior === null) fs.writeFileSync(manifestPath, serialisePlateManifest(manifest));
   fs.rmSync(fragmentsDir, { recursive: true, force: true });
 
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
@@ -791,14 +784,16 @@ async function runCapture(): Promise<void> {
     // or writes this file at all -- it writes a fragment per id instead (see
     // this file's own top comment, "One process per unit").
     const manifestPath = path.join(outDir, 'manifest.json');
-    const manifest: PlateManifest = {
-      version: 1,
-      camera: { zoom: actualZoom, dpr: DPR, gpu },
-      plates: isChild ? {} : readExistingPlates(manifestPath),
-    };
+    const prior = isChild ? null : readPriorManifest(manifestPath);
+    const captured: Record<string, PlateManifestEntry> = {};
+    let total = Object.keys(prior?.plates ?? {}).length;
     const fragmentsDir = path.join(outDir, '.fragments');
     if (isChild) fs.mkdirSync(fragmentsDir, { recursive: true });
-    const writeManifest = (): void => fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    const writeManifest = (): void => {
+      const manifest = mergePlateManifest(prior, captured, { zoom: actualZoom, dpr: DPR });
+      total = Object.keys(manifest.plates).length;
+      fs.writeFileSync(manifestPath, serialisePlateManifest(manifest));
+    };
 
     for (const id of wanted) {
       const entity = await spawnAt(id);
@@ -828,14 +823,22 @@ async function runCapture(): Promise<void> {
       if (extent[0] === 0 || extent[1] === 0) {
         throw new Error(`${id}: empty extent -- the diff is broken or the unit did not spawn`);
       }
-      const entry: PlateManifestEntry = { file, width: candidate.width, height: candidate.height, extent, glb_sha256: glbSha256(id) };
+      // GH-2876: the GPU goes on the plate it photographed, never on the manifest as a whole.
+      const entry: PlateManifestEntry = {
+        file,
+        width: candidate.width,
+        height: candidate.height,
+        extent,
+        glb_sha256: glbSha256(id),
+        gpu,
+      };
       console.log(`[${TAG}] ${id}: extent ${extent[0]}x${extent[1]} (${diffPixels} differing px)`);
 
       if (isChild) {
         const fragment: PlateFragment = { entry, zoom: actualZoom, dpr: DPR, gpu };
         fs.writeFileSync(path.join(fragmentsDir, `${id}.json`), JSON.stringify(fragment));
       } else {
-        manifest.plates[id] = entry;
+        captured[id] = entry;
         // Written after every unit, not only at the end: a later unit's own
         // failure must not cost an already-valid capture its manifest entry.
         writeManifest();
@@ -844,7 +847,7 @@ async function runCapture(): Promise<void> {
 
     if (!isChild) {
       console.log(
-        `[${TAG}] captured ${wanted.length} plate(s) this run, ${Object.keys(manifest.plates).length} total in ` +
+        `[${TAG}] captured ${wanted.length} plate(s) this run, ${total} total in ` +
           `manifest.json under ${outDir}`
       );
     }

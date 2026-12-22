@@ -42,7 +42,7 @@ import { coupons } from '@lions/data';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { campaignViewOf, campaignWrite, mirrorBrigade, readCampaign, seedWrite, storedBrigade, type CampaignRead } from './campaign';
+import { campaignViewOf, campaignWrite, mirrorBrigade, readCampaign, seedWrite, storedBrigade, storedLedger, type CampaignRead } from './campaign';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry, type WalletRow } from './coin';
 import { brigadeGuard, creditWrite, creditsViewOf, readBrigade, type BrigadeState, type CreditEntry } from './credit';
 import { readOrSeed } from './credit-migrate';
@@ -114,9 +114,10 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
     // revision it read, so a credit Buy landing first sends this Buy round again. A member with no row keeps the
     // campaign's brigade, and the guard trips if a row appears before the batch.
     const row = credits ? await readBrigade(db, memberId) : null;
-    const held = camp?.body.brigade ?? emptyAccount();
+    // GH-2573: the canonical form (`storedBrigade`), never the raw column: a row stored before GH-2557 may name an inherited member.
+    const held = storedBrigade(camp);
     const brigade: BrigadeAccount = row === null ? held : { ...held, ...accountOfRow(row), version: held.version, grants: held.grants, coupons: held.coupons };
-    const input = storeInputFor({ ledger: camp?.body.ledger ?? {}, brigade, roar });
+    const input = storeInputFor({ ledger: storedLedger(camp), brigade, roar });
     const bought = buyWithCoins(input, roar, coinAsk, ctx.now);
     if (!bought.ok) {
       // The item is on sale but the wallet is short: `coins`. Anything else (earned, owned, unpriced, unknown): `closed`.
@@ -197,7 +198,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       ...(seeded?.couponIds ?? []),
     ];
     // `coupon_use`, never the brigade's own list, says what is used: a reset empties the brigade (A2-11).
-    const brigade: BrigadeAccount = { ...(seeded?.base ?? camp?.body.brigade ?? emptyAccount()), coupons: used };
+    const brigade: BrigadeAccount = { ...(seeded?.base ?? storedBrigade(camp)), coupons: used };
     const red = redeemCoupon(brigade, code, table, sha256Hex, ctx.now);
     if (!red.ok) {
       return {
@@ -249,7 +250,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       written = mirrorBrigade(red.account, after);
       creditsRow = creditsViewOf(after, row.revision + (entries.length > 0 ? 1 : 0));
     }
-    const body: CampaignBody = { ledger: camp?.body.ledger ?? {}, brigade: written, tutorialDone: camp?.body.tutorialDone ?? false };
+    const body: CampaignBody = { ledger: storedLedger(camp), brigade: written, tutorialDone: camp?.body.tutorialDone ?? false };
     statements.push(...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, body, ctx.now)));
     for (const id of red.ids) {
       statements.push(db.prepare('INSERT INTO coupon_use (member_id, coupon_id, at) VALUES (?1, ?2, ?3)').bind(memberId, id, ctx.now));
@@ -304,7 +305,7 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     }
     let campaign: CampaignView | null = null;
     if (camp !== null) {
-      const body: CampaignBody = { ...camp.body, brigade: emptyAccount() };
+      const body: CampaignBody = { ...(JSON.parse(camp.text) as CampaignBody), brigade: emptyAccount() };
       statements.push(...(await campaignWrite(db, memberId, camp.revision, body, ctx.now)));
       campaign = await viewAt(body, camp.revision + 1);
     } else {

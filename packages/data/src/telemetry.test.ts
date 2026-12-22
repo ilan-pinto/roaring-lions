@@ -135,6 +135,13 @@ describe('gpuFamily (GH-1410: the client sends the family, never the raw string)
     ['ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)', 'Apple M3'],
     ['ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)', 'Apple M1'],
     ['Apple GPU', 'Apple (other)'],
+    // GH-2599: the family keeps the chip's one or two digits and drops the rest of the name; a longer run is no chip name.
+    ['Apple M3 Max', 'Apple M3'],
+    ['Apple A17 Pro GPU', 'Apple A17'],
+    ['Apple A12', 'Apple A12'],
+    ['Apple M4', 'Apple M4'],
+    ['Apple M' + '9'.repeat(40), 'Apple (other)'],
+    ['Apple A123', 'Apple (other)'],
     ['ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'NVIDIA RTX 30-series'],
     ['ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)', 'NVIDIA GTX 16-series'],
     ['NVIDIA Quadro P400', 'NVIDIA (other)'],
@@ -166,6 +173,9 @@ describe('gpuFamily (GH-1410: the client sends the family, never the raw string)
     'Adreno (TM) 650',
     'caf\u00e9 GPU \u{1F600}',
     'X'.repeat(500),
+    // GH-2599: an unbounded Apple digit run once came back raw, 47 characters, and the wire pattern refused the event.
+    'Apple M' + '9'.repeat(40),
+    'ANGLE (Apple, ANGLE Metal Renderer: Apple A' + '9'.repeat(40) + ', Unspecified Version)',
     '',
   ];
 

@@ -50,6 +50,16 @@ const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof
  */
 export const inheritedKey = (k: string): boolean => k in Object.prototype;
 
+/**
+ * GH-2580 (4): the fork a branch route names, looked up on OWN keys only. A plain `table[unitId]?.[track]` finds a
+ * built-in for an inherited name: `{}.constructor.name` is the string 'Object', so a request for unit `constructor`,
+ * track `name` read a fork. It was refused further on; this makes the refusal deliberate.
+ */
+export function branchForkOf(table: BranchedTable, unitId: string, track: string): BranchedTable[string][string] | undefined {
+  const forks = Object.hasOwn(table, unitId) ? table[unitId] : undefined;
+  return forks !== undefined && Object.hasOwn(forks, track) ? forks[track] : undefined;
+}
+
 /** A raw `picks` value -> unit -> track -> 1|2, anything else dropped. */
 export function migratePicks(raw: unknown): PicksMap {
   const out: PicksMap = {};

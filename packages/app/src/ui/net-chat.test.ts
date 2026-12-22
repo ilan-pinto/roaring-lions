@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Seat } from '@lions/net';
 import { NetChat, chatFeedLine, chatOpens, roomEnterAction, type ChatDeps } from './net-chat';
 import { ChatInbox } from './chat-inbox';
+import { createBlockList } from '../chat/block-list';
+import { reportOnce } from '../feedback/report-once';
+import { t } from '../i18n/t';
 import { compileFilter, viewOf } from './chat-filter';
 import { QUICK_CHAT_IDS, quickChatText } from './quick-chat';
 
@@ -304,6 +307,156 @@ describe('NetChat with an inbox', () => {
   });
 });
 
+// GH-2249 (GH-1417 S3): Block (members only) and Report (once the other seat has spoken, where a report is offered).
+describe('NetChat block and report', () => {
+  const MEMBER = 'ABCDEFG1';
+  const build = (o: { member: boolean; report?: boolean; docked?: boolean }) => {
+    const blocks = createBlockList(null);
+    const inbox = new ChatInbox(() => true);
+    inbox.useWho({ blocks, publicIdOf: (seat) => (o.member && seat === 1 ? MEMBER : null) });
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const report = vi.fn();
+    const chat = new NetChat(parent, { send: vi.fn(), nameOf: (seat) => NAMES[seat], inbox, peer: 1, ...(o.report === false ? {} : { report }) }, { docked: o.docked === true });
+    const q = <T extends HTMLElement>(sel: string): T => {
+      const el = parent.querySelector<T>(sel);
+      if (el === null) throw new Error(`no ${sel}`);
+      return el;
+    };
+    return { chat, inbox, blocks, report, q, parent };
+  };
+
+  it('shows Block for a member and hides it for a guest (a guest can only be muted)', () => {
+    expect(build({ member: true }).q('.rl-chat__block').hidden).toBe(false);
+    expect(build({ member: false }).q('.rl-chat__block').hidden).toBe(true);
+  });
+
+  it('Block blocks the member on the list, flips to Unblock with aria-pressed, and hides their later lines', () => {
+    const { q, inbox, blocks } = build({ member: true });
+    expect(q('.rl-chat__block').textContent).toBe(t('net.chat.block', { name: 'B' }));
+    expect(q('.rl-chat__block').getAttribute('aria-pressed')).toBe('false');
+    q<HTMLButtonElement>('.rl-chat__block').click();
+    expect(blocks.has(MEMBER)).toBe(true);
+    expect(q('.rl-chat__block').textContent).toBe(t('net.chat.unblock', { name: 'B' }));
+    expect(q('.rl-chat__block').getAttribute('aria-pressed')).toBe('true');
+    const shown: string[] = [];
+    inbox.deliver(1, 'hello', (x) => shown.push(x));
+    expect(shown).toEqual([]);
+    q<HTMLButtonElement>('.rl-chat__block').click();
+    expect(blocks.has(MEMBER)).toBe(false);
+  });
+
+  it('Report is hidden until the other seat has spoken, then appears; this player\'s own line does not show it', () => {
+    const { q, inbox } = build({ member: true });
+    expect(q('.rl-chat__report').hidden).toBe(true);
+    inbox.deliver(0, 'my own line', () => undefined);
+    expect(q('.rl-chat__report').hidden).toBe(true);
+    inbox.deliver(1, 'theirs', () => undefined);
+    expect(q('.rl-chat__report').hidden).toBe(false);
+    expect(q('.rl-chat__report').textContent).toBe(t('net.chat.report', { name: 'B' }));
+  });
+
+  it('a guest who spoke can be reported (the report names the seat\'s id where a report is offered at all)', () => {
+    const { q, inbox } = build({ member: false });
+    inbox.deliver(1, 'theirs', () => undefined);
+    expect(q('.rl-chat__report').hidden).toBe(false);
+  });
+
+  it('has no Report button at all where reports are not offered', () => {
+    const { parent } = build({ member: true, report: false });
+    expect(parent.querySelector('.rl-chat__report')).toBeNull();
+  });
+
+  it('Report opens the dialog; in the match the chat closes first, in the lobby the typed text is kept', () => {
+    const match = build({ member: true });
+    match.chat.open();
+    match.inbox.deliver(1, 'x', () => undefined);
+    match.q<HTMLInputElement>('.rl-chat__input').value = 'half typed';
+    match.q<HTMLButtonElement>('.rl-chat__report').click();
+    expect(match.report).toHaveBeenCalledTimes(1);
+    expect(match.q('.rl-chat__entry').hidden).toBe(true);
+
+    const lobby = build({ member: true, docked: true });
+    lobby.inbox.deliver(1, 'x', () => undefined);
+    lobby.q<HTMLInputElement>('.rl-chat__input').value = 'half typed';
+    lobby.q<HTMLButtonElement>('.rl-chat__report').click();
+    expect(lobby.report).toHaveBeenCalledTimes(1);
+    expect(lobby.q<HTMLInputElement>('.rl-chat__input').value).toBe('half typed');
+  });
+
+  it('a press on Block or Report does not take focus from the input (the match would close it)', () => {
+    const { q } = build({ member: true });
+    for (const sel of ['.rl-chat__block', '.rl-chat__report']) {
+      const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      q(sel).dispatchEvent(ev);
+      expect(ev.defaultPrevented, sel).toBe(true);
+    }
+  });
+
+  it('the new buttons keep the game\'s keys out and Escape closes the match chat, as the mute button does', () => {
+    const { q, chat } = build({ member: true });
+    chat.open();
+    for (const sel of ['.rl-chat__block', '.rl-chat__report']) {
+      const seen = vi.fn();
+      document.addEventListener('keydown', seen);
+      key(q(sel), 'w');
+      expect(seen, sel).not.toHaveBeenCalled();
+      document.removeEventListener('keydown', seen);
+    }
+    key(q('.rl-chat__block'), 'Escape');
+    expect(q('.rl-chat__entry').hidden).toBe(true);
+  });
+
+  it('focus moving from the input to Block keeps the match chat open', () => {
+    const { q, chat } = build({ member: true });
+    chat.open();
+    const input = q<HTMLInputElement>('.rl-chat__input');
+    input.dispatchEvent(new FocusEvent('blur', { relatedTarget: q('.rl-chat__block') }));
+    expect(q('.rl-chat__entry').hidden).toBe(false);
+  });
+
+  // GH-2249 (GH-2920 part 2): one report per match, here as in the pause menu and the end panel.
+  it('the chat\'s Report is disabled while a report is on its way and says sent once stored; dispose releases the listener', () => {
+    const blocks = createBlockList(null);
+    const inbox = new ChatInbox(() => true);
+    inbox.useWho({ blocks, publicIdOf: () => null });
+    const state = reportOnce();
+    const unwatch = vi.fn();
+    const real = state.onChange.bind(state);
+    vi.spyOn(state, 'onChange').mockImplementation((fn) => {
+      const off = real(fn);
+      return () => {
+        unwatch();
+        off();
+      };
+    });
+    const report = vi.fn();
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const chat = new NetChat(parent, { send: vi.fn(), nameOf: (seat) => NAMES[seat], inbox, peer: 1, report, reportState: state }, { docked: true });
+    inbox.deliver(1, 'x', () => undefined);
+    const btn = parent.querySelector<HTMLButtonElement>('.rl-chat__report');
+    expect(btn?.disabled).toBe(false);
+    // Sent while this player had already muted them: no inbox change, so the chat repaints from the report state itself.
+    inbox.setMuted(1, true);
+    state.begin();
+    expect(btn?.disabled).toBe(true);
+    state.settle(true);
+    expect([btn?.disabled, btn?.textContent]).toEqual([true, t('report.done')]);
+    btn?.dispatchEvent(new MouseEvent('click'));
+    expect(report).not.toHaveBeenCalled();
+    expect(unwatch).not.toHaveBeenCalled();
+    chat.dispose();
+    expect(unwatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('dispose removes the whole chat', () => {
+    const { chat, parent } = build({ member: true });
+    chat.dispose();
+    expect(parent.querySelector('.rl-chat')).toBeNull();
+  });
+});
+
 // GH-1417 S2: the nudge. A line the filter would hide on the other screen is not sent, and the player is told why.
 describe('NetChat and the word filter', () => {
   const fixture = viewOf(compileFilter([{ lang: 'en', hide: ['zorgon'], mask: ['blarg'], allow: [] }], () => true));
@@ -448,5 +601,55 @@ describe('NetChat quick chat', () => {
     pick('gg');
     expect(sel.isConnected).toBe(false);
     expect(sendQuick).not.toHaveBeenCalled();
+  });
+});
+
+// GH-2719 (GH-1417 S4): the room says chat is closed. One line says so; no input, no quick chat, no mute.
+describe('NetChat when the room closes chat', () => {
+  function mountClosed(opts?: { docked?: boolean }, settingOn = true) {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const inbox = new ChatInbox(() => settingOn);
+    const deps: ChatDeps = { send: vi.fn(), sendQuick: vi.fn(), nameOf: (seat) => NAMES[seat], inbox, peer: 1 };
+    inbox.setRoomClosed(true);
+    const chat = new NetChat(parent, deps, opts);
+    const q = <T extends HTMLElement>(sel: string): T => parent.querySelector<T>(sel)!;
+    return { parent, inbox, chat, q };
+  }
+
+  it('the lobby\'s docked chat draws the one closed line, and hides the input, the quick-chat menu and the mute button', () => {
+    const { q } = mountClosed({ docked: true });
+    expect(q('.rl-chat__off').hidden).toBe(false);
+    expect(q('.rl-chat__off').textContent).toBe('Chat is switched off for now.');
+    const entry = q('.rl-chat__entry');
+    expect(entry.hidden).toBe(true);
+    // the three controls all live in the entry row
+    for (const sel of ['.rl-chat__input', '.rl-chat__quick', '.rl-chat__mute']) expect(entry.contains(q(sel)), sel).toBe(true);
+    expect(q('.rl-chat__log').hidden).toBe(true);
+  });
+
+  it('the match chat\'s open() shows nothing while closed, and the setting-off line is not the one drawn', () => {
+    const { q, chat } = mountClosed({}, false);
+    chat.open();
+    expect(q('.rl-chat__entry').hidden).toBe(true);
+    expect(chat.isOpen).toBe(false);
+    expect(q('.rl-chat__off').textContent).toBe('Chat is switched off for now.');
+  });
+
+  it('a reopen from the room brings the input back in the lobby, and a later close takes it away again', () => {
+    const { q, inbox } = mountClosed({ docked: true });
+    inbox.setRoomClosed(false);
+    expect(q('.rl-chat__entry').hidden).toBe(false);
+    expect(q('.rl-chat__off').hidden).toBe(true);
+    inbox.setRoomClosed(true);
+    expect(q('.rl-chat__entry').hidden).toBe(true);
+    expect(q('.rl-chat__off').hidden).toBe(false);
+  });
+
+  it('with the room open, the setting-off line is still the Settings one (control)', () => {
+    const parent = document.createElement('div');
+    const inbox = new ChatInbox(() => false);
+    new NetChat(parent, { send: vi.fn(), nameOf: (seat) => NAMES[seat], inbox, peer: 1 }, { docked: true });
+    expect(parent.querySelector('.rl-chat__off')!.textContent).toBe('Chat is off. Turn it on in Settings.');
   });
 });

@@ -9,9 +9,10 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFil
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 
 const WORKFLOW = readFileSync(new URL('../../../.github/workflows/visual-baseline-bless.yml', import.meta.url), 'utf8');
-const SCRIPT = new URL('../../ci/bless-scoped.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../ci/bless-scoped.mjs', import.meta.url));
 const STEP_NAME = 'Commit the new baseline (review PR against dev by default, dev itself if direct)';
 const ENV = 'tools/golden-baselines/linux-x64-swiftshader';
 

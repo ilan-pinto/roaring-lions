@@ -44,6 +44,7 @@ import { fileURLToPath } from 'node:url';
 import { NodeIO, type Accessor, type Document, type Material, type Node, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import jpeg from 'jpeg-js';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
 export const REL = 'art/meshes/at_team.glb';
@@ -576,7 +577,7 @@ export async function main(): Promise<void> {
   );
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e) => {
     console.error(e);
     process.exit(1);

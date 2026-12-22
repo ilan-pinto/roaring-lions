@@ -495,12 +495,14 @@ The sim package's pinned worlds use fixture types and missions **with no footpri
 so the opt-in-by-data rule keeps them still unless a slice changes shared code.
 
 The golden flat, relief and orders worlds declare no footprint, so they **cannot see any separation change**
-and prove nothing about one. The neutrality proof for separation code is `vehicle-overlap:probe` and
+and prove nothing about one. They are NOT blind to an order-time change: S5b's `VEHICLE_TO_INFANTRY_GAP` moves where a plain mixed group order seats
+its infantry, and the flat and relief replays issue such orders (corrected in S5b, which measured it: flat 1258746094 to 1814294766,
+relief 1483138559 to 1991697919, the orders replay unmoved). The neutrality proof for separation code is `vehicle-overlap:probe` and
 `pnpm playtest` byte-identical, because both run shipped vehicles that already participate.
 
 | what | S1 placer | S3 layout | S4 versus and free play | S5a-1 neutral sim | S5a-2 two rule changes | S5b infantry gap | S5c foot footprints on | S6 free spot |
 |---|---|---|---|---|---|---|---|---|
-| golden flat / relief | — | — | — | — (blind) | — (blind) | — | — (fixtures declare none) | — |
+| golden flat / relief | — | — | — | — (blind) | — (blind) | **moves** (re-pinned in S5b: their replays issue plain mixed move orders, which now dress one row deeper; the snapshot witness and the set-up world pin move with them) | — (fixtures declare none) | — |
 | golden orders | — | — | — | — (blind) | — (blind) | **moves** if it issues mixed group orders (re-pin, say why) | — | — |
 | economy / runtime-digest | — | — (no `start_layout` in the fixture) | — | — | — | re-read | re-read | — (no `start_layout`, so no free spot) |
 | `WOUNDED_WORLD_PIN` (reads shipped unit JSON) | — | — | — | must not move | re-read | — | **moves** | re-read |

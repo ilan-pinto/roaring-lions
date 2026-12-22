@@ -215,7 +215,8 @@ describe('wired in main.ts', () => {
     return main.slice(m.index + m[0].length, m.index + m[0].length + 400);
   };
   it.each([
-    ['step', /\n\s*step: \(n: number\) => \{/],
+    ['step', /\n\s*step: \(n: number, opts\?: StepOptions\) => \{/],
+    ['paint', /\n\s*paint: \(alpha: number, dtMs: number\) => \{/],
     ['goto', /\n\s*goto: \(where: string \| number, y\?: number\) => \{/],
     ['sel', /\n\s*sel: \(ids: number\[\]\) => \{/],
   ] as const)('__lions.%s ends the intro before anything else', (_, head) => {

@@ -76,7 +76,8 @@ export function coinPrice(credits: number): number {
 // Was 11128: GH-1807 (2026-12-07, the plain group order's origin is the tile that holds the members' mean): +20 (Wadi Halam I 180 -> 190 and II 180 -> 190 on seed 424242), 11148 over 48 missions, the printed ladder of a full playtest on the merged branch (`PT_PLAN_SWEEP=0`; dev printed 11128 on the same run, per mission the same but those two); reasons beside `LADDER_CREDITS`.
 // Was 11148: GH-1889 T1 (2026-12-14, the Bir Tarsha II plan re-authored for a turret that traverses): +20 (Bir Tarsha II 159 -> 169 and IV 295 -> 305 on seed 424242), 11168 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
 // Was 11168: GH-2206 (2026-12-14, a fleeing civilian never takes a medic team's stretcher seat): +6 (Jurf Nadi II 174 -> 180 on seed 424242), 11174 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
-export const CAMPAIGN_CREDITS = 11174;
+// Was 11174: GH-1360 S5b (2026-12-15, VEHICLE_TO_INFANTRY_GAP 1 -> 2): -3, 11171 over 48 missions, the printed ladder of a full playtest on the branch (13 missions' credits moved, net -3); reasons beside `LADDER_CREDITS`. `tools/src/credit_bounds.test.ts` ties this constant to the playtest's `LADDER_CREDITS`.
+export const CAMPAIGN_CREDITS = 11171;
 /** The same ladder's mission count, for a mean pay a fresh account can quote
  *  before it has been paid for anything. */
 // Was 26: GH-912 (2026-10-31), the ladder is over 29 missions now (`pnpm playtest` prints "credit ladder: 7007 over 29
@@ -147,6 +148,10 @@ export interface StoreUnit {
   /** The unit's gate as the garage resolves it (`bought` from the account). */
   readonly unlock?: UnlockGate;
   readonly upgrades?: UpgradeTracks;
+  /** GH-298 (S9a): never sold for Roar coins. Set by `storeUnitsOf` on an officer type (the unit JSON's `officer`
+   *  block; lead, 30 Sep: an officer is earned or bought with credits, never with coins). Its card carries no coin
+   *  price, so no Buy is enabled, and `buyWithCoins` refuses any ask that names it, unit or tier. */
+  readonly noCoins?: true;
 }
 
 /** An item's state, in the brief's own three words plus the guard's fourth:
@@ -195,6 +200,8 @@ export interface TierItem {
   readonly earned: number;
   /** The next rung, or `null` when the track is maxed. */
   readonly next: { tier: number; credits: number; coins: number } | null;
+  /** GH-298 (S9a): the unit is never sold for coins (`StoreUnit.noCoins`), so no coin Buy of this tier is enabled. */
+  readonly noCoins?: true;
   readonly state: StoreState;
   readonly honest: Honest;
 }
@@ -264,7 +271,7 @@ export function unitItem(u: StoreUnit, input: StoreInput): UnitItem {
     id: u.id,
     name: u.name,
     credits: price,
-    coins: price === undefined ? undefined : coinPrice(price),
+    coins: price === undefined || u.noCoins === true ? undefined : coinPrice(price),
     specialForces: gate !== undefined && isBoughtOnly(gate),
   };
   if (gate === undefined) return { ...base, state: 'earned', honest: { kind: 'earnedStart' } };
@@ -292,7 +299,10 @@ export function tierItem(u: StoreUnit, track: string, input: StoreInput, unitOpe
   const rung = owned < tiers.length ? tiers[owned] : undefined;
   const next = rung === undefined ? null : { tier: owned + 1, credits: rung.price, coins: coinPrice(rung.price) };
   const earned = Math.min(input.coin?.earnedTiers[u.id]?.[track] ?? owned, owned);
-  const base = { kind: 'tier' as const, unitId: u.id, unitName: u.name, track, owned, earned, length: tiers.length, next };
+  const base = {
+    kind: 'tier' as const, unitId: u.id, unitName: u.name, track, owned, earned, length: tiers.length, next,
+    ...(u.noCoins === true ? { noCoins: true as const } : {}),
+  };
   if (next === null) {
     return earned === tiers.length ? { ...base, state: 'earned', honest: { kind: 'owned' } } : { ...base, state: 'coins', honest: { kind: 'coins' } };
   }
@@ -338,6 +348,8 @@ export function walletOf(roar: RoarWallet): CoinWallet {
 export function coinCost(item: UnitItem | TierItem): number | null {
   if (item.state !== 'affordable' && item.state !== 'locked') return null;
   if (item.kind === 'unit') return item.coins ?? null;
+  // GH-298 (S9a): an officer's tier is off the coin path, as his unit card is (the screen and `buyWithCoins` agree).
+  if (item.noCoins === true) return null;
   // A tier of a unit that is not open yet ("Unlock the unit first").
   if (item.honest.kind === 'unlockFirst') return null;
   return item.next?.coins ?? null;
@@ -384,6 +396,8 @@ export function buyWithCoins(
   branched: BranchedTable = shippedBranched()
 ): { account: RoarWallet; ok: boolean } {
   const refuse = { account: roar, ok: false };
+  // GH-298 (S9a): an officer is off the coin path whatever the ask, a tier as much as the unit.
+  if (input.units.some((u) => u.id === ask.unitId && u.noCoins === true)) return refuse;
   const wallet = walletOf(roar);
   const items = storeItems(input);
   if (ask.kind === 'unit') {

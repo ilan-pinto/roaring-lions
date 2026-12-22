@@ -3,11 +3,11 @@
 // object over a real SQLite storage (the same workload as tools/src/net/queue-budget.ts: N queuers arriving evenly over a minute,
 // every one paired, run to 300 s). Oracles are the bounds as the spec states them, written here.
 import { describe, expect, it } from 'vitest';
-import { makeQueue, T0 } from './test-kit';
+import { lastOf, makeQueue, T0 } from './test-kit';
 
 async function run(n: number, o: { windowMs?: number; until?: number; started?: boolean } = {}) {
   const windowMs = o.windowMs ?? 60_000;
-  const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
+  const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_OPEN_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
   q.rooms.setEvery(o.started === true ? { started: true } : { over: true });
   const waiting: Awaited<ReturnType<typeof q.join>>[] = [];
   for (let i = 0; i < n; i++) {
@@ -61,6 +61,29 @@ describe('rows and alarms per pairing, with the real object', () => {
     expect(r.alarms / r.pairings).toBeLessThanOrEqual(1);
     expect(r.rows / r.pairings, `${n} queuers, every room started: the lead's ruled ceiling of 15 Dec`).toBeLessThanOrEqual(5);
   }, 60_000);
+
+  // GH-2763 (the lead, 19 Dec): a dodge at found writes the member's row ONCE (`at` and `dodged_at`; for a second dodge inside the
+  // hour the decline cooldown rides in the same write), and a refused join writes nothing. So 20 close-before-accept cycles by one
+  // member cost 3 rows (two dodges and the queue's one alarm), where every dodge free cost a row each (20, and 20 free offers).
+  it('20 close-before-accept cycles by one member: 1 row a dodge, 2 dodges, then refused: 3 rows and 1 alarm in all', async () => {
+    const q = await makeQueue();
+    const st = q.state.storage;
+    const perDodge: number[] = [];
+    let refused = 0;
+    for (let i = 0; i < 20; i++) {
+      const me = await q.join(1);
+      if (lastOf(me.ws, 'closed')?.reason === 'cooldown') { refused++; q.clock.t += 1_000; continue; }
+      if (lastOf(me.ws, 'found') === undefined) await q.join(100 + i);
+      const before = st.rowsWritten;
+      await q.mm.webSocketClose(me.ws as unknown as WebSocket);
+      perDodge.push(st.rowsWritten - before);
+      q.clock.t += 1_000;
+    }
+    expect(perDodge, 'two dodges, one row each').toEqual([1, 1]);
+    expect(refused).toBe(18);
+    expect(st.rowsWritten).toBe(3);
+    expect(st.alarmsSet).toBe(1);
+  });
 
   it('prints the measured figures', async () => {
     const rows: string[] = ['queuers | pairings | /state | rows/pairing (to mint) | rows/pairing (never began) | rows/pairing (started) | alarms/pairing (to mint / never began / started)'];

@@ -14,6 +14,7 @@ import {
 import { FEEDBACK_HTML } from './feedback-page';
 import { STATS_HTML } from './stats-page';
 import { openTestD1 } from './test-d1';
+import { chatOpen } from './chat-switch';
 import { signSession, SESSION_COOKIE } from './auth';
 import type { Env } from './d1';
 
@@ -78,6 +79,9 @@ const ROUTES: [string, string][] = [
   ['POST', '/stats/api/feedback/1'],
   ['GET', '/stats/api/feedback/switch'],
   ['POST', '/stats/api/feedback/switch'],
+  // GH-2718: the chat switch, behind the same login.
+  ['GET', '/stats/api/feedback/chat'],
+  ['POST', '/stats/api/feedback/chat'],
 ];
 
 describe('/stats/feedback: auth on every route', () => {
@@ -85,7 +89,7 @@ describe('/stats/feedback: auth on every route', () => {
     const h = await setup();
     const id = await h.send(META);
     for (const [method, path] of ROUTES) {
-      const body = method === 'POST' ? JSON.stringify(path.endsWith('switch') ? { open: false } : { action: 'delete' }) : undefined;
+      const body = method === 'POST' ? JSON.stringify(path.endsWith('switch') || path.endsWith('chat') ? { open: false } : { action: 'delete' }) : undefined;
       const res = await h.req(path, { method, body, auth: false, headers: { origin: ORIGIN, 'content-type': 'application/json' } });
       const text = await res.text();
       if (path.startsWith('/stats/api/')) {
@@ -100,6 +104,7 @@ describe('/stats/feedback: auth on every route', () => {
     expect(h.status(id)).toBe('new');
     expect(h.attachments()).toBe(2);
     expect(await (await handleFeedback(new Request(`${ORIGIN}/api/feedback`), h.env, NOW)).json()).toEqual({ open: true });
+    expect(await chatOpen(h.env)).toBe(true); // GH-2718: a signed-out POST did not close chat
   });
 
   it('a forged or expired cookie is treated as signed out on the picture route', async () => {
@@ -441,6 +446,7 @@ describe('the pages', () => {
       grab(/function kvRow\(k,v\)\{[\s\S]*?\}\n/),
       grab(/function ctxValue\(v\)\{[\s\S]*?\n\}\n/),
       grab(/function contextRows\(d\)\{[\s\S]*?\n\}\n/),
+      grab(/function chatLine\(l\)\{[\s\S]*?\}\n/),
       grab(/function timelineRow\(e\)\{[\s\S]*?\}\n/),
       grab(/function detailHtml\(d\)\{[\s\S]*?\n\}\n/),
     ].join('');
@@ -465,8 +471,73 @@ describe('the pages', () => {
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;');
   });
 
+  it('a report\'s chat lines are escaped, isolated one by one, labelled by side, and said to be unverified (GH-2249)', () => {
+    const { detailHtml } = renderers();
+    const d = {
+      id: 1, ref: 'FB-0001', receivedAt: NOW, who: 'anonymous', tester: null, player: null, session: null, contact: null, build: '0.1.0', commit: null,
+      source: 'match', category: 'report', rating: null, text: '', mission: null, tick: null, status: 'new', transitions: ['triaged'], issueNumber: null,
+      note: null, context: { report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse' } }, shot: false, replay: null, issue: null, timeline: [],
+      lines: [{ by: 'reported', text: EVIL }, { by: 'reporter', text: 'שלום' }],
+    };
+    const html = detailHtml(d);
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('<li><b>Reported player:</b> <bdi dir="auto">&lt;img src=x onerror=alert(1)&gt;&quot;&#39;</bdi></li>');
+    expect(html).toContain('<li><b>Reporter:</b> <bdi dir="auto">שלום</bdi></li>');
+    expect(html).toContain('Unverified: nothing proves the other player sent them.');
+    // GH-2263: an empty note on a report does not say "a rating only"; a note with no lines shows no lines section.
+    expect(html).toContain('No note was written.');
+    expect(html).not.toContain('a rating only');
+    expect(detailHtml({ ...d, lines: [] })).not.toContain('Chat lines');
+  });
+
   it('the /stats header links to the feedback view and shows the "N new" badge from its own guarded fetch', () => {
     expect(STATS_HTML).toContain('<a href="/stats/feedback">Feedback<span class="badge" id="fb-new"></span></a>');
     expect(STATS_HTML).toMatch(/fetch\('\/stats\/api\/feedback\/count'\)[^\n]*\.catch\(\(\)=>\{\}\)/);
+  });
+});
+
+// GH-2718 (GH-1417 S4, the lead's D8): the versus chat switch beside feedback's.
+describe('the chat kill switch from /stats/feedback (GH-2718)', () => {
+  const postChat = (h: Awaited<ReturnType<typeof setup>>, body: string, headers: Record<string, string> = {}) =>
+    h.req('/stats/api/feedback/chat', { method: 'POST', body, headers: { origin: ORIGIN, 'content-type': 'application/json', ...headers } });
+  const row = (h: Awaited<ReturnType<typeof setup>>) => (h.db.raw.prepare("SELECT value FROM flags WHERE name = 'chat'").get() as { value: string } | undefined)?.value;
+
+  it('POST /chat closes and reopens the flag the rooms read; GET reports it; a bad body changes nothing', async () => {
+    const h = await setup();
+    expect(await (await h.req('/stats/api/feedback/chat')).json()).toEqual({ open: true });
+    expect(await (await postChat(h, JSON.stringify({ open: false }))).json()).toEqual({ open: false });
+    expect(row(h)).toBe('closed');
+    expect(await chatOpen(h.env)).toBe(false);
+    expect(await (await h.req('/stats/api/feedback/chat')).json()).toEqual({ open: false });
+    expect(await (await postChat(h, JSON.stringify({ open: true }))).json()).toEqual({ open: true });
+    expect(row(h)).toBe('open');
+    expect((await postChat(h, '{"open":"no"}')).status).toBe(400);
+    expect(row(h)).toBe('open');
+    // Feedback's own switch is untouched by chat's.
+    expect(await (await h.req('/stats/api/feedback/switch')).json()).toEqual({ open: true });
+  });
+
+  it('a cross-origin or non-JSON POST is refused and changes nothing', async () => {
+    const h = await setup();
+    expect((await postChat(h, JSON.stringify({ open: false }), { origin: 'https://evil.example' })).status).toBe(403);
+    expect((await postChat(h, JSON.stringify({ open: false }), { 'content-type': 'text/plain' })).status).toBe(415);
+    expect(row(h)).toBeUndefined();
+  });
+
+  it('the env half wins: reopening the D1 flag does not open what CHAT_CLOSED closed', async () => {
+    const h = await setup();
+    h.env.CHAT_CLOSED = 'yes';
+    expect(await (await postChat(h, JSON.stringify({ open: true }))).json()).toEqual({ open: false });
+    h.env.CHAT_CLOSED = 'false';
+    expect(await (await postChat(h, JSON.stringify({ open: true }))).json()).toEqual({ open: true });
+  });
+
+  it('the page draws the button beside feedback\'s and posts to /chat', () => {
+    expect(FEEDBACK_HTML).toContain('<p id="fb-switch" class="controls"></p>\n<p id="chat-switch" class="controls"></p>');
+    // The button's data-open says what a click asks for: Close chat posts open:false, Open chat posts open:true.
+    expect(FEEDBACK_HTML).toContain('<button id="chat-toggle" data-open="0">Close chat</button>');
+    expect(FEEDBACK_HTML).toContain('<button id="chat-toggle" data-open="1">Open chat</button>');
+    expect(FEEDBACK_HTML).toContain("const open=b.dataset.open==='1';\n  if(!open&&!confirm('Close versus chat");
+    expect(FEEDBACK_HTML).toContain("post('/chat',{open})");
   });
 });

@@ -54,7 +54,6 @@
 // of B right after the restore, each of which must turn its world red, each preceded by the
 // same series run clean: see `selfChecks`.
 
-import { fileURLToPath } from 'node:url';
 import { fx, Sim, type MissionRuntime } from '@lions/sim';
 import { WOUND_ADMITTED } from '../../../packages/sim/src/tuning';
 import type { MapId } from '@lions/data';
@@ -67,6 +66,7 @@ import { WORKS_ORDER, padFor } from '../backtest/versus-works';
 import { GATE_WORLD_TICKS, gateWorld as simGateWorld } from '../../../packages/sim/src/gate-world.test-helper';
 import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../packages/sim/src/civ-fire-world.test-helper';
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
+import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../packages/sim/src/device-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -110,6 +110,7 @@ import {
   type TunnelCell,
 } from '../backtest/versus-probe';
 import { carriedDiff, carryOnto, columnsReachableFrom, type Rebind } from './snapshot-driver-carry';
+import { isMain } from '../../is-main.mjs';
 
 // ---- worlds -----------------------------------------------------------------------------------
 
@@ -432,6 +433,16 @@ export function airOnlyWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The device world (GH-7 S1): side 1 owns three devices placed at load; side 0's tank sets off device 1 at tick 80 and its squad device 0
+ * at tick 97, and device 2 stays armed. The only world with a device, and so the one in which `dvAlive` and `dvRng` (the device streams:
+ * the tank's penetration roll and component draw) move. The world is the sim package's own (`device-world.test-helper.ts`, which
+ * `DEVICE_WORLD_PIN` and `devices.test.ts` also run).
+ */
+export function deviceWorld(): SnapWorld {
+  const w = simDeviceWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The forward-camp world (GH-277 follow-on): an engineer raises a production work beside the authored camp, it completes at
  * tick 136 and opens a second production line at the tail of side 0's lines, and both lines take builds (one refused: a tank
  * is off the forward line's menu), a rally and a cancel. The only world in which a field work is staked, completed and
@@ -688,6 +699,18 @@ export function worldSpecs(): WorldSpec[] {
     plan: { Ts: [0, 99, 101, 400, 702, 902, 1500, 2150], horizon: 150, tailFrom: 200, end: AIR_ONLY_WORLD_TICKS },
     build: airOnlyWorld,
     exercised: (a) => (a.sim.airOnlyLost(0) ? null : 'the aircraft-only world stopped losing: side 0 is not lost by the rule at its end'),
+  });
+  out.push({
+    id: `devices (${DEVICE_WORLD_TICKS})`,
+    // Before the order (0, 9), the tank a tick short of device 1 (79), device 1 spent (81), the squad a tick short of device 0 (96), both
+    // spent (98) and late (250). The horizon is 120 so the last cut ends inside the run.
+    plan: { Ts: [0, 9, 79, 81, 96, 98, 250], horizon: 120, tailFrom: 100, end: DEVICE_WORLD_TICKS },
+    build: deviceWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { dvAlive: Uint8Array };
+      if (it.dvAlive[0] !== 0 || it.dvAlive[1] !== 0 || it.dvAlive[2] !== 1) return 'the device world stopped setting off devices 0 and 1 and sparing device 2';
+      return null;
+    },
   });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });
   out.push({
@@ -1021,6 +1044,13 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'Covered by a world that raises a wheeled barrier, which waits on the first shipped wheeled type (S5)'
   ),
   ...rows(
+    'dvX dvY dvType dvOwner dvCount devLive',
+    'mission-declared explosive devices (GH-7 S1): written only by addDevice, which refuses once the first tick has run, so they hold their build values at every cut ' +
+      '(the device world places its three before tick 0; dvAlive and dvRng DO move there, at the two detonations). Their RESTORE is proved by the poisoned fork like ' +
+      'every state row, and by the sim package\'s `devices.test.ts` (forks cut before, between and after the detonations; a malformed table is refused). ' +
+      'Covered by no world while devices are load-time only, which is the design (invariant 4: nothing outside the sim plants one mid-match)'
+  ),
+  ...rows(
     'apsStockLive',
     'APS stock (GH-884): set once, by addUnitType, when a registered type declares `aps.reserve`, so it holds its build value at every cut. ' +
       'Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first reserve-carrying type mid-match'
@@ -1063,8 +1093,8 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'the sim package\'s own witness sees this row filled between the queue and the tick (`walkVersusWorks`, `versusWorks@3-`). Covered by a world whose frame queues a works request that the cut precedes'
   ),
   ...rows(
-    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents runtime.riseHold runtime.risePaid',
-    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes, and high-ground rises (no witness map has a rise). ' +
+    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents runtime.riseHold',
+    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes, and the high-ground rise hold (no witness world holds one; `risePaid` left this list at GH-1360 S5b: with the infantry gap at 2 a witness world pays a rise, and the census said to delete the exemption). ' +
       'Covered by a campaign mission replay with a marking objective and a high-ground rise'
   ),
   ...rows(
@@ -1343,4 +1373,4 @@ function main(argv: readonly string[]): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

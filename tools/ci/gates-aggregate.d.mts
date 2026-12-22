@@ -14,4 +14,3 @@ export function decideDraft(opts: {
   slices: readonly string[];
 }): { ok: boolean; problems: string[]; summary: string[] };
 export function draftFlag(argv: readonly string[]): boolean | null;
-export function isEntry(moduleUrl: string, argv1: string | undefined): boolean;

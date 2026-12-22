@@ -64,8 +64,6 @@
 // count, load average, date and backend (`CPU only`), and closes with the load average at the end. Quote both with
 // any figure taken from it.
 
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 import { FlowField, fx, type Sim, type TunnelRouteJson } from '@lions/sim';
 import type { maps } from '@lions/data/content';
 import {
@@ -78,6 +76,7 @@ import {
   type SampleStats,
 } from './three-units';
 import { NODE_ENV, conditionsBlock, formatLoad, readConditions, type ConditionsEnv } from './capture-conditions';
+import { isMain } from '../../is-main.mjs';
 
 // ============================================================================
 // CLI args
@@ -483,7 +482,7 @@ async function main(): Promise<void> {
   console.log(`Load average at the end: ${formatLoad(NODE_ENV)}`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((err: unknown) => {
+if (isMain(import.meta.url, process.argv[1])) main().catch((err: unknown) => {
   console.error(err);
   process.exitCode = 1;
 });
