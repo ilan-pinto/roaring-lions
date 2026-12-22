@@ -688,8 +688,12 @@ describe('a hostile contact with a medic out or coming home', () => {
     hit(w, c.ids[5]);
     tick(w, 30);
     expect([p.fmDuty[medic], p.wpCount[medic]]).toEqual([DUTY.out, 3]);
+    const stood = [p.posX[medic], p.posY[medic]];
     hostileHit(c);
     tick(w);
+    // M-3 (GH-2323): his home is where the halt found him, not checkpoint 1's slot at (24.5, 40.5) he was bound for before it
+    expect([p.fmHomeX[medic], p.fmHomeY[medic]]).toEqual(stood);
+    expect([tileOf(stood[0]), tileOf(stood[1])]).toEqual([25, 45]);
     expect(w.sim.formationStateOfGroup(0)).toBe(FM_CONTACT);
     expect([p.fmDuty[medic], p.wpCount[medic], p.medTarget[medic]]).toEqual([DUTY.out, 0, 6]);
     expect([c.squadB, c.solo].map((id) => p.moving[id])).toEqual([0, 0]);
@@ -709,8 +713,9 @@ describe('a hostile contact with a medic out or coming home', () => {
     }
     expect([p.fmDuty[medic], p.fgAway[0]]).toEqual([DUTY.none, 0]);
     for (let t = 0; t < 1500 && p.moving[medic] === 1; t++) tick(w);
-    // he stopped where he was sent, checkpoint 1's slot: the halted Column's march does not resume
-    expect([tileOf(p.posX[medic]), tileOf(p.posY[medic])]).toEqual([24, 40]);
+    // he stopped where the halt found him (M-3, GH-2323; before it, checkpoint 1's slot at tile (24, 40)): the halted
+    // Column's march does not resume
+    expect([tileOf(p.posX[medic]), tileOf(p.posY[medic])]).toEqual([25, 45]);
   });
   it('a halt drill stops a medic already on his way home, and he is no longer away', () => {
     const c = convoy();
@@ -831,18 +836,21 @@ describe('a halted row: an answering aircraft loses its queue with everyone, and
     // where it is bound at the moment of the hit: checkpoint 1's slot, with two more behind it
     const bound = [p.goalX[heli], p.goalY[heli], p.wpCount[heli]];
     expect(bound[2]).toBeGreaterThan(0);
+    const stood = [p.posX[heli], p.posY[heli]];
+    expect(stood, 'it is between slots, so home-at-the-halt and the slot are different places').not.toEqual(bound.slice(0, 2));
     const foe = spawnAt(w, w.inf, 1, 31, 38);
     w.sim.debugSplash(p.posX[ids[0]], p.posY[ids[0]], fx.fromInt(1), 0, fx.from(0.2), foe, -1);
     tick(w);
     expect(w.sim.formationStateOfGroup(0)).toBe(FM_CONTACT);
-    expect([p.fmDuty[heli], p.wpCount[heli], p.fmHomeX[heli], p.fmHomeY[heli]]).toEqual([DUTY.out, 0, bound[0], bound[1]]);
+    // M-3 (GH-2323): home is where the halt found it, not the slot it was bound for
+    expect([p.fmDuty[heli], p.wpCount[heli], p.fmHomeX[heli], p.fmHomeY[heli]]).toEqual([DUTY.out, 0, stood[0], stood[1]]);
     expect(ids.slice(0, 4).map((id) => p.wpCount[id])).toEqual([0, 0, 0, 0]);
     tick(w, 1500);
-    // the halted riflemen never moved on (they stand on their start tiles), and the helicopter is at the slot it left, not
-    // at the group's final slot far up the lane
+    // the halted riflemen never moved on (they stand on their start tiles), and the helicopter is where the halt found it
+    // (M-3), not at the group's final slot far up the lane
     expect(ids.slice(0, 4).every((id) => tileOf(p.posY[id]) >= 43)).toBe(true);
     expect([p.fmDuty[heli], p.moving[heli], p.wpCount[heli], p.fgAway[0]]).toEqual([DUTY.none, 0, 0, 0]);
-    expect([tileOf(p.posX[heli]), tileOf(p.posY[heli])]).toEqual([tileOf(bound[0]), tileOf(bound[1])]);
+    expect([p.posX[heli], p.posY[heli]]).toEqual(stood);
     expect(tileOf(p.posY[heli])).toBeGreaterThan(30); // nowhere near the final slot at y 12
   });
 });
@@ -883,11 +891,11 @@ describe('a group with nobody to call is scanned once, not on every exchange of 
     w.sim.queueCommand({ kind: 'move', ids, x: at(24), y: at(10), formation: 'column' } as never);
     for (let k = 0; k < 6; k++) spawnAt(w, w.inf, 1, 33 + (k % 2), 30 + k);
     let scans = 0;
-    const sim = w.sim as unknown as { fmCallAircraft: (g: number, tpl: unknown) => void };
+    const sim = w.sim as unknown as { fmCallAircraft: (g: number, tpl: unknown, halted?: boolean) => void };
     const real = sim.fmCallAircraft.bind(w.sim);
-    sim.fmCallAircraft = (g, tpl) => {
+    sim.fmCallAircraft = (g, tpl, halted) => {
       scans++;
-      real(g, tpl);
+      real(g, tpl, halted);
     };
     tick(w, 300);
     const p = priv(w.sim);
@@ -913,11 +921,11 @@ describe('a downed aircraft is not one the call could send (M-5, GH-2297)', () =
     w.sim.queueCommand({ kind: 'move', ids, x: at(24), y: at(10), formation: 'column' } as never);
     for (let k = 0; k < 6; k++) spawnAt(w, w.inf, 1, 33 + (k % 2), 30 + k);
     let scans = 0;
-    const sim = w.sim as unknown as { fmCallAircraft: (g: number, tpl: unknown) => void };
+    const sim = w.sim as unknown as { fmCallAircraft: (g: number, tpl: unknown, halted?: boolean) => void };
     const real = sim.fmCallAircraft.bind(w.sim);
-    sim.fmCallAircraft = (g, tpl) => {
+    sim.fmCallAircraft = (g, tpl, halted) => {
       scans++;
-      real(g, tpl);
+      real(g, tpl, halted);
     };
     tick(w, 20);
     if (kill) {
@@ -953,6 +961,48 @@ describe('a downed aircraft is not one the call could send (M-5, GH-2297)', () =
     tick(w, 280);
     expect(calls(w).map((c) => [c.entity, c.call])).toEqual([[heli, 'strike']]);
     expect(priv(w.sim).fgCalled[0]).not.toBe(2);
+  });
+});
+
+describe('a halted row\'s called members come home to where the halt stopped the row (M-3, GH-2323)', () => {
+  /** The quiet-return world above: the medic is OUT on a casualty call when a contact halts the Column, and the strike
+   *  helicopter answers that contact's call. `at` is each one's position on the tick the halt drill runs (the top of the
+   *  tick after the contact, before anything moves). */
+  function halted(): { w: World; medic: number; heli: number; at: { medic: [number, number]; heli: [number, number] }; slot: { medic: [number, number]; heli: [number, number] } } {
+    const w0 = world();
+    const c = convoy([[w0.heli, 24, 40]], 'column_quiet2');
+    const { w, medic } = c;
+    const heli = c.ids[5];
+    const p = priv(w.sim);
+    hit(w, c.squadA); // the casualty call, no contact
+    tick(w, 5); // five ticks, not ten: the helicopter is still flying to its slot (at ten it waits on it, home = slot)
+    const slot = { medic: [p.fmHomeX[medic], p.fmHomeY[medic]] as [number, number], heli: [p.goalX[heli], p.goalY[heli]] as [number, number] };
+    const foe = spawnAt(w, w.inf, 1, 33, 34);
+    w.sim.debugSplash(p.posX[c.squadB], p.posY[c.squadB], fx.fromInt(1), 0, fx.from(0.2), foe, -1);
+    const pos = { medic: [p.posX[medic], p.posY[medic]] as [number, number], heli: [p.posX[heli], p.posY[heli]] as [number, number] };
+    tick(w);
+    return { w, medic, heli, at: pos, slot };
+  }
+  it('the halt re-stamps the OUT medic\'s home, and the answering helicopter\'s home, to where each stood at the halt', () => {
+    // mutation: no re-stamp (today's code): both homes are the pre-halt checkpoint slots
+    const { w, medic, heli, at: pos, slot } = halted();
+    const p = priv(w.sim);
+    expect(w.sim.formationStateOfGroup(0)).toBe(FM_CONTACT);
+    expect([p.fmDuty[medic], p.fmDuty[heli]]).toEqual([DUTY.out, DUTY.out]);
+    // the control that the case is not vacuous: each pre-halt slot is somewhere else than where it stood
+    expect(slot.medic, 'the medic\'s pre-halt slot is not where it stood').not.toEqual(pos.medic);
+    expect(slot.heli, 'the helicopter\'s pre-halt slot is not where it stood').not.toEqual(pos.heli);
+    expect([p.fmHomeX[medic], p.fmHomeY[medic]]).toEqual(pos.medic);
+    expect([p.fmHomeX[heli], p.fmHomeY[heli]]).toEqual(pos.heli);
+  });
+  it('the helicopter\'s quiet return flies to that point and stops there, not at the pre-halt slot', () => {
+    const { w, heli, at: pos } = halted();
+    const p = priv(w.sim);
+    for (let t = 0; t < 400 && p.fmDuty[heli] !== DUTY.ret; t++) tick(w);
+    expect(p.fmDuty[heli]).toBe(DUTY.ret);
+    expect([p.goalX[heli], p.goalY[heli], p.wpCount[heli]]).toEqual([...pos.heli, 0]);
+    for (let t = 0; t < 1500 && p.fmDuty[heli] !== DUTY.none; t++) tick(w);
+    expect([p.fmDuty[heli], p.moving[heli], p.posX[heli], p.posY[heli]]).toEqual([DUTY.none, 0, ...pos.heli]);
   });
 });
 

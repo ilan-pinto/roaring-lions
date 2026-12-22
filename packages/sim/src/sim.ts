@@ -7042,6 +7042,12 @@ export class Sim {
             this.fmDuty[i] = FM_DUTY_NONE;
             if (this.fgAway[g] > 0) this.fgAway[g]--;
           }
+          // M-3 (GH-2323): a member out on a call comes home to where the halt stopped the row, the spot it stood on
+          // now, as every halted member stays where it stands; the march slot it was bound for is gone with the march.
+          if (this.fmDuty[i] === FM_DUTY_OUT) {
+            this.fmHomeX[i] = this.posX[i];
+            this.fmHomeY[i] = this.posY[i];
+          }
           if ((pend & FM_PEND_CALL) !== 0 && this.fmAnswersCall(tpl, i)) {
             // It answers the call, so it is not halted; but a halted group has no march to rejoin (Ruling 13): its queue goes
             // with everyone's, and it flies to the call, comes home to `fmHome` and stops there.
@@ -7061,7 +7067,7 @@ export class Sim {
         this.fmEndDress(g);
       }
       // The call (Ruling 12), after the drill: a bit set on a first mark, or alone on a group already in contact.
-      if ((pend & FM_PEND_CALL) !== 0) this.fmCallAircraft(g, tpl);
+      if ((pend & FM_PEND_CALL) !== 0) this.fmCallAircraft(g, tpl, drill === FM_DRILL_HALT);
     }
   }
 
@@ -7090,8 +7096,9 @@ export class Sim {
    *  return clears it. `fgCalled` 2 says the group has no member that could ever be called (no `strike` or `spot` aircraft
    *  in an element on call for contact, alive or on any duty): the latch is permanent (membership only shrinks), so a
    *  ground-only group in a long fight is scanned once and not on every exchange of fire (G-3). The quiet return reads
-   *  only the value 1. */
-  private fmCallAircraft(g: number, tpl: CompiledFormation): void {
+   *  only the value 1. `halted` (the halt drill ran this tick, M-3, GH-2323): home is where it stands, not the march slot
+   *  it was bound for, which the halt has taken away. */
+  private fmCallAircraft(g: number, tpl: CompiledFormation, halted = false): void {
     let could = false;
     const tx = fx.toInt(this.fgCallX[g]);
     const ty = fx.toInt(this.fgCallY[g]);
@@ -7103,8 +7110,8 @@ export class Sim {
       if (this.fmDuty[i] >= FM_DUTY_OUT || !this.fmAnswersCall(tpl, i)) continue;
       const strike = this.unitTypes[this.typeIdx[i]].fmCall === FM_CALL_STRIKE;
       if (this.fmDuty[i] === FM_DUTY_WAIT) this.fmUnwait(i, g);
-      this.fmHomeX[i] = this.moving[i] === 1 ? this.goalX[i] : this.posX[i];
-      this.fmHomeY[i] = this.moving[i] === 1 ? this.goalY[i] : this.posY[i];
+      this.fmHomeX[i] = this.moving[i] === 1 && !halted ? this.goalX[i] : this.posX[i];
+      this.fmHomeY[i] = this.moving[i] === 1 && !halted ? this.goalY[i] : this.posY[i];
       this.goalX[i] = gx;
       this.goalY[i] = gy;
       this.fieldRef[i] = this.fieldFor(tx, ty, this.domainOf(i));
