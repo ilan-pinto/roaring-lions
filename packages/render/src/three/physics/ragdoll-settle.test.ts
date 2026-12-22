@@ -1,6 +1,6 @@
 /**
- * GH-2960: every infantry team's ragdolls come to rest LYING ON the ground: none is lost under it, none ends upright, and no rifle
- * is buried. On the shipped GLBs and the real Rapier, at the default push and at the strongest one `munitions.json` ships.
+ * GH-2960: every infantry team's ragdolls come to rest LYING ON the ground: none is lost under it or off its edge, none hovers, none
+ * ends upright, and no rifle is buried. Full squads, and squads down to their last man (the way most squads die). On the shipped GLBs and the real Rapier, at the default push and at the strongest one `munitions.json` ships.
  *
  *   RAGDOLL_SETTLE=<file> pnpm exec vitest run packages/render/src/three/physics/ragdoll-settle.test.ts
  *
@@ -29,6 +29,11 @@ const TEAMS: readonly (readonly [string, readonly ('idle' | 'move')[]])[] = [
 const BODY_FLOOR_MM = -450;
 const WEAPON_FLOOR_MM = -550;
 const UPRIGHT_DEG = 75;
+/** A lying man's highest point: one lower than this is under the ground (a prone man is 300 to 400 mm high). */
+const TOP_FLOOR_MM = 200;
+/** The lowest point of a man at rest is on the ground, not above it; and he is still on the patch (18 m each way). */
+const HOVER_MM = 30;
+const SLIDE_M = 17;
 
 interface PushJson {
   readonly horizontal_m_s: number;
@@ -48,6 +53,7 @@ function deaths(clips: readonly ('idle' | 'move')[]): Death[] {
   const out: Death[] = [];
   for (const clip of clips) for (const id of OUT ? [7, 14] : [7]) for (const b of bearings) for (const push of pushes) {
     out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push });
+    out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push, left: 1 });
   }
   return out;
 }
@@ -61,7 +67,7 @@ function row(team: string, men: SettledFigure[]): string {
   };
   const trunk = men.map((m) => m.trunkDeg);
   const top = men.map((m) => m.topMm);
-  return `| ${team} | ${men.length} | ${at(trunk, 0.5)} / ${at(trunk, 1)} | ${at(top, 0.5)} / ${at(top, 1)} | ${depth('bodyMm')} | ${depth('wornMm')} | ${depth('weaponMm')} | ${depth('aerialMm')} | ${Math.max(...men.map((m) => m.slidM)).toFixed(1)} |`;
+  return `| ${team} | ${men.length} | ${at(trunk, 0.5)} / ${at(trunk, 1)} | ${at(top, 0)} / ${at(top, 0.5)} / ${at(top, 1)} | ${depth('bodyMm')} | ${depth('wornMm')} | ${depth('weaponMm')} | ${depth('aerialMm')} | ${Math.max(...men.map((m) => m.slidM)).toFixed(1)} |`;
 }
 
 let R: Rapier;
@@ -78,18 +84,22 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
     for (const d of deaths(clips)) {
       const { figures } = settle(R, template, team, raw, d);
       expect(figures.length, `${team}: a death with no figure`).toBeGreaterThan(0);
+      if (d.left !== undefined && template.figureClips) expect(figures.length, `${team}: men drawn, of a squad down to one`).toBe(d.left);
       men.push(...figures);
     }
     rows.push(row(team, men));
     for (const m of men) {
       expect(m.bodyMm, `${m.name}: body under the ground, mm`).toBeGreaterThan(BODY_FLOOR_MM);
+      expect(Math.min(m.bodyMm, m.wornMm ?? Infinity, m.weaponMm ?? Infinity), `${m.name}: his lowest point, mm`).toBeLessThan(HOVER_MM);
+      expect(m.slidM, `${m.name}: slid, m`).toBeLessThan(SLIDE_M);
+      expect(m.topMm, `${m.name}: his highest point, mm`).toBeGreaterThan(TOP_FLOOR_MM);
       if (m.weaponMm !== null) expect(m.weaponMm, `${m.name}: weapon under the ground, mm`).toBeGreaterThan(WEAPON_FLOOR_MM);
       expect(Math.abs(m.trunkDeg), `${m.name}: trunk above the horizontal, degrees`).toBeLessThan(UPRIGHT_DEG);
     }
   }, 120_000);
 
   it.runIf(OUT !== undefined)('writes the table when asked', () => {
-    const head = '| team | men | trunk deg median / max | top mm median / max | body mm median / worst | worn | weapon | aerial | farthest slide m |\n|---|---|---|---|---|---|---|---|---|';
+    const head = '| team | men | trunk deg median / max | top mm least / median / max | body mm median / worst | worn | weapon | aerial | farthest slide m |\n|---|---|---|---|---|---|---|---|---|';
     writeFileSync(OUT!, `${head}\n${rows.join('\n')}\n`);
   });
 });

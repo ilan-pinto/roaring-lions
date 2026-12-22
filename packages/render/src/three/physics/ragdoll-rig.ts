@@ -3,7 +3,8 @@
  *
  * STRUCTURAL, never by bone name (mesh-unit contract: the runtime depends on no bone name beyond the `f<N>_` prefix):
  *
- * - **Figures** are `liveFigureRoots` (a parentless bone at scale 1 with a bone child), as the topple finds them.
+ * - **Figures** are `liveFigureRoots` (a parentless bone at scale 1 with a bone child), as the topple finds them, less the
+ *   ones a depleted squad no longer draws (`drawnFigureRoots`).
  * - **Bodies** are the LINK bones under a figure root: a bone with at least one bone child (pelvis, spine, neck, the
  *   upper and fore arms, thighs and shins of a rig.py figure: 11). A LEAF bone (no bone child: head, hand, foot, hip,
  *   weapon) rides its parent body rigidly, so the rifle stays where it is carried (design L7).
@@ -24,6 +25,7 @@ import type { ClipName } from '../../sheet';
 import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
 import { pickDeathClips } from '../units/mesh-anim';
 import { liveFigureRoots } from '../units/mesh-death';
+import { reassertHiddenFigures } from '../units/squad-rig';
 import type { MeshUnitEntity, MeshUnitTemplate } from '../units/mesh-unit';
 import { METRES_PER_TILE } from '../units/squad-motion';
 import { tileHash } from '../../tile-hash';
@@ -39,6 +41,9 @@ export const PUSH_UP_M_S = 0.4;
 export const PUSH_JITTER = 0.3;
 /** A rig with no fall clip starts toppling at the generic topple's speed at 0.2 s (90 deg x p^2 over 0.5 s). */
 export const TOPPLE_START_RAD_S = ((Math.PI / 2) * 2 * (0.2 / 0.5)) / 0.5;
+/** What a man of 1.75 m has at that lean (14.4 degrees) if he simply falls over, rad/s: 0.73. The start spin of one a munition
+ *  throws: the drawn topple's rate is 2.4 m/s at the hips, which on top of the munition's own push slid him up to 15.7 m. */
+export const FREE_TOPPLE_RAD_S = Math.sqrt(((3 * 9.81) / 1.75) * (1 - Math.cos((Math.PI / 2) * (0.2 / 0.5) ** 2)));
 const CAPSULE_FILL = 0.85;
 const MIN_RADIUS_M = 0.025;
 const MAX_RADIUS_M = 0.15;
@@ -48,6 +53,8 @@ const MAX_RADIUS_M = 0.15;
  * which a head, hand or foot barely leaves; a forearm bends up to 2.1 rad away from it, and a rifle had no shape at all.
  */
 const LIMB_LEAF_M = 0.35;
+/** A limb leaf's capsule is no fatter than this: a breach shield is a plate, and one as fat as it is wide outweighed half the man. */
+const MAX_LIMB_RADIUS_M = 0.08;
 /** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 14.1 m, at 5 m/s. A body past the edge falls for ever. */
 export const PATCH_HALF_TILES = 6;
 
@@ -133,11 +140,16 @@ interface LocalCapsule {
 /**
  * The capsule along the axis `bone`'s own vertices lie on, in its frame, read off their moments as if they were spread evenly
  * along a rod: its length is the spread along the axis times sqrt(12), its radius the mean spread across it times sqrt(3).
- * `null` when it is shorter than `LIMB_LEAF_M` (or has no vertices).
+ * A part with its vertices at its ends (a shield, a satchel) reads too long by that, so the length is never more than its box
+ * reaches along the axis. `null` when it is shorter than `LIMB_LEAF_M` (or has no vertices).
  */
 function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]>): LocalCapsule | null {
   const m = new Array<number>(10).fill(0);
-  for (const s of sources.get(bone) ?? []) s.moments.forEach((v, i) => (m[i] += v));
+  const box = new THREE.Box3();
+  for (const s of sources.get(bone) ?? []) {
+    s.moments.forEach((v, i) => (m[i] += v));
+    if (s.own) box.union(s.own);
+  }
   const n = m[0];
   if (n === 0) return null;
   const c = new THREE.Vector3(m[1] / n, m[2] / n, m[3] / n);
@@ -153,9 +165,13 @@ function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]
   for (let k = 0; k < 40; k++) axis.applyMatrix3(cov).normalize();
   const along = axis.dot(axis.clone().applyMatrix3(cov));
   const across = Math.max(0, (xx + yy + zz - along) / 2);
-  const length = Math.sqrt(12 * along);
+  const size = box.getSize(new THREE.Vector3());
+  const reach = Math.abs(axis.x) * size.x + Math.abs(axis.y) * size.y + Math.abs(axis.z) * size.z;
+  const length = Math.min(Math.sqrt(12 * along), reach);
   if (!(length >= LIMB_LEAF_M)) return null;
-  const radius = Math.min(MAX_RADIUS_M, Math.max(MIN_RADIUS_M, Math.sqrt(3 * across) * CAPSULE_FILL));
+  const radius = Math.min(MAX_LIMB_RADIUS_M, Math.max(MIN_RADIUS_M, Math.sqrt(3 * across) * CAPSULE_FILL));
+  // Middled on the box along the axis: the mean sits towards whichever end has the more vertices.
+  c.addScaledVector(axis, box.getCenter(new THREE.Vector3()).sub(c).dot(axis));
   return {
     centre: c, rot: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis),
     halfHeight: Math.max(0.005, (length / 2) * CAPSULE_FILL - radius), radius,
@@ -218,6 +234,9 @@ function bonesOf(root: THREE.Object3D): THREE.Bone[] {
  * GH-2960: `stopAllAction()` RESTORES every bone to what it held before the action played (here the rest pose), so the
  * sampled pose is read off the bones first and put back after the stop. Stopping and not merely leaving the action
  * running matters: a corpse's mixer is stopped again at teardown, and a still-active action would undo the pose then.
+ *
+ * A squad that has lost men draws fewer figures, the rest scaled to 0 (`concealFigures`). The rest pose and the clip give some
+ * of them their scale back, so they are hidden again last, as `stepMeshDeath` does after each of its mixer updates.
  */
 export function sampleClipPose(
   entity: MeshUnitEntity, template: MeshUnitTemplate, clip: ClipName, clipMs: number,
@@ -249,11 +268,21 @@ export function sampleClipPose(
       b.scale.copy(sampled[i].s);
     });
   }
+  reassertHiddenFigures(entity.squad);
   entity.root.updateMatrixWorld(true);
 }
 
-/** The names of the figures the entity draws now (`liveFigureRoots`), as one string. */
-const figuresDrawn = (entity: MeshUnitEntity): string => liveFigureRoots(entity.root).map((b) => b.name).join(' ');
+/**
+ * The figures `root` draws now: `liveFigureRoots`, less those a hidden node above them collapses (a figure a squad has already
+ * lost). Such a figure's own bones still say scale 1, and its world matrix is singular: a body read off it is garbage.
+ */
+export function drawnFigureRoots(root: THREE.Object3D): THREE.Bone[] {
+  root.updateMatrixWorld(true);
+  return liveFigureRoots(root).filter((b) => Math.abs(b.matrixWorld.determinant()) > 1e-12);
+}
+
+/** The names of the figures the entity draws now, as one string. */
+const figuresDrawn = (entity: MeshUnitEntity): string => drawnFigureRoots(entity.root).map((b) => b.name).join(' ');
 
 /**
  * The start clip of a rig with NO fall: `idle`, or `move` when that is the one drawing the figures the screen draws.
@@ -326,7 +355,7 @@ export function buildFigures(
   const rot0: THREE.Quaternion[] = [];
   const scale0: THREE.Vector3[] = [];
   const up = new THREE.Vector3(0, 1, 0);
-  liveFigureRoots(entity.root).forEach((froot, f) => {
+  drawnFigureRoots(entity.root).forEach((froot, f) => {
     const links = figureLinks(froot);
     if (links.length === 0) return;
     const fw = worldOf(froot);
@@ -338,7 +367,7 @@ export function buildFigures(
     const ax = seed.away[0] * Math.cos(turn) - seed.away[1] * Math.sin(turn);
     const az = seed.away[0] * Math.sin(turn) + seed.away[1] * Math.cos(turn);
     const push = new THREE.Vector3(ax * mag, (seed.push?.upMS ?? PUSH_UP_M_S) * (1 + (hs(3) - 0.5) * PUSH_JITTER), az * mag);
-    // A rig with no fall clip starts the topple's spin about its feet, away from the killer.
+    // A rig with no fall clip starts the topple's spin about its feet, away from the killer (`FREE_TOPPLE_RAD_S` if thrown).
     const spinAxis = up.clone().cross(new THREE.Vector3(ax, 0, az)).normalize();
     const pivot = fw.p.clone().multiplyScalar(M);
     const bodies: RagdollBodySpec[] = links.map((link) => {
@@ -363,7 +392,7 @@ export function buildFigures(
       const sinHalf = Math.sqrt(Math.max(0, 1 - dq.w * dq.w));
       let angvel = sinHalf > 1e-9 ? new THREE.Vector3(dq.x, dq.y, dq.z).multiplyScalar(angle / sinHalf / (h / 1000)) : new THREE.Vector3();
       if (!falls) {
-        angvel = spinAxis.clone().multiplyScalar(TOPPLE_START_RAD_S);
+        angvel = spinAxis.clone().multiplyScalar(seed.push ? FREE_TOPPLE_RAD_S : TOPPLE_START_RAD_S);
         linvel = angvel.clone().cross(atM.clone().sub(pivot));
       }
       linvel.add(push);

@@ -670,8 +670,15 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   started from the standing rest pose at zero clip speed. A body already lying (`beginMeshDeath` went straight to `settling`:
   a prone sniper, a wounded man) starts no ragdoll.
 - **The ground patch and the walls reach 6 tiles (`PATCH_HALF_TILES`).** At 2, a man thrown by a shell ran off the edge and fell for
-  ever. `physics/ragdoll-settle.test.ts` settles every team on its shipped GLB and gates lost, buried and upright bodies;
-  `RAGDOLL_SETTLE=<file>` writes the whole table.
+  ever. `physics/ragdoll-settle.test.ts` settles every team on its shipped GLB, at full strength and down to one man, and gates
+  lost, buried, hovering and upright bodies; `RAGDOLL_SETTLE=<file>` writes the whole table. Flat ground only.
+- **A squad's lost men are not figures (GH-2960).** They are drawn at scale 0 by a node above their bones or by the bones
+  themselves, so `drawnFigureRoots`, not `liveFigureRoots`, is what a ragdoll claims and builds; `sampleClipPose` hides them
+  again after its sample. Before, a squad down to one built invisible, three-times-size bodies that threw the last man away.
+- **The start spin (GH-2960).** A team with no `fall` clip starts at the drawn topple's 2.51 rad/s when shot, and at the 0.73 of a
+  man simply falling over when a munition throws him: his push is the munition's, and the faster spin added 2.4 m/s to it.
+- **Known limit: a knee can bend backwards.** `HINGE_LIMIT_RAD` is either side of the START pose, so a bent start leaves room past
+  straight. The six teams with a `fall` clip rarely show it now (22 of 768 rifle deaths, 464 before).
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never

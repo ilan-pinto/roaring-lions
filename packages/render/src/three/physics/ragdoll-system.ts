@@ -15,7 +15,6 @@
  * Presentation only. Nothing here is read by the sim, sent anywhere, or changes an outcome (invariant 4).
  */
 import type * as THREE from 'three';
-import { liveFigureRoots } from '../units/mesh-death';
 import type { MeshUnitEntity, MeshUnitTemplate } from '../units/mesh-unit';
 import { MS_PER_TICK } from '../decal-maths';
 import { loadRapier, type Rapier } from './rapier';
@@ -25,6 +24,7 @@ import {
   blendFromScreen,
   buildFigures,
   captureScreenPose,
+  drawnFigureRoots,
   groundPatch,
   writePose,
   type RagdollDriver,
@@ -121,7 +121,7 @@ export class RagdollSystem<H> {
   /** Offers a death; true when the system takes it (ready, and its figures fit under the cap). */
   claim(death: RagdollDeath<H>): boolean {
     if (!this.ready) return false;
-    const figures = liveFigureRoots(death.entity.root).length;
+    const figures = drawnFigureRoots(death.entity.root).length;
     if (figures === 0 || this.figuresInUse + figures > this.cap) return false;
     this.pending.push({ death, tHandoffMs: death.deathTick * MS_PER_TICK + HANDOFF_MS, figures });
     this.pending.sort((a, b) => a.death.deathTick - b.death.deathTick || a.death.entityId - b.death.entityId);

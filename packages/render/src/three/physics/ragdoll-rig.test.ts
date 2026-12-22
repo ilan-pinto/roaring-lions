@@ -8,11 +8,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { parseGlbHeadless } from '../units/headless-gltf';
 import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from '../units/mesh-unit';
+import { concealFigures } from '../units/squad-rig';
 import { applyMeshClip } from '../units/mesh-clip';
 import { liveFigureRoots } from '../units/mesh-death';
 import { loadRapier, type Rapier } from './rapier';
 import { buildFigures, figureLinks, groundPatch, sampleClipPose, writePose, HANDOFF_MS } from './ragdoll-rig';
-import { PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, poseDigest } from './ragdoll-world';
+import { PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, poseDigest, type RagdollFigureSpec } from './ragdoll-world';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 
@@ -157,6 +158,24 @@ describe('the handoff pose is the death clip, not the rest pose (GH-2960)', () =
   });
 });
 
+describe('a squad that has lost men falls as the men it has left (GH-2960)', () => {
+  it.each(['inf_squad', 'demo_squad', 'inf_grenadier', 'recon_zikit'])('%s down to one: one figure, with the very capsules he has in a full squad', async (team) => {
+    // Some teams hide a lost man by a node above his bones (inf_squad), some by the bones themselves (demo_squad).
+    const t = await template(team);
+    const full = buildFigures(instantiateMeshUnit(t, team), t, AT, SEED).figures;
+    const e = instantiateMeshUnit(t, team);
+    concealFigures(e.squad!, 1);
+    const { figures, driver } = buildFigures(e, t, AT, SEED);
+    expect(full.length).toBeGreaterThan(1);
+    expect(figures).toHaveLength(1);
+    // Not by index: the man who stays is the squad's figure 0, which is not always the first by bone name. His push is hashed by
+    // his place in the list, so his velocity may differ; where he stands and how his capsules are cut may not.
+    const shape = (f: RagdollFigureSpec): unknown => f.bodies.map((b) => [b.capsule, b.extra ?? null]);
+    expect(full.map(shape)).toContainEqual(shape(figures[0]));
+    expect(driver.bones).toHaveLength(figures[0].bodies.length);
+  });
+});
+
 describe('a rifle has a shape of its own (GH-2960)', () => {
   it('one capsule on the trunk, along the rifle, where the start pose holds it', async () => {
     // The oracle: the two farthest vertices of f0's rifle in the file, in the weapon bone's frame.
@@ -189,6 +208,36 @@ describe('a rifle has a shape of its own (GH-2960)', () => {
     expect(new THREE.Vector3(...cap.centre).distanceTo(world(a).add(world(b)).multiplyScalar(0.5))).toBeLessThan(0.2);
     expect((2 * (cap.halfHeight + cap.radius)) / along.length()).toBeGreaterThan(0.6);
     expect(cap.radius).toBeLessThan(0.1);
+  });
+});
+
+describe('a man with no fall clip starts at a speed a man has (GH-2960)', () => {
+  it('shot: the drawn topple\'s spin; thrown by a munition: the munition\'s push, and only the spin of a man falling over', async () => {
+    const t = await template('officer_engineer');
+    const push = { horizontalMS: 5, upMS: 2.8 };
+    const speeds = (seed: typeof SEED & { push?: typeof push }): { spin: number; run: number } => {
+      const hips = buildFigures(instantiateMeshUnit(t, 'officer_engineer'), t, AT, seed).figures[0].bodies[0];
+      return { spin: Math.hypot(...hips.angvel), run: Math.hypot(hips.linvel[0], hips.linvel[2]) };
+    };
+    expect(speeds(SEED).spin).toBeCloseTo(2.513, 2);
+    const thrown = speeds({ ...SEED, push });
+    expect(thrown.spin).toBeCloseTo(0.73, 2);
+    // 5 m/s jittered by 30% at most, plus under 0.8 m/s of toppling at the hips.
+    expect(thrown.run).toBeLessThan(5 * 1.3 + 0.8);
+    expect(thrown.run).toBeGreaterThan(5 * 0.7);
+  });
+});
+
+describe('a limb capsule is no longer than its part (GH-2960)', () => {
+  it("a breach shield's: 1.2 m, not the 2 m its end-heavy vertices spread to, and not half the man's volume", async () => {
+    const t = await template('breach_team');
+    const { figures } = buildFigures(instantiateMeshUnit(t, 'breach_team'), t, AT, SEED);
+    const extras = figures.flatMap((f) => f.bodies.flatMap((b) => b.extra ?? []));
+    expect(extras.length).toBeGreaterThan(0);
+    const long = Math.max(...extras.map((c) => 2 * (c.halfHeight + c.radius)));
+    expect(long).toBeGreaterThan(0.8);
+    expect(long).toBeLessThan(1.25);
+    for (const c of extras) expect(c.radius).toBeLessThan(0.1);
   });
 });
 

@@ -8,11 +8,11 @@
 import * as THREE from 'three';
 import { instantiateMeshUnit, type MeshUnitTemplate } from '../units/mesh-unit';
 import { applyMeshClip } from '../units/mesh-clip';
-import { liveFigureRoots } from '../units/mesh-death';
+import { concealFigures } from '../units/squad-rig';
 import { MS_PER_TICK } from '../decal-maths';
 import { METRES_PER_TILE as METRES } from '../units/squad-motion';
 import type { Rapier } from './rapier';
-import { HANDOFF_MS, buildFigures, groundPatch, writePose } from './ragdoll-rig';
+import { HANDOFF_MS, buildFigures, drawnFigureRoots, groundPatch, writePose } from './ragdoll-rig';
 import { MAX_STEPS, POSE_STRIDE, RagdollIncident } from './ragdoll-world';
 
 /** What a GLB mesh is, by its name in the file: the man, what he wears, or what he carries. */
@@ -53,6 +53,8 @@ export interface Death {
   readonly clip: 'idle' | 'move';
   /** The killer's bearing, radians, and the push (absent: the default). */
   readonly bearing: number;
+  /** How many men are left in the squad (absent: all of them). */
+  readonly left?: number;
   readonly push?: { readonly horizontalMS: number; readonly upMS: number };
 }
 
@@ -62,12 +64,13 @@ export function settle(R: Rapier, t: MeshUnitTemplate, typeId: string, raw: THRE
   const e = instantiateMeshUnit(t, typeId);
   applyMeshClip(e, d.clip, { cut: true });
   e.mixer.update(0.2);
+  if (d.left !== undefined && e.squad) concealFigures(e.squad, d.left);
   const at = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
   const { figures, driver } = buildFigures(e, t, at, {
     entityId: d.entityId, deathTick: DEATH_TICK, away: [Math.cos(d.bearing), Math.sin(d.bearing)], push: d.push,
   });
   const pelvis = (r: THREE.Bone): THREE.Vector3 => find(r, 'pelvis').getWorldPosition(new THREE.Vector3()).multiplyScalar(METRES);
-  const men = liveFigureRoots(e.root).filter((r) => has(r, 'pelvis') && has(r, 'neck'));
+  const men = drawnFigureRoots(e.root).filter((r) => has(r, 'pelvis') && has(r, 'neck'));
   const start = men.map(pelvis);
   const t0 = DEATH_TICK * MS_PER_TICK + HANDOFF_MS;
   const inc = new RagdollIncident(R, { t0Ms: t0, figures, ground: groundPatch(at.x, at.z, () => 0), boxes: [] });
