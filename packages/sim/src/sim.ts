@@ -2141,6 +2141,8 @@ interface DetectionScan {
   all: boolean;
 }
 const DET_SCAN = new WeakMap<object, DetectionScan>();
+/** GH-3058: the rout-exit MEASUREMENT switch of a Sim (`probeRoutExit`), kept off the Sim so it owns no snapshot column and no hash input: absent is OFF, today's world to the bit. */
+const ROUT_EXIT = new WeakMap<object, { mode: 1 | 2; tap: ((kind: 'left' | 'dropped') => void) | null }>();
 
 export class Sim {
   readonly width: number;
@@ -5608,6 +5610,18 @@ export class Sim {
   /** GH-1438 E6: whether `id` is flagged to fire on civilians (`setCivFire`). Read-only. */
   firesOnCivilians(id: number): boolean {
     return this.civFire[id] === 1;
+  }
+
+  /** GH-3058, a MEASUREMENT switch, never set by the game, a mission or a save (only `tools/src/backtest/clear-house.ts`,
+   *  its tests and the playtest harness's `RL_ROUT_EXIT`). `mode` 0 is OFF, every world as it is today, bit for bit),
+   *  1 (a man who breaks while garrisoned leaves the house by today's exit, `exitTile`: the first open tile from the
+   *  north-west corner, which may face the shooter) or 2 (he leaves by the open tile touching the house that lies farthest
+   *  along his flight direction, the side away from the nearest enemy he knows, or from the fire that pinned him). In both,
+   *  a man who breaks also drops his wish to enter a house, so he does not walk back in still broken. It is deliberately
+   *  not in `hash()` or a snapshot: a switch that stays off everywhere but the probe has nothing to save. */
+  probeRoutExit(mode: 0 | 1 | 2, tap?: (kind: 'left' | 'dropped') => void): void {
+    if (mode === 0) ROUT_EXIT.delete(this);
+    else ROUT_EXIT.set(this, { mode, tap: tap ?? null });
   }
 
   /** GH-24, tests only: `'all'` makes stepDetection scan every target for every observer (the pre-grid loop),
@@ -9713,6 +9727,20 @@ export class Sim {
       ny = fx.div(dy, d);
       found = true;
     }
+    // GH-3058 (probe only, no entry in ROUT_EXIT is every world today): a man who breaks drops his wish to enter a house and, if
+    // he is seated, leaves it: by today's exit (1) or, when there is a direction to flee, by the far side (2). Done before
+    // the flight goal below, which is measured from where he now stands.
+    const rx = ROUT_EXIT.get(this);
+    if (rx !== undefined) {
+      if (this.garrisonGoal[i] >= 0 && rx.tap !== null) rx.tap('dropped');
+      this.garrisonGoal[i] = -1;
+      const inside = this.garrisonedIn[i];
+      if (inside >= 0) {
+        if (rx.tap !== null) rx.tap('left');
+        if (rx.mode === 2 && found && this.stAlive[inside] === 1) this.leaveStructure(i, this.farExitTile(inside, nx, ny));
+        else this.leaveStructure(i);
+      }
+    }
     if (!found) {
       // Nowhere to run from: hold. No goal is written; `moving` 0 is what
       // keeps it still. sweepOrder goes with attackMove, as in the flight
@@ -12250,6 +12278,33 @@ export class Sim {
     return [this.stCx[s], this.stCy[s]];
   }
 
+  /** GH-3058 (probe only): the open foot tile touching structure `s`, corners included, that lies farthest along the unit
+   *  vector (`nx`, `ny`): the exit on the side AWAY from a threat. Ties go to the lower tile index (row-major), and a house
+   *  with no open tile touching it answers `exitTile`'s centroid, as `exitTile` does. */
+  private farExitTile(s: number, nx: Fx, ny: Fx): [Fx, Fx] {
+    const w = this.width;
+    let best = -0x7fffffff;
+    let bx = this.stCx[s];
+    let by = this.stCy[s];
+    let found = false;
+    for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
+      for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
+        if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
+        if (this.blocked[y * w + x] !== 0) continue;
+        const cx = fx.add(fx.fromInt(x), HALF);
+        const cy = fx.add(fx.fromInt(y), HALF);
+        const along = fx.add(fx.mul(fx.sub(cx, this.stCx[s]), nx), fx.mul(fx.sub(cy, this.stCy[s]), ny));
+        if (!found || along > best) {
+          best = along;
+          bx = cx;
+          by = cy;
+          found = true;
+        }
+      }
+    }
+    return [bx, by];
+  }
+
   private enterStructure(id: number, s: number): void {
     if (this.fmLive) this.fmForget(id); // GH-859 P1a exit: garrisoning
     this.garrisonedIn[id] = s;
@@ -12317,13 +12372,13 @@ export class Sim {
     if (this.woundLive) this.refreshSpeedMul(car);
   }
 
-  private leaveStructure(id: number): void {
+  private leaveStructure(id: number, exit?: readonly [Fx, Fx]): void {
     const s = this.garrisonedIn[id];
     if (s < 0) return;
     this.garrisonedIn[id] = -1;
     if (this.stOccupants[s] > 0) this.stOccupants[s]--;
     if (this.stAlive[s] === 1) {
-      const [ex, ey] = this.exitTile(s);
+      const [ex, ey] = exit ?? this.exitTile(s);
       this.posX[id] = ex;
       this.posY[id] = ey;
     }

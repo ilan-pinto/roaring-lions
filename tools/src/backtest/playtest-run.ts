@@ -3,6 +3,7 @@
 // whole campaign ladder that `playtest.ts` executes at module load. Moved verbatim: the
 // world a run builds is byte-for-byte the one it always built.
 
+import { routExitFromEnv } from './rout-exit-env';
 import {
   Sim,
   TICKS_PER_SECOND,
@@ -373,6 +374,8 @@ export function run(
   // PT_SEED: the ladder re-measure runs the scripted plans over many seeds (GH-382); unset it is 424242.
   const sim = new Sim({ seed: sweepSeed ?? Number(process.env.PT_SEED ?? 424242), width: map.width, height: map.height, capacity: 256 });
   applyTerrain(map, sim);
+  // GH-3058: the measurement switch (packages/sim `probeRoutExit`), set only by this variable, never by a mission, a save or the app.
+  routExitFromEnv(sim);
   // Buildings are entities, exactly as the app raises them.
   const structIdx = new Map<string, number>();
   for (const [id, spec] of Object.entries(structureCatalogue)) {
