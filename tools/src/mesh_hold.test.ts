@@ -125,7 +125,8 @@ describe('the hold: hands on the weapon, eye over the bore', () => {
     // GH-826 unit "Yahalom" (17 Nov 2026): + 1, yah_a, the detector bearer who used to hold a pole.
     // The Mortar + Spike uplift (20 Nov 2026): + 1, the assistant gunner, whose carbine is in his hands on the walk (the
     // bearer, the old No.3, was here already; the gunner carries the tube, CARBINE_IN_HAND).
-    expect(HELD).toHaveLength(25);
+    // GH-2841 S8: + 3, the held officers' riflemen (sig, rto, sap), whose rifles rode a forearm until then.
+    expect(HELD).toHaveLength(28);
   });
 
   for (const h of HELD) {

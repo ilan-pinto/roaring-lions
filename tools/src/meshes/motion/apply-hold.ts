@@ -73,7 +73,11 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
   let rig = new Rig(doc);
   const verts = restVertices(rig);
   const armed = spec.figures.filter((f) => f.weapon);
-  const holds = armed.map((f) => describeHold(rig, verts, f.prefix, f.weapon!, !!spec.sling));
+  const holds = armed.map((f) => {
+    const h = describeHold(rig, verts, f.prefix, f.weapon!, !!spec.sling);
+    // GH-2841: a figure whose shoulder joint is not where the formula pockets were measured from (`FigureSpec.pocketShift`).
+    return f.pocketShift ? { ...h, pocketShift: f.pocketShift } : h;
+  });
   // Bones first, then the rig is rebuilt so it knows them.
   const moved: number[] = [];
   for (const h of holds) {

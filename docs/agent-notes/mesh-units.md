@@ -1359,11 +1359,29 @@ Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (s
 
 - **No hands pass, no elbow pass.** The export uses `rig.py`'s corrected elbow sign, so the
   officers have no `ELBOW_FIGURES` rows (the pass would refuse the files).
-- **The motion pass gives them stride, ground and `pinned` only** (`motion/teams.ts`): no hold,
-  no kneel clips, no wedge. Rifles stay where the importer put them; Maya carries none.
-- **Sagi is a D6 walker.** He kneels behind the designator in `idle`, `fire` and `pinned`, and
-  `sagiw` stands in `move` and `moveFire` with the tripod packed away. His arms and rifle are one
-  rigid torso part, so `moveFire` cannot raise the weapon.
+- **The riflemen hold and kneel as every KDF rifleman does (S8, `motion/teams.ts`).** `sig`, `rto`
+  and `sap` are `weapon: 'rifle'` figures: the hold moves the kit rifle off the forearm the
+  importer hung it on onto `{prefix}_weapon`, both hands on it by IK (low ready in `idle` and
+  `move`, shouldered in `fire` and `moveFire`), and the kneel builds `kneel`, `kneelIn`,
+  `kneelOut` at the roster's 0.2 s. `fireKneels` makes `fire` the finished kneel, as `at_team`'s
+  is; `moveFire` stays the standing aim. Recoil is the renderer's (`rl_figures[].recoil` is
+  `rifle` for the three). No wedge: the slots are the importer's.
+- **Two options the officers added to the shared pass, both absent by default.**
+  `FigureSpec.pocketShift` moves the hold's formula butt pockets: `sig` and `rto` are cut with
+  `measured_elbow`, whose shoulder joint is on the humeral head (1.428 m up), 0.19 m above the
+  armpit joint the pockets were measured from, and unshifted the butt sat at the top of the
+  helmet; `sap` takes 3 cm outward to keep the rifle no deeper in his chest rig than a shipped
+  rifleman's. `FigureSpec.kneelRests` names a held item on its own bone (Dalia's probe) that the
+  kneel turns about its grip until its tip rests on the ground, instead of driving it under.
+- **Maya and Dalia kneel beside the firers** (`kneels: true`, no weapon): Maya carries nothing,
+  Dalia keeps the probe. An officer standing upright beside a kneeling rifleman read badly.
+- **Sagi is a D6 walker, and no figure of the motion pass.** He kneels behind the designator in
+  `idle`, `fire`, the kneel clips and `pinned`, and `sagiw` stands in `move` and `moveFire` with
+  the tripod packed away. His arms and rifle are one rigid torso part (Meshy sculpted both hands
+  on it), so `moveFire` cannot raise the weapon. **Standing up to walk is a hard cut**: two bodies
+  swap by scale and the tripod is scaled out, and the renderer cuts between clips whose scales
+  differ. Blending it needs ONE body: Sagi cut standing as a `kneels` figure whose `idle` is the
+  pass's kneel, and a tripod that is laid down or carried instead of scaled out.
 - **His kneel is solved, not posed** (`_seat_kneel`): his legs are thicker than the B0b men's, so
   the down knee's joint height and the rear shin's tilt are solved until the front sole, the knee
   and the rear toe are all on the ground. He breathes from the spine alone (`planted`): a pelvis
@@ -1377,7 +1395,11 @@ Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (s
   stray torso vertices pulled in to 0.24 m (`_pull_in_torso`; a wider cut leaves a hole in the
   shoulder), and torso faces more than 0.255 m ahead (sap's glove finger) are deleted. Islands of 8 triangles or fewer more than 50 mm out are dropped (`_drop_chips`).
   `tools/src/mesh_officers.test.ts` gates chips, torso reach, Sagi's two boots and the head
-  heights in `pinned`.
+  heights in `pinned`; and, since S8, the rifle's own bone, each hand's distance to its station
+  on the rifle (pistol grip, handguard) at 41 instants of `idle`, `move`, `fire` and `moveFire`,
+  the bore forward and level when aimed, every hip down in `fire`, and the rifle and arms no
+  deeper in the body than `recon_zikit`'s rifleman. `mesh_hold.test.ts` reads the three through
+  `MOTION_TEAMS` like any held figure.
 - **Gates.** They are outside `RIGS`; `mesh_gait.test.ts` reads them by name (`HELD_OFFICERS`):
   upright in motion, ground contact, `moveFire`, gait freshness and foot skate. When their types
   land they move into `RIGGED_UNIT_MESHES` and leave `HELD_OFFICERS` and `HELD_GAIT_MESHES`.

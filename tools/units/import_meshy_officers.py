@@ -59,6 +59,13 @@ clip, and the designator tripod is packed away while he walks
 rifle ride the torso, so `moveFire` cannot raise the weapon: it reads as his
 `move`.
 
+**The riflemen's rifles are placed by the motion pass, not here (GH-2841 S8).**
+`_rifle` hangs the kit rifle level at the right wrist, bound to `forearm_R`,
+only so the pass can find it: `motion/teams.ts` lists `sig`, `rto` and `sap`
+as `rifle` figures, and the hold moves the rifle onto a bone of its own with
+both hands on it, shoulders it in `fire` and `moveFire`, and kneels the team to
+fire. A file straight out of this importer still shows the one-hand carry.
+
 **Sleeve patches are scrubbed from the bake.** All three prompts said "no
 insignia, flags, patches" and Meshy painted a small badge on a sleeve of
 each figure anyway. Every texel under the figure's own arm faces (the hung
@@ -78,8 +85,9 @@ static `down`/`wreck`. The gait is sized from `inf_squad.json`'s
 importer if the staged JSON declares another speed.
 
 AFTER THIS FILE the house passes run, in this order: `pnpm motion:meshes --
---id=<the three>` (planted feet and the realistic cadence, grounding and the
-pinned huddle), `pnpm gait:meshes -- --id=<the three>`, `pnpm encode:meshes`.
+--id=<the three>` (the hold, planted feet and the realistic cadence, grounding,
+the kneel and the pinned huddle), `pnpm gait:meshes -- --id=<the three>`,
+`pnpm encode:meshes`.
 `elbow:meshes` is not run: it corrects files exported before rig.py's sign fix.
 
 No `mathutils.noise` anywhere in this file.

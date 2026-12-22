@@ -36,6 +36,14 @@ export interface FigureSpec {
    *  its own and, in `move` and `moveFire`, lifted up the torso until it is
    *  never lower than it stands (`motion/carry.ts`). */
   readonly lift?: { readonly role: string; readonly bone: string };
+  /** GH-2841: added to the hold's formula butt pockets (forward, up, medial; metres), for a rifleman whose shoulder
+   *  joint is on the humeral head (the importer's `measured_elbow` cut) and not at the armpit they were measured from
+   *  (`HoldFigure.pocketShift`). */
+  readonly pocketShift?: readonly [number, number, number];
+  /** GH-2841: a long item this unarmed kneeler holds in one hand, on its own bone `${prefix}_${kneelRests}`: where the
+   *  kneel would carry its tip under the ground it is turned about its grip until the tip rests on it (`kneel.ts`,
+   *  `restItem`). */
+  readonly kneelRests?: string;
 }
 
 export function recoilOf(f: FigureSpec): 'rifle' | 'mg' | 'launcher' | null {
@@ -95,6 +103,21 @@ export interface MotionTeam {
    *  scale to 0: the renderer cuts, instead of blending, between clips whose scales differ. */
   readonly pinnedLays?: readonly { readonly bone: string; readonly x: number; readonly z: number }[];
 }
+
+/** `sig` and `rto` (GH-2841): their shoulder joints read 1.428 m up and 0.079 m behind the root; `sap`'s, the armpit cut the
+ *  pockets were measured on, 1.24 m and 0.03 m. */
+const HUMERAL_POCKET_SHIFT = [0.05, -0.19, 0] as const;
+
+/**
+ * `sap` (GH-2841): the butt 3 cm further out from his chest rig. Swept on the pass's own bytes against the rifle's samples
+ * and his arms' vertices inside him (`measureHeldWeaponInBody`, `measureArmInBody`; idle / move / fire / moveFire), with
+ * recon_zikit's zk_rifle (the same kit rifle; 162 / 164 / 80 / 107 and 342 / 332 / 249 / 265) as the line to hold:
+ * unshifted 164 / 144 / 93 / 103 and 318 / 298 / 184 / 142; [0, 0, -0.03] 138 / 133 / 79 / 80 and 303 / 268 / 153 / 125;
+ * [0.02, 0.02, 0] 116 / 130 / 74 / 89 and 318 / 269 / 169 / 136; [0, 0.03, 0] 138 / 146 / 78 / 96; [0, -0.03, 0] 188 / 164
+ * / 108 / 107. Further out or forward his arms (the plain cut's, 0.16 m of upper arm) do not reach: [0, 0, -0.06],
+ * [0.02, 0, -0.03], [0.04, 0, 0] and [0.08, 0, 0] leave a hand 0.042-0.059 m off its grip, and the pass refuses.
+ */
+const SAP_POCKET_SHIFT = [0, 0, -0.03] as const;
 
 const rifles = (prefixes: string[], slots?: [number, number][]): FigureSpec[] =>
   prefixes.map((prefix, i) => ({ prefix, weapon: 'rifle', kneels: true, ...(slots ? { slot: slots[i] } : {}) }));
@@ -246,17 +269,28 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // planted; the bike's wheels are held out of the ground under its bob.
   sniper_team: { figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 0.45 },
   moto_rpg: { figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 3.4 },
-  // GH-2841: the three held officer teams (`import_meshy_officers.py`): stride
-  // and ground only. Their rifles stay where the importer put them (no hold,
-  // no kneel clips, no wedge); Sagi kneels at his tripod by rig.py's own pose
-  // and walks on his D6 standing walker.
-  officer_infantry: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9 },
-  // Both huddle at the full fold, so what would stop them is laid down: Sagi's
-  // folded head goes 61 mm into the standing designator, so it is knocked over
-  // past him; Dalia's probe, swung down by the fold, kept her on her feet, so it
-  // lies beside her right side.
-  officer_fires: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9, pinnedLays: [{ bone: 'prop', x: 0.68, z: 0.5 }] },
-  officer_engineer: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9, pinnedLays: [{ bone: 'dalia_probe', x: 0, z: 0.66 }] },
+  // GH-2841: the three held officer teams (`import_meshy_officers.py`). S8 (the lead's infantry rules): each team's
+  // rifleman (sig, rto, sap) holds the kit rifle in both hands on a bone of its own (the hold), and the team halts and
+  // kneels to fire: `fire` is the finished kneel (`fireKneels`), `moveFire` the standing aim on the walk. Maya (unarmed)
+  // and Dalia kneel beside them; Dalia rests the probe's tip on the ground (`kneelRests`). Sagi kneels at his tripod by
+  // the importer's own seat in every standing clip and walks on his D6 walker, so he is no figure of the pass. No wedge
+  // (their slots are the importer's), and one player a team (`squad: false`: officer_fires shares a `prop`).
+  // Sagi's folded head goes 61 mm into the standing designator, so in `pinned` it is knocked over past him; Dalia's
+  // probe, swung down by the fold, kept her on her feet, so it lies beside her right side (`pinnedLays`).
+  officer_infantry: {
+    figures: [{ prefix: 'maya', kneels: true }, { prefix: 'sig', weapon: 'rifle', kneels: true, pocketShift: HUMERAL_POCKET_SHIFT }],
+    hold: true, kneel: true, formation: false, squad: false, stride: true, ground: true, speedTiles: 0.9, fireKneels: true,
+  },
+  officer_fires: {
+    figures: [{ prefix: 'rto', weapon: 'rifle', kneels: true, pocketShift: HUMERAL_POCKET_SHIFT }],
+    hold: true, kneel: true, formation: false, squad: false, stride: true, ground: true, speedTiles: 0.9, fireKneels: true,
+    pinnedLays: [{ bone: 'prop', x: 0.68, z: 0.5 }],
+  },
+  officer_engineer: {
+    figures: [{ prefix: 'dalia', kneels: true, kneelRests: 'probe' }, { prefix: 'sap', weapon: 'rifle', kneels: true, pocketShift: SAP_POCKET_SHIFT }],
+    hold: true, kneel: true, formation: false, squad: false, stride: true, ground: true, speedTiles: 0.9, fireKneels: true,
+    pinnedLays: [{ bone: 'dalia_probe', x: 0, z: 0.66 }],
+  },
   // GH-709 unit 10 (22 Oct): the Chadaf recon robot, four legs on planted foot
   // paths (rig.py's dog topology). Ground only, like the bike: no figure, no
   // hold, no kneel, and no stride re-solve -- its trot is IK-planted already.

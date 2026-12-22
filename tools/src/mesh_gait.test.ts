@@ -2952,8 +2952,10 @@ describe('kneeling on the ground -- no kneeler below it, none floating', () => {
     // demo, the MANPAD gunner, the Spike team and the Zikit.
     // GH-707 P2 (22 Oct): + 2, the medic team.
     // GH-709 phase 3 (22 Oct): + inf_grenadier's 3.
-    expect(KNEELERS).toHaveLength(25);
-    expect(TEAMS).toHaveLength(11); // was 9: + inf_medic_squad (GH-707 P2), + inf_grenadier (GH-709 phase 3)
+    // GH-2841 S8: + 5, the held officers who kneel to fire (maya, sig; rto; dalia, sap). Sagi kneels at rest by the
+    // importer's own seat (`mesh_officers.test.ts` reads his boots).
+    expect(KNEELERS).toHaveLength(30);
+    expect(TEAMS).toHaveLength(14); // was 9: + inf_medic_squad (GH-707 P2), + inf_grenadier (GH-709 phase 3), + the 3 officer teams (GH-2841)
   });
 
   for (const team of TEAMS) {
@@ -3093,10 +3095,10 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   office_worker: { standing: ['Hips'], walking: ['Hips'], clips: ['idle', 'move'] },
   // GH-709 Phase 8: the robot is one rigid body on `dog_root`, standing and trotting.
   ugv_recon_dog: { standing: ['dog_root'], walking: ['dog_root'], clips: ['idle', 'move', 'pinned'] },
-  // GH-2841: the held officers. Sagi's kneeling body stands down for his walker.
-  officer_infantry: { standing: ['maya_root', 'sig_root'], walking: ['maya_root', 'sig_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
-  officer_fires: { standing: ['prop', 'rto_root', 'sagi_root'], walking: ['rto_root', 'sagiw_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
-  officer_engineer: { standing: ['dalia_root', 'sap_root'], walking: ['dalia_root', 'sap_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
+  // GH-2841: the held officers. Sagi's kneeling body stands down for his walker. S8: the kneel clips, since they kneel to fire.
+  officer_infantry: { standing: ['maya_root', 'sig_root'], walking: ['maya_root', 'sig_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'] },
+  officer_fires: { standing: ['prop', 'rto_root', 'sagi_root'], walking: ['rto_root', 'sagiw_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'] },
+  officer_engineer: { standing: ['dalia_root', 'sap_root'], walking: ['dalia_root', 'sap_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'] },
 };
 
 const groundedFile = (id: string): string => `${MOTION_TEAMS[id].dir ? `${MOTION_TEAMS[id].dir}/` : ''}${id}.glb`;
