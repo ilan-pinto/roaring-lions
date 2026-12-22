@@ -1084,7 +1084,7 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ...rows(
     'runtime.aimedAtPrisoner',
     'the shot-at-a-prisoner set (GH-18 B2), a `when: \'surrender\'` row: only a runtime whose context has `surrender` carries it, and no witness world here does. ' +
-      'Its restore is forked in the sim package (`SURRENDER_WORLD` in `snapshot-witness-runtime.test.ts`). Covered by a campaign mission replay in which a prisoner is shot at'
+      'Its RESTORE is proved in the sim package by the self-check "aimed-at prisoners emptied" (`snapshot-witness-runtime.test.ts`): `SURRENDER_WORLD` cut with a prisoner already shot at, red when the row is dropped from the restore. Covered by a campaign mission replay in which a prisoner is shot at'
   ),
   ...rows(
     'runtime.abductPace',
