@@ -167,6 +167,7 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: 'assembly | table — dev: where a Free play force stands at the start (GH-1360 S4; default assembly, the layout a mission uses): table keeps the spawn tables\' own offsets, which is what the visual gate\'s captures pass so their frames do not depend on the start layout; a mission or a room ignores it',
   },
   { name: 'net', blurb: 'new | <room code> — N0: run this sandbox in a two-seat lockstep room (both seats order the KDF force)' },
+  { name: 'catchup', blurb: '<13-100> — dev build only: the frame budget in ms a room seat spends while the room is stalled behind it (default 12; the GH-2958 stall measurement, `net:stall-seat`); a production build never reads it' },
   { name: 'mode', blurb: 'versus — with ?net=new, open the room as a versus match rather than a shared sandbox (a joiner takes the room\'s mode)' },
   { name: 'seat', blurb: '0 | 1 — written by the app after ?net=new; informational' },
   { name: 'callsign', blurb: '<name> — the lobby name a room shows for this seat' },

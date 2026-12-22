@@ -92,6 +92,7 @@
     "net:budget": "pnpm --filter @lions/tools net:budget",
     "net:soak": "pnpm --filter @lions/tools net:soak",
     "net:capacity": "pnpm --filter @lions/tools net:capacity",
+    "net:stall-seat": "pnpm --filter @lions/tools net:stall-seat",
     "net:hidden-tab": "pnpm --filter @lions/tools net:hidden-tab",
     "blast:capture": "pnpm --filter @lions/tools blast:capture",
     "smoke-outline:capture": "pnpm --filter @lions/tools smoke-outline:capture",

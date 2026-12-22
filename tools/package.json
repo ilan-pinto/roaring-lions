@@ -123,6 +123,7 @@
     "net:budget": "tsx src/net/budget-measure.ts",
     "net:soak": "tsx src/net/soak.ts",
     "net:capacity": "tsx src/net/relay-capacity.ts",
+    "net:stall-seat": "tsx src/net/stall-seat.ts",
     "net:hidden-tab": "tsx src/net/hidden-tab-proof.ts"
   },
   "dependencies": {

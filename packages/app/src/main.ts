@@ -327,7 +327,7 @@ import type * as VersusKit from './versus-kit';
 import type * as SandboxSarim from './sandbox-sarim';
 import { OfflineMatchGone, dropOffline, isOfflineTransport } from './net/offline-slot';
 import { blockedOrderNotes, dockHeld, escapeOpensPause, hudExit, matchLeaveCopy, ordersWait, pauseEndClosesMenu, quitHref, roomExitCopy, roomOrderSink, roomPauseCall, surrenderCopy, surrenderOffered } from './net/room-pause';
-import { CatchUpQuiet, roomTickCap, tickCostEma, INITIAL_TICK_COST_MS } from './net/catch-up';
+import { CatchUpQuiet, roomTickCap, tickCostEma, waitedOnBudgetOf, INITIAL_TICK_COST_MS } from './net/catch-up';
 import { HiddenFrames } from './net/hidden-frames';
 import { safeStorage as safeStorageLike } from './telemetry/identity';
 import { accountsEnabled } from './account/enabled';
@@ -2519,6 +2519,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  where Escape's pause, the menu's Resume and Surrender go. Null in
    *  single-player, which keeps its local pause exactly as it was. */
   const room = netSeat !== null && transport instanceof rk().WsTransport ? transport : null;
+  // GH-2958 part 2: a DEV build's measurement seam (`&catchup=`, `net:stall-seat`); a production build never reads it.
+  const waitedOnMs = waitedOnBudgetOf(params);
+  const waitedOn = waitedOnMs !== null && netSeat !== null ? { seat: netSeat, budgetMs: waitedOnMs } : undefined;
   /** This seat's pauses left, from the last `paused` the room sent (R-B17):
    *  a refused pause is silent, so this count is the only way to know there
    *  is none left. Hooked here, before the first await, so a rejoin into a
@@ -8352,7 +8355,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const runRoomFrames = (now: number, hidden: boolean): void => {
     const t0 = performance.now();
     // A spectated game stops at the arena's cap tick, as the arena's own players do.
-    const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind());
+    const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind(), waitedOn);
     // GH-2104: a replayed mission stops where the recording does, as a spectated game stops at the arena's cap.
     const cap = replay?.capTicks ?? spectate?.capTicks;
     const ran = stepFrames(cap === undefined ? room1 : Math.max(0, Math.min(room1, cap - sim.tickCount)), hidden);

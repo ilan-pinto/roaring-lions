@@ -55,16 +55,31 @@ export function tickCostEma(prev: number, sampleMs: number, alpha = 0.2): number
  *  mints no frames, so only a seat that rejoined into it (the room sends its
  *  log ahead of the pause in force) can be far behind, and that is the same
  *  replay with both seats held. Near caught up every case is the floor. */
-export function roomTickCap(status: TransportStatus, tickCostMs: number, held?: number): number {
+export function roomTickCap(status: TransportStatus, tickCostMs: number, held?: number, waitedOn?: { seat: number; budgetMs: number }): number {
   switch (status.kind) {
     case 'live':
       return Math.max(MAX_CATCHUP_TICKS, catchUpTicks(held ?? status.behind, tickCostMs));
-    case 'stalled':
+    case 'stalled': {
+      // GH-2958 measurement (a DEV build's `&catchup=`): the room stalled behind THIS seat may spend a larger budget.
+      const budget = waitedOn !== undefined && status.reason === 'behind' && status.seat === waitedOn.seat ? waitedOn.budgetMs : undefined;
+      return Math.max(MAX_CATCHUP_TICKS, catchUpTicks(held ?? 0, tickCostMs, budget));
+    }
     case 'paused':
       return Math.max(MAX_CATCHUP_TICKS, catchUpTicks(held ?? 0, tickCostMs));
     default:
       return MAX_CATCHUP_TICKS;
   }
+}
+
+/** GH-2958 part 2, a MEASUREMENT seam (`net:stall-seat`): `&catchup=<ms>`, the frame budget a seat spends while the
+ *  room is stalled behind it, 13-100; anything else (or absent) is null, the shipped 12 ms. A production build never
+ *  reads it: `import.meta.env.DEV` is `false` there, so the whole branch is dead code. */
+export function waitedOnBudgetOf(params: URLSearchParams): number | null {
+  if (!import.meta.env.DEV) return null;
+  const v = params.get('catchup');
+  if (v === null || !/^\d{2,3}$/.test(v)) return null;
+  const n = Number(v);
+  return n > 12 && n <= 100 ? n : null;
 }
 
 /** How far behind the live edge a tick may be and still be presented as it

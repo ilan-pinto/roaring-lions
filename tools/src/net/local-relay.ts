@@ -46,6 +46,7 @@ import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import type { DurableObjectNamespaceLike, Env } from '../../../packages/worker/src/d1';
 import { handleMatch } from '../../../packages/worker/src/match/routes';
 import { MatchRoom } from '../../../packages/worker/src/match/match-room';
+import type { RoomState } from '../../../packages/worker/src/match/room-core';
 import { FakeSocket, FakeState, deliverAlarm, deliverClose } from '../../../packages/worker/src/match/fake-do';
 
 export interface LocalRelay {
@@ -58,6 +59,9 @@ export interface LocalRelay {
   /** The fake Durable Object state of the room with this code, or undefined: how a measuring tool reads the
    *  rows written (`storage.rowsWritten`), the stored batches and the snapshot row (GH-913 L8). Read-only use. */
   stateOf(code: string): FakeState | undefined;
+  /** GH-2958 part 2: the room's live state in memory (its `status`, `stall`, `pause`, `tick`), or null: how `net:stall-seat`
+   *  charges stalled time to a seat. Read-only use. */
+  roomStateOf(code: string): Readonly<RoomState> | null;
   /** What crossed this room's sockets (GH-2060): messages and bytes each way, by the frame's `t`, and the wall
    *  milliseconds the room's `webSocketMessage` handler took. Counted here, in this process, never on the wire;
    *  undefined for a code the relay never hosted. */
@@ -394,7 +398,7 @@ export async function serveLocalRelay(o: LocalRelayOptions & { ticketSecret: str
     })();
     return closed;
   };
-  return { url: origin, origin, server, stateOf: (code: string) => hosted.get(code.toUpperCase())?.state, trafficOf: (code: string) => hosted.get(code.toUpperCase())?.traffic, close };
+  return { url: origin, origin, server, stateOf: (code: string) => hosted.get(code.toUpperCase())?.state, roomStateOf: (code: string) => (hosted.get(code.toUpperCase())?.room as unknown as { st: RoomState | null } | undefined)?.st ?? null, trafficOf: (code: string) => hosted.get(code.toUpperCase())?.traffic, close };
 }
 
 /** The relay, with a ticket secret minted here, in memory: 32 random bytes,

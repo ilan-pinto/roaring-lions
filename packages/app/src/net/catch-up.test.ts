@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, it, expect } from 'vitest';
-import { CatchUpQuiet, QUIET_BEHIND_TICKS, catchUpTicks, tickCostEma, roomTickCap, MAX_CATCHUP_TICKS } from './catch-up';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { CatchUpQuiet, QUIET_BEHIND_TICKS, catchUpTicks, tickCostEma, roomTickCap, MAX_CATCHUP_TICKS, waitedOnBudgetOf } from './catch-up';
 
 describe('catchUpTicks', () => {
   it('nothing behind runs nothing', () => {
@@ -147,5 +147,31 @@ describe('main.ts wires the quiet catch-up', () => {
     const alerts = main.slice(main.indexOf('const announceAlerts = '), main.indexOf('// --- fixed-tick loop'));
     expect(alerts.indexOf('alertState = result.state;')).toBeLessThan(alerts.indexOf('if (tickQuiet) return;'));
     expect(alerts.indexOf('if (tickQuiet) return;')).toBeLessThan(alerts.indexOf('audio.playCue(cue)'));
+  });
+});
+
+describe('GH-2958 measurement seam: the budget of a seat the room is stalled behind', () => {
+  const behind1 = { kind: 'stalled', reason: 'behind', seat: 1 } as const;
+  it('stalled behind THIS seat, far behind, spends the larger budget', () => {
+    // 30 held at 2 ms a tick: 12 ms fits 6, 40 ms fits 20.
+    expect(roomTickCap(behind1, 2, 30)).toBe(6);
+    expect(roomTickCap(behind1, 2, 30, { seat: 1, budgetMs: 40 })).toBe(20);
+  });
+  it('stalled behind the OTHER seat, or gone, or live: the shipped budget', () => {
+    expect(roomTickCap(behind1, 2, 30, { seat: 0, budgetMs: 40 })).toBe(6);
+    expect(roomTickCap({ kind: 'stalled', reason: 'gone', seat: 1 }, 2, 30, { seat: 1, budgetMs: 40 })).toBe(6);
+    expect(roomTickCap({ kind: 'live', behind: 30 }, 2, 30, { seat: 1, budgetMs: 40 })).toBe(6);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it('a production build never reads &catchup=', () => {
+    vi.stubEnv('DEV', false);
+    expect(import.meta.env.DEV).toBe(false);
+    expect(waitedOnBudgetOf(new URLSearchParams('catchup=40'))).toBeNull();
+  });
+  it('reads &catchup= as 13-100 ms, anything else as absent', () => {
+    vi.stubEnv('DEV', true);
+    const of = (q: string): number | null => waitedOnBudgetOf(new URLSearchParams(q));
+    expect([of('catchup=40'), of('catchup=100'), of('catchup=13')]).toEqual([40, 100, 13]);
+    expect([of(''), of('catchup=12'), of('catchup=101'), of('catchup=4'), of('catchup=40ms'), of('catchup=1000')]).toEqual([null, null, null, null, null, null]);
   });
 });
