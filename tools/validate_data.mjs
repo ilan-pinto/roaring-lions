@@ -80,6 +80,7 @@ import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { officerIdsOf, officerNamedFailures, officerUnitFailures } from './validate_officers.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import {
@@ -1708,6 +1709,19 @@ const garrisonableSymbols = new Set(
   const en = loadJson(join(ROOT, 'packages/app/src/i18n/en.json')) ?? {};
   const unitFiles = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   failures.push(...validateBranches(unitFiles, { en }));
+}
+
+// --- field commanders (GH-298, build plan GH-2796 S1): the rules the unit schema cannot hold -------
+// Until the officer types land in data/units (plan S9) no shipped unit is an officer, so rules 1-3 find nothing
+// here; tools/src/officers_staged.test.ts runs the same functions over the staged officers. The non-officer
+// rules (no orders, service or officer aura fields without an `officer` block) apply to every shipped unit now.
+{
+  const unitDocs = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
+  for (const { file, doc } of unitDocs) failures.push(...officerUnitFailures(doc, file));
+  const officerIds = officerIdsOf(unitDocs.map((u) => u.doc));
+  for (const dir of ['data/missions', 'data/doctrines', 'data/versus']) {
+    for (const file of jsonFilesIn(join(ROOT, dir))) failures.push(...officerNamedFailures(loadJson(file), officerIds, rel(file)));
+  }
 }
 
 // --- chat word lists (GH-1417 S2): provenance, licence record and tiers -------

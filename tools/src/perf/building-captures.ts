@@ -380,6 +380,9 @@ if (wants('sheet')) {
     await frames(4);
     for (const band of BANDS) {
       if (band === 0) {
+        // GH-2190: a type's wreck loads at its first hit, and this kill is from untouched: wait for it, or the frames below
+        // race the file (the building stands held under its cloud until it lands).
+        if (!((await page.evaluate('window.__lions.wrecksReady()')) as boolean)) throw new Error(`${sub.id}: a building wreck failed to load`);
         await page.evaluate((id) => (window as unknown as LionsWindow).__lions.sim.debugDestroyStructure(id), s);
         // The shroud, the swap hold and the settle all run on the frame
         // clock: a second of ticks, then four seconds of presentation.

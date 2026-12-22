@@ -39,7 +39,13 @@ async function startAt(level: 'easy' | 'medium' | 'hard' | null, map: string, ma
     radio.checked = true;
     radio.dispatchEvent(new Event('change', { bubbles: true }));
   }
-  stage.querySelector<HTMLButtonElement>(`[data-map="${map}"] button[data-matchup="${matchup}"]`)!.click();
+  // GH-2749: the setup screen -- choose the ground, then the side, then Start.
+  for (const sel of [`[data-map="${map}"] input[name="rl-skirmish-map"]`, `[data-matchup="${matchup}"] input[name="rl-skirmish-side"]`]) {
+    const input = stage.querySelector<HTMLInputElement>(sel)!;
+    input.checked = true;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  stage.querySelector<HTMLButtonElement>('.rl-skirmish__start')!.click();
   await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
   const taken = takeOffline();
   expect(taken?.config).not.toBeNull();

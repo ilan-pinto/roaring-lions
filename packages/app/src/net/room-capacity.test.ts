@@ -65,7 +65,9 @@ describe('a 256 room builds the world it always built', () => {
       // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7): the spawn moved and the digest did not. With the two rows put back the old value reads back (watched). Was 3239887623.
       // Re-pinned for GH-2023: the tel_marum Sarim table's fourteen Kornet teams stand in two lines of seven (dx 3, dy -10..-4 and 4..10) in place of three clusters at dx 1: the spawn moved and the runtime digest did not. Was 2553856775.
       // Re-pinned for GH-2678: the tel_marum Sarim table's second Kornet line stands at dy 6..12 (was 4..10): the spawn moved and the runtime digest did not. Was 3811230471.
-      ['tel_marum', ['kdf', 'sarim'], 3798385415, 733838646],
+      // Re-pinned for GH-2786: the tel_marum Sarim table re-authored after GH-2750 (the first Kornet line at dx 4, the trucks and MANPADS teams at dx -9, the whole
+      // table one tile along the line): the spawn moved and the runtime digest did not. Was 3798385415.
+      ['tel_marum', ['kdf', 'sarim'], 3129000711, 733838646],
     ];
     for (const [map, f, hash, digest] of pins) {
       const w = buildMatchWorld(config(map, f));

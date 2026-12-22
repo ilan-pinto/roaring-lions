@@ -345,10 +345,12 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: a mixed group order dresses one row deeper): seedOf(2) = 16838 now plays the SAME game under both tables (side 0 at 2180) and
     // seedOf(0) = 1000 is the first of seeds 0-23 that differs again, the same winner, side 1 by annihilation: at 2780 ticks under the room's table, at 3100 under the single-player one
     // (seed 1 differs too, at 2200 / 1960). Were seedOf(2): 1720 / 1380.
+    // Re-read for GH-2750 (Sarim's anti-armour weapons rank KDF's unarmed D9 at its plain distance): seedOf(0) = 1000 is still the first that differs, the same
+    // winner, side 1 by annihilation: at 3140 ticks under the room's table, at 3520 under the single-player one (seeds 1 and 2 differ too). Were 2780 / 3100.
     const seed = seedOf(0);
     expect(seed).toBe(1000);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 2780 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3100 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 3140 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3520 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 

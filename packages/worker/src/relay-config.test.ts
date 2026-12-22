@@ -99,6 +99,8 @@ export const RELAY_WATCH_INCLUDE = [
   'packages/worker/src/account/seat-member.ts',
   'packages/worker/src/account/session.ts',
   'packages/worker/src/auth.ts',
+  // GH-2718: the chat kill switch the room reads (`chat-switch.ts`, its own module so the room never pulls feedback's).
+  'packages/worker/src/chat-switch.ts',
   'packages/worker/src/origin.ts',
   'packages/worker/src/rate-day.ts',
   'packages/worker/src/read-capped.ts',

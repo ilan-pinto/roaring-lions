@@ -311,6 +311,19 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
     expect(redact('50%40 off, &commat; or (at), then mail dana@example.org now', [])).toBe('50%40 off, &commat; or (at), then mail [redacted] now');
   });
 
+  // GH-2715 (F2 of the PR 2697 read): a provider address is taken in any case, and a context value is redacted TWICE, the
+  // second time on its plain text: a no-break space around `at` hides the dropped-at address from the first pass, and `plain`
+  // turns it into the space the second pass reads.
+  it('a provider address in capitals is taken; a context value hidden by no-break spaces is taken by the second pass', () => {
+    expect(redact('mail DANA.COHEN AT GMAIL.COM now', [])).toBe('mail [redacted] now');
+    expect(redact('mail Dana.Cohen Outlook.Co.IL now', [])).toBe('mail [redacted] now');
+    const hidden = 'dana.cohen\u00A0at\u00A0gmail.com';
+    expect(redact(hidden, []), 'the first pass alone leaves it').toBe(hidden);
+    const typed: IssueInput = { ...BASE, contact: null, context: { ...BASE.context, gpu: `reach ${hidden} soon` } };
+    const t = text(typed);
+    for (const part of ['dana', 'cohen', 'gmail']) expect(t).not.toContain(part);
+  });
+
   it('a sentence that names a mail provider is not an address', () => {
     for (const s of ['it went live.Then', 'My outlook.Overall', 'olive.com and relive.app', 'the live.js build', 'see gmail.Then']) expect(redact(s, [])).toBe(s);
   });
@@ -364,5 +377,53 @@ describe('redaction follow-ups (GH-2592, the PR 2629 reads)', () => {
     expect(rows).toContain('https: //evil.example/x');
     const under = buildIssueLink({ ...BASE, context: { ...BASE.context, gpu: '_www.evil.example' } }, ORIGIN).body;
     expect(under).toContain('_www .evil.example');
+  });
+});
+
+// GH-2764 (GH-2699, the delta read of PR 2697): edges of the address pattern, pinned AS DEV BEHAVES TODAY. This is dev's
+// behaviour pinned, not endorsed: each leaves part of an address standing, and closing any of them is the lead's call. A change
+// to the pattern that moves any of these outputs turns this red, so the change is made on purpose and this block updated with it.
+//   - White space inside an address's local part (a newline, a tab, a carriage return): the pattern's characters exclude white
+//     space, so only the part holding the at sign is an address. `dana\ncohen@example.com` keeps `dana`.
+//   - Two addresses chained by a character the pattern takes (a comma, a semicolon: every character but white space and
+//     `@<>()[]`), with no space: the first match runs from `kim` to `dana`, and the second address's at sign starts no match.
+//     `kim@mail.org,dana@example.com` keeps `@example.com`, the second address's WHOLE DOMAIN. The chains alternate: three are
+//     taken whole, four keep the last domain. A comma and a space is two matches.
+//   - A newline between a name and a dropped-at provider domain (`dana\ngmail.com`): the note, redacted once, keeps both
+//     lines; a context row is caught by the SECOND `plain(redact(...))` pass, after `plain` has made the newline a space. The
+//     issue TITLE is the redacted note on one line and is not redacted again, so it reads `dana gmail.com` in full.
+describe('GH-2764: the white-space and chained-address edges, as dev behaves today (pinned, not endorsed)', () => {
+  const NONE: IssueInput = { ...BASE, id: 7, tester: null, contact: null, player: null, session: null };
+  const link = (s: string): { title: string; note: string; renderer: string } => {
+    const l = buildIssueLink({ ...NONE, text: s, context: { gpu: s } }, ORIGIN);
+    const lines = l.body.split('\n');
+    const open = lines.indexOf('```text');
+    const close = lines.indexOf('```', open + 1);
+    return { title: l.title, note: lines.slice(open + 1, close).join('\n'), renderer: lines.find((x) => x.startsWith('| Renderer |')) ?? '' };
+  };
+
+  it('white space inside the local part: only the part holding the at sign is redacted, so `dana` stays', () => {
+    expect(redact('mail dana\ncohen@example.com now', [])).toBe('mail dana\n[redacted] now');
+    expect(redact('dana\tcohen@example.com', [])).toBe('dana\t[redacted]');
+    expect(redact('dana\rcohen@example.com', [])).toBe('dana\r[redacted]');
+    expect(link('dana\ncohen@example.com')).toEqual({ title: 'Feedback FB-0007: dana [redacted]', note: 'dana\n[redacted]', renderer: '| Renderer | dana redacted |' });
+  });
+
+  it('chained addresses: the second domain stays (by a comma or a semicolon); three are taken whole, four keep the last; a comma and a space is two', () => {
+    expect(redact('kim@mail.org,dana@example.com', [])).toBe('[redacted]@example.com');
+    expect(redact('kim@mail.org;dana@example.com', [])).toBe('[redacted]@example.com');
+    expect(link('kim@mail.org,dana@example.com')).toEqual({ title: 'Feedback FB-0007: [redacted]@example.com', note: '[redacted]@example.com', renderer: '| Renderer | redacted example.com |' });
+    expect(redact('kim@mail.org,dana@example.com,lee@site.net', [])).toBe('[redacted]@[redacted]');
+    expect(redact('a@x.io,b@y.io,c@z.io,d@w.io', [])).toBe('[redacted]@[redacted]@w.io');
+    expect(redact('kim@mail.org, dana@example.com', [])).toBe('[redacted] [redacted]');
+  });
+
+  it('a newline before a dropped-at provider domain: the note and the TITLE keep it, a context row is caught by the second pass, in any case', () => {
+    expect(link('dana\ngmail.com')).toEqual({ title: 'Feedback FB-0007: dana gmail.com', note: 'dana\ngmail.com', renderer: '| Renderer | redacted |' });
+    expect(link('Dana\nGMAIL.com')).toEqual({ title: 'Feedback FB-0007: Dana GMAIL.com', note: 'Dana\nGMAIL.com', renderer: '| Renderer | redacted |' });
+  });
+
+  it('the pattern reads only a lower-case `[redacted]` as its own mark: an address typed with `[REDACTED]` as its local part stands', () => {
+    expect(redact('[REDACTED]@x.io', [])).toBe('[REDACTED]@x.io');
   });
 });

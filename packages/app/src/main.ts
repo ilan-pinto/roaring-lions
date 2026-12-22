@@ -138,13 +138,15 @@ import { accountView } from './account-view';
 import { kdfUnlockGate } from './kdf-gate';
 import { spendable } from './roar-wallet';
 import { roarBackfill, settleRoarAtBoot, type VictorySettle } from './roar-earn';
-import { buyWithCoins, type CoinHalf } from './ui/stores-model';
+import type { CoinHalf } from './ui/stores-model';
 import { CUE_SET } from './ui/garage-model';
 import { upgradePrepass } from './upgrade-prepass';
 import { clock as missionClock, showDebrief, type DebriefCoins, type DebriefCredits, type DebriefOptions, type ReportSpeaker } from './ui/debrief';
 import { campaignComplete, closingExchange } from './campaign-close';
 import { ratingPrompt, type RatingPrompt } from './ui/feedback-prompt';
 import { browserFeedbackSession, type FeedbackSession, type SessionNote } from './feedback/session';
+import { fitReportLines } from './feedback/report';
+import { reportOnce } from './feedback/report-once';
 import { collectContext, type ContextInput } from './feedback/context';
 import { installErrorRing, recentErrors } from './feedback/errors';
 import { holdDraft, readDraft } from './feedback/draft';
@@ -185,10 +187,9 @@ import { pauseMenu, type PauseDeps, type SaveOutcome } from './ui/pause';
 import { advance as advanceClock, type Clock } from './shell/clock';
 import { applySettings, loadSettings, saveSettings, settingsBus, type Settings } from './settings';
 import { anyArmed, bindingsFrom, escapeTarget, heldAction, isAction, isTextEntry, keyLabel, overridesOf, passesThroughModal, resolveKey, shouldYieldSpace, supportKeyTarget, unloadPress } from './input/keymap';
-import { creditTierBuy, creditUnitBuy, guestReset, type GarageWrites } from './garage-writes';
+import { creditTierBuy, creditUnitBuy, guestHandlers, type GarageWrites } from './garage-writes';
 import { legacyOffers, legacyOnStore } from './garage-legacy';
-import { coinHalfFor, storeInputFor } from '@lions/economy';
-import { redeemOnStore } from './coupon-redeem';
+import { coinHalfFor } from '@lions/economy';
 import { sha256Hex } from './sha256';
 import { payVictory } from './campaign-pay';
 import { tierLine } from './ui/grade-copy';
@@ -219,6 +220,7 @@ import { bootFailureCard, bootFailureKind, guardBoot, mountErrorCard, mountInter
 import { webgl2Available } from './ui/webgl-probe';
 import { gpuOf } from './gpu-flag';
 import { frameLoopFrozen, setFrameLoopFrozen } from './frame-freeze';
+import { consoleStep, type StepOptions } from './console-step';
 import {
   alertNotice,
   CivilianFeed,
@@ -364,6 +366,7 @@ import {
 import { reloadMenuHref, routes } from './shell/links';
 import { versusRoutes } from './shell/versus-routes';
 import { loadSeat } from './net/ticket-store';
+import { pauseOffersReport, reportOfferOf } from './net/report-target';
 import { pickJsonFile } from './pick-file';
 import { campaignWorldJson, demoCut, setWebDemo, webDemoActive, WEB_DEMO_OPEN } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
@@ -410,7 +413,8 @@ import { creditControls, garageServerMode, serverControls } from './account/gara
 import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
-import { creditsOnServer, purgeCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
+import { creditsOnServer, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
+import { freshLanding, menuNewCampaign } from './shell/new-campaign';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -1035,7 +1039,7 @@ async function main(): Promise<void> {
   const landingSearch = window.location.search;
   const landingPath = legacyRedirect(landingSearch)?.path ?? stripBase(BASE, window.location.pathname);
   const landingIsMission = landingPath.startsWith('/mission/');
-  if (new URLSearchParams(landingSearch).has('fresh') && !landingIsMission) purgeCampaign(ledgerStore);
+  freshLanding(landingSearch, landingIsMission, ledgerStore);
 
   /** The landing. The one screen that defines no `window.__lions`. */
   function mountMenu(host: HTMLElement): Disposer {
@@ -1085,11 +1089,12 @@ async function main(): Promise<void> {
       // campaign ledger" did not.
       unreachable: accountUnreachable,
       newCampaignFrozen: () => spendFlowRef?.gate.campaignFrozen() ?? false,
-      newCampaign: () => {
-        if (spendFlowRef?.gate.campaignFrozen() === true) return;
-        purgeCampaign(ledgerStore);
-        void router.navigate(routes.menu(), { replace: true, force: true });
-      },
+      newCampaign: () =>
+        menuNewCampaign(
+          ledgerStore,
+          () => spendFlowRef?.gate.campaignFrozen() === true,
+          () => void router.navigate(routes.menu(), { replace: true, force: true })
+        ),
       // GH-464: the menu's feedback modal -- the pause form without a picture
       // or a replay. `closeOpenDialog()` takes it down with the screen.
       feedbackAvailable: menuFeedback.shown ? menuFeedback.open() : undefined,
@@ -1331,32 +1336,15 @@ async function main(): Promise<void> {
     // Signed-in-ness comes from the STORE (fix round 2): an account store with no flow is offline, never a guest.
     const garageMode = garageServerMode(ledgerStore, spendFlowRef);
     const serverCtl = serverControls<GarageState>(garageMode, now, {
-      guest: () => ({
-        buy: (ask) => {
-          const roar = ledgerStore.readRoar();
-          const { account, ok } = buyWithCoins(
-            storeInputFor({ ledger: ledgerStore.readLedger(), brigade: ledgerStore.readAccount(), roar }),
-            roar,
-            ask,
-            Date.now()
-          );
-          if (ok) {
-            try {
-              ledgerStore.writeRoar(account);
-            } catch (err) {
-              // A refused write buys nothing (G-S2): the wallet is read back as it was.
-              console.error('the Roar-coin wallet write was refused:', err);
-            }
-          }
-          return now();
-        },
-        // GH-2445: a refused reset is logged in `guestReset` and still answers the true state.
-        reset: () => guestReset(ledgerStore, now, (account) => telemetry().account('reset', account)),
-        redeem: (code) => {
-          const out = redeemOnStore(ledgerStore, code, coupons, sha256Hex, Date.now());
-          return { state: now(), ...out };
-        },
-      }),
+      // GH-2566: `garage-writes.ts`'s guest Buy, Reset and Redeem, each answering the true state after a refused write. The
+      // store is read at the click: `ledgerStore` is reassigned once the account boots.
+      guest: () =>
+        guestHandlers(() => ledgerStore, now, {
+          coupons,
+          hash: sha256Hex,
+          clock: () => Date.now(),
+          wasReset: (account) => telemetry().account('reset', account),
+        }),
       // Signed in: the server prices and moves the coins (§0.9); each waits for its barrier and answers the account as it then
       // stands. The wallet is never written here.
       flow: (flow) => ({
@@ -1864,9 +1852,16 @@ async function main(): Promise<void> {
             void router.navigate(routes.menu());
             return () => undefined;
           }
-          return importWithRetry(() => import('./ui/skirmish')).then(({ showSkirmish, skirmishPick }) =>
-            showSkirmish(host, {
+          // GH-2749: each card paints its map's ground, and no map JSON is on the entry chunk, so the listed maps load first, as
+          // Free Play's do. A map that will not load costs its picture, never the screen.
+          const previews = importWithRetry(() => loadMaps(versusDeps.maps.map((m) => m.id))).catch((err: unknown) => {
+            console.error('skirmish: the map pictures did not load', err);
+            return {};
+          });
+          return Promise.all([importWithRetry(() => import('./ui/skirmish')), previews]).then(([{ showSkirmish, skirmishPick }, loaded]) =>
+            req.signal.aborted ? () => undefined : showSkirmish(host, {
               maps: versusDeps.maps,
+              previews: loaded,
               // GH-2250: `routes.skirmish({ map, side })` preselects (Find an opponent's "Play the computer").
               pick: skirmishPick(req.query, versusDeps.maps),
               playComputer,
@@ -3252,17 +3247,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       }
     );
   };
-  // The wreck half of every building this map stands, started after the
-  // first frame. Failing is survivable in the strongest sense available
-  // here: the type simply keeps the procedural wreck `updateStructures`
-  // is already drawing for it, so the warning is the whole cost.
-  const wreckMeshLoader = (structureId: string): void => {
+  // The wreck half of a building type this map stands, started by the
+  // renderer at the first hit on the type (GH-2190). Failing is survivable:
+  // the type's dead buildings draw their collapse rubble and no wreck mesh, so
+  // the warning is the whole cost. Resolves when the load has landed or
+  // failed, never rejects: the renderer waits on it to release a building
+  // held standing.
+  const wreckMeshLoader = (structureId: string): Promise<void> => {
     const files = BUILDING_MESHES[structureId];
-    // The longest-latency load in the boot -- 9.6 MiB of collapsed masonry
-    // that nobody is waiting for -- and therefore the one most likely to
-    // land after a leave.
-    if (disposed || !files) return;
-    three.loadBuildingWreckMesh(structureId, meshUrl(files.wreck)).catch((err: unknown) => {
+    // The longest-latency load in the level -- 9.6 MiB of collapsed masonry
+    // across a map's types -- and therefore the one most likely to land after
+    // a leave.
+    if (disposed || !files) return Promise.resolve();
+    return three.loadBuildingWreckMesh(structureId, meshUrl(files.wreck)).catch((err: unknown) => {
       if (disposed) return;
       console.warn(`[lions] building wreck mesh FAILED for ${structureId}:`, err);
       failedMesh.push(`${structureId}_wreck`);
@@ -3760,22 +3757,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     }
   }
 
-  // The art the game may still need but nobody is waiting for -- a mesh
-  // vehicle's wreck sprite, a deferred buildable's billboard fallback, and
-  // every BUILDING WRECK mesh -- starts two frames after deploy, so the first
-  // picture the player sees is not competing with 40 PNG decodes and 9.6 MiB
-  // of collapsed masonry. Deliberately after `loading.done()`, not between the
-  // two waits like the deferred unit meshes: a briefing is read for seconds
-  // and a wreck is minutes away, so nothing is lost by waiting.
-  //
-  // It fails soft and cannot draw a hole: a wreck mesh that is still in
-  // flight leaves `buildingMeshWreckTemplates` without the type,
-  // which is exactly the state in which `updateStructures` keeps drawing the
-  // procedural wreck -- see `loadBuildingWreckMesh`'s own doc comment.
+  // The art the game may still need but nobody is waiting for starts two
+  // frames after deploy, so the first picture the player sees is not
+  // competing with it. Deliberately after `loading.done()`, not between the
+  // two waits like the deferred unit meshes: a briefing is read for seconds,
+  // so nothing is lost by waiting.
   const afterFirstFrame: Array<() => void> = [];
-  afterFirstFrame.push(() => {
-    for (const id of meshPlan.buildings) wreckMeshLoader(id);
-  });
+  // GH-2190 (the lead's ruling, 20 Dec): the wreck meshes no longer load here. Each type's loads at the first hit on it (or its
+  // first death, for a building killed from untouched), and a dead building keeps its standing clone under the cloud until it
+  // lands. A type nobody hits never loads its wreck, which is the memory this saves. Handed over at once: a hit can come on the
+  // first tick.
+  three.deferBuildingWreckMeshes(meshPlan.buildings, wreckMeshLoader);
   // GH-748: the fire-support aircraft -- the Peten gunship over a barrage and
   // the strike jet over an air strike. Not units, so not in the roster plan.
   // 1.8 MiB together, fetched on every boot (the sandbox included, which
@@ -4454,19 +4446,45 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  this one's own echoed back -- go to the HUD feed. The feed sets
    *  `innerHTML`, so the callsign and the text both go through `chatFeedLine`,
    *  which escapes them. */
+  /** GH-2911: whom a Report names, a PUBLIC match's other seat (`net/report-target.ts`), or null. Read here, before the chat, because the
+   *  chat offers Report too (GH-2249) and the block reads the same id; `openReport` below opens the one dialog. */
+  const reportOffer = reportOfferOf({ reportTarget: match.reportTarget, seat: netSeat, spectating });
+  /** GH-2249 (GH-2920 part 2, the lead's ruling of 22 Dec): one report per match, for every entry. */
+  const reportSent = reportOnce();
+  /** GH-2249: a seat's member public id, for the persistent block: the lobby's labels (the hand-over), else the report target the
+   *  connect step kept for the other seat of a public match (GH-2919's reload path). A reload of a FRIEND room keeps no id, so a block
+   *  cannot recognise the member until the next room (disclosed in the PR). */
+  const seatPublicId = (seat: Seat): string | null =>
+    match.labels?.[seat]?.publicId ?? (reportOffer !== null && seat === reportOffer.peer ? reportOffer.target : null);
   const chatInbox = room !== null && netConfig !== null && !spectating
-    ? rk().inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat)
+    ? rk().inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat, {
+        blocks: rk().browserBlockList(),
+        publicIdOf: seatPublicId,
+      })
     : null;
   const netChat = room !== null && netConfig !== null && !spectating && chatInbox !== null && netSeat !== null
-    ? new (rk().NetChat)(document.body, { send: (text) => room.chat(text), sendQuick: (id) => room.quick(id), nameOf: (seat) => seatName(seat), inbox: chatInbox, peer: netSeat === 0 ? 1 : 0 })
+    ? new (rk().NetChat)(document.body, {
+        send: (text) => room.chat(text),
+        sendQuick: (id) => room.quick(id),
+        nameOf: (seat) => seatName(seat),
+        inbox: chatInbox,
+        peer: netSeat === 0 ? 1 : 0,
+        // GH-2249: Report from the chat, with the room's last lines; only where a Report is offered at all.
+        ...(reportOffer !== null ? { report: () => openReport?.(true), reportState: reportSent } : {}),
+      })
     : null;
   if (netChat !== null) onDispose(() => netChat.dispose());
+  // GH-2719: a seat that waited in its own lobby (a reload) brings what that lobby said of chat; a handed-over seat's inbox has it.
+  if (chatInbox !== null && match.chatClosed === true) chatInbox.setRoomClosed(true);
   if (room !== null && netConfig !== null && !spectating && chatInbox !== null) {
     // A line reaches the HUD feed only through the room's inbox, the same one the lobby log used (`chat-inbox.ts`).
     room.setHooks({
       onChat: (seat, text) => chatInbox.deliver(seat, text, (shown) => { if (!disposed) hud.note(rk().chatFeedLine(seatName(seat), shown), 'info'); }),
       // A preset phrase is an id on the wire and is drawn in this client's language, through the same inbox.
       onQuick: (seat, id) => chatInbox.deliver(seat, rk().quickChatText(id), (shown) => { if (!disposed) hud.note(rk().chatFeedLine(seatName(seat), shown), 'info'); }),
+      // GH-2736: the room's chat switch, replayed at once from what the lobby or a reload's log heard, then every flip after the
+      // start; the inbox hides the input and every line while it is closed.
+      onChatState: (open) => chatInbox.setRoomClosed(!open),
     });
   }
   /** The feed line for an order that waits for the pause (L-2), from the two
@@ -4635,6 +4653,43 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       map: mapId,
       tick: sim.tickCount,
     };
+  };
+  /** GH-2911: Report the other player, in a PUBLIC match only (`match.reportTarget`, `net/report-target.ts`: this tab's stored seat
+   *  says the casual queue gave it, and the other seat is a member). The pause menu and the end panel offer it, and the dialog
+   *  (`ui/report-dialog.ts`) stacks over either; `closeOpenDialog()` in this battlefield's teardown takes it down. Null in a friend
+   *  room, against the computer, in the campaign and for a spectator: no control is drawn (`reportOfferOf`). A send outlives the
+   *  dialog (the match's end closes it) but not this screen: `req.signal` aborts it. */
+  /** GH-2249: from the chat (`fromChat`), the report carries the room's last lines, taken ONCE as the dialog opens: what it shows is
+   *  what every send and retry carries. From the pause menu or the end panel it carries none. Either way a report the server stored
+   *  mutes the reported seat for the rest of the room (the chat-safety design's automatic mute). */
+  const openReport = reportOffer === null ? null : (fromChat = false): void => {
+    // One on its way, or sent already: the entries are disabled and open nothing; this is the one place that holds it.
+    if (reportSent.busy()) return;
+    closeOpenDialog();
+    const peer = reportOffer.peer;
+    const snap = fromChat && chatInbox !== null ? chatInbox.snapshot() : null;
+    const fit = snap === null ? null : fitReportLines(snap.lines, peer, snap.shown);
+    const lines = fit === null || fit.lines.length === 0 ? null : fit;
+    rk().reportDialog(document.body, {
+      name: seatName(peer),
+      ...(netSeat !== null ? { ownName: seatName(netSeat) } : {}),
+      ...(lines !== null ? { lines: { preview: lines.lines.map((z) => ({ by: z.line.by, shown: z.shown })), dropped: lines.dropped } } : {}),
+      // The wait: from Send until the answer, no entry opens another report, even after this dialog was closed (its send is not
+      // aborted by a close) or the match ended over it. A stored report ends it as sent; anything else leaves Report open again.
+      send: async (reason, note, signal) => {
+        if (!reportSent.begin()) return { kind: 'aborted' };
+        let stored = false;
+        try {
+          const r = await fb.report({ publicId: reportOffer.target, reason, note, ...(lines !== null ? { lines: lines.lines.map((z) => z.line) } : {}) }, { signal });
+          stored = r.kind === 'sent';
+          return r;
+        } finally {
+          reportSent.settle(stored);
+        }
+      },
+      onSent: () => chatInbox?.setMuted(peer, true),
+      signal: req.signal,
+    });
   };
   /** The pause menu's Quit, confirmed. Same wording as the HUD's own "leave
    *  the mission" confirm (hud.ts's leaveBtn) -- both ask the identical
@@ -4839,6 +4894,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // An ended or voided match cannot be given up (N1b task 10): Quit,
       // which leaves, stands in for Surrender.
       ...(surrenderOffered(r.status()) ? { onSurrender } : {}),
+      // GH-2911: a public match's Report (never on a desync's report form).
+      ...(openReport !== null && pauseOffersReport(reportOffer, report) ? { onReport: () => openReport(), reportState: reportSent } : {}),
       ...(call.note ? { pauseNote: t('pause.noPausesLeft') } : {}),
     });
   };
@@ -7763,6 +7820,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
       ...(kept !== null ? { replay: () => req.navigate(routes.replay()) } : {}),
+      // GH-2911: a public match's Report, from the end panel too.
+      ...(openReport !== null ? { report: () => openReport(), reportState: reportSent } : {}),
       // No frame runs after the tick that decided the match, so this is the
       // board both seats stopped on.
       score: { score: rk().scoreOf(sim), names: scoreNames },
@@ -7777,6 +7836,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // Seeded with a nominal 60 fps frame, which is exactly what Pixi's ticker
   // reported before its first update.
   let lastFrameMs = 1000 / 60;
+
+  // The console's stepping pair (`console-step.ts`): `__lions.step(n[, { paint: false }])` and `__lions.paint(alpha, dtMs)`.
+  const consoleSteps = consoleStep({
+    stepFrames,
+    frame: (alpha, dtMs) => renderer.frame(alpha, dtMs),
+    lastFrameMs: () => lastFrameMs,
+    tickCount: () => sim.tickCount,
+  });
 
   // Dev hook: deterministic headless stepping from the console
   // (`__lions.step(1200)` fast-forwards a minute of battle).
@@ -7808,13 +7875,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // `net()` instead: hashes agreed, stalls, reconnects (`net/net-report.ts`).
       ...(netSeat === null
         ? {
-            step: (n: number) => {
+            step: (n: number, opts?: StepOptions) => {
               // H3: a tool never sees a half transition, and `step(n)` is
               // still n ticks from the end state.
               endIntro();
-              stepFrames(n);
-              renderer.frame(1, lastFrameMs);
-              return sim.tickCount;
+              return consoleSteps.step(n, opts);
+            },
+            // GH-1419 (the trailer's frame-stepped capture, `console-step.ts`): one frame at a chosen alpha and frame time,
+            // after `step(n, { paint: false })`. Presentation only; absent in a room like `step` itself.
+            paint: (alpha: number, dtMs: number) => {
+              endIntro();
+              return consoleSteps.paint(alpha, dtMs);
             },
           }
         : { net: () => rk().netReport(transport, netSeat, netConfig, sim.tickCount, { rejoin: settled?.rejoin ?? null, snapshot: producer?.stats() ?? null }) }),
@@ -7896,6 +7967,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       /** GH-1741: resolves `true` once the insignia's distance field has replaced its placeholder, `false` if its load failed
        *  (`Renderer.insigniaReady`). The golden-baseline capture awaits it before it settles; nothing at boot does. */
       insigniaReady: () => renderer.insigniaReady(),
+      /** GH-2190: every building wreck loaded (`Renderer.wrecksReady`); the golden-baseline capture awaits it beside the insignia. */
+      wrecksReady: () => renderer.wrecksReady(),
 
       /** E6 (GH-274) chunk C: what the beam batch was handed last frame for laser carrier `id`'s weapon
        *  `slot` (look numbers and both ends), or null - read off the batch's inputs (`Renderer.beamDrawn`),

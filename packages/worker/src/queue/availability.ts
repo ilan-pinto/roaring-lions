@@ -11,13 +11,14 @@
  */
 import type { D1Like, Env } from '../d1';
 import { readCasualMode } from './casual-mode';
+import { errorSummary } from '../match/error-summary';
 
 export async function queueAvailable(db: D1Like, env: Env, now: number): Promise<boolean> {
   if (!env.QUEUE || !env.QUEUE_LIMIT || !env.TICKET_SECRET) return false;
   try {
     return (await readCasualMode(db, env, now)) !== 'closed';
   } catch (e) {
-    console.error('queue: GET open could not read the switch, the entry is hidden', e instanceof Error ? e.message : String(e));
+    console.error('queue: GET open could not read the switch, the entry is hidden', errorSummary(e));
     return false;
   }
 }

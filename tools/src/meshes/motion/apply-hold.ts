@@ -73,7 +73,7 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
   let rig = new Rig(doc);
   const verts = restVertices(rig);
   const armed = spec.figures.filter((f) => f.weapon);
-  const holds = armed.map((f) => describeHold(rig, verts, f.prefix, f.weapon!));
+  const holds = armed.map((f) => describeHold(rig, verts, f.prefix, f.weapon!, !!spec.sling));
   // Bones first, then the rig is rebuilt so it knows them.
   const moved: number[] = [];
   for (const h of holds) {
@@ -81,6 +81,14 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
     rig = new Rig(doc);
     moved.push(rebind(rig, 'weapon', h.fromJoint, bone));
     if (moved[moved.length - 1] < 30) throw new Error(`${id}: ${h.prefix} rebound ${moved[moved.length - 1]} weapon vertices`);
+    // A sling the importer bound to the rifle's joint (`MotionTeam.sling`, `sarim_rifles`, GH-2690) travels with the rifle. Only a
+    // team that says so: `kit.py`'s gloves are role `webbing` on the forearm and stay there. The count must agree with the spec.
+    if (spec.sling) {
+      const slung = rebind(rig, 'webbing', h.fromJoint, bone);
+      if (slung < 8) throw new Error(`${id}: ${h.prefix} sling: rebound ${slung} webbing vertices to the weapon bone (spec.sling is set)`);
+    } else if (rig.skinNode.some((n) => n.getMesh()?.getName() === 'sling')) {
+      throw new Error(`${id}: the file has a \`sling\` mesh and MotionTeam.sling is not set`);
+    }
   }
   rig = new Rig(doc);
   const ctx: HoldContext[] = holds.map((h) => ({ hold: { ...h, fromJoint: rig.node(h.fromJoint.getName()), eyeJoint: rig.node(h.eyeJoint.getName()) }, weaponName: `${h.prefix}_weapon` }));

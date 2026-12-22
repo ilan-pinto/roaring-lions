@@ -14,6 +14,7 @@ import { missingKeys, setCatalogue } from '../i18n/t';
 import en from '../i18n/en.json';
 import { pseudo } from '../i18n/pseudo';
 import { loadChatFilter, resetChatFilterGateForTests } from './chat-filter-gate';
+import { createBlockList } from '../chat/block-list';
 import { nameFrom } from '../net/seat-label';
 
 /** The methods the screens call on a transport, recorded. */
@@ -1000,6 +1001,35 @@ describe('showVersusRoom (/versus/:code) with the lobby handed from /versus', ()
     expect(fake.chat).toHaveBeenCalledWith('glhf');
   });
 
+  it('GH-2719, GH-2736: the room saying chat is closed (a lobby\'s chat: false or a chatState, both through onChatState) hides the chat\'s input and quick chat, draws the closed line, and drops a line that still arrives', async () => {
+    const { fake, stage } = await hostedRoom();
+    const slot = stage.querySelector<HTMLElement>('.rl-versus__chat')!;
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(false);
+    fake.hooks.onChatState?.(false);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(true);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__off')!.hidden).toBe(false);
+    expect(slot.querySelector('.rl-chat__off')!.textContent).toBe('Chat is switched off for now.');
+    fake.hooks.onChat?.(1, 'still here');
+    fake.hooks.onQuick?.(1, 'gg');
+    expect(slot.querySelectorAll('.rl-chat__line')).toHaveLength(0);
+    // the room reopening it (a lobby that says nothing of chat, or a chatState true)
+    fake.hooks.onChatState?.(true);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(false);
+    fake.hooks.onChat?.(1, 'back');
+    expect(slot.querySelectorAll('.rl-chat__line')).toHaveLength(1);
+  });
+
+  it('GH-2719: a room whose FIRST lobby said chat: false opens with the chat closed', async () => {
+    const { transport } = fakeTransport();
+    const open = vi.fn().mockResolvedValue(opened(transport, { lobby: { seats: SEATS_TWO, map: 'tel_marum', factions: ['kdf', 'kdf'], kit: 'matched', chat: false } }));
+    const stage = document.createElement('div');
+    room(stage, 'ABCDEF', deps({ open }));
+    stage.querySelector<HTMLButtonElement>('.rl-versus__join')!.click();
+    await flush();
+    expect(stage.querySelector<HTMLElement>('.rl-versus__chat .rl-chat__entry')!.hidden).toBe(true);
+    expect(stage.querySelector('.rl-versus__chat .rl-chat__off')!.textContent).toBe('Chat is switched off for now.');
+  });
+
   it('an incoming lobby chat line is drawn as TEXT under the sender\'s callsign (task 9, R-B10)', async () => {
     const { fake, stage } = await hostedRoom();
     fake.hooks.onLobby?.(SEATS_TWO, 0, 'tel_marum');
@@ -1454,9 +1484,9 @@ describe('members, guests and bots (GH-1075 A3, Task 3.7)', () => {
     { seat: 0, callsign: 'Ari', connected: true, ready: false },
     { seat: 1, callsign: 'ignored', connected: true, ready: false, member: { name: 'Ilan', publicId: 'K7Q2M4XA', record: { won: 3, lost: 1, drawn: 0 } } },
   ];
-  async function hosted(seats: SeatState[]) {
+  async function hosted(seats: SeatState[], over: Partial<VersusDeps> = {}) {
     const { fake, transport } = fakeTransport();
-    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport, { lobby: lobbyOf(seats) })) });
+    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport, { lobby: lobbyOf(seats) })), ...over });
     const entry = document.createElement('div');
     const leave = showVersus(entry, d);
     entry.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
@@ -1467,6 +1497,30 @@ describe('members, guests and bots (GH-1075 A3, Task 3.7)', () => {
     room(stage, 'ABCDEF', d);
     return { fake, transport, stage };
   }
+
+  // GH-2249: the lobby's chat blocks a member by the public id its labels name; a guest has none and is muted instead.
+  it('the lobby chat offers Block for a member seat, blocks that public id, and hides the member\'s later lines', async () => {
+    const blocks = createBlockList(null);
+    const { fake, stage } = await hosted(MEMBER_SEATS, { blocks });
+    const slot = stage.querySelector<HTMLElement>('.rl-versus__chat')!;
+    const block = slot.querySelector<HTMLButtonElement>('.rl-chat__block')!;
+    expect(block.hidden).toBe(false);
+    expect(block.textContent).toBe('Block Ilan · K7Q2M4XA');
+    // The lobby has no Report: a friend room offers none (GH-2911's gate), and a public room has no lobby chat.
+    expect(slot.querySelector('.rl-chat__report')).toBeNull();
+    fake.hooks.onChat?.(1, 'before');
+    block.click();
+    expect(blocks.has('K7Q2M4XA')).toBe(true);
+    expect(block.textContent).toBe('Unblock Ilan · K7Q2M4XA');
+    fake.hooks.onChat?.(1, 'after');
+    expect([...slot.querySelectorAll('.rl-chat__line')].map((l) => l.textContent)).toEqual(['Ilan · K7Q2M4XA: before']);
+    expect(missingKeys()).toEqual([]);
+  });
+
+  it('the lobby chat hides Block for a guest seat (nothing to recognise next room)', async () => {
+    const { stage } = await hosted([MEMBER_SEATS[0]!, { seat: 1, callsign: 'Bo', connected: true, ready: false }], { blocks: createBlockList(null) });
+    expect(stage.querySelector<HTMLButtonElement>('.rl-versus__chat .rl-chat__block')!.hidden).toBe(true);
+  });
 
   it('the lobby shows members, guests and bots', async () => {
     setCatalogue('en', en);

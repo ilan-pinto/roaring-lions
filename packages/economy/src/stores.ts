@@ -151,6 +151,10 @@ export interface StoreUnit {
   /** The unit's gate as the garage resolves it (`bought` from the account). */
   readonly unlock?: UnlockGate;
   readonly upgrades?: UpgradeTracks;
+  /** GH-298 (S9a): never sold for Roar coins. Set by `storeUnitsOf` on an officer type (the unit JSON's `officer`
+   *  block; lead, 30 Sep: an officer is earned or bought with credits, never with coins). Its card carries no coin
+   *  price, so no Buy is enabled, and `buyWithCoins` refuses any ask that names it, unit or tier. */
+  readonly noCoins?: true;
 }
 
 /** An item's state, in the brief's own three words plus the guard's fourth:
@@ -199,6 +203,8 @@ export interface TierItem {
   readonly earned: number;
   /** The next rung, or `null` when the track is maxed. */
   readonly next: { tier: number; credits: number; coins: number } | null;
+  /** GH-298 (S9a): the unit is never sold for coins (`StoreUnit.noCoins`), so no coin Buy of this tier is enabled. */
+  readonly noCoins?: true;
   readonly state: StoreState;
   readonly honest: Honest;
 }
@@ -268,7 +274,7 @@ export function unitItem(u: StoreUnit, input: StoreInput): UnitItem {
     id: u.id,
     name: u.name,
     credits: price,
-    coins: price === undefined ? undefined : coinPrice(price),
+    coins: price === undefined || u.noCoins === true ? undefined : coinPrice(price),
     specialForces: gate !== undefined && isBoughtOnly(gate),
   };
   if (gate === undefined) return { ...base, state: 'earned', honest: { kind: 'earnedStart' } };
@@ -296,7 +302,10 @@ export function tierItem(u: StoreUnit, track: string, input: StoreInput, unitOpe
   const rung = owned < tiers.length ? tiers[owned] : undefined;
   const next = rung === undefined ? null : { tier: owned + 1, credits: rung.price, coins: coinPrice(rung.price) };
   const earned = Math.min(input.coin?.earnedTiers[u.id]?.[track] ?? owned, owned);
-  const base = { kind: 'tier' as const, unitId: u.id, unitName: u.name, track, owned, earned, length: tiers.length, next };
+  const base = {
+    kind: 'tier' as const, unitId: u.id, unitName: u.name, track, owned, earned, length: tiers.length, next,
+    ...(u.noCoins === true ? { noCoins: true as const } : {}),
+  };
   if (next === null) {
     return earned === tiers.length ? { ...base, state: 'earned', honest: { kind: 'owned' } } : { ...base, state: 'coins', honest: { kind: 'coins' } };
   }
@@ -342,6 +351,8 @@ export function walletOf(roar: RoarWallet): CoinWallet {
 export function coinCost(item: UnitItem | TierItem): number | null {
   if (item.state !== 'affordable' && item.state !== 'locked') return null;
   if (item.kind === 'unit') return item.coins ?? null;
+  // GH-298 (S9a): an officer's tier is off the coin path, as his unit card is (the screen and `buyWithCoins` agree).
+  if (item.noCoins === true) return null;
   // A tier of a unit that is not open yet ("Unlock the unit first").
   if (item.honest.kind === 'unlockFirst') return null;
   return item.next?.coins ?? null;
@@ -388,6 +399,8 @@ export function buyWithCoins(
   branched: BranchedTable = shippedBranched()
 ): { account: RoarWallet; ok: boolean } {
   const refuse = { account: roar, ok: false };
+  // GH-298 (S9a): an officer is off the coin path whatever the ask, a tier as much as the unit.
+  if (input.units.some((u) => u.id === ask.unitId && u.noCoins === true)) return refuse;
   const wallet = walletOf(roar);
   const items = storeItems(input);
   if (ask.kind === 'unit') {
