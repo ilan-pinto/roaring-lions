@@ -49,7 +49,7 @@ export const COMMAND_KINDS = [
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
   'enterTunnel', 'vent',
-  'rally', 'assaultOrder', 'digIn', // GH-298 (officers S5): rebuilt here, refused in every room by `validateCommand`
+  'rally', 'assaultOrder', 'digIn', 'priorityCall', // GH-298 (officers S5, S6): rebuilt here, refused in every room by `validateCommand`
   'setupReady', 'fortify', 'unfortify', // GH-976 v2: the set-up commands, open on the wire since WP4 (a set-up room only: `validateCommand`)
 ] as const satisfies readonly Command['kind'][];
 
@@ -325,6 +325,9 @@ export function cleanCommand(v: unknown): Command | null {
       return isInt(c.side) && isSupportKind(c.support) && isInt(c.x) && isInt(c.y)
         ? { kind, side: c.side, support: c.support, x: c.x, y: c.y }
         : null;
+    case 'priorityCall':
+      // GH-298 (officers S6): the fires officer's call, a `support` with no kind to name.
+      return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;
     case 'construct':
     case 'cancelConstruct':
       // The sim's own field-works orders (GH-277) never travel: a client sends

@@ -41,6 +41,7 @@ const SAMPLE: { [K in Command['kind']]: Extract<Command, { kind: K }> } = {
   tend: { kind: 'tend', ids: [1], target: 2 },
   build: { kind: 'build', side: 0, unit: 'inf_squad' },
   support: { kind: 'support', side: 0, support: 'drone_sweep', x: 5 * F, y: 5 * F },
+  priorityCall: { kind: 'priorityCall', side: 0, x: 5 * F, y: 5 * F },
   cancelBuild: { kind: 'cancelBuild', side: 0, line: 0, index: -1 },
   setRally: { kind: 'setRally', side: 0, line: 0, x: 5 * F, y: 5 * F },
   clearRally: { kind: 'clearRally', side: 0, line: 0 },

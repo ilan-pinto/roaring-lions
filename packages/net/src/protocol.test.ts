@@ -75,12 +75,12 @@ describe('parseClientMsg', () => {
   it('F1 Task 6 (F-R5): a callStrike profile is optional, an index into FIRE_SUPPORT, and refused otherwise', () => {
     const parse = (cmd: Record<string, unknown>) => parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd }));
     const base = { kind: 'callStrike', caller: 3, x: 1, y: 2 };
-    for (const profile of [0, 1, 2]) {
+    for (const profile of [0, 1, 2, 3]) {
       expect(parse({ ...base, profile })).toEqual({ t: 'cmd', seq: 0, cmd: { ...base, profile } });
     }
     expect(parse(base)).toEqual({ t: 'cmd', seq: 0, cmd: base });
-    // Three profiles ship (air strike, barrage, smoke screen): 3 is one past the table.
-    for (const profile of [3, -1, 1.5, '1', null]) expect(parse({ ...base, profile })).toBeNull();
+    // Four profiles ship (air strike, barrage, smoke screen, GH-298 S6's priority call): 4 is one past the table.
+    for (const profile of [4, -1, 1.5, '1', null]) expect(parse({ ...base, profile })).toBeNull();
   });
   it('#559 F2: dedupes ids, keeps their first order, and refuses more than MAX_CMD_IDS distinct ids', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: { kind: 'halt', ids: [3, 1, 3, 3, 1, 2] } })))
@@ -129,6 +129,15 @@ describe('parseClientMsg', () => {
     ]) {
       expect(cmd(bad), JSON.stringify(bad)).toBeNull();
     }
+  });
+  it('GH-298 S6: a priority call round-trips, rebuilt from its side and its point alone', () => {
+    const ok = { kind: 'priorityCall', side: 0, x: 131072, y: 196608 };
+    expect(cleanCommand(ok)).toEqual(ok);
+    expect(cleanCommand({ ...ok, caller: 4, profile: 3, ids: [4] })).toEqual(ok);
+    for (const bad of [
+      { kind: 'priorityCall', x: 1, y: 2 }, { kind: 'priorityCall', side: 0, y: 2 }, { kind: 'priorityCall', side: 0, x: 1 },
+      { kind: 'priorityCall', side: 0, x: 1.5, y: 2 }, { kind: 'priorityCall', side: 0, x: 1, y: '2' }, { kind: 'priorityCall', side: 0.5, x: 1, y: 2 },
+    ]) expect(cleanCommand(bad), JSON.stringify(bad)).toBeNull();
   });
   it('GH-1946: a tend round-trips exactly, and is refused without ids or an integer target', () => {
     const ok = { kind: 'tend', ids: [3, 1], target: 9 };

@@ -138,7 +138,7 @@ export { FIELD_FIX_TICKS } from './tuning';
 // the renderer's landed descent. Read-only constants; the machine itself is the sim's.
 export { AIR_AIRBORNE, AIR_LANDING, AIR_LANDED, AIR_LIFTING, AIR_LAND_TICKS, AIR_LIFT_TICKS } from './tuning';
 // The fire-support profile table (F1 Task 6): `callStrike.profile` indexes it.
-export { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, FS_SMOKE_SCREEN, type FireSupportProfile } from './tuning';
+export { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, FS_PRIORITY_CALL, FS_SMOKE_SCREEN, PRIORITY_CALL_COOLDOWN_TICKS, PRIORITY_FREE_CALLS, type FireSupportProfile } from './tuning';
 // The production line types, the contest test and the two bounds (R-F4-4). The state machine
 // (advance, enqueue, cancel, spendDown) is the runtime's own; nothing outside the sim imports it.
 export { lineContested, type LineItem, type ProductionLine } from './production';

@@ -397,6 +397,9 @@ export interface FireSupportProfile {
 export const FS_AIR_STRIKE = 0;
 export const FS_MORTAR_BARRAGE = 1;
 export const FS_SMOKE_SCREEN = 2;
+/** GH-298 (officers S6): the fires officer's priority call. Not on the player's fire-support menu
+ *  (`FIRE_SUPPORT_KINDS`): `MissionRuntime.requestPriorityCall` is the one thing that names it. */
+export const FS_PRIORITY_CALL = 3;
 /** Indexed by `callStrike.profile` (absent = FS_AIR_STRIKE). Rows 1 and 2 are
  *  `docs/campaign/economy/fire-support-numbers.md` §Profiles, PROVISIONAL until
  *  the lead confirms the G-NUM table. */
@@ -441,7 +444,27 @@ export const FIRE_SUPPORT: readonly FireSupportProfile[] = [
     wideScatter: true,
     coverProtects: true, // moot: a smoke round suppresses nothing
   },
+  {
+    // priority_call (GH-298, officers S6; D9): the air strike, called by a man who can see the point. Only the scatter
+    // differs: half of STRIKE_SCATTER, 0.15 tiles. Appended, so no earlier index moves.
+    rounds: 1,
+    spacingTicks: 0,
+    delayTicks: STRIKE_DELAY_TICKS,
+    scatter: 9830, // 0.15 tiles (19661 / 2, truncated)
+    damage: STRIKE_DAMAGE,
+    splash: STRIKE_SPLASH,
+    suppression: STRIKE_SUPPRESSION,
+    payload: 'he',
+    wideScatter: false,
+    coverProtects: false,
+  },
 ];
+
+/** GH-298 (officers S6): ticks between two priority calls, 60 s. Its own export because a `FireSupportProfile` has no
+ *  cooldown: nothing else on the table has one. The runtime keeps the ready tick. */
+export const PRIORITY_CALL_COOLDOWN_TICKS = 1200;
+/** GH-298 (officers S6): the priority calls a mission gives before one costs what an air strike costs. */
+export const PRIORITY_FREE_CALLS = 1;
 
 /** The fire-support menu (F1, GH-183): four calls, one entry point. Here rather
  *  than in `mission.ts` (N2, R-4) so `sim.ts` can name the kinds on its

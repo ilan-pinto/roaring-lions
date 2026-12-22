@@ -183,6 +183,10 @@ import {
   SMOKE_COOLDOWN,
   SMOKE_RANGE_SQ,
   FIRE_SUPPORT,
+  FS_PRIORITY_CALL,
+  PRIORITY_CALL_COOLDOWN_TICKS,
+  PRIORITY_FREE_CALLS,
+  STRIKE_SCATTER,
   FS_AIR_STRIKE,
   SWEEP_RADIUS_SQ,
   REGEN_DELAY_TICKS,
@@ -421,13 +425,14 @@ export interface UnitTypeJson {
     area?: AreaEffectJson[];
     /** GH-298 (officers S3), an officer's: ENEMY units in ambush near him read a larger signature to side 0. */
     hostile_area?: HostileAreaJson[];
-    /** GH-298, an officer's fire-control eye (read at the shot, S6); parsed there, not here. */
+    /** GH-298 (officers S6), the fires officer's fire-control eye: a side-0 indirect miss he can see lands closer. */
     observer?: { indirect_scatter_mult: number };
   };
   /** GH-298 (officers S1/S3): the block that makes this type an officer. Absent on every shipped unit. */
   officer?: { branch: string };
   /** GH-298 (officers S5): each order's parameters, keyed by ability (`unit.schema.json`). The sim parses the three
-   *  orders it runs (`rally`, `assault_order`, `dig_in`); `call_strike` is S6's and `smoke_and_bound` is the app's. */
+   *  orders it runs (`rally`, `assault_order`, `dig_in`); `call_strike` is run by the mission runtime (S6), and
+   *  `smoke_and_bound` is the app's. */
   orders?: {
     rally?: { charges: number; cooldown_s: number; radius: number; self_signature_mult: number; self_signature_s: number };
     assault_order?: {
@@ -918,6 +923,10 @@ export interface UnitType {
   hostileArea: HostileAreaEffect[] | null;
   /** GH-298 (officers S5): the officer's orders the sim runs, parsed; null for every other type. */
   orders: OfficerOrders | null;
+  /** GH-298 (officers S6): what an indirect miss's scatter is multiplied by when this unit sees the target; null = no such eye. */
+  observerScatter: Fx | null;
+  /** GH-298 (officers S6): the type makes the priority call (`MissionRuntime.requestPriorityCall`). */
+  priorityCaller: boolean;
 }
 
 /** GH-298 (officers S5): an officer order's place in `ordCharges` / `ordCooldown` (`[id * 2 + slot]`). Slots are
@@ -943,6 +952,34 @@ export interface OfficerOrders {
     afterRecoveryMult: Fx;
   } | null;
   digIn: { slot: number; charges: number; radiusSq: Fx; settleTicks: number; coverStep: number; coverCap: number } | null;
+}
+
+/** GH-298 (officers S6): `aura.observer.indirect_scatter_mult`, what an indirect miss's scatter is multiplied by when
+ *  this type sees the target; null for a type with no such eye. Above 0 (a miss stays a miss) and at most 1. */
+function observerScatterFromJson(json: UnitTypeJson): Fx | null {
+  const o = json.aura?.observer;
+  if (o === undefined) return null;
+  const m = o.indirect_scatter_mult;
+  if (!(m > 0 && m <= 1)) throw new Error(`unit ${json.id}: aura.observer.indirect_scatter_mult must be above 0 and at most 1, got ${m}`);
+  return fx.from(m);
+}
+
+/** GH-298 (officers S6): does this type make the priority call? Its numbers are `tuning.ts`'s (`FIRE_SUPPORT`'s
+ *  `FS_PRIORITY_CALL` row, `PRIORITY_CALL_COOLDOWN_TICKS`, `PRIORITY_FREE_CALLS`), so an authored value that says
+ *  something else is refused, as `dig_in.cover_step` is: a number nothing reads must not look like one that is read. */
+function priorityCallerFromJson(json: UnitTypeJson): boolean {
+  const c = json.orders?.call_strike;
+  if (c === undefined) return false;
+  const where = `unit ${json.id}: orders.call_strike`;
+  if (!(json.abilities ?? []).includes('call_strike')) throw new Error(`${where} needs the call_strike ability`);
+  if (c.cooldown_s * TICKS_PER_SECOND !== PRIORITY_CALL_COOLDOWN_TICKS) {
+    throw new Error(`${where}.cooldown_s must be ${PRIORITY_CALL_COOLDOWN_TICKS / TICKS_PER_SECOND}, got ${c.cooldown_s}`);
+  }
+  if (c.free_calls !== PRIORITY_FREE_CALLS) throw new Error(`${where}.free_calls must be ${PRIORITY_FREE_CALLS}, got ${c.free_calls}`);
+  if (fx.mul(STRIKE_SCATTER, fx.from(c.scatter_mult)) !== FIRE_SUPPORT[FS_PRIORITY_CALL].scatter) {
+    throw new Error(`${where}.scatter_mult must be 0.5, got ${c.scatter_mult}`);
+  }
+  return true;
 }
 
 /** GH-298 (officers S5): the three order abilities the sim runs, by the name `orderRefused` reports. */
@@ -1368,6 +1405,8 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     isOfficer: json.officer !== undefined,
     hostileArea: unitHostileAreaFromJson(json),
     orders: officerOrdersFromJson(json),
+    observerScatter: observerScatterFromJson(json),
+    priorityCaller: priorityCallerFromJson(json),
   };
   // GH-1946: the tend job only walks a medic to a patient and stands it there; the HEAL is its aura. A medic that tends with no aura that heals a foot
   // squad to full (heal_cap 1.0) would stand beside its patient forever (regen stops at the cap), so the loader refuses that data.
@@ -1526,6 +1565,9 @@ export type Command =
   | { kind: 'clearRally'; side: number; line: number }
   /** N2: one call from F1's fire-support menu, priced as `build` is. */
   | { kind: 'support'; side: number; support: SupportKind; x: Fx; y: Fx }
+  /** GH-298 (officers S6): the fires officer's priority call on a point he can see. Priced and run by the runtime
+   *  (`requestPriorityCall`), as `support` is; it names no unit, because the runtime knows its officer. */
+  | { kind: 'priorityCall'; side: number; x: Fx; y: Fx }
   /**
    * Field works (#277): raise a `buildable` structure type with its footprint's top-left tile at
    * integer tile (x, y). The site belongs to the builders' side (the first qualifying id's; ids
@@ -1562,7 +1604,7 @@ export type Command =
  *  the bell. `support` is also dropped at the net layer; it is listed because the sim holds the invariant. The first
  *  statement of `applyCommands`' per-command loop tests it, before any side effect. */
 export const SETUP_REFUSED_KINDS: ReadonlySet<Command['kind']> = new Set<Command['kind']>([
-  'smoke', 'demolish', 'chargeTunnel', 'attack', 'enterTunnel', 'vent', 'reveal', 'callStrike', 'support', 'construct', 'cancelConstruct',
+  'smoke', 'demolish', 'chargeTunnel', 'attack', 'enterTunnel', 'vent', 'reveal', 'callStrike', 'support', 'priorityCall', 'construct', 'cancelConstruct',
 ]);
 
 /** The set-up phase a world is built with (`Sim.beginSetup`). */
@@ -1580,9 +1622,9 @@ export type PlacementRefusal = 'off_map' | 'blocked' | 'no_footing' | 'not_level
  *  footprint rules a field-works site obeys. */
 export type FortifyRefusal = PlacementRefusal | 'not_setup' | 'no_kit' | 'placements_spent' | 'outside_region' | 'banned' | 'occupied' | 'no_structure_slot';
 
-/** The seven commands the sim sets aside for the MissionRuntime to price and run (N2, F4, and
- *  field works' `raiseWorks`/`cancelWorks`): `queueCommand` never hands them to `applyCommands`. */
-export type RuntimeCommand = Extract<Command, { kind: 'build' | 'support' | 'cancelBuild' | 'setRally' | 'clearRally' | 'raiseWorks' | 'cancelWorks' }>;
+/** The eight commands the sim sets aside for the MissionRuntime to price and run (N2, F4, and
+ *  field works' `raiseWorks`/`cancelWorks`, and the officers' `priorityCall`): `queueCommand` never hands them to `applyCommands`. */
+export type RuntimeCommand = Extract<Command, { kind: 'build' | 'support' | 'cancelBuild' | 'setRally' | 'clearRally' | 'raiseWorks' | 'cancelWorks' | 'priorityCall' }>;
 /** `takeRuntimeCommands`' answer when nothing is set aside: shared, frozen, no allocation. */
 const NO_RUNTIME_COMMANDS: readonly RuntimeCommand[] = Object.freeze([]);
 // applyMove's march bookkeeping for a plain order: shared, empty, never pushed to (GH-859 P1b).
@@ -5240,11 +5282,11 @@ export class Sim {
   }
 
   queueCommand(cmd: Command): void {
-    // N2/F4: the seven runtime-run kinds (build, support, cancelBuild, setRally, clearRally,
-    // raiseWorks, cancelWorks) go to their own list; the sim never runs them.
+    // N2/F4: the eight runtime-run kinds (build, support, cancelBuild, setRally, clearRally,
+    // raiseWorks, cancelWorks, priorityCall) go to their own list; the sim never runs them.
     switch (cmd.kind) {
       case 'build': case 'support': case 'cancelBuild': case 'setRally': case 'clearRally':
-      case 'raiseWorks': case 'cancelWorks':
+      case 'raiseWorks': case 'cancelWorks': case 'priorityCall':
         this.runtimeQueue.push(cmd);
         return;
       default:
@@ -9961,6 +10003,35 @@ export class Sim {
     return { p, accuracy, rangeFalloff, coverMod, motionMod, stanceMod, suppressionMod, sizeMod };
   }
 
+  /** GH-298 (officers S6): the scatter multiplier on an indirect miss at (x, y): the best (smallest) of the side-0 fire
+   *  observers who can see the point now, ONE with none. No draw, no write to hashed state. */
+  private observedScatter(x: Fx, y: Fx): Fx {
+    let best: Fx = ONE;
+    for (let i = 0; i < this.count; i++) {
+      const m = this.unitTypes[this.typeIdx[i]].observerScatter;
+      if (m === null || m >= best || this.side[i] !== 0) continue;
+      if (this.canObserve(i, x, y)) best = m;
+    }
+    return best;
+  }
+
+  /**
+   * GH-298 (officers S6): can unit `id` see the point (x, y) now, well enough to correct fire onto it? Alive, up (not
+   * wounded), above ground and not pinned, with the point inside its sight and an open line of sight to it, smoke
+   * included (`losRay`). The eye is detection's: a garrisoned unit looks out of its window, from its floor. A point off
+   * the map is seen by nobody. READ-ONLY: no random draw and no hashed state written, so the runtime may ask it freely.
+   */
+  canObserve(id: number, x: Fx, y: Fx): boolean {
+    if (!(id >= 0 && id < this.count) || this.alive[id] === 0) return false;
+    if (this.tunnelIn[id] >= 0 || this.pinned[id] === 1 || this.woundState[id] !== WOUND_NONE) return false;
+    const gx = x >> 16;
+    const gy = y >> 16;
+    if (gx < 0 || gy < 0 || gx >= this.width || gy >= this.height) return false;
+    this.eyePoint(id, x, y);
+    if (distSqFx(fx.sub(x, this.eyeX), fx.sub(y, this.eyeY)) > this.sightSqOf(id)) return false;
+    return this.losRay(this.eyeX >> 16, this.eyeY >> 16, gx, gy, this.eyeLift(id), 0) >= 0;
+  }
+
   private fireAt(shooter: number, slot: number, w: WeaponStats, target: number): void {
     const tx = this.posX[target];
     const ty = this.posY[target];
@@ -9990,7 +10061,13 @@ export class Sim {
     let aimY = ty;
     if (!willHit) {
       const ang = this.rng.nextU32(shooter) & 0xffff;
-      const rad = fx.add(SCATTER_BASE, this.rng.nextU32(shooter) >>> 16);
+      let rad = fx.add(SCATTER_BASE, this.rng.nextU32(shooter) >>> 16);
+      // GH-298 (officers S6): a KDF indirect round that misses lands closer when the fires officer can see the target.
+      // The same two draws, and the hit roll above is untouched: he tightens the miss, never makes it a hit.
+      if (this.officerLive && this.side[shooter] === 0 && (INDIRECT_MASK & (1 << w.cls)) !== 0) {
+        const mult = this.observedScatter(tx, ty);
+        if (mult !== ONE) rad = fx.mul(rad, mult);
+      }
       aimX = fx.add(tx, fx.mul(fx.cos(ang), rad));
       aimY = fx.add(ty, fx.mul(fx.sin(ang), rad));
     }

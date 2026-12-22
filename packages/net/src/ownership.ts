@@ -137,7 +137,7 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       return (!world.versus || world.economy) && cmd.side === side;
     case 'setRally':
       return (!world.versus || world.economy) && cmd.side === side && onMap(cmd.x, cmd.y);
-    case 'support':
+    case 'support': case 'priorityCall': // GH-298 (officers S6): officers stay out of versus, as fire support does
       return !world.versus && cmd.side === side && onMap(cmd.x, cmd.y);
     case 'construct': case 'cancelConstruct':
       // The sim's own field-works orders never come from a client (`cleanCommand`

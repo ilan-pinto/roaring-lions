@@ -112,6 +112,10 @@
 // and only the fingerprint follows the pin list (760696021 -> 2104126534). The runtime's new row, `officerIds`, belongs to a runtime with an officer in its slot, which no saved mission has.
 // Epoch 10, fingerprint 3478238580: S5 and S7 in one tree (GH-298): `OFFICER_WORLD_PIN` as S5 left it beside S7's `OFFICER_RUNTIME_DIGEST_PIN`.
 // Nothing else moved.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3478238580 } as const;
+// Epoch 10, fingerprint 1608482226: observed indirect fire and the priority call (GH-298 S6, GH-2840). `OFFICER_WORLD_PIN` moved (1406790861 ->
+// 1920941908): its world gains the fires officer, a mortar and its target, and one call lands. `tuning.ts` gains `FS_PRIORITY_CALL`, its row in
+// `FIRE_SUPPORT` and the call's cooldown and free count; no existing value moved. No sim snapshot row: the two runtime rows belong to a runtime
+// with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1608482226 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

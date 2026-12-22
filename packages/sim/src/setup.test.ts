@@ -399,6 +399,7 @@ describe('the refused command kinds (R0.5)', () => {
       effect: (r) => (internals(r.sim).pendingStrikes as unknown[]).length > 0 || r.events.some((e) => e.kind === 'strike'),
     },
     support: { cmd: () => ({ kind: 'support', side: 0, support: 'drone_sweep', x: pos(10.5), y: pos(10.5) }), effect: () => false, noEffect: true },
+    priorityCall: { cmd: () => ({ kind: 'priorityCall', side: 0, x: pos(10.5), y: pos(10.5) }), effect: () => false, noEffect: true },
     construct: {
       cmd: (r) => ({ kind: 'construct', ids: [r.ids.sq], structType: r.works, x: 9, y: 9 }),
       effect: (r) => r.events.some((e) => e.kind === 'constructQueued' || e.kind === 'constructRefused'),
@@ -416,7 +417,7 @@ describe('the refused command kinds (R0.5)', () => {
 
   it('has one row per exported entry, and no row for a kind the sim does not refuse', () => {
     expect(Object.keys(ROWS).sort()).toEqual([...SETUP_REFUSED_KINDS].sort());
-    expect(SETUP_REFUSED_KINDS.size).toBe(11);
+    expect(SETUP_REFUSED_KINDS.size).toBe(12);
   });
 
   for (const kind of Object.keys(ROWS)) {
@@ -426,7 +427,7 @@ describe('the refused command kinds (R0.5)', () => {
       row.prep?.(live);
       const control = rig(false);
       row.prep?.(control);
-      if (kind === 'support') {
+      if (kind === 'support' || kind === 'priorityCall') {
         // `queueCommand` sets a runtime kind aside, so the only way into the sim's queue is the queue itself.
         (internals(live.sim).commandQueue as Command[]).push(row.cmd(live));
       } else {

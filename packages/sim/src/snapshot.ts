@@ -421,6 +421,7 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   setRally: { side: 'int', line: 'int', x: 'int', y: 'int' },
   clearRally: { side: 'int', line: 'int' },
   support: { side: 'int', support: FIRE_SUPPORT_KINDS, x: 'int', y: 'int' },
+  priorityCall: { side: 'int', x: 'int', y: 'int' }, // GH-298 (officers S6)
   construct: { ids: 'ids', structType: 'int', x: 'int', y: 'int' },
   cancelConstruct: { site: 'int' },
   raiseWorks: { side: 'int', works: 'str', x: 'int', y: 'int', ids: 'ids' },
@@ -430,9 +431,9 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   unfortify: { side: 'int', x: 'int', y: 'int' },
 };
 
-/** The seven kinds the sim sets aside for the runtime (`RuntimeCommand`); a `Record` so it too is exhaustive both ways. */
+/** The eight kinds the sim sets aside for the runtime (`RuntimeCommand`); a `Record` so it too is exhaustive both ways. */
 const RUNTIME_KIND_SET: { readonly [K in RuntimeCommand['kind']]: true } = {
-  build: true, support: true, cancelBuild: true, setRally: true, clearRally: true, raiseWorks: true, cancelWorks: true,
+  build: true, support: true, cancelBuild: true, setRally: true, clearRally: true, raiseWorks: true, cancelWorks: true, priorityCall: true,
 };
 const isRuntimeKind = (kind: string): boolean => Object.hasOwn(RUNTIME_KIND_SET, kind);
 
