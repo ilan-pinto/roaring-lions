@@ -84,7 +84,7 @@ import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerS
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import { deviceFailures, deviceTypeFailures } from './validate_devices.mjs';
-import { intelTagFailures, tagKilledFailures } from './validate_tags.mjs';
+import { groupDownFailures, intelTagFailures, tagIdentifiedFailures, tagKilledFailures } from './validate_tags.mjs';
 import {
   buildableOwnerFailures,
   fieldWorksCarrierReport,
@@ -1010,6 +1010,11 @@ const garrisonableSymbols = new Set(
     // The tags a trigger or the ledger names (a `tag_killed` nothing can satisfy, an intel contract with nothing to mark):
     // tools/validate_tags.mjs.
     failures.push(...tagKilledFailures(mi, rel(file)), ...intelTagFailures(mi, rel(file)));
+    // GH-3015: the `tag_identified` and `group_down` triggers, the same way.
+    failures.push(
+      ...tagIdentifiedFailures(mi, rel(file)),
+      ...groupDownFailures(mi, rel(file), (u) => unitsById.get(u)?.hull?.wounds !== undefined)
+    );
     // The grade is written only where the contract asks for it (`checkEnd`'s produce
     // loop), so a campaign mission that omits the key is ungraded forever and the
     // board's stars read 0 with every test green -- exactly how this shipped. The rule

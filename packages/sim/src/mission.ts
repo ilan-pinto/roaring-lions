@@ -449,7 +449,8 @@ export interface MissionJson {
      *  up off the same `MissionJson` by the trigger's id. */
     label?: string;
     /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired' |
-     *  'tag_killed'. `zone` names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any
+     *  'tag_killed' | 'tag_identified' | 'group_down' (GH-3015: `tag` the tag whose first identification fires it, `group` the
+     *  group whose first wounded man fires it). `zone` names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any
      *  side, `group_in_zone` watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7); `tag` the
      *  placement tag every unit of which `tag_killed` waits to see dead (GH-298, officers S2). */
     on: { kind: string; value?: number; zone?: string; group?: string; tag?: string };
@@ -3490,6 +3491,10 @@ export class MissionRuntime {
     if (this.ended) return [];
     const out: MissionEvent[] = [];
     const tick = this.sim.tickCount;
+    // GH-3015: the enemy ids this step's contact events newly identified (a pre-marked placement is added to `identified` at
+    // spawn, so it is never in here). A local, not a field: it lives and dies inside this call, so there is nothing to hash,
+    // snapshot or clear. Allocated only when an identification happens.
+    let fresh: number[] | null = null;
     // GH-976: a win-mode room runs the goals and nothing else (see `stepGoals`).
     if (this.ctx.goalsOnly === true) {
       this.stepGoals(simEvents, tick, out);
@@ -3510,6 +3515,7 @@ export class MissionRuntime {
         // GH-707 (the lead, 22 Oct): a wounded man is the same man already spotted, so seeing
         // him pays no intel and counts toward no `locate`.
         if (e.side === 0 && this.sim.state.side[e.target] === 1 && !this.sim.isDown(e.target)) {
+          if (!this.identified.has(e.target)) (fresh ??= []).push(e.target);
           this.identified.add(e.target);
           if (e.observer >= 0) this.identifiedBy.set(e.target, e.observer);
           // Intel by doing (D3): the FIRST identification of each enemy settles
@@ -3606,7 +3612,7 @@ export class MissionRuntime {
     this.stepWorks(simEvents, tick, out);
     this.stepCivilians();
     this.stepPatrols();
-    this.stepTriggers(tick, out, simEvents);
+    this.stepTriggers(tick, out, simEvents, fresh);
     this.stepAbductions(tick, out);
     this.stepWaves(tick, out);
     this.stepHighGround(tick, out);
@@ -5124,6 +5130,41 @@ export class MissionRuntime {
     return false;
   }
 
+  /** GH-3015: did this step's contact events newly identify an enemy unit carrying `tag`? */
+  private tagIdentifiedNow(tag: string | undefined, fresh: readonly number[] | null): boolean {
+    if (fresh === null) return false;
+    const ids = this.tags.get(tag ?? '');
+    if (ids === undefined) return false;
+    for (const id of fresh) {
+      if (ids.includes(id)) return true;
+    }
+    return false;
+  }
+
+  /** GH-3015: did a member of `group` go down wounded in this step's sim events? A `woundedDown` names the squad he fell from
+   *  (`parent`), or, for a unit that went down in place, himself (`entity`). A squad's LAST man has parent -1 and a body of
+   *  his own (a `wounded`-role unit): `woundCrossings` calls `destroy(squad)` and then `fallMan(last)` back to back, so the
+   *  squad's `destroyed` event is the nearest one BEFORE his `woundedDown` in the batch (only his spawn lies between). Event
+   *  order, not position: a body that crawls on the tick he falls, or two units on one tile, would defeat a tile match. */
+  private groupDown(group: string | undefined, simEvents: readonly SimEvent[]): boolean {
+    const members = this.groups.get(group ?? '');
+    if (members === undefined || members.length === 0) return false;
+    for (let i = 0; i < simEvents.length; i++) {
+      const e = simEvents[i];
+      if (e.kind !== 'woundedDown') continue;
+      if (members.includes(e.parent) || members.includes(e.entity)) return true;
+      if (e.parent >= 0 || !this.sim.unitTypes[this.sim.state.typeIdx[e.entity]].isWounded) continue;
+      for (let j = i - 1; j >= 0; j--) {
+        const d = simEvents[j];
+        if (d.kind === 'destroyed') {
+          if (members.includes(d.entity)) return true;
+          break;
+        }
+      }
+    }
+    return false;
+  }
+
   /** GH-298 (officers S2): every unit of `tag` dead and none removed. False for a tag holding no unit. */
   private tagKilled(tag: string | undefined): boolean {
     const ids = this.tags.get(tag ?? '');
@@ -5134,7 +5175,7 @@ export class MissionRuntime {
     return true;
   }
 
-  private stepTriggers(tick: number, out: MissionEvent[], simEvents: readonly SimEvent[]): void {
+  private stepTriggers(tick: number, out: MissionEvent[], simEvents: readonly SimEvent[], fresh: readonly number[] | null): void {
     const triggers = this.mission.triggers ?? [];
     for (let i = 0; i < triggers.length; i++) {
       if (this.firedTriggers[i]) continue;
@@ -5172,6 +5213,14 @@ export class MissionRuntime {
         // GH-1438 E7: a cue line, once, the first time anyone in the group shoots at anything (a KDF man, a wall, a
         // civilian under E6). Any `fire` event counts, whatever its target: the cue is that the group opened up.
         fire = this.groupFired(t.on.group, simEvents);
+      } else if (t.on.kind === 'tag_identified') {
+        // GH-3015: the first time the player's side identifies any enemy carrying the tag, this step. Only a FRESH identification
+        // counts (`fresh`, this step's new identifications): a placement last mission's recon pre-marked is in `identified` from its spawn, so it
+        // starts the mission identified and never fires this. A tag no unit carries yet (a wave's) simply has no member to see.
+        fire = this.tagIdentifiedNow(t.on.tag, fresh);
+      } else if (t.on.kind === 'group_down') {
+        // GH-3015: the first time a member of the group goes down wounded (a `woundedDown` sim event this step).
+        fire = this.groupDown(t.on.group, simEvents);
       } else if (t.on.kind === 'tag_killed') {
         // GH-298 (officers S2): the enemy-leader trigger. True once every unit carrying the tag is dead: `alive` 0 AND
         // not `removed`, the rule `casualties_pct` uses, so a leader taken off the board by an abduction or a `remove`
