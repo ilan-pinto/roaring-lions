@@ -28,7 +28,7 @@ const MEAN_TOL = 2;
 /** The Spike, its sight and its tripod, triangles: the ruling's ceiling, and what the build reads. */
 const SPIKE_TRIS_MAX = 2000;
 const SPIKE_TRIS = 1582;
-const SPIKE_BONES = /^at_fire_(spike|leg_[abc]|ext_[abc]|grip_[rl])$/;
+const SPIKE_BONES = /^at_fire_(spike|leg_[abc]|grip_[rl])$/;
 /** The glasses and the strap, triangles (the lead's approved glasses, 26 Nov 2026: 68 and 24). */
 const GLASSES_TRIS = { at_spot_binos: 68, at_spot_strap: 24 } as const;
 

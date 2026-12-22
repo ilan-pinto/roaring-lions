@@ -68,10 +68,10 @@ const HAND = { fire: 'L', support: 'R' } as const;
 
 /** The launcher's own frame L at the bind pose, in the team's frame (glTF, metres): origin the canister's rear end on the
  *  bore, +X the bore, +Y up, +Z the gunner's right. On `at_fire_spike`. */
-const L_REST: { t: V3; r: Q } = { t: [0.05, 1.554, 0.51085], r: [0, 0, 0.01230423, 0.9999243] };
+const L_REST: { t: V3; r: Q } = { t: [0.01, 1.527, 0.51085], r: [0, 0, 0.01230423, 0.9999243] };
 /** The gunner's stations in L (the gear's drawn dimensions): the middles of the CLU's two side grips. */
-const GRIP_R: V3 = [0.52, -0.215, -0.008];
-const GRIP_L: V3 = [0.52, -0.215, -0.332];
+const GRIP_R: V3 = [0.62, -0.28, -0.008];
+const GRIP_L: V3 = [0.62, -0.28, -0.332];
 const GRIP_RADIUS_M = 0.017;
 const GRIP_LEN_M = 0.125;
 const CANISTER_LEN_M = 1.2;
@@ -90,7 +90,7 @@ const CARRY = ['idle', 'move', 'moveFire', 'pinned'] as const;
 const DEPLOYED = ['kneel', 'fire'] as const;
 const HELD = [...CARRY, ...DEPLOYED] as const;
 const ALL = [...HELD, 'kneelIn', 'kneelOut', 'fall', 'down', 'wreck'] as const;
-const LAUNCHER_JOINTS = ['at_fire_spike', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_ext_a', 'at_fire_ext_b', 'at_fire_ext_c', 'at_fire_grip_r', 'at_fire_grip_l'] as const;
+const LAUNCHER_JOINTS = ['at_fire_spike', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_grip_r', 'at_fire_grip_l'] as const;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The bytes.
@@ -530,5 +530,123 @@ describe('at_team refit (c): every wrist seam vertex welded within 0.1 mm', () =
   it('constructed: a seam vertex bound off its twins is read apart', () => {
     const r = seamApart(withTornSeam(FILE, 'at_fire', 'L'), 'at_fire', 'L', ['kneel']);
     expect(r.apart).toBeGreaterThan(0.01);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (d) No stretched skin outside the body (round 1's review, 22 Dec: a green wedge at the gunner's armpit in the carry,
+//     32 `uniform` triangles with 0.39 m edges, one vertex on his spine and two on his upper arm, his elbow lifted over
+//     his shoulder; and half a metre of the observer's `uniform` hanging from his raised elbow).
+// ---------------------------------------------------------------------------------------------------------------------
+/** A skin triangle is stretched when an edge of it is longer than this, metres, AND more than `STRETCH_RATIO` times as
+ *  long as it is at rest. */
+const STRETCH_EDGE_M = 0.10;
+const STRETCH_RATIO = 3;
+/** The bound: stretched triangles whose centroid is outside his own head, neck and torso, at any instant read. None on
+ *  his arms and trunk (the armpit, the sleeve, the collar). */
+const STRETCH_MAX = 0;
+/** ...and, counted apart, those with a vertex a thigh, a shin or a foot carries `LEG_SHARE` or more of: the hip crease
+ *  and the ankle of the saved body's own skinning, in the walk and the deep kneel, which this build does not own. A
+ *  ceiling, read on the bytes; it comes down, never up. */
+const STRETCH_LEGS_MAX = 12;
+const LEG_SHARE = 0.1;
+const LEG_JOINT = /_(thigh|shin|foot)_[LR]$/;
+const GEAR_JOINT = /_(weapon|spike|leg_[abc]|grip_[rl]|binos|strap)$/;
+function stretchedSkin(file: string, clip: string, p: string, legs = false): { worst: number; longest: number; where: string; tris: number } {
+  const m = model(file);
+  const mine = (i: number): boolean => m.verts[i].role !== 'weapon' && m.verts[i].dom.startsWith(`${p}_`) && !GEAR_JOINT.test(m.verts[i].dom);
+  const skin = m.tris.filter((t) => t.every(mine));
+  const torso = skin.filter((t) => t.every((i) => torsoOf(p)(m.verts[i].dom)));
+  if (skin.length < 5000 || torso.length < 1000) throw new Error(`${file}: ${p} has ${skin.length} skin triangles, ${torso.length} of his torso`);
+  const restLen = skin.map((t) => [len(sub(m.verts[t[0]].p, m.verts[t[1]].p)), len(sub(m.verts[t[1]].p, m.verts[t[2]].p)), len(sub(m.verts[t[2]].p, m.verts[t[0]].p))]);
+  const legJ = new Set<number>();
+  for (const n of ['thigh', 'shin', 'foot']) for (const sd of ['L', 'R']) legJ.add(m.jointOf(`${p}_${n}_${sd}`));
+  const { tracks, start, end } = readClip(m.glb, clip);
+  let worst = 0, longest = 0, where = '';
+  for (let s = 0; s < SAMPLES; s++) {
+    const t = start + ((end - start) * s) / (SAMPLES - 1);
+    const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, tracks, t), m.ibm);
+    const at = new Map<number, V3>();
+    const get = (i: number): V3 => {
+      let q = at.get(i);
+      if (!q) { q = skinned(m.verts[i], mats); at.set(i, q); }
+      return q;
+    };
+    let soup: ReturnType<typeof buildTriChunks> | null = null;
+    let n = 0, long = 0;
+    const by = new Map<string, number>();
+    skin.forEach((tr, k) => {
+      const P = [get(tr[0]), get(tr[1]), get(tr[2])];
+      let e = 0;
+      for (let j = 0; j < 3; j++) {
+        const d = len(sub(P[j], P[(j + 1) % 3]));
+        if (d > STRETCH_EDGE_M && d > STRETCH_RATIO * restLen[k][j]) e = Math.max(e, d);
+      }
+      if (!e) return;
+      if (tr.some((i) => LEG_JOINT.test(m.verts[i].dom) || m.verts[i].joints.some((j: number, k: number) => legJ.has(j) && m.verts[i].weights[k] >= LEG_SHARE)) !== legs) return;
+      if (!soup) {
+        const flat: number[] = [];
+        for (const tt of torso) for (const i of tt) flat.push(...get(i));
+        soup = buildTriChunks(Float64Array.from(flat));
+      }
+      const c = mul(add(add(P[0], P[1]), P[2]), 1 / 3);
+      if (windingInside(c[0], c[1], c[2], soup)) return;
+      n++;
+      long = Math.max(long, e);
+      const key = [...new Set(tr.map((i) => m.verts[i].dom.replace(`${p}_`, '')))].sort().join('+');
+      by.set(key, (by.get(key) ?? 0) + 1);
+    });
+    if (n > worst) { worst = n; where = `at ${t.toFixed(3)} s: ` + [...by].map(([k, c]) => `${c} on ${k}`).join(', '); }
+    longest = Math.max(longest, long);
+  }
+  return { worst, longest, where, tris: skin.length };
+}
+
+/** A copy of `file` with one upper-arm vertex bound whole to the spine: a sleeve vertex left behind when the arm moves. */
+function withLeftBehind(file: string, p: string): string {
+  const m = model(file);
+  const v = m.verts.find((x) => x.role !== 'weapon' && x.dom === `${p}_forearm_L`)!;
+  const raw = readFileSync(file);
+  const glb = m.glb;
+  const bin = Buffer.from(glb.bin);
+  let prim = 0;
+  for (const node of glb.json.nodes ?? []) {
+    if (node.mesh === undefined || node.skin === undefined) continue;
+    for (const pr of glb.json.meshes![node.mesh].primitives) {
+      if (prim++ !== v.prim) continue;
+      const set = (accIndex: number, write: (off: number, k: number, type: number) => void): void => {
+        const acc = glb.json.accessors![accIndex];
+        const bv = glb.json.bufferViews![acc.bufferView!];
+        const size = acc.componentType === 5126 ? 4 : acc.componentType === 5123 ? 2 : 1;
+        const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0) + v.i * (bv.byteStride ?? 4 * size);
+        for (let k = 0; k < 4; k++) write(base + k * size, k, acc.componentType);
+      };
+      const root = m.jointOf(`${p}_root`);
+      set(pr.attributes.JOINTS_0, (off, k, type) => { if (type === 5123) bin.writeUInt16LE(k === 0 ? root : 0, off); else bin.writeUInt8(k === 0 ? root : 0, off); });
+      set(pr.attributes.WEIGHTS_0, (off, k) => bin.writeFloatLE(k === 0 ? 1 : 0, off));
+    }
+  }
+  const out = Buffer.from(raw);
+  bin.copy(out, 20 + raw.readUInt32LE(12) + 8);
+  const f = path.join(scratch, `left_behind_${p}.glb`);
+  writeFileSync(f, out);
+  return f;
+}
+
+describe('at_team refit (d): no stretched skin outside the body', () => {
+  for (const p of ['at_fire', 'at_spot'] as const) {
+    for (const clip of ALL) {
+      it(`${p}, ${clip}: no skin triangle stretched past ${STRETCH_RATIO} x its rest edge and ${STRETCH_EDGE_M * 100} cm, outside his torso`, () => {
+        const r = stretchedSkin(FILE, clip, p);
+        expect(r.worst, `${r.worst} stretched, the longest edge ${(r.longest * 1000).toFixed(0)} mm, ${r.where}`).toBeLessThanOrEqual(STRETCH_MAX);
+        const l = stretchedSkin(FILE, clip, p, true);
+        expect(l.worst, `legs: ${l.worst} stretched, the longest edge ${(l.longest * 1000).toFixed(0)} mm, ${l.where}`).toBeLessThanOrEqual(STRETCH_LEGS_MAX);
+      });
+    }
+  }
+  // the gate can fail: a sleeve vertex left on the root while the arm holds the launcher drags its triangles out
+  it('constructed: a forearm vertex bound to the root is read as stretched skin', () => {
+    const r = stretchedSkin(withLeftBehind(FILE, 'at_fire'), 'kneel', 'at_fire');
+    expect(r.worst).toBeGreaterThan(0);
   });
 });

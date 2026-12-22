@@ -29,7 +29,7 @@ const SHOULDER_F: readonly [number, number] = [0.78, 0.82];
 /** Shoulder joint to elbow joint, fractions of H. Reads 0.160-0.172 (0.282-0.310 m); a man's is about 0.17-0.19. */
 const UPPER_F: readonly [number, number] = [0.155, 0.18];
 /** The gear's bones: what is not a man's own body or carbine. */
-const GEAR = /_(spike|leg_[abc]|ext_[abc]|grip_[rl]|binos|strap)$/;
+const GEAR = /_(spike|leg_[abc]|grip_[rl]|binos|strap)$/;
 
 describe("at_team's two men, each the saved man scaled once (GH-2955)", () => {
   const glb = readGlb(FILE);

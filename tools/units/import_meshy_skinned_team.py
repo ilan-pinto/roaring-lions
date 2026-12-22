@@ -295,6 +295,10 @@ SOURCES["mortar_team"] = dict(
 # Meshy path's surface, every joint within 0.05 mm: `from_blend_proof.py`); the 1.1 % it missed is held by three gates on
 # the shipped bytes instead (`tools/src/at_team_refit.test.ts`).
 #   head_keeps_width  a head does not widen with a man's girth (the lead, 13 Nov);
+#   cut_armpits  each upper arm is parted from the ribs it was sculpted against, and both sides closed (`_cut_armpits`):
+#               the saved man holds a carbine and his upper arms hardly leave his sides, so their weld to the ribs was left
+#               a blend (`_cut_seams`); this team's arms hold a launcher and raise binoculars, and that weld stretched
+#               into sheets (46-105 triangles a clip, edges to 0.5 m: round 1's review, 22 Dec);
 #   gear        the team's props and its one atlas (`at_team_gear.py`): the code-built Spike, CLU and tripod on the gunner's
 #               own bones, the observer's binoculars and strap; atlas 2048 x 2048, the body 2048 x 1536 in it.
 SOURCES["at_team"] = dict(
@@ -304,6 +308,7 @@ SOURCES["at_team"] = dict(
     bodies={"at_fire": (1.80 / 1.78, 1.06), "at_spot": (1.76 / 1.78, 0.98)},
     head_keeps_width=True,
     gear=dict(atlas_px=2048),
+    cut_armpits=True,
 )
 
 #: A constant a team's row moved, as it was (the pilot's), while that team builds: `_team_constants` puts it back.
@@ -1531,6 +1536,181 @@ def _cut_seams(ob, prefix, J, roles, co, uv_src, cls):
     return cap_idx, np.array(new_class, np.int8)
 
 
+#: `_cut_armpits`: a face within this far of the joint is the joint's own blend and is never cut, metres: the shoulder,
+#: and the elbow.
+ARMPIT_FREE_M = 0.065
+ELBOW_FREE_M = 0.045
+#: ...and each side's collar goes this deep into its own side before its lid.
+ARMPIT_INSET_M = 0.015
+#: ...and a vertex this much further out carries nothing of the other side.
+ARMPIT_BLEND_M = 0.04
+_TRUNK = ("spine", "pelvis", "neck", "head", "thigh_L", "thigh_R")
+
+
+def _cut_armpits(ob, prefix, J, slot):
+    """Part each upper arm from the trunk it was sculpted against, and each forearm from its own upper arm, and close
+    both sides of each cut (GH-2955).
+
+    Meshy fuses whatever touches. The saved man's upper arms lie against his ribs and his forearms are folded up against
+    them: the faces that straddle such a line (a vertex one side carries, a vertex the other carries) stretch into a
+    sheet when the limb leaves it. `_cut_seams` left the upper arm's, as a blend, because a rifleman's upper arm hardly
+    moves. Here, for a pair of sides A and B about a joint:
+
+      * A is every vertex A's bones carry by half or more; B every other vertex B's bones carry by half or more;
+      * a face with a vertex on each side, some vertex of it further than the joint's FREE radius from the joint, is a
+        seam face: deleted (nearer the joint the faces are the joint itself, and stay);
+      * each side's open edges get an inward COLLAR (a twin of each vertex, ARMPIT_INSET_M into its own side, toward its
+        own bone or the trunk's axis) and a LID, a fan from the twins to their centroid. A twin keeps its vertex's
+        weights less whatever the OTHER side gave it; a lid's centre takes the mean of its chain's twins. Every new face
+        takes one uv, the centroid of the kept face across its edge: that face's own colour;
+      * past the free radius neither side carries the other: a vertex of A loses what B's bones gave it and the reverse,
+        in full ARMPIT_BLEND_M further out and by a smooth step between.
+
+    The pairs: the arm (upper arm, forearm, hand) against the trunk about the shoulder; the forearm and hand against the
+    upper arm about the elbow. At rest the collars and lids sit inside the fused volume, unseen; with the limb moved
+    each side is closed."""
+    me = ob.data
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    dl = bm.verts.layers.deform.verify(); uvl = bm.loops.layers.uv.verify()
+    gi = {g.name[len(prefix) + 1:]: g.index for g in ob.vertex_groups if g.name.startswith(prefix + "_")}
+    key = lambda v: tuple(round(c, 5) for c in v.co)                       # noqa: E731
+    axis_xy = (Vector((*J["leg"]["R"], 0.0)) + Vector((*J["leg"]["L"], 0.0))) / 2 + slot
+    report = []
+    doomed = set()
+
+    def toward_segment(a, b):
+        def f(c):
+            d = b - a; t = max(0.0, min(1.0, (c - a).dot(d) / d.dot(d)))
+            v = (a + d * t) - c
+            return v.normalized() if v.length > 1e-9 else Vector()
+        return f
+
+    def to_trunk(c):
+        v = Vector((axis_xy.x - c.x, axis_xy.y - c.y, 0.0))
+        return v.normalized() if v.length > 1e-9 else Vector()
+
+    def part(tag, a_names, b_names, joint, free, inward_a, inward_b):
+        a_gi = [gi[n] for n in a_names if n in gi]; b_gi = [gi[n] for n in b_names if n in gi]
+        wa = lambda v: sum(v[dl].get(g_, 0.0) for g_ in a_gi)              # noqa: E731
+        wb = lambda v: sum(v[dl].get(g_, 0.0) for g_ in b_gi)              # noqa: E731
+        A = {v for v in bm.verts if wa(v) >= 0.5}
+        B = {v for v in bm.verts if v not in A and wb(v) >= 0.5}
+        seam = [f for f in bm.faces if f not in doomed and any(v in A for v in f.verts) and any(v in B for v in f.verts)
+                and max((v.co - joint).length for v in f.verts) > free]
+        if not seam:
+            return
+        seam_set = set(seam)
+        # the kept face across each edge, by POSITION (the shell is split at uv seams)
+        kept = {}
+        for f in bm.faces:
+            if f in seam_set or f in doomed:
+                continue
+            for e in f.edges:
+                kept.setdefault(frozenset((key(e.verts[0]), key(e.verts[1]))), f)
+
+        def close(S, inward, lose):
+            edges = []
+            for f in seam:
+                vs = list(f.verts)
+                for a, b in ((vs[0], vs[1]), (vs[1], vs[2]), (vs[2], vs[0])):
+                    if a in S and b in S and key(a) != key(b):
+                        k = frozenset((key(a), key(b)))
+                        if k in kept:
+                            edges.append((a, b, kept[k]))
+            if not edges:
+                return 0, 0
+            parent = {}
+
+            def find(x):
+                while parent.setdefault(x, x) != x:
+                    parent[x] = parent[parent[x]]; x = parent[x]
+                return x
+            for a, b, _f in edges:
+                parent[find(key(a))] = find(key(b))
+
+            def own_only(v):
+                for g_ in lose:
+                    if g_ in v[dl]:
+                        del v[dl][g_]
+                tot = sum(v[dl].values())
+                for g_ in list(v[dl].keys()):
+                    v[dl][g_] = v[dl][g_] / tot
+            twin = {}
+            # the cut's own rim rides its own side alone, wherever it is (a rim vertex inside the joint's free radius
+            # kept 45 % of the other side, and its collar drew out 0.12 m)
+            rim = {key(v) for a, b, _f in edges for v in (a, b)}
+            for v in bm.verts:
+                if key(v) in rim and v in S:
+                    own_only(v)
+            for a, b, _f in edges:
+                for v in (a, b):
+                    if key(v) not in twin:
+                        twin[key(v)] = bm.verts.new(v.co + inward(v.co) * ARMPIT_INSET_M, v)
+                        own_only(twin[key(v)])
+            comps = {}
+            for a, b, f in edges:
+                comps.setdefault(find(key(a)), []).append((a, b, f))
+            made = 0
+            for comp in comps.values():
+                ks = {key(v) for a, b, _f in comp for v in (a, b)}
+                if len(ks) < 3:
+                    continue
+                c = bm.verts.new(sum((twin[k].co for k in ks), Vector()) / len(ks), twin[next(iter(ks))])
+                tot = {}
+                for k in ks:
+                    for g_, w_ in twin[k][dl].items():
+                        tot[g_] = tot.get(g_, 0.0) + w_ / len(ks)
+                c[dl].clear()
+                for g_, w_ in tot.items():
+                    if w_ > 1e-5:
+                        c[dl][g_] = w_
+                for a, b, f in comp:
+                    ta, tb = twin[key(a)], twin[key(b)]
+                    uv = sum((l[uvl].uv for l in f.loops), Vector((0.0, 0.0))) / len(f.loops)
+                    for tri in ((a, b, tb), (a, tb, ta), (ta, tb, c)):
+                        try:
+                            nf = bm.faces.new(tri, f)
+                        except ValueError:
+                            continue
+                        for l in nf.loops:
+                            l[uvl].uv = uv
+                        made += 1
+            return len(twin), made
+        ta_, fa_ = close(A, inward_a, b_gi)
+        tb_, fb_ = close(B, inward_b, a_gi)
+        doomed.update(seam)
+        parted = 0
+        for v in bm.verts:
+            a_w, b_w = wa(v), wb(v)
+            if a_w <= 1e-5 or b_w <= 1e-5:
+                continue
+            x = min(1.0, max(0.0, ((v.co - joint).length - free) / ARMPIT_BLEND_M))
+            k = 1.0 - x * x * (3.0 - 2.0 * x)
+            if k >= 1.0:
+                continue
+            for g_ in (b_gi if a_w >= b_w else a_gi):
+                if g_ in v[dl]:
+                    v[dl][g_] = v[dl][g_] * k
+            tot = sum(v[dl].values())
+            for g_ in list(v[dl].keys()):
+                v[dl][g_] = v[dl][g_] / tot
+            parted += 1
+        report.append(f"{tag}: {len(seam)} seam faces, {ta_} + {tb_} twins, {fa_} + {fb_} faces, {parted} vertices parted")
+
+    for side in ("R", "L"):
+        r = RIG_SIDE[side]
+        sh = Vector(J["shoulder"][side]) + slot; el = Vector(J["elbow"][side]) + slot; wr = Vector(J["wrist"][side]) + slot
+        part(f"armpit {side}", (f"upperarm_{r}", f"forearm_{r}", f"hand_{r}"), _TRUNK, sh, ARMPIT_FREE_M, toward_segment(sh, el), to_trunk)
+        part(f"elbow {side}", (f"forearm_{r}", f"hand_{r}"), (f"upperarm_{r}",), el, ELBOW_FREE_M, toward_segment(el, wr), toward_segment(sh, el))
+    if doomed:
+        bmesh.ops.delete(bm, geom=list(doomed), context="FACES")
+    bm.normal_update()
+    bm.to_mesh(me); bm.free()
+    me.update()
+    log(f"{prefix}: armpits cut -- " + "; ".join(report))
+
+
 def _split_roles(ob, prefix, cls, roles, co, vest_skirt_only=False):
     """One object per role: `weapon` (the gun), `boot`, `face`, `uniform` (everything else, the hands included).
 
@@ -2746,6 +2926,8 @@ def _build_from_blend(team_id, path):
             for g_ in ob.vertex_groups:
                 g_.name = p + g_.name[len(base):]
             shells[p][role] = ob
+        if cfg.get("cut_armpits"):
+            _cut_armpits(shells[p]["uniform"], p, Js[p], Vector((spec["x"], spec["y"], 0.0)))
         zs = [v.co.z for o in shells[p].values() for v in o.data.vertices]
         log(f"{p}: x{sz:.4f} tall, x{sxy} across -> stands {max(zs):.4f} m (feet at {min(zs) * 1000:+.1f} mm); "
             f"{sum(len(o.data.polygons) for o in shells[p].values())} triangles, carbine {Js[p]['gun']['length']:.3f} m")

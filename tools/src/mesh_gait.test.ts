@@ -3608,9 +3608,9 @@ const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
 
 /** Every gear bone on disk, by file. Pinned against `findGearBones` and against the judged set. */
 const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
-  // GH-2955 (22 Dec 2026): the code-built Spike (canister and CLU), its two side grips, its tripod's three legs and their
-  // lower tubes, and the observer's glasses and strap; `at_spot_sling` left with the rigid figure
-  'at_team.glb': ['at_fire_ext_a', 'at_fire_ext_b', 'at_fire_ext_c', 'at_fire_grip_l', 'at_fire_grip_r', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_spike', 'at_spot_binos', 'at_spot_strap'],
+  // GH-2955 (22 Dec 2026): the code-built Spike (canister and CLU), its two side grips, its tripod's three fixed
+  // legs, and the observer's glasses and strap; `at_spot_sling` left with the rigid figure
+  'at_team.glb': ['at_fire_grip_l', 'at_fire_grip_r', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_spike', 'at_spot_binos', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
   'inf_medic_squad.glb': ['med_a_litter'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
@@ -3623,7 +3623,7 @@ const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   // GH-2955: each man falls with what he carries, where he carried it (the plan's 6.1: measured, not posed; GH-2961
   // settles how dropped weapons lie, for every team)
   'at_team.glb': [
-    ...['ext_a', 'ext_b', 'ext_c', 'grip_l', 'grip_r', 'leg_a', 'leg_b', 'leg_c', 'spike'].map((b) => `at_fire_root joint:at_fire_${b}`),
+    ...['grip_l', 'grip_r', 'leg_a', 'leg_b', 'leg_c', 'spike'].map((b) => `at_fire_root joint:at_fire_${b}`),
     'at_spot_root joint:at_spot_binos', 'at_spot_root joint:at_spot_strap',
   ],
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
@@ -3632,19 +3632,17 @@ const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
 /** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */
 const BONE_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
   // GH-2955 (22 Dec 2026), read on the build's bytes: the gunner falls FORWARD with the launcher where he carried it, on
-  // his right shoulder with a metre of it ahead of him, so it ends standing muzzle-down in the ground beside him, 0.81 m of
-  // the canister under (1,782 of its 2,334 vertices), the folded tripod with it. The plan's 6.1: measured and recorded,
+  // his right shoulder with a metre of it ahead of him, so it ends standing muzzle-down in the ground beside him, 0.77 m of
+  // the canister under (0.81 before the round-2 carry slid it back), the folded tripod with it. The plan's 6.1: measured and recorded,
   // not posed; GH-2961 (the lead, 22 Dec) settles how a dropped weapon lies, for every team, and deletes these lines.
   'at_team.glb': {
     fall: {
-      'at_fire_root joint:at_fire_spike': -809.8, 'at_fire_root joint:at_fire_grip_l': -60.2, 'at_fire_root joint:at_fire_grip_r': -216.2,
-      'at_fire_root joint:at_fire_leg_a': -860.7, 'at_fire_root joint:at_fire_leg_b': -802.0, 'at_fire_root joint:at_fire_leg_c': -837.3,
-      'at_fire_root joint:at_fire_ext_a': -906.4, 'at_fire_root joint:at_fire_ext_b': -847.8, 'at_fire_root joint:at_fire_ext_c': -882.9,
+      'at_fire_root joint:at_fire_spike': -773.9, 'at_fire_root joint:at_fire_grip_l': -110.9, 'at_fire_root joint:at_fire_grip_r': -271.6,
+      'at_fire_root joint:at_fire_leg_a': -837.4, 'at_fire_root joint:at_fire_leg_b': -778.8, 'at_fire_root joint:at_fire_leg_c': -814.0,
     },
     wreck: {
-      'at_fire_root joint:at_fire_spike': -809.8, 'at_fire_root joint:at_fire_grip_l': -60.2, 'at_fire_root joint:at_fire_grip_r': -189.9,
-      'at_fire_root joint:at_fire_leg_a': -860.7, 'at_fire_root joint:at_fire_leg_b': -802.0, 'at_fire_root joint:at_fire_leg_c': -837.3,
-      'at_fire_root joint:at_fire_ext_a': -906.4, 'at_fire_root joint:at_fire_ext_b': -847.8, 'at_fire_root joint:at_fire_ext_c': -882.9,
+      'at_fire_root joint:at_fire_spike': -773.9, 'at_fire_root joint:at_fire_grip_l': -110.9, 'at_fire_root joint:at_fire_grip_r': -240.6,
+      'at_fire_root joint:at_fire_leg_a': -837.4, 'at_fire_root joint:at_fire_leg_b': -778.8, 'at_fire_root joint:at_fire_leg_c': -814.0,
     },
   },
   'mortar_team.glb': {

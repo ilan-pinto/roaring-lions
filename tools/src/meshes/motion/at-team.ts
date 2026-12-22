@@ -5,25 +5,30 @@
  * kneel set, the huddle), and replacing every living clip; `fall`, `down` and `wreck` keep their bodies and gain the
  * props' keys.
  *
- *   idle       the gunner stands with the launcher on his right shoulder (the bind pose: the canister on the shoulder,
- *              the CLU ahead of his chest, the tripod's legs folded forward along the canister), its bore turned back to
- *              `CARRY_PITCH_DEG` in the world at every key; his two fists on the CLU's two side grips, the firing fist
- *              on the right one (the saved man's fists are 0.19 m long ALONG what they hold, the forearm in line: on the
- *              carry handle his forearm lay through the canister's flank, 85 samples of it, whichever way the fist
- *              rolled; a folded tripod leg was 64-117 mm out of his reach); his carbine hanging on its sling in front, where the sculpt
- *              holds it. The observer stands with his carbine across his chest as the sculpt holds it, both fists on it;
- *              the glasses hang on his chest.
+ *   idle       the gunner stands with the launcher on his right shoulder (the bind pose: the canister on the shoulder as
+ *              far back as the CLU lets it go, 1.07 m of it ahead of his shoulder joint; the CLU ahead of his chest, the
+ *              tripod's legs folded forward along the canister), its bore turned back to `CARRY_PITCH_DEG` in the world at
+ *              every key; his two fists on the CLU's two side grips, the firing fist on the right one, his elbows under
+ *              his shoulders (`ELBOW_*`: round 1 had no such charge and the carry lifted an elbow 70 mm over its
+ *              shoulder); his carbine hanging on its sling in front. No fist on the carry handle (the saved man's fists
+ *              are 0.19 m long ALONG what they hold, the forearm in line: on the handle his forearm lay through the
+ *              canister's flank) nor on a folded leg (64-117 mm out of reach). The observer stands with his carbine
+ *              across his chest as the sculpt holds it, both fists on it; the glasses hang on his chest.
  *   move       the walk the generic pass made, with that carry; the gunner leans `LOAD_LEAN_DEG` further under the load.
+ *              The launcher keeps his own heading and takes `CARRY_SWEEP_FRAC` of his shoulders' turn off it (8.5 degrees
+ *              a stride; the whole of it was 29), and the walk is keyed `MOVE_SUBKEYS` times as often for his arms.
  *   moveFire   `move`, key for key (a tripod weapon is not fired on the walk; every armed walker ships the clip).
- *   kneel      the gunner kneels behind the launcher, which stands on its tripod: the bore level along the team's
- *              heading, the gear's `eye` point ON his eye (the eyecup's rim 12 mm ahead of it), the three legs spread
- *              `DEPLOY_SPREAD_DEG` and each drawn out of its upper tube until its foot is on the ground; he is still from
- *              the hips down (his eye stays on the sight); both fists on the CLU's side grips; his torso leaning
- *              `SIGHT_LEAN_DEG` to the sight, his head level. The observer kneels with the glasses at his eyes, a fist on
- *              each barrel, the strap drawn up into his collar; his carbine hangs in front. Both carbines swing about
- *              their sling points just clear of the kneeling legs.
+ *   kneel      the gunner SITS BACK ON HIS REAR HEEL behind the launcher (`teams.ts`'s `kneelSeat`; the plan's photos 1 and
+ *              2 show him low behind the sight), which stands on its tripod: the bore level along the team's heading, the
+ *              gear's `eye` point ON his eye (about 1.01 m up; the eyecup's rim 12 mm ahead of it), the three FIXED 0.75 m
+ *              legs each spread until its foot is on the ground (about 20 degrees); he is still from the hips down;
+ *              both fists on the CLU's side grips, which hang at its lower edge 0.12 m under his eye line (photo 4), his
+ *              elbows under his shoulders; his torso leaning `SIGHT_LEAN_DEG` to the sight, his head level. The observer
+ *              kneels with the glasses at his eyes, a fist on each barrel, elbows down and in under them, the strap drawn
+ *              up into his collar; his carbine hangs in front. Both carbines swing about their sling points just clear of
+ *              the kneeling legs.
  *   fire       `kneel`, with the shot: the gunner's torso rocks back `RECOIL_DEG` and returns (a soft launch), his fists
- *              on the grips at every key.
+ *              on the grips at every key (photos 1, 2, 4 and 6: fired from the tripod, both hands on the side grips).
  *   kneelIn    0.2 s (the sim's window; the generic clip's own keys): the bodies go down as the generic clip takes
  *   kneelOut   them, while everything this step owns -- each man's spine, neck, head, arms and carbine, the launcher, its
  *              legs, the glasses, the strap -- turns from its `idle` pose to its `kneel` pose, bone by bone: the launcher
@@ -42,8 +47,7 @@
  *
  * Props, and what each clip does with them (every clip keys every prop bone):
  *   at_fire_spike      the canister, the CLU and the tripod's head: on the shoulder, or on the ground
- *   at_fire_leg_{abc}  the tripod's legs: folded (their rest), or spread
- *   at_fire_ext_{abc}  each leg's lower tube: drawn up (its rest), or slid out to the ground
+ *   at_fire_leg_{abc}  the tripod's fixed legs: folded (their rest), or spread until their feet are on the ground
  *   at_fire_grip_{r,l} each side grip with its struts: drawn, or scaled out while a fist is closed there (the fists are
  *                      closed solids: `at_team_gear.py`, "held members")
  *   at_spot_binos      the glasses: on his chest (their rest), or at his eyes
@@ -52,7 +56,7 @@
 import type { Animation, Document, Node } from '@gltf-transform/core';
 import { writeTrack } from './edit';
 import { describeHands, type HandStation } from './hands';
-import { placeHand, rotateWorld, setHoldDt } from './hold';
+import { placeHand, rotateWorld, setHandMemoryOf, setHoldDt } from './hold';
 import { kneelerOf, lowestY, shiftRoot, type Kneeler, type Pt, KNEEL_GROUND_CLEAR } from './kneel';
 import { add, apply, compose, cross, deg, dot, invert, len, lerp3, norm, qaxis, qbasis, qconj, qmul, qnorm, qrot, scale, smoothstep, sub, type Q, type V3, type Xf } from './math';
 import { channelFrames, frame, lerpXf, qfromToSafe, rollAbout } from './mortar-crew';
@@ -72,15 +76,24 @@ const KNEEL_FPS = 60;
 /** The carried launcher's bore in the world, degrees nose-up, at every key of the carry (`SPIKE_CARRY_DEG`, lead-accepted
  *  6 Oct: the carry angle stays). The launcher rides his spine; each key turns it back to this about `CARRY_PIVOT_X`. */
 export const CARRY_PITCH_DEG = 1.41;
-/** Where the carried canister rests on the shoulder, metres along the bore from its rear end: the turn's pivot. */
-export const CARRY_PIVOT_X = 0.19;
 /** The gunner's further forward lean on the walk under the 26.8 kg system (the plan's section 4: +4 degrees). */
 export const LOAD_LEAN_DEG = 4;
 /** The gunner's lean to the sight, kneeling, degrees forward (a man at an eyepiece, not sighting a carbine). */
-export const SIGHT_LEAN_DEG = 14;
-/** The tripod's legs, deployed, stand this far off the vertical, degrees; each is then drawn out of its upper tube until
- *  its foot is on the ground (the gear's `leg_ext_max` at most: a head too high for that is refused). */
-export const DEPLOY_SPREAD_DEG = 26;
+export const SIGHT_LEAN_DEG = 23;
+/** The tripod's fixed legs, deployed, stand between these off the vertical, degrees: each is spread until its foot is on
+ *  the ground. */
+export const DEPLOY_SPREAD_MIN_DEG = 15;
+export const DEPLOY_SPREAD_MAX_DEG = 40;
+/** A holding arm's elbow is charged for standing higher than this far under its own shoulder joint, and for standing
+ *  further outboard of it than `ELBOW_OUT_M`, metres; `ELBOW_WEIGHT` a metre (a degree of wrist past its limit costs 0.004). */
+export const ELBOW_UNDER_M = 0.05;
+export const ELBOW_OUT_M = 0.08;
+export const ELBOW_WEIGHT = 0.5;
+/** The carried launcher turns with his shoulders by this fraction of their turn off his own heading (the whole of it swept
+ *  the bore 28-29 degrees a stride; none of it put the tube 229 samples into his head). */
+export const CARRY_SWEEP_FRAC = 0.3;
+/** Keys to each key of the walk: his arms follow a launcher that no longer turns with his shoulders. */
+const MOVE_SUBKEYS = 4;
 /** A deployed foot's lowest vertex stands this far over the ground, metres (as every planted boot: `ground.ts`). */
 export const FOOT_CLEAR_M = 0.001;
 /** Keys to each AT_FPS frame while the launcher rocks. */
@@ -119,7 +132,7 @@ export const CARBINE_HANG_M = 0.16;
 interface AtExtras {
   readonly rest: { readonly spike: { t: V3; r: Q }; readonly binos: { t: V3; r: Q } };
   readonly bones: {
-    readonly spike: string; readonly legs: Record<string, string>; readonly exts: Record<string, string>;
+    readonly spike: string; readonly legs: Record<string, string>;
     readonly held: Record<'R' | 'L', string>; readonly binos: string; readonly strap: string;
   };
   readonly spike: {
@@ -129,7 +142,8 @@ interface AtExtras {
     readonly handle: { a: V3; b: V3; half: number };
     readonly hub: V3;
     readonly leg_length: number;
-    readonly leg_ext_max: number;
+    /** Where his shoulder joint is under the carried canister, metres along the bore from its rear end. */
+    readonly carry_x: number;
     readonly legs: Record<string, { hinge: V3; folded: V3; azimuth_deg: number }>;
   };
   readonly binos: { readonly length: number; readonly radius: number; readonly spacing: number };
@@ -168,6 +182,8 @@ interface Man {
   readonly fire: Hand;
   readonly support: Hand;
   readonly body: Pt[];
+  /** His carbine's own vertices. */
+  readonly gun: Pt[];
   readonly eye: V3;
   readonly owned: Node[];
 }
@@ -202,10 +218,11 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const kneeler = kneelerOf(rig, p, verts);
     const body = verts.filter((v) => v.joint.getName().startsWith(`${p}_`) && !/_(weapon|spike|leg_[abc]|binos|strap)$/.test(v.joint.getName()))
       .map((v) => ({ joint: v.joint, p: v.p, ...(v.influences ? { influences: v.influences } : {}) }));
+    const gun = verts.filter((v) => v.joint === weapon).map((v) => ({ joint: v.joint, p: v.p }));
     const N = (s: string): Node => rig.node(`${p}_${s}`);
     const fire = mk(hands.fire, cf.fire), support = mk(hands.support, cf.support);
     men.set(p, {
-      p, kneeler, body, weapon, fire, support, eye: ax.eyes[p],
+      p, kneeler, body, gun, weapon, fire, support, eye: ax.eyes[p],
       root: N('root'), spine: N('spine'), neck: N('neck'), head: N('head'),
       owned: [N('spine'), N('neck'), N('head'), weapon, fire.upper, fire.fore, fire.st.hand, support.upper, support.fore, support.st.hand],
     });
@@ -227,9 +244,8 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const legB = new Map(legKeys.map((k) => [k, rig.node(ax.bones.legs[k])]));
   const binosB = rig.node(ax.bones.binos);
   const strapB = rig.node(ax.bones.strap);
-  const extB = new Map(legKeys.map((k) => [k, rig.node(ax.bones.exts[k])]));
   const heldB = { R: rig.node(ax.bones.held.R), L: rig.node(ax.bones.held.L) };
-  const props = [spikeB, ...legB.values(), ...extB.values(), heldB.R, heldB.L, binosB, strapB];
+  const props = [spikeB, ...legB.values(), heldB.R, heldB.L, binosB, strapB];
   /** The model frame (the launcher's L, the glasses' own) where `bone` now carries it. */
   const modelOf = (pose: Pose, bone: Node, rest: Xf): Xf => compose(compose(rig.worldOf(bone, pose), invert(rig.restWorld.get(bone)!)), rest);
   const placeModel = (pose: Pose, bone: Node, rest: Xf, m: Xf): void => {
@@ -237,52 +253,53 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     pose.set(bone, { ...rig.localFor(bone, w, pose), s: 1 });
   };
   const atRest = (pose: Pose, b: Node, s = 1): void => { pose.set(b, { ...rig.rest.get(b)!, s }); };
-  const footPts = new Map(legKeys.map((k) => [k, verts.filter((v) => v.joint === extB.get(k)).map((v) => v.p)]));
-  /** One leg turned about its hinge so that it points along `dirL` (the launcher's frame), its lower tube out by `ext`. */
-  const setLeg = (pose: Pose, k: string, dirL: V3, ext: number): void => {
+  const footPts = new Map(legKeys.map((k) => [k, verts.filter((v) => v.joint === legB.get(k)).map((v) => v.p)]));
+  /** One leg turned about its hinge so that it points along `dirL` (the launcher's frame). */
+  const setLeg = (pose: Pose, k: string, dirL: V3): void => {
     const lg = ax.spike.legs[k];
     const q = qfromToSafe(lg.folded, dirL);
     const X: Xf = { t: sub(lg.hinge, qrot(q, lg.hinge)), r: q, s: 1 };
     const M = modelOf(pose, spikeB, Lrest);
     const b = legB.get(k)!;
     pose.set(b, { ...rig.localFor(b, compose(compose(compose(M, X), invert(Lrest)), rig.restWorld.get(b)!), pose), s: 1 });
-    const e = extB.get(k)!;
-    const Xe: Xf = { t: add(X.t, qrot(q, scale(norm(lg.folded), ext))), r: q, s: 1 };
-    pose.set(e, { ...rig.localFor(e, compose(compose(compose(M, Xe), invert(Lrest)), rig.restWorld.get(e)!), pose), s: 1 });
   };
-  /** The three legs spread DEPLOY_SPREAD_DEG under the launcher where it stands, each drawn out to the ground; returns
-   *  each leg's extension, metres. */
+  /** The three FIXED legs under the launcher where it stands, each spread from the vertical until its foot is on the
+   *  ground (by bisection; a head too high for a leg at DEPLOY_SPREAD_MIN_DEG, or too low for one at
+   *  DEPLOY_SPREAD_MAX_DEG, is refused); returns each leg's spread, degrees. */
   const deployLegs = (pose: Pose): number[] => {
     const M = modelOf(pose, spikeB, Lrest);
     const bx = qrot(M.r, [1, 0, 0]);
     const fwd = norm([bx[0], 0, bx[2]]);
     const right = cross(fwd, UP);
-    const s = deg(DEPLOY_SPREAD_DEG);
     return legKeys.map((k) => {
       const az = deg(ax.spike.legs[k].azimuth_deg);
-      const dW = add(add(scale(fwd, Math.sin(s) * Math.cos(az)), scale(UP, -Math.cos(s))), scale(right, -Math.sin(s) * Math.sin(az)));
-      const dL = qrot(qconj(M.r), dW);
-      const e = extB.get(k)!;
-      const lowest = (ext: number): number => {
-        setLeg(pose, k, dL, ext);
+      const b = legB.get(k)!;
+      const lowest = (spreadDeg: number): number => {
+        const sp = deg(spreadDeg);
+        const dW = add(add(scale(fwd, Math.sin(sp) * Math.cos(az)), scale(UP, -Math.cos(sp))), scale(right, -Math.sin(sp) * Math.sin(az)));
+        setLeg(pose, k, qrot(qconj(M.r), dW));
         const w = rig.worlds(pose);
-        return footPts.get(k)!.reduce((m, q) => Math.min(m, carry(rig, w, e, q)[1]), Infinity);
+        return footPts.get(k)!.reduce((m, q) => Math.min(m, carry(rig, w, b, q)[1]), Infinity);
       };
-      // the foot comes down by cos(spread) of what the tube slides out
-      const ext = (lowest(0) - FOOT_CLEAR_M) / Math.cos(s);
-      if ((ext < 0 || ext > ax.spike.leg_ext_max) && !draft) {
-        throw new Error(`${id}: the tripod's leg ${k} needs ${(ext * 1000).toFixed(0)} mm of its lower tube out to stand on the ground at ${DEPLOY_SPREAD_DEG} deg; it has 0-${ax.spike.leg_ext_max * 1000} mm`);
+      let lo = DEPLOY_SPREAD_MIN_DEG, hi = DEPLOY_SPREAD_MAX_DEG;
+      const atLo = lowest(lo), atHi = lowest(hi);
+      if ((atLo > FOOT_CLEAR_M || atHi < FOOT_CLEAR_M) && !draft) {
+        throw new Error(`${id}: the tripod's leg ${k} (${ax.spike.leg_length} m, fixed) stands ${(atLo * 1000).toFixed(0)} mm over the ground at ${DEPLOY_SPREAD_MIN_DEG} deg and ${(atHi * 1000).toFixed(0)} mm at ${DEPLOY_SPREAD_MAX_DEG}: the head is too high or too low for it`);
       }
-      const got = lowest(Math.max(0, ext));
+      for (let it = 0; it < 40; it++) {
+        const mid = (lo + hi) / 2;
+        if (lowest(mid) < FOOT_CLEAR_M) lo = mid; else hi = mid;
+      }
+      const got = lowest(hi);
       if (Math.abs(got - FOOT_CLEAR_M) > 1e-4 && !draft) throw new Error(`${id}: the tripod's foot ${k} stands ${(got * 1000).toFixed(2)} mm up, not ${FOOT_CLEAR_M * 1000}`);
-      return ext;
+      return hi;
     });
   };
   /** Which held members a fist is closed on now: those are scaled out (the fist stands in their place), the others drawn. */
   const fistsOn = (pose: Pose, on: readonly ('R' | 'L')[]): void => {
     for (const k of ['R', 'L'] as const) atRest(pose, heldB[k], on.includes(k) ? 0 : 1);
   };
-  const foldLegs = (pose: Pose): void => { for (const b of [...legB.values(), ...extB.values()]) atRest(pose, b); };
+  const foldLegs = (pose: Pose): void => { for (const b of legB.values()) atRest(pose, b); };
 
   // ---- per frame helpers (as `mortar-crew.ts`'s) ----------------------------------------------------------------------
   const own = (pose: Pose, m: Man): Xf => {
@@ -381,7 +398,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     return n;
   };
   // the launcher's samples by bone, and each arm's triangles (hand and forearm, the solid the gate reads)
-  const launcherB = [spikeB, ...legB.values(), ...extB.values(), heldB.R, heldB.L];
+  const launcherB = [spikeB, ...legB.values(), heldB.R, heldB.L];
   const launcherSamples = new Map(launcherB.map((b) => [b, samplesOf((i) => verts[i].joint === b && verts[i].role === 'weapon')]));
   const armTris = new Map<Hand, [Pt, Pt, Pt][]>();
   for (const m of men.values()) for (const h of [m.fire, m.support]) {
@@ -415,12 +432,44 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     return n;
   };
   const POLE: V3 = [-0.2, -1, 0];
+  const manOf = new Map<Hand, Man>([...men.values()].flatMap((m) => [[m.fire, m], [m.support, m]] as [Hand, Man][]));
+  /** The charge on an elbow that stands over its shoulder or out beyond it (ELBOW_*). */
+  const elbowCharge = (h: Hand) => (pose: Pose): number => {
+    const m = manOf.get(h)!;
+    const sh = rig.worldOf(h.upper, pose).t, el = rig.worldOf(h.fore, pose).t;
+    const lat = lateral(pose, m);
+    const out = Math.sign(dot(sub(sh, rig.worldOf(m.spine, pose).t), lat)) || 1;
+    const o = out * dot(sub(el, sh), lat);
+    return ELBOW_WEIGHT * (Math.max(0, el[1] - (sh[1] - ELBOW_UNDER_M)) + Math.max(0, o - ELBOW_OUT_M) + Math.max(0, restOut(h) - o));
+  };
+  /** How far outboard of its shoulder the sculpt has this elbow, the arm against his ribs: no elbow goes further in
+   *  (charged in alone, an elbow went 125 mm inboard of its shoulder, through his chest). */
+  const restOuts = new Map<Hand, number>();
+  const restOut = (h: Hand): number => {
+    let v = restOuts.get(h);
+    if (v === undefined) {
+      const sh = rig.restWorld.get(h.upper)!.t, el = rig.restWorld.get(h.fore)!.t, sp = rig.restWorld.get(manOf.get(h)!.spine)!.t;
+      v = Math.abs(el[2] - sp[2]) - Math.abs(sh[2] - sp[2]);
+      restOuts.set(h, v);
+    }
+    return v;
+  };
+  const elbowNotes = new Map<string, { over: number; out: number }>();
+  const noteElbow = (h: Hand, pose: Pose, which: string): void => {
+    const m = manOf.get(h)!;
+    const sh = rig.worldOf(h.upper, pose).t, el = rig.worldOf(h.fore, pose).t;
+    const lat = lateral(pose, m);
+    const out = Math.sign(dot(sub(sh, rig.worldOf(m.spine, pose).t), lat)) || 1;
+    const key = `${tagNow} ${m.p} ${which}`;
+    const was = elbowNotes.get(key) ?? { over: -Infinity, out: -Infinity };
+    elbowNotes.set(key, { over: Math.max(was.over, el[1] - sh[1]), out: Math.max(was.out, out * dot(sub(el, sh), lat)) });
+  };
   const gripOnce = (pose: Pose, h: Hand, s: Station, fresh: boolean): { cost: number; stretch: number } => {
     const nodes = [h.upper, h.fore, h.st.hand];
     const tryAt = (sign: 1 | -1, theta: number): { cost: number; stretch: number; inside: number } => {
       const saved = nodes.map((n) => pose.get(n)!);
       const fo = frame(s.point, scale(s.axis, sign), rollAbout(s.axis, s.ref, theta));
-      const r = placeHand(rig, pose, { ...h.st }, compose(fo, invert(fcOf(h, s))), h.st.restPole ?? POLE);
+      const r = placeHand(rig, pose, { ...h.st }, compose(fo, invert(fcOf(h, s))), h.st.restPole ?? POLE, 0, undefined, elbowCharge(h));
       const stretch = wristStretch(pose, h);
       // a launcher's fist: nothing of the launcher inside the hand or the forearm (each sample counts as a whole cost)
       const inside = s.launcher ? launcherInArm(pose, h) : 0;
@@ -455,7 +504,8 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const b = best!;
     h.theta = b.theta; h.sign = b.sign; h.searched = true;
     const fo = frame(s.point, scale(s.axis, b.sign), rollAbout(s.axis, s.ref, b.theta));
-    placeHand(rig, pose, h.st, compose(fo, invert(fcOf(h, s))), h.st.restPole ?? POLE);
+    placeHand(rig, pose, h.st, compose(fo, invert(fcOf(h, s))), h.st.restPole ?? POLE, 0, undefined, elbowCharge(h));
+    noteElbow(h, pose, h === manOf.get(h)!.fire ? 'firing' : 'support');
     return { cost: b.cost, stretch: wristStretch(pose, h) };
   };
   /** One fist onto a station, the shoulder sliding toward it where the arm falls short; the roll searched. */
@@ -654,18 +704,26 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     seat(pose, level, off);
     carryHands(pose, fresh);
   };
+  // the bore's own turn off his heading where it rests (the bind pose): the sweep is taken about that, not about zero
+  const rest0Turn: number | null = (() => {
+    const bx = qrot(Lrest.r, [1, 0, 0]);
+    const fw = qrot(restXf({ t: [0, 0, 0], r: qbasis([1, 0, 0], UP) }).r, [1, 0, 0]);
+    return Math.atan2(dot(cross(fw, norm([bx[0], 0, bx[2]])), UP), dot(fw, norm([bx[0], 0, bx[2]])));
+  })();
   const seatAtRest = (pose: Pose, level: boolean): void => {
     atRest(pose, spikeB);
     foldLegs(pose);
     if (level) {
       const M0 = modelOf(pose, spikeB, Lrest);
       const bx = qrot(M0.r, [1, 0, 0]);
-      // (its heading stays his shoulders': held on his own heading instead, the tube came 229 samples into his head and
-      // neck as he ran, and his arms worked so hard to follow it that the fists left their grips by 0.3 mm between keys)
-      const h = norm([bx[0], 0, bx[2]]);
+      // its heading: his own, and CARRY_SWEEP_FRAC of his shoulders' turn off it
+      const fw = qrot(own(pose, mG).r, [1, 0, 0]);
+      const bh = norm([bx[0], 0, bx[2]]);
+      const turn = Math.atan2(dot(cross(fw, bh), UP), dot(fw, bh));
+      const h = qrot(qaxis(UP, (rest0Turn ?? 0) + CARRY_SWEEP_FRAC * (turn - (rest0Turn ?? 0))), fw);
       const want = add(scale(h, Math.cos(deg(CARRY_PITCH_DEG))), scale(UP, Math.sin(deg(CARRY_PITCH_DEG))));
       const q = qfromToSafe(bx, want);
-      const pivot = apply(M0, [CARRY_PIVOT_X, 0, 0]);
+      const pivot = apply(M0, [sp.carry_x, 0, 0]);
       const cw = rig.worldOf(spikeB, pose);
       const placed: Xf = { t: add(pivot, qrot(q, sub(cw.t, pivot))), r: qnorm(qmul(q, cw.r)), s: cw.s };
       pose.set(spikeB, { ...rig.localFor(spikeB, placed, pose), s: 1 });
@@ -714,7 +772,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     return { times: Array.from({ length: n + 1 }, (_, i) => (i / n) * (b - a)), at: (t) => rig.sample(tr, a + t), t0: a };
   };
   const loop = (poses: Pose[]): Pose[] => { poses[poses.length - 1] = new Map(poses[0]); return poses; };
-  const fresh = (): void => { setHoldDt(null); for (const m of men.values()) for (const h of [m.fire, m.support]) h.searched = false; };
+  const fresh = (): void => { setHoldDt(null); for (const m of men.values()) for (const h of [m.fire, m.support]) { h.searched = false; setHandMemoryOf(h.st, undefined); } };
 
   // idle
   tagNow = 'idle';
@@ -740,23 +798,39 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   stats.stretch = 0;
   const moveTracks = tracksOf(anim('move'));
   const [m0, m1] = clipRange(moveTracks);
-  const moveTimes = Array.from(new Set([...moveTracks.values()].flatMap((tr) => Array.from(tr.times)))).sort((a, b) => a - b);
+  const moveKeys = Array.from(new Set([...moveTracks.values()].flatMap((tr) => Array.from(tr.times)))).sort((a, b) => a - b);
+  const moveTimes = moveKeys.flatMap((t, i) => {
+    const next = moveKeys[i + 1];
+    return next !== undefined ? Array.from({ length: MOVE_SUBKEYS }, (_, k) => t + ((next - t) * k) / MOVE_SUBKEYS) : [t];
+  });
   fresh();
+  const sweep = { lo: Infinity, hi: -Infinity };
   const moveOff = carryOff('move', moveTimes.map((t) => rig.sample(moveTracks, t)), true, (p) => pitch(p, mG, mG.spine, LOAD_LEAN_DEG));
-  const movePoses = moveTimes.map((t, fi) => {
-    setHoldDt(fi === 0 ? null : (m1 - m0) / Math.max(1, moveTimes.length - 1));
+  // two laps: the second starts where the first ended, so the hands' solution closes on itself (one lap left the last
+  // key 27 degrees of upper arm from the first, a jump every stride)
+  const moveLap = (first: boolean): Pose[] => moveTimes.map((t, fi) => {
+    setHoldDt(fi === 0 ? (first ? null : moveTimes[1] - moveTimes[0]) : t - moveTimes[fi - 1]);
     const pose = rig.sample(moveTracks, t);
     pitch(pose, mG, mG.spine, LOAD_LEAN_DEG);
-    carryIt(pose, fi === 0, true, moveOff);
+    carryIt(pose, fi === 0 && first, true, moveOff);
+    {
+      const bx = qrot(modelOf(pose, spikeB, Lrest).r, [1, 0, 0]);
+      const fw = qrot(own(pose, mG).r, [1, 0, 0]);
+      const a = (Math.atan2(dot(cross(fw, norm([bx[0], 0, bx[2]])), UP), dot(fw, norm([bx[0], 0, bx[2]]))) * 180) / Math.PI;
+      sweep.lo = Math.min(sweep.lo, a); sweep.hi = Math.max(sweep.hi, a);
+    }
     spotterCarries(pose);
     return pose;
   });
+  moveLap(true);
+  sweep.lo = Infinity; sweep.hi = -Infinity;
+  const movePoses = moveLap(false);
   settle('move', movePoses, mG, false);
   settle('move', movePoses, mS, true);
   hangClear('move', movePoses);
   loop(movePoses);
   const moveStretch = stats.stretch;
-  lines.push(`at_team move: ${moveTimes.length} keys over ${(m1 - m0).toFixed(3)} s, the gunner leaning ${LOAD_LEAN_DEG} deg further; worst wrist stretch ${(moveStretch * 1000).toFixed(1)} mm (${stats.where})`);
+  lines.push(`at_team move: ${moveTimes.length} keys over ${(m1 - m0).toFixed(3)} s, the gunner leaning ${LOAD_LEAN_DEG} deg further, the carried bore sweeping ${(sweep.hi - sweep.lo).toFixed(1)} deg about his heading; worst wrist stretch ${(moveStretch * 1000).toFixed(1)} mm (${stats.where})`);
 
   // pinned
   tagNow = 'pinned';
@@ -768,18 +842,27 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     pitch(pose, mG, mG.spine, PINNED_FOLD_DEG);
   };
   const pinnedOff = carryOff('pinned', pinSrc.times.map((t) => pinSrc.at(t)), false, pinnedBody);
-  const pinnedPoses = pinSrc.times.map((t, fi) => {
-    setHoldDt(fi === 0 ? null : 1 / AT_FPS);
+  const pinnedLap = (first: boolean): Pose[] => pinSrc.times.map((t, fi) => {
+    setHoldDt(fi === 0 && first ? null : 1 / AT_FPS);
     const pose = pinSrc.at(t);
     pinnedBody(pose);
-    carryIt(pose, fi === 0, false, pinnedOff);
+    carryIt(pose, fi === 0 && first, false, pinnedOff);
     spotterCarries(pose);
     for (const m of men.values()) ground(pose, m);
     return pose;
   });
+  pinnedLap(true);
+  const pinnedPoses = pinnedLap(false);
   settle('pinned', pinnedPoses, mG, false);
   settle('pinned', pinnedPoses, mS, true);
   hangClear('pinned', pinnedPoses);
+  // ...and on the ground again, now the carbines are swung (the observer's went 1.5 mm under at one key)
+  for (const pose of pinnedPoses) {
+    for (const m of men.values()) {
+      const lo = Math.min(lowestY(rig, pose, m.body), lowestY(rig, pose, m.gun));
+      if (lo < KNEEL_GROUND_CLEAR - 1e-4) shiftRoot(rig, pose, m.kneeler, KNEEL_GROUND_CLEAR - lo);
+    }
+  }
   loop(pinnedPoses);
   const pinnedStretch = stats.stretch;
   lines.push(`at_team pinned: ${pinSrc.times.length} keys, the gunner folded ${PINNED_FOLD_DEG} deg under the launcher; worst wrist stretch ${(pinnedStretch * 1000).toFixed(1)} mm (${stats.where})`);
@@ -799,7 +882,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   };
   // where the launcher stands: its eye point on his eye at the kneel's first key, the bore level along his heading
   let deployed: Xf | null = null;
-  let exts: number[] = [];
+  let spreads: number[] = [];
   // the gunner from the hips down, as the kneel's first key has him: a man braced at a sight is still (left to the kneel's
   // own breath, his eye wandered 18.7 mm about the eyepiece, into the cup)
   const gLower = rig.nodes.filter((n) => n.getName().startsWith(`${G}_`) && !mG.owned.includes(n) && !props.includes(n));
@@ -851,7 +934,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     }
     placeModel(pose, spikeB, Lrest, deployed);
     const eNow = deployLegs(pose);
-    if (fi === 0 && recoil === 0) exts = eNow;
+    if (fi === 0 && recoil === 0) spreads = eNow;
     const eyeNow = carry(rig, rig.worlds(pose), mG.head, mG.eye);
     if (recoil === 0) eyeMiss.worst = Math.max(eyeMiss.worst, len(sub(eyeNow, apply(deployed, sp.eye))));
     fistsOn(pose, ['R', 'L']);
@@ -873,9 +956,24 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const hubY = apply(D, sp.hub)[1];
   lines.push(
     `at_team kneel: ${kneelSrc.times.length} keys; the launcher stands with its bore ${apply(D, [0, 0, 0])[1].toFixed(3)} m up, level, the tripod's head ${hubY.toFixed(3)} m up, ` +
-      `legs spread ${DEPLOY_SPREAD_DEG} deg and drawn out ${exts.map((e) => (e * 1000).toFixed(0)).join(' / ')} mm (of ${sp.leg_ext_max * 1000}); the gunner's eye stays within ${(eyeMiss.worst * 1000).toFixed(1)} mm of the sight's eye point; ` +
+      `its fixed ${sp.leg_length} m legs spread ${spreads.map((e) => e.toFixed(1)).join(' / ')} deg to the ground; the gunner's eye ${carry(rig, rig.worlds(kneelPoses[0]), mG.head, mG.eye)[1].toFixed(3)} m up; it stays within ${(eyeMiss.worst * 1000).toFixed(1)} mm of the sight's eye point; ` +
       `worst wrist stretch ${(kneelStretch * 1000).toFixed(1)} mm (${stats.where})`
   );
+  {
+    // the tripod and the launcher against the gunner's whole body (legs and boots included), at the kneel's first key
+    const bodyG = tris.filter((t) => t.every((i) => verts[i].joint.getName().startsWith(`${G}_`) && verts[i].role !== 'weapon' && !props.includes(verts[i].joint))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const { soup } = soupOf(kneelPoses[0], bodyG);
+    const hits: string[] = [];
+    for (const b of launcherB) {
+      const W = rig.worldOf(b, kneelPoses[0]);
+      if (W.s < 1e-3) continue;
+      const to = compose(W, invert(rig.restWorld.get(b)!));
+      let n = 0;
+      for (const q of launcherSamples.get(b)!) { const r = apply(to, q); if (windingInside(r[0], r[1], r[2], soup)) n++; }
+      if (n) hits.push(`${n} on ${b.getName()}`);
+    }
+    lines.push(`at_team kneel: samples of the standing launcher inside the gunner's body (legs and boots included): ${hits.length ? hits.join(', ') : 'none'}`);
+  }
   {
     // the observer is not in the 30 degree cone behind the canister's rear (the plan's 6.2)
     const rear = apply(D, [0, 0, 0]);
@@ -934,6 +1032,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   lines.push(`at_team kneelIn / kneelOut: ${tIn.times.length} / ${tOut.times.length} keys over ${tIn.times[tIn.times.length - 1].toFixed(3)} / ${tOut.times[tOut.times.length - 1].toFixed(3)} s`);
   lines.push(`at_team launcher: at most ${intrude.worst} of its samples inside a hand or forearm that holds it${intrude.worst ? ` (${intrude.where})` : ''}`);
   if (!draft && intrude.worst > 0) throw new Error(`${id}: ${intrude.worst} samples of the launcher inside the arm that holds it (${intrude.where})`);
+  lines.push(`at_team elbows, the highest over the shoulder joint and the furthest outboard of it, mm: ${[...elbowNotes].map(([k, v]) => `${k} ${(v.over * 1000).toFixed(0)} / ${(v.out * 1000).toFixed(0)}`).join('; ')}`);
   lines.push(`at_team launcher on the shoulder, stood out from his head: ${carryNotes.join('; ')}`);
   lines.push(`at_team glasses, stood off his chest where they hang, and their eye relief: ${hangNotes.join('; ')}`);
   lines.push(`at_team carbines, each swung about its sling point clear of his legs and out of his torso (one swing a clip): ${swingNotes.join('; ')}`);

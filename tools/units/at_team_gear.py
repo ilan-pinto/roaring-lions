@@ -8,8 +8,7 @@ Called by `import_meshy_skinned_team.py` (the `blend` source path). Every part i
 
   part            bone                       rest (the bind pose: the march carry)
   spike           at_fire_spike (his spine)  the canister on the gunner's right shoulder, the CLU ahead of his chest
-  tripod leg a-c  at_fire_leg_{a,b,c}        folded forward along the canister (children of at_fire_spike)
-  ...its lower    at_fire_ext_{a,b,c}        drawn up inside its leg (a child of that leg): the legs TELESCOPE
+  tripod leg a-c  at_fire_leg_{a,b,c}        folded forward along the canister (children of at_fire_spike); 0.75 m, FIXED
   held members    at_fire_grip_{r,l}         each side grip and its two struts: children of at_fire_spike, at rest where
                                              they belong. The body's fists are closed SOLIDS (the importer capped them),
                                              0.19 m long along whatever they hold, so a grip and the ends of its struts are
@@ -21,11 +20,14 @@ Called by `import_meshy_skinned_team.py` (the `blend` source path). Every part i
 
 Sizes. SOURCED (the plan's section 1, Wikipedia's Spike infobox citing EuroSpike): the missile round 1,200 mm long and
 130 mm across. ESTIMATES from the plan's photos 5-7 and 9 (no published dimensions exist): the canister 150 mm across
-with 166 mm end caps; the CLU 0.30 x 0.20 x 0.22 m; the tripod's legs 0.75 m collapsed, as they are carried. MEASURED on
-this body (`motion/at-team.ts`, 22 Dec): the kneeling gunner's eye is 1.19 m up, so the tripod's head, which the plan puts
-at his kneeling eye height, stands about 0.98 m up, and a 0.75 m leg does not reach the ground from there at any spread.
-So each leg is two tubes, as the real tripod's are: the lower one slides out of the upper (its own bone, up to
-`LEG_EXT_MAX_M`), and the motion pass draws it out until the foot is on the ground. Binoculars: GH-1706's own (barrels
+with 166 mm end caps; the CLU 0.30 m long, 0.20 m across and 0.22 m tall (the plan's sketch was 0.30 x 0.25 x 0.20: it is
+5 cm narrower so that the kneeling gunner's helmet, 0.11 m to the side of his eye, clears the canister's cap beside it
+with the eyepiece 0.215 m from the bore, and 2 cm taller for the lens and the eyepiece one above the other); the tripod's
+legs 0.75 m, the plan's number, in one piece. The legs do NOT telescope (round 1 of this build drew a lower tube out of
+each, 332 of 450 mm, to reach the ground under a gunner kneeling upright with his eye 1.19 m up; that was unsourced and is
+gone). The gunner sits back on his heel instead (photos 1 and 2 show him low behind the sight), his eye about 0.98 m up,
+and the motion pass spreads the fixed legs until their feet are on the ground (`motion/at-team.ts`). The pan head's column
+is `HEAD_DROP_M` under the CLU: an ESTIMATE, set so that those legs stand about 22 degrees out. Binoculars: GH-1706's own (barrels
 68 mm across and 0.16 m long, 0.11 m apart; `tools/src/meshes/binoculars-graft.ts`, retired with this build: its history has it). Nothing is enlarged.
 
 The launcher's own frame ("L", Blender axes, metres): origin the canister's rear end on the bore, +X the bore, +Y the
@@ -84,22 +86,25 @@ HANDLE_X = (0.50, 0.68)
 HANDLE_YZ = (0.17, -0.02)
 HANDLE_SECTION_M = 0.024
 #: The two side grips: vertical, this far outboard of the CLU's side faces (room for a gloved fist round each), their
-#: centres' x and z in L, their length and radius (a pistol grip's: the fists were sculpted on one).
+#: centres' x and z in L, their length and radius (a pistol grip's: the fists were sculpted on one). They hang at the
+#: body's lower edge, level with its middle along the bore (photo 6: the grips low at the unit's sides; photo 7: his
+#: gloved hand on one, under the sight line): 0.12 m under the eyepiece's axis and 0.26 m ahead of his eye, so that his
+#: fists are under his eye line and his elbows under his shoulders (at 0.52 and -0.215, 5.5 cm under the eye and 16 cm
+#: ahead of it, his hands were at his chin and both elbows stood out level with his shoulders).
 GRIP_OUT_M = 0.062
-GRIP_X, GRIP_Z = 0.52, -0.215
+GRIP_X, GRIP_Z = 0.62, -0.28
 GRIP_LEN_M, GRIP_R_M = 0.125, 0.017
 GRIP_SIDES = 10
 # ---- the tripod (ESTIMATED; 2.8 kg, SOURCED)
 #: The pan head under the CLU, ahead of its middle: the tripod then stands ahead of the kneeling gunner's front knee
 #: (under the CLU's rear third, 0.52, its legs came down through his knee and boot).
 HEAD_X = 0.64
-HEAD_R_M, HEAD_DROP_M = 0.034, 0.075  # the pan joint's radius, and how far the hub's centre hangs under the CLU's bottom
+HEAD_R_M, HEAD_DROP_M = 0.034, 0.17   # the pan joint's radius, and how far the hub's centre hangs under the CLU's bottom
 HUB_R_M, HUB_H_M = 0.046, 0.05
-LEG_LEN_M = 0.75                     # hinge to foot, collapsed
-LEG_UPPER_M = 0.70                   # the upper tube, from the hinge
-LEG_LOWER_M = 0.62                   # the lower tube, to the foot: collapsed it stands 0.13-0.75 m from the hinge
-LEG_EXT_MAX_M = 0.45                 # ...and slides out by at most this (0.12 m of it then still in the upper tube)
-LEG_R_M = (0.015, 0.011)             # the upper tube, the lower
+LEG_LEN_M = 0.75                     # hinge to foot: fixed (the plan's section 5.1)
+LEG_UPPER_M = 0.70                   # the tube, from the hinge
+LEG_LOWER_M = 0.07                   # the thinner end it stands on, to the foot
+LEG_R_M = (0.015, 0.011)             # the tube, its end
 LEG_SIDES = 6
 FOOT_R_M, FOOT_H_M = 0.026, 0.012
 HINGE_R_M = 0.04                     # each leg's hinge this far out from the hub's axis
@@ -113,8 +118,11 @@ FOLD_TIP_Y = {"a": 0.075, "b": 0.11, "c": 0.04}
 # ---- the march carry (the bind pose): the canister on the gunner's right shoulder
 #: The bore's elevation on the shoulder, degrees (`SPIKE_CARRY_DEG`, lead-accepted 6 Oct: the carry angle stays).
 CARRY_PITCH_DEG = 1.41
-#: The canister's rear end this far behind the gunner's centre (today's seat: 0.19).
+#: The canister's rear end at least this far behind the gunner's centre (the rigid figure's seat), and at most this far:
+#: it slides back while what hangs from it stays `CARRY_HUNG_GAP_M` clear of his chest and his carbine.
 CARRY_REAR_BEHIND_M = 0.19
+CARRY_REAR_BEHIND_MAX_M = 0.70
+CARRY_HUNG_GAP_M = 0.02
 #: The canister clears the helmet's side by this much, and rests this far over the shoulder's top.
 CARRY_HEAD_GAP_M = 0.02
 CARRY_ON_M = 0.006
@@ -316,19 +324,17 @@ def build_spike(mat):
     _lathe(bm, hub + Vector((0, 0, HUB_H_M / 2)), hub - Vector((0, 0, HUB_H_M / 2)),
            [(0.0, HEAD_R_M), (0.08, HUB_R_M), (0.92, HUB_R_M), (1.0, HUB_R_M - 0.01)], 12, cls, [1, 1, 1])
     body = _finish("at_fire_spike_body", bm, cls, mat, "weapon", 1)
-    legs, exts = {}, {}
+    legs = {}
     for key in LEG_AZIMUTH_DEG:
         a = leg_hinge(key); d = leg_folded_dir(key)
         bm, cls = _new_bm()
         U = LEG_UPPER_M
         _lathe(bm, a, a + d * U, [(0.0, LEG_R_M[0] + 0.004), (0.03 / U, LEG_R_M[0] + 0.004), (0.035 / U, LEG_R_M[0]), (1.0 - 0.03 / U, LEG_R_M[0]),
                                   (1.0 - 0.028 / U, LEG_R_M[0] + 0.004), (1.0, LEG_R_M[0] + 0.004)], LEG_SIDES, cls, [1, 1, 1, 1, 1])
-        legs[key] = _finish(f"at_fire_leg_{key}", bm, cls, mat, "weapon", 1)
-        bm, cls = _new_bm()
         lo = LEG_LEN_M - LEG_LOWER_M
         _lathe(bm, a + d * lo, a + d * LEG_LEN_M, [(0.0, LEG_R_M[1]), (1.0 - FOOT_H_M / LEG_LOWER_M, LEG_R_M[1]),
                                                 (1.0 - FOOT_H_M / LEG_LOWER_M, FOOT_R_M), (1.0, FOOT_R_M - 0.004)], LEG_SIDES, cls, [1, 1, 1])
-        exts[key] = _finish(f"at_fire_ext_{key}", bm, cls, mat, "weapon", 1)
+        legs[key] = _finish(f"at_fire_leg_{key}", bm, cls, mat, "weapon", 1)
     held = {}
     for side in ("R", "L"):
         bm, cls = _new_bm()
@@ -336,10 +342,12 @@ def build_spike(mat):
         _lathe(bm, g0, g1, [(0.0, GRIP_R_M - 0.003), (0.06, GRIP_R_M), (0.94, GRIP_R_M), (1.0, GRIP_R_M - 0.003)], GRIP_SIDES, cls, [1, 1, 1])
         # ...and a strut to the body at each end of it (they end inside the fist that holds it, so they go with it)
         face_y = CLU_C[1] + (-1 if side == "R" else 1) * (CLU_SIZE[1] / 2 - 0.004)
-        for end, dz in ((g0, -0.004), (g1, 0.004)):
-            _bar(bm, [(GRIP_X, end.y, end.z + dz), (GRIP_X, face_y, end.z + dz)], 0.010, cls, 1)
+        # (the lower one rises to the body's lower edge: the grip hangs below it)
+        low = CLU_C[2] - CLU_SIZE[2] / 2 + 0.02
+        for end, dz, fz in ((g0, -0.004, max(g0.z - 0.004, low)), (g1, 0.004, g1.z + 0.004)):
+            _bar(bm, [(GRIP_X, end.y, end.z + dz), (GRIP_X, face_y, fz)], 0.010, cls, 1)
         held[f"grip_{side.lower()}"] = (_finish(f"at_fire_grip_{side.lower()}", bm, cls, mat, "weapon", 1), (g0 + g1) / 2)
-    return body, legs, exts, held
+    return body, legs, held
 
 
 def paint_from_bake(ob, strip_frac):
@@ -494,11 +502,11 @@ def extras(figures, Js, shells, body_mat, atlas_px):
     slot = Vector((g["x"], g["y"], 0.0))
     body_tree, _bv = _tree([o for r, o in shells["at_fire"].items() if r != "weapon"])
     gun_tree, _gv = _tree([shells["at_fire"]["weapon"]])
-    spike, legs, exts, held = build_spike(body_mat)
+    spike, legs, held = build_spike(body_mat)
     n_ref = paint_from_bake(spike, strip_frac)
-    for o in [*legs.values(), *exts.values(), *(h[0] for h in held.values())]:
+    for o in [*legs.values(), *(h[0] for h in held.values())]:
         paint_from_bake(o, strip_frac)
-    tris = {"spike": len(spike.data.polygons) + sum(len(h[0].data.polygons) for h in held.values()), **{f"leg_{k}": len(o.data.polygons) + len(exts[k].data.polygons) for k, o in legs.items()}}
+    tris = {"spike": len(spike.data.polygons) + sum(len(h[0].data.polygons) for h in held.values()), **{f"leg_{k}": len(o.data.polygons) for k, o in legs.items()}}
     sh = Vector(Jg["shoulder"]["R"]) + slot           # anatomical right: Blender -Y of his slot
     head = [o for r, o in shells["at_fire"].items() if r != "weapon"]
     # the helmet's right edge over the shoulder's height band, and the shoulder's top under the canister
@@ -511,26 +519,42 @@ def extras(figures, Js, shells, body_mat, atlas_px):
     y_c = min(sh.y - 0.01, head_right - CARRY_HEAD_GAP_M - CAP_R_M)
     pitch = math.radians(CARRY_PITCH_DEG)
 
-    def carry_at(z):
-        rear = Vector((slot.x - CARRY_REAR_BEHIND_M, y_c, z))
+    def carry_at(z, behind):
+        rear = Vector((slot.x - behind, y_c, z))
         return Matrix.Translation(rear) @ Matrix.Rotation(-pitch, 4, "Y")
     can_pts = [Vector(v.co) for v in spike.data.vertices if (v.co.y ** 2 + v.co.z ** 2) <= (CAP_R_M + 1e-4) ** 2]
-    # down from clear of everything until the canister rests CARRY_ON_M over the shoulder
-    z = Jg["S"] + 0.2
-    while z > sh.z:
-        M = carry_at(z - 0.001)
-        if _clear(body_tree, [M @ p for p in can_pts]) < CARRY_ON_M:
+    all_pts = [Vector(v.co) for o in [spike, *legs.values(), *(h[0] for h in held.values())] for v in o.data.vertices]
+    hung_pts = [p for p in all_pts if (p.y ** 2 + p.z ** 2) > (CAP_R_M + 1e-4) ** 2]
+
+    def seat(behind):
+        # down from clear of everything until the canister rests CARRY_ON_M over the shoulder
+        z = Jg["S"] + 0.2
+        while z > sh.z:
+            M = carry_at(z - 0.001, behind)
+            if _clear(body_tree, [M @ p for p in can_pts]) < CARRY_ON_M:
+                break
+            z -= 0.001
+        return z, carry_at(z, behind)
+    # as far back on the shoulder as the CLU lets it go: the canister slides back by centimetres while everything that
+    # hangs from it (the CLU, its eyepiece and grips, the tripod) stays CARRY_HUNG_GAP_M clear of his body and his carbine
+    behind = CARRY_REAR_BEHIND_M
+    z, Mc = seat(behind)
+    while behind + 0.01 <= CARRY_REAR_BEHIND_MAX_M + 1e-9:
+        z2, M2 = seat(behind + 0.01)
+        hung = [M2 @ p for p in hung_pts]
+        if min(_clear(body_tree, hung), _clear(gun_tree, hung)) < CARRY_HUNG_GAP_M:
             break
-        z -= 0.001
-    Mc = carry_at(z)
-    all_pts = [Vector(v.co) for o in [spike, *legs.values(), *exts.values(), *(h[0] for h in held.values())] for v in o.data.vertices]
+        behind, z, Mc = behind + 0.01, z2, M2
+    along = ((sh - Mc @ Vector((0, 0, 0))).x) / math.cos(pitch)
+    log(f"carry: the canister's rear end {behind:.2f} m behind his centre; his shoulder joint {along:.3f} m along the tube, "
+        f"{CAN_LEN_M - along:.3f} m of it ahead of the shoulder")
     clear_body = _clear(body_tree, [Mc @ p for p in all_pts])
     clear_gun = _clear(gun_tree, [Mc @ p for p in all_pts])
     log(f"carry: canister axis at y {y_c - slot.y:+.3f} of his slot (helmet's right edge {head_right - slot.y:+.3f}), rear end z {z:.3f}, "
         f"pitch {CARRY_PITCH_DEG} deg; the whole launcher's least distance to his body {clear_body * 1000:.1f} mm, to his own carbine {clear_gun * 1000:.1f} mm")
     if clear_body < CARRY_ON_M - 1e-4:
         raise SystemExit(f"at_team: the carried launcher comes within {clear_body * 1000:.1f} mm of the gunner's body (the CLU or a folded leg): move it")
-    for o in [spike, *legs.values(), *exts.values(), *(h[0] for h in held.values())]:
+    for o in [spike, *legs.values(), *(h[0] for h in held.values())]:
         o.data.transform(Mc)
     rear = Mc @ Vector((0, 0, 0))
     bones.append(("at_fire_spike", "at_fire_spine", tuple(rear), tuple(rear + Vector((0.0, 0.0, 0.25)))))
@@ -547,10 +571,6 @@ def extras(figures, Js, shells, body_mat, atlas_px):
         bones.append((f"at_fire_leg_{key}", "at_fire_spike", tuple(h), tuple(h + Vector((0.0, 0.0, 0.2)))))
         forced[o] = f"at_fire_leg_{key}"
         parts.append(o)
-        e0 = Mc @ (leg_hinge(key) + leg_folded_dir(key) * (LEG_LEN_M - LEG_LOWER_M))
-        bones.append((f"at_fire_ext_{key}", f"at_fire_leg_{key}", tuple(e0), tuple(e0 + Vector((0.0, 0.0, 0.2)))))
-        forced[exts[key]] = f"at_fire_ext_{key}"
-        parts.append(exts[key])
         leg_pts[key] = {"hinge": _gl(leg_hinge(key)), "folded": _gl(leg_folded_dir(key)), "azimuth_deg": LEG_AZIMUTH_DEG[key]}
     # the gunner's eye: the middle of his face across, a brow's height under the face's top, at the face's front less the
     # nose (the face role's own vertices; ESTIMATE: the bake has no modelled eye)
@@ -616,11 +636,10 @@ def extras(figures, Js, shells, body_mat, atlas_px):
     g0, g1 = {s: grip_axis(s)[0] for s in "RL"}, {s: grip_axis(s)[1] for s in "RL"}
     pan_top, hub = tripod_head()
     points = {
-        "version": 1,
+        "version": 2,
         # the launcher's frame L at the bind pose (L -> the team frame, glTF), on `at_fire_spike`
         "rest": {"spike": _gl_xf(Mc), "binos": _gl_xf(Mb)},
         "bones": {"spike": "at_fire_spike", "legs": {k: f"at_fire_leg_{k}" for k in LEG_AZIMUTH_DEG},
-                  "exts": {k: f"at_fire_ext_{k}" for k in LEG_AZIMUTH_DEG},
                   "held": {"R": "at_fire_grip_r", "L": "at_fire_grip_l"},
                   "binos": "at_spot_binos", "strap": "at_spot_strap"},
         # every point below is in L, glTF axes (x the bore, y up, z the gunner's right), metres
@@ -630,7 +649,7 @@ def extras(figures, Js, shells, body_mat, atlas_px):
             "eye": _gl(eye_point()),
             "grips": {s: {"bottom": _gl(g0[s]), "top": _gl(g1[s]), "radius": GRIP_R_M} for s in "RL"},
             "handle": {"a": _gl((HANDLE_X[0], *HANDLE_YZ)), "b": _gl((HANDLE_X[1], *HANDLE_YZ)), "half": HANDLE_SECTION_M / 2},
-            "hub": _gl(hub), "leg_length": LEG_LEN_M, "leg_ext_max": LEG_EXT_MAX_M, "leg_radius": list(LEG_R_M), "legs": leg_pts,
+            "hub": _gl(hub), "leg_length": LEG_LEN_M, "carry_x": along, "leg_radius": list(LEG_R_M), "legs": leg_pts,
         },
         "binos": {"length": BINO_LEN_M, "radius": BINO_R_M, "spacing": BINO_SPACING_M,
                   "strap_top": _gl(top), "strap_lugs": [_gl(l) for l in lugs]},

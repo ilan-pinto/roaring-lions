@@ -20,6 +20,9 @@ export interface FigureSpec {
   readonly weapon?: WeaponKind;
   /** This figure drops to a knee in `kneel`/`kneelIn`/`kneelOut`. */
   readonly kneels?: boolean;
+  /** ...and sits back on his rear heel there, lower than the kneel's own hip (`kneel.ts`'s `KneelSeat`): at_team's gunner,
+   *  behind a tripod whose legs are 0.75 m (GH-2955). */
+  readonly kneelSeat?: { readonly hipFrac: number; readonly backAnkleX: number; readonly frontAnkleX: number };
   /** Target rest slot [x, z], metres. */
   readonly slot?: readonly [number, number];
   /** Extra root-level nodes that move with this figure (its kneeler body). */
@@ -178,7 +181,10 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // `spotter` step and `pinnedFold` on the rigid figure, frozen as tools/src/fixtures/at_team_rigid_970bc8826.glb).
   at_team: {
     figures: [
-      { prefix: 'at_fire', weapon: 'rifle', recoil: 'launcher', kneels: true },
+      // he sits back on his rear heel behind the tripod (photos 1 and 2 of the plan: the gunner low behind the sight): hip
+      // joint 0.29 m up, the back ankle 0.111 m behind it, the knee on the ground ahead; his front foot 0.22 m ahead of his hip, the shin upright, behind the tripod's rear feet
+      // (at the kneel's own 0.36 the tripod's left leg stood in his shin and boot, 91 samples)
+      { prefix: 'at_fire', weapon: 'rifle', recoil: 'launcher', kneels: true, kneelSeat: { hipFrac: 0.33, backAnkleX: -0.111, frontAnkleX: 0.22 } },
       { prefix: 'at_spot', weapon: 'rifle', kneels: true },
     ],
     hold: true, kneel: true, formation: false, squad: true, stride: true, ground: true, speedTiles: 0.7,
