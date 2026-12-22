@@ -31,6 +31,12 @@ export class ServerCreditsError extends Error {
   }
 }
 
+/** A write that reached the wrong store (`ServerCoinsError`, `ServerCreditsError`) is a bug to go red, never a refused
+ *  write: every catch that answers a refusal calls this first, so neither class is logged and swallowed (GH-2566). */
+export function rethrowMisrouted(err: unknown): void {
+  if (err instanceof ServerCoinsError || err instanceof ServerCreditsError) throw err;
+}
+
 export interface AccountStoreOptions {
   storage: StorageLike | null;
   cache: AccountCache;

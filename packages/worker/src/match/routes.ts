@@ -17,6 +17,8 @@ import { mintCode, isCode } from './code';
 import { botModelField, ADVISOR_SCOPES, SNAPSHOT_MAX_COMPRESSED_BYTES, fieldWorksRequest, matchupAllowed, matchupField, versusMapAllowed, winModeRequest, type AdvisorScope } from '@lions/net';
 import { seatMemberOf } from '../account/seat-member';
 import { callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField } from './room-fields';
+import { errorSummary } from './error-summary';
+import { ipBudgetAddress } from '../rate-day';
 
 /** A size bound on the request bodies of create, join and the advisor ticket (hardening). */
 // largest legitimate body measured 661 bytes (GH-2045: no kit claim travels any more, so it is the free-text fields at their widest; it was 2724 with a full brigade claim); cap ≈ 2.3× (lowered from 4096)
@@ -50,7 +52,7 @@ const playerOf = (b: CreateBody): string => textField(b.player, '');
 async function limited(req: Request, limiter: RateLimiter | undefined): Promise<boolean> {
   if (!limiter) return false;
   const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
-  const { success } = await limiter.limit({ key: ip });
+  const { success } = await limiter.limit({ key: ipBudgetAddress(ip) }); // the /64 of an IPv6 address (GH-2906)
   return !success;
 }
 
@@ -149,8 +151,10 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     const member = seated?.member ?? null;
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
     // GH-687 P0: after every check that can refuse the request, so a refused one counts nothing: a day's versus rooms are counted and the cap is a 503, before a code is minted or a Durable Object reached. A sandbox
-    // room is no contest and, as the limit above, is not counted. Every room a person makes is a friend room until a matchmaker mints public ones.
-    const counted = mode === 'versus' ? await admitRoom(env, 'friend', now, req.headers.get('cf-connecting-ip') ?? undefined) : null;
+    // room is no contest and, as the limit above, is not counted. Every room a person makes is a friend room; the queue mints the public ones.
+    // GH-2879: a member's friend room is refused by the day's total alone, never by the places guests and the queue share; the
+    // member is the cookie's (`seated`, above), never a field of this body.
+    const counted = mode === 'versus' ? await admitRoom(env, member === null ? 'guest' : 'member', now, req.headers.get('cf-connecting-ip') ?? undefined) : null;
     if (counted !== null && !counted.ok) return new Response('rooms are full for today', { status: 503, headers: { 'retry-after': String(secondsToReset(now)) } });
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       const c = mintCode();
@@ -162,7 +166,7 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
         // GH-2514: an object that throws (overloaded, reset; a synchronous throw too, through the async wrapper) gave no room
         // we can hand out, so it takes the error answer's path. It may have written something before it threw: refunding is
         // still right, at worst one place under-counted per event, never one over.
-        console.error('match create: the room did not answer', e);
+        console.error('match create: the room did not answer', errorSummary(e));
         return null;
       });
       if (res !== null && res.status === 409) continue;   // that code is taken

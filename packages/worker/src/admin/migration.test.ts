@@ -103,3 +103,58 @@ describe('the member export of admin changes (S1, D9.6, D14.4)', () => {
     expect(MEMBER_TABLES.find((t) => t.table === 'admin_member')?.exportSql).toBeNull();
   });
 });
+
+describe('0009_queue_lock: the admin_action rebuild and queue_lock (GH-2877)', () => {
+  it('copies every admin_action row byte for byte with its id, widens the action and mode CHECKs, and keeps what they refused', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON');
+    expect(migrations.slice(8)).toEqual(['0009_queue_lock.sql']);
+    for (const f of migrations.slice(0, 8)) apply(db, f);
+    db.exec("INSERT INTO member VALUES ('adm','ADMIN111','ha','ua',1,1), ('m1','PUB12345','h1','u1',1,1)");
+    const ins = db.prepare('INSERT INTO admin_action (id, at, admin_id, member_id, action, mode, delta, before, after, reason, op_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    ins.run(3, 1_700_000_000_001, 'adm', 'm1', 'coins', 'grant', 100, 500, 600, 'because q"\u{1F981}', 'op-a');
+    ins.run(9, 1_700_000_000_002, 'adm', 'm1', 'credits', 'set', -4, 10, 6, 'reason two', 'op-b');
+    ins.run(12, 1_700_000_000_003, 'adm', null, 'switch', null, null, null, null, 'closed', null);
+    ins.run(40, 1_700_000_000_004, null, 'm1', 'view', null, null, null, null, null, null);
+    const before = db.prepare('SELECT * FROM admin_action ORDER BY id').all();
+    expect(before).toHaveLength(4);
+
+    apply(db, '0009_queue_lock.sql');
+
+    expect(db.prepare('SELECT * FROM admin_action ORDER BY id').all()).toEqual(before);
+    const idx = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'admin_action'").all().map((r) => r.name);
+    expect(idx).toEqual(expect.arrayContaining(['admin_action_member', 'admin_action_at']));
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'admin_action_new'").all()).toEqual([]);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    const add = (action: string, mode: string | null) => ins.run(null as never, 5, 'adm', 'm1', action, mode, null, null, null, 'r', null);
+    expect(() => add('lock', 'lock')).not.toThrow();
+    expect(() => add('lock', 'unlock')).not.toThrow();
+    expect(() => add('tester', 'add')).not.toThrow();
+    expect(() => add('tester', 'remove')).not.toThrow();
+    expect(() => add('coins', 'grant')).not.toThrow();
+    expect(() => add('ban', null)).toThrow();      // the CHECK still bites
+    expect(() => add('lock', 'ban')).toThrow();
+    // the id sequence continues after the largest copied id
+    expect(db.prepare("SELECT MIN(id) AS id FROM admin_action WHERE action = 'lock'").get()?.id).toBe(41);
+    // admin_id still goes NULL with its admin, and a member's rows still go with the member
+    db.exec("DELETE FROM member WHERE id = 'adm'");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM admin_action WHERE admin_id IS NOT NULL").get()?.n).toBe(0);
+    db.exec("DELETE FROM member WHERE id = 'm1'");
+    expect(db.prepare('SELECT COUNT(*) AS n FROM admin_action WHERE member_id IS NOT NULL').get()?.n).toBe(0);
+  });
+
+  it('queue_lock has a 22-character key, no foreign key, no trigger on member that touches it, and is not a member table', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON');
+    for (const f of migrations) apply(db, f);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM pragma_foreign_key_list('queue_lock')").get()?.n).toBe(0);
+    expect(() => db.prepare('INSERT INTO queue_lock (lock_key, until, made_at) VALUES (?, 1, 1)').run('short')).toThrow();
+    expect(() => db.prepare('INSERT INTO queue_lock (lock_key, until, made_at) VALUES (?, 1, 1)').run('k'.repeat(22))).not.toThrow();
+    const triggers = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger'").all().map((r) => String(r.sql));
+    expect(triggers.filter((t) => t.includes('queue_lock'))).toEqual([]);
+    expect(MEMBER_TABLES.map((t) => t.table)).not.toContain('queue_lock');
+    db.exec("INSERT INTO member VALUES ('m1','PUB12345','h1','u1',1,1)");
+    db.exec("DELETE FROM member WHERE id = 'm1'");
+    expect(db.prepare('SELECT COUNT(*) AS n FROM queue_lock').get()?.n).toBe(1);
+  });
+});

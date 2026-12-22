@@ -13,6 +13,8 @@ import { SESSION_COOKIE, readCookie, verifySession, sessionCookieHeader, cleared
 import { cleanCallsign } from '@lions/net';
 import { readCapped } from './read-capped';
 import type { TelemetryOrderVerb } from '@lions/data/telemetry';
+import { errorSummary } from './match/error-summary';
+import { ipBudgetAddress } from './rate-day';
 
 export interface StatsFilter {
   since: number;
@@ -392,7 +394,8 @@ async function handleLogin(req: Request, env: Env, secret: string, now: number):
 
   const ip = req.headers.get('cf-connecting-ip') ?? '';
   if (env.LOGIN_LIMIT) {
-    const { success } = await env.LOGIN_LIMIT.limit({ key: ip });
+    // GH-2906: keyed on the /64 of an IPv6 address, so rotating addresses inside it buys no fresh minute of guesses.
+    const { success } = await env.LOGIN_LIMIT.limit({ key: ipBudgetAddress(ip) });
     if (!success) return html(loginPageHtml('Too many attempts. Wait a minute and try again.'), 429);
   }
 
@@ -527,7 +530,7 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
           return new Response('Not found', { status: 404, headers: NO_STORE });
       }
     } catch (e) {
-      console.error(`stats: ${path} failed`, e);
+      console.error(`stats: ${path} failed`, errorSummary(e));
       return json({ error: 'storage' }, 503);
     }
   }

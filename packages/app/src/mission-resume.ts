@@ -7,7 +7,8 @@
  * kit tiers, the bought units (the unlock gates) and the deploy pick: those four are the record's `campaign` field. The seed is a constant of
  * the build (`SIM_SEED`) and rides in the record's own `seed`.
  */
-import { BRANCHES_OPEN, DIFFICULTY_LEDGER_KEY, postureOf, type PostureId } from '@lions/data';
+import { BRANCHES_OPEN, DIFFICULTY_LEDGER_KEY, branchedTable, postureOf, units, type BranchedTable, type PostureId } from '@lions/data';
+import type { MissionOfficer } from '@lions/sim';
 import type { CampaignLedger } from './ledger-store';
 import { digestOf, loadContentDigest, prepareResume, type JsonValue, type PreparedResume, type SuspendedMission } from './mission-save';
 import { readSuspended, type KeyStore } from './mission-save-store';
@@ -19,8 +20,9 @@ export interface StartInputs {
   /** The bought kit, unit type id -> track -> tier (`bootKit`). */
   tiers: Record<string, Record<string, number>>;
   /** GH-1384 §4.5: the branch owned per branched (unit, track), frozen with the tiers (`branchPicks`).
-   *  Once branching is open it is REQUIRED: a record from before branching has none, and is refused
-   *  rather than resumed with `{}`, which would rebuild a branched tier 3 at tier 2. While
+   *  Once branching is open, a record from before branching has none. It is refused only when one of its
+   *  tiers reaches a branched fork (GH-2708), since resuming that with `{}` would rebuild a branched tier 3
+   *  at tier 2; any other such record resumes with `{}`, which rebuilds exactly what it saved. While
    *  `BRANCHES_OPEN` is false a branched tier plays as its envelope whatever the picks, so a record
    *  is read and written exactly as dev reads and writes it: no `picks` key, read back as `{}`. */
   picks: Record<string, Record<string, 1 | 2>>;
@@ -35,7 +37,18 @@ export interface StartInputs {
    * restriction, and an unamended save reloads the plain mission.
    */
   amendments?: string[];
+  /**
+   * GH-298 (officers S7): the officer sent in, when there was one. A start input, because the runtime a save is restored onto
+   * is rebuilt with him (`MissionContext.officer`): without him it has another schema digest and the save is refused. ABSENT
+   * for a run without one, so such a save's start inputs are byte for byte what they were before officers existed.
+   */
+  officer?: MissionOfficer;
 }
+
+/** The officer as a save may carry him: unit ids, plain and short, and nothing else. */
+const isUnitId = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(v);
+const isOfficer = (v: unknown): v is MissionOfficer =>
+  isRec(v) && isUnitId(v.unit) && (v.replaces === undefined || isUnitId(v.replaces)) && Object.keys(v).every((k) => k === 'unit' || k === 'replaces');
 
 /** An amendment id as a save may carry it (`mission-save.ts`'s own rule): plain, lower-case, short; at most 16. */
 const isAmendmentIds = (v: unknown): v is string[] =>
@@ -50,6 +63,8 @@ export function startInputsJson(i: {
   deploy: ReadonlySet<number> | null;
   /** The run's amendment ids (`amendmentsForRun`); none or empty writes no field. */
   amendments?: readonly string[];
+  /** The officer the runtime was built with; none writes no field. */
+  officer?: MissionOfficer | null;
 }): JsonValue {
   const out: Omit<StartInputs, 'picks'> & { picks?: StartInputs['picks'] } = {
     ledger: i.ledger,
@@ -58,18 +73,43 @@ export function startInputsJson(i: {
     unlocks: [...i.unlocks].sort(),
     deploy: i.deploy === null ? null : [...i.deploy].sort((a, b) => a - b),
     ...(i.amendments !== undefined && i.amendments.length > 0 ? { amendments: [...i.amendments] } : {}),
+    ...(i.officer !== undefined && i.officer !== null ? { officer: i.officer } : {}),
   };
   return JSON.parse(JSON.stringify(out)) as JsonValue;
 }
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The inputs, or null when the record's `campaign` is not exactly what `startInputsJson` writes. */
-export function parseStartInputs(raw: unknown, open: boolean = BRANCHES_OPEN): StartInputs | null {
+let rosterBranched: BranchedTable | undefined;
+/** The shipped roster's branched tracks, built once, WHATEVER the switch reads (unlike `@lions/economy`'s `shippedBranched`):
+ *  `parseStartInputs` consults it only when it is told the switch is open. */
+const rosterTable = (): BranchedTable => (rosterBranched ??= branchedTable(Object.values(units) as Parameters<typeof branchedTable>[0]));
+
+/** GH-2708: whether a record's frozen tiers own a branched tier: some (unit, track) at or past its fork. Only then does a record with
+ *  no picks need one; a tier that is not a whole number is left to the shape check below, which refuses it. */
+const ownsFork = (tiers: unknown, branched: BranchedTable): boolean =>
+  isRec(tiers) &&
+  Object.entries(tiers).some(
+    ([unit, tracks]) =>
+      isRec(tracks) &&
+      Object.entries(tracks).some(([track, n]) => {
+        const fork = branched[unit]?.[track];
+        return fork !== undefined && typeof n === 'number' && n >= fork.tier;
+      })
+  );
+
+/** The inputs, or null when the record's `campaign` is not exactly what `startInputsJson` writes. `branched` is the table a record
+ *  with no picks is judged by (the shipped roster's unless a test passes its own). */
+export function parseStartInputs(raw: unknown, open: boolean = BRANCHES_OPEN, branched: BranchedTable = rosterTable()): StartInputs | null {
   if (!isRec(raw)) return null;
-  // Open, a record with no picks is refused. Closed, the record is read exactly as dev reads it: any `picks` key is
-  // ignored, and the picks read as none (a branched tier plays as its envelope whatever they say).
-  const v: Record<string, unknown> = open ? raw : { ...raw, picks: {} };
+  // Open, a record with no picks resumes with none unless it owns a branched tier at its fork, which is refused (GH-2708 narrowed
+  // the GH-1384 rule to that). Closed, the record is read exactly as dev reads it: any `picks` key is ignored, and the picks read
+  // as none (a branched tier plays as its envelope whatever they say).
+  const v: Record<string, unknown> = !open
+    ? { ...raw, picks: {} }
+    : Object.hasOwn(raw, 'picks') || ownsFork(raw.tiers, branched)
+      ? raw
+      : { ...raw, picks: {} };
   if (!isRec(v.ledger) || !isRec(v.tiers) || !isRec(v.picks)) return null;
   if (!Array.isArray(v.unlocks) || !v.unlocks.every((u) => typeof u === 'string')) return null;
   for (const tracks of Object.values(v.tiers)) {
@@ -80,6 +120,7 @@ export function parseStartInputs(raw: unknown, open: boolean = BRANCHES_OPEN): S
   }
   if (v.deploy !== null && !(Array.isArray(v.deploy) && v.deploy.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0))) return null;
   if (v.amendments !== undefined && !isAmendmentIds(v.amendments)) return null;
+  if (v.officer !== undefined && !isOfficer(v.officer)) return null;
   return {
     ledger: v.ledger as CampaignLedger,
     tiers: v.tiers as Record<string, Record<string, number>>,
@@ -87,6 +128,7 @@ export function parseStartInputs(raw: unknown, open: boolean = BRANCHES_OPEN): S
     unlocks: [...(v.unlocks as string[])],
     deploy: v.deploy === null ? null : [...(v.deploy as number[])],
     ...(v.amendments === undefined ? {} : { amendments: [...v.amendments] }),
+    ...(v.officer === undefined ? {} : { officer: { ...v.officer } }),
   };
 }
 

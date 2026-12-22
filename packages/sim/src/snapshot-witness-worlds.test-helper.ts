@@ -12,6 +12,7 @@ import {
 import type { MissionRuntime } from './mission';
 import { ABD_TICKS, abductAdvance, abductWorld } from './runtime-abduct-world.test-helper';
 import { FWD_TICKS, forwardAdvance, forwardDrive, forwardWorld } from './runtime-forward-world.test-helper';
+import { PC_TICKS, priorityAdvance, priorityDrive, priorityWorld } from './runtime-priority-world.test-helper';
 import { sinkAdvance, sinkDrive, sinkWorld } from './runtime-sink-world.test-helper';
 import { VW_TICKS, versusWorksAdvance, versusWorksDrive, versusWorksWorld } from './runtime-versus-works-world.test-helper';
 import type { Sim } from './sim';
@@ -173,6 +174,29 @@ export const ABDUCT_WORLD: RuntimeWorldSpec = {
     drive: () => {},
     advance: (w) => {
       abductAdvance({ sim: w.sim, rt: w.runtime });
+    },
+    hashEvery: 20,
+  },
+};
+
+/**
+ * The priority-call world (GH-298, officers S6): the one runtime here with an officer in its slot who calls fire, so the one
+ * that fills the `when: 'officer'` state rows `priorityCalls` and `priorityReadyTick`. A call on tick 5 and one on 1205: a cut
+ * at 3 (none made), 40 (one, its round still in the air), 600 (cooling) and 1230 (two) restores each state.
+ */
+export const PRIORITY_WORLD: RuntimeWorldSpec = {
+  name: `the priority-call world (${PC_TICKS} ticks)`,
+  ticks: PC_TICKS,
+  hooks: {
+    build: (): RuntimeWorld => {
+      const { sim, rt } = priorityWorld(300);
+      return { sim, runtime: rt };
+    },
+    drive: (w, t) => {
+      priorityDrive(w.sim, t);
+    },
+    advance: (w) => {
+      priorityAdvance({ sim: w.sim, rt: w.runtime });
     },
     hashEvery: 20,
   },

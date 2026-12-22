@@ -512,12 +512,14 @@ function view(account: EarnedHalf, roar: RoarWallet, coinsCount: boolean): Accou
   return { boughtUnits, ownedTiers, ownedPicks };
 }
 
-/** Single-player (campaign, sandbox): `earned OR coins`, and a tier is `max(earned, coins)`. */
+/** Single-player (campaign, sandbox, and an offline skirmish against the computer: GH-2362, its Store specials only):
+ *  `earned OR coins`, and a tier is `max(earned, coins)`. */
 export function singlePlayerView(account: EarnedHalf, roar: RoarWallet): AccountViewHalf {
   return view(account, roar, true);
 }
 
-/** Network play (co-op, skirmish, 1v1): `earned` only (spec §1.5, 1 Oct ruling 3). */
+/** Network play (a room: co-op, 1v1): `earned` only (spec §1.5, 1 Oct ruling 3). Since GH-2045 a room fields the standard kit and
+ *  reads no account at all; an offline skirmish against the computer is not network play (GH-2362). */
 export function networkView(account: EarnedHalf, roar: RoarWallet): AccountViewHalf {
   return view(account, roar, false);
 }

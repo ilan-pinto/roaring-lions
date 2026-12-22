@@ -117,7 +117,7 @@ bare `{}` here, so no spec depends on it.
 | KS-11 | HUD | With units selected, Tab walks the selection chips, so the strip's buttons can be reached by Tab only when nothing is selected. This is by design (the RTS convention) and recorded here for the release pass. | None proposed. Escape opens pause, which reaches the same controls. | — |
 | KS-12 | ~~Debrief after KS-05~~ **FIXED** (`polish/keyboard-and-saves-2`) | When the victory write is refused, the HUD says "not saved", but the outcome moment and the debrief still show the computed pay as paid. | Pass `writeVictory`'s answer into `creditsReward` and show an "unsaved" line instead of `+N`. | S |
 | KS-13 | ~~Saves form~~ **FIXED** (`polish/keyboard-and-saves-2`) | The default name is computed when the screen mounts and when a save succeeds, but not after a delete. Delete one of two slots and the next default is "Save 3" while one slot is listed. Seen as "Save 2" in step 23. | Recompute `nameInput.value` after a delete when the player has not typed. | XS |
-| KS-14 | Debrief on short windows | Not measured. The report's body scrolls inside the panel, and `focusTrap`'s selector does not include a focusable scroller, so on a short window a keyboard player may not be able to scroll the body. At 1440x900 nothing scrolled. | Still open: it needs a measurement at 1280x600 first (`end-panel:check`), and a guessed `tabindex` would add a tab stop to every report. | XS |
+| KS-14 | ~~Debrief on short windows~~ **FIXED** (PR 1670, GH-2914) | Not measured. The report's body scrolls inside the panel, and `focusTrap`'s selector does not include a focusable scroller, so on a short window a keyboard player may not be able to scroll the body. At 1440x900 nothing scrolled. | Done without the measurement: the stop exists only while the body overflows, so a report that fits adds none (see the third pass). Whether it overflows at 1280x600 is still unmeasured (`end-panel:check`). | XS |
 
 ## Second pass (`polish/keyboard-and-saves-2`, 9 Oct)
 
@@ -132,3 +132,14 @@ with a test seen red first, and each guard was checked by mutation.
 | KS-10 | Each rebind button is named "Change {action}" through `t()`. | `settings-keymap.test.ts`, red on `aria-label` null. |
 | KS-12 | When `writeVictory` answers `refused`, the outcome moment says "not saved: browser storage refused the write, nothing earned" and shows the unchanged balance. The report's "What changed" column becomes one line: nothing from this win was kept. That replaces the pay, promotions, unlocks, carried objectives and the town-done note, none of which were kept. | `outcome-moment.test.ts` and `after-action.test.ts`, red first. |
 | KS-13 | The save form tracks the name it last offered. After a delete it offers the next free default, unless the player typed a name. | `ui/saves.test.ts`, red ("Save 3" with one slot listed). |
+
+## Third pass (GH-1408, recorded at GH-2914, 21 Dec)
+
+Both items shipped on 20 Nov and are recorded here. Their tests were run
+again on 21 Dec, and each went red under a one-line mutation of the code it
+guards, then green once the line was put back.
+
+| ID | Fix | Proof |
+|---|---|---|
+| KS-14 | `ui/scroll-focus.ts`: the debrief's scrolling body becomes a tab stop only while it overflows. While it does, it is a region named "After-action report" through `t()`, and the report's focus trap Tabs into it from the last control round to the first, so arrows and Page keys scroll it. A report that fits gains no stop. A `ResizeObserver` follows the window both ways, and the disposer takes the stop off with the report. PR 1670. | `scroll-focus.test.ts` (7 specs) and `debrief.test.ts`'s "the scrolling body (KS-14)". Mutation: the debrief's `scrollerFocusable` call replaced with a no-op fails "an overflowing report is a named region the trap can Tab to". jsdom has no layout, so the test stubs the overflow. Whether the body overflows at 1280x600 and 1024x640 has not been measured in a browser. |
+| Contrast | `theme.css` honours `prefers-contrast: more` through semantic tokens alone: `--ink-dim`, `--panel-frame` and `--panel-rule` each move one rung up their own ramp (dim ink 10.74:1, frame and rule 5.94:1 over the panel ground). No colour literal is added, and no hue, team colour or colour-vision variant moves. PR 1669. | `tools/src/prefers-contrast.test.ts` (5 specs) reads the block and `palette.json` and computes the WCAG ratios against literal thresholds (7:1 text, 3:1 boundary). Mutation: `--panel-frame` pointed back at `gunmetal-3` fails it. |

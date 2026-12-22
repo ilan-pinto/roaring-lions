@@ -1,24 +1,9 @@
 {
   "steps": [
     {
-      "id": "gh687-d1-0008",
-      "issue": "GH-687",
-      "text": "Apply migration 0008 (`packages/worker/migrations-accounts/0008_queue.sql`, one new table: `queue_tester`, the casual queue's tester allow-list, and one trigger, `queue_tester_member_gone`, which clears a deleted member's row and nulls `added_by`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0007. The queue stays closed: `/api/queue/ws` answers 503 until the `QUEUE` binding exists and `closed{switch}` until `flags.casual` reads 'testers' (the Durable Object migration tag `mm-v1`, the `QUEUE` binding and the limiter 1009 are separate steps). This is the accounts database's FIRST `CREATE TRIGGER`: dry-run it with `--local` first (`npx wrangler d1 migrations apply roaring-lions-accounts --local`). The member export tolerates the table being absent (it then has no `queue_tester` entry), including with the accounts switch closed, so the order against the code deploy cannot break an export."
-    },
-    {
-      "id": "gh687-do-mm-v1",
-      "issue": "GH-687",
-      "text": "Add the Durable Object migration tag `mm-v1` (`new_sqlite_classes: [\"Matchmaker\"]`) to `wrangler.jsonc` and deploy it WITH this promotion, not before: the class is exported by the game Worker (`packages/worker/src/index.ts`). Nothing reaches it until the `QUEUE` binding exists."
-    },
-    {
-      "id": "gh687-queue-binding",
-      "issue": "GH-687",
-      "text": "Add the `QUEUE` Durable Object binding (`class_name: \"Matchmaker\"`, this Worker's own class, no `script_name`) to the GAME Worker's `wrangler.jsonc` only. The relay Worker gets NO binding: a public room never calls the object, the object polls the room's `/state`. Unbound, `/api/queue/ws` answers 503."
-    },
-    {
-      "id": "gh687-queue-limit-1009",
-      "issue": "GH-687",
-      "text": "Add the rate-limit binding `QUEUE_LIMIT` (`namespace_id` \"1009\", limit 6, period 60) to `wrangler.jsonc`, keyed per address (the /64 for IPv6). It is REQUIRED: with `QUEUE` bound and `QUEUE_LIMIT` not, `/api/queue/ws` answers 503 and the queue stays shut."
+      "id": "gh2901-pseudo-ipv4",
+      "issue": "GH-2901",
+      "text": "Before this promotion merges, in the Cloudflare dashboard (the zone that serves the game, Network), confirm Pseudo IPv4 is `Off` or `Add header`, never `Overwrite headers`. Every per-address limit and day count now keys an IPv6 address on its /64 (GH-2901, GH-2906), read from `cf-connecting-ip`; with `Overwrite headers` that header becomes a 240.x address hashed from the whole IPv6 address, and the /64 keying silently undoes itself. Nothing else: reading the setting changes nothing."
     },
     {
       "id": "gh687-open-testers",
@@ -28,7 +13,23 @@
     {
       "id": "gh687-open-flag",
       "issue": "GH-687",
-      "text": "Then set the D1 `flags` row `casual` to 'testers' in the PRODUCTION accounts D1 (`INSERT INTO flags (name, value, updated_at) VALUES ('casual', 'testers', <epoch ms>) ON CONFLICT (name) DO UPDATE SET value = 'testers'`). Until slice 4, the value 'open' ALSO reads as 'testers': a hand-written 'open' does not open the queue to everyone. Any other value, or no row, keeps it closed. Closing it again is the same statement with 'closed'."
+      "text": "Then set the D1 `flags` row `casual` to 'testers' in the PRODUCTION accounts D1 (`INSERT INTO flags (name, value, updated_at) VALUES ('casual', 'testers', <epoch ms>) ON CONFLICT (name) DO UPDATE SET value = 'testers'`). The value 'open' admits every eligible member ONLY while the secret `QUEUE_LOCK_PEPPER` is bound (GH-2877); without it a hand-written 'open' reads as 'testers' and the Worker logs the cause once. Any other value, or no row, keeps it closed. Closing it again is the same statement with 'closed'."
+    },
+    {
+      "id": "gh2718-relay-watch-chat-switch",
+      "issue": "GH-2718",
+      "text": "In the Cloudflare dashboard, add `packages/worker/src/chat-switch.ts` to the RELAY Worker's (`roaring-lions-relay`) Workers Builds watch paths (include). The room now imports it, and `RELAY_WATCH_INCLUDE` in `relay-config.test.ts` names it; this deploy redeploys the relay anyway (`match/*` changed), but without the path a later change to that file alone would not. Nothing else: the chat kill switch ships open, and `CHAT_CLOSED` is only for closing it."
+    },
+    {
+      "id": "gh2877-d1-0009",
+      "issue": "GH-2877",
+      "text": "Apply migration 0009 (`packages/worker/migrations-accounts/0009_queue_lock.sql`: a new table `queue_lock`, the casual queue's identity lock, with no column that names a member and no trigger, so an account deletion leaves it until its term ends; and a rebuild of `admin_action` so its CHECKs accept the actions `tester` and `lock`, every row copied with its id as migration 0004 rebuilt `coin_journal`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0008 (`npx wrangler d1 migrations apply roaring-lions-accounts --remote`; dry-run it with `--local` first). It must come first: the queue's eligibility read names `queue_lock`, and a missing table refuses every join. The queue stays closed until `flags.casual` reads 'testers'."
+    },
+    {
+      "id": "gh2877-queue-lock-pepper",
+      "issue": "GH-2877",
+      "when": "deferred",
+      "text": "Set the secret `QUEUE_LOCK_PEPPER` on the GAME Worker only (never the relay), a long random value of its own, apart from `RATING_PEPPER` and `TICKET_SECRET` (`npx wrangler secret put QUEUE_LOCK_PEPPER`). With it unset, no identity lock can be made or read: the lock admin on /stats/members answers 503, and `flags.casual` = 'open' reads as 'testers' (the /stats switch refuses to write open). Rotating it drops every lock at once, which is the stated recovery. Do this before opening the queue to anyone but testers, and before locking anyone."
     }
   ]
 }

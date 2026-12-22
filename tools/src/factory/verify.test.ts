@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MATRIX_PATH, addedPaths, baseProblem, emptyProblem, runGate, shellQuote, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, reviewsFor, skillsFor } from '../../factory/verify.mjs';
+import { MATRIX_PATH, addedPaths, baseProblem, emptyProblem, runGate, shellQuote, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, reviewsFor, skillsFor, skippedCodeReaders } from '../../factory/verify.mjs';
 import type { Matrix } from '../../factory/verify.mjs';
 
 const real = JSON.parse(readFileSync(MATRIX_PATH, 'utf8')) as Matrix;
@@ -68,6 +68,32 @@ describe('planGates', () => {
   it('plans workflow and agent gates', () => {
     expect(ids(['.github/workflows/ci.yml'])).toEqual(['workflow-tests']);
     expect(ids(['.claude/agents/playtest.md'])).toEqual(['agent-files']);
+  });
+});
+
+describe('planGates: the tests that read a changed file by path (GH-2747)', () => {
+  const readers = (p: string) => (p === 'README.md' ? ['tools/src/readme_claims.test.ts', 'tools/src/store_copy.test.ts'] : p === 'data/vfx/new.json' ? ['tools/src/vfx.test.ts'] : p.endsWith('.ts') ? ['tools/src/pin.test.ts'] : []);
+  it('runs the README readers for a README-only change, and nothing for a doc no test reads', () => {
+    const plan = planGates(['README.md', 'docs/GDD.md'], real, () => false, readers);
+    expect(plan.map((g) => [g.id, g.cmd, g.paths])).toEqual([['tests:readers', 'npx vitest run tools/src/readme_claims.test.ts tools/src/store_copy.test.ts', ['README.md']]]);
+    expect(plan[0]?.argv).toEqual(['npx', 'vitest', 'run', 'tools/src/readme_claims.test.ts', 'tools/src/store_copy.test.ts']);
+    expect(planGates(['docs/GDD.md'], real, () => false, readers)).toEqual([]);
+  });
+  it('runs a data file\'s readers after its validator', () => {
+    expect(planGates(['data/vfx/new.json'], real, () => false, readers).map((g) => g.id)).toEqual(['validate:data', 'tests:readers']);
+  });
+  it('skips the readers of a code path, which runs lint, typecheck and its colocated test', () => {
+    expect(planGates(['packages/app/src/b.ts'], real, () => false, readers).map((g) => g.id)).toEqual(['lint', 'typecheck']);
+  });
+  it('says which readers of a changed code path it leaves to CI', () => {
+    expect(skippedCodeReaders(['packages/app/src/b.ts', 'packages/app/src/c.ts', 'README.md', 'tools/x.mjs'], (p) => (p === 'tools/x.mjs' ? [] : p === 'README.md' ? ['tools/src/readme_claims.test.ts'] : ['tools/src/pin.test.ts']))).toEqual({
+      paths: ['packages/app/src/b.ts', 'packages/app/src/c.ts'],
+      tests: ['tools/src/pin.test.ts'],
+    });
+  });
+  it('runs a test once: a reader the colocated gate already runs is dropped, and the gate with it when none is left', () => {
+    const both = (p: string) => (p === 'README.md' ? ['tools/src/x.test.ts'] : []);
+    expect(planGates(['tools/src/x.test.ts', 'README.md'], real, () => true, both).map((g) => g.id)).toEqual(['lint', 'tests:colocated', 'typecheck']);
   });
 });
 
@@ -309,8 +335,8 @@ describe('the shipped matrix: the sim epoch gate (GH-2254)', () => {
     expect(real.gates['sim-epoch']?.cmd).toBe(`npx vitest run ${EPOCH_TEST}`);
     expect(real.gates['sim-epoch'].cost).toBeLessThan(real.gates.playtest.cost);
   });
-  it('the list it reads is the real one: eleven entries, units and layouts among them', () => {
-    expect(folded()).toHaveLength(11);
+  it('the list it reads is the real one: twelve entries, units and layouts among them', () => {
+    expect(folded()).toHaveLength(12);
     expect(folded()).toEqual(expect.arrayContaining(['data/units', 'data/structures.json', 'data/layouts', 'data/versus']));
   });
   it('a one-field change in every folded path, and in tuning, the pins or the epoch record, plans the gate', () => {

@@ -8,6 +8,8 @@
 # game boots First Light OFFLINE. It also fails on WebGL2 missing, a page that is not the bundle's, a policy probe that fails, a bundle that does not
 # launch as itself, or a build whose content cut is not demo.json's (null since GH-2079: the desktop ships the whole game, the browser is the demo).
 #
+# GH-2953: on a pull request and a dispatch the same job then cross-builds the unsigned win32-x64 package. Nothing launches it: no Windows runner is used.
+#
 # What this workflow never does: sign, notarise, read a secret, upload to a store or publish. The bundle is UNSIGNED (the spec's sections 6 and 9); a
 # signed build needs certificates this repository does not hold, and the day packaging asks for one the job stops and the lead is told. It reads no
 # `secrets.` at all (tools/src/ci/desktop-workflow.test.ts pins that), and its token is read-only.
@@ -50,7 +52,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop != 'false'
     runs-on: ubuntu-latest
-    # Measured, first green run 7 Dec 2026: 2.3 min end to end (setup ~1, build and package ~1, the two launches ~0.7). The backstop is ~5x that, because a cold cache, a slow Electron
+    # Measured, first green run 7 Dec 2026: 2.3 min end to end (setup ~1, build and package ~1, the two launches ~0.7), before the Windows step (GH-2953). The backstop is ~5x that, because a cold cache, a slow Electron
     # download or a slow runner must not cut a healthy run (the floors table in job-timeouts.test.ts covers ci.yml only); tighten it as runs accrue.
     timeout-minutes: 12
     steps:
@@ -69,6 +71,9 @@ jobs:
       - name: Install Electron's system libraries and xvfb
         timeout-minutes: 8
         run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and apt exits 100 on it.
+          # This moves that one source aside; every other apt failure still fails the install.
+          bash tools/ci/apt-drop-microsoft.sh
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install-deps chromium && command -v xvfb-run && exit 0
             echo "install-deps failed (try $i of 3); retrying in 30 s"
@@ -111,6 +116,26 @@ jobs:
           # GH-2546 (storage): one day, not seven.
           retention-days: 1
 
+      # GH-2953: the Windows package, cross-built here from the web build the smoke step made (the packager edits the .exe in JavaScript: no Windows, no
+      # Wine). UNSIGNED like the rest, and NOT launched: the run proves the pinned Electron zip, the fuses read back, and the .exe carrying its app.asar's
+      # integrity hash. Not on a push, to save runner minutes (GH-2546), so a dev or main push never
+      # proves the Windows package: dispatch this workflow for that.
+      - name: Cross-build the unsigned Windows package
+        if: github.event_name != 'push'
+        timeout-minutes: 5
+        run: pnpm desktop:package --skip-build --win32-x64
+      # Dispatches only: about the size of the Linux tarball. For a Windows package to try, dispatch this workflow on the branch.
+      - name: Upload the Windows package
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-win32-x64
+          path: dist-desktop/roaring-lions-win32-x64.zip
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 1
+
   # Not itself the required check: on a pull request that touches no desktop path it is SKIPPED, and a skipped job is no verdict. `tab-memory-gate` below is
   # the one that always reports, and it is red if this job was skipped when the filter did not say exactly 'false' (GH-2155).
   tab-memory:
@@ -134,6 +159,9 @@ jobs:
       - name: Install Playwright Chromium
         timeout-minutes: 8
         run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and apt exits 100 on it.
+          # This moves that one source aside; every other apt failure still fails the install.
+          bash tools/ci/apt-drop-microsoft.sh
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"

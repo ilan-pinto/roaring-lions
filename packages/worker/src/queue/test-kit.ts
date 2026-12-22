@@ -117,13 +117,42 @@ export function fakeRooms(opts: { hangConflictJson?: boolean; loseFirstAnswer?: 
   return { ns, made, requests, stateCalls, createCalls: (): number => createCalls, nextState: (): Promise<void> => new Promise<void>((r) => { stateWaiters.push(r); }), setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; }, setBeforeState: (fn: (() => Promise<void>) | null): void => { beforeState = fn; } };
 }
 
+const realSetImmediate = globalThis.setImmediate;
+const realNow = process.hrtime.bigint;
+
+/** GH-2692: a wait for an EVENT, bounded by wall time, never a count of event-loop turns (200 turns ran out first on a slow CI
+ *  shard, and the fake clock then fired before the event). It polls between macrotasks with the real `setImmediate` and
+ *  measures with the real `process.hrtime.bigint`, both captured when this module loads, before any test can call
+ *  `vi.useFakeTimers()` (whose defaults fake both, `node:timers` included), so it works inside any fake-timer block and
+ *  never moves the fake clock.
+ *  Throws, naming `what`, once `ms` of wall time pass without the event; the 4 s default is under vitest's 5 s test timeout,
+ *  so the named error, not a bare timeout, is what a red run shows. */
+export async function within<T>(p: Promise<T>, what: string, ms = 4_000): Promise<T> {
+  let settled: { ok: true; value: T } | { ok: false; error: unknown } | null = null;
+  p.then((value) => { settled = { ok: true, value }; }, (error: unknown) => { settled = { ok: false, error }; });
+  await until(() => settled !== null, what, ms);
+  const s = settled as unknown as { ok: true; value: T } | { ok: false; error: unknown };
+  if (!s.ok) throw s.error;
+  return s.value;
+}
+
+/** `within` for a condition rather than a promise: resolves once `cond()` holds, polled between real macrotasks. */
+export async function until(cond: () => boolean, what: string, ms = 4_000): Promise<void> {
+  const end = realNow() + BigInt(ms) * 1_000_000n;
+  while (!cond()) {
+    if (realNow() > end) throw new Error(`${what}: not within ${ms} ms of wall time`);
+    await new Promise((r) => realSetImmediate(r));
+  }
+}
+
 export const T0 = Date.UTC(2026, 11, 20, 12, 0, 0);
 export const OLD = T0 - 10 * 86_400_000;
 
 /** Seeds a member (and optionally the tester row, a profile and agreed records) into ACCOUNTS. */
-export async function seedMember(db: D1Like, n: number, o: { tester?: boolean; createdAt?: number; wins?: number; lossesAgreed?: number; winsDisagreed?: number } = {}): Promise<string> {
+export async function seedMember(db: D1Like, n: number, o: { tester?: boolean; createdAt?: number; lastSeenDay?: number; wins?: number; lossesAgreed?: number; winsDisagreed?: number } = {}): Promise<string> {
   const id = `member-${n}`;
   await db.prepare('INSERT INTO member (id, public_id, id_hash, user_handle, created_at, last_seen_day) VALUES (?1, ?2, ?3, ?4, ?5, 1)').bind(id, `PUB${String(n).padStart(5, '0')}`, `hash-${n}`, `handle-${n}`, o.createdAt ?? OLD).run();
+  if (o.lastSeenDay !== undefined) await db.prepare('UPDATE member SET last_seen_day = ?1 WHERE id = ?2').bind(o.lastSeenDay, id).run();
   await db.prepare('INSERT INTO profile (member_id, display_name, show_record, updated_at) VALUES (?1, ?2, 1, 1)').bind(id, `Name ${n}`).run();
   if (o.tester !== false) await db.prepare('INSERT INTO queue_tester (member_id, added_at) VALUES (?1, 1)').bind(id).run();
   const rec = async (k: number, seat: number, winner: number | null, agreed: number): Promise<void> => {
@@ -138,6 +167,11 @@ export async function seedMember(db: D1Like, n: number, o: { tester?: boolean; c
   return id;
 }
 
+/** A sign-in identity of a member (GH-2877): the rows the lock keys are made from. */
+export async function seedIdentity(db: D1Like, memberId: string, provider: string, subject: string): Promise<void> {
+  await db.prepare("INSERT INTO member_identity (id, member_id, provider, subject, state, created_at) VALUES (?1, ?2, ?3, ?4, 'active', 1)").bind(`${memberId}-${provider}-${subject}`, memberId, provider, subject).run();
+}
+
 export async function setFlag(db: D1Like, value: string): Promise<void> {
   await db.prepare(`INSERT INTO flags (name, value, updated_at) VALUES ('casual', ?1, 1) ON CONFLICT (name) DO UPDATE SET value = ?1`).bind(value).run();
 }
@@ -149,7 +183,7 @@ export async function cookieFor(db: D1Like, memberId: string, now: number): Prom
   return `${SESSION_COOKIE}=${s.token}`;
 }
 
-export interface JoinOpts { sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; netPrev?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
+export interface JoinOpts { lockKeys?: string[]; sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; netPrev?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
 
 /** One whole object under test: a real `Matchmaker` over a SQLite storage, a real ACCOUNTS schema, a fake relay and a hand-driven clock. */
 export async function makeQueue(o: { wall?: () => number; signRequeue?: MatchmakerOptions['signRequeue']; db?: D1Like; rooms?: ReturnType<typeof fakeRooms>; seed?: number; ticketSecret?: string; flag?: string; env?: Partial<Env> } = {}) {
@@ -175,6 +209,7 @@ export async function makeQueue(o: { wall?: () => number; signRequeue?: Matchmak
     const head: QueueHead = {
       memberId: id, netKey: j.net ?? `net-${who}`, ...(j.netPrev === undefined ? {} : { netPrev: j.netPrev }), band: j.band ?? 0, newcomer: j.newcomer ?? false,
       member: { memberId: id, publicId: `PUB${String(who).padStart(5, '0')}`, name: `Name ${who}`, showRecord: true, record: { won: 0, lost: 0, drawn: 0 } },
+      ...(j.lockKeys === undefined ? {} : { lockKeys: j.lockKeys }),
     };
     const ws = new FakeSocket();
     const h = await memberHash(secret, id);

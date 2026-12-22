@@ -233,6 +233,10 @@ export default defineConfig(
       'packages/sim/src/air-only-world.test-helper.ts',
       'packages/sim/src/idle-wall-world.test-helper.ts',
       'packages/sim/src/turret-world.test-helper.ts',
+      'packages/sim/src/device-world.test-helper.ts',
+      'packages/sim/src/officer-world.test-helper.ts',
+      'packages/sim/src/officer-runtime-world.test-helper.ts',
+      'packages/sim/src/runtime-priority-world.test-helper.ts',
     ],
     rules: {
       'no-restricted-globals': 'off',

@@ -12,6 +12,7 @@ import { accountDepsFor, handleAccount, type WaitUntilCtx } from './account/rout
 import { handleMatch } from './match/routes';
 import { handleQueue, QUEUE_PATH } from './queue/upgrade';
 import { passOf, runCronPass } from './cron';
+import { errorSummary } from './match/error-summary';
 
 /** N0: the one Durable Object class; wrangler.jsonc's `net-v1` migration names it. */
 export { MatchRoom } from './match/match-room';
@@ -57,8 +58,9 @@ export default {
       res = await ownRoute(req, env, ctx, pathname);
     } catch (err) {
       // GH-2485: one log line, and the Worker's own 500 rather than the platform's page. The line names the method and the PATHNAME
-      // only: never the query string, a cookie or any header (uncaught-500.test.ts pins it).
-      console.error(`worker: ${req.method} ${pathname} threw`, err);
+      // only: never the query string, a cookie or any header (uncaught-500.test.ts pins it). GH-2715: the error as `errorSummary` gives it,
+      // never the object: a parse error quotes the stored text it failed on.
+      console.error(`worker: ${req.method} ${pathname} threw`, errorSummary(err));
       res = internalError();
     }
     // #559 L-5: every response the Worker writes carries the security headers.

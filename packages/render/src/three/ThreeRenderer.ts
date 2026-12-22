@@ -115,7 +115,7 @@
  */
 import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
-import { setSunGlintPass, stepSunGlint } from './units/sun-glint';
+import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
@@ -258,7 +258,7 @@ import {
   BLAST_SMOKE_RISE_MS,
   BLAST_SMOKE_FADE_MS,
 } from './units/smoke-plume';
-import { CollapseShroudManager, COLLAPSE_SHROUD_SWAP_DELAY_MS } from './units/collapse-shroud';
+import { CollapseShroudManager, COLLAPSE_SHROUD_DURATION_MS, COLLAPSE_SHROUD_SWAP_DELAY_MS } from './units/collapse-shroud';
 import { scorchRadiusTiles } from './scorch-decals';
 import {
   ClusterBurstGrouper,
@@ -919,6 +919,7 @@ import { capTextureSize } from './units/texture-cap';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
+import { deviceMarkOf, deviceMunition, identifiedDeviceTriangles } from './units/device-marks';
 
 
 
@@ -2480,8 +2481,8 @@ export class ThreeRenderer implements Renderer {
   private readonly deathQuiet: Uint8Array;
   /**
    * GH-1223 slice 1: presentation-only ragdolls (`physics/ragdoll-system.ts`). The cap is the preset's
-   * `physics.ragdolls`, 0 everywhere today (shipped dark), and at 0 the WASM is never fetched. Nothing it computes is
-   * read by the sim (invariant 4): it moves bones of entities the sim has already killed.
+   * `physics.ragdolls` as `preset-live.ts` resolves it (`high` 16, `medium` 8, `low` 0), and at 0 the WASM is never
+   * fetched. Nothing it computes is read by the sim (invariant 4): it moves bones of entities the sim has already killed.
    */
   private readonly ragdolls: RagdollSystem<DyingMeshUnit>;
   /** GH-1223: the ragdoll showcase is owed (`RendererOptions.ragdollShowcase`, the gated `ragdoll` scenario). */
@@ -2967,6 +2968,22 @@ export class ThreeRenderer implements Renderer {
    *  ENCODED (`coldGltfLoader`). Never drawn while listed; see `warmUnitMesh`. */
   private readonly coldUnitTypes = new Set<string>();
   private readonly coldWreckTypes = new Set<string>();
+  /** GH-2190 (the lead's ruling, 20 Dec: option B with C as the fallback): building types whose wreck template loads at the FIRST
+   *  HIT on the type, not at level load (`deferBuildingWreckMeshes`). A type is here until its load starts, then in
+   *  `wreckLoadsInFlight` until it lands or fails. While a type is in either, a dead building of it keeps its standing clone under
+   *  the collapse cloud (`wreckAwaited`), as a cold wreck does (GH-469): never a procedural wreck in the gap. */
+  private readonly deferredWreckTypes = new Set<string>();
+  private readonly wreckLoadsInFlight = new Map<string, Promise<void>>();
+  /** GH-2190: what is left (frame-clock ms) of each dead building's wait for its type's wreck. The hold lasts at most the collapse
+   *  cloud's life (`COLLAPSE_SHROUD_DURATION_MS`), counted from the death (`beginCollapseShroud`; the first held frame when no
+   *  cloud spawned) on the cloud's own clock (`stepCollapseShrouds`), so a pause or a slow replay cannot leave a dead building
+   *  standing in clear air, read as alive. Past it the standing clone goes, and the wreck stands up whenever the template lands.
+   *  An expired entry stays at 0 so the hold never restarts; it goes when the wait ends. */
+  private readonly wreckHoldLeftMs = new Map<number, number>();
+  /** The app's loader for a deferred wreck (its URL and its failure report); null until `deferBuildingWreckMeshes`. */
+  private deferredWreckLoad: ((typeId: string) => Promise<void>) | null = null;
+  /** GH-2190: each wreck texture decode in flight, by type, so `wrecksReady` can wait on it. */
+  private readonly wreckWarms = new Map<string, Promise<void>>();
   /** Decodes in flight, so a cue that repeats every tick starts one. */
   private readonly warmingTemplates = new Set<string>();
   /** `warmColdTextures`' decoder; undefined is three's own options. A seam
@@ -3483,7 +3500,8 @@ export class ThreeRenderer implements Renderer {
     // A field initialiser would run BEFORE the `sim` parameter property is assigned (it read `undefined`).
     this.gateArt = new GateArtLayer(sim);
     // GH-1400 (G2): the preset's switched-on features (`preset-live.ts`: ragdolls, soft particles), resolved ONCE, before
-    // anything reads `opts.quality`. Ragdolls are off; soft particles are on (17 Nov), so `high` gets a copy with `softParticles`.
+    // anything reads `opts.quality`. Both are on: `high` gets a copy with 16 ragdolls and `softParticles`, `medium` one
+    // with 8 ragdolls.
     opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
     // FIRST, before any loader can be built: every shipped GLB carries
     // `KHR_draco_mesh_compression` (level load time, step 4), and a
@@ -4844,6 +4862,7 @@ export class ThreeRenderer implements Renderer {
     this.vehicleTeamMaterials.clear();
     this.insigniaShared.dispose();
     this.buildingDamageBand.clear();
+    this.wreckHoldLeftMs.clear();
     this.buildingBurning.clear();
     this.wreckSmoulder.clear();
     this.gunOutFx.clear();
@@ -7204,6 +7223,13 @@ export class ThreeRenderer implements Renderer {
         this.onStrike(e);
       } else if (e.kind === 'tunnelCollapsed') {
         this.onTunnelCollapsed(e.tunnel, e.tick);
+      } else if (e.kind === 'deviceDetonated') {
+        // Versus: a blast an enemy set off is thrown only where the seat can see it (the smoke pop's rule above), so a
+        // device can never point at a hidden body. Single-player throws every blast.
+        const dx = fx.toNumber(e.x);
+        const dy = fx.toNumber(e.y);
+        const own = e.trigger >= 0 && isOwnSide(this.sim.state.side[e.trigger], this.fogViewer);
+        if (hostileEffectVisible(this.versus, own, this.isVisible(dx, dy))) this.onDeviceDetonated(dx, dy, e.typeId);
       } else if (e.kind === 'tunnelContact' && isOwnSide(e.side, this.viewer) && e.level === 'identified') {
         // GH-471: the discovery beat. `observer` is the carrier that read
         // the route (-1 when spoil alone got it there); the beam starts at
@@ -9648,6 +9674,66 @@ export class ThreeRenderer implements Renderer {
     return this.coldUnitTypes.has(unitTypeId);
   }
 
+  /**
+   * GH-2190: the wreck templates of `typeIds` load at the first hit on their type (or its first death, for a building killed
+   * from untouched), not now. `load` is the caller's loader for one type: it resolves the file, calls `loadBuildingWreckMesh`
+   * and reports a failure, and it is called at most once per type. Until a type's template lands, a dead building of that type
+   * keeps its standing clone under the collapse cloud (`updateBuildingMeshes`). A second call replaces the list and the loader
+   * for the types not yet started.
+   */
+  deferBuildingWreckMeshes(typeIds: Iterable<string>, load: (typeId: string) => Promise<void>): void {
+    this.deferredWreckLoad = load;
+    this.deferredWreckTypes.clear();
+    for (const id of typeIds) if (!this.buildingMeshWreckTemplates.has(id) && !this.wreckLoadsInFlight.has(id)) this.deferredWreckTypes.add(id);
+  }
+
+  /** GH-2190: starts `typeId`'s deferred wreck load, once. A no-op for a type that was not deferred, or whose load has started. */
+  private requestWreck(typeId: string): void {
+    const load = this.deferredWreckLoad;
+    if (load === null || !this.deferredWreckTypes.delete(typeId) || this.disposed) return;
+    // A template that arrived by another path (`loadBuildingMesh` with a wreck URL) is not loaded a second time.
+    if (this.buildingMeshWreckTemplates.has(typeId)) return;
+    const done = (): void => {
+      this.wreckLoadsInFlight.delete(typeId);
+      if (this.disposed) return;
+      // Asked for by a hit or a death: either way the wreck is wanted soon, so its textures start decoding as it lands. No terrain
+      // rebuild: the terrain reads only the STANDING templates (`hasArt`), and `updateBuildingMeshes` stands the wreck up itself.
+      this.warmWreck(typeId);
+    };
+    // The loader reports its own failure; a rejection that reaches here still ends the wait (the type then has no template).
+    const p = Promise.resolve()
+      .then(() => load(typeId))
+      .then(done, (err: unknown) => {
+        if (!this.disposed) console.error(`[render] ${typeId}'s wreck mesh failed to load at its first hit:`, err);
+        done();
+      });
+    this.wreckLoadsInFlight.set(typeId, p);
+  }
+
+  /** GH-2190: whether a dead building of `typeId` must wait for its wreck template: deferred and not landed, or in flight. */
+  private wreckAwaited(typeId: string): boolean {
+    if (this.buildingMeshWreckTemplates.has(typeId)) return false;
+    return this.deferredWreckTypes.has(typeId) || this.wreckLoadsInFlight.has(typeId);
+  }
+
+  /**
+   * GH-2190: the capture precondition. Starts every deferred wreck, then decodes every wreck's textures, and resolves once
+   * nothing is in flight: `true` when every type that was owed a wreck has a warm template, `false` when a load or a decode
+   * failed. A capture awaits it before its settle, so whether a building that falls during the settle swaps to its wreck never
+   * depends on when a file lands (`WRECKS_READY_SCRIPT`). A template nothing has died into draws nothing, so loading one changes
+   * no frame. Resolves `true` at once when nothing is owed.
+   */
+  async wrecksReady(): Promise<boolean> {
+    const owed = new Set([...this.deferredWreckTypes, ...this.wreckLoadsInFlight.keys(), ...this.buildingMeshWreckTemplates.keys()]);
+    for (const id of [...this.deferredWreckTypes]) this.requestWreck(id);
+    await Promise.all([...this.wreckLoadsInFlight.values()]);
+    for (const id of owed) this.warmWreck(id);
+    await Promise.all([...this.wreckWarms.values()]);
+    if (this.disposed) return false;
+    // A decode that failed drops its template (`warmWreck`), so a template still here is a warm one.
+    return [...owed].every((id) => this.buildingMeshWreckTemplates.has(id));
+  }
+
   /** GH-469: `warmUnitMesh`'s twin for a building type's wreck template. */
   private warmWreck(structureId: string): void {
     if (!this.coldWreckTypes.has(structureId)) return;
@@ -9656,23 +9742,25 @@ export class ThreeRenderer implements Renderer {
     const template = this.buildingMeshWreckTemplates.get(structureId);
     if (!template) return;
     this.warmingTemplates.add(key);
-    void warmColdTextures(template.root, this.imageDecoder).then(
+    const warm = warmColdTextures(template.root, this.imageDecoder).then(
       () => {
         this.warmingTemplates.delete(key);
+        this.wreckWarms.delete(structureId);
         if (!this.disposed) this.coldWreckTypes.delete(structureId);
       },
       (err: unknown) => {
         this.warmingTemplates.delete(key);
+        this.wreckWarms.delete(structureId);
         if (this.disposed) return;
-        // Same as a wreck GLB that failed to load: the type keeps the
-        // procedural wreck `updateStructures` draws when no template exists.
+        // Same as a wreck GLB that failed to load: the type's dead buildings
+        // draw no wreck mesh, only their collapse rubble.
         console.error(`[render] could not decode the textures of ${structureId}'s wreck:`, err);
         this.coldWreckTypes.delete(structureId);
         this.buildingMeshWreckTemplates.delete(structureId);
         disposeBuildingMeshTemplate(template);
-        this.terrainDirty = true;
       }
     );
+    this.wreckWarms.set(structureId, warm);
   }
 
   /**
@@ -10431,23 +10519,24 @@ export class ThreeRenderer implements Renderer {
    * waiting for it.** On `beit_sahwan_outskirts` the five wreck GLBs are
    * 9.62 MiB of a 47.0 MiB level (`hall_wreck` alone is 3.77), and a
    * building takes MINUTES of play to fall -- the first one cannot collapse
-   * before the player has even deployed. `main.ts` therefore passes
-   * `wreckUrl: null` to `loadBuildingMesh` and calls this two frames after
-   * the deploy click, the same bucket the wreck SPRITES already sit in
-   * (`spritePlan.after`). Level load time, step 3
-   * (`docs/superpowers/specs/2026-09-07-level-load-time-design.md`).
+   * before the player has even deployed, and most types on a map never fall
+   * at all. `main.ts` therefore passes `wreckUrl: null` to `loadBuildingMesh`
+   * and hands the wreck loads to `deferBuildingWreckMeshes`, which starts a
+   * type's at the first hit on it (GH-2190, the lead's ruling of 20 Dec;
+   * before it, every type's loaded two frames after deploy).
    *
-   * **Nothing draws a hole while it is in flight, and that is a property
-   * this class already had rather than one this method adds.**
-   * `updateStructures` feeds the billboard wreck instancer
-   * `deadStructurePlacements` for exactly as long as
-   * `buildingMeshWreckTemplates` lacks the type, and zeroes it the moment
-   * the template lands; `updateBuildingMeshes` revisits every dead
-   * structure each frame and stands the mesh wreck up on the first frame a
-   * template exists (its `!this.buildingMeshWreckEntities.has(s)` guard is
-   * what makes that self-healing rather than a one-shot). So a building
-   * destroyed in the first two frames draws its procedural wreck and is
-   * swapped for the mesh one; every later one never sees the gap.
+   * **Nothing draws a hole or a procedural wreck while it is in flight.** A
+   * building that dies before its type's template lands (killed from
+   * untouched, by a charge or a D9) keeps its STANDING clone under the
+   * collapse cloud (`updateBuildingMeshes`, `wreckAwaited`), as a cold wreck
+   * does (GH-469), and its death starts the load if no hit did.
+   * `updateBuildingMeshes` revisits every dead structure each frame and
+   * stands the mesh wreck up on the first frame a warm template exists (its
+   * `!this.buildingMeshWreckEntities.has(s)` guard is what makes that
+   * self-healing rather than a one-shot). The hold lasts at most the cloud's
+   * life (`wreckHoldLeftMs`); a load that stalls past it lets the standing
+   * clone go, and the wreck stands up when it lands. A load that fails draws
+   * no wreck mesh for the type, only its collapse rubble.
    *
    * Re-entrant like `loadBuildingMesh`: a second call for the same type
    * tears down that type's live wreck clones and disposes the old template
@@ -10473,6 +10562,11 @@ export class ThreeRenderer implements Renderer {
       // The same concrete standing and fallen (#643).
       wallTreatmentOf(structureType)
     );
+    // GH-2190: a load now starts mid-battle, so a parse landing after the player has left is likelier: it is dropped, not filed.
+    if (this.disposed) {
+      disposeBuildingMeshTemplate(wreckTemplate);
+      return;
+    }
     this.adoptEnvironment(wreckTemplate.materials, 'building');
     const previousWreck = this.buildingMeshWreckTemplates.get(structureId);
     if (previousWreck) {
@@ -10510,11 +10604,10 @@ export class ThreeRenderer implements Renderer {
         wallTreatmentOf(structureType)
       )
     );
-    // `updateStructures` reads `buildingMeshWreckTemplates` to decide whether
-    // this type's BILLBOARD wreck instancer still draws -- so the arrival has
-    // to reach the terrain the same way the standing template's does, or a
-    // type that collapsed early would draw both.
-    this.terrainDirty = true;
+    // No terrain rebuild (GH-2190): the terrain reads only the STANDING
+    // templates (`hasArt`), and this arrival now comes mid-battle, at the
+    // first hit, where a rebuild and a new minimap photograph would be paid
+    // at the worst moment. `updateBuildingMeshes` stands the wreck up itself.
   }
 
   /**
@@ -11407,7 +11500,8 @@ export class ThreeRenderer implements Renderer {
         firing: this.firingTimer[i] > 0,
         // A tunnel charge OR a field-works build (#277 Task 13): the builder
         // plays `work` (`demo_squad` carries the clip) while it stakes a site.
-        working: this.sim.tunnelChargeProgress(i) > 0 || this.sim.isConstructing(i),
+        // GH-7 S5: and a team working a device plays the same `work` clip (the Yahalom GLB carries it).
+        working: this.sim.tunnelChargeProgress(i) > 0 || this.sim.isConstructing(i) || this.defuseProgress(i) > 0,
       };
       // SIM time, not frame time (GH-391): a frozen gate frame then holds the
       // pose sim time says, whatever frames were drawn on the way.
@@ -11415,13 +11509,18 @@ export class ThreeRenderer implements Renderer {
       const nowS = presentationSimMs(this.sim.tickCount, alpha) / 1000;
       // The kneel (`units/stance.ts`): the sim's brace when it has one (#402),
       // otherwise "stationary and fired in the last few seconds".
+      // GH-7 S5 (§10, posture): a team working a device whose GLB has no `work` clip kneels to it instead (`BRACE_KNEELING`'s
+      // pose, presentation only: the sim's brace is not touched). No shipped carrier needs it -- the Yahalom GLB has `work`.
+      const kneelsToWork = this.defuseProgress(i) > 0 && !entity.actions.has('work');
       const reading = this.debugHoldStanding
         ? { stance: 'none' as const, progress: 0, fromSim: true }
-        : stanceOf(this.sim, i, alpha, {
-            speed: anim.speed,
-            sinceShotS: nowS - this.lastShotSimS[i],
-            prevDepth: this.unitDepth[i],
-          });
+        : kneelsToWork
+          ? { stance: 'kneeling' as const, progress: 1, fromSim: true }
+          : stanceOf(this.sim, i, alpha, {
+              speed: anim.speed,
+              sinceShotS: nowS - this.lastShotSimS[i],
+              prevDepth: this.unitDepth[i],
+            });
       const depthTarget = reading.fromSim
         ? stanceDepth(reading.stance, reading.progress)
         : reading.stance === 'dropping' || reading.stance === 'kneeling'
@@ -12148,7 +12247,7 @@ export class ThreeRenderer implements Renderer {
           pinned: st.pinned[i],
           speed: this.entitySpeed[i],
           firing: this.firingTimer[i] > 0,
-          working: this.sim.demolitionProgress(i) > 0 || this.sim.tunnelChargeProgress(i) > 0,
+          working: this.sim.demolitionProgress(i) > 0 || this.sim.tunnelChargeProgress(i) > 0 || this.defuseProgress(i) > 0,
         };
         applyMeshClip(entity, resolveClip(anim));
         // Frame time, never sim time (invariant 1) -- `dtSeconds` is
@@ -12784,6 +12883,7 @@ export class ThreeRenderer implements Renderer {
         // not a real case today (structures never heal), but tearing down a
         // stale wreck clone here keeps this method correct if that changes.
         if (this.structureInstances.removeWreck(s)) this.instancedSettling.delete(s);
+        this.wreckHoldLeftMs.delete(s);
         const staleWreck = this.buildingMeshWreckEntities.get(s);
         if (staleWreck) {
           this.scene.remove(staleWreck);
@@ -12810,6 +12910,17 @@ export class ThreeRenderer implements Renderer {
       // nothing here writes back to it (invariant 4). What is delayed is one
       // `scene.remove`/`scene.add` pair, for 420 ms, under smoke.
       if (this.buildingMeshSwapHold.has(s)) continue;
+      // GH-2190: the wreck template has not landed (deferred to the type's first hit, and this building went from untouched to
+      // dead, or its load is still in flight). Start it if it has not started, and keep the STANDING clone under the cloud until
+      // it lands, as for cold textures below -- but no longer than the cloud lasts (`wreckHoldLeftMs`).
+      if (this.wreckAwaited(type.id)) {
+        this.requestWreck(type.id);
+        const left = this.wreckHoldLeftMs.get(s);
+        if (left === undefined) this.wreckHoldLeftMs.set(s, COLLAPSE_SHROUD_DURATION_MS);
+        if (left === undefined || left > 0) continue;
+      } else {
+        this.wreckHoldLeftMs.delete(s);
+      }
       // GH-469: the wreck's textures are still encoded. Keep the STANDING
       // clone -- still under the collapse cloud -- until they are decoded,
       // rather than stand up a wreck that would draw a 1x1 placeholder. The
@@ -13284,7 +13395,12 @@ export class ThreeRenderer implements Renderer {
     // GH-469: the first hit on a type is the wreck's cue to decode -- the
     // earliest moment a collapse becomes possible, and seconds of fire (or at
     // the least the 420 ms swap hold) before it can be needed.
-    if (st.hp[s] < st.maxHp[s]) this.warmWreck(this.sim.structureTypes[st.typeIdx[s]].id);
+    // GH-2190: and, before that, the cue to LOAD it, when the type's wreck was deferred to its first hit (the lead's option B).
+    if (st.hp[s] < st.maxHp[s]) {
+      const hitType = this.sim.structureTypes[st.typeIdx[s]].id;
+      this.requestWreck(hitType);
+      this.warmWreck(hitType);
+    }
     const band = buildingDamageBand(st.hp[s], st.maxHp[s]);
     if (this.buildingDamageBand.get(s) === band) return;
     this.buildingDamageBand.set(s, band);
@@ -13894,6 +14010,8 @@ export class ThreeRenderer implements Renderer {
       const heading = tileHash(id, 2) * Math.PI * 2;
       const template = variants[0];
       const entity = instantiateMeshUnit(template, RAGDOLL_SHOWCASE_TYPE);
+      // GH-2869: a showcase body is a dying figure from its first frame, as `beginMeshDeath` makes a killed one: no glint lobe.
+      stripSunGlint(entity.root);
       this.queueNodeAdoption(entity.root);
       entity.root.position.set(x, y, z);
       entity.root.rotation.y = yaw;
@@ -15167,6 +15285,43 @@ export class ThreeRenderer implements Renderer {
       const offset = (layer.direction_offset_deg ?? 0) / 360;
       this.particleSystem.spawn(layer, x, y, dir + offset, SMOKE_DISCHARGE_MAGNITUDE, prio, fxLayerIndex(em.layer, layer.additive ?? false));
     }
+  }
+
+  /**
+   * GH-7 S5: an explosive device going off (`deviceDetonated`), at its tile centre. Nothing new is authored: the type's munition
+   * class (`demolition` for the roadside charge) draws its two-part ring at the type's own `splash_tiles` -- the radius the sim
+   * dealt the splash over, so the picture cannot lie about who was hurt (explosion-physics rule 1) -- and the class's emitter,
+   * `demolition_blast`, is the blast, as for the charge squad's `eod_breach`. Its dust is the emitter's own and is NOT yet thinner
+   * than a smoke screen (rule 6): its puff peaks at 0.8 and still reads 0.5 at 0.6 s, over the 0.45 cap -- true of `eod_breach`
+   * today too, and a retune of the shared emitter is an art change of its own. The class row's light, shake and crater are
+   * thrown as `spawnClassBlast` throws them (the demolition row's shake has no falloff, so it is none, as there), and the scorch goes through the one ground-decal entry (`stampGroundDecal`,
+   * persistent band). A device is never fired, so it has no shooter, no bolt and no `impact`; a ground charge has no line of
+   * flight, so its crater is round (bearing null, straight down).
+   */
+  private onDeviceDetonated(x: number, y: number, typeId: string): void {
+    const m = deviceMunition(typeId);
+    this.spawnReachFx(m, x, y);
+    // No munition class here: `demolition_blast` draws no flipbook today, and a class passed now would quietly switch on the
+    // class's column if one were ever added to the emitter.
+    this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, x, y, DEMOLITION_BLAST_POWER, tileHash(Math.floor(x * 4), Math.floor(y * 4)));
+    if (m === null) return;
+    const row = munitionRow(m.cls);
+    const light = munitionLightSpec(row, m.splash);
+    if (light) {
+      const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);
+      this.flashLights.spawn(x, y, worldY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
+    }
+    this.shakeState = pushShake(this.shakeState, munitionShake(row), x, y);
+    this.stampCrater({ cls: m.cls, x, y, bearingRad: null, elevationDeg: 90, salt: Math.floor(x) * 4096 + Math.floor(y) });
+    this.stampGroundDecal(this.persistentStamp('scorch', x, y, munitionScorchTiles(row, m.splash)));
+  }
+
+  /** GH-7 S5: how far unit `i` is through working a device, 0 to 1; 0 when it is not working one (walking to it included: the
+   *  sim's clock runs only at the device). Read from the sim's public order and clock, never written (invariant 4). */
+  private defuseProgress(i: number): number {
+    if (this.sim.defuseTarget(i) < 0) return 0;
+    const total = this.sim.unitTypes[this.sim.state.typeIdx[i]].defuseTicks;
+    return total > 0 ? this.sim.defuseTicks[i] / total : 0;
   }
 
   /** GH-85 (`eod_breach`): a demolition charge going off at a point, through
@@ -16765,12 +16920,57 @@ export class ThreeRenderer implements Renderer {
         if (st.alive[i] === 0) continue;
         if (this.hiddenFromViewer(i)) continue;
         const demo = this.sim.demolitionProgress(i);
-        const prog = demo > 0 ? demo : this.sim.tunnelChargeProgress(i);
+        const tunnel = demo > 0 ? 0 : this.sim.tunnelChargeProgress(i);
+        // GH-7 S5: the defuse clock on the same ring -- a team works one device at a time, and never charges or razes while it does.
+        const prog = demo > 0 ? demo : tunnel > 0 ? tunnel : this.defuseProgress(i);
         if (prog <= 0) continue;
         const groundYc = groundWorldY(elevation, width, height, this.curX[i], this.curY[i]);
         const chargeAnchor: [number, number, number] = [this.curX[i], groundYc, this.curY[i]];
         this.overlayBatch.ellipseRing(chargeAnchor, 20, 10, 2, ringTrack, 0.5);
         this.overlayBatch.ellipseRing(chargeAnchor, 20 * prog, 10 * prog, 3, ringFill, 0.9);
+      }
+    }
+
+    // GH-7 S5: the explosive devices this side knows of (`units/device-marks.ts`). Nothing for one it has not suspected; the
+    // suspicion diamond for a suspected one; for a found one a filled diamond and the trigger ring, at the sim's own trigger
+    // radius, in the owner's team colour (CVD-aware, as a contact mark). Ground-anchored, in the existing overlay batch: no new
+    // draw call and no new `renderOrder`.
+    if (this.sim.deviceCount > 0) {
+      const markScale = contactScale(this.camera.zoom);
+      const halo = this.overlayColor(WORLD_HALO_COLOR_KEY);
+      const beingWorked = new Set<number>();
+      // Our own teams only: an enemy team working a device must not hide its mark, or the mark would point at a hidden body.
+      for (let i = 0; i < n; i++) {
+        if (st.alive[i] === 1 && isOwnSide(st.side[i], this.viewer) && this.defuseProgress(i) > 0) beingWorked.add(this.sim.defuseTarget(i));
+      }
+      for (let d = 0; d < this.sim.deviceCount; d++) {
+        if (!this.sim.deviceAlive(d)) continue;
+        const info = this.sim.deviceInfo(d);
+        const mark = deviceMarkOf(info.typeId, this.sim.deviceContactLevel(this.viewer, d));
+        if (mark === null) continue;
+        const dx = fx.toNumber(info.x);
+        const dy = fx.toNumber(info.y);
+        const anchor: [number, number, number] = [dx, groundWorldY(elevation, width, height, dx, dy), dy];
+        const team = this.opts.teamColors[colorSlot(info.owner, this.viewer)] ?? this.overlayColor('team.hostile');
+        const h = CONTACT_MARK.halfPx * markScale;
+        const at = billboardPoint(anchor, 0, CONTACT_MARK.liftPx * markScale);
+        if (mark.shape === 'suspected') {
+          for (const tri of contactHaloTriangles('unknown', h, CONTACT_MARK.haloPx * markScale)) this.overlayBatch.triangle(at, tri, halo, CONTACT_MARK.haloAlpha);
+          for (const tri of contactTriangles('unknown', h)) this.overlayBatch.triangle(at, tri, team, 1);
+          continue;
+        }
+        // The ring in the envelope's convention (a thin, half-strength stroke over a dark underlay), not a unit's solid team ring:
+        // ground that is dangerous, not an enemy standing there.
+        if (mark.ringTiles > 0) {
+          const { rightR, upR } = tileRadiusToEllipsePx(mark.ringTiles, TILE_W, TILE_H);
+          this.overlayBatch.ellipseRing(anchor, rightR, upR, 3, halo, CONTACT_MARK.haloAlpha);
+          this.overlayBatch.ellipseRing(anchor, rightR, upR, 1.5, team, 0.55);
+        }
+        // While a team of ours works it, the team's own progress ring and HP bar stand on this spot: the diamond, which would
+        // sit over the bar, steps aside; the ring stays.
+        if (beingWorked.has(d)) continue;
+        for (const tri of identifiedDeviceTriangles(h + CONTACT_MARK.haloPx * markScale)) this.overlayBatch.triangle(at, tri, halo, CONTACT_MARK.haloAlpha);
+        for (const tri of identifiedDeviceTriangles(h)) this.overlayBatch.triangle(at, tri, team, 1);
       }
     }
 
@@ -17948,6 +18148,9 @@ export class ThreeRenderer implements Renderer {
     if (bounds && this.hasIdleMesh(structure)) {
       this.buildingMeshSwapHold.set(structure, COLLAPSE_SHROUD_SWAP_DELAY_MS);
     }
+    // GH-2190: a wreck still loading may hold the standing building under this cloud for no longer than the cloud lasts, counted
+    // from now (the swap hold above included).
+    this.wreckHoldLeftMs.set(structure, COLLAPSE_SHROUD_DURATION_MS);
   }
 
   /**
@@ -18001,6 +18204,8 @@ export class ThreeRenderer implements Renderer {
    * would drift against the cloud that has to hide it.
    */
   private stepCollapseShrouds(dtMs: number): void {
+    // GH-2190: the wreck-load hold runs down on the same clock as the cloud it stands under.
+    for (const [structure, left] of this.wreckHoldLeftMs) if (left > 0) this.wreckHoldLeftMs.set(structure, Math.max(0, left - dtMs));
     if (this.buildingMeshSwapHold.size === 0) return;
     for (const [structure, remaining] of this.buildingMeshSwapHold) {
       const left = remaining - dtMs;

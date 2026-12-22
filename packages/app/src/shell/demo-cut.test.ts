@@ -357,7 +357,9 @@ describe('the wiring (pinned as text)', () => {
     expect(pure).not.toMatch(/\broutes\.|from '\.\/links'|from '\.\/router'/);
   });
   it('the menu asks freePlayOpen, and the save check asks missionInDemo', () => {
-    expect(src('../ui/menu.ts')).toContain("if (freePlayOpen()) addAside(t('menu.aside.freePlay'), routes.freePlay());");
+    // GH-2751: through `freePlayInMenu`, which asks freePlayOpen AND a DEV build.
+    expect(src('../ui/menu.ts')).toContain("if (freePlayInMenu()) addAside(t('menu.aside.freePlay'), routes.freePlay());");
+    expect(src('../ui/menu.ts')).toContain('open: boolean = freePlayOpen()');
     expect(src('../mission-save.ts')).toContain('Object.hasOwn(missionManifest, id) && missionInDemo(id)');
   });
 });
