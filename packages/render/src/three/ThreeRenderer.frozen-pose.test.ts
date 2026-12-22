@@ -22,6 +22,7 @@ import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { parseGlbHeadless } from './units/headless-gltf';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
+import { putBackClean } from './units/squad-rig';
 import { TEXTURED_INFANTRY_TYPES } from './units/textured-infantry';
 
 vi.mock('three', async (importOriginal) => {
@@ -68,6 +69,7 @@ interface Privates {
   meshUnitEntities: Map<number, MeshUnitEntity>;
   beginFrameSimClock(alpha: number, dtMs: number): void;
   updateMeshUnits(alpha: number, dtMs: number): void;
+  applyFigureAdditives: (...args: never[]) => void;
 }
 
 /** A second of pause. Not 60: the aim turns an upper body by at most 60 degrees, and sixty of those are ten whole circles. */
@@ -124,7 +126,12 @@ async function setUp(team: string) {
     });
     return out;
   };
-  return { sim, id, run, draw, fire, pose };
+  /** The twin: the same team, never turned. */
+  const neverTurn = (): void => {
+    priv.applyFigureAdditives = () => {};
+  };
+  const rig = () => priv.meshUnitEntities.get(id)!.squad!;
+  return { sim, id, run, draw, fire, pose, neverTurn, rig };
 }
 
 const DEG = 180 / Math.PI;
@@ -181,6 +188,14 @@ describe('a frozen frame draws the pose it froze on', () => {
       };
       run(20, aimSouth);
       const caught = pose();
+      // The control: the same walk with nobody turned to the aim.
+      const plain = await setUp(team);
+      plain.neverTurn();
+      plain.sim.queueCommand({ kind: 'move', ids: [plain.id], x: fx.from(20.5), y: fx.from(10.5) });
+      plain.run(20, () => {
+        plain.sim.state.facing[plain.id] = fx.from(0.25);
+      });
+      expect(furthest(plain.pose(), caught), `${team}: the turn shows`).toBeGreaterThan(5);
       for (let k = 0; k < PAUSED_FRAMES; k++) draw(2 / 3);
       expect(furthest(caught, pose()), `${team}: after a second of pause`).toBeLessThan(0.01);
     }, 60_000);
@@ -201,4 +216,51 @@ describe('a running frame adds the lean once', () => {
     expect(Math.max(...most)).toBeGreaterThan(5);
     expect(Math.max(...most)).toBeLessThan(13);
   }, 60_000);
+});
+
+describe('the turn leaves nothing behind it', () => {
+  // The clip decides every bone and the turn goes on top, so with the turn taken off a team must stand exactly as a twin that
+  // was never turned: through leans that end, clips that change and cross-fade, kicks, pauses and rides in a carrier.
+  for (const team of ['inf_squad', 'demo_squad', 'rpg_team', 'recoilless_team']) {
+    it(`${team}: 300 ticks of a fight against a twin that is never turned`, async () => {
+      const turned = await setUp(team);
+      const twin = await setUp(team);
+      twin.neverTurn();
+      let seed = 7;
+      const rnd = (): number => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+      let most = 0;
+      let worst = 0;
+      let suppression = 0;
+      let carrier = -1;
+      for (let t = 0; t < 300; t++) {
+        if (rnd() < 0.04) suppression = rnd() < 0.5 ? 0 : 0.3 + rnd() * 0.7;
+        if (rnd() < 0.02) carrier = carrier < 0 ? 1 : -1;
+        const kick = rnd() < 0.12;
+        const to = rnd() < 0.03 ? ([4 + rnd() * 16, 4 + rnd() * 16] as const) : null;
+        const pause = rnd() < 0.05;
+        for (const x of [turned, twin]) {
+          if (to) x.sim.queueCommand({ kind: 'move', ids: [x.id], x: fx.from(to[0]), y: fx.from(to[1]) });
+          x.run(1, () => {
+            x.sim.state.suppression[x.id] = fx.from(suppression);
+            x.sim.state.carriedBy[x.id] = carrier;
+          });
+          x.sim.state.carriedBy[x.id] = -1;
+          if (kick) x.fire();
+          if (pause) for (let k = 0; k < 5; k++) x.draw(2 / 3);
+        }
+        const drawn = turned.pose();
+        most = Math.max(most, furthest(drawn, twin.pose()));
+        // Read what is under the turn, then put the turn back: the next frame must find the team as it was drawn.
+        const was = turned.rig().figures.map((f) => ({ on: f.turned, q: f.clean.map((c) => c.bone.quaternion.clone()) }));
+        putBackClean(turned.rig());
+        worst = Math.max(worst, furthest(turned.pose(), twin.pose()));
+        turned.rig().figures.forEach((f, i) => {
+          f.clean.forEach((c, k) => c.bone.quaternion.copy(was[i].q[k]));
+          f.turned = was[i].on;
+        });
+      }
+      expect(most, `${team}: the turns show`).toBeGreaterThan(5);
+      expect(worst, `${team}: what the turns left behind, degrees`).toBeLessThan(0.01);
+    }, 120_000);
+  }
 });
