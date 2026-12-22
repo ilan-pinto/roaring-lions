@@ -13,6 +13,8 @@ import type { EmitterSpec } from '../vfx/emitters';
 import type { RingSpec } from './munitions';
 import type { OverlayBatch } from './units/overlays';
 import demolitionBlast from '../../../../data/vfx/demolition_blast.json';
+import buriedBlast from '../../../../data/vfx/buried_charge_blast.json';
+import buriedFlank from '../../../../data/vfx/buried_charge_flank.json';
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -81,6 +83,7 @@ interface Priv {
   stampGroundDecal(s: DecalStamp): boolean;
   flashLights: { spawn(...args: unknown[]): void };
   spawnCollapseFx(...args: unknown[]): void;
+  stampCrater(...args: unknown[]): void;
   versus: boolean;
   isVisible(x: number, y: number): boolean;
   shakeState: { live: readonly unknown[] };
@@ -95,7 +98,7 @@ function world(): { sim: Sim; r: ThreeRenderer; p: Priv; device: number; team: n
   const team = sim.spawn(t, 0, fx.from(5.5), fx.from(5.5));
   const device = sim.addDevice('roadside_charge', 20, 20, 1);
   const r = new ThreeRenderer(sim, makeOpts());
-  r.useEmitters([demolitionBlast] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#FFB43C'));
+  r.useEmitters([demolitionBlast, buriedBlast, buriedFlank] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#FFB43C'));
   const p = r as unknown as Priv;
   p.cssWidth = 1400;
   p.cssHeight = 900;
@@ -226,11 +229,11 @@ describe('a device going off draws its class blast at its own splash (GH-7 S5)',
     expect(rings[0].z).toBeCloseTo(12.5, 6);
     const scorch = stamps.mock.calls.find(([s]) => s.kind === 'scorch')?.[0];
     expect(scorch?.halfLength).toBeCloseTo(0.64, 6);
-    // The buried_charge row's light (1.4 over 2.0 x the 1.6-tile splash = 3.2 tiles, 200 ms) and a round crater: no line of
+    // The buried_charge row's light (0.7 over 2.0 x the 1.6-tile splash = 3.2 tiles, 120 ms: GH-2887 halves it, the flame is the soil-hidden part) and a round crater: no line of
     // flight. The row authors a 2 px shake with no falloff, which `munitionShake` reads as none -- as it does for every
     // demolition blast.
     const spec = light.mock.calls[0]?.[3] as { intensity: number; radius_tiles: number; decay_ms: number } | undefined;
-    expect([spec?.intensity, spec?.radius_tiles, spec?.decay_ms]).toEqual([1.4, 3.2, 200]);
+    expect([spec?.intensity, spec?.radius_tiles, spec?.decay_ms]).toEqual([0.7, 3.2, 120]);
     expect(p.shakeState.live).toEqual([]);
     const crater = stamps.mock.calls.find(([s]) => s.kind === 'crater')?.[0];
     expect(crater).toBeDefined();
@@ -238,8 +241,8 @@ describe('a device going off draws its class blast at its own splash (GH-7 S5)',
     expect((crater?.halfLength ?? 0) / (crater?.halfWidth ?? 1)).toBeLessThan(1.25);
     expect(crater?.x).toBeCloseTo(20.5, 6);
     expect(crater?.z).toBeCloseTo(12.5, 6);
-    // The blast itself is the class's existing emitter, at the device.
-    expect(emitter.mock.calls.map((c) => c.slice(0, 3))).toEqual([['demolition_blast', 20.5, 12.5]]);
+    // The blast itself is the buried charge's own emitter (GH-2887), at the device, and not the masonry charge's white fireball.
+    expect(emitter.mock.calls.map((c) => c.slice(0, 3))).toEqual([['buried_charge_blast', 20.5, 12.5]]);
     r.dispose();
   });
 
@@ -265,6 +268,72 @@ describe('a device going off draws its class blast at its own splash (GH-7 S5)',
     expect(emitter.mock.calls.map((c) => c[0])).toEqual(['demolition_blast']);
     expect(p.blastRings.liveRings()).toHaveLength(0);
     expect(stamps.mock.calls.filter(([s]) => s.kind === 'scorch')).toHaveLength(0);
+    r.dispose();
+  });
+});
+
+// GH-2887: a buried charge under a VEHICLE throws its blast from the hull's two flanks, with no flame at the centre and a quarter of the light.
+describe('a buried charge going off under a vehicle (GH-2887)', () => {
+  const TANK: UnitTypeJson = {
+    id: 't_tank',
+    role: 'tank',
+    hull: { hp: 900, armor: { front: 60, side: 40, rear: 20 } },
+    mobility: { speed_tiles_s: 0.8 },
+    sensors: { optics: 1, sight_tiles: 6 },
+  };
+  const detonated = (x: number, y: number, trigger: number): SimEvent =>
+    ({ kind: 'deviceDetonated', tick: 1, device: 0, typeId: 'roadside_charge', x: fx.from(x), y: fx.from(y), trigger }) as SimEvent;
+
+  function withTank(): ReturnType<typeof world> & { tank: number } {
+    const w = world();
+    const tank = w.sim.spawn(w.sim.addUnitType(TANK), 0, fx.from(20.5), fx.from(12.5));
+    w.r.snapshot();
+    return { ...w, tank };
+  }
+
+  it('the blast is two flank emitters, a half-width and 0.15 tile either side of the hull, and none at its centre', () => {
+    const { r, p, tank } = withTank();
+    const emitter = vi.spyOn(p, 'spawnCollapseFx');
+    r.onEvents([detonated(20.5, 12.5, tank)]);
+    const calls = emitter.mock.calls.map((c) => [c[0], c[1] as number, c[2] as number]);
+    // The tank faces east (0 turns), so its sides are north and south: 0.9 (the default half-width) + 0.15.
+    expect(calls).toHaveLength(2);
+    expect(calls.map((c) => c[0])).toEqual(['buried_charge_flank', 'buried_charge_flank']);
+    const ys = calls.map((c) => c[2] as number).sort((a, b) => a - b);
+    expect(ys[0]).toBeCloseTo(12.5 - 1.05, 6);
+    expect(ys[1]).toBeCloseTo(12.5 + 1.05, 6);
+    for (const c of calls) expect(c[1]).toBeCloseTo(20.5, 6);
+    r.dispose();
+  });
+
+  it('the light is a quarter as bright and dust-toned, so the deck does not light up; the crater and its jets are told the flanks', () => {
+    const { r, p, tank } = withTank();
+    const light = vi.spyOn(p.flashLights, 'spawn');
+    const crater = vi.spyOn(p, 'stampCrater');
+    r.onEvents([detonated(20.5, 12.5, tank)]);
+    const spec = light.mock.calls[0]?.[3] as { intensity: number; color: string; radius_tiles: number; decay_ms: number } | undefined;
+    expect(spec?.intensity).toBeCloseTo(0.7 * 0.25, 9);
+    expect(spec?.color).toBe('dust.2');
+    expect([spec?.radius_tiles, spec?.decay_ms]).toEqual([3.2, 120]); // the same reach and decay: only the brightness changes
+    const flanks = crater.mock.calls[0]?.[1] as { x: number; y: number }[] | null;
+    expect(flanks).toHaveLength(2);
+    r.dispose();
+  });
+
+  it('a foot unit on the charge, or nobody, gets the open-ground blast: one emitter at the centre, full light, no flanks', () => {
+    const { r, p, team } = withTank();
+    for (const trigger of [team, -1]) {
+      const emitter = vi.spyOn(p, 'spawnCollapseFx');
+      const light = vi.spyOn(p.flashLights, 'spawn');
+      const crater = vi.spyOn(p, 'stampCrater');
+      emitter.mockClear();
+      light.mockClear();
+      crater.mockClear();
+      r.onEvents([detonated(20.5, 12.5, trigger)]);
+      expect(emitter.mock.calls.map((c) => [c[0], c[1], c[2]])).toEqual([['buried_charge_blast', 20.5, 12.5]]);
+      expect((light.mock.calls[0]?.[3] as { intensity: number }).intensity).toBeCloseTo(0.7, 9);
+      expect(crater.mock.calls[0]?.[1] ?? null).toBeNull();
+    }
     r.dispose();
   });
 });

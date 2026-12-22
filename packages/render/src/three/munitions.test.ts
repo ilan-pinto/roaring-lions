@@ -645,7 +645,7 @@ describe('buried_charge: the roadside device\'s class (GH-2887), by cube-root sc
     expect(Math.abs(row().debris.apex_tiles * 3 - apexM) / apexM).toBeLessThan(0.15);
   });
 
-  it('crowns the first second with 8 to 16 jets in a 45 to 50 degree cone (rule 8), the fastest throwing 5 to 10 w (6 to 12 m), and no unsourced second wave', () => {
+  it('crowns the first second with 8 to 16 jets in a 45 to 50 degree cone (rule 8), the fastest throwing 5 to 10 w (6 to 12 m)', () => {
     const j = row().jets!;
     expect(j.count[0]).toBeGreaterThanOrEqual(8);
     expect(j.count[1]).toBeLessThanOrEqual(16);
@@ -656,7 +656,27 @@ describe('buried_charge: the roadside device\'s class (GH-2887), by cube-root sc
       expect(rangeM, `${deg} deg`).toBeGreaterThanOrEqual(5 * w);
       expect(rangeM, `${deg} deg`).toBeLessThanOrEqual(10 * w * 1.05);
     }
-    expect(j.secondary).toBeUndefined();
+  });
+
+  // GH-2887 (the lead, 22 Dec 2026: "the soil goes up and not only outwards"): a steeper SECOND wave, the thin fast core the burst throws over its
+  // skirt (physics.md 4.6: speed falls steeply with launch radius; the cone is a little steeper near the centre). The near-vertical steepness is a
+  // stated craft choice, [game], not a source: what stays sourced is that its throw is no wider than the first wave's 10 w and its top is under the
+  // authored 0.6 of the dense column 10 w (4 tiles), so a taller core cannot be bought by throwing the soil further.
+  it('throws a steeper, taller second wave (GH-2887) whose throw stays inside the sourced 10 w and whose top stays under 0.6 of the dense column', () => {
+    const j = row().jets!;
+    const s = j.secondary!;
+    expect(s.elevation_deg).toEqual([66, 78]);
+    expect(Math.min(...s.elevation_deg)).toBeGreaterThan(Math.max(...j.elevation_deg)); // steeper than the first wave, all of it
+    const apexTiles = j.apex_tiles * s.apex_share;
+    expect(apexTiles).toBeGreaterThan(j.apex_tiles); // taller than the first wave
+    const columnTiles = (10 * w) / 3;
+    expect(apexTiles).toBeLessThanOrEqual(0.6 * columnTiles);
+    for (const deg of s.elevation_deg) {
+      const rangeM = ((4 * apexTiles) / Math.tan((deg * Math.PI) / 180)) * 3;
+      expect(rangeM, `${deg} deg`).toBeLessThanOrEqual(10 * w * 1.05);
+    }
+    expect(s.delay_ms[0]).toBeGreaterThan(0); // after the first wave, never with it
+    expect(s.count_share).toBeLessThanOrEqual(0.5); // a core, not a second crown
   });
 
   // A shallow burial leaves only local currents from each ray, not a full ring (S51, S60); the reach is GH-1918's stylised 1.1 w, kept inside the drawn splash.

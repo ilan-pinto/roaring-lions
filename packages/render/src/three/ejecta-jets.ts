@@ -93,7 +93,8 @@ export interface JetsRow {
   puff_tiles: number;
   sheath: { puffs: number; scale_tiles: number; life_ms: [number, number]; alpha: number };
   /** The SECOND wave (the lead, 30 Nov: "create a secondary wave bursting as well"): `count_share` as many jets, between the first
-   *  wave's, `apex_share` as tall, launched lower and `delay_ms` later. */
+   *  wave's, `apex_share` as tall, launched lower and `delay_ms` later. GH-2887: a share OVER 1 at a steeper elevation is a taller core
+   *  (the roadside charge's: the soil goes up, not only out); its throw is still `4 x apex / tan(elevation)`, which the class's test holds in the sourced band. */
   secondary?: { count_share: number; apex_share: number; elevation_deg: [number, number]; delay_ms: [number, number] };
   /** The base surge: a low ring of dust billows rolling out along the ground to `reach_tiles`, `delay_ms` after the burst. */
   surge?: { billows: number; reach_tiles: number; scale_tiles: number; life_ms: [number, number]; delay_ms: number; alpha: number };
