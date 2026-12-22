@@ -2,14 +2,15 @@
  * `pnpm net:stall-seat` (GH-2958 part 2): how long an HONEST slow seat stalls a versus room over a whole match, in a real
  * browser, on a slow CPU, a poor network and a loading hitch. The measurement the per-match stall limit (60 s) waits on.
  *
- *   pnpm net:stall-seat -- [--port=5268] [--cells=1,4,6] [--minutes=10] [--out=<file.json>]   (all eight: --cells=1,2,3,4,5,6,7,8)
+ *   pnpm net:stall-seat -- [--port=5268] [--cells=2,4,6,7] [--minutes=10] [--out=<file.json>]   (all: --cells=1,2,3,4,5,6,7,8,9)
  *
  * NEVER RUNS IN CI, and no test starts it: one Chromium on Metal, about ten minutes a cell. The pure parts (the
  * argument parser, the fault schedule, the stall ledger and the frame summary) are what `stall-seat.test.ts` covers.
  *
  * Per cell, in order:
  *  1. A local relay (the real Worker routes and the real `MatchRoom`, 50 ms tick) and, between it and the dev server's
- *     `/api` proxy, a FAULT PROXY: a byte-level TCP proxy that keeps the order of what it carries, as TCP does. It adds
+ *     `/api` proxy, a FAULT PROXY: a byte-level TCP proxy that keeps the order of what it carries, as TCP does (one
+ *     queue and one timer a direction). It adds
  *     `delayMs` each way, holds a chunk back by `retransmitMs` with probability `lossP` (everything after it waits
  *     behind it), and can hold both directions for an outage with the socket left open. DevTools network throttling is
  *     not used: it does not reliably touch WebSocket frames. The Node seat dials the relay directly, unfaulted.
@@ -23,10 +24,13 @@
  *  4. At match minute 2 the page's main thread is blocked for `hitchMs` (a busy loop), standing in for a long asset
  *     load or GC; at minute 3 the proxy holds both directions for `outageMs`.
  *  5. Every 50 ms the room's OWN `stall` is read (`LocalRelay.roomStateOf`) and its time charged to the seat it names,
- *     by reason; a pause is never charged. The browser's presented-frame intervals are recorded by a rAF recorder.
+ *     by reason; a pause is never charged. The browser's presented-frame intervals are recorded by a rAF recorder
+ *     started at live, so the loading frames are not counted. A page that is not `visible`, or has left it since live,
+ *     stops the cell: the browser throttles a hidden page itself, so what it measured is not the seat's.
  *  6. The cell ends with the match, or at `--minutes` of wall time from live, whichever is first.
  *
- * Conditions are printed and written with every cell: the unmasked GL renderer (must say Metal, or the run stops), the
+ * The JSON is rewritten after every cell, so a run cut short keeps what it measured. Conditions are printed and written
+ * with every cell: the unmasked GL renderer (must say Metal, or the run stops), the
  * viewport, preset, throttle, faults, `document.visibilityState`, the load average.
  */
 import { randomUUID } from 'node:crypto';
@@ -60,6 +64,7 @@ export interface Cell {
   throttle: number;
   /** null: the game's own default preset (no `quality` written). */
   preset: 'low' | null;
+  net: NetworkName;
   faults: Faults | null;
   /** The main-thread block at match minute 2, ms; 0 for none. */
   hitchMs: number;
@@ -69,25 +74,41 @@ export interface Cell {
   catchupMs: number | null;
 }
 
-const BAD: Faults = { delayMs: 300, lossP: 0.02, retransmitMs: 1000 };
-/** The brief's eight cells (gh2958-old-mac-stall-brief.md). */
+/** The two networks (the manager, 23 Dec). Each also has one 10 s drop of both ways at match minute 3 (`outageMs`).
+ *  - `poor`: an honest player on weak home or mobile internet, the one that must stay well under 60 s: 100 ms each way,
+ *    0.5% of chunks held 300 ms. The manager's figures: no sourced figure for a WEAK connection was found. For scale, ITU-T
+ *    G.114 puts 150 ms one way as the upper end of good interactive quality, so 100 ms each way is inside it.
+ *  - `harsh`: the first brief's numbers, for information only: 300 ms each way, 2% of chunks held 1 s. At 20 chunks a
+ *    second that is about 24 holds a minute each way, and about a third of the messages arrive late. */
+export const NETWORKS = {
+  poor: { delayMs: 100, lossP: 0.005, retransmitMs: 300 },
+  harsh: { delayMs: 300, lossP: 0.02, retransmitMs: 1000 },
+} as const satisfies Record<string, Faults>;
+export type NetworkName = 'clean' | keyof typeof NETWORKS;
+
+const cell = (id: number, throttle: number, net: NetworkName, catchupMs: number | null = null): Cell => ({
+  id, throttle, preset: throttle === 1 ? null : 'low', net, faults: net === 'clean' ? null : NETWORKS[net],
+  hitchMs: net === 'clean' ? 0 : 5000, outageMs: net === 'clean' ? 0 : 10_000, catchupMs,
+});
+/** The cells. Cell 1 (1x clean) was run on 23 Dec: 0.0 s stalled in 600 s. */
 export const CELLS: readonly Cell[] = [
-  { id: 1, throttle: 1, preset: null, faults: null, hitchMs: 0, outageMs: 0, catchupMs: null },
-  { id: 2, throttle: 1, preset: null, faults: BAD, hitchMs: 5000, outageMs: 10_000, catchupMs: null },
-  { id: 3, throttle: 4, preset: 'low', faults: BAD, hitchMs: 5000, outageMs: 10_000, catchupMs: null },
-  { id: 4, throttle: 6, preset: 'low', faults: BAD, hitchMs: 5000, outageMs: 10_000, catchupMs: null },
-  { id: 5, throttle: 10, preset: 'low', faults: BAD, hitchMs: 5000, outageMs: 10_000, catchupMs: null },
-  { id: 6, throttle: 20, preset: 'low', faults: BAD, hitchMs: 5000, outageMs: 10_000, catchupMs: null },
-  { id: 7, throttle: 10, preset: 'low', faults: BAD, hitchMs: 5000, outageMs: 10_000, catchupMs: 40 },
-  { id: 8, throttle: 20, preset: 'low', faults: BAD, hitchMs: 5000, outageMs: 10_000, catchupMs: 40 },
+  cell(1, 1, 'clean'),
+  cell(2, 1, 'poor'),
+  cell(3, 4, 'poor'),
+  cell(4, 6, 'poor'),
+  cell(5, 10, 'poor'),
+  cell(6, 20, 'poor'),
+  cell(7, 20, 'harsh'),
+  cell(8, 10, 'poor', 40),
+  cell(9, 20, 'poor', 40),
 ];
 
-/** The first round (the manager, 22 Dec): 1x clean, 6x and 20x on the bad network. The rest only if these do not settle
- *  it; cell 8 (the 40 ms budget at 20x) only if cell 6 stalls. */
-export const FIRST_ROUND: readonly number[] = [1, 4, 6];
+/** The first round (the manager, 23 Dec): 1x, 6x and 20x on the poor network, and 20x on the harsh one. The rest only
+ *  if these do not settle it; the 40 ms budget (8, 9) only if 20x poor stalls. */
+export const FIRST_ROUND: readonly number[] = [2, 4, 6, 7];
 
 export interface Args { cells: Cell[]; minutes: number; out: string | null }
-const USAGE = 'usage: pnpm net:stall-seat -- [--port=5268] [--cells=1,2,...,8] [--minutes=10] [--out=<file.json>]';
+const USAGE = 'usage: pnpm net:stall-seat -- [--port=5268] [--cells=1,2,...,9] [--minutes=10] [--out=<file.json>]';
 
 /** The command line, or what is wrong with it. `--port=` is read by `claimPort`, not here. */
 export function parseArgs(argv: readonly string[]): Args | { error: string } {
@@ -161,6 +182,14 @@ export function chargeStall(l: StallLedger, now: number, dt: number, st: { statu
   l.longest[stall.seat] = Math.max(l.longest[stall.seat], now - l.open.since);
 }
 
+/** Why a cell stops for visibility, or null: a hidden page is throttled by the browser itself, so its frames and its
+ *  stall are not the seat's. `hiddenAt` is the first moment the page left `visible` since live, if it did. */
+export function visibilityRefusal(state: string, hiddenAt: number | null): string | null {
+  if (state !== 'visible') return `the page was ${state}`;
+  if (hiddenAt !== null) return `the page was hidden at ${(hiddenAt / 1000).toFixed(1)} s and came back`;
+  return null;
+}
+
 export interface FrameSummary { frames: number; p50: number; p95: number; max: number; over250: number }
 /** Presented-frame intervals from rAF timestamps. */
 export function frameSummary(stamps: readonly number[]): FrameSummary {
@@ -173,6 +202,8 @@ export function frameSummary(stamps: readonly number[]): FrameSummary {
 
 // ---------------------------------------------------------------- the fault proxy
 
+const NO_FAULTS: Faults = { delayMs: 0, lossP: 0, retransmitMs: 0 };
+
 export interface FaultProxy { url: string; outage(ms: number): void; /** The faults from the next chunk on (a new cell). */ setFaults(f: Faults | null, seed: number): void; close(): Promise<void> }
 
 /** A TCP proxy to `target` (`http://127.0.0.1:<port>`) applying `faults` to every byte both ways; null faults pass through. */
@@ -182,16 +213,37 @@ export function startFaultProxy(target: string, initial: Faults | null, seed: nu
   let rnd = seededRandom(seed);
   let outageUntil = 0;
   const sockets = new Set<Socket>();
+  // One queue and ONE timer a direction, sending from the front while its time has come. A timer a chunk is wrong: Node
+  // fires timers of different lengths that fall due in the same millisecond in no fixed order, so a held chunk's
+  // followers left out of order (RL Old Mac, 23 Dec: 126 of 700 numbered chunks), which TCP never does.
   const pipe = (from: Socket, to: Socket): void => {
     let prev = 0;
-    from.on('data', (chunk: Buffer) => {
-      if (faults === null) { to.write(chunk); return; }
+    const q: { at: number; chunk: Buffer }[] = [];
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let closed = false;
+    const flush = (): void => {
+      timer = null;
       const now = Date.now();
-      const at = releaseAt(now, prev, faults, rnd() < faults.lossP, outageUntil);
+      if (now < outageUntil) { timer = setTimeout(flush, outageUntil - now); return; }
+      for (let head = q[0]; head !== undefined && head.at <= now; head = q[0]) {
+        q.shift();
+        if (!to.destroyed) to.write(head.chunk);
+      }
+      const next = q[0];
+      if (next !== undefined) timer = setTimeout(flush, next.at - now);
+      else if (closed) to.destroy();
+    };
+    from.on('data', (chunk: Buffer) => {
+      const now = Date.now();
+      // Straight through only with no faults, no outage and nothing queued ahead of it.
+      if (faults === null && q.length === 0 && now >= outageUntil) { to.write(chunk); return; }
+      const f = faults ?? NO_FAULTS;
+      const at = releaseAt(now, prev, f, f.lossP > 0 && rnd() < f.lossP, outageUntil);
       prev = at;
-      setTimeout(() => { if (!to.destroyed) to.write(chunk); }, at - now);
+      q.push({ at, chunk });
+      if (timer === null) flush();
     });
-    from.on('close', () => { setTimeout(() => to.destroy(), Math.max(0, prev - Date.now())); });
+    from.on('close', () => { closed = true; if (q.length === 0 && timer === null) to.destroy(); });
     from.on('error', () => to.destroy());
   };
   const server: Server = createServer((client) => {
@@ -264,8 +316,9 @@ export async function openRoom(relay: LocalRelay, build: string): Promise<{ code
   return { code, tickets, players: [players[0] as RunningPlayer, players[1] as RunningPlayer] };
 }
 
-/** The presented-frame recorder: every rAF timestamp, from the first frame. */
-const RECORDER = `(() => { const a = []; window.__stallFrames = a; const f = (t) => { a.push(t); requestAnimationFrame(f); }; requestAnimationFrame(f); })();`;
+/** The presented-frame recorder, started once the seat is live (the loading frames are not the match's): every rAF
+ *  timestamp from then on, and the first moment the page leaves `visible`. */
+const RECORDER = `(() => { const a = []; window.__stallFrames = a; window.__stallHiddenAt = null; document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && window.__stallHiddenAt === null) window.__stallHiddenAt = performance.now(); }); const f = (t) => { a.push(t); requestAnimationFrame(f); }; requestAnimationFrame(f); })();`;
 
 /** One order round of the browser seat: its own living units selected, the camera on them, and a right-click on the
  *  nearest enemy in view or the ground a few tiles towards the enemy. Returns false when there was nothing to order. */
@@ -314,7 +367,6 @@ async function runCell(browser: Browser, origin: string, relay: LocalRelay, prox
     page.on('console', (m) => { if (m.type() === 'error' && result.consoleErrors.length < 8) result.consoleErrors.push(m.text().slice(0, 300)); });
     page.on('pageerror', (e) => { if (result.consoleErrors.length < 8) result.consoleErrors.push(`pageerror: ${e.message.slice(0, 300)}`); });
     await page.addInitScript(`try { sessionStorage.setItem(${JSON.stringify(`lions.versus.seat.${room.code}`)}, ${JSON.stringify(JSON.stringify({ ticket: room.tickets[1], seat: 1 }))}); } catch (e) {}`);
-    await page.addInitScript(RECORDER);
     const cdp = await ctx.newCDPSession(page);
     const nav = Date.now();
     await page.goto(`${origin}/free-play/${MAP}?net=${room.code}&seat=1${cell.catchupMs === null ? '' : `&catchup=${cell.catchupMs}`}`, { waitUntil: 'commit' });
@@ -331,14 +383,22 @@ async function runCell(browser: Browser, origin: string, relay: LocalRelay, prox
     // Throttled from live on: a real seat boots in the lobby, where no forfeit clock runs, and this one boots mid-match
     // with seat 1 gone, so a throttled boot past FORFEIT_MS would end the cell before it measured anything.
     if (cell.throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cell.throttle });
+    await page.evaluate(RECORDER);
     const liveAt = Date.now();
     let last = liveAt;
     sampler = setInterval(() => { const now = Date.now(); chargeStall(ledger, now, now - last, relay.roomStateOf(room.code) as never); last = now; }, 50);
     let hitched = cell.hitchMs === 0;
     let dropped = cell.outageMs === 0;
     let nextOrder = liveAt;
+    let nextLook = liveAt;
     for (;;) {
       const now = Date.now();
+      if (now >= nextLook) {
+        nextLook = now + 2000;
+        const v = await page.evaluate(() => ({ state: document.visibilityState, at: (window as unknown as { __stallHiddenAt?: number | null }).__stallHiddenAt ?? null })).catch(() => null);
+        const why = v === null ? null : visibilityRefusal(v.state, v.at);
+        if (why !== null) { result.skipped = `${why}: stopped, the cell does not count`; result.endedBy = 'not visible'; break; }
+      }
       const st = relay.roomStateOf(room.code);
       if (st === null || st.status === 'ended') { result.endedBy = st?.endedReason ?? 'gone'; break; }
       if (now - liveAt >= minutes * 60_000) { result.endedBy = `${minutes} min`; break; }
@@ -388,7 +448,7 @@ async function warmUp(browser: Browser, origin: string): Promise<void> {
 const s1 = (ms: number): string => (ms / 1000).toFixed(1);
 export function formatRow(r: CellResult): string {
   const c = r.cell;
-  const head = `cell ${c.id}: ${c.throttle}x, ${c.preset ?? 'default preset'}, ${c.faults === null ? 'clean' : 'bad network'}${c.hitchMs > 0 ? ' + hitch' : ''}${c.catchupMs === null ? '' : `, catchup ${c.catchupMs} ms`}`;
+  const head = `cell ${c.id}: ${c.throttle}x, ${c.preset ?? 'default preset'}, ${c.net === 'clean' ? 'clean' : `${c.net} network`}${c.hitchMs > 0 ? ' + hitch' : ''}${c.catchupMs === null ? '' : `, catchup ${c.catchupMs} ms`}`;
   if (r.skipped !== null || r.ledger === null) return `${head}: NOT MEASURED -- ${r.skipped ?? 'no ledger'}`;
   const b = r.ledger.bySeat[1];
   return [
@@ -436,19 +496,21 @@ export async function run(argv: readonly string[]): Promise<number> {
     dev = await ensureDevServer(port, REPO, TAG);
     if (dev === null) throw new Error('a dev server this run did not start is answering on the port; its /api proxy would point at the wrong relay');
     await warmUp(browser, origin);
+    const conditions = `Chromium headless (Playwright), ANGLE/Metal, 1366x768 DPR 1, dev server of ${build}, 50 ms room tick, ${machine}`;
+    const outFile = resolve(args.out ?? join(tmpdir(), 'lions-stall-seat', `stall-seat-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
+    mkdirSync(dirname(outFile), { recursive: true });
+    // Written after every cell, so a run cut short keeps what it measured.
+    const write = (): void => { writeFileSync(outFile, `${JSON.stringify({ gpu, conditions, build, args: { minutes: args.minutes }, networks: NETWORKS, results }, null, 2)}\n`); };
     for (const cell of args.cells) {
       proxy.setFaults(cell.faults, SEED + cell.id);
       log(`cell ${cell.id}: load ${(loadavg()[0] ?? 0).toFixed(1)}`);
       const r = await runCell(browser, origin, relay, proxy, cell, build, args.minutes).catch((e: unknown): CellResult => ({ cell, code: '', skipped: messageOf(e), playedMs: 0, endedBy: '', ledger: null, frames: null, bootMs: null, visibility: null, tickCostMs: null, consoleErrors: [], load: { start: 0, end: 0 } }));
       results.push(r);
       process.stdout.write(`${formatRow(r)}\n`);
+      write();
+      log(`wrote ${outFile} (${results.length} of ${args.cells.length} cells)`);
     }
-    const conditions = `Chromium headless (Playwright), ANGLE/Metal, 1366x768 DPR 1, dev server of ${build}, 50 ms room tick, ${machine}`;
     process.stdout.write(`GPU: ${gpu}\n${conditions}\n`);
-    const outFile = resolve(args.out ?? join(tmpdir(), 'lions-stall-seat', `stall-seat-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
-    mkdirSync(dirname(outFile), { recursive: true });
-    writeFileSync(outFile, `${JSON.stringify({ gpu, conditions, build, args: { minutes: args.minutes }, results }, null, 2)}\n`);
-    log(`wrote ${outFile}`);
     if (results.some((r) => r.skipped !== null)) code = 1;
   } catch (e) {
     process.stderr.write(`${TAG}: ${messageOf(e)}\n`);

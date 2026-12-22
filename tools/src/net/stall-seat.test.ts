@@ -3,23 +3,30 @@
  */
 import { createServer } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { CELLS, chargeStall, frameSummary, newLedger, parseArgs, releaseAt, seededRandom, startFaultProxy } from './stall-seat';
+import { CELLS, NETWORKS, chargeStall, frameSummary, newLedger, parseArgs, releaseAt, seededRandom, startFaultProxy, visibilityRefusal } from './stall-seat';
 
 describe('parseArgs', () => {
-  it('defaults to the first round (1x clean, 6x and 20x bad), 10 minutes', () => {
+  it('defaults to the first round (1x, 6x and 20x poor, 20x harsh), 10 minutes', () => {
     const a = parseArgs([]);
-    expect('error' in a ? a.error : a.cells.map((c) => [c.id, c.throttle, c.faults === null])).toEqual([[1, 1, true], [4, 6, false], [6, 20, false]]);
+    expect('error' in a ? a.error : a.cells.map((c) => [c.id, c.throttle, c.net])).toEqual([[2, 1, 'poor'], [4, 6, 'poor'], [6, 20, 'poor'], [7, 20, 'harsh']]);
     expect('error' in a ? 0 : a.minutes).toBe(10);
   });
   it('takes a subset, and refuses what it does not know', () => {
     const a = parseArgs(['--', '--cells=6,8', '--minutes=3', '--port=5268']);
     expect('error' in a ? a.error : [a.cells.map((c) => c.id), a.minutes]).toEqual([[6, 8], 3]);
-    for (const bad of [['--cells=9'], ['--cells=1,1'], ['--minutes=0'], ['--minutes=26'], ['--speed=2'], ['--cells=']]) expect('error' in parseArgs(bad)).toBe(true);
+    for (const bad of [['--cells=10'], ['--cells=1,1'], ['--minutes=0'], ['--minutes=26'], ['--speed=2'], ['--cells=']]) expect('error' in parseArgs(bad)).toBe(true);
   });
-  it('the brief\'s cells: 1 clean at 1x, 7 and 8 the 40 ms budget at 10x and 20x', () => {
-    expect(CELLS.map((c) => [c.id, c.throttle, c.faults === null, c.catchupMs])).toEqual([
-      [1, 1, true, null], [2, 1, false, null], [3, 4, false, null], [4, 6, false, null], [5, 10, false, null], [6, 20, false, null], [7, 10, false, 40], [8, 20, false, 40],
+  it('the cells: 1 clean at 1x; poor from 1x to 20x; harsh at 20x; 8 and 9 the 40 ms budget at 10x and 20x', () => {
+    expect(CELLS.map((c) => [c.id, c.throttle, c.net, c.preset, c.hitchMs, c.outageMs, c.catchupMs])).toEqual([
+      [1, 1, 'clean', null, 0, 0, null],
+      [2, 1, 'poor', null, 5000, 10_000, null], [3, 4, 'poor', 'low', 5000, 10_000, null], [4, 6, 'poor', 'low', 5000, 10_000, null],
+      [5, 10, 'poor', 'low', 5000, 10_000, null], [6, 20, 'poor', 'low', 5000, 10_000, null], [7, 20, 'harsh', 'low', 5000, 10_000, null],
+      [8, 10, 'poor', 'low', 5000, 10_000, 40], [9, 20, 'poor', 'low', 5000, 10_000, 40],
     ]);
+  });
+  it('the networks: poor 100 ms each way and 0.5% held 300 ms; harsh 300 ms and 2% held 1 s; each cell carries its own', () => {
+    expect(NETWORKS).toEqual({ poor: { delayMs: 100, lossP: 0.005, retransmitMs: 300 }, harsh: { delayMs: 300, lossP: 0.02, retransmitMs: 1000 } });
+    expect(CELLS.map((c) => c.faults)).toEqual([null, ...Array.from({ length: 5 }, () => ({ delayMs: 100, lossP: 0.005, retransmitMs: 300 })), { delayMs: 300, lossP: 0.02, retransmitMs: 1000 }, { delayMs: 100, lossP: 0.005, retransmitMs: 300 }, { delayMs: 100, lossP: 0.005, retransmitMs: 300 }]);
   });
 });
 
@@ -77,6 +84,12 @@ describe('chargeStall: the room\'s own stall, charged to the seat it names', () 
   });
 });
 
+describe('visibilityRefusal: a page that is not visible stops the cell', () => {
+  it('visible all along: no refusal', () => { expect(visibilityRefusal('visible', null)).toBeNull(); });
+  it('hidden now', () => { expect(visibilityRefusal('hidden', null)).toBe('the page was hidden'); });
+  it('hidden once since live, visible again', () => { expect(visibilityRefusal('visible', 12_345)).toBe('the page was hidden at 12.3 s and came back'); });
+});
+
 describe('frameSummary', () => {
   it('reads the intervals between presented frames', () => {
     expect(frameSummary([0, 16, 32, 332, 348])).toEqual({ frames: 4, p50: 16, p95: 300, max: 300, over250: 1 });
@@ -119,5 +132,77 @@ describe('the fault proxy, on a real loopback socket', () => {
     c.destroy();
     await proxy.close();
     await new Promise<void>((r) => echo.close(() => r()));
+  });
+  // RL Old Mac's check (23 Dec): numbered chunks through held chunks. A timer per chunk let Node fire chunks due in the
+  // same millisecond out of order, which TCP never does, and the game saw a gap and reconnected.
+  it('numbered chunks come out in order through loss and delay, as TCP keeps them', async () => {
+    const got: Buffer[] = [];
+    const sink = createServer((s) => { s.on('data', (d) => got.push(Buffer.from(d))); });
+    await new Promise<void>((r) => sink.listen(0, '127.0.0.1', () => r()));
+    const addr = sink.address();
+    const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+    const proxy = await startFaultProxy(`http://127.0.0.1:${port}`, { delayMs: 5, lossP: 0.2, retransmitMs: 60 }, 11);
+    const { connect } = await import('node:net');
+    const c = connect(Number(new URL(proxy.url).port), '127.0.0.1');
+    c.setNoDelay(true);
+    await new Promise<void>((r) => c.on('connect', () => r()));
+    const N = 400;
+    for (let i = 0; i < N; i++) { c.write(`${i}\n`); await new Promise((r) => setTimeout(r, 1)); }
+    const lines = (): string[] => Buffer.concat(got).toString().split('\n').filter((x) => x !== '');
+    const t0 = Date.now();
+    while (lines().length < N && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 20));
+    const seen = lines().map(Number);
+    const outOfOrder = seen.filter((n, i) => i > 0 && n < (seen[i - 1] ?? 0)).length;
+    expect([seen.length, outOfOrder]).toEqual([N, 0]);
+    c.destroy();
+    await proxy.close();
+    await new Promise<void>((r) => sink.close(() => r()));
+  });
+
+  /** A sink behind a proxy, and a client to it: what the sink received, as one string. */
+  async function rig(f: { delayMs: number; lossP: number; retransmitMs: number }) {
+    const got: string[] = [];
+    let ended = false;
+    const sink = createServer((s) => { s.on('data', (d) => got.push(d.toString())); s.on('close', () => { ended = true; }); });
+    await new Promise<void>((r) => sink.listen(0, '127.0.0.1', () => r()));
+    const addr = sink.address();
+    const proxy = await startFaultProxy(`http://127.0.0.1:${typeof addr === 'object' && addr !== null ? addr.port : 0}`, f, 3);
+    const { connect } = await import('node:net');
+    const c = connect(Number(new URL(proxy.url).port), '127.0.0.1');
+    await new Promise<void>((r) => c.on('connect', () => r()));
+    const done = async (): Promise<void> => { c.destroy(); await proxy.close(); await new Promise<void>((r) => sink.close(() => r())); };
+    return { got: () => got.join(''), ended: () => ended, c, proxy, done };
+  }
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+  it('faults turned off with chunks still queued: the next chunk waits its turn behind them', async () => {
+    const r = await rig({ delayMs: 200, lossP: 0, retransmitMs: 0 });
+    r.c.write('0');
+    await wait(20);
+    r.proxy.setFaults(null, 4);
+    r.c.write('1');
+    await wait(400);
+    expect(r.got()).toBe('01');
+    await r.done();
+  });
+
+  it('an outage holds what was already queued, not only what comes after', async () => {
+    const r = await rig({ delayMs: 150, lossP: 0, retransmitMs: 0 });
+    const t0 = Date.now();
+    r.c.write('x');
+    await wait(30); // queued at the proxy, due at 150 ms
+    r.proxy.outage(600);
+    while (r.got() === '' && Date.now() - t0 < 2000) await wait(10);
+    expect(r.got()).toBe('x');
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(615);
+    await r.done();
+  });
+
+  it('a side that closes with chunks queued: they are delivered first, then the other side closes', async () => {
+    const r = await rig({ delayMs: 150, lossP: 0, retransmitMs: 0 });
+    r.c.end('z');
+    await wait(500);
+    expect([r.got(), r.ended()]).toEqual(['z', true]);
+    await r.done();
   });
 });
