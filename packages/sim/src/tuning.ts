@@ -319,7 +319,10 @@ export const SEP_PASS_TILES_SQ = 1048576;
 /** `sepPass` values. 0: nothing owed. 1..SEP_PASS_TICKS: PASSING, the count of ticks since a halt to fire was
  *  refused. SEP_PASS_CLEAR+1..SEP_PASS_CLEAR+SEP_PASS_TICKS: CLEARING, the count since the end of a leg was refused.
  *  SEP_PASS_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,
- *  not a pinned crawl, that leaves it clear of every standing hull. Nothing writes 121..128 or 249..254. */
+ *  not a pinned crawl, that leaves it clear of every standing hull. SEP_PASS_HOLD: stepFocus stopped the vehicle
+ *  this tick to hold an attack order, and stepMovement has yet to say whether it may (never outlives the tick).
+ *  Nothing writes 121..126, 128 or 249..254. */
+export const SEP_PASS_HOLD = 127;
 export const SEP_PASS_CLEAR = 128;
 export const SEP_PASS_HELD = 255;
 /** cos 45 = sin 45 in Q16.16 (0.70711 x 65536 = 46340.95, rounded): the steering turn. */
