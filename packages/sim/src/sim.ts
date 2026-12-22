@@ -162,6 +162,11 @@ import {
   PIN_SPEED_SHIFT,
   ROUT_AFTER_TICKS,
   ROUT_SPEED_SHIFT,
+  SURRENDER_REACH_SQ,
+  SURRENDER_RALLY_REACH_SQ,
+  SURRENDER_QUIET_TICKS,
+  PRISONER_GUARD_REACH_SQ,
+  PRISONER_PROCESS_TICKS,
   SEP_VALVE_TICKS,
   SEP_COS_45,
   SEP_FOLLOW_HALVINGS,
@@ -1548,6 +1553,12 @@ export type SimEvent =
    *  quiet, halved by a `repair` unit standing by). It is SLOWED now, not sound. */
   | { kind: 'fieldFixed'; tick: number; entity: number }
   | { kind: 'rallied'; tick: number; entity: number }
+  /** GH-18 (surrender, design GH-2794 §2.3): routed `entity` gave himself up to side-0 foot unit `by`, who held him
+   *  identified within reach while no hostile fire had landed on him. Only in a world that called `enableSurrender()`. */
+  | { kind: 'surrendered'; tick: number; entity: number; by: number }
+  /** GH-18 (§3.3): prisoner `entity` was sent to the rear after PRISONER_PROCESS_TICKS under guard; `by` is the guard
+   *  of the last counted tick. He leaves the board alive (`alive` 0, `rearSent` 1), neither dead nor `removed`. */
+  | { kind: 'prisonerTaken'; tick: number; entity: number; by: number }
   | { kind: 'pinned'; tick: number; entity: number }
   | { kind: 'unpinned'; tick: number; entity: number }
   /** `cause` and `weaponId` (GH-1380) say how: the sim always sets `cause`, and `weaponId` whenever a weapon dealt the killing damage.
@@ -1624,7 +1635,7 @@ export type SimEvent =
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
   'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
-  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
+  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'routed', 'rallied', 'surrendered', 'prisonerTaken', 'pinned', 'unpinned', 'destroyed',
   'fieldFixed', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
@@ -2029,6 +2040,25 @@ export class Sim {
    *  role `wounded`, or `addStructure` places (or stakes) a structure with `aid`. hash() folds the wound block only
    *  while set, so no world without wound content moves any pin. */
   private woundLive = false;
+  // GH-18 (surrender and prisoners, design GH-2794 §3.1). Every column below is folded into hash() only once
+  // `surrenderLive` is set, the `woundLive`/`fmLive` deferred fold, and only `enableSurrender()` sets it, so a world
+  // that never calls it moves no pin. Each column leaves its default only while the flag is set.
+  /** 1 for a prisoner on the board: out of the fight, never fires, never picked by a scan. It stays 1 if he is then
+   *  killed (`alive` 0), so a reader of his `destroyed` event can tell a prisoner died; `sendToRear` clears it. */
+  private readonly prisoner: Uint8Array;
+  /** 1 once a prisoner has been sent to the rear: `alive` 0, distinct from `removed` and from a death. */
+  private readonly rearSent: Uint8Array;
+  /** The side-0 unit he surrendered to, -1 none: the `surrendered` event's `by`. */
+  private readonly prisonerBy: Int32Array;
+  /** Ticks a guard has stood within PRISONER_GUARD_REACH of this prisoner, cumulative. */
+  private readonly prisonerGuard: Int32Array;
+  /** The tick hostile fire last LANDED on this unit (suppression or damage from the other side): the quiet clock.
+   *  Written only while `surrenderLive`; `enableSurrender()` fills every slot with -SURRENDER_QUIET_TICKS. */
+  private readonly lastHostileTick: Int32Array;
+  /** 1 for a unit that never surrenders (`exemptFromSurrender`). */
+  private readonly surrenderExempt: Uint8Array;
+  /** GH-18: true once `enableSurrender()` has run. Never set by a plain `Sim`. */
+  private surrenderLive = false;
   /** Structure this unit is currently engaging, -1 when none. */
   private readonly curStructure: Int32Array;
   private readonly mobilityKilled: Uint8Array;
@@ -2557,6 +2587,10 @@ export class Sim {
     /** Current primary engagement target per unit, -1 when none. */
     readonly curTarget: Int32Array;
     readonly routed: Uint8Array;
+    /** GH-18: 1 for a prisoner on the board (render's pose reads it). */
+    readonly prisoner: Uint8Array;
+    /** GH-18: 1 once sent to the rear (`alive` 0, not a death). */
+    readonly rearSent: Uint8Array;
     /** Structure the unit is fighting from, -1 when in the open. */
     readonly garrisonedIn: Int32Array;
     /** Structure a unit has been ordered into but has not reached; -1 none. */
@@ -2881,6 +2915,12 @@ export class Sim {
     this.structureOfTile = new Int32Array(tiles).fill(-1);
     this.pinnedTicks = new Int32Array(n);
     this.routed = new Uint8Array(n);
+    this.prisoner = new Uint8Array(n);
+    this.rearSent = new Uint8Array(n);
+    this.prisonerBy = new Int32Array(n).fill(-1);
+    this.prisonerGuard = new Int32Array(n);
+    this.lastHostileTick = new Int32Array(n);
+    this.surrenderExempt = new Uint8Array(n);
     this.lastDamagedTick = new Int32Array(n).fill(-100000);
     this.veterancy = new Uint8Array(n);
     this.apsAmmo = new Int32Array(n);
@@ -2942,6 +2982,8 @@ export class Sim {
       veterancy: this.veterancy,
       curTarget: this.curTarget,
       routed: this.routed,
+      prisoner: this.prisoner,
+      rearSent: this.rearSent,
       garrisonedIn: this.garrisonedIn,
       garrisonGoal: this.garrisonGoal,
       curStructure: this.curStructure,
@@ -3514,6 +3556,7 @@ export class Sim {
       if (this.tunnelIn[i] >= 0 || this.carriedBy[i] >= 0 || this.garrisonedIn[i] >= 0) continue;
       if (this.unitTypes[this.typeIdx[i]].isAir) continue;
       if (this.woundLive && this.horsDeCombat(i)) continue;
+      if (this.prisoner[i] === 1) continue; // GH-18: a prisoner opens nothing for his side
       const dx = fx.sub(this.posX[i], cx) >> 8;
       if (dx > r || dx < -r) continue;
       const dy = fx.sub(this.posY[i], cy) >> 8;
@@ -3852,6 +3895,44 @@ export class Sim {
     return this.woundLive && this.horsDeCombat(id);
   }
 
+  /** GH-18 (design GH-2794 §3): turn surrender on for this world. From here a routed side-1 foot unit can give
+   *  himself up, and the surrender columns fold into hash() whether or not anyone ever does, so a world that calls
+   *  this changes its hash from the next `hash()`. Every unit starts quiet: the fill covers every slot up to
+   *  capacity, so a unit spawned later starts quiet too (ids are never reused). Idempotent: a second call changes
+   *  nothing (it must not restart the quiet clocks). */
+  enableSurrender(): void {
+    if (this.surrenderLive) return;
+    this.surrenderLive = true;
+    this.lastHostileTick.fill(-SURRENDER_QUIET_TICKS);
+  }
+
+  /** GH-18: true once `enableSurrender()` has run. Read-only. */
+  get surrenderEnabled(): boolean {
+    return this.surrenderLive;
+  }
+
+  /** GH-18 (Q4): `id` never surrenders, whatever happens to him. Callable before or after `enableSurrender()`. */
+  exemptFromSurrender(id: number): void {
+    if (id >= 0 && id < this.count) this.surrenderExempt[id] = 1;
+  }
+
+  /** GH-18: is `id` a prisoner? True on the board, and still true if he was then killed (`alive` 0), so a reader of his
+   *  `destroyed` event can tell; false once he has been sent to the rear (`wasSentToRear`). Read-only. */
+  isPrisoner(id: number): boolean {
+    return id >= 0 && id < this.count && this.prisoner[id] === 1;
+  }
+
+  /** GH-18: was `id` sent to the rear as a prisoner? Read-only. */
+  wasSentToRear(id: number): boolean {
+    return id >= 0 && id < this.count && this.rearSent[id] === 1;
+  }
+
+  /** GH-18 (§3.2): is `id` out of the fight -- a man down (`isDown`) or a prisoner? The question every reader asks
+   *  that wants to know whether a man holds or contests anything. `isDown` keeps its own meaning. Read-only. */
+  outOfFight(id: number): boolean {
+    return this.isDown(id) || (id >= 0 && id < this.count && this.prisoner[id] === 1);
+  }
+
   /** Field works: true once the FW state block is folded into hash() (D1). Read-only. */
   get fieldWorksLive(): boolean {
     return this.fwLive;
@@ -4085,7 +4166,7 @@ export class Sim {
    *  here: applyCommands' containment filter). */
   private canTakeConstruct(id: number): boolean {
     if (id < 0 || id >= this.count) return false;
-    if (this.alive[id] === 0 || this.routed[id] === 1 || this.carriedBy[id] >= 0) return false;
+    if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1 || this.carriedBy[id] >= 0) return false;
     if (this.side[id] > 1) return false;
     return this.unitTypes[this.typeIdx[id]].canConstruct;
   }
@@ -4733,12 +4814,7 @@ export class Sim {
   removeFromPlay(id: number): void {
     if (this.alive[id] !== 1) return;
     const side = this.side[id];
-    if (this.woundLive) this.forgetWounded(id);
-    if (this.fmLive) this.fmForget(id); // GH-859 P1a exit: taken out of play
-    // A rider taken alone gives up its seat: left set, the carrier would count a ghost aboard and
-    // a later `unload` would put the missing man down on the ground.
-    this.releaseSeat(id);
-    this.alive[id] = 0;
+    this.leaveBoard(id);
     this.removed[id] = 1;
     this.releaseSlot(id);
     this.releaseTunnel(id);
@@ -4753,6 +4829,19 @@ export class Sim {
       // The empty hull is no longer dragging or carrying anyone.
       if (this.woundLive) this.refreshSpeedMul(id);
     }
+  }
+
+  /** The bookkeeping every living unit that leaves the board WITHOUT dying shares: a mission removal
+   *  (`removeFromPlay`) and a prisoner sent to the rear (GH-18, `sendToRear`). Its wounded count and its formation
+   *  go, a rider gives up its seat, and `alive` flips to 0. The caller then sets its own flag (`removed` or
+   *  `rearSent`) and releases the garrison slot and the route, in that order. */
+  private leaveBoard(id: number): void {
+    if (this.woundLive) this.forgetWounded(id);
+    if (this.fmLive) this.fmForget(id); // GH-859 P1a exit: taken out of play
+    // A rider taken alone gives up its seat: left set, the carrier would count a ghost aboard and
+    // a later `unload` would put the missing man down on the ground.
+    this.releaseSeat(id);
+    this.alive[id] = 0;
   }
 
   /** GH-707: a living wounded (DOWN or STABILISED) is leaving play -- dead or removed -- so
@@ -4878,7 +4967,7 @@ export class Sim {
     if (!this.patrolLive) return;
     for (let i = 0; i < this.count; i++) {
       if (this.stance[i] !== STANCE_PATROL || this.alive[i] === 0) continue;
-      if (this.routed[i] === 1 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
+      if (this.routed[i] === 1 || this.prisoner[i] === 1 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
       // A downed man takes no order (applyCommands' wounded filter), and a leg issued here
       // never passes that filter, so the patrol holds for him as it does for a buried one.
       if (this.woundState[i] !== WOUND_NONE) continue;
@@ -5125,6 +5214,8 @@ export class Sim {
     this.stepCharges();
     this.stepDemolition();
     this.stepUpkeep();
+    // GH-18: after upkeep, which is where a man surrenders, so the guard over him counts from the surrender tick itself.
+    if (this.surrenderLive) this.stepPrisoners();
     // After upkeep rather than beside stepDemolition: the pin flag latches
     // in stepUpkeep, and a charge must abort on the very tick the team is
     // pinned — one slot earlier in the order and the interruption lands a
@@ -5795,7 +5886,7 @@ export class Sim {
       // movement orders is the same idea. Refused HERE, where the members
       // are gathered, so a passenger is not handed a slot on the ground
       // either — the loop below then skips it for having none.
-      if (this.alive[id] === 0 || this.routed[id] === 1 || this.carriedBy[id] >= 0) continue;
+      if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1 || this.carriedBy[id] >= 0) continue;
       const utype = this.unitTypes[this.typeIdx[id]];
       // GH-698: a LANDING aircraft ignores a move outright -- no slot here,
       // nothing written below. #706: any air type, since a forced landing
@@ -6014,7 +6105,7 @@ export class Sim {
     // Ids the template order actually wrote (an order-time list, template branch only).
     const written: number[] = [];
     for (const id of cmd.ids) {
-      if (this.alive[id] === 0 || this.routed[id] === 1) continue; // broken troops aren't listening
+      if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue; // broken troops aren't listening
       const utype = this.unitTypes[this.typeIdx[id]];
       // GH-698: a move cancels an air carrier's land plan -- except while
       // LANDING, which ignores it before any write (a goal, field or
@@ -6729,9 +6820,11 @@ export class Sim {
         // GH-707: a wounded (DOWN, STABILISED -- any woundState but NONE) takes no order
         // either, by the same filter: he is hors de combat and goes where a medic takes him.
         // Without wound content every woundState is NONE, so this adds nothing.
+        // GH-18: nor does a prisoner, by the same filter, whoever sends it (a trigger, a wave, a rally). Without
+        // `enableSurrender()` nobody is a prisoner, so this adds nothing either.
         let anyBuried = false;
         for (const id of cmd.ids) {
-          if (this.tunnelIn[id] >= 0 || this.woundState[id] !== WOUND_NONE) {
+          if (this.tunnelIn[id] >= 0 || this.woundState[id] !== WOUND_NONE || this.prisoner[id] === 1) {
             anyBuried = true;
             break;
           }
@@ -6739,7 +6832,7 @@ export class Sim {
         if (anyBuried) {
           const kept: number[] = [];
           for (const id of cmd.ids) {
-            if (this.tunnelIn[id] < 0 && this.woundState[id] === WOUND_NONE) kept.push(id);
+            if (this.tunnelIn[id] < 0 && this.woundState[id] === WOUND_NONE && this.prisoner[id] === 0) kept.push(id);
           }
           if (kept.length === 0) continue;
           // A copy, not a splice: the queued object belongs to whoever sent
@@ -6943,7 +7036,7 @@ export class Sim {
         const dtx = fx.toInt(gx);
         const dty = fx.toInt(gy);
         for (const id of cmd.ids) {
-          if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+          if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue;
           if (!this.unitTypes[this.typeIdx[id]].canDemolish) continue;
           if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
           this.demolishOrder[id] = s;
@@ -7008,7 +7101,7 @@ export class Sim {
         const r = cmd.tunnel;
         if (r < 0 || r >= this.tunnelCount_ || this.tnAlive[r] === 0) continue;
         for (const id of cmd.ids) {
-          if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+          if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue;
           // Only a charge-capable team takes the order. A rifle squad handed
           // it is authoring noise, filtered the way demolish filters on
           // canDemolish — the rest of the selection keeps its current orders.
@@ -7133,7 +7226,7 @@ export class Sim {
         if (cmd.stance === 'patrol' && (cmd.waypoints.length < 2 || cmd.waypoints.length > MAX_PATROL_WAYPOINTS)) continue;
         // Not a plain halt: it must skip garrisoned and carried ids, which halt would pull out of their post.
         for (const id of cmd.ids) {
-          if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+          if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue;
           if (this.garrisonedIn[id] >= 0 || this.carriedBy[id] >= 0) continue; // the building or the vehicle is the hold (D2)
           this.haltUnit(id);
           this.haltAir(id);
@@ -7662,7 +7755,8 @@ export class Sim {
     for (let r = 0; r < this.tunnelCount_; r++) {
       if (this.tnAlive[r] === 0 || this.tnVentOpen[r] === 1) continue;
       const digger = this.tnDigger[r];
-      if (digger < 0 || this.alive[digger] === 0) continue;
+      // GH-18: a digger who has given himself up digs no further (his route keeps its progress, as a dead digger's does).
+      if (digger < 0 || this.alive[digger] === 0 || this.prisoner[digger] === 1) continue;
       const before = this.tnProgress[r];
       const after = fx.min(fx.add(before, this.tnDigRate[r]), this.tnLength[r]);
       this.tnProgress[r] = after;
@@ -7805,7 +7899,7 @@ export class Sim {
     const [mx, my] = this.mouthPos(r);
     const [vx, vy] = this.ventPos(r);
     for (const id of ids) {
-      if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+      if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue;
       if (this.side[id] !== owner) continue;
       if (this.carriedBy[id] >= 0) continue;
       const type = this.unitTypes[this.typeIdx[id]];
@@ -7882,6 +7976,7 @@ export class Sim {
       if (
         this.alive[i] === 0 ||
         this.routed[i] === 1 ||
+        this.prisoner[i] === 1 ||
         this.tunnelIn[i] >= 0 ||
         this.carriedBy[i] >= 0 ||
         this.garrisonedIn[i] >= 0 ||
@@ -8001,6 +8096,7 @@ export class Sim {
       if (this.alive[obs] === 0) continue;
       const oSide = this.side[obs];
       if (oSide > 1) continue; // civilians (side 2) observe nothing
+      if (this.prisoner[obs] === 1) continue; // GH-18: a prisoner spots nothing for his side
       // Underground observes nothing: the earth blocks sight outbound as well
       // as inbound, so a contained unit must not feed its side's contact
       // array. Surfacing is unaffected — hasTargetFrom deliberately reads
@@ -8604,6 +8700,9 @@ export class Sim {
     // hull turns up, so a scan with neither pays nothing.
     let structInReach = 0;
     for (let t = 0; t < this.count; t++) {
+      // GH-18: a prisoner is never picked on a gunner's initiative. HERE, in the scan only, not in `engageable`: an
+      // ordered `attack` on him (the focus path above, `canFocus`) stays possible, and the mission prices it.
+      if (this.prisoner[t] === 1) continue;
       if (!this.engageable(shooter, w, t)) continue;
       const dSq = this.engageDSq;
       // "Can this weapon hurt that?" — the real penetration chance against the
@@ -9041,6 +9140,14 @@ export class Sim {
       // shoots untargetable rounds out of bare dirt. Surfacing (stepSurfacing)
       // is how a tunnel fighter gets to shoot at all.
       if (this.tunnelIn[i] >= 0) {
+        this.engaging[i] = 0;
+        this.curTarget[i] = -1;
+        this.curStructure[i] = -1;
+        continue;
+      }
+      // GH-18: a prisoner never fires. Explicit, not left to the pinned branch below: his suppression decays and he
+      // unpins, and nothing pins him again (`applySuppression` returns early for him).
+      if (this.prisoner[i] === 1) {
         this.engaging[i] = 0;
         this.curTarget[i] = -1;
         this.curStructure[i] = -1;
@@ -10187,6 +10294,9 @@ export class Sim {
     // and a tunnel collapse — which kills via destroy(), never through here —
     // is the only way ordnance gets to the occupants.
     if (this.garrisonedIn[target] >= 0 || this.carriedBy[target] >= 0 || this.tunnelIn[target] >= 0) return;
+    // GH-18: damage from the other side is hostile fire landing too (the suppression write covers most rounds; this
+    // covers a hit that carries none). Only while surrender is live.
+    if (this.surrenderLive && by >= 0 && this.side[by] !== this.side[target]) this.lastHostileTick[target] = this.tickCount;
     const swarm = this.unitTypes[this.typeIdx[target]].swarm;
     if (swarm !== null) {
       // E6 swarm: a single-target hit removes AT MOST one member. Damage still wears down the
@@ -10695,7 +10805,7 @@ export class Sim {
       if (this.carriedBy[m] >= 0 || this.tunnelIn[m] >= 0 || this.garrisonedIn[m] >= 0) continue;
       if (this.woundState[m] !== WOUND_NONE) continue;
       let st = this.medState[m];
-      if (this.routed[m] === 1) {
+      if (this.routed[m] === 1 || this.prisoner[m] === 1) {
         if (st !== MED_IDLE) this.medicIdle(m);
         continue;
       }
@@ -10796,7 +10906,7 @@ export class Sim {
   private rescueGate(id: number, w: number): boolean {
     if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
     if (this.unitTypes[this.typeIdx[id]].rescue === null) return false;
-    if (this.routed[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0) return false;
+    if (this.routed[id] === 1 || this.prisoner[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0) return false;
     return this.rescuable(w) && this.medicKnows(id, w);
   }
 
@@ -10918,7 +11028,7 @@ export class Sim {
     if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
     const r = this.unitTypes[this.typeIdx[id]].rescue;
     if (r === null || r.tendRadiusSq <= 0) return false;
-    if (this.routed[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0 || this.passengers[id] > 0) return false;
+    if (this.routed[id] === 1 || this.prisoner[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0 || this.passengers[id] > 0) return false;
     return this.tendable(id, p);
   }
 
@@ -11227,6 +11337,8 @@ export class Sim {
     // barrage over a trail routs the occupants and the counter-unit is
     // decorative.
     if (this.tunnelIn[target] >= 0) return;
+    // GH-18: a prisoner cannot be pinned or routed again. His suppression only decays; every reader asks `prisoner`.
+    if (this.prisoner[target] === 1) return;
     // E6 (GH-274, spec 3.2): a swarm cannot be pinned or routed. Nothing accumulates, so the
     // pin test in stepUpkeep never fires and the rout clause behind it never runs; a dive is
     // an ordinary fire and stays open to it however hard it is shot at. (`suppression_resistance`
@@ -11237,6 +11349,8 @@ export class Sim {
     // side's splash would otherwise flee toward the enemy: the GH-291
     // emulation found a playtest gun_truck whose "source" was its own flank.
     if (srcSide >= 0 && srcSide !== this.side[target]) {
+      // GH-18: hostile fire landed (a near miss counts): the quiet clock restarts. Only while surrender is live.
+      if (this.surrenderLive) this.lastHostileTick[target] = this.tickCount;
       this.suppFromX[target] = srcX;
       this.suppFromY[target] = srcY;
       this.suppFromSet[target] = 1;
@@ -12113,7 +12227,7 @@ export class Sim {
     let sy = 0;
     for (let k = 0; k < ids.length; k++) {
       const id = ids[k];
-      if (this.alive[id] === 0 || this.routed[id] === 1 || id === car) continue;
+      if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1 || id === car) continue;
       if (!this.unitTypes[this.typeIdx[id]].canEmbark || this.carriedBy[id] >= 0) continue;
       sx += fx.toInt(this.posX[id]);
       sy += fx.toInt(this.posY[id]);
@@ -12285,6 +12399,12 @@ export class Sim {
       // clear and no command to refuse — the outbound guard has to live in
       // the step system itself, the way stepCombat's does.
       if (this.tunnelIn[i] >= 0) continue;
+      // GH-18: a prisoner from a foot kamikaze team (`charge_squad`) does not dive either. A prisoner never fires, and
+      // this is the one weapon that steers its own carrier, outside stepCombat (sim-guard's finding on B1).
+      if (this.prisoner[i] === 1) {
+        this.curTarget[i] = -1;
+        continue;
+      }
       const type = this.unitTypes[this.typeIdx[i]];
       if (!type.isKamikaze || type.weapons.length === 0) continue;
       const w = type.weapons[0];
@@ -12304,6 +12424,7 @@ export class Sim {
         // spend itself diving at three metres of dirt.
         if (this.garrisonedIn[t] >= 0 || this.carriedBy[t] >= 0 || this.tunnelIn[t] >= 0) continue;
         if (this.woundLive && this.horsDeCombat(t)) continue; // GH-707: nor at a wounded man
+        if (this.prisoner[t] === 1) continue; // GH-18: nor at a prisoner
         if (this.contact[side * cap + t] < IDENTIFIED_AT) continue;
         // A munition picks its own target, so the can_target rule has to be
         // applied here too -- selectTarget is never consulted on this path. A
@@ -12392,7 +12513,7 @@ export class Sim {
   /** The filters a `garrison` order applies to each id (alive, standing, able to garrison). */
   private canGarrisonOrder(id: number): boolean {
     if (id < 0 || id >= this.count) return false;
-    if (this.alive[id] === 0 || this.routed[id] === 1) return false;
+    if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) return false;
     return this.unitTypes[this.typeIdx[id]].canGarrison;
   }
 
@@ -12574,7 +12695,7 @@ export class Sim {
   /** The filters a `load` order applies to each rider id. */
   private canBoardOrder(id: number, car: number): boolean {
     if (id < 0 || id >= this.count) return false;
-    if (this.alive[id] === 0 || this.routed[id] === 1 || id === car) return false;
+    if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1 || id === car) return false;
     // Only dismounted elements ride. This also covers vehicle stacking,
     // since no carrier is a foot role.
     if (!this.unitTypes[this.typeIdx[id]].canEmbark) return false;
@@ -13299,6 +13420,7 @@ export class Sim {
         this.tunnelIn[i] >= 0 ||
         this.pinned[i] === 1 ||
         this.routed[i] === 1 ||
+        this.prisoner[i] === 1 ||
         this.mobilityKilled[i] === 1 ||
         this.unitTypes[this.typeIdx[i]].stepPerTick === 0
       ) {
@@ -13467,7 +13589,7 @@ export class Sim {
       // 19 KDF types stood 8-28 tiles from the clicked tile ten seconds after
       // reaching it, walking at whatever contact the side remembered.
       if (this.sweepOrder[i] === 0) continue;
-      if (this.garrisonedIn[i] >= 0 || this.routed[i] === 1 || this.pinned[i] === 1) continue;
+      if (this.garrisonedIn[i] >= 0 || this.routed[i] === 1 || this.prisoner[i] === 1 || this.pinned[i] === 1) continue;
       // Busy shooting something -- but only inside EFFECTIVE range counts.
       // An attack-mover that has arrived with its target out in the band
       // between effective and maximum range closes on it, exactly as a moving
@@ -13601,7 +13723,7 @@ export class Sim {
    */
   canFocus(shooter: number, target: number): boolean {
     if (shooter < 0 || shooter >= this.count || target < 0 || target >= this.count) return false;
-    if (this.alive[shooter] === 0 || this.routed[shooter] === 1 || this.carriedBy[shooter] >= 0) return false;
+    if (this.alive[shooter] === 0 || this.routed[shooter] === 1 || this.prisoner[shooter] === 1 || this.carriedBy[shooter] >= 0) return false;
     const sType = this.unitTypes[this.typeIdx[shooter]];
     if (sType.weapons.length === 0 || sType.isKamikaze) return false;
     const sSide = this.side[shooter];
@@ -14101,7 +14223,8 @@ export class Sim {
       this.brace[j] === BRACE_NONE &&
       !(this.attackMove[j] === 1 && this.engaging[j] === 1) &&
       this.pinned[j] === 0 &&
-      this.routed[j] === 0
+      this.routed[j] === 0 &&
+      this.prisoner[j] === 0
     );
   }
 
@@ -14553,11 +14676,124 @@ export class Sim {
     return 1;
   }
 
+  /** GH-18 (§2.1): may routed `i` surrender at all? Side 1, a foot unit (not wheeled, not air), not a swarm, not a
+   *  `wounded` body or a man down, carrying nobody, on the surface and in the open, not already a prisoner, not exempt. */
+  private canSurrender(i: number): boolean {
+    if (this.alive[i] === 0 || this.side[i] !== 1 || this.routed[i] !== 1) return false;
+    if (this.prisoner[i] === 1 || this.surrenderExempt[i] === 1) return false;
+    if (this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) return false;
+    // A man down (a wounded body, or downed in place) is hors de combat already; a team carrying someone (a stretcher)
+    // keeps its rider. Neither is reachable on side 1 today: defensive.
+    if (this.woundState[i] !== WOUND_NONE || this.passengers[i] > 0) return false;
+    const type = this.unitTypes[this.typeIdx[i]];
+    return !type.wheeled && !type.isAir && type.swarm === null && !type.isWounded;
+  }
+
+  /** GH-18 (§2.2): may side-0 unit `j` take or guard a prisoner? A man on foot (not wheeled, not air), standing,
+   *  listening and out in the open: alive, not routed, not pinned, not a prisoner, not down, not carried, garrisoned
+   *  or underground. A tank cannot take a prisoner. */
+  private canTakePrisoners(j: number): boolean {
+    if (this.alive[j] === 0 || this.side[j] !== 0) return false;
+    if (this.routed[j] === 1 || this.pinned[j] === 1 || this.prisoner[j] === 1) return false;
+    if (this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) return false;
+    if (this.woundLive && this.horsDeCombat(j)) return false;
+    const type = this.unitTypes[this.typeIdx[j]];
+    return !type.wheeled && !type.isAir;
+  }
+
+  /** The nearest unit that can take prisoners within `reachSq` of `i`, ties to the lower id, or -1. With `identified`,
+   *  only while side 0 holds `i` IDENTIFIED. Both scans pass true: a guard is eligible as a captor is (design 3.3). */
+  private nearestCaptor(i: number, reachSq: number, identified: boolean): number {
+    if (identified && this.contact[i] < IDENTIFIED_AT) return -1; // side 0's row: contact[0 * capacity + i]
+    const px = this.posX[i];
+    const py = this.posY[i];
+    let best = -1;
+    let bestSq = reachSq;
+    for (let j = 0; j < this.count; j++) {
+      if (!this.canTakePrisoners(j)) continue;
+      const d = distSqFx(fx.sub(this.posX[j], px), fx.sub(this.posY[j], py));
+      if (d < bestSq || (d === bestSq && best < 0)) {
+        best = j;
+        bestSq = d;
+      }
+    }
+    return best;
+  }
+
+  /** GH-18 (§2.2-§2.3): routed `i` surrenders if no hostile fire has landed on him for SURRENDER_QUIET_TICKS and a
+   *  captor holding him identified is within SURRENDER_REACH, or within SURRENDER_RALLY_REACH on the tick he would
+   *  rally (the rally branch's own test). No draw: the same cause always gives the same result. */
+  private trySurrender(i: number): void {
+    if (!this.canSurrender(i)) return;
+    if (this.tickCount - this.lastHostileTick[i] < SURRENDER_QUIET_TICKS) return;
+    const rallying = this.pinned[i] === 1 && this.suppression[i] < UNPIN_AT;
+    const by = this.nearestCaptor(i, rallying ? SURRENDER_RALLY_REACH_SQ : SURRENDER_REACH_SQ, true);
+    if (by < 0) return;
+    this.prisoner[i] = 1;
+    this.prisonerBy[i] = by;
+    this.prisonerGuard[i] = 0;
+    this.routed[i] = 0;
+    this.pinnedTicks[i] = 0;
+    // Every order goes, as a halt takes it (`haltUnit`: goals, waypoints, the leg, attack-move, sweep, stance), and
+    // with it the fire order and the jobs a halt leaves alone. `pinned` and `suppression` decay as they would.
+    this.haltUnit(i);
+    this.focusTarget[i] = -1;
+    this.focusLost[i] = 0;
+    this.demolishOrder[i] = -1;
+    this.chargeOrder[i] = -1;
+    this.chargeTicks[i] = 0;
+    if (this.tnOrderLive) this.tunnelGoal[i] = -1;
+    if (this.fwLive) this.buildSite[i] = -1;
+    if (this.homeTunnel[i] >= 0) this.endRaid(i); // a raider who gives up stays up: no seat takes him below again
+    if (this.woundLive && this.unitTypes[this.typeIdx[i]].rescue !== null) this.medicIdle(i);
+    if (this.fmLive) this.fmForget(i);
+    // An `attack` order given on him BEFORE he gave up ends here, with the hand-back `stepFocus` gives an ended order:
+    // a slow gun (an ATGM, a sniper, a tank) would otherwise go on firing on a prisoner on an order nobody gave after
+    // the surrender. An attack issued from now on may still name him (`canFocus`); that one is a choice (fresh review).
+    for (let j = 0; j < this.count; j++) {
+      if (this.focusTarget[j] !== i) continue;
+      this.focusTarget[j] = -1;
+      this.focusLost[j] = 0;
+      this.attackMove[j] = 1;
+      this.sweepOrder[j] = 0;
+      this.moving[j] = 0;
+      this.fieldRef[j] = -1;
+    }
+    this.pendingEvents.push({ kind: 'surrendered', tick: this.tickCount, entity: i, by });
+  }
+
+  /** GH-18 (§3.3): a prisoner with a guard within PRISONER_GUARD_REACH counts a tick; with none in reach the count
+   *  holds. At PRISONER_PROCESS_TICKS he is sent to the rear. */
+  private stepPrisoners(): void {
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0 || this.prisoner[i] === 0) continue;
+      const guard = this.nearestCaptor(i, PRISONER_GUARD_REACH_SQ, true);
+      if (guard < 0) continue;
+      this.prisonerGuard[i]++;
+      if (this.prisonerGuard[i] >= PRISONER_PROCESS_TICKS) this.sendToRear(i, guard);
+    }
+  }
+
+  /** GH-18 (§3.3): the prisoner leaves the board alive, through the cleanup a mission removal runs (`leaveBoard`),
+   *  flagged `rearSent` rather than `removed`. No escort and no path: he walks back abstractly. */
+  private sendToRear(i: number, guard: number): void {
+    this.leaveBoard(i);
+    this.rearSent[i] = 1;
+    this.prisoner[i] = 0;
+    this.releaseSlot(i);
+    this.releaseTunnel(i);
+    this.pendingEvents.push({ kind: 'prisonerTaken', tick: this.tickCount, entity: i, by: guard });
+  }
+
   private stepUpkeep(): void {
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0) continue;
       // Suppression decays exponentially (GDD 5.5).
       this.suppression[i] = fx.mul(this.suppression[i], SUPP_DECAY);
+      // GH-18 (design GH-2794 §2.2): a routed man nobody is firing on gives himself up to the KDF infantry that
+      // walked up to him. AHEAD of the rally branch below, so on the tick he would rally a captor within the wider
+      // reach takes him instead (the pre-empt); afterwards `routed` is 0 and the branch cannot rally him.
+      if (this.surrenderLive && this.routed[i] === 1) this.trySurrender(i);
       if (this.pinned[i] === 0 && this.suppression[i] > PIN_AT) {
         this.pinned[i] = 1;
         this.pendingEvents.push({ kind: 'pinned', tick: this.tickCount, entity: i });
@@ -14579,6 +14815,10 @@ export class Sim {
         if (
           this.pinnedTicks[i] === ROUT_AFTER_TICKS &&
           this.routed[i] === 0 &&
+          // GH-18: a prisoner who is still pinned never routs again. DEFENSIVE at today's tuning: SUPP_CAP decays
+          // below UNPIN_AT in 199 ticks, one short of ROUT_AFTER_TICKS, and nothing pins a prisoner again; with
+          // SUPP_CAP 3.0 surrender.test.ts's "never routs again" goes red without this clause (watched).
+          this.prisoner[i] === 0 &&
           this.unitTypes[this.typeIdx[i]].isSoft &&
           this.mobilityKilled[i] === 0
         ) {
@@ -14942,6 +15182,20 @@ export class Sim {
       // unconditionally: outside this block only a `remove` trigger writes it, and no pinned
       // replay calls one (see the field's own comment).
       h = hashArray(h, this.removed);
+    }
+    // Surrender and prisoners (GH-18): the same deferred fold. Nothing (no marker, no length word) until
+    // `enableSurrender()`; from then on, unconditionally, whether or not anyone surrenders. Every column here leaves
+    // its default only while the flag is set (`lastHostileTick` is written only then), except `surrenderExempt`, which a
+    // runtime may write first and which changes nothing until then, so the canary still sees every surrender
+    // divergence once the block is on.
+    if (this.surrenderLive) {
+      h = hashWord(h, 0x53520018); // 'SR' GH-18
+      h = hashArray(h, this.prisoner);
+      h = hashArray(h, this.rearSent);
+      h = hashArray(h, this.prisonerBy);
+      h = hashArray(h, this.prisonerGuard);
+      h = hashArray(h, this.lastHostileTick);
+      h = hashArray(h, this.surrenderExempt);
     }
     // Tunnel columns — every mutable one, matching how the demolition and
     // contact state above is folded in. The contact pair matters most: it

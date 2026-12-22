@@ -301,6 +301,20 @@ export const ROUT_AFTER_TICKS = 200;
 export const ROUT_SPEED_SHIFT = 1;
 export const ROUT_DISTANCE = 393216; // 6 tiles
 
+/** Surrender (GH-18, design GH-2794 §2-§3; the lead's rulings Q1-Q7 of 20 Dec 2026). Read only once a world has
+ *  called `Sim.enableSurrender()`. A routed side-1 foot unit that no hostile fire has landed on for
+ *  SURRENDER_QUIET_TICKS gives himself up to the nearest side-0 foot unit that holds him identified: within
+ *  SURRENDER_REACH at once, or within SURRENDER_RALLY_REACH on the tick he would otherwise rally. Squared Q16.16
+ *  distances, the `distSqFx` form: 2 tiles is 2^2 x ONE, 4 tiles 4^2 x ONE. */
+export const SURRENDER_REACH_SQ = 262144; // (2 tiles)^2
+export const SURRENDER_RALLY_REACH_SQ = 1048576; // (4 tiles)^2
+/** 2 s with no hostile fire landing on him: the "approached rather than fired on" half of the rule. */
+export const SURRENDER_QUIET_TICKS = 40;
+/** A prisoner with a side-0 guard within this reach counts toward being sent to the rear. (2 tiles)^2. */
+export const PRISONER_GUARD_REACH_SQ = 262144;
+/** Guarded ticks (cumulative: a guard who steps away loses nothing) before a prisoner is sent to the rear, 10 s. */
+export const PRISONER_PROCESS_TICKS = 200;
+
 /** Vehicle separation (GH-421): the valve. A hull's `sepWait` rises by 2 for each tick it stands blocked
  *  and by 1 for each tick it steers round, and falls by 1 for each free tick that follows a free tick;
  *  from this count (40: twenty ticks of standing, 1 s) the hull takes its step anyway ("ghosts") until
