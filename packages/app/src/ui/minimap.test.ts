@@ -785,6 +785,19 @@ describe('mount', () => {
     expect(el.width).toBe(el.height);
   });
 
+  it('adds the canvas to the host and nothing else: the frame is CSS, so nothing wraps the box or stands beside it (GH-2992)', () => {
+    // `pointAt` reads the pointer against the canvas's own rectangle. A wrapper would move that rectangle, and a
+    // sibling frame would be one more thing to hide, tear down and keep out of the pointer's way.
+    const before = document.body.children.length;
+    mount(() => false);
+    const el = document.querySelector('canvas.rl-minimap') as HTMLCanvasElement;
+    expect(el.parentElement).toBe(document.body);
+    expect(document.body.children.length).toBe(before + 1);
+    // One class and no inline style: the stylesheet's one rule is all that sizes or places the box.
+    expect(el.className).toBe('rl-minimap');
+    expect(el.getAttribute('style')).toBeNull();
+  });
+
   it('desaturates the terrain and nothing else', () => {
     // The spec puts saturate(.4) on the whole box because its minimap is a
     // placeholder screenshot. Doing that for real would wash out the four
