@@ -1958,8 +1958,8 @@ describe('the grade and the debrief figures', () => {
   it('writes the count of an evacuation that actually completes', () => {
     // The other half of the test above, and the one that matters: two civilians
     // walk to the refuge, the flagged evacuation completes, and the mission's
-    // own clock then ends it. The count written is the objective's `count`, not
-    // the default 1 -- so a mission that brings four people back says four, and
+    // own clock then ends it. The count written is the people who came in (GH-3023; here
+    // the two the objective asks for, not the default 1) -- so a mission that brings four people back says four, and
     // the board's account of the taken moves by four.
     const w = makeWorld(
       baseMission({
@@ -2047,6 +2047,46 @@ describe('the grade and the debrief figures', () => {
       const end = w.step(21 * TICKS_PER_SECOND).mission.find((e) => e.kind === 'missionEnd');
       if (end?.kind !== 'missionEnd') throw new Error('no end');
       expect(end.ledger['civ.hostages_recovered']).toEqual({ test_mission: 2 });
+    });
+
+    it('one who stood in the zone downed (shot, not yet rescued) is not counted: he has not reached the refuge', () => {
+      const w = makeWorld(base([{ unit: 'm_civ', count: 3, at: [12, 6] }], [hold, out({})]), REFUGE);
+      w.step(40 * TICKS_PER_SECOND);
+      const standing = [1, 2, 3].filter((id) => w.sim.state.alive[id] === 1);
+      expect(standing).toHaveLength(1);
+      w.sim.state.woundState[standing[0]] = 1; // DOWN, as an `in_place` civilian is on a hit; he stays alive on the map
+      const end = w.step(21 * TICKS_PER_SECOND).mission.find((e) => e.kind === 'missionEnd');
+      if (end?.kind !== 'missionEnd') throw new Error('no end');
+      expect(end.ledger['civ.hostages_recovered']).toEqual({ test_mission: 2 });
+    });
+
+    it('one who never reached the zone is not counted', () => {
+      // The third shelters far from the soldier (beyond the shepherd's four tiles), alive, outside the refuge zone.
+      const m = base(
+        [
+          { unit: 'm_civ', count: 2, at: [12, 6] },
+          { unit: 'm_civ', count: 1, at: [26, 10] },
+        ],
+        [hold, out({})]
+      );
+      expect(ledgerOf(m)).toEqual({ test_mission: 2 });
+    });
+
+    it('an evacuation that failed writes nothing, and keeps what an earlier try wrote', () => {
+      const m = base([{ unit: 'm_civ', count: 3, at: [12, 6] }], [hold, out({ count: 4, seconds: 50 })]);
+      expect(ledgerOf(m)).toEqual({ test_mission: 0 });
+      expect(ledgerOf(m, { ...REFUGE, ledger: { 'civ.hostages_recovered': { test_mission: 2 } } } as typeof REFUGE)).toEqual({ test_mission: 2 });
+    });
+
+    it('a list of groups counts the people of every group in it', () => {
+      const m = base(
+        [
+          { unit: 'm_civ', count: 2, at: [12, 6], group: 'a' },
+          { unit: 'm_civ', count: 2, at: [12, 7], group: 'b' },
+        ],
+        [hold, out({ group: ['a', 'b'], count: 2 })]
+      );
+      expect(ledgerOf(m)).toEqual({ test_mission: 4 });
     });
 
     it('a flagged evacuation beside an unflagged one counts only its own people', () => {

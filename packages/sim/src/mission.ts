@@ -5529,7 +5529,7 @@ export class MissionRuntime {
   /** `civ.hostages_recovered` for this mission (GH-3023, the lead, 22 Dec 2026: "Count everyone"): the people the enemy took
    *  who CAME IN, over the completed `hostages` evacuations, and not their `count`, which is only what winning needs.
    *  Someone came in when he was counted out (latched, so dying afterwards does not un-count him) or when he stands alive in
-   *  the evacuation's zone at the end: a scoped evacuation stops collecting once it is complete (N32), so the last of a
+   *  the evacuation's zone at the end, by the rule `collect` counts an arrival by (a downed or buried one has not arrived): a scoped evacuation stops collecting once it is complete (N32), so the last of a
    *  group that walks in after "six of the eight" has been met stands there uncollected, and is still a person who came in.
    *  Nobody is counted twice, however many evacuations name him. A mission with no completed one writes 0. Read once, at
    *  the end; it reads the sim and writes nothing. */
@@ -5546,11 +5546,7 @@ export class MissionRuntime {
         for (const id of ids) {
           if (came.has(id)) continue;
           if (this.civFlight.hasEvacuated(id)) came.add(id);
-          else if (z !== undefined && st.alive[id] === 1) {
-            const tx = st.posX[id] >> 16;
-            const ty = st.posY[id] >> 16;
-            if (tx >= z[0] && tx < z[0] + z[2] && ty >= z[1] && ty < z[1] + z[3]) came.add(id);
-          }
+          else if (z !== undefined && st.alive[id] === 1 && this.civFlight.standsIn(this.sim, id, z)) came.add(id);
         }
       }
     }
