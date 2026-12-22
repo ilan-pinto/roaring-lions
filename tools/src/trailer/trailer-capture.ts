@@ -64,6 +64,7 @@ import {
   routeRefusal,
   runtimeRefusal,
   selectionRefusal,
+  stillsAt,
   stillTicks,
   garageStills,
   toTick,
@@ -392,7 +393,7 @@ async function missionShot(browser: Browser, shot: MissionShot, port: number, gp
       await drain();
     }
 
-    const stills = new Map(stillTicks(shot).map((s) => [s.tick, s.name]));
+    const stills = stillsAt(stillTicks(shot).map((s) => ({ at: s.tick, name: `${s.name}.png` })));
     const peakTick = toTick(shot.peak_s);
     let lastTick = from;
     for (const p of paintSchedule(shot.from_s, shot.to_s)) {
@@ -417,7 +418,7 @@ async function missionShot(browser: Browser, shot: MissionShot, port: number, gp
         if (fr !== null) throw new Error(`REFUSED: ${fr}`);
       }
       if (mode === 'capture') await shoot(page, dir, `frame-${String(p.frame).padStart(5, '0')}.png`, rec);
-      else if (stills.has(p.tick)) await shoot(page, dir, `${stills.get(p.tick)}.png`, rec);
+      else for (const name of stills.get(p.tick) ?? []) await shoot(page, dir, name, rec);
     }
     rec.commands = await page.evaluate('window.__tr.commands()');
     checkCommands(rec.commands as CommandState[], shot);
@@ -520,13 +521,14 @@ async function garageShot(browser: Browser, shot: GarageShot, port: number, gpu:
     const stills = garageStills(window_s);
     for (let f = 1; f <= total; f++) {
       await page.evaluate((y) => (window as unknown as { __garageDraw(y: number): boolean }).__garageDraw(y), yawAt(shot.yaw, f / FPS));
-      const name = mode === 'capture' ? `frame-${String(f - 1).padStart(5, '0')}.png` : stills.get(f);
-      if (name === undefined) continue;
-      const file = path.join(dir, name);
-      await page.locator('#host').screenshot({ path: file, type: 'png' });
-      const [w, h] = pngSize(fs.readFileSync(file));
-      if (w !== BUFFER.width || h !== BUFFER.height) throw new Error(`REFUSED: ${name} is ${w}x${h}, not ${BUFFER.width}x${BUFFER.height}`);
-      rec.frames.push(name);
+      const names = mode === 'capture' ? [`frame-${String(f - 1).padStart(5, '0')}.png`] : (stills.get(f) ?? []);
+      for (const name of names) {
+        const file = path.join(dir, name);
+        await page.locator('#host').screenshot({ path: file, type: 'png' });
+        const [w, h] = pngSize(fs.readFileSync(file));
+        if (w !== BUFFER.width || h !== BUFFER.height) throw new Error(`REFUSED: ${name} is ${w}x${h}, not ${BUFFER.width}x${BUFFER.height}`);
+        rec.frames.push(name);
+      }
     }
     return rec;
   } finally {
