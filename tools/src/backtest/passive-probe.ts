@@ -63,7 +63,7 @@ export function civilianMissions(): MissionId[] {
 
 const ground = (sim: Parameters<Plan>[0], i: number): boolean => !sim.unitTypes[sim.state.typeIdx[i]].isAir;
 
-const naivePlan: Plan = (sim, _rt, _ids, at) => {
+export const naivePlan: Plan = (sim, _rt, _ids, at) => {
   at(0, () => {
     const st = sim.state;
     const force: number[] = [];
