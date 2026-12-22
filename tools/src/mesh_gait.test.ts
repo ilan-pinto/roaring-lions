@@ -3827,9 +3827,10 @@ const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
  *  line is to be deleted by the fix. */
 const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
   'demo_squad.glb': {
-    // GH-2694 (20 Dec 2026, G1): the forward fall lays the man on his carbine, so the gun-side pieces re-read: mid-fall they dip
+    // GH-2694 (20 Dec 2026, G1): the forward fall re-reads the gun-side pieces: mid-fall they dip
     // LESS than on the backward fall (the rifle -67.0 / -77.6 against -159.8 / -147.9, the suppressor -158.1 / -147.4 against
-    // -248.6 / -214.8) and the optics, the laser and the red dot now clear the ground; at rest the corpse lies ON the carbine
+    // -248.6 / -214.8) and the optics, the laser and the red dot now clear the ground; at rest the carbine stands muzzle-down
+    // beside the head, NOT under the corpse (32.9 / 34.5 deg from horizontal, top 360 / 368 mm; measured 22 Dec 2026, GH-2883)
     // (rifle -67.0 / -77.6, suppressor -158.1 / -147.4, foregrip -65.5 / -64.0, light -28.6 / -21.7), where the backward one
     // read rifle -5.7 and the suppressor -81.4 / -38.9. The sheet's D7, accepted by the lead: the gun is named for a later fix.
     fall: {

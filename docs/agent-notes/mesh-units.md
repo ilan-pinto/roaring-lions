@@ -1224,7 +1224,8 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
   say `webbing` (not `metal`), so the kit's fit and census see it as body.
 - **Forward fall (G1).** `mocap.CAPTURED["demo_squad"]["death_from"] = {"fall": "fallAlt"}`: `fall` and `wreck` are the Yahalom engineer capture's forward fall
   (`mocap.build_deaths`). The back gear then lies ABOVE the ground (reel +189 / +403 mm in `fall` / `wreck`, radio pack +242 / +507; the Opus review reads the reel +197 / +403); what is left under is the plate bag's
-  front edge in `fall` alone (-7.9 / -8.7) and the CARBINE (the corpse lies on it): `WEAPON_UNDER` rows re-pinned, the sheet's D7.
+  front edge in `fall` alone (-7.9 / -8.7) and the CARBINE: `WEAPON_UNDER` rows re-pinned, the sheet's D7. The corpse does NOT lie on it: in `wreck` the carbine stands muzzle-down beside the head,
+  32.9° / 34.5° from horizontal (demo_a / demo_b), its top 360 / 368 mm above the ground, 0.53 m (horizontally) from the spine joint and 0.68-0.69 m from the pelvis (measured 22 Dec 2026, GH-2883).
 - **Apron and bag.** `tools/units/inf_kit_demo_detail.py` adds real geometry to the fitted v7 shells of the ONE team whose row sets `break_up`; the shared
   v7 parts are untouched. Rays onto the shell give every surface point. Apron: shield cut (0.24 to 0.13 wide) by moving each vertex ALONG the shell to its
   narrower lateral coordinate (a plain lateral scale slid the wings into the thigh: demo_a kneelIn `groin_thigh` 92 against the ceiling 84), 15 mm binding
@@ -1236,9 +1237,13 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
 - **Not fixed, measured.** The reel is rigid on `demo_a_spine`, as is the carrier it hangs over, so its gap to the back does NOT change with the lean:
   the carrier is 42 mm off the front face at the centre (11 mm at the nearest point) in every clip, and the body-only gap is a near-constant 151-159 mm
   in the Opus review's reading (124-156 in mine, a cell median). (The first build, on demo_b's pelvis, did hang plumb and open from 72 mm to 343.)
-- **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises to 0.29 m and rests
-  there: he is propped on his toes and on the carbine, which is why `WEAPON_UNDER` reads foregrip -75 / -67, suppressor -158 / -147, weapon -67 / -78 mm.
-  Yahalom's `wreckAlt` does the same, so it is the capture, not this team's graft.
+- **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises and rests there: in `wreck` the
+  pelvis joint is 286 / 311 mm above the ground (demo_a / demo_b) and the torso's underside (body vertices on the pelvis, spine and hips) 148 / 156 mm. NOTHING holds
+  him up: the kit under the torso (carrier, groin, battle belt, pouches) sits between it and the ground, and everything but the carbine and the boots stays at least
+  72 / 80 mm up (the lowest is the left hand). The only things at or under the ground are the left boot's toe (0 mm) and the carbine, which stands beside the head,
+  0.53 m from the spine joint, not under him (measured 22 Dec 2026, GH-2883; the earlier text here said he was "propped on his toes and on the carbine"). The hover
+  is the capture's pose. The carbine's depths (`WEAPON_UNDER`: foregrip -75 / -67, suppressor -158 / -147, weapon -67 / -78 mm) are its own muzzle-down stance.
+  The Yahalom corpse does the same, so it is the capture, not this team's graft.
 - **Re-pinned on the lead's ruling of 20 Dec (GH-1573, not the new parts):** `mesh_hand_holds` demo_b firing floor 0.14 to 0.12 (reads 0.1250; the
   instrument counts weapon surface within 8 mm of the palm and at his own sculpted grip there is little: the old 0.15 was a fist 21 mm off his grip);
   pierce demo_b kneelIn upperarm 74 to 76 and kneelOut forearm 33 to 34.
@@ -1261,7 +1266,7 @@ the CURRENT motion pass on yahalom would also bring yah_b to his own sculpted gr
 13 pierce rows over their ceilings (`test_inf_kit_pierce.py`: yah_b upper/forearm/hand, up to +20 edges), his support fist 0.1022 against floors of 0.12 / 0.12 / 0.11 and 2 gear samples in `move`
 (`launcher_clearance.test.ts`, ruled 0). Those are the lead's to rule with the GH-1573 rebuild of yahalom; GH-2800 does not take them. Pre-kit encode 1,529,300 B, with the kit 1,606,140 B (the same +76,840 B as before).
 Back gear: only the carrier's FRONT plate is under the ground, mid-fall (-8.1 / -7.3 mm); the rifle and
-suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck`. The carbine is NOT under the body: on the corpse it stands muzzle-down about 0.4 m to the side of the head, 33-35° from horizontal, its top 366 / 348 mm above the ground (yah_a / yah_b) (measured 22 Dec 2026 for GH-2883, the same way as the Rifle Squad's below). Against the old backward fall the weapon sits 10-39 mm DEEPER, on the corpse too (suppressor -152.6/-154.7 -> -163.1/-186.1, weapon_light -13/-19 -> -40/-58); only the buried part is hidden, by the ground. The GH-2694 pelvis hover now comes with every Yahalom death, not half: the corpse rests about 0.29 m up, propped on the carbine. Both teams that die forward (yahalom_squad, demo_squad) share one capture, so every corpse of either matches; a second forward capture is the way to restore variety. inf_squad's radio-kit burials (GH-2658) are the next follow-up.
+suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck`. The carbine is NOT under the body: on the corpse it stands muzzle-down about 0.4 m to the side of the head, 33-35° from horizontal, its top 366 / 348 mm above the ground (yah_a / yah_b) (measured 22 Dec 2026 for GH-2883, the same way as the Rifle Squad's below). Against the old backward fall the weapon sits 10-39 mm DEEPER, on the corpse too (suppressor -152.6/-154.7 -> -163.1/-186.1, weapon_light -13/-19 -> -40/-58); only the buried part is hidden, by the ground. The GH-2694 pelvis hover now comes with every Yahalom death, not half: in `wreck` the pelvis joint rests 306 / 287 mm up (yah_a / yah_b), the torso's underside 155 / 148 mm, and nothing holds it there: the kit under the torso stays at least 78 / 71 mm up, and the only things at or under the ground are the left boot's toe and the carbine beside the head, 0.53 m from the spine joint (measured 22 Dec 2026). The hover is the capture's pose, not a prop on the carbine. Both teams that die forward (yahalom_squad, demo_squad) share one capture, so every corpse of either matches; a second forward capture is the way to restore variety. inf_squad's radio-kit burials (GH-2658) are the next follow-up.
 
 ## Militia Cell base gear (GH-2799, 21 Dec 2026, Route B, 0 Meshy credits)
 
