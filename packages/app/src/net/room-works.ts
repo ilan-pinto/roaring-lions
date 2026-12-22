@@ -21,7 +21,7 @@ export type RoomWorksRuntime = Pick<
 export function roomWorksSeat(rt: RoomWorksRuntime, side: 0 | 1): WorksSeat {
   return {
     worksOffers: () => rt.worksOffers(side),
-    constructReason: (typeId, tx, ty, builders) => rt.constructReason(typeId, tx, ty, builders, side),
+    constructReason: (typeId, tx, ty, builders, _side, dir, len) => rt.constructReason(typeId, tx, ty, builders, side, dir, len),
     canCancelWorks: (site) => rt.canCancelWorks(site, side),
     worksAt: (structure) => rt.worksAt(structure, side),
     unstakedWorksAt: (tx, ty) => rt.unstakedWorksAt(tx, ty, side),

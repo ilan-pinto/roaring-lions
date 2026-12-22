@@ -80,6 +80,16 @@ const IDENTITY_EPSILON = 1e-6;
 /** Below this camera zoom a type's LOD1 twin is drawn instead of its full art
  *  (same pattern as `terrain/backdrop-kit.ts`'s `LOD1_BELOW_ZOOM`: by zoom band,
  *  never by distance). */
+/** GH-73 (B2): the least height an unfinished instanced tile stands at, as a fraction of its finished height. A just-staked
+ *  tile (progress 0) is a sliver on the ground, never a zero-height matrix. */
+export const BUILD_HEIGHT_FLOOR = 0.08;
+
+/** The height factor an instanced tile of Q16.16 `progress` stands at: its progress, from `BUILD_HEIGHT_FLOOR` to 1. */
+export function buildHeightFactor(progress: number): number {
+  const f = progress / 65536;
+  return f >= 1 ? 1 : f <= BUILD_HEIGHT_FLOOR ? BUILD_HEIGHT_FLOOR : f;
+}
+
 export const STRUCTURE_LOD1_BELOW_ZOOM = 2.0;
 
 /** Zoom headroom above the band before a twin hands back to the full art, so a
@@ -534,6 +544,20 @@ export class StructureInstances {
     for (const set of this.idleSets(placed.typeId, state, placed.root, materialFor)) set.set(s, placed.root);
     if (state === 0) for (const set of this.lodSets(sets, placed.root, materialFor)) set.set(s, placed.root);
     placed.state = state;
+  }
+
+  /** GH-73 (B2): re-places a standing tile in the sets it already sits in: an unfinished run tile growing in height with its
+   *  progress, or a tile turned along its run when a neighbour is added (`yaw`). The tile's position, and so its chunk,
+   *  does not move: only the matrix of its own instance slot is rewritten, so no set, material or draw call is added. */
+  setIdleRoot(s: number, root: THREE.Matrix4, yaw: number): void {
+    const placed = this.idleOf.get(s);
+    if (!placed) return;
+    const sets = this.types.get(placed.typeId);
+    if (!sets) return;
+    placed.root.copy(root);
+    placed.yaw = yaw;
+    for (const set of sets.idle.get(setKey(placed.state, root, this.edgeOf(sets))) ?? []) set.set(s, root);
+    if (placed.state === 0) for (const set of sets.idleLod.get(setKey(0, root, this.edgeOf(sets))) ?? []) set.set(s, root);
   }
 
   removeIdle(s: number): boolean {

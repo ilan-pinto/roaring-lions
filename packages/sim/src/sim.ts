@@ -189,6 +189,8 @@ import {
   AMBUSH_RADIUS_DEFAULT,
   MAX_PATROL_WAYPOINTS,
   MAX_SITES,
+  MAX_RUN_TILES,
+  MAX_SEAL_ANCHORS,
   BUILD_RANGE_SQ,
   MAX_BUILDERS,
   STAKE_HP_FRAC,
@@ -1340,8 +1342,12 @@ export type Command =
    * of another side are ignored). The sim re-checks `placementReason` here and answers with
    * `constructQueued` or `constructRefused`. Naming the type and origin of a live site of the
    * same side JOINS it instead (a second engineer resuming a staked site), with no new row.
+   * GH-73 (B1): a RUN type (`buildable.run`) may also name `dir` (0 east, 1 south, 2 west, 3 north) and `len` (1 to
+   * MAX_RUN_TILES): a straight line of 1x1 tiles from (x, y), one site row, staked and built a tile at a time. Both are absent
+   * on every other type (a command that names them there, or out of range, is malformed and dropped). A join must also name
+   * the same `dir` and `len`.
    */
-  | { kind: 'construct'; ids: number[]; structType: number; x: number; y: number }
+  | { kind: 'construct'; ids: number[]; structType: number; x: number; y: number; dir?: number; len?: number }
   /** Field works: take a site down. Unstaked, the row is freed; staked, the structure is
    *  removed (`removeStructure`); a completed site is no longer a site, so it is ignored. */
   | { kind: 'cancelConstruct'; site: number }
@@ -1352,7 +1358,7 @@ export type Command =
    * `build`: the sim sets it aside and `MissionRuntime.applyQueued` runs it through
    * `requestConstruct`, which takes the price and queues the sim's own `construct`.
    */
-  | { kind: 'raiseWorks'; side: number; works: string; x: number; y: number; ids: number[] }
+  | { kind: 'raiseWorks'; side: number; works: string; x: number; y: number; ids: number[]; dir?: number; len?: number }
   /** The player's request to take down one of his own field-works sites (`site` is the works
    *  row). Runtime-run (`requestCancelWorks`), which queues the sim's `cancelConstruct`. */
   | { kind: 'cancelWorks'; side: number; site: number }
@@ -1590,11 +1596,11 @@ export type SimEvent =
   /** Field works (#277): a `construct` was accepted. `builder` is the lowest qualifying id the
    *  command named. `joined`: it named a live site's type and origin and joined that site rather
    *  than opening one (nothing new to pay for). */
-  | { kind: 'constructQueued'; tick: number; site: number; structType: number; x: number; y: number; builder: number; joined: boolean }
+  | { kind: 'constructQueued'; tick: number; site: number; structType: number; x: number; y: number; builder: number; joined: boolean; dir?: number; len?: number }
   /** Field works: a `construct` the sim would not take. `no_builder`: no id named was a living,
    *  surface `construct` unit that could take the order. `no_structure_slot` (GH-1798): every structure
    *  id is built or held by an unstaked site, so the site could never stake. The runtime refunds on this. */
-  | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot' }
+  | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot'; dir?: number; len?: number }
   /** Field works: the first builder arrived and the footprint is now a structure, at progress 0. */
   | { kind: 'constructStaked'; tick: number; site: number; structure: number }
   /** Field works: progress reached ONE; the site row is free again. */
@@ -1602,6 +1608,13 @@ export type SimEvent =
   /** Field works: a site was cancelled. `structure` -1 when it was never staked; `progress` is
    *  what had been built (0 unstaked), for the runtime's refund. */
   | { kind: 'constructCancelled'; tick: number; site: number; structure: number; progress: Fx }
+  /** GH-73 (B1): a run's tile under work reached ONE (it replaces `structureComplete` for a run). `cursor` is the index of the
+   *  tile just completed; the next tile, if any, is the site's work from now on. */
+  | { kind: 'constructTileComplete'; tick: number; site: number; structure: number; cursor: number }
+  /** GH-73 (B1): a run is over and its row is free; what the runtime settles a run's charge on. `cursor` and `len` are the
+   *  run's at the end; `unstaked` is how many of its tiles were never staked (refunded in full); `structure` is the cursor
+   *  tile's structure when a cancel removed it (else -1), with `progress` what it had reached (0 otherwise). */
+  | { kind: 'runEnded'; tick: number; site: number; cursor: number; len: number; reason: RunEndReason; structure: number; progress: Fx; unstaked: number }
   /**
    * A mission `remove` trigger took this entity off the board — the enemy's
    * act, never the player's, and never a death. Emitted by `removeFromPlay`,
@@ -1630,6 +1643,7 @@ export const SIM_EVENT_KINDS = [
   'woundAdmitted', 'woundRejoined', 'woundLost',
   'setupReady', 'setupBell', 'fortified', 'fortifyRefused', 'unfortified', 'unfortifyRefused',
   'landRefused', 'constructQueued', 'constructRefused', 'constructStaked', 'structureComplete', 'constructCancelled',
+  'constructTileComplete', 'runEnded',
 ] as const satisfies readonly SimEvent['kind'][];
 
 /** Compile-time proof the list above covers the whole union.
@@ -1827,6 +1841,25 @@ const SEP_FOOT_CELL_SHIFT_TILES = 1;
 const SEP_FOOT_VISIT_CIRCLE = 1;
 const SEP_FOOT_VISIT_HULL = 2;
 const SEP_FOOT_CELL_SHIFT_RAW = 16 + SEP_FOOT_CELL_SHIFT_TILES;
+
+/** GH-73 (B1): a run's shape is legal: dir 0..3, len 1..MAX_RUN_TILES, both whole. */
+function validRun(dir: number, len: number): boolean {
+  return Number.isInteger(dir) && dir >= 0 && dir <= 3 && Number.isInteger(len) && len >= 1 && len <= MAX_RUN_TILES;
+}
+
+/** GH-73 (B1): a run's step along x for its direction (0 east, 1 south, 2 west, 3 north). */
+function runDx(dir: number): number {
+  return dir === 0 ? 1 : dir === 2 ? -1 : 0;
+}
+
+/** GH-73 (B1): a run's step along y for its direction. */
+function runDy(dir: number): number {
+  return dir === 1 ? 1 : dir === 3 ? -1 : 0;
+}
+
+/** Why a run ended (`runEnded`), GH-73 B1: laid to its last tile, taken down by `cancelConstruct`, its tile under work
+ *  destroyed, or a stake refused by the anchor seal (design §2.2, §2.3). */
+export type RunEndReason = 'complete' | 'cancelled' | 'wrecked' | 'sealed';
 
 function distSqFx(dx: Fx, dy: Fx): Fx {
   const x = dx >> 8;
@@ -2412,6 +2445,29 @@ export class Sim {
   private readonly sealQueue: Int32Array;
   private readonly sealStamp: Int32Array;
   private sealGen = 0;
+  /** GH-73 (B1): the run columns of the site table. `siteDir` 0 east, 1 south, 2 west, 3 north; `siteLen` the tiles in the
+   *  run, 1 for every footprint work; `siteCursor` the tile under work, 0 to `siteLen` - 1. For a run, `siteStructure` is the
+   *  CURSOR tile's structure, -1 while that tile is unstaked. Zero on a free row. Hashed behind `runLive` (inside the FW block). */
+  private readonly siteDir: Int8Array;
+  private readonly siteLen: Uint8Array;
+  private readonly siteCursor: Uint8Array;
+  /** GH-73 (B1): true once a `construct` of a run type is accepted, at any length (twelve one-tile runs must turn it on as
+   *  surely as one twelve-tile run). hash() folds the run columns and the anchor digest only while it is set, and a footprint
+   *  work takes the vehicle anchor check only then, so a world with field works and no run hashes and plays as it did. Never cleared. */
+  private runLive = false;
+  /** GH-73 (B1): the seal anchors (`setSealAnchors` at load, `addSealAnchor` when a line is appended), each snapped once at
+   *  registration to the nearest open tile of the foot mask and of the vehicle mask (-1 where that mask has none):
+   *  `sealAnchorTile[2k]` on foot, `[2k + 1]` on wheels. The first `sealAnchorCount` pairs are live; `sealAnchorSkipped` counts
+   *  the registrations with no open tile on a mask. State, and folded as one digest word behind `runLive`. */
+  private readonly sealAnchorTile: Int32Array;
+  private sealAnchorCount = 0;
+  private sealAnchorSkipped = 0;
+  /** GH-73 (B1): the anchor seal's scratch. `sealBar` is 1 on a tile counted blocked for the labelling in hand (the candidate,
+   *  live runs' unstaked tiles) and is cleared before the check returns; `anchorBefore`/`anchorAfter` are each anchor's
+   *  component in the two labellings. Never hashed, never read across ticks. */
+  private readonly sealBar: Uint8Array;
+  private readonly anchorBefore: Int32Array;
+  private readonly anchorAfter: Int32Array;
   private readonly stCx: Int32Array;
   private readonly stCy: Int32Array;
   private readonly stMinX: Int32Array;
@@ -2647,6 +2703,11 @@ export class Sim {
     readonly y: Int32Array;
     readonly side: Int8Array;
     readonly structure: Int32Array;
+    /** GH-73 (B1): a run's direction, length and the tile under work (0, 1 and 0 for a footprint work). `structure` is the
+     *  cursor tile's for a run, -1 while that tile is unstaked. */
+    readonly dir: Int8Array;
+    readonly len: Uint8Array;
+    readonly cursor: Uint8Array;
   };
 
   private readonly seed: number;
@@ -2863,6 +2924,12 @@ export class Sim {
     this.siteY = new Int32Array(MAX_SITES);
     this.siteSide = new Int8Array(MAX_SITES);
     this.siteStructure = new Int32Array(MAX_SITES).fill(-1);
+    this.siteDir = new Int8Array(MAX_SITES);
+    this.siteLen = new Uint8Array(MAX_SITES);
+    this.siteCursor = new Uint8Array(MAX_SITES);
+    this.sealAnchorTile = new Int32Array(2 * MAX_SEAL_ANCHORS).fill(-1);
+    this.anchorBefore = new Int32Array(MAX_SEAL_ANCHORS);
+    this.anchorAfter = new Int32Array(MAX_SEAL_ANCHORS);
     this.buildSite = new Int8Array(n).fill(-1);
     this.auraHealRate = new Int32Array(n);
     this.auraHealCap = new Int32Array(n);
@@ -2872,6 +2939,7 @@ export class Sim {
     this.constructedAt = new Int32Array(n).fill(-1);
     this.sealQueue = new Int32Array(tiles);
     this.sealStamp = new Int32Array(tiles);
+    this.sealBar = new Uint8Array(tiles);
     this.stCx = new Int32Array(sc);
     this.stCy = new Int32Array(sc);
     this.stMinX = new Int32Array(sc);
@@ -3001,6 +3069,9 @@ export class Sim {
       y: this.siteY,
       side: this.siteSide,
       structure: this.siteStructure,
+      dir: this.siteDir,
+      len: this.siteLen,
+      cursor: this.siteCursor,
     };
   }
 
@@ -3771,13 +3842,15 @@ export class Sim {
     return null;
   }
 
-  /** Structure ids still free for a NEW structure (GH-1798): the table's room less one id held by every live field-works
-   *  site not yet staked, since `tryStake` will spend one. Ids are never reused (R0.10), so a stake-and-cancel cycle burns
-   *  one for good, and without this the 257th `addStructure` threw out of the tick. Bounded by MAX_SITES; no allocation. */
+  /** Structure ids still free for a NEW structure (GH-1798): the table's room less one id held by every tile of a live
+   *  field-works site not yet staked, since `tryStake` will spend one on each. A footprint work holds one until it stakes; a run
+   *  (GH-73 B1) holds one for every unstaked tile, `siteLen - siteCursor`, less the cursor tile once it is staked. Ids are never
+   *  reused (R0.10), so a stake-and-cancel cycle burns one for good, and without this the 257th `addStructure` threw out of the
+   *  tick. Bounded by MAX_SITES; no allocation. */
   private structureSlotsFree(): number {
     let held = 0;
     for (let k = 0; k < MAX_SITES; k++) {
-      if (this.siteAlive[k] === 1 && this.siteStructure[k] < 0) held++;
+      if (this.siteAlive[k] === 1) held += this.siteLen[k] - this.siteCursor[k] - (this.siteStructure[k] >= 0 ? 1 : 0);
     }
     return MAX_STRUCTURES - this.structureCount_ - held;
   }
@@ -3879,12 +3952,36 @@ export class Sim {
    * signature for the runtime and the app; no rule reads it, because a site
    * blocks the ground for everyone whoever owns it.
    */
-  placementReason(structType: number, tx: number, ty: number, side: number): PlacementRefusal | null {
+  placementReason(structType: number, tx: number, ty: number, side: number, dir?: number, len?: number): PlacementRefusal | null {
     void side;
     const type = this.structureTypes[structType];
     if (type === undefined || type.buildable === null) throw new Error(`structure type ${structType} is not buildable`);
     const b = type.buildable;
-    return this.footprintRefusal(tx, ty, b.fw, b.fh);
+    if (!b.run) {
+      if (dir !== undefined || len !== undefined) throw new Error(`structure type ${type.id} is not a run type: no dir or len`);
+      const why = this.footprintRefusal(tx, ty, b.fw, b.fh);
+      if (why !== null) return why;
+      // GH-73 (B1): once a run is live, a footprint work may not close the VEHICLE map between two anchors either (GH-66 Q8),
+      // so a 2x2 dropped into the last gap of a berm line is refused. Before any run, the local rule above is the whole test.
+      if (this.runLive && this.anchorsSeal(tx, ty, b.fw, b.fh, false)) return 'seals_passage';
+      return null;
+    }
+    // GH-73 (B1), a run (design §2.1): every tile, in run order, passes the footprint rules at 1x1 but the local seal, which
+    // is wrong for a line; then the run as a whole passes the anchor seal on the vehicle mask, and on the foot mask too for a
+    // type that stops men (`blocks: all`).
+    const d = dir ?? 0;
+    const n = len ?? 1;
+    if (!validRun(d, n)) throw new Error(`run of ${type.id}: dir ${d} len ${n}, expected dir 0..3 and len 1..${MAX_RUN_TILES}`);
+    const dx = runDx(d);
+    const dy = runDy(d);
+    for (let k = 0; k < n; k++) {
+      const why = this.footprintRefusal(tx + dx * k, ty + dy * k, 1, 1, false);
+      if (why !== null) return why;
+    }
+    const x0 = dx < 0 ? tx - (n - 1) : tx;
+    const y0 = dy < 0 ? ty - (n - 1) : ty;
+    if (this.anchorsSeal(x0, y0, dx !== 0 ? n : 1, dy !== 0 ? n : 1, !type.barrierWheeled)) return 'seals_passage';
+    return null;
   }
 
   /**
@@ -3892,7 +3989,7 @@ export class Sim {
    * `buildable` block). Pure, and the same rules in the same order as above: 'off_map', 'blocked', 'no_footing',
    * 'not_level', 'overlap', 'seals_passage'.
    */
-  private footprintRefusal(tx: number, ty: number, fw: number, fh: number): PlacementRefusal | null {
+  private footprintRefusal(tx: number, ty: number, fw: number, fh: number, localSeal = true): PlacementRefusal | null {
     const w = this.width;
     if (tx < 0 || ty < 0 || tx + fw > w || ty + fh > this.height) return 'off_map';
     for (let y = ty; y < ty + fh; y++) {
@@ -3912,7 +4009,7 @@ export class Sim {
         if (this.pendingSiteAt(x, y) >= 0) return 'overlap';
       }
     }
-    if (this.footprintSeals(tx, ty, fw, fh)) return 'seals_passage';
+    if (localSeal && this.footprintSeals(tx, ty, fw, fh)) return 'seals_passage';
     return null;
   }
 
@@ -3923,13 +4020,31 @@ export class Sim {
     return t >= 0 && t === this.tickCount - 1;
   }
 
-  /** The live, NOT yet staked site whose footprint holds tile (x, y), or -1.
-   *  A staked site is a structure, already in `blocked` and `structureOfTile`. */
+  /** The live site holding tile (x, y) NOT yet staked, or -1. A staked tile is a structure, already in `blocked` and
+   *  `structureOfTile`. A run (GH-73 B1) holds its unstaked tiles from the cursor on (past it, once the cursor tile is
+   *  staked) for its whole life: skipping a run once its first tile stakes would drop the rest from the overlap check and
+   *  the seal. */
   private pendingSiteAt(x: number, y: number): number {
     for (let k = 0; k < MAX_SITES; k++) {
-      if (this.siteAlive[k] === 0 || this.siteStructure[k] >= 0) continue;
+      if (this.siteAlive[k] === 0) continue;
       const b = this.structureTypes[this.siteType[k]].buildable;
       if (b === null) continue;
+      if (b.run) {
+        const dx = runDx(this.siteDir[k]);
+        const dy = runDy(this.siteDir[k]);
+        let i: number;
+        if (dx !== 0) {
+          if (y !== this.siteY[k]) continue;
+          i = (x - this.siteX[k]) * dx;
+        } else {
+          if (x !== this.siteX[k]) continue;
+          i = (y - this.siteY[k]) * dy;
+        }
+        const first = this.siteCursor[k] + (this.siteStructure[k] >= 0 ? 1 : 0);
+        if (i >= first && i < this.siteLen[k]) return k;
+        continue;
+      }
+      if (this.siteStructure[k] >= 0) continue;
       const sx = this.siteX[k];
       const sy = this.siteY[k];
       if (x >= sx && x < sx + b.fw && y >= sy && y < sy + b.fh) return k;
@@ -4000,6 +4115,184 @@ export class Sim {
     return true;
   }
 
+  /**
+   * GH-73 (B1): register the mission's seal anchors (design §2.3), once, before the first tick: the runtime's start passes
+   * `player_start`, every wave's `from` marker, `supply_entry`, each objective zone's centre tile and each production line's
+   * exit. Each is snapped to the nearest open tile of each mask (`snapOpenTile`); a mask with none holds -1 for it and the
+   * registration is counted in `sealAnchorSkipped`. Replaces any held. Throws on a tile off the map, past MAX_SEAL_ANCHORS, or
+   * after the first tick (a mid-mission anchor is `addSealAnchor`'s).
+   */
+  setSealAnchors(tiles: readonly (readonly number[])[]): void {
+    if (this.tickCount > 0) throw new Error('setSealAnchors is setup-only (before the first tick)');
+    this.sealAnchorCount = 0;
+    this.sealAnchorSkipped = 0;
+    this.sealAnchorTile.fill(-1);
+    for (const t of tiles) this.addSealAnchor(t[0], t[1]);
+  }
+
+  /** GH-73 (B1): one more seal anchor, at any tick (a production work's line exit, `MissionRuntime.appendLine`). Snapped as
+   *  `setSealAnchors` snaps. An anchor open on neither mask is counted and not kept. */
+  addSealAnchor(x: number, y: number): void {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= this.width || y >= this.height) {
+      throw new Error(`seal anchor (${x},${y}) is not a tile of this map`);
+    }
+    if (this.sealAnchorCount >= MAX_SEAL_ANCHORS) throw new Error(`more than ${MAX_SEAL_ANCHORS} seal anchors`);
+    const foot = this.snapAnchor(x, y, this.blocked);
+    const veh = this.snapAnchor(x, y, this.blockedVehicleMask);
+    if (foot < 0 || veh < 0) this.sealAnchorSkipped++;
+    if (foot < 0 && veh < 0) return;
+    const k = this.sealAnchorCount++;
+    this.sealAnchorTile[2 * k] = foot;
+    this.sealAnchorTile[2 * k + 1] = veh;
+  }
+
+  /** GH-73 (B1): the seal anchors as the sim holds them, snapped (tile indices, -1 where a mask had no open tile), and how
+   *  many registrations had no open tile on a mask. Read-only copies, for tests and tools. */
+  get sealAnchors(): { foot: number[]; vehicle: number[]; skipped: number } {
+    const n = this.sealAnchorCount;
+    const foot: number[] = [];
+    const vehicle: number[] = [];
+    for (let k = 0; k < n; k++) {
+      foot.push(this.sealAnchorTile[2 * k]);
+      vehicle.push(this.sealAnchorTile[2 * k + 1]);
+    }
+    return { foot, vehicle, skipped: this.sealAnchorSkipped };
+  }
+
+  /** The tile `snapOpenTile` finds for (x, y) on `mask`, or -1 when the whole mask is closed. */
+  private snapAnchor(x: number, y: number, mask: Uint8Array): number {
+    this.snapOpenTile(x, y, mask);
+    const t = this.snapY * this.width + this.snapX;
+    return mask[t] === 0 ? t : -1;
+  }
+
+  /** One word for the anchor table: its count, its skip count and every snapped tile, in order. Folded behind `runLive`. */
+  private sealAnchorDigest(): number {
+    let d = hashWord(HASH_SEED, this.sealAnchorCount);
+    d = hashWord(d, this.sealAnchorSkipped);
+    for (let k = 0; k < this.sealAnchorCount; k++) {
+      d = hashWord(d, this.sealAnchorTile[2 * k]);
+      d = hashWord(d, this.sealAnchorTile[2 * k + 1]);
+    }
+    return d;
+  }
+
+  /**
+   * GH-73 (B1), the anchor seal (design §2.3): would the rectangle (rx, ry, rw x rh), with every live run's unstaked tiles,
+   * cut two seal anchors apart that are joined now? Asked on the vehicle mask always (every barrier stops wheels), and on the
+   * foot mask too when `foot` (a candidate that stops men). An empty rectangle (rw 0) asks it of the live runs alone: the
+   * re-check a run makes at each stake, since a second run may close the last road after the first was accepted. A world with
+   * fewer than two anchors never seals. Scratch only (`sealBar`, `sealStamp`, `anchorBefore`/`anchorAfter`); no allocation.
+   */
+  private anchorsSeal(rx: number, ry: number, rw: number, rh: number, foot: boolean): boolean {
+    if (this.sealAnchorCount < 2) return false;
+    if (foot && this.anchorsSealOn(this.blocked, 0, rx, ry, rw, rh, true)) return true;
+    return this.anchorsSealOn(this.blockedVehicleMask, 1, rx, ry, rw, rh, false);
+  }
+
+  /** One mask of `anchorsSeal`: label the anchors' components as the map stands, then again with the candidate and the live
+   *  runs' unstaked tiles barred (on the foot mask, only runs whose type stops men), and say whether two anchors that shared
+   *  a component no longer do. Comparing each anchor with the FIRST anchor of its old component is enough: all of them must
+   *  still share one. */
+  private anchorsSealOn(mask: Uint8Array, slot: 0 | 1, rx: number, ry: number, rw: number, rh: number, foot: boolean): boolean {
+    this.labelAnchors(mask, slot, this.anchorBefore);
+    this.markSealBar(rx, ry, rw, rh, foot, 1);
+    this.labelAnchors(mask, slot, this.anchorAfter);
+    this.markSealBar(rx, ry, rw, rh, foot, 0);
+    const n = this.sealAnchorCount;
+    for (let a = 1; a < n; a++) {
+      const la = this.anchorBefore[a];
+      if (la < 0) continue;
+      for (let b = 0; b < a; b++) {
+        if (this.anchorBefore[b] !== la) continue;
+        if (this.anchorAfter[a] < 0 || this.anchorAfter[a] !== this.anchorAfter[b]) return true;
+        break;
+      }
+    }
+    return false;
+  }
+
+  /** Write `v` into `sealBar` over the candidate rectangle (clipped to the map), every live run's unstaked tiles (when
+   *  `foot`, only a run whose type stops men) and every unstaked footprint work's tiles: a pending 2x2 will block both masks
+   *  when it stakes, and it never asks the seal again then. */
+  private markSealBar(rx: number, ry: number, rw: number, rh: number, foot: boolean, v: number): void {
+    const w = this.width;
+    for (let y = ry; y < ry + rh; y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = rx; x < rx + rw; x++) if (x >= 0 && x < w) this.sealBar[y * w + x] = v;
+    }
+    for (let k = 0; k < MAX_SITES; k++) {
+      if (this.siteAlive[k] === 0) continue;
+      const type = this.structureTypes[this.siteType[k]];
+      if (type.buildable === null) continue;
+      if (!type.buildable.run) {
+        if (this.siteStructure[k] >= 0) continue;
+        const fb = type.buildable;
+        for (let y = this.siteY[k]; y < this.siteY[k] + fb.fh; y++) for (let x = this.siteX[k]; x < this.siteX[k] + fb.fw; x++) this.sealBar[y * w + x] = v;
+        continue;
+      }
+      if (foot && type.barrierWheeled) continue;
+      const dx = runDx(this.siteDir[k]);
+      const dy = runDy(this.siteDir[k]);
+      for (let i = this.siteCursor[k] + (this.siteStructure[k] >= 0 ? 1 : 0); i < this.siteLen[k]; i++) {
+        this.sealBar[(this.siteY[k] + dy * i) * w + this.siteX[k] + dx * i] = v;
+      }
+    }
+  }
+
+  /** Into `out`: each live anchor's component on `mask` (its `slot`: 0 the foot tile, 1 the vehicle tile) less the `sealBar`
+   *  tiles, as the generation of the flood that reached it, or -1 for an anchor on a closed tile. One flood per component
+   *  holding an anchor. */
+  private labelAnchors(mask: Uint8Array, slot: 0 | 1, out: Int32Array): void {
+    const n = this.sealAnchorCount;
+    const anchors = this.sealAnchorTile;
+    for (let a = 0; a < n; a++) out[a] = -1;
+    const stamp = this.sealStamp;
+    for (let a = 0; a < n; a++) {
+      if (out[a] >= 0) continue;
+      const t = anchors[2 * a + slot];
+      if (t < 0 || mask[t] !== 0 || this.sealBar[t] !== 0) continue;
+      const gen = this.floodSeal(mask, t);
+      for (let b = a; b < n; b++) {
+        const u = anchors[2 * b + slot];
+        if (out[b] < 0 && u >= 0 && stamp[u] === gen) out[b] = gen;
+      }
+    }
+  }
+
+  /** Flood the 4-connected open ground (`mask` 0, `sealBar` 0) from tile `start`, stamping it with a fresh `sealGen`, which it returns. */
+  private floodSeal(mask: Uint8Array, start: number): number {
+    if (this.sealGen >= 0x7fffffff) {
+      this.sealStamp.fill(0);
+      this.sealGen = 0;
+    }
+    const gen = ++this.sealGen;
+    const w = this.width;
+    const h = this.height;
+    const stamp = this.sealStamp;
+    const queue = this.sealQueue;
+    const bar = this.sealBar;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    stamp[start] = gen;
+    while (head < tail) {
+      const c = queue[head++];
+      const cx = c % w;
+      const cy = (c - cx) / w;
+      for (let dir = 0; dir < 4; dir++) {
+        const nx = dir === 0 ? cx + 1 : dir === 1 ? cx - 1 : cx;
+        const ny = dir === 2 ? cy + 1 : dir === 3 ? cy - 1 : cy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nc = ny * w + nx;
+        if (stamp[nc] === gen || mask[nc] !== 0 || bar[nc] !== 0) continue;
+        stamp[nc] = gen;
+        queue[tail++] = nc;
+      }
+    }
+    return gen;
+  }
+
   /** Tile (x, y) shares an edge with the footprint and is not in it. */
   private isFootprintNeighbour(x: number, y: number, tx: number, ty: number, fw: number, fh: number): boolean {
     const inX = x >= tx && x < tx + fw;
@@ -4016,11 +4309,19 @@ export class Sim {
   }
 
   /** A `construct` command (see the Command doc). */
-  private applyConstruct(ids: readonly number[], structType: number, x: number, y: number): void {
+  private applyConstruct(ids: readonly number[], structType: number, x: number, y: number, dir?: number, len?: number): void {
     const type = this.structureTypes[structType];
     // A malformed command (no such type, or one that cannot be built) is not
     // a placement refusal and has nothing to refund: the runtime never sends it.
     if (type === undefined || type.buildable === null) return;
+    // GH-73 (B1): `dir` and `len` are a run type's alone, in range; anything else is malformed in the same way.
+    const run = type.buildable.run;
+    if (!run && (dir !== undefined || len !== undefined)) return;
+    const d = dir ?? 0;
+    const n = len ?? 1;
+    if (run && !validRun(d, n)) return;
+    // A run's events carry its shape, so the runtime can tell two runs from one origin apart; a footprint work's never do.
+    const shape = run ? { dir: d, len: n } : {};
     // The site is the side of the LOWEST qualifying id; ids of another side
     // are ignored (an order is single-side by construction anyway).
     let lead = -1;
@@ -4029,30 +4330,33 @@ export class Sim {
       if (lead < 0 || id < lead) lead = id;
     }
     if (lead < 0) {
-      this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_builder' });
+      this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_builder', ...shape });
       return;
     }
     const side = this.side[lead];
-    // The same type at the same origin for the same side is that site: join it.
+    // The same type at the same origin for the same side is that site: join it. A run must also name the same direction
+    // and length, or a second run from one origin would join the first, uncharged (GH-73 B1).
     let site = -1;
     let joined = true;
     for (let k = 0; k < MAX_SITES; k++) {
-      if (this.siteAlive[k] === 1 && this.siteType[k] === structType && this.siteX[k] === x && this.siteY[k] === y && this.siteSide[k] === side) {
+      if (this.siteAlive[k] === 1 && this.siteType[k] === structType && this.siteX[k] === x && this.siteY[k] === y && this.siteSide[k] === side &&
+          (!run || (this.siteDir[k] === d && this.siteLen[k] === n))) {
         site = k;
         break;
       }
     }
     if (site < 0) {
       joined = false;
-      const reason = this.placementReason(structType, x, y, side);
+      const reason = run ? this.placementReason(structType, x, y, side, d, n) : this.placementReason(structType, x, y, side);
       if (reason !== null) {
-        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason });
+        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason, ...shape });
         return;
       }
       // GH-1798: every structure id is spoken for (built, or held by an unstaked site), so this site could never stake.
-      // Refused here, where the app refunds the charge, as `fortifyReason` refuses a set-up piece.
-      if (this.structureSlotsFree() <= 0) {
-        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_structure_slot' });
+      // Refused here, where the app refunds the charge, as `fortifyReason` refuses a set-up piece. A run needs an id for
+      // each of its tiles (GH-73 B1): one that cannot have them all is refused whole, never left with a tail that waits.
+      if (this.structureSlotsFree() < n) {
+        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_structure_slot', ...shape });
         return;
       }
       for (let k = 0; k < MAX_SITES; k++) {
@@ -4062,7 +4366,7 @@ export class Sim {
         }
       }
       if (site < 0) {
-        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_site_slot' });
+        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_site_slot', ...shape });
         return;
       }
       this.siteAlive[site] = 1;
@@ -4071,10 +4375,15 @@ export class Sim {
       this.siteY[site] = y;
       this.siteSide[site] = side;
       this.siteStructure[site] = -1;
+      this.siteDir[site] = d;
+      this.siteLen[site] = n;
+      this.siteCursor[site] = 0;
       // D1: the site table holds state now, so the FW block folds from here on.
       this.fwLive = true;
+      // GH-73 (B1): the first accepted run turns the run fold and the footprint works' vehicle anchor check on, for good.
+      if (run) this.runLive = true;
     }
-    this.pendingEvents.push({ kind: 'constructQueued', tick: this.tickCount, site, structType, x, y, builder: lead, joined });
+    this.pendingEvents.push({ kind: 'constructQueued', tick: this.tickCount, site, structType, x, y, builder: lead, joined, ...shape });
     for (const id of ids) {
       if (this.side[id] === side && this.canTakeConstruct(id)) this.assignBuilder(id, site);
     }
@@ -4101,6 +4410,15 @@ export class Sim {
     this.demolishOrder[id] = -1;
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
+    this.walkToSite(id, site);
+    this.attackMove[id] = 0;
+    this.sweepOrder[id] = 0;
+    this.engaging[id] = 0;
+    this.stance[id] = 0;
+  }
+
+  /** Send `id` to the open tile beside the site's tile(s) under work (`siteApproachTile`), on its own domain's mask. */
+  private walkToSite(id: number, site: number): void {
     const d = this.domainOf(id);
     this.siteApproachTile(site, id, this.maskFor(d));
     const ax = this.snapX;
@@ -4109,10 +4427,16 @@ export class Sim {
     this.goalY[id] = fx.add(fx.fromInt(ay), HALF);
     this.fieldRef[id] = this.fieldFor(ax, ay, d);
     this.moving[id] = 1;
-    this.attackMove[id] = 0;
-    this.sweepOrder[id] = 0;
-    this.engaging[id] = 0;
-    this.stance[id] = 0;
+  }
+
+  /** GH-73 (B1): the tile of a site under work. A footprint work's origin; a run's cursor tile (cursor 0 and dir 0 make the
+   *  two the same expression). With `buildable`'s fw x fh (1 x 1 for a run), the rectangle every site helper reads. */
+  private siteCurX(site: number): number {
+    return this.siteX[site] + runDx(this.siteDir[site]) * this.siteCursor[site];
+  }
+
+  private siteCurY(site: number): number {
+    return this.siteY[site] + runDy(this.siteDir[site]) * this.siteCursor[site];
   }
 
   /** Into `snapX`/`snapY`: the open (in `mask`) tile sharing an edge with the
@@ -4120,8 +4444,8 @@ export class Sim {
    *  that, the nearest open tile to the footprint's origin. */
   private siteApproachTile(site: number, id: number, mask: Uint8Array): void {
     const b = this.structureTypes[this.siteType[site]].buildable;
-    const tx = this.siteX[site];
-    const ty = this.siteY[site];
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
     if (b === null) {
       this.snapOpenTile(tx, ty, mask);
       return;
@@ -4153,23 +4477,45 @@ export class Sim {
   /** A `cancelConstruct` command. */
   private applyCancelConstruct(site: number): void {
     if (site < 0 || site >= MAX_SITES || this.siteAlive[site] === 0) return;
+    // GH-73 (B1): a run ends in a `runEnded`, never in a `constructCancelled`: its finished tiles stand (no sell, 24 Aug),
+    // the staked cursor tile is taken down and its unbuilt fraction refunded, and the unstaked tiles are refunded in full.
+    const run = this.structureTypes[this.siteType[site]].buildable?.run === true;
     const s = this.siteStructure[site];
     if (s < 0) {
+      if (run) {
+        this.endRun(site, 'cancelled', -1, 0);
+        return;
+      }
       this.freeSite(site);
       this.pendingEvents.push({ kind: 'constructCancelled', tick: this.tickCount, site, structure: -1, progress: 0 });
       return;
     }
     // Fell this tick before stepConstruction freed it: a wreck, not a cancel.
     if (this.stAlive[s] === 0) {
-      this.freeSite(site);
+      if (run) this.endRun(site, 'wrecked', -1, 0);
+      else this.freeSite(site);
       return;
     }
     // Complete: no longer a site (completion frees the row, so this is a guard).
     if (this.stProgress[s] >= ONE) return;
     const progress = this.stProgress[s];
     this.removeStructure(s);
+    if (run) {
+      this.endRun(site, 'cancelled', s, progress);
+      return;
+    }
     this.freeSite(site);
     this.pendingEvents.push({ kind: 'constructCancelled', tick: this.tickCount, site, structure: s, progress });
+  }
+
+  /** GH-73 (B1): a run is over. Say so (`runEnded`, with how many of its tiles were never staked, which the runtime refunds)
+   *  and free its row. Read before the free: the cursor tile counts as staked while `siteStructure` names it. */
+  private endRun(site: number, reason: RunEndReason, structure: number, progress: Fx): void {
+    const len = this.siteLen[site];
+    const cursor = this.siteCursor[site];
+    const unstaked = len - cursor - (this.siteStructure[site] >= 0 ? 1 : 0);
+    this.pendingEvents.push({ kind: 'runEnded', tick: this.tickCount, site, cursor, len, reason, structure, progress, unstaked });
+    this.freeSite(site);
   }
 
   /** Free a site row and take every builder off it, so a later site in the
@@ -4177,6 +4523,9 @@ export class Sim {
   private freeSite(site: number): void {
     this.siteAlive[site] = 0;
     this.siteStructure[site] = -1;
+    this.siteDir[site] = 0;
+    this.siteLen[site] = 0;
+    this.siteCursor[site] = 0;
     for (let i = 0; i < this.count; i++) {
       if (this.buildSite[i] === site) this.buildSite[i] = -1;
     }
@@ -4186,8 +4535,8 @@ export class Sim {
    *  tile centre of a site (staked or not). */
   private siteDistSq(site: number, fw: number, fh: number, px: Fx, py: Fx): Fx {
     let best = 0x7fffffff;
-    const tx = this.siteX[site];
-    const ty = this.siteY[site];
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
     for (let y = ty; y < ty + fh; y++) {
       for (let x = tx; x < tx + fw; x++) {
         const d = distSqFx(fx.sub(fx.add(fx.fromInt(x), HALF), px), fx.sub(fx.add(fx.fromInt(y), HALF), py));
@@ -4208,8 +4557,8 @@ export class Sim {
     if (this.unitTypes[this.typeIdx[i]].isAir) return false; // flies over it
     const x = this.posX[i] >> 16;
     const y = this.posY[i] >> 16;
-    const sx = this.siteX[site];
-    const sy = this.siteY[site];
+    const sx = this.siteCurX(site);
+    const sy = this.siteCurY(site);
     return x >= sx && x < sx + fw && y >= sy && y < sy + fh;
   }
 
@@ -4234,11 +4583,20 @@ export class Sim {
     for (let i = 0; i < this.count; i++) {
       if (this.onPad(i, site, fw, fh) && this.side[i] !== side) return -1;
     }
-    // An event, not a tick: the footprint list is allocated once per stake.
+    // GH-73 (B1): a run's stake asks the anchor seal again, of every live run's unstaked tiles: a second run may have
+    // closed the last road after this one was accepted. Refused, the run ends here and its unstaked tiles are refunded.
+    const type = this.structureTypes[this.siteType[site]];
+    if (type.buildable !== null && type.buildable.run && this.anchorsSeal(0, 0, 0, 0, !type.barrierWheeled)) {
+      this.endRun(site, 'sealed', -1, 0);
+      return -1;
+    }
+    // An event, not a tick: the footprint list is allocated once per stake. A run stakes its cursor tile alone.
     const tiles: number[] = [];
     const w = this.width;
-    for (let y = this.siteY[site]; y < this.siteY[site] + fh; y++) {
-      for (let x = this.siteX[site]; x < this.siteX[site] + fw; x++) tiles.push(y * w + x);
+    const sx = this.siteCurX(site);
+    const sy = this.siteCurY(site);
+    for (let y = sy; y < sy + fh; y++) {
+      for (let x = sx; x < sx + fw; x++) tiles.push(y * w + x);
     }
     // Friendlies on the pad are put out AFTER addStructure, so the footprint
     // is already blocked in the masks they are placed against.
@@ -4277,11 +4635,13 @@ export class Sim {
     for (let k = 0; k < MAX_SITES; k++) {
       if (this.siteAlive[k] === 0) continue;
       let s = this.siteStructure[k];
+      const b = this.structureTypes[this.siteType[k]].buildable;
       if (s >= 0 && this.stAlive[s] === 0) {
-        this.freeSite(k);
+        // GH-73 (B1): a run's tile under work fell, so the run ends there (Q4) and its unstaked tiles are refunded.
+        if (b !== null && b.run) this.endRun(k, 'wrecked', -1, 0);
+        else this.freeSite(k);
         continue;
       }
-      const b = this.structureTypes[this.siteType[k]].buildable;
       if (b === null) continue;
       if (s < 0) {
         s = this.tryStake(k, b.fw, b.fh);
@@ -4305,6 +4665,21 @@ export class Sim {
       const hp = this.stHp[s] + fx.mul(fx.mul(maxHp, BUILD_HP_FRAC), after - before);
       this.stHp[s] = hp > maxHp ? maxHp : hp;
       if (after === ONE) {
+        if (b.run) {
+          // GH-73 (B1): the tile is done; the cursor moves on, and the builders with it, or the run is laid.
+          const done = this.siteCursor[k];
+          this.pendingEvents.push({ kind: 'constructTileComplete', tick: this.tickCount, site: k, structure: s, cursor: done });
+          this.siteCursor[k] = done + 1;
+          this.siteStructure[k] = -1;
+          if (done + 1 >= this.siteLen[k]) {
+            this.endRun(k, 'complete', -1, 0);
+          } else {
+            for (let i = 0; i < this.count; i++) {
+              if (this.buildSite[i] === k && this.alive[i] === 1 && this.onSurface(i)) this.walkToSite(i, k);
+            }
+          }
+          continue;
+        }
         this.pendingEvents.push({ kind: 'structureComplete', tick: this.tickCount, site: k, structure: s });
         this.freeSite(k);
       }
@@ -7124,7 +7499,7 @@ export class Sim {
       } else if (cmd.kind === 'vent') {
         this.applyVent(cmd.ids, cmd.mode);
       } else if (cmd.kind === 'construct') {
-        this.applyConstruct(cmd.ids, cmd.structType, cmd.x, cmd.y);
+        this.applyConstruct(cmd.ids, cmd.structType, cmd.x, cmd.y, cmd.dir, cmd.len);
       } else if (cmd.kind === 'cancelConstruct') {
         this.applyCancelConstruct(cmd.site);
       } else if (cmd.kind === 'setStance') {
@@ -8698,6 +9073,9 @@ export class Sim {
         }
       }
       if (!hostileInside) continue;
+      // GH-66 S1 gap 2 (GH-73 B1): a structure this weapon's rounds do nothing to (its type's `resist` zeroes the class) is no
+      // target for it: firing at it would be zero-damage rounds for ever.
+      if (!this.hurtsStructure(w.cls, s)) continue;
       // From the window toward that building, for a man inside (G1).
       this.eyePoint(shooter, this.stCx[s], this.stCy[s]);
       const px = this.eyeX;
@@ -8712,6 +9090,23 @@ export class Sim {
       bestDistSq = dSq;
     }
     return best;
+  }
+
+  /** GH-66 S1 gap 2 (GH-73 B1): does a round of weapon class `cls` do any damage to structure `s`? The product of the class
+   *  table and the type's own `resist`, as the impact computes it (`fx.mul(STRUCT_DAMAGE, resist)`); a type with no `resist`
+   *  is the table alone, so a world with none answers as `STRUCT_DAMAGE[cls] !== 0` did. */
+  private hurtsStructure(cls: number, s: number): boolean {
+    const base = STRUCT_DAMAGE[cls];
+    if (base === 0) return false;
+    const resist = this.structureTypes[this.stTypeIdx[s]].resist;
+    return resist === null || fx.mul(base, resist[cls]) !== 0;
+  }
+
+  /** GH-73 (B1): does either of unit `i`'s two weapon slots (the ones the breach loop fires) hurt structure `s`? */
+  private canCut(i: number, s: number): boolean {
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    for (let slot = 0; slot < weapons.length && slot < 2; slot++) if (this.hurtsStructure(weapons[slot].cls, s)) return true;
+    return false;
   }
 
   /** True when a person holds `side` (the seat table). Side 2, and any number
@@ -8823,6 +9218,9 @@ export class Sim {
         // gun truck parked beside it razed it in six seconds of a passive run. A neutral wall (-1) and one the other side
         // owns are still the breach rule's business.
         if (this.stOwner[s] === this.side[i]) continue;
+        // GH-66 S1 gap 2 (GH-73 B1): a panel none of this unit's weapons can hurt (its `resist` zeroes them all) is not one it
+        // can cut; it looks on for one it can. With no `resist` anywhere, every panel answers alike, so the choice is as before.
+        if (!this.canCut(i, s)) continue;
         if (this.structDistSq(s, this.posX[i], this.posY[i]) > BREACH_RANGE_SQ) continue;
         // Cut the panel nearest the goal, ties by tile index so the choice does
         // not depend on scan order drifting.
@@ -9192,7 +9590,7 @@ export class Sim {
             const [tx, ty] = this.nearestStructTile(s, this.posX[i], this.posY[i]);
             for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
               const w = type.weapons[slot];
-              if (STRUCT_DAMAGE[w.cls] === 0) continue;
+              if (!this.hurtsStructure(w.cls, s)) continue;
               if (inside && !w.firesFromBuilding) continue;
               const dSq = this.structDistSq(s, this.posX[i], this.posY[i]);
               if (dSq > this.reachSq(i, w) || dSq < w.minRangeSq) continue;
@@ -11419,6 +11817,20 @@ export class Sim {
   /** First open tile beside a structure — where a garrison spills out. */
   private exitTile(s: number): [Fx, Fx] {
     const w = this.width;
+    // GH-66 S1 gap 4 (GH-73 B1): once a wheeled barrier has stood (`barrierLive`), the first tile open to wheels as well,
+    // so a vehicle put out of a camp ringed by berms is never set down on a barrier tile it cannot leave. Gated, so a world
+    // that never raised one takes the first foot-open tile as before; boulders stay a separate decision (design §3).
+    if (this.barrierLive) {
+      for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
+        for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
+          if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
+          const t = y * w + x;
+          if (this.blocked[t] === 0 && this.barrierWheel[t] === 0) {
+            return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)];
+          }
+        }
+      }
+    }
     for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
       for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
         if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
@@ -14861,6 +15273,15 @@ export class Sim {
       h = hashArray(h, this.auraCompAt);
       h = hashArray(h, this.auraRepairTicks);
       h = hashArray(h, this.auraAccMult);
+      // GH-73 (B1): the run columns and the seal anchors, folded only once a run type was accepted (`runLive`), so a world
+      // with field works and no run hashes exactly as it did (`FORWARD_LINE_PIN` in determinism.test.ts is the witness).
+      if (this.runLive) {
+        h = hashWord(h, 0x52554e73); // 'RUNs' GH-73
+        h = hashArray(h, this.siteDir);
+        h = hashArray(h, this.siteLen);
+        h = hashArray(h, this.siteCursor);
+        h = hashWord(h, this.sealAnchorDigest());
+      }
     }
     // Placed charges (E6, GH-274 G1): the deferred fold. Nothing (no marker, no length word) is
     // folded before a `placed` demolisher type is registered, so no golden, versus, net or

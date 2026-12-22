@@ -1270,23 +1270,66 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   every mission save made before this build is refused as `older_version`, a mission saved or paused earlier restarts. The
   two shipped fixtures in `tools/src/fixtures/old-mission-saves/` were re-made at this build and read byte for byte the same
   `hashAtSave` and `after` hashes as the epoch-3 pair: the evidence that no shipped mission's play moved.
-- **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled):**
+- **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled).** GH-73 B1 closed 2, 3 and 4
+  (see "Runs and the anchor seal" below); 1 is owed by B6, before any map places a wheeled barrier:
   1. The AI breach rule cannot see a wheeled barrier (`selectBreachTarget` and `rayCrossesLowStructure` read `blocked`), so a
      vehicle stopped by a line of `j` tiles with no gap never cuts it. The fix is per domain: count `barrierWheel` tiles only when
      the unit's domain is vehicle, or infantry would cut barriers they can walk over. Design section 2.1 expects the breach scan to
      find the barrier, so this is owed before a map places one (S5 at the latest).
   2. `resist` is not read where a weapon is judged able to hurt a structure (`STRUCT_DAMAGE[w.cls] === 0` in the breach fire loop
      and the two target filters): a barrier with `resist: { small_arms: 0 }` and a unit with only small arms stuck at it fires
-     zero-damage rounds for ever. Test the product of the table and the type's `resist`.
+     zero-damage rounds for ever. Test the product of the table and the type's `resist`. **Closed in B1** (`hurtsStructure`,
+     `canCut`).
   3. A first wheeled barrier staked mid-mission makes a snapshot unrestorable on a target set up fresh ("boulders differ"): the
-     restore path must perform the split itself (S3).
+     restore path must perform the split itself (S3). **Closed in B1**: the restore splits, and only when the stream's own
+     `barrierLive` says a barrier stood.
   4. `exitTile` takes the first tile with `blocked === 0`, so a camp ringed by wheeled barriers can place a vehicle on a tile
-     vehicles cannot enter. Boulders already do this.
+     vehicles cannot enter. Boulders already do this. **Closed in B1** for barriers, behind `barrierLive`; boulders unchanged.
   `restoreSim` refuses a `barrierWheel` value above 1 and a set tile with `barrierLive` false (the `civFire` precedent). The JSON
   schema cannot state `per_tile`-required, no-gate and `low_profile`-when-wheeled: only `structureTypeFromJson` refuses them, at
   registration.
 - **Not in S1:** the per-map structure count (Q9, refuse over 200), the foot cost, wire/berm/rubble, `buildable` and the
   line drag, the `demolish` relabel, `blade_s`.
+
+## Runs and the anchor seal (GH-73 B1, 20 Dec 2026)
+
+The design is `docs/superpowers/specs/2026-12-20-sited-fortification-design.md` (PR 2809), §2.1 to §2.4 and §3; B1 is its sim
+slice. No shipped type is a run and no mission lists one (B3), so no shipped world reaches any of it.
+
+- **A run** is a `buildable.run` type (`per_tile`, footprint [1, 1], refused otherwise by `structureTypeFromJson` and by
+  `validate_works.mjs` rule 1, which also lets a per-tile buildable be neutral) laid as one site: `construct` carries `dir`
+  (0 E, 1 S, 2 W, 3 N) and `len` (1..`MAX_RUN_TILES`, 12). The site row gains `siteDir`, `siteLen` and `siteCursor`. The first
+  builder to arrive stakes the CURSOR tile alone; at progress ONE the sim says `constructTileComplete` (with the cursor just
+  done), moves the cursor on and walks the builders to the next tile, and at `len` it says `runEnded` `complete`. A footprint
+  work is a run of 1 at cursor 0 in every helper (`siteCurX`/`siteCurY`), so its bytes are unchanged. Tiles ahead of the cursor
+  are open ground until staked; `pendingSiteAt` holds them for the overlap check and the seal for the run's whole life.
+- **`runEnded`** carries `reason` (`complete`, `cancelled`, `wrecked`, `sealed`), `cursor`, `len`, `unstaked` (tiles never staked),
+  and for a cancel the taken-down cursor tile and its progress. The runtime refunds `per-tile x unstaked`, plus the cursor tile's
+  unbuilt fraction on a cancel (design §4); a `sealed` end is a `works` `refused` with reason `seals_passage`, a `wrecked` one is
+  silent (the tile's `destroyed` has spoken). `WorksCharge` keeps no shape: the per-tile price is the charge over the event's
+  `len`, so the runtime snapshot table and every shipped mission's runtime schema digest are unchanged.
+- **Structure ids.** `structureSlotsFree` holds one id for every unstaked tile of a live site (`len - cursor`, less the cursor
+  tile once staked); a run that cannot have them all is refused whole (`no_structure_slot`).
+- **The anchor seal.** The runtime's `start()` registers the mission's anchors once (`setSealAnchors`, set-up only): `player_start`,
+  each wave entry's `from` marker, `supply_entry`, each objective zone's centre and each production line's exit, one per tile; a
+  forward camp's line adds its own (`addSealAnchor`). Each is snapped to the nearest open tile of the foot mask and of the vehicle
+  mask (`sealAnchorTile`, two per anchor; one closed on both masks is dropped and counted in `sealAnchorSkipped`). A run is refused
+  `seals_passage` when it, with every live run's unstaked tiles and every unstaked footprint work, would cut two anchors apart that are joined now: on the vehicle
+  mask always, and on the foot mask too for a type that stops men. Runs skip the local foot seal, which is wrong for a line. The
+  stake re-asks it of the live runs (a second run may close the last road the first left), and a failure ends the run `sealed`.
+  Once a run is accepted (`runLive`), a footprint work is asked the vehicle anchor check too (GH-66 Q8). Fewer than two anchors
+  never seal: of the 49 shipped missions the most anchors any registers is 10 and one (`beit_sahwan_1_recon`) has 1, so B3
+  must not list a run type there without another rule. Anchors are STATE snapshot rows, so a restore needs no replay of them
+  (the design said replay; rows are simpler and the witness covers them). A restore refuses a run off the map, a free row with a
+  run shape, and a run charge that does not divide by its length. Versus rooms register none (B3 keeps run types out).
+- **Hash.** `runLive` turns on with the first accepted run and gates a fold (`0x52554e73`, 'RUNs') of `siteDir`, `siteLen`,
+  `siteCursor` and one digest word of the anchor table. No world that accepts no run folds a word: the golden hashes, and
+  `FORWARD_LINE_PIN` with them, do not move (setting `runLive` in the forward-camp world moves that pin, watched).
+- **Snapshot and epoch.** Seven `state` rows and three `scratch` rows appended: the witness byte pin moved 2028762725 to
+  840261824 (read with the rows cut: back to 2028762725), the epoch moved to 10, and the old-save pair was re-made with the same
+  hashes (`tools/src/fixtures/old-mission-saves/README.txt`).
+- **Cost.** A 1x1 stake is cheaper than the 2x2 the forward camp makes, and the anchor labelling of an accepted 12-tile run at
+  80x80 is 0.17 ms with 10 or 64 anchors (`docs/PERFORMANCE.md`, "Runs and the anchor seal").
 
 ## The aircraft-only end rule (GH-1896)
 

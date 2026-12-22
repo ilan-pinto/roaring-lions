@@ -92,6 +92,11 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 10, fingerprint 1932534815: runs and the anchor seal (GH-73 B1, sited fortification). It appended seven sim snapshot `state` rows (the run
+// columns `siteDir`, `siteLen`, `siteCursor`, the `runLive` flag, the seal anchors `sealAnchorTile` and their two counts) and three scratch rows, encoded by
+// every world, so the snapshot schema digest refuses every older save and the epoch moves with it, as at epochs 2 to 5; epoch 9 shipped in the last
+// promotion. Two `tuning.ts` exports were added (`MAX_RUN_TILES` 12, `MAX_SEAL_ANCHORS` 64), so the fingerprint follows (3782599610 -> 1932534815). No golden
+// pin moved: the run block folds behind `runLive`, which no shipped world sets (no mission lists a run type until B3).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1932534815 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

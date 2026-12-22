@@ -6,12 +6,22 @@ const isBuildable = (spec) => spec?.buildable !== undefined;
 /** A work: a type that raises or carries an effect (buildable, or an aura). */
 const isWork = (spec) => spec?.buildable !== undefined || spec?.aura !== undefined;
 
-/** 1: `buildable` requires `owner` 0. An absent owner is -1 (neutral), which is not 0. */
+/** 1: `buildable` requires `owner` 0. An absent owner is -1 (neutral), which is not 0. GH-73 (B1): a `per_tile` type
+ *  may also be neutral, since its owner is the map's for a wall the grid draws and the builder's for one a player lays
+ *  (`addStructure`'s `owner`); it may never be the enemy's. And a `buildable.run` type is `per_tile` with a [1, 1]
+ *  footprint, as `structureTypeFromJson` refuses at registration. */
 export function buildableOwnerFailures(catalogue, file) {
   const out = [];
   for (const [id, spec] of Object.entries(catalogue?.types ?? {})) {
-    if (isBuildable(spec) && spec.owner !== 0) {
-      out.push(`${file}: "${id}" is buildable and has owner ${spec.owner ?? -1} -- the player raises only its own side's works (owner 0)`);
+    if (!isBuildable(spec)) continue;
+    const owner = spec.owner ?? -1;
+    if (owner !== 0 && !(spec.per_tile === true && owner === -1)) {
+      out.push(`${file}: "${id}" is buildable and has owner ${owner} -- the player raises only its own side's works (owner 0; a per-tile type may also be neutral)`);
+    }
+    if (spec.buildable.run === true) {
+      const fp = spec.buildable.footprint ?? [2, 2];
+      if (spec.per_tile !== true) out.push(`${file}: "${id}" is a run type (buildable.run) and is not per_tile -- a run is laid a tile at a time`);
+      if (fp[0] !== 1 || fp[1] !== 1) out.push(`${file}: "${id}" is a run type (buildable.run) with footprint [${fp.join(', ')}] -- a run's tile is [1, 1]`);
     }
   }
   return out;
