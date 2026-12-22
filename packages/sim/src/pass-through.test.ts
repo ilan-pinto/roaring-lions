@@ -951,6 +951,22 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     expect(overlap(sim, parked, mover)).toBeGreaterThan(TENTH);
   });
 
+  it('and so does one whose last step was a tick ago: at rest is at rest, whatever it did the tick before', () => {
+    const { sim, parked, mover, prey } = attackFromInside(FAST, { preyX: 29.5, order: false });
+    const from = at(sim, mover);
+    // Staged: it took the last step of an accepted leg on the tick before the order, and stands.
+    inner(sim).displaced[mover] = 1;
+    sim.queueCommand({ kind: 'attack', ids: [mover], target: prey });
+    for (let t = 0; t < 100; t++) {
+      sim.tick();
+      expect(passOf(sim, mover), `tick ${t}`).toBe(0);
+      expect(sim.state.moving[mover], `tick ${t}`).toBe(0);
+    }
+    expect(at(sim, mover)).toBe(from);
+    expect(inner(sim).focusTarget[mover]).toBe(prey);
+    expect(overlap(sim, parked, mover)).toBeGreaterThan(TENTH);
+  });
+
   it('a hull halted on its target with a friend parked in it, given an order on that target, stays where it is: an accepted stop is never re-opened', () => {
     // Found by the sim-guard read of the merge with GH-2962. A halted attack-mover still has `moving` 1, and the
     // order took that for a hull under way: it proposed a hold, the hold was refused, and the hull drove 1.8 tiles
