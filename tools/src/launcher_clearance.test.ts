@@ -41,7 +41,8 @@ const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 /** file -> the figure holding the launcher, and the clips it is drawn in. */
 const HOLDERS: readonly (readonly [string, string, readonly string[]])[] = [
   // `moveFire` (2026-10-05): the walker's legs under `fire`'s arms.
-  ['at_team.glb', 'at_fire', ['idle', 'fire', 'move', 'moveFire']],
+  // (at_team left on 22 Dec 2026, GH-2955: its launcher is no longer `at_fire_weapon`, which is now the gunner's slung
+  //  carbine and is drawn when he falls; the code-built Spike and its tripod are held below, in MOUNTED)
   ['rpg_team.glb', 'rpg_fire', ['idle', 'fire', 'move', 'moveFire']],
   ['manpad_team.glb', 'mpd_fire', ['idle', 'fire', 'move', 'moveFire']],
   // The kneeling gunner walks on a D6 walker that carries nothing; the
@@ -84,6 +85,12 @@ describe('a held launcher stays out of its holder', () => {
  */
 const MOUNTED: readonly (readonly [string, string, readonly string[], readonly string[], string, RegExp])[] = [
   // file, label, clips, roles, mount joint, body joints
+  // GH-2955 (22 Dec 2026): the code-built Spike (canister and CLU on `at_fire_spike`), and its tripod's three legs and their
+  // lower tubes, against both men's heads, necks and torsos (a held launcher's rule, above; the hands and forearms are
+  // `at_team_refit.test.ts` (b)'s, to zero): on the gunner's shoulder as he stands, walks and huddles, and on its tripod in
+  // front of him as he kneels and fires.
+  ...(['spike', 'leg_a', 'leg_b', 'leg_c', 'ext_a', 'ext_b', 'ext_c'] as const).map((b) =>
+    ['at_team.glb', `the Spike's ${b} vs both men`, ['idle', 'move', 'moveFire', 'pinned', 'kneel', 'fire'], ['weapon'], `at_fire_${b}`, /^at_(fire|spot)_(head|neck|spine|pelvis)$/] as const),
   // (yahalom_squad's three rows left on 17 Nov 2026, GH-826 unit "Yahalom": the box packs and the kneeling twin are gone.
   // The assault packs that replaced them are held below, `YAHALOM_GEAR`, where the frozen rigid file's boxes are still read.)
   // The Mortar + Spike uplift (20 Nov 2026): the raised 60 mm mortar (`motion/mortar-crew.ts`). The gunner's fists close on
