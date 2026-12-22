@@ -910,6 +910,19 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
       }
     }
   }
+  // GH-3016: weapon stores. The latch is a function of the registered types, which the target's own setup rebuilt, so it must agree with
+  // them: a count that is read while hash() ignores it would let two peers part unseen. A slot with a magazine holds 0 to its full
+  // load; every other slot (no magazine, no weapon, no unit) holds 0.
+  const stores = self.storesLeft as Int32Array;
+  const armed = self.unitTypes as { readonly weapons: readonly { readonly magazine: number }[] }[];
+  const wantStores = armed.some((t) => t.weapons.some((w) => w.magazine >= 0));
+  if ((self.storesLive === true) !== wantStores) throw new SnapshotRefused(`storesLive is ${String(self.storesLive)} and the registered types say ${wantStores}`);
+  for (let k = 0; k < stores.length; k++) {
+    const id = k >> 1;
+    const rounds = id < (self.count as number) ? (armed[typeIdx[id]].weapons[k & 1]?.magazine ?? 0) : 0;
+    const load = rounds > 0 ? rounds : 0;
+    if (stores[k] < 0 || stores[k] > load) throw new SnapshotRefused(`unit ${id}: ${stores[k]} rounds left in slot ${k & 1}, outside 0..${load}`);
+  }
 
   // ---- the tail: bounded by a fixed cap and by what is left of the input.
   const tailLen = r.u32();

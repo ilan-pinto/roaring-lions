@@ -138,6 +138,11 @@
 // with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
 // Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
 // `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1014928180 } as const;
+// Epoch 11, fingerprint 2325563367: weapon magazines (GH-3016, GH-57 S2) ADDED `MAGAZINE_WORLD_PIN` and appended two sim snapshot rows
+// (`storesLeft`, `storesLive`), so, as at epochs 2 to 5 and 10, the snapshot schema digest refuses every older save and the epoch moves with it.
+// No existing pin, `tuning.ts` export or data value moved: the fold is behind `storesLive`, which no shipped type sets, so every golden pin and
+// both old-mission saves' hashes read as before. It takes 11 because it lands after the promotion that ships 10 (one bump per promotion);
+// if it ever lands before that promotion, it belongs to 10 instead.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2325563367 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
